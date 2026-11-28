@@ -1262,8 +1262,14 @@ dialog.viewer[data-split] { grid-template-columns: minmax(0, 1fr) clamp(360px, 3
 .viewer-acts .sm[aria-pressed="true"] { background: var(--tool); font-weight: 600; }
 @media (pointer: coarse) { .viewer-acts .sm, .viewer-acts .seg button, .calls-window button { min-height: var(--tap); } }
 .viewer-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; }
-.viewer-media { flex: 1; min-height: 0; display: grid; place-items: center; padding: 16px; overflow: auto; }
-.viewer-media img, .viewer-media video { max-width: 100%; max-height: 100%; border-radius: 8px; }
+/* Flex with auto margins, not a centring grid: a grid's auto row grows to the picture, so max-height never held and a
+   tall one scrolled; and at Actual size an auto margin centres what fits and starts what doesn't at its edge. */
+.viewer-media { flex: 1; min-height: 0; display: flex; padding: 16px; overflow: auto; }
+.viewer-media > * { margin: auto; flex: none; }
+.viewer-media img, .viewer-media video { display: block; max-width: 100%; max-height: 100%; border-radius: 8px; }
+.viewer-media[data-actual] img, .viewer-media[data-actual] video { max-width: none; max-height: none; }
+[data-fit="in"] { cursor: zoom-in; }
+[data-fit="out"] { cursor: zoom-out; }
 .viewer-media audio { width: min(480px, 100%); }
 /* An image's previous and next, on its sides, a 44 px target; dimmed at the ends of its list. */
 .viewer-body { position: relative; }
@@ -1396,6 +1402,10 @@ dialog.lightbox .fhead { padding: 10px 14px; }
 .lightbox .lb-facts { font-size: 13px; white-space: nowrap; }
 dialog.lightbox .lb-img { padding: 0 14px 14px; }
 dialog.lightbox img { display: block; max-width: 100%; max-height: calc(100vh - 32px - 66px); margin: 0 auto; border-radius: 8px; }
+/* At Actual size the lightbox takes the window and its picture scrolls. */
+dialog.lightbox[data-actual] { width: calc(100vw - 32px); height: calc(100vh - 32px); display: flex; flex-direction: column; }
+dialog.lightbox[data-actual] .lb-img { flex: 1; min-height: 0; overflow: auto; display: flex; }
+dialog.lightbox[data-actual] img { max-width: none; max-height: none; margin: auto; flex: none; }
 .ctx-menu .empty { padding: 4px 10px; font-size: 13px; }
 @media (max-width: 760px) {
   .ftree button, .igrid > button { min-height: 44px; }
