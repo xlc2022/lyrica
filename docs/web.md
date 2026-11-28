@@ -359,7 +359,11 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   (kind, size, time; an image or clip adds its own pixels and format there, a
   clip its length too, read from the file itself once the browser has it and
   absent while any is unknown), **Preview | Source** for HTML, SVG and Markdown, then
-  **Download** and **Copy path** as icon buttons (Copy path is
+  **Actual size** for an image or clip larger than its room (`useFit` and
+  `ActualSize` in `paths.tsx`, shared with the Lightbox: a ResizeObserver
+  compares the shown size to the picture's own; pictures sit in a flex box
+  with auto margins, so they fit both ways and, at Actual size, scroll from
+  their edge), **Download** and **Copy path** as icon buttons (Copy path is
   `CopyIconButton`, reading Copied for 2 s), and the library's ⋯ where it has one.
   What it shows depends on the name: HTML in an `iframe` of
   `…/files/view` with `sandbox="allow-scripts allow-popups"`, its console
@@ -1330,8 +1334,9 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   "failed", then the reason.
   The shared Lightbox has a filename header with the image's own pixels and
   format beside it once the image has loaded (read from the image itself,
-  absent while unknown, as the file viewer's facts line), then Download, Copy
-  path and Close as icon buttons. Image tool markers read Making an image with its tier,
+  absent while unknown, as the file viewer's facts line), then Actual size
+  (for an image larger than it; on, it takes the window and scrolls),
+  Download, Copy path and Close as icon buttons. Image tool markers read Making an image with its tier,
   Editing an image, Upscaling an image, Rejecting an image (or <n> images),
   Picking an image or Deleting rejected images, then the word running, done
   or failed; expanding a failed marker shows the result's reason. Her

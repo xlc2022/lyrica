@@ -2,7 +2,7 @@
 // a path under the thread's folder, /shared or another thread's folder in its family
 // (/thread-workspaces/<id>), and a markdown link to a file,
 // opens the file in the Files panel, and an image she writes shows in the message.
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./icons.tsx";
 import type { Element, Root, Text } from "hast";
 import { threadPath, u, type Pool } from "./api.ts";
@@ -196,24 +196,77 @@ export function VideoThumb({ path, files, seconds }: { path: string; files: File
 
 export const basename = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
+/** Fit to the window or actual size for a large picture or clip (docs/ux.md §6, the file viewer): it is shown
+ * fitted, never enlarged, and `over` says its own pixels are more than it was given, which is when **Actual size**
+ * shows. Actual size keeps across steps; turned on by a click on the picture, the point clicked stays under the
+ * pointer, else the middle shows. */
+export function useFit() {
+  const [pic, setPic] = useState<HTMLImageElement | HTMLVideoElement | null>(null);
+  const [actual, setActual] = useState(false);
+  const [over, setOver] = useState(false);
+  const aim = useRef<{ fx: number; fy: number; x: number; y: number } | undefined>(undefined);
+  useEffect(() => {
+    if (!pic || actual) return;
+    const check = () => {
+      const [w, h] = pic instanceof HTMLVideoElement ? [pic.videoWidth, pic.videoHeight] : [pic.naturalWidth, pic.naturalHeight];
+      setOver(w > 0 && h > 0 && (pic.clientWidth + 1 < w || pic.clientHeight + 1 < h));
+    };
+    const ro = new ResizeObserver(check);
+    ro.observe(pic);
+    pic.addEventListener("load", check);
+    pic.addEventListener("loadedmetadata", check);
+    check();
+    return () => { ro.disconnect(); pic.removeEventListener("load", check); pic.removeEventListener("loadedmetadata", check); };
+  }, [pic, actual]);
+  useLayoutEffect(() => {
+    const box = pic?.parentElement;
+    if (!actual || !pic || !box) return;
+    const p = aim.current;
+    aim.current = undefined;
+    const b = box.getBoundingClientRect(), r = pic.getBoundingClientRect();
+    const left = r.left - b.left + box.scrollLeft, top = r.top - b.top + box.scrollTop;
+    box.scrollLeft = p ? left + p.fx * r.width - p.x : (box.scrollWidth - box.clientWidth) / 2;
+    box.scrollTop = p ? top + p.fy * r.height - p.y : (box.scrollHeight - box.clientHeight) / 2;
+  }, [actual]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** A click on the picture: in at the point clicked, or back to fitted. */
+  const click = (e: React.MouseEvent<HTMLElement>) => {
+    if (!over && !actual) return;
+    const box = e.currentTarget.parentElement;
+    if (!actual && box) {
+      const r = e.currentTarget.getBoundingClientRect(), b = box.getBoundingClientRect();
+      aim.current = { fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height, x: e.clientX - b.left, y: e.clientY - b.top };
+    }
+    setActual((a) => !a);
+  };
+  return { ref: setPic, actual, over, toggle: () => setActual((a) => !a), click };
+}
+export type Fit = ReturnType<typeof useFit>;
+
+/** **Actual size**, a labelled toggle, once the picture is larger than the room it has. */
+export function ActualSize({ fit }: { fit: Fit }) {
+  return fit.over ? <button type="button" className="sm" aria-pressed={fit.actual} title="Its own pixels, scrolling. Off, it fits the window." onClick={fit.toggle}>Actual size</button> : null;
+}
+
 /** An image shown large over the page; the Files panel's Images tab and a message's inline images share it. */
 export function Lightbox({ path, url, onClose, bare }: { path: string; url: string; onClose: () => void; bare?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { const el = ref.current; if (el && !el.open) el.showModal(); return () => el?.close(); }, []);
   const [dims, setDims] = useState<string>();
   const name = basename(path);
+  const fit = useFit();
   return (
-    <dialog ref={ref} className="lightbox" aria-label={name} onCancel={(e) => { e.preventDefault(); onClose(); }}
+    <dialog ref={ref} className="lightbox" aria-label={name} data-actual={fit.actual || undefined} onCancel={(e) => { e.preventDefault(); onClose(); }}
       onClick={(e) => { if (e.target === ref.current) onClose(); }}>
       <div className="fhead">
         <span className="fname mono">{bare ? name : shown(path)}</span>
         {/* Its own pixels and its format, read from the image once it has loaded; nothing while unknown (no 0×0). */}
         {dims && <span className="lb-facts muted num">{dims}{formatOf(name) && <> {formatOf(name)}</>}</span>}
+        <ActualSize fit={fit} />
         <button type="button" className="icon sm" aria-label="Download" title="Download" onClick={() => { const a = document.createElement("a"); a.href = url; a.download = name; a.click(); }}><Icon name="download" /></button>
         <CopyIconButton text={path} label="Copy path" className="icon sm" />
         <button type="button" className="icon sm" aria-label="Close" title="Close" onClick={onClose}><Icon name="close" /></button>
       </div>
-      <div className="lb-img"><img src={url} alt={name} onLoad={(e) => { const { naturalWidth: w, naturalHeight: h } = e.currentTarget; setDims(w > 0 && h > 0 ? `${w}×${h}` : undefined); }} /></div>
+      <div className="lb-img"><img ref={fit.ref} src={url} alt={name} data-fit={fit.over ? (fit.actual ? "out" : "in") : undefined} onClick={fit.click} onLoad={(e) => { const { naturalWidth: w, naturalHeight: h } = e.currentTarget; setDims(w > 0 && h > 0 ? `${w}×${h}` : undefined); }} /></div>
     </dialog>
   );
 }

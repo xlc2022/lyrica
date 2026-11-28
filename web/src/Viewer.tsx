@@ -7,7 +7,7 @@ import { get, type Pool, type ThreadSettings, type ThreadSummary } from "./api.t
 import { Icon } from "./icons.tsx";
 import { CopyIconButton } from "./CopyButton.tsx";
 import { href } from "./route.ts";
-import { clipLength, formatOf } from "./paths.tsx";
+import { ActualSize, clipLength, formatOf, useFit, type Fit } from "./paths.tsx";
 import { PanelFrame, useWide, type ShellContext } from "./Shell.tsx";
 import { Thread, findThread } from "./Thread.tsx";
 import { ErrorText, fullTime, Prose, shortTime, useLoad } from "./ui.tsx";
@@ -161,6 +161,7 @@ function FilePane({ file, shownPath, contentUrl, viewUrl, settingsUrl, steps, he
   const [state, setState] = useState<Loaded>({ kind: "loading" });
   const [source, setSource] = useState(false);
   const [media, setMedia] = useState<MediaFacts | undefined>();
+  const fit = useFit();
   useEffect(() => {
     let live = true;
     setMedia(undefined);
@@ -203,6 +204,7 @@ function FilePane({ file, shownPath, contentUrl, viewUrl, settingsUrl, steps, he
               <button type="button" aria-pressed={source} onClick={() => setSource(true)}>Source</button>
             </div>
           )}
+          {!raw && (kind === "image" || kind === "video") && <ActualSize fit={fit} />}
           {actions}
         </span>
         {close}
@@ -211,7 +213,7 @@ function FilePane({ file, shownPath, contentUrl, viewUrl, settingsUrl, steps, he
         {state.kind === "loading" && <p className="empty">Loading…</p>}
         {state.kind === "error" && <ErrorText error={state.message} />}
         {state.kind !== "loading" && state.kind !== "error" && (raw ? <pre className="viewer-text">{text}</pre> : (
-          <Shown kind={state.kind} file={file} text={text} contentUrl={contentUrl} viewUrl={viewUrl} settingsUrl={settingsUrl} sealed={sealed} onDownload={onDownload} onMeta={setMedia} />
+          <Shown kind={state.kind} file={file} text={text} contentUrl={contentUrl} viewUrl={viewUrl} settingsUrl={settingsUrl} sealed={sealed} onDownload={onDownload} onMeta={setMedia} fit={fit} />
         ))}
         {/* aria-disabled, not disabled, at an end: a disabled button would drop the focus, and the keys with it. */}
         {steps && !raw && (
@@ -225,15 +227,17 @@ function FilePane({ file, shownPath, contentUrl, viewUrl, settingsUrl, steps, he
   );
 }
 
-function Shown({ kind, file, text, contentUrl, viewUrl, settingsUrl, sealed, onDownload, onMeta }: { kind: ViewKind; file: ViewerFile; text?: string; contentUrl: string; viewUrl: string; settingsUrl?: string; sealed?: boolean; onDownload: () => void; onMeta?: (facts: MediaFacts) => void }) {
+function Shown({ kind, file, text, contentUrl, viewUrl, settingsUrl, sealed, onDownload, onMeta, fit }: { kind: ViewKind; file: ViewerFile; text?: string; contentUrl: string; viewUrl: string; settingsUrl?: string; sealed?: boolean; onDownload: () => void; onMeta?: (facts: MediaFacts) => void; fit: Fit }) {
+  // Fitted to the window unless Actual size is on; a click on a large picture switches, as Actual size does.
+  const zoom = fit.over ? (fit.actual ? "out" : "in") : undefined;
   switch (kind) {
     case "html": return <HtmlPage url={viewUrl} settingsUrl={settingsUrl} name={file.name} sealed={sealed} />;
     case "svg": return <div className="viewer-media"><img src={viewUrl} alt={file.name} /></div>;
-    case "image": return <div className="viewer-media"><img src={contentUrl} alt={file.name} onLoad={(e) => onMeta?.({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} /></div>;
+    case "image": return <div className="viewer-media" data-actual={fit.actual || undefined}><img ref={fit.ref} data-fit={zoom} onClick={fit.click} src={contentUrl} alt={file.name} onLoad={(e) => onMeta?.({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} /></div>;
     // The browser's own PDF viewer; it won't show in a sandboxed frame, and the page route checks the bytes are a PDF's.
     case "pdf": return <iframe className="viewer-frame" src={viewUrl} title={file.name} />;
     case "audio": return <div className="viewer-media"><audio controls src={contentUrl} aria-label={file.name} /></div>;
-    case "video": return <div className="viewer-media"><video controls src={contentUrl} aria-label={file.name} onLoadedMetadata={(e) => { const v = e.currentTarget; onMeta?.({ width: v.videoWidth, height: v.videoHeight, seconds: Number.isFinite(v.duration) && v.duration > 0 ? v.duration : undefined }); }} /></div>;
+    case "video": return <div className="viewer-media" data-actual={fit.actual || undefined}><video ref={fit.ref} controls src={contentUrl} aria-label={file.name} onLoadedMetadata={(e) => { const v = e.currentTarget; onMeta?.({ width: v.videoWidth, height: v.videoHeight, seconds: Number.isFinite(v.duration) && v.duration > 0 ? v.duration : undefined }); }} /></div>;
     case "markdown": return <div className="viewer-prose prose"><Prose text={text ?? ""} /></div>;
     case "text": return <pre className="viewer-text">{text || <span className="muted">Empty</span>}</pre>;
     default: return <p className="empty">This kind of file isn't shown here. <button type="button" className="link" onClick={onDownload}>Download</button></p>;
