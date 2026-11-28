@@ -2053,6 +2053,74 @@ test("the file viewer: an image steps to the previous or next image of its list 
   await page.keyboard.press("Escape");
 });
 
+test("the file viewer: a large image shows fitted to the window, and Actual size or a click shows its own pixels", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  await newThread(page, "General");
+  await send(page, "hello large");
+  await expect(page.getByText("You said: hello large")).toBeVisible();
+  const threadId = decodeURIComponent(location_of(page).split("/t/general/")[1]!.split("/")[0]!);
+  // A 3000×2000 photo-sized PNG drawn in the page, and a 2×2 one that fits anywhere.
+  const upload = (name: string, w: number, h: number) => page.evaluate(async ([path, w, h]) => {
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const g = c.getContext("2d")!, grad = g.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, "#3a6ea5"); grad.addColorStop(1, "#e0a458");
+    g.fillStyle = grad; g.fillRect(0, 0, w, h);
+    const blob = await new Promise<Blob>((done) => c.toBlob((b) => done(b!), "image/png"));
+    const r = await fetch(path, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: blob });
+    if (!r.ok) throw new Error(`${path}: ${r.status}`);
+    return ((await r.json()) as { path: string }).path.slice("/workspace/uploads/".length);
+  }, [`/api/u/${userId}/threads/general/${encodeURIComponent(threadId)}/uploads?name=${encodeURIComponent(name)}`, w, h] as const);
+  const big = await upload("big.png", 3000, 2000);
+  const small = await upload("small.png", 2, 2);
+
+  await page.getByRole("link", { name: "Files and images" }).click();
+  const panel = phone(page) ? page.locator(".files-page") : page.getByRole("complementary");
+  await panel.getByRole("button", { name: "uploads", exact: true }).click();
+  await panel.getByRole("button", { name: big, exact: true }).click();
+  const viewer = page.getByRole("dialog", { name: big });
+  await expect(viewer.locator(".viewer-facts")).toContainText("3000×2000 PNG");
+  const img = viewer.locator(".viewer-media img");
+  const box = viewer.locator(".viewer-media");
+  // Fitted: the whole picture inside the room it has, its shape kept, nothing to scroll.
+  const fitted = async () => {
+    const m = await box.evaluate((el) => ({ w: el.clientWidth, h: el.clientHeight, sw: el.scrollWidth, sh: el.scrollHeight }));
+    const i = await img.boundingBox();
+    expect(i!.width).toBeLessThanOrEqual(m.w);
+    expect(i!.height).toBeLessThanOrEqual(m.h);
+    expect(Math.abs(i!.width / i!.height - 1.5)).toBeLessThan(0.02);
+    expect(m.sw).toBeLessThanOrEqual(m.w);
+    expect(m.sh).toBeLessThanOrEqual(m.h);
+  };
+  await fitted();
+  const actual = viewer.getByRole("button", { name: "Actual size" });
+  await expect(actual).toHaveAttribute("aria-pressed", "false");
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/viewer-fit-${page.viewportSize()!.width}.png` });
+  // Actual size: its own pixels, the middle in view, scrolling both ways.
+  await actual.click();
+  await expect(actual).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.clientWidth)).toBe(3000);
+  const scroll = await box.evaluate((el) => ({ x: el.scrollLeft, y: el.scrollTop, sw: el.scrollWidth, cw: el.clientWidth }));
+  expect(scroll.sw).toBeGreaterThan(scroll.cw);
+  expect(scroll.x).toBeGreaterThan(0);
+  expect(scroll.y).toBeGreaterThan(0);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/viewer-actual-${page.viewportSize()!.width}.png` });
+  // A click on the picture goes back to fitted, and another shows its own pixels again.
+  await img.click();
+  await expect(actual).toHaveAttribute("aria-pressed", "false");
+  await fitted();
+  await img.click();
+  await expect(actual).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+
+  // A picture that fits already has nothing to switch.
+  await panel.getByRole("button", { name: small, exact: true }).click();
+  const smallViewer = page.getByRole("dialog", { name: small });
+  await expect(smallViewer.locator(".viewer-facts")).toContainText("2×2 PNG");
+  await expect(smallViewer.getByRole("button", { name: "Actual size" })).toHaveCount(0);
+  await noHorizontalScroll(page);
+});
+
 test("the file viewer: a picture or clip says its resolution, format and length in the facts line, and nothing while unknown", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   await newThread(page, "General");
