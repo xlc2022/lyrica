@@ -1,6 +1,6 @@
 # Brief: Recall's relevance bar
 
-**Status:** Built and measured (Handoff).
+**Status:** Built, not merged: on real memory it doesn't beat main (Handoff).
 **Thread:** Improve memory relevance in new threads.
 **Branch:** `claude/project-thread-f22nyw`. **Model:** Fable (the owner's
 choice for this thread); PR review reviews (core search).
@@ -87,29 +87,44 @@ not part of this.
 
 ## Handoff
 
-- Done (2026-12-01): everything in scope.
-- The run (2026-12-01, head d78f051, Qwen3-Embedding-0.6B Q8_0 on CPU,
-  llama.cpp server b11960, the GGUF's own pooling): cosine of a message
-  and a memory it is about (24 pairs): least 0.25, a tenth below 0.30,
-  middle 0.48, a tenth above 0.66, most 0.78. Not about (426 pairs): least
-  0.06, middle 0.23, a tenth above 0.35, most 0.48; five at 0.44 or above,
-  each beside a closer memory that was about the message. With the old
-  floor and five slots, 12 of 14 shown were about the message and 12 of 24
-  wanted came up; every off-subject message brought up nothing.
-- The numbers, from that run's pairs tried on paper: `VECTOR_FLOOR` 0.3
-  (was 0.5), `VECTOR_FULL` 0.8, `MEANING_WEIGHT` 0.6, `RECALL_BAR` 0.2 (so
-  meaning alone needs cosine 0.47, words alone half the terms),
-  `RECALL_NEAR` 0.5, `ENTRY_WEIGHT` 0.75. On paper: 14 of 14 shown about
-  the message, 14 of 24 wanted. The last two numbers moved nothing in the
-  run and stay as chosen.
-- Confirmed by a second run at 6f7bc41 with those numbers: with the bar,
-  14 of 14 shown were about the message, 14 of 24 wanted came up, and all
-  five off-subject messages brought up nothing. Without it (five slots,
-  the lower floor): 20 of 53 shown, 20 of 24 wanted, three of five quiet.
-- Next: nothing in scope.
-- Open questions: the made-up memory is tidy (eight subjects, 30 items),
-  and it showed little off-subject recall even before the change, so it
-  doesn't reproduce the user's report by itself. A real pool has hundreds
-  of past messages. If recall still strays there, the next measurement is
-  a scores-only run over a real pool (IDs and numbers, no text), which
-  needs the owner's yes.
+- State (2026-12-01): PR #1304 holds everything in scope, reviewed and
+  green at f21ec9a, and is **held as a draft**. Don't merge it as it is.
+- Run 1, the made-up memory (`evals/recall-relevance.eval.ts`,
+  Qwen3-Embedding-0.6B Q8_0): a message and a memory it is about scored
+  cosine 0.48 in the middle; unrelated pairs 0.23, at most 0.48. The
+  numbers in the code (`VECTOR_FLOOR` 0.3, `MEANING_WEIGHT` 0.6,
+  `RECALL_BAR` 0.2) were set from it: 14 of 14 shown about the message.
+- Run 2, a real General pool (the owner's yes; 1,937 candidates, the first
+  message of 40 threads; numbers only): those numbers don't carry over.
+  Any pair scores 0.33 in the middle and 0.49 at the ninth decile. More
+  than half the first messages hold over 100 distinct terms (up to 357);
+  for those `coverage` is 1 for nearly everything, the two-word rule
+  passes about 1,700 candidates, and 150 to 500 score 0.5 or more. The
+  bar let 3 to 5 through for every message.
+- Run 3, the same pairs judged yes or no by a local chat model
+  (Qwen3.8-27B, 678 pairs; "about the same specific subject, a shared
+  theme isn't enough"): main's five were about the message 81 times in
+  200; this PR's five 68 in 200; the ten nearest by cosine 122 in 400;
+  background picks 0 in 200. For 11 of the 40 messages nothing in the
+  ten nearest was about it.
+- What the judged pairs say:
+  - The owner's report holds: on main, three in five recalled memories
+    are off the subject.
+  - No rule on cosine separates them. The best found: cosine 0.75 or
+    more shows 98 with 56 about the message; 0.25 or more above the
+    message's own ninth-decile cosine shows 113 with 59. Past messages
+    are about it only from 0.9 up.
+  - Notes weren't more often right than past messages (32% and 30% of
+    this PR's picks), so `ENTRY_WEIGHT` has no support.
+  - For long messages main did better than this PR (44 of 85 against 29
+    of 85): BM25 carries signal there that `coverage`, capped at six
+    terms, throws away.
+- Next: the owner's decision. The evidence points at a relevance judge
+  over the nearest candidates (a reranking model, which the proposal had
+  set aside), since a small embedding model can't tell "same subject"
+  from "same project". Measure a reranker against run 3's labels before
+  building anything.
+- The pieces of this PR worth keeping whatever is decided: `hide`
+  before any cut, pools compared on one scale, the eval.
+- Results: project files, `handoffs/recall-judged-2026-12-01.txt`
+  (numbers, kinds and verdicts only).
