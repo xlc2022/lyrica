@@ -311,8 +311,8 @@ of every note, page or journal entry edited since it was written).
 `unembedded(model, limit, excludeThreads)` lists
 what has no vector yet (a message by its spoken words, at most 1,500
 characters of any item; never sleep's entries, nor those of the threads
-named, which the embedder uses to keep a local-only thread's words from a
-cloud model), and `vectorCount(model)` how far along it is, which
+named and the notes citing them, which the embedder uses to keep a
+local-only thread's words from a cloud model), and `vectorCount(model)` how far along it is, which
 Administration → Status shows per pool on its Memory line. Embedding calls
 aren't recorded in Model calls: each turn makes one for its query and the
 embedder one a batch, bookkeeping rather than calls she chose.
@@ -501,6 +501,24 @@ material.
   "forget thread" to remove it.
 - **Turning it off:** entries written while it was on are never logged, even
   later. Each entry records whether it was written while unlogged.
+
+## Local-only threads
+
+A General thread switched to **local-only** keeps its words off every cloud
+model, for any purpose, even later (DESIGN.md, "Pools"). Its words are its
+entries and the notes citing them (a note saved there cites its message);
+`localOnlyWords(view, models.localOnlyThreads(user))` is that test. They are
+indexed like any other General memory, but:
+- recall, the `recall` tool and `read_memory` in a thread that isn't
+  local-only leave them out (lyricad's `keepOut`, read at each use, so a
+  switch changed mid-thread applies at once), and so do its subagents;
+- general sleep never sees them, whatever its models: its material drops
+  those threads and notes, and its tools hide them, so no page, WAKE or
+  journal entry holds them;
+- a cloud Embeddings model never embeds them (`unembedded`, below).
+
+Local-only threads, private threads and their subagents may recall them.
+Turning the switch off lets them reach cloud models from then on.
 
 ## Deletion
 
@@ -730,7 +748,7 @@ into their own memory or another user's (`core/src/store/transfer.ts`).
     private pages that cite it.
 - **`extension/src/`**: `tools.ts` registers the three tools (only `recall`
   and `read_memory` with `memoryTools: "read"`, and minus whatever `hide`
-  hides); `memory.ts`
+  and `keepOut` hide); `memory.ts`
   builds the prompt sections (an unlogged notice, WAKE, the about-user page,
   page index, pages for `folders()`) and the recall hits, and `countRecalls` counts the notes and pages
   recall, `recall` and `read_memory` reached (off for sleep, `countRecalls` in the context); `record.ts` copies Pi entries into the

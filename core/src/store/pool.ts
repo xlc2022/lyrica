@@ -2460,13 +2460,15 @@ export class PoolStore extends PoolReader {
    * (a tool result or a message with none is listed with empty text, to be
    * marked skipped), a note, page or journal entry by its indexed text. The
    * entries of `excludeThreads` (local-only threads, when the model is a
-   * cloud one) are left out, as are sleep's threads, which recall never shows.
+   * cloud one) and the notes citing them are left out, as are sleep's
+   * threads, which recall never shows.
    * `seen` and `row` are the index's text and row as read, for putVectors to check the item hasn't changed meanwhile.
    */
   unembedded(model: string, limit: number, excludeThreads: string[] = []): { id: string; kind: Kind; text: string; seen: string; row: number }[] {
     // json_each has an `id` column of its own, so the index's is named.
     const rows = this.db.prepare(`SELECT s.rowid AS row, s.id, s.kind, s.text FROM search s WHERE s.id NOT IN (SELECT id FROM vectors WHERE model = @model)
-      AND s.id NOT LIKE 'e:sleep/%' AND NOT EXISTS (SELECT 1 FROM json_each(@threads) t WHERE s.id LIKE 'e:' || t.value || '#%') LIMIT @limit`)
+      AND s.id NOT LIKE 'e:sleep/%' AND NOT EXISTS (SELECT 1 FROM json_each(@threads) t WHERE s.id LIKE 'e:' || t.value || '#%')
+      AND NOT (s.kind = 'note' AND EXISTS (SELECT 1 FROM citations c, json_each(@threads) t WHERE c.src = s.id AND (c.dst LIKE 'e:' || t.value || '#%' OR c.dst = 't:' || t.value))) LIMIT @limit`)
       .all({ model, threads: JSON.stringify(excludeThreads), limit }) as { row: number; id: string; kind: Kind; text: string }[];
     return rows.map((r) => {
       if (r.kind !== "entry") return { id: r.id, kind: r.kind, text: r.text.slice(0, EMBED_CHARS), seen: r.text, row: r.row };

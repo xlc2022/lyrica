@@ -360,7 +360,9 @@ Each active thread is one Pi session from `openThreadSession`, with
   task model, through the thread's own model runtime.
 - Settings are checked when saved, and refused whole with the reason: a cloud
   model in a private or local-only thread, a private thread made not
-  local-only, a subagent wider than its parent, a folder outside the allowed
+  local-only, a child thread's local-only switch changed apart from its
+  parent's (set on the top thread or project chat, it covers the threads
+  started from it, which follow at once), a subagent wider than its parent, a folder outside the allowed
   paths, a host that matches everything.
 - **Branch from here** (`POST …/messages/:n/branch`) makes a child thread
   with the conversation up to message `n` (`branchThread`), and gives it
@@ -1273,8 +1275,8 @@ so is one the model refuses (after the batch is retried one item at a
 time), so one bad item doesn't hold up the pool. The cloud boundary holds
 in the background as in a turn: when the general pool's model is on a cloud
 endpoint (`embeddingModel(ctx).local` is false), the entries of the
-user's local-only threads (`models.localOnlyThreads`) are left out of
-`unembedded` until the list resolves to a local model. A pool with nothing
+user's local-only threads (`models.localOnlyThreads`) and the notes citing
+them are left out of `unembedded` until the list resolves to a local model. A pool with nothing
 to do, no model, or a model that can't be reached rests a minute. Nothing
 is recorded as a call and only counts are logged.
 

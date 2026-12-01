@@ -76,11 +76,15 @@ Each user has two pools of memory.
   - the pools are separate databases;
   - general code never holds a handle to a private database;
   - a private conversation's Pi runtime contains no cloud models at all.
-- A **general** thread can also be switched to **local-only**. That keeps the
-  conversation's own model calls on the custom endpoint. Its memories still
-  belong to the general pool, so general sleep may later process them with a
-  cloud model. Anything that must never reach the cloud belongs in the private
-  pool.
+- A **general** thread can also be switched to **local-only**. Nothing said
+  in it reaches a cloud model, for any purpose, then or later. Its memories
+  belong to the general pool, but lyricad keeps them out of everything that
+  may call a cloud model: recall and `read_memory` in a thread that isn't
+  local-only (subagents too), general sleep whatever its models, and a cloud
+  Embeddings model. Its words are its entries and the notes citing them.
+  Local-only is set on a top thread or project chat and covers the threads
+  started from it, so no thread that messages it, or reads it, can call a cloud model.
+  Turning it off lets its words reach cloud models from then on.
 
 ## Interfaces and threads
 
@@ -1433,9 +1437,9 @@ project page and the web part are built. Recent calls can be filtered by project
   writes), and shows there, so every exchange can be read where it landed.
   At most 3 such messages per turn to any one thread, and waking an idle thread counts against
   the at-once limit. Such a message follows the same rule as a child's
-  update to its parent: local-only covers a thread's own model calls, so a
-  local-only thread's message can reach a thread that uses cloud models,
-  within the one pool. A thread can also read another's latest messages
+  update to its parent: a project's threads share its chat's local-only
+  switch, so a local-only thread's message only ever reaches local-only
+  threads. A thread can also read another's latest messages
   (logged threads only), and the project chat can stop a thread's turn.
   When a thread working on a task stops with an error or finishes without
   posting an update, the project chat is told, as for any child thread.
@@ -2850,9 +2854,11 @@ new evidence.
 - **"Spaces" → users with general and private pools (2026-10-09).** This is
   simpler than per-space flags, and private reading general is safe because
   private runs only on local models.
-- **Local-only scope narrowed for general threads (2026-10-09).** In a general
-  thread, local-only covers that conversation's own model calls, not its later
-  memory.
+- **Local-only means never to the cloud (2026-12-01, replacing 2026-10-09).**
+  The 2026-10-09 decision let a general local-only thread's memory reach cloud
+  models later, through recall and general sleep. Now a local-only thread's
+  words never reach a cloud model, for any purpose, even later; general sleep
+  leaves them out whatever its models, so its pages and WAKE never hold them.
 - **Own `delegate` rather than `pi-subagents` (2026-10-09).**
   - `pi-subagents` 0.76 is about 15,500 lines of source.
   - It writes child transcripts, event logs and run receipts to disk in
