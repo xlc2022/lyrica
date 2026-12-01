@@ -547,6 +547,24 @@ describe("deletion", () => {
     expect(own.revisions("p:kitchen")).toHaveLength(2);
   });
 
+  it("drops an older version that cited deleted memory even when the current one no longer does, without flagging the page", async () => {
+    const { memory, ada } = await setup();
+    const { own } = memory.openThreadView(ada.id, "general");
+    const a = said(own, "the secret recipe");
+    const [note] = own.addNotes([{ text: "{user} keeps a secret recipe", source: a.entry }], { author: "lyrica", thread: a.thread });
+    own.putPage({ slug: "kitchen", title: "Kitchen", summary: "x", text: `SECRETRECIPE detail [${note}].` }, "sleep");
+    own.edit("p:kitchen", { text: "Cooks a lot." }, "sleep");
+    own.putPage({ slug: "quote", title: "Quote", summary: "x", text: `Said so [${a.entry}].` }, "sleep");
+    own.edit("p:quote", { text: "Said nothing." }, "sleep");
+    own.forgetThread(a.thread, "lyrica");
+    expect(own.get(note!)).toBeUndefined();
+    for (const page of ["p:kitchen", "p:quote"]) {
+      expect(own.get(page)!.flagged).toBe(false);
+      expect(own.revisions(page)).toHaveLength(1);
+    }
+    expect(JSON.stringify(own.revisions("p:kitchen"))).not.toMatch(/SECRETRECIPE/);
+  });
+
   it("deletes the matches of a search in bulk", async () => {
     const { memory, ada } = await setup();
     const { own } = memory.openThreadView(ada.id, "general");

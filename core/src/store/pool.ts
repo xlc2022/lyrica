@@ -1598,7 +1598,7 @@ export class PoolStore extends PoolReader {
       // The subagents and the removed entries are weighed together: a note from both goes.
       this.forgetSet(subagents, author, {}, new Set(JSON.parse(gone) as string[]), new Set(candidates.map((c) => c.src)));
       if (!rows.length) { this.optimize(); return { removed: 0, pins: 0, subagents }; }
-      this.flagForgotten("SELECT src FROM citations WHERE dst IN (SELECT value FROM json_each(?))", gone);
+      this.forgotten(JSON.parse(gone) as string[], []);
       this.db.prepare("DELETE FROM search WHERE kind = 'entry' AND id IN (SELECT value FROM json_each(?))").run(gone);
       this.db.prepare("DELETE FROM vectors WHERE id IN (SELECT value FROM json_each(?))").run(gone);
       this.db.prepare("DELETE FROM questions WHERE thread = ? AND n >= ?").run(threadId, fromN);
@@ -1830,7 +1830,7 @@ export class PoolStore extends PoolReader {
     if (!keep) for (const { src } of this.db.prepare("SELECT DISTINCT src FROM citations WHERE src LIKE 'n:%' AND (dst = ? OR (dst >= ? AND dst < ?))")
       .all(`t:${threadId}`, `e:${threadId}#`, `e:${threadId}$`) as { src: string }[]) candidates.add(src);
     // Pages citing the thread or its entries directly are flagged, as a rewind flags them, so the next sleep rewrites them without it.
-    if (!keep) this.flagForgotten("SELECT src FROM citations WHERE dst = ? OR (dst >= ? AND dst < ?)", `t:${threadId}`, `e:${threadId}#`, `e:${threadId}$`);
+    if (!keep) this.forgotten([], [threadId]);
     // A thread deleted with its memories kept leaves a text-free tombstone: its ID and deletion time, so a citation of it still leads somewhere.
     if (keep) {
       this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, sources, deleted_by, deleted_at) VALUES (?, 'thread', '[]', ?, ?)")
@@ -2217,9 +2217,11 @@ export class PoolStore extends PoolReader {
       // A page back at a version citing something since deleted or replaced comes up for a rewrite.
       for (const id of restored) {
         if (kindOf(id) !== "page") continue;
-        const stale = (this.db.prepare("SELECT dst FROM citations WHERE src = ?").all(id) as { dst: string }[])
-          .some(({ dst }) => this.db.prepare("SELECT 1 FROM tombstones WHERE id = ?").get(dst) || this.db.prepare("SELECT 1 FROM notes WHERE id = ? AND superseded_by IS NOT NULL").get(dst));
-        this.db.prepare("UPDATE pages SET flagged = ? WHERE slug = ?").run(stale ? 1 : 0, id.slice(2));
+        // Citing something deleted is 2, as a deletion flags it, so the rewrite drops this version; only replaced, 1.
+        const cites = (this.db.prepare("SELECT dst FROM citations WHERE src = ?").all(id) as { dst: string }[]).map((r) => r.dst);
+        const flag = cites.some((dst) => this.db.prepare("SELECT 1 FROM tombstones WHERE id = ?").get(dst)) ? 2
+          : cites.some((dst) => this.db.prepare("SELECT 1 FROM notes WHERE id = ? AND superseded_by IS NOT NULL").get(dst)) ? 1 : 0;
+        this.db.prepare("UPDATE pages SET flagged = ? WHERE slug = ?").run(flag, id.slice(2));
       }
       this.db.prepare("UPDATE sleep_items SET dismissed = 1 WHERE run = ?").run(runId);
       this.db.prepare("UPDATE sleep_runs SET status = 'skipped', skip_reason = 'undone', superseded = '[]' WHERE id = ?").run(runId);
@@ -2392,17 +2394,34 @@ export class PoolStore extends PoolReader {
   }
 
   /**
-   * Pages citing what `citing` (a query for citation sources) names rest on
-   * deleted memory: each is flagged for sleep to rewrite (2, which a
-   * supersede never lowers), and its earlier versions go now. Its current
-   * version stays in use until the rewrite, which drops it (edit).
+   * What goes when memories (`ids`) or whole threads (`threads`, with their
+   * entries) are deleted. A page whose current version cites one rests on
+   * deleted memory: it is flagged for sleep to rewrite (2, which a supersede
+   * never lowers), and its earlier versions go now; its current version stays
+   * in use until the rewrite, which drops it (edit). Any other memory with an
+   * earlier version citing one keeps only its newest version, unflagged, so no
+   * History holds what was deleted.
    */
-  private flagForgotten(citing: string, ...args: string[]): void {
-    const pages = this.db.prepare(`SELECT DISTINCT src FROM citations WHERE src LIKE 'p:%' AND src IN (${citing})`).all(...args) as { src: string }[];
-    for (const { src } of pages) {
+  private forgotten(ids: string[], threads: string[]): void {
+    const gone = new Set(ids);
+    const went = (dst: string) => gone.has(dst) || threads.some((t) => dst === `t:${t}` || dst.startsWith(`e:${t}#`));
+    const flagged = new Set<string>();
+    if (ids.length) for (const r of this.db.prepare("SELECT DISTINCT src FROM citations WHERE src LIKE 'p:%' AND dst IN (SELECT value FROM json_each(?))").all(JSON.stringify(ids)) as { src: string }[]) flagged.add(r.src);
+    for (const t of threads) {
+      for (const r of this.db.prepare("SELECT DISTINCT src FROM citations WHERE src LIKE 'p:%' AND (dst = ? OR (dst >= ? AND dst < ?))").all(`t:${t}`, `e:${t}#`, `e:${t}$`) as { src: string }[]) flagged.add(r.src);
+    }
+    for (const src of flagged) {
       if (!this.db.prepare("UPDATE pages SET flagged = 2 WHERE slug = ?").run(src.slice(2)).changes) continue;
       this.keepOnlyNewest(src, false);
     }
+    // Older versions: the citations table holds only current ones, so the stored bodies are read, narrowed by text first.
+    const needles = [...ids, ...threads.flatMap((t) => [`t:${t}`, `e:${t}#`])];
+    if (!needles.length) return;
+    const rows = this.db.prepare(`SELECT DISTINCT r.item, r.body FROM revisions r WHERE EXISTS (SELECT 1 FROM json_each(?) w WHERE instr(r.body, w.value) > 0)`)
+      .all(JSON.stringify(needles)) as { item: string; body: string }[];
+    const items = new Set<string>();
+    for (const r of rows) if (!flagged.has(r.item) && citationsIn(revisionBody(r.body).text, this.pool).some(went)) items.add(r.item);
+    for (const item of items) this.keepOnlyNewest(item, false);
   }
 
   /**
@@ -2428,7 +2447,7 @@ export class PoolStore extends PoolReader {
     const sources = [...new Set([...this.cameFrom(id), ...this.revisions(id).flatMap((r) => citationsIn(r.body.text, this.pool))])].sort();
     this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, sources, deleted_by, deleted_at) VALUES (?, ?, ?, ?, ?)")
       .run(id, item.kind, JSON.stringify(sources), author, now());
-    this.flagForgotten("SELECT src FROM citations WHERE dst = ?", id);
+    this.forgotten([id], []);
     if (item.kind === "note") this.db.prepare("DELETE FROM notes WHERE id = ?").run(id);
     if (item.kind === "page") this.db.prepare("DELETE FROM pages WHERE slug = ?").run(id.slice(2));
     if (item.kind === "journal") this.db.prepare("DELETE FROM journal WHERE id = ?").run(id);

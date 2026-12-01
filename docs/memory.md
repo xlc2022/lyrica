@@ -522,7 +522,10 @@ restore), so its History never holds what was deleted. Until that write the
 page stays in use as it is, whether sleep runs that night or not: the user
 can edit or delete it sooner from Memory. The user's own words on the page
 stay protected through this (the kept version carries them, `theirs`), and
-undoing the night of that rewrite leaves the page as rewritten.
+undoing the night of that rewrite leaves the page as rewritten. Any other
+memory whose earlier version cited what went (a page that since dropped the
+citation, a note) keeps only its newest version, unflagged. Undoing a night
+that brings back a version citing deleted memory flags the page 2 too.
 
 **Branches.** `branchThread(threadId, n)` makes a child thread holding the
 entries up to `n` (and the results of its tool calls), copied as an export
