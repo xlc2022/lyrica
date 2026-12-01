@@ -352,6 +352,29 @@ export class WebAccess {
   private addresses(): Api.HostAddress[] { return (this.o.addresses ?? hostAddresses)(); }
 
   /** The settings as the control panel shows them. Secret credentials are never sent back, only whether they're set. */
+  /** The name and the built-in proxy's settings as stored, DNS credentials included: for a settings backup. */
+  stored(): { name: string; builtin?: Builtin } {
+    const s = this.load();
+    return { name: s.name, ...(s.builtin ? { builtin: s.builtin } : {}) };
+  }
+
+  /**
+   * Takes a settings backup's name and built-in settings, leaving the mode as it is: only while Web access is
+   * off, so an import can't change the address the administrator is using. False when it changed nothing.
+   */
+  restore(from: { name?: unknown; builtin?: unknown }): boolean {
+    const s = this.load();
+    if (s.mode !== "off") return false;
+    const b = from.builtin as Partial<Builtin> | undefined;
+    const ok = !!b && typeof b === "object" && typeof b.provider === "string" && PROVIDERS.some((p) => p.id === b.provider) && Array.isArray(b.addresses) && b.addresses.every((a) => typeof a === "string")
+      && !!b.credentials && typeof b.credentials === "object" && Object.values(b.credentials).every((v) => typeof v === "string");
+    this.save({
+      ...s, name: typeof from.name === "string" ? from.name.slice(0, 253) : s.name,
+      ...(ok ? { builtin: { addresses: b.addresses!, provider: b.provider!, credentials: { ...s.builtin?.credentials, ...b.credentials }, staging: b.staging === true, ...(typeof b.email === "string" ? { email: b.email } : {}) } } : {}),
+    });
+    return true;
+  }
+
   view(): Api.WebAccess {
     const s = this.load();
     const b = s.builtin;
