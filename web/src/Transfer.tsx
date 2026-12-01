@@ -149,6 +149,8 @@ export function ImportDialog({ userId, file, onDone, onClose }: { userId: string
   const [pool, setPool] = useState<Pool>("general");
   const [memories, setMemories] = useState(false);
   const [step, setStep] = useState<ThreadImporting["step"]>();
+  /** lyricad refused the file itself (cut off, changed): trying again can't help, so only Close is left. */
+  const [refused, setRefused] = useState(false);
   useEffect(() => {
     let active = true;
     void (async () => {
@@ -168,7 +170,7 @@ export function ImportDialog({ userId, file, onDone, onClose }: { userId: string
   const title = header?.title || (header?.kind === "project" ? "this project" : header ? "this thread" : file.name);
   const run = () => {
     setStep("reading"); setError("");
-    send(`${u(userId, "threads", "import")}?pool=${pool}&memories=${+(memories && !!header?.whole)}`, file).then(onDone, (e: Error) => { setStep(undefined); setError(e.message); });
+    send(`${u(userId, "threads", "import")}?pool=${pool}&memories=${+(memories && !!header?.whole)}`, file).then(onDone, (e: Error) => { setStep(undefined); setError(e.message); setRefused(e instanceof HttpError && e.status === 400); });
   };
   if (step) {
     const at = IMPORT_STEPS.findIndex(([s]) => s === step);
@@ -187,23 +189,24 @@ export function ImportDialog({ userId, file, onDone, onClose }: { userId: string
     );
   }
   const exported = header ? new Date(header.exportedAt) : undefined;
+  const ready = header && !refused ? header : undefined;
   return (
-    <Dialog labelledBy="import-title" onCancel={onClose} onSubmit={() => { if (header) run(); }}>
-      <h2 id="import-title">Import {title}?</h2>
-      {header && (
+    <Dialog labelledBy="import-title" onCancel={onClose} onSubmit={() => { if (ready) run(); }}>
+      <h2 id="import-title">{ready ? `Import ${title}?` : title}</h2>
+      {ready && (
         <>
           <p className="mono import-facts">
-            {[header.kind === "project" ? "Project" : "Thread", ...(header.threads > 1 ? [plural(header.threads, "thread")] : []), plural(header.messages, "message"),
-              ...(header.memories ? [plural(header.memories, "memory", "memories")] : []), ...(header.bytes ? [size(header.bytes)] : []),
+            {[ready.kind === "project" ? "Project" : "Thread", ...(ready.threads > 1 ? [plural(ready.threads, "thread")] : []), plural(ready.messages, "message"),
+              ...(ready.memories ? [plural(ready.memories, "memory", "memories")] : []), ...(ready.bytes ? [size(ready.bytes)] : []),
               ...(exported && !Number.isNaN(exported.getTime()) ? [`exported ${exported.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`] : [])].join(" · ")}
           </p>
           <label className="field"><span>Pool</span>
             <select value={pool} onChange={(e) => setPool(e.target.value as Pool)}>
-              {header.pool === "general" && <option value="general">General</option>}
+              {ready.pool === "general" && <option value="general">General</option>}
               <option value="private">Private</option>
             </select>
           </label>
-          {header.whole && header.memories > 0 && (
+          {ready.whole && ready.memories > 0 && (
             <label className="check" title={`What ${her()} learned from it, and what she looked up in it.`}>
               <input type="checkbox" checked={memories} onChange={(e) => setMemories(e.target.checked)} /> Memories
             </label>
@@ -213,8 +216,8 @@ export function ImportDialog({ userId, file, onDone, onClose }: { userId: string
       )}
       <ErrorText error={error} />
       <div className="dlg-actions">
-        <button type="button" onClick={onClose}>{header ? "Cancel" : "Close"}</button>
-        {header && <button type="submit" className="primary" autoFocus>Import</button>}
+        <button type="button" onClick={onClose}>{ready ? "Cancel" : "Close"}</button>
+        {ready && <button type="submit" className="primary" autoFocus>Import</button>}
       </div>
     </Dialog>
   );

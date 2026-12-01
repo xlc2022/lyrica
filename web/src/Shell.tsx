@@ -714,7 +714,8 @@ function Sidebar({ ctx, users, route, trail, threads, error, checkedAt, onAuthCh
     onDrop: (e: React.DragEvent) => {
       if (!e.dataTransfer.types.includes("Files")) return;
       e.preventDefault();
-      const f = [...e.dataTransfer.files].find((x) => x.name.toLowerCase().endsWith(".lyrica"));
+      // Any other file opens the dialog too, which says it isn't a Lyrica file.
+      const f = [...e.dataTransfer.files].find((x) => x.name.toLowerCase().endsWith(".lyrica")) ?? e.dataTransfer.files[0];
       if (f) setImporting(f);
     },
   };

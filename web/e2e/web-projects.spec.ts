@@ -2556,6 +2556,15 @@ test("a thread exports as Markdown and as a Lyrica file, and the file imports as
   expect(md.suggestedFilename()).toMatch(/\.md$/);
   expect((await text(md)).toString("utf8")).toContain("Tomatoes go in the south bed");
 
+  // From the keyboard on a desktop, X opens Export and moves into it, so M is Markdown there, not Move to group.
+  if (!phone(page)) {
+    await page.getByRole("button", { name: "Thread actions" }).click();
+    await page.keyboard.press("x");
+    await expect(page.locator(".ctx-menu.flyout").getByRole("menuitem", { name: "Markdown" })).toBeFocused();
+    const [again] = await Promise.all([page.waitForEvent("download"), page.keyboard.press("m")]);
+    expect(again.suggestedFilename()).toMatch(/\.md$/);
+  }
+
   // The Lyrica file asks what goes in it first, and says it is plaintext.
   await exportMenu();
   await page.getByRole("menuitem", { name: "Lyrica file…" }).click();

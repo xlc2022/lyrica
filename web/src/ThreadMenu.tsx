@@ -151,7 +151,11 @@ export function ThreadMenu({ at, userId, route, groups, onGroups, onChange, onTo
       const scope = (focus?.closest(".flyout") as HTMLElement | null) ?? ref.current;
       if (menuArrows(e, scope)) return;
       const btn = scope?.querySelector<HTMLButtonElement>(`button[data-key="${e.key.toUpperCase()}"]`);
-      if (btn) { e.preventDefault(); btn.click(); }
+      if (!btn) return;
+      e.preventDefault(); btn.click();
+      // A letter that opens a flyout moves into it, so the next letter picks there (X then M is Markdown, not Move to group).
+      // Two frames: the flyout is hidden until it has placed itself in the first.
+      if (btn.dataset.submenu) requestAnimationFrame(() => requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>(".flyout button")?.focus()));
     };
     const down = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) onClose(); };
     addEventListener("keydown", key);
