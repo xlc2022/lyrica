@@ -1397,7 +1397,8 @@ jobs").
   per thread, and each job keeps its `j<n>`.
 - **Where:** the table `command_outputs` in the thread's own pool database
   (pool step 18), encrypted with the pool like its messages, deleted with the
-  thread. A thread keeps at most 256 MiB of output in all
+  thread, and a command's row goes when a rewind removes the turn whose call
+  ran it (`forgetCalls`). A thread keeps at most 256 MiB of output in all
   (`threadBytes`): past it, its oldest commands' output is emptied to a
   marker, their rows kept. Nothing of it is logged or written in plaintext.
 - **How it is taken:** a target's `bash.exec` passes everything, cleaned and

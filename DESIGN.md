@@ -2110,8 +2110,8 @@ Details in [docs/memory.md](docs/memory.md).
   groups, workspace grants per thread, child threads, persona drafts, which
   thread wrote each file), threads
   in transit between users, persona suggestions waiting for administrators,
-  and each thread's folder, Claude Code folder and file snapshots in the
-  home workspace. Users, passwords and keys, endpoints, models, presets,
+  and each thread's folder, Claude Code folder, browser profile and file
+  snapshots in the home workspace. Users, passwords and keys, endpoints, models, presets,
   machines, Git accounts, MCP servers, delegate roles, settings,
   portrait photos and Lyrica's persona and name stay, and nobody is logged out.
   Anything running is sent a stop first and the wipe waits until everything

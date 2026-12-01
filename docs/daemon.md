@@ -424,7 +424,9 @@ Each active thread is one Pi session from `openThreadSession`, with
   pins and subagent threads go; the files her write and edit calls made or
   changed in those turns and their subagents' (delete, restore, or keep
   because something changed them since or the thread works elsewhere now);
-  uploads only the removed messages mention (sandbox only); git branches
+  uploads only the removed messages mention (sandbox only; a project chat's
+  are in its `shared/uploads/`, kept while one of its threads names them at
+  `/shared/uploads/`); git branches
   made by their commands or their subagents' worktrees, ticked unless they
   hold commits no other branch has; their first 20 commands, listed, not
   tracked; and the child threads they started (deleted) or only messaged
@@ -433,7 +435,9 @@ Each active thread is one Pi session from `openThreadSession`, with
   (docs/delegation.md, Projects). The rewind itself undoes every ticked
   item not in `skip`, in its held turn before the entries go, and drops the
   change records. `RewindResponse` counts the pins, files, branches and
-  threads. Branches are found
+  threads. The store's rewind (`truncateThread`) also drops the command
+  output of the removed turns' calls and the versions of the thread's
+  artifacts published since the first removed message. Branches are found
   by a pattern on her commands (`git checkout -b`, `switch -c`, `branch`),
   best effort. A missing message is `404`; a subagent's thread
   can't be branched (`409`).
@@ -1364,7 +1368,8 @@ deletes every user's threads and memories in both pools (DESIGN.md,
   `WIPED_USER_TABLES` with `secure_delete` on, and while the home is mounted
   `wipeHome` (sweep.ts) removes every thread folder (run worktrees forgotten
   by git first, branches kept), Claude Code folder, lasting `/tmp`,
-  snapshot and pool Nix store (`emptyHome`). Whatever is
+  browser profile (cookies, logins, downloads), snapshot and pool Nix store
+  (`emptyHome`). Whatever is
   left finishes at the user's next unlock, in `keyAvailable`, before
   scheduled turns load; the home part then runs the nightly sweep, so
   threads made since keep their folders. Nobody is logged out, and it logs

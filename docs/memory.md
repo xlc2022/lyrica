@@ -508,11 +508,25 @@ material.
 | Level | Effect |
 |---|---|
 | **Archive** | She stops using the memory. It is kept, and archiving can be undone. |
-| **Delete a memory** | The text and its revisions are removed. A tombstone is left. Pages that cited it are flagged, and the next sleep rewrites them. |
-| **Forget a thread** | The thread and its entries are deleted, along with notes whose only sources were in it, and its subagents' threads the same way. Each deleted note leaves a tombstone, and pages that cited them, or the thread and its entries directly, are flagged. Its child threads (Lyrica's, branches, copies) go too with `forgetThread(id, author, { children: true })`; otherwise they are kept, with no parent. With `keepMemories` no note goes (nor, with `children`, the project's page and notes), its subagents' and child threads are forgotten the same way, and each forgotten thread leaves a thread tombstone. Its files go too: its folder in the home workspace, and the snapshots kept to undo its changes, and so do its rows in user.db (its settings, model choices, call records, pins). |
+| **Delete a memory** | The text and its revisions are removed. A tombstone is left. Pages that cited it are flagged, and the next sleep rewrites them (see "A page resting on deleted memory" below). |
+| **Forget a thread** | The thread and its entries are deleted, along with notes whose only sources were in it, and its subagents' threads the same way. A note is weighed against everything one delete takes (`forgetThreads`: the threads named, their subagents and, with `children`, their child threads), so a note whose sources were all in that set goes even when they span two of its threads. Each deleted note leaves a tombstone, and pages that cited them, or the thread and its entries directly, are flagged. Its child threads (Lyrica's, branches, copies) go too with `forgetThread(id, author, { children: true })`; otherwise they are kept, with no parent. With `keepMemories` no note goes (nor, with `children`, the project's page and notes), its subagents' and child threads are forgotten the same way, and each forgotten thread leaves a thread tombstone. Its files go too: its folder in the home workspace, and the snapshots kept to undo its changes, and so do its rows in user.db (its settings, model choices, call records, pins). |
 | **Forget a topic** | Search, review the matches, then delete them in bulk. |
 | **Sleep's transcripts** | Not a level the user picks: sleep's own threads are never indexed, so recall can't find a deleted memory's copy in one, and each is forgotten 36 hours after it was made, keeping what it wrote ([sleep.md](sleep.md#in-code)). |
-| **Remove turns** | A rewind (Delete from here, Regenerate, Edit) removes entries from one onwards as forgetting does (`truncateThread`, which also counts the pins it takes); what the turns did outside memory is in daemon.md, "What removed turns did": notes whose only sources were in them go with tombstones, pages citing those notes or the entries are flagged, and subagent threads started in them are forgotten; a Code task set in them goes back to the one set before; child threads they started are forgotten too, and those they only messaged are truncated from that message on (docs/delegation.md), unless the user keeps them. An entry a branch still holds a copy of keeps its notes and search row, and its citations resolve through the copy. |
+| **Remove turns** | A rewind (Delete from here, Regenerate, Edit) removes entries from one onwards as forgetting does (`truncateThread`, which also counts the pins it takes); what the turns did outside memory is in daemon.md, "What removed turns did": notes whose only sources were in them, or in them and the subagent threads started in them, go with tombstones, pages citing those notes or the entries are flagged, and subagent threads started in them are forgotten; the command output of their calls and the versions of the thread's artifacts published since the first of them go too; a Code task set in them goes back to the one set before; child threads they started are forgotten too, and those they only messaged are truncated from that message on (docs/delegation.md), unless the user keeps them. An entry a branch still holds a copy of keeps its notes and search row, and its citations resolve through the copy. |
+
+**A page resting on deleted memory.** A page citing a deleted note, or a
+forgotten thread or entry, is flagged as resting on deleted memory
+(`flagged = 2`; a supersede's flag is 1 and never lowers it). Its earlier
+versions are removed at once, and the version current then is removed by
+the next write of the page (sleep's rewrite, or the user's edit or
+restore), so its History never holds what was deleted. Until that write the
+page stays in use as it is, whether sleep runs that night or not: the user
+can edit or delete it sooner from Memory. The user's own words on the page
+stay protected through this (the kept version carries them, `theirs`), and
+undoing the night of that rewrite leaves the page as rewritten. Any other
+memory whose earlier version cited what went (a page that since dropped the
+citation, a note) keeps only its newest version, unflagged. Undoing a night
+that brings back a version citing deleted memory flags the page 2 too.
 
 **Branches.** `branchThread(threadId, n)` makes a child thread holding the
 entries up to `n` (and the results of its tool calls), copied as an export

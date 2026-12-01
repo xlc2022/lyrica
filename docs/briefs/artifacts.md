@@ -59,7 +59,9 @@ outside it.
 One sentence of guarantee (principle 7): a version is at most 16 MiB (the
 viewer's limit), every version is kept until the user deletes it or the
 artifact, and forgetting a thread deletes its artifacts unless the user
-keeps them, which leaves them with no thread.
+keeps them, which leaves them with no thread. (Since 2026-12-01: a rewind
+also removes the versions of the thread's artifacts published since the
+first removed message, and an artifact left with none, `forgetSince`.)
 
 ### How she makes and updates one
 

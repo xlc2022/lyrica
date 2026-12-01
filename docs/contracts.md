@@ -298,9 +298,11 @@ are enforced in the store:
 - Entries record whether they were written while unlogged. Search, sleep and
   catch-up never see those entries.
 - **Removing turns.** `truncateThread` deletes entries from `fromN` on the
-  way forgetting does: index rows go, notes whose sources are all gone are
-  deleted with tombstones, pages citing them are flagged, and subagent
-  threads started in those turns are forgotten. A Code task her `threads code`
+  way forgetting does: index rows go, notes whose sources are all gone (in
+  those turns or the subagent threads started in them) are deleted with
+  tombstones, pages citing them are flagged, subagent threads started in
+  those turns are forgotten, and the turns' command output and the artifact
+  versions published since go. A Code task her `threads code`
   calls set in those turns goes back to what the last earlier call set, or
   goes when none did. An entry that still has a
   copy in a branch keeps its notes and search rows, and `entryWindow` finds
