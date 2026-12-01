@@ -565,6 +565,18 @@ describe("deletion", () => {
     expect(JSON.stringify(own.revisions("p:kitchen"))).not.toMatch(/SECRETRECIPE/);
   });
 
+  it("reads the stored revisions once per deletion, however many threads and notes it takes", async () => {
+    const { memory, ada } = await setup();
+    const { own } = memory.openThreadView(ada.id, "general");
+    const a = said(own, "many notes");
+    for (let i = 0; i < 3; i++) own.createThread({ interface: "cli", parent: a.thread, subagent: true });
+    own.addNotes(Array.from({ length: 30 }, (_, i) => ({ text: `note ${i}`, source: a.entry })), { author: "lyrica", thread: a.thread });
+    const scans = () => (own as unknown as { historyScans: number }).historyScans;
+    const before = scans();
+    own.forgetThread(a.thread, "lyrica");
+    expect(scans() - before).toBe(1);
+  });
+
   it("deletes the matches of a search in bulk", async () => {
     const { memory, ada } = await setup();
     const { own } = memory.openThreadView(ada.id, "general");

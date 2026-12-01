@@ -1586,7 +1586,7 @@ export class PoolStore extends PoolReader {
   truncateThread(threadId: string, fromN: number, author: Author): { removed: number; pins: number; subagents: string[] } {
     this.checkAuthor(author);
     this.mustThread(threadId);
-    return this.questionChange(threadId, () => {
+    return this.questionChange(threadId, () => this.deletingHistory(() => {
       const subagents = this.subagentsSince(threadId, fromN);
       const rows = this.db.prepare("SELECT n, pinned FROM entries WHERE thread = ? AND n >= ? ORDER BY n").all(threadId, fromN) as { n: number; pinned: number }[];
       // An entry a branch still holds a copy of keeps its notes and search row: the copy still says it.
@@ -1611,7 +1611,7 @@ export class PoolStore extends PoolReader {
       this.db.prepare("UPDATE threads SET cut = max(cut, ?) WHERE id = ?").run(rows.at(-1)!.n, threadId);
       this.optimize();
       return { removed: rows.length, pins: rows.filter((r) => r.pinned).length, subagents };
-    });
+    }));
   }
 
   /** The tool call IDs of the thread's assistant entries from `fromN` on. */
@@ -1792,10 +1792,10 @@ export class PoolStore extends PoolReader {
    */
   forgetThreads(threadIds: string[], author: Author, opts: { children?: boolean; keepMemories?: boolean; optimize?: boolean } = {}): void {
     this.checkAuthor(author);
-    this.tx(() => {
+    this.tx(() => this.deletingHistory(() => {
       this.forgetSet(threadIds, author, opts);
       if (opts.optimize !== false) this.optimize();
-    });
+    }));
   }
 
   /**
@@ -1862,11 +1862,11 @@ export class PoolStore extends PoolReader {
     this.checkAuthor(author);
     const threads = this.projectThreads(projectId);
     const inProject = (dst: string) => threads.some((t) => dst === `t:${t}` || dst.startsWith(`e:${t}#`));
-    this.tx(() => {
+    this.tx(() => this.deletingHistory(() => {
       for (const note of this.projectNotesAll(threads)) if (this.cameFrom(note).every(inProject)) this.remove(note, author, true);
       const page = `p:${projectSlug(projectId)}`;
       if (this.load(page)) this.remove(page, author, true);
-    });
+    }));
   }
 
   /** Every note citing one of the threads, superseded and archived ones too. */
@@ -2360,10 +2360,10 @@ export class PoolStore extends PoolReader {
   /** Forgetting a topic: delete every memory the user picked from a search, at once. */
   deleteMany(ids: string[], author: Author): void {
     this.checkAuthor(author);
-    this.tx(() => {
+    this.tx(() => this.deletingHistory(() => {
       for (const id of ids) if (this.load(id)) this.remove(id, author, false);
       this.optimize();
-    });
+    }));
   }
 
   // Internals
@@ -2403,8 +2403,6 @@ export class PoolStore extends PoolReader {
    * History holds what was deleted.
    */
   private forgotten(ids: string[], threads: string[]): void {
-    const gone = new Set(ids);
-    const went = (dst: string) => gone.has(dst) || threads.some((t) => dst === `t:${t}` || dst.startsWith(`e:${t}#`));
     const flagged = new Set<string>();
     if (ids.length) for (const r of this.db.prepare("SELECT DISTINCT src FROM citations WHERE src LIKE 'p:%' AND dst IN (SELECT value FROM json_each(?))").all(JSON.stringify(ids)) as { src: string }[]) flagged.add(r.src);
     for (const t of threads) {
@@ -2414,13 +2412,40 @@ export class PoolStore extends PoolReader {
       if (!this.db.prepare("UPDATE pages SET flagged = 2 WHERE slug = ?").run(src.slice(2)).changes) continue;
       this.keepOnlyNewest(src, false);
     }
-    // Older versions: the citations table holds only current ones, so the stored bodies are read, narrowed by text first.
-    const needles = [...ids, ...threads.flatMap((t) => [`t:${t}`, `e:${t}#`])];
-    if (!needles.length) return;
-    const rows = this.db.prepare(`SELECT DISTINCT r.item, r.body FROM revisions r WHERE EXISTS (SELECT 1 FROM json_each(?) w WHERE instr(r.body, w.value) > 0)`)
-      .all(JSON.stringify(needles)) as { item: string; body: string }[];
+    if (this.history) { this.history.ids.push(...ids); this.history.threads.push(...threads); }
+    else this.dropHistory(ids, threads);
+  }
+
+  /** What a deletion in progress (`deletingHistory`) has removed so far, for one pass over the revisions at its end. */
+  private history: { ids: string[]; threads: string[] } | undefined;
+  /** How many passes over the revisions deletions have made: a test's count. */
+  private historyScans = 0;
+
+  /** Runs `fn`, a deletion, reading the stored revisions once at its end for every memory and thread it removed. */
+  private deletingHistory<T>(fn: () => T): T {
+    if (this.history) return fn();
+    this.history = { ids: [], threads: [] };
+    try {
+      const out = fn();
+      this.dropHistory(this.history.ids, this.history.threads);
+      return out;
+    } finally {
+      this.history = undefined;
+    }
+  }
+
+  /** Older versions citing what went: the citations table holds only current ones, so the stored bodies are read, narrowed by text first. */
+  private dropHistory(ids: string[], threads: string[]): void {
+    const gone = new Set(ids), inThreads = new Set(threads);
+    const went = (dst: string) => gone.has(dst) || (dst.startsWith("t:") && inThreads.has(dst.slice(2)))
+      || (dst.startsWith("e:") && inThreads.has(dst.slice(2, dst.lastIndexOf("#"))));
+    if (!ids.length && !threads.length) return;
+    this.historyScans++;
+    // One pass over every body that cites anything, each read once for its citations: linear in their size, however many went.
     const items = new Set<string>();
-    for (const r of rows) if (!flagged.has(r.item) && citationsIn(revisionBody(r.body).text, this.pool).some(went)) items.add(r.item);
+    for (const r of this.db.prepare("SELECT item, body FROM revisions WHERE instr(body, '[') > 0").iterate() as Iterable<{ item: string; body: string }>) {
+      if (!items.has(r.item) && citationsIn(revisionBody(r.body).text, this.pool).some(went)) items.add(r.item);
+    }
     for (const item of items) this.keepOnlyNewest(item, false);
   }
 
