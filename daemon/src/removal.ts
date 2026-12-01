@@ -168,7 +168,7 @@ const fileId = (target: string, path: string) => `file:${target}:${path}`;
 
 /** The entries of a thread from entry `from` on. */
 export function entriesFrom(store: PoolStore, thread: string, from: number): Entry[] {
-  return store.entryPage(thread, { limit: 1_000_000 }).entries.filter((e) => e.n >= from);
+  return store.entryPage(thread, { from, limit: 1_000_000 }).entries;
 }
 
 /** The uploads the user's messages among `entries` mention. */
