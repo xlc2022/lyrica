@@ -831,6 +831,20 @@ question once per turn; a general pool whose model is on a cloud endpoint
 leaves local-only threads' words out ([docs/memory.md](../memory.md),
 "Recall by meaning").
 
+### Reranking
+
+Optional, and worth having once recall by meaning is on: recall then
+shows only the memories a small judge model says are about the message,
+so fewer than five come up, or none, in place of five that are merely
+near it. Download a **Qwen3 Reranker** starter under Starters, Memory in
+Download text model: the 4B is right more often and takes about 4.4 GiB
+of GPU memory and up to a second or two a turn on an RTX 3090; the 0.6B
+takes under 1 GiB and a quarter of the time. Put it in the **Reranking**
+row of Models, Tasks, in the General and the Private column. The host
+keeps a loaded reranker loaded, as it does an embedding model. With the
+row empty, or the model away, recall works as it did
+([docs/memory.md](../memory.md), "Reranking").
+
 ### Eyes for a model without vision
 
 A chat model that can't see images (DeepSeek V4 Flash, say) gets the

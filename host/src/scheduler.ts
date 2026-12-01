@@ -129,6 +129,9 @@ export type HostRunState = "running" | "pausing" | "paused" | "restarting";
 
 type Plan = { option: Option; evict: Loaded[] } | { wait: number[] } | HostError;
 
+/** Lyrica calls an embedding model and a reranker on every turn (recall), so a loaded one stays, and other models are sized around it. */
+const recalls = (m: TextModel): boolean => m.kind === "embedding" || m.kind === "rerank";
+
 export class Scheduler {
   private readonly o: SchedulerOptions;
   private readonly now: () => number;
@@ -308,17 +311,17 @@ export class Scheduler {
 
   /** The system RAM allowance left for a model once Lyrica's unpinned models are unloaded: what pinned and embedding models keep there stays taken. */
   private ramFor(model: TextModel): number {
-    const stays = [...this.loaded.values()].filter((x) => x.model.id !== model.id && (this.pinned(x.model.id) || x.model.kind === "embedding"));
+    const stays = [...this.loaded.values()].filter((x) => x.model.id !== model.id && (this.pinned(x.model.id) || recalls(x.model)));
     return Math.max(0, this.ramAllowance - stays.reduce((n, x) => n + (x.option.ram ?? 0), 0));
   }
 
   /**
    * The GPUs with what they hold besides Lyrica's models that could be unloaded: other programs, pinned models, and
-   * loaded embedding models. Lyrica embeds on every turn, so a chat model sized to fill the GPUs would swap with its
+   * loaded embedding models and rerankers. Lyrica embeds and reranks on every turn, so a chat model sized to fill the GPUs would swap with its
    * small embedding model on each call (GLM-5.3-Flash on two 96 GB cards did).
    */
   private othersView(model: TextModel): Gpu[] {
-    const stays = (x: Loaded) => this.pinned(x.model.id) || x.model.kind === "embedding";
+    const stays = (x: Loaded) => this.pinned(x.model.id) || recalls(x.model);
     return this.gpusFor(serverOf(model)).map((g) => ({
       ...g, used: Math.max(0, g.used - [...this.loaded.values()].filter((x) => x.model.id !== model.id && !stays(x)).reduce((n, x) => n + (x.vram[g.index] ?? 0), 0)),
     }));
@@ -563,6 +566,7 @@ export class Scheduler {
     const kinds = on.map((l) => l.model.kind);
     if (kinds.includes("chat")) return "a chat model";
     if (kinds.includes("embedding")) return "an embedding model";
+    if (kinds.includes("rerank")) return "a reranker";
     if (kinds.includes("image")) return "image generation";
     if (kinds.includes("transcribe") || kinds.includes("speak")) return "speech";
     return "other work";

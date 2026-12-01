@@ -10,7 +10,7 @@ const servers: Server[] = [];
 afterEach(async () => { await Promise.all(servers.splice(0).map((s) => new Promise((r) => { s.closeAllConnections(); s.close(r); }))); });
 
 export interface HostModel {
-  id: string; kind?: "chat" | "embedding" | "transcribe" | "speak"; contextLength?: number; tools?: boolean; reasoning?: string[] | null; opensThinking?: boolean; efforts?: Record<string, string>; sha256?: string | null;
+  id: string; kind?: "chat" | "embedding" | "rerank" | "transcribe" | "speak"; contextLength?: number; tools?: boolean; reasoning?: string[] | null; opensThinking?: boolean; efforts?: Record<string, string>; sha256?: string | null;
   downloaded?: boolean; identity?: Record<string, unknown> | null;
   /** The sampling its file recommends. */
   sampling?: Record<string, number>;

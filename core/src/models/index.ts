@@ -24,6 +24,7 @@ import type { Named } from "./match.ts";
 import { addNotice, MIXED_PRESET, NOTICE, syncLegacy } from "./schema.ts";
 import { MAX_CLIP_BYTES, MAX_CLIP_SECONDS, MAX_SPEAK_CHARS, speakAt, transcribeAt, wavSeconds, type SpeechTarget } from "./speech.ts";
 import { embedAt, queryText } from "./embed.ts";
+import { rerankAt } from "./rerank.ts";
 
 export type SpeechTask = "speech.transcribe" | "speech.speak";
 
@@ -36,6 +37,7 @@ export { refId, type Entry, type Use } from "./refs.ts";
 export { claudeAlias, isClaudeModel, matchModel, meansClaude, namedOutright, sameModelName, singledOut, unmatched, type ClaudeAlias, type Match, type Named } from "./match.ts";
 export { MAX_CLIP_BYTES, MAX_CLIP_SECONDS, MAX_SPEAK_CHARS, pcmSeconds, SPEECH_CONTENT_TYPE, SPEECH_FORMAT, wavData, wavSeconds } from "./speech.ts";
 export { EMBED_BATCH, queryText, type EmbedTarget } from "./embed.ts";
+export { RERANK_BATCH } from "./rerank.ts";
 
 /** A cloud model was asked for where only local models are allowed. Nothing falls back. */
 export class CloudModelForbidden extends Error {}
@@ -186,6 +188,8 @@ export interface Capabilities {
   tools?: boolean;
   vision?: boolean;
   embedding?: boolean;
+  /** Judges whether a memory is about a message (Reranking): a Qwen3-Reranker. */
+  rerank?: boolean;
   image?: boolean;
   edit?: boolean;
   upscale?: boolean;
@@ -211,7 +215,7 @@ export interface Voice { id: string; language: string }
 /** What a host recipe can be asked to do (host/API.md "Recipes"). */
 const RECIPE_ACTIONS = ["create", "edit", "upscale", "video", "animate", "motion", "edit_video"];
 
-export const CAPABILITIES = ["contextWindow", "tools", "vision", "embedding", "image", "edit", "upscale", "video", "animate", "motion", "videoEdit", "reasoning", "transcribe", "speak", "useFor"] as const satisfies readonly (keyof Capabilities)[];
+export const CAPABILITIES = ["contextWindow", "tools", "vision", "embedding", "rerank", "image", "edit", "upscale", "video", "animate", "motion", "videoEdit", "reasoning", "transcribe", "speak", "useFor"] as const satisfies readonly (keyof Capabilities)[];
 
 /** One model on one endpoint, with a permanent ID. */
 export interface Offering extends Capabilities {
@@ -510,7 +514,7 @@ export function checkTask(task: string): Task {
 }
 
 /** What a task needs: text models, embeddings, images or speech. `same` stays within one. */
-const capability = (t: Task) => (t === "embedding" ? "embedding" : t === "vision" ? "vision" : t === "image.create" || t === "image.fast" ? "image" : t === "image.edit" ? "edit" : t === "image.upscale" ? "upscale"
+const capability = (t: Task) => (t === "embedding" ? "embedding" : t === "rerank" ? "rerank" : t === "vision" ? "vision" : t === "image.create" || t === "image.fast" ? "image" : t === "image.edit" ? "edit" : t === "image.upscale" ? "upscale"
   : t === "video" ? "video" : t === "speech.transcribe" ? "transcribe" : t === "speech.speak" ? "speak" : "text");
 /** The list a create of a tier goes down: Fast images, or Quality images when quality is asked for. */
 export const createTask = (tier: "fast" | "quality" | undefined): Task => (tier === "quality" ? "image.create" : "image.fast");
@@ -519,7 +523,7 @@ export const imageTask = (action: "create" | "edit" | "upscale", tier?: "fast" |
 /** Whether a task makes new images: either create list. */
 const creates = (t: Task) => t === "image.create" || t === "image.fast";
 /** Tasks with no list of their own follow chat, except these. */
-const OWN_LIST_ONLY: readonly Task[] = ["embedding", "vision", "image.fast", "image.create", "image.edit", "image.upscale", "video", "speech.transcribe", "speech.speak"];
+const OWN_LIST_ONLY: readonly Task[] = ["embedding", "rerank", "vision", "image.fast", "image.create", "image.edit", "image.upscale", "video", "speech.transcribe", "speech.speak"];
 /** A new preset starts with these following other tasks. */
 const NEW_PRESET: Partial<Record<Task, { same: Task }>> = {
   code: { same: "subagent.strong" },
@@ -1532,7 +1536,7 @@ export class Models {
     return this.allowed(ctx)
       .filter(({ endpoint }) => endpoint.api === "host" && (!endpoint.shared || admin))
       .flatMap(({ endpoint, offerings }) => offerings
-        .filter((o) => o.status === "listed" && !o.recipe && !o.embedding && !o.transcribe && !o.speak && !o.image)
+        .filter((o) => o.status === "listed" && !o.recipe && !o.embedding && !o.rerank && !o.transcribe && !o.speak && !o.image)
         .map((o) => ({ offering: o.id, name: o.identity?.basename ?? o.modelId.split("/").pop()!.replace(/\.gguf$/, ""), host: endpoint.name })));
   }
 
@@ -1559,7 +1563,7 @@ export class Models {
     return this.allowed(ctx)
       .filter(({ endpoint }) => endpoint.kind === "local" && endpoint.api !== "host" && !isPlan(endpoint.api) && (!endpoint.shared || admin))
       .flatMap(({ endpoint, offerings }) => offerings
-        .filter((o) => o.status === "listed" && o.lmStudio && !o.embedding && !o.transcribe && !o.speak && !o.image)
+        .filter((o) => o.status === "listed" && o.lmStudio && !o.embedding && !o.rerank && !o.transcribe && !o.speak && !o.image)
         .map((o) => ({ offering: o.id, name: o.modelId, host: endpoint.name })));
   }
 
@@ -2037,6 +2041,7 @@ export class Models {
         ...(m.capabilities?.tools !== undefined ? { tools: !!m.capabilities.tools } : {}),
         ...(m.capabilities?.vision !== undefined ? { vision: !!m.capabilities.vision } : {}),
         ...(m.capabilities?.embedding || m.kind === "embedding" ? { embedding: true } : {}),
+        ...(m.kind === "rerank" ? { rerank: true } : {}),
         ...(m.capabilities?.transcribe || m.kind === "transcribe" ? { transcribe: true } : {}),
         ...(m.capabilities?.speak ? { speak: { voices: hostVoices(m.capabilities.speak.voices), ...(m.capabilities.speak.instruct === true ? { instruct: true as const } : {}) } } : {}),
         ...(levels.length ? { reasoning: reasoning.length ? reasoning : ["medium"] as "medium"[] } : {}),
@@ -3349,11 +3354,33 @@ export class Models {
     });
   }
 
+  /**
+   * Scores each text for whether it is about the query, 0 to 1 in order, with the context's Reranking model,
+   * falling back like `embed`. Throws NoModel when the list is empty: reranking is optional, and the caller goes
+   * on without it. Like an embedding, it is bookkeeping: the caller records nothing.
+   */
+  async rerank(ctx: CallContext, query: string, texts: string[], opts: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<{ model: string; scores: number[] }> {
+    return this.callWithFallback("rerank", ctx, {}, async (r) => {
+      const scores = await rerankAt(this.speechTarget(r), query, texts, { ...(opts.signal ? { signal: opts.signal } : {}), ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}) });
+      return { model: r.offering.modelId, scores };
+    });
+  }
+
   /** The model the context's Embeddings list resolves to now, without calling it (its model ID and whether its endpoint is local), or undefined when it has none usable. */
   embeddingModel(ctx: CallContext): { model: string; local: boolean } | undefined {
     try {
       const r = this.resolve("embedding", ctx);
       return { model: r.offering.modelId, local: r.endpoint.kind === "local" };
+    } catch (err) {
+      if (err instanceof NoModel || err instanceof CloudModelForbidden) return undefined;
+      throw err;
+    }
+  }
+
+  /** The model the context's Reranking list resolves to now, without calling it, or undefined when it has none usable. */
+  rerankModel(ctx: CallContext): string | undefined {
+    try {
+      return this.resolve("rerank", ctx).offering.modelId;
     } catch (err) {
       if (err instanceof NoModel || err instanceof CloudModelForbidden) return undefined;
       throw err;
@@ -3616,7 +3643,7 @@ export class Models {
    */
   textModels(ctx: CallContext): (Named & { local: boolean; vision: boolean; paid: boolean })[] {
     return this.allowed(ctx).flatMap(({ endpoint, offerings }) => offerings
-      .filter((o) => o.status === "listed" && o.tools !== false && !o.embedding && !o.image && !o.transcribe && !o.speak && !o.recipe)
+      .filter((o) => o.status === "listed" && o.tools !== false && !o.embedding && !o.rerank && !o.image && !o.transcribe && !o.speak && !o.recipe)
       .map((o) => ({ id: o.id, label: labelOf(endpoint, o), local: endpoint.kind === "local", vision: !!o.vision, paid: !!o.price && !o.price.free })));
   }
 
@@ -3723,6 +3750,7 @@ export class Models {
       return o.references ? `it takes at most ${o.references} reference images` : "it doesn't take reference images";
     const lora = this.loraUnfit(o, need);
     if (lora) return lora;
+    if (task === "rerank" && !o.rerank) return "it isn't a reranker";
     if (task === "speech.transcribe" && !o.transcribe) return "it doesn't transcribe speech";
     if (task === "speech.speak" && !o.speak?.voices.length) return "it doesn't speak";
     if (need.tools && o.tools === false) return "it can't use tools";
@@ -3746,7 +3774,7 @@ export class Models {
   private checkList(userId: string, list: ModelRef[], opts: { kind?: "local"; task: Task }): ModelRef[] {
     const c = this.catalog(userId);
     const out: ModelRef[] = [];
-    const fits = (o: Offering) => (opts.task === "vision" ? !!o.vision : creates(opts.task) ? !!o.image : opts.task === "image.edit" ? !!o.edit : opts.task === "image.upscale" ? !!o.upscale
+    const fits = (o: Offering) => (opts.task === "vision" ? !!o.vision : opts.task === "rerank" ? !!o.rerank : creates(opts.task) ? !!o.image : opts.task === "image.edit" ? !!o.edit : opts.task === "image.upscale" ? !!o.upscale
       : opts.task === "video" ? !!(o.video || o.animate || o.motion || o.videoEdit) : opts.task === "speech.transcribe" ? !!o.transcribe : opts.task === "speech.speak" ? !!o.speak?.voices.length : true);
     for (const ref of list) {
       const id = ref && typeof ref === "object" ? refId(ref) : undefined;

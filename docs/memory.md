@@ -227,7 +227,9 @@ The cheapest mechanism comes first:
    which new entries were pinned, as a sign they matter.
 2. **Automatic recall on every user turn.** Search notes, pages and past
    threads in the pool using the user's message, by its words and, with an
-   Embeddings model set, by its meaning (below), and inject up to five hits as
+   Embeddings model set, by its meaning (below), and inject up to five hits
+   (with a Reranking model set, only those it says are about the message,
+   so fewer or none: "Reranking" below) as
    short snippets with their IDs and dates (at most 4,000 characters). A
    message hit says who said it (`entry by Ada` or `entry by you`) and a
    journal hit says `your journal` (in the `recall` tool, a tool result says `tool result`), so the model doesn't blend what the user
@@ -322,6 +324,28 @@ eight seconds at most); an embedding model that is away, slow or unset
 means keywords alone. lyricad's embedder fills the table in the background
 (docs/daemon.md, "The embedder"). The memory browser's search stays
 keyword-only, and sleep doesn't use vectors.
+
+**Reranking** ([briefs/recall-rerank.md](briefs/recall-rerank.md)). Words
+and vectors find what is near a message, not what is about it: on a real
+memory most of the five nearest hits were off the subject, and no cut-off
+on their scores told the two apart. So with a model in the **Reranking**
+task's list, automatic recall takes the ten best hits (`RERANK_FROM`)
+with their whole text (`search`'s `text` option; never stored or logged)
+and asks the model about each (`aboutMessage` in
+`extension/src/memory.ts`, through the thread's `rerank`: lyricad's
+`models.rerank(call, message, texts)`). The model is a Qwen3-Reranker,
+which answers one prompt with "yes" or "no"
+(`core/src/models/rerank.ts`: the model card's prompt with Lyrica's own
+instruction, the first 2,000 characters of the message and 1,500 of the
+memory, sent to `/v1/completions` for one token and its alternatives); the
+score is p(yes) / (p(yes) + p(no)). Hits scoring at least `RERANK_BAR`
+(0.98) are shown, the surest first, at most five; a message nothing is
+about brings up nothing. With no Reranking model, or one that is away or
+hasn't answered in five seconds, the first five hits are shown as found.
+A private or local-only thread uses the Private column's list, so its
+memory is judged by a local model or not at all. Like embedding, a rerank
+isn't recorded in Model calls. The `recall` tool and the memory browser
+don't rerank: there she or the user asked for those words.
 
 Core search accepts `only: { project: true, about: "working" }` to retain
 project items or notes tagged with the whole `working` word. It reuses

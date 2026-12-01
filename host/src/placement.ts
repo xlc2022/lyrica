@@ -160,6 +160,13 @@ export function contextOf(model: TextModel, s: ModelSettings): number {
   return Math.min(s.contextLength ?? defaultContext(model), maxContextOf(model, s) ?? Infinity);
 }
 
+/** A reranker reads a message and one memory at a time, so it is served with at most this much context whatever its file allows. */
+const RERANK_CONTEXT = 8192;
+/** The context a model's server is started with. */
+export function servedContext(model: TextModel, s: ModelSettings): number {
+  return model.kind === "rerank" ? Math.min(contextOf(model, s), RERANK_CONTEXT) : contextOf(model, s);
+}
+
 /**
  * Requests a chat model serves at once, sharing one cache of its context:
  * its setting (llama.cpp's parallel, vLLM's maxSeqs), else by its context:
@@ -179,7 +186,7 @@ export function sizes(model: TextModel, s: ModelSettings): { weights: number; kv
   if (model.kind === "image" || model.kind === "speak") return { weights: Math.round(model.size * 1.1 + (model.buffers ?? 0)), kv: 0 };
   // whisper.cpp: its file, and about half a gigabyte of buffers for the audio.
   if (model.server === "whispercpp") return { weights: Math.round(model.size * 1.1) + GIB / 2, kv: 0 };
-  const context = model.kind === "embedding" ? Math.min(contextOf(model, s), 8192) : contextOf(model, s);
+  const context = model.kind === "embedding" ? Math.min(contextOf(model, s), 8192) : servedContext(model, s);
   const bytes = KV_BYTES[s.kvCacheType ?? "f16"];
   const perToken = model.kvPerToken !== null ? model.kvPerToken * bytes : (2 * GIB) / DEFAULT_CONTEXT;
   const extras = (usesVision(model, s) ? model.mmprojSize ?? 0 : 0) + (usesMtp(model, s) ? model.mtpSize ?? 0 : 0);

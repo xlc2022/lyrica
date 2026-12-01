@@ -46,6 +46,10 @@ function modelsFolder(): string {
   );
   mkdirSync(join(dir, "shared"), { recursive: true });
   writeFileSync(join(dir, "shared/embed-Q8_0.gguf"), ggufBytes({ "general.architecture": "qwen3", "qwen3.pooling_type": 3, "tokenizer.ggml.model": "gpt2" }));
+  // A reranker by its rank pooling, and one converted as a plain language model, known only by its name.
+  mkdirSync(join(dir, "z"), { recursive: true });
+  writeFileSync(join(dir, "z/judge-Q8_0.gguf"), ggufBytes({ "general.architecture": "qwen3", "qwen3.pooling_type": 4, "tokenizer.ggml.model": "gpt2", "tokenizer.chat_template": "{% if tools %}{% endif %}" }));
+  writeFileSync(join(dir, "z/Qwen3-Reranker-4B.Q8_0.gguf"), ggufBytes({ "general.architecture": "qwen3", "general.name": "Models", "tokenizer.ggml.model": "gpt2", "tokenizer.chat_template": "{% if tools %}{% endif %}" }));
   // An image model's GGUF has no tokenizer: not a text model.
   writeFileSync(join(dir, "shared/flux-Q4.gguf"), ggufBytes({ "general.architecture": "flux" }));
   mkdirSync(join(dir, "vllm/Qwen3-32B"), { recursive: true });
@@ -99,6 +103,8 @@ describe("the models folder", () => {
       ["shared/glm-Q3_K_XL.gguf", "chat", "llamacpp"],
       ["vllm/Qwen3-32B", "chat", "vllm"],
       ["vllm/remote", "chat", "vllm"],
+      ["z/Qwen3-Reranker-4B.Q8_0.gguf", "rerank", "llamacpp"],
+      ["z/judge-Q8_0.gguf", "rerank", "llamacpp"],
     ]);
     const qwen = models[0]!;
     expect(qwen.identity).toEqual({ basename: "Qwen3", sizeLabel: "8B", finetune: null, baseModels: [{ name: "Qwen3 8B Base", organization: "Qwen", repoUrl: null }], sourceRepo: null });
@@ -255,6 +261,9 @@ describe("routing /v1 to the model servers", () => {
     expect((await call({ port: s.tls, path: "/host/v1/pause", identity: s.me, pinned, body: {} })).status).toBe(200);
     const reply = await call({ port: s.tls, path: "/v1/chat/completions", identity: s.me, pinned, body: { model: "shared/embed-Q8_0.gguf", input: "x" } });
     expect(reply.status).toBe(400); // the wrong endpoint for an embedding model is checked first
+    // A raw prompt is a reranker's alone.
+    expect((await call({ port: s.tls, path: "/v1/completions", identity: s.me, pinned, body: { model: "shared/embed-Q8_0.gguf", prompt: "x" } })).status).toBe(400);
+    expect((await call({ port: s.tls, path: "/v1/completions", identity: s.me, pinned, body: { model: "z/judge-Q8_0.gguf", prompt: "x" } })).status).toBe(503);
     const embed = await call({ port: s.tls, path: "/v1/embeddings", identity: s.me, pinned, body: { model: "shared/embed-Q8_0.gguf", input: "x" } });
     expect(embed.status).toBe(503);
     expect(embed.body.error).toEqual({ code: "paused", message: "The model host is paused." });

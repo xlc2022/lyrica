@@ -396,7 +396,7 @@ function editGpu(g) {
 
 // ---- Models ----
 
-const KINDS = { chat: "chat", embedding: "embedding", transcribe: "transcription", speak: "voice" };
+const KINDS = { chat: "chat", embedding: "embedding", rerank: "reranker", transcribe: "transcription", speak: "voice" };
 const SERVER_NAMES = { ...Object.fromEntries(SERVERS), whispercpp: "whisper.cpp" };
 /** A model's or starter's server, by name; GLM-SGLang for one SGLang serves in vLLM's place. */
 const serverName = (x) => (x.engine === "sglang" ? "GLM-SGLang" : SERVER_NAMES[x.server] ?? x.server);

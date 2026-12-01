@@ -440,10 +440,10 @@ const COMPANION_TIPS = { vision: "Lets the model see images", mtp: "Multi-token 
 
 /* ---- Starters: the host's text, embedding, voice and dictation starters (host/API.md "Text starters") ---- */
 
-const STARTER_GROUPS = [["chat", "Chat"], ["embedding", "Embedding"], ["voice", "Voice"]] as const;
+const STARTER_GROUPS = [["chat", "Chat"], ["memory", "Memory"], ["voice", "Voice"]] as const;
 type StarterGroup = (typeof STARTER_GROUPS)[number][0];
-const groupOf = (s: TextStarter): StarterGroup => (s.kind === "chat" || s.kind === "embedding" ? s.kind : "voice");
-const KIND_WORD: Record<TextStarter["kind"], string> = { chat: "chat", embedding: "embedding", speak: "voice", transcribe: "transcription" };
+const groupOf = (s: TextStarter): StarterGroup => (s.kind === "chat" ? "chat" : s.kind === "embedding" || s.kind === "rerank" ? "memory" : "voice");
+const KIND_WORD: Record<TextStarter["kind"], string> = { chat: "chat", embedding: "embedding", rerank: "reranker", speak: "voice", transcribe: "transcription" };
 const SERVER_WORD: Record<TextStarter["server"], string> = { llamacpp: "llama.cpp", vllm: "vLLM", speech: "Kokoro", whispercpp: "whisper.cpp" };
 /** Its server's name; GLM-SGLang for one SGLang serves in vLLM's place. */
 const serverWord = (s: TextStarter) => (s.engine === "sglang" ? "GLM-SGLang" : SERVER_WORD[s.server]);

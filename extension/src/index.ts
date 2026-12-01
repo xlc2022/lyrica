@@ -96,6 +96,8 @@ export interface LyricaOptions {
   name?: () => string;
   /** The message or a recall query as a vector from the Embeddings model, for recall by meaning; absent or failing means keywords alone. */
   embed?: MemoryContext["embed"];
+  /** How much each recall hit is about the message, from the Reranking model; absent or failing means recall shows its hits as found. */
+  rerank?: MemoryContext["rerank"];
   /**
    * Skills (docs/briefs/skills.md): the index for this turn, a library skill's body for read_memory s:<name>, and,
    * where she may save one, save_skill.
@@ -134,7 +136,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
       const persona = code ? { core: fullPersona.core.filter(f => /(^|\/)SOUL\.md$/.test(f.path)), topics: [] } : fullPersona;
       const topics = code ? [] : router.route([...persona.topics, SELF_PRIMER], startText(event));
       setToolsOff(pi, ctx, "code", code ? CODE_TOOLS_OFF : []);
-      const memory = await memorySections(view, startText(event), { ...who(), folders: opts.folders?.() ?? [], projectThreads: opts.projectThreads, name: opts.name?.(), embed: opts.embed });
+      const memory = await memorySections(view, startText(event), { ...who(), folders: opts.folders?.() ?? [], projectThreads: opts.projectThreads, name: opts.name?.(), embed: opts.embed, rerank: opts.rerank });
       // An unlogged thread isn't offered remember at all.
       if (opts.memoryTools !== "read") setToolsOff(pi, ctx, "unlogged", memory.notice ? ["remember", ...(saving ? ["save_skill"] : [])] : []);
       const { customPrompt, sections, topics: topicTexts, turn, report } = assemble(

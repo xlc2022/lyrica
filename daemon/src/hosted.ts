@@ -81,6 +81,8 @@ const EPOCH = randomBytes(4).toString("hex");
 const WRITING = new Set<ThreadEvent["type"]>(["tool_call", "tool_start", "tool_end", "recall", "remember"]);
 /** How often a call's arguments are sent while she writes them. */
 const DRAFT_MS = 250;
+/** How long a turn waits for the reranker before recall goes on without it. */
+const RERANK_WAIT_MS = 5_000;
 /** How often a running command's new output goes to the open views. */
 const OUTPUT_MS = 200;
 /** The most of a command's output one batch carries, its latest characters: a flood (`yes`) costs the views no more. */
@@ -1437,6 +1439,19 @@ export class HostedThread {
             embed: async (text) => {
               const { model, vectors } = await models.embed(call, [text], { query: true, timeoutMs: 8_000 });
               return vectors[0] ? { model, values: vectors[0] } : undefined;
+            },
+            // Recall's last step: the thread's Reranking list says which hits are about the message. With no reranker
+            // set, or none answering within a few seconds, recall shows its hits as found. Giving up is this call's own
+            // abort, not a timeout, so a reranker still loading doesn't mark its host as away.
+            rerank: async (message, texts) => {
+              const limit = new AbortController(), timer = setTimeout(() => limit.abort(), RERANK_WAIT_MS);
+              try {
+                return (await models.rerank(call, message, texts, { signal: limit.signal })).scores;
+              } catch {
+                return undefined;
+              } finally {
+                clearTimeout(timer);
+              }
             },
             codeRepositories: () => codeRepositories(tools.target(), workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId }), this.o.codePulls?.(this.userId, this.pool, this.threadId)),
             repoRules: () => repoRules(tools.target(), checkoutsOf(tools.settings(), workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId }))),

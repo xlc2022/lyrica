@@ -9,14 +9,14 @@ export type Column = "private" | "general";
 
 export const TASKS = [
   "chat", "code", "subagent.cheap", "subagent.strong", "compaction",
-  "title", "watching", "embedding", "sleep.consolidate", "sleep.dream", "sleep.wake",
+  "title", "watching", "embedding", "rerank", "sleep.consolidate", "sleep.dream", "sleep.wake",
   "vision", "image.fast", "image.create", "image.edit", "image.upscale", "video", "speech.transcribe", "speech.speak",
 ] as const;
 export type Task = (typeof TASKS)[number];
 /** Each task as people read it, as the Models page names it: for messages that reach the interface. */
 export const TASK_NAMES: Record<Task, string> = {
   chat: "Main conversation", code: "Coding", "subagent.cheap": "Cheap subagents", "subagent.strong": "Strong subagents", compaction: "Compaction",
-  title: "Titles", watching: "Watching threads", embedding: "Embeddings", "sleep.consolidate": "Sleep: consolidate", "sleep.dream": "Sleep: dream", "sleep.wake": "Sleep: wake",
+  title: "Titles", watching: "Watching threads", embedding: "Embeddings", rerank: "Reranking", "sleep.consolidate": "Sleep: consolidate", "sleep.dream": "Sleep: dream", "sleep.wake": "Sleep: wake",
   vision: "Look at images", "image.fast": "Fast images", "image.create": "Quality images", "image.edit": "Image edits", "image.upscale": "Image upscaling", video: "Videos", "speech.transcribe": "Dictation", "speech.speak": "Read aloud",
 };
 

@@ -35,6 +35,11 @@ export interface MemoryContext {
   name?: string;
   /** The user's message or a recall query as a vector, for hits by meaning; undefined (or a throw) means keywords alone. */
   embed?: (text: string) => Promise<{ model: string; values: Float32Array } | undefined>;
+  /**
+   * For automatic recall: how much each text is about the message, 0 to 1 in order, from the Reranking model. Absent,
+   * undefined or a throw means no reranker now, and recall shows its hits as found.
+   */
+  rerank?: (message: string, texts: string[]) => Promise<number[] | undefined>;
   /** Count the notes and pages she reaches, for Status's Memory use card. Off for sleep's threads. */
   countRecalls?: boolean;
 }
@@ -69,6 +74,32 @@ export const UNLOGGED_NOTICE =
   "You can still read what you already remember. Don't promise to remember anything from it.";
 
 const RECALL_HITS = 5;
+/** With a reranker, the hits it reads to choose those from. */
+const RERANK_FROM = 10;
+/**
+ * A hit the reranker scores below this isn't about the message and isn't shown. Measured on a real memory of 1,937
+ * items against a larger model's verdicts (docs/briefs/recall-rerank.md): Qwen3-Reranker scores nearly every memory
+ * that is about the message above it, so a lower bar only lets more of the others in.
+ */
+const RERANK_BAR = 0.98;
+
+/**
+ * Automatic recall's last step: of the hits found, those the reranker says are about the message, the surest first,
+ * so fewer than five come up, or none. Without a reranker, or when it is away or slow, the first five as found.
+ */
+export async function aboutMessage(ctx: Pick<MemoryContext, "rerank">, message: string, found: Hit[]): Promise<Hit[]> {
+  const plain = (hits: Hit[]) => hits.slice(0, RECALL_HITS).map(({ text: _text, ...h }) => h);
+  if (!ctx.rerank || !found.length) return plain(found);
+  let scores: number[] | undefined;
+  try {
+    scores = await ctx.rerank(message, found.map((h) => h.text ?? h.snippet));
+  } catch {
+    return plain(found);
+  }
+  if (scores?.length !== found.length) return plain(found);
+  const sure = scores;
+  return plain(found.map((h, i) => ({ h, score: sure[i]! })).filter((x) => x.score >= RERANK_BAR).sort((a, b) => b.score - a.score).map((x) => x.h));
+}
 /** In a message of three words or more, an automatic recall hit holds two of them, and words common in her memory don't count, so filler doesn't bring up an unrelated conversation. */
 const RECALL_WORDS = 2;
 
@@ -99,7 +130,8 @@ export async function memorySections(view: PoolView, prompt: string, ctx: Memory
   const stores = [{ prefix: "", store: own }, ...view.reads.map((store) => ({ prefix: `${store.pool}/`, store }))];
   const folderPages = stores.flatMap(({ prefix, store }) => store.forFolders(ctx.folders).map((p) => ({ ...p, id: prefix + p.id })));
   const vector = await queryVector(ctx, prompt);
-  const hits = prompt.trim() ? search(view, prompt, { current: true, said: true, limit: RECALL_HITS, minWords: RECALL_WORDS, skip: ctx.name ? [ctx.name] : undefined, excludeThread: ctx.threadId, fromThread: ctx.code ? codeMemoryThread(view, ctx.threadId) : ctx.threadId, ...(ctx.code ? { only: { project: true, about: "working" } } : {}), ...(vector ? { vector } : {}) }, ctx.hide) : [];
+  const found = prompt.trim() ? search(view, prompt, { current: true, said: true, limit: ctx.rerank ? RERANK_FROM : RECALL_HITS, text: !!ctx.rerank, minWords: RECALL_WORDS, skip: ctx.name ? [ctx.name] : undefined, excludeThread: ctx.threadId, fromThread: ctx.code ? codeMemoryThread(view, ctx.threadId) : ctx.threadId, ...(ctx.code ? { only: { project: true, about: "working" } } : {}), ...(vector ? { vector } : {}) }, ctx.hide) : [];
+  const hits = await aboutMessage(ctx, prompt, found);
   countRecalls(view, hits.map((h) => h.id), "recalled", ctx);
   const item = own.itemForThread(ctx.threadId);
   return {

@@ -68,13 +68,17 @@ A client that disconnects cancels its request, queued or running; an answer
 the model server cuts short is cut short too.
 
 - `GET /v1/models`: every model in the models folder (chat, embedding,
-  dictation and voice), loaded or not, as `{ "object": "list", "data":
+  reranker, dictation and voice), loaded or not, as `{ "object": "list", "data":
   [{ "id", "object": "model", "created", "owned_by": "lyrica-host" }] }`.
 - `POST /v1/chat/completions`: passed to the model's server as sent, except
   that a `reasoning_effort` (`low`, `medium`, `high`) for a model with
   `efforts` becomes `chat_template_kwargs.reasoning_effort`, in the
   template's own word for that level.
 - `POST /v1/embeddings`
+- `POST /v1/completions`: a raw prompt, for a `rerank` model only (a chat
+  model is refused with 400: it is only ever sent messages). Passed to
+  llama.cpp as sent; Lyrica asks for one token with its alternatives and
+  reads a yes or no (docs/memory.md, "Reranking").
 - `POST /v1/audio/transcriptions`: dictation, on a `transcribe` model
   (Whisper or Voxtral, on vLLM; or a whisper.cpp model on whisper.cpp's
   `whisper-server`, which takes WAV only, on a host with a CMP 100-210).
@@ -185,7 +189,7 @@ seconds of audio.
   bytes it always keeps free, and whether it is left out entirely (see
   GPUs below).
 - A GPU lists every model on it, including one split over several GPUs
-  (`gpus` names them all). A model's `kind` is `chat`, `embedding`,
+  (`gpus` names them all). A model's `kind` is `chat`, `embedding`, `rerank`,
   `image`, `transcribe` or `speak`; an `image` model's `id` is `recipe:<recipe id>`
   (`@gpu<n>` follows on a host with several image GPUs) and its `name` is the recipe's
   current name; `state` is `loading` or `loaded`; while a llama.cpp model is
@@ -248,8 +252,13 @@ seconds of audio.
     `config.json`) or `speech` (a voice model: see below). `engine`:
     `sglang` on a `vllm` model SGLang serves instead (ModelOpt's mixed
     format; listed only where SGLang runs), absent otherwise. `kind` is
-    `chat`, `embedding`, `transcribe` (Whisper or Voxtral, on vLLM) or
-    `speak`.
+    `chat`, `embedding`, `rerank`, `transcribe` (Whisper or Voxtral, on vLLM) or
+    `speak`. A GGUF is a `rerank` model (a Qwen3-Reranker) by its rank
+    pooling (`pooling_type` 4) or, when it carries no pooling at all, by
+    "rerank" in its name or file name: a conversion that kept it a plain
+    language model has no other mark. It is served plain, never with
+    llama.cpp's own rerank endpoint, and with at most 8,192 tokens of
+    context, since it reads one message and one memory at a time.
   - `identity` comes from GGUF metadata (`general.basename`,
     `general.size_label`, `general.finetune`, `general.base_model.*`); any
     of it may be `null`. `card` is from the model card's `base_model` and
@@ -285,8 +294,8 @@ seconds of audio.
     listed.
   - `contextLength` is the context it is served with: its setting, else,
     for a chat model, the largest that fits its GPUs once the host's other
-    unpinned models are unloaded, loaded embedding models staying (Lyrica
-    embeds on every turn, so a chat model filling the GPUs would swap with
+    unpinned models are unloaded, loaded embedding models and rerankers staying (Lyrica
+    embeds and reranks on every turn, so a chat model filling the GPUs would swap with
     it on each call; in steps of 1024, from 4096), never more than the
     trained length times the stretch; 32768 when nothing fits or the
     trained length is unknown. It counts system RAM only for a llama.cpp
@@ -800,7 +809,7 @@ A **download**:
 
 ### Text starters
 
-The chat, embedding, voice and dictation models worth starting with, each
+The chat, embedding, reranker, voice and dictation models worth starting with, each
 pinned to a revision (`host/src/text-starters.ts`; image starters are
 recipes, below). The dashboard's and Lyrica's Download text model pages
 read the same list.

@@ -185,4 +185,4 @@ export const plainModels = (p?: ModelsPage) => (p?.endpoints ?? []).filter((ep) 
 
 /** Models on keyed endpoints with an image provider that don't make or edit images yet, and aren't switched off: what Generate and Edit can switch on. */
 export const moreCloud = (p?: ModelsPage) => (p?.endpoints ?? []).filter((ep) => ep.kind === "cloud" && ep.api === "openai-compatible" && ep.hasApiKey)
-  .flatMap((ep) => ep.models.filter((m) => m.status !== "gone" && !m.disabled && !m.image && !m.edit && !m.upscale && !m.embedding && !m.transcribe && !m.speak).map((m) => ({ ep, m })));
+  .flatMap((ep) => ep.models.filter((m) => m.status !== "gone" && !m.disabled && !m.image && !m.edit && !m.upscale && !m.embedding && !m.rerank && !m.transcribe && !m.speak).map((m) => ({ ep, m })));

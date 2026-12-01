@@ -620,7 +620,7 @@ Lyrica runs on a mix of models: DeepSeek 4.1 Flash, GLM 5.3 Flash, Qwen 3.8
       with tools, vision, embeddings, images), or groups only;
     - **starred** models, which pickers show first;
     - each picker offers only models suited to its task, so the embeddings
-      task lists only embedding models;
+      task lists only embedding models and the reranking task only rerankers;
     - **Download model**, in each library's header: ask a paired host to
       download one, from Hugging Face, ModelScope, Civitai (image models) or a link (see Downloads
       under the model host);
@@ -2049,6 +2049,15 @@ Details in [docs/memory.md](docs/memory.md).
 
 - **Layers:** threads → notes (small facts she saves whenever she likes) →
   pages (her understanding of one subject) → WAKE (her orientation) → journal.
+- **Reranking** (the owner, 2026-12-01;
+  [briefs/recall-rerank.md](docs/briefs/recall-rerank.md)): measured on a
+  real memory, most of what automatic recall brought up for a new thread's
+  first message was off its subject, and no score cut-off fixed that. With
+  a model in the optional Reranking task's list (a Qwen3-Reranker on a
+  model host), recall asks it which of its ten best hits are about the
+  message and shows only those, at most five, or none. Without one, recall
+  works as before. Private and local-only threads use a local reranker
+  only.
 - **Recall by meaning** (the owner, 2026-11-01;
   [briefs/recall-meaning.md](docs/briefs/recall-meaning.md)): automatic
   recall and `recall` search by words (FTS5) and by meaning (vectors from
