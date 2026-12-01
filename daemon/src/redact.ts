@@ -1,8 +1,10 @@
-// A URL as the API shows it: query values whose names look like a
-// credential are hidden, so an MCP server or endpoint saved with a key in
-// its address doesn't show the key back (to its owner, or to other users of
-// a shared endpoint). What is stored is left as it is, and the rest of the
-// URL is shown exactly as stored.
+// A URL as the API shows it: a user name and password before the host, and
+// query values whose names look like a credential, are hidden, so an MCP
+// server or endpoint saved with a key in its address doesn't show the key
+// back. What is stored is left as it is, and the rest of the URL is shown
+// exactly as stored. Someone who can't edit the thing the URL belongs to
+// (another user of a shared endpoint) sees only its origin (originOnly),
+// since a path can carry a key too.
 
 const SECRET_PARAM = /key|token|secret|sig|auth|pass|credential/i;
 export const HIDDEN = "•••";
@@ -32,20 +34,44 @@ function splice(raw: string, swaps: { start: number; end: number; value: string 
   return swaps.sort((a, b) => b.start - a.start).reduce((s, w) => s.slice(0, w.start) + w.value + s.slice(w.end), raw);
 }
 
+/** Where the user name and password sit, between "://" and the last "@" before the path, if there are any. */
+function userinfo(raw: string): { start: number; end: number } | undefined {
+  const scheme = raw.indexOf("://");
+  if (scheme < 0) return undefined;
+  const start = scheme + 3;
+  let end = raw.length;
+  for (const c of "/?#") { const at = raw.indexOf(c, start); if (at >= 0 && at < end) end = at; }
+  const atSign = raw.lastIndexOf("@", end - 1);
+  return atSign >= start ? { start, end: atSign } : undefined;
+}
+
 export function redactUrl(raw: string): string {
-  return splice(raw, params(raw).filter((p) => SECRET_PARAM.test(p.name) && p.value).map((p) => ({ ...p, value: HIDDEN })));
+  const who = userinfo(raw);
+  return splice(raw, [
+    ...params(raw).filter((p) => SECRET_PARAM.test(p.name) && p.value).map((p) => ({ ...p, value: HIDDEN })),
+    ...(who ? [{ ...who, value: HIDDEN }] : []),
+  ]);
+}
+
+/** Only the scheme, host and port: what another user of a shared endpoint sees. Nothing for a URL that doesn't parse. */
+export function originOnly(raw: string): string {
+  try { const o = new URL(raw).origin; return o === "null" ? "" : o; } catch { return ""; }
 }
 
 const origin = (u: string): string | undefined => { try { return new URL(u).origin; } catch { return undefined; } };
 const hidden = (v: string) => v === HIDDEN || v === encodeURIComponent(HIDDEN);
 
 /**
- * A URL sent back from the interface: each hidden value is the stored URL's,
- * so an edit to another part keeps the key. Only on the same origin: a key
+ * A URL sent back from the interface: each hidden value (and a hidden user
+ * name and password) is the stored URL's, so an edit to another part keeps the key. Only on the same origin: a key
  * never follows a URL to another host.
  */
 export function unredactUrl(next: string, stored: string): string {
   if (!origin(next) || origin(next) !== origin(stored)) return next;
   const kept = new Map(params(stored).map((p) => [p.name, p.value]));
-  return splice(next, params(next).filter((p) => hidden(p.value) && kept.has(p.name)).map((p) => ({ ...p, value: kept.get(p.name)! })));
+  const who = userinfo(next), was = userinfo(stored);
+  return splice(next, [
+    ...params(next).filter((p) => hidden(p.value) && kept.has(p.name)).map((p) => ({ ...p, value: kept.get(p.name)! })),
+    ...(who && was && hidden(next.slice(who.start, who.end)) ? [{ ...who, value: stored.slice(was.start, was.end) }] : []),
+  ]);
 }

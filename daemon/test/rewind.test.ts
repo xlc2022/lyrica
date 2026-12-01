@@ -75,6 +75,13 @@ describe("rewinding a thread", () => {
     expect(JSON.stringify(refused.body)).toMatch(/cloud model/);
     expect(await said()).toEqual(["user: count", "assistant: One."]);
 
+    // The preview checks the model and changes nothing: cancelling it leaves the thread's model as it was.
+    const before = (await ada.get<ThreadSettings>(`${path}/settings`)).body.models.chat.model;
+    expect((await ada.post(`${path}/messages/${reply.n}/rewind`, { action: "regenerate", model: offering(cloud, "qwen3.8-27b"), preview: true })).status).toBe(400);
+    expect((await ada.post(`${path}/messages/${reply.n}/rewind`, { action: "regenerate", model: offering(gpu, "other"), preview: true })).status).toBe(200);
+    expect((await ada.get<ThreadSettings>(`${path}/settings`)).body.models.chat.model).toEqual(before);
+    expect(before).not.toEqual(offering(gpu, "other"));
+
     model.reply({ text: "Two." });
     const from = stream.events.length;
     expect((await ada.post(`${path}/messages/${reply.n}/rewind`, { action: "regenerate", model: offering(gpu, "other") })).status).toBe(200);
