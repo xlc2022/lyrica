@@ -466,7 +466,9 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   fallback" (its description, not its name);
   a task's problem shows in red under its select only for the thread's own
   model, a choice made in the thread, or a refusal, never for an optional
-  task nobody set), local-only, the internet, Uploads (disabled
+  task nobody set), local-only (disabled in a private thread, and in a child
+  thread or a project's thread, which follows the thread that started it),
+  the internet, Uploads (disabled
   while Internet is off), Mullvad (disabled while Internet is off, or while
   no administrator has set Mullvad up and it is off: `Me.mullvad`), Page
   reader and Local services (localhost) switches (each
@@ -959,7 +961,9 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   explain what leaves the server), Unlock and lock (saved credentials, stay
   unlocked after logout, and `lyricad`'s warning when the two contradict),
   Password, Your personas (linking a separate persona needs both passwords),
-  Persona suggestions (edit, send on to the administrators, or drop)
+  Persona suggestions (edit, send on to the administrators, or drop; one
+  from Private reads "· Private" after its date and shows only where the
+  display shows Private)
   (model presets moved to Models → Tasks and endpoints to Hosts and
   endpoints, so `…/settings/profiles` and `…/settings/endpoints` go there; each
   pool's sleep schedule and fallback are on the Sleep page's cards, so

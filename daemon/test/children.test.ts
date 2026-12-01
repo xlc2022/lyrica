@@ -285,6 +285,12 @@ describe("child threads", () => {
     expect(settings).toMatchObject({ localOnly: true, unlogged: true, internet: false });
     expect((await ada.patch(`${childPath(id)}/settings`, { localOnly: false })).status).toBe(400);
     expect((await ada.patch(`${childPath(id)}/settings`, { unlogged: false })).status).toBe(400);
+    // Its local-only switch follows its parent's, both ways, since they message each other.
+    expect((await ada.patch(`${path}/settings`, { localOnly: false })).status).toBe(200);
+    expect((await ada.get<ThreadSettings>(`${childPath(id)}/settings`)).body.localOnly).toBe(false);
+    expect((await ada.patch(`${childPath(id)}/settings`, { localOnly: true })).status).toBe(400);
+    expect((await ada.patch(`${path}/settings`, { localOnly: true })).status).toBe(200);
+    expect((await ada.get<ThreadSettings>(`${childPath(id)}/settings`)).body.localOnly).toBe(true);
     // Its own attempt to start a child thread is refused: its threads tool has no start.
     const msgs = await until(() => messages(childPath(id)), (m) => m.some((x) => x.parts.some((p) => p.type === "tool" && p.result !== undefined)));
     expect(msgs.flatMap((m) => m.parts).find((p) => p.type === "tool")).toMatchObject({ name: "threads", isError: true, result: expect.stringMatching(/action: expected one of/) });

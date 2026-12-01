@@ -195,7 +195,7 @@ export async function forgetFiles(home: string, changes: FileChanges, pool: Pool
 /**
  * After a memory wipe, everything her threads left in a mounted home: every
  * thread folder (run worktrees forgotten by git first, branches kept), every
- * Claude Code folder and every snapshot. Returns false while the home isn't
+ * Claude Code folder, browser profile and snapshot. Returns false while the home isn't
  * mounted, so the wipe finishes at the next unlock.
  */
 export function wipeHome(s: Services, userId: string): boolean {
@@ -207,13 +207,14 @@ export function wipeHome(s: Services, userId: string): boolean {
 
 /**
  * Empties a home workspace's thread folders, Claude Code folders, lasting
- * /tmp folders, snapshots and pools' Nix stores (docs/workspace.md, "Nix"):
- * a flake's build copies its source into the store, so the store goes too.
+ * /tmp folders, browser profiles (cookies, logins, downloads), snapshots and
+ * pools' Nix stores (docs/workspace.md, "Nix"): a flake's build copies its
+ * source into the store, so the store goes too.
  */
 export function emptyHome(home: string, allowed: string[]): void {
   const threads = join(home, "threads");
   if (existsSync(threads)) for (const name of readdirSync(threads)) removeThreadFolder(join(threads, name), allowed);
-  for (const dir of ["claude", "tmp", "snapshots", "nix"]) {
+  for (const dir of ["claude", "tmp", "browser", "snapshots", "nix"]) {
     const d = join(home, dir);
     if (!existsSync(d)) continue;
     // Nix makes its store paths read-only; their folders need write permission back before they can be emptied.

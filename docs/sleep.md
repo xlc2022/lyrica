@@ -105,7 +105,9 @@ kept apart from its entry (docs/memory.md, Storage), never reach a memory.
    archived, stay. A private page citing a removed general note is
    rewritten like one citing a deleted note. Only
    contradictions with no plain later word become questions for the user.
-   This step also rewrites pages flagged by a deletion or a supersede. Notes and pages a user edited or added since the last sleep are
+   This step also rewrites pages flagged by a deletion or a supersede; a
+   rewrite of one resting on deleted memory also removes the version before
+   it, and undoing the night leaves it ([memory.md](memory.md#deletion)). Notes and pages a user edited or added since the last sleep are
    authoritative: she builds on them, and asks rather than overwriting them.
    She never edits or deletes a memory a user wrote (step 0's respelling of
    a renamed file's path is plain code, not hers).
@@ -311,7 +313,10 @@ sleeps then (`Sleep.catchUp`). A pool that has never slept isn't caught up.
   holds a private handle. It covers entries written after the watermark and
   before it started, in logged threads other than sleep's own, plus user
   edits and flagged pages (and, in private, pages citing deleted general
-  memory, and the general `p:about-user` if it changed since). It probes
+  memory, and the general `p:about-user` if it changed since). General sleep
+  leaves out the user's local-only threads and the notes citing them, and its
+  tools hide them, whatever its models ([memory.md](memory.md), "Local-only
+  threads"); `foldCopies` never folds into one. It probes
   each phase's endpoint first. Each phase's model is
   `sleep.<phase>` through the router with the pool's context, set as that
   session's chat and compaction model, so private sleep is local-only.
@@ -345,7 +350,9 @@ sleeps then (`Sleep.catchUp`). A pool that has never slept isn't caught up.
     instruction carries the person's line for tonight, if any, which clears
     once the dream finishes),
     `propose_persona` (through `PersonaProposals.propose`, so a normal user's
-    proposal is a draft in their `user.db`), `raise` (a thought);
+    proposal, and anyone's from private sleep, is a draft in their `user.db`;
+    a private one is marked so and stays there until they send it on),
+    `raise` (a thought);
   - wake: `recall` and `read_memory` with the journal and sleep's threads
     hidden, `write_wake`, `raise`.
 - **Watermark.** A run records `until` (its start). The watermark is the

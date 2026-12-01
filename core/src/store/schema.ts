@@ -47,7 +47,9 @@ CREATE TABLE IF NOT EXISTS notes (
   updated_at    TEXT NOT NULL
 );
 -- Her understanding of one subject. folders: JSON list of paths it describes;
--- flagged: something it cited was deleted, so the next sleep rewrites it.
+-- flagged: something it cited was replaced (1) or deleted (2), so the next sleep
+-- rewrites it; at 2 its older revisions are gone, and the next write drops the one
+-- current when it was flagged.
 CREATE TABLE IF NOT EXISTS pages (
   slug       TEXT PRIMARY KEY,
   title      TEXT NOT NULL,

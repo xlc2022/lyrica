@@ -590,13 +590,8 @@ describe("projects", () => {
     expect(back!.parts).toEqual([{ type: "text", text: `In [t:${dns}]: the person wrote there.\n\nTold no thread.` }]);
     expect(JSON.stringify(await messages(threadPath(dns!)))).not.toContain("back to you, DNS");
 
-    // A local-only thread's words never reach a project chat that may use a cloud model.
-    expect((await ada.patch(`${threadPath(dns!)}/settings`, { localOnly: true })).status).toBe(200);
-    script("dns").push({ text: "Kept local." });
-    await ada.post(`${threadPath(dns!)}/messages`, { text: "the router password is in the safe" });
-    await new Promise((r) => setTimeout(r, 600));
-    expect(asked()).toHaveLength(3);
-    expect((await ada.patch(`${threadPath(dns!)}/settings`, { localOnly: false })).status).toBe(200);
+    // A local-only thread's words never reach a project chat that may use a cloud model: a project's thread follows its chat's switch.
+    expect((await ada.patch(`${threadPath(dns!)}/settings`, { localOnly: true })).status).toBe(400);
     // Check on threads off: no look, though watchThreads is still on.
     expect((await ada.patch(path, { checkInOnThreads: false })).body).toMatchObject({ projectSettings: { watchThreads: true, checkInOnThreads: false } });
     script("dns").push({ text: "Noted." });

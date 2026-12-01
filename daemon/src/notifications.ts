@@ -158,11 +158,12 @@ function collect(d: Lyricad, user: User, show: Api.Display): Api.Notification[] 
         });
       }
     }
-    // Her suggested persona changes, for the user to send on.
+    // Her suggested persona changes, for the user to send on; one from Private only where the display shows Private.
     for (const dr of s.proposals.drafts(user.id)) {
+      if (dr.private && !pools.includes("private")) continue;
       out.push({
         id: `suggestion:${dr.id}`, type: "suggestion", title: `A suggested change to ${dr.path}`, detail: dr.reason.slice(0, DETAIL),
-        scope: "general", decision: true, section: "settings/suggestions", at: dr.createdAt,
+        scope: dr.private ? "private" : "general", decision: true, section: "settings/suggestions", at: dr.createdAt,
         actions: [{ label: "Drop", method: "DELETE", path: `${u}/proposals/${dr.id}`, danger: true }],
       });
     }

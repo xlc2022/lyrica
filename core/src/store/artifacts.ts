@@ -215,6 +215,19 @@ export class ArtifactLibrary {
     })();
   }
 
+  /**
+   * A rewind's: the versions of the thread's artifacts made at or after `at` (the first removed message's time) go,
+   * as the turns that published them do; an artifact left with none goes too.
+   */
+  forgetSince(thread: string, at: string): void {
+    this.db.transaction(() => {
+      this.db.prepare("DELETE FROM artifact_versions WHERE created_at >= ? AND artifact IN (SELECT id FROM artifacts WHERE thread = ?)").run(at, thread);
+      this.db.prepare("DELETE FROM artifacts WHERE thread = ? AND NOT EXISTS (SELECT 1 FROM artifact_versions WHERE artifact = artifacts.id)").run(thread);
+      this.db.prepare(`UPDATE artifacts SET updated_at = (SELECT max(created_at) FROM artifact_versions WHERE artifact = artifacts.id)
+        WHERE thread = ? AND updated_at >= ?`).run(thread, at);
+    })();
+  }
+
   /** A deleted thread's artifacts go with it, as its files do. */
   forgetThread(thread: string): void {
     this.db.transaction(() => {

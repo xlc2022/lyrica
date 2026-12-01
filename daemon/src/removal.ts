@@ -18,7 +18,7 @@ export interface RemovalContext {
   subagents: { thread: string; run?: string; entries: Entry[] }[];
   /** How many removed entries are pinned. */
   pins: number;
-  /** Uploads the removed messages mention that a kept entry mentions too: they stay. */
+  /** Uploads the removed messages mention that a kept entry mentions too (a project chat's shared ones as its threads spell them, too): they stay. */
   uploadsKept: Set<string>;
   changes: FileChanges;
   /** The thread's sandbox now, or undefined when it can't be reached (locked home). */
@@ -78,7 +78,7 @@ export async function removalPlan(c: RemovalContext): Promise<RemovalPlan & { ch
     plan.files.push({ id, path: first.path, action: first.created ? "delete" : "restore", ticked: true });
   }
 
-  // Uploads that only the removed messages mention: they're in the thread's folder, so only in the sandbox.
+  // Uploads that only the removed messages mention: they're in the thread's folder (a project chat's shared/ is its own), so only in the sandbox.
   const cwd = await target.cwd();
   if (target.name === "sandbox") {
     for (const path of uploadsIn(removed, cwd)) {
@@ -171,9 +171,9 @@ export function entriesFrom(store: PoolStore, thread: string, from: number): Ent
   return store.entryPage(thread, { from, limit: 1_000_000 }).entries;
 }
 
-/** The uploads the user's messages among `entries` mention. */
+/** The uploads the user's messages among `entries` mention: the thread's own, or a project chat's in its shared/ folder. */
 export function uploadsIn(entries: Entry[], workdir: string): Set<string> {
-  const upload = new RegExp(`${workdir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/uploads/[^\\s"'\`<>()[\\]]+`, "g");
+  const upload = new RegExp(`${workdir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/(?:shared/)?uploads/[^\\s"'\`<>()[\\]]+`, "g");
   // A sentence's punctuation after a path isn't part of it.
   return new Set(entries.filter((e) => role(e.data) === "user").flatMap((e) => (textOf(e.data).match(upload) ?? []).map((p) => p.replace(/[.,;:!?]+$/, ""))));
 }

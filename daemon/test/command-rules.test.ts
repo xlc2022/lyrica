@@ -213,8 +213,10 @@ describe("project checks through lyricad", () => {
     expect((await s.ada.patch<ThreadSettings>(`${s.childPath}/settings`, { evidence: "on" })).body.evidence).toBe("on");
     await turn(2);
     expect([judgeRequests(cloud), judgeRequests(s.sub), await judgements()]).toEqual([1, 0, 1]);
-    // The same thread switched to local-only: the judge's tool results and reply reach only the local model.
-    expect((await s.ada.patch(`${s.childPath}/settings`, { localOnly: true })).status).toBe(200);
+    // The same thread switched to local-only, by its project chat, whose switch covers its threads: the judge's tool results and reply reach only the local model.
+    expect((await s.ada.patch(`${s.childPath}/settings`, { localOnly: true })).status).toBe(400);
+    expect((await s.ada.patch(`${s.path}/settings`, { localOnly: true })).status).toBe(200);
+    expect((await s.ada.get<ThreadSettings>(`${s.childPath}/settings`)).body.localOnly).toBe(true);
     const cloudSaw = cloud.requests.length;
     await turn(3);
     expect([judgeRequests(cloud), judgeRequests(s.sub), await judgements()]).toEqual([1, 1, 2]);
