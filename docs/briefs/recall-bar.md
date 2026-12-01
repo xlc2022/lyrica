@@ -99,8 +99,11 @@ not part of this.
   `RECALL_NEAR` 0.5, `ENTRY_WEIGHT` 0.75. On paper: 14 of 14 shown about
   the message, 14 of 24 wanted. The last two numbers moved nothing in the
   run and stay as chosen.
-- Next: nothing in scope. Run the eval again after the merge to confirm
-  the on-paper result.
+- Confirmed by a second run at 6f7bc41 with those numbers: with the bar,
+  14 of 14 shown were about the message, 14 of 24 wanted came up, and all
+  five off-subject messages brought up nothing. Without it (five slots,
+  the lower floor): 20 of 53 shown, 20 of 24 wanted, three of five quiet.
+- Next: nothing in scope.
 - Open questions: the made-up memory is tidy (eight subjects, 30 items),
   and it showed little off-subject recall even before the change, so it
   doesn't reproduce the user's report by itself. A real pool has hundreds
