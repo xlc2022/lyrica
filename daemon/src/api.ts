@@ -1179,6 +1179,61 @@ export interface NewThreadGroup { name: string }
  */
 export interface ForgetThread { children?: boolean; keepMemories?: boolean }
 /**
+ * Export and import (docs/daemon.md, "Export and import"). Both ways the content only passes through lyricad: an
+ * export is built in memory and streamed to the browser, an import is read from the request into the encrypted
+ * stores. A subagent's thread isn't exported on its own (400).
+ *
+ * GET /api/u/:userId/threads/:pool/:threadId/export → ThreadExportInfo: what the Export dialog shows.
+ * POST …/export/markdown → ThreadMarkdown: the conversation alone, as a share sends it, for the browser to save.
+ * POST …/export/lyrica (ThreadExportOptions) → the Lyrica file as a download (application/gzip): gzip-compressed
+ * JSON Lines, the first a LyricaFileHeader, the last the count and SHA-256 of the lines before it.
+ * POST /api/u/:userId/threads/import?pool=<pool>&memories=<0|1> → ThreadImported. The body is the file itself
+ * (application/octet-stream), read as a stream. `pool` defaults to the file's; a private file goes only to Private
+ * (409). 400 with a sentence for a file that is cut off, isn't one, or is from a newer Lyrica; 409 while another
+ * import of the user's runs. A refused import leaves nothing.
+ * GET /api/u/:userId/threads/import → ThreadImporting while an import of the user's runs; 404 otherwise.
+ */
+export interface ThreadExportInfo {
+  kind: "thread" | "project";
+  private: boolean;
+  localOnly: boolean;
+  /** Its child threads (not its subagents'): the dialog's third checkbox shows when it has any. */
+  children: number;
+  /** The notes and pages that would travel. */
+  memories: number;
+  /** Its files and artifacts, in bytes. */
+  bytes: number;
+}
+export interface ThreadExportOptions { memories: boolean; files: boolean; children: boolean }
+export interface ThreadMarkdown { name: string; markdown: string }
+/** A Lyrica file's first line: what the Import dialog shows, read in the browser before anything is sent. */
+export interface LyricaFileHeader {
+  /** The format's version; a reader refuses a newer one. */
+  format: number;
+  kind: "thread" | "project";
+  /** The pool it came from: a private file is imported only into Private. */
+  pool: Pool;
+  /** The exported thread's ID, which it keeps where that is free. */
+  root: string;
+  title?: string;
+  /** The entries are as they were stored, and its memories came along; false: the conversation alone. */
+  whole: boolean;
+  localOnly: boolean;
+  exportedAt: string;
+  /** Who exported it: the Import dialog's Memories starts ticked for the same user only. */
+  user: string;
+  /** The Lyrica version that wrote it. */
+  version: string;
+  threads: number;
+  messages: number;
+  memories: number;
+  artifacts: number;
+  bytes: number;
+}
+export interface ThreadImporting { step: "reading" | "files" | "messages" }
+export interface ThreadImported { thread: ThreadSummary; threads: number; memories: number }
+
+/**
  * GET /api/u/:userId/threads/:pool/:threadId/deleting → ThreadDeleting, while a delete of it runs; 404 otherwise.
  * The delete dialog polls it. A second DELETE of a thread on its way out is refused (409).
  */

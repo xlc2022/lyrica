@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import type { Pool } from "../types.ts";
 import { cleanSteps, type ThreadStep } from "../threads.ts";
+import type { BundledArtifact } from "./artifacts.ts";
 import type { OwnerView } from "./memory.ts";
 import { conversationEntries, projectSlug, type Author, type BundledEntry, type BundledThread, type PoolStore, type Thread } from "./pool.ts";
 import { exportMemories, importMemories, type ImportResult } from "./transfer.ts";
@@ -31,6 +33,8 @@ export interface BundleContents {
   entries: Map<string, BundledEntry[]>;
   /** The memories that came from the threads, as the Memory page exports them; absent when none travel. */
   memories?: { markdown: string; count: number };
+  /** The threads' artifacts, each with every version. */
+  artifacts?: BundledArtifact[];
 }
 
 /**
@@ -59,7 +63,7 @@ export function bundleThreads(store: PoolStore, rootId: string, opts: { children
  * as they are stored, the notes citing the threads and a project's page;
  * without, the conversation alone, as a share sends it.
  */
-export function exportBundle(o: OwnerView, pool: Pool, rootId: string, opts: { children: boolean; memories: boolean }): BundleContents {
+export function exportBundle(o: OwnerView, pool: Pool, rootId: string, opts: { children: boolean; memories: boolean; artifacts?: boolean }): BundleContents {
   const store = o[pool];
   const threads = bundleThreads(store, rootId, opts);
   const entries = new Map<string, BundledEntry[]>();
@@ -79,11 +83,13 @@ export function exportBundle(o: OwnerView, pool: Pool, rootId: string, opts: { c
       ...(instructions ? { instructions: store.portable(instructions) } : {}),
     };
   });
-  if (!opts.memories) return { threads: records, entries };
   const ids = threads.map((t) => t.id);
+  const artifacts = opts.artifacts ? ids.flatMap((id) => store.artifacts.bundled(id)) : [];
+  const made = artifacts.length ? { artifacts } : {};
+  if (!opts.memories) return { threads: records, entries, ...made };
   const page = threads[0]!.project ? store.pageForProject(rootId) : undefined;
   const exported = exportMemories(o, [...store.notesFrom(ids), ...(page?.text.trim() ? [page.id] : [])].map((id) => ({ pool, id })));
-  return { threads: records, entries, ...(exported.count ? { memories: { markdown: exported.markdown, count: exported.count } } : {}) };
+  return { threads: records, entries, ...(exported.count ? { memories: { markdown: exported.markdown, count: exported.count } } : {}), ...made };
 }
 
 /** Rewrites every thread ID that changed, wherever it is written: in links, entry IDs and a project page's name. */
@@ -107,7 +113,9 @@ export interface BundleImport {
  */
 export function importBundle(o: OwnerView, pool: Pool, file: BundleContents, opts: { ids: ReadonlyMap<string, string>; memories: boolean; author: Author; attachTo?: string }): BundleImport {
   const store = o[pool];
-  const rename = renamer(opts.ids);
+  // An artifact keeps its ID where free, so the cards that name it still open it; a second copy gets its own.
+  const artifactIds = new Map((file.artifacts ?? []).map((a) => [a.id, store.artifacts.isFree(a.id) ? a.id : randomUUID()]));
+  const rename = renamer(new Map([...opts.ids, ...artifactIds]));
   const idOf = (was: string) => { const id = opts.ids.get(was); if (!id) throw new Error("a thread in the file has a parent that isn't in it"); return id; };
   const root = file.threads[0];
   if (!root) throw new Error("the file holds no thread");
@@ -129,6 +137,7 @@ export function importBundle(o: OwnerView, pool: Pool, file: BundleContents, opt
       if (rec.steps?.length) store.setSteps(thread.id, cleanSteps(rec.steps));
       if (rec.codeTask) store.setCodeTask(thread.id, String(rec.codeTask.task).slice(0, 300), String(rec.codeTask.done ?? "").slice(0, 1200));
     }
+    for (const a of file.artifacts ?? []) store.artifacts.importArtifact({ ...a, id: artifactIds.get(a.id)!, thread: idOf(a.thread) });
     const arriving = new Set(made.map((t) => t.id));
     const memories = opts.memories && file.memories
       ? importMemories(o, [{ text: file.memories.markdown }], { pool, author: opts.author, keepOrigin: true, arriving: (id) => arriving.has(id), rename })

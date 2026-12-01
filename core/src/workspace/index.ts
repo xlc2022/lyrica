@@ -4,7 +4,9 @@ export * from "./images.ts";
 import { randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { isIP } from "node:net";
+import type { Writable } from "node:stream";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { Locked, type Keyring } from "../keyring.ts";
@@ -17,7 +19,7 @@ import { cleanUploadName, PANEL_DIR, ThreadFiles, type FileEntry } from "./files
 import { isMounted, mountGocryptfs, unmountGocryptfs } from "./home.ts";
 import { maskSecrets, type ExecutionTarget } from "./ops.ts";
 import { Browser, browseArgv, type BrowserProcess } from "../browse.ts";
-import { BROWSER_PROFILE, FAMILY_ROOT, Sandbox, sandboxHas, sandboxNix, sandboxTools, SHARED, WORKDIR, type Credentials, type SandboxSpec } from "./sandbox.ts";
+import { BROWSER_PROFILE, FAMILY_ROOT, Sandbox, sandboxHas, sandboxNix, sandboxTools, SHARED, WORKDIR, type Credentials, type Sandboxed, type SandboxSpec } from "./sandbox.ts";
 export { FAMILY_ROOT } from "./sandbox.ts";
 import type { ClaudeCodeUsage } from "./relay.ts";
 import type { Dialer } from "./mullvad.ts";
@@ -69,6 +71,9 @@ export * from "./sandbox.ts";
 export * from "./settings.ts";
 export * from "./ssh.ts";
 export * from "./transport.ts";
+
+/** One part of a thread's files as a Lyrica file takes them (`Workspace.bundleFiles`): its size in bytes, and its tar stream. `dir` "shared": its family's /shared. */
+export interface BundledFiles { dir: "" | "shared"; size(): Promise<number>; read(): Promise<Sandboxed> }
 
 /** The parts of a thread the workspace needs. */
 export interface WorkspaceThread {
@@ -492,6 +497,81 @@ export class Workspace {
     const mine = new Set(wrote.map((p) => (p.startsWith(`${SHARED}/`) ? `${WORKDIR}/shared/${p.slice(SHARED.length + 1)}` : p)));
     s.recordOrigins(t.threadId, copied.filter((p) => mine.has(p)).map((p) => p.slice(WORKDIR.length + 1)), t.threadId);
     return copied.length;
+  }
+
+  /**
+   * What a Lyrica file takes of a thread's files (docs/daemon.md, "Export and import"), as parts: a thread with a
+   * folder of its own gives all of it but its clones (`repos/`), worktrees, `node_modules` and the panel's own
+   * folder; one working in a folder the file doesn't hold (`covered` says which threads it holds) gives the files
+   * its messages name or it wrote there and in /shared, as Detach copies them; one whose folder the file holds
+   * gives nothing more. Each part is read as a tar stream in a sandbox with no network and the folder read-only,
+   * regular files only, so nothing lands on disk and a symlink she left is never followed.
+   */
+  bundleFiles(t: WorkspaceThread, mentioned: string[], covered: (threadId: string) => boolean): BundledFiles[] {
+    const s = this.settings(t.userId);
+    const folder = s.folderThread(t.threadId);
+    const part = (dir: BundledFiles["dir"], from: string, names?: string[]): BundledFiles => {
+      const FROM = `${FAMILY_ROOT}/from`;
+      const box = new Sandbox({ family: [{ path: from, dest: FROM }], grants: [], network: { internet: false, services: false, hosts: [] }, bwrap: this.opts.bwrap });
+      const list = names
+        ? `xargs -0 -r -n 1 sh -c '[ -f "$1" ] && [ ! -L "$1" ] && printf "%s\\0" "$1"; exit 0' sh`
+        : `find . -mindepth 1 '(' -path ./repos -o -path ./worktrees -o -name node_modules -o -name ${PANEL_DIR} ')' -prune -o -type f -print0`;
+      const input = names ? Buffer.from(names.map((n) => `./${n}\0`).join("")) : undefined;
+      return {
+        dir,
+        async size() {
+          const r = await box.run(["sh", "-c", `cd "$1" && ${list} | xargs -0 -r stat -c %s -- | awk '{ s += $1 } END { print s + 0 }'`, "sh", FROM], { input, timeoutMs: KEEP_FILES_TIMEOUT_MS });
+          if (r.code !== 0) throw new Error(r.stderr.toString().trim() || "measuring the thread's files failed");
+          return Number(r.stdout.toString().trim()) || 0;
+        },
+        async read() {
+          const child = await box.start(["sh", "-c", `cd "$1" && ${list} | tar --create --file=- --format=gnu --null --no-recursion --ignore-failed-read --files-from=-`, "sh", FROM]);
+          child.stdin.on("error", () => {});
+          child.stdin.end(input);
+          return child;
+        },
+      };
+    };
+    if (folder === t.threadId) return [part("", this.threadDir(t))];
+    if (covered(folder)) return [];
+    const root = s.familyRoot(t.threadId);
+    const sharedDir = this.sharesFamilyFolder(t) ? this.sharedDir(t) : undefined;
+    const sharedFolder = s.folderThread(root);
+    const wrote = s.writtenBy(t.threadId).flatMap(({ folder: f, path }) =>
+      f === sharedFolder && path.startsWith("shared/") && sharedDir ? [posix.join(SHARED, path.slice("shared/".length))] : f === folder ? [posix.join(WORKDIR, path)] : []);
+    const own = new Set<string>(), common = new Set<string>();
+    for (const p of [...mentioned, ...wrote].map((x) => posix.normalize(x)).slice(0, KEEP_FILES_LIMIT)) {
+      if (p.startsWith(`${WORKDIR}/`) && !p.split("/").includes(PANEL_DIR)) own.add(p.slice(WORKDIR.length + 1));
+      else if (sharedDir && p.startsWith(`${SHARED}/`)) common.add(p.slice(SHARED.length + 1));
+    }
+    return [...(own.size ? [part("", this.threadDir(t), [...own])] : []), ...(sharedDir && common.size ? [part("shared", sharedDir, [...common])] : [])];
+  }
+
+  /**
+   * Unpacks one part of a Lyrica file's files into an imported thread's own folder (`dir` "shared": its shared/),
+   * in a sandbox with no network whose one writable folder is that folder: whatever the file's tar names, it lands
+   * there or nowhere. Write the tar to `stdin`; `done` settles when it is unpacked.
+   */
+  async unbundleFiles(t: WorkspaceThread, dir: BundledFiles["dir"]): Promise<{ stdin: Writable; done: Promise<void> }> {
+    const box = new Sandbox({ workdir: this.folderDir(t.userId, t.threadId), grants: [], network: { internet: false, services: false, hosts: [] }, bwrap: this.opts.bwrap });
+    const child = await box.start(["sh", "-c", 'mkdir -p -- "$1" && exec tar --extract --file=- -C "$1" --no-same-owner --no-same-permissions', "sh", dir ? `${WORKDIR}/${dir}` : WORKDIR]);
+    const err: Buffer[] = [];
+    child.stderr.on("data", (d: Buffer) => { if (err.length < 16) err.push(d); });
+    child.stdout.resume();
+    child.stdin.on("error", () => {});
+    const done = new Promise<void>((resolve, reject) => {
+      child.once("error", reject);
+      child.once("close", (code) => (code === 0 ? resolve() : reject(new Error("the file's files could not be unpacked"))));
+    });
+    done.catch(() => {});
+    return { stdin: child.stdin, done };
+  }
+
+  /** Removes the folder an import that failed made for a thread that was never stored. */
+  async dropThreadFolder(userId: string, threadId: string): Promise<void> {
+    const home = this.homeDir(userId);
+    if (!isMounted(home)) return;
+    await rm(join(home, "threads", encodeURIComponent(threadId)), { recursive: true, force: true });
   }
 
   /**
