@@ -3,7 +3,7 @@ import { Readable, type Writable } from "node:stream";
 import { createGunzip, createGzip } from "node:zlib";
 import {
   BUNDLE_FORMAT, BUNDLE_THREADS, conversationEntries, EVIDENCE_SETTINGS, exportBundle, importBundle, PERMISSION_MODES,
-  type BundleContents, type BundledArtifact, type BundledEntry, type BundledFiles, type BundleImport, type CommandRule, type EvidenceSetting, type OwnerView, type PermissionMode, type Pool, type Thread,
+  type BundleContents, type BundledArtifact, type BundledEntry, type BundledFiles, type BundledThread, type BundleImport, type CommandRule, type EvidenceSetting, type OwnerView, type PermissionMode, type Pool, type Thread,
   type ThreadRecord, type User,
 } from "@lyrica/core";
 import type * as Api from "./api.ts";
@@ -338,6 +338,13 @@ export async function importLyricaFile(d: Lyricad, user: User, body: Readable, o
     return out;
   });
 
+  /** The thread whose switch a child thread shares: the nearest one above it that isn't itself a child. */
+  const lineOf = (t: BundledThread): string | undefined => {
+    let at: BundledThread | undefined = t;
+    for (let i = 0; at?.child && i < BUNDLE_THREADS; i++) at = threads.find((x) => x.record.thread.id === at!.parent)?.record.thread;
+    return at?.id;
+  };
+
   try {
     for await (const { line, text } of parsed(body)) {
       if (ended) throw notOne();
@@ -410,12 +417,18 @@ export async function importLyricaFile(d: Lyricad, user: User, body: Readable, o
     // Yields first, so the dialog's next look sees this step before the store holds lyricad for it.
     await new Promise((go) => setImmediate(go));
     const idOf = (was: string) => ids!.get(was)!;
-    // Local-only is never wider than the thread's parent, and is set before the entries exist.
+    // Local-only is set before the entries exist. A project's threads share its switch (docs/contracts.md, Local-only
+    // threads), so one such thread in the file keeps its whole project off the cloud, and a local-only thread whose
+    // project here isn't comes in as a thread of its own rather than loosening either.
     const local = new Map<string, boolean>();
+    const first = threads[0]!.record.thread;
+    const here = attachTo ? s.models.callContext(user.id, pool, attachTo).localOnly : false;
+    if (attachTo && threads[0]!.more.localOnly && !here) attachTo = undefined;
     for (const { record, more } of threads) {
       const t = record.thread;
-      const above = t === threads[0]!.record.thread ? (attachTo ? s.models.callContext(user.id, pool, attachTo).localOnly : false) : !!local.get(t.parent ?? "");
-      local.set(t.id, more.localOnly || above);
+      const above = t === first ? here : !!local.get(t.parent ?? "");
+      const family = t === first || !t.child ? threads.some((x) => x.more.localOnly && x.record.thread.child && lineOf(x.record.thread) === t.id) : false;
+      local.set(t.id, more.localOnly || above || family);
       if (local.get(t.id)) s.models.setLocalOnly(user.id, pool, idOf(t.id), true);
     }
     let result: BundleImport;

@@ -134,6 +134,19 @@ describe("thread export and import", () => {
     expect(d.services!.children.resolved(rt.ada.id, "general", threads[0]!.id)).toBe(true);
     expect(d.services!.workspace.settings(rt.ada.id).commandRules("general", copy.thread.id)).toEqual([{ prefix: "npm test", decision: "allow" }]);
     expect(owner(rt.ada.id, (o) => o.general.getThread(copy.thread.id)?.goal)).toBe("Build it");
+
+    // A project's threads share its local-only switch: one that was kept off the cloud keeps the whole copy off it,
+    // and on its own it doesn't join a project here that may use the cloud.
+    d.services!.models.setLocalOnly(rt.ada.id, "general", work.id, true);
+    const mixed = (await ada.call<ThreadImported>("POST", `${u}/threads/import`, await lyrica("general", p.id), octets)).body;
+    const under = owner(rt.ada.id, (o) => o.general.listThreads({ includeHidden: true, parent: mixed.thread.id, children: true }));
+    expect([mixed.thread.id, under[0]!.id].map((id) => d.services!.models.callContext(rt.ada.id, "general", id).localOnly)).toEqual([true, true]);
+    const single = await lyrica("general", work.id);
+    d.services!.models.setLocalOnly(rt.ada.id, "general", work.id, false);
+    const apart = (await ada.call<ThreadImported>("POST", `${u}/threads/import`, single, octets)).body;
+    expect(owner(rt.ada.id, (o) => o.general.getThread(apart.thread.id))).toMatchObject({ child: false });
+    expect(owner(rt.ada.id, (o) => o.general.getThread(apart.thread.id)?.parent)).toBeUndefined();
+    expect(d.services!.models.callContext(rt.ada.id, "general", apart.thread.id).localOnly).toBe(true);
   });
 
   it("Markdown is the conversation alone", async () => {
