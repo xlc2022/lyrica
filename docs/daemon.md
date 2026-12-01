@@ -92,7 +92,10 @@ clients; they still log in. With `LYRICA_CLIENT_SOCKET` set (the unit sets
 to the `lyrica-clients` group ("Terminal clients" below); if its folder is
 missing, lyricad logs that and starts without it. A second loopback port (7342) is the one only her
 tailscaled's `tailscale serve` targets (Web access, Tailnet); a request on it
-came through her tailnet address. Both ports speak plain HTTP, so a request
+came through her tailnet address. Both ports keep an idle connection for 125 s
+(`PROXY_KEEP_ALIVE_MS`), past Caddy's two-minute reverse-proxy keepalive: with
+Node's five seconds, a request a proxy sent on a pooled connection while lyricad's
+one thread was busy longer than that was reset, and Caddy answered 502. Both ports speak plain HTTP, so a request
 on either addressed to a name that isn't this machine (anything but
 localhost or 127.x) came through something that forwards to loopback, where
 the Secure login cookie can never be set: it is a wrong door, and so is a
@@ -343,7 +346,7 @@ Each active thread is one Pi session from `openThreadSession`, with
   `{ running: true }` when it starts and `{ running: false }` when it ends,
   for the conversation's Compacting marker.
 - `GET /api/u/:userId/thread-defaults?pool=general|private` returns the
-  settings a new thread starts with, including the default mode, without
+  settings a new thread starts with, including the default mode and Web search (off in Private), without
   creating a thread. It shares the creation defaults with `POST /threads`,
   authenticates the addressed user like the other user routes, and returns
   only settings, never thread or memory text. The home composer applies its
@@ -360,7 +363,9 @@ Each active thread is one Pi session from `openThreadSession`, with
   task model, through the thread's own model runtime.
 - Settings are checked when saved, and refused whole with the reason: a cloud
   model in a private or local-only thread, a private thread made not
-  local-only, a subagent wider than its parent, a folder outside the allowed
+  local-only, a child thread's local-only switch changed apart from its
+  parent's (set on the top thread or project chat, it covers the threads
+  started from it, which follow at once), a subagent wider than its parent, a folder outside the allowed
   paths, a host that matches everything.
 - **Branch from here** (`POST …/messages/:n/branch`) makes a child thread
   with the conversation up to message `n` (`branchThread`), and gives it
@@ -424,7 +429,9 @@ Each active thread is one Pi session from `openThreadSession`, with
   pins and subagent threads go; the files her write and edit calls made or
   changed in those turns and their subagents' (delete, restore, or keep
   because something changed them since or the thread works elsewhere now);
-  uploads only the removed messages mention (sandbox only); git branches
+  uploads only the removed messages mention (sandbox only; a project chat's
+  are in its `shared/uploads/`, kept while one of its threads names them at
+  `/shared/uploads/`); git branches
   made by their commands or their subagents' worktrees, ticked unless they
   hold commits no other branch has; their first 20 commands, listed, not
   tracked; and the child threads they started (deleted) or only messaged
@@ -433,7 +440,9 @@ Each active thread is one Pi session from `openThreadSession`, with
   (docs/delegation.md, Projects). The rewind itself undoes every ticked
   item not in `skip`, in its held turn before the entries go, and drops the
   change records. `RewindResponse` counts the pins, files, branches and
-  threads. Branches are found
+  threads. The store's rewind (`truncateThread`) also drops the command
+  output of the removed turns' calls and the versions of the thread's
+  artifacts published since the first removed message. Branches are found
   by a pattern on her commands (`git checkout -b`, `switch -c`, `branch`),
   best effort. A missing message is `404`; a subagent's thread
   can't be branched (`409`).
@@ -1260,7 +1269,10 @@ proposal is comes from the store, never from the caller), which only they
 can read: `…/proposals` lists, edits, drops and sends them on. Sending puts
 one in `self.db` for the administrators (`…/admin/proposals`), marked with
 who sent it and whether they edited it. A proposal from an administrator's
-own conversation goes there at once. Each keeps the file's revision it was
+own General conversation or dream goes there at once; one from Private, an
+administrator's too, stays a draft with `private: true` until its user sends
+it on, and its notification has the Private scope (left out when the display
+hides Private). Each keeps the file's revision it was
 drafted against: if the file has changed since, approving it needs
 `overwrite`, so newer changes aren't undone unseen.
 
@@ -1280,8 +1292,8 @@ so is one the model refuses (after the batch is retried one item at a
 time), so one bad item doesn't hold up the pool. The cloud boundary holds
 in the background as in a turn: when the general pool's model is on a cloud
 endpoint (`embeddingModel(ctx).local` is false), the entries of the
-user's local-only threads (`models.localOnlyThreads`) are left out of
-`unembedded` until the list resolves to a local model. A pool with nothing
+user's local-only threads (`models.localOnlyThreads`) and the notes citing
+them are left out of `unembedded` until the list resolves to a local model. A pool with nothing
 to do, no model, or a model that can't be reached rests a minute. Nothing
 is recorded as a call and only counts are logged.
 
@@ -1361,7 +1373,8 @@ deletes every user's threads and memories in both pools (DESIGN.md,
   `WIPED_USER_TABLES` with `secure_delete` on, and while the home is mounted
   `wipeHome` (sweep.ts) removes every thread folder (run worktrees forgotten
   by git first, branches kept), Claude Code folder, lasting `/tmp`,
-  snapshot and pool Nix store (`emptyHome`). Whatever is
+  browser profile (cookies, logins, downloads), snapshot and pool Nix store
+  (`emptyHome`). Whatever is
   left finishes at the user's next unlock, in `keyAvailable`, before
   scheduled turns load; the home part then runs the nightly sweep, so
   threads made since keep their folders. Nobody is logged out, and it logs

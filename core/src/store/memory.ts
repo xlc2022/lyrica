@@ -143,7 +143,8 @@ function readers(view: PoolView): { prefix: string; store: PoolReader }[] {
 export function searchView(view: PoolView, query: string, opts: SearchOptions = {}): Hit[] {
   const limit = opts.limit ?? 8;
   const hits = readers(view)
-    .flatMap(({ prefix, store }) => store.search(query, opts).map((h) => ({ ...h, id: prefix + h.id })))
+    // `hide` knows a read pool's memories by their prefixed IDs.
+    .flatMap(({ prefix, store }) => store.search(query, opts.hide && prefix ? { ...opts, hide: (id) => opts.hide!(prefix + id) } : opts).map((h) => ({ ...h, id: prefix + h.id })))
     .sort((a, b) => b.score - a.score);
   // Automatic recall: a pool's weak hit doesn't come in beside the other pool's strong one.
   return (opts.bar ? nearBest(hits) : hits).slice(0, limit);

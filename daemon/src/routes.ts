@@ -1080,7 +1080,7 @@ export function apiRoutes(d: Lyricad): Route[] {
           interface: input.interface === "cli" ? "cli" : "web", title: input.title?.trim() || undefined,
           ...(input.project ? { project: true, ...(typeof input.goal === "string" && input.goal.trim() ? { goal: input.goal } : {}) } : {}),
         });
-        s().workspace.settings(user.id).setThread(thread.id, pool, newThreadDefaults(d, user));
+        s().workspace.settings(user.id).startThread(thread.id, pool);
         // A new project starts pinned, with the default command rules.
         if (thread.project) { s().projects.pin(user.id, pool, thread.id, true); s().workspace.settings(user.id).seedCommandRules(pool, thread.id); }
         return summary(d, user, pool, o[pool], thread, []);
@@ -1313,7 +1313,7 @@ export function apiRoutes(d: Lyricad): Route[] {
       changeSettings(d, user, pool, thread, change);
       s().host.reload(user.id, pool, thread.id);
       // Its subagents and child threads are narrowed at once (`effective`): their open views fetch their settings again.
-      if (WORKSPACE_KEYS.some((k) => change[k] !== undefined)) for (const id of descendants(d, user, pool, thread.id)) s().host.reload(user.id, pool, id);
+      if (change.localOnly !== undefined || WORKSPACE_KEYS.some((k) => change[k] !== undefined)) for (const id of descendants(d, user, pool, thread.id)) s().host.reload(user.id, pool, id);
       return threadSettings(d, user, pool, thread.id);
     }),
     route("GET", `${t}/messages`, (r) => {
@@ -3201,16 +3201,12 @@ function contextOf(d: Lyricad, user: User, pool: Pool, threadId: string, answere
 
 /** The overrides applied at web thread creation and in the read-only preview.
  * Everything else follows the same pool/model/workspace defaults in threadSettings. */
-function newThreadDefaults(d: Lyricad, user: User) {
-  return { mode: d.services!.workspace.settings(user.id).defaultMode() };
-}
-
 function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): Api.ThreadSettings {
   const { models, workspace } = d.services!;
   const ctx = models.callContext(user.id, pool, threadId);
   const tw = workspace.settings(user.id).thread(threadId);
   // The mode, switches, folders and machines her tools follow: a parent's later narrowing included.
-  const applies = { ...workspace.settings(user.id).effective(threadId), ...(threadId ? {} : newThreadDefaults(d, user)) };
+  const applies = { ...workspace.settings(user.id).effective(threadId), ...(threadId ? {} : workspace.settings(user.id).newThread(pool)) };
   const isUnlogged = owner(d, user, (o) => o[pool].getThread(threadId)?.unlogged ?? false);
   let thinkingLevels: Api.ThinkingLevel[] = ["off"];
   let thinkingNames: Partial<Record<Api.ThinkingLevel, string>> = {};
@@ -3289,6 +3285,21 @@ function descendants(d: Lyricad, user: User, pool: Pool, threadId: string): stri
 }
 
 /**
+ * Its subagents and the threads Lyrica started from it (a project's threads too), and theirs: they share its
+ * local-only switch, since they carry its words. A branch keeps its own.
+ */
+function childThreads(d: Lyricad, user: User, pool: Pool, threadId: string): string[] {
+  return owner(d, user, (o) => {
+    const out: string[] = [];
+    const walk = (id: string) => {
+      for (const children of [false, true]) for (const c of o[pool].listThreads({ includeHidden: true, parent: id, children })) if (c.subagent || c.child) { out.push(c.id); walk(c.id); }
+    };
+    walk(threadId);
+    return out;
+  });
+}
+
+/**
  * Applies a settings change, or refuses all of it with the reason: what the
  * router would refuse (a cloud model where only local ones are allowed) and
  * what the workspace would refuse (folders, hosts, a subagent wider than its
@@ -3303,6 +3314,8 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
   // Models: the same rules the router applies at the next turn.
   const localOnly = change.localOnly ?? current.localOnly;
   if (pool === "private" && !localOnly) throw new CloudModelForbidden("a private thread is always local-only");
+  // A child thread and its parent message each other, so local-only is set on the parent and covers them both.
+  if (thread.child && localOnly !== current.localOnly) throw new Error("a child thread follows its parent's local-only switch");
   if (parent && !localOnly && models.callContext(user.id, pool, parent).localOnly) throw new Error("the parent thread is local-only, so this one is too");
   if (change.preset !== undefined && change.preset !== null) {
     const p = models.preset(user.id, change.preset);
@@ -3334,7 +3347,10 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
   const wsChange = pick(change, [...WORKSPACE_KEYS]);
   if (Object.keys(wsChange).length) ws.setThread(thread.id, pool, wsChange);
 
-  if (change.localOnly !== undefined && pool === "general") models.setLocalOnly(user.id, pool, thread.id, change.localOnly);
+  if (change.localOnly !== undefined && pool === "general") {
+    models.setLocalOnly(user.id, pool, thread.id, change.localOnly);
+    for (const id of childThreads(d, user, pool, thread.id)) models.setLocalOnly(user.id, pool, id, change.localOnly);
+  }
   if (change.preset !== undefined) models.setThreadPreset(user.id, pool, thread.id, change.preset);
   if (change.thinking !== undefined) models.setThinking(user.id, thread.id, change.thinking);
   for (const task of Object.keys(change.models ?? {})) models.setThreadModel(user.id, pool, thread.id, task as Api.ThreadTask, overrides[task as Api.ThreadTask]);
@@ -3461,8 +3477,8 @@ async function rewind(d: Lyricad, user: User, r: Request, req: Api.RewindRequest
   if (host.busy(user.id, pool, thread.id)) throw new HttpError(409, "a turn is running: stop it or wait for it to end");
   // Where the removal starts, and what is sent after it.
   const { from, then } = owner(d, user, (o) => {
-    const entries = o[pool].entryPage(thread.id, { before: n + 1, limit: n }).entries;
-    const at = entries.find((e) => e.n === n);
+    // Only the entries it needs: a page of the thread would read every image before it too.
+    const at = o[pool].entryPage(thread.id, { before: n + 1, from: n, limit: 1 }).entries[0];
     if (!at) throw new HttpError(404, "no such message");
     if (req.action === "delete") return { from: n, then: undefined };
     if (req.action === "edit") {
@@ -3472,7 +3488,7 @@ async function rewind(d: Lyricad, user: User, r: Request, req: Api.RewindRequest
       return { from: n, then: unmarked(text) };
     }
     if (req.action !== "regenerate") throw new HttpError(400, "the action is delete, regenerate or edit");
-    const asked = entries.filter((e) => e.n <= n && userText(e.data) !== undefined).at(-1);
+    const asked = o[pool].entryPage(thread.id, { before: n + 1, roles: ["user"], limit: 1 }).entries[0];
     if (!asked || asked.n === n) throw new HttpError(400, `only ${d.name()}'s replies can be regenerated`);
     return { from: asked.n, then: userText(asked.data)! };
   });
@@ -3630,7 +3646,9 @@ function gather(d: Lyricad, user: User, pool: Pool, thread: string, from: number
     for (const id of store.subagentsSince(thread, from)) walk(id, top.find((x) => x.thread === id)?.run);
     const removed = entriesFrom(store, thread, from);
     const at = new Set(removed.map((e) => e.n));
-    const uploadsKept = new Set([...uploadsIn(removed, WORKDIR)].filter((path) => store.entriesMentioning(path).some((m) => m.thread !== thread || !at.has(m.n))));
+    // A project chat's shared upload is /shared/… to its threads; that spelling is inside the chat's own, so it finds both.
+    const spelled = (path: string) => (path.startsWith(`${WORKDIR}/shared/`) ? path.slice(WORKDIR.length) : path);
+    const uploadsKept = new Set([...uploadsIn(removed, WORKDIR)].filter((path) => store.entriesMentioning(spelled(path)).some((m) => m.thread !== thread || !at.has(m.n))));
     // Its child threads the removed turns started (or that hang at or after `from`) are deleted; those only messaged are rewound.
     const reached = threadsReached(removed);
     const threads: RemovalContext["threads"] = [];

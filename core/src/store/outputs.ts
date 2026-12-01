@@ -213,6 +213,14 @@ export class CommandOutputs {
     return r?.output.toString("utf8");
   }
 
+  /**
+   * A rewind's: the commands and jobs the removed turns' tool calls ran go with them. Only those started at or after
+   * `since` (the first removed message's time), since a model may reuse a call's ID in a later reply.
+   */
+  forgetCalls(thread: string, calls: string[], since: string): void {
+    if (calls.length) this.db.prepare("DELETE FROM command_outputs WHERE thread = ? AND started_at >= ? AND call IN (SELECT value FROM json_each(?))").run(thread, since, JSON.stringify(calls));
+  }
+
   /** The command a tool call ran, if it kept one. */
   byCall(thread: string, call: string): CommandOutput | undefined {
     const r = this.db.prepare(`SELECT ${COLUMNS} FROM command_outputs WHERE thread = ? AND call = ?`).get(thread, call) as Row | undefined;

@@ -225,15 +225,17 @@ export function parseMatrix(text: string, strict = false): MatrixTopic[] {
 }
 
 /** Drafts in the originating user's user.db, encrypted with their key. */
-export interface Draft { id: number; path: string; text: string; reason: string; author: string; createdAt: string }
+export interface Draft { id: number; path: string; text: string; reason: string; author: string; createdAt: string; private: boolean }
 
 /**
  * Persona proposals as they come from one user's conversation or dream. They
  * may carry that user's details, so they start as drafts in the user's own
  * user.db, which only they can read: they can edit, drop or send each one on.
  * Sending puts it before the administrators in self.db. A proposal from an
- * administrator's own conversation goes there at once. This is the only way
- * into self.db's `persona_proposals`.
+ * administrator's own general conversation or dream goes there at once; one
+ * from Private, anyone's, stays a draft marked private until the user sends
+ * it on themselves, since approved text reaches every prompt, cloud ones
+ * included. This is the only way into self.db's `persona_proposals`.
  */
 export class PersonaProposals {
   constructor(private readonly self: Db, private readonly users: Users, private readonly persona: PersonaStore) {}
@@ -249,14 +251,16 @@ export class PersonaProposals {
     this.persona.checkCore(p.path, p.text);
     const owner = view.own.owner;
     const base = this.persona.latest(p.path);
-    if (this.users.get(owner)?.admin) return { sent: true, id: this.insert({ ...p, sentBy: `user:${owner}`, edited: false, base }) };
-    const id = this.db(owner, (db) => Number(db.prepare("INSERT INTO persona_drafts (path, text, original, reason, author, base, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(p.path, p.text, p.text, p.reason, p.author, base, new Date().toISOString()).lastInsertRowid));
+    const priv = view.pool === "private";
+    if (!priv && this.users.get(owner)?.admin) return { sent: true, id: this.insert({ ...p, sentBy: `user:${owner}`, edited: false, base }) };
+    const id = this.db(owner, (db) => Number(db.prepare("INSERT INTO persona_drafts (path, text, original, reason, author, base, created_at, private) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(p.path, p.text, p.text, p.reason, p.author, base, new Date().toISOString(), priv ? 1 : 0).lastInsertRowid));
     return { sent: false, id };
   }
 
   drafts(userId: string): Draft[] {
-    return this.db(userId, (db) => db.prepare("SELECT id, path, text, reason, author, created_at AS createdAt FROM persona_drafts ORDER BY id").all() as Draft[]);
+    return this.db(userId, (db) => (db.prepare("SELECT id, path, text, reason, author, created_at AS createdAt, private FROM persona_drafts ORDER BY id").all() as (Omit<Draft, "private"> & { private: number })[])
+      .map((d) => ({ ...d, private: !!d.private })));
   }
 
   edit(userId: string, id: number, change: { text?: string; reason?: string }): Draft {

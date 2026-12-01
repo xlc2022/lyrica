@@ -245,6 +245,12 @@ describe("notes", () => {
     expect(searchView(view, ask, auto).map((h) => h.id)).not.toContain(s.entry);
     own.archive(note!, true, "lyrica");
     expect(searchView(view, ask, auto).map((h) => h.id)).toContain(s.entry);
+    // What the thread must not see is left out before anything is cut: a hidden close hit doesn't push out a fainter one it may see.
+    const [faint] = add(general, ["{user} saw First Cow at the Rex"], 0.48);
+    expect(searchView(view, ask, auto).map((h) => h.id)).not.toContain(`general/${faint}`);
+    const unseen = new Set([cinema, list, s.entry]);
+    expect(searchView(view, ask, { ...auto, hide: (id) => unseen.has(id) }).map((h) => h.id)).toEqual([`general/${faint}`]);
+    expect(searchView(view, ask, { ...auto, hide: (id) => unseen.has(id) || id === `general/${faint}` })).toEqual([]);
     // A deliberate search keeps the weak ones: no bar.
     expect(searchView(view, ask, { limit: 8, vector: { model, values } }).length).toBeGreaterThan(3);
   });
@@ -555,6 +561,76 @@ describe("deletion", () => {
     expect(own.getThreadTombstone(a.thread)).toBeUndefined();
   });
 
+  it("weighs notes against everything deleted together: two threads, or a thread and its subagent", async () => {
+    const { memory, ada } = await setup();
+    const { own } = memory.openThreadView(ada.id, "general");
+    const a = said(own, "the orchard");
+    const b = said(own, "the orchard again");
+    const live = said(own, "the orchard, still here");
+    const sub = own.createThread({ interface: "cli", parent: a.thread, subagent: true });
+    const subEntry = own.appendEntry(sub.id, { piId: "s1", role: "assistant", data: { type: "message" }, text: "apples counted" });
+    const [pair, withSub, kept] = own.addNotes([
+      { text: `from two threads [${b.entry}]`, source: a.entry },
+      { text: `from a thread and its subagent [${subEntry}]`, source: a.entry },
+      { text: `from a deleted thread and a live one [${live.entry}]`, source: a.entry },
+    ], { author: "lyrica" });
+    own.forgetThreads([a.thread, b.thread], "lyrica");
+    expect(own.get(pair!)).toBeUndefined();
+    expect(own.get(withSub!)).toBeUndefined();
+    expect(own.get(kept!)).toBeDefined();
+  });
+
+  it("drops a page's older versions when it rests on deleted memory, and the flagged version at its rewrite, keeping the user's words protected", async () => {
+    const { memory, ada } = await setup();
+    const { own } = memory.openThreadView(ada.id, "general");
+    const a = said(own, "the secret recipe");
+    const [note] = own.addNotes([{ text: "{user} keeps a secret recipe", source: a.entry }], { author: "lyrica", thread: a.thread });
+    own.putPage({ slug: "kitchen", title: "Kitchen", summary: "x", text: `Cooks a lot [${note}].` }, "sleep");
+    own.edit("p:kitchen", { text: `Cooks a lot. A secret recipe [${note}].` }, "sleep");
+    memory.openOwnerView(ada.id).general.edit("p:kitchen", { text: `Cooks a lot. A secret recipe [${note}]. Mine.` }, `user:${ada.id}`);
+    own.forgetThread(a.thread, "lyrica");
+    expect(own.get("p:kitchen")!.flagged).toBe(true);
+    expect(own.revisions("p:kitchen").map((r) => r.body.text)).toEqual([`Cooks a lot. A secret recipe [${note}]. Mine.`]);
+    // Sleep can't drop the user's words even though the version they wrote is gone.
+    expect(() => own.edit("p:kitchen", { text: "Cooks a lot." }, "sleep")).toThrow(/a user wrote/);
+    own.edit("p:kitchen", { text: `Cooks a lot. A secret recipe [${note}]. Mine. Bakes too.` }, "sleep");
+    expect(own.get("p:kitchen")!.flagged).toBe(false);
+    expect(own.revisions("p:kitchen").map((r) => r.body.text)).toEqual([`Cooks a lot. A secret recipe [${note}]. Mine. Bakes too.`]);
+    // Later versions build history again as usual.
+    own.edit("p:kitchen", { text: `Cooks a lot. A secret recipe [${note}]. Mine. Bakes bread.` }, "sleep");
+    expect(own.revisions("p:kitchen")).toHaveLength(2);
+  });
+
+  it("drops an older version that cited deleted memory even when the current one no longer does, without flagging the page", async () => {
+    const { memory, ada } = await setup();
+    const { own } = memory.openThreadView(ada.id, "general");
+    const a = said(own, "the secret recipe");
+    const [note] = own.addNotes([{ text: "{user} keeps a secret recipe", source: a.entry }], { author: "lyrica", thread: a.thread });
+    own.putPage({ slug: "kitchen", title: "Kitchen", summary: "x", text: `SECRETRECIPE detail [${note}].` }, "sleep");
+    own.edit("p:kitchen", { text: "Cooks a lot." }, "sleep");
+    own.putPage({ slug: "quote", title: "Quote", summary: "x", text: `Said so [${a.entry}].` }, "sleep");
+    own.edit("p:quote", { text: "Said nothing." }, "sleep");
+    own.forgetThread(a.thread, "lyrica");
+    expect(own.get(note!)).toBeUndefined();
+    for (const page of ["p:kitchen", "p:quote"]) {
+      expect(own.get(page)!.flagged).toBe(false);
+      expect(own.revisions(page)).toHaveLength(1);
+    }
+    expect(JSON.stringify(own.revisions("p:kitchen"))).not.toMatch(/SECRETRECIPE/);
+  });
+
+  it("reads the stored revisions once per deletion, however many threads and notes it takes", async () => {
+    const { memory, ada } = await setup();
+    const { own } = memory.openThreadView(ada.id, "general");
+    const a = said(own, "many notes");
+    for (let i = 0; i < 3; i++) own.createThread({ interface: "cli", parent: a.thread, subagent: true });
+    own.addNotes(Array.from({ length: 30 }, (_, i) => ({ text: `note ${i}`, source: a.entry })), { author: "lyrica", thread: a.thread });
+    const scans = () => (own as unknown as { historyScans: number }).historyScans;
+    const before = scans();
+    own.forgetThread(a.thread, "lyrica");
+    expect(scans() - before).toBe(1);
+  });
+
   it("deletes the matches of a search in bulk", async () => {
     const { memory, ada } = await setup();
     const { own } = memory.openThreadView(ada.id, "general");
@@ -636,10 +712,12 @@ describe("threads", () => {
     own.appendEntry(t.id, { piId: "a2", role: "assistant", data: {}, text: "noted" }, at);
     await new Promise((r) => setTimeout(r, 80));
     const later = own.createThread({ interface: "web", parent: t.id, subagent: true });
-    const [kept, removed, mixed] = own.addNotes([
+    const laterEntry = own.appendEntry(later.id, { piId: "s1", role: "assistant", data: {}, text: "the shed has a door" });
+    const [kept, removed, mixed, withSub] = own.addNotes([
       { text: "the boat is blue", source: keep },
       { text: "the shed is red", source: gone },
       { text: `both [${keep}]`, source: gone },
+      { text: `the turn and its subagent [${laterEntry}]`, source: gone },
     ], { author: "lyrica", thread: t.id });
     own.putPage({ slug: "home", title: "Home", summary: "x", text: `Red shed [${removed}].` }, "sleep");
     own.putPage({ slug: "talk", title: "Talk", summary: "x", text: `Said so [${gone}].` }, "sleep");
@@ -652,6 +730,7 @@ describe("threads", () => {
     expect(own.isTombstoned(gone)).toBe(true);
     expect(own.get(kept!)).toBeDefined();
     expect(own.get(mixed!)).toBeDefined();
+    expect(own.get(withSub!)).toBeUndefined();
     expect(own.search("shed").filter((h) => h.kind === "entry")).toEqual([]);
     expect(own.get("p:home")!.flagged).toBe(true);
     expect(own.get("p:talk")!.flagged).toBe(true);
@@ -668,6 +747,30 @@ describe("threads", () => {
     expect(own.truncateThread(t.id, 2, "lyrica").removed).toBe(1);
     expect(own.truncateThread(t.id, 2, "lyrica").removed).toBe(0);
     expect(own.loadEntries(t.id)).toHaveLength(1);
+  });
+
+  it("rewinds the command output and artifact versions of the removed turns, keeping earlier ones", async () => {
+    const { memory, ada } = await setup();
+    const { own } = memory.openThreadView(ada.id, "general");
+    const t = own.createThread({ interface: "web" });
+    const call = (id: string) => ({ type: "message", message: { role: "assistant", content: [{ type: "toolCall", id, name: "bash", arguments: {} }] } });
+    own.appendEntry(t.id, { piId: "a1", role: "assistant", data: call("call-1"), text: "" });
+    const out = (id: string, callId: string, startedAt: string) => own.outputs.save(t.id, { id, call: callId, kind: "call", place: "sandbox", command: "ls", cwd: "/workspace", startedAt, state: "exited", bytes: 3, dropped: 0 }, Buffer.from("ok\n"));
+    out("c1", "call-1", new Date().toISOString());
+    const site = own.artifacts.publish({ thread: t.id, path: "/workspace/a.html", kind: "html", bytes: Buffer.from("<p>one</p>"), author: "lyrica" }).artifact;
+    const at = new Date(Date.now() + 50).toISOString();
+    own.appendEntry(t.id, { piId: "a2", role: "assistant", data: call("call-2"), text: "" }, at);
+    await new Promise((r) => setTimeout(r, 80));
+    out("c2", "call-2", new Date().toISOString());
+    // The same ID again, in a reply after the rewind point: a model may reuse one.
+    own.artifacts.publish({ thread: t.id, path: "/workspace/a.html", kind: "html", bytes: Buffer.from("<p>two</p>"), author: "lyrica" });
+    const fresh = own.artifacts.publish({ thread: t.id, path: "/workspace/b.html", kind: "html", bytes: Buffer.from("<p>new</p>"), author: "lyrica" }).artifact;
+    own.truncateThread(t.id, 2, "lyrica");
+    expect(own.outputs.get(t.id, "c1")).toBeDefined();
+    expect(own.outputs.get(t.id, "c2")).toBeUndefined();
+    expect(own.artifacts.get(site.id)).toMatchObject({ version: 1 });
+    expect(own.artifacts.read(site.id)!.bytes.toString()).toBe("<p>one</p>");
+    expect(own.artifacts.get(fresh.id)).toBeUndefined();
   });
 
   it("keeps child threads one level deep, and forgets them with their parent only when asked", async () => {
