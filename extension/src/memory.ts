@@ -1,5 +1,5 @@
 import type { PinnedText } from "./assemble.ts";
-import { lookPointer, projectSection, readView, resolve, searchView, type Hit, type RecallHow, type SearchOptions, type PoolView, type Profile, type StoredEntry, type Item } from "@lyrica/core";
+import { kindOf, lookPointer, projectSection, readView, resolve, searchView, type Hit, type RecallHow, type SearchOptions, type PoolView, type Profile, type StoredEntry, type Item } from "@lyrica/core";
 
 /** What memory contributes to the prompt. Every field is optional. */
 export interface MemorySections {
@@ -123,6 +123,30 @@ export function pinnedOf(store: Pick<PoolView["own"], "pins">, threadId: string)
   const pins = store.pins(threadId).filter((p) => (p.role === "user" || p.role === "assistant") && p.text.trim())
     .map((p) => ({ id: p.id, role: p.role, text: p.text }));
   return pins.length ? pins : undefined;
+}
+
+/**
+ * The words of the user's local-only threads, for a General thread or sleep that may call a cloud model: their
+ * entries, the threads themselves, and notes citing them (a note saved in one cites its message). Undefined when
+ * nothing is kept out. Private memory needs none: its threads never call a cloud model.
+ */
+export function localOnlyWords(view: PoolView, threads: readonly string[]): ((id: string) => boolean) | undefined {
+  if (view.pool !== "general" || !threads.length) return undefined;
+  const local = new Set(threads);
+  const inLocal = (ref: string) => {
+    const kind = kindOf(ref);
+    return kind === "entry" ? local.has(ref.slice(2, ref.lastIndexOf("#"))) : kind === "thread" && local.has(ref.slice(2));
+  };
+  return (id) => {
+    const bare = id.trim().replace(/^general\//, "");
+    return inLocal(bare) || (kindOf(bare) === "note" && view.own.cameFrom(bare).some(inLocal));
+  };
+}
+
+/** Hidden by any of them. */
+export function hiddenBy(...hides: (((id: string) => boolean) | undefined)[]): ((id: string) => boolean) | undefined {
+  const all = hides.filter((h): h is (id: string) => boolean => !!h);
+  return all.length > 1 ? (id) => all.some((h) => h(id)) : all[0];
 }
 
 /** searchView, minus what the thread must not see. */

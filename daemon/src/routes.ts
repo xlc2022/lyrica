@@ -1313,7 +1313,7 @@ export function apiRoutes(d: Lyricad): Route[] {
       changeSettings(d, user, pool, thread, change);
       s().host.reload(user.id, pool, thread.id);
       // Its subagents and child threads are narrowed at once (`effective`): their open views fetch their settings again.
-      if (WORKSPACE_KEYS.some((k) => change[k] !== undefined)) for (const id of descendants(d, user, pool, thread.id)) s().host.reload(user.id, pool, id);
+      if (change.localOnly !== undefined || WORKSPACE_KEYS.some((k) => change[k] !== undefined)) for (const id of descendants(d, user, pool, thread.id)) s().host.reload(user.id, pool, id);
       return threadSettings(d, user, pool, thread.id);
     }),
     route("GET", `${t}/messages`, (r) => {
@@ -3285,6 +3285,21 @@ function descendants(d: Lyricad, user: User, pool: Pool, threadId: string): stri
 }
 
 /**
+ * Its subagents and the threads Lyrica started from it (a project's threads too), and theirs: they share its
+ * local-only switch, since they carry its words. A branch keeps its own.
+ */
+function childThreads(d: Lyricad, user: User, pool: Pool, threadId: string): string[] {
+  return owner(d, user, (o) => {
+    const out: string[] = [];
+    const walk = (id: string) => {
+      for (const children of [false, true]) for (const c of o[pool].listThreads({ includeHidden: true, parent: id, children })) if (c.subagent || c.child) { out.push(c.id); walk(c.id); }
+    };
+    walk(threadId);
+    return out;
+  });
+}
+
+/**
  * Applies a settings change, or refuses all of it with the reason: what the
  * router would refuse (a cloud model where only local ones are allowed) and
  * what the workspace would refuse (folders, hosts, a subagent wider than its
@@ -3299,6 +3314,8 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
   // Models: the same rules the router applies at the next turn.
   const localOnly = change.localOnly ?? current.localOnly;
   if (pool === "private" && !localOnly) throw new CloudModelForbidden("a private thread is always local-only");
+  // A child thread and its parent message each other, so local-only is set on the parent and covers them both.
+  if (thread.child && localOnly !== current.localOnly) throw new Error("a child thread follows its parent's local-only switch");
   if (parent && !localOnly && models.callContext(user.id, pool, parent).localOnly) throw new Error("the parent thread is local-only, so this one is too");
   if (change.preset !== undefined && change.preset !== null) {
     const p = models.preset(user.id, change.preset);
@@ -3330,7 +3347,10 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
   const wsChange = pick(change, [...WORKSPACE_KEYS]);
   if (Object.keys(wsChange).length) ws.setThread(thread.id, pool, wsChange);
 
-  if (change.localOnly !== undefined && pool === "general") models.setLocalOnly(user.id, pool, thread.id, change.localOnly);
+  if (change.localOnly !== undefined && pool === "general") {
+    models.setLocalOnly(user.id, pool, thread.id, change.localOnly);
+    for (const id of childThreads(d, user, pool, thread.id)) models.setLocalOnly(user.id, pool, id, change.localOnly);
+  }
   if (change.preset !== undefined) models.setThreadPreset(user.id, pool, thread.id, change.preset);
   if (change.thinking !== undefined) models.setThinking(user.id, thread.id, change.thinking);
   for (const task of Object.keys(change.models ?? {})) models.setThreadModel(user.id, pool, thread.id, task as Api.ThreadTask, overrides[task as Api.ThreadTask]);

@@ -466,7 +466,9 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   fallback" (its description, not its name);
   a task's problem shows in red under its select only for the thread's own
   model, a choice made in the thread, or a refusal, never for an optional
-  task nobody set), local-only, the internet, Uploads (disabled
+  task nobody set), local-only (disabled in a private thread, and in a child
+  thread or a project's thread, which follows the thread that started it),
+  the internet, Uploads (disabled
   while Internet is off), Mullvad (disabled while Internet is off, or while
   no administrator has set Mullvad up and it is off: `Me.mullvad`), Page
   reader and Local services (localhost) switches (each

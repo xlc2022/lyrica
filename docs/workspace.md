@@ -1616,7 +1616,7 @@ values are always visible next to the model badge:
 | Setting | What it controls |
 |---|---|
 | **Models** | Which model handles each task: the main conversation, cheap and strong subagents, compaction and titles. This follows the thread's preset or the user's General / Private column unless overridden (see DESIGN.md, "Models and endpoints"). |
-| **Local-only** | Whether every model call stays on the custom endpoint. Always on in private threads. |
+| **Local-only** | Whether every model call stays on the custom endpoint, and nothing said in the thread reaches a cloud model later either (recall, sleep, embeddings). Always on in private threads; a child thread follows its parent's. |
 | **Internet access for tools** | Whether `bash` and fetches inside the sandbox can reach the network. |
 | **Uploads** | With internet on, whether it may send as well as read ([Uploads](#uploads)). On unless turned off. |
 | **Page reader** | Whether `web_fetch` gives her another model's answer about a page instead of the page ([Page reader](#page-reader)). Off unless turned on. |

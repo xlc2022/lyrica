@@ -411,6 +411,20 @@ describe("a night's sleep", () => {
     v.close();
   });
 
+  it("never shows a local-only thread's words to general sleep, in its material or through recall and read_memory", async () => {
+    const s = await setup();
+    const v = s.view();
+    s.talk(v, "Ordinary zebra talk.", "{user} likes zebras");
+    const quiet = s.talk(v, "The zebra diagnosis came back.", "{user} got a zebra diagnosis");
+    s.models.setLocalOnly(s.ada.id, "general", quiet.thread, true);
+    const seen = s.script({ consolidate: [call("recall", { query: "zebra" }), call("read_memory", { id: quiet.entry }), call("read_memory", { id: quiet.note })] });
+    await s.sleep.run(s.ada.id, "general", "manual");
+    const all = [...seen.consolidate, ...seen.dream, ...seen.wake].map(said).join("\n");
+    expect(all).toContain("likes zebras");
+    expect(all).not.toMatch(/diagnosis/);
+    v.close();
+  });
+
   it("makes a normal user's dream proposal a draft in their own user.db", async () => {
     const s = await setup();
     const sam = await s.users.createUser("sam", "pw2", profile("Sam"), { admin: false });
