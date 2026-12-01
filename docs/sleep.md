@@ -105,7 +105,9 @@ kept apart from its entry (docs/memory.md, Storage), never reach a memory.
    archived, stay. A private page citing a removed general note is
    rewritten like one citing a deleted note. Only
    contradictions with no plain later word become questions for the user.
-   This step also rewrites pages flagged by a deletion or a supersede. Notes and pages a user edited or added since the last sleep are
+   This step also rewrites pages flagged by a deletion or a supersede; a
+   rewrite of one resting on deleted memory also removes the version before
+   it, and undoing the night leaves it ([memory.md](memory.md#deletion)). Notes and pages a user edited or added since the last sleep are
    authoritative: she builds on them, and asks rather than overwriting them.
    She never edits or deletes a memory a user wrote (step 0's respelling of
    a renamed file's path is plain code, not hers).

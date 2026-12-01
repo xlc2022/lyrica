@@ -135,6 +135,10 @@ describe("removing turns that changed files", () => {
     expect(readdirSync(join(ws, "uploads"))).toEqual(["b.png"]);
     // Punctuation after a path isn't part of it.
     expect((await removalPlan(ctx([said(5, `here: ${ws}/uploads/b.png.`)]))).files.map((f) => f.path)).toEqual([`${ws}/uploads/b.png`]);
+    // A project chat's uploads are in its shared/ folder.
+    mkdirSync(join(ws, "shared", "uploads"), { recursive: true });
+    writeFileSync(join(ws, "shared", "uploads", "c.png"), "c");
+    expect((await removalPlan(ctx([said(6, `see ${ws}/shared/uploads/c.png`)]))).files.map((f) => f.path)).toEqual([`${ws}/shared/uploads/c.png`]);
   });
 
   it("lists branches the removed commands made: without commits ticked, with commits not", async () => {
@@ -228,7 +232,7 @@ describe("the sweep of change records", () => {
     }
   });
 
-  it("empties a wiped home's folders and its pools' Nix stores, read-only store paths included", () => {
+  it("empties a wiped home's folders, browser profiles and its pools' Nix stores, read-only store paths included", () => {
     const home = realpathSync(mkdtempSync(join(tmpdir(), "lyrica-wipe-home-")));
     try {
       const path = join(home, "nix", "general", "store", "00000000000000000000000000000000-source");
@@ -238,8 +242,10 @@ describe("the sweep of change records", () => {
       for (const dir of [join(path, "src"), path, join(home, "nix", "general", "store")]) chmodSync(dir, 0o555);
       mkdirSync(join(home, "threads", "web%2Ft"), { recursive: true });
       mkdirSync(join(home, "claude", "web%2Ft"), { recursive: true });
+      mkdirSync(join(home, "browser", "web%2Ft"), { recursive: true });
+      writeFileSync(join(home, "browser", "web%2Ft", "Cookies"), "a login");
       emptyHome(home, []);
-      for (const dir of ["threads", "claude", "nix"]) expect(readdirSync(join(home, dir))).toEqual([]);
+      for (const dir of ["threads", "claude", "browser", "nix"]) expect(readdirSync(join(home, dir))).toEqual([]);
     } finally { rmSync(home, { recursive: true, force: true }); }
   });
 
