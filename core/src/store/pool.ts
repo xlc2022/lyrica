@@ -328,7 +328,7 @@ function unit(v: Float32Array): Float32Array {
 const json = <T>(s: string): T => JSON.parse(s) as T;
 const entryId = (thread: string, n: number) => `e:${thread}#${n}`;
 /** A revision's body as a memory's: without the renames a respelling revision keeps for userText. */
-const revisionBody = (raw: string): Body => { const { renamed: _, ...body } = JSON.parse(raw) as Body & { renamed?: unknown }; return body; };
+const revisionBody = (raw: string): Body => { const { renamed: _, theirs: _t, forgot: _f, ...body } = JSON.parse(raw) as Body & { renamed?: unknown; theirs?: unknown; forgot?: unknown }; return body; };
 /** Renames applied in order, oldest first, each as one rewriter. */
 const respeller = (renames: Respelling[][]) => { const fs = renames.map(pathRewriter); return (s: string) => fs.reduce((t, f) => f(t), s); };
 const TOOL_TEXT_LIMIT = 2000;
@@ -667,7 +667,7 @@ export class PoolReader {
         const r = this.db.prepare("SELECT * FROM pages WHERE slug = ?").get(id.slice(2)) as PageRow | undefined;
         return r && {
           id, kind: "page", text: r.text, title: r.title, summary: r.summary, folders: json(r.folders), ...(r.instructions ? { instructions: r.instructions } : {}), origin: r.origin as Origin,
-          author: r.author, archived: r.archived === 1, flagged: r.flagged === 1, createdAt: r.created_at, updatedAt: r.updated_at,
+          author: r.author, archived: r.archived === 1, flagged: r.flagged !== 0, createdAt: r.created_at, updatedAt: r.updated_at,
         };
       }
       case "journal": {
@@ -874,7 +874,7 @@ export class PoolReader {
     const notes = (this.db.prepare("SELECT id FROM notes WHERE origin != 'sleep' AND archived = 0 AND superseded_by IS NULL AND created_at >= ? AND created_at < ? ORDER BY created_at")
       .all(from, until) as { id: string }[]).map((r) => this.get(r.id)!);
     const edited = this.editedSince(from).filter((e) => e.at < until);
-    const flagged = (this.db.prepare("SELECT slug FROM pages WHERE flagged = 1 AND archived = 0").all() as { slug: string }[]).map((r) => `p:${r.slug}`);
+    const flagged = (this.db.prepare("SELECT slug FROM pages WHERE flagged != 0 AND archived = 0").all() as { slug: string }[]).map((r) => `p:${r.slug}`);
     return { threads, notes, edited, flagged };
   }
 
@@ -1588,26 +1588,38 @@ export class PoolStore extends PoolReader {
     this.mustThread(threadId);
     return this.questionChange(threadId, () => {
       const subagents = this.subagentsSince(threadId, fromN);
-      for (const id of subagents) this.forgetThread(id, author);
       const rows = this.db.prepare("SELECT n, pinned FROM entries WHERE thread = ? AND n >= ? ORDER BY n").all(threadId, fromN) as { n: number; pinned: number }[];
-      if (!rows.length) return { removed: 0, pins: 0, subagents };
       // An entry a branch still holds a copy of keeps its notes and search row: the copy still says it.
       const removed = rows.map((r) => entryId(threadId, r.n));
       const copied = new Set((this.db.prepare("SELECT DISTINCT orig FROM entries WHERE orig IN (SELECT value FROM json_each(?))")
         .all(JSON.stringify(removed)) as { orig: string }[]).map((r) => r.orig));
       const gone = JSON.stringify(removed.filter((id) => !copied.has(id)));
-      const goneSet = new Set(JSON.parse(gone) as string[]);
       const candidates = this.db.prepare("SELECT DISTINCT src FROM citations WHERE src LIKE 'n:%' AND dst IN (SELECT value FROM json_each(?))").all(gone) as { src: string }[];
-      for (const { src } of candidates) if (this.cameFrom(src).every((d) => goneSet.has(d))) this.remove(src, author, true);
-      this.db.prepare("UPDATE pages SET flagged = 1 WHERE 'p:' || slug IN (SELECT src FROM citations WHERE dst IN (SELECT value FROM json_each(?)))").run(gone);
+      // The subagents and the removed entries are weighed together: a note from both goes.
+      this.forgetSet(subagents, author, {}, new Set(JSON.parse(gone) as string[]), new Set(candidates.map((c) => c.src)));
+      if (!rows.length) { this.optimize(); return { removed: 0, pins: 0, subagents }; }
+      this.flagForgotten("SELECT src FROM citations WHERE dst IN (SELECT value FROM json_each(?))", gone);
       this.db.prepare("DELETE FROM search WHERE kind = 'entry' AND id IN (SELECT value FROM json_each(?))").run(gone);
       this.db.prepare("DELETE FROM vectors WHERE id IN (SELECT value FROM json_each(?))").run(gone);
       this.db.prepare("DELETE FROM questions WHERE thread = ? AND n >= ?").run(threadId, fromN);
       this.rewindCodeTask(threadId, fromN);
+      // What the removed turns' commands printed and the artifact versions they published go with them.
+      const since = (this.db.prepare("SELECT created_at FROM entries WHERE thread = ? AND n = ?").get(threadId, rows[0]!.n) as { created_at: string }).created_at;
+      this.outputs.forgetCalls(threadId, this.callsSince(threadId, fromN), since);
+      this.artifacts.forgetSince(threadId, since);
       this.db.prepare("DELETE FROM entries WHERE thread = ? AND n >= ?").run(threadId, fromN);
       this.db.prepare("UPDATE threads SET cut = max(cut, ?) WHERE id = ?").run(rows.at(-1)!.n, threadId);
       this.optimize();
       return { removed: rows.length, pins: rows.filter((r) => r.pinned).length, subagents };
+    });
+  }
+
+  /** The tool call IDs of the thread's assistant entries from `fromN` on. */
+  private callsSince(threadId: string, fromN: number): string[] {
+    const rows = this.db.prepare("SELECT data FROM entries WHERE thread = ? AND n >= ? AND role = 'assistant'").all(threadId, fromN) as { data: string }[];
+    return rows.flatMap((r) => {
+      const parts = (json(r.data) as { message?: { content?: unknown } }).message?.content;
+      return Array.isArray(parts) ? (parts as { type?: string; id?: unknown }[]).filter((p) => p.type === "toolCall" && typeof p.id === "string").map((p) => p.id as string) : [];
     });
   }
 
@@ -1781,31 +1793,44 @@ export class PoolStore extends PoolReader {
   forgetThreads(threadIds: string[], author: Author, opts: { children?: boolean; keepMemories?: boolean; optimize?: boolean } = {}): void {
     this.checkAuthor(author);
     this.tx(() => {
-      const gone: string[] = [];
-      for (const id of threadIds) if (this.getThread(id)) this.forgetOne(id, author, opts, gone);
-      if (gone.length) this.db.prepare("DELETE FROM search WHERE kind = 'entry' AND substr(id, 3, instr(id, '#') - 3) IN (SELECT value FROM json_each(?))").run(JSON.stringify(gone));
+      this.forgetSet(threadIds, author, opts);
       if (opts.optimize !== false) this.optimize();
     });
   }
 
-  /** One thread of forgetThreads; its search rows are left to the caller, which `gone` names it to. */
-  private forgetOne(threadId: string, author: Author, opts: { children?: boolean; keepMemories?: boolean }, gone: string[]): void {
+  /**
+   * forgetThreads without the merge: forgets the threads, drops their search
+   * rows, and, unless memories are kept, the notes whose every source was in
+   * what went (`also` adds entries going with them, as a rewind's are). A note
+   * is weighed against the whole set, not one thread at a time, so a note
+   * from a thread and its subagent, or from two threads deleted together,
+   * goes too. `candidates` starts with notes citing what `also` holds.
+   */
+  private forgetSet(threadIds: string[], author: Author, opts: { children?: boolean; keepMemories?: boolean }, also = new Set<string>(), candidates = new Set<string>()): void {
+    const gone: string[] = [];
+    for (const id of threadIds) if (this.getThread(id)) this.forgetOne(id, author, opts, gone, candidates);
+    if (gone.length) this.db.prepare("DELETE FROM search WHERE kind = 'entry' AND substr(id, 3, instr(id, '#') - 3) IN (SELECT value FROM json_each(?))").run(JSON.stringify(gone));
+    if (!opts.keepMemories) {
+      const threads = new Set(gone);
+      const went = (dst: string) => also.has(dst) || (dst.startsWith("t:") && threads.has(dst.slice(2)))
+        || (dst.startsWith("e:") && threads.has(dst.slice(2, dst.lastIndexOf("#"))));
+      for (const src of candidates) if (this.load(src) && this.cameFrom(src).every(went)) this.remove(src, author, true);
+    }
+  }
+
+  /** One thread of forgetSet; its search rows and notes are left to the caller, which `gone` names it to and `candidates` collects the notes citing it in. */
+  private forgetOne(threadId: string, author: Author, opts: { children?: boolean; keepMemories?: boolean }, gone: string[], candidates: Set<string>): void {
     const thread = this.mustThread(threadId);
     const keep = !!opts.keepMemories;
     if (thread.project && opts.children && !keep) this.forgetProjectMemory(threadId, author);
-    for (const sub of this.listThreads({ includeHidden: true, parent: threadId })) this.forgetOne(sub.id, author, { keepMemories: keep }, gone);
-    if (opts.children) for (const child of this.listThreads({ includeHidden: true, parent: threadId, children: true })) this.forgetOne(child.id, author, opts, gone);
+    for (const sub of this.listThreads({ includeHidden: true, parent: threadId })) this.forgetOne(sub.id, author, { keepMemories: keep }, gone, candidates);
+    if (opts.children) for (const child of this.listThreads({ includeHidden: true, parent: threadId, children: true })) this.forgetOne(child.id, author, opts, gone, candidates);
     // A kept daughter is a thread of its own: a kept child thread is no longer a child, so it may start its own.
     this.db.prepare("UPDATE threads SET parent = NULL, child = 0 WHERE parent = ? AND subagent = 0").run(threadId);
-    const inThread = (dst: string) => dst === `t:${threadId}` || dst.startsWith(`e:${threadId}#`);
-    const candidates = this.db.prepare("SELECT DISTINCT src FROM citations WHERE src LIKE 'n:%' AND (dst = ? OR dst LIKE ?)")
-      .all(`t:${threadId}`, `e:${threadId}#%`) as { src: string }[];
-    if (!keep) for (const { src } of candidates) {
-      if (this.cameFrom(src).every(inThread)) this.remove(src, author, true);
-    }
+    if (!keep) for (const { src } of this.db.prepare("SELECT DISTINCT src FROM citations WHERE src LIKE 'n:%' AND (dst = ? OR (dst >= ? AND dst < ?))")
+      .all(`t:${threadId}`, `e:${threadId}#`, `e:${threadId}$`) as { src: string }[]) candidates.add(src);
     // Pages citing the thread or its entries directly are flagged, as a rewind flags them, so the next sleep rewrites them without it.
-    if (!keep) this.db.prepare("UPDATE pages SET flagged = 1 WHERE 'p:' || slug IN (SELECT src FROM citations WHERE dst = ? OR (dst >= ? AND dst < ?))")
-      .run(`t:${threadId}`, `e:${threadId}#`, `e:${threadId}$`);
+    if (!keep) this.flagForgotten("SELECT src FROM citations WHERE dst = ? OR (dst >= ? AND dst < ?)", `t:${threadId}`, `e:${threadId}#`, `e:${threadId}$`);
     // A thread deleted with its memories kept leaves a text-free tombstone: its ID and deletion time, so a citation of it still leads somewhere.
     if (keep) {
       this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, sources, deleted_by, deleted_at) VALUES (?, 'thread', '[]', ?, ?)")
@@ -1900,7 +1925,7 @@ export class PoolStore extends PoolReader {
         if (note.origin === "user" && !author.startsWith("user:")) throw new Error(`${id} was added by a user: raise a question instead`);
         if (run) this.recordSuperseded(run, id, note.supersededBy);
         this.db.prepare("UPDATE notes SET superseded_by = ? WHERE id = ?").run(by, id);
-        this.db.prepare("UPDATE pages SET flagged = 1 WHERE 'p:' || slug IN (SELECT src FROM citations WHERE dst = ?)").run(id);
+        this.db.prepare("UPDATE pages SET flagged = max(flagged, 1) WHERE 'p:' || slug IN (SELECT src FROM citations WHERE dst = ?)").run(id);
       }
     });
   }
@@ -2217,7 +2242,11 @@ export class PoolStore extends PoolReader {
     const revs = this.db.prepare("SELECT * FROM revisions WHERE author = 'sleep' AND created_at >= ? AND created_at <= ? ORDER BY id")
       .all(run.started_at, run.finished_at) as RevisionRow[];
     // The renamed-files step's respellings record files the person renamed: they stay.
-    for (const r of revs) if (!json<{ renamed?: unknown }>(r.body).renamed) items.set(r.item, [...(items.get(r.item) ?? []), r.id]);
+    // So does a rewrite that left deleted memory out: the version before it is gone, and held what was deleted.
+    for (const r of revs) {
+      const body = json<{ renamed?: unknown; forgot?: unknown }>(r.body);
+      if (!body.renamed && !body.forgot) items.set(r.item, [...(items.get(r.item) ?? []), r.id]);
+    }
     for (const [id, ids] of items) {
       if (this.db.prepare("SELECT 1 FROM revisions WHERE item = ? AND id > ?").get(id, ids[ids.length - 1])) {
         return { block: `${id} changed after that night: restore it from its History instead.`, items, superseded };
@@ -2273,14 +2302,17 @@ export class PoolStore extends PoolReader {
       throw new Error(`${id} has text a user wrote; keep it word for word and add around it, or ask about it instead`);
     }
     const at = now();
+    const flag = item.kind === "page" ? (this.db.prepare("SELECT flagged FROM pages WHERE slug = ?").get(id.slice(2)) as { flagged: number }).flagged : 0;
+    const forgot = flag === 2 && !renamed;
     this.tx(() => {
       switch (item.kind) {
         case "note":
           this.db.prepare("UPDATE notes SET text = ?, about = ?, updated_at = ? WHERE id = ?").run(body.text, (body.about ?? []).join(", "), at, id);
           break;
         case "page":
-          this.db.prepare("UPDATE pages SET text = ?, title = ?, summary = ?, folders = ?, instructions = ?, flagged = 0, updated_at = ? WHERE slug = ?")
-            .run(body.text, body.title, body.summary, JSON.stringify(body.folders ?? []), body.instructions || null, at, id.slice(2));
+          // A respelling isn't a rewrite: a flagged page stays flagged.
+          this.db.prepare("UPDATE pages SET text = ?, title = ?, summary = ?, folders = ?, instructions = ?, flagged = ?, updated_at = ? WHERE slug = ?")
+            .run(body.text, body.title, body.summary, JSON.stringify(body.folders ?? []), body.instructions || null, renamed ? flag : 0, at, id.slice(2));
           break;
         case "journal":
           this.db.prepare("UPDATE journal SET text = ?, updated_at = ? WHERE id = ?").run(body.text, at, id);
@@ -2290,6 +2322,8 @@ export class PoolStore extends PoolReader {
           break;
       }
       this.written(id, body, author, at, renamed);
+      // The first version after a deletion flag replaces the one that held what was deleted: that one goes.
+      if (forgot) this.keepOnlyNewest(id, true);
     });
   }
 
@@ -2338,8 +2372,10 @@ export class PoolStore extends PoolReader {
     let theirs: string | undefined;
     let before: string | undefined;
     for (const r of revs) {
-      const body = json<Body & { renamed?: Respelling[][] }>(r.body);
+      const body = json<Body & { renamed?: Respelling[][]; theirs?: string }>(r.body);
       const text = body.text.trim();
+      // A version whose older ones went for a deletion carries the user's words they protected.
+      if (body.theirs !== undefined) theirs = body.theirs;
       if (r.author.startsWith("user:") && text !== before) theirs = text;
       // A renamed file respelled their words too: they stand in the new spelling from then on.
       else if (body.renamed && theirs !== undefined) theirs = respeller(body.renamed)(theirs).trim();
@@ -2355,6 +2391,34 @@ export class PoolStore extends PoolReader {
     return id;
   }
 
+  /**
+   * Pages citing what `citing` (a query for citation sources) names rest on
+   * deleted memory: each is flagged for sleep to rewrite (2, which a
+   * supersede never lowers), and its earlier versions go now. Its current
+   * version stays in use until the rewrite, which drops it (edit).
+   */
+  private flagForgotten(citing: string, ...args: string[]): void {
+    const pages = this.db.prepare(`SELECT DISTINCT src FROM citations WHERE src LIKE 'p:%' AND src IN (${citing})`).all(...args) as { src: string }[];
+    for (const { src } of pages) {
+      if (!this.db.prepare("UPDATE pages SET flagged = 2 WHERE slug = ?").run(src.slice(2)).changes) continue;
+      this.keepOnlyNewest(src, false);
+    }
+  }
+
+  /**
+   * Drops every revision of `id` but its newest, which carries the user's
+   * protected words forward (`theirs`, read by userText) and, after a rewrite
+   * that left deleted memory out, `forgot`, so undoing the night keeps it.
+   */
+  private keepOnlyNewest(id: string, forgot: boolean): void {
+    const theirs = this.userText(id);
+    const newest = this.db.prepare("SELECT id, body FROM revisions WHERE item = ? ORDER BY id DESC LIMIT 1").get(id) as { id: number; body: string } | undefined;
+    if (!newest) return;
+    this.db.prepare("DELETE FROM revisions WHERE item = ? AND id < ?").run(id, newest.id);
+    const body = { ...json<Record<string, unknown>>(newest.body), ...(theirs !== undefined ? { theirs } : {}), ...(forgot ? { forgot: true } : {}) };
+    this.db.prepare("UPDATE revisions SET body = ? WHERE id = ?").run(JSON.stringify(body), newest.id);
+  }
+
   private remove(id: string, author: Author, forgettingThread: boolean): void {
     const item = this.load(id)!;
     if (item.origin === "user" && !author.startsWith("user:") && !forgettingThread) {
@@ -2364,7 +2428,7 @@ export class PoolStore extends PoolReader {
     const sources = [...new Set([...this.cameFrom(id), ...this.revisions(id).flatMap((r) => citationsIn(r.body.text, this.pool))])].sort();
     this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, sources, deleted_by, deleted_at) VALUES (?, ?, ?, ?, ?)")
       .run(id, item.kind, JSON.stringify(sources), author, now());
-    this.db.prepare("UPDATE pages SET flagged = 1 WHERE 'p:' || slug IN (SELECT src FROM citations WHERE dst = ?)").run(id);
+    this.flagForgotten("SELECT src FROM citations WHERE dst = ?", id);
     if (item.kind === "note") this.db.prepare("DELETE FROM notes WHERE id = ?").run(id);
     if (item.kind === "page") this.db.prepare("DELETE FROM pages WHERE slug = ?").run(id.slice(2));
     if (item.kind === "journal") this.db.prepare("DELETE FROM journal WHERE id = ?").run(id);

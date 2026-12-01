@@ -3627,7 +3627,9 @@ function gather(d: Lyricad, user: User, pool: Pool, thread: string, from: number
     for (const id of store.subagentsSince(thread, from)) walk(id, top.find((x) => x.thread === id)?.run);
     const removed = entriesFrom(store, thread, from);
     const at = new Set(removed.map((e) => e.n));
-    const uploadsKept = new Set([...uploadsIn(removed, WORKDIR)].filter((path) => store.entriesMentioning(path).some((m) => m.thread !== thread || !at.has(m.n))));
+    // A project chat's shared upload is /shared/… to its threads; that spelling is inside the chat's own, so it finds both.
+    const spelled = (path: string) => (path.startsWith(`${WORKDIR}/shared/`) ? path.slice(WORKDIR.length) : path);
+    const uploadsKept = new Set([...uploadsIn(removed, WORKDIR)].filter((path) => store.entriesMentioning(spelled(path)).some((m) => m.thread !== thread || !at.has(m.n))));
     // Its child threads the removed turns started (or that hang at or after `from`) are deleted; those only messaged are rewound.
     const reached = threadsReached(removed);
     const threads: RemovalContext["threads"] = [];
