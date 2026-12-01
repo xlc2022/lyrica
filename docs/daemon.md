@@ -622,7 +622,10 @@ things are".
   text and her other tools' calls and results. Her per-turn context, her
   memory tools' calls and results and her thinking stay behind, and
   citations are stripped from her text, so none of the sender's memory or
-  its IDs travels. Files don't travel either: a `/workspace` path in the
+  its IDs travels. Each entry keeps whether it was written with Do not log
+  on, and what was left out is bridged: each entry's Pi parent becomes the
+  nearest one that travels, so the copy's whole conversation is in context
+  when the recipient goes on with it. Files don't travel either: a `/workspace` path in the
   copy names nothing in the recipient's thread folder. The copy is what is
   stored: during a turn, a reply still being written is stored only when its
   turn ends, so it isn't in a copy sent before then. A project chat or a
@@ -630,7 +633,9 @@ things are".
   whether the thread was local-only. The recipient's
   `POST …/shares/:shareId/accept` with a pool creates a thread there with
   the title, imports the entries (indexed in that pool, so she remembers it
-  there), and deletes the share: a private thread is added only to Private
+  there, except those written unlogged, which stay out of the recipient's
+  search and sleep as they did the sender's; a share stored before entries
+  carried that flag is imported wholly unlogged), and deletes the share: a private thread is added only to Private
   (409 otherwise), and a local-only thread's copy in General is local-only
   too, so text kept off the cloud stays off it. `DELETE …/shares/:shareId`
   declines and deletes it. The sender's later messages never reach the copy,
