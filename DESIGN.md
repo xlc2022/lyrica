@@ -2257,8 +2257,10 @@ Details in [docs/sleep.md](docs/sleep.md).
 - A proposal comes from one user's conversation or dream, so it may carry that
   user's details. That user sees it first, and can edit it, send it on, or drop
   it. Only a proposal they send on reaches the administrators, who approve or
-  reject it. A proposal from an administrator's own conversation goes straight
-  to review.
+  reject it. A proposal from an administrator's own General conversation or
+  dream goes straight to review. One from Private, an administrator's too,
+  stays their draft marked Private: approved text is in every prompt, cloud
+  ones included, so it leaves Private only when they send it on (2026-12-01).
 - She has a **self-primer** on her own design, architecture and goals. It is
   loaded when the topic comes up, not always, and ships with the code it
   describes rather than as a persona file. It points her at the docs in her

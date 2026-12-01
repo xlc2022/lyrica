@@ -1253,7 +1253,10 @@ proposal is comes from the store, never from the caller), which only they
 can read: `…/proposals` lists, edits, drops and sends them on. Sending puts
 one in `self.db` for the administrators (`…/admin/proposals`), marked with
 who sent it and whether they edited it. A proposal from an administrator's
-own conversation goes there at once. Each keeps the file's revision it was
+own General conversation or dream goes there at once; one from Private, an
+administrator's too, stays a draft with `private: true` until its user sends
+it on, and its notification has the Private scope (left out when the display
+hides Private). Each keeps the file's revision it was
 drafted against: if the file has changed since, approving it needs
 `overwrite`, so newer changes aren't undone unseen.
 
