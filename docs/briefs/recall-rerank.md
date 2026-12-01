@@ -45,6 +45,9 @@ list empty or the model away, recall is unchanged.
 - **Interface.** Models → Tasks → Memory has a **Reranking** row under
   Embeddings; Download text model's Starters group the two reranker
   starters with the embedding one under **Memory** (was Embedding).
+  Administration → Status → Memory names each pool's reranker after its
+  embedding model ("reranked by …"), or nothing when it has none (the
+  owner's pick, 2026-12-01).
 
 ## Out of scope
 

@@ -556,6 +556,7 @@ class Models {                                              // new Models(keyrin
   // Speech: the only way audio reaches a model
   embed(ctx, texts, { query?, signal?, timeoutMs? }): Promise<{ model; vectors: Float32Array[]; resolution }>   // the Embeddings list, POST /embeddings (OpenAI shape), at most EMBED_BATCH texts; query wraps each in queryText; model is the offering's model ID; CloudModelForbidden, NoModel, Offline
   rerank(ctx, query, texts, { signal?, timeoutMs? }): Promise<{ model; scores: number[] }>   // the Reranking list (a Qwen3-Reranker: Capabilities.rerank), one POST /completions per text for a yes or no (core/src/models/rerank.ts), at most RERANK_BATCH texts; each score 0 to 1, in order; NoModel when the list is empty; records nothing
+  rerankModel(ctx): string | undefined   // the model ID the Reranking list resolves to, without calling it
   embeddingModel(ctx): { model; local } | undefined   // the model ID the Embeddings list resolves to and whether its endpoint is local, without calling it
   localOnlyThreads(userId): string[]        // the user's general threads switched to local-only; their words never reach a cloud model (extension localOnlyWords)
   transcribe(ctx, wav, { language?, signal? }): Promise<{ text; resolution; audioSeconds? }>   // the Dictation list; with no General one, the Private column's; CloudModelForbidden, NoModel, Offline
@@ -2677,8 +2678,9 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   - memory browser ([briefs/memory-browser.md](briefs/memory-browser.md)):
     `GET …/memory` → `MemoryOverview` (pages and notes counted over the
     pools the display shows, when she last slept, and `embedded`: per shown
-    pool the model its Embeddings list resolves to now, if any, and
-    `done` of `total` from its `vectorCount`); `GET …/memory/about`
+    pool the model its Embeddings list resolves to now, if any,
+    `done` of `total` from its `vectorCount`, and `reranker`, the model its
+    Reranking list resolves to, if any); `GET …/memory/about`
     → `MemoryTag[]`, the pool's distinct `about` words with counts
     (`current=1` counts only notes not superseded);
     `GET …/memory/search` without `q` lists one layer when `kinds` names

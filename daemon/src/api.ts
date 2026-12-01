@@ -2275,7 +2275,7 @@ export interface MemoryOverview {
    * indexed items that model has been through (`done` of `total`). No `model`: no usable Embeddings model, so
    * recall there is by keywords alone.
    */
-  embedded: { pool: Pool; model?: string; done: number; total: number }[];
+  embedded: { pool: Pool; model?: string; done: number; total: number; reranker?: string }[];
 }
 
 export interface MemoryItem {

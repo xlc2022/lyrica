@@ -66,7 +66,11 @@ describe("reranking", () => {
     const s = await setup();
     await expect(s.models.rerank(s.ctx(), "basil", ["a note"])).rejects.toThrow(NoModel);
     expect(() => s.models.setColumnTask(s.ada.id, "private", "rerank", [s.api.ref])).toThrow(CloudModelForbidden);
+    expect(s.models.rerankModel(s.ctx())).toBeUndefined();
     s.models.setColumnTask(s.ada.id, "general", "rerank", [s.api.ref]);
+    // What Status names per pool: the General list's model, and none for Private, which has no local one.
+    expect(s.models.rerankModel(s.ctx())).toBe("Qwen3-Reranker-0.6B-Q8_0.gguf");
+    expect(s.models.rerankModel(s.ctx({ pool: "private", localOnly: true }))).toBeUndefined();
     for (const ctx of [s.ctx({ pool: "private", localOnly: true }), s.ctx({ localOnly: true })]) {
       await expect(s.models.rerank({ ...ctx, overrides: { rerank: [s.api.ref] } }, "a quiet diagnosis", ["a quiet note"])).rejects.toThrow(CloudModelForbidden);
       await expect(s.models.rerank(ctx, "a quiet diagnosis", ["a quiet note"])).rejects.toThrow();

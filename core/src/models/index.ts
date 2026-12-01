@@ -3377,6 +3377,16 @@ export class Models {
     }
   }
 
+  /** The model the context's Reranking list resolves to now, without calling it, or undefined when it has none usable. */
+  rerankModel(ctx: CallContext): string | undefined {
+    try {
+      return this.resolve("rerank", ctx).offering.modelId;
+    } catch (err) {
+      if (err instanceof NoModel || err instanceof CloudModelForbidden) return undefined;
+      throw err;
+    }
+  }
+
   private speechTarget(r: Resolution): SpeechTarget {
     const ep = r.endpoint;
     return { fetch: this.fetchFor(ep) ?? fetch, baseUrl: ep.baseUrl, ...(ep.apiKey ? { apiKey: ep.apiKey } : {}), modelId: r.offering.modelId, name: ep.name };
