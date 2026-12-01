@@ -500,7 +500,8 @@ material.
 - **Turning it on:** anything already consolidated stays in memory. Use
   "forget thread" to remove it.
 - **Turning it off:** entries written while it was on are never logged, even
-  later. Each entry records whether it was written while unlogged.
+  later. Each entry records whether it was written while unlogged, and keeps
+  it in a copy shared with another user (docs/daemon.md, "Share with").
 
 ## Deletion
 

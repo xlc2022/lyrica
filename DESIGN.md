@@ -140,7 +140,8 @@ Each user has two pools of memory.
     memories go with it (the copy is the conversation alone: what she read
     from memory, wrote to it, or thought stays behind, and her citations are
     stripped); the copy is the recipient's thread from then on, and
-    Lyrica remembers it in the recipient's pool. A private thread can be
+    Lyrica remembers it in the recipient's pool, except what was said
+    with Do not log on, which stays unlogged in the copy. A private thread can be
     added only to Private, and a thread kept off the cloud keeps that in its
     copy, so the hard rules hold across users. Sharing a private thread
     asks first. Only users on the same server appear in the list.
