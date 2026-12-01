@@ -1234,6 +1234,53 @@ export interface LyricaFileHeader {
   artifacts: number;
   bytes: number;
 }
+/**
+ * Settings backup (docs/daemon.md, "Settings backup"). `/api/u/:userId/settings/…` is the user's own settings;
+ * `/api/u/:userId/admin/settings/…` the server's, for administrators.
+ * GET …/export → SettingsExportInfo: the parts an export from here would hold.
+ * POST …/export (SettingsExport) → the settings file (application/gzip), whole: a Lyrica file whose first line is
+ * a SettingsFileHeader. With `secrets` (the default) it needs a passphrase of at least 12 characters and
+ * everything after the first line is sealed under it; without, every key, token and sign-in is left out.
+ * POST …/import (SettingsImport, at most 24 MiB) → SettingsImported. 400 with a sentence for a file that is cut
+ * off, isn't one, is the other kind's, is from a newer Lyrica, or whose passphrase is wrong; 409 while another
+ * import runs. A refused import saves nothing.
+ */
+export type SettingsScope = "user" | "server";
+export interface SettingsExportInfo { parts: string[] }
+export interface SettingsExport { parts: string[]; secrets?: boolean; passphrase?: string }
+/** A settings file's first line, read in the browser before anything is sent. Never a name, an address or an account. */
+export interface SettingsFileHeader {
+  format: number;
+  kind: "settings";
+  scope: SettingsScope;
+  exportedAt: string;
+  /** The Lyrica version that wrote it. */
+  version: string;
+  /** Keys, tokens and sign-ins are inside. */
+  secrets: boolean;
+  /** The parts inside, in the page's order. */
+  parts: string[];
+  /** Its endpoints that aren't model hosts, and its model hosts. */
+  endpoints: number;
+  hosts: number;
+  /** A sealed file's Argon2id salt and parameters, and its AES-256-GCM nonce. */
+  sealed?: { salt: string; nonce: string; argon2: { memoryCost: number; timeCost: number; parallelism: number } };
+}
+export interface SettingsImport {
+  /** The file, base64. */
+  file: string;
+  passphrase?: string;
+  parts: string[];
+  /** The server's file only: also take the identity model hosts know the server by. */
+  identity?: boolean;
+}
+export interface SettingsImported {
+  parts: string[];
+  endpoints: number;
+  hosts: number;
+  /** Rows left out: a machine or account whose key the file doesn't carry, a file this server refused. */
+  skipped: number;
+}
 export interface ThreadImporting { step: "reading" | "files" | "messages" }
 export interface ThreadImported { thread: ThreadSummary; threads: number; memories: number }
 

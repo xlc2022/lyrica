@@ -35,6 +35,7 @@ import { Icon } from "./icons.tsx";
 import { duration } from "./Machines.tsx";
 import { CpuBlock, GpuBlock, RamBlock, StateWord } from "./Models.tsx";
 import { hostOf } from "./ModelsFrame.tsx";
+import { BackupSection } from "./Backup.tsx";
 
 export const PRESETS: Record<string, Pronouns> = {
   "she/her": { subj: "she", obj: "her", poss: "her", possPro: "hers", refl: "herself" },
@@ -61,6 +62,7 @@ const SETTINGS: SectionDef[] = [
   { key: "routines", label: "Routines", body: (ctx) => <RoutinesSection ctx={ctx} /> },
   { key: "skills", label: "Skills", body: (ctx) => <SkillsSection ctx={ctx} /> },
   { key: "portraits", label: "Portrait photos", body: (ctx) => <PortraitPhotosSection key={ctx.user.id} userId={ctx.user.id} /> },
+  { key: "backup", label: "Backup", body: (ctx) => <BackupSection key={ctx.user.id} userId={ctx.user.id} scope="user" /> },
   { key: "reset", label: "Reset", body: (ctx) => <WipeSection ctx={ctx} mine /> },
 ];
 const ADMIN: SectionDef[] = [
@@ -73,6 +75,7 @@ const ADMIN: SectionDef[] = [
   { key: "web", label: "Web access", body: (ctx) => <Section title="Web access"><WebAccessSection userId={ctx.user.id} /></Section> },
   { key: "search", label: "Web search", body: (ctx) => <WebSearchSection ctx={ctx} /> },
   { key: "persona", label: "Persona", body: (ctx) => <ProposalsSection ctx={ctx} /> },
+  { key: "backup", label: "Backup", body: (ctx) => <BackupSection key={ctx.user.id} userId={ctx.user.id} scope="server" /> },
   { key: "reset", label: "Reset", body: (ctx) => <WipeSection ctx={ctx} /> },
   { key: "updates", label: "Updates", body: (ctx) => <UpdatesSection ctx={ctx} /> },
 ];

@@ -1829,6 +1829,18 @@ export class Models {
     return this.endpoint(actor.id, id)!;
   }
 
+  /** Makes this server's identity now if it has none yet, so a settings backup can carry it. */
+  ensureIdentity(): void {
+    lyricaIdentity(this.self(), selfName(this.self()));
+  }
+
+  /** Lets go of every host's connection and health, after a settings import changed endpoints or this server's identity: each is made again at its next call. */
+  forgetHosts(): void {
+    this.fetches.clear();
+    this.health.clear();
+    this.unpaired.clear();
+  }
+
   /** The fetch that reaches a host over mutual TLS with its pinned key; undefined for a plain endpoint. */
   fetchFor(ep: Endpoint): typeof fetch | undefined {
     if (ep.api !== "host") return undefined;

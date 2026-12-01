@@ -652,6 +652,11 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .delete-steps .step-mark { flex: none; width: 14px; height: 14px; margin-top: 3px; display: inline-grid; place-items: center; color: var(--accent); }
 .delete-steps .step-mark svg { width: 14px; height: 14px; }
 .delete-count { margin: 0; font-size: 13px; color: var(--muted); }
+/* Settings backup (Backup.tsx): the parts as a column of checkboxes, two columns where there is room. */
+.backup-parts { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 16px; }
+@media (pointer: coarse) { .backup-actions button.sm { min-height: var(--tap); } }
+.backup-note { margin: -6px 0 0; font-size: 12px; color: var(--muted); }
+.backup-running { font-size: 15px; font-weight: 600; margin: 0 0 12px; }
 .import-facts { margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .check .export-size { margin-left: auto; padding-left: 12px; font-size: 12px; color: var(--muted); }
 .wipe-busy summary { list-style: none; cursor: pointer; color: var(--accent); display: inline-flex; align-items: center; gap: 4px; }

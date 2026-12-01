@@ -1972,6 +1972,15 @@ Decided 2026-10-12 (docs/briefs/claude-code.md).
   same from a terminal; both call one function. At setup no user data exists,
   so the code and TLS are the whole fence (principle 2).
 - Memory never goes into a git repository. Backups are encrypted.
+- **Settings leave only by the person's own export** (the owner,
+  2026-12-01): a user backs up their own settings, an administrator the
+  server's, as a Lyrica file sealed under a passphrase typed at export
+  (Argon2id, AES-256-GCM). Keys, tokens and sign-ins travel only in a sealed
+  file; a file without them is plaintext. An import adds and replaces by
+  name and never deletes, and the server's identity, which model hosts know
+  her by, is restored only when the administrator asks for it. Users,
+  passwords, threads and memories aren't in it
+  ([the brief](docs/briefs/settings-backup.md)).
 - What this protects against: a stolen disk, a leaked backup, or someone
   reading the files while a user is locked.
 - What it doesn't protect against: root on the running server while `self.db`
