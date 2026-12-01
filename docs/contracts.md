@@ -144,8 +144,11 @@ interface Profile {
   thread view), `drafts`, `edit`, `drop`, `send`. Sending copies the proposal
   to `self.db` with `sent_by`, `edited` and its base revision, and `decide`
   refuses a stale one unless told to overwrite. A proposal from an
-  administrator's own conversation is sent at once. There is no other way to
-  write a proposal into `self.db`.
+  administrator's own General conversation or dream is sent at once; one
+  from a Private thread view, an administrator's too, stays a draft marked
+  `private` (`Draft.private`), since an approved change reaches every
+  prompt, cloud ones included. There is no other way to write a proposal
+  into `self.db`.
 - **A browser session holds only linked users.** Logging in as a user not
   linked to the session's users ends the session first. Each user's "stay
   unlocked after logout" choice lives in their `user.db` (default on).

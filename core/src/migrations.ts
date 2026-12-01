@@ -367,6 +367,15 @@ export const STEPS: Record<DbKind, MigrationStep[]> = {
       addColumns(db, [["mcp_servers", "bypass", "INTEGER NOT NULL DEFAULT 0"]]);
       db.exec("UPDATE mcp_servers SET bypass = 1 WHERE EXISTS (SELECT 1 FROM settings WHERE key = 'workspace.bypass.mcp' AND value = '1')");
     },
+  }, {
+    // Principle 2: a persona draft from Private is marked so, and stays the user's until they send it on. Adds a column only;
+    // drafts made before it can't say where they came from, so they count as private.
+    version: 28,
+    run(db) {
+      const had = hasColumn(db, "persona_drafts", "private");
+      addColumns(db, [["persona_drafts", "private", "INTEGER NOT NULL DEFAULT 0"]]);
+      if (!had) db.exec("UPDATE persona_drafts SET private = 1");
+    },
   }],
   pool: [{
     version: 1, contract: true,

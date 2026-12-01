@@ -345,7 +345,9 @@ sleeps then (`Sleep.catchUp`). A pool that has never slept isn't caught up.
     instruction carries the person's line for tonight, if any, which clears
     once the dream finishes),
     `propose_persona` (through `PersonaProposals.propose`, so a normal user's
-    proposal is a draft in their `user.db`), `raise` (a thought);
+    proposal, and anyone's from private sleep, is a draft in their `user.db`;
+    a private one is marked so and stays there until they send it on),
+    `raise` (a thought);
   - wake: `recall` and `read_memory` with the journal and sleep's threads
     hidden, `write_wake`, `raise`.
 - **Watermark.** A run records `until` (its start). The watermark is the

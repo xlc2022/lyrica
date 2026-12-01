@@ -959,7 +959,9 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   explain what leaves the server), Unlock and lock (saved credentials, stay
   unlocked after logout, and `lyricad`'s warning when the two contradict),
   Password, Your personas (linking a separate persona needs both passwords),
-  Persona suggestions (edit, send on to the administrators, or drop)
+  Persona suggestions (edit, send on to the administrators, or drop; one
+  from Private reads "· Private" after its date and shows only where the
+  display shows Private)
   (model presets moved to Models → Tasks and endpoints to Hosts and
   endpoints, so `…/settings/profiles` and `…/settings/endpoints` go there; each
   pool's sleep schedule and fallback are on the Sleep page's cards, so
