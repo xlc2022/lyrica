@@ -1,6 +1,6 @@
 # Brief: Recall's relevance bar
 
-**Status:** Built, numbers provisional until measured (Handoff).
+**Status:** Built and measured (Handoff).
 **Thread:** Improve memory relevance in new threads.
 **Branch:** `claude/project-thread-f22nyw`. **Model:** Fable (the owner's
 choice for this thread); PR review reviews (core search).
@@ -25,8 +25,8 @@ reproduced against `search` with made-up notes and hand-set vectors:
    lists that didn't overlap the result was always three by words and two
    by meaning.
 3. **`VECTOR_FLOOR` (0.5) was never checked** against the model
-   (recall-meaning's open question). Its card shows matched question and
-   answer pairs at 0.60 and 0.76 and unmatched ones at 0.14.
+   (recall-meaning's open question). Measured (Handoff), it was too high,
+   not too low: half the pairs that belong together scored under it.
 4. **A long first message matched by accident:** two shared words were
    enough however long it was ("kitchen" and "Monday" brought a plumber
    note to a message about a trip).
@@ -84,14 +84,26 @@ not part of this.
 
 ## Handoff
 
-- Done (2026-12-01): everything in scope, with provisional numbers:
-  `VECTOR_FULL` 0.8 (the model card's best matched pair is 0.76),
-  `MEANING_WEIGHT` 0.5, `RECALL_BAR` 0.25 (so meaning alone needs cosine
-  0.65, words alone half the query's terms), `RECALL_NEAR` 0.5,
-  `ENTRY_WEIGHT` 0.75. None is measured.
-- Next: run the eval against Qwen3-Embedding-0.6B (Q8_0, the deployed
-  file) on a host that serves it, set the numbers from its printed
-  spread, and record the run here. This workspace couldn't run the model.
-- Open questions: whether made-up notes score like real chat does; if
-  they don't, a scores-only run over a real pool (IDs and numbers, no
-  text) is the next measurement, and needs the owner's yes.
+- Done (2026-12-01): everything in scope.
+- The run (2026-12-01, head d78f051, Qwen3-Embedding-0.6B Q8_0 on CPU,
+  llama.cpp server b11960, the GGUF's own pooling): cosine of a message
+  and a memory it is about (24 pairs): least 0.25, a tenth below 0.30,
+  middle 0.48, a tenth above 0.66, most 0.78. Not about (426 pairs): least
+  0.06, middle 0.23, a tenth above 0.35, most 0.48; five at 0.44 or above,
+  each beside a closer memory that was about the message. With the old
+  floor and five slots, 12 of 14 shown were about the message and 12 of 24
+  wanted came up; every off-subject message brought up nothing.
+- The numbers, from that run's pairs tried on paper: `VECTOR_FLOOR` 0.3
+  (was 0.5), `VECTOR_FULL` 0.8, `MEANING_WEIGHT` 0.6, `RECALL_BAR` 0.2 (so
+  meaning alone needs cosine 0.47, words alone half the terms),
+  `RECALL_NEAR` 0.5, `ENTRY_WEIGHT` 0.75. On paper: 14 of 14 shown about
+  the message, 14 of 24 wanted. The last two numbers moved nothing in the
+  run and stay as chosen.
+- Next: nothing in scope. Run the eval again after the merge to confirm
+  the on-paper result.
+- Open questions: the made-up memory is tidy (eight subjects, 30 items),
+  and it showed little off-subject recall even before the change, so it
+  doesn't reproduce the user's report by itself. A real pool has hundreds
+  of past messages. If recall still strays there, the next measurement is
+  a scores-only run over a real pool (IDs and numbers, no text), which
+  needs the owner's yes.

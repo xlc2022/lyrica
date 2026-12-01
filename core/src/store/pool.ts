@@ -370,16 +370,17 @@ const ONLY_SCAN = 2000;
 /** The most of an item's text that is embedded. */
 const EMBED_CHARS = 1500;
 /** The least cosine similarity a vector hit needs: below it, a nearest neighbour is only the nearest, not related. */
-export const VECTOR_FLOOR = 0.5;
+export const VECTOR_FLOOR = 0.3;
 /**
  * How a search with a vector, or automatic recall, scores a hit (docs/briefs/recall-bar.md): its strength by meaning
  * (cosine, 0 at VECTOR_FLOOR to 1 at VECTOR_FULL) and by words (`coverage`), blended by MEANING_WEIGHT. The strengths
- * count, not the ranks, so a barely related hit never ties with a close one, and pools compare.
+ * count, not the ranks, so a barely related hit never ties with a close one, and pools compare. The numbers here are
+ * set from evals/recall-relevance.eval.ts run with Qwen3-Embedding-0.6B (the brief's handoff has the run).
  */
 export const VECTOR_FULL = 0.8;
-export const MEANING_WEIGHT = 0.5;
+export const MEANING_WEIGHT = 0.6;
 /** Automatic recall shows a hit only at this score or above: close by meaning alone, held by words alone, or some of both. */
-export const RECALL_BAR = 0.25;
+export const RECALL_BAR = 0.2;
 /** ...and only within this share of the best hit's score, so a weak hit doesn't ride in beside a strong one. */
 export const RECALL_NEAR = 0.5;
 /** In automatic recall a message from a past thread counts for this much of a note or page saying the same. */

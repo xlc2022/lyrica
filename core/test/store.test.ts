@@ -219,14 +219,14 @@ describe("notes", () => {
       return ids;
     };
     // Six notes only just like the question, none sharing a word with it: nothing comes up.
-    add(mine, ["the printer is out of toner", "the tax return is due in spring", "the cat sleeps on the radiator", "bus 12 stops at the square", "the fence wants paint", "the passport runs out next year"], 0.55);
+    add(mine, ["the printer is out of toner", "the tax return is due in spring", "the cat sleeps on the radiator", "bus 12 stops at the square", "the fence wants paint", "the passport runs out next year"], 0.4);
     expect(searchView(view, ask, auto)).toEqual([]);
     // One close by meaning with no shared word, and one holding the question's words: those two, and no weak one beside them.
     const [cinema] = add(mine, ["{user} loves slow cinema by Kelly Reichardt"], 0.9);
-    const [list] = add(mine, ["a quiet film for an evening: Paterson"]);
+    const [list] = add(mine, ["a quiet film for an evening: Paterson"], 0.5);
     expect(searchView(view, ask, auto).map((h) => h.id)).toEqual([cinema, list]);
     // The other pool's weak hits don't tie with this pool's strong ones.
-    add(general, ["the kettle wants descaling", "the bins go out on Thursday"], 0.55);
+    add(general, ["the kettle wants descaling", "the bins go out on Thursday"], 0.4);
     expect(searchView(view, ask, auto).map((h) => h.id)).toEqual([cinema, list]);
     // A long message and a note sharing two passing words with it: not by words alone, only with some likeness in meaning.
     const long = "I'm planning a trip to Lisbon in March with my sister and would love help with a five day itinerary: museums, seafood, a day in Sintra, somewhere with a kitchen, flying back Monday";

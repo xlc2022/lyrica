@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Memory, Users, type PoolStore } from "../src/index.ts";
+import { Memory, Users, VECTOR_FLOOR, type PoolStore } from "../src/index.ts";
 import { exactScores, forgetVectors, nearestInMemory, VECTOR_CACHE_BYTES, VECTOR_CACHE_IDLE_MS, vectorCacheBytes, vectorCacheLimits } from "../src/store/vector-cache.ts";
 import { freshKeyring, profile } from "./helpers.ts";
 
@@ -21,7 +21,7 @@ const near = (base: Float32Array, seed: number, mix: number) => Float32Array.fro
 const db = (store: PoolStore) => (store as unknown as { db: Parameters<typeof nearestInMemory>[0] }).db;
 /** What the search read from disk would say: every row, scored exactly. */
 const fromDisk = (store: PoolStore, model: string, q: Float32Array, limit: number) =>
-  exactScores(db(store).prepare("SELECT id, kind, vec FROM vectors WHERE model = ? AND vec IS NOT NULL").all(model) as never, unit(q), 0.5).slice(0, limit);
+  exactScores(db(store).prepare("SELECT id, kind, vec FROM vectors WHERE model = ? AND vec IS NOT NULL").all(model) as never, unit(q), VECTOR_FLOOR).slice(0, limit);
 
 afterEach(() => {
   vectorCacheLimits.bytes = VECTOR_CACHE_BYTES;

@@ -104,6 +104,6 @@ The owner's decisions (2026-11-01):
   then checks a question that shares no word with the memory it should
   find. The web UI shows nothing about embedding progress yet.
 - Open questions: whether the memory browser's search should fuse too.
-  Whether `VECTOR_FLOOR` (0.5) suits Qwen3's similarities is taken up by
+  Whether `VECTOR_FLOOR` (0.5) suits Qwen3's similarities was measured in
   [recall-bar.md](recall-bar.md) (2026-12-01), which also replaced rank
   fusion with a blend of the two strengths and a bar for automatic recall.

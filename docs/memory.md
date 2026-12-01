@@ -284,7 +284,7 @@ pool keeps a `vectors` table, derived from the index: one row per indexed
 item and the model that made it, the vector as float32, or none for an
 item the model skips (a tool result, a message with no spoken words).
 `nearest(model, vec, limit)` scans them by cosine and keeps those at or
-above `VECTOR_FLOOR` (0.5). The scan runs in memory (`store/vector-cache.ts`):
+above `VECTOR_FLOOR` (0.3). The scan runs in memory (`store/vector-cache.ts`):
 a pool's first search by meaning reads its vectors once and keeps each as a
 unit vector at one byte per number (about 1 KiB a message for a 1,024-number
 model), shared by every connection to that file. Each writable pool
@@ -299,7 +299,7 @@ big alone is scanned from disk as before. A pool's vectors leave memory after
 `search` joins that list with the keyword list and scores each hit by how
 strong it is each way, not by its place in either list
 ([briefs/recall-bar.md](briefs/recall-bar.md), 2026-12-01): `MEANING_WEIGHT`
-(0.5) of its meaning, the cosine from `VECTOR_FLOOR` (0) to `VECTOR_FULL`
+(0.6) of its meaning, the cosine from `VECTOR_FLOOR` (0) to `VECTOR_FULL`
 (0.8, 1), and the rest of its words, the share of the query's uncommon
 terms it holds (`coverage`; a query of more than six terms counts as six).
 A keyword hit is scored by its own vector too, when it has one. So an item
@@ -312,15 +312,16 @@ the keyword side; `said`, `current`, `kinds` and `only` to both. A search
 with neither a vector nor `bar` (the memory browser) is ordered by BM25 as before.
 
 **The bar** (`bar: true`: automatic recall, never the `recall` tool). A
-hit goes in only at `RECALL_BAR` (0.25) or above: close by meaning alone
-(cosine 0.65), or holding half the message's uncommon words (three of a
+hit goes in only at `RECALL_BAR` (0.2) or above: close by meaning alone
+(cosine 0.47), or holding half the message's uncommon words (three of a
 long message's), or some of both. It must also be within `RECALL_NEAR`
 (half) of the best hit's score, across the view's pools, so a weak hit
 doesn't ride in beside a strong one. A past message counts for
 `ENTRY_WEIGHT` (0.75) of a note or page, and one that a current note cites
-is left out, since the note says it. The numbers are provisional until
-`evals/recall-relevance.eval.ts` has been run with the deployed embedding
-model (the brief's handoff). Vectors
+is left out, since the note says it. The numbers are set from
+`evals/recall-relevance.eval.ts` run with Qwen3-Embedding-0.6B (the brief's
+handoff has the run): a made-up memory, so a deployment whose recall still
+strays is measured again before they are changed. Vectors
 compare only within one model: `putVectors(model, rows)` drops any other
 model's rows, so a changed Embeddings list re-embeds the pool from the
 start, keyword recall working meanwhile. A row carrying `seen` and `row` (the
