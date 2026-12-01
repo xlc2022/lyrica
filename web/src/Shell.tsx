@@ -18,6 +18,8 @@ import { BackendCard, hostUpdating, ModelsArea, useCleanupCount, useModelsPage }
 import type { ModelsState } from "./ModelsFrame.tsx";
 import { SideStatus } from "./SideStatus.tsx";
 import { ThreadMenu, useThreadMenu } from "./ThreadMenu.tsx";
+import { ImportDialog } from "./Transfer.tsx";
+import { handSettingsFile } from "./Backup.tsx";
 import { Flyout, useCanHover, useFlyout } from "./flyout.tsx";
 import { heldTitle, ProjectPage, ThreadsPage, stateWord } from "./Project.tsx";
 import { SearchGroups, searchable, useMessageSearch } from "./Search.tsx";
@@ -705,8 +707,29 @@ function Sidebar({ ctx, users, route, trail, threads, error, checkedAt, onAuthCh
     },
   };
 
+  // A Lyrica file dropped anywhere on the sidebar opens the Import dialog (docs/ux.md §6, "Importing a thread or project").
+  const [importing, setImporting] = useState<File>();
+  // The file chooser, made when asked for: a file input kept in the sidebar would sit on every page.
+  const chooseImport = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".lyrica";
+    input.onchange = () => { const f = input.files?.[0]; if (f) setImporting(f); };
+    input.click();
+  };
+  const fileDrop = {
+    onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } },
+    onDrop: (e: React.DragEvent) => {
+      if (!e.dataTransfer.types.includes("Files")) return;
+      e.preventDefault();
+      // Any other file opens the dialog too, which says it isn't a Lyrica file.
+      const f = [...e.dataTransfer.files].find((x) => x.name.toLowerCase().endsWith(".lyrica")) ?? e.dataTransfer.files[0];
+      if (f) setImporting(f);
+    },
+  };
+
   return (
-    <aside ref={sideRef} className="side" aria-label="Threads">
+    <aside ref={sideRef} className="side" aria-label="Threads" {...fileDrop}>
       <div className="side-top">
         <Brand userId={user.id} route={route} onClick={onClose} />
         <button type="button" className="icon sm side-close" aria-label="Hide threads" onClick={onClose}><Icon name="close" /></button>
@@ -786,7 +809,19 @@ function Sidebar({ ctx, users, route, trail, threads, error, checkedAt, onAuthCh
       {menu.at && (
         <ThreadMenu at={menu.at} userId={user.id} route={route} groups={ctx.groups} onGroups={ctx.refreshGroups} onChange={ctx.refreshThreads} onToast={ctx.toast} onOpenBeside={openBeside} onClose={menu.close} />
       )}
-      {listMenu.at && <ListMenu at={listMenu.at} ctx={ctx} onClose={listMenu.close} />}
+      {listMenu.at && <ListMenu at={listMenu.at} ctx={ctx} onImport={chooseImport} onClose={listMenu.close} />}
+      {importing && <ImportDialog userId={user.id} file={importing} onClose={() => setImporting(undefined)} onSettings={(header) => {
+        // A server's file in the hands of someone who isn't an administrator stays in the dialog, which says so.
+        if (header.scope === "server" && !user.admin) throw new Error("This is a server's settings file. An administrator imports it in Administration.");
+        handSettingsFile(importing, header);
+        setImporting(undefined);
+        go({ page: header.scope === "server" ? "admin" : "settings", userId: user.id, section: "backup" });
+      }} onDone={(made) => {
+        setImporting(undefined);
+        ctx.refreshThreads();
+        ctx.toast("Imported");
+        go({ page: made.thread.project ? "project" : "thread", userId: user.id, pool: made.thread.pool, threadId: made.thread.id });
+      }} />}
       <div className="side-foot">
         <SideStatus page={ctx.models.page} checkedAt={checkedAt} />
         <UserMenu ctx={ctx} users={users} onAuthChange={onAuthChange} />
@@ -811,7 +846,7 @@ function NewGroup({ userId, onDone }: { userId: string; onDone: () => void }) {
   );
 }
 
-/** The thread list's own menu, from a right-click or long press on its empty space: New project and New group. */
+/** The thread list's own menu, from a right-click or long press on its empty space: New project, New group and Import. */
 function useListMenu() {
   const [at, setAt] = useState<{ x: number; y: number }>();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -832,7 +867,7 @@ function useListMenu() {
   return { at, close: () => setAt(undefined), handlers };
 }
 
-function ListMenu({ at, ctx, onClose }: { at: { x: number; y: number }; ctx: ShellContext; onClose: () => void }) {
+function ListMenu({ at, ctx, onImport, onClose }: { at: { x: number; y: number }; ctx: ShellContext; /** Import… was picked: the sidebar opens the file chooser. */ onImport: () => void; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [sub, setSub] = useState<"" | "project" | "group">("");
   const [name, setName] = useState("");
@@ -904,6 +939,7 @@ function ListMenu({ at, ctx, onClose }: { at: { x: number; y: number }; ctx: She
         <>
           <button type="button" role="menuitem" className="has-sub" data-key="P" data-submenu="project" aria-expanded={!!fly} onClick={() => setSub("project")}><span>New project</span><kbd>P</kbd></button>
           <button type="button" role="menuitem" data-key="G" onClick={() => setSub("group")}><span>New group…</span><kbd>G</kbd></button>
+          <button type="button" role="menuitem" data-key="I" title="Adds a thread or project from a Lyrica file." onClick={() => { onImport(); onClose(); }}><span>Import…</span><kbd>I</kbd></button>
         </>
       )}
       <ErrorText error={error} />

@@ -27,6 +27,8 @@ import { messageText, readAloud, readClip, speechState, storedSource, transcribe
 import { notifications } from "./notifications.ts";
 import { SEARCH_PAGE, searchMessages } from "./search.ts";
 import { forgetThreadFiles } from "./sweep.ts";
+import { exportInfo, importingOf, importLyricaFile, lyricaFile, threadMarkdown } from "./transfer.ts";
+import { importSettings, saveProfile, SETTINGS_FILE_LIMIT, settingsFile, settingsInfo } from "./backup.ts";
 import { applyRemoval, entriesFrom, removalPlan, threadsReached, uploadsIn, type RemovalContext } from "./removal.ts";
 import { historyQuery } from "./history.ts";
 import { factsWindow, modelFacts } from "./model-facts.ts";
@@ -233,20 +235,7 @@ export function apiRoutes(d: Lyricad): Route[] {
     route("GET", `${u}/me`, (r) => me(d, d.userFor(r))),
     route("PATCH", `${u}/me/profile`, async (r) => {
       const user = d.userFor(r);
-      const before = zoneOf(s().users.get(user.id)!.profile);
-      const next = s().users.updateProfile(user, user, pick(await r.json<Api.ProfileChange>(), ["displayName", "pronouns", "accent", "monogram", "timeZone"]));
-      // Routines keep their wall times: each one's next run moves to the new zone.
-      if (zoneOf(next) !== before) {
-        for (const pool of ["general", "private"] as const) {
-          try {
-            const view = s().memory.openThreadView(user.id, pool);
-            try { view.own.rezoneRoutines(zoneOf(next)); } finally { view.close(); }
-          } catch (err) {
-            // The zone is saved; a routine left on the old zone moves to the new one when it next fires.
-            d.log(`moving routines to a new time zone failed: ${(err as Error).name}`);
-          }
-        }
-      }
+      saveProfile(d, user, pick(await r.json<Api.ProfileChange>(), ["displayName", "pronouns", "accent", "monogram", "timeZone"]));
       return me(d, user);
     }),
     route("PATCH", `${u}/me/display`, async (r) => {
@@ -1013,6 +1002,63 @@ export function apiRoutes(d: Lyricad): Route[] {
         });
       });
       return { ok: true };
+    }),
+    // --- Export and import (daemon/src/transfer.ts): built in memory and streamed; nothing is written or logged here ---
+    route("GET", `${t}/export`, (r): Promise<Api.ThreadExportInfo> => exportInfo(d, d.userFor(r), poolOf(r), r.params.threadId!)),
+    route("POST", `${t}/export/markdown`, (r): Api.ThreadMarkdown => threadMarkdown(d, d.userFor(r), poolOf(r), r.params.threadId!)),
+    // A GET, so the browser saves it as it arrives: a file with a thread's clips in it is too large to hold in a page.
+    route("GET", `${t}/export/lyrica`, async (r) => {
+      const user = d.userFor(r);
+      const on = (name: keyof Api.ThreadExportOptions) => r.query.get(name) !== "0";
+      const file = await lyricaFile(d, user, poolOf(r), r.params.threadId!, { memories: on("memories"), files: on("files"), children: on("children") });
+      r.res.writeHead(200, {
+        "content-type": "application/gzip", "cache-control": "no-store", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+        "content-security-policy": "default-src 'none'", "x-content-type-options": "nosniff",
+      });
+      file.stream.on("error", () => r.res.destroy());
+      // Cancel or a closed tab stops the reads in the sandbox too.
+      r.res.on("close", () => { if (!r.res.writableFinished) file.stream.destroy(); });
+      file.stream.pipe(r.res);
+      return undefined;
+    }),
+    route("GET", `${u}/threads/import`, (r): Api.ThreadImporting => {
+      const now = importingOf(d).get(d.userFor(r).id);
+      if (!now) throw new HttpError(404, "no import is running");
+      return now;
+    }),
+    route("POST", `${u}/threads/import`, async (r): Promise<Api.ThreadImported> => {
+      const user = d.userFor(r);
+      d.refuseWhileDraining();
+      const pool = r.query.get("pool") ? checkPool(r.query.get("pool")) : undefined;
+      const done = await importLyricaFile(d, user, r.req, { ...(pool ? { pool } : {}), memories: r.query.get("memories") !== "0" });
+      return owner(d, user, (o) => ({
+        thread: summary(d, user, done.pool, o[done.pool], o[done.pool].getThread(done.result.root.id)!, []), threads: done.result.threads.length, memories: done.result.memories?.imported.length ?? 0,
+      }));
+    }),
+    ...(["user", "server"] as const).flatMap((scope) => {
+      const at = scope === "user" ? `${u}/settings` : `${u}/admin/settings`;
+      const who = (r: Request) => (scope === "user" ? d.userFor(r) : d.adminFor(r));
+      return [
+        route("GET", `${at}/export`, (r): Api.SettingsExportInfo => settingsInfo(d, who(r), scope)),
+        // A POST, so the passphrase travels in the body and never in an address.
+        route("POST", `${at}/export`, async (r) => {
+          const file = await settingsFile(d, who(r), scope, await r.json<Api.SettingsExport>());
+          r.res.writeHead(200, {
+            "content-type": "application/gzip", "content-length": String(file.bytes.length), "cache-control": "no-store", "content-disposition": `attachment; filename="${file.name}"`,
+            "content-security-policy": "default-src 'none'", "x-content-type-options": "nosniff",
+          });
+          r.res.end(file.bytes);
+          return undefined;
+        }),
+        route("POST", `${at}/import`, async (r): Promise<Api.SettingsImported> => {
+          const user = who(r);
+          d.refuseWhileDraining();
+          let input: Api.SettingsImport;
+          // The file is in the body, base64, so the body is larger than other JSON.
+          try { input = JSON.parse((await r.bytes(SETTINGS_FILE_LIMIT * 2)).toString("utf8")) as Api.SettingsImport; } catch (err) { if (err instanceof HttpError) throw err; throw new HttpError(400, "the body isn't valid JSON"); }
+          return importSettings(d, user, scope, input);
+        }),
+      ];
     }),
     route("POST", `${u}/shares/:shareId/accept`, async (r) => {
       const user = d.userFor(r);

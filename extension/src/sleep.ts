@@ -143,6 +143,11 @@ export class Sleep {
     this.times.delete(userId);
   }
 
+  /** Reads the user's sleep times from user.db again, after a settings import wrote them. */
+  forgetTimes(userId: string): void {
+    this.times.delete(userId);
+  }
+
   private setting(userId: string, key: string, value?: string): string | undefined {
     const db = this.o.users.openUserDb(userId);
     try {

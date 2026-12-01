@@ -679,6 +679,55 @@ things are".
   without opening it. The list has no downloads, clean-up items, image
   models to review or host problems.
 
+## Export and import of threads and projects
+
+`daemon/src/transfer.ts`, `core/src/store/bundle.ts`;
+[the brief](briefs/thread-export.md).
+
+- **Markdown.** `POST …/threads/:pool/:threadId/export/markdown` returns the
+  conversation alone as Markdown (`ThreadMarkdown`) for the browser to
+  save: who spoke and when, the text, one line for each tool she used
+  (never its arguments or output), no memory lookups, citations or
+  thinking.
+- **The Lyrica file.** `GET …/export` says what the Export dialog shows
+  (`ThreadExportInfo`). `GET …/export/lyrica?memories=&files=&children=`
+  streams the file as a download: gzip-compressed JSON Lines. The first
+  line is the header (`LyricaFileHeader`); then a `thread` line per thread
+  with its settings, an `entry` line per entry, one `memories` line (the
+  Memory export's Markdown), `artifact` and `version` lines, each folder as
+  `files`, `chunk`… and `files-end` (a tar stream made in the sandbox, 256
+  KiB a line), and an `end` line with the count and SHA-256 of the lines
+  before it. A thread with a folder of its own sends the folder, without
+  clones, worktrees and `node_modules`; another sends the files it named or
+  wrote. It is built in memory and never written or logged here. While
+  the user's home workspace isn't mounted, `GET …/export` says so
+  (`files: false`) and an export that asks for files is refused (409);
+  Markdown and a file without Files still work.
+- **Import.** `POST /api/u/:userId/threads/import?pool=&memories=` takes the
+  file as the request's body and reads it as a stream; `GET` on the same
+  path says which step a running import is on (`ThreadImporting`), 404
+  otherwise. Records are held in memory (256 MiB at most, 64 MiB a line, 64
+  GiB of files) until the `end` line's hash matches, then stored in one
+  transaction; folders unpack inside the sandbox as they arrive and are
+  removed if the import fails. A private file goes only to Private (409).
+  One import per user at a time (409). A thread keeps its ID where free in
+  both pools, else gets a new one; a project's thread exported alone goes
+  back into its project when that is here, with a folder of its own when
+  files came with it.
+- **What a thread carries besides its entries:** its title, goal, steps,
+  code task and project instructions; local-only, its own folder, pinned,
+  resolved; its Internet, Services, hosts, uploads, page reader, Mullvad,
+  web search, images, code and evidence settings and its permission mode
+  (Bypass comes in as Auto); a project's watch, check-in and ask-first
+  switches, command rules and checks. A child thread's access is never
+  wider than its parent's here. Model choices, grants, machines,
+  repositories, MCP servers, wake-ups, watches, routines, questions, drafts
+  and undo snapshots stay behind.
+- **Local-only.** Set before the first entry is stored. A project's threads
+  share one switch, so one local-only thread in the file makes its project
+  local-only, and a local-only thread whose project here isn't comes in as
+  a thread of its own.
+
 ## Push notifications
 
 Principles 6, 2 and 8: decision requests reach the user with no conversation
@@ -1345,6 +1394,53 @@ Once an hour, `lyricad` forgets sleep's phase threads older than 36 hours in
 every pool whose key is here (`Sleep.prune`), logging only how many went,
 and reads again each model list not read for a day (`Models.rereadDaily`,
 [models.md](models.md)).
+
+## Settings backup
+
+`daemon/src/backup.ts`, `core/src/backup.ts`;
+[the brief](briefs/settings-backup.md). A settings file is a Lyrica file
+(above) whose first line says `kind: "settings"` and `scope`: `user` for a
+user's own settings (`/api/u/:userId/settings/…`), `server` for the
+server's (`/api/u/:userId/admin/settings/…`, administrators).
+
+- **What it holds** is named table by table and key by key in
+  `USER_PARTS` and `SERVER_PARTS` (core), with each secret column marked: a
+  table or key that isn't listed never leaves. The daemon adds what isn't a
+  database row: the profile, active skills and Codex's `auth.json` for a
+  user; her name, the persona files and Web access's name and DNS settings
+  for the server. State that is one server's own (an endpoint's
+  `down_since`, a machine's state) is cleared, the default mode Bypass
+  travels as Auto, and an MCP server's Allow bypass never travels.
+- **`GET …/export`** → `SettingsExportInfo`, the parts that hold anything.
+  **`POST …/export`** (`SettingsExport`) answers with the whole file. With
+  `secrets` (the default) it needs a passphrase of at least 12 characters:
+  the first line stays in the clear (the parts, counts of endpoints and
+  hosts, the Argon2id salt and parameters, never a name or an address) and
+  everything else is one line sealed with AES-256-GCM, bound to the first
+  line. Without `secrets`, every secret column, row and key is left out
+  and the records are plain lines. The last line is the count and SHA-256
+  of the lines before it, as in a thread's file.
+- **`POST …/import`** (`SettingsImport`: the file as base64, the
+  passphrase, the parts to take) checks the last line, the kind, the
+  version, whose file it is and the seal before anything is saved, and
+  answers 400 with a sentence otherwise. Rows are saved in one
+  transaction per database: a row here with the same ID, or else the same
+  name, is replaced and nothing is deleted. Where the file's endpoint,
+  model or preset is one this server has under another ID, the file's ID
+  becomes this server's throughout the file, so a Tasks list still points
+  at the model. A secret the file doesn't carry keeps its value here; a
+  machine or Git account that is new here and has no key in the file is
+  left out and counted in `skipped`.
+- **The server's identity** (`host_identity`) is in a sealed server file and
+  is written only when the import says `identity: true`; model hosts then
+  answer without pairing again. A server's first export that takes it
+  makes it if no host was ever paired.
+- **Web access** comes in only while its mode is off, and never changes the
+  mode. Web search's Mullvad configuration is applied as the page's own
+  save does.
+- The file and the passphrase are held in memory only, and neither is
+  logged. One import per user, and one of the server's, runs at a time
+  (409), and none while an update drains.
 
 ## Wiping memory
 

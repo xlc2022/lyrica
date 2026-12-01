@@ -1,6 +1,6 @@
 import type { Pool } from "../types.ts";
 import type { OwnerView } from "./memory.ts";
-import type { Author, PoolStore } from "./pool.ts";
+import type { Author, Origin, PoolStore } from "./pool.ts";
 import { citationsIn, firstLine, kindOf, splitId, type Kind } from "./refs.ts";
 
 // Memory export and import (docs/memory.md, "Export and import"). An export
@@ -67,7 +67,7 @@ function describe(store: PoolStore, id: string): string {
 }
 
 /** Fields written as they are; the rest are JSON, so any title or summary reads back exactly. */
-const BARE = new Set(["kind", "pool", "id", "created", "updated"]);
+const BARE = new Set(["kind", "pool", "id", "origin", "created", "updated"]);
 const header = (fields: [string, unknown][]) => ["---", MARK, ...fields.filter(([, v]) => v !== undefined && !(Array.isArray(v) && !v.length) && v !== "")
   .map(([k, v]) => (k === "cites" ? `cites:\n${Object.entries(v as Record<string, string>).map(([id, w]) => `  ${id}: ${JSON.stringify(w)}`).join("\n")}` : `${k}: ${BARE.has(k) ? String(v) : JSON.stringify(v)}`)), "---"].join("\n");
 
@@ -88,7 +88,7 @@ export function exportMemories(o: OwnerView, refs: MemoryRef[], at = new Date())
     const title = item.title && store.portable(item.title);
     blocks.push(`${header([
       ["kind", item.kind], ["pool", pool], ["id", id], ["title", title], ["summary", item.summary && store.portable(item.summary)],
-      ["about", item.about], ["folders", item.folders], ["created", item.createdAt], ["updated", item.updatedAt],
+      ["about", item.about], ["folders", item.folders], ["origin", item.origin], ["created", item.createdAt], ["updated", item.updatedAt],
       ["cites", Object.keys(cites).length ? cites : undefined],
     ])}\n\n${store.portable(item.text).trim()}\n`);
     single = title || firstLine(store.portable(item.text), 40);
@@ -107,6 +107,7 @@ interface Parsed {
   summary?: string;
   about?: string[];
   folders?: string[];
+  origin?: Origin;
   created?: string;
   cites: Record<string, string>;
   text: string;
@@ -139,9 +140,10 @@ export function parseMemories(text: string): Parsed[] {
       if (!inCites) fields[m[1]!] = value(m[2]!.trim());
     }
     const pool = fields.pool === "general" || fields.pool === "private" ? fields.pool : undefined;
+    const origin = fields.origin === "lyrica" || fields.origin === "sleep" || fields.origin === "user" ? fields.origin : undefined;
     out.push({
       kind: str(fields.kind) ?? "note", ...(pool ? { pool } : {}), id: str(fields.id), title: str(fields.title), summary: str(fields.summary),
-      about: strs(fields.about), folders: strs(fields.folders), created: str(fields.created), cites,
+      about: strs(fields.about), folders: strs(fields.folders), ...(origin ? { origin } : {}), created: str(fields.created), cites,
       text: part.slice(end.index + end[0].length).trim(),
     });
   }
@@ -160,9 +162,16 @@ const slugOf = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replac
 /**
  * Imports the memories in `sources` into the user's own pools: each to
  * `pool`, or the pool it was exported from (a file without headers goes to
- * private). Every memory is written as one the user added.
+ * private). Every memory is written as one the user added, unless
+ * `keepOrigin`: a Lyrica file's memories stay hers, sleep's or the user's,
+ * as they were (docs/memory.md, "With a thread or a project"). `arriving`
+ * says which threads the same import brings into the target pool, so links
+ * to them and their messages are kept, and `rename` respells the IDs of
+ * those that arrive under another ID; a note already here word for word as
+ * the file has it (its thread is here too, and this is a second copy) is a
+ * duplicate before any respelling.
  */
-export function importMemories(o: OwnerView, sources: ImportSource[], opts: { pool?: Pool; author: Author }): ImportResult {
+export function importMemories(o: OwnerView, sources: ImportSource[], opts: { pool?: Pool; author: Author; keepOrigin?: boolean; arriving?: (threadId: string) => boolean; rename?: (text: string) => string }): ImportResult {
   const items = sources.flatMap((s) => parseMemories(s.text));
   if (items.length > IMPORT_LIMIT) throw new Error(`an import takes at most ${IMPORT_LIMIT} memories`);
   const result: ImportResult = { imported: [], duplicates: 0, renamed: 0, linksKept: 0, linksWorded: 0, skipped: 0 };
@@ -175,11 +184,15 @@ export function importMemories(o: OwnerView, sources: ImportSource[], opts: { po
     const s = splitId(ref);
     if (!s) return undefined;
     const pool = s.pool ?? from;
+    const kind = kindOf(s.id);
+    if (opts.arriving && (kind === "thread" || kind === "entry") && opts.arriving(s.id.slice(2).replace(/#\d+$/, ""))) return { pool: opts.pool ?? pool, id: s.id };
     return moved.get(`${pool}/${s.id}`) ?? (exists(o[pool], s.id) ? { pool, id: s.id } : undefined);
   };
 
-  for (const item of items) {
-    if ((item.kind !== "note" && item.kind !== "page") || !item.text) { result.skipped++; continue; }
+  for (const filed of items) {
+    if ((filed.kind !== "note" && filed.kind !== "page") || !filed.text) { result.skipped++; continue; }
+    const rename = opts.rename;
+    const item = rename ? { ...filed, text: rename(filed.text), ...(filed.id ? { id: rename(filed.id) } : {}), cites: Object.fromEntries(Object.entries(filed.cites).map(([k, v]) => [rename(k), v])) } : filed;
     const to = opts.pool ?? item.pool ?? "private";
     const from = item.pool ?? to;
     const store = o[to];
@@ -191,7 +204,7 @@ export function importMemories(o: OwnerView, sources: ImportSource[], opts: { po
     const linked = relink(item, from, to, find(from), { ...result });
     let id: string | undefined;
     if (item.kind === "note") {
-      const same = store.noteWithText(item.text) ?? store.noteWithText(linked) ?? seen.get(`${to}\n${item.text}`);
+      const same = store.noteWithText(filed.text) ?? store.noteWithText(item.text) ?? store.noteWithText(linked) ?? seen.get(`${to}\n${item.text}`);
       if (same) { result.duplicates++; if (was) moved.set(`${from}/${was}`, { pool: to, id: same }); continue; }
       id = was && free(was) ? was : store.unusedNoteId();
       seen.set(`${to}\n${item.text}`, id);
@@ -213,7 +226,7 @@ export function importMemories(o: OwnerView, sources: ImportSource[], opts: { po
     const text = relink(item, from, to, find(from), result);
     o[to].importMemory(id, {
       text, ...(item.kind === "page" ? { title: item.title ?? id.slice(2), summary: item.summary ?? "", folders: item.folders ?? [] } : { about: item.about ?? [] }),
-    }, opts.author, item.created);
+    }, opts.author, item.created, opts.keepOrigin ? item.origin : undefined);
     result.imported.push({ pool: to, id });
   }
   return result;
