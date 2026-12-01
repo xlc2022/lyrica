@@ -351,7 +351,6 @@ export class WebAccess {
 
   private addresses(): Api.HostAddress[] { return (this.o.addresses ?? hostAddresses)(); }
 
-  /** The settings as the control panel shows them. Secret credentials are never sent back, only whether they're set. */
   /** The name and the built-in proxy's settings as stored, DNS credentials included: for a settings backup. */
   stored(): { name: string; builtin?: Builtin } {
     const s = this.load();
@@ -375,6 +374,7 @@ export class WebAccess {
     return true;
   }
 
+  /** The settings as the control panel shows them. Secret credentials are never sent back, only whether they're set. */
   view(): Api.WebAccess {
     const s = this.load();
     const b = s.builtin;
