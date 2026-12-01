@@ -168,6 +168,26 @@ describe("persona proposals", () => {
     lt.view.close();
   });
 
+  it("from Private stay the user's own drafts, an administrator's too, until they send one on", async () => {
+    const { rt, base, d } = await setup();
+    const ada = await login(base, "ada", "pw");
+    const view = d.services!.memory.openThreadView(rt.ada.id, "private");
+    const threadId = view.own.createThread({ interface: "web" }).id;
+    const secret = "Ada dreamed about the diagnosis she told no one";
+    const p = d.services!.proposals.propose(view, threadId, { path: "persona_topics/health.md", text: secret, reason: "a private dream", author: "sleep" });
+    expect(p.sent).toBe(false);
+    // Nothing reaches the administrators' review, Ada's own included.
+    expect((await ada.get<PersonaProposal[]>(`/api/u/${rt.ada.id}/admin/proposals`)).body).toEqual([]);
+    expect((await ada.get<ProposalDraft[]>(`/api/u/${rt.ada.id}/proposals`)).body).toEqual([expect.objectContaining({ id: p.id, text: secret, private: true })]);
+    // Its notification belongs to Private.
+    const note = (await ada.get<NotificationPage>(`/api/u/${rt.ada.id}/notifications`)).body.items.find((n) => n.id === `suggestion:${p.id}`);
+    expect(note?.scope).toBe("private");
+    // Only her own Send puts it before the administrators.
+    expect((await ada.post(`/api/u/${rt.ada.id}/proposals/${p.id}/send`)).status).toBe(200);
+    expect((await ada.get<PersonaProposal[]>(`/api/u/${rt.ada.id}/admin/proposals`)).body).toEqual([expect.objectContaining({ text: secret, sentBy: `user:${rt.ada.id}` })]);
+    view.close();
+  });
+
   it("come only from the user's own thread view", async () => {
     const { rt, base, d } = await setup();
     await login(base, "sam", "pw2");

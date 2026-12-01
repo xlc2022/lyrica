@@ -274,6 +274,14 @@ describe("endpoints and offerings", () => {
     await sam.del(`${samU}/models/notice`);
     expect((await sam.get<ModelsNotice>(`${samU}/models/notice`)).body.lines).toEqual([]);
     expect((await sam.get<CleanupItem[]>(`${samU}/models/cleanup`)).body).toEqual([]);
+
+    // A user name and password never go in the URL; a key in its path or query shows to the administrator only hidden or as stored, and to others not at all.
+    expect((await ada.patch(`/api/u/${rt.ada.id}/endpoints/${lan.id}`, { baseUrl: "https://ada:FAKE-pass@10.0.0.5/v1" })).body).toEqual({ error: "the base URL can't carry a user name or password: put the key in API key" });
+    const keyed = (await ada.patch<EndpointInfo>(`/api/u/${rt.ada.id}/endpoints/${lan.id}`, { baseUrl: "https://10.0.0.5:8443/k/FAKE-path-key/v1?token=FAKE-query-key" })).body;
+    expect(keyed.baseUrl).toBe("https://10.0.0.5:8443/k/FAKE-path-key/v1?token=•••");
+    const seen = (await sam.get<EndpointInfo[]>(`${samU}/endpoints`)).body.find((e) => e.id === lan.id)!;
+    expect(seen.baseUrl).toBe("https://10.0.0.5:8443");
+    expect(JSON.stringify((await sam.get(`${samU}/endpoints`)).body)).not.toMatch(/FAKE/);
   });
 });
 

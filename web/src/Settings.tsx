@@ -241,8 +241,8 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
 
         <fieldset className="group" disabled={sub || busy}>
           <legend>Privacy and network</legend>
-          <Switch label="Local-only" checked={settings.localOnly} disabled={pool === "private"}
-            hint={pool === "private" ? "Always on in private threads." : "This conversation's model calls stay on your own machines."}
+          <Switch label="Local-only" checked={settings.localOnly} disabled={pool === "private" || summary.child}
+            hint={pool === "private" ? "Always on in private threads." : summary.child ? "Set in the thread that started this one." : "Nothing said here reaches a cloud model, now or later."}
             onChange={(v) => change({ localOnly: v })} />
           <NetSwitch label="Internet" hint="For her commands and fetches." value={settings.internet} effective={settings.network.internet}
             onChange={(v) => change({ internet: v })} />

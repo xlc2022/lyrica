@@ -9,6 +9,7 @@ import {
 } from "@lyrica/core";
 import type { ThreadContext } from "../index.ts";
 import { syncEntries, toStoredEntry } from "../record.ts";
+import { localOnlyWords } from "../memory.ts";
 import { PaceTracker } from "../context.ts";
 import { openThreadSession } from "../session.ts";
 import { piModelFor } from "../models.ts";
@@ -1232,7 +1233,9 @@ export class Delegation {
       // tool_search loads the MCP tools, which register after its role's tools are set, so the role doesn't turn them off.
       const allowed = new Set([...role.tools, "ask_parent", "look", ...(nested ? ["delegate"] : []), ...(mcp ? ["tool_search"] : [])]);
       // First: it must run before the MCP extension registers anything, else the role gate turns loaded MCP tools off.
-      extensions.unshift(createSubagentExtension(ctx, role, hooks, allowed, this.o.name?.() ?? "Lyrica", !earlier && role.name === "coder" ? { task, done } : undefined, rules, parentMachines));
+      extensions.unshift(createSubagentExtension(ctx, role, hooks, allowed, this.o.name?.() ?? "Lyrica", !earlier && role.name === "coder" ? { task, done } : undefined, rules, parentMachines,
+        // A local-only thread's words never reach a cloud model: a subagent that may call one recalls without them.
+        () => (call.localOnly ? undefined : localOnlyWords(view, this.o.models.localOnlyThreads(parent.user.id)))));
       const opened = await openThreadSession({ thread: ctx, models, cwd: this.o.cwd, extensions, task: () => role.name === "coder" ? "code" : "chat",
         ...(workspace ? { photos: () => photosToCloud(workspace.settings(parent.user.id)) } : {}) });
       opened.session.setThinkingLevel(role.thinking);

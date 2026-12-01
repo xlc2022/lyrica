@@ -1397,7 +1397,8 @@ jobs").
   per thread, and each job keeps its `j<n>`.
 - **Where:** the table `command_outputs` in the thread's own pool database
   (pool step 18), encrypted with the pool like its messages, deleted with the
-  thread. A thread keeps at most 256 MiB of output in all
+  thread, and a command's row goes when a rewind removes the turn whose call
+  ran it (`forgetCalls`). A thread keeps at most 256 MiB of output in all
   (`threadBytes`): past it, its oldest commands' output is emptied to a
   marker, their rows kept. Nothing of it is logged or written in plaintext.
 - **How it is taken:** a target's `bash.exec` passes everything, cleaned and
@@ -1615,7 +1616,7 @@ values are always visible next to the model badge:
 | Setting | What it controls |
 |---|---|
 | **Models** | Which model handles each task: the main conversation, cheap and strong subagents, compaction and titles. This follows the thread's preset or the user's General / Private column unless overridden (see DESIGN.md, "Models and endpoints"). |
-| **Local-only** | Whether every model call stays on the custom endpoint. Always on in private threads. |
+| **Local-only** | Whether every model call stays on the custom endpoint, and nothing said in the thread reaches a cloud model later either (recall, sleep, embeddings). Always on in private threads; a child thread follows its parent's. |
 | **Internet access for tools** | Whether `bash` and fetches inside the sandbox can reach the network. |
 | **Uploads** | With internet on, whether it may send as well as read ([Uploads](#uploads)). On unless turned off. |
 | **Page reader** | Whether `web_fetch` gives her another model's answer about a page instead of the page ([Page reader](#page-reader)). Off unless turned on. |
@@ -1624,7 +1625,7 @@ values are always visible next to the model badge:
 | **Repositories** | The repositories the thread clones, each with the Git account it uses (Git accounts and repositories). |
 | **Code mode** | Focuses the persona, memory and tools on coding and selects the Coding task; editable under Behaviour, and for new project threads in Project settings → Threads. |
 | **Mode** | Ask, Accept edits, Plan or Auto (see Approval). |
-| **Web search, Images** | Switches for `web_search`, `web_fetch` and `browse`, and for `image`. On unless turned off. |
+| **Web search, Images** | Switches for `web_search`, `web_fetch` and `browse`, and for `image`. Images starts on; Web search starts on in a general thread and off in a private one, since a search leaves through SearXNG whatever the internet switch says. |
 | **Claude Code** | Whether her sandbox runs can use Claude Code on the user's Claude plan (Claude Code). Off unless turned on; shown only in a general thread that isn't local-only, once a token is saved and the program is installed. |
 | **Do not log thread in memory** | See [memory.md](memory.md#threads-that-arent-logged). |
 
@@ -1859,7 +1860,8 @@ The **Web search** switch gives her two tools (`extension/src/web.ts`,
 `core/src/web.ts`):
 - `web_search` asks the server's one SearXNG, set by an administrator in
   Administration → Web search, from `lyricad`. It is offered only while an
-  address is set, in every thread, private and local-only included.
+  address is set, in every thread, private and local-only included; a new
+  private thread starts with the switch off.
   SearXNG hides who is asking from the search engines it uses, but forwards
   the query text to them, so a private thread's query leaves her network as
   an anonymous query. Setting one up, or letting `install.sh` run one in
