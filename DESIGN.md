@@ -2258,8 +2258,10 @@ Details in [docs/sleep.md](docs/sleep.md).
 - A proposal comes from one user's conversation or dream, so it may carry that
   user's details. That user sees it first, and can edit it, send it on, or drop
   it. Only a proposal they send on reaches the administrators, who approve or
-  reject it. A proposal from an administrator's own conversation goes straight
-  to review.
+  reject it. A proposal from an administrator's own General conversation or
+  dream goes straight to review. One from Private, an administrator's too,
+  stays their draft marked Private: approved text is in every prompt, cloud
+  ones included, so it leaves Private only when they send it on (2026-12-01).
 - She has a **self-primer** on her own design, architecture and goals. It is
   loaded when the topic comes up, not always, and ships with the code it
   describes rather than as a persona file. It points her at the docs in her
@@ -2377,7 +2379,7 @@ Details in [docs/sleep.md](docs/sleep.md).
   (Administration → Web search; the NixOS module runs one on 127.0.0.1 by
   default, install.sh on Debian or Ubuntu can run one in Docker, and
   either fills it in), in every thread, private and local-only
-  included; without one, the switch gives `web_fetch` alone, which runs in
+  included (a new private thread starts with Web search off); without one, the switch gives `web_fetch` alone, which runs in
   the thread's sandbox under its network switches. SearXNG hides who is
   asking from the search engines it uses, but forwards the query text to
   them, so a private thread's query leaves her network as an anonymous

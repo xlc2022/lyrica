@@ -144,8 +144,11 @@ interface Profile {
   thread view), `drafts`, `edit`, `drop`, `send`. Sending copies the proposal
   to `self.db` with `sent_by`, `edited` and its base revision, and `decide`
   refuses a stale one unless told to overwrite. A proposal from an
-  administrator's own conversation is sent at once. There is no other way to
-  write a proposal into `self.db`.
+  administrator's own General conversation or dream is sent at once; one
+  from a Private thread view, an administrator's too, stays a draft marked
+  `private` (`Draft.private`), since an approved change reaches every
+  prompt, cloud ones included. There is no other way to write a proposal
+  into `self.db`.
 - **A browser session holds only linked users.** Logging in as a user not
   linked to the session's users ends the session first. Each user's "stay
   unlocked after logout" choice lives in their `user.db` (default on).
@@ -434,7 +437,7 @@ interface CleanupItem { endpoint?; offering?; group?; label; usedIn: Use[]; othe
 
 class Models {                                              // new Models(keyring, users)
   // Endpoints and IDs
-  addEndpoint(actor, { name, kind, baseUrl, apiKey? }, { shared? }): Endpoint   // shared: administrators only; baseUrl: no scheme → http:// (local) or https:// (cloud), no path → /v1
+  addEndpoint(actor, { name, kind, baseUrl, apiKey? }, { shared? }): Endpoint   // shared: administrators only; baseUrl: no scheme → http:// (local) or https:// (cloud), no path → /v1, a user name or password refused
   editEndpoint(actor, id, { name?, baseUrl?, apiKey?: string | null }): Endpoint   // never touches an ID; not a host's URL or key
   removeEndpoint(actor, id)                                 // each model leaves a tombstone
   releaseHost(ep): Promise<"unpaired" | "in_use" | "failed">   // after removing a host: DELETE /pair/v1 there unless another endpoint (host_pins) pins its key
@@ -652,7 +655,14 @@ class Models {                                              // new Models(keyrin
   has no image adapter. A plan's facts hide `PLAN_URLS`. Endpoint names
   accept letters, digits and `-`, up to 40 characters, preserving case.
 - **What never crosses.** Full API keys stay in core (`EndpointInfo.hasApiKey`
-  and its optional masked-display suffix `keyLast4`).
+  and its optional masked-display suffix `keyLast4`). A key belongs in the
+  API key, not the URL: a base URL with a user name or password is refused.
+  `EndpointInfo.baseUrl` shows whoever can edit the endpoint (its owner, or
+  an administrator for a shared one) the stored URL with credential-named
+  query values and any user name and password as `•••`; another user of a
+  shared endpoint gets only its origin (scheme, host, port), since a path
+  can carry a key (`daemon/src/redact.ts`). Both are worked out on each
+  read, so endpoints saved earlier are covered without a migration.
   Hub tokens leave core only as `X-Hub-Token` to a host, never in a response,
   log or call record. Call records hold model metadata, never prompt text.
 - **Lists.** The entry that decides a task is the thread's list, else the
@@ -3056,7 +3066,8 @@ settings(userId): WorkspaceSettings       // per-pool defaults, per-thread overr
 //   path, verify(fingerprint)) }; `proxmoxHttps` is Node's TLS; WorkspaceOptions.proxmoxTransport and .self replace them.
 //   A status that isn't success rejects with ProxmoxAnswer (`status`), so the machine's state can tell an answer from no answer.
 settings(userId).defaultMode() / setDefaultMode(mode)  // the mode new threads start in (default auto)
-settings(userId).startThread(threadId, pool)           // fixes the default mode on a new thread
+settings(userId).newThread(pool)                       // a new thread's mode and Web search (off in private), as thread-defaults shows them
+settings(userId).startThread(threadId, pool)           // writes newThread(pool) on a new thread
 settings(userId).effective(threadId): ThreadWorkspace  // strictest mode and switches of it and its ancestors; only the folders
 //   (read-only where any ancestor's is), machines and repositories every ancestor grants. Sandbox, Files panel, grantsFor and folders() use it.
 //   setThread on a parent writes the narrowing into its descendants' rows; checkInherited no longer refuses a dropped folder.
@@ -3210,7 +3221,8 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   hasEnv, tools, description, offNetwork, dailyLimit, minuteLimit,
   callsToday, state? }`, with any query value
   named like a credential (key, token, secret, sig, auth, pass) shown as
-  `•••`, as in `EndpointInfo.baseUrl`; a `PATCH` that sends `•••` back
+  `•••`, and a user name and password as one `•••` before the host, as in
+  `EndpointInfo.baseUrl`; a `PATCH` that sends `•••` back
   keeps the stored value if the origin is unchanged
   (`daemon/src/redact.ts`). `McpServerInput` is a `url` (with `token`) or
   a `command` (one line, with `env` as `KEY=value` lines), never both:

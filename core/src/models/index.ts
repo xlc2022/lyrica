@@ -4078,7 +4078,7 @@ function hostVoices(voices: unknown): Voice[] {
  * A base URL as it is stored. One without a scheme gets http:// for a local
  * endpoint and https:// for a cloud one; one with no path gets /v1, the
  * OpenAI-compatible root, so "10.0.0.5:1234" saves as http://10.0.0.5:1234/v1.
- * A path that is given is kept as written.
+ * A path that is given is kept as written. A user name or password is refused.
  */
 function checkUrl(baseUrl: string, kind: "cloud" | "local"): string {
   let raw = baseUrl.trim();
@@ -4086,6 +4086,8 @@ function checkUrl(baseUrl: string, kind: "cloud" | "local"): string {
   let url: URL;
   try { url = new URL(raw); } catch { throw new Error("the base URL isn't a valid URL"); }
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("the base URL must be http or https");
+  // A request can't carry them (fetch refuses such a URL), and a key belongs in API key, which is never shown back.
+  if (url.username || url.password) throw new Error("the base URL can't carry a user name or password: put the key in API key");
   raw = raw.replace(/^([a-z][a-z0-9+.-]*:\/\/[^/?#]*)\/*(?=[?#]|$)/i, "$1/v1");
   return raw.replace(/\/+$/, "");
 }

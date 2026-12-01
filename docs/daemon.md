@@ -343,7 +343,7 @@ Each active thread is one Pi session from `openThreadSession`, with
   `{ running: true }` when it starts and `{ running: false }` when it ends,
   for the conversation's Compacting marker.
 - `GET /api/u/:userId/thread-defaults?pool=general|private` returns the
-  settings a new thread starts with, including the default mode, without
+  settings a new thread starts with, including the default mode and Web search (off in Private), without
   creating a thread. It shares the creation defaults with `POST /threads`,
   authenticates the addressed user like the other user routes, and returns
   only settings, never thread or memory text. The home composer applies its
@@ -409,9 +409,11 @@ Each active thread is one Pi session from `openThreadSession`, with
   removes message `n` and everything after it; `regenerate` removes her
   reply's turn from its user message and sends that message again;
   `edit` removes from the user's message `n` and sends the new text.
-  `Regenerate with…` first sets the thread's chat model, which the router
-  checks, so a cloud model in a local-only thread is refused before anything
-  is removed. It holds the thread's turn (`409` while one runs): the session
+  `Regenerate with…` first checks the chosen model against the thread, so a
+  cloud model in a local-only thread is refused before anything is removed,
+  and saves it as the thread's chat model only once the rewind runs: a
+  `preview` checks it without saving, so cancelling leaves the thread's
+  model as it was. It holds the thread's turn (`409` while one runs): the session
   closes, subagents started in the removed turns are stopped and forgotten
   (`Delegation.forgetSubagents`), the entries go (`truncateThread`), and
   every view gets `rewound` (the first removed number, and whether a message
@@ -1258,7 +1260,10 @@ proposal is comes from the store, never from the caller), which only they
 can read: `…/proposals` lists, edits, drops and sends them on. Sending puts
 one in `self.db` for the administrators (`…/admin/proposals`), marked with
 who sent it and whether they edited it. A proposal from an administrator's
-own conversation goes there at once. Each keeps the file's revision it was
+own General conversation or dream goes there at once; one from Private, an
+administrator's too, stays a draft with `private: true` until its user sends
+it on, and its notification has the Private scope (left out when the display
+hides Private). Each keeps the file's revision it was
 drafted against: if the file has changed since, approving it needs
 `overwrite`, so newer changes aren't undone unseen.
 
