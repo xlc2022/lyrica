@@ -670,6 +670,51 @@ things are".
   without opening it. The list has no downloads, clean-up items, image
   models to review or host problems.
 
+## Export and import of threads and projects
+
+`daemon/src/transfer.ts`, `core/src/store/bundle.ts`;
+[the brief](briefs/thread-export.md).
+
+- **Markdown.** `POST …/threads/:pool/:threadId/export/markdown` returns the
+  conversation alone as Markdown (`ThreadMarkdown`) for the browser to
+  save: who spoke and when, the text, one line for each tool she used
+  (never its arguments or output), no memory lookups, citations or
+  thinking.
+- **The Lyrica file.** `GET …/export` says what the Export dialog shows
+  (`ThreadExportInfo`). `GET …/export/lyrica?memories=&files=&children=`
+  streams the file as a download: gzip-compressed JSON Lines. The first
+  line is the header (`LyricaFileHeader`); then a `thread` line per thread
+  with its settings, an `entry` line per entry, one `memories` line (the
+  Memory export's Markdown), `artifact` and `version` lines, each folder as
+  `files`, `chunk`… and `files-end` (a tar stream made in the sandbox, 256
+  KiB a line), and an `end` line with the count and SHA-256 of the lines
+  before it. A thread with a folder of its own sends the folder, without
+  clones, worktrees and `node_modules`; another sends the files it named or
+  wrote. It is built in memory and never written or logged here.
+- **Import.** `POST /api/u/:userId/threads/import?pool=&memories=` takes the
+  file as the request's body and reads it as a stream; `GET` on the same
+  path says which step a running import is on (`ThreadImporting`), 404
+  otherwise. Records are held in memory (1 GiB at most, 64 MiB a line, 64
+  GiB of files) until the `end` line's hash matches, then stored in one
+  transaction; folders unpack inside the sandbox as they arrive and are
+  removed if the import fails. A private file goes only to Private (409).
+  One import per user at a time (409). A thread keeps its ID where free in
+  both pools, else gets a new one; a project's thread exported alone goes
+  back into its project when that is here.
+- **What a thread carries besides its entries:** its title, goal, steps,
+  code task and project instructions; local-only, its own folder, pinned,
+  resolved; its Internet, Services, hosts, uploads, page reader, Mullvad,
+  web search, images, code and evidence settings and its permission mode
+  (Bypass comes in as Auto); a project's watch, check-in and ask-first
+  switches, command rules and checks. A child thread's access is never
+  wider than its parent's here. Model choices, grants, machines,
+  repositories, MCP servers, wake-ups, watches, routines, questions, drafts
+  and undo snapshots stay behind.
+- **Local-only.** Set before the first entry is stored. A project's threads
+  share one switch, so one local-only thread in the file makes its project
+  local-only, and a local-only thread whose project here isn't comes in as
+  a thread of its own.
+
 ## Push notifications
 
 Principles 6, 2 and 8: decision requests reach the user with no conversation

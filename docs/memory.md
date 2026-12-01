@@ -680,6 +680,7 @@ into their own memory or another user's (`core/src/store/transfer.ts`).
   kind: note
   pool: general
   id: n:20261009-k3f9
+  origin: lyrica
   about: ["proxmox"]
   created: 2026-10-09T14:02:00.000Z
   cites:
@@ -692,7 +693,8 @@ into their own memory or another user's (`core/src/store/transfer.ts`).
   The exporting user's mentions are written `{user}`, anyone else's as their
   name. `cites` says in words what each link points at, from the pool the
   link is in, so a private memory's words appear only in a private memory's
-  export. A file with no header imports as one note.
+  export. `origin` says who made it (`user` or `lyrica`); only a Lyrica
+  file's import reads it. A file with no header imports as one note.
 - **Import** writes each memory through the owner view as one the user added
   (origin `user`, keeping its creation time), into the pool picked (As
   exported, General or Private; a file with no header goes to Private).
@@ -704,6 +706,14 @@ into their own memory or another user's (`core/src/store/transfer.ts`).
   same text (as written, or with its links resolved as an earlier import of
   the file stored them), is a duplicate and is skipped. A clash with different text
   gets a new ID (a page `garden-2`).
+- **With a thread or a project.** A Lyrica file (docs/briefs/thread-export.md)
+  carries, in this same format, the notes that cite the exported threads
+  and, for a project, its page. Imported with Memories ticked they keep
+  their origin, so sleep still owns what she wrote, and their links to the
+  threads arriving with them stay, following a thread that gets a new ID.
+  Sleep doesn't extract from the imported messages again: they keep their
+  times, which are behind its watermark. With Memories unticked, at export
+  or at import, the thread is the conversation alone, as a share is.
 - **Links.** A link to a memory in the same import follows it to its new ID.
   A link to anything that exists in the target (a memory, a thread or a
   message) stays, written `general/…` from private. Anything else becomes

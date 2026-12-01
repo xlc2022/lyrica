@@ -83,8 +83,12 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   with <thread> on who changes <file>.") and its unseen count, the ones pinned from their cards
   first; resolved ones fold under a **Resolved** row with their count. The
   list's own menu (right-click or a long press on its empty space) has
-  **New project** (General or Private: an empty, pinned project chat) and
-  **New group…**.
+  **New project** (General or Private: an empty, pinned project chat),
+  **New group…** and **Import…** (I: the file chooser, then the Import
+  dialog of `src/Transfer.tsx`; a `.lyrica` file dropped on the sidebar
+  opens it too. The browser reads only the file's first line, with
+  `DecompressionStream`, and sends the file as it is to
+  `POST …/threads/import`, polling `GET` on it for the step).
 - **Thread menu** (`src/ThreadMenu.tsx`): right-click a thread, or hold it
   for half a second on a touch screen. Sidebar thread and list context menus,
   including their flyouts, render outside the sidebar so they overlay adjacent
@@ -98,7 +102,10 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   that says the copy is as it is now, that later messages and memories
   don't go, and that the thread is private when it is; `POST …/share`;
   not on a project chat or a subagent's thread; a private thread's
-  notification offers Add to Private only), Move to group (M: the groups, Not in a group, New group… N; with a mouse, dragging a top-level row onto a group or out of one does the same),
+  notification offers Add to Private only), **Export** (X: Markdown, saved
+  from `POST …/export/markdown`, asking first for a private or local-only
+  thread; Lyrica file…, the Export dialog, then a plain download of
+  `GET …/export/lyrica`; not on a subagent's thread), Move to group (M: the groups, Not in a group, New group… N; with a mouse, dragging a top-level row onto a group or out of one does the same),
   **Pin** or **Unpin** (P, top-level threads; a toast says "Pinned to the
   top" or "Unpinned", the shell's one, gone after 4 s), **Make project…** (K, a
   top-level thread; confirms in a dialog, since there is no way back),
