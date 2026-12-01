@@ -60,7 +60,7 @@ function modelAndEndpoint(label: string, endpointName?: string, short = false): 
 }
 
 /** A text model: not one that draws, films, embeds, hears or speaks, and not gone. */
-export const isTextModel = (m: EndpointInfo["models"][number]) => m.status !== "gone" && !m.image && !m.edit && !m.video && !m.animate && !m.motion && !m.videoEdit && !m.embedding && !m.transcribe && !m.speak;
+export const isTextModel = (m: EndpointInfo["models"][number]) => m.status !== "gone" && !m.image && !m.edit && !m.video && !m.animate && !m.motion && !m.videoEdit && !m.embedding && !m.rerank && !m.transcribe && !m.speak;
 
 /** The text models, counted once per model ID. */
 function textModels(eps: EndpointInfo[]): number {
@@ -459,7 +459,7 @@ const TASK_ROWS = (): { group: string; tasks: { task: Task; hint: string }[] }[]
     { task: "title", hint: "Naming new threads" },
     { task: "watching", hint: "A project chat's look at its threads" },
   ] },
-  { group: "Memory", tasks: [{ task: "embedding", hint: "Recall and search" }] },
+  { group: "Memory", tasks: [{ task: "embedding", hint: "Recall and search" }, { task: "rerank", hint: "What recall shows" }] },
   { group: "Sleep", tasks: [
     { task: "sleep.consolidate", hint: "The day into memory" },
     { task: "sleep.dream", hint: `${her()}'s own time` },
@@ -471,20 +471,21 @@ const TASK_ROWS = (): { group: string; tasks: { task: Task; hint: string }[] }[]
 const TASK_ORDER = TASK_ROWS().flatMap((g) => g.tasks.map((t) => t.task));
 
 /** What a task needs (core/models): Same as stays within one, and pickers offer only models that have it. */
-const capability = (t: Task) => (t === "embedding" ? "embedding" : t === "vision" ? "vision" : t === "image.create" || t === "image.fast" ? "image" : t === "image.edit" ? "edit" : t === "image.upscale" ? "upscale"
+const capability = (t: Task) => (t === "embedding" ? "embedding" : t === "rerank" ? "rerank" : t === "vision" ? "vision" : t === "image.create" || t === "image.fast" ? "image" : t === "image.edit" ? "edit" : t === "image.upscale" ? "upscale"
   : t === "video" ? "video" : t === "speech.transcribe" ? "transcribe" : t === "speech.speak" ? "speak" : "text");
 const suits = (task: Task, m: OfferingInfo) => {
   if (m.status === "gone") return false;
   switch (capability(task)) {
     case "embedding": return !!m.embedding;
-    case "vision": return !!m.vision && !m.embedding && !m.image && !m.edit && !m.transcribe && !m.speak && !m.recipe && !companion(m.modelId);
+    case "rerank": return !!m.rerank;
+    case "vision": return !!m.vision && !m.embedding && !m.rerank && !m.image && !m.edit && !m.transcribe && !m.speak && !m.recipe && !companion(m.modelId);
     case "image": return !!m.image;
     case "edit": return !!m.edit;
     case "upscale": return !!m.upscale;
     case "video": return !!(m.video || m.animate || m.motion || m.videoEdit);
     case "transcribe": return !!m.transcribe;
     case "speak": return !!m.speak?.voices.length;
-    default: return !m.embedding && !m.image && !m.edit && !m.upscale && !m.video && !m.animate && !m.motion && !m.videoEdit && !m.transcribe && !m.speak && !m.recipe && !companion(m.modelId);
+    default: return !m.embedding && !m.rerank && !m.image && !m.edit && !m.upscale && !m.video && !m.animate && !m.motion && !m.videoEdit && !m.transcribe && !m.speak && !m.recipe && !companion(m.modelId);
   }
 };
 /** A vision projector or MTP draft a host listed before it knew them as companions (host/API.md): never a model to pick. */
