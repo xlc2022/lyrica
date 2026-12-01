@@ -188,11 +188,11 @@ describe.skipIf(!homeRunnable)("a Lyrica file's files and artifacts", () => {
     const { ada, u, say, lyrica, lines } = await setup();
     const t = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "Report" })).body;
     const p = `${u}/threads/general/${enc(t.id)}`;
-    say("general", t.id, "user", "See /workspace/uploads/notes.json.", "u1", null);
+    say("general", t.id, "user", "See /workspace/notes.json for the notes", "u1", null);
     // The served body is parsed as JSON by the test client, so each file holds a JSON string.
     const upload = (name: string, dir?: string) => ada.call("POST", `${p}/files/upload?name=${enc(name)}${dir ? `&dir=${enc(dir)}` : ""}`, Buffer.from(JSON.stringify(name)), octets);
     expect((await upload("notes.json")).status).toBe(200);
-    expect((await ada.post(`${p}/files/mkdir`, { path: "/workspace/repos" })).status).toBe(200);
+    expect((await ada.post(`${p}/files/folder`, { path: "/workspace/repos" })).status).toBe(200);
     expect((await upload("clone.json", "/workspace/repos")).status).toBe(200);
     const made = await ada.call<{ id: string }>("POST", `${u}/artifacts/general?thread=${enc(t.id)}&name=${enc("page.html")}`, Buffer.from("<p>hello</p>"), octets);
     expect(made.status).toBe(200);
@@ -203,9 +203,9 @@ describe.skipIf(!homeRunnable)("a Lyrica file's files and artifacts", () => {
     expect(lines(file).filter((l) => l.t === "files" || l.t === "artifact" || l.t === "version").map((l) => l.t)).toEqual(["artifact", "version", "files"]);
     expect((await ada.del(p)).status).toBe(200);
     expect((await ada.call<ThreadImported>("POST", `${u}/threads/import`, file, octets)).body.thread.id).toBe(t.id);
-    const list = (await ada.get<{ entries: { name: string }[] }>(`${p}/files?dir=${enc("/workspace/uploads")}`)).body.entries.map((e) => e.name);
-    expect(list).toEqual(["notes.json"]);
-    expect((await ada.get<{ entries: unknown[] }>(`${p}/files?dir=${enc("/workspace/repos")}`)).body.entries ?? []).toEqual([]);
+    const list = (await ada.get<{ entries: { name: string }[] }>(`${p}/files?dir=${enc("/workspace")}`)).body.entries.map((e) => e.name);
+    expect(list).toContain("notes.json");
+    expect(list).not.toContain("repos");
     expect((await ada.get<{ id: string }[]>(`${u}/artifacts/general?thread=${enc(t.id)}`)).body.map((a) => a.id)).toEqual([made.body.id]);
   });
 
@@ -220,14 +220,14 @@ describe.skipIf(!homeRunnable)("a Lyrica file's files and artifacts", () => {
     // It works in the project's folder, so the file it names lives there.
     expect(ws.folderThread(work.id)).toBe(proj.id);
     expect((await ada.call("POST", `${p}/files/upload?name=plan.json`, Buffer.from('"plan"'), octets)).status).toBe(200);
-    say("general", work.id, "user", "See /workspace/uploads/plan.json.", "u1", null);
+    say("general", work.id, "user", "See /workspace/plan.json for the plan", "u1", null);
     const file = await lyrica("general", work.id, { memories: true, files: true, children: true });
     expect((await ada.del(p)).status).toBe(200);
     const back = (await ada.call<ThreadImported>("POST", `${u}/threads/import`, file, octets)).body;
     expect(owner(rt.ada.id, (o) => o.general.getThread(back.thread.id))).toMatchObject({ parent: proj.id, child: true });
     // Back in its project, with a folder of its own that holds what came with it.
     expect(ws.folderThread(back.thread.id)).toBe(back.thread.id);
-    const list = (await ada.get<{ entries: { name: string }[] }>(`${u}/threads/general/${enc(back.thread.id)}/files?dir=${enc("/workspace/uploads")}`)).body.entries.map((e) => e.name);
-    expect(list).toEqual(["plan.json"]);
+    const list = (await ada.get<{ entries: { name: string }[] }>(`${u}/threads/general/${enc(back.thread.id)}/files?dir=${enc("/workspace")}`)).body.entries.map((e) => e.name);
+    expect(list).toContain("plan.json");
   });
 });
