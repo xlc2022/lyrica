@@ -785,7 +785,9 @@ Then put models in the lists, under Models, Tasks, or from a terminal
 (`private` for the Private column, `general` for the General column). An
 **Embeddings** model, from a model host, makes her recall search by
 meaning as well as by words ("Recall by meaning" in
-[model-hosts.md](model-hosts.md#recall-by-meaning)):
+[model-hosts.md](model-hosts.md#recall-by-meaning)), and a **Reranking**
+model then keeps only the memories that are about the message
+([Reranking](model-hosts.md#reranking)):
 
 ```sh
 lyrica admin models preset set general image.fast openai-images/gpt-image-1 --user ada
