@@ -231,6 +231,21 @@ describe("user step 27 (per-server MCP bypass)", () => {
   });
 });
 
+describe("user step 28 (private persona drafts)", () => {
+  it("marks every draft a released user schema holds as private, new ones general by default, and the release before still opens it", () => {
+    for (const v of STEPS.user.map((s) => s.version).filter((v) => v < 28)) {
+      const db = scratchDb();
+      migrate(db, "user", {}, STEPS.user.filter((s) => s.version <= v));
+      db.prepare("INSERT INTO persona_drafts (path, text, original, reason, author, base, created_at) VALUES ('SOUL.md', 'x', 'x', 'y', 'sleep', 0, '2026-01-01')").run();
+      migrate(db, "user");
+      db.prepare("INSERT INTO persona_drafts (path, text, original, reason, author, base, created_at) VALUES ('SOUL.md', 'z', 'z', 'y', 'sleep', 0, '2026-01-02')").run();
+      expect((db.prepare("SELECT private FROM persona_drafts ORDER BY id").all() as { private: number }[]).map((r) => r.private), `v${v}`).toEqual([1, 0]);
+      expect(() => checkReadable(db, "user", STEPS.user.filter((s) => s.version < 28))).not.toThrow();
+      db.close();
+    }
+  });
+});
+
 describe("user step 5 (portrait-photo cloud choice)", () => {
   it("expands every released user schema with Ask once a day and preserves an existing choice", () => {
     for (let v = 1; v < 5; v++) for (const policy of [undefined, "never", "always"]) {

@@ -67,7 +67,9 @@ Keys, users and the persona store. No dependency on Pi's agent; only
   in: `propose` takes the thread's own view (the owner comes from it), and a
   proposal starts as a draft in that user's `user.db` (`persona_drafts`),
   which they can edit, drop or `send` on, recorded with who sent it and
-  whether they edited it; an administrator's own is sent at once.
+  whether they edited it; an administrator's own from General is sent at
+  once. One from Private, anyone's, stays a draft marked `private` until its
+  user sends it on.
 - **`store/`**: the pool databases and the privacy boundary (`Memory`,
   `openThreadView`, `openOwnerView`, `PoolStore`). See
   [docs/memory.md](../docs/memory.md#in-code).

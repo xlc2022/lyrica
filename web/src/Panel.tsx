@@ -693,13 +693,15 @@ function LinksSection({ ctx }: { ctx: ShellContext }) {
 function DraftsSection({ ctx }: { ctx: ShellContext }) {
   const userId = ctx.user.id;
   const drafts = useLoad(() => get<ProposalDraft[]>(u(userId, "proposals")), [userId]);
+  // A suggestion from Private shows only where the display shows Private, as Skills' rows do.
+  const shown = drafts.data?.filter((d) => !d.private || ctx.me.display.showPrivate);
   const [run, , error] = useAction();
   return (
     <Section title={`Your suggestions for ${her()}'s persona`}>
       <ErrorText error={drafts.error || error} />
-      {drafts.data && !drafts.data.length && <p className="muted">No suggestions.</p>}
+      {shown && !shown.length && <p className="muted">No suggestions.</p>}
       <ul className="list">
-        {(drafts.data ?? []).map((d) => (
+        {(shown ?? []).map((d) => (
           <Draft key={d.id} draft={d} path={u(userId, "proposals", String(d.id))} run={run} onChange={drafts.reload} />
         ))}
       </ul>
@@ -715,7 +717,7 @@ function Draft({ draft, path, run, onChange }: {
   const changed = text !== draft.text || reason !== draft.reason;
   return (
     <li className="stack">
-      <div className="row between"><code>{draft.path}</code><span className="muted small">{draft.createdAt.slice(0, 10)}</span></div>
+      <div className="row between"><code>{draft.path}</code><span className="muted small">{draft.createdAt.slice(0, 10)}{draft.private && " · Private"}</span></div>
       <label className="field"><span>Why</span><input value={reason} onChange={(e) => setReason(e.target.value)} /></label>
       <label className="field"><span>Proposed text</span><textarea rows={6} value={text} onChange={(e) => setText(e.target.value)} /></label>
       <div className="row">
