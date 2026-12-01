@@ -68,7 +68,6 @@ export const UNLOGGED_NOTICE =
   "This thread isn't being remembered: nothing said here goes into memory, and you can't save notes. " +
   "You can still read what you already remember. Don't promise to remember anything from it.";
 
-/** The most hits a message recalls. Fewer, or none, when less of her memory is about it (`bar`, docs/memory.md). */
 const RECALL_HITS = 5;
 /** In a message of three words or more, an automatic recall hit holds two of them, and words common in her memory don't count, so filler doesn't bring up an unrelated conversation. */
 const RECALL_WORDS = 2;
@@ -100,7 +99,7 @@ export async function memorySections(view: PoolView, prompt: string, ctx: Memory
   const stores = [{ prefix: "", store: own }, ...view.reads.map((store) => ({ prefix: `${store.pool}/`, store }))];
   const folderPages = stores.flatMap(({ prefix, store }) => store.forFolders(ctx.folders).map((p) => ({ ...p, id: prefix + p.id })));
   const vector = await queryVector(ctx, prompt);
-  const hits = prompt.trim() ? search(view, prompt, { current: true, said: true, bar: true, limit: RECALL_HITS, minWords: RECALL_WORDS, skip: ctx.name ? [ctx.name] : undefined, excludeThread: ctx.threadId, fromThread: ctx.code ? codeMemoryThread(view, ctx.threadId) : ctx.threadId, ...(ctx.code ? { only: { project: true, about: "working" } } : {}), ...(vector ? { vector } : {}) }, ctx.hide) : [];
+  const hits = prompt.trim() ? search(view, prompt, { current: true, said: true, limit: RECALL_HITS, minWords: RECALL_WORDS, skip: ctx.name ? [ctx.name] : undefined, excludeThread: ctx.threadId, fromThread: ctx.code ? codeMemoryThread(view, ctx.threadId) : ctx.threadId, ...(ctx.code ? { only: { project: true, about: "working" } } : {}), ...(vector ? { vector } : {}) }, ctx.hide) : [];
   countRecalls(view, hits.map((h) => h.id), "recalled", ctx);
   const item = own.itemForThread(ctx.threadId);
   return {
@@ -152,7 +151,9 @@ export function hiddenBy(...hides: (((id: string) => boolean) | undefined)[]): (
 
 /** searchView, minus what the thread must not see. */
 export function search(view: PoolView, query: string, opts: SearchOptions, hide?: (id: string) => boolean): Hit[] {
-  return searchView(view, query, hide ? { ...opts, hide } : opts);
+  if (!hide) return searchView(view, query, opts);
+  const limit = opts.limit ?? 8;
+  return searchView(view, query, { ...opts, limit: limit * 4 }).filter((h) => !hide(h.id)).slice(0, limit);
 }
 
 /** One recall hit: `[id] (entry by Ada, 2026-10-12) snippet`, `(your journal, …)`, `(note, …, added by Sam)`. */
