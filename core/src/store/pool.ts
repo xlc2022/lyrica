@@ -260,7 +260,7 @@ export interface SearchOptions {
   vector?: { model: string; values: Float32Array };
   /**
    * Automatic recall: only hits at RECALL_BAR or above and near the best one, so fewer than `limit` or none; a past
-   * message weighs ENTRY_WEIGHT, and one a current note cites is left to the note.
+   * message weighs ENTRY_WEIGHT, and one cited by a note that is shown too is left to the note.
    */
   bar?: boolean;
   /**
@@ -384,7 +384,10 @@ export const VECTOR_FLOOR = 0.3;
  */
 export const VECTOR_FULL = 0.8;
 export const MEANING_WEIGHT = 0.6;
-/** Automatic recall shows a hit only at this score or above: close by meaning alone, held by words alone, or some of both. */
+/**
+ * Automatic recall shows a hit only at this score or above: close by meaning alone, held by words alone, or some of both.
+ * Searched without a vector, the words carry the whole score, so two of a long message's words still do.
+ */
 export const RECALL_BAR = 0.2;
 /** ...and only within this share of the best hit's score, so a weak hit doesn't ride in beside a strong one. */
 export const RECALL_NEAR = 0.5;
@@ -1039,25 +1042,29 @@ export class PoolReader {
     const all = queryTerms(query, this.c.profiles());
     const usual = this.commonTerms(all);
     const rare = all.filter((_, i) => !usual[i]);
-    const noted = opts.bar ? this.notedEntries([...found.values()].filter((h) => h.kind === "entry").map((h) => h.id)) : undefined;
+    // With no vector (no Embeddings model, or it didn't answer in time) the words are all there is, and carry the whole score.
+    const weight = opts.vector ? MEANING_WEIGHT : 0;
     const scored: Found[] = [];
     for (const h of found.values()) {
-      if (noted?.has(h.id)) continue;
       const meaning = Math.min(1, Math.max(0, ((cosine.get(h.id) ?? 0) - VECTOR_FLOOR) / (VECTOR_FULL - VECTOR_FLOOR)));
-      const score = (MEANING_WEIGHT * meaning + (1 - MEANING_WEIGHT) * coverage(h.text, rare)) * (opts.bar && h.kind === "entry" ? ENTRY_WEIGHT : 1);
+      const score = (weight * meaning + (1 - weight) * coverage(h.text, rare)) * (opts.bar && h.kind === "entry" ? ENTRY_WEIGHT : 1);
       if (opts.bar && score < RECALL_BAR) continue;
       scored.push({ ...h, score: score * (boosted.has(h.id) ? PROJECT_BOOST : 1) });
     }
     // The sort is stable: equal scores keep the keyword order, then the order by meaning.
     scored.sort((a, b) => b.score - a.score);
-    return (opts.bar ? nearBest(scored) : scored).slice(0, limit).map(shown);
+    if (!opts.bar) return scored.slice(0, limit).map(shown);
+    // A past message goes when a note citing it is shown too: the note says it. With no such note shown, the message stays.
+    const kept = nearBest(scored);
+    const noted = this.notedBy(kept.filter((h) => h.kind === "entry").map((h) => h.id), kept.filter((h) => h.kind === "note").map((h) => h.id));
+    return kept.filter((h) => !noted.has(h.id)).slice(0, limit).map(shown);
   }
 
-  /** Which of these entries a current note cites: what they said is in the note, so recall shows the note. */
-  private notedEntries(ids: string[]): Set<string> {
-    if (!ids.length) return new Set();
-    return new Set((this.db.prepare(`SELECT DISTINCT c.dst FROM citations c JOIN json_each(?) i ON c.dst = i.value
-      JOIN notes n ON n.id = c.src WHERE n.archived = 0 AND n.superseded_by IS NULL`).all(JSON.stringify(ids)) as { dst: string }[]).map((r) => r.dst));
+  /** Which of these entries one of these notes cites. */
+  private notedBy(entries: string[], notes: string[]): Set<string> {
+    if (!entries.length || !notes.length) return new Set();
+    return new Set((this.db.prepare(`SELECT DISTINCT c.dst FROM citations c JOIN json_each(@entries) e ON c.dst = e.value
+      JOIN json_each(@notes) n ON c.src = n.value`).all({ entries: JSON.stringify(entries), notes: JSON.stringify(notes) }) as { dst: string }[]).map((r) => r.dst));
   }
 
   /**

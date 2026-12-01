@@ -241,14 +241,19 @@ describe("notes", () => {
     const s = { thread, entry: own.appendEntry(thread, { piId: "a1", role: "user", data: { type: "message", message: { role: "user", content: [{ type: "text", text }] } }, text }) };
     own.putVectors(model, [{ id: s.entry, kind: "entry", vec: at(0.9, 3) }]);
     expect(searchView(view, ask, auto).map((h) => h.id)).toContain(s.entry);
+    // A note citing it that doesn't come up itself takes nothing away; once the note is shown, the message is left to it.
     const [note] = own.addNotes([{ text: "{user} and Sam watched Paterson", source: s.entry }], { author: "lyrica", thread: s.thread });
-    expect(searchView(view, ask, auto).map((h) => h.id)).not.toContain(s.entry);
+    expect(searchView(view, ask, auto).map((h) => h.id)).toContain(s.entry);
+    own.putVectors(model, [{ id: note!, kind: "note", vec: at(0.9, 3) }]);
+    const both = searchView(view, ask, auto).map((h) => h.id);
+    expect(both).toContain(note);
+    expect(both).not.toContain(s.entry);
     own.archive(note!, true, "lyrica");
     expect(searchView(view, ask, auto).map((h) => h.id)).toContain(s.entry);
     // What the thread must not see is left out before anything is cut: a hidden close hit doesn't push out a fainter one it may see.
     const [faint] = add(general, ["{user} saw First Cow at the Rex"], 0.48);
     expect(searchView(view, ask, auto).map((h) => h.id)).not.toContain(`general/${faint}`);
-    const unseen = new Set([cinema, list, s.entry]);
+    const unseen = new Set([cinema, list, s.entry, note]);
     expect(searchView(view, ask, { ...auto, hide: (id) => unseen.has(id) }).map((h) => h.id)).toEqual([`general/${faint}`]);
     expect(searchView(view, ask, { ...auto, hide: (id) => unseen.has(id) || id === `general/${faint}` })).toEqual([]);
     // A deliberate search keeps the weak ones: no bar.

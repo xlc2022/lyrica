@@ -56,13 +56,16 @@ not part of this.
    more than six counting as six). A convex combination of normalised
    scores, after Bruch, Gai and Ingber, "An Analysis of Fusion Functions
    for Hybrid Retrieval" (arXiv 2210.11934), which found it better than
-   reciprocal rank fusion in and out of domain. `RRF_K` is gone.
+   reciprocal rank fusion in and out of domain. `RRF_K` is gone. A search
+   without a vector scores by words alone (weight 0 for meaning), so a
+   deployment with no Embeddings model keeps the two-shared-words rule
+   and cause 4 with it; the bar's other parts still apply there.
 3. **The bar** (`bar: true`, automatic recall only). A hit needs
    `RECALL_BAR` and a score within `RECALL_NEAR` of the best hit's, across
    the view's pools. Up to five as before; fewer or none is an answer.
 4. **Notes first** (with `bar`). A past message scores `ENTRY_WEIGHT` of
-   a note or page, and one that a current note cites is left out: the
-   note says it.
+   a note or page, and one cited by a note that is shown too is left out:
+   the note says it. With no such note over the bar, the message stays.
 5. **Docs:** docs/memory.md (Retrieval), docs/contracts.md (Search),
    DESIGN.md (Memory, one bullet), recall-meaning.md (its open question).
 

@@ -80,7 +80,7 @@ describe("pinned messages", () => {
 });
 
 describe("automatic recall", () => {
-  it("leaves out her name, needs enough shared words, and dates each hit", async () => {
+  it("leaves out her name, needs two shared words, and dates each hit", async () => {
     const m = await withMemory();
     const old = m.thread();
     say(old.view.own, old.threadId, "assistant", "The default branch of the test repo is still lyrica-relay-test.");
@@ -90,9 +90,7 @@ describe("automatic recall", () => {
     const recall = (await memorySections(view, "Hi Lyrica, do you have a body?", ctx)).recall ?? "";
     expect(recall).not.toContain("lyrica-relay-test");
     expect(recall).toMatch(/\(entry by Ada, \d{4}-\d{2}-\d{2}\) Does a body matter/);
-    // A past message alone needs most of a short question's words: two of four aren't enough, three are.
-    expect((await memorySections(view, "which branch should the test use for the body?", ctx)).recall).toBeUndefined();
-    expect((await memorySections(view, "which branch does the test repo use?", ctx)).recall).toMatch(/\(entry by you, [^)]*\) The default branch/);
+    expect((await memorySections(view, "which branch should the test use for the body?", ctx)).recall).toMatch(/\(entry by you, [^)]*\) The default branch/);
   });
 
   it("leaves out tool results, which the recall tool marks as neither hers nor the person's", async () => {

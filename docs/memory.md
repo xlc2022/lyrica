@@ -314,11 +314,14 @@ with neither a vector nor `bar` (the memory browser) is ordered by BM25 as befor
 **The bar** (`bar: true`: automatic recall, never the `recall` tool). A
 hit goes in only at `RECALL_BAR` (0.2) or above: close by meaning alone
 (cosine 0.47), or holding half the message's uncommon words (three of a
-long message's), or some of both. It must also be within `RECALL_NEAR`
+long message's), or some of both. Searched without a vector (no Embeddings model, or it
+didn't answer in time), the words carry the whole score, so two words of
+a long message are enough, as they were. It must also be within `RECALL_NEAR`
 (half) of the best hit's score, across the view's pools, so a weak hit
 doesn't ride in beside a strong one. A past message counts for
-`ENTRY_WEIGHT` (0.75) of a note or page, and one that a current note cites
-is left out, since the note says it. What a thread must not see (`hide`: a
+`ENTRY_WEIGHT` (0.75) of a note or page, and one cited by a note that is
+shown too is left out, since the note says it; when no such note makes
+the bar, the message stays. What a thread must not see (`hide`: a
 local-only thread's words in a thread on a cloud model, the journal in
 sleep's wake phase) is left out before any of this, so a hidden hit never
 decides what the thread is shown. The numbers are set from
