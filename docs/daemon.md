@@ -343,7 +343,7 @@ Each active thread is one Pi session from `openThreadSession`, with
   `{ running: true }` when it starts and `{ running: false }` when it ends,
   for the conversation's Compacting marker.
 - `GET /api/u/:userId/thread-defaults?pool=general|private` returns the
-  settings a new thread starts with, including the default mode, without
+  settings a new thread starts with, including the default mode and Web search (off in Private), without
   creating a thread. It shares the creation defaults with `POST /threads`,
   authenticates the addressed user like the other user routes, and returns
   only settings, never thread or memory text. The home composer applies its

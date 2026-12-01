@@ -2377,7 +2377,7 @@ Details in [docs/sleep.md](docs/sleep.md).
   (Administration → Web search; the NixOS module runs one on 127.0.0.1 by
   default, install.sh on Debian or Ubuntu can run one in Docker, and
   either fills it in), in every thread, private and local-only
-  included; without one, the switch gives `web_fetch` alone, which runs in
+  included (a new private thread starts with Web search off); without one, the switch gives `web_fetch` alone, which runs in
   the thread's sandbox under its network switches. SearXNG hides who is
   asking from the search engines it uses, but forwards the query text to
   them, so a private thread's query leaves her network as an anonymous
