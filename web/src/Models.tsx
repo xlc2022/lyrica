@@ -564,14 +564,16 @@ function Tasks({ ctx }: { ctx: MCtx }) {
     const first = list[0];
     const rest = list.length - 1;
     const ups = list.map((r) => refUp(p!, membersOf(r, all, gs)));
-    const dot = !first ? "down" : ups[0] ? "up" : ups.some(Boolean) ? "away" : "down";
+    // Reranking is optional: with no model, recall works as it did, so its empty cell is not set, not down.
+    const unset = !first && task === "rerank";
+    const dot = unset ? "" : !first ? "down" : ups[0] ? "up" : ups.some(Boolean) ? "away" : "down";
     const kind = first && mixed ? refKind(membersOf(first, all, gs)) : undefined;
     const on = editing?.column === column && editing.task === task;
     return (
       <td>
         <button type="button" className="cell" data-col={column === "private" ? "Private threads" : "General threads"} aria-pressed={on}
           onClick={() => setEditing(on ? undefined : { column, task })}>
-          <span className="m"><span className={`dot ${dot}`} aria-hidden="true" /><span>{first ? <RefLabel refx={first} all={all} groups={gs} /> : "No model"}</span>{kind && <Kind kind={kind} />}</span>
+          <span className="m">{!unset && <span className={`dot ${dot}`} aria-hidden="true" />}<span className={unset ? "muted" : undefined}>{first ? <RefLabel refx={first} all={all} groups={gs} /> : "No model"}</span>{kind && <Kind kind={kind} />}</span>
           <span className="sub">
             {privateDictation ? "= Private" : entry && !Array.isArray(entry) ? `= ${TASK_WORD[entry.same]}`
               : rest > 0 ? <>+<span className="num">{rest}</span> {rest > 1 ? "fallbacks" : "fallback"}</>
