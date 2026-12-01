@@ -88,7 +88,12 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   dialog of `src/Transfer.tsx`; a `.lyrica` file dropped on the sidebar
   opens it too. The browser reads only the file's first line, with
   `DecompressionStream`, and sends the file as it is to
-  `POST …/threads/import`, polling `GET` on it for the step).
+  `POST …/threads/import`, polling `GET` on it for the step; a settings
+  file, known by its first line's `kind`, is handed to the Backup section
+  it belongs to instead (`handSettingsFile` in `src/Backup.tsx`, which
+  holds Export… and Import… for Settings and Administration: the export is
+  a `POST` whose answer the page saves, and the import sends the file as
+  base64 in JSON with the passphrase, so neither is ever in an address)).
 - **Thread menu** (`src/ThreadMenu.tsx`): right-click a thread, or hold it
   for half a second on a touch screen. Sidebar thread and list context menus,
   including their flyouts, render outside the sidebar so they overlay adjacent

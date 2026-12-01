@@ -2,8 +2,9 @@
 // thread or project"): Markdown is saved at once, a Lyrica file after its dialog, and a chosen or dropped Lyrica file
 // is imported after its own. The browser reads only the file's first line; lyricad reads the rest.
 import { useEffect, useState } from "react";
-import { get, HttpError, post, sentence, threadPath, u, type LyricaFileHeader, type Pool, type ThreadExportInfo, type ThreadImported, type ThreadImporting, type ThreadMarkdown, type ThreadSettings, type ThreadSummary } from "./api.ts";
+import { get, HttpError, post, sentence, threadPath, u, type LyricaFileHeader, type Pool, type SettingsFileHeader, type ThreadExportInfo, type ThreadImported, type ThreadImporting, type ThreadMarkdown, type ThreadSettings, type ThreadSummary } from "./api.ts";
 import { her } from "./name.ts";
+import { settingsHeader } from "./Backup.tsx";
 import { ConfirmDialog, Dialog, ErrorText } from "./ui.tsx";
 import { Icon } from "./icons.tsx";
 
@@ -25,7 +26,7 @@ export function size(bytes: number): string {
 const nameOf = (t: ThreadSummary) => t.title || (t.project ? "this project" : "this thread");
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
-function save(blob: Blob, name: string) {
+export function save(blob: Blob, name: string) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = name;
@@ -101,8 +102,8 @@ export function ExportDialog({ userId, thread, onClose }: { userId: string; thre
   );
 }
 
-/** A Lyrica file's first line, read here so the dialog can say what the file holds before any of it is sent. */
-async function headerOf(file: File): Promise<LyricaFileHeader> {
+/** Any Lyrica file's first line as it stands (a thread's, a project's or a settings file's): the browser reads no more of a file than this. */
+export async function firstLine(file: File): Promise<Record<string, unknown>> {
   const notOne = new Error("This isn't a Lyrica file.");
   let text = "";
   try {
@@ -116,8 +117,14 @@ async function headerOf(file: File): Promise<LyricaFileHeader> {
   } catch { throw notOne; }
   let line: unknown;
   try { line = JSON.parse(text.slice(0, text.indexOf("\n") < 0 ? undefined : text.indexOf("\n"))); } catch { throw notOne; }
-  const h = line as Partial<LyricaFileHeader> & { t?: string };
-  if (!h || typeof h !== "object" || h.t !== "lyrica" || typeof h.format !== "number" || (h.pool !== "general" && h.pool !== "private")) throw notOne;
+  if (!line || typeof line !== "object" || (line as { t?: unknown }).t !== "lyrica") throw notOne;
+  return line as Record<string, unknown>;
+}
+
+/** A thread's or project's first line, read here so the dialog can say what the file holds before any of it is sent. */
+function headerOf(line: Record<string, unknown>): LyricaFileHeader {
+  const h = line as Partial<LyricaFileHeader>;
+  if (typeof h.format !== "number" || (h.pool !== "general" && h.pool !== "private")) throw new Error("This isn't a Lyrica file.");
   if (h.format > FORMAT) throw new Error("This file is from a newer Lyrica.");
   return h as LyricaFileHeader;
 }
@@ -142,7 +149,7 @@ function send(url: string, file: File): Promise<ThreadImported> {
 const IMPORT_STEPS: [ThreadImporting["step"], string][] = [["reading", "Reading the file"], ["files", "Adding files"], ["messages", "Adding messages and memories"]];
 
 /** Import…, or a Lyrica file dropped on the sidebar: what the file holds, where it goes, then its progress. */
-export function ImportDialog({ userId, file, onDone, onClose }: { userId: string; file: File; onDone: (made: ThreadImported) => void; onClose: () => void }) {
+export function ImportDialog({ userId, file, onDone, onSettings, onClose }: { userId: string; file: File; onDone: (made: ThreadImported) => void; onSettings: (header: SettingsFileHeader) => void; onClose: () => void }) {
   const [header, setHeader] = useState<LyricaFileHeader>();
   const [error, setError] = useState("");
   const [here, setHere] = useState(false);
@@ -154,7 +161,14 @@ export function ImportDialog({ userId, file, onDone, onClose }: { userId: string
   useEffect(() => {
     let active = true;
     void (async () => {
-      const h = await headerOf(file);
+      const line = await firstLine(file);
+      // A settings file goes to the Backup section it belongs to (docs/ux.md §6, "Backing up settings").
+      if (line.kind === "settings") {
+        const settings = await settingsHeader(file);
+        if (active) onSettings(settings);
+        return;
+      }
+      const h = headerOf(line);
       const all = await get<ThreadSummary[]>(`${u(userId, "threads")}?all=1`).catch(() => []);
       if (!active) return;
       setHeader(h); setPool(h.pool); setMemories(h.user === userId);

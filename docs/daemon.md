@@ -1395,6 +1395,53 @@ every pool whose key is here (`Sleep.prune`), logging only how many went,
 and reads again each model list not read for a day (`Models.rereadDaily`,
 [models.md](models.md)).
 
+## Settings backup
+
+`daemon/src/backup.ts`, `core/src/backup.ts`;
+[the brief](briefs/settings-backup.md). A settings file is a Lyrica file
+(above) whose first line says `kind: "settings"` and `scope`: `user` for a
+user's own settings (`/api/u/:userId/settings/…`), `server` for the
+server's (`/api/u/:userId/admin/settings/…`, administrators).
+
+- **What it holds** is named table by table and key by key in
+  `USER_PARTS` and `SERVER_PARTS` (core), with each secret column marked: a
+  table or key that isn't listed never leaves. The daemon adds what isn't a
+  database row: the profile, active skills and Codex's `auth.json` for a
+  user; her name, the persona files and Web access's name and DNS settings
+  for the server. State that is one server's own (an endpoint's
+  `down_since`, a machine's state) is cleared, the default mode Bypass
+  travels as Auto, and an MCP server's Allow bypass never travels.
+- **`GET …/export`** → `SettingsExportInfo`, the parts that hold anything.
+  **`POST …/export`** (`SettingsExport`) answers with the whole file. With
+  `secrets` (the default) it needs a passphrase of at least 12 characters:
+  the first line stays in the clear (the parts, counts of endpoints and
+  hosts, the Argon2id salt and parameters, never a name or an address) and
+  everything else is one line sealed with AES-256-GCM, bound to the first
+  line. Without `secrets`, every secret column, row and key is left out
+  and the records are plain lines. The last line is the count and SHA-256
+  of the lines before it, as in a thread's file.
+- **`POST …/import`** (`SettingsImport`: the file as base64, the
+  passphrase, the parts to take) checks the last line, the kind, the
+  version, whose file it is and the seal before anything is saved, and
+  answers 400 with a sentence otherwise. Rows are saved in one
+  transaction per database: a row here with the same ID, or else the same
+  name, is replaced and nothing is deleted. Where the file's endpoint,
+  model or preset is one this server has under another ID, the file's ID
+  becomes this server's throughout the file, so a Tasks list still points
+  at the model. A secret the file doesn't carry keeps its value here; a
+  machine or Git account that is new here and has no key in the file is
+  left out and counted in `skipped`.
+- **The server's identity** (`host_identity`) is in a sealed server file and
+  is written only when the import says `identity: true`; model hosts then
+  answer without pairing again. A server's first export that takes it
+  makes it if no host was ever paired.
+- **Web access** comes in only while its mode is off, and never changes the
+  mode. Web search's Mullvad configuration is applied as the page's own
+  save does.
+- The file and the passphrase are held in memory only, and neither is
+  logged. One import per user, and one of the server's, runs at a time
+  (409), and none while an update drains.
+
 ## Wiping memory
 
 `POST …/admin/wipe` with `WipeRequest { password, understood: true, keepSkills? }`
