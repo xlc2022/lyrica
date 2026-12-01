@@ -567,6 +567,11 @@ export class Workspace {
     return { stdin: child.stdin, done };
   }
 
+  /** Whether the user's home workspace is mounted: without it no thread's files can be read (a failed mount leaves it so). */
+  homeMounted(userId: string): boolean {
+    return isMounted(this.homeDir(userId));
+  }
+
   /** Removes the folder an import that failed made for a thread that was never stored. */
   async dropThreadFolder(userId: string, threadId: string): Promise<void> {
     const home = this.homeDir(userId);

@@ -2582,12 +2582,15 @@ test("a thread exports as Markdown and as a Lyrica file, and the file imports as
 
   // Import… is in the thread list's own menu; the dialog says what the file holds and that it is already here.
   if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
-  await page.locator(".threads").evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.bottom - 6 }));
-  });
-  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("menu", { name: "Thread list menu" }).getByRole("menuitem", { name: "Import…" }).click()]);
-  await chooser.setFiles({ name: file.suggestedFilename(), mimeType: "application/gzip", buffer: bytes });
+  const choose = async () => {
+    await page.locator(".threads").evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.bottom - 6 }));
+    });
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("menu", { name: "Thread list menu" }).getByRole("menuitem", { name: "Import…" }).click()]);
+    return chooser;
+  };
+  await (await choose()).setFiles({ name: file.suggestedFilename(), mimeType: "application/gzip", buffer: bytes });
   await expect(dialog.getByRole("heading", { name: /^Import .*Tomatoes go in the south bed\?$/ })).toBeVisible();
   await expect(dialog.locator(".import-facts")).toContainText(/^Thread · 2 messages · /);
   await expect(dialog.getByLabel("Pool")).toHaveValue("general");
@@ -2600,8 +2603,10 @@ test("a thread exports as Markdown and as a Lyrica file, and the file imports as
   await expect(rows).toHaveCount(2);
 
   // A file that isn't one is refused in a sentence, before anything is sent.
-  await page.locator('input[type="file"][aria-label="Lyrica file"]').setInputFiles({ name: "notes.lyrica", mimeType: "application/gzip", buffer: Buffer.from("not a file") });
+  await (await choose()).setFiles({ name: "notes.lyrica", mimeType: "application/gzip", buffer: Buffer.from("not a file") });
+  await expect(dialog.getByRole("heading", { name: "notes.lyrica" })).toBeVisible();
   await expect(dialog.getByText("This isn't a Lyrica file.")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Import" })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Close" }).click();
   if (phone(page)) await page.getByRole("button", { name: "Hide threads" }).click();
 

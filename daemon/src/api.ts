@@ -1203,6 +1203,8 @@ export interface ThreadExportInfo {
   children: number;
   /** The notes and pages that would travel. */
   memories: number;
+  /** Its folders can be read. False while the home workspace isn't mounted: an export that asks for Files is refused (409). */
+  files: boolean;
   /** Its files and artifacts, in bytes. */
   bytes: number;
 }

@@ -71,7 +71,7 @@ export function ExportDialog({ userId, thread, onClose }: { userId: string; thre
   const [memories, setMemories] = useState(true);
   const [files, setFiles] = useState(true);
   const [children, setChildren] = useState(true);
-  useEffect(() => { get<ThreadExportInfo>(`${base}/export`).then(setInfo, (e: Error) => setError(e.message)); }, [base]);
+  useEffect(() => { get<ThreadExportInfo>(`${base}/export`).then((i) => { setInfo(i); if (!i.files) setFiles(false); }, (e: Error) => setError(e.message)); }, [base]);
   const start = () => {
     const a = document.createElement("a");
     a.href = `${base}/export/lyrica?memories=${+memories}&files=${+files}&children=${+children}`;
@@ -86,8 +86,8 @@ export function ExportDialog({ userId, thread, onClose }: { userId: string; thre
       <label className="check" title={`What ${her()} learned from it, and what she looked up in it.`}>
         <input type="checkbox" checked={memories} onChange={(e) => setMemories(e.target.checked)} /> Memories
       </label>
-      <label className="check" title="Uploads, images, clips and artifacts.">
-        <input type="checkbox" checked={files} onChange={(e) => setFiles(e.target.checked)} /> Files{info && info.bytes > 0 && <span className="num export-size">{size(info.bytes)}</span>}
+      <label className="check" title={info && !info.files ? "Its files can't be read now." : "Uploads, images, clips and artifacts."}>
+        <input type="checkbox" checked={files} disabled={!!info && !info.files} onChange={(e) => setFiles(e.target.checked)} /> Files{info && info.bytes > 0 && <span className="num export-size">{size(info.bytes)}</span>}
       </label>
       {info?.kind === "thread" && info.children > 0 && (
         <label className="check"><input type="checkbox" checked={children} onChange={(e) => setChildren(e.target.checked)} /> Child threads</label>

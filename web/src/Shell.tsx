@@ -707,8 +707,15 @@ function Sidebar({ ctx, users, route, trail, threads, error, checkedAt, onAuthCh
   };
 
   // A Lyrica file dropped anywhere on the sidebar opens the Import dialog (docs/ux.md §6, "Importing a thread or project").
-  const importInput = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState<File>();
+  // The file chooser, made when asked for: a file input kept in the sidebar would sit on every page.
+  const chooseImport = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".lyrica";
+    input.onchange = () => { const f = input.files?.[0]; if (f) setImporting(f); };
+    input.click();
+  };
   const fileDrop = {
     onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } },
     onDrop: (e: React.DragEvent) => {
@@ -801,8 +808,7 @@ function Sidebar({ ctx, users, route, trail, threads, error, checkedAt, onAuthCh
       {menu.at && (
         <ThreadMenu at={menu.at} userId={user.id} route={route} groups={ctx.groups} onGroups={ctx.refreshGroups} onChange={ctx.refreshThreads} onToast={ctx.toast} onOpenBeside={openBeside} onClose={menu.close} />
       )}
-      {listMenu.at && <ListMenu at={listMenu.at} ctx={ctx} onImport={() => importInput.current?.click()} onClose={listMenu.close} />}
-      <input ref={importInput} type="file" accept=".lyrica" hidden aria-label="Lyrica file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) setImporting(f); }} />
+      {listMenu.at && <ListMenu at={listMenu.at} ctx={ctx} onImport={chooseImport} onClose={listMenu.close} />}
       {importing && <ImportDialog userId={user.id} file={importing} onClose={() => setImporting(undefined)} onDone={(made) => {
         setImporting(undefined);
         ctx.refreshThreads();

@@ -690,17 +690,21 @@ things are".
   KiB a line), and an `end` line with the count and SHA-256 of the lines
   before it. A thread with a folder of its own sends the folder, without
   clones, worktrees and `node_modules`; another sends the files it named or
-  wrote. It is built in memory and never written or logged here.
+  wrote. It is built in memory and never written or logged here. While
+  the user's home workspace isn't mounted, `GET …/export` says so
+  (`files: false`) and an export that asks for files is refused (409);
+  Markdown and a file without Files still work.
 - **Import.** `POST /api/u/:userId/threads/import?pool=&memories=` takes the
   file as the request's body and reads it as a stream; `GET` on the same
   path says which step a running import is on (`ThreadImporting`), 404
-  otherwise. Records are held in memory (1 GiB at most, 64 MiB a line, 64
+  otherwise. Records are held in memory (256 MiB at most, 64 MiB a line, 64
   GiB of files) until the `end` line's hash matches, then stored in one
   transaction; folders unpack inside the sandbox as they arrive and are
   removed if the import fails. A private file goes only to Private (409).
   One import per user at a time (409). A thread keeps its ID where free in
   both pools, else gets a new one; a project's thread exported alone goes
-  back into its project when that is here.
+  back into its project when that is here, with a folder of its own when
+  files came with it.
 - **What a thread carries besides its entries:** its title, goal, steps,
   code task and project instructions; local-only, its own folder, pinned,
   resolved; its Internet, Services, hosts, uploads, page reader, Mullvad,

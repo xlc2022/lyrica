@@ -22,7 +22,7 @@ import { toMessages } from "./messages.ts";
 /** The most one line of a file may hold once unpacked: an artifact version is at most 16 MiB, base64 twice over. */
 const LINE_LIMIT = 64 * 1024 * 1024;
 /** The most a file's records (everything but its files) may hold once unpacked: they wait in memory for the one transaction. */
-const RECORDS_LIMIT = 1024 * 1024 * 1024;
+const RECORDS_LIMIT = 256 * 1024 * 1024;
 /** The most a file's files may hold once unpacked. */
 const FILES_LIMIT = 64 * 1024 * 1024 * 1024;
 /** The bytes of a thread's files one line carries. */
@@ -131,18 +131,19 @@ function moreOf(d: Lyricad, user: User, pool: Pool, t: Thread, o: OwnerView): Th
 interface Gathered { header: Api.LyricaFileHeader; contents: BundleContents; more: Map<string, ThreadMore>; files: { thread: string; part: BundledFiles }[] }
 
 /** What a file of the thread would hold, and how large: the dialog's numbers, and the export's start. */
-async function gather(d: Lyricad, user: User, pool: Pool, threadId: string, opts: Api.ThreadExportOptions): Promise<Gathered> {
+async function gather(d: Lyricad, user: User, pool: Pool, threadId: string, opts: Api.ThreadExportOptions, folders = opts.files): Promise<Gathered> {
   const s = services(d);
+  if (folders && !s.workspace.homeMounted(user.id)) throw new HttpError(409, "Its files can't be read now. Export it without Files.");
   const g = owner(d, user, (o) => {
     if (!o[pool].getThread(threadId)) throw new HttpError(404, "no such thread");
     let contents: BundleContents;
     try { contents = exportBundle(o, pool, threadId, { children: opts.children, memories: opts.memories, artifacts: opts.files }); } catch (err) { throw new HttpError(400, (err as Error).message); }
     const more = new Map(contents.threads.map((r) => [r.thread.id, moreOf(d, user, pool, o[pool].getThread(r.thread.id)!, o)]));
-    const mentioned = new Map(opts.files ? contents.threads.map((r) => [r.thread.id, o[pool].pathsMentioned(r.thread.id)]) : []);
+    const mentioned = new Map(folders ? contents.threads.map((r) => [r.thread.id, o[pool].pathsMentioned(r.thread.id)]) : []);
     return { contents, more, mentioned };
   });
   const ids = new Set(g.contents.threads.map((r) => r.thread.id));
-  const files = opts.files
+  const files = folders
     ? g.contents.threads.flatMap((r) => s.workspace.bundleFiles({ userId: user.id, pool, threadId: r.thread.id }, g.mentioned.get(r.thread.id) ?? [], (id) => ids.has(id)).map((part) => ({ thread: r.thread.id, part })))
     : [];
   let bytes = 0;
@@ -160,9 +161,11 @@ async function gather(d: Lyricad, user: User, pool: Pool, threadId: string, opts
 
 /** GET …/export: what the Export dialog shows before anything is sent. */
 export async function exportInfo(d: Lyricad, user: User, pool: Pool, threadId: string): Promise<Api.ThreadExportInfo> {
-  const all = await gather(d, user, pool, threadId, { memories: true, files: true, children: true });
+  // With the home workspace not mounted (a failed mount) the rest still exports: its folders are left uncounted.
+  const files = services(d).workspace.homeMounted(user.id);
+  const all = await gather(d, user, pool, threadId, { memories: true, files: true, children: true }, files);
   const children = owner(d, user, (o) => o[pool].listThreads({ includeHidden: true, parent: threadId, children: true }).length);
-  return { kind: all.header.kind, private: pool === "private", localOnly: all.header.localOnly, children, memories: all.header.memories, bytes: all.header.bytes };
+  return { kind: all.header.kind, private: pool === "private", localOnly: all.header.localOnly, children, memories: all.header.memories, files, bytes: all.header.bytes };
 }
 
 async function* lines(g: Gathered): AsyncGenerator<Line> {
@@ -439,7 +442,7 @@ export async function importLyricaFile(d: Lyricad, user: User, body: Readable, o
       throw err instanceof HttpError ? err : new HttpError(400, `This file can't be imported: ${(err as Error).message}`);
     }
     stored = true;
-    settle(d, user, pool, threads, idOf, attachTo);
+    settle(d, user, pool, threads, idOf, attachTo, folders);
     return { pool, result, header };
   } finally {
     progress.delete(user.id);
@@ -458,7 +461,7 @@ export async function importLyricaFile(d: Lyricad, user: User, body: Readable, o
  * project, its pin and a project's settings. The threads are stored by now, so a setting this server refuses is
  * left at its default rather than failing the import.
  */
-function settle(d: Lyricad, user: User, pool: Pool, threads: { record: ThreadRecord; more: ThreadMore }[], idOf: (was: string) => string, attachTo: string | undefined): void {
+function settle(d: Lyricad, user: User, pool: Pool, threads: { record: ThreadRecord; more: ThreadMore }[], idOf: (was: string) => string, attachTo: string | undefined, unpacked: ReadonlySet<string>): void {
   const s = services(d), ws = s.workspace.settings(user.id);
   const attempt = (fn: () => void) => { try { fn(); } catch (err) { d.log(`an imported thread's setting was left at its default: ${(err as Error).name}`); } };
   threads.forEach(({ record, more }, i) => {
@@ -470,7 +473,9 @@ function settle(d: Lyricad, user: User, pool: Pool, threads: { record: ThreadRec
       // Only what narrows: a switch the file has off, and Plan.
       attempt(() => ws.setThread(id, pool, { ...(w.internet === false ? { internet: false } : {}), ...(w.webSearch ? {} : { webSearch: false }), ...(w.images ? {} : { images: false }), ...(w.mode === "plan" ? { mode: "plan" as const } : {}), code: w.code, evidence: w.evidence }));
       attempt(() => s.models.inheritContext(s.models.callContext(user.id, pool, parent), id));
-      if (more.ownFolder) attempt(() => ws.setThreadWork(id, { base: true, worktrees: [] }));
+      // Files that came for it were unpacked into a folder of its own: a thread going back into its project keeps that
+      // folder, or it would work in the project's and never see them.
+      if (more.ownFolder || unpacked.has(id)) attempt(() => ws.setThreadWork(id, { base: true, worktrees: [] }));
       if (!t.subagent) {
         attempt(() => s.children.adopt(user.id, pool, id, parent, more.anchor));
         if (more.resolved) attempt(() => void s.children.setResolved(user.id, pool, id, true));

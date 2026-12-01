@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Lyricad } from "../src/lyricad.ts";
 import type { LyricaFileHeader, ThreadExportInfo, ThreadImported, ThreadMarkdown, ThreadSummary } from "../src/api.ts";
 import { browser, daemon, enc, login, runtime } from "./helpers.ts";
@@ -149,6 +149,21 @@ describe("thread export and import", () => {
     expect(d.services!.models.callContext(rt.ada.id, "general", apart.thread.id).localOnly).toBe(true);
   });
 
+  it("exports without its files while the home workspace isn't mounted", async () => {
+    const { d, ada, u, say, lyrica, lines } = await setup();
+    const t = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "Notes" })).body;
+    say("general", t.id, "user", "one", "u1", null);
+    // A failed mount leaves the home so (core/workspace keyAvailable).
+    vi.spyOn(d.services!.workspace, "homeMounted").mockReturnValue(false);
+    const p = `${u}/threads/general/${enc(t.id)}`;
+    expect((await ada.get<ThreadExportInfo>(`${p}/export`)).body).toMatchObject({ files: false, bytes: 0 });
+    expect((await ada.post<ThreadMarkdown>(`${p}/export/markdown`)).body.markdown).toContain("one");
+    expect(lines(await lyrica("general", t.id)).at(-1)).toMatchObject({ t: "end" });
+    const refused = await ada.bytes("GET", `${p}/export/lyrica?files=1`);
+    expect(refused.status).toBe(409);
+    expect(JSON.parse(refused.bytes.toString("utf8"))).toMatchObject({ error: expect.stringContaining("without Files") });
+  });
+
   it("Markdown is the conversation alone", async () => {
     const { rt, ada, u, owner, say } = await setup();
     const t = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "Garden: plans/2026" })).body;
@@ -192,5 +207,27 @@ describe.skipIf(!homeRunnable)("a Lyrica file's files and artifacts", () => {
     expect(list).toEqual(["notes.json"]);
     expect((await ada.get<{ entries: unknown[] }>(`${p}/files?dir=${enc("/workspace/repos")}`)).body.entries ?? []).toEqual([]);
     expect((await ada.get<{ id: string }[]>(`${u}/artifacts/general?thread=${enc(t.id)}`)).body.map((a) => a.id)).toEqual([made.body.id]);
+  });
+
+  it("a project's thread exported alone keeps the files it named when it goes back into its project", async () => {
+    const { rt, d, ada, u, owner, say, lyrica } = await setup();
+    const proj = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "Greenhouse", project: true })).body;
+    const work = owner(rt.ada.id, (o) => o.general.createThread({ interface: "web", parent: proj.id, child: true, title: "Foundations" }));
+    const ws = d.services!.workspace.settings(rt.ada.id);
+    ws.inheritSettings(proj.id, work.id, "general", {});
+    d.services!.children.adopt(rt.ada.id, "general", work.id, proj.id, undefined);
+    const p = `${u}/threads/general/${enc(work.id)}`;
+    // It works in the project's folder, so the file it names lives there.
+    expect(ws.folderThread(work.id)).toBe(proj.id);
+    expect((await ada.call("POST", `${p}/files/upload?name=plan.json`, Buffer.from('"plan"'), octets)).status).toBe(200);
+    say("general", work.id, "user", "See /workspace/uploads/plan.json.", "u1", null);
+    const file = await lyrica("general", work.id, { memories: true, files: true, children: true });
+    expect((await ada.del(p)).status).toBe(200);
+    const back = (await ada.call<ThreadImported>("POST", `${u}/threads/import`, file, octets)).body;
+    expect(owner(rt.ada.id, (o) => o.general.getThread(back.thread.id))).toMatchObject({ parent: proj.id, child: true });
+    // Back in its project, with a folder of its own that holds what came with it.
+    expect(ws.folderThread(back.thread.id)).toBe(back.thread.id);
+    const list = (await ada.get<{ entries: { name: string }[] }>(`${u}/threads/general/${enc(back.thread.id)}/files?dir=${enc("/workspace/uploads")}`)).body.entries.map((e) => e.name);
+    expect(list).toEqual(["plan.json"]);
   });
 });
