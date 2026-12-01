@@ -466,7 +466,8 @@ checks it reaches her, and with a real model which she picks. Code:
   preset, and the model picks it copied from the parent (which would beat the
   preset) are cleared. Its local-only switch stays as inherited, so a child of
   a private or local-only thread takes only a private preset; naming a preset
-  never turns local-only on. An unknown preset, or one with no model the child
+  never turns local-only on. A child can't change the switch itself: it
+  follows its parent's whenever that changes, since they message each other. An unknown preset, or one with no model the child
   can talk on, is refused before the child is made. It inherits "Do not log" from the store.
   If the child's first turn can't start, the child is forgotten.
 - `message({ id, text })` to one of the thread's children, named by its ID

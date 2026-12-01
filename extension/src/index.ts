@@ -3,7 +3,7 @@ import { isThreadView, type CallContext, type Interface, type Persona, type Pool
 import { assemble, type Budgets, type Section } from "./assemble.ts";
 import { dropNudges, frameMidTurn, contextLines, registerContext, type ContextMeter } from "./context.ts";
 import { setToolsOff } from "./gate.ts";
-import { earlierText, keptFrom, memorySections, type MemoryContext } from "./memory.ts";
+import { earlierText, hiddenBy, keptFrom, memorySections, type MemoryContext } from "./memory.ts";
 import { CODE_GUIDELINES, CODING_GUIDELINE, CODE_TOOLS_OFF, codeTaskText, EXECUTION_GUIDELINES, needsExecutionGuidelines } from "./code.ts";
 import { RULES_IN_ALL } from "./code-repositories.ts";
 import { registerSkillTool, SKILLS_IN_ALL, type SkillToolOptions } from "./skills.ts";
@@ -78,6 +78,8 @@ export interface LyricaOptions {
   memoryTools?: "full" | "read";
   /** Memories this thread must not see, in recall and read_memory alike. */
   hide?: (id: string) => boolean;
+  /** Read at each recall and read_memory: what the thread must not see as it is now (lyricad: local-only threads' words while it may call a cloud model). */
+  keepOut?: () => ((id: string) => boolean) | undefined;
   /** The /sleep command, where the host offers it (the bench). */
   sleep?: (ctx: ExtensionCommandContext) => Promise<void>;
   /** lyricad's meter for this thread: measures each turn, adds her status line; the `threads` tool compacts with it. */
@@ -108,7 +110,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
   const { view } = thread;
   let turnCode = opts.code?.() ?? false;
   // Sleep's own reading isn't her reaching for a memory: Memory use counts only conversation threads.
-  const who = () => ({ threadId: thread.threadId, user: { id: thread.user.id, profile: opts.profile() }, hide: opts.hide, code: turnCode, embed: opts.embed, countRecalls: thread.interface !== "sleep" });
+  const who = () => ({ threadId: thread.threadId, user: { id: thread.user.id, profile: opts.profile() }, hide: hiddenBy(opts.hide, opts.keepOut?.()), code: turnCode, embed: opts.embed, countRecalls: thread.interface !== "sleep" });
   return (pi) => {
     const router = new TopicRouter();
     registerMemoryTools(pi, view, who, { readOnly: opts.memoryTools === "read", skill: opts.skills?.read });

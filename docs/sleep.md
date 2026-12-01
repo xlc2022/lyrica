@@ -313,7 +313,10 @@ sleeps then (`Sleep.catchUp`). A pool that has never slept isn't caught up.
   holds a private handle. It covers entries written after the watermark and
   before it started, in logged threads other than sleep's own, plus user
   edits and flagged pages (and, in private, pages citing deleted general
-  memory, and the general `p:about-user` if it changed since). It probes
+  memory, and the general `p:about-user` if it changed since). General sleep
+  leaves out the user's local-only threads and the notes citing them, and its
+  tools hide them, whatever its models ([memory.md](memory.md), "Local-only
+  threads"); `foldCopies` never folds into one. It probes
   each phase's endpoint first. Each phase's model is
   `sleep.<phase>` through the router with the pool's context, set as that
   session's chat and compaction model, so private sleep is local-only.

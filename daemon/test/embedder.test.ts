@@ -66,15 +66,17 @@ describe("the embedder", () => {
     const message = (thread: string, text: string, piId: string) => general.own.appendEntry(thread, { piId, role: "user", data: { type: "message", message: { role: "user", content: text } }, text });
     message(open.id, "what should I cook tonight?", "a1");
     const secret = message(quiet.id, "the quiet diagnosis came back", "b1");
+    // A note she saved there cites its message, so it stays out too.
+    const [noted] = general.own.addNotes([{ text: "{user} got a quiet diagnosis", source: secret }], { author: "lyrica", thread: quiet.id });
     const embedder = new Embedder({ users, memory, models, hasKey: (id) => keyring.hasUserKey(id), log: () => {} });
     await embedder.tick();
     expect(cloud.server.heard).toHaveLength(1);
     expect(JSON.stringify(cloud.server.heard)).not.toMatch(/diagnosis/);
-    expect(general.own.unembedded("Qwen3-Embedding-0.6B-Q8_0.gguf", 10).map((p) => p.id)).toEqual([secret]);
+    expect(general.own.unembedded("Qwen3-Embedding-0.6B-Q8_0.gguf", 10).map((p) => p.id).sort()).toEqual([secret, noted].sort());
     // The list now resolves to a local copy of the same model: the local-only thread's words may go to it.
     models.setColumnTask(ada.id, "general", "embedding", [local.ref]);
     await embedder.tick(Date.now() + 61_000);
-    expect(local.server.heard.flatMap((h) => h.input)).toEqual(["the quiet diagnosis came back"]);
+    expect(local.server.heard.flatMap((h) => h.input).sort()).toEqual([expect.stringContaining("got a quiet diagnosis"), "the quiet diagnosis came back"]);
     expect(cloud.server.heard).toHaveLength(1);
     expect(general.own.unembedded("Qwen3-Embedding-0.6B-Q8_0.gguf", 10)).toEqual([]);
     general.close();

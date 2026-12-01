@@ -242,8 +242,8 @@ export function parentMachinesText(machines: string[], name = "Lyrica"): string 
  * memory, ask_parent, and only the tools its role allows.
  */
 export function createSubagentExtension(thread: ThreadContext, role: Role, hooks: SubagentHooks, allowed: Set<string>, name = "Lyrica", codingTask?: { task: string; done: string }, repoRules?: () => Promise<string | undefined>,
-  parentMachines?: () => string[]): ExtensionFactory {
-  const who = () => ({ threadId: thread.threadId, user: { id: thread.user.id, profile: thread.user.profile }, code: role.name === "coder" });
+  parentMachines?: () => string[], keepOut?: () => ((id: string) => boolean) | undefined): ExtensionFactory {
+  const who = () => ({ threadId: thread.threadId, user: { id: thread.user.id, profile: thread.user.profile }, code: role.name === "coder", hide: keepOut?.() });
   return (pi) => {
     registerMemoryTools(pi, thread.view, who, { readOnly: true });
     registerVisionGuard(pi);

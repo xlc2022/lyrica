@@ -7,7 +7,7 @@ import {
 } from "@lyrica/core";
 import { Type } from "typebox";
 import { createLyricaExtension, type ThreadContext } from "./index.ts";
-import { nearCopy, sameText } from "./memory.ts";
+import { hiddenBy, localOnlyWords, nearCopy, sameText } from "./memory.ts";
 import { openThreadSession } from "./session.ts";
 
 // Sleep (docs/sleep.md): consolidate → dream → wake, each an agentic Pi
@@ -69,6 +69,7 @@ export const hideDreams = (id: string): boolean => {
 
 /** The wake phase's hidden memories: dreams, and the old WAKE, which its instruction shows beside the notes written since. */
 const hideFromWake = (id: string): boolean => hideDreams(id) || id === "wake";
+const withHide = (hide: ((id: string) => boolean) | undefined) => (hide ? { hide } : {});
 
 /** The marker at the head of every dream, so nothing in one reads as a fact. */
 export const DREAM_HEADER = "Dream journal (reflection, not a record of fact).";
@@ -167,7 +168,7 @@ export class Sleep {
     if (!this.o.hasKey(userId)) return { skip: "no-key", reason: "your key isn't available" };
     const view = this.o.memory.openThreadView(userId, pool);
     try {
-      const plan = this.plan(view);
+      const plan = this.plan(view, this.keepOut(userId, view));
       if (!plan) return { skip: "no-activity", reason: "nothing is new since the last sleep" };
       const down = await this.probe(userId, pool, plan.phases);
       return down ? { skip: "endpoint-down", reason: down } : {};
@@ -248,7 +249,8 @@ export class Sleep {
       // Files renamed since the last run: the memories citing their threads get the new paths first, by plain code (docs/sleep.md, "Renamed files").
       const respelled = view.own.applyRenames();
       if (respelled.length) this.log(`sleep ${pool}: respelled renamed files in ${respelled.length} memories`);
-      const plan = this.plan(view);
+      const keepOut = this.keepOut(userId, view);
+      const plan = this.plan(view, keepOut);
       const skip = (s: SkipReason) => {
         const id = view.own.recordSleepRun(reason, s, undefined, respelled.length ? begun : undefined);
         this.log(`sleep ${pool}: skipped, ${s}`);
@@ -266,7 +268,7 @@ export class Sleep {
 
       const runId = plan.resume?.id ?? view.own.startSleepRun(reason, plan.until, begun);
       if (!plan.resume) {
-        const merged = foldCopies(view, runId, plan.material);
+        const merged = foldCopies(view, runId, plan.material, keepOut);
         if (merged) this.log(`sleep ${pool}: folded ${merged} word-for-word copies of notes`);
       }
       this.active.add(runId);
@@ -278,7 +280,7 @@ export class Sleep {
         if (state.stopped) { ok = false; break; }
         this.emit({ type: "phase", userId, pool, runId, phase, state: "started" });
         const began = new Date().toISOString();
-        const result = await this.phase(view, userId, pool, runId, phase, plan.material, state);
+        const result = await this.phase(view, userId, pool, runId, phase, plan.material, state, keepOut);
         // The person's line for tonight is spent once a dream that saw it has written its entry.
         if (phase === "dream" && result.ok) view.own.clearSleepFocus(began);
         phases[phase] = { thread: result.thread, done: result.ok, ...(result.limit ? { limit: result.limit } : {}) };
@@ -373,7 +375,7 @@ export class Sleep {
    * What this run does: resume a partial run whose consolidate finished, or
    * cover everything since the watermark. Undefined when there's nothing to do.
    */
-  private plan(view: PoolView): { phases: SleepPhase[]; until: string; material: SleepMaterial; resume?: SleepRun } | undefined {
+  private plan(view: PoolView, keepOut?: (id: string) => boolean): { phases: SleepPhase[]; until: string; material: SleepMaterial; resume?: SleepRun } | undefined {
     const last = view.own.listSleepRuns(20).find((r) => r.status !== "skipped");
     if (last?.status === "running" && this.active.has(last.id)) return undefined;
     if (last?.status === "running") view.own.updateSleepRun(last.id, { status: "partial", finished: true });
@@ -383,6 +385,11 @@ export class Sleep {
     }
     const until = new Date().toISOString();
     const material = view.own.sleepMaterial(view.own.watermark(), until);
+    if (keepOut) {
+      material.threads = material.threads.filter((t) => !keepOut(`t:${t.id}`));
+      material.notes = material.notes.filter((n) => !keepOut(n.id));
+      material.edited = material.edited.filter((e) => !keepOut(e.id));
+    }
     material.flagged.push(...danglingPages(view));
     // In private, general's page about the user changing is reason enough to sleep: it may now repeat the private one.
     // A line the person left for tonight is reason enough too.
@@ -402,6 +409,14 @@ export class Sleep {
     return { ref, call: { ...base, overrides: { chat: [ref], compaction: [ref] } } };
   }
 
+  /**
+   * General sleep may run on a cloud model, so it never sees the words of the user's local-only threads (DESIGN.md,
+   * "Pools"), whatever model a phase lands on: what it writes, pages and WAKE above all, reaches every General thread.
+   */
+  private keepOut(userId: string, view: PoolView): ((id: string) => boolean) | undefined {
+    return localOnlyWords(view, this.o.models.localOnlyThreads(userId));
+  }
+
   /** A cheap check of each phase's model. Returns why it can't run, if it can't. */
   private async probe(userId: string, pool: Pool, phases: SleepPhase[]): Promise<string | undefined> {
     try {
@@ -415,7 +430,7 @@ export class Sleep {
   }
 
   private async phase(view: PoolView, userId: string, pool: Pool, runId: string, phase: SleepPhase, material: SleepMaterial,
-    state: { stopped: boolean; abort?: () => Promise<void> }): Promise<{ thread: string; ok: boolean; limit?: SleepLimit }> {
+    state: { stopped: boolean; abort?: () => Promise<void> }, keepOut?: (id: string) => boolean): Promise<{ thread: string; ok: boolean; limit?: SleepLimit }> {
     const user = this.o.users.get(userId)!;
     const thread = view.own.createThread({ interface: "sleep", title: `Sleep: ${phase}` });
     const done: SleepTools["done"] = { wake: false };
@@ -434,7 +449,7 @@ export class Sleep {
         extensions: [
           createLyricaExtension(ctx, {
             persona: () => this.o.persona.read(), profile: () => this.o.users.get(userId)!.profile,
-            memoryTools: "read", ...(phase === "wake" ? { hide: hideFromWake } : {}),
+            memoryTools: "read", ...withHide(hiddenBy(phase === "wake" ? hideFromWake : undefined, keepOut)),
           }),
           sleepTools(phase, tools),
         ],
@@ -482,7 +497,7 @@ const COPIES_CHECKED = 50;
  * them (the user's own, if one is theirs, else the newest), and notes that only read much the same go to
  * consolidation as groups to judge. Returns how many notes were superseded.
  */
-export function foldCopies(view: PoolView, runId: string, material: SleepMaterial): number {
+export function foldCopies(view: PoolView, runId: string, material: SleepMaterial, keepOut?: (id: string) => boolean): number {
   const own = view.own;
   const gone = new Set<string>();
   const similar: string[][] = [];
@@ -490,7 +505,7 @@ export function foldCopies(view: PoolView, runId: string, material: SleepMateria
     if (gone.has(n.id)) continue;
     const text = own.get(n.id, { raw: true })?.text ?? "";
     const near = own.search(text, { kinds: ["note"], current: true, limit: COPIES_CHECKED })
-      .map((h) => own.get(h.id, { raw: true })).filter((i): i is NonNullable<typeof i> => !!i && i.id !== n.id && !gone.has(i.id) && nearCopy(text, i.text));
+      .map((h) => own.get(h.id, { raw: true })).filter((i): i is NonNullable<typeof i> => !!i && i.id !== n.id && !gone.has(i.id) && !keepOut?.(i.id) && nearCopy(text, i.text));
     const same = [own.get(n.id, { raw: true })!, ...near.filter((i) => sameText(text, i.text))];
     if (same.length > 1) {
       const keep = same.find((i) => i.origin === "user") ?? same.reduce((a, b) => (b.createdAt > a.createdAt ? b : a));
