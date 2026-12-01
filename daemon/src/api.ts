@@ -274,7 +274,7 @@ export interface EndpointInfo {
   kind: "cloud" | "local";
   /** A plain OpenAI-compatible server, a paired model host (always local), or a ChatGPT, Codex or Grok plan (always cloud, never shared). */
   api: "openai-compatible" | "host" | "chatgpt" | "codex" | "grok";
-  /** Query values named like a credential show as •••; sent back unchanged in a PATCH, they keep the stored value. */
+  /** Query values named like a credential, and a user name and password, show as •••; sent back unchanged in a PATCH, they keep the stored value. Another user of a shared endpoint gets only its origin. */
   baseUrl: string;
   /** A host's addresses, tried in order. */
   addresses?: string[];
