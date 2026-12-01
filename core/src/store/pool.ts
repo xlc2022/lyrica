@@ -12,7 +12,7 @@ import { render, toStored, type UserId } from "../mentions.ts";
 import type { Profile } from "../profile.ts";
 import type { Interface, Pool } from "../types.ts";
 import { askOfCall, isQuestionCall, type Ask, FROM_PARENT, ROUTINE, WAKEUP, WATCHING, type ThreadStep } from "../threads.ts";
-import { citationsIn, ftsQuery, holdsEnough, indexText, kindOf, queryTerms, queryWords, searchWords, snippet, stripCitations, withoutWords, type Kind } from "./refs.ts";
+import { citationsIn, coverage, ftsQuery, holdsEnough, indexText, kindOf, queryTerms, queryWords, searchWords, snippet, stripCitations, withoutWords, type Kind } from "./refs.ts";
 
 /** A user-role entry lyricad wrote: a message from another of her threads (a parent's or sibling's), a watch, a wake-up or a routine. Hers, not the person's. */
 const isMarked = (text: string) => [FROM_PARENT, WATCHING, WAKEUP, ROUTINE].some((m) => m.test(text));
@@ -206,13 +206,22 @@ export interface Hit {
   id: string;
   kind: Kind;
   snippet: string;
-  /** Higher is better (negated BM25). */
+  /** Higher is better: negated BM25, or 0 to 1 (before a project's boost) from a search with a vector or `bar`. */
   score: number;
   origin?: Origin;
   author?: string;
   supersededBy?: string;
   /** When it was said (an entry) or last changed (a memory). */
   at?: string;
+}
+
+/** A hit with the text it was matched on, inside `search` only: the text never leaves with the hit. */
+type Found = Hit & { text: string };
+const shown = ({ text: _, ...hit }: Found): Hit => hit;
+
+/** The hits within RECALL_NEAR of the best one's score; `hits` best first. */
+export function nearBest<T extends { score: number }>(hits: T[]): T[] {
+  return hits.filter((h) => h.score >= (hits[0]?.score ?? 0) * RECALL_NEAR);
 }
 
 /** A message `searchMessages` found, where it is now, with its stored text (never logged). */
@@ -247,8 +256,13 @@ export interface SearchOptions {
   minWords?: number;
   /** Only what was said: no tool results, and a message matches on its text, not its tool calls (automatic recall). */
   said?: boolean;
-  /** The query's vector from `model`: hits by meaning join the keyword hits by rank fusion (docs/briefs/recall-meaning.md). */
+  /** The query's vector from `model`: hits by meaning join the keyword hits, scored by both strengths (docs/briefs/recall-bar.md). */
   vector?: { model: string; values: Float32Array };
+  /**
+   * Automatic recall: only hits at RECALL_BAR or above and near the best one, so fewer than `limit` or none; a past
+   * message weighs ENTRY_WEIGHT, and one a current note cites is left to the note.
+   */
+  bar?: boolean;
 }
 
 export interface MemoryRevision {
@@ -355,10 +369,21 @@ export const PROJECT_BOOST = 1.5;
 const ONLY_SCAN = 2000;
 /** The most of an item's text that is embedded. */
 const EMBED_CHARS = 1500;
-/** Rank fusion: a hit scores 1 / (RRF_K + rank) from each list it is in; a hit on both lists outranks one on either. */
-export const RRF_K = 60;
 /** The least cosine similarity a vector hit needs: below it, a nearest neighbour is only the nearest, not related. */
 export const VECTOR_FLOOR = 0.5;
+/**
+ * How a search with a vector, or automatic recall, scores a hit (docs/briefs/recall-bar.md): its strength by meaning
+ * (cosine, 0 at VECTOR_FLOOR to 1 at VECTOR_FULL) and by words (`coverage`), blended by MEANING_WEIGHT. The strengths
+ * count, not the ranks, so a barely related hit never ties with a close one, and pools compare.
+ */
+export const VECTOR_FULL = 0.8;
+export const MEANING_WEIGHT = 0.5;
+/** Automatic recall shows a hit only at this score or above: close by meaning alone, held by words alone, or some of both. */
+export const RECALL_BAR = 0.25;
+/** ...and only within this share of the best hit's score, so a weak hit doesn't ride in beside a strong one. */
+export const RECALL_NEAR = 0.5;
+/** In automatic recall a message from a past thread counts for this much of a note or page saying the same. */
+export const ENTRY_WEIGHT = 0.75;
 /**
  * A word in more than this share of the index (and in more than COMMON_MIN items) is common:
  * it still finds and ranks hits, but doesn't count toward `minWords` ("create", "one", "another").
@@ -959,9 +984,11 @@ export class PoolReader {
     const words = queryWords(query);
     const terms = opts.minWords ? queryTerms(query, this.c.profiles()) : [];
     const common = opts.minWords ? this.commonTerms(terms) : undefined;
-    // Inside a project its own hits are boosted, so a whole batch is ranked before the cut.
-    const want = threads.length ? limit * 4 : limit;
-    const hits: Hit[] = [];
+    const blend = !!opts.vector || !!opts.bar;
+    // Inside a project its own hits are boosted, and a blend scores them again, so a whole batch is ranked before the cut.
+    const want = threads.length || blend ? limit * 4 : limit;
+    const hits: Found[] = [];
+    const boosted = new Set<string>();
     // Filter before the cut: unrelated high-ranked candidates cannot crowd out eligible ones.
     // Batches double, so a deep hit costs about log n queries, and the scan stops at ONLY_SCAN candidates.
     for (let offset = 0, size = limit * 4; ; ) {
@@ -972,29 +999,54 @@ export class PoolReader {
         if (opts.kinds && !opts.kinds.includes(r.kind)) continue;
         const hit = this.hit(r.id, r.kind, words, terms, -r.rank * (ours?.has(r.id) ? PROJECT_BOOST : 1), opts, common);
         if (hit) hits.push(hit);
+        if (hit && ours?.has(r.id)) boosted.add(r.id);
         if (hits.length >= want) break;
       }
       offset += candidates.length;
       if (hits.length >= want || candidates.length < size || offset >= ONLY_SCAN) break;
       size = Math.min(size * 2, ONLY_SCAN - offset);
     }
-    const byWords = threads.length ? hits.sort((a, b) => b.score - a.score).slice(0, limit) : hits;
-    if (!opts.vector) return byWords;
-    // Rank fusion: each list's ranks count, so an item found both ways rises, and one found only by meaning still comes up.
-    const near = this.nearest(opts.vector.model, opts.vector.values, limit * 4);
+    if (threads.length) hits.sort((a, b) => b.score - a.score);
+    if (!blend) return hits.slice(0, limit).map(shown);
+    // By meaning: the nearest items, and how near each keyword hit is, so a hit found both ways carries both strengths.
+    const near = opts.vector ? this.nearest(opts.vector.model, opts.vector.values, limit * 4) : [];
     const nearOurs = threads.length ? this.inProject(near.map((n) => n.id), threads) : undefined;
-    const byMeaning = near
-      .filter((n) => !(opts.only && !((opts.only.project && nearOurs?.has(n.id)) || (n.kind === "note" && working.has(n.id)))) && !(opts.kinds && !opts.kinds.includes(n.kind)))
-      .map((n) => this.hit(n.id, n.kind, words, [], n.score, { ...opts, minWords: undefined }, undefined))
-      .filter((h): h is Hit => !!h).slice(0, limit);
-    const fused = new Map<string, Hit>();
-    for (const list of [byWords, byMeaning]) {
-      list.forEach((h, rank) => {
-        const seen = fused.get(h.id);
-        fused.set(h.id, { ...(seen ?? h), score: (seen?.score ?? 0) + 1 / (RRF_K + rank + 1) });
-      });
+    const cosine = new Map(near.map((n) => [n.id, n.score]));
+    if (opts.vector && hits.some((h) => !cosine.has(h.id))) {
+      const rows = this.db.prepare("SELECT id, kind, vec FROM vectors WHERE model = ? AND vec IS NOT NULL AND id IN (SELECT value FROM json_each(?))")
+        .all(opts.vector.model, JSON.stringify(hits.filter((h) => !cosine.has(h.id)).map((h) => h.id))) as { id: string; kind: Kind; vec: Buffer }[];
+      for (const n of exactScores(rows, unit(opts.vector.values), VECTOR_FLOOR)) cosine.set(n.id, n.score);
     }
-    return [...fused.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+    const found = new Map(hits.map((h) => [h.id, h]));
+    for (const n of near) {
+      if (found.has(n.id) || (opts.only && !((opts.only.project && nearOurs?.has(n.id)) || (n.kind === "note" && working.has(n.id)))) || (opts.kinds && !opts.kinds.includes(n.kind))) continue;
+      const hit = this.hit(n.id, n.kind, words, [], n.score, { ...opts, minWords: undefined }, undefined);
+      if (hit) found.set(n.id, hit);
+      if (hit && nearOurs?.has(n.id)) boosted.add(n.id);
+    }
+    // Words by the query's uncommon terms, whichever way the hit was found.
+    const all = queryTerms(query, this.c.profiles());
+    const usual = this.commonTerms(all);
+    const rare = all.filter((_, i) => !usual[i]);
+    const noted = opts.bar ? this.notedEntries([...found.values()].filter((h) => h.kind === "entry").map((h) => h.id)) : undefined;
+    const scored: Found[] = [];
+    for (const h of found.values()) {
+      if (noted?.has(h.id)) continue;
+      const meaning = Math.min(1, Math.max(0, ((cosine.get(h.id) ?? 0) - VECTOR_FLOOR) / (VECTOR_FULL - VECTOR_FLOOR)));
+      const score = (MEANING_WEIGHT * meaning + (1 - MEANING_WEIGHT) * coverage(h.text, rare)) * (opts.bar && h.kind === "entry" ? ENTRY_WEIGHT : 1);
+      if (opts.bar && score < RECALL_BAR) continue;
+      scored.push({ ...h, score: score * (boosted.has(h.id) ? PROJECT_BOOST : 1) });
+    }
+    // The sort is stable: equal scores keep the keyword order, then the order by meaning.
+    scored.sort((a, b) => b.score - a.score);
+    return (opts.bar ? nearBest(scored) : scored).slice(0, limit).map(shown);
+  }
+
+  /** Which of these entries a current note cites: what they said is in the note, so recall shows the note. */
+  private notedEntries(ids: string[]): Set<string> {
+    if (!ids.length) return new Set();
+    return new Set((this.db.prepare(`SELECT DISTINCT c.dst FROM citations c JOIN json_each(?) i ON c.dst = i.value
+      JOIN notes n ON n.id = c.src WHERE n.archived = 0 AND n.superseded_by IS NULL`).all(JSON.stringify(ids)) as { dst: string }[]).map((r) => r.dst));
   }
 
   /**
@@ -1068,7 +1120,7 @@ export class PoolReader {
     return ours;
   }
 
-  private hit(id: string, kind: Kind, words: string[], terms: string[][], score: number, opts: SearchOptions, common?: boolean[]): Hit | undefined {
+  private hit(id: string, kind: Kind, words: string[], terms: string[][], score: number, opts: SearchOptions, common?: boolean[]): Found | undefined {
     if (kind === "entry") {
       if (opts.excludeThread && id.startsWith(`e:${opts.excludeThread}#`) && !(Number(id.slice(opts.excludeThread.length + 3)) < (opts.keepBefore ?? 0))) return undefined;
       // Indexed before sleep's threads weren't.
@@ -1077,13 +1129,13 @@ export class PoolReader {
       if (!entry || (opts.said && !ENTRY_ORIGIN[entry.role])) return undefined;
       const text = opts.said ? this.saidText(id) : entry.text;
       if (!text.trim() || !holdsEnough(text, terms, opts.minWords, common)) return undefined;
-      return { id, kind, score, snippet: snippet(text, words), origin: entry.role === "user" && isMarked(entry.text) ? "lyrica" : ENTRY_ORIGIN[entry.role], at: entry.createdAt };
+      return { id, kind, score, text, snippet: snippet(text, words), origin: entry.role === "user" && isMarked(entry.text) ? "lyrica" : ENTRY_ORIGIN[entry.role], at: entry.createdAt };
     }
     const item = this.get(id);
     if (!item || (item.archived && !opts.includeArchived) || (item.supersededBy && opts.current)) return undefined;
     const text = item.kind === "page" ? `${item.title}: ${item.summary}\n${item.text}` : item.text;
     if (!holdsEnough(text, terms, opts.minWords, common)) return undefined;
-    return { id, kind, score, snippet: snippet(text, words), origin: item.origin, author: item.author, supersededBy: item.supersededBy, at: item.updatedAt };
+    return { id, kind, score, text, snippet: snippet(text, words), origin: item.origin, author: item.author, supersededBy: item.supersededBy, at: item.updatedAt };
   }
 
   // Lineage

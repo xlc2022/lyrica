@@ -201,7 +201,55 @@ describe("notes", () => {
       .toEqual(["recipe", "dish", "shape", "class", "interest", "roast", "batteri", undefined, undefined, undefined]);
   });
 
-  it("recalls by meaning as well as by words: rank fusion, the keyword rules kept, one model's index", async () => {
+  it("automatic recall shows only what is about the message: by strength, fewer than five or none", async () => {
+    const { memory, ada } = await setup();
+    const view = memory.openThreadView(ada.id, "private");
+    const { own } = view;
+    const owner = memory.openOwnerView(ada.id);
+    const general = owner.general, mine = owner.private;
+    const model = "toy-embed";
+    // A vector at a chosen cosine to the query.
+    const at = (cos: number, axis: number) => { const v = new Float32Array(8); v[0] = cos; v[axis] = Math.sqrt(1 - cos * cos); return v; };
+    const values = Float32Array.from([1, 0, 0, 0, 0, 0, 0, 0]);
+    const auto = { minWords: 2, said: true, current: true, bar: true, limit: 5, vector: { model, values } };
+    const ask = "What film would suit a quiet evening tonight?";
+    const add = (store: PoolStore, texts: string[], cos?: number) => {
+      const ids = store.addNotes(texts.map((text) => ({ text })), { author: `user:${ada.id}` }) as string[];
+      if (cos !== undefined) store.putVectors(model, ids.map((id, i) => ({ id, kind: "note" as const, vec: at(cos, 1 + (i % 3)) })));
+      return ids;
+    };
+    // Six notes only just like the question, none sharing a word with it: nothing comes up.
+    add(mine, ["the printer is out of toner", "the tax return is due in spring", "the cat sleeps on the radiator", "bus 12 stops at the square", "the fence wants paint", "the passport runs out next year"], 0.55);
+    expect(searchView(view, ask, auto)).toEqual([]);
+    // One close by meaning with no shared word, and one holding the question's words: those two, and no weak one beside them.
+    const [cinema] = add(mine, ["{user} loves slow cinema by Kelly Reichardt"], 0.9);
+    const [list] = add(mine, ["a quiet film for an evening: Paterson"]);
+    expect(searchView(view, ask, auto).map((h) => h.id)).toEqual([cinema, list]);
+    // The other pool's weak hits don't tie with this pool's strong ones.
+    add(general, ["the kettle wants descaling", "the bins go out on Thursday"], 0.55);
+    expect(searchView(view, ask, auto).map((h) => h.id)).toEqual([cinema, list]);
+    // A long message and a note sharing two passing words with it: not by words alone, only with some likeness in meaning.
+    const long = "I'm planning a trip to Lisbon in March with my sister and would love help with a five day itinerary: museums, seafood, a day in Sintra, somewhere with a kitchen, flying back Monday";
+    const [plumber] = add(mine, ["the plumber said the kitchen pipe would last until Monday"]);
+    const trip = { ...auto, vector: { model, values: Float32Array.from([0, 0, 0, 0, 0, 0, 1, 0]) } };
+    expect(searchView(view, long, trip)).toEqual([]);
+    own.putVectors(model, [{ id: plumber!, kind: "note", vec: Float32Array.from([0, 0, 0, 0, 0, 0, 0.65, Math.sqrt(1 - 0.65 * 0.65)]) }]);
+    expect(searchView(view, long, trip).map((h) => h.id)).toEqual([plumber]);
+    // A past message a current note cites is left to the note; uncited, it needs more than the note would.
+    const text = "we watched a quiet film that evening and it suited us";
+    const thread = own.createThread({ interface: "cli" }).id;
+    const s = { thread, entry: own.appendEntry(thread, { piId: "a1", role: "user", data: { type: "message", message: { role: "user", content: [{ type: "text", text }] } }, text }) };
+    own.putVectors(model, [{ id: s.entry, kind: "entry", vec: at(0.9, 3) }]);
+    expect(searchView(view, ask, auto).map((h) => h.id)).toContain(s.entry);
+    const [note] = own.addNotes([{ text: "{user} and Sam watched Paterson", source: s.entry }], { author: "lyrica", thread: s.thread });
+    expect(searchView(view, ask, auto).map((h) => h.id)).not.toContain(s.entry);
+    own.archive(note!, true, "lyrica");
+    expect(searchView(view, ask, auto).map((h) => h.id)).toContain(s.entry);
+    // A deliberate search keeps the weak ones: no bar.
+    expect(searchView(view, ask, { limit: 8, vector: { model, values } }).length).toBeGreaterThan(3);
+  });
+
+  it("recalls by meaning as well as by words: both strengths, the keyword rules kept, one model's index", async () => {
     const { memory, ada } = await setup();
     const { own } = memory.openThreadView(ada.id, "general");
     const s = said(own, "notes");

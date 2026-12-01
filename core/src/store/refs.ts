@@ -166,6 +166,21 @@ export function holdsEnough(text: string, terms: string[][], min = 1, common?: b
   return terms.filter(holds).length >= min && rare.filter(holds).length >= Math.min(min, rare.length);
 }
 
+/** A text holding this many of a query's terms holds it in full, however long the query. */
+const WORDS_FULL = 6;
+
+/**
+ * How much of a query `text` holds, 0 to 1: the share of `terms` (the query's uncommon ones) it has, each as a word
+ * (`sameWord`), a query of more than WORDS_FULL terms counting as that many. So one word of a two-word question is
+ * half of it, and two words of a long message are a third: enough beside a likeness in meaning, not alone.
+ */
+export function coverage(text: string, terms: string[][]): number {
+  if (!terms.length) return 0;
+  const has = [...new Set(fold(indexText(text)).match(WORD) ?? [])];
+  const held = terms.filter((t) => t.some((w) => has.some((h) => sameWord(h, w)))).length;
+  return Math.min(1, held / Math.min(terms.length, WORDS_FULL));
+}
+
 /** Lower case without diacritics, as the index's tokenizer folds words. */
 const fold = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const WORD = /[\p{L}\p{N}]+/gu;

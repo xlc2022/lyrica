@@ -6,7 +6,7 @@ import type { UserId } from "../mentions.ts";
 import type { Profile } from "../profile.ts";
 import type { Pool } from "../types.ts";
 import type { Users } from "../users.ts";
-import { PoolReader, PoolStore, type Hit, type Item, type SearchOptions, type StoredEntry } from "./pool.ts";
+import { nearBest, PoolReader, PoolStore, type Hit, type Item, type SearchOptions, type StoredEntry } from "./pool.ts";
 import { splitId } from "./refs.ts";
 import { checkReadable, migrate } from "../migrations.ts";
 import { SkillLibrary, type Skill } from "../skills.ts";
@@ -142,10 +142,11 @@ function readers(view: PoolView): { prefix: string; store: PoolReader }[] {
 /** Searches every pool the view can read. */
 export function searchView(view: PoolView, query: string, opts: SearchOptions = {}): Hit[] {
   const limit = opts.limit ?? 8;
-  return readers(view)
+  const hits = readers(view)
     .flatMap(({ prefix, store }) => store.search(query, opts).map((h) => ({ ...h, id: prefix + h.id })))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit);
+    .sort((a, b) => b.score - a.score);
+  // Automatic recall: a pool's weak hit doesn't come in beside the other pool's strong one.
+  return (opts.bar ? nearBest(hits) : hits).slice(0, limit);
 }
 
 /** Resolves an ID (`n:…`, or `general/n:…` from a private view) to the store that holds it. */

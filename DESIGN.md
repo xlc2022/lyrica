@@ -2029,8 +2029,11 @@ Details in [docs/memory.md](docs/memory.md).
 - **Recall by meaning** (the owner, 2026-11-01;
   [briefs/recall-meaning.md](docs/briefs/recall-meaning.md)): automatic
   recall and `recall` search by words (FTS5) and by meaning (vectors from
-  the Embeddings task's model, kept in the pool database), merged by rank
-  fusion. The Embeddings list carries the fallback: a GPU-hosted copy
+  the Embeddings task's model, kept in the pool database), each hit scored
+  by how strong it is both ways. Automatic recall shows only hits that
+  clear a bar, so up to five, fewer or none
+  ([briefs/recall-bar.md](docs/briefs/recall-bar.md), the owner, 2026-12-01),
+  and prefers a note or page to the past message it came from. The Embeddings list carries the fallback: a GPU-hosted copy
   first, a CPU-served copy of the same model after it; with none reachable,
   recall is by words alone and the embedder catches up later. One model per
   index: a changed model re-embeds the pool. No index server, no native

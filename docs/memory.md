@@ -228,7 +228,9 @@ The cheapest mechanism comes first:
 2. **Automatic recall on every user turn.** Search notes, pages and past
    threads in the pool using the user's message, by its words and, with an
    Embeddings model set, by its meaning (below), and inject up to five hits as
-   short snippets with their IDs and dates (at most 4,000 characters). A
+   short snippets with their IDs and dates (at most 4,000 characters). Only
+   hits that clear a bar go in, so a message brings up fewer than five, or
+   nothing, when less of her memory is about it ("The bar", below). A
    message hit says who said it (`entry by Ada` or `entry by you`) and a
    journal hit says `your journal` (in the `recall` tool, a tool result says `tool result`), so the model doesn't blend what the user
    asked with her own replies and dreams. (A thread shared from another user
@@ -294,11 +296,31 @@ All pools together stay under `VECTOR_CACHE_BYTES` (2 GiB, counting a copy
 while it grows): the least recently used pool goes first, and a pool too
 big alone is scanned from disk as before. A pool's vectors leave memory after
 15 minutes unused, when its user locks, is deleted or its pools are wiped.
-`search` fuses that list with the keyword list
-by reciprocal rank (`RRF_K` 60), so an item found both ways comes first and
-one that shares no word with the question still comes up. The keyword
-rules (`minWords`, common words, `said`, `current`, project boost) apply to
-the keyword side; `said`, `current`, `kinds` and `only` to both. Vectors
+`search` joins that list with the keyword list and scores each hit by how
+strong it is each way, not by its place in either list
+([briefs/recall-bar.md](briefs/recall-bar.md), 2026-12-01): `MEANING_WEIGHT`
+(0.5) of its meaning, the cosine from `VECTOR_FLOOR` (0) to `VECTOR_FULL`
+(0.8, 1), and the rest of its words, the share of the query's uncommon
+terms it holds (`coverage`; a query of more than six terms counts as six).
+A keyword hit is scored by its own vector too, when it has one. So an item
+found both ways comes first, one that shares no word with the question
+still comes up, and a barely related one never ties with a close one. The
+score is 0 to 1 in every pool, which is what lets a private thread compare
+its two pools; a project's own hits are then boosted. The keyword
+rules (`minWords`, common words, `said`, `current`) apply to
+the keyword side; `said`, `current`, `kinds` and `only` to both. A search
+with neither a vector nor `bar` (the memory browser) is ordered by BM25 as before.
+
+**The bar** (`bar: true`: automatic recall, never the `recall` tool). A
+hit goes in only at `RECALL_BAR` (0.25) or above: close by meaning alone
+(cosine 0.65), or holding half the message's uncommon words (three of a
+long message's), or some of both. It must also be within `RECALL_NEAR`
+(half) of the best hit's score, across the view's pools, so a weak hit
+doesn't ride in beside a strong one. A past message counts for
+`ENTRY_WEIGHT` (0.75) of a note or page, and one that a current note cites
+is left out, since the note says it. The numbers are provisional until
+`evals/recall-relevance.eval.ts` has been run with the deployed embedding
+model (the brief's handoff). Vectors
 compare only within one model: `putVectors(model, rows)` drops any other
 model's rows, so a changed Embeddings list re-embeds the pool from the
 start, keyword recall working meanwhile. A row carrying `seen` and `row` (the
