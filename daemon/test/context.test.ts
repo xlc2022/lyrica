@@ -140,6 +140,23 @@ describe("her context", () => {
     stream.close();
   });
 
+  it("keeps a thread's earlier subagents' words out of cloud recall once the thread is switched to local-only", async () => {
+    const { rt, d, ada, model, stream, turn } = await setup();
+    const view = d.services!.memory.openThreadView(rt.ada.id, "general");
+    const top = view.own.createThread({ interface: "web", title: "garden" });
+    const sub = view.own.createThread({ interface: "web", parent: top.id, subagent: true, title: "researcher: soil" });
+    view.own.appendEntry(sub.id, { piId: "s1", role: "user", data: { type: "message", message: { role: "user", content: "the zebra soil diagnosis" } }, text: "the zebra soil diagnosis" });
+    view.close();
+    const topPath = `/api/u/${rt.ada.id}/threads/general/${enc(top.id)}`;
+    expect((await ada.patch(`${topPath}/settings`, { localOnly: true })).status).toBe(200);
+    expect(d.services!.models.callContext(rt.ada.id, "general", sub.id).localOnly).toBe(true);
+    const asked = model.requests.length;
+    model.reply({ tools: [{ name: "recall", args: { query: "zebra soil" } }] }, { text: "Nothing." });
+    await turn("what about the zebra soil?");
+    expect(JSON.stringify(model.requests.slice(asked))).not.toMatch(/diagnosis/);
+    stream.close();
+  });
+
   it("follows a window changed while the thread is open, without reopening it", async () => {
     const { rt, ada, model, ref, path, stream, turn } = await setup();
     model.reply({ text: "First." }, { text: "Second." });

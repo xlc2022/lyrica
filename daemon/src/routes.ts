@@ -3286,12 +3286,15 @@ function descendants(d: Lyricad, user: User, pool: Pool, threadId: string): stri
   });
 }
 
-/** Threads Lyrica started from this one (a project's threads too), and theirs: they share its local-only switch. */
+/**
+ * Its subagents and the threads Lyrica started from it (a project's threads too), and theirs: they share its
+ * local-only switch, since they carry its words. A branch keeps its own.
+ */
 function childThreads(d: Lyricad, user: User, pool: Pool, threadId: string): string[] {
   return owner(d, user, (o) => {
     const out: string[] = [];
     const walk = (id: string) => {
-      for (const c of o[pool].listThreads({ includeHidden: true, parent: id, children: true })) if (c.child) { out.push(c.id); walk(c.id); }
+      for (const children of [false, true]) for (const c of o[pool].listThreads({ includeHidden: true, parent: id, children })) if (c.subagent || c.child) { out.push(c.id); walk(c.id); }
     };
     walk(threadId);
     return out;
