@@ -50,13 +50,25 @@ export interface NewEntry {
   text: string;
 }
 
-/** An entry as a share carries it between pools. */
-export interface ExportedEntry extends NewEntry { createdAt: string }
+/**
+ * An entry as a share carries it between pools. `unlogged`: written while the
+ * thread wasn't logged, so never logged in the copy either. A share stored
+ * before entries carried it has none, and its entries are imported unlogged.
+ */
+export interface ExportedEntry extends NewEntry { createdAt: string; unlogged?: boolean }
 
 /** Memory tools, sleep's included: what they read or wrote belongs to the pool, and a copy that leaves it carries none of it. */
 export const MEMORY_TOOLS: ReadonlySet<string> = new Set(["remember", "recall", "read_memory", "write_page", "write_journal", "write_wake", "raise", "propose_persona"]);
 
 interface Part { type: string; text?: string; name?: string; toolName?: string }
+
+/** A Pi entry's place in its session's tree. */
+interface PiLink { id?: string; parentId?: string | null }
+
+/** A Pi entry with another parent; one without a parent field is left as it is. */
+function relink(data: unknown, parentId: string | null): unknown {
+  return data && typeof data === "object" && "parentId" in data && (data as PiLink).parentId !== parentId ? { ...data, parentId } : data;
+}
 
 /**
  * A Pi entry as the conversation alone, for a share (DESIGN.md, "Share
@@ -1242,18 +1254,22 @@ export class PoolStore extends PoolReader {
     this.db.prepare("UPDATE threads SET unlogged = ? WHERE id = ?").run(unlogged ? 1 : 0, id);
   }
 
-  /** Stores one Pi entry and returns its ID. Entries written while unlogged are never indexed. */
-  appendEntry(threadId: string, entry: NewEntry, at = now()): string {
+  /**
+   * Stores one Pi entry and returns its ID. Entries written while unlogged are never indexed;
+   * `unlogged` stores one unlogged in a logged thread (an imported share's, `importEntries`).
+   */
+  appendEntry(threadId: string, entry: NewEntry, at = now(), opts: { unlogged?: boolean } = {}): string {
     const thread = this.mustThread(threadId);
+    const unlogged = thread.unlogged || !!opts.unlogged;
     return this.tx(() => {
       // After a rewind, numbering goes on past what was removed: an entry ID always means one entry.
       const n = this.nextEntryN(threadId);
       this.db.prepare("INSERT INTO entries (thread, n, pi_id, role, data, text, unlogged, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(threadId, n, entry.piId, entry.role, JSON.stringify(entry.data), entry.text, thread.unlogged ? 1 : 0, at);
+        .run(threadId, n, entry.piId, entry.role, JSON.stringify(entry.data), entry.text, unlogged ? 1 : 0, at);
       const id = entryId(threadId, n);
       // A look only quotes other threads (daemon/src/watch.ts): recall finds the words where they were said.
       // Sleep's own threads aren't indexed: recall would find copies of memories deleted since (docs/sleep.md).
-      if (!thread.unlogged && thread.interface !== "sleep" && entry.text.trim() && !WATCHING.test(entry.text)) this.index(id, "entry", entry.role === "toolResult" ? entry.text.slice(0, TOOL_TEXT_LIMIT) : entry.text);
+      if (!unlogged && thread.interface !== "sleep" && entry.text.trim() && !WATCHING.test(entry.text)) this.index(id, "entry", entry.role === "toolResult" ? entry.text.slice(0, TOOL_TEXT_LIMIT) : entry.text);
       return id;
     });
   }
@@ -1271,26 +1287,55 @@ export class PoolStore extends PoolReader {
     });
   }
 
-  /** A thread's entries as they are stored, oldest first: what a share carries to another user. */
+  /**
+   * A thread's entries as they are stored, oldest first: what a share carries to another user. Each keeps
+   * whether it was written unlogged, and each Pi parent left out (`conversationOnly`) is replaced by its
+   * nearest ancestor that travels, so Pi's walk from the last entry still reaches the first.
+   */
   exportEntries(threadId: string): ExportedEntry[] {
     this.mustThread(threadId);
-    return (this.db.prepare("SELECT pi_id, role, data, text, created_at FROM entries WHERE thread = ? ORDER BY n").all(threadId) as
-      { pi_id: string; role: string; data: string; text: string; created_at: string }[])
-      .flatMap((r) => {
-        const data = conversationOnly(JSON.parse(r.data));
-        return data ? [{ piId: r.pi_id, role: r.role, data, text: stripCitations(r.text), createdAt: r.created_at }] : [];
-      });
+    const rows = (this.db.prepare("SELECT pi_id, role, data, text, unlogged, created_at FROM entries WHERE thread = ? ORDER BY n").all(threadId) as
+      { pi_id: string; role: string; data: string; text: string; unlogged: number; created_at: string }[])
+      .map((r) => ({ ...r, data: JSON.parse(r.data) as unknown }));
+    const parentOf = new Map(rows.map((r) => [r.pi_id, (r.data as PiLink).parentId ?? null]));
+    const kept = new Map(rows.flatMap((r) => { const data = conversationOnly(r.data); return data ? [[r.pi_id, data] as const] : []; }));
+    const ancestor = (id: string | null): string | null => {
+      // Bounded by the entries' number, so a malformed cycle ends.
+      for (let i = 0; id !== null && i <= rows.length; i++) {
+        if (kept.has(id)) return id;
+        id = parentOf.get(id) ?? null;
+      }
+      return null;
+    };
+    return rows.flatMap((r) => {
+      const data = kept.get(r.pi_id);
+      if (!data) return [];
+      return [{ piId: r.pi_id, role: r.role, data: relink(data, ancestor(parentOf.get(r.pi_id) ?? null)), text: stripCitations(r.text), unlogged: r.unlogged === 1, createdAt: r.created_at }];
+    });
   }
 
   /**
    * Stores exported entries in an empty thread of this pool, keeping their
-   * times. Unlike `copyEntries`, each is a new entry here (indexed unless the
-   * thread is unlogged): a thread shared from another user's pool is this
-   * pool's own from then on.
+   * times. Unlike `copyEntries`, each is a new entry here (indexed unless it
+   * or the thread is unlogged): a thread shared from another user's pool is
+   * this pool's own from then on. An entry without `unlogged` (a share stored
+   * before entries carried it) is stored unlogged, and a Pi parent that isn't
+   * among the entries before it (left out by an older share) becomes the one
+   * just before it.
    */
   importEntries(threadId: string, entries: ExportedEntry[]): void {
     if ((this.db.prepare("SELECT count(*) AS c FROM entries WHERE thread = ?").get(threadId) as { c: number }).c) throw new Error("entries are imported only into an empty thread");
-    this.tx(() => { for (const e of entries) this.appendEntry(threadId, { piId: e.piId, role: e.role, data: e.data, text: e.text }, e.createdAt); });
+    this.tx(() => {
+      const seen = new Set<string>();
+      let last: string | null = null;
+      for (const e of entries) {
+        const parent = (e.data as PiLink)?.parentId ?? null;
+        const data = parent === null || seen.has(parent) ? e.data : relink(e.data, last);
+        this.appendEntry(threadId, { piId: e.piId, role: e.role, data, text: e.text }, e.createdAt, { unlogged: e.unlogged !== false });
+        seen.add(e.piId);
+        last = e.piId;
+      }
+    });
   }
 
   /**
