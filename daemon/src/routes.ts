@@ -1080,7 +1080,7 @@ export function apiRoutes(d: Lyricad): Route[] {
           interface: input.interface === "cli" ? "cli" : "web", title: input.title?.trim() || undefined,
           ...(input.project ? { project: true, ...(typeof input.goal === "string" && input.goal.trim() ? { goal: input.goal } : {}) } : {}),
         });
-        s().workspace.settings(user.id).setThread(thread.id, pool, newThreadDefaults(d, user));
+        s().workspace.settings(user.id).startThread(thread.id, pool);
         // A new project starts pinned, with the default command rules.
         if (thread.project) { s().projects.pin(user.id, pool, thread.id, true); s().workspace.settings(user.id).seedCommandRules(pool, thread.id); }
         return summary(d, user, pool, o[pool], thread, []);
@@ -3201,16 +3201,12 @@ function contextOf(d: Lyricad, user: User, pool: Pool, threadId: string, answere
 
 /** The overrides applied at web thread creation and in the read-only preview.
  * Everything else follows the same pool/model/workspace defaults in threadSettings. */
-function newThreadDefaults(d: Lyricad, user: User) {
-  return { mode: d.services!.workspace.settings(user.id).defaultMode() };
-}
-
 function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): Api.ThreadSettings {
   const { models, workspace } = d.services!;
   const ctx = models.callContext(user.id, pool, threadId);
   const tw = workspace.settings(user.id).thread(threadId);
   // The mode, switches, folders and machines her tools follow: a parent's later narrowing included.
-  const applies = { ...workspace.settings(user.id).effective(threadId), ...(threadId ? {} : newThreadDefaults(d, user)) };
+  const applies = { ...workspace.settings(user.id).effective(threadId), ...(threadId ? {} : workspace.settings(user.id).newThread(pool)) };
   const isUnlogged = owner(d, user, (o) => o[pool].getThread(threadId)?.unlogged ?? false);
   let thinkingLevels: Api.ThinkingLevel[] = ["off"];
   let thinkingNames: Partial<Record<Api.ThinkingLevel, string>> = {};

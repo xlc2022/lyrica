@@ -1624,7 +1624,7 @@ values are always visible next to the model badge:
 | **Repositories** | The repositories the thread clones, each with the Git account it uses (Git accounts and repositories). |
 | **Code mode** | Focuses the persona, memory and tools on coding and selects the Coding task; editable under Behaviour, and for new project threads in Project settings → Threads. |
 | **Mode** | Ask, Accept edits, Plan or Auto (see Approval). |
-| **Web search, Images** | Switches for `web_search`, `web_fetch` and `browse`, and for `image`. On unless turned off. |
+| **Web search, Images** | Switches for `web_search`, `web_fetch` and `browse`, and for `image`. Images starts on; Web search starts on in a general thread and off in a private one, since a search leaves through SearXNG whatever the internet switch says. |
 | **Claude Code** | Whether her sandbox runs can use Claude Code on the user's Claude plan (Claude Code). Off unless turned on; shown only in a general thread that isn't local-only, once a token is saved and the program is installed. |
 | **Do not log thread in memory** | See [memory.md](memory.md#threads-that-arent-logged). |
 
@@ -1859,7 +1859,8 @@ The **Web search** switch gives her two tools (`extension/src/web.ts`,
 `core/src/web.ts`):
 - `web_search` asks the server's one SearXNG, set by an administrator in
   Administration → Web search, from `lyricad`. It is offered only while an
-  address is set, in every thread, private and local-only included.
+  address is set, in every thread, private and local-only included; a new
+  private thread starts with the switch off.
   SearXNG hides who is asking from the search engines it uses, but forwards
   the query text to them, so a private thread's query leaves her network as
   an anonymous query. Setting one up, or letting `install.sh` run one in

@@ -605,9 +605,17 @@ export class WorkspaceSettings {
     return (this.db.prepare("SELECT bypass FROM mcp_servers WHERE name = ?").get(server) as { bypass: number } | undefined)?.bypass === 1;
   }
 
-  /** A new thread's settings: the default mode, everything else as the user's defaults say. */
+  /**
+   * What a new thread starts with beyond the network defaults: the default mode, and Web search on only in general,
+   * since `web_search` reaches SearXNG from lyricad, past a private thread's internet switch.
+   */
+  newThread(pool: Pool): Pick<ThreadWorkspace, "mode" | "webSearch"> {
+    return { mode: this.defaultMode(), webSearch: pool === "general" };
+  }
+
+  /** A new thread's settings: `newThread`'s, everything else as the user's defaults say. */
   startThread(threadId: string, pool: Pool): ThreadWorkspace {
-    return this.setThread(threadId, pool, { mode: this.defaultMode() });
+    return this.setThread(threadId, pool, this.newThread(pool));
   }
 
   thread(threadId: string): ThreadWorkspace {
