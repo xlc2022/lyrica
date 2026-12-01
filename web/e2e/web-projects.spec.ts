@@ -1,7 +1,7 @@
 // The web UI against a real lyricad (e2e/serve.ts) and a fake model server, at phone and desktop sizes.
 // Speech, the home page, the sidebar, projects, the split view, files, sharing and sleep.
 // Tests run in order on this file's own lyricad per size.
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Download, type Locator, type Page } from "@playwright/test";
 import { phone, enter, newThread, send, openSettings, openProjectSettings, togglePrivate, location_of, threadIdOf, sendTo, hitHeight, noHorizontalScroll, needsSandbox } from "./helpers.ts";
 
 test.describe.configure({ mode: "serial" });
@@ -2531,4 +2531,78 @@ test("Sleep History and Came from: the sidebar link opens it empty, each pool's 
   await expect(save).toBeDisabled();
   await page.reload();
   await expect(page.getByLabel("Sleep time")).toHaveValue(next);
+});
+
+test("a thread exports as Markdown and as a Lyrica file, and the file imports as a second copy", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  await newThread(page, "General");
+  await send(page, "Tomatoes go in the south bed");
+  await expect(page.getByText("You said: Tomatoes go in the south bed")).toBeVisible();
+  const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/${name}-${page.viewportSize()!.width}.png` }); };
+  const text = async (d: Download) => { const chunks: Buffer[] = []; for await (const c of await d.createReadStream()) chunks.push(c as Buffer); return Buffer.concat(chunks); };
+  const exportMenu = async () => {
+    await page.getByRole("button", { name: "Thread actions" }).click();
+    await page.getByRole("menuitem", { name: "Export" }).click();
+  };
+
+  // Its title is written after the reply: wait for it, so the file carries it.
+  const rows = page.locator(".threads a", { hasText: "Tomatoes go in the south bed" });
+  await expect(rows).toHaveCount(1);
+
+  // Markdown saves at once: the conversation alone.
+  await exportMenu();
+  await shot("export-menu");
+  const [md] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "Markdown" }).click()]);
+  expect(md.suggestedFilename()).toMatch(/\.md$/);
+  expect((await text(md)).toString("utf8")).toContain("Tomatoes go in the south bed");
+
+  // The Lyrica file asks what goes in it first, and says it isn't encrypted.
+  await exportMenu();
+  await page.getByRole("menuitem", { name: "Lyrica file…" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Downloads a file that isn't encrypted.")).toBeVisible();
+  await expect(dialog.getByRole("checkbox", { name: "Memories" })).toBeChecked();
+  await expect(dialog.getByRole("checkbox", { name: /^Files/ })).toBeChecked();
+  await expect(dialog.getByRole("checkbox", { name: "Child threads" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Export" })).toBeEnabled();
+  await shot("export-dialog");
+  const [file] = await Promise.all([page.waitForEvent("download"), dialog.getByRole("button", { name: "Export" }).click()]);
+  expect(file.suggestedFilename()).toMatch(/\.lyrica$/);
+  const bytes = await text(file);
+  await expect(dialog).toHaveCount(0);
+
+  // Import… is in the thread list's own menu; the dialog says what the file holds and that it is already here.
+  if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
+  await page.locator(".threads").evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.bottom - 6 }));
+  });
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("menu", { name: "Thread list menu" }).getByRole("menuitem", { name: "Import…" }).click()]);
+  await chooser.setFiles({ name: file.suggestedFilename(), mimeType: "application/gzip", buffer: bytes });
+  await expect(dialog.getByRole("heading", { name: /^Import .*Tomatoes go in the south bed\?$/ })).toBeVisible();
+  await expect(dialog.locator(".import-facts")).toContainText(/^Thread · 2 messages · /);
+  await expect(dialog.getByLabel("Pool")).toHaveValue("general");
+  await expect(dialog.getByText("Already here. This adds a second copy.")).toBeVisible();
+  await shot("import-dialog");
+  await dialog.getByRole("button", { name: "Import" }).click();
+  await expect(page.getByText("Imported", { exact: true })).toBeVisible();
+  await expect(page.getByText("You said: Tomatoes go in the south bed")).toBeVisible();
+  if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
+  await expect(rows).toHaveCount(2);
+
+  // A file that isn't one is refused in a sentence, before anything is sent.
+  await page.locator('input[type="file"][aria-label="Lyrica file"]').setInputFiles({ name: "notes.lyrica", mimeType: "application/gzip", buffer: Buffer.from("not a file") });
+  await expect(dialog.getByText("This isn't a Lyrica file.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  if (phone(page)) await page.getByRole("button", { name: "Hide threads" }).click();
+
+  // A private thread asks before its Markdown is saved.
+  await newThread(page, "Private");
+  await send(page, "A quiet week");
+  await expect(page.getByText("You said: A quiet week")).toBeVisible();
+  await exportMenu();
+  await page.getByRole("menuitem", { name: "Markdown" }).click();
+  await expect(dialog.getByText("Downloads a private thread as a file that isn't encrypted.")).toBeVisible();
+  const [mine] = await Promise.all([page.waitForEvent("download"), dialog.getByRole("button", { name: "Export" }).click()]);
+  expect((await text(mine)).toString("utf8")).toContain("A quiet week");
 });

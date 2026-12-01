@@ -25,7 +25,7 @@ async function setup() {
   };
   const say = (pool: Pool, thread: string, role: "user" | "assistant", text: string, id: string, parentId: string | null) =>
     owner(rt.ada.id, (o) => o[pool].appendEntry(thread, { piId: id, role, data: { type: "message", id, parentId, message: { role, content: [{ type: "text", text }] } }, text }));
-  const lyrica = async (pool: Pool, id: string, opts = { memories: true, files: false, children: true }) => (await ada.bytes("POST", `${u}/threads/${pool}/${enc(id)}/export/lyrica`, opts)).bytes;
+  const lyrica = async (pool: Pool, id: string, opts = { memories: true, files: false, children: true }) => (await ada.bytes("GET", `${u}/threads/${pool}/${enc(id)}/export/lyrica?memories=${+opts.memories}&files=${+opts.files}&children=${+opts.children}`)).bytes;
   const lines = (file: Buffer) => gunzipSync(file).toString("utf8").trimEnd().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
   return { rt, d, logs, ada, sam, u, su: `/api/u/${rt.sam.id}`, owner, say, lyrica, lines };
 }

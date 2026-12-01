@@ -1,7 +1,7 @@
 // A thread's menu in the sidebar (docs/ux.md §6): right-click, or a long press
 // on a phone, with a letter shortcut for each item; the thread header's ⋯ opens
 // the same menu. Open beside for a child row, where the sidebar passes it; Mark
-// as unread, Rename, Share with, Move to group, Hide and Delete; Pin; Make
+// as unread, Rename, Share with, Export, Move to group, Hide and Delete; Pin; Make
 // project and Move to project for a top-level thread, Detach for a child row
 // outside a project, Resolve and Reopen for a project's thread.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -13,6 +13,7 @@ import { her } from "./name.ts";
 import { Flyout, useCanHover, useFlyout } from "./flyout.tsx";
 import { ConfirmDialog, ErrorText, menuArrows } from "./ui.tsx";
 import { Icon } from "./icons.tsx";
+import { ExportDialog, MarkdownExport } from "./Transfer.tsx";
 
 /** Where the menu opens: at a pointer, or under a button with `end` set, `x` being the edge its right side keeps to. */
 export interface MenuAt { x: number; y: number; thread: ThreadSummary; end?: boolean }
@@ -73,7 +74,8 @@ export function ThreadMenu({ at, userId, route, groups, onGroups, onChange, onTo
   const t = at.thread;
   const base = threadPath(userId, t.pool, t.id);
   const ref = useRef<HTMLDivElement>(null);
-  const [sub, setSub] = useState<"" | "group" | "rename" | "newgroup" | "delete" | "project" | "continue" | "share" | "move" | "detach">("");
+  const [sub, setSub] = useState<"" | "group" | "rename" | "newgroup" | "delete" | "project" | "continue" | "share" | "move" | "detach" | "export">("");
+  const [exporting, setExporting] = useState<"" | "markdown" | "lyrica">("");
   const [draft, setDraft] = useState(t.title ?? "");
   const [error, setError] = useState("");
   const [deleting, setDeleting] = useState<ThreadDeleting>();
@@ -110,7 +112,7 @@ export function ThreadMenu({ at, userId, route, groups, onGroups, onChange, onTo
   };
   const canHover = useCanHover();
   // On a device that can hover these submenus open beside their item instead of replacing the menu (docs/ux.md §3).
-  const fly = canHover && (sub === "share" || sub === "group" || sub === "move") ? sub : "";
+  const fly = canHover && (sub === "share" || sub === "group" || sub === "move" || sub === "export") ? sub : "";
   const hover = useFlyout(sub, setSub, canHover && (sub === "" || !!fly));
   const children = t.children.length;
   // The other users on this server, read when Share with opens.
@@ -131,7 +133,7 @@ export function ThreadMenu({ at, userId, route, groups, onGroups, onChange, onTo
   }, [at, sub, groups.length, projects.length, error]);
   // Escape closes the topmost thing; a click elsewhere closes the menu; letters pick items.
   useEffect(() => {
-    if (sub === "delete" || sub === "project" || sub === "continue" || sub === "detach" || recipient || moving) return;
+    if (sub === "delete" || sub === "project" || sub === "continue" || sub === "detach" || recipient || moving || exporting) return;
     // Closing a flyout from the keyboard puts focus back on its item.
     const back = () => { const open = fly; setSub(""); if (open) requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>(`[data-submenu="${sub}"]`)?.focus()); };
     const key = (e: KeyboardEvent) => {
@@ -155,7 +157,7 @@ export function ThreadMenu({ at, userId, route, groups, onGroups, onChange, onTo
     addEventListener("keydown", key);
     addEventListener("pointerdown", down);
     return () => { removeEventListener("keydown", key); removeEventListener("pointerdown", down); };
-  }, [sub, recipient, moving, onClose]);
+  }, [sub, recipient, moving, exporting, onClose]);
   useEffect(() => { if (!sub) ref.current?.querySelector("button")?.focus(); }, [sub]);
 
   const act = (fn: () => Promise<unknown>, said?: string) => fn().then(() => { onChange(); if (said) onToast(said); onClose(); }, (e: Error) => setError(e.message));
@@ -184,6 +186,9 @@ export function ThreadMenu({ at, userId, route, groups, onGroups, onChange, onTo
       onFold={r => post(`${projectBase}/fold`, { threadId: r.thread.id })} onCancel={onClose}
       onDone={() => { onChange(); go({ page: "project", userId, pool: t.pool, threadId: moving.project.id }); onClose(); }} />;
   }
+  // docs/ux.md §6, "Exporting a thread or project". Markdown shows nothing unless it has to ask first.
+  if (exporting === "lyrica") return <ExportDialog userId={userId} thread={t} onClose={onClose} />;
+  if (exporting === "markdown") return <MarkdownExport userId={userId} thread={t} onError={onToast} onClose={onClose} />;
   if (recipient) {
     // DESIGN.md, "Share with": a copy as it is now; the sender's later messages and memory never go; a private thread asks first.
     const name = t.title || "this thread";
@@ -231,6 +236,12 @@ export function ThreadMenu({ at, userId, route, groups, onGroups, onChange, onTo
       {people && !people.length && <span className="empty">No one else on this server.</span>}
     </>
   );
+  const exportItems = (
+    <>
+      <Item label="Markdown" kbd="M" title="The conversation alone, to read anywhere." onClick={() => setExporting("markdown")} />
+      <Item label="Lyrica file…" kbd="L" title="Everything, to import again here or on another server." onClick={() => setExporting("lyrica")} />
+    </>
+  );
   const groupItems = (
     <>
       {groups.map((g) => <Item key={g.id} label={<>{t.group === g.id ? "✓ " : ""}{g.name}</>} onClick={() => change({ group: t.group === g.id ? null : g.id })} />)}
@@ -243,6 +254,8 @@ export function ThreadMenu({ at, userId, route, groups, onGroups, onChange, onTo
   let body: ReactNode;
   if (!fly && sub === "share") {
     body = (<><button type="button" className="back" onClick={() => setSub("")}>‹ Share with</button>{shareItems}</>);
+  } else if (!fly && sub === "export") {
+    body = (<><button type="button" className="back" onClick={() => setSub("")}>‹ Export</button>{exportItems}</>);
   } else if (!fly && sub === "group") {
     body = (<><button type="button" className="back" onClick={() => setSub("")}>‹ Move to group</button>{groupItems}</>);
   } else if (!fly && sub === "move") {
@@ -269,6 +282,7 @@ export function ThreadMenu({ at, userId, route, groups, onGroups, onChange, onTo
         <Item label={t.unread ? "Mark as read" : "Mark as unread"} kbd="U" onClick={() => change({ unread: !t.unread })} />
         <Item label="Rename…" kbd="R" onClick={() => { setDraft(t.title ?? ""); setSub("rename"); }} />
         {!t.project && !t.subagent && <Item label="Share with" kbd="S" sub submenu="share" expanded={sub === "share"} onClick={() => setSub("share")} />}
+        {!t.subagent && <Item label="Export" kbd="X" sub submenu="export" expanded={sub === "export"} onClick={() => setSub("export")} />}
         <Item label="Move to group" kbd="M" sub submenu="group" expanded={sub === "group"} onClick={() => setSub("group")} />
         {!t.child && !t.parent && <Item label={t.pinned ? "Unpin" : "Pin"} kbd="P" onClick={() => act(() => (t.pinned ? del(`${base}/pin`) : put(`${base}/pin`, {})), t.pinned ? "Unpinned" : "Pinned to the top")} />}
         {!t.child && !t.parent && !t.project && <Item label="Make project…" title="Turns this thread into a project." kbd="K" onClick={() => setSub("project")} />}
@@ -287,7 +301,7 @@ export function ThreadMenu({ at, userId, route, groups, onGroups, onChange, onTo
     <div ref={ref} className="ctx-menu" role="menu" aria-label={`${t.title || "New thread"} menu`} style={{ left: at.x, top: at.y }} {...hover}>
       {body}
       <ErrorText error={error} />
-      {fly && <Flyout parentRef={ref} anchor={fly}>{sub === "share" ? shareItems : sub === "move" ? projectItems : groupItems}</Flyout>}
+      {fly && <Flyout parentRef={ref} anchor={fly}>{sub === "share" ? shareItems : sub === "export" ? exportItems : sub === "move" ? projectItems : groupItems}</Flyout>}
     </div>, document.body
   );
 }

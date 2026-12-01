@@ -1186,8 +1186,9 @@ export interface ForgetThread { children?: boolean; keepMemories?: boolean }
  *
  * GET /api/u/:userId/threads/:pool/:threadId/export → ThreadExportInfo: what the Export dialog shows.
  * POST …/export/markdown → ThreadMarkdown: the conversation alone, as a share sends it, for the browser to save.
- * POST …/export/lyrica (ThreadExportOptions) → the Lyrica file as a download (application/gzip): gzip-compressed
- * JSON Lines, the first a LyricaFileHeader, the last the count and SHA-256 of the lines before it.
+ * GET …/export/lyrica?memories=<0|1>&files=<0|1>&children=<0|1> (ThreadExportOptions, each on unless 0) → the
+ * Lyrica file as a download (application/gzip) the browser saves as it arrives: gzip-compressed JSON Lines, the
+ * first a LyricaFileHeader, the last the count and SHA-256 of the lines before it.
  * POST /api/u/:userId/threads/import?pool=<pool>&memories=<0|1> → ThreadImported. The body is the file itself
  * (application/octet-stream), read as a stream. `pool` defaults to the file's; a private file goes only to Private
  * (409). 400 with a sentence for a file that is cut off, isn't one, or is from a newer Lyrica; 409 while another

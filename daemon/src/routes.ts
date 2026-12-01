@@ -1018,10 +1018,11 @@ export function apiRoutes(d: Lyricad): Route[] {
     // --- Export and import (daemon/src/transfer.ts): built in memory and streamed; nothing is written or logged here ---
     route("GET", `${t}/export`, (r): Promise<Api.ThreadExportInfo> => exportInfo(d, d.userFor(r), poolOf(r), r.params.threadId!)),
     route("POST", `${t}/export/markdown`, (r): Api.ThreadMarkdown => threadMarkdown(d, d.userFor(r), poolOf(r), r.params.threadId!)),
-    route("POST", `${t}/export/lyrica`, async (r) => {
+    // A GET, so the browser saves it as it arrives: a file with a thread's clips in it is too large to hold in a page.
+    route("GET", `${t}/export/lyrica`, async (r) => {
       const user = d.userFor(r);
-      const o = await r.json<Api.ThreadExportOptions>();
-      const file = await lyricaFile(d, user, poolOf(r), r.params.threadId!, { memories: o.memories !== false, files: o.files !== false, children: o.children !== false });
+      const on = (name: keyof Api.ThreadExportOptions) => r.query.get(name) !== "0";
+      const file = await lyricaFile(d, user, poolOf(r), r.params.threadId!, { memories: on("memories"), files: on("files"), children: on("children") });
       r.res.writeHead(200, {
         "content-type": "application/gzip", "cache-control": "no-store", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`,
         "content-security-policy": "default-src 'none'", "x-content-type-options": "nosniff",
