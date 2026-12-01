@@ -92,7 +92,10 @@ clients; they still log in. With `LYRICA_CLIENT_SOCKET` set (the unit sets
 to the `lyrica-clients` group ("Terminal clients" below); if its folder is
 missing, lyricad logs that and starts without it. A second loopback port (7342) is the one only her
 tailscaled's `tailscale serve` targets (Web access, Tailnet); a request on it
-came through her tailnet address. Both ports speak plain HTTP, so a request
+came through her tailnet address. Both ports keep an idle connection for 125 s
+(`PROXY_KEEP_ALIVE_MS`), past Caddy's two-minute reverse-proxy keepalive: with
+Node's five seconds, a request a proxy sent on a pooled connection while lyricad's
+one thread was busy longer than that was reset, and Caddy answered 502. Both ports speak plain HTTP, so a request
 on either addressed to a name that isn't this machine (anything but
 localhost or 127.x) came through something that forwards to loopback, where
 the Secure login cookie can never be set: it is a wrong door, and so is a

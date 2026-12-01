@@ -446,10 +446,15 @@ export class PoolReader {
       .map((r) => json(r.data));
   }
 
-  /** A page of the thread's raw entries, oldest first: the newest `limit`, or those before entry `before`. */
-  entryPage(threadId: string, opts: { before?: number; limit: number }): { entries: { n: number; data: unknown; createdAt: string; pinned: boolean; reactions: Reaction[] }[]; hasMore: boolean } {
-    const rows = this.db.prepare("SELECT n, data, created_at, pinned, reactions FROM entries WHERE thread = ? AND n < ? ORDER BY n DESC LIMIT ?")
-      .all(threadId, opts.before ?? Number.MAX_SAFE_INTEGER, opts.limit + 1) as { n: number; data: string; created_at: string; pinned: number; reactions: string | null }[];
+  /**
+   * A page of the thread's raw entries, oldest first: the newest `limit`, or those before entry `before`, from entry
+   * `from` on, and only those with one of `roles`. Each row is read whole, images and all, so a caller that needs a
+   * few entries asks for those rather than filtering a page of the thread.
+   */
+  entryPage(threadId: string, opts: { before?: number; from?: number; roles?: string[]; limit: number }): { entries: { n: number; data: unknown; createdAt: string; pinned: boolean; reactions: Reaction[] }[]; hasMore: boolean } {
+    const roles = opts.roles ? `AND role IN (${opts.roles.map(() => "?").join(",")})` : "";
+    const rows = this.db.prepare(`SELECT n, data, created_at, pinned, reactions FROM entries WHERE thread = ? AND n < ? AND n >= ? ${roles} ORDER BY n DESC LIMIT ?`)
+      .all(threadId, opts.before ?? Number.MAX_SAFE_INTEGER, opts.from ?? 0, ...(opts.roles ?? []), opts.limit + 1) as { n: number; data: string; created_at: string; pinned: number; reactions: string | null }[];
     const hasMore = rows.length > opts.limit;
     return { entries: rows.slice(0, opts.limit).reverse().map((r) => ({ n: r.n, data: json(r.data), createdAt: r.created_at, pinned: r.pinned === 1, reactions: parseReactions(r.reactions) })), hasMore };
   }
@@ -1619,6 +1624,10 @@ export class PoolStore extends PoolReader {
    * or a child's from its start) stays.
    */
   private rewindCodeTask(threadId: string, fromN: number): void {
+    // Her calls first: only when one in the removed turns set the task are the tool results, which can hold images, read.
+    const calls = this.db.prepare("SELECT n, role, data FROM entries WHERE thread = ? AND role = 'assistant' ORDER BY n").all(threadId) as { n: number; role: string; data: string }[];
+    const setsTask = (r: { n: number; data: string }) => r.n >= fromN && r.data.includes('"threads"') && r.data.includes('"code"');
+    if (!calls.some(setsTask)) return;
     const rows = this.db.prepare("SELECT n, role, data FROM entries WHERE thread = ? AND role IN ('assistant', 'toolResult') ORDER BY n").all(threadId) as { n: number; role: string; data: string }[];
     // A call counts once its result came back without an error: only then did it set the task.
     const ok = new Set<string>();
