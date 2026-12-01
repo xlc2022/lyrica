@@ -2,6 +2,7 @@ import { Memory, searchView, Users, VECTOR_FLOOR, type PoolView } from "@lyrica/
 import { describe, expect, it } from "vitest";
 import { freshKeyring, profile } from "../core/test/helpers.ts";
 import { embedAt, queryText, type EmbedTarget } from "../core/src/models/embed.ts";
+import { coverage, queryTerms } from "../core/src/store/refs.ts";
 
 // Scenario: the first message of a new thread, and what automatic recall brings up for it
 // (docs/briefs/recall-bar.md). A made-up memory of notes and past messages on eight subjects,
@@ -126,6 +127,10 @@ describe("recall on a new thread's first message", () => {
       const texts = Object.values(MEMORY), memory = await embedAt(target, texts);
       const about: number[] = [], rest: number[] = [];
       for (const { ask, want } of ASKS) Object.keys(MEMORY).forEach((key, i) => (want.includes(key) ? about : rest).push(cosine(vectors.get(ask)!, memory[i]!)));
+      // Every pair worth weighing, so the numbers can be tried on paper: message, memory, cosine, share of the message's words held.
+      const terms = (ask: string) => queryTerms(ask, new Map());
+      console.log(ASKS.map(({ ask, want }, n) => `[pairs] ${n} ${Object.keys(MEMORY).map((key, i) => ({ key, cos: cosine(vectors.get(ask)!, memory[i]!), held: coverage(texts[i]!, terms(ask)) }))
+        .filter((p) => p.cos >= 0.3 || p.held > 0).map((p) => `${want.includes(p.key) ? "+" : "-"}${p.key}:${p.cos.toFixed(2)}:${p.held.toFixed(2)}`).join(" ")}`).join("\n"));
       console.log(`[recall] ${MODEL}, cosine of a message and a memory\n  it is about:   ${spread(about)}\n  it isn't about: ${spread(rest)}\n  floor ${VECTOR_FLOOR}: ${rest.filter((c) => c >= VECTOR_FLOOR).length} of ${rest.length} unrelated pairs are at or above it`);
     }
     const run = (bar: boolean) => {
