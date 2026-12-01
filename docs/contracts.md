@@ -3063,7 +3063,8 @@ settings(userId): WorkspaceSettings       // per-pool defaults, per-thread overr
 //   path, verify(fingerprint)) }; `proxmoxHttps` is Node's TLS; WorkspaceOptions.proxmoxTransport and .self replace them.
 //   A status that isn't success rejects with ProxmoxAnswer (`status`), so the machine's state can tell an answer from no answer.
 settings(userId).defaultMode() / setDefaultMode(mode)  // the mode new threads start in (default auto)
-settings(userId).startThread(threadId, pool)           // fixes the default mode on a new thread
+settings(userId).newThread(pool)                       // a new thread's mode and Web search (off in private), as thread-defaults shows them
+settings(userId).startThread(threadId, pool)           // writes newThread(pool) on a new thread
 settings(userId).effective(threadId): ThreadWorkspace  // strictest mode and switches of it and its ancestors; only the folders
 //   (read-only where any ancestor's is), machines and repositories every ancestor grants. Sandbox, Files panel, grantsFor and folders() use it.
 //   setThread on a parent writes the narrowing into its descendants' rows; checkInherited no longer refuses a dropped folder.

@@ -53,7 +53,7 @@ describe("lyricad and the home workspace", () => {
         const defaults = await call<ThreadSettings>("GET", `${u}/thread-defaults?pool=${pool}`);
         expect(defaults.status).toBe(200);
         for (const key of ["messages", "memory", "answered", "context"]) expect(defaults.body).not.toHaveProperty(key);
-        expect(defaults.body).toMatchObject({ mode: "ask", code: false, webSearch: true, images: true });
+        expect(defaults.body).toMatchObject({ mode: "ask", code: false, webSearch: pool === "general", images: true });
         const thread = (await call<ThreadSummary>("POST", `${u}/threads`, { pool })).body;
         const settings = (await call<ThreadSettings>("GET", `${u}/threads/${pool}/${encodeURIComponent(thread.id)}/settings`)).body;
         expect(defaults.body).toEqual(settings);
