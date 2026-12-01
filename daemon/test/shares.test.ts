@@ -2,6 +2,7 @@
 // a declined share leaves nothing in the recipient's pools; a shared private
 // thread lands only where the recipient chooses; the sender's later messages
 // never reach the copy.
+import { buildSessionContext } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
 import type { Lyricad } from "../src/lyricad.ts";
 import type { Notification, NotificationPage, ThreadSummary } from "../src/api.ts";
@@ -130,6 +131,78 @@ describe("Share with", () => {
     }
     // Kept off the cloud, as the original was.
     expect(d.services!.models.callContext(rt.sam.id, "general", copy.id).localOnly).toBe(true);
+  });
+
+  it("keeps each message's Do not log flag, and the copy's chain whole where entries were left out", async () => {
+    const rt = await runtime();
+    const { d, base } = await daemon(rt);
+    await browser(base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(base, "ada", "pw");
+    const sam = await login(base, "sam", "pw2");
+    const lu = `/api/u/${rt.ada.id}`;
+    const su = `/api/u/${rt.sam.id}`;
+    const t = (await ada.post<ThreadSummary>(`${lu}/threads`, { pool: "general", title: "Kites" })).body;
+    // Pi chains each entry to the one before it. The first exchange is written with Do not log on;
+    // the second after it is turned off, with her context and a memory lookup between (left out of a share).
+    const o = d.services!.memory.openOwnerView(rt.ada.id);
+    try {
+      let parent: string | null = null;
+      const add = (id: string, role: string, message: unknown, text: string, type = "message") => {
+        o.general.appendEntry(t.id, { piId: id, role, data: type === "message" ? { type, id, parentId: parent, message } : { type, id, parentId: parent, customType: "lyrica-context", data: {} }, text });
+        parent = id;
+      };
+      const say = (role: "user" | "assistant", text: string) => ({ role, content: [{ type: "text", text }] });
+      o.general.setUnlogged(t.id, true);
+      add("u1", "user", say("user", "Is QUIETWORD a good kite name?"), "Is QUIETWORD a good kite name?");
+      add("a1", "assistant", say("assistant", "QUIETWORD flies well."), "QUIETWORD flies well.");
+      o.general.setUnlogged(t.id, false);
+      add("c1", "custom", undefined, "", "custom");
+      add("u2", "user", say("user", "And LOUDWORD?"), "And LOUDWORD?");
+      add("a2", "assistant", { role: "assistant", content: [{ type: "toolCall", id: "k1", name: "recall", arguments: { query: "kites" } }] }, "");
+      add("r2", "toolResult", { role: "toolResult", toolCallId: "k1", toolName: "recall", content: [{ type: "text", text: "nothing" }] }, "");
+      add("a3", "assistant", say("assistant", "LOUDWORD too."), "LOUDWORD too.");
+    } finally {
+      o.close();
+    }
+    expect((await ada.post(`${lu}/threads/general/${enc(t.id)}/share`, { to: rt.sam.id })).status).toBe(200);
+    const n = (await sam.get<NotificationPage>(`${su}/notifications`)).body.items[0]!;
+    const add = n.actions.find((a) => a.label === "Add to General")!;
+    const copy = (await sam.call<ThreadSummary>(add.method, add.path, add.body)).body;
+    const stored = d.services!.memory.openOwnerView(rt.sam.id);
+    try {
+      // What was said with Do not log on stays out of Sam's memory; what came after is in it.
+      expect(stored.general.search("QUIETWORD")).toEqual([]);
+      expect(stored.general.search("LOUDWORD").length).toBeGreaterThan(0);
+      // Continuing the copy, Pi sees the whole conversation, not only what follows the first gap.
+      const entries = stored.general.loadEntries(copy.id) as Parameters<typeof buildSessionContext>[0];
+      expect(entries).toHaveLength(4);
+      expect(buildSessionContext(entries).messages).toHaveLength(4);
+    } finally {
+      stored.close();
+    }
+  });
+
+  it("keeps a share sent before entries carried their flag out of the recipient's memory", async () => {
+    const rt = await runtime();
+    const { d, base } = await daemon(rt);
+    await browser(base).post("/api/unlock", { passphrase: "passphrase" });
+    const sam = await login(base, "sam", "pw2");
+    const su = `/api/u/${rt.sam.id}`;
+    // As an older lyricad stored it: no flag on the entries, and a parent left out of the copy.
+    const msg = (id: string, parentId: string | null, role: string, text: string) =>
+      ({ piId: id, role, text, createdAt: "2026-11-01T00:00:00.000Z", data: { type: "message", id, parentId, message: { role, content: [{ type: "text", text }] } } });
+    d.services!.shares.send({ from: rt.ada.id, to: rt.sam.id, title: "Old", pool: "general", unlogged: false, localOnly: false,
+      entries: [msg("u1", null, "user", "OLDWORD here?"), msg("a1", "gone", "assistant", "OLDWORD there.")] as never });
+    const n = (await sam.get<NotificationPage>(`${su}/notifications`)).body.items[0]!;
+    const add = n.actions.find((a) => a.label === "Add to General")!;
+    const copy = (await sam.call<ThreadSummary>(add.method, add.path, add.body)).body;
+    const stored = d.services!.memory.openOwnerView(rt.sam.id);
+    try {
+      expect(stored.general.search("OLDWORD")).toEqual([]);
+      expect(buildSessionContext(stored.general.loadEntries(copy.id) as never).messages).toHaveLength(2);
+    } finally {
+      stored.close();
+    }
   });
 
   it("shows nothing from a pool the display has off", async () => {
