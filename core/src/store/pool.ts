@@ -57,6 +57,12 @@ export interface NewEntry {
  */
 export interface ExportedEntry extends NewEntry { createdAt: string; unlogged?: boolean }
 
+/** A thread's own row as a Lyrica file carries it (docs/daemon.md, "Export and import"). `cut`: the highest entry number a rewind removed. */
+export interface BundledThread extends Thread { cut: number }
+
+/** An entry as a Lyrica file carries it: an exported entry with its number and, kept whole, what it was copied from, its pin and its reactions. */
+export interface BundledEntry extends ExportedEntry { n: number; orig?: string; pinned?: boolean; reactions?: Reaction[] }
+
 /** Memory tools, sleep's included: what they read or wrote belongs to the pool, and a copy that leaves it carries none of it. */
 export const MEMORY_TOOLS: ReadonlySet<string> = new Set(["remember", "recall", "read_memory", "write_page", "write_journal", "write_wake", "raise", "propose_persona"]);
 
@@ -93,6 +99,30 @@ export function conversationOnly(data: unknown): unknown {
   });
   if (!parts.length) return undefined;
   return { ...entry, message: { ...m, content: parts } };
+}
+
+/**
+ * Entries as the conversation alone, for a share or a Lyrica file without
+ * memories: each keeps whether it was written unlogged, and each Pi parent
+ * left out (`conversationOnly`) is replaced by its nearest ancestor that
+ * travels, so Pi's walk from the last entry still reaches the first.
+ */
+export function conversationEntries(rows: readonly ExportedEntry[]): ExportedEntry[] {
+  const parentOf = new Map(rows.map((r) => [r.piId, (r.data as PiLink | null)?.parentId ?? null]));
+  const kept = new Map(rows.flatMap((r) => { const data = conversationOnly(r.data); return data ? [[r.piId, data] as const] : []; }));
+  const ancestor = (id: string | null): string | null => {
+    // Bounded by the entries' number, so a malformed cycle ends.
+    for (let i = 0; id !== null && i <= rows.length; i++) {
+      if (kept.has(id)) return id;
+      id = parentOf.get(id) ?? null;
+    }
+    return null;
+  };
+  return rows.flatMap((r) => {
+    const data = kept.get(r.piId);
+    if (!data) return [];
+    return [{ piId: r.piId, role: r.role, data: relink(data, ancestor(parentOf.get(r.piId) ?? null)), text: stripCitations(r.text), unlogged: r.unlogged !== false, createdAt: r.createdAt }];
+  });
 }
 
 /**
@@ -442,6 +472,13 @@ export class PoolReader {
       AND EXISTS (SELECT 1 FROM citations c, json_each(@threads) t WHERE c.src = n.id AND (c.dst = 't:' || t.value OR c.dst LIKE 'e:' || t.value || '#%'))
       ORDER BY n.created_at, n.rowid`).all({ threads: JSON.stringify(threads), since: since ?? "" }) as { id: string }[];
     return rows.map((r) => this.get(r.id)!);
+  }
+
+  /** Current notes that cite one of the threads or its messages, oldest first: what a Lyrica file takes with them. */
+  notesFrom(threads: string[]): string[] {
+    return (this.db.prepare(`SELECT n.id FROM notes n WHERE n.superseded_by IS NULL AND n.archived = 0
+      AND EXISTS (SELECT 1 FROM citations c, json_each(@threads) t WHERE c.src = n.id AND (c.dst = 't:' || t.value OR c.dst LIKE 'e:' || t.value || '#%'))
+      ORDER BY n.created_at, n.rowid`).all({ threads: JSON.stringify(threads) }) as { id: string }[]).map((r) => r.id);
   }
 
   /** With `parent`, only that thread's subagents, or with `children` its other daughters (child threads, branches, copies). */
@@ -1272,11 +1309,18 @@ export class PoolStore extends PoolReader {
       this.db.prepare("INSERT INTO entries (thread, n, pi_id, role, data, text, unlogged, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
         .run(threadId, n, entry.piId, entry.role, JSON.stringify(entry.data), entry.text, unlogged ? 1 : 0, at);
       const id = entryId(threadId, n);
-      // A look only quotes other threads (daemon/src/watch.ts): recall finds the words where they were said.
-      // Sleep's own threads aren't indexed: recall would find copies of memories deleted since (docs/sleep.md).
-      if (!unlogged && thread.interface !== "sleep" && entry.text.trim() && !WATCHING.test(entry.text)) this.index(id, "entry", entry.role === "toolResult" ? entry.text.slice(0, TOOL_TEXT_LIMIT) : entry.text);
+      this.indexEntry(thread.interface, id, entry.role, entry.text, unlogged);
       return id;
     });
+  }
+
+  /**
+   * Makes a new entry searchable, unless it was written unlogged. A look only quotes other threads
+   * (daemon/src/watch.ts): recall finds the words where they were said. Sleep's own threads aren't
+   * indexed: recall would find copies of memories deleted since (docs/sleep.md).
+   */
+  private indexEntry(iface: Interface, id: string, role: string, text: string, unlogged: boolean): void {
+    if (!unlogged && iface !== "sleep" && text.trim() && !WATCHING.test(text)) this.index(id, "entry", role === "toolResult" ? text.slice(0, TOOL_TEXT_LIMIT) : text);
   }
 
   /**
@@ -1298,24 +1342,64 @@ export class PoolStore extends PoolReader {
    * nearest ancestor that travels, so Pi's walk from the last entry still reaches the first.
    */
   exportEntries(threadId: string): ExportedEntry[] {
+    return conversationEntries(this.wholeEntries(threadId));
+  }
+
+  /** A thread's row with its rewind mark, for a Lyrica file. */
+  bundledThread(threadId: string): BundledThread {
+    const cut = (this.db.prepare("SELECT cut FROM threads WHERE id = ?").get(threadId) as { cut: number } | undefined)?.cut ?? 0;
+    return { ...this.mustThread(threadId), cut };
+  }
+
+  /** A thread's entries exactly as they are stored, oldest first: what a Lyrica file kept whole carries. */
+  wholeEntries(threadId: string): BundledEntry[] {
     this.mustThread(threadId);
-    const rows = (this.db.prepare("SELECT pi_id, role, data, text, unlogged, created_at FROM entries WHERE thread = ? ORDER BY n").all(threadId) as
-      { pi_id: string; role: string; data: string; text: string; unlogged: number; created_at: string }[])
-      .map((r) => ({ ...r, data: JSON.parse(r.data) as unknown }));
-    const parentOf = new Map(rows.map((r) => [r.pi_id, (r.data as PiLink).parentId ?? null]));
-    const kept = new Map(rows.flatMap((r) => { const data = conversationOnly(r.data); return data ? [[r.pi_id, data] as const] : []; }));
-    const ancestor = (id: string | null): string | null => {
-      // Bounded by the entries' number, so a malformed cycle ends.
-      for (let i = 0; id !== null && i <= rows.length; i++) {
-        if (kept.has(id)) return id;
-        id = parentOf.get(id) ?? null;
+    return (this.db.prepare("SELECT n, pi_id, role, data, text, unlogged, orig, pinned, reactions, created_at FROM entries WHERE thread = ? ORDER BY n").all(threadId) as
+      { n: number; pi_id: string; role: string; data: string; text: string; unlogged: number; orig: string | null; pinned: number; reactions: string | null; created_at: string }[])
+      .map((r) => {
+        const reactions = parseReactions(r.reactions);
+        return {
+          n: r.n, piId: r.pi_id, role: r.role, data: JSON.parse(r.data) as unknown, text: r.text, unlogged: r.unlogged === 1, createdAt: r.created_at,
+          ...(r.orig ? { orig: r.orig } : {}), ...(r.pinned ? { pinned: true } : {}), ...(reactions.length ? { reactions } : {}),
+        };
+      });
+  }
+
+  /**
+   * Stores a thread from a Lyrica file under the ID it is given, with its
+   * entries under their own numbers, in one transaction. Each entry keeps
+   * whether it was written unlogged, and is indexed as `appendEntry` would
+   * have indexed it; one copied from an entry that isn't in this pool
+   * (`orig`) becomes this thread's own. The file is untrusted: a taken ID, a
+   * parent that isn't there, a logged daughter of an unlogged thread or a
+   * repeated entry is refused, and nothing is stored.
+   */
+  importThread(t: BundledThread, entries: BundledEntry[]): Thread {
+    const interfaces: Interface[] = ["web", "cli", "matrix", "forum"];
+    if (!interfaces.includes(t.interface) || !new RegExp(`^${t.interface}/[0-9a-f]{8}$`).test(t.id)) throw new Error("a thread in the file has an ID that isn't a thread's");
+    if (this.getThread(t.id)) throw new Error(`${t.id} is already taken`);
+    const parent = t.parent === undefined ? undefined : this.getThread(t.parent);
+    if (t.parent !== undefined && !parent) throw new Error(`no such thread: ${t.parent}`);
+    if ((t.subagent || t.child) && !parent) throw new Error("a subagent's or child thread needs its parent");
+    if (t.child && (t.subagent || parent!.child || parent!.subagent)) throw new Error("a child thread can't start child threads of its own");
+    if (t.project && (t.subagent || t.child)) throw new Error("only a top-level thread can be a project");
+    const unlogged = t.unlogged || !!parent?.unlogged;
+    const time = (at: string) => { if (typeof at !== "string" || Number.isNaN(Date.parse(at))) throw new Error("a time in the file isn't a time"); return new Date(at).toISOString(); };
+    return this.tx(() => {
+      this.db.prepare("INSERT INTO threads (id, interface, parent, subagent, child, project, goal, title, hidden, unlogged, cut, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(t.id, t.interface, parent?.id ?? null, t.subagent ? 1 : 0, t.child ? 1 : 0, t.project ? 1 : 0, t.project && t.goal ? cleanGoal(t.goal) : null,
+          t.title ? t.title.slice(0, 200) : null, t.hidden ? 1 : 0, unlogged ? 1 : 0, Number.isInteger(t.cut) && t.cut > 0 ? t.cut : 0, time(t.createdAt));
+      const insert = this.db.prepare("INSERT INTO entries (thread, n, pi_id, role, data, text, unlogged, orig, pinned, reactions, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+      for (const e of entries) {
+        if (!Number.isInteger(e.n) || e.n < 1 || typeof e.piId !== "string" || typeof e.role !== "string" || typeof e.text !== "string") throw new Error("an entry in the file isn't an entry");
+        // A copy whose source isn't here would be found nowhere: it is this thread's own entry instead.
+        const orig = e.orig && kindOf(e.orig) === "entry" && this.get(e.orig) ? e.orig : null;
+        const off = unlogged || e.unlogged !== false;
+        const reactions = (e.reactions ?? []).filter((r) => isEmoji(r.emoji) && r.by.length);
+        insert.run(t.id, e.n, e.piId, e.role, JSON.stringify(e.data), e.text, off ? 1 : 0, orig, e.pinned ? 1 : 0, reactions.length ? JSON.stringify(reactions) : null, time(e.createdAt));
+        if (!orig) this.indexEntry(t.interface, entryId(t.id, e.n), e.role, e.text, off);
       }
-      return null;
-    };
-    return rows.flatMap((r) => {
-      const data = kept.get(r.pi_id);
-      if (!data) return [];
-      return [{ piId: r.pi_id, role: r.role, data: relink(data, ancestor(parentOf.get(r.pi_id) ?? null)), text: stripCitations(r.text), unlogged: r.unlogged === 1, createdAt: r.created_at }];
+      return this.getThread(t.id)!;
     });
   }
 
@@ -2098,9 +2182,11 @@ export class PoolStore extends PoolReader {
 
   /**
    * Writes an imported note or page under `id`, which must be free, as a
-   * memory the user added, keeping its original creation time.
+   * memory the user added, keeping its original creation time. `origin`
+   * keeps one that came with a thread's or project's file as hers or
+   * sleep's, so sleep goes on keeping it.
    */
-  importMemory(id: string, body: Body, author: Author, createdAt?: string): void {
+  importMemory(id: string, body: Body, author: Author, createdAt?: string, origin: Origin = "user"): void {
     this.checkAuthor(author);
     if (this.c.mode !== "owner") throw new Error("only the memory browser imports memories");
     if (!this.isFree(id)) throw new Error(`${id} is already taken`);
@@ -2112,7 +2198,7 @@ export class PoolStore extends PoolReader {
       if (kindOf(id) === "note") {
         const about = this.foldAbout(stored.about ?? []);
         this.db.prepare("INSERT INTO notes (id, text, about, origin, author, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-          .run(id, stored.text, about.join(", "), "user", author, created, at);
+          .run(id, stored.text, about.join(", "), origin, author, created, at);
         this.written(id, { text: stored.text, about }, author, at);
       } else if (kindOf(id) === "page") {
         const slug = id.slice(2);
@@ -2120,7 +2206,7 @@ export class PoolStore extends PoolReader {
         const page = { ...stored, title: stored.title || slug, summary: stored.summary ?? "", folders: stored.folders ?? [] };
         this.db.prepare(`INSERT INTO pages (slug, title, summary, text, folders, origin, author, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-          .run(slug, page.title, page.summary, page.text, JSON.stringify(page.folders), "user", author, created, at);
+          .run(slug, page.title, page.summary, page.text, JSON.stringify(page.folders), origin, author, created, at);
         this.written(id, { text: page.text, title: page.title, summary: page.summary, folders: page.folders }, author, at);
       } else {
         throw new Error("only notes and pages can be imported");
@@ -2698,6 +2784,11 @@ export class PoolStore extends PoolReader {
     do id = `${prefix}:${day}-${randomBytes(4).toString("hex")}`;
     while (this.db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id) || this.db.prepare("SELECT 1 FROM tombstones WHERE id = ?").get(id));
     return id;
+  }
+
+  /** Runs `fn` in one transaction: all of what it writes here, or none. */
+  atomic<T>(fn: () => T): T {
+    return this.tx(fn);
   }
 
   private tx<T>(fn: () => T): T {

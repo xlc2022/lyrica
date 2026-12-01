@@ -27,6 +27,7 @@ import { messageText, readAloud, readClip, speechState, storedSource, transcribe
 import { notifications } from "./notifications.ts";
 import { SEARCH_PAGE, searchMessages } from "./search.ts";
 import { forgetThreadFiles } from "./sweep.ts";
+import { exportInfo, importingOf, importLyricaFile, lyricaFile, threadMarkdown } from "./transfer.ts";
 import { applyRemoval, entriesFrom, removalPlan, threadsReached, uploadsIn, type RemovalContext } from "./removal.ts";
 import { historyQuery } from "./history.ts";
 import { factsWindow, modelFacts } from "./model-facts.ts";
@@ -1013,6 +1014,38 @@ export function apiRoutes(d: Lyricad): Route[] {
         });
       });
       return { ok: true };
+    }),
+    // --- Export and import (daemon/src/transfer.ts): built in memory and streamed; nothing is written or logged here ---
+    route("GET", `${t}/export`, (r): Promise<Api.ThreadExportInfo> => exportInfo(d, d.userFor(r), poolOf(r), r.params.threadId!)),
+    route("POST", `${t}/export/markdown`, (r): Api.ThreadMarkdown => threadMarkdown(d, d.userFor(r), poolOf(r), r.params.threadId!)),
+    // A GET, so the browser saves it as it arrives: a file with a thread's clips in it is too large to hold in a page.
+    route("GET", `${t}/export/lyrica`, async (r) => {
+      const user = d.userFor(r);
+      const on = (name: keyof Api.ThreadExportOptions) => r.query.get(name) !== "0";
+      const file = await lyricaFile(d, user, poolOf(r), r.params.threadId!, { memories: on("memories"), files: on("files"), children: on("children") });
+      r.res.writeHead(200, {
+        "content-type": "application/gzip", "cache-control": "no-store", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+        "content-security-policy": "default-src 'none'", "x-content-type-options": "nosniff",
+      });
+      file.stream.on("error", () => r.res.destroy());
+      // Cancel or a closed tab stops the reads in the sandbox too.
+      r.res.on("close", () => { if (!r.res.writableFinished) file.stream.destroy(); });
+      file.stream.pipe(r.res);
+      return undefined;
+    }),
+    route("GET", `${u}/threads/import`, (r): Api.ThreadImporting => {
+      const now = importingOf(d).get(d.userFor(r).id);
+      if (!now) throw new HttpError(404, "no import is running");
+      return now;
+    }),
+    route("POST", `${u}/threads/import`, async (r): Promise<Api.ThreadImported> => {
+      const user = d.userFor(r);
+      d.refuseWhileDraining();
+      const pool = r.query.get("pool") ? checkPool(r.query.get("pool")) : undefined;
+      const done = await importLyricaFile(d, user, r.req, { ...(pool ? { pool } : {}), memories: r.query.get("memories") !== "0" });
+      return owner(d, user, (o) => ({
+        thread: summary(d, user, done.pool, o[done.pool], o[done.pool].getThread(done.result.root.id)!, []), threads: done.result.threads.length, memories: done.result.memories?.imported.length ?? 0,
+      }));
     }),
     route("POST", `${u}/shares/:shareId/accept`, async (r) => {
       const user = d.userFor(r);

@@ -128,7 +128,7 @@ Each user has two pools of memory.
     exists.
   - **The thread menu** opens by right-clicking a thread (a long press on a
     phone), with a letter shortcut for each item: Pin (P), Mark as unread
-    (U), Rename (R), **Share with ›** (S), **Move to group ›** (M), Hide (H)
+    (U), Rename (R), **Share with ›** (S), **Export ›** (X), **Move to group ›** (M), Hide (H)
     and Delete (D); **Make project** (K), **Continue as project** (C) and
     **Move to project** (J) on a top-level thread, **Open beside** (B) on a
     child thread,
@@ -138,6 +138,15 @@ Each user has two pools of memory.
     docs/delegation.md). Delete confirms,
     says that what Lyrica learned from the thread is forgotten, and offers
     to delete its child threads too.
+  - **Export** takes a thread or a project out as a file the browser
+    saves: **Markdown** (the conversation alone, to read) or a **Lyrica
+    file** (everything: its messages as stored, its child threads or a
+    project's threads, what she learned from it, its files and artifacts),
+    which **Import…** in the thread list's own menu brings back, here or on
+    another Lyrica. Neither file is encrypted, and neither is written or
+    logged on the server. A private file is imported only into Private, a
+    local-only thread stays local-only, and each message's Do not log
+    survives (docs/briefs/thread-export.md).
   - **Share with** sends another user a copy of the thread as it is now.
     They add it to their General or Private threads, or decline. The
     sender's later messages aren't shared, and none of the sender's
@@ -1641,7 +1650,8 @@ project page and the web part are built. Recent calls can be filtered by project
   request neither spends her 24 nor waits on them (2026-10-24).
   `threads later` stays for everything else.
 - **Not in projects:** moving an existing thread into a project, and
-  sharing a project (Share with copies one thread).
+  sharing a project (Share with copies one thread; a Lyrica file exports
+  and imports a whole project).
 
 ## Machines
 
