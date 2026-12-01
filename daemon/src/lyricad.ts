@@ -202,6 +202,19 @@ export const BUILD: Pick<State, "version" | "build"> = (() => {
 })();
 
 /**
+ * A listener behind a proxy (Caddy, or her tailscaled's serve), which keeps idle connections to it: Caddy keeps them
+ * two minutes, and Node closes them after five seconds. Whenever lyricad's one thread was busy past those five seconds, the closing timers
+ * fired before the requests that had arrived on those connections were read, so each was reset and Caddy answered
+ * 502. Held open past the proxy's two minutes, such a request is answered as soon as the thread is free.
+ */
+function proxied(server: Server): Server {
+  server.keepAliveTimeout = PROXY_KEEP_ALIVE_MS;
+  return server;
+}
+/** Past Caddy's reverse_proxy keepalive, two minutes by default. */
+const PROXY_KEEP_ALIVE_MS = 125_000;
+
+/**
  * lyricad: one process that unlocks, logs users in, hosts their threads as
  * in-process Pi sessions, and serves the HTTP and SSE API on 127.0.0.1 and a
  * Unix socket. It starts locked unless the self.db passphrase was saved.
@@ -317,7 +330,7 @@ export class Lyricad implements Drainable {
 
   /** Listens, then unseals a saved passphrase and unlocks if it is available. */
   async start(): Promise<void> {
-    const tcp = createServer((req, res) => void this.handle(req, res, this.behind("builtin"), undefined, true));
+    const tcp = proxied(createServer((req, res) => void this.handle(req, res, this.behind("builtin"), undefined, true)));
     await new Promise<void>((resolve, reject) => { tcp.once("error", reject); tcp.listen(this.opts.port, "127.0.0.1", resolve); });
     this.port = (tcp.address() as AddressInfo).port;
     this.servers.push(tcp);
@@ -343,7 +356,7 @@ export class Lyricad implements Drainable {
     const updateSocket = this.opts.update?.socket === false ? undefined : this.opts.update?.socket ?? join(this.opts.home, "update.sock");
     if (updateSocket) this.servers.push(await listenUpdateSocket(updateSocket, this, this.log));
     // Only her tailscaled's `serve` targets this one, so a request on it came through her tailnet address.
-    const serve = createServer((req, res) => void this.handle(req, res, this.behind("tailnet"), "tailnet", true));
+    const serve = proxied(createServer((req, res) => void this.handle(req, res, this.behind("tailnet"), "tailnet", true)));
     await new Promise<void>((resolve, reject) => { serve.once("error", reject); serve.listen(this.opts.web?.servePort ?? (this.opts.port === 0 ? 0 : SERVE_PORT), "127.0.0.1", resolve); });
     this.servePort = (serve.address() as AddressInfo).port;
     this.servers.push(serve);

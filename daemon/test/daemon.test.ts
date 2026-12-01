@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, writeFileSync, statSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { fakeHost } from "../../core/test/fake-host.ts";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
@@ -21,6 +22,30 @@ describe("lyricad, locked", () => {
     expect((await b.post("/api/login", { login: "ada", password: "pw" })).status).toBe(200);
     expect(statSync(d.socketPath!).mode & 0o777).toBe(0o600);
   });
+
+  it("answers a request a proxy sent on an idle connection while it was busy for several seconds", async () => {
+    const rt = await runtime();
+    const { d } = await daemon(rt);
+    for (const port of [d.port, d.servePort]) {
+      // Caddy's pooled connection, from another process: one request answered, then idle, then reused while
+      // lyricad's one thread is busy (as a long synchronous read holds it), past Node's five-second default.
+      const proxy = spawn(process.execPath, ["-e", `
+        const s = require("node:net").connect(${port}, "127.0.0.1");
+        let got = "", sent = false;
+        const ask = () => s.write("GET /api/state HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\n\\r\\n");
+        s.on("data", (b) => { got += b; if (!sent) { sent = true; console.log("idle"); setTimeout(ask, 1000); } else if (got.split("HTTP/1.1 200").length > 2) { console.log("answered"); process.exit(0); } });
+        s.on("error", (e) => { console.log(e.code); process.exit(0); });
+        s.on("close", () => { console.log("closed"); process.exit(0); });
+        ask();`]);
+      let out = "";
+      const said = (word: string) => new Promise<void>((resolve) => proxy.stdout.on("data", (b) => { out += b; if (out.includes(word)) resolve(); }));
+      await said("idle");
+      const busy = Date.now();
+      while (Date.now() - busy < 7_000) { /* busy */ }
+      await new Promise((resolve) => proxy.on("exit", resolve));
+      expect(out.trim().split("\n").at(-1)).toBe("answered");
+    }
+  }, 40_000);
 
   it("starts unlocked, with users' keys, from saved credentials", async () => {
     const rt = await runtime();
