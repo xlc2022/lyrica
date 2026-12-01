@@ -3959,6 +3959,7 @@ test("Backup: Settings exports a sealed file after a passphrase and imports it a
   const card = page.locator("section.card", { has: page.getByRole("heading", { name: "Backup" }) });
   await expect(card.getByRole("button", { name: "Export…" })).toBeVisible();
   await shot("idle");
+  if (phone(page)) for (const name of ["Export…", "Import…"]) expect((await card.getByRole("button", { name }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
   // Export… opens its fields in place: the parts, Secrets, and a passphrase typed twice before Export enables.
   await card.getByRole("button", { name: "Export…" }).click();
@@ -3966,8 +3967,13 @@ test("Backup: Settings exports a sealed file after a passphrase and imports it a
   await expect(card.getByRole("checkbox", { name: "Secrets" })).toBeChecked();
   await expect(card.getByText("The file is encrypted with this passphrase. Without it the file can't be opened.")).toBeVisible();
   await expect(card.getByRole("button", { name: "Export", exact: true })).toBeDisabled();
+  // Why Export is disabled is in view: the rule under Passphrase, and a line while the two differ.
+  await expect(card.getByText("At least 12 characters.")).toBeVisible();
   await card.getByLabel("Passphrase", { exact: true }).fill("correct horse battery");
+  await card.getByLabel("Passphrase again").fill("correct horse");
+  await expect(card.getByText("The two passphrases differ.")).toBeVisible();
   await card.getByLabel("Passphrase again").fill("correct horse battery");
+  await expect(card.getByText("The two passphrases differ.")).toHaveCount(0);
   await shot("export");
   await noHorizontalScroll(page);
   // Without Secrets there is no passphrase, and the sentence says the file is plaintext.
@@ -3981,6 +3987,7 @@ test("Backup: Settings exports a sealed file after a passphrase and imports it a
   expect(file.suggestedFilename()).toMatch(/^lyrica-settings-\d{4}-\d\d-\d\d\.lyrica$/);
   const bytes = await bytesOf(file);
   await expect(card.getByRole("status")).toHaveText("Exported.");
+  await expect(card.getByRole("button", { name: "Export…" })).toBeFocused();
 
   // Import… says what the file holds, asks for its passphrase, and refuses a wrong one in words.
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), card.getByRole("button", { name: "Import…" }).click()]);

@@ -1,7 +1,7 @@
 // Settings backup (docs/ux.md §6, "Backing up settings"): Export… and Import… in the Backup section of Settings
 // (the user's own settings) and of Administration (the server's). Both open their fields in place, as Change
 // passphrase… does. The browser reads only a file's first line; lyricad reads the rest.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { errorFrom, get, HttpError, post, u, type SettingsExportInfo, type SettingsFileHeader, type SettingsImported, type SettingsScope } from "./api.ts";
 import { her } from "./name.ts";
 import { Icon } from "./icons.tsx";
@@ -95,14 +95,22 @@ export function BackupSection({ userId, scope }: { userId: string; scope: Settin
     };
     input.click();
   };
-  const close = (said = "") => { setMode("idle"); setIncoming(undefined); setStatus(said); };
+  // Focus goes back to the button that opened the fields, so a keyboard user stays in place.
+  const opener = useRef<"export" | "import">(undefined);
+  const exportButton = useRef<HTMLButtonElement>(null), importButton = useRef<HTMLButtonElement>(null);
+  const close = (said = "") => { opener.current = mode === "idle" ? undefined : mode; setMode("idle"); setIncoming(undefined); setStatus(said); };
+  useEffect(() => {
+    if (mode !== "idle" || !opener.current) return;
+    (opener.current === "export" ? exportButton : importButton).current?.focus();
+    opener.current = undefined;
+  }, [mode]);
   return (
     <Section title="Backup">
       {mode === "idle" && (
         <>
-          <div className="row">
-            <button type="button" className="sm" onClick={() => { setMode("export"); setStatus(""); setError(""); }}>Export…</button>
-            <button type="button" className="sm" onClick={choose}>Import…</button>
+          <div className="row backup-actions">
+            <button ref={exportButton} type="button" className="sm" onClick={() => { setMode("export"); setStatus(""); setError(""); }}>Export…</button>
+            <button ref={importButton} type="button" className="sm" onClick={choose}>Import…</button>
           </div>
           <ErrorText error={error} />
           {status && <p className="muted small" role="status">{status}</p>}
@@ -143,12 +151,14 @@ function ExportForm({ at, scope, onClose }: { at: string; scope: SettingsScope; 
       </label>
       {secrets && (
         <>
-          <label className="field"><span title={`At least ${PASSPHRASE_MIN} characters.`}>Passphrase</span>
-            <input type="password" autoComplete="new-password" autoFocus value={passphrase} onChange={(e) => setPassphrase(e.target.value)} />
+          <label className="field"><span>Passphrase</span>
+            <input type="password" autoComplete="new-password" autoFocus aria-describedby="backup-passphrase-rule" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} />
           </label>
+          <p id="backup-passphrase-rule" className="backup-note">At least {PASSPHRASE_MIN} characters.</p>
           <label className="field"><span>Passphrase again</span>
-            <input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
+            <input type="password" autoComplete="new-password" aria-describedby={again && again !== passphrase ? "backup-passphrase-differs" : undefined} value={again} onChange={(e) => setAgain(e.target.value)} />
           </label>
+          {again && again !== passphrase && <p id="backup-passphrase-differs" className="backup-note" role="status">The two passphrases differ.</p>}
         </>
       )}
       <p>{secrets ? "The file is encrypted with this passphrase. Without it the file can't be opened." : "Please note exported settings are plaintext. API keys, tokens, sign-ins and private keys are left out."}</p>
@@ -179,7 +189,7 @@ function ImportForm({ at, scope, file, header, onClose }: { at: string; scope: S
       setStep(1);
       const done = await post<SettingsImported>(`${at}/import`, { file: body, parts: [...on, ...(identity ? ["identity"] : [])], identity, ...(header.sealed ? { passphrase } : {}) });
       const what = counted(done);
-      onClose(`${what.length ? `Imported ${list(what)}.` : "Nothing was imported."}${done.skipped ? ` ${done.skipped.toLocaleString()} left out: ${done.skipped === 1 ? "it needs a key" : "they need keys"} this file doesn't carry, or this server refused ${done.skipped === 1 ? "it" : "them"}.` : ""}`);
+      onClose(`${what.length ? `Imported ${list(what)}.` : "Nothing was imported."}${done.skipped ? ` ${done.skipped.toLocaleString()} ${done.skipped === 1 ? "was left out. It needs a key" : "were left out. They need keys"} this file doesn't carry, or this server refused ${done.skipped === 1 ? "it" : "them"}.` : ""}`);
     } catch (e) {
       setStep(-1);
       setError(e instanceof HttpError && e.status === 413 ? "That file is too large." : (e as Error).message);
@@ -216,6 +226,7 @@ function ImportForm({ at, scope, file, header, onClose }: { at: string; scope: S
           <input type="checkbox" checked={identity} onChange={(e) => setIdentity(e.target.checked)} /> Server identity
         </label>
       )}
+      {identity && <p className="warn-text">Two running servers must not share one identity.</p>}
       {header.secrets && (on.has("endpoints") || on.has("agents")) && <p className="warn-text">Sign-ins in this file are for a move. If the server it came from keeps using them, one of the two is signed out.</p>}
       {header.secrets && on.has("search") && <p className="warn-text">A Mullvad configuration works on one server at a time.</p>}
       <p>Settings with the same name are replaced. Nothing is deleted.{!header.secrets && ` Keys and sign-ins already saved with ${her()} stay.`}</p>
