@@ -1453,6 +1453,37 @@ refused. To replace the destination, enter the full URL and token again;
   The home page header (the greeting, then the date, the time and
   "0.1.0 · <build>") shows the git commit that is running.
 
+## Move to a new server
+
+To move Lyrica to another machine, or rebuild the one she is on, carry her
+settings across in backup files. A backup holds settings, not data: users
+and passwords, threads, projects, memories, files, portrait photos and
+history stay behind (threads, projects and memories have their own
+exports), and so does the tailnet.
+
+1. On the old server, Administration, **Backup**, **Export…**. Leave
+   **Secrets** ticked, type a passphrase of at least 12 characters twice,
+   and **Export**. That saves `lyrica-server-<date>.lyrica`: the endpoints
+   and model hosts shared with everyone, with their keys, the server's
+   identity, her name and persona, the sleep time, Web search (with the
+   Mullvad configuration) and Web access's name and DNS settings. With
+   Secrets unticked the file is plain text and has no keys, sign-ins or
+   identity. Keep the passphrase somewhere other than the file: without
+   it the file can't be opened.
+2. Each user does the same for their own settings in Settings, **Backup**.
+3. Install the new server and set it up as in First run, making the users
+   again. Then Administration, **Backup**, **Import…**: choose the file,
+   type the passphrase and tick **Server identity**, so paired model hosts
+   answer without pairing again. Tick it only when the new server replaces
+   the old one, and stop the old one: two running servers must not share
+   an identity, and plan sign-ins and a Mullvad configuration work on one
+   server at a time. Web access comes in only while its mode is Off on the
+   new server, and the import never changes the mode. An import adds and
+   replaces by name and never deletes.
+4. Each user imports their own file in Settings, **Backup**.
+5. Join the tailnet again with a fresh auth key (Administration,
+   **Tailnet**).
+
 ## Uninstall
 
 What matters is her data: deleting `/var/lib/lyrica` deletes every
