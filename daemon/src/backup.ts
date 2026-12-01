@@ -93,7 +93,9 @@ function facts(records: BackupRecord[], scope: Api.SettingsScope): Pick<Api.Sett
 
 /** What an export from here would hold: the page's checkboxes. */
 export function settingsInfo(d: Lyricad, user: User, scope: Api.SettingsScope): Api.SettingsExportInfo {
-  return { parts: facts(gather(d, user, scope, true), scope).parts };
+  const parts = facts(gather(d, user, scope, true), scope).parts;
+  // Her identity is made the first time it is needed (a pairing, or an export that takes it), so it is always on offer.
+  return { parts: scope === "server" ? ORDER.server.filter((p) => p === "identity" || parts.includes(p)) : parts };
 }
 
 /** The settings file, whole, for the browser to save. */
@@ -102,6 +104,7 @@ export async function settingsFile(d: Lyricad, user: User, scope: Api.SettingsSc
   const passphrase = typeof opts.passphrase === "string" ? opts.passphrase : "";
   if (secrets && passphrase.length < BACKUP_PASSPHRASE_MIN) throw new HttpError(400, `The passphrase needs at least ${BACKUP_PASSPHRASE_MIN} characters.`);
   if (!Array.isArray(opts.parts) || opts.parts.some((p) => typeof p !== "string")) throw new HttpError(400, "parts lists the parts to export");
+  if (scope === "server" && secrets && opts.parts.includes("identity")) services(d).models.ensureIdentity();
   const records = gather(d, user, scope, secrets).filter((r) => opts.parts.includes(r.part));
   if (!records.length) throw new HttpError(400, "Nothing to export.");
   const seal = secrets ? newSeal(d.opts.argon2) : undefined;

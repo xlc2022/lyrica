@@ -3950,3 +3950,75 @@ test("Detach makes a branch a thread of its own, after asking", async ({ page, b
   expect(list.find(t => t.id === source.id)!.children).toEqual([]);
   expect(list.some(t => t.id === branch.id)).toBe(true);
 });
+
+test("Backup: Settings exports a sealed file after a passphrase and imports it again; a server's file opens Administration's Backup", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/backup-${name}-${page.viewportSize()!.width}.png`, fullPage: true }); };
+  const bytesOf = async (d: import("@playwright/test").Download) => { const chunks: Buffer[] = []; for await (const c of await d.createReadStream()) chunks.push(c as Buffer); return Buffer.concat(chunks); };
+  await page.goto(`/#/u/${userId}/settings/backup`);
+  const card = page.locator("section.card", { has: page.getByRole("heading", { name: "Backup" }) });
+  await expect(card.getByRole("button", { name: "Export…" })).toBeVisible();
+  await shot("idle");
+
+  // Export… opens its fields in place: the parts, Secrets, and a passphrase typed twice before Export enables.
+  await card.getByRole("button", { name: "Export…" }).click();
+  await expect(card.getByRole("checkbox", { name: "Profile and appearance" })).toBeChecked();
+  await expect(card.getByRole("checkbox", { name: "Secrets" })).toBeChecked();
+  await expect(card.getByText("The file is encrypted with this passphrase. Without it the file can't be opened.")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Export", exact: true })).toBeDisabled();
+  await card.getByLabel("Passphrase", { exact: true }).fill("correct horse battery");
+  await card.getByLabel("Passphrase again").fill("correct horse battery");
+  await shot("export");
+  await noHorizontalScroll(page);
+  // Without Secrets there is no passphrase, and the sentence says the file is plaintext.
+  await card.getByRole("checkbox", { name: "Secrets" }).uncheck();
+  await expect(card.getByLabel("Passphrase", { exact: true })).toHaveCount(0);
+  await expect(card.getByText("Please note exported settings are plaintext. API keys, tokens, sign-ins and private keys are left out.")).toBeVisible();
+  await card.getByRole("checkbox", { name: "Secrets" }).check();
+  await card.getByLabel("Passphrase", { exact: true }).fill("correct horse battery");
+  await card.getByLabel("Passphrase again").fill("correct horse battery");
+  const [file] = await Promise.all([page.waitForEvent("download"), card.getByRole("button", { name: "Export", exact: true }).click()]);
+  expect(file.suggestedFilename()).toMatch(/^lyrica-settings-\d{4}-\d\d-\d\d\.lyrica$/);
+  const bytes = await bytesOf(file);
+  await expect(card.getByRole("status")).toHaveText("Exported.");
+
+  // Import… says what the file holds, asks for its passphrase, and refuses a wrong one in words.
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), card.getByRole("button", { name: "Import…" }).click()]);
+  await chooser.setFiles({ name: file.suggestedFilename(), mimeType: "application/gzip", buffer: bytes });
+  await expect(card.locator(".import-facts")).toContainText(/^Settings · .*exported /);
+  await expect(card.getByText("Settings with the same name are replaced. Nothing is deleted.")).toBeVisible();
+  await card.getByLabel("Passphrase", { exact: true }).fill("not the passphrase");
+  await shot("import");
+  await noHorizontalScroll(page);
+  await card.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(card.getByText("That isn't this file's passphrase.")).toBeVisible();
+  await card.getByLabel("Passphrase", { exact: true }).fill("correct horse battery");
+  await card.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(card.getByRole("status")).toContainText(/^Imported /);
+  await shot("imported");
+
+  // The server's file, exported in Administration and then picked in the thread list's Import…, opens Administration's Backup with it loaded.
+  await page.goto(`/#/u/${userId}/admin/backup`);
+  await card.getByRole("button", { name: "Export…" }).click();
+  await expect(card.getByRole("checkbox", { name: "Server identity" })).toBeChecked();
+  await card.getByLabel("Passphrase", { exact: true }).fill("correct horse battery");
+  await card.getByLabel("Passphrase again").fill("correct horse battery");
+  const [server] = await Promise.all([page.waitForEvent("download"), card.getByRole("button", { name: "Export", exact: true }).click()]);
+  expect(server.suggestedFilename()).toMatch(/^lyrica-server-/);
+  const serverBytes = await bytesOf(server);
+  await page.goto(`/#/u/${userId}`);
+  if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
+  await page.locator(".threads").evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.bottom - 6 }));
+  });
+  const [picked] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("menu", { name: "Thread list menu" }).getByRole("menuitem", { name: "Import…" }).click()]);
+  await picked.setFiles({ name: server.suggestedFilename(), mimeType: "application/gzip", buffer: serverBytes });
+  await expect(page).toHaveURL(/admin\/backup$/);
+  await expect(card.locator(".import-facts")).toContainText(/^Server settings · /);
+  // Her identity is the file's, and restored only when asked for.
+  await expect(card.getByRole("checkbox", { name: "Server identity" })).not.toBeChecked();
+  await shot("import-server");
+  await card.getByRole("button", { name: "Cancel" }).click();
+  await expect(card.getByRole("button", { name: "Export…" })).toBeVisible();
+});

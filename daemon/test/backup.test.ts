@@ -16,7 +16,7 @@ async function setup() {
   await browser(base).post("/api/unlock", { passphrase: "passphrase" });
   const ada = await login(base, "ada", "pw");
   const sam = await login(base, "sam", "pw2");
-  const db = <T>(userId: string, fn: (db: ReturnType<typeof d.services.users.openUserDb>) => T): T => {
+  const db = <T>(userId: string, fn: (db: ReturnType<NonNullable<typeof d.services>["users"]["openUserDb"]>) => T): T => {
     const opened = d.services!.users.openUserDb(userId);
     try { return fn(opened); } finally { opened.close(); }
   };
@@ -103,13 +103,15 @@ describe("settings backup", () => {
   it("the server's file is an administrator's, and her identity is restored only when asked for", async () => {
     const { d, ada, sam, u, su, header, send } = await setup();
     const self = d.keyring.self();
-    self.prepare("INSERT INTO host_identity (id, key, cert, created_at) VALUES (1, 'old-key', 'old-cert', '2026-01-01T00:00:00Z')").run();
     self.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('web.searxng', 'http://ada:secret-word@10.0.0.7:8888')").run();
     expect((await sam.get(`${su}/admin/settings/export`)).status).toBe(403);
     const parts = (await ada.get<{ parts: string[] }>(`${u}/admin/settings/export`)).body.parts;
     expect(parts).toEqual(expect.arrayContaining(["name", "identity", "search"]));
     const file = (await ada.bytes("POST", `${u}/admin/settings/export`, { parts, passphrase: PASSPHRASE })).bytes;
     expect(header(file)).toMatchObject({ kind: "settings", scope: "server" });
+    // No host was ever paired, so the export made her identity.
+    const old = self.prepare("SELECT key FROM host_identity").get() as { key: string };
+    expect(old.key).toContain("PRIVATE KEY");
     const open = (await ada.bytes("POST", `${u}/admin/settings/export`, { parts, secrets: false })).bytes;
     expect(header(open).parts).not.toContain("identity");
     expect(gunzipSync(open).toString("utf8")).not.toContain("secret-word");
@@ -124,6 +126,6 @@ describe("settings backup", () => {
     expect(self.prepare("SELECT key FROM host_identity").get()).toEqual({ key: "new-key" });
     expect(self.prepare("SELECT value FROM settings WHERE key = 'web.searxng'").get()).toEqual({ value: "http://ada:secret-word@10.0.0.7:8888" });
     expect((await send(ada, `${u}/admin/settings/import`, file, { passphrase: PASSPHRASE, identity: true })).status).toBe(200);
-    expect(self.prepare("SELECT key FROM host_identity").get()).toEqual({ key: "old-key" });
+    expect(self.prepare("SELECT key FROM host_identity").get()).toEqual(old);
   });
 });
