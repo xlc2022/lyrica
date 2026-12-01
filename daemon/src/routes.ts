@@ -31,7 +31,7 @@ import { applyRemoval, entriesFrom, removalPlan, threadsReached, uploadsIn, type
 import { historyQuery } from "./history.ts";
 import { factsWindow, modelFacts } from "./model-facts.ts";
 import { memoryUse, useCounts } from "./memory-use.ts";
-import { redactUrl, unredactUrl } from "./redact.ts";
+import { originOnly, redactUrl, unredactUrl } from "./redact.ts";
 import { fromLyrica, isPdf, SEAL_PRELUDE, VIEW_LIMIT, viewHeaders, viewKind, withConsole } from "./file-view.ts";
 import { relinkFiles, type Relinked } from "./relink.ts";
 
@@ -2746,6 +2746,8 @@ function dropOpenRouter(id: string): void {
 function endpointInfo(d: Lyricad, userId: string, id: string): Api.EndpointInfo {
   const ep = d.services!.models.endpoint(userId, id);
   if (!ep) throw new HttpError(404, `no endpoint ${id}`);
+  // Another user of a shared endpoint, who can't edit it, sees only its origin: a path or a user name can carry a key.
+  const editor = !ep.shared || !!d.services!.users.get(userId)?.admin;
   const models = d.services!.models.offerings(userId, ep.id);
   const available = models.filter(m => m.status !== "gone");
   const provider = CLOUD_IMAGE_PROVIDERS[ep.api];
@@ -2761,7 +2763,7 @@ function endpointInfo(d: Lyricad, userId: string, id: string): Api.EndpointInfo 
     ...(ep.apiKey && ep.apiKey.length > 4 ? { keyLast4: ep.apiKey.slice(-4) } : {}),
     ...(account ? { planAccount: account } : {}),
     ...(ep.kind === "cloud" ? { cloudCapabilities } : {}),
-    id: ep.id, name: ep.name, kind: ep.kind, api: ep.api, baseUrl: redactUrl(ep.baseUrl), hasApiKey: !!ep.apiKey, shared: ep.shared,
+    id: ep.id, name: ep.name, kind: ep.kind, api: ep.api, baseUrl: editor ? redactUrl(ep.baseUrl) : originOnly(ep.baseUrl), hasApiKey: !!ep.apiKey, shared: ep.shared,
     ...(ep.addresses ? { addresses: ep.addresses } : {}), ...(ep.fingerprint ? { fingerprint: ep.fingerprint } : {}),
     unencrypted: ep.unencrypted, stale: ep.stale, ...(ep.downSince ? { downSince: ep.downSince } : {}), ...(ep.signedOut ? { signedOut: true } : {}), ...limitOf(d.services!.models.planLimitedUntil(ep.id)), ...(ep.pausedAt ? { pausedAt: ep.pausedAt } : {}),
     models: models.map((o) => toOfferingInfo(ep, o)),
@@ -3474,11 +3476,11 @@ async function rewind(d: Lyricad, user: User, r: Request, req: Api.RewindRequest
     if (!asked || asked.n === n) throw new HttpError(400, `only ${d.name()}'s replies can be regenerated`);
     return { from: asked.n, then: userText(asked.data)! };
   });
-  // Regenerate with…: the router checks the model before anything is removed.
-  if (req.action === "regenerate" && req.model) {
-    const m = req.model as { offeringId?: unknown; groupId?: unknown };
-    models.setThreadModel(user.id, pool, thread.id, "chat", m.groupId !== undefined ? { groupId: String(m.groupId) } : { offeringId: String(m.offeringId) });
-  }
+  // Regenerate with…: the router checks the model before anything is removed, and a preview only checks it. It is
+  // saved as the thread's chat model in the held turn, so a cancelled or refused rewind leaves the thread's model alone.
+  const m = req.action === "regenerate" && req.model ? req.model as { offeringId?: unknown; groupId?: unknown } : undefined;
+  const chosen = m && (m.groupId !== undefined ? { groupId: String(m.groupId) } : { offeringId: String(m.offeringId) });
+  if (chosen) models.checkThreadList(models.callContext(user.id, pool, thread.id), "chat", [chosen]);
   if (req.preview) return removal(d, user, pool, thread.id, from).then(({ changes: _, ...plan }) => plan);
   if (then !== undefined) d.refuseWhileDraining();
   const skip = new Set(Array.isArray(req.skip) ? req.skip.map(String) : []);
@@ -3486,6 +3488,7 @@ async function rewind(d: Lyricad, user: User, r: Request, req: Api.RewindRequest
   const hosted = host.get(user.id, pool, thread.id);
   try {
     await hosted.rewind(async () => {
+      if (chosen) models.setThreadModel(user.id, pool, thread.id, "chat", chosen);
       // Read before the subagents go; undo files after they've stopped writing.
       const gathered = gather(d, user, pool, thread.id, from);
       const subagents = gathered.subagents.map((s) => s.thread);
