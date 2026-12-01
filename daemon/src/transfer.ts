@@ -1,0 +1,495 @@
+import { createHash, randomBytes } from "node:crypto";
+import { Readable, type Writable } from "node:stream";
+import { createGunzip, createGzip } from "node:zlib";
+import {
+  BUNDLE_FORMAT, BUNDLE_THREADS, conversationEntries, EVIDENCE_SETTINGS, exportBundle, importBundle, PERMISSION_MODES,
+  type BundleContents, type BundledArtifact, type BundledEntry, type BundledFiles, type BundledThread, type BundleImport, type CommandRule, type EvidenceSetting, type OwnerView, type PermissionMode, type Pool, type Thread,
+  type ThreadRecord, type User,
+} from "@lyrica/core";
+import type * as Api from "./api.ts";
+import { HttpError } from "./http.ts";
+import { BUILD, type Lyricad } from "./lyricad.ts";
+import { toMessages } from "./messages.ts";
+
+// Thread and project export and import (docs/daemon.md, "Export and import";
+// docs/briefs/thread-export.md). A thread leaves as Markdown, the
+// conversation alone, or as a Lyrica file: gzip-compressed JSON Lines that
+// carry the thread or project whole (its threads, entries, memories,
+// settings, artifacts and files). Both are built in memory and streamed to
+// the browser; an import is read as a stream into the encrypted stores and
+// the encrypted home. Nothing here writes a plain file or logs any text.
+
+/** The most one line of a file may hold once unpacked: an artifact version is at most 16 MiB, base64 twice over. */
+const LINE_LIMIT = 64 * 1024 * 1024;
+/** The most a file's records (everything but its files) may hold once unpacked: they wait in memory for the one transaction. */
+const RECORDS_LIMIT = 256 * 1024 * 1024;
+/** The most a file's files may hold once unpacked. */
+const FILES_LIMIT = 64 * 1024 * 1024 * 1024;
+/** The bytes of a thread's files one line carries. */
+const CHUNK = 256 * 1024;
+
+/** What a thread has outside its pool, in the user's settings: carried beside its row. */
+interface ThreadMore {
+  /** Kept off cloud models (a general thread's switch; a private thread always is). */
+  localOnly: boolean;
+  /** It works in a folder of its own, rather than its parent's. */
+  ownFolder: boolean;
+  pinned?: boolean;
+  /** A project's thread: resolved, and the entry of the project chat it hangs at. */
+  resolved?: boolean;
+  anchor?: number;
+  settings: { internet: boolean | null; services: boolean | null; hosts: string[] | null; uploads: boolean | null; pageReader: boolean | null; mullvad: boolean | null; mode: PermissionMode; webSearch: boolean; images: boolean; code: boolean; evidence: EvidenceSetting };
+  /** A project's own settings; its model, pause and drafts stay behind. */
+  project?: { code?: boolean; evidence?: EvidenceSetting; watch: boolean; checkIn: boolean; askFirst: boolean; starts?: number; commandRules: CommandRule[]; checks: string[] };
+}
+
+type Line =
+  | ({ t: "lyrica" } & Api.LyricaFileHeader)
+  | ({ t: "thread"; more: ThreadMore } & ThreadRecord)
+  | { t: "entry"; thread: string; entry: BundledEntry }
+  | { t: "memories"; markdown: string; count: number }
+  | { t: "artifact"; artifact: Omit<BundledArtifact, "versions"> }
+  | { t: "version"; artifact: string; n: number; author: string; createdAt: string; bytes: string; built?: string }
+  | { t: "files"; thread: string; dir: BundledFiles["dir"] }
+  | { t: "chunk"; data: string }
+  | { t: "files-end" }
+  | { t: "end"; lines: number; sha256: string };
+
+const services = (d: Lyricad) => d.services!;
+const owner = <T>(d: Lyricad, user: User, fn: (o: OwnerView) => T): T => {
+  const o = services(d).memory.openOwnerView(user.id);
+  try { return fn(o); } finally { o.close(); }
+};
+const fileName = (title: string | undefined, ext: string) => `${(title ?? "").replace(/[\\/:*?"<>|\x00-\x1f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "Untitled"}.${ext}`;
+const isMessage = (e: BundledEntry) => e.role === "user" || e.role === "assistant";
+
+// --- Markdown ---
+
+/** One line for a tool she used: what a reader needs, never its arguments or its output. */
+const TOOL_WORDS: Record<string, string> = {
+  bash: "Ran a command", read: "Read a file", write: "Wrote a file", edit: "Edited a file", web_search: "Searched the web", web_fetch: "Read a web page", browse: "Used the browser",
+  image: "Made an image", look: "Looked at an image", delegate: "Handed work to a subagent", threads: "Worked with her threads", page: "Published a page", ask: "Asked a question",
+};
+
+/**
+ * A thread as Markdown: the conversation alone, as a share sends it (her thinking, her per-turn context, memory
+ * lookups and citations stay behind), each message under who spoke and when, her tools as one line each, and
+ * images, clips and artifacts by name.
+ */
+export function threadMarkdown(d: Lyricad, user: User, pool: Pool, threadId: string, at = new Date()): Api.ThreadMarkdown {
+  const name = d.name();
+  return owner(d, user, (o) => {
+    const store = o[pool];
+    const thread = store.getThread(threadId);
+    if (!thread) throw new HttpError(404, "no such thread");
+    const entries = conversationEntries(store.wholeEntries(threadId)).map((e, i) => ({ n: i + 1, data: e.data, createdAt: e.createdAt }));
+    const out = [`# ${thread.title ?? "Untitled"}`, "", `Exported ${at.toISOString().slice(0, 10)}`];
+    for (const m of toMessages(threadId, pool, entries)) {
+      const lines: string[] = [];
+      for (const p of m.parts) {
+        if (p.type === "text" && p.text.trim()) lines.push(p.text.trim());
+        else if (p.type === "tool") lines.push(`*${TOOL_WORDS[p.name] ?? `Used ${p.name}`}*`);
+        else if (p.type === "image") lines.push(...p.paths.map((path) => `*Image: ${path.split("/").pop()}*`));
+        else if (p.type === "video") lines.push(`*Clip: ${p.path.split("/").pop()}*`);
+        else if (p.type === "artifact") lines.push(`*Artifact: ${p.title}*`);
+        else if (p.type === "delegation" && p.text.trim()) lines.push(p.text.trim());
+        else if (p.type === "compacted") lines.push("*Earlier messages were summarized here.*");
+      }
+      if (!lines.length) continue;
+      const who = m.role === "user" ? (m.from?.kind === "user" ? m.from.name : m.from ? name : "You") : m.role === "assistant" ? name : "Note";
+      out.push("", `## ${who} · ${m.createdAt.slice(0, 16).replace("T", " ")} UTC`, "", lines.join("\n\n"));
+    }
+    return { name: fileName(thread.title, "md"), markdown: `${out.join("\n")}\n` };
+  });
+}
+
+// --- Export ---
+
+function moreOf(d: Lyricad, user: User, pool: Pool, t: Thread, o: OwnerView): ThreadMore {
+  const s = services(d), ws = s.workspace.settings(user.id);
+  const w = ws.thread(t.id);
+  const row = !!t.child && !!t.parent && !!o[pool].getThread(t.parent)?.project;
+  const anchor = row ? s.children.anchorOf(user.id, pool, t.id) : undefined;
+  const p = t.project ? s.projects.settings(user.id, pool, t.id) : undefined;
+  return {
+    localOnly: s.models.callContext(user.id, pool, t.id).localOnly,
+    ownFolder: ws.folderThread(t.id) === t.id,
+    ...(s.projects.pinned(user.id).has(`${pool}/${t.id}`) ? { pinned: true } : {}),
+    ...(row && s.children.resolved(user.id, pool, t.id) ? { resolved: true } : {}), ...(anchor !== undefined ? { anchor } : {}),
+    settings: {
+      internet: w.internet, services: w.services, hosts: w.hosts, uploads: w.uploads ?? null, pageReader: w.pageReader ?? null, mullvad: w.mullvad ?? null,
+      // Bypass is each server's own to allow: the file carries Auto instead.
+      mode: w.mode === "bypass" ? "auto" : w.mode, webSearch: w.webSearch, images: w.images, code: w.code, evidence: w.evidence,
+    },
+    ...(p ? { project: {
+      ...(p.code !== undefined ? { code: p.code } : {}), ...(p.evidence ? { evidence: p.evidence } : {}), watch: p.watch, checkIn: p.checkIn, askFirst: p.askFirst, ...(p.starts ? { starts: p.starts } : {}),
+      commandRules: ws.commandRules(pool, t.id), checks: ws.checks(pool, t.id),
+    } } : {}),
+  };
+}
+
+interface Gathered { header: Api.LyricaFileHeader; contents: BundleContents; more: Map<string, ThreadMore>; files: { thread: string; part: BundledFiles }[] }
+
+/** What a file of the thread would hold, and how large: the dialog's numbers, and the export's start. */
+async function gather(d: Lyricad, user: User, pool: Pool, threadId: string, opts: Api.ThreadExportOptions, folders = opts.files): Promise<Gathered> {
+  const s = services(d);
+  if (folders && !s.workspace.homeMounted(user.id)) throw new HttpError(409, "Its files can't be read now. Export it without Files.");
+  const g = owner(d, user, (o) => {
+    if (!o[pool].getThread(threadId)) throw new HttpError(404, "no such thread");
+    let contents: BundleContents;
+    try { contents = exportBundle(o, pool, threadId, { children: opts.children, memories: opts.memories, artifacts: opts.files }); } catch (err) { throw new HttpError(400, (err as Error).message); }
+    const more = new Map(contents.threads.map((r) => [r.thread.id, moreOf(d, user, pool, o[pool].getThread(r.thread.id)!, o)]));
+    const mentioned = new Map(folders ? contents.threads.map((r) => [r.thread.id, o[pool].pathsMentioned(r.thread.id)]) : []);
+    return { contents, more, mentioned };
+  });
+  const ids = new Set(g.contents.threads.map((r) => r.thread.id));
+  const files = folders
+    ? g.contents.threads.flatMap((r) => s.workspace.bundleFiles({ userId: user.id, pool, threadId: r.thread.id }, g.mentioned.get(r.thread.id) ?? [], (id) => ids.has(id)).map((part) => ({ thread: r.thread.id, part })))
+    : [];
+  let bytes = 0;
+  for (const f of files) bytes += await f.part.size();
+  for (const a of g.contents.artifacts ?? []) for (const v of a.versions) bytes += v.bytes.length;
+  const root = g.contents.threads[0]!.thread;
+  const header: Api.LyricaFileHeader = {
+    format: BUNDLE_FORMAT, kind: root.project ? "project" : "thread", pool, root: root.id, ...(root.title ? { title: root.title } : {}), whole: opts.memories,
+    localOnly: g.more.get(root.id)!.localOnly, exportedAt: new Date().toISOString(), user: user.id, version: BUILD.version ?? "0",
+    threads: g.contents.threads.length, messages: [...g.contents.entries.values()].reduce((n, list) => n + list.filter(isMessage).length, 0),
+    memories: g.contents.memories?.count ?? 0, artifacts: g.contents.artifacts?.length ?? 0, bytes,
+  };
+  return { header, contents: g.contents, more: g.more, files };
+}
+
+/** GET …/export: what the Export dialog shows before anything is sent. */
+export async function exportInfo(d: Lyricad, user: User, pool: Pool, threadId: string): Promise<Api.ThreadExportInfo> {
+  // With the home workspace not mounted (a failed mount) the rest still exports: its folders are left uncounted.
+  const files = services(d).workspace.homeMounted(user.id);
+  const all = await gather(d, user, pool, threadId, { memories: true, files: true, children: true }, files);
+  const children = owner(d, user, (o) => o[pool].listThreads({ includeHidden: true, parent: threadId, children: true }).length);
+  return { kind: all.header.kind, private: pool === "private", localOnly: all.header.localOnly, children, memories: all.header.memories, files, bytes: all.header.bytes };
+}
+
+async function* lines(g: Gathered): AsyncGenerator<Line> {
+  yield { t: "lyrica", ...g.header };
+  for (const r of g.contents.threads) yield { t: "thread", ...r, more: g.more.get(r.thread.id)! };
+  for (const [thread, entries] of g.contents.entries) for (const entry of entries) yield { t: "entry", thread, entry };
+  if (g.contents.memories) yield { t: "memories", ...g.contents.memories };
+  for (const { versions, ...artifact } of g.contents.artifacts ?? []) {
+    yield { t: "artifact", artifact };
+    for (const v of versions) yield { t: "version", artifact: artifact.id, n: v.n, author: v.author, createdAt: v.createdAt, bytes: v.bytes.toString("base64"), ...(v.built ? { built: v.built.toString("base64") } : {}) };
+  }
+  for (const f of g.files) {
+    yield { t: "files", thread: f.thread, dir: f.part.dir };
+    const child = await f.part.read();
+    const closed = new Promise<number | null>((resolve) => (child.exitCode !== null || child.signalCode !== null ? resolve(child.exitCode) : child.once("close", resolve)));
+    try {
+      for await (const buf of child.stdout as AsyncIterable<Buffer>) for (let i = 0; i < buf.length; i += CHUNK) yield { t: "chunk", data: buf.subarray(i, i + CHUNK).toString("base64") };
+      if ((await closed) !== 0) throw new Error("reading the thread's files failed");
+    } finally {
+      child.kill("SIGKILL");
+    }
+    yield { t: "files-end" };
+  }
+}
+
+/**
+ * A thread or project as a Lyrica file, built as it streams: each record a line of JSON, the last one the count and
+ * SHA-256 of all before it, so a reader refuses a file that was cut off; gzip over the whole.
+ */
+export async function lyricaFile(d: Lyricad, user: User, pool: Pool, threadId: string, opts: Api.ThreadExportOptions): Promise<{ name: string; stream: Readable }> {
+  const g = await gather(d, user, pool, threadId, opts);
+  const hash = createHash("sha256");
+  let n = 0;
+  async function* text() {
+    for await (const line of lines(g)) {
+      const s = `${JSON.stringify(line)}\n`;
+      hash.update(s);
+      n++;
+      yield s;
+    }
+    yield `${JSON.stringify({ t: "end", lines: n, sha256: hash.digest("hex") } satisfies Line)}\n`;
+  }
+  const source = Readable.from(text());
+  const gzip = createGzip();
+  source.on("error", (err) => gzip.destroy(err));
+  gzip.on("close", () => source.destroy());
+  return { name: fileName(g.header.title, "lyrica"), stream: source.pipe(gzip) };
+}
+
+// --- Import ---
+
+const cutOff = () => new HttpError(400, "This file is cut off.");
+const notOne = () => new HttpError(400, "This isn't a Lyrica file.");
+
+/** The file's lines, unpacked and parsed one at a time, each with its exact text for the hash. A file that isn't gzip, or ends early, is refused in words. */
+async function* parsed(body: Readable): AsyncGenerator<{ line: Line; text: Buffer }> {
+  const gunzip = createGunzip();
+  body.on("error", (err) => gunzip.destroy(err));
+  body.pipe(gunzip);
+  let held: Buffer[] = [], size = 0;
+  try {
+    for await (const buf of gunzip as AsyncIterable<Buffer>) {
+      let from = 0;
+      for (let nl = buf.indexOf(10, from); nl !== -1; nl = buf.indexOf(10, from)) {
+        const text = held.length ? Buffer.concat([...held, buf.subarray(from, nl + 1)]) : buf.subarray(from, nl + 1);
+        held = [];
+        size = 0;
+        from = nl + 1;
+        let line: Line;
+        try { line = JSON.parse(text.toString("utf8")) as Line; } catch { throw notOne(); }
+        if (!line || typeof line !== "object" || typeof line.t !== "string") throw notOne();
+        yield { line, text };
+      }
+      if (from < buf.length) {
+        held.push(buf.subarray(from));
+        size += buf.length - from;
+        if (size > LINE_LIMIT) throw new HttpError(413, "This file has a record that is too large.");
+      }
+    }
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    // zlib's own errors: not gzip at all, or the stream ended early.
+    throw (err as NodeJS.ErrnoException).code === "Z_BUF_ERROR" ? cutOff() : notOne();
+  } finally {
+    body.unpipe(gunzip);
+    gunzip.destroy();
+  }
+  if (held.length) throw cutOff();
+}
+
+const bool = (v: unknown) => v === true;
+const optional = (v: unknown) => (v === true ? true : v === false ? false : null);
+
+/** A thread record as the store takes it, whatever the file says: known fields only, each of its own type. */
+function threadRecord(raw: Extract<Line, { t: "thread" }>): { record: ThreadRecord; more: ThreadMore } {
+  const t = raw.thread ?? ({} as ThreadRecord["thread"]), m = raw.more ?? ({} as ThreadMore), w = m.settings ?? ({} as ThreadMore["settings"]);
+  if (typeof t.id !== "string" || typeof t.createdAt !== "string") throw notOne();
+  const mode = PERMISSION_MODES.includes(w.mode) && w.mode !== "bypass" ? w.mode : "auto";
+  const evidence = (v: unknown) => (EVIDENCE_SETTINGS.includes(v as EvidenceSetting) ? (v as EvidenceSetting) : undefined);
+  const p = t.project === true ? m.project : undefined;
+  return {
+    record: {
+      thread: {
+        id: t.id, interface: t.interface, ...(typeof t.parent === "string" ? { parent: t.parent } : {}), subagent: bool(t.subagent), child: bool(t.child), project: bool(t.project),
+        ...(typeof t.goal === "string" ? { goal: t.goal.slice(0, 2000) } : {}), ...(typeof t.title === "string" ? { title: t.title } : {}), hidden: bool(t.hidden), unlogged: bool(t.unlogged),
+        cut: Number.isInteger(t.cut) ? t.cut : 0, createdAt: t.createdAt,
+      },
+      ...(Array.isArray(raw.steps) ? { steps: raw.steps } : {}),
+      ...(raw.codeTask && typeof raw.codeTask.task === "string" ? { codeTask: { task: raw.codeTask.task, done: String(raw.codeTask.done ?? "") } } : {}),
+      ...(typeof raw.instructions === "string" ? { instructions: raw.instructions } : {}),
+    },
+    more: {
+      localOnly: bool(m.localOnly), ownFolder: bool(m.ownFolder), ...(m.pinned === true ? { pinned: true } : {}), ...(m.resolved === true ? { resolved: true } : {}),
+      ...(Number.isInteger(m.anchor) ? { anchor: m.anchor } : {}),
+      settings: {
+        internet: optional(w.internet), services: optional(w.services), hosts: Array.isArray(w.hosts) ? w.hosts.filter((h): h is string => typeof h === "string").slice(0, 200) : null,
+        uploads: optional(w.uploads), pageReader: optional(w.pageReader), mullvad: optional(w.mullvad), mode, webSearch: w.webSearch !== false, images: w.images !== false, code: bool(w.code), evidence: evidence(w.evidence) ?? "auto",
+      },
+      ...(p ? { project: {
+        ...(typeof p.code === "boolean" ? { code: p.code } : {}), ...(evidence(p.evidence) ? { evidence: evidence(p.evidence)! } : {}), watch: p.watch !== false, checkIn: p.checkIn !== false, askFirst: bool(p.askFirst),
+        ...(Number.isInteger(p.starts) && p.starts! >= 1 ? { starts: p.starts } : {}), commandRules: Array.isArray(p.commandRules) ? p.commandRules : [], checks: Array.isArray(p.checks) ? p.checks : [],
+      } } : {}),
+    },
+  };
+}
+
+/** Which import a user has running, and its step: the dialog polls it (GET …/threads/import). */
+const importing = new WeakMap<Lyricad, Map<string, Api.ThreadImporting>>();
+export function importingOf(d: Lyricad): Map<string, Api.ThreadImporting> {
+  let m = importing.get(d);
+  if (!m) importing.set(d, (m = new Map()));
+  return m;
+}
+
+/**
+ * Imports a Lyrica file from the request's body into one of the user's pools. The records wait in memory until the
+ * last line's count and hash have been checked, then go into the pool in one transaction; the files are unpacked
+ * into the new threads' folders as they arrive, and removed again if anything is refused, so an import that fails
+ * leaves nothing. A private file goes only to Private; each thread's local-only switch is set before its first
+ * entry is stored, so no cloud model embeds or recalls its words on the way in.
+ */
+export async function importLyricaFile(d: Lyricad, user: User, body: Readable, opts: { pool?: Pool; memories: boolean }): Promise<{ pool: Pool; result: BundleImport; header: Api.LyricaFileHeader }> {
+  const s = services(d);
+  const progress = importingOf(d);
+  if (progress.has(user.id)) throw new HttpError(409, "an import is already running");
+  progress.set(user.id, { step: "reading" });
+  const hash = createHash("sha256");
+  let count = 0, records = 0, fileBytes = 0;
+  let header: Api.LyricaFileHeader | undefined, pool: Pool | undefined;
+  const threads: { record: ThreadRecord; more: ThreadMore }[] = [];
+  const entries = new Map<string, BundledEntry[]>();
+  const artifacts = new Map<string, BundledArtifact>();
+  let memories: BundleContents["memories"];
+  let ids: Map<string, string> | undefined, attachTo: string | undefined;
+  let unpack: { stdin: Writable; done: Promise<void> } | undefined;
+  const folders = new Set<string>();
+  let stored = false, ended = false;
+
+  /** Each thread's ID here: its own where no thread of either pool has it (folders and settings are named by ID alone), else a new one. */
+  const assign = () => owner(d, user, (o) => {
+    const taken = (id: string) => !!o.general.getThread(id) || !!o.private.getThread(id);
+    const out = new Map<string, string>();
+    for (const { record } of threads) {
+      let id = record.thread.id;
+      const iface = ["web", "cli", "matrix", "forum"].includes(record.thread.interface) ? record.thread.interface : "web";
+      while (taken(id) || [...out.values()].includes(id) || !/^[a-z]+\/[0-9a-f]{8}$/.test(id)) id = `${iface}/${randomBytes(4).toString("hex")}`;
+      out.set(record.thread.id, id);
+    }
+    // A project's thread exported on its own goes back into its project when that is here.
+    const root = threads[0]!.record.thread;
+    const parent = root.child && root.parent ? o[pool!].getThread(root.parent) : undefined;
+    attachTo = parent?.project ? parent.id : undefined;
+    return out;
+  });
+
+  /** The thread whose switch a child thread shares: the nearest one above it that isn't itself a child. */
+  const lineOf = (t: BundledThread): string | undefined => {
+    let at: BundledThread | undefined = t;
+    for (let i = 0; at?.child && i < BUNDLE_THREADS; i++) at = threads.find((x) => x.record.thread.id === at!.parent)?.record.thread;
+    return at?.id;
+  };
+
+  try {
+    for await (const { line, text } of parsed(body)) {
+      if (ended) throw notOne();
+      if (line.t === "end") {
+        if (line.lines !== count || line.sha256 !== hash.digest("hex")) throw cutOff();
+        ended = true;
+        continue;
+      }
+      hash.update(text);
+      count++;
+      if (line.t === "chunk") {
+        if (!unpack || typeof line.data !== "string") throw notOne();
+        const bytes = Buffer.from(line.data, "base64");
+        if ((fileBytes += bytes.length) > FILES_LIMIT) throw new HttpError(413, "This file's files are too large.");
+        if (!unpack.stdin.write(bytes)) await Promise.race([new Promise((go) => unpack!.stdin.once("drain", go)), unpack.done]);
+        continue;
+      }
+      if ((records += text.length) > RECORDS_LIMIT) throw new HttpError(413, "This file is too large.");
+      if (!header) {
+        if (line.t !== "lyrica" || !Number.isInteger(line.format)) throw notOne();
+        if (line.format > BUNDLE_FORMAT) throw new HttpError(400, "This file is from a newer Lyrica.");
+        if (line.pool !== "general" && line.pool !== "private") throw notOne();
+        header = line;
+        pool = opts.pool ?? line.pool;
+        if (line.pool === "private" && pool !== "private") throw new HttpError(409, "A private thread is imported only into Private.");
+        continue;
+      }
+      if (line.t === "thread") {
+        if (ids) throw notOne();
+        if (threads.length >= BUNDLE_THREADS) throw new HttpError(413, `A file holds at most ${BUNDLE_THREADS} threads.`);
+        const t = threadRecord(line);
+        if (threads.some((x) => x.record.thread.id === t.record.thread.id) || (threads.length && !threads.some((x) => x.record.thread.id === t.record.thread.parent))) throw notOne();
+        threads.push(t);
+        entries.set(t.record.thread.id, []);
+        continue;
+      }
+      if (!threads.length) throw notOne();
+      ids ??= assign();
+      if (line.t === "entry") {
+        const list = entries.get(line.thread);
+        if (!list || !line.entry || typeof line.entry !== "object") throw notOne();
+        list.push(line.entry);
+      } else if (line.t === "memories") {
+        if (typeof line.markdown !== "string") throw notOne();
+        memories = { markdown: line.markdown, count: Number(line.count) || 0 };
+      } else if (line.t === "artifact") {
+        const a = line.artifact;
+        if (!a || typeof a.id !== "string" || !entries.has(a.thread)) throw notOne();
+        artifacts.set(a.id, { ...a, versions: [] });
+      } else if (line.t === "version") {
+        const a = artifacts.get(line.artifact);
+        if (!a || typeof line.bytes !== "string") throw notOne();
+        a.versions.push({ n: line.n, author: line.author as "lyrica" | "user", createdAt: line.createdAt, bytes: Buffer.from(line.bytes, "base64"), ...(typeof line.built === "string" ? { built: Buffer.from(line.built, "base64") } : {}) });
+      } else if (line.t === "files") {
+        const id = ids.get(line.thread);
+        if (unpack || !id || (line.dir !== "" && line.dir !== "shared")) throw notOne();
+        progress.set(user.id, { step: "files" });
+        folders.add(id);
+        unpack = await s.workspace.unbundleFiles({ userId: user.id, pool: pool!, threadId: id }, line.dir);
+      } else if (line.t === "files-end") {
+        if (!unpack) throw notOne();
+        unpack.stdin.end();
+        try { await unpack.done; } catch (err) { throw new HttpError(400, (err as Error).message); }
+        unpack = undefined;
+      } else throw notOne();
+    }
+    if (!ended || !header || !pool || !ids || unpack) throw cutOff();
+
+    progress.set(user.id, { step: "messages" });
+    // Yields first, so the dialog's next look sees this step before the store holds lyricad for it.
+    await new Promise((go) => setImmediate(go));
+    const idOf = (was: string) => ids!.get(was)!;
+    // Local-only is set before the entries exist. A project's threads share its switch (docs/contracts.md, Local-only
+    // threads), so one such thread in the file keeps its whole project off the cloud, and a local-only thread whose
+    // project here isn't comes in as a thread of its own rather than loosening either.
+    const local = new Map<string, boolean>();
+    const first = threads[0]!.record.thread;
+    const here = attachTo ? s.models.callContext(user.id, pool, attachTo).localOnly : false;
+    if (attachTo && threads[0]!.more.localOnly && !here) attachTo = undefined;
+    for (const { record, more } of threads) {
+      const t = record.thread;
+      const above = t === first ? here : !!local.get(t.parent ?? "");
+      const family = t === first || !t.child ? threads.some((x) => x.more.localOnly && x.record.thread.child && lineOf(x.record.thread) === t.id) : false;
+      local.set(t.id, more.localOnly || above || family);
+      if (local.get(t.id)) s.models.setLocalOnly(user.id, pool, idOf(t.id), true);
+    }
+    let result: BundleImport;
+    try {
+      result = owner(d, user, (o) => importBundle(o, pool!, { threads: threads.map((t) => t.record), entries, ...(memories ? { memories } : {}), artifacts: [...artifacts.values()] },
+        { ids: ids!, memories: opts.memories && header!.whole === true, author: `user:${user.id}`, ...(attachTo ? { attachTo } : {}) }));
+    } catch (err) {
+      throw err instanceof HttpError ? err : new HttpError(400, `This file can't be imported: ${(err as Error).message}`);
+    }
+    stored = true;
+    settle(d, user, pool, threads, idOf, attachTo, folders);
+    return { pool, result, header };
+  } finally {
+    progress.delete(user.id);
+    if (unpack) { unpack.stdin.destroy(); await unpack.done.catch(() => {}); }
+    if (!stored) {
+      // Nothing was stored: the switches set ahead of it and the folders unpacked so far go again.
+      for (const id of ids?.values() ?? []) { try { s.models.forgetThread(user.id, pool!, id); } catch { /* locked meanwhile */ } }
+      for (const id of folders) await s.workspace.dropThreadFolder(user.id, id).catch(() => {});
+    }
+  }
+}
+
+/**
+ * What an imported thread has outside its pool: its workspace switches (a daughter's are its parent's or stricter;
+ * no folder on the host, machine, repository, MCP server or Bypass comes with a file), its place and state in its
+ * project, its pin and a project's settings. The threads are stored by now, so a setting this server refuses is
+ * left at its default rather than failing the import.
+ */
+function settle(d: Lyricad, user: User, pool: Pool, threads: { record: ThreadRecord; more: ThreadMore }[], idOf: (was: string) => string, attachTo: string | undefined, unpacked: ReadonlySet<string>): void {
+  const s = services(d), ws = s.workspace.settings(user.id);
+  const attempt = (fn: () => void) => { try { fn(); } catch (err) { d.log(`an imported thread's setting was left at its default: ${(err as Error).name}`); } };
+  threads.forEach(({ record, more }, i) => {
+    const t = record.thread, id = idOf(t.id);
+    const parent = i === 0 ? attachTo : idOf(t.parent ?? "");
+    const w = more.settings;
+    if (parent) {
+      attempt(() => ws.inheritSettings(parent, id, pool, {}));
+      // Only what narrows: a switch the file has off, and Plan.
+      attempt(() => ws.setThread(id, pool, { ...(w.internet === false ? { internet: false } : {}), ...(w.webSearch ? {} : { webSearch: false }), ...(w.images ? {} : { images: false }), ...(w.mode === "plan" ? { mode: "plan" as const } : {}), code: w.code, evidence: w.evidence }));
+      attempt(() => s.models.inheritContext(s.models.callContext(user.id, pool, parent), id));
+      // Files that came for it were unpacked into a folder of its own: a thread going back into its project keeps that
+      // folder, or it would work in the project's and never see them.
+      if (more.ownFolder || unpacked.has(id)) attempt(() => ws.setThreadWork(id, { base: true, worktrees: [] }));
+      if (!t.subagent) {
+        attempt(() => s.children.adopt(user.id, pool, id, parent, more.anchor));
+        if (more.resolved) attempt(() => void s.children.setResolved(user.id, pool, id, true));
+      }
+    } else {
+      attempt(() => ws.startThread(id, pool));
+      attempt(() => ws.setThread(id, pool, { internet: w.internet, services: w.services, hosts: w.hosts, uploads: w.uploads, pageReader: w.pageReader, mullvad: w.mullvad, mode: w.mode, webSearch: w.webSearch, images: w.images, code: w.code, evidence: w.evidence }));
+    }
+    if (more.pinned) attempt(() => s.projects.pin(user.id, pool, id, true));
+    const p = more.project;
+    if (p && !parent) {
+      attempt(() => s.projects.set(user.id, pool, id, { ...(p.code !== undefined ? { code: p.code } : {}), ...(p.evidence ? { evidence: p.evidence } : {}), watch: p.watch, checkIn: p.checkIn, askFirst: p.askFirst, ...(p.starts ? { starts: p.starts } : {}) }));
+      attempt(() => ws.setCommandRules(pool, id, p.commandRules));
+      attempt(() => ws.setChecks(pool, id, p.checks));
+    }
+  });
+}

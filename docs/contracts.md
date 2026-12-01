@@ -283,8 +283,17 @@ access to both of their own pools, for the memory browser.
 It is never passed to the extension, a Pi session or sleep.
 `exportMemories(owner, refs)` and `importMemories(owner, files, { pool?,
 author })` move notes and pages in and out as Markdown, only through it;
-`PoolStore.importMemory(id, body, author, createdAt?)` refuses a thread
-view and a taken ID.
+`PoolStore.importMemory(id, body, author, createdAt?, origin?)` refuses a
+thread view and a taken ID. `exportBundle(owner, pool, threadId, { children,
+memories })` and `importBundle(owner, pool, file, { ids, memories, author,
+attachTo? })` (`core/src/store/bundle.ts`) move a thread or project with its
+child threads, entries as stored (`wholeEntries`, `importThread`), the notes
+that cite them (`notesFrom`) and its artifacts, the import in one
+transaction; with `memories` off the entries are `conversationEntries`. Only
+the owner view does either. The caller sets local-only before it calls
+`importBundle` (daemon/src/transfer.ts). A thread's files travel as tar
+streams made and unpacked inside the sandbox (`Workspace.bundleFiles`,
+`unbundleFiles`, `dropThreadFolder` for a failed import).
 
 **Pages can describe folders.** A page has an optional `folders` list of host
 paths or machine locations (`<machine>:<root>`). Sleep sets it. `forFolders(paths)` returns the pages

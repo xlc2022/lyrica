@@ -81,6 +81,14 @@ export function browser(base: string, origin = base) {
     patch: <T = unknown>(p: string, b: unknown) => call<T>("PATCH", p, b),
     put: <T = unknown>(p: string, b: unknown) => call<T>("PUT", p, b),
     del: <T = unknown>(p: string, b?: unknown) => call<T>("DELETE", p, b),
+    /** A response that isn't JSON (a download), as its bytes. */
+    bytes: async (method: string, path: string, body?: unknown) => {
+      const res = await fetch(base + path, {
+        method, headers: { ...(cookie ? { cookie } : {}), ...(method !== "GET" ? { origin } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return { status: res.status, bytes: Buffer.from(await res.arrayBuffer()), headers: res.headers };
+    },
     get cookie() { return cookie; },
     set cookie(c: string | undefined) { cookie = c; },
     get setCookie() { return setCookie; },

@@ -60,6 +60,12 @@ export interface ArtifactVersion { n: number; author: ArtifactAuthor; size: numb
 /** A version's content: `bytes` as written; `built` is the page made from a React component's source. */
 export interface ArtifactContent { kind: ArtifactKind; n: number; bytes: Buffer; built?: Buffer }
 
+/** An artifact with every version, as a Lyrica file carries it. */
+export interface BundledArtifact {
+  id: string; thread: string; title: string; kind: ArtifactKind; path?: string; createdAt: string; updatedAt: string;
+  versions: (NewVersion & { n: number; createdAt: string })[];
+}
+
 /** A file's kind by its name, or nothing when it can't be an artifact. */
 export function artifactKind(name: string): ArtifactKind | undefined {
   const ext = posix.extname(name).slice(1).toLowerCase();
@@ -192,6 +198,41 @@ export class ArtifactLibrary {
       return { artifact: this.addVersion(existing.id, { bytes: p.bytes, built: p.built, author: p.author, path: p.path, title: p.title }), created: false };
     }
     return { artifact: this.create({ title: p.title ?? titleFromName(p.path), kind: p.kind, thread: p.thread, path: p.path, bytes: p.bytes, built: p.built, author: p.author }), created: true };
+  }
+
+  /** A thread's artifacts with every version, oldest first: what a Lyrica file carries. */
+  bundled(thread: string): BundledArtifact[] {
+    const rows = this.db.prepare("SELECT id, title, kind, path, created_at, updated_at FROM artifacts WHERE thread = ? ORDER BY created_at, id").all(thread) as
+      { id: string; title: string; kind: ArtifactKind; path: string | null; created_at: string; updated_at: string }[];
+    return rows.map((a) => ({
+      id: a.id, thread, title: a.title, kind: a.kind, ...(a.path ? { path: a.path } : {}), createdAt: a.created_at, updatedAt: a.updated_at,
+      versions: (this.db.prepare("SELECT n, bytes, built, author, created_at FROM artifact_versions WHERE artifact = ? ORDER BY n").all(a.id) as
+        { n: number; bytes: Buffer; built: Buffer | null; author: ArtifactAuthor; created_at: string }[])
+        .map((v) => ({ n: v.n, bytes: v.bytes, ...(v.built ? { built: v.built } : {}), author: v.author, createdAt: v.created_at })),
+    }));
+  }
+
+  /** Whether nothing here has this ID yet. */
+  isFree(id: string): boolean {
+    return !this.db.prepare("SELECT 1 FROM artifacts WHERE id = ?").get(id);
+  }
+
+  /** Stores an artifact from a Lyrica file under its ID, which must be free, with its versions as they were. The file is untrusted. */
+  importArtifact(a: BundledArtifact): void {
+    const kinds: ArtifactKind[] = ["html", "svg", "markdown", "react"];
+    if (!/^[0-9a-f-]{36}$/.test(a.id) || !this.isFree(a.id)) throw new ArtifactError("An artifact in the file has an ID that can't be used.");
+    if (!kinds.includes(a.kind) || !a.versions.length) throw new ArtifactError("An artifact in the file isn't an artifact.");
+    const title = this.checkTitle(String(a.title));
+    const time = (at: string) => { if (typeof at !== "string" || Number.isNaN(Date.parse(at))) throw new ArtifactError("A time in the file isn't a time."); return new Date(at).toISOString(); };
+    this.db.transaction(() => {
+      this.db.prepare("INSERT INTO artifacts (id, title, kind, thread, path, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .run(a.id, title, a.kind, a.thread, typeof a.path === "string" ? a.path : null, time(a.createdAt), time(a.updatedAt));
+      a.versions.forEach((v, i) => {
+        if (v.n !== i + 1 || (v.author !== "lyrica" && v.author !== "user")) throw new ArtifactError("An artifact in the file has versions out of order.");
+        this.checkSize(v);
+        this.db.prepare("INSERT INTO artifact_versions (artifact, n, bytes, built, author, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(a.id, v.n, v.bytes, v.built ?? null, v.author, time(v.createdAt));
+      });
+    })();
   }
 
   /** An old version again, as a new version; nothing is removed. */

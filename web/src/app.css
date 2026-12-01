@@ -652,6 +652,8 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .delete-steps .step-mark { flex: none; width: 14px; height: 14px; margin-top: 3px; display: inline-grid; place-items: center; color: var(--accent); }
 .delete-steps .step-mark svg { width: 14px; height: 14px; }
 .delete-count { margin: 0; font-size: 13px; color: var(--muted); }
+.import-facts { margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.check .export-size { margin-left: auto; padding-left: 12px; font-size: 12px; color: var(--muted); }
 .wipe-busy summary { list-style: none; cursor: pointer; color: var(--accent); display: inline-flex; align-items: center; gap: 4px; }
 @media (pointer: coarse) { .wipe-busy summary { min-height: var(--tap); } }
 /* Administration → Users: Change password… and Delete user… are full taps on a phone. */
