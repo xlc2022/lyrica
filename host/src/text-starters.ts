@@ -15,7 +15,7 @@ export interface TextStarter {
   /** A model's sizes share `variantOf`, each with its own `variant` label. */
   variantOf?: string;
   variant?: string;
-  kind: "chat" | "embedding" | "speak" | "transcribe";
+  kind: "chat" | "embedding" | "rerank" | "speak" | "transcribe";
   server: StarterServer;
   /** It sees images, though no projector file says so (a safetensors model with its vision tower). */
   vision?: true;
@@ -72,6 +72,14 @@ export const TEXT_STARTERS: TextStarter[] = [
   { id: "qwen3-embedding-0.6b", model: "lyrica/huggingface/Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf", name: "Qwen3 Embedding 0.6B", kind: "embedding", server: "llamacpp",
     repo: "Qwen/Qwen3-Embedding-0.6B-GGUF", revision: "370f27d7550e0def9b39c1f16d3fbaa13aa67728", files: ["Qwen3-Embedding-0.6B-Q8_0.gguf"],
     size: 639_150_592, needs: 1 * GiB },
+  // What recall shows (Reranking): the 4B is right more often and takes about a second a turn on an RTX 3090, the 0.6B a
+  // quarter of that (docs/briefs/recall-rerank.md). The 4B's only GGUF is a community conversion, a plain language model.
+  { id: "qwen3-reranker-0.6b", model: "lyrica/huggingface/ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf", name: "Qwen3 Reranker 0.6B", variantOf: "Qwen3 Reranker", variant: "0.6B", kind: "rerank", server: "llamacpp",
+    repo: "ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF", revision: "a02f48bb4f057028298c21fa033da2b30d7742d5", files: ["qwen3-reranker-0.6b-q8_0.gguf"],
+    size: 639_153_184, needs: 2 * GiB },
+  { id: "qwen3-reranker-4b", model: "lyrica/huggingface/QuantFactory/Qwen3-Reranker-4B-GGUF/Qwen3-Reranker-4B.Q8_0.gguf", name: "Qwen3 Reranker 4B", variantOf: "Qwen3 Reranker", variant: "4B", kind: "rerank", server: "llamacpp",
+    repo: "QuantFactory/Qwen3-Reranker-4B-GGUF", revision: "2a42c7aa9c702165da87b09dec164a54d973123b", files: ["Qwen3-Reranker-4B.Q8_0.gguf"],
+    size: 4_692_212_352, needs: 6 * GiB },
   { id: "kokoro-82m", model: "lyrica/huggingface/onnx-community/Kokoro-82M-v1.1-zh-ONNX", name: "Kokoro 82M", kind: "speak", server: "speech",
     repo: "onnx-community/Kokoro-82M-v1.1-zh-ONNX", revision: "6cc0f0d2ebe369a68b0df87c2b65c1af8c0ac3e3",
     files: ["onnx/model.onnx", "config.json", "tokenizer.json", "tokenizer_config.json", "voices/zm_010.bin", "voices/zf_001.bin", "voices/af_maple.bin"],

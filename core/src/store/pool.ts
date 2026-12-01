@@ -243,6 +243,8 @@ export interface Hit {
   supersededBy?: string;
   /** When it was said (an entry) or last changed (a memory). */
   at?: string;
+  /** With `SearchOptions.text`: what was searched, whole. Never logged or stored. */
+  text?: string;
 }
 
 /** A message `searchMessages` found, where it is now, with its stored text (never logged). */
@@ -279,6 +281,8 @@ export interface SearchOptions {
   said?: boolean;
   /** The query's vector from `model`: hits by meaning join the keyword hits by rank fusion (docs/briefs/recall-meaning.md). */
   vector?: { model: string; values: Float32Array };
+  /** Each hit carries its whole text (`Hit.text`), for a reranker to read. */
+  text?: boolean;
 }
 
 export interface MemoryRevision {
@@ -1119,13 +1123,13 @@ export class PoolReader {
       if (!entry || (opts.said && !ENTRY_ORIGIN[entry.role])) return undefined;
       const text = opts.said ? this.saidText(id) : entry.text;
       if (!text.trim() || !holdsEnough(text, terms, opts.minWords, common)) return undefined;
-      return { id, kind, score, snippet: snippet(text, words), origin: entry.role === "user" && isMarked(entry.text) ? "lyrica" : ENTRY_ORIGIN[entry.role], at: entry.createdAt };
+      return { id, kind, score, snippet: snippet(text, words), origin: entry.role === "user" && isMarked(entry.text) ? "lyrica" : ENTRY_ORIGIN[entry.role], at: entry.createdAt, ...(opts.text ? { text } : {}) };
     }
     const item = this.get(id);
     if (!item || (item.archived && !opts.includeArchived) || (item.supersededBy && opts.current)) return undefined;
     const text = item.kind === "page" ? `${item.title}: ${item.summary}\n${item.text}` : item.text;
     if (!holdsEnough(text, terms, opts.minWords, common)) return undefined;
-    return { id, kind, score, snippet: snippet(text, words), origin: item.origin, author: item.author, supersededBy: item.supersededBy, at: item.updatedAt };
+    return { id, kind, score, snippet: snippet(text, words), origin: item.origin, author: item.author, supersededBy: item.supersededBy, at: item.updatedAt, ...(opts.text ? { text } : {}) };
   }
 
   // Lineage

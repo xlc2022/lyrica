@@ -83,7 +83,8 @@ and `-`, at most 40 characters.
   then gone and in Clean up. Paused and signed-out endpoints wait; one that
   doesn't answer is tried a day later. The day is counted in memory from the
   last read or try, so a restart reads every list once more.
-- **Capabilities:** context window, tools, vision, embedding, image, edit, upscale
+- **Capabilities:** context window, tools, vision, embedding, rerank (a
+  Qwen3-Reranker: a host says so, or it is set by hand), image, edit, upscale
   and thinking levels. OpenRouter reports the context (the lesser of the
   model's `context_length` and the provider's `top_provider.context_length`,
   since a free provider often serves less), tools, thinking and
@@ -326,7 +327,13 @@ first reachable model embeds every memory and each message's query. The
 copies on different hosts should be the same model file, so they carry one
 model ID and share one index; a different model re-embeds the pool.
 
-`same` names a task of the same kind (text, embeddings, images, speech) that doesn't
+The Reranking list is read by automatic recall (docs/memory.md,
+"Reranking"): its first reachable model says which of the hits found are
+about the message. It takes only rerankers (`rerank`), which no other
+list offers; left empty, recall shows its hits as found. `models.rerank`
+sends each memory to the model's `/v1/completions` and reads a yes or no.
+
+`same` names a task of the same kind (text, embeddings, reranking, images, speech) that doesn't
 itself follow another, so it is one level deep. A preset's first entry
 brings the defaults: titles, compaction and watching follow cheap
 subagents, and the sleep phases follow strong subagents. Watching came
@@ -335,7 +342,7 @@ cheap subagents too, unless cheap subagents themselves follow another task. Only
 has a `watching` list of its own, since only it makes looks: setting one on
 any other thread is refused. The compaction entry is stored but
 unused, since compaction uses the thread's chat model. A task with no list follows chat,
-except embeddings, the image tasks and the speech tasks.
+except embeddings, reranking, the image tasks and the speech tasks.
 
 Profiles used to be cloud, local and custom. They became the built-in Local
 and Cloud presets, with a non-empty custom profile becoming a general
@@ -961,7 +968,7 @@ with its `family`, `does` and, for a variant, `variantOf` and `variant`;
 making one posts `…/starters/<id>/install` with the hub token when a part
 is missing, and the host downloads those and confirms the recipe. A shared
 host needs an administrator. **Text starters** (`textStarters`,
-`downloadTextStarter`): the chat, embedding, voice and dictation starters
+`downloadTextStarter`): the chat, embedding, reranker, voice and dictation starters
 from `GET /host/v1/text-starters`, each with its `state` and where it
 `fits`, or `outdated` for a host from before them; downloading one posts
 `…/text-starters/<id>/download` with the Hugging Face token, the same

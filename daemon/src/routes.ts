@@ -2188,7 +2188,8 @@ export function apiRoutes(d: Lyricad): Route[] {
           // Counts only, never text; the model as the embedder resolves it (Private: a local one).
           const model = d.services!.models.embeddingModel({ userId: user.id, pool, localOnly: pool === "private" })?.model;
           const v = o[pool].vectorCount(model ?? "");
-          embedded.push({ pool, ...(model ? { model } : {}), done: model ? v.done : 0, total: v.done + v.left });
+          const reranker = d.services!.models.rerankModel({ userId: user.id, pool, localOnly: pool === "private" });
+          embedded.push({ pool, ...(model ? { model } : {}), done: model ? v.done : 0, total: v.done + v.left, ...(reranker ? { reranker } : {}) });
         }
         return { pages, notes, ...(slept ? { slept } : {}), embedded };
       });
@@ -2800,7 +2801,7 @@ function endpointInfo(d: Lyricad, userId: string, id: string): Api.EndpointInfo 
   const image = !!provider && (ep.api !== "openai-compatible" || !!ep.apiKey)
     && available.some(m => (m.image && provider.create) || (m.edit && provider.edit));
   const cloudCapabilities: Api.EndpointInfo["cloudCapabilities"] = [
-    ...(available.some(m => !m.embedding && !m.transcribe && !m.speak && ((!m.image && !m.edit && !m.upscale && !m.video && !m.animate && !m.motion && !m.videoEdit) || m.tools || m.vision)) ? ["Text" as const] : []),
+    ...(available.some(m => !m.embedding && !m.rerank && !m.transcribe && !m.speak && ((!m.image && !m.edit && !m.upscale && !m.video && !m.animate && !m.motion && !m.videoEdit) || m.tools || m.vision)) ? ["Text" as const] : []),
     ...(available.some(m => m.vision) ? ["Vision" as const] : []),
     ...(image ? ["Image" as const] : []),
   ];

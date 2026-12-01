@@ -9,7 +9,7 @@ import { totalmem } from "node:os";
 import { HostError } from "./http.ts";
 import type { TextModel } from "./library.ts";
 import type { Logger } from "./log.ts";
-import { batchOf, concurrentOf, contextOf, tableInRam, usesMtp, usesVision, type ModelSettings, type Option } from "./placement.ts";
+import { batchOf, concurrentOf, contextOf, servedContext, tableInRam, usesMtp, usesVision, type ModelSettings, type Option } from "./placement.ts";
 
 /** What the server says a model takes on a GPU with a placement: all of it, and the part that isn't weights (cache and compute buffers). */
 export interface Measured { bytes: number; extra: number }
@@ -162,7 +162,7 @@ export class LlamaCpp implements Backend {
       lines.push(`[${model.id}]`, `model = ${this.o.models}/${model.id}`, `device = ${at.gpus.map(this.o.device).join(",")}`);
       if (at.split) lines.push("split-mode = layer", `tensor-split = ${at.split.map((r) => +r.toFixed(3)).join(",")}`);
       else lines.push("split-mode = none");
-      lines.push(`c = ${contextOf(model, s)}`);
+      lines.push(`c = ${servedContext(model, s)}`);
       // YaRN, as the publisher's card gives it for llama-server.
       if (s.stretch) lines.push("rope-scaling = yarn", `rope-scale = ${s.stretch.factor}`, `yarn-orig-ctx = ${s.stretch.originalContext}`);
       lines.push(`n-gpu-layers = ${at.gpuLayers ?? s.gpuLayers ?? 999}`, `flash-attn = ${s.flashAttention ?? "auto"}`);

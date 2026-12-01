@@ -1592,7 +1592,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   thread's pool citing the message; `RememberBox` in `src/Messages.tsx`);
   Start a thread in a project chat; on her replies Regenerate with… (the
   thread's chat models, `isChatModel` in `ModelLabel.tsx`, the same filter
-  lyricad uses, so image, speech and embedding offerings stay out; the
+  lyricad uses, so image, speech, embedding and reranker offerings stay out; the
   model that wrote the reply first, matched by its model ID, then the rest
   in the thread's order, under a search field, `matchesModel`, whose Enter
   picks the first match); Delete

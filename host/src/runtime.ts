@@ -19,7 +19,7 @@ const SPEECH_RATE = 24000;
 /** The longest tone a speech request may ask for, as the Qwen3-TTS server takes it. */
 const MAX_INSTRUCT = 200;
 const KIND_USE: Record<TextModel["kind"], string> = {
-  chat: "chat", embedding: "embeddings", image: "images", transcribe: "dictation", speak: "speech",
+  chat: "chat", embedding: "embeddings", rerank: "reranking", image: "images", transcribe: "dictation", speak: "speech",
 };
 
 /** A WAV clip's length in seconds, from its header; 0 if it isn't one. */
@@ -182,7 +182,7 @@ export class Runtime {
       sendJson(res, 200, { object: "list", data: this.models.map((m) => ({ id: m.id, object: "model", created: 0, owned_by: "lyrica-host" })) });
       return true;
     }
-    if ((pathname === "/v1/chat/completions" || pathname === "/v1/embeddings") && method === "POST") {
+    if ((pathname === "/v1/chat/completions" || pathname === "/v1/embeddings" || pathname === "/v1/completions") && method === "POST") {
       await this.proxy(req, res, pathname);
       return true;
     }
@@ -405,7 +405,8 @@ export class Runtime {
     } catch {
       throw invalid("The body isn't valid JSON.");
     }
-    const model = this.modelFor(body.model, path === "/v1/embeddings" ? "embedding" : "chat");
+    // A raw prompt is a reranker's alone: a chat model is only ever sent messages.
+    const model = this.modelFor(body.model, path === "/v1/embeddings" ? "embedding" : path === "/v1/completions" ? "rerank" : "chat");
     // A template that reads `reasoning_effort` gets it as a template argument, in its own words (GLM-5.3's high is max).
     const efforts = model.capabilities.efforts;
     if (efforts && (body.reasoning_effort === "low" || body.reasoning_effort === "medium" || body.reasoning_effort === "high")) {

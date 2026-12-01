@@ -43,7 +43,7 @@ export interface Voice {
 export interface TextModel {
   /** Path relative to the models folder, with `/`. */
   id: string;
-  kind: "chat" | "embedding" | "image" | "transcribe" | "speak";
+  kind: "chat" | "embedding" | "rerank" | "image" | "transcribe" | "speak";
   /** ComfyUI runs image recipes, which the scheduler places like models. */
   server: "llamacpp" | "vllm" | "comfyui" | "speech" | "whispercpp";
   format: "gguf" | "safetensors" | "onnx" | "ggml";
@@ -260,7 +260,11 @@ function ggufModel(root: string, path: string, siblings: string[]): TextModel | 
     repoUrl: str(meta[`general.base_model.${i}.repo_url`]),
   }));
   const pooling = meta[`${arch}.pooling_type`];
-  const embedding = pooling !== undefined && Number(pooling) !== 0;
+  // A reranker (Qwen3-Reranker) says so by rank pooling (4), or only by its name: a conversion that kept it a plain
+  // language model carries no mark. Served plain either way, it answers yes or no (core/src/models/rerank.ts).
+  const rerank = pooling !== undefined ? Number(pooling) === 4 : /rerank/i.test(`${str(meta["general.name"]) ?? ""} ${basename(path)}`);
+  const embedding = !rerank && pooling !== undefined && Number(pooling) !== 0;
+  const plain = embedding || rerank;
   let size = statSync(path).size;
   const shard = basename(path).match(SHARD);
   const shards = [path];
@@ -273,13 +277,13 @@ function ggufModel(root: string, path: string, siblings: string[]): TextModel | 
     }
   }
   const layers = Number(meta[`${arch}.block_count`]);
-  const { mmproj, mtp } = embedding ? { mmproj: null, mtp: null } : companions(root, path);
+  const { mmproj, mtp } = plain ? { mmproj: null, mtp: null } : companions(root, path);
   const builtInMtp = Number(meta[`${arch}.nextn_predict_layers`] ?? 0) > 0;
   const context = meta[`${arch}.context_length`];
-  const recommended = embedding ? undefined : sampling((k) => meta[`general.sampling.${GGUF_SAMPLING[k]}`]);
+  const recommended = plain ? undefined : sampling((k) => meta[`general.sampling.${GGUF_SAMPLING[k]}`]);
   return {
     id: relative(root, path).split("\\").join("/"),
-    kind: embedding ? "embedding" : "chat",
+    kind: embedding ? "embedding" : rerank ? "rerank" : "chat",
     server: "llamacpp",
     ...familyParsers(arch, str(meta["general.name"]) ?? basename(path)),
     format: "gguf",
@@ -291,7 +295,7 @@ function ggufModel(root: string, path: string, siblings: string[]): TextModel | 
       baseModels,
       sourceRepo: str(meta["general.source.huggingface.repository"]) ?? str(meta["general.source.url"]),
     },
-    capabilities: { ...templateCapabilities(embedding ? null : str(meta["tokenizer.chat_template"])), vision: !!mmproj, embedding },
+    capabilities: { ...templateCapabilities(plain ? null : str(meta["tokenizer.chat_template"])), vision: !!mmproj, embedding },
     contextLength: context === undefined || context === null ? null : Number(context),
     kvPerToken: kvElements(
       ggufKvLayers(meta, arch),

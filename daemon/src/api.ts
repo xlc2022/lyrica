@@ -25,7 +25,7 @@ export type PresetScope = "private" | "general";
 export type Column = "private" | "general";
 export type Task =
   | "chat" | "code" | "subagent.cheap" | "subagent.strong" | "compaction"
-  | "title" | "watching" | "embedding" | "sleep.consolidate" | "sleep.dream" | "sleep.wake"
+  | "title" | "watching" | "embedding" | "rerank" | "sleep.consolidate" | "sleep.dream" | "sleep.wake"
   | "vision" | "image.fast" | "image.create" | "image.edit" | "image.upscale" | "video" | "speech.transcribe" | "speech.speak";
 /** The tasks a thread can choose models for. Compaction isn't one: Pi compacts with the thread's chat model. */
 export const THREAD_TASKS = ["chat", "code", "subagent.cheap", "subagent.strong", "title", "watching", "image.fast", "image.create", "image.edit", "image.upscale", "video", "speech.transcribe", "speech.speak"] as const satisfies readonly Task[];
@@ -214,7 +214,7 @@ export interface CredentialsChange { save: boolean }
 /** What a model can do: discovered where the endpoint says, else set by hand. */
 export interface Capabilities {
   useFor?: "fast" | "quality" | "both";
-  contextWindow?: number; tools?: boolean; vision?: boolean; embedding?: boolean; image?: boolean; edit?: boolean; upscale?: boolean; video?: boolean; animate?: boolean; motion?: boolean; videoEdit?: boolean;
+  contextWindow?: number; tools?: boolean; vision?: boolean; embedding?: boolean; rerank?: boolean; image?: boolean; edit?: boolean; upscale?: boolean; video?: boolean; animate?: boolean; motion?: boolean; videoEdit?: boolean;
   /** The thinking levels it offers, besides off. */
   reasoning?: ("low" | "medium" | "high")[];
   /** Speech to text (Dictation). */
@@ -531,7 +531,7 @@ export interface TextStarter {
   id: string; model: string; name: string;
   /** A model's sizes share `variantOf`, each with its `variant` label. */
   variantOf?: string; variant?: string;
-  kind: "chat" | "embedding" | "speak" | "transcribe";
+  kind: "chat" | "embedding" | "rerank" | "speak" | "transcribe";
   server: "llamacpp" | "vllm" | "speech" | "whispercpp";
   /** SGLang serves it in vLLM's place, on a host with SGLang (host/README.md "SGLang"). */
   engine?: "sglang";
@@ -2275,7 +2275,7 @@ export interface MemoryOverview {
    * indexed items that model has been through (`done` of `total`). No `model`: no usable Embeddings model, so
    * recall there is by keywords alone.
    */
-  embedded: { pool: Pool; model?: string; done: number; total: number }[];
+  embedded: { pool: Pool; model?: string; done: number; total: number; reranker?: string }[];
 }
 
 export interface MemoryItem {

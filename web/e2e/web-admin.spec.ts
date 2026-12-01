@@ -801,7 +801,7 @@ test("Downloads History: the queue shows progress with Cancel and how each ended
   // Starters come first: a group per kind, collapsed until opened, with what each needs and why one can't be picked.
   await expect(page.getByRole("group", { name: "Source" }).getByRole("button", { name: "Starters" })).toHaveAttribute("aria-pressed", "true");
   const starterList = page.getByRole("radiogroup", { name: "Starters" });
-  await expect(starterList.locator("summary")).toHaveText([/^Chat\s*4 starters · 1 existing$/, /^Embedding\s*1 starter · 1 existing$/, /^Voice\s*1 starter$/]);
+  await expect(starterList.locator("summary")).toHaveText([/^Chat\s*4 starters · 1 existing$/, /^Memory\s*1 starter · 1 existing$/, /^Voice\s*1 starter$/]);
   await expect(starterList.getByRole("radio")).toHaveCount(0);
   await page.getByRole("button", { name: "Download", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Choose a starter." })).toHaveText("Choose a starter.");
