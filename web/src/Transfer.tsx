@@ -33,8 +33,8 @@ function save(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 }
 
-/** What the thread is, for the sentence that says the file isn't encrypted. */
-const kept = (isPrivate: boolean, localOnly: boolean) => (isPrivate ? "a private thread as " : localOnly ? "a local-only thread as " : "");
+/** The one sentence both Export dialogs say (the owner's words, 2026-12-01). */
+const PLAINTEXT = "Please note all exported conversations are plaintext.";
 
 /**
  * Export › Markdown: the conversation alone, saved at once; a private or local-only thread asks first. Renders
@@ -42,7 +42,7 @@ const kept = (isPrivate: boolean, localOnly: boolean) => (isPrivate ? "a private
  */
 export function MarkdownExport({ userId, thread, onError, onClose }: { userId: string; thread: ThreadSummary; onError: (reason: string) => void; onClose: () => void }) {
   const base = threadPath(userId, thread.pool, thread.id);
-  const [ask, setAsk] = useState<string>();
+  const [ask, setAsk] = useState(false);
   const [error, setError] = useState("");
   const run = async () => {
     const md = await post<ThreadMarkdown>(`${base}/export/markdown`);
@@ -52,15 +52,15 @@ export function MarkdownExport({ userId, thread, onError, onClose }: { userId: s
   useEffect(() => {
     let active = true;
     void (async () => {
-      const guarded = thread.pool === "private" ? "a private thread as " : kept(false, (await get<ThreadSettings>(`${base}/settings`)).localOnly);
+      const guarded = thread.pool === "private" || (await get<ThreadSettings>(`${base}/settings`)).localOnly;
       if (!active) return;
-      if (guarded) setAsk(guarded); else await run();
+      if (guarded) setAsk(true); else await run();
     })().catch((e: Error) => { if (active) { onError(e.message); onClose(); } });
     return () => { active = false; };
   }, [base]);
   if (!ask) return null;
   return <ConfirmDialog title={`Export ${nameOf(thread)} as Markdown?`} confirm="Export" error={error} onCancel={onClose}
-    onConfirm={() => void run().catch((e: Error) => setError(e.message))} sentence={`Downloads ${ask}a file that isn't encrypted.`} />;
+    onConfirm={() => void run().catch((e: Error) => setError(e.message))} sentence={PLAINTEXT} />;
 }
 
 /** Export › Lyrica file…: what goes in the file, then the browser's own download. */
@@ -82,7 +82,7 @@ export function ExportDialog({ userId, thread, onClose }: { userId: string; thre
   return (
     <Dialog labelledBy="export-title" onCancel={onClose} onSubmit={() => { if (info) start(); }}>
       <h2 id="export-title">Export {nameOf(thread)}?</h2>
-      <p>Downloads {kept(thread.pool === "private", !!info?.localOnly)}a file that isn't encrypted.</p>
+      <p>{PLAINTEXT}</p>
       <label className="check" title={`What ${her()} learned from it, and what she looked up in it.`}>
         <input type="checkbox" checked={memories} onChange={(e) => setMemories(e.target.checked)} /> Memories
       </label>

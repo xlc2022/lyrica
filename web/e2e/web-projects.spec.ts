@@ -2556,11 +2556,11 @@ test("a thread exports as Markdown and as a Lyrica file, and the file imports as
   expect(md.suggestedFilename()).toMatch(/\.md$/);
   expect((await text(md)).toString("utf8")).toContain("Tomatoes go in the south bed");
 
-  // The Lyrica file asks what goes in it first, and says it isn't encrypted.
+  // The Lyrica file asks what goes in it first, and says it is plaintext.
   await exportMenu();
   await page.getByRole("menuitem", { name: "Lyrica file…" }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText("Downloads a file that isn't encrypted.")).toBeVisible();
+  await expect(dialog.getByText("Please note all exported conversations are plaintext.")).toBeVisible();
   await expect(dialog.getByRole("checkbox", { name: "Memories" })).toBeChecked();
   await expect(dialog.getByRole("checkbox", { name: /^Files/ })).toBeChecked();
   await expect(dialog.getByRole("checkbox", { name: "Child threads" })).toHaveCount(0);
@@ -2602,7 +2602,7 @@ test("a thread exports as Markdown and as a Lyrica file, and the file imports as
   await expect(page.getByText("You said: A quiet week")).toBeVisible();
   await exportMenu();
   await page.getByRole("menuitem", { name: "Markdown" }).click();
-  await expect(dialog.getByText("Downloads a private thread as a file that isn't encrypted.")).toBeVisible();
+  await expect(dialog.getByText("Please note all exported conversations are plaintext.")).toBeVisible();
   const [mine] = await Promise.all([page.waitForEvent("download"), dialog.getByRole("button", { name: "Export" }).click()]);
   expect((await text(mine)).toString("utf8")).toContain("A quiet week");
 });
