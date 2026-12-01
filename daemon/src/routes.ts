@@ -3477,8 +3477,8 @@ async function rewind(d: Lyricad, user: User, r: Request, req: Api.RewindRequest
   if (host.busy(user.id, pool, thread.id)) throw new HttpError(409, "a turn is running: stop it or wait for it to end");
   // Where the removal starts, and what is sent after it.
   const { from, then } = owner(d, user, (o) => {
-    const entries = o[pool].entryPage(thread.id, { before: n + 1, limit: n }).entries;
-    const at = entries.find((e) => e.n === n);
+    // Only the entries it needs: a page of the thread would read every image before it too.
+    const at = o[pool].entryPage(thread.id, { before: n + 1, from: n, limit: 1 }).entries[0];
     if (!at) throw new HttpError(404, "no such message");
     if (req.action === "delete") return { from: n, then: undefined };
     if (req.action === "edit") {
@@ -3488,7 +3488,7 @@ async function rewind(d: Lyricad, user: User, r: Request, req: Api.RewindRequest
       return { from: n, then: unmarked(text) };
     }
     if (req.action !== "regenerate") throw new HttpError(400, "the action is delete, regenerate or edit");
-    const asked = entries.filter((e) => e.n <= n && userText(e.data) !== undefined).at(-1);
+    const asked = o[pool].entryPage(thread.id, { before: n + 1, roles: ["user"], limit: 1 }).entries[0];
     if (!asked || asked.n === n) throw new HttpError(400, `only ${d.name()}'s replies can be regenerated`);
     return { from: asked.n, then: userText(asked.data)! };
   });
