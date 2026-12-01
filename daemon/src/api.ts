@@ -187,7 +187,8 @@ export interface LinkRequest { password: string; login: string; otherPassword: s
  * DELETE /api/u/:userId/proposals/:id → Ok
  * POST /api/u/:userId/proposals/:id/send → Ok: copied to the administrators' list, and the draft goes.
  */
-export interface ProposalDraft { id: number; path: string; text: string; reason: string; author: string; createdAt: string }
+/** `private`: it came from Private (or from before drafts said where they came from); it shows only where the display shows Private. */
+export interface ProposalDraft { id: number; path: string; text: string; reason: string; author: string; createdAt: string; private: boolean }
 export interface ProposalDraftChange { text?: string; reason?: string }
 
 /** PATCH /api/u/:userId/me/profile → Me. Accent is "#rrggbb"; the monogram is one or two letters; the time zone an IANA name (the user's own route only). */
