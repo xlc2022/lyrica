@@ -25,6 +25,10 @@ describe("automatic recall with a reranker", () => {
     expect(garden[0]).toBe(ids[0]);
     expect([...garden].sort()).toEqual([ids[0], ids[2], ids[6]].sort());
 
+    // A memory plainly about its message scored 0.885 on a real deployment: it is shown; 0.7 is not.
+    expect(shown((await memorySections(view, "what is wrong with my basil", { ...ctx, rerank: about("the basil", 0.885) })).recall)).toHaveLength(3);
+    expect((await memorySections(view, "what is wrong with my basil", { ...ctx, rerank: about("the basil", 0.7) })).recall).toBeUndefined();
+
     // Nothing is about the message: nothing comes up. A reranker that is away, slow or answers short changes nothing.
     expect((await memorySections(view, "what is wrong with my basil", { ...ctx, rerank: about("zebra") })).recall).toBeUndefined();
     for (const rerank of [async () => { throw new Error("away"); }, async () => undefined, async () => [1]]) {
