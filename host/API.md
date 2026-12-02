@@ -253,7 +253,10 @@ seconds of audio.
     `sglang` on a `vllm` model SGLang serves instead (ModelOpt's mixed
     format; listed only where SGLang runs), absent otherwise. `kind` is
     `chat`, `embedding`, `rerank`, `transcribe` (Whisper or Voxtral, on vLLM) or
-    `speak`. A GGUF is a `rerank` model (a Qwen3-Reranker) by its rank
+    `speak`. A request for a `rerank` model never unloads a chat model
+    to make room: where the two don't fit together it is refused with
+    `model_unavailable`, since Lyrica asks on every turn and would swap them
+    each time. Load or Pin still makes room. A GGUF is a `rerank` model (a Qwen3-Reranker) by its rank
     pooling (`pooling_type` 4) or, when it carries no pooling at all, by
     "rerank" in its name or file name: a conversion that kept it a plain
     language model has no other mark. It is served plain, never with

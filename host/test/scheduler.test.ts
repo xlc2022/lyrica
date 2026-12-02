@@ -620,6 +620,21 @@ describe("the GPU queue", () => {
     expect(scheduler.served(chat).contextLength!).toBeLessThan(alone);
   });
 
+  it("never unloads a chat model for a reranker's request, only for the operator's own load", async () => {
+    const { scheduler, llamacpp } = setup([24]);
+    await scheduler.start([]);
+    const chat = textModel("chat", 20);
+    const judge = textModel("judge", 5, { kind: "rerank", contextLength: 8192 });
+    await scheduler.loadNow(chat);
+    // Recall would ask on every turn: the request is refused, the chat model stays, and Lyrica goes on without it.
+    await expect(scheduler.run(judge, "chat", async () => {})).rejects.toMatchObject({ status: 503, code: "model_unavailable" });
+    expect(llamacpp.calls).toEqual(["load chat@0"]);
+    // Load or Pin is the operator's choice, and a loaded reranker then answers requests.
+    await scheduler.loadNow(judge);
+    await scheduler.run(judge, "chat", async () => {});
+    expect(llamacpp.calls).toEqual(["load chat@0", "unload chat", "load judge@0"]);
+  });
+
   it("on Auto, uses a GPU with room before unloading anything from a bigger one", async () => {
     const { scheduler, llamacpp } = setup([48, 24]);
     await scheduler.start([]);

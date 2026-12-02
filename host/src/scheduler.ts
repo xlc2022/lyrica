@@ -74,6 +74,8 @@ interface Job {
   seq: number;
   /** A fixed GPU (ComfyUI's), instead of the model's placement. */
   gpu?: number;
+  /** The operator's own Load, Pin or changed settings, not a request from Lyrica. */
+  asked?: true;
   resolve: (l: Loaded) => void;
   reject: (e: Error) => void;
   timer: NodeJS.Timeout;
@@ -502,7 +504,7 @@ export class Scheduler {
     const loaded = await new Promise<Loaded>((resolve, reject) => {
       if (signal?.aborted) return reject(cancelled());
       const job: Job = {
-        model, priority, gpu, seq: this.seq++, resolve, reject, waitingOn: [], ...(opts.phase ? { phase: opts.phase } : {}),
+        model, priority, gpu, seq: this.seq++, resolve, reject, waitingOn: [], ...(measure ? {} : { asked: true as const }), ...(opts.phase ? { phase: opts.phase } : {}),
         timer: setTimeout(() => {
           this.queue = this.queue.filter((j) => j !== job);
           reject(new HostError(503, "busy", `The GPU is busy with ${this.busyWith(job.waitingOn)}.`));
@@ -686,7 +688,7 @@ export class Scheduler {
    * Where the job's model can load now, unloading idle models least recently
    * used first; or which GPUs it must wait for; or why it can never fit.
    */
-  private plan(job: Pick<Job, "model" | "gpu">, held: Set<number>): Plan {
+  private plan(job: Pick<Job, "model" | "gpu" | "asked">, held: Set<number>): Plan {
     const model = job.model;
     const never = this.neverFits(job);
     if (never) return new HostError(507, "too_big", never);
@@ -719,6 +721,10 @@ export class Scheduler {
     // unloading an idle model costs a reload, spilling costs every request.
     // Within one amount, a way that needs no unloading beats one that does.
     const tiers = [...new Set(usable.map((o) => o.ram ?? 0))];
+    // A request for a reranker never takes a chat model's place: recall asks it on every turn, so the two would swap
+    // on each one (8 s a turn on one 24 GB card), and recall works without it. The operator's own Load or Pin does.
+    const polite = model.kind === "rerank" && !job.asked;
+    const gives = (l: Loaded) => !this.pinned(l.model.id) && !(polite && l.model.kind === "chat");
     let waitFor: number[] | null = null;
     for (const tier of tiers) {
       const ways = usable.filter((o) => (o.ram ?? 0) === tier);
@@ -726,7 +732,7 @@ export class Scheduler {
       if (roomy) return { option: roomy, evict: rivals };
       for (const o of ways) {
         const deficit = deficitOf(o);
-        const idle = [...new Set([...o.gpus.flatMap(loadedOn), ...inRam(o)])].filter((l) => l.ready && l.active === 0 && !this.pinned(l.model.id)).sort((a, b) => a.lastUsed - b.lastUsed);
+        const idle = [...new Set([...o.gpus.flatMap(loadedOn), ...inRam(o)])].filter((l) => l.ready && l.active === 0 && gives(l)).sort((a, b) => a.lastUsed - b.lastUsed);
         const evict = new Set<Loaded>(rivals);
         for (const l of idle) {
           if (!deficit(evict)) break;
@@ -734,11 +740,14 @@ export class Scheduler {
         }
         if (!deficit(evict)) return { option: o, evict: [...evict] };
         // Would it fit once the busy models are done?
-        const all = new Set([...rivals, ...new Set([...o.gpus.flatMap(loadedOn), ...inRam(o)])].filter((l) => rivals.includes(l) || !this.pinned(l.model.id)));
+        const all = new Set([...rivals, ...new Set([...o.gpus.flatMap(loadedOn), ...inRam(o)])].filter((l) => rivals.includes(l) || gives(l)));
         if (!deficit(all) && !waitFor) waitFor = o.gpus;
       }
     }
     if (waitFor) return { wait: waitFor };
+    if (polite && usable.some((o) => o.gpus.flatMap(loadedOn).some((l) => l.model.kind === "chat"))) {
+      return new HostError(503, "model_unavailable", "There is no room for the reranker beside the chat model loaded here, and a request for one never takes a chat model's place. Load or pin it, so chat models are sized around it, or serve it from another host.");
+    }
     // Every way is on GPUs held for others: wait for those, so it's counted in their queues.
     if (!usable.length) return { wait: [...new Set(possible.flatMap((o) => o.gpus))] };
     // It can never fit: say why, for the way with the most GPUs, the one with the best chance.
@@ -966,7 +975,7 @@ export class Scheduler {
       // came back at 25k of a possible 440k).
       let settings: ModelSettings;
       try {
-        plan = this.plan({ model }, new Set());
+        plan = this.plan({ model, asked: true }, new Set());
         settings = this.served(model);
       } finally {
         this.gpus = view;
@@ -990,7 +999,7 @@ export class Scheduler {
           }
           // The server found a GPU short: plan again with what it measured.
           await this.readGpus();
-          const again = this.plan({ model }, new Set());
+          const again = this.plan({ model, asked: true }, new Set());
           if (!("option" in again)) this.backend(model).forget?.(model);
           if (again instanceof HostError) throw again;
           if ("wait" in again) throw new HostError(503, "busy", "The GPU is busy with other work.");

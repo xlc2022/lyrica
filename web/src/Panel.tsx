@@ -1,6 +1,7 @@
 import { StaleUnitsLine } from "./StaleUnitsLine.tsx";
 import { ModelCallFacts, factsQuery, type FactsWindow } from "./ModelCallFacts.tsx";
 import { MemoryUse } from "./MemoryUse.tsx";
+import { shortModel } from "./ModelLabel.tsx";
 // Settings (the user's own) and Administration (server-wide), each a page with
 // its sections listed at the left. The old control panel's cards moved here.
 import { useCallback, useEffect, useState } from "react";
@@ -390,7 +391,6 @@ function StatusSection({ ctx }: { ctx: ShellContext }) {
 }
 
 /** A model's file name without its extension, as the Model calls legend names it. */
-const shortModel = (id: string) => id.replace(/\.gguf$/i, "");
 const PoolWord = ({ pool }: { pool: Pool }) => <>{pool === "general" ? "General" : "Private"}</>;
 
 function UnlockedSection({ ctx }: { ctx: ShellContext }) {
