@@ -78,10 +78,11 @@ const RECALL_HITS = 5;
 const RERANK_FROM = 10;
 /**
  * A hit the reranker scores below this isn't about the message and isn't shown. Measured on a real memory of 1,937
- * items against a larger model's verdicts (docs/briefs/recall-rerank.md): Qwen3-Reranker scores nearly every memory
- * that is about the message above it, so a lower bar only lets more of the others in.
+ * items against a larger model's verdicts (docs/briefs/recall-rerank.md): from 0.7 to 0.9 the bar keeps the same
+ * memories, so it sits in the middle of that stretch. At 0.98, where it was first set, a memory plainly about its
+ * message scored 0.885 and 0.956 on a deployment and was dropped.
  */
-const RERANK_BAR = 0.98;
+const RERANK_BAR = 0.8;
 
 /**
  * Automatic recall's last step: of the hits found, those the reranker says are about the message, the surest first,

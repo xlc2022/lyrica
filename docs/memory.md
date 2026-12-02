@@ -339,9 +339,10 @@ which answers one prompt with "yes" or "no"
 instruction, the first 2,000 characters of the message and 1,500 of the
 memory, sent to `/v1/completions` for one token and its alternatives); the
 score is p(yes) / (p(yes) + p(no)). Hits scoring at least `RERANK_BAR`
-(0.98) are shown, the surest first, at most five; a message nothing is
-about brings up nothing. With no Reranking model, or one that is away or
-hasn't answered in five seconds, the first five hits are shown as found.
+(0.8) are shown, the surest first, at most five; a message nothing is
+about brings up nothing. With no Reranking model, or one that is away, has
+no room beside its host's chat model (the host never unloads a chat model
+for a reranker's request, host/API.md) or hasn't answered in five seconds, the first five hits are shown as found.
 A private or local-only thread uses the Private column's list, so its
 memory is judged by a local model or not at all. Like embedding, a rerank
 isn't recorded in Model calls. The `recall` tool and the memory browser

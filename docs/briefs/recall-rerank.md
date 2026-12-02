@@ -25,7 +25,7 @@ for a first message was off its subject.
 An optional last step in automatic recall. With a model in the
 **Reranking** task's list, recall takes its ten best hits, asks the model
 whether each is about the message, and shows those scoring at least
-`RERANK_BAR` (0.98), the surest first, at most five, or none. With the
+`RERANK_BAR` (0.8), the surest first, at most five, or none. With the
 list empty or the model away, recall is unchanged.
 
 - **The model** is a Qwen3-Reranker (0.6B or 4B), served by a model host's
@@ -78,6 +78,7 @@ are the yardstick.
 | Qwen3-Reranker-0.6B, the card's web-search instruction | 52% at best, finding 57% |
 | Qwen3-Reranker-0.6B, Lyrica's instruction, bar 0.98 | 85 of 164 (52%) |
 | Qwen3-Reranker-4B, Lyrica's instruction, bar 0.98 | 86 of 144 (60%) |
+| Qwen3-Reranker-4B, Lyrica's instruction, bar 0.8 (as built now) | 89 of 164 (54%) |
 
 With the 4B and the bar, 6 of the 40 messages bring up nothing; the judge
 found nothing about 11 of them in their ten nearest. Twenty candidates
@@ -99,13 +100,38 @@ Things learned on the way:
 - Which ten hits the reranker starts from (the ten nearest by cosine, or
   those recall showed) changed the result by nothing measurable.
 
-**Next.**
-1. Run it on a deployment: download a reranker starter, set the Reranking
-   row, and check that a reranker loaded beside the chat model doesn't
-   push either off the GPU, and what a turn's recall now takes.
-2. The owner looks at what recall shows (the "Recalled n memories" badge)
-   and says whether 0.98 is the right bar.
+- **The reranker helps short messages, hardly long ones.** With the 4B,
+  for the 18 first messages of under 50 distinct words 38 of 56 shown
+  were on topic (68%); for the 22 longer ones 51 of 108 (47%), whatever
+  the bar, because it scores most candidates of a long message near 1.
+  Long first messages are where recall was worst, so the complaint is
+  only partly answered.
 
-**Open questions.** Whether the bar should differ by model: 0.98 was the
-best single value for both. Whether the judge's strictness matches the
+**The first run on a deployment** (2026-12-01, the 4B on a host with one
+24 GB GPU; numbers in the project's handoffs folder):
+
+- The host knew the file as a reranker and the client's scores matched
+  the measurement. Reranking ten hits took 0.2 to 0.35 s.
+- **The bar of 0.98 dropped memories plainly about the message** (scores
+  of 0.885 and 0.956), so recall showed nothing for every test message.
+  Between 0.7 and 0.9 the measured result is flat (the same 89 on-topic
+  memories shown, 162 to 167 in all), so the bar is 0.8.
+- **The reranker and the chat model swapped on every turn** (the chat
+  model had been sized to fill the GPU), adding 8 s. A request for a
+  reranker no longer unloads a chat model: the host refuses it
+  (`model_unavailable`) and recall goes on without it. The operator's own
+  Load or Pin still makes room, after which chat models are sized around
+  it.
+- A bare "What is X?" brought up nothing though ten memories mention X in
+  passing (scores 0.10 to 0.28): the reranker reads "about" narrowly.
+  Left as it is; the `recall` tool finds mentions.
+
+**Next.**
+1. A second run on a deployment with the bar at 0.8 and the reranker on a
+   host with room beside the chat model.
+2. The owner looks at what recall shows (the "Recalled n memories" badge)
+   and says whether it is better with the reranker than without.
+
+**Open questions.** Long first messages (above): a larger judge handles
+them, a reranker doesn't. Whether the judge's strictness matches the
 user's taste (above).

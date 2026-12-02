@@ -842,7 +842,10 @@ and takes about 4.4 GiB of GPU memory and up to a second or two a turn on
 an RTX 3090; the 0.6B takes under 1 GiB and a quarter of the time. Put it
 in the **Reranking** row of Models, Tasks, in the General and the Private
 column. The host keeps a loaded reranker loaded, as it does an embedding
-model. Administration, Status, Memory then shows "reranked by" and the
+model, but it never unloads a chat model for one: on a GPU the chat model
+already fills, either pin the reranker (Pinned on its row), so the chat
+model's context is sized around it from then on, or serve the reranker
+from another host. Until then recall works as it did. Administration, Status, Memory then shows "reranked by" and the
 model for each pool. With the row empty, or the model away, recall works
 as it did ([docs/memory.md](../memory.md), "Reranking").
 
