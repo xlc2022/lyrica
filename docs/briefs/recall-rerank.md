@@ -1,6 +1,6 @@
 # Brief: Reranking automatic recall
 
-**Status:** Built; waits on review and a first run on a deployment (Handoff).
+**Status:** Built and merged; waits on the user's verdict (Handoff).
 **Thread:** Improve memory relevance in new threads.
 **Branch:** `claude/project-thread-f22nyw`. **Model:** Fable (the owner's
 choice for this thread); PR review reviews (core models, the host, the
@@ -126,11 +126,29 @@ Things learned on the way:
   passing (scores 0.10 to 0.28): the reranker reads "about" narrowly.
   Left as it is; the `recall` tool finds mentions.
 
-**Next.**
-1. A second run on a deployment with the bar at 0.8 and the reranker on a
-   host with room beside the chat model.
-2. The owner looks at what recall shows (the "Recalled n memories" badge)
-   and says whether it is better with the reranker than without.
+**The second run** (2026-12-02, the bar at 0.8, the 4B on a host with two
+large GPUs beside the chat model):
+
+- The embedding model, the reranker and the chat model stayed loaded
+  together across turns. Reranking added about 0.1 s to a turn's start
+  (median 0.54 s against 0.45 s).
+- With the reranker only on the one-GPU host, the chat model was never
+  unloaded and recall showed its first five, as designed.
+- **Over nine first messages recall showed 1 memory with the reranker and
+  27 without.** The scores of what it dropped were all low (at most 0.22
+  for the two ordinary messages checked, 18 hits), so this is the
+  reranker's verdict and not a fault. For three of the nine nothing on
+  topic was stored. Nobody has read the dropped memories, so whether any
+  would have helped is the user's call.
+- In a thread that may call a cloud model, memories from local-only
+  threads are hidden before reranking, so such a thread can find far
+  fewer hits than a search of the whole pool (1 against 10 for one
+  message).
+
+**Next.** The user looks at what recall shows (the "Recalled n memories"
+badge) in new threads and says whether it is better with the
+reranker than without. If it shows too little, the choices are a lower
+bar or clearing the Reranking row.
 
 **Open questions.** Long first messages (above): a larger judge handles
 them, a reranker doesn't. Whether the judge's strictness matches the
