@@ -4,10 +4,10 @@ import { imageRetryOptions } from "./image-retry.ts";
 import { autoNames } from "./auto-name.ts";
 import { randomUUID } from "node:crypto";
 import {
-  ANSWER, CLOUD_IMAGE_PROVIDERS, recentWorkAllowed, WELCOME_LIMITS, describe, AuthError, isPlan, type PlanKind, NoRecoveryCopy, WrongPassword, isEmoji, WORKDIR, CAPABILITIES, FilesRefused, checkTask, isRestricted, refId, THINKING_LEVELS, publicKeyOf, authorizedKeysLine, proxmoxAddress, CloudModelForbidden, FROM_PARENT, NoModel, WAKEUP, ROUTINE, WATCHING, PRONOUN_PRESETS, projectSlug,
+  ANSWER, CLOUD_IMAGE_PROVIDERS, Locked, recentWorkAllowed, WELCOME_LIMITS, describe, AuthError, isPlan, type PlanKind, NoRecoveryCopy, WrongPassword, isEmoji, WORKDIR, CAPABILITIES, FilesRefused, checkTask, isRestricted, refId, THINKING_LEVELS, publicKeyOf, authorizedKeysLine, proxmoxAddress, CloudModelForbidden, FROM_PARENT, NoModel, WAKEUP, ROUTINE, WATCHING, PRONOUN_PRESETS, projectSlug,
   citationsIn, exportMemories, importMemories, exportSkills, importSkills, firstLine, GIT_KINDS, kindOf, mcpCommand, mcpCommandLine, mcpEnv, mcpLimit, mcpPlace, sentenceCiting, splitId, HomeFileMissing, MAX_IMAGE_BYTES, MEMORY_SORTS, type MemorySort,
   type Author, type Column, type Endpoint, type ModelRef, type Offering, type Hit, type Item, type GitAccountConfig, type MachineConfig, type McpServerConfig, type OwnerView, type Pool, type PoolStore, type SleepItem, type SleepRunRecord, type Thread, type ThreadPref, type User,
-  botChecks, setBotChecks, mullvadConfig, setMullvadConfig, searxngThroughMullvad, setSearxngThroughMullvad, searxngAddress, searxngStatus, searxngView, setSearxngAddress, kiwixAddress, kiwixArticle, kiwixPicture, kiwixStatus, setKiwixAddress, forgetKiwixBooks, claudeCodeInstalled, modelName,
+  botChecks, setBotChecks, mullvadConfig, setMullvadConfig, searxngThroughMullvad, setSearxngThroughMullvad, searxngAddress, searxngStatus, searxngView, setSearxngAddress, kiwixAddress, kiwixArticle, kiwixPicture, kiwixStatus, setKiwixAddress, forgetKiwixBooks, modelName,
   codexSignedIn, codexSignIn, codexSignOut, type CodexBox, type CodexSignIn, serverZone, zoneOf, imageTask,
   ChangesUnavailable, type ByteRange, commitFiles, fileSides, repositoryChanges, type ExecutionTarget,
   KEEP_PASSWORD_MINUTES, ROOT_TOOL, SECRET_LIMITS,
@@ -17,7 +17,7 @@ import { MODELS_PAGE_CALLS, THREAD_TASKS } from "./api.ts";
 import { Sessions } from "./auth.ts";
 import { HttpError, route, Updating, type Request, type Route } from "./http.ts";
 import { clearLimit, fallBack, threadPlanWait, type ThreadPlanWait } from "./plan-waits.ts";
-import { DEFAULT_BUDGETS, OPENING, OPENROUTER_URL, pinnedBlock, pinnedOf, reserveFor, startOpenRouterSignIn, startPlanSignIn, type OpenRouterSignIn, type PlanSignIn } from "@lyrica/extension";
+import { claudePlanHome, claudePlanInstalled, claudePlanInstalledNow, claudeSignOut, DEFAULT_BUDGETS, OPENING, OPENROUTER_URL, pinnedBlock, pinnedOf, reserveFor, startOpenRouterSignIn, startPlanSignIn, type OpenRouterSignIn, type PlanSignIn } from "@lyrica/extension";
 import type { ProjectThreadInfo } from "./children.ts";
 import { Busy } from "./hosted.ts";
 import { BUILD, card, type Lyricad, type Services } from "./lyricad.ts";
@@ -316,21 +316,30 @@ export function apiRoutes(d: Lyricad): Route[] {
       await s().models.discover(user, ep.id).catch(() => {}); // a server that's down now can be discovered later
       return endpointInfo(d, user.id, ep.id);
     }),
-    // --- Plans: ChatGPT and Codex (sign in, then the address the browser was sent to) and Grok (a device code) ---
+    // --- Plans: ChatGPT and Codex (sign in, then the address the browser was sent to), Grok (a device code) and Claude (Claude Code's own sign-in, then the code claude.ai shows) ---
     route("POST", `${u}/plans/sign-in`, async (r) => {
       const user = d.userFor(r);
       const input = await r.json<Api.PlanSignInStart>();
       const endpointId = input.endpointId === undefined ? undefined : String(input.endpointId);
       const name = input.name === undefined ? undefined : String(input.name).trim();
       const plan = endpointId ? s().models.endpoint(user.id, endpointId)?.api : input.plan;
-      if (!isPlan(plan)) throw new HttpError(endpointId ? 404 : 400, endpointId ? "no such plan" : "a plan is ChatGPT, Codex or Grok");
+      if (!isPlan(plan)) throw new HttpError(endpointId ? 404 : 400, endpointId ? "no such plan" : "a plan is ChatGPT, Codex, Grok or Claude");
       if (!endpointId) {
         if (!name) throw new HttpError(400, "a plan needs a name");
         s().models.checkEndpointName(name);
         if (s().models.findEndpoint(user.id, name)) throw new HttpError(400, `endpoint ${name} already exists`);
       }
       for (const [id, p] of signIns) if (p.userId === user.id) dropSignIn(id);
-      const signIn = await startPlanSignIn(plan, s().models.installationId());
+      let signIn: PlanSignIn;
+      try {
+        signIn = await startPlanSignIn(plan, s().models.installationId(), user.id);
+      } catch (err) {
+        // Claude's sign-in runs in the user's home workspace, which has to be unlocked.
+        if (err instanceof Locked) throw new HttpError(409, err.message);
+        // Claude Code not running here, or giving no address: its own one line (claude-plan/sign-in.ts).
+        if (plan === "claude") throw new HttpError(400, (err as Error).message);
+        throw err;
+      }
       const id = randomUUID();
       signIns.set(id, { userId: user.id, plan, signIn, ...(name ? { name } : {}), ...(endpointId ? { endpointId } : {}), timer: setTimeout(() => dropSignIn(id), SIGN_IN_MS).unref() });
       return { id, url: signIn.url, ...(signIn.code ? { code: signIn.code } : {}) } satisfies Api.PlanSignInStarted;
@@ -339,10 +348,15 @@ export function apiRoutes(d: Lyricad): Route[] {
       const user = d.userFor(r);
       const p = signIns.get(r.params.signInId!);
       if (!p || p.userId !== user.id) throw new HttpError(404, "this sign-in has ended; start again");
-      const { redirectUrl } = await r.json<Api.PlanSignInFinish>();
+      const { redirectUrl, code } = await r.json<Api.PlanSignInFinish>();
+      const pasted = p.plan === "claude" ? code : redirectUrl;
       let credential;
       try {
-        credential = await p.signIn.finish(redirectUrl === undefined ? undefined : String(redirectUrl));
+        credential = await p.signIn.finish(pasted === undefined ? undefined : String(pasted));
+      } catch (err) {
+        // Claude Code's refusal is one line of its own, with nothing shaped like a code or token in it (claude-plan/sign-in.ts).
+        if (p.plan === "claude") throw new HttpError(400, (err as Error).message);
+        throw err;
       } finally {
         dropSignIn(r.params.signInId!);
       }
@@ -398,6 +412,8 @@ export function apiRoutes(d: Lyricad): Route[] {
     route("DELETE", `${u}/endpoints/:endpointId`, async (r): Promise<Api.RemovedEndpoint> => {
       const user = d.userFor(r);
       const ep = s().models.endpoint(user.id, r.params.endpointId!);
+      // A Claude plan's sign-in is Claude Code's, in the user's folder: removing the plan signs it out there too.
+      if (ep?.api === "claude") await signOutClaude(user.id);
       s().models.removeEndpoint(user, r.params.endpointId!);
       // Removed in Lyrica whatever the host says; only a host that couldn't be reached is worth a word.
       if (ep?.api === "host" && (await s().models.releaseHost(ep)) === "failed") return { ok: true, stillPaired: true };
@@ -424,7 +440,17 @@ export function apiRoutes(d: Lyricad): Route[] {
         ...(c.apiKey !== undefined ? { apiKey: c.apiKey === null ? null : String(c.apiKey) } : {}),
         ...(c.paused !== undefined ? { paused: c.paused === true } : {}),
       });
+      if (c.plainPrompt !== undefined) s().models.setPlainPrompt(user.id, r.params.endpointId!, c.plainPrompt === true);
       return endpointInfo(d, user.id, r.params.endpointId!);
+    }),
+    route("GET", `${u}/plans/claude`, async (): Promise<Api.ClaudePlanStatus> => ({ installed: await claudePlanInstalled() })),
+    route("POST", `${u}/endpoints/:endpointId/sign-out`, async (r) => {
+      const user = d.userFor(r);
+      const ep = s().models.endpoint(user.id, r.params.endpointId!);
+      if (!isPlan(ep?.api) || ep.shared) throw new HttpError(404, "no such plan");
+      if (ep.api === "claude") await signOutClaude(user.id);
+      s().models.setPlanCredential(user.id, ep.id, null);
+      return endpointInfo(d, user.id, ep.id);
     }),
     route("POST", `${u}/endpoints/:endpointId/fall-back`, (r) => {
       fallBack(d, d.userFor(r).id, r.params.endpointId!);
@@ -840,19 +866,6 @@ export function apiRoutes(d: Lyricad): Route[] {
     route("DELETE", `${u}/machines/:name`, (r) => {
       s().workspace.removeMachine(d.userFor(r).id, r.params.name!);
       return { ok: true };
-    }),
-
-    // --- Claude Code on the user's Claude plan (docs/workspace.md, "Claude Code") ---
-    route("GET", `${u}/claude-code`, (r): Api.ClaudeCodeStatus => ({ token: !!s().workspace.settings(d.userFor(r).id).claudeCodeToken(), installed: claudeCodeInstalled() })),
-    route("PUT", `${u}/claude-code`, async (r): Promise<Api.ClaudeCodeStatus> => {
-      const user = d.userFor(r);
-      const { token } = await r.json<Api.ClaudeCodeTokenInput>();
-      s().workspace.settings(user.id).setClaudeCodeToken(String(token ?? ""));
-      return { token: true, installed: claudeCodeInstalled() };
-    }),
-    route("DELETE", `${u}/claude-code`, (r): Api.ClaudeCodeStatus => {
-      s().workspace.settings(d.userFor(r).id).setClaudeCodeToken(null);
-      return { token: false, installed: claudeCodeInstalled() };
     }),
 
     // --- Codex, which makes ChatGPT Images (docs/models.md, "Image canvases") ---
@@ -2790,6 +2803,13 @@ function dropOpenRouter(id: string): void {
   openRouterSignIns.delete(id);
 }
 
+/** Signs the user's Claude Code out in their folder (claude-plan/sign-in.ts). Their home has to be unlocked. */
+async function signOutClaude(userId: string): Promise<void> {
+  let home;
+  try { home = claudePlanHome(userId); } catch (err) { throw err instanceof Locked ? new HttpError(409, err.message) : err; }
+  await claudeSignOut(home.dirs, home.executable);
+}
+
 function endpointInfo(d: Lyricad, userId: string, id: string): Api.EndpointInfo {
   const ep = d.services!.models.endpoint(userId, id);
   if (!ep) throw new HttpError(404, `no endpoint ${id}`);
@@ -2809,6 +2829,8 @@ function endpointInfo(d: Lyricad, userId: string, id: string): Api.EndpointInfo 
   return {
     ...(ep.apiKey && ep.apiKey.length > 4 ? { keyLast4: ep.apiKey.slice(-4) } : {}),
     ...(account ? { planAccount: account } : {}),
+    ...(ep.api === "claude" && d.services!.models.plainPrompt(userId, ep.id) ? { plainPrompt: true as const } : {}),
+    ...(ep.api === "claude" && !claudePlanInstalledNow() ? { notInstalled: true as const } : {}),
     ...(ep.kind === "cloud" ? { cloudCapabilities } : {}),
     id: ep.id, name: ep.name, kind: ep.kind, api: ep.api, baseUrl: editor ? redactUrl(ep.baseUrl) : originOnly(ep.baseUrl), hasApiKey: !!ep.apiKey, shared: ep.shared,
     ...(ep.addresses ? { addresses: ep.addresses } : {}), ...(ep.fingerprint ? { fingerprint: ep.fingerprint } : {}),
@@ -3298,8 +3320,7 @@ function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): A
     network: workspace.network({ userId: user.id, pool, threadId }),
     grants: applies.grants, machines: applies.machines, repositories: applies.repositories, mcpServers: applies.mcpServers, mode: applies.mode, bypassAllowed: workspace.settings(user.id).bypassAllowed(), webSearch: applies.webSearch,
     searchProvider: !!(searxngAddress(d.keyring.self()) || kiwixAddress(d.keyring.self())), images: applies.images, unlogged: isUnlogged, parent: tw.parent,
-    claudeCode: applies.claudeCode, evidence: tw.evidence,
-    claudeCodeOffered: pool === "general" && !ctx.localOnly && !!workspace.settings(user.id).claudeCodeToken() && claudeCodeInstalled(),
+    evidence: tw.evidence,
     speech: speechState(models, ctx),
     fallback: models.threadFallback(user.id, threadId), fallbackOn: ctx.fallback !== false,
     // Every model picker reads this list, so a model switched off in its endpoint's list is left out.
@@ -3317,7 +3338,7 @@ function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): A
  */
 const sendsOut = (net: { internet: boolean; uploads?: boolean; mullvad?: boolean }) => net.internet && net.uploads !== false && !net.mullvad;
 
-const WORKSPACE_KEYS = ["grants", "internet", "services", "hosts", "uploads", "pageReader", "mullvad", "mode", "code", "evidence", "webSearch", "images", "claudeCode", "machines", "repositories", "mcpServers"] as const;
+const WORKSPACE_KEYS = ["grants", "internet", "services", "hosts", "uploads", "pageReader", "mullvad", "mode", "code", "evidence", "webSearch", "images", "machines", "repositories", "mcpServers"] as const;
 
 /** A thread's subagents and child threads, and theirs, hidden ones included. */
 function descendants(d: Lyricad, user: User, pool: Pool, threadId: string): string[] {
@@ -3385,10 +3406,8 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
     owner(d, user, (o) => { if (o[pool].getThread(thread.parent!)?.unlogged) throw new Error("this thread's parent isn't logged, so it can't be logged either"); });
   }
 
-  for (const k of ["code", "webSearch", "images", "claudeCode"] as const) if (change[k] !== undefined && typeof change[k] !== "boolean") throw new Error(`${k} is true or false`);
+  for (const k of ["code", "webSearch", "images"] as const) if (change[k] !== undefined && typeof change[k] !== "boolean") throw new Error(`${k} is true or false`);
   if (change.evidence !== undefined && !EVIDENCE_SETTINGS.includes(change.evidence)) throw new Error("evidence is auto, on or off");
-  // Claude Code sends what it reads to Anthropic, so a local-only thread can't have it (Workspace.claudeCodeFor checks again at every run).
-  if (localOnly && (change.claudeCode ?? (pool === "general" && ws.thread(thread.id).claudeCode))) throw new CloudModelForbidden("Claude Code sends what it reads to Anthropic, so a local-only thread can't use it");
   if (change.fallback !== undefined && change.fallback !== null && typeof change.fallback !== "boolean") throw new Error("fallback is true, false or null");
   // The workspace checks grants, hosts, mode, switches, machines and the parent's limits, and writes only if all pass.
   const wsChange = pick(change, [...WORKSPACE_KEYS]);

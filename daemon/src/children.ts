@@ -204,7 +204,7 @@ export class ChildThreads implements ThreadsHost {
       // Its repositories stay, read-only at the relay, so it can still clone, fetch and read the forge but never push.
       const noMachines = !!req.readOnly || !!req.folders || req.internet === false;
       const readRepos = () => ws.effective(parent.threadId).repositories.map((r) => ({ ...r, readOnly: true }));
-      ws.inheritSettings(parent.threadId, child.id, parent.pool, { grants, ...(req.plan ? { mode: "plan" as const } : {}), ...(req.internet === false ? { internet: false } : {}), ...(noMachines ? { machines: [], repositories: readRepos(), mcpServers: [], claudeCode: false } : {}) });
+      ws.inheritSettings(parent.threadId, child.id, parent.pool, { grants, ...(req.plan ? { mode: "plan" as const } : {}), ...(req.internet === false ? { internet: false } : {}), ...(noMachines ? { machines: [], repositories: readRepos(), mcpServers: [] } : {}) });
       if (req.code || (project && this.o.project?.(userId, parent.pool, parent.threadId)?.code)) {
         ws.setThreadWork(child.id, { ...(req.base ? { base: true } : {}), worktrees: [] });
         if (!req.base) {
@@ -225,7 +225,7 @@ export class ChildThreads implements ThreadsHost {
             }
             // A thread with repositories works in its own clones, so having no host folder to isolate isn't worth a reason.
             if (!grants.some((g) => g.writable) && !ws.effective(child.id).repositories.length) reasons.push("this thread has no writable host folders");
-            ws.setThread(child.id, parent.pool, { grants: worktreeGrants(grants, worktrees, true), ...(worktrees.length ? { machines: [], mcpServers: [], claudeCode: false } : {}) });
+            ws.setThread(child.id, parent.pool, { grants: worktreeGrants(grants, worktrees, true), ...(worktrees.length ? { machines: [], mcpServers: [] } : {}) });
             ws.setThreadWork(child.id, { worktrees, ...(reasons.length ? { reason: reasons.join("; ") } : {}) });
           } catch (err) {
             if (worktrees.length) await removeWorktrees(this.o.workspace.targetFor(ref), worktrees);

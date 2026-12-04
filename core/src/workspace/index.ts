@@ -21,7 +21,6 @@ import { maskSecrets, type ExecutionTarget } from "./ops.ts";
 import { Browser, browseArgv, type BrowserProcess } from "../browse.ts";
 import { BROWSER_PROFILE, FAMILY_ROOT, Sandbox, sandboxHas, sandboxNix, sandboxTools, SHARED, WORKDIR, type Credentials, type Sandboxed, type SandboxSpec } from "./sandbox.ts";
 export { FAMILY_ROOT } from "./sandbox.ts";
-import type { ClaudeCodeUsage } from "./relay.ts";
 import type { Dialer } from "./mullvad.ts";
 import { SETUP_SCRIPT, SetupFailures, setupOutcome } from "./setup.ts";
 import type { CodexBox } from "../models/codex.ts";
@@ -95,6 +94,18 @@ export interface WorkspaceThread {
 /** Grants as the thread itself sees them: read-only in a project chat. */
 const ownGrants = (t: WorkspaceThread, grants: Grant[]): Grant[] => (t.coordinates ? grants.map((g) => ({ ...g, writable: false })) : grants);
 
+/** One user's Claude Code folders (Workspace.claudePlanDirs). */
+export interface ClaudePlanDirs {
+  /** CLAUDE_CONFIG_DIR: Claude Code's sign-in and its session transcripts. */
+  config: string;
+  /** The pointers from her threads' sessions to Claude Code's sessions. */
+  sessions: string;
+  /** The empty folder Claude Code runs in, the same for every thread, so their prompts share a prefix. */
+  work: string;
+  /** TMPDIR, so nothing Claude Code writes lands outside the encrypted home. */
+  tmp: string;
+}
+
 export interface FrontDoor { ports: number[]; hosts: string[]; exclude: number[] }
 
 export interface WorkspaceOptions {
@@ -128,9 +139,8 @@ export interface WorkspaceOptions {
   /** How lyricad asks a Git host's API about a token and its repositories. Default: fetch. */
   forgeFetch?: typeof fetch;
   /**
-   * Whether a thread's model calls must stay local (private or local-only):
-   * such a thread never gets Claude Code. Without it, every thread counts as
-   * restricted, so Claude Code is never given by mistake.
+   * Whether a thread's model calls must stay local (private or local-only).
+   * Without it, every thread counts as restricted.
    */
   restricted?: (userId: string, pool: Pool, threadId: string) => boolean;
   /**
@@ -143,10 +153,6 @@ export interface WorkspaceOptions {
   upstreams?: Record<string, string>;
   /** A pull request the run's relay opened, for that run's thread: watched for CI and reviews (docs/briefs/ci-wakes.md). */
   onPullCreate?: (t: WorkspaceThread, pr: { repo: string; number: number }) => void;
-  /** A run's Claude Code token counts, one message request at a time, for that run's thread: the usage view's "Claude Code/<model>" rows. */
-  onClaudeCodeUsage?: (t: WorkspaceThread, usage: ClaudeCodeUsage) => void;
-  /** A run's Claude Code was refused for the user's Claude plan's usage limit, with when it resets if Anthropic said. */
-  onClaudeCodeLimit?: (t: WorkspaceThread, until?: number) => void;
   /** A background command ended (docs/workspace.md, "Background commands"): lyricad tells its thread. Without it, threads get no background commands. */
   onJobEnd?: (t: WorkspaceThread, job: JobInfo, output: string) => void;
   /**
@@ -164,8 +170,6 @@ export interface WorkspaceOptions {
 /** `at` and `to` are the bytes of the command's output before and after `data`; a gap before `at` was skipped. */
 export interface OutputEvent { id: string; call?: string; job?: true; at: number; to: number; data: string }
 
-/** Where Claude Code sends what it reads: a run gets Claude Code only if its network reaches this. */
-export const CLAUDE_CODE_HOST = "api.anthropic.com";
 
 /** A repository as one thread sees it: where it is cloned, and through which account. */
 export interface ThreadGitRepository extends ThreadRepository {
@@ -726,8 +730,6 @@ export class Workspace {
       /** An approved plan switching the thread's mode. */
       setMode: (mode: PermissionMode) => { this.settings(t.userId).setThread(t.threadId, t.pool, { mode }); },
       network: (): Network => this.network(t),
-      /** Whether her sandbox runs here have Claude Code now. */
-      claudeCode: () => this.claudeCodeFor(t),
       folders: () => this.folders(t),
       /** Called after her write or edit tool changed a file, so removing the turn can undo it. */
       recordChange: (c: NewChange) => { this.changes(t.userId).record(t.pool, t.threadId, c); },
@@ -1073,19 +1075,20 @@ export class Workspace {
   }
 
   /**
-   * Where the thread's Claude Code keeps its settings and transcripts on the
-   * host: in the home workspace, under claude/ and never in a thread's
-   * folder, so its children and read-only subagents, which see that folder,
-   * never see them. Each thread has its own (a subagent that may use Claude
-   * Code shares its parent's, as it does its clones); the sweep removes it
-   * with the thread.
+   * The user's Claude plan's folders (docs/models.md, "Claude on the user's
+   * plan"): `claude-plan/` in their encrypted home workspace, which no
+   * thread's sandbox mounts. Claude Code's sign-in and transcripts are in
+   * `config`, the pointers from her threads to its sessions in `sessions`;
+   * it runs in the empty `work` and writes temporary files in `tmp`. Throws
+   * while the home isn't mounted.
    */
-  claudeDir(t: WorkspaceThread): string {
-    const home = this.homeDir(t.userId);
+  claudePlanDirs(userId: string): ClaudePlanDirs {
+    const home = this.homeDir(userId);
     if (!isMounted(home)) throw new Locked("the home workspace is not mounted");
-    const dir = join(home, "claude", encodeURIComponent(t.reposOf ?? t.threadId));
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    return dir;
+    const root = join(home, "claude-plan");
+    const dirs = { config: join(root, "config"), sessions: join(root, "sessions"), work: join(root, "work"), tmp: join(root, "tmp") };
+    for (const dir of [root, ...Object.values(dirs)]) mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return dirs;
   }
 
   /**
@@ -1260,11 +1263,8 @@ export class Workspace {
       reposReadOnly: !fetching && (t.reposReadOnly || t.coordinates),
       readOnly: t.coordinates,
       credentials,
-      ...credentials.anthropic ? { claudeDir: this.claudeDir(t) } : {},
       ...nix ? { nix: { dir: this.nixDir(t.userId, t.pool), tools: nix } } : {},
       onPullCreate: this.opts.onPullCreate && ((pr) => this.opts.onPullCreate!(t, pr)),
-      onUsage: this.opts.onClaudeCodeUsage && ((u) => this.opts.onClaudeCodeUsage!(t, u)),
-      onLimit: this.opts.onClaudeCodeLimit && ((until) => this.opts.onClaudeCodeLimit!(t, until)),
       ...this.door(),
       check: (g) => checkGrant(s.allowed(), t.pool, g),
       bwrap: this.opts.bwrap,
@@ -1295,28 +1295,11 @@ export class Workspace {
   }
 
   /**
-   * Whether the thread's sandbox runs get Claude Code now: a general thread,
-   * neither it nor any ancestor local-only, with the switch on along its
-   * chain, the user's token saved, and a network that reaches Anthropic.
-   */
-  claudeCodeFor(t: WorkspaceThread): boolean {
-    if (t.pool !== "general") return false;
-    const s = this.settings(t.userId);
-    if (!s.effective(t.threadId).claudeCode || !s.claudeCodeToken()) return false;
-    const restricted = this.opts.restricted ?? (() => true);
-    for (let id: string | null = t.threadId, i = 0; id && i < 100; id = s.thread(id).parent, i++) {
-      if (restricted(t.userId, t.pool, id)) return false;
-    }
-    return reachesHost(this.network(t), CLAUDE_CODE_HOST);
-  }
-
-  /**
    * The credentials the thread's sandbox runs may use, for their relay
    * (relay.ts), which keeps them in this process: the token of each
    * repository the thread has, of an account of its pool, whose host its
    * network reaches (a private account whose host has left her network
-   * gives nothing until the user confirms), and Claude Code's where
-   * `claudeCodeFor` allows it. Anywhere else none.
+   * gives nothing until the user confirms). Anywhere else none.
    */
   credentialsFor(t: WorkspaceThread): Credentials {
     const s = this.settings(t.userId);
@@ -1326,7 +1309,6 @@ export class Workspace {
     return {
       forge,
       ...a ? { identity: { name: a.account, email: this.gitEmails.get(this.gitEmailKey(t.userId, a)) ?? noReplyEmail(a) } } : {},
-      ...this.claudeCodeFor(t) ? { anthropic: s.claudeCodeToken()! } : {},
       ...this.opts.upstreams ? { upstreams: this.opts.upstreams } : {},
     };
   }

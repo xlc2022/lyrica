@@ -50,7 +50,7 @@ database files. A command that could see either one could read everything.
   at `/opt/libs`, read-only ([Tools](#tools)), and on Debian and Ubuntu
   her tool prefix `/opt/lyrica/tools` when the host has one, read-only,
   its `bin` first on the PATH (`TOOLS_PREFIX`: where install.sh puts
-  Claude Code, Codex and headless Chromium, and an operator a local MCP
+  Codex and headless Chromium, and an operator a local MCP
   server, so nothing of hers goes into the host's own `/usr`), and where
   the host's sandboxes have Nix, her pool's Nix store at `/nix`,
   read-write ([Nix](#nix)). Its
@@ -896,7 +896,7 @@ fixed actions, the token never shown to her.
   it at `/thread-workspaces/<child>/worktrees/<repo>`, on `lyrica/<parent slug>/<thread slug>`
   (slugs use IDs, never conversation titles). `/thread-workspaces/<child>` aliases only that child’s
   `/workspace`, so shared git metadata records a unique path per thread. The original checkout is read-only; its `.git` is
-  writable for commits. Machines, MCP servers and Claude Code are removed
+  writable for commits. Machines and MCP servers are removed
   from an isolated child so they cannot bypass the folder boundary. Forge
   clones stay per-thread, outside this mechanism. An unavailable sandbox,
   a non-repository folder or a mid-merge repository leaves that folder as
@@ -1085,8 +1085,8 @@ fixed actions, the token never shown to her.
 - **The nightly sweep** (`daemon/src/sweep.ts`): for each user, the settings
   and Files panel notes of threads that no longer exist; and while their home
   is mounted, change records and snapshots older than 30 days, snapshots no
-  record names, the folders (with their Claude Code folders and lasting
-  `/tmp`) of threads that no longer exist, subagent worktrees whose run isn't live and that
+  record names, the folders (with their lasting
+  `/tmp` and Claude plan transcripts) of threads that no longer exist, subagent worktrees whose run isn't live and that
   haven't changed in 30 days, and the empty parts of a family's `/shared`
   made for subagents before they wrote in their starting thread's
   (`sweepSubagentShares`). Before
@@ -1626,7 +1626,6 @@ values are always visible next to the model badge:
 | **Code mode** | Focuses the persona, memory and tools on coding and selects the Coding task; editable under Behaviour, and for new project threads in Project settings → Threads. |
 | **Mode** | Ask, Accept edits, Plan or Auto (see Approval). |
 | **Web search, Images** | Switches for `web_search`, `web_fetch` and `browse`, and for `image`. Images starts on; Web search starts on in a general thread and off in a private one, since a search leaves through SearXNG whatever the internet switch says. |
-| **Claude Code** | Whether her sandbox runs can use Claude Code on the user's Claude plan (Claude Code). Off unless turned on; shown only in a general thread that isn't local-only, once a token is saved and the program is installed. |
 | **Do not log thread in memory** | See [memory.md](memory.md#threads-that-arent-logged). |
 
 ## Network access from tools
@@ -1784,7 +1783,7 @@ and the relay (`RelaySpec.mullvad` in relay.ts):
 - with uploads off, reads only, as above, but looks no name up itself:
   the tunnel does, and the connection leaves from Mullvad's server;
 - sends a Git host's credentialed requests and gh's downloads through it
-  too. Claude Code's calls to Anthropic are model calls and go direct.
+  too.
 
 While the tunnel is down, or no administrator has set it up, every
 connection is refused with the reason (`Mullvad isn't connected yet.`,
@@ -2099,7 +2098,7 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   whatever changes); until then the line says so, and she can run it
   herself. Subagents use their parent's clones as installed; worktrees get
   no install of their own.
-- **Credentials** never enter the sandbox. A run with repositories or Claude Code gets
+- **Credentials** never enter the sandbox. A run with repositories gets
   its own relay (`openRelay`, `core/src/workspace/relay.ts`): a server in
   `lyricad` on a random loopback port, forwarded into the run's sandbox
   like a machine on `127.0.0.1`, that lives as long as the run and logs
@@ -2291,74 +2290,28 @@ lookups (`services.lyrica.mcpNixos`, docs/guides/nixos-mcp.md).
   allowed in its thread or one above it, or its server's Allow bypass
   counts.
 
-## Claude Code
+## The Claude plan's folders
 
-Anthropic doesn't let other apps sign in to a Claude plan, but it does let
-a person use the unmodified `claude` program with their own plan
-(docs/briefs/claude-code.md). So she can hand Claude Code a coding or
-repository job from her `bash` tool, and it runs on the user's Claude plan.
-It isn't a model: her chat, persona and memory never go through it, and
-it adds no tool.
+A Claude plan endpoint (docs/models.md, "Claude on the user's plan") runs
+Claude Code as a chat model on lyricad's side, not in the sandbox, so she
+has no `claude` program and no Claude Code tool in her runs. Its files live
+in the user's encrypted home workspace, in `claude-plan/`
+(`Workspace.claudePlanDirs`), which no sandbox mounts:
 
-- **Installed** with the sandbox's tools: nixpkgs' `claude-code` in the
-  NixOS sandbox tools (unfree, allowed by itself in its own import in
-  `nix/sandbox-tools.nix`, so the machine's configuration needs nothing),
-  and on Debian and Ubuntu `install.sh` puts the same version in her tool
-  prefix `/opt/lyrica/tools`. An update never installs it. `claudeCodeInstalled()` says
-  whether it is there.
-- **Signing in:** the user runs `claude setup-token` on their own
-  computer, Anthropic's own sign-in, and pastes the token it prints into
-  Settings → **Claude Code and Codex**. It is kept in their `user.db` (`settings`,
-  `claude_code.token`), never shown back, with **Remove**.
-- **Per thread:** a **Claude Code** switch in the thread drawer, off by
-  default (`thread_workspaces.claude_code`, user step 4). Children and
-  subagents inherit it, never wider; a read-only or narrowed one gets it
-  off. A private thread can't turn it on, and a local-only one is refused
-  it, since Claude Code sends what it reads to Anthropic.
-- **A run** gets Claude Code only when `Workspace.claudeCodeFor` allows
-  it: a general thread that isn't local-only, itself or any ancestor
-  (lyricad's `restricted` option; without it, never), with the switch on,
-  a saved token, and a network that reaches `api.anthropic.com`.
-- **The token never enters the sandbox.** Such a run gets the run's relay
-  (Credentials, under Git accounts and repositories). Its environment has
-  `ANTHROPIC_BASE_URL` pointing at the relay and, as
-  `CLAUDE_CODE_OAUTH_TOKEN`, the run's capability. The relay refuses any
-  other bearer and any path outside `/v1/`, drops the run's own keys,
-  swaps in the user's token, and passes the request to
-  `https://api.anthropic.com`.
-- **Its tokens** show in the thread's usage as a **Claude Code/<model>**
-  row (cloud), one per Claude model that answered, or **Claude Code** when
-  an answer named none. The relay asks for a `POST /v1/messages` answer uncompressed and
-  reads its counts as it passes, holding nothing back: a stream's from its
-  `message_start` and `message_delta` events only, skipping the others
-  unread, a JSON answer's from the `usage` object at its end. The model is
-  `message_start`'s, or a JSON answer's `model` field ahead of its content
-  in the first 1 KB. It never keeps the text. `RelaySpec.onUsage` hands each
-  request's input tokens (cached reads and writes included), output tokens
-  and model, through `SandboxSpec` and
-  the Workspace's `onClaudeCodeUsage`, to `Models.addCallTotals`, which adds
-  them to the thread's `call_totals`.
-- **The wrapper** (`core/src/workspace/claude.sh`) is at
-  `/run/lyrica/bin/claude`, first on the run's PATH. It runs the real program with `CLAUDE_CONFIG_DIR` at
-  `/run/lyrica/claude`, the thread's own folder for it in the encrypted
-  home workspace (`Workspace.claudeDir`, `claude/<thread>` there; a
-  subagent shares its parent's), outside the folder its children and
-  read-only subagents see, so its transcripts stay encrypted and private
-  to the thread, `claude -c` continues the thread's last job, and the
-  sweep removes it with the thread. It drops any other Anthropic key, turns off
-  Claude Code's update checks and telemetry, and skips its permission
-  prompts (`--permission-mode bypassPermissions`, as the owner chose, unless
-  the call gives its own mode, as a read-only delegate run does): the
-  sandbox is the fence, and her `bash` call already went through the
-  thread's mode. Plan mode has no `bash`, so no Claude Code.
-- **The prompt** has one line for such a thread (`CLAUDE_CODE_LINE`): she
-  hands coding and repository jobs worth the user's plan, and any job the
-  person asks Claude for by name (a step's model Claude, Opus, Sonnet or
-  Haiku runs there in its role), never
-  conversation, to the `claude` delegate role (docs/delegation.md, "Claude
-  Code"), or `claude -p` with bash where she has no `delegate`, and when it
-  reports the plan's usage limit she waits for the reset with a wake-up
-  rather than doing the job another way.
+- `config/`: Claude Code's `CLAUDE_CONFIG_DIR`, and its `HOME`, holding the
+  sign-in `claude auth login` wrote and its session transcripts
+  (`config/projects`);
+- `sessions/`: the bridge's pointer from each thread's Pi session to Claude
+  Code's (`s-<sha256>.json`);
+- `work/`: the empty folder it runs in;
+- `tmp/`: its `TMPDIR`.
+
+Nothing of it is written while the home is locked: the plan then can't run
+or sign in. Forgetting a thread removes its transcript and pointer
+(`forgetClaudePlanThreads`); one forgotten while the home was locked goes
+at the next nightly sweep, which removes every pointer, and its
+transcript, that no thread of the user's names (`sweepClaudePlanThreads`), and emptying the home empties `sessions`,
+`config/projects` and `tmp`, keeping the sign-in.
 
 ## Her own code
 

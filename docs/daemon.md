@@ -461,7 +461,7 @@ Each active thread is one Pi session from `openThreadSession`, with
   Its settings (grants, machines, allowed commands) and the Files panel's notes for it go at once from user.db.
   Its files go at once while the home is mounted (`forgetThreadFiles`,
   daemon/src/sweep.ts): the change records of what its calls did and their
-  snapshots (the records go even when it isn't, and the snapshots at the next sweep), its folder under `threads/`, its lasting `/tmp`, its own `/shared/<id>/`, its Claude Code folder and its browser profile,
+  snapshots (the records go even when it isn't, and the snapshots at the next sweep), its folder under `threads/`, its lasting `/tmp`, its own `/shared/<id>/`, its Claude plan transcripts and pointers and its browser profile,
   removed without holding up `lyricad`. The nightly sweep, or Sweep orphan data in Settings → Reset, takes any folder
   left behind. While the delete runs, `GET …/deleting` says which step it is on (stopping its work, its messages
   and memories, its files) for the delete dialog, and a second delete of it is refused.
@@ -1468,7 +1468,8 @@ deletes every user's threads and memories in both pools (DESIGN.md,
   finishes at once: `finishWipe` deletes the user.db rows in
   `WIPED_USER_TABLES` with `secure_delete` on, and while the home is mounted
   `wipeHome` (sweep.ts) removes every thread folder (run worktrees forgotten
-  by git first, branches kept), Claude Code folder, lasting `/tmp`,
+  by git first, branches kept), the Claude plan's transcripts, pointers
+  and `tmp` (its sign-in stays), lasting `/tmp`,
   browser profile (cookies, logins, downloads), snapshot and pool Nix store
   (`emptyHome`). Whatever is
   left finishes at the user's next unlock, in `keyAvailable`, before
@@ -1870,9 +1871,12 @@ encrypt.
   `web/package.json` pins, with the libraries it needs, in
   `/opt/lyrica/tools/lib/chromium`, linked as
   `/opt/lyrica/tools/bin/chromium-headless-shell`, so her sandboxes can take
-  screenshots; reinstalled only when that version changes), Claude Code
-  and Codex there with `npm install -g --prefix` (removing the copies an
-  install from before 2026-11-01 left in `/usr/local`) and the official
+  screenshots; reinstalled only when that version changes), Codex there
+  with `npm install -g --prefix` (removing the copies an install from
+  before 2026-11-01 left in `/usr/local`, and the Claude Code an earlier
+  install put in her prefix; one in `/usr/local` is the operator's own and
+  stays: the Claude plan runs the Agent SDK's own copy from lyricad's
+  `node_modules`, docs/models.md) and the official
   Nix binary tarball in `/opt/lyrica/tools/lib/nix` (pinned with its
   sha256; docs/workspace.md, "Nix"), and creates
   three system users:

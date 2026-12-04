@@ -273,8 +273,8 @@ export interface EndpointInfo {
   /** A label that can change. */
   name: string;
   kind: "cloud" | "local";
-  /** A plain OpenAI-compatible server, a paired model host (always local), or a ChatGPT, Codex or Grok plan (always cloud, never shared). */
-  api: "openai-compatible" | "host" | "chatgpt" | "codex" | "grok";
+  /** A plain OpenAI-compatible server, a paired model host (always local), or a ChatGPT, Codex, Grok or Claude plan (always cloud, never shared). */
+  api: "openai-compatible" | "host" | "chatgpt" | "codex" | "grok" | "claude";
   /** Query values named like a credential, and a user name and password, show as •••; sent back unchanged in a PATCH, they keep the stored value. Another user of a shared endpoint gets only its origin. */
   baseUrl: string;
   /** A host's addresses, tried in order. */
@@ -301,6 +301,10 @@ export interface EndpointInfo {
   limitedUntil?: string;
   /** When a plain endpoint or plan was paused by hand. Fallbacks skip it until it is resumed. */
   pausedAt?: string;
+  /** A Claude plan on a server where Claude Code doesn't run: Claude can't answer until it is installed. */
+  notInstalled?: true;
+  /** A Claude plan that sends none of her own prompt: no persona, memory or tool guidance, only the time with each turn (docs/models.md). */
+  plainPrompt?: true;
   models: OfferingInfo[];
 }
 
@@ -309,13 +313,15 @@ export interface EndpointInfo {
 export interface EndpointInput { name: string; kind: "cloud" | "local"; baseUrl: string; apiKey?: string; shared?: boolean }
 /** PATCH /api/u/:userId/endpoints/:endpointId → EndpointInfo. Keeps every ID. `apiKey: null` removes the key. */
 /** `paused` pauses or resumes a plain endpoint or plan: fallbacks skip it while paused. A host pauses itself (…/hosts/:endpointId/pause). */
-export interface EndpointChange { name?: string; baseUrl?: string; apiKey?: string | null; paused?: boolean }
+/** `plainPrompt` turns a Claude plan's plain prompt on or off; other endpoints ignore it. */
+export interface EndpointChange { name?: string; baseUrl?: string; apiKey?: string | null; paused?: boolean; plainPrompt?: boolean }
 /**
  * DELETE /api/u/:userId/endpoints/:endpointId → RemovedEndpoint. Its models leave tombstones.
  * A model host's last endpoint also unpairs this server on the host (host/PAIRING.md);
  * `stillPaired` when the host couldn't be reached for that, so it's revoked on its dashboard instead.
  */
 export interface RemovedEndpoint { ok: true; stillPaired?: true }
+/** POST /api/u/:userId/endpoints/:endpointId/sign-out → EndpointInfo. Signs a plan out (Claude: `claude auth logout` in the user's folder); it stays, signed out, with its models. 409 while the home workspace is locked. */
 /** POST /api/u/:userId/endpoints/:endpointId/discover → EndpointInfo. Re-reads /v1/models; models no longer listed are marked missing. */
 /** POST /api/u/:userId/endpoints/:endpointId/models → OfferingInfo. Adds a model by hand. */
 export interface ModelInput extends Capabilities { modelId: string }
@@ -324,15 +330,20 @@ export interface ModelInput extends Capabilities { modelId: string }
  * POST /api/u/:userId/plans/sign-in → PlanSignInStarted. Starts a plan's sign-in for a new plan
  * (`plan` and `name`) or one that is signed out (`endpointId`). One at a time per user, for 10 minutes.
  * `url` is the provider's page to open; Grok's `code` is the code that page asks for.
+ * Claude's runs `claude auth login` in the user's own folder (409 while the home workspace is locked); `url` is the
+ * claude.ai page it prints, and Claude Code keeps the credential: lyricad never sees it.
  */
-export interface PlanSignInStart { plan?: "chatgpt" | "codex" | "grok"; name?: string; endpointId?: string }
+export interface PlanSignInStart { plan?: "chatgpt" | "codex" | "grok" | "claude"; name?: string; endpointId?: string }
 export interface PlanSignInStarted { id: string; url: string; code?: string }
+/** GET /api/u/:userId/plans/claude → ClaudePlanStatus: whether Claude Code runs on this server, for Add endpoint's Claude plan (Not installed). */
+export interface ClaudePlanStatus { installed: boolean }
 /**
  * POST /api/u/:userId/plans/sign-in/:signInId → EndpointInfo, once the provider confirms. ChatGPT's and
  * Codex's `redirectUrl` is the address the browser was sent to after approving
- * (http://127.0.0.1:1455/auth/callback?… or http://localhost:1455/auth/callback?…); Grok needs none. DELETE cancels it → Ok.
+ * (http://127.0.0.1:1455/auth/callback?… or http://localhost:1455/auth/callback?…); Grok needs none; Claude's `code` is
+ * the code claude.ai shows after approving, handed to Claude Code (400 with its reason when refused). DELETE cancels it → Ok.
  */
-export interface PlanSignInFinish { redirectUrl?: string }
+export interface PlanSignInFinish { redirectUrl?: string; code?: string }
 /**
  * POST /api/u/:userId/openrouter/sign-in → PlanSignInStarted (`id`, `url`). Starts OpenRouter's sign-in for a
  * new cloud endpoint (`name`, and `shared` for an administrator). One at a time per user, for 10 minutes.
@@ -1403,9 +1414,8 @@ export interface ThreadSettings {
   /**
    * While a turn waits for its plan's usage limit to reset: the plan, when it resets, and the model the
    * thread would use instead (`next`, absent when none is left). `POST …/endpoints/:id/fall-back` falls back until then.
-   * `claudeCode`: the Claude plan, which stopped one of the thread's claude delegate runs; `next` is then the coder role.
    */
-  planWait?: { endpointId: string; name: string; until: string; next?: string; claudeCode?: true };
+  planWait?: { endpointId: string; name: string; until: string; next?: string };
   /** Recurring schedules, including paused ones; never notes. */
   routines: RoutineInfo[];
   /** The preset that applies now, by name (or "Custom" for a column's own table). */
@@ -1453,10 +1463,6 @@ export interface ThreadSettings {
   /** Whether the server has a SearXNG or kiwix-serve address: without one, the switch gives web_fetch alone. */
   searchProvider: boolean;
   images: boolean;
-  /** Claude Code on the user's Claude plan in her sandbox runs: the switch along its ancestors (docs/workspace.md, "Claude Code"). */
-  claudeCode: boolean;
-  /** Whether the switch can do anything here: a general thread that isn't local-only, a saved token, and Claude Code installed. Without it, the drawer leaves the switch out. */
-  claudeCodeOffered: boolean;
   /** "Do not log thread in memory". */
   unlogged: boolean;
   /** Fallback: the thread's choice, or null to follow the user's default. Off, only the first model in a list answers. */
@@ -1510,7 +1516,6 @@ export interface ThreadSettingsChange {
   mode?: PermissionMode;
   webSearch?: boolean;
   images?: boolean;
-  claudeCode?: boolean;
   unlogged?: boolean;
   /** null follows the user's default. */
   fallback?: boolean | null;
@@ -2883,18 +2888,12 @@ export interface RollbackRequest { commit: string }
 
 /**
  * A thread's wake-up, waiting: her note to herself stays in the pool, so only its time and ID are shown.
- * `planLimit`: the resume of a turn a plan's usage limit cut off; with `claudeCode`, of a claude delegate run the Claude plan's limit stopped.
+ * `planLimit`: the resume of a turn a plan's usage limit cut off.
  */
-export interface WakeupInfo { id: number; dueAt: string; planLimit?: true; claudeCode?: true }
-
-/** Settings → Claude Code: whether a token is saved (never the token) and whether the program is installed on this server. */
-export interface ClaudeCodeStatus { token: boolean; installed: boolean }
-
-/** Saves the token `claude setup-token` printed. */
-export interface ClaudeCodeTokenInput { token: string }
+export interface WakeupInfo { id: number; dueAt: string; planLimit?: true }
 
 /**
- * Settings → Claude Code and Codex: Codex, which makes ChatGPT Images: whether `codex` is installed,
+ * Settings → Codex: Codex, which makes ChatGPT Images: whether `codex` is installed,
  * whether the user's Codex is signed in, and a sign-in under way (Codex's own
  * device sign-in: open `url`, enter `code`). GET and DELETE (sign out)
  * /api/u/:userId/codex; POST …/codex/sign-in starts one.

@@ -1,6 +1,9 @@
 # Brief: Claude Code as a delegate role
 
-**Status:** Merged as #513 (f24b269).
+**Status:** Merged as #513 (f24b269). Superseded on 2026-12-04 by
+[claude-plan-model.md](claude-plan-model.md): the `claude` role is gone,
+and a step naming Claude runs on the Claude plan model; what follows is
+history.
 
 **Thread:** Agent loop (Opus). The owner approved this on 2026-10-23,
 after asking how Claude Code fits her workflows. Today she runs

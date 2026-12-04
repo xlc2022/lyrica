@@ -497,8 +497,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   an ✕; **+ Add server** opens a search of the pool's other servers, "No
   general MCP server yet" when there's none, with an **MCP servers** link at
   its foot; a change applies at once), the mode, the
-  **Code mode** (Behaviour, saved at once), Web search and Images switches, the Claude Code switch (only where
-  `claudeCodeOffered`, or while on), "Do not log", and **Hide Thread** under Thread (Unhide Thread while hidden; renaming is in the title or thread menu; deleting is the thread menu's Delete…). `lyricad` validates every
+  **Code mode** (Behaviour, saved at once), Web search and Images switches, "Do not log", and **Hide Thread** under Thread (Unhide Thread while hidden; renaming is in the title or thread menu; deleting is the thread menu's Delete…). `lyricad` validates every
   change and its reason is shown. Code mode selects the Coding model in the
   header and its picker; turning it off restores Chat. Its tooltip says
   "Focus on the code: a coding model, a short persona, and only this
@@ -1037,16 +1036,12 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   and checks the server first (`POST …/mcp-servers`, which runs the
   check); a private server off network asks first (**Add anyway**, or
   **Save anyway** for a changed URL).
-  **Claude Code and Codex**, after MCP servers (`settings/codex` opens it
-  too), two cards. Claude Code (`src/ClaudeCode.tsx`): a Token field and
-  **Save token** (`PUT …/claude-code`), or once saved Signed in and
-  **Remove** (`DELETE`), confirmed in place; Not installed when the server
-  lacks the program. The token is never sent back. Codex
-  (`src/Codex.tsx`, `GET …/codex`): **Sign in** (`POST …/codex/sign-in`)
+  **Codex**, after MCP servers (`settings/claude-code` opens it too;
+  `src/Codex.tsx`, `GET …/codex`): **Sign in** (`POST …/codex/sign-in`)
   shows the Sign-in page link and Code with Waiting for Codex, polling
   every 3 seconds until Signed in, then **Sign out** (`DELETE …/codex`),
   confirmed in place; Not installed when the server lacks Codex.
-  **Routines** (`src/Routines.tsx`), after Claude Code and Codex: every routine of
+  **Routines** (`src/Routines.tsx`), after Codex: every routine of
   the user across both pools (`GET …/routines`), sorted by pool and thread, its
   title and purpose tooltip as in the popover, source thread linked,
   schedule from `describe()`, next time in mono or Paused,

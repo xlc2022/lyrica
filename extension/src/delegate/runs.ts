@@ -4,7 +4,7 @@ import { posix } from "node:path";
 import type { AgentSession, ExtensionFactory, SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
   DelegationStore, isRestricted, photosToCloud, sandboxHas, sandboxTools, LIVE_STATUSES, claudeAlias, isClaudeModel, matchModel, meansClaude, namedOutright, refId, renderThreadMentions, sameModelName, singledOut, unmatched,
-  type CallContext, type ClaudeAlias, type CouncilSpec, type Grant, type LoopSpec, type Memory, type ModelRef, type Models, type Pool, type PoolStore, type Role,
+  type CallContext, type CouncilSpec, type Grant, type LoopSpec, type Memory, type ModelRef, type Models, type Pool, type PoolStore, type Role,
   type ExecutionTarget, type Step, type SubagentRecord, type SubagentStatus, type Tier, type Usage, type User, type Users, type Workflow, type WorkflowSpec, type Workspace,
 } from "@lyrica/core";
 import type { ThreadContext } from "../index.ts";
@@ -22,7 +22,6 @@ import { createPageReader } from "../reader.ts";
 import { createSyntaxExtension } from "../syntax.ts";
 import { createWorkspaceExtension, type Approval, type ApprovalRequest } from "../workspace.ts";
 import { rolesFor } from "./roles.ts";
-import { CLAUDE_ROLE, claudeBody, claudeModelLabel } from "./claude.ts";
 import { createDelegateExtension, createSubagentExtension } from "./tool.ts";
 import { makeWorktrees, removeWorktrees, worktreeGrants, worktreeNote, type Worktree } from "./worktree.ts";
 
@@ -48,7 +47,7 @@ export interface Limits {
 // A local model working through a large task can take an hour; one that has stopped answering shows within minutes.
 export const DEFAULT_LIMITS: Limits = { depth: 1, concurrency: 2, runsPerRequest: 8, timeoutMs: 90 * 60_000, idleMs: 5 * 60_000, notes: 3, foregroundMs: 5 * 60_000 };
 
-export type DelegateWorkspace = Pick<Workspace, "inheritSettings" | "forThread" | "settings"> & Partial<Pick<Workspace, "imageFiles" | "files" | "claudeDir">>;
+export type DelegateWorkspace = Pick<Workspace, "inheritSettings" | "forThread" | "settings"> & Partial<Pick<Workspace, "imageFiles" | "files">>;
 
 export interface DelegationOptions {
   users: Users;
@@ -76,10 +75,6 @@ export interface DelegationOptions {
   botChecks?: () => boolean;
   /** Counts the pages its web tools got and the refused ones (WebTally). */
   tally?: WebTools["tally"];
-  /** The Claude plan's usage limit stopped a claude run, with when it resets if Claude Code said: lyricad wakes its parent then. */
-  onClaudeLimit?: (parent: Parent, until?: number) => void;
-  /** Why the claude role is refused for now, if it is: the user fell back from the Claude plan until it resets. */
-  claudeRefused?: (userId: string) => string | undefined;
 }
 
 /** A subagent's tool call waiting for approval: which subagent, and what exactly. */
@@ -172,7 +167,7 @@ export const DELEGATE_MESSAGE = "lyrica-delegate";
 /** Why a subagent was stopped: on request, by the timeout, or because its parent thread changed under it. */
 export type StopReason = "stopped" | "timeout" | "parent_changed";
 
-/** What a subagent works through: a Pi session in this process, or Claude Code in the sandbox (claude.ts). */
+/** What a subagent works through: a Pi session in this process. */
 export interface SubagentBody {
   /** One message, as a turn; settles when the turn ends. */
   send(said: Said): Promise<void>;
@@ -458,9 +453,7 @@ export class Run {
   }
 }
 
-/** How Claude Code stands in for a step that named Claude: the alias its words asked for, and the role it asked for. */
-export interface ClaudeAsk { alias?: ClaudeAlias; role?: string }
-type ModelPick = { tier: Tier } | { model: ModelRef } | { claude: ClaudeAsk };
+type ModelPick = { tier: Tier } | { model: ModelRef };
 
 /**
  * Delegation for one lyricad: every run in this process, the limits, the
@@ -643,8 +636,8 @@ export class Delegation {
     let sub: Subagent;
     try {
       const role = this.role(run.parent.user.id, row.role, "worker");
-      // A model it already ran on was allowed then.
-      const pick: ModelPick = row.pick && "claude" in row.pick ? { claude: row.pick.claude }
+      // A model it already ran on was allowed then. A claude run of an earlier release goes on with a strong model.
+      const pick: ModelPick = row.pick && "claude" in row.pick ? { tier: "strong" }
         : row.pick && "model" in row.pick ? { model: this.named(run, row.pick.model, false) } : { tier: row.pick?.tier ?? role.tier };
       sub = await this.open(run, role, pick, row.narrowing ?? {}, row);
       opened.resolve();
@@ -962,6 +955,9 @@ export class Delegation {
   private named(run: Run, name: string, fresh = true): ModelRef {
     const { models } = this.o;
     const list = models.textModels(this.parentCall(run));
+    // Claude in plain words ("Claude", "Claude Opus") means the user's Claude plan where the thread has it (docs/models.md).
+    const plan = fresh && !namedOutright(name, list) ? claudePlanModel(name, list) : undefined;
+    if (plan) return { offeringId: plan.id };
     let ref = models.find(run.parent.user.id, name);
     if (!ref) {
       const m = matchModel(name, list);
@@ -970,26 +966,13 @@ export class Delegation {
     }
     const picked = list.find((x) => x.id === refId(ref));
     if (!fresh || !picked || picked.local) return ref;
-    // A Claude served by an endpoint (Anthropic's API, OpenRouter) spends the user's money, where Claude Code spends their plan:
+    // A Claude served by an endpoint (Anthropic's API, OpenRouter) spends the user's money, where the Claude plan doesn't:
     // in words it runs only when the person's own words single it out; naming it outright says she checked.
-    if (isClaudeModel(picked.label) && !namedOutright(name, list) && !singledOut(this.personSaid(run), picked, list)) {
-      throw new Error(`"${name}" would be ${picked.label}, a Claude on a paid endpoint, not Claude Code${this.claudeCode(run.parent) ? "" : " (which isn't on in this thread)"}. Check with the person that they meant that one before using it; if they do, name it by its whole label.`);
+    if (isClaudeModel(picked.label) && !picked.claudePlan && !namedOutright(name, list) && !singledOut(this.personSaid(run), picked, list)) {
+      throw new Error(`"${name}" would be ${picked.label}, a Claude on a paid endpoint, not the Claude plan (which this thread doesn't have). Check with the person that they meant that one before using it; if they do, name it by its whole label.`);
     }
     const twin = list.find((x) => x.local && sameModelName(x.label, picked.label));
     return twin && !singledOut(this.personSaid(run), picked, list) ? { offeringId: twin.id } : ref;
-  }
-
-  /**
-   * Whether a step's named model goes to Claude Code: the name means Claude in
-   * words ("Claude", "Claude Opus"; `meansClaude`) rather than naming one of the
-   * thread's models outright, and the thread's runs have Claude Code. Any job,
-   * not only coding: the person asked for Claude, and Claude Code is how she
-   * reaches it on their plan.
-   */
-  claudeFor(parent: Pick<Parent, "user" | "pool" | "threadId">, name: string | undefined): ClaudeAsk | undefined {
-    if (!name || !meansClaude(name) || !this.claudeCode(parent)) return undefined;
-    if (namedOutright(name, this.o.models.textModels(this.o.models.callContext(parent.user.id, parent.pool, parent.threadId)))) return undefined;
-    return { alias: claudeAlias(name) };
   }
 
   /**
@@ -1026,7 +1009,7 @@ export class Delegation {
   }
 
   /** The chat models this thread may name for its subagents, as it is now, local first. */
-  models(parent: ThreadContext): { id: string; label: string; local: boolean; vision: boolean; paid: boolean }[] {
+  models(parent: ThreadContext): { id: string; label: string; local: boolean; vision: boolean; paid: boolean; claudePlan?: true }[] {
     const { models } = this.o;
     return models.textModels(models.callContext(parent.user.id, parent.pool, parent.threadId)).sort((a, b) => Number(b.local) - Number(a.local));
   }
@@ -1073,12 +1056,6 @@ export class Delegation {
   private spawn(run: Run, step: Step, narrowing: Narrowing, worktrees: Worktree[] = []): Promise<Subagent> {
     const userId = run.parent.user.id;
     const role = this.role(userId, step.role, this.defaultRole(run, narrowing));
-    // A step that asks for Claude by name runs on Claude Code, in the role it asked for: read-only where that role is.
-    const claude = role.name === CLAUDE_ROLE ? undefined : this.claudeFor(run.parent, step.model);
-    if (claude) {
-      const ask: ClaudeAsk = { ...claude, role: role.name };
-      return this.open(run, this.role(userId, CLAUDE_ROLE, CLAUDE_ROLE), { claude: ask }, role.readOnly ? { ...narrowing, readOnly: true } : narrowing, undefined, step.task, worktrees, !!step.fork, step.done, step.title);
-    }
     const pick: ModelPick = step.model ? { model: this.named(run, step.model) } : { tier: step.tier ?? role.tier };
     return this.open(run, role, pick, narrowing, undefined, step.task, worktrees, !!step.fork, step.done, step.title);
   }
@@ -1096,13 +1073,11 @@ export class Delegation {
     if (workspace && !role.readOnly && workspace.forThread({ userId: parent.user.id, pool: parent.pool, threadId: parent.threadId }).settings().mode === "plan") {
       throw new Error(`the thread is in Plan mode, where only read-only roles run; ${role.name} isn't one`);
     }
-    const claude = role.name === CLAUDE_ROLE;
-    if (claude) this.claudeAllowed(run, narrowing);
     let parentCall = this.parentCall(run);
     // A subagent that started local-only (a fork of a local-only conversation, say) stays local-only.
     if (earlier && isRestricted(models.callContext(parent.user.id, parent.pool, earlier.thread))) parentCall = { ...parentCall, localOnly: true };
-    // Refuse a model before anything is written. Claude Code has none of ours.
-    if (claude || "claude" in pick) { /* its own */ } else if ("tier" in pick) models.resolveModel(role.name === "coder" ? "code" : `subagent.${pick.tier}`, parentCall);
+    // Refuse a model before anything is written.
+    if ("tier" in pick) models.resolveModel(role.name === "coder" ? "code" : `subagent.${pick.tier}`, parentCall);
     else if ("offeringId" in pick.model && !models.allowed(parentCall).some((a) => a.offerings.some((m) => "offeringId" in pick.model && m.id === pick.model.offeringId))) {
       throw new Error(`${models.label(parent.user.id, refId(pick.model)) ?? refId(pick.model)} isn't one of this thread's models`);
     }
@@ -1118,7 +1093,7 @@ export class Delegation {
       if (fork) forkConversation(view.own, parent.threadId, child.id);
       const parentThread = view.own.getThread(parent.threadId)!;
       if (parentThread.unlogged && !child.unlogged) throw new Error("its parent thread is no longer logged");
-      let call = role.name === "coder" ? models.inheritContext(parentCall, child.id) : models.childContext(parentCall, child.id, "claude" in pick ? { tier: "strong" } : pick);
+      let call = role.name === "coder" ? models.inheritContext(parentCall, child.id) : models.childContext(parentCall, child.id, pick);
       if (role.name === "coder") {
         if ("model" in pick) models.setThreadModel(parent.user.id, parent.pool, child.id, "code", pick.model);
         call = models.callContext(parent.user.id, parent.pool, child.id);
@@ -1160,7 +1135,7 @@ export class Delegation {
         // Offline means web_search too: SearXNG is asked from lyricad, not the sandbox.
         workspace.inheritSettings(p, child.id, {
           grants, ...(narrowing.internet === false ? { internet: false, webSearch: false } : {}),
-          ...(noMachines ? { machines: [], repositories: readRepos(), ...(claude ? {} : { claudeCode: false }) } : {}),
+          ...(noMachines ? { machines: [], repositories: readRepos() } : {}),
           ...(noMcp ? { mcpServers: [] } : {}),
         });
         // Its settings follow its parent's as they are now (the stricter mode, switches off where theirs are); it can't leave Plan mode itself.
@@ -1176,22 +1151,6 @@ export class Delegation {
         if (start) {
           const sandbox = tools.target;
           tools.target = (machine?: string) => (machine ? sandbox(machine) : startingIn(sandbox(), start));
-        }
-        if (claude) {
-          // Claude Code in its sandbox, in place of a Pi session: no extensions of ours.
-          if (!tools.claudeCode() || !workspace.claudeDir) throw new Error(CLAUDE_OFF);
-          const target = tools.target();
-          const claudeDir = workspace.claudeDir.bind(workspace);
-          // Asked again at each turn, so a turn can't write into the home's bare mount point once it's locked.
-          const dir = () => claudeDir({ ...p, threadId: child.id, reposOf: parent.threadId });
-          const ask = "claude" in pick ? pick.claude : {};
-          sub = new Subagent(this, run, ctx, role, claudeModelLabel(ask.alias), true,
-            (me) => claudeBody(me, {
-              target, dir, readOnly: !!narrowing.readOnly, name: this.o.name?.() ?? "Lyrica", alias: ask.alias,
-              ...(ask.role ? { role: this.role(parent.user.id, ask.role, ask.role) } : {}),
-              ...(this.o.onClaudeLimit ? { onLimit: (until?: number) => this.o.onClaudeLimit!(parent, until) } : {}),
-            }), release, usedBefore(earlier));
-          return this.begin(run, sub, child, pick, narrowing, earlier);
         }
         // An MCP tool the person allowed in a thread it works for runs without asking here too: their yes was for that tool there.
         const allowedAbove = (server: string, tool: string) => above.some((id) => workspace.settings(parent.user.id).toolAllowedInThread(id, server, tool));
@@ -1267,22 +1226,23 @@ export class Delegation {
     if (run.abort.signal.aborted) sub.stop("stopped", stopped(run.abort.signal).message);
     return sub;
   }
-
-  /** Whether this thread's runs have Claude Code now: the claude role is listed, and runs, only then. */
-  claudeCode(parent: Pick<Parent, "user" | "pool" | "threadId">): boolean {
-    return !!this.o.workspace?.claudeDir && this.o.workspace.forThread({ userId: parent.user.id, pool: parent.pool, threadId: parent.threadId }).claudeCode();
-  }
-
-  /** Refuses the claude role where the thread's runs don't have Claude Code, or with the internet cut off, which it needs. */
-  private claudeAllowed(run: Run, narrowing: Narrowing): void {
-    if (!this.claudeCode(run.parent)) throw new Error(CLAUDE_OFF);
-    const refused = this.o.claudeRefused?.(run.parent.user.id);
-    if (refused) throw new Error(refused);
-    if (narrowing.internet === false) throw new Error("Claude Code needs the internet to reach Anthropic, so it can't run with internet: false");
-  }
 }
 
-const CLAUDE_OFF = "Claude Code isn't on in this thread: it needs a general thread that isn't local-only, its Claude Code switch on, the user's Claude token in Settings, and a network that reaches Anthropic";
+/**
+ * The Claude plan model a name in Claude's words asks for (`meansClaude`): the
+ * one it names, else one of the alias it names (Opus, Sonnet, Haiku), else the
+ * plan's first. None when the name isn't Claude's or the thread has no plan.
+ */
+export function claudePlanModel<T extends { id: string; label: string; claudePlan?: boolean }>(name: string, list: T[]): T | undefined {
+  if (!meansClaude(name)) return undefined;
+  const plan = list.filter((x) => x.claudePlan);
+  if (!plan.length) return undefined;
+  const m = matchModel(name, plan);
+  if ("model" in m) return plan.find((x) => x.id === m.model.id);
+  const alias = claudeAlias(name);
+  return (alias && plan.find((x) => x.label.toLowerCase().includes(alias))) || plan[0];
+}
+
 const usedBefore = (earlier: SubagentRecord | undefined): Usage | undefined => earlier ? { inputTokens: earlier.inputTokens, outputTokens: earlier.outputTokens } : undefined;
 
 /** What `message` did, and on which subagent. */

@@ -9,11 +9,11 @@ describe("hiding a sandbox run's credentials", () => {
   it("takes its tokens and their placeholders, longest first, and nothing else", () => {
     const account = (t: string) => ({ kind: "github" as const, host: "github.com", account: "someone-long-enough", token: t });
     const box = new Sandbox({ grants: [], network: { internet: false, services: false, hosts: [] }, credentials: {
-      forge: [{ name: "a/b", account: account(token) }, { name: "a/c", account: account("short") }], anthropic: `${token}-longer`,
+      forge: [{ name: "a/b", account: account(token) }, { name: "a/c", account: account("short") }, { name: "a/d", account: account(`${token}-longer`) }],
     } });
     const secrets = box.secrets();
     expect(secrets.filter((s) => !s.startsWith("lyrica_"))).toEqual([`${token}-longer`, token]);
-    expect(secrets.filter((s) => s.startsWith("lyrica_"))).toHaveLength(2);
+    expect(secrets.filter((s) => s.startsWith("lyrica_"))).toHaveLength(3);
     expect(secrets).not.toContain("someone-long-enough");
   });
 

@@ -220,14 +220,6 @@ describe.skipIf(!runnable)("the sandbox", () => {
     expect((await sh("command -v gh || echo NONE")).out).not.toContain("/run/lyrica");
   });
 
-  it("mounts the thread's own Claude Code folder outside its folder, and only for a run with Claude Code", async () => {
-    mkdirSync(p("claude-own"), { recursive: true });
-    const own = new Sandbox({ workdir: p("work"), grants: grants(), network: OFF, self: [], claudeDir: p("claude-own") });
-    expect((await sh("echo kept > /run/lyrica/claude/notes && ls -A /workspace | grep -c claude || true", own)).out).toBe("0\n");
-    expect(readFileSync(p("claude-own", "notes"), "utf8")).toBe("kept\n");
-    expect((await sh("ls /run/lyrica/claude 2>&1 || true")).out).toContain("No such file");
-  });
-
   it("keeps the pool's Nix store between runs, with the tools' Nix registered once and mounted read-only over it", async () => {
     const prefix = p("nix-prefix");
     fakeNixTarball(prefix);
@@ -302,39 +294,6 @@ describe.skipIf(!runnable)("the sandbox", () => {
     await sh("echo body > /tmp/issue.md", chat);
     expect((await sh("cat /tmp/issue.md", chat)).out).toBe("body\n");
     expect((await chat.ops().read.readFile("/tmp/issue.md")).toString()).toBe("body\n");
-  });
-
-  it("gives a run with Claude Code the wrapper and its relay, and never the token", async () => {
-    const TOKEN = "sk-ant-oat01-made-up-for-tests-only";
-    const seen: string[] = [];
-    const upstream = createHttpServer((req, res) => { seen.push(String(req.headers.authorization)); req.resume(); res.end("ok"); });
-    await new Promise<void>((r) => upstream.listen(0, "127.0.0.1", r));
-    try {
-      const claude = new Sandbox({ workdir: p("work"), grants: grants(), network: OFF, self: [], credentials: { forge: [], anthropic: TOKEN, upstreams: { "api.anthropic.com": `http://127.0.0.1:${(upstream.address() as { port: number }).port}` } } });
-      const r = await sh('command -v claude; env; curl -s -H "authorization: Bearer $CLAUDE_CODE_OAUTH_TOKEN" "$ANTHROPIC_BASE_URL/v1/messages"', claude);
-      expect(r.out).toContain("/run/lyrica/bin/claude\n");
-      expect(r.out).toMatch(/ANTHROPIC_BASE_URL=http:\/\/127\.0\.0\.1:\d+/);
-      expect(r.out).not.toContain(TOKEN);
-      expect(r.out.endsWith("ok")).toBe(true);
-      expect(seen).toEqual([`Bearer ${TOKEN}`]);
-    } finally {
-      upstream.close();
-    }
-    expect((await sh("command -v claude || echo NONE")).out).not.toContain("/run/lyrica");
-  });
-
-  it("closes a run's Claude Code relay when the run is stopped", async () => {
-    const claude = new Sandbox({ workdir: p("work"), grants: grants(), network: OFF, self: [], credentials: { forge: [], anthropic: "sk-ant-oat01-made-up-for-tests-only", upstreams: { "api.anthropic.com": "http://127.0.0.1:9" } } });
-    const stop = new AbortController();
-    let out = "";
-    const done = claude.ops().bash.exec('echo "$ANTHROPIC_BASE_URL"; sleep 30', "/workspace", {
-      signal: stop.signal, onData: (d) => { out += d.toString(); if (out.includes("\n")) stop.abort(); },
-    }).catch(() => undefined);
-    await done;
-    const base = out.trim();
-    expect(base).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-    await new Promise((r) => setTimeout(r, 200));
-    await expect(fetch(`${base}/v1/messages`, { method: "POST", body: "{}" })).rejects.toThrow();
   });
 
   it("mounts a thread's clones at /workspace/repos, read-only for a read-only subagent", async () => {

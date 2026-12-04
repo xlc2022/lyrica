@@ -5,9 +5,7 @@
 # ffprobe) lets her check and cut her own clips; git,
 # gh and tea are for threads with repositories (docs/workspace.md, "Git
 # accounts and repositories"), nodejs_24 and openssl for her own code
-# and its tests, claude-code
-# for threads with Claude Code on (docs/workspace.md, "Claude Code"), and
-# codex for ChatGPT Images, in a sandbox of its own (docs/models.md).
+# and its tests, and codex for ChatGPT Images, in a sandbox of its own (docs/models.md).
 # chromium and the fonts render HTML/SVG diagrams offline (principle 1)
 # (Noto Sans CJK, the variable font, for Chinese, Japanese and Korean),
 # and take screenshots of her web UI (web/e2e/shot.ts). gnumake and gcc,
@@ -30,12 +28,6 @@
 # that Tesseract, without rerunning its test suite.
 pkgs:
 let
-  # Claude Code is unfree. Only it is allowed, in its own import, so the
-  # machine's own nixpkgs settings stay as they are.
-  unfree = import pkgs.path {
-    inherit (pkgs.stdenv.hostPlatform) system;
-    config.allowUnfreePredicate = p: pkgs.lib.getName p == "claude-code";
-  };
   tesseract = pkgs.tesseract.override { enableLanguages = [ "eng" "osd" "chi_sim" "chi_tra" ]; };
   # fpdf2, which OCRmyPDF renders with, fails one image test in nixos-26.05,
   # so neither is in the binary cache; both are built here without tests.
@@ -54,5 +46,5 @@ with pkgs; [
   ffmpeg-headless
   chromium ibm-plex dejavu_fonts noto-fonts-cjk-sans
   bubblewrap passt nftables nix
-  unfree.claude-code codex
+  codex
 ]
