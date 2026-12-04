@@ -175,7 +175,7 @@ function eventShape(out: string): string {
 
 /** A fixed line for a failed run: Codex's own output can contain the prompt. */
 function failure(out: string): HostRefused {
-  if (/not logged in|log ?in again|sign in again|401|unauthori[sz]ed|refresh token/i.test(out)) return new HostRefused("invalid", "Codex is signed out: sign in under Settings → Claude Code and Codex.");
+  if (/not logged in|log ?in again|sign in again|401|unauthori[sz]ed|refresh token/i.test(out)) return new HostRefused("invalid", "Codex is signed out: sign in under Settings → Codex.");
   if (/usage limit|rate limit|429/i.test(out)) return new HostRefused("unavailable", "Codex reached its usage limit.");
   if (/content[_ ]policy|moderation|safety system|refus/i.test(out)) return new HostRefused("image_refusal", "Image generation was refused (image_refusal).");
   return new HostRefused("unavailable", "Codex couldn't make the image.");
@@ -201,7 +201,7 @@ export async function codexImage(box: CodexBox, r: ImageRequest, signal?: AbortS
   if (r.action === "upscale" || (r.action === "edit" && r.mask)) throw new HostRefused("unsupported", "Codex can't do this request.");
   if (!box.installed) throw new HostRefused("unavailable", "Codex isn't installed on this server.");
   return queued(box.home, async () => {
-    if (!(await codexSignedIn(box))) throw new HostRefused("invalid", "Codex is signed out: sign in under Settings → Claude Code and Codex.");
+    if (!(await codexSignedIn(box))) throw new HostRefused("invalid", "Codex is signed out: sign in under Settings → Codex.");
     const known = await features(box);
     const disabled = CODEX_DISABLED.filter((f) => known.has(f));
     const images: GeneratedImage[] = [];

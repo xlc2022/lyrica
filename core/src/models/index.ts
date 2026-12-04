@@ -3675,10 +3675,11 @@ export class Models {
    * The chat models a context may use, by label, for her to name: listed, and not image, speech or embedding models.
    * `paid` when its price is known and isn't free.
    */
-  textModels(ctx: CallContext): (Named & { local: boolean; vision: boolean; paid: boolean })[] {
+  /** `claudePlan`: on the user's Claude plan (docs/models.md, "Claude on the user's plan"), which a step naming Claude picks. */
+  textModels(ctx: CallContext): (Named & { local: boolean; vision: boolean; paid: boolean; claudePlan?: true })[] {
     return this.allowed(ctx).flatMap(({ endpoint, offerings }) => offerings
       .filter((o) => o.status === "listed" && o.tools !== false && !o.embedding && !o.rerank && !o.image && !o.transcribe && !o.speak && !o.recipe)
-      .map((o) => ({ id: o.id, label: labelOf(endpoint, o), local: endpoint.kind === "local", vision: !!o.vision, paid: !!o.price && !o.price.free })));
+      .map((o) => ({ id: o.id, label: labelOf(endpoint, o), local: endpoint.kind === "local", vision: !!o.vision, paid: !!o.price && !o.price.free, ...(endpoint.api === "claude" ? { claudePlan: true as const } : {}) })));
   }
 
   /** Every endpoint and model a context may use. For a restricted context, local endpoints only. */

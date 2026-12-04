@@ -1422,6 +1422,8 @@ export class HostedThread {
       // Tone notes for Read aloud (docs/briefs/voice-tone.md): asked for and kept only while the thread's Read aloud
       // model takes a tone, and lifted out of every reply of her own threads (never a subagent's or sleep's).
       const own = !thread.subagent && thread.interface !== "sleep";
+      // A Claude plan endpoint with Plain prompt on: her prompt stays unsent (docs/models.md, "Claude on the user's plan").
+      const plainPrompt = (provider: string | undefined) => !!provider && models.endpoint(this.userId, provider)?.api === "claude" && models.plainPrompt(this.userId, provider);
       const tones = () => own && models.speaksWithTone(models.callContext(this.userId, this.pool, this.threadId));
       const { session, runtime, prepare, dispose, tones: toneNotes } = await openThreadSession({
         ...(own ? { tones } : {}),
@@ -1435,6 +1437,7 @@ export class HostedThread {
         extensions: [
           createLyricaExtension(ctx, {
             code: () => tools.settings().code,
+            plainPrompt,
             // Recall by meaning: the message as a vector from the thread's Embeddings list, in a few seconds or not at all.
             embed: async (text) => {
               const { model, vectors } = await models.embed(call, [text], { query: true, timeoutMs: 8_000 });
@@ -1561,7 +1564,7 @@ export class HostedThread {
           // A project chat with Check on threads off doesn't wait in its turn: its threads' reports wake it.
           ...(thread.project ? [createWaitForReportsExtension(() => !!this.o.waitsForReports?.(this.userId, this.pool, this.threadId))] : []),
           // Last, after every extension that sets sections: the top stays as the model has it until a compaction, so its cache holds.
-          createTopExtension(),
+          createTopExtension(plainPrompt),
         ],
       });
       const unsubscribe = session.subscribe((e) => this.forward(e));

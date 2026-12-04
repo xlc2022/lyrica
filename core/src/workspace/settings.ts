@@ -83,8 +83,6 @@ export interface ThreadWorkspace {
   /** Switches: web_search and web_fetch, and the image tool. Off removes the tools from the session. */
   webSearch: boolean;
   images: boolean;
-  /** Claude Code on the user's Claude plan in its sandbox runs (docs/workspace.md, "Claude Code"). Off by default; never in a private thread. */
-  claudeCode: boolean;
   /** Coding preference: copied at creation, editable independently of ancestors. */
   code: boolean;
   /** The evidence judge on a code turn's reply: on its local code model only (auto), always, or never. Copied at creation, editable independently. */
@@ -552,25 +550,6 @@ export class WorkspaceSettings {
     return next;
   }
 
-  /**
-   * The token Claude Code signs in with, from `claude setup-token` on the
-   * user's own computer (docs/workspace.md, "Claude Code"). Only here and in
-   * the environment of a run that may use it; never shown back.
-   */
-  claudeCodeToken(): string | undefined {
-    return this.setting("claude_code.token");
-  }
-
-  setClaudeCodeToken(token: string | null): void {
-    if (token === null) {
-      this.db.prepare("DELETE FROM settings WHERE key = 'claude_code.token'").run();
-      return;
-    }
-    const t = token.trim();
-    if (t.length < 20 || t.length > 1024 || /[\s\0-\x1f\x7f]/.test(t)) throw new Error("that doesn't look like the token claude setup-token prints");
-    this.db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('claude_code.token', ?)").run(t);
-  }
-
   /** The mode new threads start in. */
   defaultMode(): PermissionMode {
     const stored = this.setting("workspace.mode") as PermissionMode | undefined;
@@ -621,7 +600,7 @@ export class WorkspaceSettings {
   thread(threadId: string): ThreadWorkspace {
     const row = this.db.prepare("SELECT * FROM thread_workspaces WHERE thread_id = ?").get(threadId) as ThreadRow | undefined;
     // A thread from before modes were saved for every new thread: Auto, as it had then. New threads get the default from startThread.
-    if (!row) return { grants: [], internet: null, services: null, hosts: null, uploads: null, pageReader: null, mullvad: null, mode: "auto", webSearch: true, images: true, claudeCode: false, code: false, evidence: "auto", machines: [], repositories: [], mcpServers: [], parent: null };
+    if (!row) return { grants: [], internet: null, services: null, hosts: null, uploads: null, pageReader: null, mullvad: null, mode: "auto", webSearch: true, images: true, code: false, evidence: "auto", machines: [], repositories: [], mcpServers: [], parent: null };
     const threadWork = this.threadWork(threadId);
     const bool = (v: number | null) => (v === null ? null : v === 1);
     const uploads = this.setting(`workspace.uploads.${threadId}`), reader = this.setting(`workspace.pagereader.${threadId}`),
@@ -630,7 +609,7 @@ export class WorkspaceSettings {
       grants: JSON.parse(row.grants), internet: bool(row.internet), services: bool(row.services), uploads: uploads === undefined ? null : uploads === "1",
       pageReader: reader === undefined ? null : reader === "1", mullvad: mullvad === undefined ? null : mullvad === "1",
       hosts: row.hosts === null ? null : JSON.parse(row.hosts), mode: row.mode, webSearch: row.web_search === 1, images: row.images === 1,
-      claudeCode: row.claude_code === 1, code: row.code === 1, evidence: EVIDENCE_SETTINGS.includes(row.evidence as EvidenceSetting) ? (row.evidence as EvidenceSetting) : "auto", machines: JSON.parse(row.machines), repositories: JSON.parse(row.repositories), mcpServers: JSON.parse(row.mcp_servers), parent: row.parent, ...(threadWork ? { threadWork } : {}),
+      code: row.code === 1, evidence: EVIDENCE_SETTINGS.includes(row.evidence as EvidenceSetting) ? (row.evidence as EvidenceSetting) : "auto", machines: JSON.parse(row.machines), repositories: JSON.parse(row.repositories), mcpServers: JSON.parse(row.mcp_servers), parent: row.parent, ...(threadWork ? { threadWork } : {}),
     };
   }
 
@@ -651,7 +630,6 @@ export class WorkspaceSettings {
       t.mode = stricterMode(t.mode, up.mode);
       t.webSearch &&= up.webSearch;
       t.images &&= up.images;
-      t.claudeCode &&= up.claudeCode;
       t.grants = narrowGrants(t.grants, up.grants);
       t.machines = t.machines.filter((m) => up.machines.includes(m));
       t.repositories = t.repositories.flatMap((r) => {
@@ -692,7 +670,6 @@ export class WorkspaceSettings {
     }
     if (!PERMISSION_MODES.includes(next.mode)) throw new Error(`unknown permission mode: ${next.mode}`);
     if (next.mode === "bypass" && !this.bypassAllowed()) throw new Error(BYPASS_OFF);
-    if (next.claudeCode && pool !== "general") throw new Error("a private thread can't use Claude Code: it sends what it reads to Anthropic");
     next.machines = [...new Set(next.machines)];
     for (const name of next.machines) {
       const m = this.machine(name);
@@ -794,13 +771,13 @@ export class WorkspaceSettings {
 
   private write(threadId: string, t: ThreadWorkspace): void {
     const int = (v: boolean | null) => (v === null ? null : v ? 1 : 0);
-    // The upsert keeps the thread's allowed commands.
-    this.db.prepare(`INSERT INTO thread_workspaces (thread_id, grants, internet, services, hosts, mode, parent, web_search, images, claude_code, code, evidence, machines, repositories, mcp_servers)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (thread_id) DO UPDATE SET grants = excluded.grants, internet = excluded.internet,
+    // The upsert keeps the thread's allowed commands. claude_code is no longer read or written (migrations.ts, user step 29).
+    this.db.prepare(`INSERT INTO thread_workspaces (thread_id, grants, internet, services, hosts, mode, parent, web_search, images, code, evidence, machines, repositories, mcp_servers)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (thread_id) DO UPDATE SET grants = excluded.grants, internet = excluded.internet,
       services = excluded.services, hosts = excluded.hosts, mode = excluded.mode, parent = excluded.parent, web_search = excluded.web_search,
-      images = excluded.images, claude_code = excluded.claude_code, code = excluded.code, evidence = excluded.evidence, machines = excluded.machines, repositories = excluded.repositories, mcp_servers = excluded.mcp_servers`).run(threadId,
+      images = excluded.images, code = excluded.code, evidence = excluded.evidence, machines = excluded.machines, repositories = excluded.repositories, mcp_servers = excluded.mcp_servers`).run(threadId,
       JSON.stringify(t.grants), int(t.internet), int(t.services), t.hosts === null ? null : JSON.stringify(t.hosts), t.mode, t.parent, int(t.webSearch), int(t.images),
-      int(t.claudeCode), int(t.code), t.evidence, JSON.stringify(t.machines), JSON.stringify(t.repositories), JSON.stringify(t.mcpServers));
+      int(t.code), t.evidence, JSON.stringify(t.machines), JSON.stringify(t.repositories), JSON.stringify(t.mcpServers));
     // Uploads, Page reader and Mullvad live beside the row, so no schema step was needed for them.
     for (const [key, v] of [["uploads", t.uploads], ["pagereader", t.pageReader], ["mullvad", t.mullvad]] as const) {
       if (v === null || v === undefined) this.db.prepare("DELETE FROM settings WHERE key = ?").run(`workspace.${key}.${threadId}`);
@@ -814,7 +791,7 @@ export class WorkspaceSettings {
    * parent's folder. Anything wider than the parent's is refused.
    */
   inheritSettings(parentThreadId: string, childThreadId: string, pool: Pool,
-    narrower: Partial<Pick<ThreadWorkspace, "grants" | "mode" | "webSearch" | "images" | "claudeCode" | "machines" | "repositories" | "mcpServers">> & Partial<Network> = {}): ThreadWorkspace {
+    narrower: Partial<Pick<ThreadWorkspace, "grants" | "mode" | "webSearch" | "images" | "machines" | "repositories" | "mcpServers">> & Partial<Network> = {}): ThreadWorkspace {
     const parent = this.effective(parentThreadId);
     const net = this.network(parentThreadId, pool);
     // Given only read-only repositories (a read-only or narrowed child's), repositories its parent gains later reach it read-only too.
@@ -826,7 +803,7 @@ export class WorkspaceSettings {
     this.db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`workspace.narrowed.${childThreadId}`, narrowed ? "1" : "0");
     // Start from nothing, so a refused narrowing leaves the child with no access at all.
     this.write(childThreadId, {
-      grants: [], internet: false, services: false, hosts: [], uploads: false, pageReader: true, mullvad: true, mode: "plan", webSearch: false, images: false, claudeCode: false, code: false, evidence: "auto", machines: [], repositories: [], mcpServers: [], parent: parentThreadId,
+      grants: [], internet: false, services: false, hosts: [], uploads: false, pageReader: true, mullvad: true, mode: "plan", webSearch: false, images: false, code: false, evidence: "auto", machines: [], repositories: [], mcpServers: [], parent: parentThreadId,
     });
     return this.setThread(childThreadId, pool, {
       grants: narrower.grants ?? parent.grants,
@@ -839,7 +816,6 @@ export class WorkspaceSettings {
       mode: narrower.mode ?? parent.mode,
       webSearch: narrower.webSearch ?? parent.webSearch,
       images: narrower.images ?? parent.images,
-      claudeCode: narrower.claudeCode ?? parent.claudeCode,
       code: parent.code,
       evidence: parent.evidence,
       machines: narrower.machines ?? parent.machines,
@@ -908,7 +884,6 @@ export class WorkspaceSettings {
     if (MODE_RANK[child.mode] < MODE_RANK[parent.mode]) throw new Error(`the parent thread's permission mode is ${parent.mode}`);
     if (child.webSearch && !parent.webSearch) throw new Error("the parent thread has web search off");
     if (child.images && !parent.images) throw new Error("the parent thread has images off");
-    if (child.claudeCode && !parent.claudeCode) throw new Error("the parent thread has Claude Code off");
     const machine = child.machines.find((m) => !parent.machines.includes(m));
     if (machine) throw new Error(`${machine} isn't in the parent thread's machines`);
     const repository = child.repositories.find((r) => !parent.repositories.some((p) => sameRepository(r, p)));
@@ -1538,7 +1513,7 @@ const mcpKey = (server: string) => `mcp:${server}`;
 
 interface ThreadRow {
   grants: string; internet: number | null; services: number | null; hosts: string | null;
-  mode: PermissionMode; parent: string | null; web_search: number; images: number; claude_code: number; code: number; evidence: string; machines: string; repositories: string; mcp_servers: string;
+  mode: PermissionMode; parent: string | null; web_search: number; images: number; code: number; evidence: string; machines: string; repositories: string; mcp_servers: string;
 }
 
 export const sameRepository = (a: ThreadRepository, b: ThreadRepository): boolean => a.name === b.name && a.account === b.account;

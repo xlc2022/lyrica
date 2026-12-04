@@ -57,7 +57,7 @@ export function appendUserMessage(store: PoolStore, threadId: string, text: stri
 }
 
 /**
- * Appends what no Pi session said (Claude Code's work, in its subagent thread) as Pi stores a message: an assistant's text and tool calls, or a tool's result.
+ * Appends a message as Pi stores it: a user's, an assistant's text and tool calls, or a tool's result.
  * Returns its id, for a caller appending many to pass as the next one's parent instead of the thread being reloaded each time.
  */
 export function appendPiMessage(store: PoolStore, threadId: string, message: object, parentId?: string | null): string {

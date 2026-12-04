@@ -7,7 +7,7 @@ import {
   ANSWER, CLOUD_IMAGE_PROVIDERS, Locked, recentWorkAllowed, WELCOME_LIMITS, describe, AuthError, isPlan, type PlanKind, NoRecoveryCopy, WrongPassword, isEmoji, WORKDIR, CAPABILITIES, FilesRefused, checkTask, isRestricted, refId, THINKING_LEVELS, publicKeyOf, authorizedKeysLine, proxmoxAddress, CloudModelForbidden, FROM_PARENT, NoModel, WAKEUP, ROUTINE, WATCHING, PRONOUN_PRESETS, projectSlug,
   citationsIn, exportMemories, importMemories, exportSkills, importSkills, firstLine, GIT_KINDS, kindOf, mcpCommand, mcpCommandLine, mcpEnv, mcpLimit, mcpPlace, sentenceCiting, splitId, HomeFileMissing, MAX_IMAGE_BYTES, MEMORY_SORTS, type MemorySort,
   type Author, type Column, type Endpoint, type ModelRef, type Offering, type Hit, type Item, type GitAccountConfig, type MachineConfig, type McpServerConfig, type OwnerView, type Pool, type PoolStore, type SleepItem, type SleepRunRecord, type Thread, type ThreadPref, type User,
-  botChecks, setBotChecks, mullvadConfig, setMullvadConfig, searxngThroughMullvad, setSearxngThroughMullvad, searxngAddress, searxngStatus, searxngView, setSearxngAddress, kiwixAddress, kiwixArticle, kiwixPicture, kiwixStatus, setKiwixAddress, forgetKiwixBooks, claudeCodeInstalled, modelName,
+  botChecks, setBotChecks, mullvadConfig, setMullvadConfig, searxngThroughMullvad, setSearxngThroughMullvad, searxngAddress, searxngStatus, searxngView, setSearxngAddress, kiwixAddress, kiwixArticle, kiwixPicture, kiwixStatus, setKiwixAddress, forgetKiwixBooks, modelName,
   codexSignedIn, codexSignIn, codexSignOut, type CodexBox, type CodexSignIn, serverZone, zoneOf, imageTask,
   ChangesUnavailable, type ByteRange, commitFiles, fileSides, repositoryChanges, type ExecutionTarget,
   KEEP_PASSWORD_MINUTES, ROOT_TOOL, SECRET_LIMITS,
@@ -863,19 +863,6 @@ export function apiRoutes(d: Lyricad): Route[] {
     route("DELETE", `${u}/machines/:name`, (r) => {
       s().workspace.removeMachine(d.userFor(r).id, r.params.name!);
       return { ok: true };
-    }),
-
-    // --- Claude Code on the user's Claude plan (docs/workspace.md, "Claude Code") ---
-    route("GET", `${u}/claude-code`, (r): Api.ClaudeCodeStatus => ({ token: !!s().workspace.settings(d.userFor(r).id).claudeCodeToken(), installed: claudeCodeInstalled() })),
-    route("PUT", `${u}/claude-code`, async (r): Promise<Api.ClaudeCodeStatus> => {
-      const user = d.userFor(r);
-      const { token } = await r.json<Api.ClaudeCodeTokenInput>();
-      s().workspace.settings(user.id).setClaudeCodeToken(String(token ?? ""));
-      return { token: true, installed: claudeCodeInstalled() };
-    }),
-    route("DELETE", `${u}/claude-code`, (r): Api.ClaudeCodeStatus => {
-      s().workspace.settings(d.userFor(r).id).setClaudeCodeToken(null);
-      return { token: false, installed: claudeCodeInstalled() };
     }),
 
     // --- Codex, which makes ChatGPT Images (docs/models.md, "Image canvases") ---
@@ -3329,8 +3316,7 @@ function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): A
     network: workspace.network({ userId: user.id, pool, threadId }),
     grants: applies.grants, machines: applies.machines, repositories: applies.repositories, mcpServers: applies.mcpServers, mode: applies.mode, bypassAllowed: workspace.settings(user.id).bypassAllowed(), webSearch: applies.webSearch,
     searchProvider: !!(searxngAddress(d.keyring.self()) || kiwixAddress(d.keyring.self())), images: applies.images, unlogged: isUnlogged, parent: tw.parent,
-    claudeCode: applies.claudeCode, evidence: tw.evidence,
-    claudeCodeOffered: pool === "general" && !ctx.localOnly && !!workspace.settings(user.id).claudeCodeToken() && claudeCodeInstalled(),
+    evidence: tw.evidence,
     speech: speechState(models, ctx),
     fallback: models.threadFallback(user.id, threadId), fallbackOn: ctx.fallback !== false,
     // Every model picker reads this list, so a model switched off in its endpoint's list is left out.
@@ -3348,7 +3334,7 @@ function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): A
  */
 const sendsOut = (net: { internet: boolean; uploads?: boolean; mullvad?: boolean }) => net.internet && net.uploads !== false && !net.mullvad;
 
-const WORKSPACE_KEYS = ["grants", "internet", "services", "hosts", "uploads", "pageReader", "mullvad", "mode", "code", "evidence", "webSearch", "images", "claudeCode", "machines", "repositories", "mcpServers"] as const;
+const WORKSPACE_KEYS = ["grants", "internet", "services", "hosts", "uploads", "pageReader", "mullvad", "mode", "code", "evidence", "webSearch", "images", "machines", "repositories", "mcpServers"] as const;
 
 /** A thread's subagents and child threads, and theirs, hidden ones included. */
 function descendants(d: Lyricad, user: User, pool: Pool, threadId: string): string[] {
@@ -3416,10 +3402,8 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
     owner(d, user, (o) => { if (o[pool].getThread(thread.parent!)?.unlogged) throw new Error("this thread's parent isn't logged, so it can't be logged either"); });
   }
 
-  for (const k of ["code", "webSearch", "images", "claudeCode"] as const) if (change[k] !== undefined && typeof change[k] !== "boolean") throw new Error(`${k} is true or false`);
+  for (const k of ["code", "webSearch", "images"] as const) if (change[k] !== undefined && typeof change[k] !== "boolean") throw new Error(`${k} is true or false`);
   if (change.evidence !== undefined && !EVIDENCE_SETTINGS.includes(change.evidence)) throw new Error("evidence is auto, on or off");
-  // Claude Code sends what it reads to Anthropic, so a local-only thread can't have it (Workspace.claudeCodeFor checks again at every run).
-  if (localOnly && (change.claudeCode ?? (pool === "general" && ws.thread(thread.id).claudeCode))) throw new CloudModelForbidden("Claude Code sends what it reads to Anthropic, so a local-only thread can't use it");
   if (change.fallback !== undefined && change.fallback !== null && typeof change.fallback !== "boolean") throw new Error("fallback is true, false or null");
   // The workspace checks grants, hosts, mode, switches, machines and the parent's limits, and writes only if all pass.
   const wsChange = pick(change, [...WORKSPACE_KEYS]);

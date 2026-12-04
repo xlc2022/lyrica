@@ -33,6 +33,8 @@ export interface BackupTable {
   nocase?: boolean;
   /** Only these rows travel. */
   where?: string;
+  /** What a row's columns are given in the file, from the row itself: state that is this server's own for some rows only. */
+  resetRow?: (row: Record<string, string | number | null>) => Record<string, string | number | null>;
 }
 export interface BackupSetting {
   key: string;
@@ -54,7 +56,8 @@ export type BackupRecord =
   | { t: "extra"; part: string; name: string; value: unknown; secret?: boolean };
 
 const ENDPOINT_TABLES: BackupTable[] = [
-  { name: "endpoints", pk: ["id"], match: [["name"]], secret: ["api_key"], reset: { down_since: null } },
+  // A Claude plan's sign-in is Claude Code's, in this server's user folder (docs/models.md): it travels signed out.
+  { name: "endpoints", pk: ["id"], match: [["name"]], secret: ["api_key"], reset: { down_since: null }, resetRow: (r): Record<string, null> => (r.api === "claude" ? { api_key: null } : {}) },
   { name: "offerings", pk: ["id"], match: [["endpoint", "model"]] },
   { name: "hub_tokens", pk: ["hub"], secretRow: true },
 ];
@@ -96,7 +99,8 @@ export const USER_PARTS: BackupPart[] = [
   { key: "machines", tables: [{ name: "machines", pk: ["name"], secret: ["private_key"], needs: "private_key", reset: { state: null, state_since: null, last_used: null } }] },
   { key: "git", tables: [{ name: "git_accounts", pk: ["name"], secret: ["token", "webhook_secret"], needs: "token", reset: { state: null, state_since: null } }] },
   { key: "mcp", tables: [{ name: "mcp_servers", pk: ["name"], secret: ["token", "env"], reset: { state: null, checked_at: null, bypass: 0 }, force: { bypass: 0 } }] },
-  { key: "agents", settings: [{ key: "claude_code.token", secret: true }] },
+  // Codex's sign-in, read from its folder (daemon/src/backup.ts); Claude Code's never travels.
+  { key: "agents" },
   { key: "push", settings: [{ key: "push.settings", secret: true }] },
 ];
 
@@ -124,7 +128,7 @@ export function gatherSettings(db: Db, parts: BackupPart[], secrets: boolean): B
       if (!hasTable(db, t.name) || (t.secretRow && !secrets)) continue;
       for (const row of db.prepare(`SELECT * FROM ${ident(t.name)}${t.where ? ` WHERE ${t.where}` : ""}`).all() as Record<string, string | number | null>[]) {
         if (!secrets) for (const c of t.secret ?? []) delete row[c];
-        out.push({ t: "row", part: part.key, table: t.name, row: { ...row, ...t.reset } });
+        out.push({ t: "row", part: part.key, table: t.name, row: { ...row, ...t.reset, ...t.resetRow?.(row) } });
       }
     }
     for (const s of part.settings ?? []) {

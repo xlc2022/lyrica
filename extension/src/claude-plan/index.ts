@@ -1875,6 +1875,19 @@ export interface ClaudePlanUser {
 }
 
 /** The models Claude Code offers on a plan, as Lyrica's discovery lists them. */
+/**
+ * Forgets a forgotten thread's Claude plan session (docs/models.md, "Claude on the user's plan"):
+ * Claude Code's own transcript of it in the user's config folder, and the pointer to it.
+ */
+export function forgetClaudePlanSession(dirs: ClaudePlanDirs, piSessionId: string): void {
+	const state = loadSessionState(dirs.sessions, piSessionId, () => {});
+	if (state) {
+		try { deleteSession(state.ccSessionId, state.cwd, dirs.config); } catch { /* already gone */ }
+	}
+	deleteSessionState(dirs.sessions, piSessionId);
+	sessionDirs.delete(piSessionId);
+}
+
 export function claudePlanModels() {
 	return applyLongContext(MODELS, longContextSettings);
 }
@@ -1900,6 +1913,8 @@ export const claudePlanEvents = {
 	},
 	/** Pi compacted or moved in the session tree: the next sync rebuilds, and a parked query is discarded. */
 	historyRewritten(piSessionId: string, event: string): void {
+		// Only a session that called the plan in this process has anything to rebuild; one loaded later rebuilds anyway.
+		if (!sessionDirs.has(piSessionId)) return;
 		markRebuildForSession(piSessionId, event);
 	},
 	/** The session is closing: its parked queries close, keeping their progress for a later resume. */

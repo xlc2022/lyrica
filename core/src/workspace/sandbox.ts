@@ -6,7 +6,7 @@ import { join, posix } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { capOutput, maskSecrets, secretMasker, sniffImage, type ExecutionTarget, type ToolOps } from "./ops.ts";
 import { randomBytes } from "node:crypto";
-import { openRelay, relayPorts, type ClaudeCodeUsage, type Relay } from "./relay.ts";
+import { openRelay, relayPorts, type Relay } from "./relay.ts";
 import type { Dialer } from "./mullvad.ts";
 import { hostAddresses, nftRules, parseHost, pastaArgs, reachesHost, resolveAddresses, resolveHosts, SANDBOX_GATEWAY } from "./net.ts";
 import { cleanPath, repositoryUrl, within, type GitAccountConfig, type Grant, type Network } from "./settings.ts";
@@ -66,19 +66,13 @@ export interface SandboxSpec {
    * The credentials its runs may use (Workspace.credentialsFor), which stay
    * in this process. Each run gets a relay (relay.ts) forwarded to its
    * loopback, a capability that opens it and placeholders in place of the
-   * tokens, and the gh, tea and claude wrappers it needs.
+   * tokens, and the gh and tea wrappers it needs.
    */
   credentials?: Credentials;
-  /** Host path of the thread's own Claude Code folder (Workspace.claudeDir), mounted read-write at /run/lyrica/claude. */
-  claudeDir?: string;
   /** Host path of the thread's browser profile (Workspace.browserDir), mounted read-write at BROWSER_PROFILE: only its browser's run has it. */
   browserDir?: string;
   /** The relay's pull-request-create record, passed straight through (relay.ts). */
   onPullCreate?: (pr: { repo: string; number: number }) => void;
-  /** Claude Code's token counts per message request, passed straight through (relay.ts). */
-  onUsage?: (usage: ClaudeCodeUsage) => void;
-  /** Claude Code's plan reached its usage limit, passed straight through (relay.ts). */
-  onLimit?: (until?: number) => void;
   /**
    * The user's pool's Nix store (Workspace.nixDir), mounted read-write at
    * /nix, and the Nix the tools give it (sandboxNix). Its first run after
@@ -89,10 +83,9 @@ export interface SandboxSpec {
   pasta?: string;
 }
 
-/** Tokens a sandbox's runs may use: its repositories' accounts', and Claude Code's. */
+/** Tokens a sandbox's runs may use: its repositories' accounts'. */
 export interface Credentials {
   forge: { name: string; account: Pick<GitAccountConfig, "kind" | "host" | "account" | "token">; readOnly?: boolean }[];
-  anthropic?: string;
   /** The name and email her commits carry, from the first repository's account. */
   identity?: { name: string; email: string };
   /** Where the relay sends a host's requests instead of https://host: tests. */
@@ -111,7 +104,7 @@ const PATH = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 /**
  * Lyrica's own tool prefix on Debian and Ubuntu: root-owned, mounted
  * read-only into every sandbox with its `bin` first on the PATH, so what an
- * operator installs for her (install.sh's Claude Code, Codex and headless
+ * operator installs for her (install.sh's Codex and headless
  * Chromium; a local MCP server with `npm install -g --prefix`) never goes
  * into the host's own trees. Absent on NixOS, whose tools are a store path.
  */
@@ -227,19 +220,13 @@ const FORGE_BIN = "/run/lyrica/bin";
 const FORGE = readFileSync(new URL("./forge.sh", import.meta.url), "utf8");
 // The run's certificate authority, which git, gh and tea trust for its Git hosts (relay.ts).
 const CERTS = "/run/lyrica/certs";
-// Where a run with Claude Code keeps its settings and transcripts (claude.sh).
-const CLAUDE_DIR = "/run/lyrica/claude";
 /** Where the thread's browser profile is mounted in its browser's run, and in no other (Workspace.browserDir). */
 export const BROWSER_PROFILE = "/run/lyrica/browser";
-// The claude wrapper for a run with Claude Code (claude.sh), in the same folder.
-const CLAUDE = readFileSync(new URL("./claude.sh", import.meta.url), "utf8");
 
 /** Whether a program is among the sandbox's tools: in LYRICA_SANDBOX_TOOLS on NixOS, else in TOOLS_PREFIX or the host's /usr. */
 export function sandboxHas(program: string): boolean {
   return binDirs().some((d) => existsSync(`${d}/${program}`));
 }
-/** Whether the `claude` program is among the sandbox's tools. */
-export const claudeCodeInstalled = (): boolean => sandboxHas("claude");
 const inStore = (p: string) => /^\/nix\/store\/[0-9a-z]{32}-[^/]+$/.test(p);
 let closure: { file: string; paths: string[] } | undefined;
 function nixSystem(dir: string): string[] {
@@ -419,7 +406,7 @@ export class Sandbox implements ExecutionTarget {
   /** Its tokens and their placeholders, longest first: none is in a run's environment, but a file may hold one. */
   secrets(): string[] {
     const c = this.spec.credentials;
-    return [...c?.forge.map((r) => r.account.token) ?? [], ...c?.anthropic ? [c.anthropic] : [], ...this.placeholders]
+    return [...c?.forge.map((r) => r.account.token) ?? [], ...this.placeholders]
       .filter((v) => v.length >= 8).sort((a, b) => b.length - a.length);
   }
 
@@ -510,8 +497,7 @@ export class Sandbox implements ExecutionTarget {
     let forward = this.spec.forward ?? [];
     const c = this.spec.credentials;
     const readOnly = uploadsOff(this.spec.network), mullvad = throughMullvad(this.spec.network);
-    const relay = (c && (c.forge.length || c.anthropic)) || readOnly || mullvad ? await openRelay({
-      anthropic: c?.anthropic,
+    const relay = c?.forge.length || readOnly || mullvad ? await openRelay({
       forge: (c?.forge ?? []).map((r, i) => ({ repo: r.name, kind: r.account.kind, host: r.account.host, token: r.account.token, placeholder: this.placeholders[i]!, ...(r.readOnly ? { readOnly: true } : {}) })),
       reaches: (host) => reachesHost(this.spec.network, host),
       internet: this.spec.network.internet,
@@ -519,8 +505,6 @@ export class Sandbox implements ExecutionTarget {
       ...readOnly ? { readOnlyInternet: { refused: await this.ownAddresses() } } : {},
       ...mullvad ? { mullvad: this.spec.mullvad ?? NO_TUNNEL } : {},
       onPullCreate: this.spec.onPullCreate,
-      onUsage: this.spec.onUsage,
-      onLimit: this.spec.onLimit,
     }) : undefined;
     try {
       return await this.launch(argv, cwd, forward, relay, extra);
@@ -584,13 +568,11 @@ export class Sandbox implements ExecutionTarget {
     // with internet off there is no resolver at all, so DNS can't carry data out.
     const c = this.spec.credentials;
     const forge = !!(relay && c?.forge.length);
-    const claude = !!(relay && c?.anthropic);
     // The relay's address, its capability and placeholders, never a token.
     const runEnv = {
       ...forge ? gitEnv(c!.forge.map((r, i) => ({ name: r.name, account: { ...r.account, token: this.placeholders[i]! } })),
         { url: `http://lyrica:${relay!.capability}@127.0.0.1:${relay!.port}`, ca: `${CERTS}/run.pem` }) : {},
       ...forge && c!.identity ? gitIdentityEnv(c!.identity) : {},
-      ...claude ? { CLAUDE_CODE_OAUTH_TOKEN: relay!.capability, ANTHROPIC_BASE_URL: `http://127.0.0.1:${relay!.port}` } : {},
     };
     // Uploads off or Mullvad on: every tool that reads proxy variables goes through the relay and trusts its authority
     // beside the system's; allowed hosts and loopback go direct. Chromium is told the proxy and, when the relay ends TLS,
@@ -602,7 +584,6 @@ export class Sandbox implements ExecutionTarget {
       ...forge ? [[`${FORGE_BIN}/gh`, FORGE, "0555"], [`${FORGE_BIN}/tea`, FORGE, "0555"]] as const : [],
       ...relay?.ca && (forge || viaRelay) ? [[`${CERTS}/run.pem`, relay.ca]] as const : [],
       ...viaRelay ? [[`${CERTS}/bundle.pem`, `${systemCAs()}${relay!.ca ?? ""}`]] as const : [],
-      ...claude ? [[`${FORGE_BIN}/claude`, CLAUDE, "0555"]] as const : [],
     ];
     const fds: number[] = [];
     let args: string[];
@@ -624,7 +605,7 @@ export class Sandbox implements ExecutionTarget {
     // or `BASH_ENV` would run code as lyricad's user there), and never on a
     // host command line. The sandbox's own variables win over it.
     const nix = this.spec.nix;
-    const path = `${forge || claude ? `${FORGE_BIN}:` : ""}${env().PATH}${nix?.tools.bin ? `:${nix.tools.bin}` : ""}`;
+    const path = `${forge ? `${FORGE_BIN}:` : ""}${env().PATH}${nix?.tools.bin ? `:${nix.tools.bin}` : ""}`;
     const ca = caBundle();
     const own = { ...runEnv, ...env(), LYRICA_SANDBOX: "1", PATH: path, ...nix ? { NIX_CONFIG, ...ca ? { NIX_SSL_CERT_FILE: ca } : {} } : {}, ...proxyEnv };
     const setenv = Object.entries(extra).filter(([k]) => !(k in own)).map(([k, v]) => `--setenv\0${k}\0${v}\0`).join("");
@@ -722,7 +703,6 @@ export class Sandbox implements ExecutionTarget {
     if (this.spec.workdir && this.spec.workdirAlias) mount(cleanPath(this.spec.workdir), !this.spec.readOnly, this.spec.workdirAlias);
     if (this.spec.workdir && this.spec.repos) mount(cleanPath(this.spec.repos), !this.spec.reposReadOnly, `${WORKDIR}/repos`);
     for (const dest of this.sharedInWorkdir()) mount(cleanPath(this.spec.shared!), false, dest);
-    if (this.spec.claudeDir) mount(cleanPath(this.spec.claudeDir), true, CLAUDE_DIR);
     if (this.spec.browserDir) mount(cleanPath(this.spec.browserDir), true, BROWSER_PROFILE);
     if (this.spec.shared) mount(cleanPath(this.spec.shared), !this.spec.readOnly && !this.spec.sharedOwn, SHARED);
     if (this.spec.shared && this.spec.sharedOwn) mount(cleanPath(join(this.spec.shared, this.spec.sharedOwn)), !this.spec.readOnly, `${SHARED}/${this.spec.sharedOwn}`);
