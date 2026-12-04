@@ -2619,7 +2619,9 @@ opaque when the name holds a `[` set or ends in `*`, `?`, a digit or `o`,
 which a loader's name (`ld-….so.2`) could.
 
 A script a shell runs or sources can be read instead (`sourcedFile`,
-`setupOnly`). The line's first part, after only `cd DIR`s, is `source FILE`,
+`setupOnly`). The line's first part, after only `cd DIR`s and `set` with
+nothing but options (`set -e`, `set -euo pipefail`; not `set --` or other
+words, which would replace `$1`…), is `source FILE`,
 `. FILE`, or `sh`, `bash` or `dash` running `FILE`
 (with options that only change how it runs, such as `-e`, `-u`, `-x`,
 `-o pipefail`, and behind a wrapper such as `timeout` or `nohup` only with an
