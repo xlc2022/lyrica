@@ -110,4 +110,6 @@ the thread shows the job. This brief makes Claude Code one of her
   thread): it would cross the private-memory boundary and needs its own
   design.
 - Claude as one of her chat models on the Claude plan: Anthropic forbids
-  other apps from using its sign-in (docs/briefs/claude-code.md).
+  other apps from using its sign-in (docs/briefs/claude-code.md). Being
+  reconsidered with Claude Code holding its own sign-in, in
+  [claude-plan-model.md](claude-plan-model.md).
