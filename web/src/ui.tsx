@@ -194,7 +194,7 @@ export function Switch({ label, hint, checked, disabled, onChange }: {
 }) {
   return (
     <label className="switch" title={hint}>
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" aria-description={hint} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       <span>{label}</span>
     </label>
   );
