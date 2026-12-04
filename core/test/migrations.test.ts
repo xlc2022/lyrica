@@ -861,3 +861,19 @@ describe("pool step 19 (vectors that outlived or misdescribe their memory)", () 
     }
   });
 });
+
+describe("user step 29 (the Claude Code setup token goes)", () => {
+  it("deletes the stored token from every released user schema, keeping other settings and earlier readers", () => {
+    for (let version = 1; version < 29; version++) {
+      const db = scratchDb();
+      const previous = STEPS.user.filter((s) => s.version <= version);
+      migrate(db, "user", {}, previous);
+      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('claude_code.token', 'sk-ant-oat01-made-up-for-the-test'), ('kept', '1')").run();
+      migrate(db, "user");
+      expect(db.prepare("SELECT key FROM settings WHERE key IN ('claude_code.token', 'kept')").all(), `v${version}`).toEqual([{ key: "kept" }]);
+      expect(schemaOf(db)).toEqual({ version: SCHEMA.user, minReader: MIN_READER.user });
+      expect(() => checkReadable(db, "user", previous)).not.toThrow();
+      db.close();
+    }
+  });
+});

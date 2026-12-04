@@ -208,11 +208,13 @@ read it for anything not covered here.
    the command `ebay-mcp-server`; [ebay-mcp.md](ebay-mcp.md)), `caddyPackage`, and
    `sandboxPackages`, the tools her commands see (NixOS has no `/usr` to
    share, so the module builds one directory from that list, which
-   includes git, gh, tea, Node 24, Claude Code and Codex by default; add
+   includes git, gh, tea, Node 24 and Codex by default; add
    to it to give her more). Codex is the version nixpkgs has, not the one
-   install.sh pins. Claude Code is
-   unfree, but the module allows that one package alone, so your system
-   configuration needs no `allowUnfree` line. The module refuses to build
+   install.sh pins. For the Claude plan, the module points `lyricad` at
+   `claudeCodePackage` (nixpkgs' `claude-code`, through
+   `LYRICA_CLAUDE_CODE`); it is unfree, but the module allows that one
+   package alone, so your system configuration needs no `allowUnfree`
+   line. The module refuses to build
    while `security.allowUserNamespaces` is off; it is on by default.
    To run the model host on the same machine, add its module as well:
    [model-hosts.md](model-hosts.md).
@@ -379,17 +381,18 @@ answers ahead; without a terminal the answer is no), then:
    so programs installed only for her never touch the host's own `/usr`
    or `/usr/local`. There it installs Playwright's headless Chromium with
    the libraries it needs (`/opt/lyrica/tools/lib/chromium`), so her
-   sandboxes can take screenshots, Anthropic's Claude Code
-   (`@anthropic-ai/claude-code`, at the version the script pins) with
-   `npm install -g --prefix /opt/lyrica/tools`, and OpenAI's Codex
-   (`@openai/codex`, also pinned) for ChatGPT Images, and the official
+   sandboxes can take screenshots, and OpenAI's Codex
+   (`@openai/codex`, pinned) with `npm install -g --prefix
+   /opt/lyrica/tools` for ChatGPT Images, and the official
    Nix binary tarball (pinned, in `/opt/lyrica/tools/lib/nix`) for Nix
    in her sandbox; if any of them fails it only prints a warning. IBM
    Plex, the web UI's and her screenshots' font, comes from apt
    (`fonts-ibm-plex`), and Noto Sans CJK for Chinese, Japanese and Korean
    (`fonts-noto-cjk`). An install from before 2026-11-01 had Chromium,
-   Claude Code and Codex in `/usr/local`; this run moves them and removes
-   the old copies. When
+   Claude Code and Codex in `/usr/local`; this run moves Codex and
+   removes the old copies. A Claude Code an earlier run put in her tool
+   prefix is removed too (the Claude plan runs the copy that comes with
+   Lyrica); one you installed in `/usr/local` yourself stays. When
    Tailscale's binaries are missing it adds Tailscale's apt repository
    and installs `tailscale`; the package turns on the host's own
    `tailscaled`,
@@ -770,8 +773,8 @@ endpoints:
 
 A signed-in ChatGPT plan shows one image model, **ChatGPT Images**, under
 Cloud on Models, Image models. OpenAI doesn't let the plan's sign-in make
-images, so ChatGPT Images runs your own Codex: under Settings, **Claude
-Code and Codex**, choose **Sign in** in the Codex card, open the page it
+images, so ChatGPT Images runs your own Codex: under Settings, **Codex**,
+choose **Sign in**, open the page it
 shows, sign in to ChatGPT and enter the code. Images then come out of your
 plan's Codex limits. For a key, open Image models, then **Other cloud
 models** at the foot of the Cloud group, and tick **Generate** and
@@ -1017,24 +1020,26 @@ works on her own code has a GitHub account of its own; running it on a
 development deployment and the one you use side by side is in
 [docs/briefs/lyrica-project.md](../briefs/lyrica-project.md#more-than-one-deployment).
 
-## Give her Claude Code
+## Give her Claude on your Claude plan
 
-She can hand a coding task to Claude Code, Anthropic's own program, and it
-runs on your own Claude plan. It isn't a model for her chat: her
-conversation and memory never go through it.
+She can use Claude as a chat model on your own Claude plan. Lyrica runs
+Anthropic's own Claude Code program on this server for each answer, and
+Claude Code keeps your sign-in itself: Lyrica never sees or stores it.
 
-1. On any computer where you're signed in to Claude, run
-   `claude setup-token` and copy the token it prints.
-2. Paste it under Settings, **Claude Code and Codex**, and save. It stays in
-   `lyricad`, is never shown back, and never enters her sandbox.
-3. In a thread's drawer, turn on **Claude Code**. It is off by default, and
-   appears only once a token is saved and Claude Code is installed. It works
-   only in a general thread that isn't local-only. With the switch on, a
-   subagent step that asks for Claude by name runs on Claude Code too; a
-   paid Claude model from an API key is used only when you say so.
+1. Open Models, **Hosts and endpoints**, then **Add endpoint**, and pick
+   Kind **Claude plan**.
+2. Press **Sign in with Claude**. Anthropic's page opens in a new tab;
+   approve there, copy the code it shows, paste it into **Code** and press
+   **Finish**. Your home workspace must be unlocked.
+3. Claude's models join your lists like any cloud model's. A subagent
+   step that asks for Claude by name runs on them; a paid Claude model
+   from an API key is used only when you say so.
 
-Claude Code sends what it reads to Anthropic. Details are in
-[docs/workspace.md](../workspace.md#claude-code).
+It is a cloud model: private threads and local-only threads never use it.
+**Plain prompt**, under the endpoint's Edit, sends Claude none of her
+prompt, so its answers lose her persona and automatic recall but may
+cache better. **Sign out** in the row's ⋯ signs Claude Code out. Details
+are in [docs/models.md](../models.md#claude-on-the-users-plan).
 
 ## Give her another computer
 
@@ -1404,6 +1409,9 @@ refused. To replace the destination, enter the full URL and token again;
   - **Before 2026-11-01:** headless Chromium, Claude Code and Codex move
     from `/usr/local` into her tool prefix `/opt/lyrica/tools`, and the
     old copies are removed.
+  - **Before 2026-12-04:** Claude Code leaves her tool prefix (the Claude
+    plan runs the copy that comes with Lyrica), and a saved Claude Code
+    token is deleted: sign in a Claude plan under Models instead.
   - **Before 2026-11-07:** the `lyrica-clients` group and the
     `/run/lyrica-clients` folder for `lyrica chat` and `lyrica mem` from
     other accounts; until then she starts without that socket.
@@ -1435,7 +1443,7 @@ refused. To replace the destination, enter the full URL and token again;
     doesn't restart it: run `systemctl restart lyrica-tailscaled`
     afterwards, or reboot.
   - **Any install missing them:** headless Chromium and IBM Plex for her
-    screenshots, Claude Code and Codex, ffmpeg and ffprobe (until then
+    screenshots, Codex, ffmpeg and ffprobe (until then
     she can't check a clip's length or streams), and the Python baseline
     (python3-bs4, python3-lxml, python3-requests, python3-html5lib,
     python3-yaml; until then `import bs4` fails in her sandbox), and
@@ -1571,10 +1579,10 @@ item 5 once she has been unlocked: see step 10 of "On NixOS"), and item
     NixOS the module runs it), or set the address under Administration,
     Web search yourself: it says Reachable, and `web_search` answers in
     a thread.
-13. Save a token under Settings, Claude Code and Codex, turn the switch on
-    in a test thread, and ask her to use it.
-14. With a ChatGPT plan endpoint signed in, sign in to the Codex card under
-    Settings, Claude Code and Codex, and ask a thread for an image with
+13. Add a Claude plan under Models, Hosts and endpoints, sign in, and
+    pick one of its models in a test thread: she answers from it.
+14. With a ChatGPT plan endpoint signed in, sign in under Settings,
+    Codex, and ask a thread for an image with
     ChatGPT Images first in its list.
 
 Report what fails, with the journal lines, in the Operator docs thread; the

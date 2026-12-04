@@ -142,17 +142,12 @@ if [ "$(cat "$BROWSERS/version" 2>/dev/null)" != "$PW_VERSION" ]; then
 fi
 
 # --- Claude Code ---
-# Anthropic's `claude` program, for threads with Claude Code on
-# (docs/workspace.md, "Claude Code"). The version NixOS 26.05 packages, in
-# her tool prefix. An update leaves it as it is.
-CLAUDE_CODE_VERSION=2.1.223
-if [ "$("$TOOLS/bin/claude" --version 2>/dev/null | cut -d' ' -f1)" != "$CLAUDE_CODE_VERSION" ]; then
-  say "Installing Claude Code..."
-  npm install -g --prefix "$TOOLS" --no-audit --no-fund --loglevel=error "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION" >/dev/null \
-    || say "installing Claude Code failed: threads can't use it until it's installed."
-fi
-if [ -x "$TOOLS/bin/claude" ] && [ -d /usr/local/lib/node_modules/@anthropic-ai/claude-code ]; then
-  npm uninstall -g --prefix /usr/local --loglevel=error @anthropic-ai/claude-code >/dev/null 2>&1 || true
+# Her sandboxes no longer have Claude Code: the Claude plan runs the Agent
+# SDK's own copy, from lyricad's node_modules (docs/models.md, "Claude on the
+# user's plan"). A copy an earlier install put in her tool prefix goes; one
+# in /usr/local is the operator's own, and stays.
+if [ -d "$TOOLS/lib/node_modules/@anthropic-ai/claude-code" ]; then
+  npm uninstall -g --prefix "$TOOLS" --loglevel=error @anthropic-ai/claude-code >/dev/null 2>&1 || true
 fi
 
 # --- Codex ---

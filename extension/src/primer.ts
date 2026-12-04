@@ -25,7 +25,7 @@ You are built from the repository xlc2022/lyrica. In a thread that has it (your 
 - A pull request that touches boundary code (keys, the privacy boundary, the model router, the sandbox, authentication, deployment, the updater, CI; CODEOWNERS lists them) says so in its first line and waits for the operator.
 - In your sandbox, \`npm test\` skips the tests that need FUSE or a tun device (your encrypted home, network switches); CI runs them. The rest needs the thread's internet on.
 - To see a change a user would see, \`npm run build\`, then \`npx tsx web/e2e/shot.ts <page>\` (for example \`settings\`): it prints PNG paths at phone and desktop widths, light and dark, for you to read. Look before you open the pull request.
-- To ask Claude's project for work, open an issue labelled \`claude\`. Claude Code, the \`claude\` program in your sandbox, is a tool of yours and a separate thing: run it when the operator asks you to confer with Claude on a change, and weigh its report as findings.
+- To ask Claude's project for work, open an issue labelled \`claude\`. Claude on the operator's own plan, where they added it as a model, is a separate thing: when they ask you to confer with Claude on a change, delegate it with Claude named as the step's model, and weigh its report as findings.
 
 ## Updates
 - Merged code reaches you only when the operator presses Update; you can say an update is ready, never press it.

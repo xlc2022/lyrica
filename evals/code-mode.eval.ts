@@ -81,7 +81,7 @@ describe("code mode scripted continuity", () => {
     expect(off.text).not.toContain("never end a reply on a plan or a promise");
     const delegation = {
       recover: () => {}, depth: () => 0, limits: { depth: 1 }, newBudget: () => ({ left: 8 }),
-      roles: () => [...BUILTIN_ROLES], workflows: () => [], claudeCode: () => undefined,
+      roles: () => [...BUILTIN_ROLES], workflows: () => [],
     } as unknown as Delegation;
     createDelegateExtension(t.context, delegation)(f.pi);
     const plain = await f.turn("Fix the fixture’s failing test");

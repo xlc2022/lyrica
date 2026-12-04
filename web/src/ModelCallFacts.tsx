@@ -488,7 +488,7 @@ export function ModelCallFacts({ facts, window = { days: 1 }, onWindow, onReset 
   const per = barWord(size);
   return <section aria-label="Model calls" className="card model-calls">
     <div className="section-head">
-      <h2 title="Your own retained call records in displayed pools, across all recorded tasks. A turn's retries replace its record; tool requests update its pace. Claude Code relay totals are not call records. Deleted and pruned records are excluded.">Model calls · {window.span
+      <h2 title="Your own retained call records in displayed pools, across all recorded tasks. A turn's retries replace its record; tool requests update its pace. Deleted and pruned records are excluded.">Model calls · {window.span
         ? <><Stamp at={facts.since} /> – <Stamp at={facts.until} /></>
         : reset ? <>since <Stamp at={facts.since} today /></>
         : <>last <span className="num">{last.n}</span> {last.unit}</>}</h2>

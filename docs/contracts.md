@@ -544,9 +544,7 @@ class Models {                                              // new Models(keyrin
   recordPace(userId, threadId, pace, task?, pool?) / speedsByOffering(userId): Map<offeringId, { tokPerSec?; promptTokPerSec? }>   // medians over the last 20 calls
   usage(userId, pool, threadIds): { threadId; label; kind?: "local" | "cloud"; tokens; input; output; gpuMs?; cached?; measured? }[]
     // Calls plus durable folded counts plus subagent runs at every depth; pool AND thread filtered.
-  addCallTotals(userId, pool, threadId, label, kind, input, output): void   // adds one call to call_totals; Claude Code's, counted by its relay
-    // (RelaySpec/SandboxSpec.onUsage({ inputTokens, outputTokens, model? }) → Workspace onClaudeCodeUsage(t, usage)), as label
-    // "Claude Code/<model>" ("Claude Code" when the answer named none), kind cloud
+  addCallTotals(userId, pool, threadId, label, kind, input, output): void   // adds one call's counts to call_totals without a call record
   // Hosts and pairing
   pairHost(actor, { name, addresses, code }, { shared?, endpointId? }): Promise<Endpoint>   // endpointId: pair again, IDs kept
   setHostAddresses(actor, id, addresses): Endpoint / fetchFor(endpoint): typeof fetch | undefined   // undefined for a plain endpoint
@@ -787,17 +785,7 @@ through its existing thread view, without persona. A step's optional
 `title` (at most 60 characters) names its thread `<role>: <title>` in place
 of the task's first line. Without a role, a
 write-capable step in a repository thread selects coder; otherwise worker.
-Custom roles override built-ins by name, except `claude`.
-- The built-in `claude` role is Claude Code, not a Pi session
-  (`extension/src/delegate/claude.ts`; docs/delegation.md, "Claude Code"):
-  listed and allowed only where `delegation.claudeCode(thread)` (the
-  thread's `claudeCode()`, and a `workspace.claudeDir`), refused with
-  `internet: false`, always in the background. A `Subagent` works through a
-  `SubagentBody` (`send`, `steer`, `abort`, `reply`, `dispose`): a Pi
-  session's, or `claudeBody`'s one `claude -p --output-format stream-json` run
-  per turn through `ExecutionTarget.run`, resumed with `--resume`, with
-  `--model <alias>` and the asked role's prompt in its brief when it stands
-  in for a step that named Claude (`SubagentRecord.pick` `{ claude }`).
+Custom roles override built-ins by name.
 - The default action runs work: `task` with an optional `role` and `tier`;
   or `tasks: [...]` (parallel), `chain: [...]`, `loop`, `council`, or
   `workflow: name`. Any of these can be `background: true` (always, in a
@@ -809,12 +797,13 @@ Custom roles override built-ins by name, except `claude`.
   `Models.textModels(ctx)`; a name that fits no one model fails with the
   closest; a cloud one with a local `sameModelName` twin runs on the twin unless
   `singledOut(the person's latest message, it, all)`. A name that
-  `meansClaude` in words and isn't `namedOutright` runs on Claude Code where
-  `delegation.claudeFor(thread, name)` says so, in the step's role; a cloud
+  `meansClaude` in words and isn't `namedOutright` runs, on a fresh step, on
+  `claudePlanModel(name, models)` (`extension/src/delegate/runs.ts`), a
+  Claude plan model the thread may use, in the step's role; a cloud
   `isClaudeModel` named in words fails unless the person's latest message
   singles it out. `action: "models"` lists
   them local first, each local or cloud, with vision and paid where they apply,
-  and Claude Code where the thread's runs have it.
+  and `claudePlan` on the Claude plan's.
   `folders` narrows granted host folders only, not sandbox repository paths;
   an invalid folder returns that distinction and advises omitting `folders`
   to read the parent's checkouts. Read-only roles, narrowed runs and writers
@@ -1167,17 +1156,7 @@ Custom roles override built-ins by name, except `claude`.
   says it was false (`Models.clearPlanLimit`), and carries the waiting
   turns and sleep on at once, on the plan. `WakeupInfo.planLimit` marks
   a turn waiting for its plan; `ThreadSettings.planWait { endpointId,
-  name, until, next?, claudeCode? }` names the plan and the model the thread would use.
-  The user's Claude plan, which only Claude Code uses, has no endpoint: its
-  limit is kept under `claudePlanId(userId)` (`claude-code:<user>`), set by
-  the relay (`RelaySpec.onLimit`, a 429 with
-  `anthropic-ratelimit-unified-status: rejected`; `Workspace` option
-  `onClaudeCodeLimit`) or by a stopped claude run (`DelegationOptions.onClaudeLimit`).
-  A thread waits for it with `WakeupInfo.claudeCode` (`CLAUDE_LIMIT_RESUME`);
-  its wait and notification are named "Claude Code" with `next` "the coder
-  role" and `claudeCode: true`, and its fall-back resumes only those
-  wake-ups. `DelegationOptions.claudeRefused` refuses the claude role while
-  the plan is limited.
+  name, until, next? }` names the plan and the model the thread would use.
   While a plan is limited and not falling back, `prepareTurn` throws
   `PlanWaiting(endpointId, until)` (core models) before any request; the
   hosted thread says the wait once, holds wakes and messages until just
@@ -2056,7 +2035,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `tool_call` gate refuses a `web_search`, `web_fetch`, `browse`, `image` or MCP call whose
     input holds one (`holdsSecret`).
   - `ThreadTools` is `{ commandRules?(), target(machine?), settings(), network(),
-    claudeCode?(), machines?(), allowedInThread?(machine, command), proxmox?(machine, action, vm?),
+    machines?(), allowedInThread?(machine, command), proxmox?(machine, action, vm?),
     mcpServers?(), toolAllowedInThread?(server, tool), mcpBypass?(server), approve?, browser?(), setMode?,
     proposePlan?(PlanRequest), recordChange?(NewChange), sameFile?(path, inserts?), madeFiles?(paths), madeSince?(since), fileNotes?(),
     startJob?(command, machine?, timeoutS?, { name?, call? }), jobs?(), jobOutput?(id), stopJob?(id), keepOutput?(…) }`.
@@ -2091,8 +2070,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     skipped). The daemon passes `madeSince` a hook that hands the files
     found to `SameFile.changed` together, which tells both threads, once
     per other thread and naming its files, when another thread changed
-    them first. `claudeCode()`
-    true adds `CLAUDE_CODE_LINE` to that section.
+    them first.
   - `read`, `write`, `edit` and `bash` take an optional `machine`. On a
     machine the call's mode is `stricterMode(settings().mode, limit)`; a
     `bash` that `malformedCommand(command)` refuses (ShellCheck: a parse error, or a listed finding in a delete or move) is
@@ -2230,8 +2208,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   userId)` (async: folders are removed without holding up `lyricad`;
   `Lyricad.sweepUser` runs one per user at a time, and one asked for meanwhile
   gets that run's counts) for each user whose home workspace is mounted clears snapshots
-  and change records older than 30 days (`SWEEP_AGE_MS`), the folders and
-  Claude Code folders (`claude/<thread>`) of threads that no longer exist
+  and change records older than 30 days (`SWEEP_AGE_MS`), the folders of threads that no longer exist, the Claude plan
+  transcripts and pointers no live thread names (`sweepClaudePlanThreads(userId,
+  { pool: threadIds })`; forgetting a thread while the home is mounted
+  removes its own at once with `forgetClaudePlanThreads`),
   (younger than 60 s are left), and the
   worktrees of subagent runs that aren't live (`DelegationStore.liveRuns`)
   and haven't changed in 30 days, and (`sweepSubagentShares(home, isSubagent)`)
@@ -2586,9 +2566,11 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
       `EndpointInput`, `EndpointChange`, `ModelInput`, `Probe`, `MergeInput`.
     - **Plans:** `POST plans/sign-in` (`PlanSignInStart`: `plan` and `name`,
       or `endpointId` to sign in again → `PlanSignInStarted` `{ id, url,
-      code? }`); `POST plans/sign-in/:id` (`PlanSignInFinish` `{ redirectUrl? }`:
-      ChatGPT's and Codex's send the address it was sent back to, Grok's no body →
-      `EndpointInfo`); `DELETE plans/sign-in/:id`.
+      code? }`); `POST plans/sign-in/:id` (`PlanSignInFinish` `{ redirectUrl?, code? }`:
+      ChatGPT's and Codex's send the address it was sent back to, Claude's the
+      code claude.ai showed, Grok's no body → `EndpointInfo`); `DELETE
+      plans/sign-in/:id`; `GET plans/claude` (→ `ClaudePlanStatus`);
+      `POST endpoints/:id/sign-out` (→ `EndpointInfo`, signed out).
     - **OpenRouter:** `POST openrouter/sign-in` (`OpenRouterSignInStart`:
       `name`, `shared?` → `PlanSignInStarted` `{ id, url }`); `POST
       openrouter/sign-in/:id` (`OpenRouterSignInFinish` `{ code }` →
@@ -3002,7 +2984,7 @@ settings(userId).checks(pool, project): string[] / setChecks(pool, project, chec
 settings(userId).setup(pool, project): string | undefined / setSetup(pool, project, command)
 // one line of at most 300 characters, no control characters; blank or null clears it. user step 19 adds project_settings.setup, NULL default.
 settings(userId).skillsAutoApprove() / setSkillsAutoApprove(on)   // her skills active at once; user.db setting skills.auto_approve
-forThread(t)  // { commandRules(), checks() (the project's; none outside one or in its chat), target(machine?), previewTarget(), settings(), machines(), proxmox(machine, action, vm?), allowedInThread(machine, command), setMode(), network(), claudeCode(), folders(), recordChange(), fileKey(path), madeFiles(paths), madeSince(since, found?), fileNotes() },
+forThread(t)  // { commandRules(), checks() (the project's; none outside one or in its chat), target(machine?), previewTarget(), settings(), machines(), proxmox(machine, action, vm?), allowedInThread(machine, command), setMode(), network(), folders(), recordChange(), fileKey(path), madeFiles(paths), madeSince(since, found?), fileNotes() },
 fileKey(t, path)  // one file under the same key for every thread that can write it: "<folder thread>:<path>" in a thread's folder or /shared, "grant:<path>" in a writable grant; else undefined
               // each read fresh; settings() is effective; fileNotes() takes (reads and clears) what the Files panel added, removed and renamed ({ added, removed, renamed: { from, to }[] })
 respellings(t, from, to, c): Respelling[]  // how thread c writes the file t renamed from `from` to `to`: { from, to, link? } per spelling; none when c can't reach it
@@ -3030,8 +3012,8 @@ setHostKey(userId, name, hostKey, token?): Promise / confirmOffNetwork(userId, n
 grantsFor(t): Grant[]                     // { path, writable }
 folders(t): string[]                      // grants, and "<machine>:<root>" for its machines with a root
 network(t): Network
-inheritSettings(parent, childThreadId, narrower?)  // subagents and child threads: same or stricter (folders, network, mode, webSearch, images, claudeCode), never wider
-claudeCodeFor(t): boolean                 // Claude Code for a run: general, not local-only along its chain (WorkspaceOptions.restricted; without it never), switch on, token saved, reaches api.anthropic.com
+inheritSettings(parent, childThreadId, narrower?)  // subagents and child threads: same or stricter (folders, network, mode, webSearch, images), never wider
+claudePlanDirs(userId): ClaudePlanDirs   // { config, sessions, work, tmp } under claude-plan/ in the encrypted home; throws Locked while it isn't mounted
 settings(userId).detach(threadId)          // a kept child, once its parent is forgotten: no longer narrowed by it
 settings(userId).separate(threadId)        // a daughter detached from a living parent: its effective settings become its own, parent cleared
 // Project code threads have their own folder; other child threads share their parent's (folderThread).
@@ -3088,7 +3070,7 @@ settings(userId).effective(threadId): ThreadWorkspace  // strictest mode and swi
 allowedPaths.allow(actor, userId, pool, path) / disallow(...) / list(userId)
   // NEVER_GRANTED (Caddy's runtime, the terminal clients' socket folder, her tailscaled's state and socket, /opt/lyrica, the updater's state and snapshots) and LYRICA_HOME are refused, and rows
   //   overlapping them are left out of list()
-credentialsFor(t): Credentials            // the thread's reachable repositories' tokens and Claude Code's, for SandboxSpec.credentials, never the env (Git accounts below); targetFor
+credentialsFor(t): Credentials            // the thread's reachable repositories' tokens, for SandboxSpec.credentials, never the env (Git accounts below); targetFor
   // passes it as the sandbox's env, never argv, and `repos` (reposDir(t)) mounted at /workspace/repos
 saveUpload(t, name, bytes): Promise<string>  // cleans the name (cleanUploadName), never overwrites; a project chat's (t.coordinates) go in shared/uploads (/workspace/shared/uploads, its threads' /shared/uploads)
 imageFiles(t): ThreadImages
@@ -3137,7 +3119,7 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
 - Every sandbox run receives exactly the thread's grants, the thread's folder
   in the home workspace, and a read-only system.
 - **Workspace settings live in the user's `user.db`:** each thread's grants,
-  network switches, permission mode, `webSearch`, `images` and `claudeCode` switches and
+  network switches, permission mode, `webSearch` and `images` switches and
   machines and allowed suspect commands, and the machines. Allowed
   paths are the exception (below). Workspace never adds tables to the pool
   databases, which belong to Memory.
@@ -3287,23 +3269,29 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   `Workspace.codexBox(userId)`: Codex in a sandbox of its own
   (`codexSandbox(home, door)`), its home `codex/` in the encrypted home
   workspace.
-- **Claude Code API:** `lyricad`'s `/api/u/:userId/claude-code` (`GET`;
-  `PUT { token }`; `DELETE`), each answering `ClaudeCodeStatus { token,
-  installed }`: whether a token is saved, never the token. Thread settings
-  carry `claudeCode` (the effective switch) and `claudeCodeOffered`; a
-  change turning it on in a private or local-only thread, or local-only on
-  while it is on, is `400`. User database step 4 adds
-  `thread_workspaces.claude_code`; the token is `claude_code.token` in
-  `settings` (`settings(userId).claudeCodeToken() /
-  setClaudeCodeToken(token | null)`). A run with
-  `SandboxSpec.credentials.anthropic` gets the run's relay as
-  `ANTHROPIC_BASE_URL` and its capability as `CLAUDE_CODE_OAUTH_TOKEN`,
-  the `claude` wrapper (`core/src/workspace/claude.sh`) at
-  `/run/lyrica/bin/claude`, and `SandboxSpec.claudeDir`
-  (`Workspace.claudeDir(t)`, `claude/<thread>` in the home workspace)
-  mounted at `/run/lyrica/claude` for its settings and transcripts.
-  `claudeCodeInstalled()` says whether the program is among the sandbox's
-  tools.
+- **The Claude plan** (docs/models.md, "Claude on the user's plan"): an
+  endpoint with `api: "claude"`, a cloud plan whose models Pi reaches
+  through the provider `claudePlanProvider(userId, plainPrompt)`
+  (`extension/src/claude-plan/`, api `claude-plan`, one provider per
+  endpoint). `useClaudePlanHome(dirs, executable?)` tells the extension
+  where each user's folders are (`Workspace.claudePlanDirs`) and which
+  Claude Code to run (`LYRICA_CLAUDE_CODE`, else the Agent SDK's bundled
+  copy, else `claude` on the PATH). Its child gets only `ccChildEnv`: the
+  locale, PATH and proxy, the user's `CLAUDE_CONFIG_DIR`, `HOME` and
+  `TMPDIR`, never an Anthropic key, base URL or token of lyricad's. Its
+  Pi session id is stable per thread (`threadSessionId`). The endpoint's
+  `api_key` holds only `{ claude: true, email? }`; a settings file carries
+  it as null (`resetRow`). `GET plans/claude` → `ClaudePlanStatus {
+  installed }`. Sign-in is `POST plans/sign-in` with `plan: "claude"`
+  (`409` while the home isn't mounted), then `POST plans/sign-in/:id` with
+  `{ code }`, which `claude auth login` reads; `POST
+  endpoints/:id/sign-out` signs any plan out (Claude's with `claude auth
+  logout`), and `DELETE` signs it out first. `EndpointChange.plainPrompt`
+  sets `claude.plain:<endpoint>` in `settings`: under it the thread's
+  turns send Claude Code no system prompt of hers and only the turn's
+  time (`EndpointInfo.plainPrompt`). `EndpointInfo.notInstalled` marks a
+  Claude plan whose program isn't there. User step 29 deletes the old
+  `claude_code.token`; `thread_workspaces.claude_code` is no longer read.
 - **Machines API:** `lyricad`'s `/api/u/:userId/machines` (`GET`; `POST
   …/machines/probe` for the Test step, with `replace` for Replace key; `POST …/machines` to confirm;
   `PATCH …/machines/:name` for address, root, pool and limit; `POST

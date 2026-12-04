@@ -14,7 +14,6 @@ import {
 import { PushSection } from "./Push.tsx";
 import { RoutinesSection } from "./Routines.tsx";
 import { SkillsSection } from "./Skills.tsx";
-import { ClaudeCodeSection } from "./ClaudeCode.tsx";
 import { CodexSection } from "./Codex.tsx";
 import { GitAccountsSection } from "./Git.tsx";
 import { McpServersSection } from "./Mcp.tsx";
@@ -59,7 +58,7 @@ const SETTINGS: SectionDef[] = [
   { key: "machines", label: "Machines", body: (ctx, rest) => <MachinesSection ctx={ctx} rest={rest} /> },
   { key: "git", label: "Git accounts", body: (ctx) => <GitAccountsSection ctx={ctx} /> },
   { key: "mcp", label: "MCP servers", body: (ctx) => <McpServersSection ctx={ctx} /> },
-  { key: "claude-code", label: "Claude Code and Codex", aliases: ["codex"], body: (ctx) => <><ClaudeCodeSection ctx={ctx} /><CodexSection ctx={ctx} /></> },
+  { key: "codex", label: "Codex", aliases: ["claude-code"], body: (ctx) => <CodexSection ctx={ctx} /> },
   { key: "routines", label: "Routines", body: (ctx) => <RoutinesSection ctx={ctx} /> },
   { key: "skills", label: "Skills", body: (ctx) => <SkillsSection ctx={ctx} /> },
   { key: "portraits", label: "Portrait photos", body: (ctx) => <PortraitPhotosSection key={ctx.user.id} userId={ctx.user.id} /> },

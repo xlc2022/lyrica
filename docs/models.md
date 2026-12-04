@@ -501,12 +501,7 @@ with both: a subagent's own records count under its parent, as its tokens
 do, and folded totals never measured it. Subagents contribute their recorded
 input and output tokens down every depth, using the offering's kind when it
 still exists, and a subagent with none has no row; a subagent thread's own call records and folded totals are
-left out, since its run counts them, except Claude Code's totals, which its
-run doesn't count. Every lookup filters both pool and thread. Claude Code in her
-sandbox makes no call records: its relay counts each message request's
-tokens and `addCallTotals` adds them to the thread's `call_totals` as
-**Claude Code/<model>** (the Claude model that answered; **Claude Code**
-when it named none), cloud (docs/workspace.md, "Claude Code").
+left out, since its run counts them. Every lookup filters both pool and thread.
 
 Totals count her turns, including `code` turns through pruning, and her subagents' work; titles, images, speech and a project chat's looks at its threads carry no counts and aren't included.
 Models Overview shows
@@ -538,8 +533,7 @@ speed is not measured. A nonempty `fallback` is a recorded resolution skip
 (including eligibility/health skips), not evidence of failed requests, retries
 or errors; notes never establish fallback. Hosted retries replace the call
 row and tool requests update its cumulative pace, so records are not request
-counts. All recorded tasks count; Claude Code relay totals have no call rows
-and are excluded. No schema change is added.
+counts. All recorded tasks count. No schema change is added.
 
 ## Prices, retirement and reply limits
 
@@ -810,7 +804,7 @@ declares create, edit, mask, references, sizes, count and tier mappings.
   user's calls run one at a time, since they share one sign-in. Codex
   picks the image model. Size becomes square, portrait or landscape and the
   tier a quality word in the instructions. A failed run is a fixed line:
-  signed out (`invalid`, naming Settings → Claude Code and Codex), its usage limit
+  signed out (`invalid`, naming Settings → Codex), its usage limit
   (`unavailable`), a refusal (`image_refusal`), else `unavailable`. A run
   that finishes with a reply in words and no image is Codex declining: an
   `image_refusal` that quotes its reply on one line, at most 300
@@ -818,7 +812,7 @@ declares create, edit, mask, references, sizes, count and tier mappings.
   tool result only, never the journal. One with neither is "Codex returned
   no image." (`unavailable`). Codex's
   sign-in is its own device sign-in (`codexSignIn`, `codex login
-  --device-auth`), from the Codex card in Settings → **Claude Code and Codex** (`/api/u/:userId/codex`). The
+  --device-auth`), from Settings → **Codex** (`/api/u/:userId/codex`). The
   daemon installs the runner with `setCodexImages`. `codex` is among the
   sandbox's tools: nixpkgs' `codex` in `nix/sandbox-tools.nix` on NixOS
   (whatever version nixpkgs has), a pinned `@openai/codex` in her tool
@@ -1242,15 +1236,16 @@ xAI provider instead (below).
 ## Subscription plans
 
 A user can add a **ChatGPT plan**, a **Codex plan** (the same ChatGPT plan,
-signed in the way the Codex CLI signs in) or a **Grok plan** (SuperGrok or X
-Premium) instead of an API key, so general threads answer from their plan's
-included usage. Both providers permit it. Claude and Gemini plans aren't
-offered: Anthropic and Google don't permit other apps to use their
-sign-in, so those stay on API keys (docs/briefs/subscription-logins.md).
-Code: `extension/src/plans.ts`, and `addPlan` and its neighbours in
+signed in the way the Codex CLI signs in), a **Grok plan** (SuperGrok or X
+Premium) or a **Claude plan** instead of an API key, so general threads
+answer from their plan's included usage. OpenAI and xAI permit other apps to
+use their sign-in; Anthropic doesn't, so a Claude plan runs the unmodified
+Claude Code with its own sign-in ("Claude on the user's plan", below). Gemini
+plans aren't offered (docs/briefs/subscription-logins.md). Code:
+`extension/src/plans.ts`, and `addPlan` and its neighbours in
 `core/src/models/`.
 
-- **An endpoint of `api: "chatgpt"`, `"codex"` or `"grok"`** (`isPlan`): always cloud,
+- **An endpoint of `api: "chatgpt"`, `"codex"`, `"grok"` or `"claude"`** (`isPlan`): always cloud,
   always the user's own (no shared plans), base URL from `PLAN_URLS`
   (`https://api.openai.com/v1`, `https://chatgpt.com/backend-api`,
   `https://api.x.ai/v1`). Its sign-in (Pi's
@@ -1339,13 +1334,87 @@ Code: `extension/src/plans.ts`, and `addPlan` and its neighbours in
   notice a turn saying when it resets, and the turn carries on by itself
   a minute after the reset (`PLAN_LIMIT_RESUME`, a wake-up outside her own
   limits, one per thread: a later cut-off moves it). Only that timer
-  resumes it; another call succeeding doesn't. Claude Code's plan is
-  the same: a claude delegate run it stops makes its thread wait, with the
-  same card and notification (docs/delegation.md, "Claude Code"); her own
-  `claude -p` in bash tells her to set a wake-up for the reset
-  (`CLAUDE_CODE_LINE`).
+  resumes it; another call succeeding doesn't.
+- **Sign out** (`POST …/endpoints/:id/sign-out`) clears any plan's sign-in
+  and leaves it, signed out, with its models, until **Sign in again**.
 - Removing a plan deletes its sign-in; Lyrica stays connected in the
   provider's account settings until it is disconnected there.
+
+### Claude on the user's plan
+
+A Claude plan endpoint (`api: "claude"`, base URL `https://api.anthropic.com`)
+answers through Claude Code itself, so the person's Claude subscription
+serves her chats without lyricad ever holding its credential. Code:
+`extension/src/claude-plan/`, a fork of
+[pi-claude-bridge](https://github.com/elidickinson/pi-claude-bridge) 0.13.2
+(MIT; its licence is beside it), and `claudePlanProvider` in `plans.ts`.
+The brief is docs/briefs/claude-plan-model.md.
+
+- **Claude Code only answers.** Each request runs Claude Code through the
+  Agent SDK (`@anthropic-ai/claude-agent-sdk` 0.3.321, pinned with the
+  Claude Code it bundles) with none of its own tools (`tools: []`),
+  `strictMcpConfig`, no setting sources, no auto memory, no CLAUDE.md or
+  AGENTS.md, and the `claude_code` system prompt preset with hers appended.
+  Her tools reach it through an in-process MCP server; a tool call ends the
+  Pi request like any model's, Pi runs it in her sandbox through her mode
+  and approval cards, and the next request hands the result to the query
+  waiting for it.
+- **The user's own folders.** Claude Code runs as a child of lyricad, in no
+  sandbox, with `claude-plan/` in the user's encrypted home workspace
+  (`Workspace.claudePlanDirs`), which no thread's sandbox mounts:
+  `config` is its `CLAUDE_CONFIG_DIR` and `HOME` (its sign-in and session
+  transcripts), `sessions` the pointers from each thread's session to
+  Claude Code's, `work` the empty folder every thread runs in (so threads
+  share a prefix), and `tmp` its `TMPDIR`. Its environment passes only
+  `PATH`, the locale, the zone, proxy settings and CA files from lyricad's
+  (`ccChildEnv`): no Anthropic key, base URL or token. While the home isn't
+  mounted the model answers "Claude isn't available while the home
+  workspace is locked." Nothing is logged: the fork's debug log, diag log,
+  cache trace and stream recorder were removed, and its notices
+  (`onClaudePlanNotice`, into lyricad's log) carry no message text.
+- **Keeping the cache.** A thread's Pi session has a stable ID
+  (`threadSessionId`), so each request resumes Claude Code's own session of
+  it while Pi's history has only grown, and imports the history into a
+  fresh one when it changed (a compaction, a move in the tree, a model
+  switch, her prompt changing). Cached reads show in the Tokens popover as
+  any model's do. Forgetting a thread deletes its pointer and Claude Code's
+  transcript (`forgetClaudePlanThreads`); a memory wipe empties
+  `claude-plan/sessions` and Claude Code's `projects`, keeping the sign-in.
+- **Signing in** (`POST …/plans/sign-in` with `plan: "claude"`) runs
+  `claude auth login --claudeai` in the user's folders. Claude Code prints
+  claude.ai's address, which the interface opens, and reads the code that
+  page shows from its standard input: `POST …/plans/sign-in/:id` with
+  `code` writes it there, and once Claude Code exits and
+  `claude auth status` says it is signed in, the endpoint is made. The
+  endpoint's `api_key` holds only `{"claude": true, "email": …}`
+  (`ClaudeSignedIn`); the credential stays in Claude Code's own file,
+  which lyricad never reads. A refused code is Claude Code's own first line,
+  with anything shaped like a token or code left out. **Sign out** and
+  removing the plan run `claude auth logout` there too. A settings file
+  carries a Claude plan signed out. `GET …/plans/claude` says whether Claude
+  Code runs on this server (`installed`); a plan where it doesn't shows
+  `notInstalled`.
+- **A cloud model.** A private thread, or one local-only along its chain,
+  never gets it (`isRestricted`), as with every cloud endpoint.
+- **The program.** The Agent SDK's bundled Claude Code, from lyricad's
+  `node_modules`, unless `LYRICA_CLAUDE_CODE` names another: the NixOS
+  module sets it to `claudeCodePackage` (nixpkgs' `claude-code`), since the
+  bundled copy is linked for other Linux systems, and leaves the bundled
+  copy out of its package. Her sandboxes have no `claude`.
+- **Models** are the Claude models Pi's catalogue lists for Anthropic
+  (`claudePlanModels`). A delegate step that names Claude in words
+  ("Claude", "Claude Opus", "Sonnet"; `meansClaude`) runs on this plan's
+  model of that name where the thread has the plan (`claudePlanModel`,
+  docs/delegation.md).
+- **Usage limit.** A reply that ends on the plan's limit ("Usage limit
+  reached on the Claude plan", with `resets_at` when Claude Code said)
+  waits for the reset as any plan's does.
+- **Plain prompt** (`PATCH …/endpoints/:id` with `plainPrompt`, a setting in
+  `user.db`, `claude.plain:<endpoint>`): Claude Code gets its own system
+  prompt and none of hers. The provider drops her system prompt, the top
+  extension sends no top, and `lyrica-turn` carries only the time, so there
+  is no persona, pinned messages, recall or recent work; her tools still
+  work through their MCP descriptions, and she can still call `recall`.
 
 ## OpenRouter sign-in
 

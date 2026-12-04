@@ -1,6 +1,6 @@
 import type { BeforeAgentStartEvent, BuildSystemPromptOptions, ExtensionCommandContext, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { isThreadView, type CallContext, type Interface, type Persona, type Pool, type PoolView, type Profile, type User } from "@lyrica/core";
-import { assemble, type Budgets, type Section } from "./assemble.ts";
+import { assemble, turnTime, type Budgets, type Section } from "./assemble.ts";
 import { dropNudges, frameMidTurn, contextLines, registerContext, type ContextMeter } from "./context.ts";
 import { setToolsOff } from "./gate.ts";
 import { earlierText, hiddenBy, keptFrom, memorySections, type MemoryContext } from "./memory.ts";
@@ -103,6 +103,11 @@ export interface LyricaOptions {
    * where she may save one, save_skill.
    */
   skills?: { index(): Promise<string | undefined>; read(name: string): string | undefined } & Partial<SkillToolOptions>;
+  /**
+   * Whether the turn's model, by its provider (an endpoint ID), is a Claude plan with Plain prompt on
+   * (docs/models.md, "Claude on the user's plan"): her prompt goes unsent, and the turn's message is the time alone.
+   */
+  plainPrompt?: (provider: string | undefined) => boolean;
 }
 
 /** The Lyrica Pi extension for one thread. */
@@ -123,9 +128,9 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
     registerTestOutput(pi);
     if (opts.meter) registerContext(pi, opts.meter);
     if (opts.sleep) pi.registerCommand("sleep", { description: "Sleep now: consolidate, dream and wake, for this pool", handler: (_args, ctx) => opts.sleep!(ctx) });
-    pi.on("context_with_system", event => {
+    pi.on("context_with_system", (event, ctx) => {
       const messages = frameMidTurn(dropNudges(event.messages));
-      const recentWork = opts.recentWork?.();
+      const recentWork = opts.plainPrompt?.(ctx.model?.provider) ? undefined : opts.recentWork?.();
       if (recentWork) return { messages: [...messages, { role: "system" as const, content: `Selected recent work for this turn:\n\n${recentWork}`, timestamp: Date.now() }] };
       // Leave Pi's request alone unless a nudge was removed or a message framed.
       return messages !== event.messages ? { messages } : undefined;
@@ -136,6 +141,11 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
       const persona = code ? { core: fullPersona.core.filter(f => /(^|\/)SOUL\.md$/.test(f.path)), topics: [] } : fullPersona;
       const topics = code ? [] : router.route([...persona.topics, SELF_PRIMER], startText(event));
       setToolsOff(pi, ctx, "code", code ? CODE_TOOLS_OFF : []);
+      if (opts.plainPrompt?.(ctx.model?.provider)) {
+        // Plain prompt: Claude Code's own system prompt and none of hers, so no persona, recall or sections; her tools stay.
+        if (opts.memoryTools !== "read") setToolsOff(pi, ctx, "unlogged", view.own.getThread(thread.threadId)?.unlogged ? ["remember", ...(saving ? ["save_skill"] : [])] : []);
+        return { message: { customType: TURN_MESSAGE, content: turnTime(opts.now?.() ?? new Date(), opts.profile()), display: false, details: { told: {} } } };
+      }
       const memory = await memorySections(view, startText(event), { ...who(), folders: opts.folders?.() ?? [], projectThreads: opts.projectThreads, name: opts.name?.(), embed: opts.embed, rerank: opts.rerank });
       // An unlogged thread isn't offered remember at all.
       if (opts.memoryTools !== "read") setToolsOff(pi, ctx, "unlogged", memory.notice ? ["remember", ...(saving ? ["save_skill"] : [])] : []);

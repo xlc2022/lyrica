@@ -225,7 +225,7 @@ test("the sidebar's right edge drags wider or narrower, moves with the keyboard,
   await noHorizontalScroll(page);
 });
 
-test("Settings → Claude Code and Codex shows Codex's own sign-in and then Signed in", async ({ page, baseURL }) => {
+test("Settings → Codex shows Codex's own sign-in and then Signed in", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const base = `/api/u/${userId}/codex`;
   // The real route needs the mounted home (FUSE); fake Codex's state here.
@@ -238,10 +238,9 @@ test("Settings → Claude Code and Codex shows Codex's own sign-in and then Sign
     state = { installed: true, signedIn: false, signIn: { url: "https://auth.openai.com/codex/device", code: "ABCD-12345" } };
     await route.fulfill({ json: state });
   });
-  await page.goto(`/#/u/${userId}/settings/codex`);
-  // settings/codex opens the section Codex shares with Claude Code.
-  await expect(page.getByRole("link", { name: "Claude Code and Codex" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("region", { name: "Claude Code" })).toBeVisible();
+  // settings/claude-code, from before the Claude plan, opens the Codex section too.
+  await page.goto(`/#/u/${userId}/settings/claude-code`);
+  await expect(page.getByRole("link", { name: "Codex", exact: true })).toHaveAttribute("aria-current", "page");
   const section = page.getByRole("region", { name: "Codex" });
   await expect(section.getByText("What you ask it for goes to OpenAI.")).toBeVisible();
   await section.getByRole("button", { name: "Sign in", exact: true }).click();

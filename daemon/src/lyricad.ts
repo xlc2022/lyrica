@@ -14,12 +14,11 @@ import {
   type Argon2Params, type CredentialStore, type Pool, type ThreadsLimits, type User,
 } from "@lyrica/core";
 import { egress, Mullvad, mullvadConfig, searxngThroughMullvad, type Dialer, type WireGuardConf } from "@lyrica/core";
-import { Delegation, planCatalog, Sleep, type Limits, type SleepLimits } from "@lyrica/extension";
+import { Delegation, onClaudePlanNotice, planCatalog, Sleep, useClaudePlanHome, type Limits, type SleepLimits } from "@lyrica/extension";
 import { ChildThreads } from "./children.ts";
 import { Embedder } from "./embedder.ts";
 import { Routines } from "./routines.ts";
-import { CLAUDE_LIMIT_RESUME, Wakeups } from "./wakeups.ts";
-import { claudePlanId } from "./plan-waits.ts";
+import { Wakeups } from "./wakeups.ts";
 import { ForgeWatcher } from "./forge-watch.ts";
 import { Projects } from "./projects.ts";
 import { Watcher } from "./watch.ts";
@@ -617,7 +616,7 @@ export class Lyricad implements Drainable {
     const workspace = new Workspace(keyring, users, {
       excludePorts: this.sandboxExcluded, frontDoor: () => web.frontDoor(), log: this.log, bwrap: this.opts.bwrap, pasta: this.opts.pasta,
       mullvad: () => (this.mullvad.configured ? { dial: this.mullvad.dial, port: this.mullvad.port } : undefined),
-      // A private or local-only thread never gets Claude Code. Asked at each run, once the models below exist.
+      // Whether a thread's calls stay local, for what its family's folders may read. Asked at each run, once the models below exist.
       restricted: (u, p, thread) => isRestricted(models.callContext(u, p, thread)),
       // A family member's folder is mounted only when its thread is in the reader's pool and not the other one (folders are named by ID alone).
       onlyIn: (u, p) => {
@@ -632,13 +631,6 @@ export class Lyricad implements Drainable {
       },
       // A run's relay opened a pull request: the CI-watch poller records it (docs/briefs/ci-wakes.md).
       onPullCreate: (t, pr) => forge.record(t.userId, t.pool, t.threadId, pr.repo, pr.number),
-      // Claude Code's tokens, counted by the run's relay, join that thread's usage as their own row, one per Claude model that answered.
-      // Anthropic refused a run's Claude Code for the Claude plan's usage limit: kept with the plans' limits, for the wait card and notification.
-      onClaudeCodeLimit: (t, until) => { models.reportPlanLimit(claudePlanId(t.userId), until); },
-      onClaudeCodeUsage: (t, u) => {
-        try { models.addCallTotals(t.userId, t.pool, t.threadId, u.model ? `Claude Code/${u.model}` : "Claude Code", "cloud", u.inputTokens, u.outputTokens); }
-        catch (err) { this.log(`Claude Code usage not recorded: ${(err as Error).message}`); }
-      },
       // Command output (docs/workspace.md, "Command output"): kept in the thread's pool, and streamed to its open views as it comes.
       outputs: (t, fn) => { const v = memory.openThreadView(t.userId, t.pool); try { return fn(v.own.outputs); } finally { v.close(); } },
       onOutput: (t, e) => host.peek(t.userId, t.pool, t.threadId)?.output(e),
@@ -668,6 +660,10 @@ export class Lyricad implements Drainable {
     const memory = new Memory(keyring, users);
     const models = new Models(keyring, users);
     models.setPlanCatalog(planCatalog);
+    // The Claude plan runs Claude Code in each user's own folders in their home (docs/models.md, "Claude on the user's plan"):
+    // the Agent SDK's copy, or the operator's (LYRICA_CLAUDE_CODE, which NixOS needs). Its notices name no message text.
+    useClaudePlanHome((userId) => workspace.claudePlanDirs(userId), process.env.LYRICA_CLAUDE_CODE || undefined);
+    onClaudePlanNotice((line) => this.log(`Claude plan: ${line}`));
     models.setCodexImages((userId, request, signal) => codexImage({ ...workspace.codexBox(userId), log: this.log }, request, signal));
     const persona = new PersonaStore(keyring.self());
     const cwd = join(this.opts.home, "run");
@@ -678,26 +674,7 @@ export class Lyricad implements Drainable {
     // How often sites turn her web tools away, by status and bot check only; logged once a day.
     const webTally = new WebTally(() => keyring.self(), this.log);
     const tally = webTally.count.bind(webTally);
-    const delegation = new Delegation({ users, memory, models, workspace, cwd, limits: this.opts.delegation, approve: (r, signal) => host.approveSubagent(r, signal), name: () => selfName(keyring.self()), searxng: () => searxngAddress(keyring.self()), kiwix: () => kiwixAddress(keyring.self()), botChecks: () => botChecks(keyring.self()), tally,
-      // The Claude plan's usage limit stopped a claude run: its parent carries on a minute after the reset, as a cut-off turn does for its plan.
-      onClaudeLimit: (parent, until) => {
-        const id = claudePlanId(parent.user.id);
-        if (until || models.planLimitedUntil(id) === undefined) models.reportPlanLimit(id, until);
-        const at = models.planLimitedUntil(id) ?? Date.now();
-        try { wakeups.resume(parent.user.id, parent.pool, parent.threadId, new Date(at + 60_000), CLAUDE_LIMIT_RESUME); }
-        catch (err) { this.log(`a claude run's resume wasn't set: ${(err as Error).name}`); }
-      },
-      claudeRefused: (userId) => {
-        const id = claudePlanId(userId);
-        const until = models.planLimitedUntil(id);
-        if (until === undefined) return undefined;
-        const at = `${new Date(until).toISOString().slice(11, 16)}Z`;
-        // Until it resets a run would only stop again: she waits, or hands the job on if the user fell back.
-        return models.planFallingBack(id)
-          ? `The Claude plan is out until ${at}, and the user chose to fall back until then: hand this job to the coder role instead`
-          : `The Claude plan is out until ${at}: don't do the job another way; set a wake-up (threads, later) for then and start it then`;
-      },
-    });
+    const delegation = new Delegation({ users, memory, models, workspace, cwd, limits: this.opts.delegation, approve: (r, signal) => host.approveSubagent(r, signal), name: () => selfName(keyring.self()), searxng: () => searxngAddress(keyring.self()), kiwix: () => kiwixAddress(keyring.self()), botChecks: () => botChecks(keyring.self()), tally });
     const projects = new Projects(users);
     // A hidden project stops as a paused one does.
     const stopped = (u: string, p: Pool, project: string) => projects.paused(u, p, project) || hiddenThread(memory, u, p, project);

@@ -13,18 +13,13 @@ import type { GitKind } from "./settings.ts";
 // A sandbox run's way to the services its credentials are for (docs/workspace.md,
 // "Credentials"). The tokens stay in lyricad: the run gets this relay's
 // address, forwarded into its sandbox, a random capability that opens it,
-// and a random placeholder for each token. Claude Code reaches Anthropic
-// through it as its base URL; git, gh and tea reach their Git hosts through
-// it as an HTTPS proxy. For a Git host the relay ends TLS itself, with a
+// and a random placeholder for each token. git, gh and tea reach their Git
+// hosts through it as an HTTPS proxy. For a Git host the relay ends TLS itself, with a
 // certificate from an authority made for this run, and swaps a placeholder
 // for its token only on that repository's paths and its host's API.
 // Anywhere else a placeholder is refused. It logs nothing and keeps
 // nothing, and closes when the run ends, so what a run's environment holds
 // is worth nothing afterwards or anywhere else.
-
-/** Where Claude Code's requests go, and the host a run's network must reach for it to be given Claude Code. */
-export const ANTHROPIC_API = "https://api.anthropic.com";
-const ANTHROPIC_HOST = "api.anthropic.com";
 
 /** A repository whose account's token the relay holds for a run. */
 export interface ForgeCredential {
@@ -41,8 +36,6 @@ export interface ForgeCredential {
 }
 
 export interface RelaySpec {
-  /** The Claude Code token. */
-  anthropic?: string;
   forge?: ForgeCredential[];
   /** Whether the run's network reaches a host (host or host:port): the relay goes nowhere it doesn't. */
   reaches: (host: string) => boolean;
@@ -52,10 +45,6 @@ export interface RelaySpec {
   upstreams?: Record<string, string>;
   /** Called when the relay forwards a successful pull request create: only the repository and its number, never the body (docs/briefs/ci-wakes.md). */
   onPullCreate?: (pr: { repo: string; number: number }) => void;
-  /** Called after each Claude Code message request with its token counts only, never its text: for the usage view. */
-  onUsage?: (usage: ClaudeCodeUsage) => void;
-  /** Called when Anthropic refuses a Claude Code request because the user's Claude plan reached its usage limit, with when it resets if it says. */
-  onLimit?: (until?: number) => void;
   /**
    * Uploads off (Network.uploads): the run's internet is only this relay, which ends TLS for any host and passes
    * reads alone (`readOnlyRequest`); a credential still writes, but only to its own repository. `refused` says which
@@ -65,19 +54,15 @@ export interface RelaySpec {
   /**
    * Mullvad on (Network.mullvad): the run's internet is only this relay, and every connection it makes for the run
    * goes through this dialer (mullvad.ts), names looked up inside the tunnel; while the tunnel is down it fails rather
-   * than going direct. With uploads on a CONNECT is tunnelled as it is, without ending its TLS. Claude Code's calls to
-   * Anthropic are model calls and stay as they are.
+   * than going direct. With uploads on a CONNECT is tunnelled as it is, without ending its TLS.
    */
   mullvad?: Dialer;
 }
 
-/** One Claude Code request's tokens: `inputTokens` counts every prompt token read, cached or not. `model` is the model that answered, when it said. */
-export interface ClaudeCodeUsage { inputTokens: number; outputTokens: number; model?: string }
-
 export interface Relay {
   /** The loopback port the relay listens on, forwarded into the run's sandbox. */
   port: number;
-  /** What opens it: the bearer token for Anthropic, the proxy password for Git. Random, for this run only. */
+  /** What opens it: the proxy password. Random, for this run only. */
   capability: string;
   /** The run's certificate authority, which the run trusts for its Git hosts and, with uploads off, every host; none without either. */
   ca?: string;
@@ -248,102 +233,6 @@ function noteGraphqlPullCreate(c: ForgeCredential, body: Buffer, onPullCreate: N
   onPullCreate({ repo: c.repo, number });
 }
 
-/** A JSON answer's usage is its last field, and a stream's usage event is short: no more than this is held to read them. */
-const USAGE_LIMIT = 16 * 1024;
-const USAGE_EVENTS = new Set(["message_start", "message_delta"]);
-
-/** Merges one usage object into the counts so far: later counts (message_delta's are cumulative) replace earlier ones. */
-function mergeUsage(into: Record<string, number>, u: unknown): void {
-  if (!u || typeof u !== "object") return;
-  for (const key of ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"]) {
-    const n = (u as Record<string, unknown>)[key];
-    if (typeof n === "number" && Number.isFinite(n) && n >= 0) into[key] = n;
-  }
-}
-
-const totalUsage = (u: Record<string, number>, model: string | undefined): ClaudeCodeUsage | undefined => (Object.keys(u).length ? {
-  inputTokens: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0),
-  outputTokens: u.output_tokens ?? 0,
-  ...(model ? { model } : {}),
-} : undefined);
-
-/** A model ID as an answer names it, or nothing: only a short ID's characters are kept. */
-const modelId = (v: unknown): string | undefined => (typeof v === "string" && /^[A-Za-z0-9._:-]{1,80}$/.test(v) ? v : undefined);
-
-/** A JSON answer names its model near its start, before its content: no more than this is held to read it. */
-const MODEL_HEAD = 1024;
-
-/**
- * Reads a /v1/messages answer's token counts beside it as it passes, never
- * holding it back. A stream's come from its message_start and message_delta
- * events only, and every other event's data (where the text is) is skipped
- * unread; a JSON answer's come from the `usage` object at its end, of which
- * only a short tail is held. The model comes from message_start, or from a
- * JSON answer's `model` field ahead of its content in a short head. Nothing
- * is kept once the counts are out.
- */
-function usageReader(type: string, done: (usage: ClaudeCodeUsage) => void): { data(chunk: Buffer): void; end(): void } {
-  const counts: Record<string, number> = {};
-  let model: string | undefined;
-  const finish = () => { const u = totalUsage(counts, model); if (u) done(u); };
-  if (/^text\/event-stream/i.test(type)) {
-    let line = "", event = "", skipping = false;
-    const wanted = (l: string) => l.startsWith("event:") || (l.startsWith("data:") && USAGE_EVENTS.has(event));
-    const take = (l: string) => {
-      if (l === "") { event = ""; return; }
-      if (l.startsWith("event:")) { event = l.slice(6).trim(); return; }
-      if (!l.startsWith("data:") || !USAGE_EVENTS.has(event)) return;
-      let data: { message?: { usage?: unknown; model?: unknown }; usage?: unknown };
-      try { data = JSON.parse(l.slice(5)); } catch { return; }
-      if (event === "message_start") model = modelId(data.message?.model) ?? model;
-      mergeUsage(counts, event === "message_start" ? data.message?.usage : data.usage);
-    };
-    return {
-      data(chunk) {
-        let text = chunk.toString("latin1");
-        while (text) {
-          const nl = text.indexOf("\n");
-          if (!skipping) {
-            line += nl < 0 ? text : text.slice(0, nl);
-            // Once a line shows it is another event's, the rest of it is never held.
-            if ((line.length >= 6 && !wanted(line)) || line.length > USAGE_LIMIT) { line = ""; skipping = true; }
-          }
-          if (nl < 0) break;
-          if (!skipping) take(Buffer.from(line.replace(/\r$/, ""), "latin1").toString("utf8"));
-          line = ""; skipping = false;
-          text = text.slice(nl + 1);
-        }
-      },
-      end: finish,
-    };
-  }
-  if (!/^application\/json/i.test(type)) return { data() {}, end() {} };
-  let tail = Buffer.alloc(0), head = "";
-  return {
-    data(chunk) {
-      if (head.length < MODEL_HEAD) head += chunk.subarray(0, MODEL_HEAD - head.length).toString("latin1");
-      tail = Buffer.concat([tail, chunk]); if (tail.length > USAGE_LIMIT) tail = tail.subarray(tail.length - USAGE_LIMIT); },
-    end() {
-      const s = tail.toString("utf8");
-      tail = Buffer.alloc(0);
-      const named = /"model"\s*:\s*"([^"]*)"/.exec(head);
-      const content = head.indexOf('"content"');
-      if (named && (content < 0 || named.index < content)) model = modelId(named[1]);
-      head = "";
-      const open = s.indexOf("{", s.lastIndexOf('"usage"'));
-      if (s.lastIndexOf('"usage"') < 0 || open < 0) return;
-      let depth = 0;
-      for (let i = open; i < s.length; i++) {
-        if (s[i] === "{") depth++;
-        else if (s[i] === "}" && --depth === 0) {
-          try { mergeUsage(counts, JSON.parse(s.slice(open, i + 1))); } catch { return; }
-          return finish();
-        }
-      }
-    },
-  };
-}
-
 /** The ports of every relay open now: no sandbox but the run's own may reach one (sandbox.ts excludes the others). */
 const live = new Set<number>();
 export const relayPorts = (): number[] => [...live];
@@ -410,7 +299,7 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
   const track = (s: Socket) => { sockets.add(s); s.on("close", () => sockets.delete(s)); s.on("error", () => s.destroy()); return s; };
 
   const forward = (to: string, path: string, req: IncomingMessage, res: ServerResponse, headers: IncomingHttpHeaders, capture?: (body: Buffer) => void,
-    onUsage?: (usage: ClaudeCodeUsage) => void, body?: Buffer, rest = false) => {
+    body?: Buffer, rest = false) => {
     const base = new URL(spec.upstreams?.[to] ?? `https://${to}`);
     const secure = base.protocol === "https:";
     const request = secure ? httpsRequest : httpRequest;
@@ -418,26 +307,9 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
     // default port and would send "github.com:80" over TLS, which GitHub answered with redirects until git gave up.
     const out = request({ protocol: base.protocol, hostname: hostname(base.host), port: base.port || undefined, method: req.method, path, headers: { ...headers, host: to },
       ...secure ? { ca: upstreamCAs() } : {},
-      ...spec.mullvad && to !== ANTHROPIC_HOST && !spec.upstreams?.[to] ? throughMullvad(spec.mullvad, hostname(base.host), Number(base.port) || (secure ? 443 : 80), secure)
-        : tunnelTo(hostname(base.host), Number(base.port) || (secure ? 443 : 80), secure, to !== ANTHROPIC_HOST) }, (up) => {
+      ...spec.mullvad && !spec.upstreams?.[to] ? throughMullvad(spec.mullvad, hostname(base.host), Number(base.port) || (secure ? 443 : 80), secure)
+        : tunnelTo(hostname(base.host), Number(base.port) || (secure ? 443 : 80), secure, true) }, (up) => {
       res.writeHead(up.statusCode ?? 502, up.headers);
-      // The plan's usage limit: a 429 whose unified rate limit is rejected, with its reset in seconds.
-      if (to === ANTHROPIC_HOST && up.statusCode === 429 && up.headers["anthropic-ratelimit-unified-status"] === "rejected") {
-        const reset = Number(up.headers["anthropic-ratelimit-unified-reset"]);
-        try { spec.onLimit?.(reset > 0 ? reset * 1000 : undefined); } catch { /* telling never breaks the answer */ }
-      }
-      if (onUsage && up.statusCode === 200 && !up.headers["content-encoding"]) {
-        // Each chunk goes on as it comes; the counts are read beside it.
-        const usage = usageReader(String(up.headers["content-type"] ?? ""), onUsage);
-        up.on("data", (c: Buffer) => {
-          // As pipe does: a slow reader holds the upstream back rather than filling memory.
-          if (!res.write(c)) { up.pause(); res.once("drain", () => up.resume()); }
-          try { usage.data(c); } catch { /* counting never breaks the answer */ }
-        });
-        up.on("end", () => { res.end(); try { usage.end(); } catch { /* as above */ } });
-        up.on("error", () => res.destroy());
-        return;
-      }
       // A create's answer is asked for uncompressed; one that comes compressed anyway is passed on unread.
       if (!capture || up.headers["content-encoding"]) { up.pipe(res); return; }
       // A create's answer is small and worth a look; anything larger is piped on without a record.
@@ -461,7 +333,7 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
     return headers;
   };
 
-  // Claude Code: plain HTTP to the relay as its base URL, the capability as its bearer token.
+  // Plain HTTP to the relay: only a proxy request, with uploads off or Mullvad on.
   const server = createServer((req, res) => {
     const path = req.url ?? "";
     // Uploads off: a plain http request through the relay as its proxy (an absolute URL), to read.
@@ -470,14 +342,7 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
       try { url = new URL(path); } catch { return refuse(req, res, 400, "Not a URL.\n"); }
       return readOnly ? outbound(url.host, false, `${url.pathname}${url.search}`, req, res) : passOn(url, req, res);
     }
-    if (!spec.anthropic || !same(String(req.headers.authorization ?? ""), `Bearer ${capability}`) || !path.startsWith("/v1/")) {
-      return refuse(req, res, 401, '{"type":"error","error":{"type":"authentication_error","message":"not this run\'s relay"}}', "application/json");
-    }
-    const headers: IncomingHttpHeaders = { ...passed(req, ["authorization", "x-api-key"]), authorization: `Bearer ${spec.anthropic}` };
-    // A message request's answer is read for its token counts, so it is asked for uncompressed.
-    const messages = !!spec.onUsage && req.method === "POST" && path.split("?")[0] === "/v1/messages";
-    if (messages) headers["accept-encoding"] = "identity";
-    forward(ANTHROPIC_HOST, path, req, res, headers, undefined, messages ? spec.onUsage : undefined);
+    refuse(req, res, 401, "Not this run's relay.\n");
   });
 
   // Git: requests that came through CONNECT to one of its hosts, after the relay ended their TLS.
@@ -511,7 +376,7 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
         if (size > GRAPHQL_LIMIT || !(graphqlReads(body) || (graphqlCreatesPull(body) && !c!.readOnly))) return refuse(req, res, 403, UPLOADS_OFF);
         const capture = graphqlCreatesPull(body) && spec.onPullCreate;
         if (capture) headers["accept-encoding"] = "identity";
-        forward(to, path, req, res, headers, capture ? (answer) => noteGraphqlPullCreate(c!, answer, spec.onPullCreate!) : undefined, undefined, body);
+        forward(to, path, req, res, headers, capture ? (answer) => noteGraphqlPullCreate(c!, answer, spec.onPullCreate!) : undefined, body);
       });
       return;
     }
@@ -528,7 +393,7 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
         req.on("end", () => {
           const body = Buffer.concat(chunks);
           if (size > GRAPHQL_LIMIT || !graphqlReads(body)) return no();
-          forward(to, path, req, res, headers, undefined, undefined, body);
+          forward(to, path, req, res, headers, undefined, body);
         });
         return;
       }
@@ -548,13 +413,13 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
         size += d.length;
         if (size <= GRAPHQL_LIMIT) return;
         req.off("data", data).off("end", end).pause();
-        forward(to, path, req, res, headers, undefined, undefined, Buffer.concat(chunks), true);
+        forward(to, path, req, res, headers, undefined, Buffer.concat(chunks), true);
       };
       const end = () => {
         const body = Buffer.concat(chunks);
-        if (req.headers["content-encoding"] || !graphqlCreatesPull(body)) return forward(to, path, req, res, headers, undefined, undefined, body);
+        if (req.headers["content-encoding"] || !graphqlCreatesPull(body)) return forward(to, path, req, res, headers, undefined, body);
         headers["accept-encoding"] = "identity";
-        forward(to, path, req, res, headers, (answer) => noteGraphqlPullCreate(c!, answer, spec.onPullCreate!), undefined, body);
+        forward(to, path, req, res, headers, (answer) => noteGraphqlPullCreate(c!, answer, spec.onPullCreate!), body);
       };
       req.on("data", data).on("end", end);
       return;

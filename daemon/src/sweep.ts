@@ -2,6 +2,7 @@ import { chmodSync, existsSync, lstatSync, readdirSync, readFileSync, realpathSy
 import { rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { isMounted, type FileChanges, type Pool } from "@lyrica/core";
+import { forgetClaudePlanThreads, sweepClaudePlanThreads } from "@lyrica/extension";
 import type { Services } from "./lyricad.ts";
 
 // The nightly sweep: what removing turns and forgetting threads leave behind
@@ -30,6 +31,9 @@ export async function sweepUser(s: Services, userId: string, now = new Date()): 
   // Records of which thread wrote a file, naming a thread or folder that is gone.
   counts.records += s.workspace.settings(userId).sweepOrigins(threadExists(s, userId));
 
+  // Claude plan sessions of threads forgotten while the home was locked: nothing named them then.
+  try { counts.folders += sweepClaudePlanThreads(userId, liveThreads(s, userId)); } catch { /* one that can't be read now stays for the next sweep */ }
+
   const threadsDir = join(home, "threads");
   if (!existsSync(threadsDir)) return counts;
   const exists = threadExists(s, userId);
@@ -37,7 +41,7 @@ export async function sweepUser(s: Services, userId: string, now = new Date()): 
   const allowed = allowedOf(s, userId);
   const forgetRun = (runDir: string) => forgetRunWorktrees(runDir, allowed);
   const live = new Set((["general", "private"] as const).flatMap((pool) => s.delegation.store.liveRuns(userId, pool)));
-  // Claude Code's folders (Workspace.claudeDir), a project chat's lasting /tmp (Workspace.tmpDir) and a browser's profile (Workspace.browserDir) go with their thread too.
+  // Claude Code's per-thread folders from before the Claude plan (`claude/`, no longer made), a project chat's lasting /tmp (Workspace.tmpDir) and a browser's profile (Workspace.browserDir) go with their thread too.
   for (const kept of ["claude", "tmp", "browser"]) {
     const keptDir = join(home, kept);
     for (const name of existsSync(keptDir) ? readdirSync(keptDir) : []) {
@@ -77,7 +81,7 @@ export async function sweepUser(s: Services, userId: string, now = new Date()): 
  * Removes the files of threads just forgotten, at once rather than at the next
  * sweep: the records of which thread wrote each file, the records of what her calls changed and their snapshots, each
  * thread's folder under `threads/` (its run worktrees forgotten by git first)
- * its Claude Code folder and its browser profile. Their background commands, browsers and clips stop. Only while the home is mounted; otherwise the
+ * its browser profile and its Claude plan session (Claude Code's transcript of it). Their background commands, browsers and clips stop. Only while the home is mounted; otherwise the
  * sweep takes the folders later. The folders are removed without holding up lyricad, since a thread's packages can
  * be hundreds of thousands of files. Returns how many folders went.
  */
@@ -101,6 +105,8 @@ export async function forgetThreadFiles(s: Services, userId: string, pool: Pool,
     try { const changes = s.workspace.changes(userId); changes.forget(changes.forThreads(pool, threads).map((c) => c.id)); } catch { /* locked */ }
     return 0;
   }
+  // Claude Code's transcript of each, on the user's Claude plan, and the pointer to it.
+  try { forgetClaudePlanThreads(userId, pool, threads); } catch { /* one that can't be read now stays, as a folder the sweep missed would */ }
   return forgetFiles(home, s.workspace.changes(userId), pool, threads, allowedOf(s, userId), exists);
 }
 
@@ -110,6 +116,16 @@ function threadExists(s: Services, userId: string): (id: string) => boolean {
   try {
     const ids = new Set([...o.general.listThreads({ includeHidden: true }), ...o.private.listThreads({ includeHidden: true })].map((t) => t.id));
     return (id) => ids.has(id);
+  } finally {
+    o.close();
+  }
+}
+
+/** Every thread the user has, by pool. */
+function liveThreads(s: Services, userId: string): Record<Pool, string[]> {
+  const o = s.memory.openOwnerView(userId);
+  try {
+    return { general: o.general.listThreads({ includeHidden: true }).map((t) => t.id), private: o.private.listThreads({ includeHidden: true }).map((t) => t.id) };
   } finally {
     o.close();
   }
@@ -171,7 +187,7 @@ export async function forgetFiles(home: string, changes: FileChanges, pool: Pool
       await rm(dir, { recursive: true, force: true });
       n++;
     }
-    // Its Claude Code folder, lasting /tmp and browser profile (cookies, logins, downloads not yet saved).
+    // Its old Claude Code folder, lasting /tmp and browser profile (cookies, logins, downloads not yet saved).
     for (const kept of ["claude", "tmp", "browser"]) {
       const d = join(home, kept, name);
       if (existsSync(d)) { await rm(d, { recursive: true, force: true }); n++; }
@@ -195,7 +211,7 @@ export async function forgetFiles(home: string, changes: FileChanges, pool: Pool
 /**
  * After a memory wipe, everything her threads left in a mounted home: every
  * thread folder (run worktrees forgotten by git first, branches kept), every
- * Claude Code folder, browser profile and snapshot. Returns false while the home isn't
+ * Claude plan transcript, browser profile and snapshot. Returns false while the home isn't
  * mounted, so the wipe finishes at the next unlock.
  */
 export function wipeHome(s: Services, userId: string): boolean {
@@ -206,7 +222,7 @@ export function wipeHome(s: Services, userId: string): boolean {
 }
 
 /**
- * Empties a home workspace's thread folders, Claude Code folders, lasting
+ * Empties a home workspace's thread folders, Claude plan transcripts (the sign-in stays), lasting
  * /tmp folders, browser profiles (cookies, logins, downloads), snapshots and
  * pools' Nix stores (docs/workspace.md, "Nix"): a flake's build copies its
  * source into the store, so the store goes too.
@@ -220,6 +236,10 @@ export function emptyHome(home: string, allowed: string[]): void {
     // Nix makes its store paths read-only; their folders need write permission back before they can be emptied.
     if (dir === "nix") writable(d);
     for (const name of readdirSync(d)) rmSync(join(d, name), { recursive: true, force: true });
+  }
+  // The Claude plan's transcripts and pointers (docs/models.md, "Claude on the user's plan"); its sign-in stays.
+  for (const d of [join(home, "claude-plan", "sessions"), join(home, "claude-plan", "config", "projects"), join(home, "claude-plan", "tmp")]) {
+    if (existsSync(d)) for (const name of readdirSync(d)) rmSync(join(d, name), { recursive: true, force: true });
   }
 }
 

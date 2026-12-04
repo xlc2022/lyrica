@@ -176,3 +176,37 @@ describe("extension", () => {
     expect(toolGuidance({ cwd: "/", selectedTools: [] }, WORK_GUIDELINES)).toContain("together in one reply");
   });
 });
+
+describe("a Claude plan with Plain prompt on", () => {
+  it("sends her none of her prompt: the turn's message is the time alone, and her tools stay", async () => {
+    const handlers = new Map<string, Function>();
+    const tools: string[] = [];
+    let active: string[] = [];
+    const pi = {
+      on: (event: string, h: Function) => handlers.set(event, h),
+      registerTool: (t: { name: string }) => { tools.push(t.name); active.push(t.name); },
+      getActiveTools: () => [...active],
+      getAllTools: () => tools.map((name) => ({ name })),
+      setActiveTools: (names: string[]) => { active = names; },
+    } as unknown as ExtensionAPI;
+    const { context } = (await withMemory()).thread();
+    void createLyricaExtension(context, { persona: () => persona, profile: () => profile, recentWork: () => "SELECTED-WORK", now: () => new Date("2026-12-04T09:30:00Z"),
+      plainPrompt: (provider) => provider === "claude-plan-1" })(pi);
+    const turn = async (provider: string) => {
+      const options = { cwd: "/", selectedTools: [], sections: {} as Record<string, string> };
+      const result = await handlers.get("before_agent_start")!({ type: "before_agent_start", messageType: "user", prompt: "sing me a song", systemPrompt: "", systemPromptOptions: options }, { hasUI: false, model: { provider } });
+      return { options, result };
+    };
+    const plain = await turn("claude-plan-1");
+    expect(plain.result.message).toMatchObject({ customType: "lyrica-turn", display: false });
+    expect(plain.result.message.content).toMatch(/^It is Friday, 4 December 2026 at \d\d:\d\d \(.+\)\.$/);
+    expect(JSON.stringify(plain.options)).not.toMatch(/Lyrica|Ada|music/);
+    expect(active).toContain("remember");
+    const messages = [{ role: "user", content: "Hello", timestamp: 1 }];
+    expect(handlers.get("context_with_system")!({ type: "context_with_system", messages }, { model: { provider: "claude-plan-1" } })).toBeUndefined();
+    // Another model of the thread's gets her prompt as before.
+    const full = await turn("openrouter");
+    expect(full.options).toMatchObject({ customPrompt: "She is Lyrica." });
+    expect(full.result.message.content).toContain('<topic id="music">');
+  });
+});

@@ -38,11 +38,12 @@ program, signed in with the user's own Codex login, as ordinary Codex use.
 Defaults picked: ChatGPT Images still appears on a signed-in ChatGPT plan,
 which is where its lists and checkboxes already are; Codex picks its own
 model; a call without a Codex sign-in fails with a fixed line naming
-Settings → Claude Code and Codex.
+Settings → Codex (Settings → Claude Code and Codex until 2026-12-04).
 
 Later (owner, 2026-10-18): the Codex sign-in shares one Settings section
 with Claude Code, **Claude Code and Codex**; the disabled tools are those
-the installed Codex lists, since NixOS's isn't 0.171.0.
+the installed Codex lists, since NixOS's isn't 0.171.0. From 2026-12-04 the section is **Codex** alone, since the Claude plan
+signs in under Models (docs/briefs/claude-plan-model.md).
 
 ## Out of scope
 

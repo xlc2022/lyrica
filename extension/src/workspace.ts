@@ -26,8 +26,6 @@ export interface ThreadTools {
   /** What applies to the thread now, its ancestors' limits included. */
   settings(): ThreadWorkspace & { coordinates?: boolean };
   network(): Network;
-  /** Whether her sandbox runs have Claude Code on the person's Claude plan now. Without it, never. */
-  claudeCode?(): boolean;
   /** The machines the thread may use now, with their mode limits. Without it, none. */
   machines?(): ThreadMachine[];
   /** Whether the user allowed this exact suspect command on this machine in this thread. */
@@ -908,7 +906,6 @@ export function describe(tools: ThreadTools, start = WORKDIR): string {
     ...(machines.length ? [`Machines you can work on over SSH, with the machine argument, which runs a call on the machine itself (never ssh to one yourself): ${machines.join(", ")}. The sandbox's network settings don't apply there.`] : []),
     // Named only where the proxmox tool is: a subagent keeps its parent's machines but has no such tool.
     ...(pves.length && tools.proxmox ? [`Proxmox machines you can manage with the proxmox tool: ${pves.join(", ")}.`] : []),
-    ...(tools.claudeCode?.() ? [CLAUDE_CODE_LINE] : []),
     ...fileNotes(tools.fileNotes?.()),
   ].join("\n");
 }
@@ -935,8 +932,6 @@ export const WAIT_LINE = "Never wait with sleep. To wait for something, wait on 
 /** With a read-write folder given, work for it goes there: a model once built a whole project in the sandbox's own folder instead. */
 export const BUILD_THERE = `Build, edit and save the work in a read-write folder you were given (or a repository in ${WORKDIR}/repos), never as loose files in ${WORKDIR}, which is for scratch and things to show the person.`;
 
-/** The one prompt line for a thread with Claude Code (docs/workspace.md, "Claude Code"). */
-export const CLAUDE_CODE_LINE = "Claude Code, Anthropic's coding agent, is on here: delegate a coding or repository job to role claude, and any job the person asks Claude for by naming it (Claude, Opus, Sonnet, Haiku) as the step's model, which runs there in the role you give it. It works in this sandbox, in the background, and its report arrives as a message; delegate message continues it. With no delegate tool, `claude -p \"<task>\"` with bash does the same. It spends the person's own Claude plan, so use it for jobs big or hard enough to need it or that they ask Claude for, never for conversation. If it says the plan's usage limit is reached, don't do the job another way: set a wake-up (threads, later) for when it resets and carry on then.";
 
 /** The sandbox's programs on this host (sandboxTools in core), its Python libraries, and how to use its Chromium when it has one. */
 export function toolsLine(t: { programs: string[]; python?: string[]; browser?: string } = sandboxTools()): string {
