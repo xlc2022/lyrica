@@ -82,11 +82,14 @@ describe("a per-layer embedding table", () => {
       await llama.load(textModel("ram.gguf", 134, { layerTable: 23 * GIB }), { ...at, ram: 23 * GIB }, { ...s, layerTable: "ram" });
       await llama.load(textModel("disk.gguf", 134, { layerTable: 23 * GIB }), at, s);
       await llama.load(textModel("gpu.gguf", 134, { layerTable: 23 * GIB }), { ...at, gpus: [1], need: { 1: 120 * GIB } }, { ...s, layerTable: "gpu" });
+      // Larger than system RAM, it is still read straight from disk rather than through the page cache.
+      await llama.load(textModel("huge.gguf", 2048, { layerTable: 23 * GIB }), { ...at, need: { 0: 120 * GIB } }, { ...s, layerTable: "gpu" });
       const ini = readFileSync(join(serving, "llamacpp.ini"), "utf8");
       expect(ini).toMatch(/\[ram\.gguf\][^[]*lazy-mode = off\nload-mode = none\n/);
       // On a GPU: loaded whole, and the override names the model's own GPU.
       expect(ini).toMatch(/\[gpu\.gguf\][^[]*lazy-mode = off\noverride-tensor = per_layer_token_embd\\\.weight=CUDA1\n/);
-      expect(ini.match(/lazy-mode/g)).toHaveLength(2);
+      expect(ini).toMatch(/\[huge\.gguf\][^[]*lazy-mode = off\noverride-tensor = per_layer_token_embd\\\.weight=CUDA0\nload-mode = dio\n/);
+      expect(ini.match(/lazy-mode/g)).toHaveLength(3);
     } finally {
       router.server.close();
     }
