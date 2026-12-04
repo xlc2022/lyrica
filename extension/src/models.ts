@@ -1,7 +1,7 @@
 import { createAssistantMessageEventStream, type Api, type AssistantMessageEventStream, type Model, type TranscriptContext } from "@earendil-works/pi-ai";
 import { estimateTokens, ModelRuntime, type ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
-import { PlanCredentials, planProvider } from "./plans.ts";
+import { claudePlanProvider, PlanCredentials, planProvider } from "./plans.ts";
 import { acceptedSettings, DEFAULT_CONTEXT, replyCap, isPlan, planLimitReset, CloudModelForbidden, isRestricted, NoModel, PlanWaiting, payloadFields, withProgress, type CallContext, type Endpoint, type JobProgress, type Models, type Offering, type Pool, type Resolution, type Task } from "@lyrica/core";
 import { streamWithInlineThinking } from "./inline-thinking.ts";
 import { capToolCalls, objectTools } from "./tool-stream.ts";
@@ -9,6 +9,7 @@ import { markOverflow, sharedStream, shareModel } from "./model-share.ts";
 import { reserveFor } from "./context.ts";
 import { liveFields } from "./live-call.ts";
 import { withoutPhotos } from "./photos.ts";
+import { claudePlanModels } from "./claude-plan/index.ts";
 
 const FREE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
@@ -105,8 +106,8 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
 } = {}): Promise<ModelRuntime> {
   const allowed = models.allowed(ctx);
   const kinds = new Map(allowed.map(({ endpoint }) => [endpoint.id, endpoint.kind]));
-  // A plan's sign-in lives in the user's user.db, where Pi's refresh writes it back.
-  const plans = new Set(allowed.filter(({ endpoint }) => isPlan(endpoint.api)).map(({ endpoint }) => endpoint.id));
+  // A plan's sign-in lives in the user's user.db, where Pi's refresh writes it back. Claude Code keeps a Claude plan's itself.
+  const plans = new Set(allowed.filter(({ endpoint }) => isPlan(endpoint.api) && endpoint.api !== "claude").map(({ endpoint }) => endpoint.id));
   const runtime = await ModelRuntime.create({ credentials: new PlanCredentials(models, ctx.userId, plans), modelsPath: null, refreshOnCreate: false });
   // Pi 1.4.0 always loads its built-in catalog. Drop it, so the runtime starts empty.
   const internals = runtime as unknown as { defaultBuiltins: Map<string, unknown>; builtins: Map<string, unknown>; rebuildProviders(): void };
@@ -156,6 +157,23 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
   };
   for (const { endpoint, offerings: list } of allowed) {
     if (!list.length) continue;
+    if (endpoint.api === "claude") {
+      // Claude on the user's plan: each request runs Claude Code in the user's own folders (claude-plan/), its sign-in its own.
+      const catalog = new Map(claudePlanModels().map((m) => [m.id, m]));
+      runtime.registerProvider(endpoint.id, {
+        name: `${endpoint.name} (cloud)`, baseUrl: endpoint.baseUrl, api: "claude-plan",
+        models: list.flatMap((o) => {
+          const m = catalog.get(o.modelId);
+          if (!m) return [];
+          const contextWindow = windowOf({ ...o, contextWindow: o.contextWindow ?? m.contextWindow }, ctx.contextLimit);
+          return [{ ...m, name: o.modelId, contextWindow, maxTokens: Math.min(m.maxTokens, replyRoom(endpoint, o, contextWindow)) }];
+        }),
+        streamSimple: claudePlanProvider(ctx.userId, () => models.plainPrompt(ctx.userId, endpoint.id), (message) => models.reportPlanLimit(endpoint.id, planLimitReset(message))),
+      });
+      // Pi needs a key to call a provider; Claude Code signs in with its own.
+      await runtime.setRuntimeApiKey(endpoint.id, "claude-code");
+      continue;
+    }
     if (isPlan(endpoint.api)) {
       // A reply on the plan's usage limit, from anything on this runtime, makes the router skip the plan until it resets.
       runtime.registerNativeProvider(planProvider({ ...endpoint, api: endpoint.api }, list.map((m) => m.modelId), (message) => models.reportPlanLimit(endpoint.id, planLimitReset(message))));

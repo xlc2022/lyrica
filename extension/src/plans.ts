@@ -1,14 +1,21 @@
-import { createAssistantMessageEventStream, InMemoryCredentialStore, type Api, type AssistantMessageEventStream, type ProviderAuthInteraction, type AuthOperationOptions, type Credential, type CredentialInfo, type CredentialStore, type Model, type Provider } from "@earendil-works/pi-ai";
+import { createAssistantMessageEventStream, InMemoryCredentialStore, type Api, type AssistantMessageEventStream, type ProviderAuthInteraction, type AuthOperationOptions, type Context, type Credential, type CredentialInfo, type CredentialStore, type Model, type Provider, type SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
 import { xaiProvider } from "@earendil-works/pi-ai/providers/xai";
-import { HostRefused, isPlanLimit } from "@lyrica/core";
-import type { DiscoveredModel, Endpoint, Models, PlanCredential, PlanKind } from "@lyrica/core";
+import { HostRefused, isPlanLimit, Locked } from "@lyrica/core";
+import type { ClaudePlanDirs, ClaudeSignedIn, DiscoveredModel, Endpoint, Models, PlanCredential, PlanKind } from "@lyrica/core";
+import { claudePlanModels, claudePlanStream } from "./claude-plan/index.ts";
+import { startClaudeSignIn } from "./claude-plan/sign-in.ts";
+export { claudeSignOut } from "./claude-plan/sign-in.ts";
 
 // Subscription plans (docs/models.md, "Subscription plans"): Pi's sign-in and
 // provider for ChatGPT (Sign in with ChatGPT), Codex (the Codex CLI's own
 // ChatGPT login, which Pi calls legacy) and Grok (xAI's device code), with
-// the sign-in kept in the user's user.db.
+// the sign-in kept in the user's user.db; and Claude, through Claude Code
+// itself (claude-plan/), which keeps its own sign-in in the user's folder.
+
+/** A plan Pi signs in to and calls itself. */
+type PiPlan = Exclude<PlanKind, "claude">;
 
 /**
  * What a ChatGPT sign-in refuses, as Pi's own check for one omits it: the
@@ -19,11 +26,17 @@ import type { DiscoveredModel, Endpoint, Models, PlanCredential, PlanKind } from
 const CHATGPT_SIGN_IN = { supportsMidConvoEffort: false, supportsMaxOutputTokens: false, supportsLongCacheRetention: false, supportsExplicitPromptCacheMode: false } as const;
 
 /** Pi's provider for each plan. */
-const PROVIDERS: Record<PlanKind, () => Provider> = { chatgpt: openaiProvider, codex: openaiCodexProvider, grok: xaiProvider };
-const PLAN_NAMES: Record<PlanKind, string> = { chatgpt: "ChatGPT", codex: "Codex", grok: "Grok" };
+const PROVIDERS: Record<PiPlan, () => Provider> = { chatgpt: openaiProvider, codex: openaiCodexProvider, grok: xaiProvider };
+const PLAN_NAMES: Record<PlanKind, string> = { chatgpt: "ChatGPT", codex: "Codex", grok: "Grok", claude: "Claude" };
 
-/** The models a plan offers, as Pi's catalogue lists them, for discovery. */
+/** The models a plan offers, as Pi's catalogue lists them (for Claude, as Claude Code serves them on a plan), for discovery. */
 export function planCatalog(kind: PlanKind): DiscoveredModel[] {
+  if (kind === "claude") {
+    return claudePlanModels().map((m) => ({
+      modelId: m.id, contextWindow: m.contextWindow, tools: true, vision: m.input.includes("image"), ...(m.maxTokens ? { maxOutput: m.maxTokens } : {}),
+      ...(m.reasoning ? { reasoning: ["low", "medium", "high"] as ("low" | "medium" | "high")[] } : {}),
+    }));
+  }
   return PROVIDERS[kind]().getModels().map((m) => ({
     modelId: m.id, contextWindow: m.contextWindow, tools: true, vision: m.input.includes("image"),
     ...(m.reasoning ? { reasoning: ["low", "medium", "high"] as ("low" | "medium" | "high")[] } : {}),
@@ -35,7 +48,7 @@ export function planCatalog(kind: PlanKind): DiscoveredModel[] {
  * listed models, signing in only with the plan. `onLimit` hears every reply
  * that ends on the plan's usage limit, from any thread, subagent or job.
  */
-export function planProvider(ep: Endpoint & { api: PlanKind }, modelIds: string[], onLimit?: (message: string) => void): Provider {
+export function planProvider(ep: Endpoint & { api: PiPlan }, modelIds: string[], onLimit?: (message: string) => void): Provider {
   const base = PROVIDERS[ep.api]();
   const wanted = new Set(modelIds);
   // Under the endpoint's ID, Pi no longer sees a ChatGPT sign-in, so the models' compat says what it refuses.
@@ -66,6 +79,43 @@ function resetIn(event: unknown): string | undefined {
     if (typeof o?.resets_in_seconds === "number") return `resets_in_seconds=${Math.round(o.resets_in_seconds)}`;
   }
   return undefined;
+}
+
+/** Where lyricad keeps each user's Claude plan (Workspace.claudePlanDirs), and the Claude Code program it runs. Set once at start. */
+let claudeHome: { dirs: (userId: string) => ClaudePlanDirs; executable?: string } | undefined;
+export function useClaudePlanHome(dirs: (userId: string) => ClaudePlanDirs, executable?: string): void {
+  claudeHome = { dirs, ...(executable ? { executable } : {}) };
+}
+
+/** The Claude plan's folders for a user, and the program; throws while their home isn't mounted. */
+export function claudePlanHome(userId: string): { dirs: ClaudePlanDirs; executable?: string } {
+  if (!claudeHome) throw new Error("this server has no Claude plan support set up");
+  return { dirs: claudeHome.dirs(userId), ...(claudeHome.executable ? { executable: claudeHome.executable } : {}) };
+}
+
+/**
+ * The stream for a user's Claude plan endpoint (docs/models.md, "Claude on the user's plan"): each
+ * request runs Claude Code in the user's own folders, found at the call, so a locked home makes the
+ * model unavailable rather than the runtime. `onLimit` hears a reply that ends on the plan's usage limit.
+ */
+export function claudePlanProvider(userId: string, plain: () => boolean, onLimit?: (message: string) => void) {
+  return (model: Model<Api>, context: Context, options?: SimpleStreamOptions): AssistantMessageEventStream => {
+    let stream: AssistantMessageEventStream;
+    try {
+      const home = claudePlanHome(userId);
+      stream = claudePlanStream({ ...home, plain })(model, context, options);
+    } catch (e) {
+      stream = createAssistantMessageEventStream();
+      const message = e instanceof Locked ? "Claude isn't available while the home workspace is locked." : (e as Error).message;
+      queueMicrotask(() => {
+        stream.push({ type: "error", reason: "error", error: {
+          role: "assistant", content: [], api: model.api, provider: model.provider, model: model.id, stopReason: "error", errorMessage: message, timestamp: Date.now(),
+          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } } });
+        stream.end();
+      });
+    }
+    return onLimit ? limits(stream, onLimit) : stream;
+  };
 }
 
 /** Passes a stream through, telling `onLimit` when it ends on a usage limit. */
@@ -167,7 +217,8 @@ export class PlanCredentials implements CredentialStore {
 export interface PlanSignIn {
   url: string;
   code?: string;
-  finish(redirectUrl?: string): Promise<PlanCredential>;
+  /** ChatGPT and Codex: the address the browser was sent to. Claude: the code claude.ai showed. Grok: nothing. */
+  finish(redirectUrl?: string): Promise<PlanCredential | ClaudeSignedIn>;
   cancel(): void;
 }
 
@@ -181,7 +232,19 @@ export interface PlanSignIn {
  * in ChatGPT's settings. Grok: xAI's device code, which Pi polls for until it's approved
  * or expires. Nothing here is logged.
  */
-export async function startPlanSignIn(kind: PlanKind, installationId: string): Promise<PlanSignIn> {
+export async function startPlanSignIn(kind: PlanKind, installationId: string, userId?: string): Promise<PlanSignIn> {
+  if (kind === "claude") {
+    if (!userId) throw new Error("a Claude sign-in runs in a user's own folder");
+    const signIn = await startClaudeSignIn(claudePlanHome(userId).dirs, claudeHome?.executable);
+    return {
+      url: signIn.url,
+      async finish(code) {
+        const { email } = await signIn.finish(code ?? "");
+        return { claude: true, ...(email ? { email } : {}) };
+      },
+      cancel: () => signIn.cancel(),
+    };
+  }
   const abort = new AbortController();
   let pasted!: (value: string) => void;
   const paste = new Promise<string>((resolve) => { pasted = resolve; });

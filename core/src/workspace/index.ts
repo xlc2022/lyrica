@@ -95,6 +95,18 @@ export interface WorkspaceThread {
 /** Grants as the thread itself sees them: read-only in a project chat. */
 const ownGrants = (t: WorkspaceThread, grants: Grant[]): Grant[] => (t.coordinates ? grants.map((g) => ({ ...g, writable: false })) : grants);
 
+/** One user's Claude Code folders (Workspace.claudePlanDirs). */
+export interface ClaudePlanDirs {
+  /** CLAUDE_CONFIG_DIR: Claude Code's sign-in and its session transcripts. */
+  config: string;
+  /** The pointers from her threads' sessions to Claude Code's sessions. */
+  sessions: string;
+  /** The empty folder Claude Code runs in, the same for every thread, so their prompts share a prefix. */
+  work: string;
+  /** TMPDIR, so nothing Claude Code writes lands outside the encrypted home. */
+  tmp: string;
+}
+
 export interface FrontDoor { ports: number[]; hosts: string[]; exclude: number[] }
 
 export interface WorkspaceOptions {
@@ -1073,19 +1085,20 @@ export class Workspace {
   }
 
   /**
-   * Where the thread's Claude Code keeps its settings and transcripts on the
-   * host: in the home workspace, under claude/ and never in a thread's
-   * folder, so its children and read-only subagents, which see that folder,
-   * never see them. Each thread has its own (a subagent that may use Claude
-   * Code shares its parent's, as it does its clones); the sweep removes it
-   * with the thread.
+   * The user's Claude plan's folders (docs/models.md, "Claude on the user's
+   * plan"): `claude-plan/` in their encrypted home workspace, which no
+   * thread's sandbox mounts. Claude Code's sign-in and transcripts are in
+   * `config`, the pointers from her threads to its sessions in `sessions`;
+   * it runs in the empty `work` and writes temporary files in `tmp`. Throws
+   * while the home isn't mounted.
    */
-  claudeDir(t: WorkspaceThread): string {
-    const home = this.homeDir(t.userId);
+  claudePlanDirs(userId: string): ClaudePlanDirs {
+    const home = this.homeDir(userId);
     if (!isMounted(home)) throw new Locked("the home workspace is not mounted");
-    const dir = join(home, "claude", encodeURIComponent(t.reposOf ?? t.threadId));
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    return dir;
+    const root = join(home, "claude-plan");
+    const dirs = { config: join(root, "config"), sessions: join(root, "sessions"), work: join(root, "work"), tmp: join(root, "tmp") };
+    for (const dir of [root, ...Object.values(dirs)]) mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return dirs;
   }
 
   /**
