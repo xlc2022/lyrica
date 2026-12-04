@@ -39,8 +39,9 @@ function piModel(ep: Endpoint, m: Offering, limit?: number): ProviderModelConfig
     : ep.kind === "local" ? { ...LOCAL_COMPAT, supportsReasoningEffort: reasoning } : undefined;
   return {
     id: m.modelId, name: m.modelId, input: m.vision ? ["text", "image"] : ["text"], cost: FREE, reasoning,
-    // LM Studio thinks unless asked not to: off is `reasoning_effort: "none"`.
-    ...(m.lmStudio && reasoning && !m.alwaysThinks ? { thinkingLevelMap: { off: "none" } } : {}),
+    // LM Studio thinks unless asked not to: off is `reasoning_effort: "none"`. So is a host model with efforts and an
+    // off (Qwen 4), which the host turns into the template's switch.
+    ...((m.lmStudio || (ep.api === "host" && !toggle)) && reasoning && !m.alwaysThinks ? { thinkingLevelMap: { off: "none" } } : {}),
     contextWindow, maxTokens: replyRoom(ep, m, contextWindow),
     ...(compat ? { compat } : {}),
   };

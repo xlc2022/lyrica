@@ -408,11 +408,15 @@ export class Runtime {
     // A raw prompt is a reranker's alone: a chat model is only ever sent messages.
     const model = this.modelFor(body.model, path === "/v1/embeddings" ? "embedding" : path === "/v1/completions" ? "rerank" : "chat");
     // A template that reads `reasoning_effort` gets it as a template argument, in its own words (GLM-5.3's high is max).
+    // One that also has an off (Qwen 4) is asked for none, and gets its switch turned off.
     const efforts = model.capabilities.efforts;
-    if (efforts && (body.reasoning_effort === "low" || body.reasoning_effort === "medium" || body.reasoning_effort === "high")) {
+    const level = body.reasoning_effort;
+    const off = level === "none" && !!efforts && !!model.capabilities.reasoning?.includes("off");
+    if (efforts && (off || level === "low" || level === "medium" || level === "high")) {
       const kwargs = body.chat_template_kwargs && typeof body.chat_template_kwargs === "object" ? body.chat_template_kwargs : {};
       const { reasoning_effort, ...rest } = body;
-      raw = Buffer.from(JSON.stringify({ ...rest, chat_template_kwargs: { ...kwargs, reasoning_effort: efforts[reasoning_effort] } }));
+      const set = off ? { enable_thinking: false } : { reasoning_effort: efforts[reasoning_effort as "low" | "medium" | "high"] };
+      raw = Buffer.from(JSON.stringify({ ...rest, chat_template_kwargs: { ...kwargs, ...set } }));
     }
     const started = Date.now();
     const sniffer = new UsageSniffer(body.stream === true);
