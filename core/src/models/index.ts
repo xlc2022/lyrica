@@ -148,7 +148,7 @@ export interface Endpoint {
   /** A label that can change. */
   name: string;
   kind: "cloud" | "local";
-  /** A plain OpenAI-compatible server, a paired model host, or a subscription plan (ChatGPT, Codex or Grok) signed in with its provider. */
+  /** A plain OpenAI-compatible server, a paired model host, or a subscription plan (ChatGPT, Codex, Grok or Claude) signed in with its provider. */
   api: "openai-compatible" | "host" | PlanKind;
   /** For a host, its first address's `/v1`. */
   baseUrl: string;
@@ -170,17 +170,27 @@ export interface Endpoint {
   pausedAt?: string;
 }
 
-/** The subscription plans a user can sign in with (docs/models.md, "Subscription plans"): ChatGPT through Sign in with ChatGPT or the Codex CLI's own login, and Grok. */
-export const PLAN_KINDS = ["chatgpt", "codex", "grok"] as const;
+/**
+ * The subscription plans a user can sign in with (docs/models.md, "Subscription plans"): ChatGPT through Sign in with ChatGPT
+ * or the Codex CLI's own login, Grok, and Claude through Claude Code's own login, which only Claude Code holds.
+ */
+export const PLAN_KINDS = ["chatgpt", "codex", "grok", "claude"] as const;
 export type PlanKind = (typeof PLAN_KINDS)[number];
 export const isPlan = (api: string | undefined): api is PlanKind => (PLAN_KINDS as readonly string[]).includes(api ?? "");
-/** Where each plan's calls go: its provider's Responses API, with the plan's own token. */
-export const PLAN_URLS: Record<PlanKind, string> = { chatgpt: "https://api.openai.com/v1", codex: "https://chatgpt.com/backend-api", grok: "https://api.x.ai/v1" };
-const PLAN_NAMES: Record<PlanKind, string> = { chatgpt: "ChatGPT", codex: "Codex", grok: "Grok" };
+/** Where each plan's calls go: its provider's Responses API, with the plan's own token; Claude's go through Claude Code, which reaches Anthropic's API itself. */
+export const PLAN_URLS: Record<PlanKind, string> = { chatgpt: "https://api.openai.com/v1", codex: "https://chatgpt.com/backend-api", grok: "https://api.x.ai/v1", claude: "https://api.anthropic.com" };
+export const PLAN_NAMES: Record<PlanKind, string> = { chatgpt: "ChatGPT", codex: "Codex", grok: "Grok", claude: "Claude" };
 const PLAN_APIS = PLAN_KINDS.map((k) => `'${k}'`).join(", ");
+/** The user.db setting key, before the endpoint's ID, of a Claude plan's plain prompt option. */
+const PLAIN_PROMPT = "claude.plain:";
 
 /** A plan's sign-in, as Pi's sign-in returns it (access, refresh, expires; for ChatGPT clientId and scopes, for Codex accountId). */
 export type PlanCredential = { access: string; refresh: string; expires: number } & Record<string, unknown>;
+/**
+ * What a Claude plan keeps in place of a sign-in: only that Claude Code said it is signed in, and the account it named.
+ * Claude Code holds the credential itself, in the user's own folder (Workspace.claudePlanDirs); Lyrica never reads or stores it.
+ */
+export type ClaudeSignedIn = { claude: true; email?: string };
 
 /** What a model can do. Discovered where the endpoint says, else set by hand. */
 export interface Capabilities {
@@ -723,7 +733,10 @@ export class Models {
     this.retire(actor, this.isShared(id), (db) => {
       if (!db.prepare("SELECT 1 FROM endpoints WHERE id = ?").get(id)) throw new Error(`no endpoint ${id}`);
       return (db.prepare("SELECT id FROM offerings WHERE endpoint = ?").all(id) as { id: string }[]).map((r) => [r.id, null]);
-    }, (db) => { db.prepare("DELETE FROM endpoints WHERE id = ?").run(id); });
+    }, (db) => {
+      db.prepare("DELETE FROM endpoints WHERE id = ?").run(id);
+      db.prepare("DELETE FROM settings WHERE key = ?").run(`${PLAIN_PROMPT}${id}`);
+    });
   }
 
   /**
@@ -775,33 +788,39 @@ export class Models {
   checkEndpointName(name: string): void { checkName(name); }
 
   /**
-   * Adds a ChatGPT, Codex or Grok plan from a finished sign-in: always cloud,
-   * always the user's own (a plan belongs to one person), calling its
-   * PLAN_URLS entry. Its sign-in is kept in the user's user.db, in the api_key column.
+   * Adds a plan from a finished sign-in: always cloud, always the user's own (a plan belongs to one person),
+   * calling its PLAN_URLS entry. Its sign-in is kept in the user's user.db, in the api_key column; a Claude
+   * plan's holds only ClaudeSignedIn, since Claude Code keeps the credential.
    */
-  addPlan(actor: User, input: { name: string; plan: PlanKind; credential: PlanCredential }): Endpoint {
+  addPlan(actor: User, input: { name: string; plan: PlanKind; credential: PlanCredential | ClaudeSignedIn }): Endpoint {
     checkName(input.name);
-    if (!isPlan(input.plan)) throw new Error("a plan is ChatGPT, Codex or Grok");
+    if (!isPlan(input.plan)) throw new Error("a plan is ChatGPT, Codex, Grok or Claude");
     const id = randomUUID();
     this.place(actor, false, (db) => {
       if (db.prepare("SELECT 1 FROM endpoints WHERE name = ?").get(input.name)) throw new Error(`endpoint ${input.name} already exists`);
       db.prepare("INSERT INTO endpoints (id, name, kind, api, base_url, api_key, created_at) VALUES (?, ?, 'cloud', ?, ?, ?, ?)")
-        .run(id, input.name, input.plan, PLAN_URLS[input.plan], JSON.stringify(checkCredential(input.credential)), new Date().toISOString());
+        .run(id, input.name, input.plan, PLAN_URLS[input.plan], JSON.stringify(checkSignIn(input.plan, input.credential)), new Date().toISOString());
     });
     return this.endpoint(actor.id, id)!;
   }
 
-  /** A plan's sign-in, or undefined when it is signed out. Only its owner's user.db has it. */
+  /** A plan's sign-in, or undefined when it is signed out. Only its owner's user.db has it. A Claude plan has none: Claude Code holds it. */
   planCredential(userId: string, endpointId: string): PlanCredential | undefined {
+    const c = this.planSignIn(userId, endpointId);
+    return c && !("claude" in c) ? c : undefined;
+  }
+
+  /** What a plan's api_key column holds: its sign-in, or for Claude only that it is signed in. */
+  private planSignIn(userId: string, endpointId: string): PlanCredential | ClaudeSignedIn | undefined {
     return this.withUser(userId, (db) => {
       const r = db.prepare(`SELECT api_key FROM endpoints WHERE id = ? AND api IN (${PLAN_APIS})`).get(endpointId) as { api_key: string | null } | undefined;
-      return r?.api_key ? JSON.parse(r.api_key) as PlanCredential : undefined;
+      return r?.api_key ? JSON.parse(r.api_key) as PlanCredential | ClaudeSignedIn : undefined;
     });
   }
 
   /** Only an explicit account label from sign-in; never decode or return tokens. */
   planAccount(userId: string, endpointId: string): string | undefined {
-    const c = this.planCredential(userId, endpointId);
+    const c = this.planSignIn(userId, endpointId) as Record<string, unknown> | undefined;
     const account = c?.email ?? c?.accountId;
     return typeof account === "string" && account.trim() ? account : undefined;
   }
@@ -810,12 +829,27 @@ export class Models {
    * Saves a plan's refreshed or new sign-in, keeping every ID. Null signs it
    * out: the router skips it until it signs in again.
    */
-  setPlanCredential(userId: string, endpointId: string, credential: PlanCredential | null): void {
+  setPlanCredential(userId: string, endpointId: string, credential: PlanCredential | ClaudeSignedIn | null): void {
     this.withUser(userId, (db) => {
-      const r = db.prepare(`UPDATE endpoints SET api_key = ? WHERE id = ? AND api IN (${PLAN_APIS})`).run(credential ? JSON.stringify(checkCredential(credential)) : null, endpointId);
-      if (!r.changes) throw new Error(`no plan ${endpointId}`);
+      const row = db.prepare(`SELECT api FROM endpoints WHERE id = ? AND api IN (${PLAN_APIS})`).get(endpointId) as { api: PlanKind } | undefined;
+      if (!row) throw new Error(`no plan ${endpointId}`);
+      db.prepare("UPDATE endpoints SET api_key = ? WHERE id = ?").run(credential ? JSON.stringify(checkSignIn(row.api, credential)) : null, endpointId);
     });
     if (credential) this.health.delete(endpointId);
+  }
+
+  /**
+   * A Claude plan's plain prompt option (docs/models.md, "Claude on the user's plan"): her threads on it send
+   * Claude Code none of her own prompt, and each turn's message only the time. Off unless set.
+   */
+  plainPrompt(userId: string, endpointId: string): boolean {
+    return this.setting(userId, `${PLAIN_PROMPT}${endpointId}`) === "1";
+  }
+
+  setPlainPrompt(userId: string, endpointId: string, on: boolean): void {
+    if (this.endpoint(userId, endpointId)?.api !== "claude") throw new Error("only a Claude plan has a plain prompt option");
+    if (on) this.setSetting(userId, `${PLAIN_PROMPT}${endpointId}`, "1");
+    else this.withUser(userId, (db) => db.prepare("DELETE FROM settings WHERE key = ?").run(`${PLAIN_PROMPT}${endpointId}`));
   }
 
   /** This installation's ID for Sign in with ChatGPT, which OpenAI asks for: made on first use and kept in self.db. */
@@ -4047,6 +4081,14 @@ export class Models {
 }
 
 /** A plan's sign-in must carry its tokens and expiry; anything else is refused before it's saved. */
+/** A plan's sign-in as it may be stored: a Claude plan's says only that it is signed in, and never holds a token. */
+function checkSignIn(plan: PlanKind, c: PlanCredential | ClaudeSignedIn): PlanCredential | ClaudeSignedIn {
+  if (plan !== "claude") return checkCredential(c as PlanCredential);
+  const { email } = c as ClaudeSignedIn;
+  if ((c as ClaudeSignedIn).claude !== true) throw new Error("a Claude plan signs in with Claude Code");
+  return { claude: true, ...(typeof email === "string" && email.trim() ? { email: email.trim().slice(0, 200) } : {}) };
+}
+
 function checkCredential(c: PlanCredential): PlanCredential {
   if (typeof c?.access !== "string" || !c.access || typeof c.refresh !== "string" || !c.refresh || typeof c.expires !== "number") {
     throw new Error("a plan's sign-in needs its access and refresh tokens and when it expires");
