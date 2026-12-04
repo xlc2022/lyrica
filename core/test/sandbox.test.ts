@@ -622,6 +622,17 @@ describe.skipIf(!runnable || !nixTools)("the sandbox with the NixOS tools", () =
     expect((await sh("ls /usr/bin/bash")).code).toBe(0);
   });
 
+  // A program built for an ordinary distribution with its C++ runtime, as tools
+  // ship them (7-Zip's 7zz in an npm or NuGet package): built here with the
+  // host's own compiler, where the host has one and the usual loader.
+  const gxx = existsSync("/usr/bin/g++") && existsSync("/lib64/ld-linux-x86-64.so.2");
+  it.skipIf(!gxx)("runs an unpatched program through the usual ELF loader, with the common libraries", async () => {
+    writeFileSync(p("fhs.cc"), '#include <iostream>\n#include <string>\nint main() { std::cout << std::string("ran") << std::endl; }\n');
+    execFileSync("/usr/bin/g++", ["-o", p("work", "fhs-run"), p("fhs.cc")]);
+    expect(readFileSync(p("work", "fhs-run")).includes("/lib64/ld-linux-x86-64.so.2")).toBe(true);
+    expect(await sh("/workspace/fhs-run")).toMatchObject({ code: 0, out: "ran\n" });
+  });
+
   it("refuses tools outside /nix/store", async () => {
     process.env.LYRICA_SANDBOX_TOOLS = "/usr";
     try {
