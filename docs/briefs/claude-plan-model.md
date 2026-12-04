@@ -1,11 +1,11 @@
 # Brief: Claude on the user's plan as a chat model
 
-**Status:** Approved to build (the owner, 2026-12-04, after the spike and a
-clean Usage page). Nothing built yet; the build plan is below. The UI is
-being designed by Fable in the thread this brief came from. The owner chose "brief
-and spike" on 2026-12-04 after the discussion in the thread "Integrate
-Claude Code and Antigravity into chats". Antigravity is a separate piece of
-work. Facts checked 2026-12-03 against the sources at the end.
+**Status:** Backend built on `claude/project-thread-stc8xg` (one PR, in PR
+review); the UI is built separately from the approved Models mockup (v44)
+by the thread this brief came from. Approved to build by the owner,
+2026-12-04, after the spike and a clean Usage page. Antigravity is a
+separate piece of work. Facts checked 2026-12-03 against the sources at
+the end.
 
 **Read first:** AGENTS.md, PRINCIPLES.md (1, 2, 3, 8),
 [claude-code.md](claude-code.md), [claude-delegate.md](claude-delegate.md),
@@ -244,7 +244,16 @@ Fable thread's approved mockup (UI review).
 
 ## Handoff
 
-Done: research, the spike, the owner's go-ahead, and the build plan
-above, which settles open questions 1 (sign-in shown in place) and 2
-(fork). Next: the backend PR, by a fresh Opus thread working from this
-brief alone; the UI mockup is in progress with Fable.
+Done: research, the spike, the go-ahead, and the backend PR: the bridge
+forked into `extension/src/claude-plan/` (per-user folders, no plaintext
+logs), the `api: "claude"` plan with sign-in shown in place, Sign out for
+every plan, Plain prompt, the removals listed above (user step 29 drops
+the saved token), the docs, and the tests above
+(`extension/test/claude-plan.test.ts`, `daemon/test/claude-plan.test.ts`).
+On NixOS the module runs nixpkgs' `claude-code` (`claudeCodePackage`), not
+the SDK's bundled copy, so its version can differ from the one the SDK was
+built against.
+
+Next: the UI PR (Models' Claude plan kind, sign-in, Plain prompt, Sign
+out; docs/ux.md rows are in already); then, a release later, dropping
+`thread_workspaces.claude_code` (the contract step).

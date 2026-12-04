@@ -385,15 +385,16 @@ Lyrica runs on a mix of models: DeepSeek 4.1 Flash, GLM 5.3 Flash, Qwen 3.8
     the same server.
 - **Subscription plans** (docs/models.md, "Subscription plans").
   A user can add a **ChatGPT plan**, a **Codex plan** (the same ChatGPT
-  plan through the Codex CLI's own login) or a **Grok plan** by signing in with
+  plan through the Codex CLI's own login), a **Grok plan** or a **Claude
+  plan** (through Claude Code, below) by signing in with
   the provider instead of giving an API key, so general threads answer
   from that plan. It is always cloud and always their own, never shared.
-  Its sign-in is kept in their `user.db` and refreshed by Pi; when the
+  Its sign-in is kept in their `user.db` and refreshed by Pi (a Claude
+  plan's stays Claude Code's own); when the
   plan's limit runs out the thread waits and carries on once the plan
   resets, rather than falling back to another model; so do subagents and
-  background jobs. Claude and Gemini plans
-  aren't offered: Anthropic and Google don't permit other apps to use
-  their sign-in, so they stay on API keys.
+  background jobs. Gemini plans aren't offered: Google doesn't permit
+  other apps to use its sign-in, so it stays on API keys.
 - **Tasks.** Different tasks use different models: chat, cheap and strong
   subagents, titles, embeddings, each sleep phase, creating and editing
   images, and speech (dictation and Read aloud). Compaction always uses the thread's chat model (Pi has no
@@ -1905,36 +1906,40 @@ Decided 2026-10-12 (docs/briefs/mcp.md).
   too): the safe side. The log behind it is the server's name and a
   time, in the user's database, pruned after two days.
 
-## Claude Code
+## Claude on the user's plan
 
-Anthropic forbids Claude plan sign-in in other apps, but lets a person run
-the unmodified `claude` program on their own plan. So her sandbox has that
-program, and she hands it coding and repository jobs from `bash`.
-Decided 2026-10-12 (docs/briefs/claude-code.md).
+Anthropic forbids other apps to hold a Claude plan's sign-in, but lets a
+person run the unmodified `claude` program on their own plan. So a Claude
+plan endpoint is a chat model whose every call runs that program, which
+holds its own sign-in. Decided 2026-12-04 (docs/briefs/claude-plan-model.md),
+replacing Claude Code in the sandbox and the `claude` delegate role
+(docs/briefs/claude-code.md, claude-delegate.md).
 
-- **A program, not a model.** Her chat, persona and memory never go
-  through it; no tool is added (principle 8), only one prompt line where
-  it's available.
-- **Claude named in words means Claude Code** (2026-11-01). A delegation
-  step whose model names Claude itself ("Claude", "Claude Opus", "Sonnet")
-  rather than one of the thread's models outright runs on Claude Code, in
-  the step's role, where the thread's runs have it: the person asked for
-  Claude, and Claude Code is how she reaches it on their plan. A paid
-  Claude an endpoint serves, named in words, waits for the person's word
-  (docs/delegation.md, "Subagents").
-- **The user's own sign-in.** `claude setup-token` on their own computer;
-  the token is kept in `user.db` and never enters a sandbox. A run that may
-  use Claude Code reaches Anthropic through the run's relay in `lyricad`
-  (the one its Git credentials use), with a capability that dies with the
-  run, so nothing a command reads can carry the token out.
-- **Off until a thread turns it on**, and never in a private or local-only
-  thread, since what it reads goes to Anthropic. Children inherit it,
-  narrower or the same.
-- **No prompts of its own:** the sandbox is the fence, and her `bash`
-  call already went through the thread's mode (the owner's call). Its
-  transcripts stay in the thread's encrypted folder.
-- **Installed by default** with the sandbox tools on NixOS (unfree,
-  allowed by itself) and by `install.sh` on Debian and Ubuntu.
+- **A model, not a program of hers.** Claude Code only answers, with its
+  own tools off; her tools reach it through an in-process MCP server and
+  run through her modes and approvals, as for any model. Her bash has no
+  `claude`.
+- **Its own sign-in.** `claude auth login`, run by lyricad with the user's
+  own config folder; Settings shows its address and passes back the code
+  claude.ai shows. Lyrica never reads, stores or relays the credential.
+- **One plan per user, in their encrypted home.** Its config, transcripts
+  and pointers live in `claude-plan/` there, which no sandbox mounts; while
+  the home is locked the model is unavailable. Its child gets no key, base
+  URL or token of lyricad's.
+- **A cloud model.** Private threads and anything local-only along the
+  chain never get it; its usage limit waits like any plan's.
+- **Claude named in words means this model** (from 2026-11-01, when it
+  meant Claude Code). A delegation step whose model names Claude itself
+  ("Claude", "Claude Opus", "Sonnet") rather than one of the thread's
+  models outright runs on the Claude plan model where the thread has one.
+  A paid Claude an endpoint serves, named in words, waits for the person's
+  word (docs/delegation.md, "Subagents").
+- **Plain prompt**, an endpoint setting: her system prompt is left out and
+  each turn carries only the time, for a request that reads as Claude Code
+  with an MCP server and a cache shared across threads, at the cost of her
+  persona and automatic recall there.
+- **Installed** with Lyrica (the Agent SDK's bundled copy; on NixOS
+  nixpkgs' `claude-code`, unfree, through `claudeCodePackage`).
 
 ## Storage, encryption and unlocking
 
@@ -2142,7 +2147,7 @@ Details in [docs/memory.md](docs/memory.md).
   groups, workspace grants per thread, child threads, persona drafts, which
   thread wrote each file), threads
   in transit between users, persona suggestions waiting for administrators,
-  and each thread's folder, Claude Code folder, browser profile and file
+  and each thread's folder, Claude plan transcripts, browser profile and file
   snapshots in the home workspace. Users, passwords and keys, endpoints, models, presets,
   machines, Git accounts, MCP servers, delegate roles, settings,
   portrait photos and Lyrica's persona and name stay, and nobody is logged out.
@@ -2779,9 +2784,9 @@ from Monika's runbooks.
   owner doesn't read every change. Claude's project doesn't review or approve them (the owner,
   2026-11-10: she has full control of her work; before that, from
   2026-10-24, Claude's PR review approved each one). When the owner asks
-  her to confer with Claude on a change, she runs Claude Code on it, the
-  `claude` program in her sandbox (from her shell or as the `claude`
-  delegate role), and weighs its report as findings; that is a tool of
+  her to confer with Claude on a change, she delegates it to a step whose
+  model names Claude, which runs on the user's Claude plan, and weighs its
+  report as findings; that is a tool of
   hers, separate from asking Claude's project for work with a `claude`
   issue. **Boundary code needs
   the owner** (the owner chose a rule over
