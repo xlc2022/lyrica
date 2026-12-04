@@ -301,6 +301,8 @@ export interface EndpointInfo {
   limitedUntil?: string;
   /** When a plain endpoint or plan was paused by hand. Fallbacks skip it until it is resumed. */
   pausedAt?: string;
+  /** A Claude plan on a server where Claude Code doesn't run: Claude can't answer until it is installed. */
+  notInstalled?: true;
   /** A Claude plan that sends none of her own prompt: no persona, memory or tool guidance, only the time with each turn (docs/models.md). */
   plainPrompt?: true;
   models: OfferingInfo[];
@@ -333,6 +335,8 @@ export interface ModelInput extends Capabilities { modelId: string }
  */
 export interface PlanSignInStart { plan?: "chatgpt" | "codex" | "grok" | "claude"; name?: string; endpointId?: string }
 export interface PlanSignInStarted { id: string; url: string; code?: string }
+/** GET /api/u/:userId/plans/claude → ClaudePlanStatus: whether Claude Code runs on this server, for Add endpoint's Claude plan (Not installed). */
+export interface ClaudePlanStatus { installed: boolean }
 /**
  * POST /api/u/:userId/plans/sign-in/:signInId → EndpointInfo, once the provider confirms. ChatGPT's and
  * Codex's `redirectUrl` is the address the browser was sent to after approving

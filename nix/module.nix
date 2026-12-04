@@ -88,6 +88,22 @@ in {
       '';
     };
 
+    claudeCodePackage = lib.mkOption {
+      type = lib.types.package;
+      # Claude Code is unfree. Only it is allowed, in its own import, so the machine's own nixpkgs settings stay as they are.
+      default = (import pkgs.path {
+        inherit (pkgs.stdenv.hostPlatform) system;
+        config.allowUnfreePredicate = p: lib.getName p == "claude-code";
+      }).claude-code;
+      defaultText = lib.literalExpression "pkgs.claude-code";
+      description = ''
+        The Claude Code lyricad runs for a user's Claude plan (docs/models.md,
+        "Claude on the user's plan"), in that user's own folders: the Agent
+        SDK's bundled copy is linked for other Linux systems, so NixOS uses
+        this one (LYRICA_CLAUDE_CODE). Never in a sandbox.
+      '';
+    };
+
     tailscalePackage = lib.mkOption {
       type = lib.types.package;
       default = pkgs.tailscale;
@@ -449,6 +465,7 @@ in {
       environment = {
         LYRICA_HOME = state;
         LYRICA_CLIENT_SOCKET = "/run/lyrica-clients/lyricad.sock";
+        LYRICA_CLAUDE_CODE = "${cfg.claudeCodePackage}/bin/claude";
         LYRICA_SANDBOX_TOOLS = "${sandboxTools}";
         LYRICA_SANDBOX_CLOSURE = "${sandboxClosure}/store-paths";
         # The setuid wrappers first: fusermount3 must be the setuid one. shellcheck checks her

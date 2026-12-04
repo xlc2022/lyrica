@@ -8,6 +8,18 @@ import { claudePlanModels, claudePlanStream, forgetClaudePlanSession } from "./c
 import { threadSessionId } from "./session.ts";
 import { startClaudeSignIn } from "./claude-plan/sign-in.ts";
 export { claudeSignOut } from "./claude-plan/sign-in.ts";
+import { claudeCodeInstalled, claudeCodeKnownInstalled } from "./claude-plan/sign-in.ts";
+
+/** Whether this server can run the Claude plan: Claude Code runs here (the Agent SDK's copy, or the operator's). */
+export function claudePlanInstalled(): Promise<boolean> {
+  return claudeCodeInstalled(claudeHome?.executable);
+}
+
+/** The same, as last asked, for a synchronous reply: true until asked, and the question is asked again in the background. */
+export function claudePlanInstalledNow(): boolean {
+  void claudePlanInstalled();
+  return claudeCodeKnownInstalled() ?? true;
+}
 export { claudePlanEvents, onClaudePlanNotice } from "./claude-plan/index.ts";
 
 // Subscription plans (docs/models.md, "Subscription plans"): Pi's sign-in and

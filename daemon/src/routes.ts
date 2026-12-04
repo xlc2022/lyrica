@@ -17,7 +17,7 @@ import { MODELS_PAGE_CALLS, THREAD_TASKS } from "./api.ts";
 import { Sessions } from "./auth.ts";
 import { HttpError, route, Updating, type Request, type Route } from "./http.ts";
 import { clearLimit, fallBack, threadPlanWait, type ThreadPlanWait } from "./plan-waits.ts";
-import { claudePlanHome, claudeSignOut, DEFAULT_BUDGETS, OPENING, OPENROUTER_URL, pinnedBlock, pinnedOf, reserveFor, startOpenRouterSignIn, startPlanSignIn, type OpenRouterSignIn, type PlanSignIn } from "@lyrica/extension";
+import { claudePlanHome, claudePlanInstalled, claudePlanInstalledNow, claudeSignOut, DEFAULT_BUDGETS, OPENING, OPENROUTER_URL, pinnedBlock, pinnedOf, reserveFor, startOpenRouterSignIn, startPlanSignIn, type OpenRouterSignIn, type PlanSignIn } from "@lyrica/extension";
 import type { ProjectThreadInfo } from "./children.ts";
 import { Busy } from "./hosted.ts";
 import { BUILD, card, type Lyricad, type Services } from "./lyricad.ts";
@@ -336,6 +336,8 @@ export function apiRoutes(d: Lyricad): Route[] {
       } catch (err) {
         // Claude's sign-in runs in the user's home workspace, which has to be unlocked.
         if (err instanceof Locked) throw new HttpError(409, err.message);
+        // Claude Code not running here, or giving no address: its own one line (claude-plan/sign-in.ts).
+        if (plan === "claude") throw new HttpError(400, (err as Error).message);
         throw err;
       }
       const id = randomUUID();
@@ -441,6 +443,7 @@ export function apiRoutes(d: Lyricad): Route[] {
       if (c.plainPrompt !== undefined) s().models.setPlainPrompt(user.id, r.params.endpointId!, c.plainPrompt === true);
       return endpointInfo(d, user.id, r.params.endpointId!);
     }),
+    route("GET", `${u}/plans/claude`, async (): Promise<Api.ClaudePlanStatus> => ({ installed: await claudePlanInstalled() })),
     route("POST", `${u}/endpoints/:endpointId/sign-out`, async (r) => {
       const user = d.userFor(r);
       const ep = s().models.endpoint(user.id, r.params.endpointId!);
@@ -2827,6 +2830,7 @@ function endpointInfo(d: Lyricad, userId: string, id: string): Api.EndpointInfo 
     ...(ep.apiKey && ep.apiKey.length > 4 ? { keyLast4: ep.apiKey.slice(-4) } : {}),
     ...(account ? { planAccount: account } : {}),
     ...(ep.api === "claude" && d.services!.models.plainPrompt(userId, ep.id) ? { plainPrompt: true as const } : {}),
+    ...(ep.api === "claude" && !claudePlanInstalledNow() ? { notInstalled: true as const } : {}),
     ...(ep.kind === "cloud" ? { cloudCapabilities } : {}),
     id: ep.id, name: ep.name, kind: ep.kind, api: ep.api, baseUrl: editor ? redactUrl(ep.baseUrl) : originOnly(ep.baseUrl), hasApiKey: !!ep.apiKey, shared: ep.shared,
     ...(ep.addresses ? { addresses: ep.addresses } : {}), ...(ep.fingerprint ? { fingerprint: ep.fingerprint } : {}),

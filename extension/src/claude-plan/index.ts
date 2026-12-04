@@ -1874,7 +1874,6 @@ export interface ClaudePlanUser {
 	plain: () => boolean;
 }
 
-/** The models Claude Code offers on a plan, as Lyrica's discovery lists them. */
 /**
  * Forgets a forgotten thread's Claude plan session (docs/models.md, "Claude on the user's plan"):
  * Claude Code's own transcript of it in the user's config folder, and the pointer to it.
@@ -1888,6 +1887,7 @@ export function forgetClaudePlanSession(dirs: ClaudePlanDirs, piSessionId: strin
 	sessionDirs.delete(piSessionId);
 }
 
+/** The models Claude Code offers on a plan, as Lyrica's discovery lists them. */
 export function claudePlanModels() {
 	return applyLongContext(MODELS, longContextSettings);
 }

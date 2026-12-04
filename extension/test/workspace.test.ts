@@ -90,7 +90,6 @@ interface Run {
   /** The credentials in the sandbox's runs. */
   secrets?: string[];
   /** Whether the thread's runs have Claude Code. */
-  claudeCode?: boolean;
   /** Before a sandbox write or edit: a text to hold it with. */
   sameFile?: (path: string, inserts?: boolean) => string | undefined;
   /** Background commands started, as "<place>: <command>"; with it, the thread has background commands. */
@@ -143,7 +142,7 @@ async function run(mode: ThreadWorkspace["mode"], calls: ReturnType<typeof fauxT
     ...(o.compact ? [() => fauxAssistantMessage("summary"), () => fauxAssistantMessage("summary")] : []),
   ]);
   const settings: ThreadWorkspace = {
-    grants: [{ path: "/srv/music", writable: false }], internet: false, services: false, hosts: [], mode, webSearch: true, images: true, claudeCode: false, code: false, evidence: "auto",
+    grants: [{ path: "/srv/music", writable: false }], internet: false, services: false, hosts: [], mode, webSearch: true, images: true, code: false, evidence: "auto",
     machines: (o.machines ?? []).map((m) => m.name), repositories: [], mcpServers: [], parent: null, ...o.settings,
   };
   const workspace = createWorkspaceExtension({
@@ -153,7 +152,6 @@ async function run(mode: ThreadWorkspace["mode"], calls: ReturnType<typeof fauxT
     proxmox: async (machine, action, vm) => { commands.push(`${machine}: proxmox ${action}${vm ? ` ${vm}` : ""}`); return `${action} done`; },
     allowedInThread: (machine, command) => (o.allowed ?? []).includes(`${machine}: ${command}`), network: () => ({ internet: false, services: false, hosts: ["nas.lan:8080"] }),
     approve: o.approve, ...(o.browser ? { browser: o.browser } : {}), proposePlan: o.proposePlan, setMode: (m) => { settings.mode = m; },
-    claudeCode: () => !!o.claudeCode,
     ...(o.sameFile ? { sameFile: o.sameFile } : {}),
     ...(o.artifacts ? { artifacts: o.artifacts } : {}),
     ...(o.takeGrant ? { takeGrant: o.takeGrant } : {}),
@@ -908,12 +906,6 @@ describe("Git in a thread", () => {
     expect(offered[0]).not.toContain("add_repository");
   });
 
-  it("tells her about Claude Code in one line only where her runs have it, with no tool of its own", async () => {
-    const on = await run("auto", [], { claudeCode: true });
-    expect(on.system).toContain("delegate a coding or repository job to role claude");
-    expect(on.offered[0]).not.toContain("claude");
-    expect((await run("auto", [])).system).not.toContain("Claude Code");
-  });
 });
 
 describe("MCP servers in a thread", () => {
