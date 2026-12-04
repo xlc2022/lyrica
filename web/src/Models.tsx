@@ -5,9 +5,10 @@
 // endpoint, is shared by Shell and polled every 30 s (10 s while a host updates); opening Models and Hosts tab changes reload it.
 import { ModelLabel, modelName, shortModel } from "./ModelLabel.tsx";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
-  del, get, patch, post, put, u,
-  type CallInfo, type CleanupItem, type Column, type ColumnState, type ColumnTaskChange, type EndpointChange, type EndpointInfo, type Entry, type GroupInfo, type HostStatus, type ModelsNotice, type ModelsPage,
+  del, get, HttpError, patch, post, put, u,
+  type CallInfo, type ClaudePlanStatus, type CleanupItem, type Column, type ColumnState, type ColumnTaskChange, type EndpointChange, type EndpointInfo, type Entry, type GroupInfo, type HostStatus, type ModelsNotice, type ModelsPage,
   type ModelRef, type OfferingInfo, type PlanSignInStarted, type PresetInfo, type Presets, type PresetScope, type RemovedEndpoint, type Task, type ThreadSummary,
 } from "./api.ts";
 import { HistoryList } from "./History.tsx";
@@ -84,6 +85,7 @@ export function stateOf(ep: Endpoint, host?: Host): { dot: string; word: string;
   }
   if (ep.pausedAt) return { dot: "away", word: "Paused" };
   if (unpaired(host)) return { dot: "down", word: "Unpaired" };
+  if (ep.notInstalled) return { dot: "away", word: "Not installed", tip: "Claude can't answer until Claude Code is installed on this server." };
   if (ep.signedOut) return { dot: "down", word: "Signed out" };
   if (limited(ep)) return { dot: "away", word: "Limit reached until", since: clock(ep.limitedUntil!) };
   if (ep.state === "up") return { dot: "up", word: ep.api === "host" ? "Online" : "Up" };
@@ -97,7 +99,7 @@ export function StateWord({ ep, host }: { ep: Endpoint; host?: Host }) {
   const s = stateOf(ep, host);
   return (
     <span className="status-word" data-state={s.word} title={host && "error" in host ? host.error : s.tip}>
-      <span className={`dot ${s.dot}`} aria-hidden="true" />{s.word}{s.since && <> <span className="num">{s.since}</span></>}
+      <span className={`dot ${s.dot}`} aria-hidden="true" />{s.word}{s.since && <> <span className="num">{s.since}</span></>}{ep.notInstalled && s.word === "Not installed" && <span className="sr-only">. {s.tip}</span>}
     </span>
   );
 }
@@ -1141,7 +1143,7 @@ function ModelList({ ctx, ep, onVoice }: { ctx: MCtx; ep: EndpointInfo; onVoice:
 const SEARCHABLE_MODELS = 12;
 
 /** The ⋯ menu's actions on any endpoint, and the fields and dialogs they open. */
-const PLAN_NAMES = { chatgpt: "ChatGPT", codex: "Codex", grok: "Grok" } as const;
+const PLAN_NAMES = { chatgpt: "ChatGPT", codex: "Codex", grok: "Grok", claude: "Claude" } as const;
 type PlanKind = keyof typeof PLAN_NAMES;
 const planOf = (api: string): PlanKind | undefined => api in PLAN_NAMES ? api as PlanKind : undefined;
 /** Where OpenAI sends the browser after approving, which the person pastes back. */
@@ -1154,7 +1156,7 @@ function useEndpointActions(ctx: MCtx, ep: Endpoint, others: Endpoint[], onSignI
   const [model, setModel] = useState<string>();
   const [dictates, setDictates] = useState(false);
   const [into, setInto] = useState<string>();
-  const [asking, setAsking] = useState<"reset" | "merge" | "remove" | "missing">();
+  const [asking, setAsking] = useState<"reset" | "merge" | "remove" | "missing" | "signOut">();
   const done = () => ctx.models.reload();
   // Merging folds an endpoint into another of the same kind and place.
   // Models the endpoint no longer lists, missing or gone, which Remove missing models drops in one go.
@@ -1163,7 +1165,9 @@ function useEndpointActions(ctx: MCtx, ep: Endpoint, others: Endpoint[], onSignI
   const items = [
     // A limit the plan didn't really reach holds every thread on it until the reset: clearing it lets them carry on now.
     ...(planOf(ep.api) && limited(ep) ? [{ label: "Clear limit", onPick: () => void run(async () => { await post(`${path}/clear-limit`); done(); }) }] : []),
-    ...(planOf(ep.api) && onSignIn ? [{ label: "Sign in again", onPick: onSignIn }] : []),
+    // A signed-in plan signs out here; signed out, Sign in again takes its place.
+    ...(planOf(ep.api) && !ep.signedOut ? [{ label: "Sign out", onPick: () => setAsking("signOut") }] : []),
+    ...(planOf(ep.api) && ep.signedOut && onSignIn ? [{ label: "Sign in again", onPick: onSignIn }] : []),
     { label: "Read its models", onPick: () => void run(async () => { await post(`${path}/discover`); done(); }) },
     { label: "Add a model by hand", onPick: () => { setModel(""); setDictates(false); } },
     ...(missing.length ? [{ label: "Remove missing models…", onPick: () => setAsking("missing") }] : []),
@@ -1193,6 +1197,15 @@ function useEndpointActions(ctx: MCtx, ep: Endpoint, others: Endpoint[], onSignI
         <button type="button" className="sm" onClick={() => setInto(undefined)}>Cancel</button>
       </form>
     )}
+    {asking === "signOut" && (
+      <div className="confirm" role="group" aria-label={`Sign out of ${ep.name}`}>
+        <p>Sign out of {ep.name}? Its models stop answering until you sign in again.</p>
+        <div className="row">
+          <button type="button" className="sm danger" disabled={busy} onClick={() => void run(async () => { await post(`${path}/sign-out`); setAsking(undefined); done(); })}>Sign out</button>
+          <button type="button" className="sm" autoFocus onClick={() => setAsking(undefined)}>Cancel</button>
+        </div>
+      </div>
+    )}
     <ErrorText error={error} />
     {asking === "reset" && (
       <ConfirmDialog title={`Reset IDs of ${ep.name}?`} sentence="Its models get new IDs. Your lists and groups follow at once; other people's follow when they next unlock."
@@ -1213,6 +1226,7 @@ function useEndpointActions(ctx: MCtx, ep: Endpoint, others: Endpoint[], onSignI
     {asking === "remove" && (
       <ConfirmDialog title={`Remove ${ep.name}?`} sentence={ep.api === "host"
         ? "Its models leave every list that names them, and this Lyrica unpairs from the host unless someone else here still uses it."
+        : ep.api === "claude" ? "Its models leave every list that names them, and Claude Code on this server is signed out."
         : planOf(ep.api) ? `Its models leave every list that names them. Lyrica stays connected in your ${planOf(ep.api) === "codex" ? "ChatGPT" : PLAN_NAMES[planOf(ep.api)!]} account until you disconnect it there.`
         : "Its models leave every list that names them, so threads that used them fall back to the next model."}
         confirm="Remove" danger onCancel={() => setAsking(undefined)}
@@ -1502,6 +1516,9 @@ function EndpointDrawer({ ctx, ep, signIn, onClose }: { ctx: MCtx; ep?: Endpoint
   const [apiKey, setApiKey] = useState("");
   const [removeKey, setRemoveKey] = useState(false);
   const [shared, setShared] = useState(false);
+  const [plainPrompt, setPlainPrompt] = useState(!!ep?.plainPrompt);
+  // The drawer's foot, where a Claude plan's sign-in puts its Finish.
+  const [foot, setFoot] = useState<HTMLDivElement | null>(null);
   const [run, busy, error] = useAction();
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -1514,10 +1531,11 @@ function EndpointDrawer({ ctx, ep, signIn, onClose }: { ctx: MCtx; ep?: Endpoint
     ...(name.trim() !== ep.name ? { name: name.trim() } : {}),
     ...(baseUrl.trim() !== ep.baseUrl ? { baseUrl: baseUrl.trim() } : {}),
     ...(removeKey ? { apiKey: null } : apiKey ? { apiKey } : {}),
+    ...(plainPrompt !== !!ep.plainPrompt ? { plainPrompt } : {}),
   } : {};
   const openrouter = !ep && kind === "openrouter";
   const plan = kind === "custom" || kind === "openrouter" ? undefined : kind;
-  const ready = plan ? !!ep && !!name.trim() && name.trim() !== ep.name
+  const ready = plan ? !!ep && !!name.trim() && Object.keys(change).length > 0
     : ep ? Object.keys(change).length > 0 && !!name.trim() && !!baseUrl.trim() : !!name.trim() && !!baseUrl.trim() && !!place;
   const save = () => run(async () => {
     if (ep) await patch(u(userId, "endpoints", ep.id), change);
@@ -1529,7 +1547,10 @@ function EndpointDrawer({ ctx, ep, signIn, onClose }: { ctx: MCtx; ep?: Endpoint
   return (
     <aside ref={ref} tabIndex={-1} className="drawer" aria-label={ep ? `Edit ${ep.name}` : "Add endpoint"}>
       <div className="drawer-head">
-        <h2>{title}</h2>
+        <div>
+          <h2>{title}</h2>
+          {ep && plan && <span className="cap">{PLAN_NAMES[plan]} plan · only you{ep.planAccount && <> · <span className="mono">{ep.planAccount}</span></>}</span>}
+        </div>
         <button type="button" className="icon sm" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
       </div>
       <form className="drawer-body" onSubmit={(e) => { e.preventDefault(); if (ready) void save(); }}>
@@ -1537,12 +1558,13 @@ function EndpointDrawer({ ctx, ep, signIn, onClose }: { ctx: MCtx; ep?: Endpoint
           <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
           {!ep && (
             <label className="field"><span>Kind</span>
-              <select value={kind} onChange={(e) => { setKind(e.target.value as "custom" | "openrouter" | PlanKind); suggestName(e.target.value === "chatgpt" ? "ChatGPT" : e.target.value === "codex" ? "Codex" : ""); }}>
-                <option value="custom">Custom</option><option value="chatgpt">ChatGPT plan</option><option value="codex" title="Your ChatGPT plan, through the Codex CLI's own sign-in">Codex plan</option><option value="grok">Grok plan</option><option value="openrouter">OpenRouter</option>
+              <select value={kind} onChange={(e) => { setKind(e.target.value as "custom" | "openrouter" | PlanKind); suggestName(e.target.value === "chatgpt" ? "ChatGPT" : e.target.value === "codex" ? "Codex" : e.target.value === "claude" ? "Claude" : ""); }}>
+                <option value="custom">Custom</option><option value="chatgpt">ChatGPT plan</option><option value="codex" title="Your ChatGPT plan, through the Codex CLI's own sign-in">Codex plan</option><option value="grok">Grok plan</option><option value="claude">Claude plan</option><option value="openrouter">OpenRouter</option>
               </select>
             </label>
           )}
-          {plan && (!ep || signIn) && <PlanSignIn key={plan} ctx={ctx} plan={plan} name={name.trim()} ep={ep} onDone={onClose} />}
+          {plan && (!ep || signIn) && <PlanSignIn key={plan} ctx={ctx} plan={plan} name={name.trim()} ep={ep} foot={foot} onDone={onClose} />}
+          {ep?.api === "claude" && !signIn && <Switch label="Plain prompt" hint={PLAIN_PROMPT_TIP} checked={plainPrompt} onChange={setPlainPrompt} />}
           {openrouter && <OpenRouterSignIn ctx={ctx} name={name.trim()} shared={shared} onShared={setShared} onDone={onClose} />}
           {!plan && !openrouter && <>
           <label className="field"><span>Base URL</span><input className="mono" inputMode="url" autoCapitalize="none" placeholder="http://192.168.1.50:1234/v1" value={baseUrl} onChange={(e) => { setBaseUrl(e.target.value); try { suggestName(new URL(e.target.value).hostname === "api.openai.com" ? "OpenAI" : ""); } catch { /* An incomplete URL has no suggested name. */ } }} /></label>
@@ -1559,49 +1581,103 @@ function EndpointDrawer({ ctx, ep, signIn, onClose }: { ctx: MCtx; ep?: Endpoint
           </>}
         </fieldset>
         <ErrorText error={error} />
-        {!(plan && !ep) && !openrouter && <div className="row drawer-foot"><button type="submit" className="primary" disabled={busy || !ready}>Save</button></div>}
+        {!openrouter && <div className="row drawer-foot" ref={setFoot}>{!(plan && !ep) && <button type="submit" className="primary" disabled={busy || !ready}>Save</button>}</div>}
       </form>
     </aside>
   );
 }
 
+const PLAIN_PROMPT_TIP = "On: Claude gets Claude Code's own system prompt and none of hers, so no persona, pinned messages or automatic recall. Her tools still work, and she can still recall when she chooses.";
+const CLAUDE_CODE_TIP = "The code Anthropic's page shows once you approve. Lyrica hands it to Claude Code on this server, which keeps the sign-in itself.";
+/** lyricad puts this before Claude Code's own line when it refuses a code. */
+const REFUSED = "Claude Code refused the sign-in: ";
+/** How long lyricad keeps a sign-in open. */
+const SIGN_IN_MS = 10 * 60_000;
+
 /**
  * A plan's sign-in, for a new plan (`name`) or one signed out (`ep`), opening the provider's page in a
  * new tab. ChatGPT and Codex: after approving, the browser lands on an address on this server's loopback it
  * can't open, which the person pastes back as Redirect URL. Grok: the page asks for the Code shown
- * here. Finish saves the plan once the provider confirms. Leaving cancels the sign-in.
+ * here. Claude: Claude Code on the server starts it, and the person pastes the Code Anthropic's page shows;
+ * a refused code or a sign-in left 10 minutes starts again. Finish saves the plan once the provider
+ * confirms. Leaving cancels the sign-in.
  */
-function PlanSignIn({ ctx, plan, name, ep, onDone }: { ctx: MCtx; plan: PlanKind; name: string; ep?: EndpointInfo; onDone: () => void }) {
+function PlanSignIn({ ctx, plan, name, ep, foot, onDone }: { ctx: MCtx; plan: PlanKind; name: string; ep?: EndpointInfo; foot: HTMLElement | null; onDone: () => void }) {
   const userId = ctx.user.id;
+  const claude = plan === "claude";
   const [started, setStarted] = useState<PlanSignInStarted>();
   const [redirect, setRedirect] = useState("");
+  const [code, setCode] = useState("");
+  // Claude Code's own line about a code it refused; the code stays to compare, and the sign-in starts again.
+  const [refused, setRefused] = useState("");
+  const [ended, setEnded] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const [run, busy, error] = useAction();
   const live = useRef<string | undefined>(undefined);
-  useEffect(() => () => { if (live.current) void del(u(userId, "plans", "sign-in", live.current)).catch(() => {}); }, [userId]);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => { clearTimeout(timer.current); if (live.current) void del(u(userId, "plans", "sign-in", live.current)).catch(() => {}); }, [userId]);
+  // Without Claude Code on the server nobody can sign in, so Not installed stands in for the button.
+  const status = useLoad(() => claude && !ep?.notInstalled ? get<ClaudePlanStatus>(u(userId, "plans", "claude")) : Promise.resolve(undefined), [userId, claude, ep?.notInstalled]);
+  const missing = claude && (!!ep?.notInstalled || status.data?.installed === false);
+  // Finish goes with a sign-in that ends, so the keyboard's place moves to the button that starts the next.
+  const again = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  const end = () => { clearTimeout(timer.current); live.current = undefined; setStarted(undefined); refocus.current = claude; };
+  useEffect(() => { if (!busy && refocus.current) { refocus.current = false; again.current?.focus(); } });
   const start = () => run(async () => {
+    setRefused(""); setEnded(false);
+    if (refused) setCode("");
     const tab = open("about:blank", "_blank");
     let s: PlanSignInStarted;
-    try { s = await post<PlanSignInStarted>(u(userId, "plans", "sign-in"), ep ? { endpointId: ep.id } : { plan, name }); } catch (e) { tab?.close(); throw e; }
+    try { s = await post<PlanSignInStarted>(u(userId, "plans", "sign-in"), ep ? { endpointId: ep.id } : { plan, name }); } catch (e) { tab?.close(); end(); throw e; }
+    clearTimeout(timer.current);
     live.current = s.id;
     setStarted(s);
+    if (claude) timer.current = setTimeout(() => { end(); setCode(""); setEnded(true); }, SIGN_IN_MS);
     if (tab) { tab.opener = null; tab.location.href = s.url; } else open(s.url, "_blank", "noopener");
   });
   const finish = () => run(async () => {
     const id = started!.id;
     live.current = undefined;
+    setWaiting(true);
     try {
-      await post(u(userId, "plans", "sign-in", id), REDIRECTS[plan] ? { redirectUrl: redirect.trim() } : {});
+      await post(u(userId, "plans", "sign-in", id), claude ? { code: code.trim() } : REDIRECTS[plan] ? { redirectUrl: redirect.trim() } : {});
     } catch (e) {
-      setStarted(undefined);
+      // A failed Finish ends the sign-in on the server, whatever the reason.
+      end();
       setRedirect("");
+      if (claude && e instanceof HttpError && e.status === 404) { setCode(""); setEnded(true); return; }
+      if (claude && e instanceof HttpError && e.status === 400) { setRefused(e.message.startsWith(REFUSED) ? e.message.slice(REFUSED.length) : e.message); return; }
+      setCode("");
       throw e;
+    } finally {
+      setWaiting(false);
     }
+    clearTimeout(timer.current);
     ctx.models.reload();
     onDone();
   });
+  if (missing) return (
+    <span className="status-word" title="Claude Code isn't installed on this server, so nobody can sign in to a Claude plan here.">
+      <span className="dot away" aria-hidden="true" />Not installed<span className="sr-only">. Claude Code isn't installed on this server, so nobody can sign in to a Claude plan here.</span>
+    </span>
+  );
   return <>
-    <button type="button" className={started ? undefined : "primary"} disabled={busy || (!ep && !name)} onClick={() => void start()}>Sign in with {PLAN_NAMES[plan]}</button>
-    {started?.code && <p className="field"><span>Code</span><code className="mono">{started.code}</code></p>}
+    <button ref={again} type="button" className={started ? undefined : "primary"} disabled={busy || (!ep && !name)} onClick={() => void start()}>Sign in with {PLAN_NAMES[plan]}</button>
+    {claude && <>
+      {ended ? <ErrorText error="This sign-in has ended; start again." /> : <ErrorText error={error} />}
+      {started && <p className="field sign-in-page"><span>Sign-in page</span><a href={started.url} target="_blank" rel="noopener noreferrer">{started.url}</a></p>}
+      {(started || refused) && <>
+        <label className="field"><span title={CLAUDE_CODE_TIP}>Code</span>
+          <input className="mono" autoCapitalize="none" autoComplete="off" spellCheck={false} aria-describedby={refused ? "plan-code-tip plan-code-error" : "plan-code-tip"} aria-invalid={refused ? true : undefined} disabled={!!refused} value={code} onChange={(e) => setCode(e.target.value)} />
+        </label>
+        <span className="sr-only" id="plan-code-tip">{CLAUDE_CODE_TIP}</span>
+        {refused && <p className="error" role="alert" id="plan-code-error">{refused}</p>}
+      </>}
+      {waiting && <span className="status-word" role="status"><span className="dot info" aria-hidden="true" />Waiting for Claude Code</span>}
+      {started && foot && createPortal(<button type="button" className="primary" disabled={busy || !code.trim()} onClick={() => void finish()}>Finish</button>, foot)}
+    </>}
+    {!claude && started?.code && <p className="field"><span>Code</span><code className="mono">{started.code}</code></p>}
     {started && plan === "grok" && <div className="row drawer-foot"><button type="button" className="primary" disabled={busy} onClick={() => void finish()}>Finish</button></div>}
     {started && REDIRECTS[plan] && <>
       <label className="field"><span>Redirect URL</span>
@@ -1609,7 +1685,7 @@ function PlanSignIn({ ctx, plan, name, ep, onDone }: { ctx: MCtx; plan: PlanKind
       </label>
       <div className="row drawer-foot"><button type="button" className="primary" disabled={busy || !redirect.trim()} onClick={() => void finish()}>Finish</button></div>
     </>}
-    <ErrorText error={error} />
+    {!claude && <ErrorText error={error} />}
   </>;
 }
 
