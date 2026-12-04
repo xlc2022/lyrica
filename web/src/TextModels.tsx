@@ -828,7 +828,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
           </div>
         )}
         {!!sv.layerTableBytes && (
-          <SRow label="Embedding table" title={`Disk reads this model's per-layer embedding table from its file as needed, which is slow when other files crowd it out of memory. RAM loads it whole, ${gb(sv.layerTableBytes)} GB of the host's allowance. GPU loads it whole onto the model's first GPU, taking that room from its context and other models.`}>
+          <SRow label="Embedding table" title={`Disk reads this model's per-layer embedding table from its file as needed, which is slow when other files crowd it out of memory.${allowance || draft.layerTable === "ram" ? ` RAM loads it whole, ${gb(sv.layerTableBytes)} GB of the host's allowance.` : ""} GPU loads it whole onto the model's first GPU, taking that room from its context and other models.`}>
             <select aria-label="Embedding table" value={draft.layerTable === "ram" || draft.layerTable === "gpu" ? draft.layerTable : "disk"} onChange={(e) => set("layerTable", e.target.value === "disk" ? undefined : e.target.value)}>
               <option value="disk">Disk</option>
               {(!!allowance || draft.layerTable === "ram") && <option value="ram">RAM</option>}
