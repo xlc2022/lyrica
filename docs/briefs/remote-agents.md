@@ -46,7 +46,7 @@ already has an authenticated, host-key-checked pipe to every machine: SSH.
   (`oss_provider = "lmstudio"` or `"ollama"`) or a `[model_providers.<id>]`
   with its own `base_url`.
 - **Claude Code print mode:** `claude -p --output-format stream-json`,
-  which Lyrica's `claude` role already uses in her sandbox. Permission
+  which Lyrica's `claude` role used in her sandbox until 2026-12-04. Permission
   prompts go to an Agent SDK host's `canUseTool` or a
   `--permission-prompt-tool` MCP tool; `--permission-prompts none` denies
   them. Channels can relay prompts too, but only in an interactive session
@@ -77,7 +77,7 @@ Why this shape:
   the agent roles; `claude` exists, `codex` would be added. No new
   process in `lyricad`: the SSH helper per connection is already there.
 - **Long jobs leave her context** (principle 6). She sends a brief and gets
-  a report, as the `claude` role does today, instead of paying for every
+  a report, as the `claude` role did, instead of paying for every
   round trip.
 
 ### How it would work
@@ -117,11 +117,11 @@ Why this shape:
 - **Private memory never reaches the cloud:** a cloud agent runs only from a
   general thread on a general machine. A private machine may run only a
   local-model Codex. The brief she writes is all that leaves the thread,
-  as with the `claude` role today.
+  as with the `claude` role then.
 - **No plaintext memory:** both agents write their transcripts to the
   machine's disk in plaintext (`~/.claude/projects`, `~/.codex/sessions`),
-  where Lyrica can't encrypt them. Today's sandbox Claude Code keeps its
-  transcripts in her encrypted workspace. This needs the user's call
+  where Lyrica can't encrypt them. Lyrica's Claude plan keeps Claude Code's
+  transcripts in her encrypted home workspace. This needs the user's call
   (decision 3).
 - **Agentless (DESIGN.md "Machines"):** nothing of Lyrica's is installed;
   she uses an agent the user already installed and signed in to. DESIGN.md

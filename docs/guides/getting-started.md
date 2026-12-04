@@ -389,9 +389,10 @@ answers ahead; without a terminal the answer is no), then:
    Plex, the web UI's and her screenshots' font, comes from apt
    (`fonts-ibm-plex`), and Noto Sans CJK for Chinese, Japanese and Korean
    (`fonts-noto-cjk`). An install from before 2026-11-01 had Chromium,
-   Claude Code and Codex in `/usr/local`; this run moves Codex, removes
-   the old copies, and removes any Claude Code it finds (the Claude plan
-   runs the copy that comes with Lyrica). When
+   Claude Code and Codex in `/usr/local`; this run moves Codex and
+   removes the old copies. A Claude Code an earlier run put in her tool
+   prefix is removed too (the Claude plan runs the copy that comes with
+   Lyrica); one you installed in `/usr/local` yourself stays. When
    Tailscale's binaries are missing it adds Tailscale's apt repository
    and installs `tailscale`; the package turns on the host's own
    `tailscaled`,

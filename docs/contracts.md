@@ -2208,8 +2208,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   userId)` (async: folders are removed without holding up `lyricad`;
   `Lyricad.sweepUser` runs one per user at a time, and one asked for meanwhile
   gets that run's counts) for each user whose home workspace is mounted clears snapshots
-  and change records older than 30 days (`SWEEP_AGE_MS`), the folders of threads that no longer exist, their Claude plan
-  transcripts and pointers (`forgetClaudePlanThreads`),
+  and change records older than 30 days (`SWEEP_AGE_MS`), the folders of threads that no longer exist, the Claude plan
+  transcripts and pointers no live thread names (`sweepClaudePlanThreads(userId,
+  { pool: threadIds })`; forgetting a thread while the home is mounted
+  removes its own at once with `forgetClaudePlanThreads`),
   (younger than 60 s are left), and the
   worktrees of subagent runs that aren't live (`DelegationStore.liveRuns`)
   and haven't changed in 30 days, and (`sweepSubagentShares(home, isSubagent)`)

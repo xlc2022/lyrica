@@ -2307,8 +2307,10 @@ in the user's encrypted home workspace, in `claude-plan/`
 - `tmp/`: its `TMPDIR`.
 
 Nothing of it is written while the home is locked: the plan then can't run
-or sign in. The sweep removes a deleted thread's transcripts and pointers
-(`forgetClaudePlanThreads`), and emptying the home empties `sessions`,
+or sign in. Forgetting a thread removes its transcript and pointer
+(`forgetClaudePlanThreads`); one forgotten while the home was locked goes
+at the next nightly sweep, which removes every pointer, and its
+transcript, that no thread of the user's names (`sweepClaudePlanThreads`), and emptying the home empties `sessions`,
 `config/projects` and `tmp`, keeping the sign-in.
 
 ## Her own code
