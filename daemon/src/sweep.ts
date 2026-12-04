@@ -2,7 +2,7 @@ import { chmodSync, existsSync, lstatSync, readdirSync, readFileSync, realpathSy
 import { rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { isMounted, type FileChanges, type Pool } from "@lyrica/core";
-import { forgetClaudePlanThreads } from "@lyrica/extension";
+import { forgetClaudePlanThreads, sweepClaudePlanThreads } from "@lyrica/extension";
 import type { Services } from "./lyricad.ts";
 
 // The nightly sweep: what removing turns and forgetting threads leave behind
@@ -30,6 +30,9 @@ export async function sweepUser(s: Services, userId: string, now = new Date()): 
   counts.records += c.records;
   // Records of which thread wrote a file, naming a thread or folder that is gone.
   counts.records += s.workspace.settings(userId).sweepOrigins(threadExists(s, userId));
+
+  // Claude plan sessions of threads forgotten while the home was locked: nothing named them then.
+  try { counts.folders += sweepClaudePlanThreads(userId, liveThreads(s, userId)); } catch { /* one that can't be read now stays for the next sweep */ }
 
   const threadsDir = join(home, "threads");
   if (!existsSync(threadsDir)) return counts;
@@ -113,6 +116,16 @@ function threadExists(s: Services, userId: string): (id: string) => boolean {
   try {
     const ids = new Set([...o.general.listThreads({ includeHidden: true }), ...o.private.listThreads({ includeHidden: true })].map((t) => t.id));
     return (id) => ids.has(id);
+  } finally {
+    o.close();
+  }
+}
+
+/** Every thread the user has, by pool. */
+function liveThreads(s: Services, userId: string): Record<Pool, string[]> {
+  const o = s.memory.openOwnerView(userId);
+  try {
+    return { general: o.general.listThreads({ includeHidden: true }).map((t) => t.id), private: o.private.listThreads({ includeHidden: true }).map((t) => t.id) };
   } finally {
     o.close();
   }

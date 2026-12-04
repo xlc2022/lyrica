@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { InvalidRecordingError, validateRecording, type SessionState } from "./session-sync.ts";
 
@@ -21,9 +21,19 @@ function reject(onReject: (message: string) => void, reason: string): null {
 }
 
 export function loadSessionState(dir: string, piSessionId: string, onReject: (message: string) => void): SessionState | null {
+	return loadSessionStateAt(statePath(dir, piSessionId), onReject);
+}
+
+/** The pointers kept in a `sessions` folder, by file name, whatever pi session they were for. */
+export function sessionStateFiles(dir: string): string[] {
+	try { return readdirSync(dir).filter((name) => /^s-[0-9a-f]{64}\.json$/.test(name)); } catch { return []; }
+}
+
+/** One pointer read by its path. */
+export function loadSessionStateAt(path: string, onReject: (message: string) => void): SessionState | null {
 	let text: string;
 	try {
-		text = readFileSync(statePath(dir, piSessionId), "utf8");
+		text = readFileSync(path, "utf8");
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
 		throw error;

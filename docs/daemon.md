@@ -1873,8 +1873,9 @@ encrypt.
   `/opt/lyrica/tools/bin/chromium-headless-shell`, so her sandboxes can take
   screenshots; reinstalled only when that version changes), Codex there
   with `npm install -g --prefix` (removing the copies an install from
-  before 2026-11-01 left in `/usr/local`, and any Claude Code it put in
-  either: the Claude plan runs the Agent SDK's own copy from lyricad's
+  before 2026-11-01 left in `/usr/local`, and the Claude Code an earlier
+  install put in her prefix; one in `/usr/local` is the operator's own and
+  stays: the Claude plan runs the Agent SDK's own copy from lyricad's
   `node_modules`, docs/models.md) and the official
   Nix binary tarball in `/opt/lyrica/tools/lib/nix` (pinned with its
   sha256; docs/workspace.md, "Nix"), and creates

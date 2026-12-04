@@ -4,7 +4,8 @@ import { query, type EffortLevel, type SDKMessage, type SettingSource, type Thin
 import type { Base64ImageSource, ContentBlockParam } from "@anthropic-ai/sdk/resources";
 import { createSession, deleteSession, getSessionPath } from "cc-session-io";
 import { createHash, randomUUID } from "node:crypto";
-import { realpathSync, statSync } from "node:fs";
+import { realpathSync, rmSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { messageContentToText } from "./convert.ts";
 import { QueryProcess } from "./query-process.ts";
 import { readTranscript, recordedToolResults, resolveRecordingCut, savePrefixSession } from "./session-transcript.ts";
@@ -13,7 +14,7 @@ import { MCP_SERVER_NAME, MCP_TOOL_PREFIX } from "./skills.ts";
 import { extractAllToolResults as _extractAllToolResults, type McpResult } from "./extract-tool-results.ts";
 import { digestMessage, digestMessages } from "./message-digests.ts";
 import { compareHistory, copyRecording, importHistory, LiveRecording, type Recording, type SessionState } from "./session-sync.ts";
-import { deleteSessionState, loadSessionState, saveSessionState } from "./session-store.ts";
+import { deleteSessionState, loadSessionState, loadSessionStateAt, saveSessionState, sessionStateFiles, statePath } from "./session-store.ts";
 import { newAssistantOutput, QueryContext, type AssistantStep } from "./query-state.ts";
 import { makePromptStream, userMessage, type PromptStream } from "./prompt-stream.ts";
 import { collectCarriedAttachments } from "./attachments.ts";
@@ -1885,6 +1886,28 @@ export function forgetClaudePlanSession(dirs: ClaudePlanDirs, piSessionId: strin
 	}
 	deleteSessionState(dirs.sessions, piSessionId);
 	sessionDirs.delete(piSessionId);
+}
+
+/**
+ * Forgets every Claude plan session whose pi session isn't in `keep`: threads forgotten while the
+ * home was locked, which nothing named when they went. A pointer younger than `minAgeMs` stays, since
+ * a thread made since `keep` was read may have one already. Returns how many went.
+ */
+export function sweepClaudePlanSessions(dirs: ClaudePlanDirs, keep: Iterable<string>, minAgeMs = 60_000, now = Date.now()): number {
+	const kept = new Set([...keep].map((id) => statePath(dirs.sessions, id)));
+	let gone = 0;
+	for (const name of sessionStateFiles(dirs.sessions)) {
+		const path = join(dirs.sessions, name);
+		if (kept.has(path)) continue;
+		try { if (statSync(path).mtimeMs >= now - minAgeMs) continue; } catch { continue; }
+		const state = loadSessionStateAt(path, () => {});
+		if (state) {
+			try { deleteSession(state.ccSessionId, state.cwd, dirs.config); } catch { /* already gone */ }
+		}
+		rmSync(path, { force: true });
+		gone++;
+	}
+	return gone;
 }
 
 /** The models Claude Code offers on a plan, as Lyrica's discovery lists them. */

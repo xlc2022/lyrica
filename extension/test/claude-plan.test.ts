@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, utimesSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { gatherSettings, USER_PARTS, type ClaudePlanDirs } from "@lyrica/core";
@@ -9,7 +9,10 @@ import { fakeClaude, recorded } from "./fake-claude.ts";
 import { ccChildEnv } from "../src/claude-plan/cc-child.ts";
 import { claudePlanModel } from "../src/delegate/runs.ts";
 import { claudePlanModels } from "../src/claude-plan/index.ts";
-import { claudePlanProvider, planCatalog, startPlanSignIn, useClaudePlanHome } from "../src/index.ts";
+import { saveSessionState, statePath } from "../src/claude-plan/session-store.ts";
+import { createSession, getSessionPath } from "cc-session-io";
+import { claudePlanProvider, planCatalog, startPlanSignIn, sweepClaudePlanThreads, useClaudePlanHome } from "../src/index.ts";
+import { threadSessionId } from "../src/session.ts";
 
 // The Claude plan as a chat model (docs/models.md, "Claude on the user's plan"):
 // Claude Code runs in the user's own folders, with nothing of lyricad's
@@ -170,5 +173,30 @@ describe("a Claude plan endpoint's models", () => {
     expect(onPlan(m.ctx({ localOnly: true }))).toBe(false);
     expect(onPlan(m.ctx({ pool: "private" }))).toBe(false);
     expect(m.models.textModels(m.ctx({ localOnly: true })).some((x) => x.claudePlan)).toBe(false);
+  });
+});
+
+describe("forgetting a thread's Claude plan session", () => {
+  it("the sweep removes the transcript and pointer of a thread forgotten while the home was locked, and keeps a live thread's", async () => {
+    const d = planDirs(tempDir());
+    useClaudePlanHome(() => d, fakeClaude(join(tempDir(), "record.jsonl")));
+    const old = new Date(Date.now() - 10 * 60_000);
+    const made = (thread: string, age?: Date) => {
+      const pi = threadSessionId("ada", "general", thread);
+      const session = createSession({ projectPath: d.work, claudeDir: d.config, model: "claude-sonnet-made-up" });
+      session.addUserMessage("Hello");
+      session.save();
+      saveSessionState(d.sessions, pi, { ccSessionId: session.sessionId, cwd: d.work, model: "claude-sonnet-made-up", promptDigest: "p", digests: [], uuids: [], cuttable: [], dirtyTail: false } as never);
+      if (age) utimesSync(statePath(d.sessions, pi), age, age);
+      return { pointer: statePath(d.sessions, pi), transcript: getSessionPath(session.sessionId, d.work, d.config) };
+    };
+    const live = made("t-live", old), forgotten = made("t-forgotten", old), fresh = made("t-fresh");
+    for (const f of [live, forgotten, fresh]) expect(existsSync(f.transcript) && existsSync(f.pointer)).toBe(true);
+
+    expect(sweepClaudePlanThreads("ada", { general: ["t-live"], private: [] })).toBe(1);
+    expect([existsSync(forgotten.pointer), existsSync(forgotten.transcript)]).toEqual([false, false]);
+    expect([existsSync(live.pointer), existsSync(live.transcript)]).toEqual([true, true]);
+    // One younger than a minute may be a thread made since the list was read.
+    expect(existsSync(fresh.pointer)).toBe(true);
   });
 });

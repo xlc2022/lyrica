@@ -144,12 +144,10 @@ fi
 # --- Claude Code ---
 # Her sandboxes no longer have Claude Code: the Claude plan runs the Agent
 # SDK's own copy, from lyricad's node_modules (docs/models.md, "Claude on the
-# user's plan"). A copy an earlier install put in her tool prefix goes.
+# user's plan"). A copy an earlier install put in her tool prefix goes; one
+# in /usr/local is the operator's own, and stays.
 if [ -d "$TOOLS/lib/node_modules/@anthropic-ai/claude-code" ]; then
   npm uninstall -g --prefix "$TOOLS" --loglevel=error @anthropic-ai/claude-code >/dev/null 2>&1 || true
-fi
-if [ -d /usr/local/lib/node_modules/@anthropic-ai/claude-code ]; then
-  npm uninstall -g --prefix /usr/local --loglevel=error @anthropic-ai/claude-code >/dev/null 2>&1 || true
 fi
 
 # --- Codex ---

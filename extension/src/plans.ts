@@ -4,7 +4,7 @@ import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-code
 import { xaiProvider } from "@earendil-works/pi-ai/providers/xai";
 import { HostRefused, isPlanLimit, Locked } from "@lyrica/core";
 import type { ClaudePlanDirs, ClaudeSignedIn, DiscoveredModel, Endpoint, Models, PlanCredential, PlanKind } from "@lyrica/core";
-import { claudePlanModels, claudePlanStream, forgetClaudePlanSession } from "./claude-plan/index.ts";
+import { claudePlanModels, claudePlanStream, forgetClaudePlanSession, sweepClaudePlanSessions } from "./claude-plan/index.ts";
 import { threadSessionId } from "./session.ts";
 import { startClaudeSignIn } from "./claude-plan/sign-in.ts";
 export { claudeSignOut } from "./claude-plan/sign-in.ts";
@@ -113,6 +113,18 @@ export function forgetClaudePlanThreads(userId: string, pool: string, threadIds:
   let dirs: ClaudePlanDirs;
   try { dirs = claudeHome.dirs(userId); } catch { return; }
   for (const id of threadIds) forgetClaudePlanSession(dirs, threadSessionId(userId, pool, id));
+}
+
+/**
+ * Forgets the Claude plan sessions of every thread not in `live` (pool → thread ids), as the
+ * nightly sweep does for threads forgotten while the home was locked. 0 when the home isn't
+ * mounted or the server has no Claude plan support.
+ */
+export function sweepClaudePlanThreads(userId: string, live: Record<string, string[]>): number {
+  if (!claudeHome) return 0;
+  let dirs: ClaudePlanDirs;
+  try { dirs = claudeHome.dirs(userId); } catch { return 0; }
+  return sweepClaudePlanSessions(dirs, Object.entries(live).flatMap(([pool, ids]) => ids.map((id) => threadSessionId(userId, pool, id))));
 }
 
 /**
