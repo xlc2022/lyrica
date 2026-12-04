@@ -2844,8 +2844,10 @@ script, PNG decoder or bundler:
   An almost empty page is called blank. Nothing is written: the screenshot
   is only in the result. Chromium's home and config go under `/tmp`, since
   the folders are read-only there and its crash reporter dies at start
-  without a writable home. If Chromium stops before the screenshot, the
-  preview fails with the end of what Chromium printed.
+  without a writable home. The script prints its result as one JSON line
+  and exits only once that line is written, since a screenshot is far
+  larger than the 64 KB a pipe holds. If Chromium stops before the
+  screenshot, the preview fails with the end of what Chromium printed.
 - `bundle` makes one self-contained file (`<name>.single.html` beside the
   page, or `out`): classic scripts are inlined as they are, module scripts
   are bundled with their imports by esbuild (minified), stylesheets with
