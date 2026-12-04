@@ -147,7 +147,7 @@ describe("ChatGPT Images through the user's own Codex (principles 1 and 2)", () 
   });
 
   it("answers a failed run with a fixed line, never Codex's own output, and refuses what it can't do", async () => {
-    await expect(codexImage(box, { action: "create", prompt: "A garden", tier: "fast" })).rejects.toMatchObject({ code: "invalid", message: "Codex is signed out: sign in under Settings → Claude Code and Codex." });
+    await expect(codexImage(box, { action: "create", prompt: "A garden", tier: "fast" })).rejects.toMatchObject({ code: "invalid", message: "Codex is signed out: sign in under Settings → Codex." });
     writeFileSync(join(home, "auth.json"), "{}");
     // Codex gets none of the daemon's environment, so the stand-in reads its failure from a file.
     writeFileSync(join(bin, "fail"), "You've hit your usage limit");
