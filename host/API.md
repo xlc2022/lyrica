@@ -73,7 +73,8 @@ the model server cuts short is cut short too.
 - `POST /v1/chat/completions`: passed to the model's server as sent, except
   that a `reasoning_effort` (`low`, `medium`, `high`) for a model with
   `efforts` becomes `chat_template_kwargs.reasoning_effort`, in the
-  template's own word for that level.
+  template's own word for that level, and `none` for one whose `reasoning`
+  also has `off` (Qwen 4) becomes `chat_template_kwargs.enable_thinking: false`.
 - `POST /v1/embeddings`
 - `POST /v1/completions`: a raw prompt, for a `rerank` model only (a chat
   model is refused with 400: it is only ever sent messages). Passed to
@@ -275,7 +276,11 @@ seconds of audio.
     level: the effort words on the lines that read `reasoning_effort`, in
     order, lowest for `low`, middle for `medium` and highest for `high`
     (GLM-5.3: `low`, `high`, `max`), or the levels themselves when the
-    template names fewer than two. Such a template has no off.
+    template names fewer than two. Such a template has no off. A template
+    that reads both, with `off` among its effort words (Qwen 4: `off`,
+    `low`, `high`, `xhigh`), takes `["off", "low", "medium", "high"]` with
+    `efforts` (Qwen 4: `low`, `high`, `xhigh`); one whose effort words have
+    no `off` (DeepSeek V4) stays `["off", "on"]`.
     `opensThinking: true` when the template writes `<think>` itself, so a
     reply can start mid-thought with only `</think>`.
     A `transcribe` model has `"transcribe": true`. A `speak` model has
