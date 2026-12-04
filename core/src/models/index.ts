@@ -4081,7 +4081,6 @@ export class Models {
   }
 }
 
-/** A plan's sign-in must carry its tokens and expiry; anything else is refused before it's saved. */
 /** A plan's sign-in as it may be stored: a Claude plan's says only that it is signed in, and never holds a token. */
 function checkSignIn(plan: PlanKind, c: PlanCredential | ClaudeSignedIn): PlanCredential | ClaudeSignedIn {
   if (plan !== "claude") return checkCredential(c as PlanCredential);

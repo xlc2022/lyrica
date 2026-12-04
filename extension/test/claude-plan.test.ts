@@ -1,0 +1,174 @@
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
+import { gatherSettings, USER_PARTS, type ClaudePlanDirs } from "@lyrica/core";
+import type { Api, Model } from "@earendil-works/pi-ai";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { withModels } from "../../core/test/helpers.ts";
+import { fakeClaude, recorded } from "./fake-claude.ts";
+import { ccChildEnv } from "../src/claude-plan/cc-child.ts";
+import { claudePlanModel } from "../src/delegate/runs.ts";
+import { claudePlanModels } from "../src/claude-plan/index.ts";
+import { claudePlanProvider, planCatalog, startPlanSignIn, useClaudePlanHome } from "../src/index.ts";
+
+// The Claude plan as a chat model (docs/models.md, "Claude on the user's plan"):
+// Claude Code runs in the user's own folders, with nothing of lyricad's
+// environment that could sign it in elsewhere, and its sign-in stays its own.
+// A stand-in `claude` records how it was run; no request leaves this machine.
+
+const dirs: string[] = [];
+afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
+const tempDir = () => { const d = realpathSync(mkdtempSync(join(tmpdir(), "lyrica-claude-plan-"))); dirs.push(d); return d; };
+
+/** A user's Claude plan folders, as Workspace.claudePlanDirs makes them, under `home`. */
+function planDirs(home: string): ClaudePlanDirs {
+  const root = join(home, "claude-plan");
+  const d = { config: join(root, "config"), sessions: join(root, "sessions"), work: join(root, "work"), tmp: join(root, "tmp") };
+  for (const p of Object.values(d)) mkdirSync(p, { recursive: true, mode: 0o700 });
+  return d;
+}
+
+/** Every file under `dir`, relative to it. */
+function files(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name))).sort();
+}
+
+/** lyricad's environment as a server could have it: keys and addresses that must never reach the user's Claude Code. */
+const LEAKY = {
+  ANTHROPIC_API_KEY: "sk-ant-api-made-up", ANTHROPIC_AUTH_TOKEN: "made-up-auth", ANTHROPIC_BASE_URL: "http://127.0.0.1:9/relay",
+  CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-made-up", OPENAI_API_KEY: "sk-made-up", LYRICA_HOME: "/var/lib/lyrica", CLAUDE_CONFIG_DIR: "/root/.claude",
+};
+const saved: Record<string, string | undefined> = {};
+beforeEach(() => { for (const [k, v] of Object.entries(LEAKY)) { saved[k] = process.env[k]; process.env[k] = v; } });
+afterEach(() => { for (const k of Object.keys(LEAKY)) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } });
+
+function expectOwnFolders(env: Record<string, string> | undefined, d: ClaudePlanDirs) {
+  expect(env).toBeDefined();
+  for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY", "LYRICA_HOME"]) expect(env![k], k).toBeUndefined();
+  expect(Object.values(env!).join("\n")).not.toMatch(/made-up/);
+  expect(env).toMatchObject({ CLAUDE_CONFIG_DIR: d.config, HOME: d.config, TMPDIR: d.tmp });
+}
+
+describe("Claude Code's environment on the Claude plan", () => {
+  it("carries no Anthropic key, base URL or token of lyricad's, only the user's own folders", () => {
+    const d = planDirs(tempDir());
+    expectOwnFolders(ccChildEnv(d) as Record<string, string>, d);
+  });
+
+  it("runs the provider's Claude Code in the user's folder with that environment, and writes nothing outside it", async () => {
+    const home = tempDir(), outside = tempDir();
+    const d = planDirs(home);
+    const record = join(outside, "record.jsonl");
+    useClaudePlanHome(() => d, fakeClaude(record));
+    const before = files(outside);
+    const plan = claudePlanModels()[0]!;
+    const model = { ...plan, api: "claude-plan", provider: "plan-1", baseUrl: "https://api.anthropic.com", reasoning: true, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, maxTokens: 32_000, contextWindow: 200_000 } as unknown as Model<Api>;
+    const stream = claudePlanProvider("ada", () => false)(model, { systemPrompt: "Her prompt.", messages: [{ role: "user", content: "Hello", timestamp: Date.now() }] }, { sessionId: "t-test-session" });
+    const events = [];
+    for await (const e of stream) events.push(e.type);
+    // The stand-in can't answer, so the call fails; what matters is how it was run.
+    expect(events.at(-1)).toBe("error");
+    const runs = recorded(record).filter((r) => r.args);
+    expect(runs.length).toBeGreaterThan(0);
+    for (const r of runs) {
+      expect(r.cwd).toBe(d.work);
+      expectOwnFolders(r.env, d);
+    }
+    // What it wrote went to its own folders; nothing new outside them but the stand-in's own record.
+    expect(files(outside)).toEqual([...new Set([...before, "record.jsonl"])].sort());
+    for (const f of files(home)) expect(f.startsWith("claude-plan/"), f).toBe(true);
+  });
+});
+
+describe("Plain prompt", () => {
+  it("sends Claude Code her prompt only while it is off", async () => {
+    const d = planDirs(tempDir());
+    const record = join(tempDir(), "record.jsonl");
+    useClaudePlanHome(() => d, fakeClaude(record));
+    const plan = claudePlanModels()[0]!;
+    const model = { ...plan, api: "claude-plan", provider: "plan-1", baseUrl: "https://api.anthropic.com", reasoning: true, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, maxTokens: 32_000, contextWindow: 200_000 } as unknown as Model<Api>;
+    const sent = async (plain: boolean, session: string) => {
+      const stream = claudePlanProvider("ada", () => plain)(model, { systemPrompt: "HER-PROMPT-SENTINEL", messages: [{ role: "user", content: "Hello", timestamp: Date.now() }] }, { sessionId: session });
+      for await (const _ of stream) { /* to its end */ }
+      return recorded(record).filter((r) => r.stdin).map((r) => r.stdin!).join("\n");
+    };
+    expect(await sent(false, "t-plain-off")).toContain("HER-PROMPT-SENTINEL");
+    rmSync(record);
+    const plainSent = await sent(true, "t-plain-on");
+    expect(plainSent).toContain("initialize");
+    expect(plainSent).not.toContain("HER-PROMPT-SENTINEL");
+  });
+});
+
+describe("signing in to the Claude plan", () => {
+  it("hands the code to Claude Code, keeps no token, and refuses a wrong code with Claude Code's own line", async () => {
+    const m = await withModels();
+    m.models.setPlanCatalog(planCatalog);
+    const home = tempDir(), outside = tempDir();
+    const d = planDirs(home);
+    const record = join(outside, "record.jsonl");
+    useClaudePlanHome(() => d, fakeClaude(record));
+
+    const wrong = await startPlanSignIn("claude", "00000000-0000-4000-8000-000000000001", m.ada.id);
+    expect(wrong.url).toBe("https://claude.com/cai/oauth/authorize?code=true&state=made-up");
+    await expect(wrong.finish("bad-code")).rejects.toThrow("Claude Code refused the sign-in: OAuth error: Invalid code");
+
+    const signIn = await startPlanSignIn("claude", "00000000-0000-4000-8000-000000000001", m.ada.id);
+    await expect(signIn.finish("two words")).rejects.toThrow(/doesn't look like the code/);
+    const credential = await signIn.finish("  good-code#state\n");
+    expect(credential).toEqual({ claude: true, email: "ada@example.com" });
+    expect(recorded(record).filter((r) => r.code !== undefined).map((r) => r.code)).toEqual(["bad-code", "good-code#state"]);
+    for (const r of recorded(record).filter((x) => x.args)) expectOwnFolders(r.env, d);
+
+    // The endpoint keeps only that it is signed in, and the account.
+    const plan = m.models.addPlan(m.ada, { name: "Claude", plan: "claude", credential });
+    const db = m.users.openUserDb(m.ada.id);
+    try {
+      const stored = db.prepare("SELECT api_key FROM endpoints WHERE id = ?").get(plan.id) as { api_key: string };
+      expect(JSON.parse(stored.api_key)).toEqual({ claude: true, email: "ada@example.com" });
+      expect(stored.api_key).not.toContain("good-code");
+      // A settings file carries a Claude plan signed out: its sign-in is Claude Code's, on this server.
+      const row = gatherSettings(db, USER_PARTS, true).find((r) => r.t === "row" && r.table === "endpoints" && r.row.id === plan.id);
+      expect(row).toMatchObject({ row: { api: "claude", api_key: null } });
+    } finally {
+      db.close();
+    }
+    expect(m.models.planAccount(m.ada.id, plan.id)).toBe("ada@example.com");
+    expect(() => m.models.addPlan(m.ada, { name: "Claude-2", plan: "claude", credential: { access: "a", refresh: "r", expires: 1 } as never })).toThrow(/signs in with Claude Code/);
+    // Nothing in the user's folder holds the code: Claude Code exchanged it, and lyricad kept none of it.
+    for (const f of files(home)) expect(readFileSync(join(home, f), "utf8"), f).not.toContain("good-code");
+  });
+});
+
+describe("a Claude plan endpoint's models", () => {
+  async function withPlan() {
+    const m = await withModels();
+    m.models.setPlanCatalog(planCatalog);
+    const plan = m.models.addPlan(m.ada, { name: "Claude", plan: "claude", credential: { claude: true } });
+    await m.models.discover(m.ada, plan.id);
+    return { ...m, plan };
+  }
+
+  it("go to a step that names Claude in words, by the alias it names", async () => {
+    const m = await withPlan();
+    const list = m.models.textModels(m.ctx());
+    const onPlan = list.filter((x) => x.claudePlan);
+    expect(onPlan.length).toBeGreaterThan(0);
+    expect(claudePlanModel("Claude", list)?.id).toBe(onPlan[0]!.id);
+    expect(claudePlanModel("Claude Sonnet", list)?.label.toLowerCase()).toContain("sonnet");
+    expect(claudePlanModel("haiku", list)?.label.toLowerCase()).toContain("haiku");
+    expect(claudePlanModel("deepseek", list)).toBeUndefined();
+    // Without the plan, a name in Claude's words picks nothing here: the paid-Claude check decides.
+    expect(claudePlanModel("Claude", list.filter((x) => !x.claudePlan))).toBeUndefined();
+  });
+
+  it("are never offered to a private or local-only thread", async () => {
+    const m = await withPlan();
+    const onPlan = (ctx: ReturnType<typeof m.ctx>) => m.models.allowed(ctx).some((a) => a.endpoint.id === m.plan.id);
+    expect(onPlan(m.ctx())).toBe(true);
+    expect(onPlan(m.ctx({ localOnly: true }))).toBe(false);
+    expect(onPlan(m.ctx({ pool: "private" }))).toBe(false);
+    expect(m.models.textModels(m.ctx({ localOnly: true })).some((x) => x.claudePlan)).toBe(false);
+  });
+});

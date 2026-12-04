@@ -17,6 +17,23 @@ export function claudeCodeProgram(executable?: string): string {
 	return executable || bundledClaudeExecutable() || "claude";
 }
 
+/** Whether Claude Code runs on this server, asked of `claude --version` at most once a minute. */
+let installed: { at: number; ok: Promise<boolean>; known?: boolean } | undefined;
+export function claudeCodeInstalled(executable?: string): Promise<boolean> {
+	if (installed && Date.now() - installed.at < 60_000) return installed.ok;
+	const asked: { at: number; ok: Promise<boolean>; known?: boolean } = { at: Date.now(), ok: Promise.resolve(false), known: installed?.known };
+	asked.ok = new Promise<boolean>((resolve) => {
+		const child = spawn(claudeCodeProgram(executable), ["--version"], { env: { PATH: process.env.PATH ?? "" }, stdio: "ignore", timeout: 10_000 });
+		child.on("error", () => resolve(false));
+		child.on("close", (code) => resolve(code === 0));
+	}).then((ok) => { asked.known = ok; return ok; });
+	installed = asked;
+	return asked.ok;
+}
+
+/** The last answer `claudeCodeInstalled` had, without waiting; undefined before the first. */
+export const claudeCodeKnownInstalled = (): boolean | undefined => installed?.known;
+
 /** How long a sign-in waits for its code before Claude Code is stopped. */
 const SIGN_IN_MS = 15 * 60_000;
 /** How long `claude auth status` and `logout` may take. */
@@ -24,7 +41,8 @@ const COMMAND_MS = 30_000;
 
 /** The first line of a failed command's output, with anything shaped like a token or code left out. */
 function firstLine(text: string): string {
-	const line = text.split("\n").map((l) => l.trim()).find((l) => l && !/^paste code/i.test(l)) ?? "";
+	// Its prompt for the code ends without a newline, so what it says next can share that line.
+	const line = text.split("\n").map((l) => l.replace(/^\s*paste code[^>]*>/i, "").trim()).find(Boolean) ?? "";
 	return line.replace(/[A-Za-z0-9_\-#.]{24,}/g, "…").slice(0, 200);
 }
 
