@@ -1,7 +1,8 @@
 # Brief: Claude on the user's plan as a chat model
 
-**Status:** Spike run 2026-12-04 and passed on the cache (below); the
-Usage page check is the owner's. Nothing built. The owner chose "brief
+**Status:** Approved to build (the owner, 2026-12-04, after the spike and a
+clean Usage page). Nothing built yet; the build plan is below. The UI is
+being designed by Fable in the thread this brief came from. The owner chose "brief
 and spike" on 2026-12-04 after the discussion in the thread "Integrate
 Claude Code and Antigravity into chats". Antigravity is a separate piece of
 work. Facts checked 2026-12-03 against the sources at the end.
@@ -171,7 +172,79 @@ tool call ran through Pi.
 - [pi-claude-code](https://github.com/earendil-works/pi-claude-code), the
   alternative that rewrites requests on the wire (not chosen)
 
+## Build plan
+
+Measured 2026-12-04 against pi-claude-bridge 0.13.2 (`src/`, 5,036 lines)
+and Claude Code 2.1.336.
+
+**The bridge can't be used as-is**, so it is forked into
+`extension/src/claude-plan/` (MIT; keep its licence header), pinned to
+0.13.2 and its `@anthropic-ai/claude-agent-sdk` 0.3.321:
+
+- It reads `process.env.CLAUDE_CONFIG_DIR` and Pi's `getAgentDir()` in about
+  ten places (`cc-child.ts`, `session-store.ts`, `cache-trace.ts`,
+  `index.ts`). lyricad serves several users in one process, so both become
+  a per-user folder passed in: `claude-plan/config` and
+  `claude-plan/sessions` in the user's encrypted home workspace.
+- It writes plaintext logs: `debug.ts`, the diag log in `log-paths.ts`,
+  `cache-trace.ts` and the stream recorder in `index.ts`. All are removed,
+  not turned off (no plaintext memory).
+- It registers itself as a Pi extension (`pi.registerProvider`,
+  `pi.getAllTools`, eight `pi.on` hooks). Lyrica's runtime is sealed, so the
+  fork exposes a provider factory that `modelRuntimeFor` registers for an
+  endpoint of `api: "claude"`, next to `planProvider`, and takes the
+  session's tools from the thread session instead of `getAllTools`.
+- Its children run with Claude Code's own tools off (`tools: []`),
+  `strictMcpConfig`, no setting sources, `persistSession` only into the
+  user's folder, and an environment holding no Anthropic key, base URL or
+  token.
+
+**Sign-in** (`claude auth login --claudeai`, checked 2.1.336): with stdin
+not a terminal it prints "If the browser didn't open, visit:" and a
+`https://claude.ai/oauth/authorize?…` URL, then "Paste code here if
+prompted >" and reads the code from stdin. lyricad runs it with the user's
+`CLAUDE_CONFIG_DIR`, shows the URL, writes the code the user pastes to its
+stdin, and waits for it to exit. It never reads the credential file. Sign
+out runs `claude auth logout` the same way.
+
+**The endpoint:** `api: "claude"` joins `isPlan` (always cloud, always the
+user's own, no key in `user.db`; signed in when Claude Code's
+`claude auth status` says so). Its models are Claude Code's aliases
+(`sonnet`, `opus`, `haiku`) and the bridge's model list. The plan's usage
+limit goes through `reportPlanLimit` like the other plans. The plain prompt
+option is an endpoint setting read in `before_agent_start`: on, she sets no
+`customPrompt` or sections, and `lyrica-turn` carries only the time.
+
+**Removed in the same PR:** the `claude` delegate role
+(`extension/src/delegate/claude.ts`, its branches in `runs.ts`, `roles.ts`,
+`tool.ts`), `meansClaude` routing (a step naming Claude picks the Claude
+plan model if the thread has it), the relay's Anthropic path and
+`onClaudeCodeUsage`, the `claude` wrapper and its mount, `CLAUDE_CODE_LINE`,
+`Workspace.claudeCodeFor`/`claudeFor`, the `claude_code.token` setting and
+its routes, and the drawer switch. `thread_workspaces.claude_code` stops
+being read now and is dropped a release later (migrations expand, then
+contract). Claude Code stays installed: the provider runs it.
+
+**Docs in the same PR:** docs/models.md (Subscription plans: Claude is now
+offered), docs/workspace.md (Claude Code section goes), docs/delegation.md
+(Claude Code section goes), docs/contracts.md, DESIGN.md where it says
+Claude plans aren't offered, docs/ux.md (from the UI thread),
+docs/briefs/claude-code.md and claude-delegate.md (superseded),
+docs/briefs/lyrica-project.md if her instructions mention the `claude`
+role, and the operator guides (sign-in moves from `setup-token` to Models).
+
+**Tests:** the provider never passes an Anthropic key, base URL or token to
+its child, and nothing it writes lands outside the user's folder; a
+private or local-only thread can't use it; sign-in passes the code to the
+CLI and stores nothing; a step naming Claude uses the plan model.
+
+**Order:** backend and removals first (one PR, PR review: it touches the
+agent loop, the cloud boundary and a migration), then the UI from the
+Fable thread's approved mockup (UI review).
+
 ## Handoff
 
-Done: research, this brief and the spike (above). Next: the owner checks the
-Usage page and decides whether to build; open questions 1 and 2 come first.
+Done: research, the spike, the owner's go-ahead, and the build plan
+above, which settles open questions 1 (sign-in shown in place) and 2
+(fork). Next: the backend PR, by a fresh Opus thread working from this
+brief alone; the UI mockup is in progress with Fable.
