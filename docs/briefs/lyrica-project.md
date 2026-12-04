@@ -71,9 +71,9 @@ These are by hand; the guides cover each one.
    with a classic `public_repo` token (docs/workspace.md, "Her own
    code", steps 1 and 2).
 4. **Web search** (a SearXNG, [searxng.md](../guides/searxng.md)) and,
-   for Claude Code jobs, a fresh `claude setup-token` token under
-   Settings → Claude Code and Codex, so each deployment's can be revoked
-   alone.
+   for conferring with Claude, a Claude plan signed in on that deployment
+   under Models → Hosts and endpoints, so each deployment's can be signed
+   out alone.
 5. **Tell Claude's project** the new account's login, so it knows whose
    issues and PRs it is reading. Nothing on Claude's side lists her
    accounts to pick up her PRs: she merges her own.
@@ -106,16 +106,12 @@ release passed probation there.
    looking things up, set a SearXNG in Administration → Web search
    (docs/guides/searxng.md) and leave each thread's Web search switch on:
    `web_search`, and `web_fetch` for reading a page, which needs the
-   thread's internet or the page's host allowed. To let her hand big or
-   hard coding jobs to Claude Code on the owner's Claude plan, save the
-   token from `claude setup-token` in **Settings → Claude Code and Codex**
-   and turn
-   on the project chat's **Claude Code** switch in Thread settings, so the
-   project's threads inherit it (docs/workspace.md, "Claude Code"); with
-   the internet off, also allow `api.anthropic.com`. She then delegates
-   those jobs to the `claude` role, in the background, and gets its report
-   back; any job the person asks Claude for by name runs there too, in its
-   role (docs/delegation.md, "Claude Code").
+   thread's internet or the page's host allowed. To let her reach Claude on
+   the owner's Claude plan, add a **Claude plan** in Models → Hosts and
+   endpoints and sign in (docs/models.md, "Claude on the user's plan"):
+   its models then join her lists like any cloud model's, and a
+   delegation step the person asks Claude for by name runs there, in its
+   role (docs/delegation.md, "Subagents").
    Project settings → Code → **Command rules** can save trusted checks as
    Allow rules, pushes as Ask, and commands she must leave to the user as
    Forbid. These apply to the project chat, its threads and subagents;
@@ -256,9 +252,8 @@ characters, the limit on project instructions.
 > Ask only before what can't be undone, and only for a real decision, as
 > a card.
 >
-> **Claude.** To confer with Claude when the owner asks, run Claude
-> Code, your tool (`claude` in your sandbox, or delegate to role
-> `claude`), on the change; treat its report as findings. To give
+> **Claude.** To confer with Claude when the owner asks, delegate the
+> change to a step whose model is Claude; treat its report as findings. To give
 > Claude's project work: a GitHub issue labelled `claude`.
 >
 > **Docs never drift.** A PR updates every doc it makes stale. After a
@@ -341,13 +336,12 @@ owner's own approval.
 
 Conferring with Claude is the owner's to ask for, per change or as a
 standing wish said in her project. She then gives the change (the PR, its
-head and what to look at) to Claude Code, the `claude` program in her
-sandbox on the owner's Claude plan, run from her shell or in the
-background as the `claude` delegate role (docs/workspace.md and
-docs/delegation.md, "Claude Code"), reads its report
-and treats what it finds like a reviewer's findings. Claude Code is a
-tool of hers; it isn't Claude's project and knows nothing of it. It needs the Claude
-Code token and switch from "Setup, by the owner, once", step 1.
+head and what to look at) to a delegation step whose model names Claude,
+which runs on the owner's Claude plan model (docs/models.md, "Claude on
+the user's plan"; docs/delegation.md, "Subagents"), reads its report
+and treats what it finds like a reviewer's findings. That Claude is a
+model of hers; it isn't Claude's project and knows nothing of it. It needs
+the Claude plan from "Setup, by the owner, once", step 1.
 
 Issues labelled `claude` are the other path, requests for Claude's
 project to do work, sent to its project chat: a routine
@@ -389,7 +383,8 @@ own update notes ("Update tags" above). Next, by the owner: the rest of
 2026-11-10, later: the owner gave her full control of her own work.
 Claude's PR review no longer approves her PRs; she merges after her own
 reviewers and green CI, the owner still approves boundary code, and she
-confers with Claude through the `claude` role when the owner asks. Each
+confers with Claude when the owner asks (through the `claude` delegate
+role then; through the Claude plan model since 2026-12-04). Each
 deployment's saved Project instructions need the new text above pasted in
 by the owner (only the owner can change them). `main` requires no
 approval on GitHub (the owner confirmed), so nothing in the repository's
@@ -445,3 +440,11 @@ Her project drops UI review, sends only boundary and design-doc PRs to
 Review, runs only `npm run typecheck` as a code-turn check, and her
 threads report once. The block above was rewritten to match. The owner
 plans to start her production project again from scratch with this text.
+
+2026-12-04, Claude on the plan: Claude Code left her sandbox and the
+`claude` delegate role is gone; a Claude plan is now a chat model of hers
+(docs/briefs/claude-plan-model.md). To confer with Claude she delegates to
+a step whose model is Claude, which runs on that plan. The block above's
+Claude paragraph changed to match, and setup step 4 and the Claude's side
+section now sign in a Claude plan under Models instead of saving a
+`setup-token`. The project chat sends the new text as a draft.

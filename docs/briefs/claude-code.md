@@ -1,6 +1,8 @@
 # Brief: Claude Code on the owner's Claude plan
 
-**Status:** Merged as #186 (6b0e99a).
+**Status:** Merged as #186 (6b0e99a). Superseded on 2026-12-04 by
+[claude-plan-model.md](claude-plan-model.md): Claude Code left the sandbox
+and runs as the Claude plan chat model; what follows is history.
 
 **Thread:** Subscription logins (Opus). The owner asked on 2026-10-12 for
 Claude logins alongside API keys. Claude plan sign-in in other apps is
