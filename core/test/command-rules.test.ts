@@ -110,6 +110,16 @@ describe("project command matching", () => {
       expect(sourcedFile(line), line).toBeUndefined();
       expect(decide(line, DEFAULT_COMMAND_RULES, 'export A=1')?.decision, line).toBe('ask');
     }
+    // `set` options before it change how the shell runs, not which file it reads.
+    for (const line of ['set -e; source /workspace/env.sh; cd /workspace/app; dotnet run -p:UseSharedCompilation=false', 'set -euo pipefail && . /w/env.sh', 'set -e -o pipefail; cd /w && bash -e /w/run.sh']) {
+      expect(sourcedFile(line), line).not.toBeUndefined();
+      expect(decide(line, DEFAULT_COMMAND_RULES, 'export A=1'), line).toBeUndefined();
+    }
+    // Anything else `set` takes replaces `$1`…, which the script may read.
+    for (const line of ['set -- /tmp/x; source /w/env.sh', 'set x; source /w/env.sh', 'set -o; source /w/env.sh', 'set -e $X; source /w/env.sh', 'set +B; source /w/{a,b}.sh', 'set +o braceexpand; source /w/{a,b}.sh', 'set -o posix; . ./env.sh', 'set -o keyword; source /w/env.sh']) {
+      expect(sourcedFile(line), line).toBeUndefined();
+      expect(decide(line, DEFAULT_COMMAND_RULES, 'export A=1')?.decision, line).toBe('ask');
+    }
     // A second source after the one seen through is still opaque.
     expect(decide('. ./env.sh && . ./more.sh', DEFAULT_COMMAND_RULES, 'export A=1')?.decision).toBe('ask');
   });
