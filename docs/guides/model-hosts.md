@@ -554,12 +554,13 @@ whole allowance after the update. Rebuild Lyrica, then run Update… on each
 host; until a host is updated, ticking a model's System RAM there is
 refused, and every other save works.
 
-Some models, such as Qwen3.8-Flash-Next and Gemma 4, have a per-layer
-embedding table that llama.cpp keeps off the GPUs and reads from the model
-file as it goes. When downloads or other files fill the machine's memory,
+Some models have a table that llama.cpp keeps off the GPUs and reads from
+the model file as it goes. Qwen3.8-Flash-Next and Gemma 4 have a per-layer
+embedding table, and Qwen 4 an 11.5 GB n-gram table (the second part of
+its starters). When downloads or other files fill the machine's memory,
 long prompts then crawl with the GPUs idle. With an allowance set, the
-model's **Embedding table** setting, RAM, loads it into memory instead. What
-each setting means, and how models are placed and unloaded, is in
+model's **Embedding table** setting, RAM, loads it into memory instead.
+What each setting means, and how models are placed and unloaded, is in
 [host/README.md](../../host/README.md#models-and-gpus) and
 [host/API.md](../../host/API.md#placement-and-serving-settings).
 
