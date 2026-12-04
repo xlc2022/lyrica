@@ -4,9 +4,11 @@ import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-code
 import { xaiProvider } from "@earendil-works/pi-ai/providers/xai";
 import { HostRefused, isPlanLimit, Locked } from "@lyrica/core";
 import type { ClaudePlanDirs, ClaudeSignedIn, DiscoveredModel, Endpoint, Models, PlanCredential, PlanKind } from "@lyrica/core";
-import { claudePlanModels, claudePlanStream } from "./claude-plan/index.ts";
+import { claudePlanModels, claudePlanStream, forgetClaudePlanSession } from "./claude-plan/index.ts";
+import { threadSessionId } from "./session.ts";
 import { startClaudeSignIn } from "./claude-plan/sign-in.ts";
 export { claudeSignOut } from "./claude-plan/sign-in.ts";
+export { claudePlanEvents, onClaudePlanNotice } from "./claude-plan/index.ts";
 
 // Subscription plans (docs/models.md, "Subscription plans"): Pi's sign-in and
 // provider for ChatGPT (Sign in with ChatGPT), Codex (the Codex CLI's own
@@ -91,6 +93,14 @@ export function useClaudePlanHome(dirs: (userId: string) => ClaudePlanDirs, exec
 export function claudePlanHome(userId: string): { dirs: ClaudePlanDirs; executable?: string } {
   if (!claudeHome) throw new Error("this server has no Claude plan support set up");
   return { dirs: claudeHome.dirs(userId), ...(claudeHome.executable ? { executable: claudeHome.executable } : {}) };
+}
+
+/** Forgets forgotten threads' Claude plan sessions, while the user's home is mounted; nothing when it isn't, or the server has no Claude plan support. */
+export function forgetClaudePlanThreads(userId: string, pool: string, threadIds: string[]): void {
+  if (!claudeHome || !threadIds.length) return;
+  let dirs: ClaudePlanDirs;
+  try { dirs = claudeHome.dirs(userId); } catch { return; }
+  for (const id of threadIds) forgetClaudePlanSession(dirs, threadSessionId(userId, pool, id));
 }
 
 /**

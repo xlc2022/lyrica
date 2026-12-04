@@ -168,6 +168,11 @@ function whoLine(p: Profile): string {
   return lines.join("\n");
 }
 
+/** The time line alone: a Claude plan's plain prompt's whole turn message (docs/models.md). */
+export function turnTime(now: Date, profile: Profile): string {
+  return timeLine(now, zoneOf(profile));
+}
+
 /** The user's local date and time, naming the zone, so "today" and the weekday are theirs. */
 function timeLine(now: Date, zone: string, lastTalk?: Date): string {
   const fmt = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeStyle: "short", timeZone: zone });

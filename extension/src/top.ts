@@ -89,9 +89,11 @@ export function topUpdates(told: Told, sections: Record<string, string>): { text
  * the persona core or the tools changed (which the model re-reads anyway),
  * Pi sends the sections as they are now.
  */
-export function createTopExtension(): ExtensionFactory {
+export function createTopExtension(plainPrompt?: (provider: string | undefined) => boolean): ExtensionFactory {
   return (pi) => {
     pi.on("before_agent_start", (event, ctx) => {
+      // A Claude plan's plain prompt sends no top, so there is nothing to hold or tell (docs/models.md).
+      if (plainPrompt?.(ctx.model?.provider)) return undefined;
       const last = sinceTop(ctx, TOP_MESSAGE);
       const top = last && heldTop(ctx);
       const options = event.systemPromptOptions;

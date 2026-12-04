@@ -19,7 +19,7 @@ const FILE_LIMIT = 24 * 1024 * 1024;
 const LABELS: Record<SettingsScope, Record<string, string>> = {
   user: {
     profile: "Profile and appearance", models: "Models and tasks", endpoints: "Endpoints and hosts", threads: "New threads", sleep: "Sleep", machines: "Machines",
-    git: "Git accounts", mcp: "MCP servers", agents: "Claude Code and Codex", push: "Push", skills: "Skills",
+    git: "Git accounts", mcp: "MCP servers", agents: "Codex", push: "Push", skills: "Skills",
   },
   server: { name: "Agent name and persona", sleep: "Sleep", endpoints: "Endpoints and hosts", identity: "Server identity", search: "Web search", web: "Web access" },
 };

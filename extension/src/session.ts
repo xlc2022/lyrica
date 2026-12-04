@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager,
   type AgentSession, type ExtensionFactory, type ModelRuntime,
@@ -12,6 +13,7 @@ import { createTurnToolsExtension } from "./turn-tools.ts";
 import { createOutsideExtension } from "./outside.ts";
 import { recordEntries } from "./record.ts";
 import { Tones } from "./tone.ts";
+import { claudePlanEvents } from "./claude-plan/index.ts";
 
 type Settings = Parameters<typeof SettingsManager.inMemory>[0];
 
@@ -55,6 +57,23 @@ export interface ThreadSession {
   dispose(): void;
 }
 
+/**
+ * What the Claude plan's sessions need to hear of the Pi session (claude-plan/): a new run, history
+ * rewritten by a compaction or a move in the tree (the next call rebuilds Claude Code's session), and
+ * the session closing. Every session gets it; it does nothing for a session that never used the plan.
+ */
+const claudePlanSessionEvents: ExtensionFactory = (pi) => {
+  pi.on("agent_start", (_e, ctx) => claudePlanEvents.agentStart(ctx.sessionManager.getSessionId()));
+  pi.on("session_compact", (e, ctx) => claudePlanEvents.historyRewritten(ctx.sessionManager.getSessionId(), `session_compact:${e.reason}`));
+  pi.on("session_tree", (_e, ctx) => claudePlanEvents.historyRewritten(ctx.sessionManager.getSessionId(), "session_tree"));
+  pi.on("session_shutdown", (_e, ctx) => claudePlanEvents.shutdown(ctx.sessionManager.getSessionId()));
+};
+
+/** A thread's Pi session ID: the same whenever its session is opened, and naming nothing of the thread. */
+export function threadSessionId(userId: string, pool: string, threadId: string): string {
+  return `t${createHash("sha256").update(`${userId}\0${pool}\0${threadId}`).digest("hex").slice(0, 32)}`;
+}
+
 export async function openThreadSession(o: ThreadSessionOptions): Promise<ThreadSession> {
   const { thread } = o;
   const runtime = await modelRuntimeFor(o.models, thread.call, { ...(o.onGpuWait ? { onGpuWait: o.onGpuWait } : {}), ...(o.onLiveCall ? { live: true } : {}), ...(o.photos ? { photos: o.photos } : {}) });
@@ -78,12 +97,13 @@ export async function openThreadSession(o: ThreadSessionOptions): Promise<Thread
   const loader = new DefaultResourceLoader({
     cwd: o.cwd, agentDir: o.cwd, settingsManager,
     noContextFiles: true, noSkills: true, noExtensions: true, noPromptTemplates: true, noThemes: true,
-    extensionFactories: [createTurnToolsExtension(), createRepairExtension(), ...o.extensions, ...(o.onLiveCall ? [createLiveCallExtension(new LiveCallMeter(o.onLiveCall))] : []), createOutsideExtension()],
+    extensionFactories: [createTurnToolsExtension(), createRepairExtension(), ...o.extensions, ...(o.onLiveCall ? [createLiveCallExtension(new LiveCallMeter(o.onLiveCall))] : []), createOutsideExtension(), claudePlanSessionEvents],
   });
   await loader.reload();
   const { session } = await createAgentSession({
     cwd: o.cwd, agentDir: o.cwd, resourceLoader: loader, settingsManager, modelRuntime: runtime, model,
-    sessionManager: SessionManager.inMemory(o.cwd, undefined, thread.view.own.loadEntries(thread.threadId) as never),
+    // The thread's own session ID, the same each time it is opened, so the Claude plan resumes Claude Code's session of it (claude-plan/).
+    sessionManager: SessionManager.inMemory(o.cwd, { id: threadSessionId(thread.user.id, thread.pool, thread.threadId) }, thread.view.own.loadEntries(thread.threadId) as never),
     noTools: "builtin",
   });
   await session.bindExtensions({});

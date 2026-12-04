@@ -376,6 +376,12 @@ export const STEPS: Record<DbKind, MigrationStep[]> = {
       addColumns(db, [["persona_drafts", "private", "INTEGER NOT NULL DEFAULT 0"]]);
       if (!had) db.exec("UPDATE persona_drafts SET private = 1");
     },
+  }, {
+    // Principle 2: Claude runs on the user's plan as a chat model signed in by Claude Code itself (docs/models.md,
+    // "Claude on the user's plan"), so the setup token lyricad held for its relay goes. A setting row only; the
+    // schema is unchanged, and thread_workspaces.claude_code stays, unread, until the release after.
+    version: 29,
+    run(db) { db.exec("DELETE FROM settings WHERE key = 'claude_code.token'"); },
   }],
   pool: [{
     version: 1, contract: true,

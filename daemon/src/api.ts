@@ -1410,9 +1410,8 @@ export interface ThreadSettings {
   /**
    * While a turn waits for its plan's usage limit to reset: the plan, when it resets, and the model the
    * thread would use instead (`next`, absent when none is left). `POST …/endpoints/:id/fall-back` falls back until then.
-   * `claudeCode`: the Claude plan, which stopped one of the thread's claude delegate runs; `next` is then the coder role.
    */
-  planWait?: { endpointId: string; name: string; until: string; next?: string; claudeCode?: true };
+  planWait?: { endpointId: string; name: string; until: string; next?: string };
   /** Recurring schedules, including paused ones; never notes. */
   routines: RoutineInfo[];
   /** The preset that applies now, by name (or "Custom" for a column's own table). */
@@ -1460,10 +1459,6 @@ export interface ThreadSettings {
   /** Whether the server has a SearXNG or kiwix-serve address: without one, the switch gives web_fetch alone. */
   searchProvider: boolean;
   images: boolean;
-  /** Claude Code on the user's Claude plan in her sandbox runs: the switch along its ancestors (docs/workspace.md, "Claude Code"). */
-  claudeCode: boolean;
-  /** Whether the switch can do anything here: a general thread that isn't local-only, a saved token, and Claude Code installed. Without it, the drawer leaves the switch out. */
-  claudeCodeOffered: boolean;
   /** "Do not log thread in memory". */
   unlogged: boolean;
   /** Fallback: the thread's choice, or null to follow the user's default. Off, only the first model in a list answers. */
@@ -1517,7 +1512,6 @@ export interface ThreadSettingsChange {
   mode?: PermissionMode;
   webSearch?: boolean;
   images?: boolean;
-  claudeCode?: boolean;
   unlogged?: boolean;
   /** null follows the user's default. */
   fallback?: boolean | null;
@@ -2890,18 +2884,12 @@ export interface RollbackRequest { commit: string }
 
 /**
  * A thread's wake-up, waiting: her note to herself stays in the pool, so only its time and ID are shown.
- * `planLimit`: the resume of a turn a plan's usage limit cut off; with `claudeCode`, of a claude delegate run the Claude plan's limit stopped.
+ * `planLimit`: the resume of a turn a plan's usage limit cut off.
  */
-export interface WakeupInfo { id: number; dueAt: string; planLimit?: true; claudeCode?: true }
-
-/** Settings → Claude Code: whether a token is saved (never the token) and whether the program is installed on this server. */
-export interface ClaudeCodeStatus { token: boolean; installed: boolean }
-
-/** Saves the token `claude setup-token` printed. */
-export interface ClaudeCodeTokenInput { token: string }
+export interface WakeupInfo { id: number; dueAt: string; planLimit?: true }
 
 /**
- * Settings → Claude Code and Codex: Codex, which makes ChatGPT Images: whether `codex` is installed,
+ * Settings → Codex: Codex, which makes ChatGPT Images: whether `codex` is installed,
  * whether the user's Codex is signed in, and a sign-in under way (Codex's own
  * device sign-in: open `url`, enter `code`). GET and DELETE (sign out)
  * /api/u/:userId/codex; POST …/codex/sign-in starts one.
