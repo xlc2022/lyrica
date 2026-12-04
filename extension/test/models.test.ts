@@ -549,6 +549,29 @@ describe("thinking on a host", () => {
     expect(host.chats[0]).toMatchObject({ reasoning_effort: "high" });
     expect(host.chats[0]!.chat_template_kwargs).toBeUndefined();
   });
+
+  it("asks a host model with levels and an off (Qwen 4) for none when thinking is off", async () => {
+    const s = await setup();
+    const host = await fakeHost({ name: "qwen4", models: [
+      { id: "Qwen4-35B-A3B.gguf", kind: "chat", contextLength: 32768, tools: true, reasoning: ["off", "low", "medium", "high"] },
+    ] });
+    const ep = await s.models.pairHost(s.ada, { name: "qwen4", addresses: [host.address], code: host.newCode() });
+    const [o] = await s.models.discover(s.ada, ep.id);
+    expect(o!.reasoning).toEqual(["low", "medium", "high"]);
+    expect(o!.alwaysThinks).toBeFalsy();
+    s.models.setColumnTask(s.ada.id, "private", "chat", [{ offeringId: o!.id }]);
+    for (const level of ["medium", "off"] as const) {
+      s.models.setDefaultThinking(s.ada.id, level);
+      const { session, prepare, dispose } = await s.open(s.thread("private"));
+      try {
+        await prepare();
+        await session.prompt("hello");
+      } finally {
+        dispose();
+      }
+    }
+    expect(host.chats.map((c) => c.reasoning_effort)).toEqual(["medium", "none"]);
+  });
 });
 
 it("says plainly when OpenRouter's provider can't serve a model, in words Pi won't retry", async () => {

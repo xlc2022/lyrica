@@ -22,6 +22,8 @@ afterEach(async () => {
 
 const MARKER = "zebra-marmalade-4417";
 // The lines of GLM-5.3-Flash's chat template that matter here.
+// Qwen 4's lines that read the switch and the effort (llama.cpp models/templates/Qwen4-35B-A3B.jinja).
+const QWEN4_TEMPLATE = "{%- set enable_thinking = enable_thinking | default(none) -%}\n{%- set reasoning_effort = reasoning_effort | default(none) -%}\n{%- if reasoning_effort is not none and reasoning_effort not in ('xhigh', 'high', 'low', 'off') -%}{%- endif -%}\n{%- set effort = reasoning_effort if reasoning_effort is not none else 'high' -%}\n{%- if tools -%}{%- endif -%}<think>";
 const GLM_TEMPLATE = "[gMASK]<sop>\n{%- set effective_reasoning_effort = reasoning_effort if reasoning_effort is defined and reasoning_effort in ['low', 'high'] else 'max' -%}\n{%- if tools -%}{%- endif -%}\n{%- if add_generation_prompt -%}<|assistant|>{{- '<think>' -}}{%- endif -%}";
 
 function modelsFolder(): string {
@@ -66,6 +68,7 @@ function modelsFolder(): string {
   writeFileSync(join(dir, "vllm/half/model.safetensors.index.json"), JSON.stringify({ weight_map: { a: "model-00001-of-00002.safetensors", b: "model-00002-of-00002.safetensors" } }));
   // GLM-5.3's template: no thinking switch, an effort of low or high, max otherwise, and <think> opened every reply.
   writeFileSync(join(dir, "shared/glm-Q3_K_XL.gguf"), ggufBytes({ "general.architecture": "glm4moe", "tokenizer.ggml.model": "gpt2", "tokenizer.chat_template": GLM_TEMPLATE }));
+  writeFileSync(join(dir, "z/qwen4-Q3_K_XL.gguf"), ggufBytes({ "general.architecture": "qwen4exp", "tokenizer.ggml.model": "gpt2", "tokenizer.chat_template": QWEN4_TEMPLATE }));
   writeFileSync(join(dir, "shared/big-00001-of-00002.gguf"), ggufBytes({ "general.architecture": "llama", "tokenizer.ggml.model": "gpt2" }));
   return dir;
 }
@@ -105,6 +108,7 @@ describe("the models folder", () => {
       ["vllm/remote", "chat", "vllm"],
       ["z/Qwen3-Reranker-4B.Q8_0.gguf", "rerank", "llamacpp"],
       ["z/judge-Q8_0.gguf", "rerank", "llamacpp"],
+      ["z/qwen4-Q3_K_XL.gguf", "chat", "llamacpp"],
     ]);
     const qwen = models[0]!;
     expect(qwen.identity).toEqual({ basename: "Qwen3", sizeLabel: "8B", finetune: null, baseModels: [{ name: "Qwen3 8B Base", organization: "Qwen", repoUrl: null }], sourceRepo: null });
@@ -215,6 +219,17 @@ describe("routing /v1 to the model servers", () => {
     await call({ port: s.tls, path: "/v1/chat/completions", identity: s.me, pinned, body: { model: glm, reasoning_effort: "high", messages: [{ role: "user", content: "x" }] } });
     expect(s.router.chats.at(-1)).toMatchObject({ chat_template_kwargs: { reasoning_effort: "max" } });
     expect(s.router.chats.at(-1)).not.toHaveProperty("reasoning_effort");
+    // Qwen 4's template has both: an effort in its words (Lyrica's high is its xhigh), and off is its switch.
+    const qwen4 = "z/qwen4-Q3_K_XL.gguf";
+    await s.host.runtime!.scheduler.loadNow(scanTextModels(modelsFolder()).find((m) => m.id === qwen4)!);
+    await call({ port: s.tls, path: "/v1/chat/completions", identity: s.me, pinned, body: { model: qwen4, reasoning_effort: "high", messages: [{ role: "user", content: "x" }] } });
+    expect(s.router.chats.at(-1)).toMatchObject({ chat_template_kwargs: { reasoning_effort: "xhigh" } });
+    await call({ port: s.tls, path: "/v1/chat/completions", identity: s.me, pinned, body: { model: qwen4, reasoning_effort: "none", messages: [{ role: "user", content: "x" }] } });
+    expect(s.router.chats.at(-1)).toMatchObject({ chat_template_kwargs: { enable_thinking: false } });
+    expect(s.router.chats.at(-1)).not.toHaveProperty("reasoning_effort");
+    // GLM has no off: none passes through as sent.
+    await call({ port: s.tls, path: "/v1/chat/completions", identity: s.me, pinned, body: { model: glm, reasoning_effort: "none", messages: [{ role: "user", content: "x" }] } });
+    expect(s.router.chats.at(-1)).toMatchObject({ reasoning_effort: "none" });
     // Qwen3's switch template keeps the request as sent.
     await call({ port: s.tls, path: "/v1/chat/completions", identity: s.me, pinned, body: { model: id, reasoning_effort: "high", messages: [{ role: "user", content: "x" }] } });
     expect(s.router.chats.at(-1)).toMatchObject({ reasoning_effort: "high" });
@@ -646,6 +661,11 @@ it("offers a thinking switch only for templates that read enable_thinking, and s
   // gpt-oss names only its default: the levels as they are.
   expect(templateCapabilities("{%- if reasoning_effort is not defined %}{%- set reasoning_effort = \"medium\" %}{%- endif %}Reasoning: {{ reasoning_effort }}").efforts).toEqual({ low: "low", medium: "medium", high: "high" });
   expect(templateCapabilities("{% if enable_thinking %}<think>{% endif %}").reasoning).toEqual(["off", "on"]);
+  // Qwen 4 has both, with off among its efforts: off, then three levels in its words (its default, high, is medium).
+  expect(templateCapabilities(QWEN4_TEMPLATE)).toMatchObject({ reasoning: ["off", "low", "medium", "high"], efforts: { low: "low", medium: "high", high: "xhigh" } });
+  // DeepSeek V4 reads the switch and only max: still a switch.
+  expect(templateCapabilities("{%- if enable_thinking is defined -%}{%- endif -%}{%- if thinking and reasoning_effort is defined and reasoning_effort == 'max' -%}{%- endif -%}")).toMatchObject({ reasoning: ["off", "on"] });
+  expect(templateCapabilities("{%- if enable_thinking is defined -%}{%- endif -%}{%- if thinking and reasoning_effort is defined and reasoning_effort == 'max' -%}{%- endif -%}")).not.toHaveProperty("efforts");
   // DeepSeek R1's template opens <think> itself: the model always thinks, so there's nothing to switch.
   expect(templateCapabilities("{{ '<|Assistant|>' }}<think>\n")).toMatchObject({ reasoning: null, opensThinking: true });
   expect(templateCapabilities("{{ messages }}").reasoning).toBeNull();

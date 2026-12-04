@@ -286,7 +286,10 @@ settings in its **Settings** drawer, where **Look up** reads its card.
 Under the model list, **Starters** offers models to begin with (the list
 in `host/src/text-starters.ts`, which Lyrica's Download text model shows
 too), each downloaded at a pinned revision: Qwen3.8 27B (Unsloth's UD-Q4_K_M with its
-vision projector, for a 24 GB GPU), GLM 5.3 Flash Q3 (Unsloth's UD-Q3_K_XL in
+vision projector, for a 24 GB GPU), Qwen4 35B-A3B Q3 and Q4 (Unsloth's
+UD-Q3_K_XL and UD-Q4_K_XL, each in two parts with the projector, about 32 and
+37 GB; the second part is the 11.5 GB n-gram table llama.cpp reads from the
+file as needed, so Q3 fits a 24 GB GPU and Q4 a 32 GB one), GLM 5.3 Flash Q3 (Unsloth's UD-Q3_K_XL in
 four parts with its projector, about 149 GB, for two 96 GB GPUs), GLM 5.3
 Flash Q4 (UD-Q4_K_XL in six parts, about 201 GB, for two 96 GB GPUs with
 a system RAM allowance), GLM 5.3 Flash NVFP4 (ormandj's NVFP4 build in
@@ -952,7 +955,8 @@ unpairs it here too, when the host can be reached.
     (about 512 cycles an instruction throttled, 37 unlocked). Throttled, or
     when it can't tell, it sets the two switches `throttled-tensor.patch`
     adds: quantized models use int8, as `GGML_CUDA_FORCE_MMQ` would, and
-    flash attention on sm_70 uses the tile kernel; that reads prompts about
+    flash attention on sm_70 uses the tile kernel wherever llama.cpp has one
+    for the head size; that reads prompts about
     three times as fast as the stock image, and changes nothing on Turing
     and newer cards. Unlocked, llama.cpp makes its own choices, which read
     prompts about twice as fast again. CI publishes it, sd-server's and
