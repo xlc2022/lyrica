@@ -66,7 +66,15 @@ database files. A command that could see either one could read everything.
   `/opt/libs`. Both must be
   store paths and the list must contain the tools, or the sandbox refuses
   to start. Their `bin` is also first on the `PATH` lyricad starts `pasta`,
-  `nft` and `bwrap` with.
+  `nft` and `bwrap` with. Programs built for an ordinary distribution (a
+  7-Zip `7zz` inside an npm or NuGet package, a downloaded release) ask for
+  the usual ELF loader, which NixOS doesn't have: the tools always include
+  `nix/sandbox-ld.nix`, NixOS's own `programs.nix-ld` setup, so the
+  sandbox links the loader's usual path (`/lib64/ld-linux-x86-64.so.2` on
+  x86_64) to nix-ld, and `NIX_LD` and `NIX_LD_LIBRARY_PATH` point it to
+  the tools' glibc loader and that module's default libraries (libstdc++,
+  zlib, zstd, OpenSSL, curl, xz, bzip2 and the like), all under
+  `/usr/share/nix-ld`, read-only, in the closure.
 - **Every operation is a fresh sandbox**, file reads and writes included, so
   paths and symlinks always resolve inside it. `read`, `write` and `edit`
   first refuse paths outside `/workspace`, the grants and `/opt/libs` (and

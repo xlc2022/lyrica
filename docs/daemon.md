@@ -2178,7 +2178,10 @@ system with the module on. Only x86_64-linux.
   modules), ImageMagick, ffmpeg (headless, with ffprobe), Chromium with IBM Plex
   and DejaVu fonts for her screenshots, bubblewrap, passt, nftables) and
   `LYRICA_SANDBOX_CLOSURE` to the store paths of their closure, Node's and
-  the CA bundle's (`closureInfo`). See docs/workspace.md.
+  the CA bundle's (`closureInfo`). The tools always include
+  `nix/sandbox-ld.nix` (nix-ld and its default libraries), whatever
+  `sandboxPackages` holds, so unpatched programs find the usual ELF loader.
+  See docs/workspace.md.
 - **Options:** `enable`, `package`, `port` (7340), `tailscale` (on),
   `tailscalePackage`, `openFirewall` (on), `searxng` (on), `zimDir` (null),
   `mcpNixos` (off), `ebayMcp` (off), `caddyPackage`, `sandboxPackages`.
