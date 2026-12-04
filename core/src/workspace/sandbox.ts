@@ -123,6 +123,16 @@ const binPath = () => (tools() ? `${tools()}/bin:${PATH}` : `${TOOLS_PREFIX}/bin
  */
 const NO_TELEMETRY = { DO_NOT_TRACK: "1", HF_HUB_DISABLE_TELEMETRY: "1", GRADIO_ANALYTICS_ENABLED: "False", NEXT_TELEMETRY_DISABLED: "1" };
 const env = () => ({ PATH: binPath(), HOME: WORKDIR, LANG: "C.UTF-8", TERM: "dumb", ...NO_TELEMETRY, ...toolEnv() });
+/**
+ * On NixOS, the usual ELF loader paths the tools provide (nix/sandbox-ld.nix):
+ * nix-ld, which an unpatched program (a 7zz in an npm or NuGet package) asks
+ * for, as [path in the sandbox, its link into /usr]. Debian's own loader comes with /lib64 and /usr.
+ */
+function loaders(): [string, string][] {
+  const fhs = `${tools()}/share/nix-ld/fhs`;
+  const names = (dir: string) => { try { return readdirSync(dir); } catch { return []; } };
+  return tools() ? names(fhs).flatMap((dir) => names(`${fhs}/${dir}`).map((name): [string, string] => [`/${dir}/${name}`, `/usr/share/nix-ld/fhs/${dir}/${name}`])) : [];
+}
 // The system's CA bundle (mounted with /etc/ssl), which Node and Python don't read by themselves.
 const CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt";
 /**
@@ -211,6 +221,8 @@ export function toolEnv(): Record<string, string> {
     if (existsSync(`${TOOLS_PREFIX}/lib/python/pdfplumber`)) env.PYTHONPATH = `${TOOLS_PREFIX}/lib/python`;
     if (existsSync(`${TOOLS_PREFIX}/share/tessdata/eng.traineddata`)) env.TESSDATA_PREFIX = `${TOOLS_PREFIX}/share/tessdata`;
   }
+  // nix-ld starts the tools' own loader with their libraries (nix/sandbox-ld.nix).
+  if (loaders().length > 0) Object.assign(env, { NIX_LD: "/usr/share/nix-ld/lib/ld.so", NIX_LD_LIBRARY_PATH: "/usr/share/nix-ld/lib" });
   const browser = find(BROWSERS);
   if (browser) Object.assign(env, { CHROME_PATH: browser, PUPPETEER_EXECUTABLE_PATH: browser, PUPPETEER_SKIP_DOWNLOAD: "1", PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1" });
   return env;
@@ -687,6 +699,7 @@ export class Sandbox implements ExecutionTarget {
     if (nix) {
       for (const p of nixSystem(nix)) args.push("--ro-bind", p, p);
       args.push("--ro-bind", nix, "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/bin", "/sbin");
+      for (const [path, target] of loaders()) args.push("--symlink", target, path);
     } else {
       for (const dir of SYSTEM_DIRS) {
         if (!existsSync(dir)) continue;
