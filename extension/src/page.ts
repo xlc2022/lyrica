@@ -110,7 +110,7 @@ export function pageTool(tools: ThreadTools, check: (id: string, input: Record<s
       const r = await box.run(["node", "-e", PREVIEW_SCRIPT, url, String(w), String(h), String(wait), String(LOAD_MS)], { signal, timeoutMs: LOAD_MS + wait + 30_000 });
       const line = maskSecrets(r.stdout, target.secrets?.() ?? []).toString("utf8").trim().split("\n").pop() ?? "";
       let o: PreviewOutput;
-      try { o = JSON.parse(line) as PreviewOutput; } catch { throw new Error(`Preview failed: ${r.stderr.toString("utf8").trim().slice(-500) || `exit ${r.code}`}`); }
+      try { o = JSON.parse(line) as PreviewOutput; } catch { throw new Error(`Preview failed: ${r.stderr.toString("utf8").trim().slice(-500) || `the preview gave no readable result (exit ${r.code})`}`); }
       const lines = [`Previewed ${file}${query ? `?${query}` : ""} at ${w}×${h}: ${o.loaded ? "loaded" : `still loading after ${LOAD_MS / 1000} s`}${o.title ? `, titled "${o.title}"` : ""}.`];
       if (o.errors.length) lines.push(`Errors (${o.errors.length}):`, ...o.errors.slice(0, 10).map((e) => `- ${e}`));
       if (o.console.length) lines.push(`Console (${o.console.length}):`, ...o.console.slice(0, 20).map((c) => `- [${c.level}] ${c.text}`));
