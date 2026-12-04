@@ -1,23 +1,23 @@
 diff --git a/ggml/src/ggml-cuda/fattn.cu b/ggml/src/ggml-cuda/fattn.cu
-index 10aa5af..aadc937 100644
+index f19ed6203..40fc54f0a 100644
 --- a/ggml/src/ggml-cuda/fattn.cu
 +++ b/ggml/src/ggml-cuda/fattn.cu
-@@ -732,7 +732,9 @@ static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const
-         if (can_use_vector_kernel && Q->ne[1] * gqa_ratio_eff <= 2) {
+@@ -827,7 +827,9 @@ static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const
+         if (can_use_vector_kernel && Q->ne[1] * ncols2 <= 2) {
              return BEST_FATTN_KERNEL_VEC;
          }
--        if (Q->ne[1] * gqa_ratio_eff <= 16) {
-+        // Lyrica: a CMP 100-210's FP16 tensor cores are throttled, so its flash attention uses the tile kernel throughout.
+-        if (Q->ne[1] * ncols2 <= 16) {
++        // Lyrica: a CMP 100-210's FP16 tensor cores are throttled, so its flash attention uses the tile kernel wherever there is one.
 +        static const bool volta_no_mma = getenv("GGML_CUDA_VOLTA_FA_TILE") != nullptr;
-+        if (volta_no_mma || Q->ne[1] * gqa_ratio_eff <= 16) {
-             return BEST_FATTN_KERNEL_TILE; // On Volta tensor cores are only faster for sufficiently large matrices.
++        if ((volta_no_mma && tile_kernel != BEST_FATTN_KERNEL_NONE) || Q->ne[1] * ncols2 <= 16) {
+             return tile_kernel; // On Volta tensor cores are only faster for sufficiently large matrices.
          }
          return BEST_FATTN_KERNEL_MMA_F16;
 diff --git a/ggml/src/ggml-cuda/mmq.cu b/ggml/src/ggml-cuda/mmq.cu
-index c9bcbc2..8176c21 100644
+index e58c2fc77..6bc80d734 100644
 --- a/ggml/src/ggml-cuda/mmq.cu
 +++ b/ggml/src/ggml-cuda/mmq.cu
-@@ -458,6 +458,11 @@ bool ggml_cuda_should_use_mmq(enum ggml_type type, int cc, int64_t ne11, int64_t
+@@ -463,6 +463,11 @@ bool ggml_cuda_should_use_mmq(enum ggml_type type, int cc, int64_t ne11, int64_t
  #ifdef GGML_CUDA_FORCE_MMQ
      return true;
  #endif //GGML_CUDA_FORCE_MMQ

@@ -190,7 +190,10 @@ administrator pairs or manages them; a personal host lives in its user's
   gets `reasoning_effort` like any OpenAI-compatible endpoint; levels with no
   `off` (a template that reads `reasoning_effort`, GLM-5.3's) make it
   `alwaysThinks`, so off thinks at medium with a note, and the host hands the
-  level to the template in its own word (GLM-5.3's high is its max). Those
+  level to the template in its own word (GLM-5.3's high is its max). A host
+  model with levels and an `off` (Qwen 4's template reads both the switch and
+  an effort) is sent `reasoning_effort: "none"` for off, which the host turns
+  into the template's switch. Those
   words come along as `levelNames`, and the thread drawer's Thinking select
   shows them, with no Off for a model that can't stop thinking.
 - `hostStatus` returns the host's status (GPUs, placements, loaded and
