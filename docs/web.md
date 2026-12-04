@@ -783,9 +783,9 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   Memory (Context length "of <max>", Stretch, Original context, KV cache,
   **System RAM** (a checkbox and "up to <GB> of <allowance> GB", the
   setting `systemRam` in bytes, shown while the host has an allowance or
-  the model has a limit), **Embedding table** (Disk or RAM, the setting
-  `layerTable`, shown when the host reports `layerTableBytes` and has an
-  allowance; the system RAM estimate leaves a table kept there out),
+  the model has a limit), **Embedding table** (Disk, RAM or GPU, the setting
+  `layerTable`, shown when the host reports `layerTableBytes`, RAM only with
+  an allowance; the system RAM estimate leaves a table kept there out),
   Flash attention, **Projector** (the setting `mmproj`, picked
   from the host's `projectors`), Vision, MTP; **Look up**, `POST …/lookup`,
   with a **Repository** popover on `need_repo`), **Missing files**

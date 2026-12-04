@@ -46,7 +46,34 @@ describe("a per-layer embedding table", () => {
     expect(ram!.ram! - disk!.ram!).toBe(10 * GIB);
   });
 
-  it("kept in RAM is loaded whole, not read from the file as needed", async () => {
+  it("on a GPU goes whole to the model's first GPU, with no allowance needed", () => {
+    const withInput = textModel("flash", 134, { layers: 48, layerTable: 23 * GIB, inputBytes: 2 * GIB });
+    const [disk] = options(withInput, s, [gpu(0, 128)], all);
+    const [onGpu] = options(withInput, { ...s, layerTable: "gpu" }, [gpu(0, 128)], all);
+    // The table alone: the input embeddings stay on the CPU.
+    expect(onGpu!.need[0]! - disk!.need[0]!).toBe(23 * GIB);
+    expect(onGpu!.ram).toBeUndefined();
+    const two = options(withInput, { ...s, layerTable: "gpu" }, [gpu(0, 96), gpu(1, 96)], all).find((o) => o.gpus.length === 2)!;
+    const twoDisk = options(withInput, s, [gpu(0, 96), gpu(1, 96)], all).find((o) => o.gpus.length === 2)!;
+    expect(two.need[0]! - twoDisk.need[0]!).toBe(23 * GIB);
+    expect(two.need[1]).toBe(twoDisk.need[1]);
+    // It must fit there: 23 GB more than the 128 GB card has room for.
+    expect(() => validate(flash(), { ...s, layerTable: "gpu" }, [gpu(0, 128)], all, false, 0)).toThrow(/on GPU 0/);
+    expect(validate(flash(), { ...s, layerTable: "gpu" }, [gpu(0, 192)], all, false, 0)).toMatchObject({ layerTable: "gpu" });
+    expect(() => validate(flash(), { ...s, layerTable: "vram" as never }, [gpu(0, 128)], all, false, 0)).toThrow(/"ram" or "gpu"/);
+  });
+
+  it("spilling a model moves layers, never the table on its GPU", () => {
+    const m = textModel("moe", 60, { layers: 48, layerTable: 10 * GIB, expertLayers: Array.from({ length: 48 }, () => GIB) });
+    const [disk] = options(m, { ...s, systemRam: 64 * GIB }, [gpu(0, 24)], all, 64 * GIB);
+    const [onGpu] = options(m, { ...s, systemRam: 64 * GIB, layerTable: "gpu" }, [gpu(0, 24)], all, 64 * GIB);
+    // Ten more GiB on the GPU means about ten more layers' experts in RAM, and the table counted in its need.
+    expect(onGpu!.cpuMoe! - disk!.cpuMoe!).toBeGreaterThanOrEqual(9);
+    expect(onGpu!.need[0]!).toBeLessThanOrEqual(24 * GIB);
+    expect(onGpu!.need[0]!).toBeGreaterThan(10 * GIB);
+  });
+
+  it("kept in RAM or on a GPU is loaded whole, not read from the file as needed", async () => {
     const router = await fakeLlamaRouter();
     const serving = mkdtempSync(join(tmpdir(), "lyrica-table-serving-"));
     const llama = new LlamaCpp({ url: router.url, serving, models: "/models", device: (i) => `CUDA${i}` });
@@ -54,9 +81,15 @@ describe("a per-layer embedding table", () => {
     try {
       await llama.load(textModel("ram.gguf", 134, { layerTable: 23 * GIB }), { ...at, ram: 23 * GIB }, { ...s, layerTable: "ram" });
       await llama.load(textModel("disk.gguf", 134, { layerTable: 23 * GIB }), at, s);
+      await llama.load(textModel("gpu.gguf", 134, { layerTable: 23 * GIB }), { ...at, gpus: [1], need: { 1: 120 * GIB } }, { ...s, layerTable: "gpu" });
+      // Larger than system RAM, it is still read straight from disk rather than through the page cache.
+      await llama.load(textModel("huge.gguf", 2048, { layerTable: 23 * GIB }), { ...at, need: { 0: 120 * GIB } }, { ...s, layerTable: "gpu" });
       const ini = readFileSync(join(serving, "llamacpp.ini"), "utf8");
       expect(ini).toMatch(/\[ram\.gguf\][^[]*lazy-mode = off\nload-mode = none\n/);
-      expect(ini.match(/lazy-mode/g)).toHaveLength(1);
+      // On a GPU: loaded whole, and the override names the model's own GPU.
+      expect(ini).toMatch(/\[gpu\.gguf\][^[]*lazy-mode = off\noverride-tensor = per_layer_token_embd\\\.weight=CUDA1\n/);
+      expect(ini).toMatch(/\[huge\.gguf\][^[]*lazy-mode = off\noverride-tensor = per_layer_token_embd\\\.weight=CUDA0\nload-mode = dio\n/);
+      expect(ini.match(/lazy-mode/g)).toHaveLength(3);
     } finally {
       router.server.close();
     }

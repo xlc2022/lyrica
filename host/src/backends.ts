@@ -9,7 +9,7 @@ import { totalmem } from "node:os";
 import { HostError } from "./http.ts";
 import type { TextModel } from "./library.ts";
 import type { Logger } from "./log.ts";
-import { batchOf, concurrentOf, contextOf, servedContext, tableInRam, usesMtp, usesVision, type ModelSettings, type Option } from "./placement.ts";
+import { batchOf, concurrentOf, contextOf, servedContext, tableInRam, tableOnGpu, usesMtp, usesVision, type ModelSettings, type Option } from "./placement.ts";
 
 /** What the server says a model takes on a GPU with a placement: all of it, and the part that isn't weights (cache and compute buffers). */
 export interface Measured { bytes: number; extra: number }
@@ -168,6 +168,9 @@ export class LlamaCpp implements Backend {
       lines.push(`n-gpu-layers = ${at.gpuLayers ?? s.gpuLayers ?? 999}`, `flash-attn = ${s.flashAttention ?? "auto"}`);
       // Experts of the first layers kept in system RAM, when the model doesn't fit its GPUs.
       if (at.cpuMoe) lines.push(`n-cpu-moe = ${at.cpuMoe}`);
+      // A per-layer embedding table loaded whole onto the model's first GPU: llama.cpp keeps input tensors on the CPU
+      // unless a tensor override names a device, and reads this one lazily unless lazy mode is off.
+      if (tableOnGpu(model, s)) lines.push("lazy-mode = off", `override-tensor = per_layer_token_embd\\.weight=${this.o.device(at.gpus[0]!)}`);
       // A per-layer embedding table loaded whole into RAM, not mapped from the file, so the page cache can't drop it.
       if (tableInRam(model, s)) lines.push("lazy-mode = off", "load-mode = none");
       // A model larger than system RAM is read straight from disk: mapped, llama.cpp has the kernel pull all of it
