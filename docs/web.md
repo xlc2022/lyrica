@@ -629,8 +629,15 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   loopback and the tailnet. Kind also offers ChatGPT plan, with **Sign in with
   ChatGPT**, which opens OpenAI's page in a new tab, then **Redirect URL**
   and **Finish** in place of the URL and key; Codex plan, the same with **Sign
-  in with Codex** (its Redirect URL starts `http://localhost:1455`); and Grok plan, with **Sign in with Grok**, which opens
-  xAI's page, then its **Code** and **Finish**; closing the drawer cancels
+  in with Codex** (its Redirect URL starts `http://localhost:1455`); Grok plan, with **Sign in with Grok**, which opens
+  xAI's page, then its **Code** and **Finish**; and Claude plan (suggested name Claude), with **Sign in with
+  Claude**, which starts Claude Code's own sign-in on the server (`POST …/plans/sign-in`) and opens
+  Anthropic's page, then **Sign-in page** (the link), **Code** (pasted from that page) and **Finish** in the drawer's foot,
+  with **Waiting for Claude Code** until it confirms. A refused code (400) shows Claude Code's own line
+  under Code, keeps the code disabled and starts again from Sign in with Claude; a sign-in left 10
+  minutes (or a 404) shows "This sign-in has ended; start again."; a locked home workspace (409) shows
+  "The home workspace is not mounted."; where `GET …/plans/claude` says Claude Code isn't installed,
+  **Not installed** stands in for the button. Closing the drawer cancels
   the sign-in) and **Add model host** (the one primary; a page
   at `…/models/hosts/add-host`: Name, Addresses, Pairing code, Shared,
   **Pair**, then the fingerprint in mono; with `?host=<id>`, **Pair again…**
@@ -677,10 +684,12 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   mono, shared or only you and ID. Short keys show the mask alone. Local rows
   keep unencrypted and stale pills. State, "N models", **Edit** (the same
   drawer; API key "leave blank to keep",
-  Remove key; a plan's drawer has Name only). Add endpoint suggests ChatGPT
+  Remove key; a plan's drawer has Name only, under its facts line, and a Claude plan's adds the
+  **Plain prompt** switch, saved with Name as `plainPrompt`). Add endpoint suggests ChatGPT
   for that plan and OpenAI for api.openai.com without replacing a name the
   user typed. Names preserve capitals. A plan whose sign-in lapsed
-  reads **Signed out**. Each row's ⋯: Sign in again (plans), Read its models, Add a model by hand,
+  reads **Signed out**; a Claude plan on a server without Claude Code reads **Not installed** (amber). Each row's ⋯: Clear limit (a limited plan), Sign out (a signed-in plan; confirmed in the row,
+  `POST …/endpoints/:id/sign-out`, and a refusal shows under the confirm) or Sign in again (a signed-out plan), Read its models, Add a model by hand,
   Remove missing models… (while a model is missing or gone; one confirm,
   then `DELETE …/offerings/:id` for each), Pair
   again… (hosts), Reset IDs…, Merge duplicate host… (Merge duplicate… on other endpoints; same kind and sharing), Remove,

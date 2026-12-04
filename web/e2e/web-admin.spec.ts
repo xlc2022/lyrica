@@ -2417,6 +2417,172 @@ test("a plan's limit is cleared from its ⋯", async ({ page, baseURL }) => {
   await page.unroute(`**${base}/models/page`);
 });
 
+test("a Claude plan signs in with Claude Code's code, signs out and sets Plain prompt", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const base = `/api/u/${userId}`;
+  // Only page fixtures: no Claude Code runs and no plan is called. Each route answers as lyricad would.
+  const claude: Record<string, unknown> = { id: "fake-claude", name: "Claude", kind: "cloud", api: "claude", baseUrl: "", hasApiKey: false, shared: false, unencrypted: false, stale: false, state: "up", planAccount: "ada@example.test", cloudCapabilities: ["Text", "Vision"], models: [] };
+  let added = false;
+  await page.route(`**${base}/models/page`, async route => {
+    const response = await fetchReal(route);
+    const data = await response.json();
+    data.endpoints.push({ id: "fake-plan", name: "AdaGPT", kind: "cloud", api: "chatgpt", baseUrl: "https://api.openai.com/v1", hasApiKey: false, shared: false, unencrypted: false, stale: false, state: "up", models: [] });
+    if (added) data.endpoints.push(claude);
+    await route.fulfill({ json: data });
+  });
+  let installed = false;
+  await page.route(`**${base}/plans/claude`, route => route.fulfill({ json: { installed } }));
+  const starts: unknown[] = [];
+  let startAnswer: { status: number; json: unknown } = { status: 409, json: { error: "the home workspace is not mounted" } };
+  await page.route(`**${base}/plans/sign-in`, async route => { starts.push(route.request().postDataJSON()); await route.fulfill(startAnswer); });
+  const codes: string[] = [];
+  await page.route(`**${base}/plans/sign-in/*`, async route => {
+    if (route.request().method() !== "POST") return route.fulfill({ json: { ok: true } });
+    const { code } = route.request().postDataJSON() as { code: string };
+    codes.push(code);
+    if (code === "late") return route.fulfill({ status: 404, json: { error: "this sign-in has ended; start again" } });
+    if (code !== "right#code") return route.fulfill({ status: 400, json: { error: "Claude Code refused the sign-in: Invalid code. Please make sure the full code was copied" } });
+    added = true; delete claude.signedOut;
+    // Long enough to see Waiting for Claude Code.
+    await new Promise(r => setTimeout(r, 400));
+    await route.fulfill({ json: claude });
+  });
+  let signOuts = 0;
+  await page.route(`**${base}/endpoints/fake-claude/sign-out`, async route => {
+    if (++signOuts === 1) return route.fulfill({ status: 409, json: { error: "the home workspace is not mounted" } });
+    claude.signedOut = true;
+    await route.fulfill({ json: claude });
+  });
+  const patches: unknown[] = [];
+  await page.route(`**${base}/endpoints/fake-claude`, async route => {
+    const change = route.request().postDataJSON() as { plainPrompt?: boolean };
+    patches.push(change);
+    if (change.plainPrompt) claude.plainPrompt = true;
+    await route.fulfill({ json: claude });
+  });
+  const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/built-${name}-${page.viewportSize()!.width < 600 ? "phone" : "desktop"}.png` }); };
+  await page.goto(`/#/u/${userId}/models/hosts`);
+
+  // Add endpoint: Claude plan follows Grok plan. Without Claude Code on the server, Not installed stands in for the button.
+  await page.getByRole("button", { name: "Add endpoint", exact: true }).click();
+  const drawer = page.getByRole("complementary", { name: "Add endpoint" });
+  const kind = drawer.getByRole("combobox", { name: "Kind", exact: true });
+  await expect(kind.locator("option")).toHaveText(["Custom", "ChatGPT plan", "Codex plan", "Grok plan", "Claude plan", "OpenRouter"]);
+  await kind.selectOption("claude");
+  await expect(drawer.getByLabel("Name", { exact: true })).toHaveValue("Claude");
+  await expect(drawer.locator(".status-word")).toContainText("Not installed");
+  await expect(drawer.getByRole("button", { name: "Sign in with Claude" })).toHaveCount(0);
+  installed = true;
+  await kind.selectOption("grok");
+  await kind.selectOption("claude");
+  await drawer.getByLabel("Name", { exact: true }).fill("Claude");
+  const signIn = drawer.getByRole("button", { name: "Sign in with Claude", exact: true });
+
+  // A locked home workspace refuses the sign-in in one red line.
+  await signIn.click();
+  await expect(drawer.getByRole("alert")).toHaveText("The home workspace is not mounted.");
+  expect(starts).toEqual([{ plan: "claude", name: "Claude" }]);
+
+  // Started: the page's link, Code, and Finish once Code has text.
+  startAnswer = { status: 200, json: { id: "s1", url: "about:blank#claude-sign-in" } };
+  await signIn.click();
+  await expect(drawer.getByRole("alert")).toHaveCount(0);
+  const link = drawer.getByRole("link", { name: "about:blank#claude-sign-in" });
+  await expect(link).toHaveAttribute("target", "_blank");
+  const code = drawer.getByLabel("Code", { exact: true });
+  const finish = drawer.getByRole("button", { name: "Finish", exact: true });
+  await expect(finish).toBeDisabled();
+
+  // A refused code: Claude Code's own line, the code kept but disabled, no link, and the sign-in starts again.
+  await code.fill("wrong");
+  await finish.click();
+  await expect(drawer.getByRole("alert")).toHaveText("Invalid code. Please make sure the full code was copied.");
+  await expect(code).toBeDisabled();
+  await expect(code).toHaveValue("wrong");
+  await expect(code).toHaveAttribute("aria-invalid", "true");
+  await expect(link).toHaveCount(0);
+  await expect(finish).toHaveCount(0);
+  await expect(signIn).toBeFocused();
+
+  // A sign-in the server has ended says so under the button.
+  await signIn.click();
+  await expect(code).toHaveValue("");
+  await code.fill("late");
+  await finish.click();
+  await expect(drawer.getByRole("alert")).toHaveText("This sign-in has ended; start again.");
+  await expect(code).toHaveCount(0);
+
+  await signIn.click();
+  await code.fill("right#code");
+  await noHorizontalScroll(page);
+  await shot("sign-in");
+  await finish.click();
+  await expect(drawer.getByRole("status")).toHaveText("Waiting for Claude Code");
+  await expect(drawer).toHaveCount(0);
+  expect(codes).toEqual(["wrong", "late", "right#code"]);
+
+  // Its row: the pill, the facts with the account, and Up.
+  const row = page.locator('[data-endpoint="fake-claude"]');
+  await expect(row.locator(".pill").filter({ hasText: /^Claude plan$/ })).toBeVisible();
+  await expect(row).toContainText("Claude plan · only you · ada@example.test");
+  await expect(row.locator(".status-word")).toHaveText("Up");
+
+  // Every signed-in plan's ⋯ starts with Sign out, and none offers Sign in again.
+  await page.locator('[data-endpoint="fake-plan"]').getByRole("button", { name: "Actions for AdaGPT" }).click();
+  await expect(page.getByRole("menuitem").first()).toHaveText("Sign out");
+  await expect(page.getByRole("menuitem", { name: "Sign in again" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await row.getByRole("button", { name: "Actions for Claude" }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  const confirm = row.getByRole("group", { name: "Sign out of Claude" });
+  await expect(confirm).toContainText("Sign out of Claude? Its models stop answering until you sign in again.");
+  await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await row.scrollIntoViewIfNeeded();
+  await noHorizontalScroll(page);
+  await shot("row");
+  // Locked, it stays as it was and says why; then it signs out.
+  await confirm.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(row.getByRole("alert")).toHaveText("The home workspace is not mounted.");
+  await expect(row.locator(".status-word")).toHaveText("Up");
+  await confirm.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(row.locator(".status-word")).toHaveText("Signed out");
+  await expect(confirm).toHaveCount(0);
+  await row.getByRole("button", { name: "Actions for Claude" }).click();
+  await expect(page.getByRole("menuitem", { name: "Sign out" })).toHaveCount(0);
+
+  // Sign in again is the same sign-in, in its drawer, for that endpoint.
+  await page.getByRole("menuitem", { name: "Sign in again" }).click();
+  const edit = page.getByRole("complementary", { name: "Edit Claude" });
+  await edit.getByRole("button", { name: "Sign in with Claude", exact: true }).click();
+  expect(starts.at(-1)).toEqual({ endpointId: "fake-claude" });
+  await edit.getByLabel("Code", { exact: true }).fill("right#code");
+  await edit.getByRole("button", { name: "Finish", exact: true }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(row.locator(".status-word")).toHaveText("Up");
+
+  // Edit: Name and Plain prompt, off by default, under one Save.
+  await row.getByRole("button", { name: "Edit", exact: true }).click();
+  const plain = edit.getByRole("checkbox", { name: "Plain prompt" });
+  await expect(plain).not.toBeChecked();
+  await expect(edit.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  await plain.check();
+  await edit.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(edit).toHaveCount(0);
+  expect(patches).toEqual([{ plainPrompt: true }]);
+
+  // Remove says Claude Code is signed out too.
+  await row.getByRole("button", { name: "Actions for Claude" }).click();
+  await page.getByRole("menuitem", { name: "Remove" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Its models leave every list that names them, and Claude Code on this server is signed out.");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+
+  // On a server without Claude Code, the row says Not installed.
+  claude.notInstalled = true;
+  await page.reload();
+  await expect(row.locator(".status-word")).toContainText("Not installed");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("spend share popovers and Call history project filter", async ({ page, baseURL }, testInfo) => {
   const userId = await enter(page, baseURL!);
   const project = await page.evaluate(async userId => {
