@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ClaudePlanDirs } from "@lyrica/core";
+import { Locked, type ClaudePlanDirs } from "@lyrica/core";
 import { useClaudePlanHome } from "@lyrica/extension";
 import { describe, expect, it } from "vitest";
 import { fakeClaude, recorded } from "../../extension/test/fake-claude.ts";
@@ -27,7 +27,8 @@ describe("the Claude plan's routes", () => {
     const ada = await login(base, "ada", "pw");
     const u = `/api/u/${rt.ada.id}`;
 
-    // The test's homes aren't mounted, so Claude Code has no folder to run in.
+    // While the home isn't mounted Claude Code has no folder to run in (a runner with gocryptfs mounts it, so lock it here).
+    useClaudePlanHome(() => { throw new Locked("the home workspace is not mounted"); }, fakeClaude(join(realpathSync(mkdtempSync(join(tmpdir(), "lyricad-claude-locked-"))), "record.jsonl")));
     const locked = await ada.post<{ error: string }>(`${u}/plans/sign-in`, { plan: "claude", name: "Claude" });
     expect([locked.status, locked.body.error]).toEqual([409, "the home workspace is not mounted"]);
 
