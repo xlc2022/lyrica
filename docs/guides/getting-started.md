@@ -1028,18 +1028,23 @@ Claude Code keeps your sign-in itself: Lyrica never sees or stores it.
 
 1. Open Models, **Hosts and endpoints**, then **Add endpoint**, and pick
    Kind **Claude plan**.
-2. Press **Sign in with Claude**. Anthropic's page opens in a new tab;
-   approve there, copy the code it shows, paste it into **Code** and press
-   **Finish**. Your home workspace must be unlocked.
+2. Press **Sign in with Claude**. Anthropic's page opens in a new tab (or
+   open it with the **Sign-in page** link); approve there, copy the code
+   it shows, paste it into **Code** and press **Finish**. Your home
+   workspace must be mounted. **Not installed** in place of the button
+   means Lyrica finds no Claude Code on this server: on NixOS, check
+   `claudeCodePackage`.
 3. Claude's models join your lists like any cloud model's. A subagent
    step that asks for Claude by name runs on them; a paid Claude model
    from an API key is used only when you say so.
 
 It is a cloud model: private threads and local-only threads never use it.
 **Plain prompt**, under the endpoint's Edit, sends Claude none of her
-prompt, so its answers lose her persona and automatic recall but may
-cache better. **Sign out** in the row's ⋯ signs Claude Code out. Details
-are in [docs/models.md](../models.md#claude-on-the-users-plan).
+prompt, so its answers lose her persona, pinned messages and automatic
+recall but may cache better; her tools still work. **Sign out** in the
+row's ⋯ signs Claude Code out, and **Sign in again** there signs it back
+in. Details are in
+[docs/models.md](../models.md#claude-on-the-users-plan).
 
 ## Give her another computer
 
