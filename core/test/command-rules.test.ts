@@ -116,7 +116,7 @@ describe("project command matching", () => {
       expect(decide(line, DEFAULT_COMMAND_RULES, 'export A=1'), line).toBeUndefined();
     }
     // Anything else `set` takes replaces `$1`…, which the script may read.
-    for (const line of ['set -- /tmp/x; source /w/env.sh', 'set x; source /w/env.sh', 'set -o; source /w/env.sh', 'set -e $X; source /w/env.sh']) {
+    for (const line of ['set -- /tmp/x; source /w/env.sh', 'set x; source /w/env.sh', 'set -o; source /w/env.sh', 'set -e $X; source /w/env.sh', 'set +B; source /w/{a,b}.sh', 'set +o braceexpand; source /w/{a,b}.sh', 'set -o posix; . ./env.sh', 'set -o keyword; source /w/env.sh']) {
       expect(sourcedFile(line), line).toBeUndefined();
       expect(decide(line, DEFAULT_COMMAND_RULES, 'export A=1')?.decision, line).toBe('ask');
     }
