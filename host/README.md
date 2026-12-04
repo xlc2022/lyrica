@@ -813,9 +813,10 @@ unpairs it here too, when the host can be reached.
     tensor or pipeline parallel (vLLM).
   - Its context length (32k by default, 16k for dictation, or more with a YaRN stretch),
     KV-cache type, flash attention, GPU layers, System RAM (a limit in GB,
-    off unless set: how much of the host's allowance it may use), Embedding table (Disk or
-    RAM: where llama.cpp reads a per-layer embedding table over 4 GiB
-    from; RAM takes it from the allowance), parallel requests, batch
+    off unless set: how much of the host's allowance it may use), Embedding table (Disk,
+    RAM or GPU: where llama.cpp reads a per-layer embedding table over 4 GiB
+    from; RAM takes it from the allowance, GPU puts it whole on the model's
+    first GPU), parallel requests, batch
     size (the server's default, or 512 for a vLLM model whose cache holds
     sliding windows), a chat template, and for vLLM a memory share, so several vLLM
     models can share one GPU (each is its own server).

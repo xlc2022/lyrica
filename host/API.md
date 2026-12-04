@@ -502,7 +502,8 @@ embeddings and dictation receive neither parser.
   loads a per-layer embedding table over 4 GiB whole into system RAM, from
   the allowance whatever `systemRam` says, instead of llama.cpp reading its
   rows from the model file as it needs them; refused for a model without one, or while the host has
-  no allowance), `parallel` (requests
+  no allowance; `"gpu"` loads the table alone whole onto the model's first
+  GPU, counted in that GPU's need, needing no allowance), `parallel` (requests
   served at once, 1 to 64; see below). A `q8_0` or `q4_0` KV cache needs
   `flashAttention` set to `on`. `vision: false` loads it without its
   projector (less memory, no images). `mmproj` is a projector picked by
@@ -614,15 +615,20 @@ Only the repository's name and revision leave the host.
 - vLLM, image recipes and voices never use it. A model without `systemRam` in its settings, or with `gpuLayers` set by
   hand, never spills into it; an embedding table it keeps in RAM (below) still counts.
 - A per-layer embedding table (`per_layer_token_embd.weight`, as in
-  Gemma 4 or Qwen3.8-Flash-Next) never goes on the GPUs, so the fit check
-  leaves it out. llama.cpp reads one over 4 GiB from the model file as it
+  Gemma 4, Qwen3.8-Flash-Next or Qwen 4) stays off the GPUs unless
+  `layerTable` is `"gpu"`, so the fit check leaves it out. llama.cpp reads one over 4 GiB from the model file as it
   needs rows; when other files crowd it out of the page cache, long
   prompts wait on the disk with the GPUs idle. `layerTable: "ram"` loads
   it whole instead (llama.cpp's `lazy-mode = off` and `load-mode = none`)
   and counts it against the allowance, whether or not the rest spills.
   Without mmap the input embeddings (`token_embd.weight`), which llama.cpp
   also keeps on the CPU, load whole too, so the allowance counts them with
-  the table.
+  the table. `layerTable: "gpu"` loads it whole onto the model's first GPU
+  (`lazy-mode = off` and `override-tensor =
+  per_layer_token_embd\.weight=<that GPU>`; llama.cpp otherwise keeps
+  input tensors on the CPU), and the fit check adds the table alone to that
+  GPU's need; spilling moves layers and leaves the table there. The input
+  embeddings stay on the CPU.
 - A model larger than the host's system RAM is read straight from disk
   (`load-mode = dio`) rather than mapped, so the page cache never
   holds it and the GPUs fill as the file is read (host/README.md,
