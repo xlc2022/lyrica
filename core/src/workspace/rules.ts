@@ -94,12 +94,15 @@ export function setupOnly(script: string): boolean {
 const SCRIPT_SHELLS = /^(?:sh|bash|dash)$/;
 const SHELL_OPTION = /^(?:[-+][euxvfnpCB]+|--(?:norc|noprofile|posix))$/;
 
-const SET_OPTION = /^[-+][euxvfnpCBE]+$/;
+// Not `B`: with brace expansion off, `source /w/{a,b}.sh` reads a different file than the one the gate read. Named
+// options from a short list: `-o posix` changes how `.` finds a file, `-o keyword` what counts as an assignment.
+const SET_OPTION = /^[-+][euxvfnpCE]+$/;
+const SET_NAMES = /^(?:pipefail|errexit|nounset|xtrace|verbose|errtrace|functrace|noclobber)$/;
 /** Whether `set`'s words are only options (`-eu`, `-o pipefail`), never arguments that would replace `$1`… */
 const setOptions = (args: string[]) => {
   for (let i = 0; i < args.length; i++) {
     if (SET_OPTION.test(args[i]!)) continue;
-    if (/^[-+][euxvfnpCBE]*o$/.test(args[i]!) && /^\w+$/.test(args[i + 1] ?? "")) { i++; continue; }
+    if (/^[-+][euxvfnpCE]*o$/.test(args[i]!) && SET_NAMES.test(args[i + 1] ?? "")) { i++; continue; }
     return false;
   }
   return true;
