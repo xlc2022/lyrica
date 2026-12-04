@@ -75,6 +75,41 @@ describe("the preview script", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  // It exited straight after writing its line, and node drops what a pipe hasn't taken by then: a screenshot past
+  // 64 KB came out cut, and the tool said "Preview failed: exit 0".
+  it("writes a screenshot larger than a pipe holds whole before it exits", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-preview-"));
+    try {
+      // A stand-in Chromium on the same pipe: it answers every call, fires the load and returns a 1 MB screenshot.
+      const fake = join(dir, "fake-chromium.cjs");
+      writeFileSync(fake, `const fs = require("node:fs"); let buf = "";
+const send = (m) => fs.writeSync(4, JSON.stringify(m) + "\\0");
+fs.createReadStream(null, { fd: 3 }).on("data", (d) => {
+  buf += d; let i;
+  while ((i = buf.indexOf("\\0")) >= 0) {
+    const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
+    const result = m.method === "Target.createTarget" ? { targetId: "t" } : m.method === "Target.attachToTarget" ? { sessionId: "s" }
+      : m.method === "Runtime.evaluate" ? { result: { value: JSON.stringify({ title: "", canvases: [], text: 0 }) } }
+      : m.method === "Page.captureScreenshot" ? { data: "A".repeat(1 << 20) } : {};
+    send({ id: m.id, result });
+    if (m.method === "Page.navigate") send({ method: "Page.loadEventFired", params: {} });
+  }
+});`);
+      const chrome = join(dir, "chromium");
+      writeFileSync(chrome, `#!/bin/sh\nexec "${process.execPath}" "${fake}"\n`);
+      chmodSync(chrome, 0o755);
+      // A reader that is slow to start, as the sandbox's can be: the pipe fills before anything drains it.
+      const r = spawnSync("sh", ["-c", '"$0" -e "$1" file:///page.html 1280 800 0 5000 | { sleep 1; cat; }', process.execPath, PREVIEW_SCRIPT],
+        { env: { ...process.env, CHROME_PATH: chrome }, encoding: "utf8", timeout: 20_000, maxBuffer: 4 << 20 });
+      expect(r.status).toBe(0);
+      const out = JSON.parse(r.stdout.trim());
+      expect(out.loaded).toBe(true);
+      expect(out.png).toHaveLength(1 << 20);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("checking a page", () => {

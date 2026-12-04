@@ -69,7 +69,15 @@ fromChrome.on("data", (d) => {
     } else if (m.method) event(m);
   }
 });
-const done = (result) => { process.stdout.write(JSON.stringify(result) + "\n"); chrome.kill("SIGKILL"); process.exit(0); };
+// Exits only once the line is written: stdout is a pipe, and process.exit right after a write cut every screenshot
+// past the pipe's 64 KB, leaving the tool a line it couldn't read ("Preview failed: exit 0").
+let finished = false;
+const done = (result) => {
+  if (finished) return;
+  finished = true;
+  chrome.kill("SIGKILL");
+  process.stdout.write(JSON.stringify(result) + "\n", () => process.exit(0));
+};
 chrome.on("exit", (code, signal) => done({ ...out, fail: `Chromium exited (${code ?? signal}) before the page was captured${why()}` }));
 // A Chromium that dies resets its pipe before its exit is seen: wait a moment for the exit, rather than crash on the reset.
 const lost = () => setTimeout(() => done({ ...out, fail: `Chromium closed its connection before the page was captured${why()}` }), 2000).unref();
