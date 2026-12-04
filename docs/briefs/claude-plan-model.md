@@ -1,6 +1,7 @@
 # Brief: Claude on the user's plan as a chat model
 
-**Status:** Design agreed for a spike, nothing built. The owner chose "brief
+**Status:** Spike run 2026-12-04 and passed on the cache (below); the
+Usage page check is the owner's. Nothing built. The owner chose "brief
 and spike" on 2026-12-04 after the discussion in the thread "Integrate
 Claude Code and Antigravity into chats". Antigravity is a separate piece of
 work. Facts checked 2026-12-03 against the sources at the end.
@@ -116,6 +117,28 @@ Done looks like: cache reads cover at least 80% of input from the third
 turn on in both runs, and no billing notice. Either failing is a reason to
 stop and report.
 
+## Spike results (2026-12-04, lunasa)
+
+Claude Code 2.1.310 on the machine, pi 1.6.0, pi-claude-bridge 0.13.2,
+`claude-bridge/claude-sonnet-5-5` (every answer named that model), the
+owner's plan signed in with `claude auth login` into a scratch folder,
+deleted afterwards. Both 12-turn runs finished with no errors, and every
+tool call ran through Pi.
+
+| Run | Turn 1 cache write | Cache read by turn 12 | Cached share from turn 3 |
+| --- | --- | --- | --- |
+| Persona (repo SOUL.md and STYLE.md appended) | 5,589 | 7,489 | 98.5% |
+| Plain (Claude Code's own prompt only) | 2,025, with 1,198 already cached | 5,039 | 97.7% |
+
+- The cache held across a process restart on every turn, since each turn
+  was its own `pi --continue` process.
+- The plain run read 1,198 tokens from cache on its first request: the
+  shared prefix across threads that the plain prompt option predicts.
+- No billing or third-party words in any event or on stderr. Whether the
+  plan's Usage page shows any extra-usage charge is left to the owner.
+- Limits: a short conversation (under 8k tokens), Sonnet only, two tools,
+  and a stand-in for her prompt rather than her real one.
+
 ## Open questions
 
 1. Signing in on the server: the operator runs `claude auth login` with the
@@ -150,5 +173,5 @@ stop and report.
 
 ## Handoff
 
-Done: research and this brief. Next: run the spike on lunasa and record the
-numbers here; then the owner decides whether to build.
+Done: research, this brief and the spike (above). Next: the owner checks the
+Usage page and decides whether to build; open questions 1 and 2 come first.
