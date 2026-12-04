@@ -94,9 +94,20 @@ export function setupOnly(script: string): boolean {
 const SCRIPT_SHELLS = /^(?:sh|bash|dash)$/;
 const SHELL_OPTION = /^(?:[-+][euxvfnpCB]+|--(?:norc|noprofile|posix))$/;
 
+const SET_OPTION = /^[-+][euxvfnpCBE]+$/;
+/** Whether `set`'s words are only options (`-eu`, `-o pipefail`), never arguments that would replace `$1`… */
+const setOptions = (args: string[]) => {
+  for (let i = 0; i < args.length; i++) {
+    if (SET_OPTION.test(args[i]!)) continue;
+    if (/^[-+][euxvfnpCBE]*o$/.test(args[i]!) && /^\w+$/.test(args[i + 1] ?? "")) { i++; continue; }
+    return false;
+  }
+  return true;
+};
+
 /** The one part of a parsed line `decide` may look through: `source FILE`, `. FILE`, or a shell running a script
  * (`bash FILE …`, `bash -eu FILE`, `timeout 60 sh /abs/FILE`), with a literal path, with nothing before it but
- * `cd DIR`s, so nothing on the line can change the file between the gate reading it and the shell running it.
+ * `cd DIR`s and `set` options, so nothing on the line can change the file between the gate reading it and the shell running it.
  * `parts` are the line's words as parsed, assignments kept: a variable set for the shell (`BASH_ENV=… bash`,
  * `env PS4=… bash -x`) runs code the script doesn't show, so a part with one isn't looked through. */
 function sourcing(parts: string[][]): { at: number; cds: string[]; path: string; shell: boolean } | undefined {
@@ -106,6 +117,8 @@ function sourcing(parts: string[][]): { at: number; cds: string[]; path: string;
     if (words.length !== raw.length) return undefined;
     // `cd -` goes back to the last folder, and `-P`/`-L` are flags: none is a folder to resolve against.
     if (words[0] === "cd" && words.length === 2 && LITERAL.test(words[1]!) && !words[1]!.startsWith("-")) { cds.push(words[1]!); continue; }
+    // `set -e`, `set -euo pipefail` and the like only change how the shell runs, not which file it reads.
+    if (words[0] === "set" && words.length > 1 && setOptions(words.slice(1))) continue;
     const wrapped = WRAPPER.test(words[0] ?? "");
     // chroot reads the path inside another root.
     if (wrapped && words.some(w => posix.basename(w) === "chroot")) return undefined;
