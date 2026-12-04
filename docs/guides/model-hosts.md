@@ -559,7 +559,9 @@ the model file as it goes. Qwen3.8-Flash-Next and Gemma 4 have a per-layer
 embedding table, and Qwen 4 an 11.5 GB n-gram table (the second part of
 its starters). When downloads or other files fill the machine's memory,
 long prompts then crawl with the GPUs idle. With an allowance set, the
-model's **Embedding table** setting, RAM, loads it into memory instead.
+model's **Embedding table** setting, RAM, loads it into memory instead;
+GPU loads it onto the model's first GPU, taking that room from its context
+and other models.
 What each setting means, and how models are placed and unloaded, is in
 [host/README.md](../../host/README.md#models-and-gpus) and
 [host/API.md](../../host/API.md#placement-and-serving-settings).

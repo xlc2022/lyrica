@@ -27,8 +27,11 @@ export interface ModelSettings {
    * automatic context or a model too big for its GPUs. Unset keeps it on its GPUs.
    */
   systemRam?: number;
-  /** llama.cpp: "ram" loads a per-layer embedding table over 4 GiB into system RAM, instead of reading its rows from the file as needed. */
-  layerTable?: "ram";
+  /**
+   * llama.cpp: where a per-layer embedding table over 4 GiB lives, instead of its rows being read from the file as
+   * needed: "ram" loads it into system RAM, "gpu" onto the model's first GPU.
+   */
+  layerTable?: "ram" | "gpu";
   parallel?: number;
   /** llama.cpp's batch size, or vLLM's batched tokens. */
   batchSize?: number;
@@ -90,6 +93,9 @@ export const LAZY_TABLE = 4 * GIB;
  * Loaded without mmap, the input embeddings llama.cpp keeps on the CPU become resident with it.
  */
 export const tableInRam = (model: TextModel, s: ModelSettings) => (s.layerTable === "ram" ? tableBytes(model) : 0);
+
+/** What `layerTable: "gpu"` puts on the model's first GPU: the per-layer embedding table alone (the input embeddings stay on the CPU); 0 otherwise. */
+export const tableOnGpu = (model: TextModel, s: ModelSettings) => (s.layerTable === "gpu" && tableBytes(model) ? model.layerTable! : 0);
 
 /** What `layerTable: "ram"` would keep in system RAM: a per-layer embedding table over 4 GiB and the input embeddings; 0 for a model without one. */
 export const tableBytes = (model: TextModel) =>
@@ -190,7 +196,7 @@ export function sizes(model: TextModel, s: ModelSettings): { weights: number; kv
   const bytes = KV_BYTES[s.kvCacheType ?? "f16"];
   const perToken = model.kvPerToken !== null ? model.kvPerToken * bytes : (2 * GIB) / DEFAULT_CONTEXT;
   const extras = (usesVision(model, s) ? model.mmprojSize ?? 0 : 0) + (usesMtp(model, s) ? model.mtpSize ?? 0 : 0);
-  // llama.cpp never puts a per-layer embedding table on the GPUs.
+  // llama.cpp keeps a per-layer embedding table off the GPUs unless told otherwise (layerTable "gpu", counted by option()).
   const table = model.server === "llamacpp" ? model.layerTable ?? 0 : 0;
   const weights = Math.round((model.size - table + extras) * 1.05) + (model.buffers ?? 0);
   if (model.kvWindows && model.server === "vllm") {
@@ -256,14 +262,15 @@ function option(model: TextModel, s: ModelSettings, gpus: Gpu[], settings: (i: n
   const sum = ratios.reduce((a, b) => a + b, 0);
   // Layers left off the GPUs by hand take their share of the weights and cache to system RAM.
   const off = s.gpuLayers !== undefined && model.layers && s.gpuLayers < model.layers ? Math.round((total * (model.layers - s.gpuLayers)) / model.layers) : 0;
-  // A per-layer embedding table kept in RAM takes from the allowance, though it was never on the GPUs.
+  // A per-layer embedding table kept in RAM takes from the allowance, though it was never on the GPUs; one put on a GPU goes whole to the first.
   const ram = off + tableInRam(model, s);
+  const table = tableOnGpu(model, s);
   return {
     gpus: ids,
     split: gpus.length > 1 ? ratios : null,
     parallel: null,
     share: null,
-    need: Object.fromEntries(gpus.map((g, i) => [g.index, Math.round(((total - off) * ratios[i]!) / sum + overheadOn(overhead, g.index))])),
+    need: Object.fromEntries(gpus.map((g, i) => [g.index, Math.round(((total - off) * ratios[i]!) / sum + overheadOn(overhead, g.index) + (i === 0 ? table : 0))])),
     ...(ram ? { ram } : {}),
     ...(off ? { gpuLayers: s.gpuLayers } : {}),
   };
@@ -282,7 +289,9 @@ const ramCap = (s: ModelSettings, allowance: number) => Math.min(allowance, s.sy
  */
 export function spill(model: TextModel, s: ModelSettings, o: Option, gpus: Gpu[], settings: (i: number) => GpuSettings, overhead?: Overhead): Option | null {
   const layers = model.layers!;
-  const avail = o.gpus.map((i) => { const g = gpus.find((x) => x.index === i)!; return room(g, settings(i)) - Math.max(0, g.used) - overheadOn(overhead, i); });
+  // A per-layer embedding table on the first GPU stays there whole: only the layers move.
+  const table = tableOnGpu(model, s);
+  const avail = o.gpus.map((i, k) => { const g = gpus.find((x) => x.index === i)!; return room(g, settings(i)) - Math.max(0, g.used) - overheadOn(overhead, i) - (k === 0 ? table : 0); });
   const { weights, kv } = sizes(model, s);
   const experts = model.expertLayers ?? [];
   const expertSum = experts.reduce((a, b) => a + b, 0);
@@ -305,7 +314,7 @@ export function spill(model: TextModel, s: ModelSettings, o: Option, gpus: Gpu[]
       const ram = Math.round(experts.slice(0, n).reduce((a, x) => a + x, 0)) + (o.ram ?? 0);
       return {
         ...o,
-        need: Object.fromEntries(o.gpus.map((i, k) => [i, Math.round(held[k]! + overheadOn(overhead, i))])),
+        need: Object.fromEntries(o.gpus.map((i, k) => [i, Math.round(held[k]! + overheadOn(overhead, i) + (k === 0 ? table : 0))])),
         // In slots, the output layer's on the last GPU, so llama.cpp gives each GPU the layers planned for it.
         ...(o.gpus.length > 1 && !fixed ? { split: counts.map((c, k) => c + (k === outOn ? 1 : 0)) } : {}),
         ram, cpuMoe: n,
@@ -313,13 +322,14 @@ export function spill(model: TextModel, s: ModelSettings, o: Option, gpus: Gpu[]
     }
   }
   // Whole layers: llama.cpp spreads the layers left on the GPUs by the split, so each GPU sheds its share.
-  const sum = Object.values(o.need).reduce((a, b) => a + b, 0);
-  const lack = Math.max(0, ...o.gpus.map((i, k) => ((o.need[i]! - overheadOn(overhead, i) - avail[k]!) * sum) / o.need[i]!));
+  const need = Object.fromEntries(o.gpus.map((i, k) => [i, o.need[i]! - (k === 0 ? table : 0)]));
+  const sum = Object.values(need).reduce((a, b) => a + b, 0);
+  const lack = Math.max(0, ...o.gpus.map((i, k) => ((need[i]! - overheadOn(overhead, i) - avail[k]!) * sum) / need[i]!));
   if (lack <= 0) return null;
   const perLayer = (weights + kv) / layers;
   const n = Math.ceil(lack / perLayer);
   if (n >= layers) return null;
-  return { ...o, need: Object.fromEntries(o.gpus.map((i) => [i, Math.round(o.need[i]! - (n * perLayer * o.need[i]!) / sum)])), ram: Math.round(n * perLayer) + (o.ram ?? 0), gpuLayers: layers - n };
+  return { ...o, need: Object.fromEntries(o.gpus.map((i, k) => [i, Math.round(need[i]! - (n * perLayer * need[i]!) / sum + (k === 0 ? table : 0))])), ram: Math.round(n * perLayer) + (o.ram ?? 0), gpuLayers: layers - n };
 }
 
 /**
@@ -505,9 +515,9 @@ export function validate(model: TextModel, body: Record<string, unknown>, gpus: 
     throw invalid("systemRam is the most bytes the model may keep in system RAM, from 1 GiB, or left out to keep it on its GPUs.");
   }
   if (body.layerTable !== undefined) {
-    if (body.layerTable !== "ram") throw invalid("layerTable is \"ram\", or left out to read it from the file.");
+    if (body.layerTable !== "ram" && body.layerTable !== "gpu") throw invalid("layerTable is \"ram\" or \"gpu\", or left out to read it from the file.");
     if (!tableBytes(model)) throw invalid("This model has no per-layer embedding table over 4 GiB.");
-    if (!allowance) throw invalid("Keeping the embedding table in RAM takes from the host's system RAM allowance, which is off.");
+    if (body.layerTable === "ram" && !allowance) throw invalid("Keeping the embedding table in RAM takes from the host's system RAM allowance, which is off.");
   }
   for (const k of ["vision", "mtp"] as const) if (body[k] !== undefined && typeof body[k] !== "boolean") throw invalid(`${k} is true or false.`);
   if (body.mmproj !== undefined && (typeof body.mmproj !== "string" || model.kind !== "chat")) throw invalid("mmproj is a projector's path, for a chat model.");

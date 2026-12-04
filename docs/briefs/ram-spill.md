@@ -117,6 +117,8 @@ of the fit check, and the setting `layerTable: "ram"` (Serving, **Embedding
 table**) loads it into system RAM from the same allowance. Found when
 Qwen3.8-Flash-Next's 23 GiB table, crowded out of the page cache by
 downloads, made prompts read at about 3 tokens a second with the GPUs idle.
+A later choice, `layerTable: "gpu"` (**GPU**), puts the table whole on the
+model's first GPU with a tensor override and counts it there.
 
 Follow-up (prompt speed): GLM 5.3 Flash UD-Q4_K_XL with 28.5 GB of experts
 in RAM read prompts at about 400 tokens a second against 900 for a copy
