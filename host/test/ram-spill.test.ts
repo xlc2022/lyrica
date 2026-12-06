@@ -356,6 +356,38 @@ describe("reading a GGUF's experts", () => {
       expect(gpus.loaded.has("idle")).toBe(false);
     });
 
+    it("keeps the cache the estimate left out per token, so a shorter context still fits", async () => {
+      // One 24 GB GPU and 12 GB of RAM for a 28 GB model whose cache llama.cpp measures at twice the estimate (as a
+      // cache the estimate doesn't know of would), beside 2 GB of compute buffers. Kept whole, the shortfall measured
+      // at the first plan's long context left no room for any context, and every later plan fell back to 32k.
+      const dir = mkdtempSync(join(tmpdir(), "lyrica-measured-"));
+      const gpus = new FakeGpus([24]);
+      const llamacpp = new FakeBackend(gpus);
+      const scheduler = new Scheduler({ monitor: gpus, backends: { llamacpp, vllm: new FakeBackend(gpus) }, state: new StateFile(dir), log: () => {}, memoryBytes: 64 * GIB });
+      await scheduler.start([]);
+      await scheduler.setRamAllowance(12 * GIB);
+      const m = textModel("q", 28, { layers: 40, expertLayers: experts(40, 24), outputBytes: GIB / 2, contextLength: 1 << 20, kvPerToken: 10240 });
+      scheduler.saveSettings(m, { ...ON, placement: { mode: "auto" } });
+      const contexts: number[] = [];
+      llamacpp.measurements = (_, at, s) => {
+        const context = s.contextLength!;
+        contexts.push(context);
+        const cache = 2 * sizes(m, s).kv;
+        const weights = sizes(m, s).weights - at.ram!;
+        return { 0: { bytes: weights + cache + 2 * GIB, extra: cache + 2 * GIB, cache, cacheAll: cache } };
+      };
+      await scheduler.run(m, "chat", async () => {});
+      expect(contexts).toHaveLength(2);
+      // The second plan is the longest context that fits as measured: well past 32k, and short of the first.
+      expect(contexts[1]).toBeGreaterThan(64 * 1024);
+      expect(contexts[1]).toBeLessThan(contexts[0]!);
+      expect(llamacpp.placements.has("q")).toBe(true);
+      // Planned again once unloaded, the same context.
+      await scheduler.unloadNow("q");
+      await scheduler.status();
+      expect(scheduler.served(m).contextLength).toBe(contexts[1]);
+    });
+
     it("loads on the estimate when the server has no measurement", async () => {
       const { llamacpp, state, scheduler, m } = await measuredSetup(() => null);
       await scheduler.run(m, "chat", async () => {});

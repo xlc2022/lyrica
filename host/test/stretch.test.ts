@@ -90,6 +90,19 @@ describe("the KV cache of a hybrid model", () => {
     expect(kv / GIB).toBeGreaterThan(30);
     expect(kv / GIB).toBeLessThan(35);
   });
+
+  it("counts Qwen 4's indexer keys with its cache", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-qwen4-"));
+    // Qwen4-35B-A3B's header: 40 layers and the MTP layer, one attention layer in four, a 128-wide indexer key.
+    writeFileSync(join(dir, "q4.gguf"), ggufBytes({
+      "general.architecture": "qwen4exp", "tokenizer.ggml.model": "gpt2", "qwen4exp.block_count": 41, "qwen4exp.full_attention_interval": 4,
+      "qwen4exp.context_length": 1048576, "qwen4exp.embedding_length": 2048, "qwen4exp.attention.head_count": 16, "qwen4exp.attention.head_count_kv": 2,
+      "qwen4exp.attention.key_length": 256, "qwen4exp.attention.indexer.key_length": 128,
+    }));
+    const [m] = scanTextModels(dir);
+    // llama.cpp b12973 measures 25,600 bytes a token at f16: 10 layers of K and V, and a raw and a pooled indexer key.
+    expect(m!.kvPerToken! * 2).toBe(25600);
+  });
 });
 
 // Three cards, in the shapes publishers write them.

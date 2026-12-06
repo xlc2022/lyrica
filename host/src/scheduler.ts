@@ -13,7 +13,7 @@ import { isCmp, type Gpu, type GpuMonitor } from "./gpus.ts";
 import type { TextModel } from "./library.ts";
 import type { Logger } from "./log.ts";
 import {
-  autoContext, contextOf, CPU_OPTION, defaultGpu, neverFits, options, OVERHEAD, placementKey, ramMost, serverOf, sizes, SERVER_NAMES, SERVERS, usesMtp, usesVision,
+  autoContext, contextOf, CPU_OPTION, defaultGpu, neverFits, options, OVERHEAD, overheadOn, placementKey, ramMost, servedContext, serverOf, sizes, SERVER_NAMES, SERVERS, usesMtp, usesVision,
   type GpuSettings, type ModelSettings, type Option, type Overhead, type Server,
 } from "./placement.ts";
 import type { StateFile } from "./state.ts";
@@ -454,10 +454,20 @@ export class Scheduler {
       throw new HostError(507, "too_big", `This model needs about ${gb(need[short]!)} GB on GPU ${short} by llama.cpp's measurement, of it ${gb(m[short]!.extra)} GB for its cache and buffers; the GPU has ${gb(free(short))} GB free.`);
     }
     // What the measurement needs beyond the estimate's weights and cache on each GPU: the planner adds its own KV
-    // estimate for whatever context it tries, so the measured cache counted here again would count it twice.
+    // estimate for whatever context it tries, so the measured cache counted here again would count it twice. Cache
+    // the estimate leaves out grows with the context, so it's kept per token: kept whole, a measurement at a long
+    // context would leave a short one no room, and the planner would find no context that fits.
+    const context = servedContext(model, s);
+    const kv = sizes(model, s).kv;
     const prev = this.overheads.get(model.id) ?? {};
-    const beyond = (g: number) => need[g]! - (o.need[g]! - (prev[g] ?? OVERHEAD));
-    this.overheads.set(model.id, { ...prev, ...Object.fromEntries(o.gpus.map((g) => [g, Math.max(prev[g] ?? 0, OVERHEAD, beyond(g))])) });
+    const next = (g: number) => {
+      const beyond = need[g]! - (o.need[g]! - overheadOn(prev, g, context));
+      // This GPU's cache past its share of the estimate's, shared as llama.cpp shares its cache out.
+      const { cache = 0, cacheAll = 0 } = m[g]!;
+      const perToken = cacheAll > kv ? (cache * (1 - kv / cacheAll)) / context : 0;
+      return { fixed: Math.max(prev[g]?.fixed ?? 0, OVERHEAD, beyond - perToken * context), perToken: Math.max(prev[g]?.perToken ?? 0, perToken) };
+    };
+    this.overheads.set(model.id, { ...prev, ...Object.fromEntries(o.gpus.map((g) => [g, next(g)])) });
     return null;
   }
 

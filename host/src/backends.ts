@@ -12,7 +12,12 @@ import type { Logger } from "./log.ts";
 import { batchOf, concurrentOf, contextOf, servedContext, tableInRam, tableOnGpu, usesMtp, usesVision, type ModelSettings, type Option } from "./placement.ts";
 
 /** What the server says a model takes on a GPU with a placement: all of it, and the part that isn't weights (cache and compute buffers). */
-export interface Measured { bytes: number; extra: number }
+/**
+ * A model's need on one GPU as llama.cpp measures it: all of it, what isn't
+ * weights, and of that its cache, beside the cache it keeps on every device
+ * and in system RAM together (`cacheAll`).
+ */
+export interface Measured { bytes: number; extra: number; cache?: number; cacheAll?: number }
 
 /** How far a load's reading has got: bytes read from the models disk since it began (uncapped), and the bytes it has to read. */
 export interface LoadProgress { read(): number; of: number }
@@ -277,10 +282,12 @@ export class LlamaCpp implements Backend {
     }
     if (memory?.status !== "measured" || !memory.min) return missing(memory ? `still ${memory.status} after ${Math.round(this.o.measureTimeoutMs / 1000)} s` : "no measurement");
     const measured: Record<number, Measured> = {};
+    // The device rows and the host row share the cache out; the buffer type rows break the same bytes down again.
+    const cacheAll = memory.min.devices.filter((x) => x.kind === "device" || x.kind === "host").reduce((sum, x) => sum + x.context, 0);
     for (const g of at.gpus) {
       const d = memory.min.devices.find((x) => x.kind === "device" && x.name === this.o.device(g));
       if (!d) return missing(`no figure for ${this.o.device(g)}`);
-      measured[g] = { bytes: d.model + d.context + d.compute, extra: d.context + d.compute };
+      measured[g] = { bytes: d.model + d.context + d.compute, extra: d.context + d.compute, cache: d.context, cacheAll };
     }
     if (usesVision(model, settings) && model.mmprojSize) {
       const first = at.gpus[0]!;
