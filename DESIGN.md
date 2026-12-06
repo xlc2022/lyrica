@@ -799,13 +799,14 @@ Lyrica runs on a mix of models: DeepSeek 4.1 Flash, GLM 5.3 Flash, Qwen 3.8
   - Endpoints are still declared local by the user. As a guard against
     mistakes, Lyrica warns when a local endpoint resolves to an address
     outside private, loopback or tailnet ranges.
-- **Later: Lyrica manages her own models.** A small **model host** runs on
+- **Model hosts: Lyrica manages her own models.** A small **model host** runs on
   each GPU machine: the 3090 VM and the Blackwell workstation. It serves text
   models through vLLM or llama.cpp (`llama-server`), and images through
   ComfyUI (see [Images](#images)).
   - **Containers.**
     - The model host ships as a Docker Compose file with pinned images, run
-      with Docker or Podman on Linux.
+      with Docker on Linux (Podman isn't supported: the egress rules need
+      Docker's own firewall chain).
     - Containers keep the GPU stacks (CUDA, ROCm or Vulkan, vLLM) pinned and apart
       from the rest of the machine, which matters on a personal workstation.
     - Windows isn't a model host: when the workstation is booted into
@@ -930,7 +931,7 @@ Lyrica runs on a mix of models: DeepSeek 4.1 Flash, GLM 5.3 Flash, Qwen 3.8
       folder. `lyricad` has its own key in `self.db`.
     - On the Models page, **Add model host** takes a name and one or more
       addresses (a LAN address, a tailnet name). Lyrica tries them in order.
-    - The host's dashboard (and its log) shows a one-time **pairing code**,
+    - The host's dashboard shows a one-time **pairing code** (never logged),
       about 16 characters long, which expires after 10 minutes. It is pasted
       into Lyrica. Each side proves it knows the code, tied to both
       certificates as it sees them, so a machine in the middle, or someone on
@@ -985,7 +986,7 @@ Lyrica runs on a mix of models: DeepSeek 4.1 Flash, GLM 5.3 Flash, Qwen 3.8
         model that can't fit its GPUs at all), and for vLLM its
         **memory share**, so one large GPU holds several vLLM models side
         by side.
-    - **Each GPU says what it may run** (llama.cpp, vLLM, images) and how
+    - **Each GPU says what it may run** (llama.cpp, vLLM, images, speech) and how
       much memory to **keep free**, or it is left out entirely, such as a
       GPU kept for the display. A GPU older than a server's image has
       kernels for (by compute capability) never runs that server.
