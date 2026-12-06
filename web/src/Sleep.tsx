@@ -86,7 +86,7 @@ export function SleepCard({ ctx }: { ctx: ShellContext }) {
             <button type="button" className="sm" disabled={busy} onClick={() => void dismiss(i)}>Dismiss</button>
           </div>
         </li>
-      ))}</ul> : <p className="empty">Nothing she wants to raise.{last && <> She slept at <span className="num" title={last.finishedAt ?? last.startedAt}>{clock(last.finishedAt ?? last.startedAt)}</span>.</>}</p>)}
+      ))}</ul> : <p className="empty">Nothing to raise.{last && <> She slept at <span className="num" title={last.finishedAt ?? last.startedAt}>{clock(last.finishedAt ?? last.startedAt)}</span>.</>}</p>)}
     </section>
   );
 }
