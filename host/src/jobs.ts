@@ -4,16 +4,19 @@ import type { IncomingMessage } from "node:http";
 import { invalid } from "./http.ts";
 
 import type { Stage } from "./comfy.ts";
-import type { QueuePhase } from "./scheduler.ts";
+import type { QueuePhase, RunOptions } from "./scheduler.ts";
+
+/** How long a tagged job (text or image) may wait for the GPU: long enough to load a very large model, or for another recipe's images on a 3090 (3 to 5 minutes each). */
+export const TAGGED_WAIT_MS = 15 * 60_000;
 
 /**
- * While queued, a text job also says what it waits for: other work on its GPUs (`busyWith`), or its model loading.
+ * While queued, a tagged job also says what it waits for: other work on its GPUs (`busyWith`), or its model loading.
  * While running, an image or video job past sampling says what it does instead (`stage`).
  */
 export interface JobState { state: "queued" | "running"; progress: number | null; busyWith?: string; loading?: true; stage?: Stage }
 
-/** What a running job reports through. */
-export interface JobProgress { running(): void; progress(fraction: number, stage?: Stage): void; waiting(p: QueuePhase): void }
+/** What a running job reports through, and how it queues: a tagged job waits up to TAGGED_WAIT_MS and says what for. */
+export interface JobProgress { running(): void; progress(fraction: number, stage?: Stage): void; waiting(p: QueuePhase): void; queue: RunOptions }
 
 const TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
 
@@ -33,19 +36,21 @@ export class Jobs {
   async track<T>(token: string | undefined, fn: (job: JobProgress) => Promise<T>): Promise<T> {
     const job: JobState = { state: "queued", progress: null };
     if (token) this.jobs.set(token, job);
+    const waiting = (p: QueuePhase) => {
+      delete job.busyWith;
+      delete job.loading;
+      if (p.state === "loading") job.loading = true;
+      else job.busyWith = p.busyWith;
+    };
     try {
       return await fn({
+        queue: token ? { waitLimit: TAGGED_WAIT_MS, phase: waiting } : {},
         running: () => {
           job.state = "running";
           delete job.busyWith;
           delete job.loading;
         },
-        waiting: (p) => {
-          delete job.busyWith;
-          delete job.loading;
-          if (p.state === "loading") job.loading = true;
-          else job.busyWith = p.busyWith;
-        },
+        waiting,
         // Never backwards: a sampler that starts over doesn't undo the bar.
         progress: (f, stage) => {
           job.progress = Math.max(job.progress ?? 0, Math.min(1, Math.max(0, f)));

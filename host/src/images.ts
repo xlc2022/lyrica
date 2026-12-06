@@ -993,7 +993,7 @@ export class Images {
           const parts = recipe.parts.filter((p): p is typeof p & { file: string } => !!p.file);
           return fill(template, parts, loras, { ...values, ...names });
         }, abort.signal, job.progress));
-    }, gpu, abort.signal));
+    }, gpu, abort.signal, job.queue));
     if (!pngs.length) throw new HostError(503, "model_unavailable", `${sdcpp ? "stable-diffusion.cpp" : "ComfyUI"} returned no image.`);
     const seconds = (Date.now() - started) / 1000;
     this.runtime.count(recipe.id, { requests: 1, images: pngs.length, seconds });
@@ -1182,7 +1182,7 @@ export class Images {
         }
         return { video: video!, poster, sampling };
       });
-    }, gpu, abort.signal));
+    }, gpu, abort.signal, job.queue));
     const seconds = (Date.now() - started) / 1000;
     this.runtime.count(recipe.id, { requests: 1, seconds });
     this.log("video", { recipe: recipe.id, action: extending ? "extend" : action, clips: clips.length, frames: total });
@@ -1246,7 +1246,7 @@ export class Images {
       job.running();
       return this.measure(template, model, () => comfy.runVideo({ source: clip }, (names) => fill({ ...template, workflow: template.clipWorkflow! }, parts, [], { ...values, ...names }),
         VIDEO_TIMEOUT_MS, abort.signal, job.progress));
-    }, gpu, abort.signal));
+    }, gpu, abort.signal, job.queue));
     const seconds = (Date.now() - started) / 1000;
     this.runtime.count(recipe.id, { requests: 1, seconds });
     this.log("video", { recipe: recipe.id, action: "upscale", frames: source.frames });

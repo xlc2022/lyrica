@@ -877,8 +877,8 @@ unpairs it here too, when the host can be reached.
   uses the most GPUs.
 - **Queues.** Requests wait in a queue per GPU: chat first, then images,
   then background work. A request that waits too long fails with "The GPU
-  is busy with …", except a `/v1` request tagged with `X-Lyrica-Job`,
-  which waits up to 15 minutes (API.md, "Job progress"), and the dashboard's
+  is busy with …", except a request tagged with `X-Lyrica-Job` (`/v1`, an
+  image or a video job), which waits up to 15 minutes (API.md, "Job progress"), and the dashboard's
   Load or Pin, which waits for the whole load (also up to 15 minutes) and
   shows why it failed. A load that fails is logged as `load failed` with
   its reason, never a prompt.

@@ -53,9 +53,10 @@ defaults to `chat`. `/host/v1/images/*` always runs at `image`; the header
 is ignored there. Lyrica sends `background` for sleep and cheap subagents.
 
 A queued request waits at most 120 seconds (`chat`), 300 (`image`) or 900
-(`background`) for room, then fails with `busy`. A `/v1` request tagged with
-`X-Lyrica-Job` (see Job progress) waits up to 15 minutes, long enough to
-load a very large model, and leaves the queue when its client goes.
+(`background`) for room, then fails with `busy`. A request tagged with
+`X-Lyrica-Job` (see Job progress), `/v1` or an image or video job, waits up
+to 15 minutes, long enough to load a very large model or to wait out
+another recipe's images, and leaves the queue when its client goes.
 
 ## OpenAI-compatible: `/v1`
 
@@ -770,7 +771,8 @@ Only the repository's name and revision leave the host.
   and couldn't be fetched) or `probation` (it went back to the old folder).
   `last` is then `{ models, commit, at, ok }`.
 - After an unload, a server's process can take seconds to let go of its
-  memory, and ComfyUI frees a model in steps. Until a GPU's use has stopped
+  memory, and ComfyUI frees a model in steps, only once it has moved every
+  model to system RAM. Until a GPU's use has fallen and then stopped
   falling for 2 s (30 s at most), a request that wouldn't fit there waits
   for it rather than failing with `too_big`, and a load that unloaded
   something to make room plans again once the memory is back.
@@ -1741,7 +1743,8 @@ again takes `stage` away. Once the job ends, or for a token never seen, the
 answer is `not_found`. Only the state, fraction and stage are kept, in
 memory, while the job runs.
 
-A queued `/v1` request also says what it waits for: `"busyWith": "a chat
-model"` (other work on its GPUs, in the words of the `busy` error) or
-`"loading": true` (its model is loading). It is `running` once its model
-server has the request; `progress` stays `null`.
+A queued request, `/v1` or an image or video job, also says what it waits
+for: `"busyWith": "a chat model"` (other work on its GPUs, in the words of
+the `busy` error) or `"loading": true` (its model is loading). A `/v1`
+request is `running` once its model server has the request; its `progress`
+stays `null`.
