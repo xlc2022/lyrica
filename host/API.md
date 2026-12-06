@@ -74,7 +74,13 @@ the model server cuts short is cut short too.
   that a `reasoning_effort` (`low`, `medium`, `high`) for a model with
   `efforts` becomes `chat_template_kwargs.reasoning_effort`, in the
   template's own word for that level, and `none` for one whose `reasoning`
-  also has `off` (Qwen 4) becomes `chat_template_kwargs.enable_thinking: false`.
+  also has `off` (Qwen 4) becomes `chat_template_kwargs.enable_thinking: false`,
+  and `loras` (`[{ "file", "strength" }]`, strength 0 to 2) for a model that
+  loads LoRAs becomes llama.cpp's `lora` (`[{ "id", "scale" }]`) for every
+  adapter it loads: one left out keeps the model's strength, and a file it
+  doesn't load is dropped. Chats with different strengths on one model
+  aren't batched together, and a slot whose strengths change reads its
+  prompt again.
 - `POST /v1/embeddings`
 - `POST /v1/completions`: a raw prompt, for a `rerank` model only (a chat
   model is refused with 400: it is only ever sent messages). Passed to
@@ -403,6 +409,12 @@ load (`too_big`) turns API access off again, with the reason as
     model's settings (`mmproj` below) replaces the one its name matches.
     `capabilities.vision` is true while it runs with its projector
     (`vision` below).
+  - Nor is a LoRA adapter: a GGUF whose `general.type` is `adapter` and
+    `adapter.type` is `lora`, anywhere in the models folder, whose path has no
+    `,`, `:` or control character (llama.cpp's `lora-scaled` separators). A chat model's
+    serving settings list those for its architecture (`adapters` below).
+  - `loras`: the LoRAs a llama.cpp chat model loads, in order, `[{ file,
+    strength }]` (only those on the host); absent when none.
   - `state`: `unloaded`, `loading` or `loaded`; `gpus` lists where it is
     loaded; `loading` `{ read, of }` while loading, as in Status.
   - `vram`: bytes measured on each GPU, per placement it has been loaded
@@ -496,7 +508,9 @@ embeddings and dictation receive neither parser.
   model also has `projector` (the one it loads, or null),
   `matchedProjector` (the one its name matches), `projectors` (every file
   with `mmproj` in its name under the models folder, `{ path, size }`, its
-  own folders first) and `origin` (`{ source, repo, revision }` from the
+  own folders first), `adapters` (the LoRA adapters here for its
+  `general.architecture`, `{ path, size, architecture, alpha }`, alpha from
+  `adapter.lora.alpha` or null) and `origin` (`{ source, repo, revision }` from the
   download record, or null when the host didn't download it), where a
   missing projector or MTP file can be looked up with `hub/files` and
   downloaded beside it.
@@ -582,8 +596,12 @@ embeddings and dictation receive neither parser.
   the model loads. `mtp: false` turns off drafting with
   MTP, which is on when the model has an MTP file or layers: llama.cpp gets
   `spec-type = draft-mtp`, `spec-draft-n-max` (`draftMax`, 1 to 6, 2 by
-  default) and, for a file, `model-draft`. The fit check counts the
-  projector and the MTP file while they are used.
+  default) and, for a file, `model-draft`. `loras` (`[{ file, strength }]`,
+  up to 8, strength 0 to 2, files from `adapters`) loads LoRA adapters with
+  the model as `lora-scaled`, in that order; a file not on the host or made
+  for another architecture is refused, and one deleted later is left out at
+  the next load. The fit check counts the projector and the MTP file while
+  they are used, and the LoRAs on the model's first GPU.
 - vLLM only: `memoryShare` (0.05 to 0.95 of each of its GPUs; by default
   what the model needs, in steps of 5%, so several vLLM models can share a
   GPU; for a model served by SGLang, a share of what each GPU has free as it
