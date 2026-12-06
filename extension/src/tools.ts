@@ -2,7 +2,7 @@ import { StringEnum } from "./string-enum.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { PoolView } from "@lyrica/core";
 import { Type } from "typebox";
-import { codeMemoryThread, countRecalls, formatHit, keptFrom, readMemory, nearCopy, sameText, search, type MemoryContext, queryVector } from "./memory.ts";
+import { codeMemoryThread, countRecalls, formatHit, inContext, keptFrom, readMemory, nearCopy, sameText, search, type MemoryContext, queryVector } from "./memory.ts";
 import { syncEntries } from "./record.ts";
 
 // The Memory component's model-facing tools: remember, recall, read_memory.
@@ -95,7 +95,7 @@ export function registerMemoryTools(pi: ExtensionAPI, view: PoolView, ctx: () =>
       const vector = await queryVector(c, params.query);
       const hits = search(view, params.query, { limit: params.limit ?? 8, excludeThread: c.threadId, keepBefore, fromThread: c.code ? codeMemoryThread(view, c.threadId) : c.threadId, ...(c.code && !params.everywhere ? { only: { project: true, about: "working" } } : {}), ...(vector ? { vector } : {}) }, c.hide);
       countRecalls(view, hits.map((h) => h.id), "searched", c);
-      return text(hits.length ? hits.map((h) => formatHit(h, c.user)).join("\n") : "Nothing found.");
+      return text(hits.length ? inContext(view, hits, c.hide).map((h) => formatHit(h, c.user)).join("\n") : "Nothing found.");
     },
   });
 
