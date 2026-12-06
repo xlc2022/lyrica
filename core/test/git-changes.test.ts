@@ -80,33 +80,44 @@ describe("the changes a thread made", () => {
     writeFileSync(join(sub, "sort.ts"), "export const byName = (a: string, b: string) => a.localeCompare(b);\n");
     inSub("add", "-A"); inSub("commit", "-q", "-m", "The table sorts by its heads");
     inSub("checkout", "-q", "main");
+    const sha = inSub("rev-parse", "feature/sort").trim();
+    const head = { branch: "feature/sort", sha };
 
     const empty = await repositoryChanges(local, { name: "garden/controller", path: sub });
     expect(empty.branch).toBe("main");
     expect(empty.files).toEqual([]);
     expect(empty.commits).toEqual([]);
 
-    const pull = await repositoryChanges(local, { name: "garden/controller", path: sub }, "feature/sort");
+    const pull = await repositoryChanges(local, { name: "garden/controller", path: sub }, head);
     expect(pull.branch).toBe("feature/sort");
     expect(pull.base).toBe("origin/main");
     expect(pull.commits.map((c) => c.subject)).toEqual(["The table sorts by its heads"]);
     expect(pull.uncommitted).toBe(false);
     expect(pull.files.map((f) => [f.path, f.kind, f.added, f.removed])).toEqual([["a.txt", "modified", 1, 0], ["sort.ts", "added", 1, 0]]);
 
-    expect(await fileSides(local, sub, "a.txt", undefined, "all", "feature/sort")).toEqual({ before: "one\n", after: "one\ntwo changed\n" });
+    expect(await fileSides(local, sub, "a.txt", undefined, "all", head)).toEqual({ before: "one\n", after: "one\ntwo changed\n" });
     // The working tree stays the checked-out branch's: "all" reads the head branch, WORKING still reads the
     // local commit and the working tree, even with the pull request's head branch off the checkout.
     writeFileSync(join(sub, "a.txt"), "one\ntwo\nlocal edit\n");
-    expect(await fileSides(local, sub, "a.txt", undefined, "all", "feature/sort")).toEqual({ before: "one\n", after: "one\ntwo changed\n" });
-    expect(await fileSides(local, sub, "a.txt", undefined, WORKING, "feature/sort")).toEqual({ before: "one\ntwo\n", after: "one\ntwo\nlocal edit\n" });
+    expect(await fileSides(local, sub, "a.txt", undefined, "all", head)).toEqual({ before: "one\n", after: "one\ntwo changed\n" });
+    expect(await fileSides(local, sub, "a.txt", undefined, WORKING, head)).toEqual({ before: "one\ntwo\n", after: "one\ntwo\nlocal edit\n" });
     // A head branch the checkout is on, or one that isn't there, reads as before.
     writeFileSync(join(sub, "a.txt"), "one\ntwo\n");
-    const onHead = await repositoryChanges(local, { name: "garden/controller", path: sub }, "main");
+    const onHead = await repositoryChanges(local, { name: "garden/controller", path: sub }, { branch: "main", sha });
     expect(onHead.branch).toBe("main");
     expect(onHead.files).toEqual([]);
-    const absent = await repositoryChanges(local, { name: "garden/controller", path: sub }, "feature/elsewhere");
+    const absent = await repositoryChanges(local, { name: "garden/controller", path: sub }, { branch: "feature/elsewhere", sha: "0".repeat(40) });
     expect(absent.branch).toBe("main");
     expect(absent.files).toEqual([]);
+    // Pushed and left: the local branch is gone, origin's copy of it is read, then the head commit itself.
+    inSub("update-ref", "refs/remotes/origin/feature/sort", sha);
+    inSub("branch", "-D", "-q", "feature/sort");
+    const pushed = await repositoryChanges(local, { name: "garden/controller", path: sub }, head);
+    expect([pushed.branch, pushed.files.length]).toEqual(["feature/sort", 2]);
+    inSub("update-ref", "-d", "refs/remotes/origin/feature/sort");
+    const bySha = await repositoryChanges(local, { name: "garden/controller", path: sub }, head);
+    expect([bySha.branch, bySha.files.length, bySha.commits.length]).toEqual(["feature/sort", 2, 1]);
+    expect(await fileSides(local, sub, "sort.ts", undefined, "all", head)).toEqual({ after: "export const byName = (a: string, b: string) => a.localeCompare(b);\n" });
   });
 
   it("parses numstat with renames and binaries, and the log format", () => {

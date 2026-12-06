@@ -40,3 +40,8 @@ export function mergedByOf(user: unknown): { mergedBy?: string } {
   const login = user && typeof user === "object" ? (user as { login?: unknown }).login : undefined;
   return typeof login === "string" && login ? { mergedBy: login } : {};
 }
+
+/** The head's branch name (`ref`), when the forge gives one; GitHub and Forgejo both do. */
+export function headBranchOf(head: Obj): { headBranch?: string } {
+  return typeof head.ref === "string" && head.ref ? { headBranch: head.ref } : {};
+}
