@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
-import type { MessagePage, NotificationPage, QuestionCardData, ThreadSummary } from "../src/api.ts";
+import type { MessagePage, NotificationPage, QuestionCardData, ThreadEvent, ThreadSummary } from "../src/api.ts";
 import { rootPart } from "../src/messages.ts";
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
 
@@ -54,6 +54,36 @@ describe("question answers", () => {
     expect(page.messages.filter(m => m.role === "user").at(-1)?.from?.kind).toBe("user");
     expect(page.messages.filter(m => m.role === "user").at(-1)?.parts).toEqual([{ type: "text", text: "Large" }]);
     expect((await s.ada.get<NotificationPage>(`${s.u}/notifications?type=question`)).body.items).toEqual([]);
+    s.stream.close();
+  });
+
+  it("takes an answer given while she still writes into the running turn", async () => {
+    const s = await setup();
+    let release!: () => void;
+    const hold = new Promise<void>((r) => { release = r; });
+    s.model.reply({ tools: [{ name: "threads", args: ask }] });
+    s.model.reply({ deltas: [{ content: "The card says it all; " }], hold });
+    s.model.reply({ text: "Going with Small." });
+    const from = s.stream.events.length;
+    expect((await s.ada.post(`${s.path}/messages`, { text: "Choose the scope." })).status).toBe(200);
+    // The card's state comes with its tool's end, so the live card can be answered before the reply is stored.
+    await s.stream.until(e => e.type === "tool_end" && !!e.question, from);
+    const end = s.stream.events.slice(from).map(e => e.event).find(e => e.type === "tool_end" && !!e.question) as Extract<ThreadEvent, { type: "tool_end" }>;
+    expect(end.question).toMatchObject({ n: expect.any(Number), asked: expect.any(String) });
+    expect(end.question!.closed).toBeUndefined();
+    await s.stream.until(e => e.type === "text", from);
+    expect((await s.ada.post(`${s.path}/questions/${end.question!.n}/answer`, { option: 0 })).status).toBe(204);
+    release();
+    await s.stream.until(e => e.type === "turn_end", from);
+    const events = s.stream.events.slice(from).map(e => e.event);
+    // One turn: the answer joined it, never the follow-up queue that Stop hands back to the composer.
+    expect(events.filter(e => e.type === "turn_end")).toHaveLength(1);
+    expect(events.some(e => e.type === "queue" && e.queued.length > 0)).toBe(false);
+    expect(events).toContainEqual(expect.objectContaining({ type: "received", text: `[Answer to q:${end.question!.n}]\n\nSmall` }));
+    expect(JSON.stringify(s.model.requests.at(-1))).toContain(`[Answer to q:${end.question!.n}]`);
+    const page = (await s.ada.get<MessagePage>(`${s.path}/messages`)).body;
+    expect(page.questions).toEqual([expect.objectContaining({ n: end.question!.n, answer: 0 })]);
+    expect(page.messages.filter(m => m.role === "user").at(-1)?.parts).toEqual([{ type: "text", text: "Small" }]);
     s.stream.close();
   });
 

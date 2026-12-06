@@ -83,8 +83,14 @@ export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewi
       if (q) questions.set(p.toolCallId, q);
     }
   }
+  // A card still in the running turn carries the state its tool's end gave it, so it can be answered while she writes.
+  for (const m of live.items) if (m.role === "assistant") for (const p of m.parts) {
+    if (p.type === "tool" && p.question && !questions.has(p.toolCallId)) questions.set(p.toolCallId, p.question);
+  }
   const env: Env = {
-    questions, questionChanged: () => { thread.dispatch({ type: "refresh" }); ctx.refreshThreads(); ctx.refreshNotifications(); },
+    // Mid-turn a reload would drop the reply still being written (its live copy ends with the refresh): the card shows its
+    // answer by itself, and the turn's end reloads.
+    questions, questionChanged: () => { if (!live.busy) thread.dispatch({ type: "refresh" }); ctx.refreshThreads(); ctx.refreshNotifications(); },
     busy: live.busy, settingsVersion: live.settings, lastUser: messages.findLast(m => m.role === "user")?.n, userId: ctx.user.id, you: ctx.user.displayName, pool, base, threadId, subagent, openTools, toggleTool, folding, fold,
     permissions: live.permissions, making: live.making, ticks: live.subagents, show, rewinder, parentTitle, speech, onError: onError ?? (() => {}), project, parentProject,
     lastHers: messages.findLast((m) => m.role === "assistant")?.n, large: openLarge, threads: ctx.threads,
@@ -393,6 +399,8 @@ function StoredMessage({ m, env, you, cards, told, folded, shown, images, source
 const WATCHING_MARK = "[Watching threads]\n\n";
 /** The line lyricad puts on what a parent or a sibling thread sent, as a live item carries it (core/src/threads.ts). */
 const FROM_PARENT = /^\[From t:([^\]\s]+)\]\n\n/;
+/** The line lyricad puts on a card's answer, as a live item carries it (core/src/threads.ts, answerMark). */
+const ANSWER = /^\[Answer to q:\d+\]\n\n/;
 /** The line lyricad puts on her note when a wake-up fires, as a live item carries it (core/src/threads.ts, WAKEUP). */
 const WAKEUP = /^\[Wake-up, set ([0-9T:-]+Z)(?:, due ([0-9T:-]+Z))?\]\n\n/;
 
@@ -434,7 +442,9 @@ function LiveMessage({ item, env, you, streaming, shown, images, sources }: { it
     if (routine) return <ScheduledMarker text={item.text.slice(routine[0].length)} schedule={routine[1]!} env={env} />;
     const wake = WAKEUP.exec(item.text);
     if (wake) return <ScheduledMarker text={item.text.slice(wake[0].length)} setAt={wake[1]!} dueAt={wake[2]} env={env} />;
-    return <UserMessage text={item.text} you={you} env={env} />;
+    // A card's answer, taken into the running turn: the person's own words, as its stored copy shows them.
+    const answer = ANSWER.exec(item.text);
+    return <UserMessage text={answer ? item.text.slice(answer[0].length) : item.text} you={you} env={env} />;
   }
   // A look kept without a turn: the same marker, until its stored copy replaces this one.
   if (item.role === "notice" && item.status === "watching") {

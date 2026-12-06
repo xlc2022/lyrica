@@ -499,8 +499,9 @@ checks it reaches her, and with a real model which she picks. Code:
   work is split or merged, and the user only what they must. Ask only for a fork that
   changes the goal, a visible output or an irreversible step; ask once on
   the card, recommend the first option, keep working where reversible and
-  stop where not. The answer arrives as an ordinary user message in a later
-  turn. Replacing an open question, the person's Stop or Resolve
+  stop where not. The answer arrives as an ordinary user message: in a
+  later turn, or in the running one when the person answers while she
+  still writes. Replacing an open question, the person's Stop or Resolve
   withdraws it; a parent's Stop, lock and project pause keep it.
 - `compact({ summary })`: compacts the thread she's in with her summary
   (daemon.md, "Compacting herself"). Child threads have it too.

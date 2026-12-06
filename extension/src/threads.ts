@@ -354,7 +354,7 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
           if (n === undefined) throw new Error("ask needs its stored tool call");
           store.askQuestion(thread.threadId, n);
           await host.asked?.(thread);
-          return text("The question is on a card. Carry on with the recommended option if that step can be undone; otherwise end the turn. The answer arrives in a later turn.");
+          return text("The question is on a card. Carry on with the recommended option if that step can be undone; otherwise end the turn. The answer arrives in a later turn.", { question: n });
         }
         if (p.action === "routine") {
           try {
@@ -565,7 +565,7 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
           await host.asked?.(thread);
           return {
             content: [{ type: "text" as const, text: `The root step is on a card, with the hash ${step.sha256}: \`${step.command}\`${!step.sudoers ? "" : step.sudoersNixos ? `, and ${step.sudoers.length} sudoers line(s) as security.sudo.extraRules for the machine's NixOS configuration, then a rebuild (NixOS's sudo reads no sudoers.d)` : `, and ${step.sudoers.length} sudoers line(s) with the command that adds them to ${SUDOERS_FILE} (${SUDOERS_HOW})`}. Carry on with what doesn't depend on it, or end the turn; the answer arrives in a later turn, and then check that it worked.` }],
-            details: { root: step },
+            details: { root: step, question: n },
           };
         },
       });
@@ -592,7 +592,7 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
           await host.asked?.(thread);
           return {
             content: [{ type: "text" as const, text: `The card asks for the ${step.secret}, with the script's hash ${step.sha256}. Carry on with what doesn't depend on it, or end the turn. If the person presses Run, the script runs as a background command and you're told when it ends; if they choose Not now, nothing ran.` }],
-            details: { root: step },
+            details: { root: step, question: n },
           };
         },
       });
