@@ -32,7 +32,7 @@ describe("welcome cards", () => {
   });
 
   it("shows the last sleep time in mono, or only the empty sentence before any run", () => {
-    expect(renderToStaticMarkup(createElement(SleepCard, { ctx }))).toContain("Nothing she wants to raise.</p>");
+    expect(renderToStaticMarkup(createElement(SleepCard, { ctx }))).toContain("Nothing to raise.</p>");
     const startedAt = "2026-10-12T04:00:00Z";
     const overview = { items: [], runs: [{ pool: "general", status: "complete", startedAt }] } as unknown as SleepOverview;
     const html = renderToStaticMarkup(createElement(SleepCard, { ctx: { ...ctx, sleep: { ...ctx.sleep, overview } } }));
