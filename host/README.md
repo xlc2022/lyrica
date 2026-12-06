@@ -292,7 +292,9 @@ UD-Q3_K_XL and UD-Q4_K_XL, each in two parts with the projector, about 32 and
 file as needed, so Q3 fits a 24 GB GPU and Q4 a 32 GB one), Qwen4 35B-A3B
 BF16 (the unquantised weights in three parts with the projector, about 114 GB;
 the third part is the n-gram table, 41 GB, so it wants about 71 GiB of GPU
-memory, a 96 GB card), GLM 5.3 Flash Q3 (Unsloth's UD-Q3_K_XL in
+memory, a 96 GB card), Qwen4 35B-A3B abliterated Q3, Q4 and Q8 (SC117's
+abliteration of Unsloth's UD quants, with the projector: Q3 and Q4 need what
+Unsloth's do, Q8 is about 63 GB and wants 44 GiB of GPU memory), GLM 5.3 Flash Q3 (Unsloth's UD-Q3_K_XL in
 four parts with its projector, about 149 GB, for two 96 GB GPUs), GLM 5.3
 Flash Q4 (UD-Q4_K_XL in six parts, about 201 GB, for two 96 GB GPUs with
 a system RAM allowance), GLM 5.3 Flash NVFP4 (ormandj's NVFP4 build in

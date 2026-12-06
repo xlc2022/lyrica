@@ -57,6 +57,20 @@ export const TEXT_STARTERS: TextStarter[] = [
     repo: "unsloth/Qwen4-35B-A3B-GGUF", revision: "85a51187d937d87d799be9a10fa30732ee31432c",
     files: [1, 2, 3].map((n) => `BF16/Qwen4-35B-A3B-BF16-0000${n}-of-00003.gguf`).concat("mmproj-F16.gguf"),
     size: 36_113_704_416 + 35_736_365_888 + 40_960_917_696 + 899_283_200, needs: 71 * GiB },
+  // An abliterated Qwen 4 (Apache 2.0, SC117/Qwen4-35B-A3B-abliterated-UD-GGUF): Unsloth's quants with 78 of their 912
+  // tensors replaced, the n-gram table untouched, so each needs what Unsloth's does. Q8 is for a 48 GB GPU and up. The
+  // repo's rank-2 LoRA does the same to Unsloth's files at load, but its card measures decode at a fifth of the speed.
+  ...(["Q3", "Q4", "Q8"] as const).map((q) => {
+    const quant = { Q3: "UD-Q3_K_XL", Q4: "UD-Q4_K_XL", Q8: "UD-Q8_K_XL" }[q];
+    const parts = { Q3: [19_360_743_520, 11_520_258_240], Q4: [24_719_106_144, 11_520_258_240], Q8: [40_530_169_952, 21_760_487_616] }[q];
+    return {
+      id: `qwen4-35b-a3b-abliterated-${q.toLowerCase()}`, model: `lyrica/huggingface/SC117/Qwen4-35B-A3B-abliterated-UD-GGUF/${quant}/Qwen4-35B-A3B-abliterated-${quant}-00001-of-00002.gguf`,
+      name: `Qwen4 35B-A3B abliterated ${q}`, variantOf: "Qwen4 35B-A3B abliterated", variant: q, kind: "chat" as const, server: "llamacpp" as const,
+      repo: "SC117/Qwen4-35B-A3B-abliterated-UD-GGUF", revision: "e37cb4dda0a125f1c3e62d882235c7513ee670f6",
+      files: [1, 2].map((n) => `${quant}/Qwen4-35B-A3B-abliterated-${quant}-0000${n}-of-00002.gguf`).concat("mmproj-BF16.gguf"),
+      size: parts[0]! + parts[1]! + 902_822_144, needs: { Q3: 22, Q4: 27, Q8: 44 }[q] * GiB,
+    };
+  }),
   { id: "glm-5.3-flash-q3", model: "lyrica/huggingface/unsloth/GLM-5.3-Flash-GGUF/UD-Q3_K_XL/GLM-5.3-Flash-UD-Q3_K_XL-00001-of-00004.gguf", name: "GLM 5.3 Flash Q3",
     variantOf: "GLM 5.3 Flash", variant: "Q3", kind: "chat", server: "llamacpp",
     repo: "unsloth/GLM-5.3-Flash-GGUF", revision: "a38483c8cd5df544f53d70fb281afe97369d5ab6",
