@@ -341,8 +341,10 @@ export interface SleepMaterial {
   notes: Item[];
   /** Memories a user changed or added. */
   edited: Edited[];
-  /** Pages that cited something since deleted or replaced. */
+  /** Pages that cited a note since replaced. */
   flagged: string[];
+  /** Pages resting on deleted memory: written again from what they still rest on, their old text never shown. */
+  deleted: string[];
   /** Groups of current notes that read much the same, found before consolidation; each holds one of tonight's notes. */
   similar?: string[][];
 }
@@ -774,6 +776,27 @@ export class PoolReader {
       .map((r) => ({ id: `p:${r.slug}`, title: this.render(r.title), summary: this.render(r.summary), updatedAt: r.updated_at }));
   }
 
+  /**
+   * Pages resting on deleted memory (`flagged = 2`, docs/memory.md, "A page resting on deleted memory"), archived
+   * ones too: sleep is never shown their text, and writes those in use again from what they still rest on.
+   */
+  restingOnDeleted(): string[] {
+    return (this.db.prepare("SELECT slug FROM pages WHERE flagged = 2 ORDER BY slug").all() as { slug: string }[]).map((r) => `p:${r.slug}`);
+  }
+
+  /** Whether a cited ID of this pool still leads somewhere: a memory, a thread, or an entry that wasn't removed. */
+  holds(id: string): boolean {
+    const kind = kindOf(id);
+    if (kind === "thread") return !!this.getThread(id.slice(2));
+    if (kind === "entry") return this.entryWindow(id, 0).length > 0;
+    return !!this.load(id);
+  }
+
+  /** Whether WAKE was written before the newest deletion of a memory, so it may still say what was deleted. */
+  wakePredatesDeletion(): boolean {
+    return !!this.db.prepare("SELECT 1 FROM wake, tombstones WHERE tombstones.kind != 'thread' AND tombstones.deleted_at > wake.updated_at LIMIT 1").get();
+  }
+
   /** Pages whose folders contain or equal any of the paths. */
   forFolders(paths: string[]): Item[] {
     const norm = (p: string) => p.replace(/\/+$/, "");
@@ -949,8 +972,9 @@ export class PoolReader {
     const notes = (this.db.prepare("SELECT id FROM notes WHERE origin != 'sleep' AND archived = 0 AND superseded_by IS NULL AND created_at >= ? AND created_at < ? ORDER BY created_at")
       .all(from, until) as { id: string }[]).map((r) => this.get(r.id)!);
     const edited = this.editedSince(from).filter((e) => e.at < until);
-    const flagged = (this.db.prepare("SELECT slug FROM pages WHERE flagged != 0 AND archived = 0").all() as { slug: string }[]).map((r) => `p:${r.slug}`);
-    return { threads, notes, edited, flagged };
+    const flagged = (this.db.prepare("SELECT slug FROM pages WHERE flagged = 1 AND archived = 0").all() as { slug: string }[]).map((r) => `p:${r.slug}`);
+    const deleted = (this.db.prepare("SELECT slug FROM pages WHERE flagged = 2 AND archived = 0").all() as { slug: string }[]).map((r) => `p:${r.slug}`);
+    return { threads, notes, edited, flagged, deleted };
   }
 
   /**
@@ -2528,6 +2552,12 @@ export class PoolStore extends PoolReader {
   }
 
   // Internals
+
+  /** The words a user wrote on a page, which sleep keeps word for word; undefined when no user wrote on it. */
+  userWords(id: string): string | undefined {
+    const theirs = this.userText(id);
+    return theirs === undefined ? undefined : this.render(theirs);
+  }
 
   /** The text of the latest version in which a user changed the text, if any. */
   private userText(id: string): string | undefined {

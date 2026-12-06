@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { AgentSessionEvent, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import {
-  pronounLabel, aboutToTidy, citationsIn, CORE_LIMIT, danglingPages, emptySleepMaterial, kindOf, NoModel, CloudModelForbidden, projectSlug, sleepInstruction,
+  pronounLabel, aboutToTidy, citationsIn, CORE_LIMIT, danglingPages, emptySleepMaterial, restingOnDeleted, standing, kindOf, NoModel, CloudModelForbidden, projectSlug, sleepInstruction,
   type CallContext, type Memory, type ModelRef, type Models, type PersonaProposals, type PersonaStore, type Pool, type PoolView,
   type SkipReason, type SleepItem, type SleepMaterial, type SleepLimit, type SleepPhase, type SleepRunRecord, type Users,
 } from "@lyrica/core";
@@ -69,7 +69,6 @@ export const hideDreams = (id: string): boolean => {
 
 /** The wake phase's hidden memories: dreams, and the old WAKE, which its instruction shows beside the notes written since. */
 const hideFromWake = (id: string): boolean => hideDreams(id) || id === "wake";
-const withHide = (hide: ((id: string) => boolean) | undefined) => (hide ? { hide } : {});
 
 /** The marker at the head of every dream, so nothing in one reads as a fact. */
 export const DREAM_HEADER = "Dream journal (reflection, not a record of fact).";
@@ -271,6 +270,16 @@ export class Sleep {
       }
       if (await this.probe(userId, pool, plan.phases)) return skip("endpoint-down");
 
+      // A page resting on deleted memory with nothing else behind it, and no words of the person's, has nothing to be written from: it goes, by plain code.
+      const emptied = plan.material.deleted.filter((id) => !standing(view, id).length && view.own.userWords(id) === undefined);
+      // A project's page holds the person's instructions for it: that one is emptied instead, and keeps them.
+      for (const id of emptied) {
+        if (view.own.get(id, { raw: true })?.instructions) view.own.edit(id, { text: "", summary: "" }, "sleep");
+        else view.own.delete(id, "sleep");
+      }
+      if (emptied.length) this.log(`sleep ${pool}: cleared ${emptied.length} pages with nothing left behind them`);
+      plan.material.deleted = plan.material.deleted.filter((id) => !emptied.includes(id));
+
       const runId = plan.resume?.id ?? view.own.startSleepRun(reason, plan.until, begun);
       if (!plan.resume) {
         const merged = foldCopies(view, runId, plan.material, keepOut);
@@ -395,10 +404,10 @@ export class Sleep {
       material.notes = material.notes.filter((n) => !keepOut(n.id));
       material.edited = material.edited.filter((e) => !keepOut(e.id));
     }
-    material.flagged.push(...danglingPages(view));
+    material.deleted.push(...danglingPages(view).filter((id) => !material.deleted.includes(id)));
     // In private, general's page about the user changing is reason enough to sleep: it may now repeat the private one.
     // A line the person left for tonight is reason enough too.
-    const any = material.threads.length || material.notes.length || material.edited.length || material.flagged.length || aboutToTidy(view) || view.own.sleepFocus();
+    const any = material.threads.length || material.notes.length || material.edited.length || material.flagged.length || material.deleted.length || aboutToTidy(view) || view.own.sleepFocus();
     return any ? { phases: [...PHASES], until, material } : undefined;
   }
 
@@ -446,7 +455,13 @@ export class Sleep {
       const window = this.o.models.offering(userId, ref.offeringId)?.offering.contextWindow ?? 0;
       const budget = Math.max(this.limits.tokens, this.limits.windows * window);
       const ctx: ThreadContext = { user, pool, interface: "sleep", threadId: thread.id, view, call };
-      const tools: SleepTools = { view, runId, threadId: thread.id, proposals: this.o.proposals, done, user: user.profile.displayName, pagesFirst: material.notes.length > 0,
+      // What sleep is never shown: pages resting on deleted memory until she has written them again, and a WAKE older than the newest deletion.
+      const withheld = new Set(restingOnDeleted(view));
+      const staleWake = view.own.wakePredatesDeletion();
+      // Her own pool's memories answer to their bare IDs and to the pool's prefix alike.
+      const bare = (id: string) => (id.trim().startsWith(`${pool}/`) ? id.trim().slice(pool.length + 1) : id.trim());
+      const forgotten = (id: string): boolean => withheld.has(bare(id)) || (staleWake && bare(id) === "wake");
+      const tools: SleepTools = { view, runId, threadId: thread.id, withheld, proposals: this.o.proposals, done, user: user.profile.displayName, pagesFirst: material.notes.length > 0,
         projectThreads: new Set(material.threads.flatMap((t) => (t.project ? [`t:${t.id}`, `t:${t.project}`] : []))) };
       const { session, dispose } = await openThreadSession({
         thread: ctx, models: this.o.models, cwd: this.o.cwd,
@@ -454,7 +469,7 @@ export class Sleep {
         extensions: [
           createLyricaExtension(ctx, {
             persona: () => this.o.persona.read(), profile: () => this.o.users.get(userId)!.profile,
-            memoryTools: "read", ...withHide(hiddenBy(phase === "wake" ? hideFromWake : undefined, keepOut)),
+            memoryTools: "read", hide: hiddenBy(phase === "wake" ? hideFromWake : undefined, keepOut, forgotten)!,
           }),
           sleepTools(phase, tools),
         ],
@@ -544,6 +559,8 @@ interface SleepTools {
   done: { journal?: string; wake: boolean };
   /** The person's display name, written as {user} wherever sleep writes it. */
   user: string;
+  /** Pages resting on deleted memory, kept from her until she writes them again (the phase's hide reads this set). */
+  withheld: Set<string>;
   /** Consolidation has notes to build pages from, so pages come before skimming conversations. */
   pagesFirst: boolean;
   /** Projects' conversations, which their pages are written from, so readable before any page. */
@@ -683,6 +700,7 @@ export function sleepTools(phase: SleepPhase, s: SleepTools): ExtensionFactory {
           const theirs = own.revisions(`p:${params.slug}`).some((r) => r.author.startsWith("user:"));
           const page = theirs ? params : { ...params, title: asUserToken(params.title, s.user), summary: asUserToken(params.summary, s.user), text: asUserToken(params.text, s.user) };
           const id = own.putPage(page, "sleep");
+          s.withheld.delete(id);
           pages++;
           return text(`Wrote ${id}.`);
         },

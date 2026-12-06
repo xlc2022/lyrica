@@ -577,6 +577,85 @@ describe("consolidation that keeps to its job", () => {
     v.close();
   });
 
+  it("rewrites a page resting on a forgotten thread without ever seeing its old text, so what the thread said is gone", async () => {
+    const s = await setup();
+    const v = s.view();
+    const cat = s.talk(v, "My cat is called Miso.", "{user}'s cat is called Miso");
+    const lab = s.talk(v, "My homelab has three nodes now.", "{user}'s homelab has three nodes");
+    s.script({ consolidate: [call("write_page", { slug: "about-user", title: "About {user}", summary: "homelab, and the cat Miso", text: `Three nodes [${lab.note}]. The cat is called Miso [${cat.note}].` })],
+      wake: [call("write_wake", { text: `Miso the cat is on my mind. ${words(420)}` })] });
+    expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
+
+    v.own.forgetThread(cat.thread, "lyrica");
+    expect(v.own.get(cat.note!)).toBeUndefined();
+    // Until the rewrite the page stays in use as it was.
+    const chat = v.own.createThread({ interface: "web" });
+    expect((await memorySections(v, "hello", { threadId: chat.id, user: { id: s.ada.id, profile: s.ada.profile }, folders: [] })).about).toContain("Miso");
+
+    const seen = s.script({
+      consolidate: [
+        call("read_memory", { id: "p:about-user" }),
+        call("read_memory", { id: "general/p:about-user" }),
+        call("recall", { query: "what the cat is called" }),
+        call("write_page", { slug: "about-user", title: "About {user}", summary: "homelab", text: `Three nodes [${lab.note}].` }),
+        call("read_memory", { id: "p:about-user" }),
+      ],
+    });
+    await new Promise((r) => setTimeout(r, 2));
+    expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
+    // Nothing any phase was sent holds what the thread said: not her context, the page index, read_memory, recall or the old WAKE.
+    for (const c of [...seen.consolidate, ...seen.dream, ...seen.wake]) expect(said(c)).not.toContain("Miso");
+    expect(seen.wake.length).toBeGreaterThan(0);
+    expect(said(seen.wake[0]!)).not.toContain("Last WAKE");
+    // She is told what the page still rests on, and writes it again from that.
+    expect(said(seen.consolidate[0]!)).toContain(`- [p:about-user]: [${lab.note}]`);
+    expect(said(seen.consolidate[0]!)).not.toContain(cat.note!);
+    expect(said(seen.consolidate[1]!)).toContain("Nothing found for p:about-user");
+    // Once written again it is hers to read.
+    expect(said(seen.consolidate.at(-1)!)).toContain(`Three nodes [${lab.note}].`);
+    expect(v.own.get("p:about-user")).toMatchObject({ text: `Three nodes [${lab.note}].`, flagged: false });
+    expect(v.own.revisions("p:about-user")).toHaveLength(1);
+    v.close();
+  });
+
+  it("removes a page with nothing left behind it, and keeps general's page resting on deleted memory from private sleep", async () => {
+    const s = await setup();
+    const v = s.view();
+    const cat = s.talk(v, "My cat is called Miso.", "{user}'s cat is called Miso");
+    s.script({ consolidate: [
+      call("write_page", { slug: "about-user", title: "About {user}", summary: "the cat Miso", text: `The cat is called Miso [${cat.note}].` }),
+      call("write_page", { slug: "pets", title: "Pets", summary: "the cat Miso", text: `One cat, Miso [${cat.note}].` }),
+    ] });
+    expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
+    const owner = s.memory.openOwnerView(s.ada.id);
+    owner.general.edit("p:about-user", { text: `I prefer short answers [${cat.note}].` }, `user:${s.ada.id}`);
+    owner.close();
+    const chat = v.own.createThread({ interface: "web", project: true, title: "Garden app" });
+    v.own.setProjectInstructions(chat.id, "Use SQLite.", "lyrica");
+    v.own.putPage({ slug: projectSlug(chat.id), title: "Garden app", summary: "the cat Miso", text: `Miso sits on the seedlings [${cat.note}].` }, "sleep");
+    v.own.forgetThread(cat.thread, "lyrica");
+
+    // Private sleep reads general memory: its page about the user is kept from it while it rests on what was deleted.
+    const pv = s.view("private");
+    s.talk(pv, "I like tea.", "{user} likes tea");
+    const priv = s.script({});
+    expect((await s.sleep.run(s.ada.id, "private", "manual")).status).toBe("complete");
+    for (const c of [...priv.consolidate, ...priv.dream, ...priv.wake]) expect(said(c)).not.toContain("Miso");
+    pv.close();
+
+    const seen = s.script({});
+    await new Promise((r) => setTimeout(r, 2));
+    expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
+    // Nothing else stood behind the pets page, so plain code removed it; the other waits, kept from her, to be written again.
+    expect(v.own.get("p:pets")).toBeUndefined();
+    // A project's page keeps the person's instructions, and loses only what she wrote.
+    expect(v.own.get(`p:${projectSlug(chat.id)}`)).toMatchObject({ text: "", summary: "", instructions: "Use SQLite.", flagged: false });
+    expect(said(seen.consolidate[0]!)).toContain("- [p:about-user]: nothing else\\n  Ada wrote this on it, and it stays word for word:\\nI prefer short answers");
+    expect(said(seen.consolidate[0]!)).not.toContain("p:pets");
+    for (const c of seen.consolidate) expect(said(c)).not.toContain("Miso");
+    v.close();
+  });
+
   it("writes WAKE from the last one beside the notes written since, never from its own context, and strips a copied dream header", async () => {
     const s = await setup();
     const v = s.view();

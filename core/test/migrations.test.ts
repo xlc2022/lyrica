@@ -862,6 +862,27 @@ describe("pool step 19 (vectors that outlived or misdescribe their memory)", () 
   });
 });
 
+describe("pool step 21 (pages sleep rewrote after a deletion with their old text in view)", () => {
+  it("flags them, and pages naming a deleted note, as resting on deleted memory, from every released pool schema", () => {
+    for (let version = 1; version < 21; version++) {
+      const db = scratchDb();
+      migrate(db, "pool", {}, STEPS.pool.filter((s) => s.version <= version));
+      SEED.pool(db);
+      for (const [slug, text] of [["rewritten", "A synthetic page."], ["names", "Noted as n:20260101-0000aaaa, since deleted."], ["kept", "Another synthetic page."]]) {
+        db.prepare("INSERT INTO pages (slug, title, summary, text, folders, origin, author, created_at, updated_at) VALUES (?, 'T', 'S', ?, '[]', 'sleep', 'sleep', '2026-01-01', '2026-01-01')").run(slug, text);
+      }
+      const rev = db.prepare("INSERT INTO revisions (item, body, author, created_at) VALUES (?, ?, ?, '2026-01-01')");
+      rev.run("p:rewritten", JSON.stringify({ text: "A synthetic page.", forgot: true }), "sleep");
+      rev.run("p:kept", JSON.stringify({ text: "Another synthetic page." }), "sleep");
+      db.prepare("INSERT INTO tombstones (id, kind, sources, deleted_by, deleted_at) VALUES ('n:20260101-0000aaaa', 'note', '[]', 'lyrica', '2026-01-02')").run();
+      migrate(db, "pool");
+      expect(schemaOf(db), `v${version}`).toEqual({ version: SCHEMA.pool, minReader: MIN_READER.pool });
+      expect(db.prepare("SELECT slug FROM pages WHERE flagged = 2 ORDER BY slug").all(), `v${version}`).toEqual([{ slug: "names" }, { slug: "rewritten" }]);
+      db.close();
+    }
+  });
+});
+
 describe("user step 29 (the Claude Code setup token goes)", () => {
   it("deletes the stored token from every released user schema, keeping other settings and earlier readers", () => {
     for (let version = 1; version < 29; version++) {

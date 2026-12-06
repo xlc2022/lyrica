@@ -503,6 +503,17 @@ export const STEPS: Record<DbKind, MigrationStep[]> = {
     // Adds a table only.
     version: 20,
     run(db) { db.exec(TONES_SCHEMA); },
+  }, {
+    // Principle 5: once, the pages sleep rewrote after a deletion while it could still read their old text, so a fact
+    // from a deleted thread could be carried over (docs/memory.md, "A page resting on deleted memory"). Each rests on
+    // deleted memory again, as does a page whose text names a deleted note, so the next sleep writes it afresh without
+    // seeing it. A flag only; the schema is unchanged.
+    version: 21,
+    run(db) {
+      db.exec(`UPDATE pages SET flagged = 2 WHERE
+        'p:' || slug IN (SELECT item FROM revisions WHERE author = 'sleep' AND json_valid(body) AND json_extract(body, '$.forgot') = 1)
+        OR EXISTS (SELECT 1 FROM tombstones WHERE tombstones.kind = 'note' AND instr(pages.text, tombstones.id) > 0)`);
+    },
   }],
 };
 
