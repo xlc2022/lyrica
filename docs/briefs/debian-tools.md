@@ -1,6 +1,6 @@
 # Brief: her own tool prefix on Debian, and an uninstall script
 
-**Status:** built, in review. **Thread:** "Add eBay's MCP server to Lyrica".
+**Status:** Merged as #757 (a28a2d32). **Thread:** "Add eBay's MCP server to Lyrica".
 Follows [mcp-local.md](mcp-local.md).
 
 ## Why

@@ -1,6 +1,6 @@
 # Secrets on a card
 
-**Status:** built (this PR). The owner approved the card's mockup on
+**Status:** Merged as #1155 (1e7bc801). The owner approved the card's mockup on
 2026-11-16.
 
 ## Problem

@@ -279,11 +279,11 @@ empty is listed in Clean up.
 
 A forgotten thread's lists, choices and call records go with it (`forgetThread`).
 
-Tables: `endpoints`, `offerings` and `model_groups` (in both `self.db` and
+Tables: `endpoints`, `offerings`, `offering_settings` and `model_groups` (in both `self.db` and
 `user.db`); `offering_redirects`, `redirect_pending`, `shared_refs`,
 `shared_refs_indexed`, `host_pins` and `legacy_refs` (in `self.db`); `model_presets`,
-`model_columns`, `thread_models`, `thread_choices`, `local_only_threads`
-and `model_calls` (in `user.db`). See `core/src/models/schema.ts`.
+`model_columns`, `thread_models`, `thread_choices`, `local_only_threads`,
+`starred_offerings`, `model_calls` and the legacy `model_profiles` mirror (in `user.db`). See `core/src/models/schema.ts`.
 
 ## Model groups
 
@@ -651,8 +651,8 @@ It is a thread task, so a thread can pick its own. Resolved with no `animate`,
 `motion` or `videoEdit` in the need (the thread drawer naming it), any of the four fits.
 `video(ctx, request, { signal?, beforeSend?, onProgress?, first? })` makes one clip from a prompt,
 or from `image` as its first frame, or with `drive` (an MP4 of at most
-64 MB) `image`'s subject moved as the person in that clip moves, or
-`source` (an MP4 of at most 64 MB, with no image, other clip or size)
+1 GiB) `image`'s subject moved as the person in that clip moves, or
+`source` (an MP4 of at most 1 GiB, with no image, other clip or size)
 changed as the prompt says, keeping its motion ("it doesn't edit clips"
 passes over a recipe that doesn't do `edit_video`), with
 optional `size`, `duration` (seconds, 1 to the model's longest video: 60

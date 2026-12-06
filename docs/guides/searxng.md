@@ -42,8 +42,9 @@ to the script's pinned image. To change its settings, edit
 `/etc/lyrica/searxng/settings.yml`, then `systemctl restart
 lyrica-searxng`. To remove it: `systemctl disable --now lyrica-searxng`,
 then delete `/etc/lyrica/searxng`, `/etc/lyrica/searxng.env`,
-`/var/cache/lyrica-searxng` and `/var/lib/lyrica/searxng-address`, and
-clear the address in Administration.
+`/var/cache/lyrica-searxng`, `/var/lib/lyrica/searxng-address` and
+`/etc/systemd/system/lyrica-searxng.service` (then `systemctl
+daemon-reload`), and clear the address in Administration.
 
 ## Set up by the NixOS module
 

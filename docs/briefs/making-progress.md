@@ -1,6 +1,6 @@
 # Brief: Progress while images and clips are made
 
-**Status:** In progress.
+**Status:** Merged as #638 (92fdea1f).
 
 **Thread:** Show progress while images and videos generate.
 

@@ -4,8 +4,10 @@ The browser interface to `lyricad`, in `web/`: React and TypeScript, built
 with Vite into `web/dist`, which `lyricad` serves under its Content Security
 Policy. It talks to the API in `daemon/src/api.ts` with `fetch` and one
 `EventSource` per open thread plus one for the signed-in user, and imports
-only its types (and `THREAD_TASKS`). It also imports `core/src/mentions.ts`, a pure function, to
-render mention tokens.
+only its types (and `THREAD_TASKS`), plus a few pure modules of core with no
+I/O: `mentions.ts` (to render mention tokens), `workspace/terminal.ts`
+(command output), `workspace/sudoers.ts` and `workspace/machine-cleanup.ts`
+(the Machines page's commands) and `models/settings.ts` (`replyCap`).
 
 ## Pages
 
@@ -505,7 +507,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   an ✕; **+ Add server** opens a search of the pool's other servers, "No
   general MCP server yet" when there's none, with an **MCP servers** link at
   its foot; a change applies at once), the mode, the
-  **Code mode** (Behaviour, saved at once), Web search and Images switches, "Do not log", and **Hide Thread** under Thread (Unhide Thread while hidden; renaming is in the title or thread menu; deleting is the thread menu's Delete…). `lyricad` validates every
+  **Code mode** (Behaviour, saved at once), Web search and Images switches, "Do not log thread in memory", and **Hide Thread** under Thread (Unhide Thread while hidden; renaming is in the title or thread menu; deleting is the thread menu's Delete…). `lyricad` validates every
   change and its reason is shown. Code mode selects the Coding model in the
   header and its picker; turning it off restores Chat. Its tooltip says
   "Focus on the code: a coding model, a short persona, and only this
@@ -631,8 +633,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   each with its pool and preset beneath; links to Tasks) and Clean up (the count, the tile's
   tooltip "To decide" or "Nothing to clean up"); then the hosts and
   endpoints summary (a host with its combined VRAM bar, Pause or Resume,
-  and Dashboard as a link; a plain endpoint with its model count) and the newest visible
-  call under **History**, with **Show all** beside the eyebrow. Hosts and endpoints: **Add endpoint** (a drawer: Name, Kind, Base
+  and Dashboard as a link; a plain endpoint with its model count) and the ten newest visible
+  calls under **History**, with **Show all** beside the eyebrow. Hosts and endpoints: **Add endpoint** (a drawer: Name, Kind, Base
   URL, API key, Shared for administrators; a plain-HTTP warning for a local URL off
   loopback and the tailnet. Kind also offers ChatGPT plan, with **Sign in with
   ChatGPT**, which opens OpenAI's page in a new tab, then **Redirect URL**
@@ -685,7 +687,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   in-system-RAM segments, each spilled model with its GB, and a foot
   "llama.cpp · Edit" (the legend gains In system
   RAM). A plain endpoint row: name, kind,
-  ChatGPT plan, Codex plan or Grok plan versus API key, and cloud Text, Vision and Image
+  ChatGPT plan, Codex plan, Grok plan or Claude plan versus API key, and cloud Text, Vision and Image
   pills (only when a marked image model has a callable provider and the
   required key). Capability pills wrap under the name on a phone. Facts:
   a plan's kind, only you and explicit account label in mono if supplied,
@@ -1003,7 +1005,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   endpoints, so `…/settings/profiles` and `…/settings/endpoints` go there; each
   pool's sleep schedule and fallback are on the Sleep page's cards, so
   `…/settings/sleep` goes there), Network (New threads: the default
-  mode and Fallback; then network defaults per pool), and **Machines**
+  mode, Allow bypass and Fallback; then network defaults per pool), and **Machines**
   (`src/Machines.tsx`, docs/ux.md section 6): a row per machine with its
   name, a facts line in mono (address, pool, "SSH · key" or "Proxmox API ·
   token", "up to Accept edits") and at most one state as a dot and a word
@@ -1981,7 +1983,7 @@ turns animations off.
 
 - `npm run typecheck` covers `web/` (`tsc -p web`), and `npm run build` builds
   it.
-- `web/test/` has unit tests for the stream reducer (`live.test.ts`), memory
+- `web/test/` has the unit tests (45 files; these are examples): the stream reducer (`live.test.ts`), memory
   links and word diffs, mentions, which paths become links, which code
   blocks get Copy and what it copies (`codeblock.test.ts`), a checklist's
   count and current step (`checklist.test.ts`), question card states and

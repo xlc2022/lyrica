@@ -1,6 +1,6 @@
 # Brief: Update a NixOS model host from Lyrica
 
-**Status:** In review (branch `claude/project-thread-u1rb3n`).
+**Status:** Merged as #847 (53e2d4db), #849 (b8c78120) and #853 (5abb4d4a).
 **Branch:** a `feature/*` branch of the building thread's choosing.
 **Model:** Opus. **Reviews:** PR review (`nix/`, `host/install.sh`, the
 updater: all risky). No UI review: nothing a user sees changes except that
