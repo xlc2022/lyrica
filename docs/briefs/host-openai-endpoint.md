@@ -1,7 +1,7 @@
 # Brief: OpenAI endpoint on a model host
 
-**Status:** planned. Nothing is built. The UI rows below wait on UI review
-before they're built. The build needs PR review: it touches host security
+**Status:** planned. Nothing is built. UI review has given its design
+corrections (part 7); the mockup waits on the operator's approval. The build needs PR review: it touches host security
 and the boundary around private memory.
 
 **Thread:** "Expose an OpenAI endpoint from the model host". **Branch:** one
@@ -189,7 +189,7 @@ the cache never opens slot save, restore or choice.
   untouched, so turning the endpoint off leaves the model pinned only if the
   operator had pinned it.
 - While the endpoint serves a model: Unload and Unpin on it are disabled
-  (tooltip "The OpenAI endpoint serves this model."), deleting it from the
+  (tooltip "API access serves this model."), deleting it from the
   host is refused, and a settings change still reloads it as today (requests
   wait). Pause and Restart unload it as they unload pins; Resume and a host
   start load it again. While paused, the endpoint answers `paused` (503).
@@ -209,43 +209,73 @@ signed in with the host's password. A paired Lyrica server can't turn it
 on, choose its model or read its key: `/host/v1/endpoint` doesn't exist.
 Lyrica only reads that it is on (part 8).
 
-### 7. Host dashboard (waits on UI review)
+### 7. Host dashboard
 
-Proposed, for UI review to settle before it's built:
+UI review (2026-12-06) settled the homes and gave the corrections below.
+The mockup is `/mnt/project-files/mockups/host-api-access.html` (phone and
+desktop shots in `/mnt/project-files/host-api-access/`); the operator
+approves it before the build. The section's name is the operator's pick:
+**API access** (recommended, since "endpoint" already means a place Lyrica
+calls) or **OpenAI endpoint**. This brief writes API access.
 
-- A section **OpenAI endpoint** after Lyrica servers. Off: one line of what
-  it does, **Model** (a select of the chat and embedding models here,
-  short names, an SGLang model disabled with its reason) and **Turn on**
-  (primary). Turning on shows the key once in a card: the key in mono,
-  **Copy**, and "Shown once. Regenerate makes a new one." On: facts in
-  mono (model, since, requests and tokens), **Address** (one line per way
-  in: the LAN URL `https://<lan address>:7237/v1` and the tailnet URL when
-  the host has one, each with Copy), **Certificate** (the LAN certificate's
-  fingerprint and **Download**), **Regenerate key…** (a dialog: "Programs
-  using the old key stop working.") and **Turn off…** (a dialog: "Programs
-  using it stop working. <model> stays loaded only if you pinned it.").
-  **Share prompt cache**, a checkbox, unticked (tooltip "Lets requests
-  here reuse prompts Lyrica's chats left in the cache. Faster for long
-  chats, but anyone with the key could slowly work out what those prompts
-  said."); ticking it asks first in a dialog ("Share the prompt cache?",
-  that sentence, Cancel and **Share**), unticking doesn't.
-  The section's heading tooltip: "Anyone with the key can use this model.
-  Treat it like the host's password."
-- **Text models:** the model's row gains an **endpoint** pill beside
-  pinned; its Unload and ⋯ Unpin are disabled with the tooltip above.
+- A section **API access** after Lyrica servers, in one card. Its first two
+  lines are in view, never only in a tooltip: "Other programs can use one
+  model here through the OpenAI API, with a key." and "Anyone with the key
+  can use this model. Treat it like the host's password."
+- **Off:** **Model** (a select of the chat and embedding models here, short
+  names), then, while an SGLang model is listed and sharing is off, a muted
+  line "SGLang models need Share prompt cache." (its option disabled);
+  **Share prompt cache**; **Turn on** (primary).
+- **Turning on** loads and pins the model: the section head shows its state
+  as the dashboard does elsewhere ("Loading 64%"), and a refusal (the
+  too-big sentence) shows inside the section, under the button.
+- **The key card,** above the section's card after Turn on or Regenerate
+  key: **API key**, the key in mono with **Copy**, "Shown once. Regenerate
+  key… makes a new one.", and **Done**. It stays until Done; the timed
+  refresh doesn't clear it.
+- **On,** in this order: a facts line in mono (model short name, since as a
+  time, requests, tokens); **Address**, a line per way in (LAN, Tailnet),
+  each address in mono with Copy; **Certificate**, a muted "Only the LAN
+  address needs it.", the fingerprint in mono and **Download**; **Share
+  prompt cache**; a muted "To use another model, turn it off first; that
+  makes a new key."; then **Regenerate key…** and **Turn off…** (danger) at
+  the end.
+- **Share prompt cache:** a checkbox, unticked, with the longer tooltip
+  ("Lets requests here reuse prompts Lyrica's chats left in the cache.
+  Faster for long chats, but anyone with the key could slowly work out what
+  those prompts said."). Ticking asks first in a dialog ("Share the prompt
+  cache?", that sentence, Cancel and **Share**); unticking doesn't. While
+  ticked, a line in the warning colour under it: "Anyone with the key could
+  slowly work out what Lyrica's chats said."
+- **Dialogs:** Regenerate key… ("Programs using the old key stop
+  working.", Cancel and **Regenerate key**); Turn off… ("Programs using it
+  stop working. <model> stays loaded only if you pinned it.", Cancel and
+  **Turn off**, danger).
+- A remade LAN certificate (a changed LAN address) shows a warning line in
+  the section until the operator next opens it: clients that trusted the
+  old one fail.
+- **Text models:** the model's row gains an **API** pill beside pinned
+  (**OpenAI endpoint** in full if that name is picked, never the bare word
+  "endpoint"). Its Unload and ⋯ Unpin stay focusable (`aria-disabled`) with
+  the tooltip "API access serves this model.", as Update… is when it
+  can't run.
 - **Overview's Models tile** counts it among pinned.
+- Words: the dashboard's "Requests at once" becomes "Parallel" in another
+  thread's PR; any sentence about slots uses Parallel. New labels for
+  docs/ux.md's Names in use: API access, Turn on, Turn off…, Regenerate
+  key…, Share prompt cache, Certificate, Address, API.
 
-docs/ux.md's "Model host dashboard" row gains these in the build PR, as UI
-review settles them.
+docs/ux.md's "Model host dashboard" row gains these in the build PR.
 
-### 8. Lyrica (waits on UI review)
+### 8. Lyrica
 
 - `GET /host/v1/status` gains `endpoint: { "model": "<id>" } | null` and
   the model's entry in `GET /host/v1/models` gains `endpoint: true`. No
   key, address or certificate.
 - Lyrica's host card facts line (Models → Hosts and endpoints) shows
-  "OpenAI endpoint · <short name>" while it is on, and that model's Unload
-  and Unpin are disabled with the same tooltip. No control to change it.
+  "API access · <short name>" while it is on (UI review: fine as a
+  read-only fact), and that model's Unload and Unpin are `aria-disabled`
+  with the same tooltip. No control to change it.
 - core/models is untouched: Lyrica keeps using the model over 7236 as
   before.
 
@@ -284,15 +314,18 @@ from Lyrica's server instead of the host.
 
 ## Open questions
 
-1. **UI review** settles part 7 and 8's labels and layout.
+1. The section's name: API access or OpenAI endpoint (asked of the
+   operator).
+2. The operator's approval of the mockup.
 
 Settled: the prompt cache is kept apart by default, with a switch to share
 it (the operator, 2026-12-06).
 
 ## Handoff
 
-Done: this brief, and the operator's prompt-cache choice. Next: UI
-review of parts 7 and 8, then one PR (host) and one small PR (Lyrica's
+Done: this brief, the operator's prompt-cache choice, UI review's design
+corrections and the mockup. Next: the name and the mockup's approval, PR
+review's read of the brief, then one PR (host) and one small PR (Lyrica's
 facts line), both to PR review. The "Support Qwen 4 models" thread is
 changing host/src/dashboard at the same time; build on top of its merged
 PRs.
