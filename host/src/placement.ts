@@ -134,17 +134,20 @@ export function maxContextOf(model: TextModel, s: ModelSettings): number | null 
  * maximum. A llama.cpp model whose System RAM is on gets the largest that its
  * GPUs and that RAM hold together (`allowance`: what is left of the host's
  * allowance for it, within the model's own limit); it keeps nothing there
- * when its GPUs hold its maximum. With no maximum, or when nothing fits, 32k
+ * when its GPUs hold its maximum. An embedding table kept in RAM takes from
+ * the allowance either way. With no maximum, or when nothing fits, 32k
  * (never past its maximum), so a load that can't work fails with the usual reason.
  */
 export function autoContext(model: TextModel, s: ModelSettings, gpus: Gpu[], settings: (i: number) => GpuSettings, allowance = 0, overhead?: Overhead): number {
   const max = maxContextOf(model, s);
   const fallback = Math.min(defaultContext(model), max ?? Infinity);
   if (max === null || model.kind !== "chat") return fallback;
-  const largest = (ram: number, most: number) => {
+  // `ram`: what the model may move to system RAM to fit; `held`: what it may keep there at all, which an
+  // embedding table in RAM takes from even when nothing else moves.
+  const largest = (ram: number, most: number, held = ram) => {
     const fits = (context: number) => {
       const at = { ...s, contextLength: context };
-      return options(model, at, gpus, settings, ram, overhead).some((o) => !neverFits(model, at, o, gpus, settings, ram));
+      return options(model, at, gpus, settings, ram, overhead).some((o) => !neverFits(model, at, o, gpus, settings, held));
     };
     if (fits(most)) return most;
     // Steps of 1024: lo fits, hi doesn't.
@@ -156,7 +159,7 @@ export function autoContext(model: TextModel, s: ModelSettings, gpus: Gpu[], set
     }
     return lo * 1024;
   };
-  const onGpus = largest(0, max);
+  const onGpus = largest(0, max, allowance);
   const withRam = onGpus !== max && allowance > 0 && spills(model, s) ? largest(ramCap(s, allowance), max) : null;
   return Math.max(onGpus ?? 0, withRam ?? 0) || fallback;
 }
