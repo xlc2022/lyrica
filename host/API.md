@@ -103,6 +103,69 @@ Both audio routes run at `chat` priority unless the request says otherwise.
 Neither the audio nor the text is logged or kept; usage counts only the
 seconds of audio.
 
+## API access
+
+The operator's own programs can use one model here through the OpenAI API,
+with a key (docs/briefs/host-openai-endpoint.md). It is turned on, off and
+given its model only on the dashboard: a paired Lyrica server can't, and
+sees only `apiAccess` in the status.
+
+- **Its own listener**, TLS on container port 7444, exists only while it is
+  on. On the LAN it is published as `<LAN address>:7237`
+  (compose.lan.yaml), with its own self-signed certificate
+  (`api-access.crt` in the data folder) naming the host's LAN address and
+  names, which the dashboard offers to download; a changed LAN address
+  remakes it. On the tailnet, Tailscale serve proxies `/v1/` on 443 to it
+  (`tailscale/serve.json`, `serve-ssh.json`), with Tailscale's certificate;
+  while it is off that path answers 502. It never asks for a client
+  certificate, and never serves anything of 7443's.
+- **The key**, `Authorization: Bearer lyh-…`: 32 random bytes the host
+  makes when API access is turned on or the key regenerated, shown once;
+  only its SHA-256 is kept. A wrong or missing key is `401
+  invalid_api_key`. The key is checked first, so a right key always works;
+  wrong ones count against the socket's address (never `X-Forwarded-For`),
+  and past 10 from one address or 40 in all in 15 minutes, further wrong
+  keys get `429 too_many` without being checked.
+- **Routes:** `GET /v1/models` (the one model), and `POST
+  /v1/chat/completions` for a chat model or `POST /v1/embeddings` for an
+  embedding model. Everything else is 404; another model is `404
+  model_not_found`.
+- **The body is rebuilt** from an allowlist (chat: `model`, `messages`,
+  `stream`, `stream_options`, `max_tokens`, `max_completion_tokens`,
+  `temperature`, `top_p`, `top_k`, `min_p`, `presence_penalty`,
+  `frequency_penalty`, `repetition_penalty`, `stop`, `seed`, `tools`,
+  `tool_choice`, `parallel_tool_calls`, `response_format`, `logprobs`,
+  `top_logprobs`, `reasoning_effort` (mapped as for `/v1`), `n` (1 only);
+  embeddings: `model`, `input`, `encoding_format`, `dimensions`). An image,
+  clip or sound in `messages` must be a `data:` URL, so the host never
+  fetches anything for a key holder; at most 256 messages and 16 media
+  parts. No header but `content-type` is passed on, and none of Lyrica's
+  (`X-Lyrica-Priority`, `X-Lyrica-Job`) is read: it runs at `chat`.
+- **Its prompt cache is kept apart from Lyrica's** unless the operator
+  ticks Share prompt cache: llama.cpp gets `cache_prompt: false`, vLLM a
+  `cache_salt` made when it was turned on, and an SGLang model can't be
+  chosen; its answers lose llama.cpp's `timings` (on every streamed chunk
+  too) and keep only `prompt_tokens`, `completion_tokens` and
+  `total_tokens` in `usage`.
+- **Its model is kept loaded** as a pin of its own: never evicted, its
+  Unload refused (`refused`) and its files' delete refused while it is on;
+  the operator's own Pin is apart from it. Paused, it answers `paused`.
+- **Slots:** at most the model's Parallel less one of its requests run at
+  once (at least one), so Lyrica always has one; the rest wait up to 120
+  seconds, then get `503 busy`. Counted in the model's usage like any
+  request, and in its own requests and tokens.
+
+Dashboard calls (at the machine or signed in; a paired client gets
+`refused`): `GET /dashboard/api-access` → `{ apiAccess: { model,
+shareCache, since, requests, tokens, addresses: { lan, tailnet,
+tailnetName }, certificate: { fingerprint, changedAt } } | null, lastError
+}`; `POST /dashboard/api-access` `{ model, shareCache }` → `{ key, ... }`;
+`PUT` `{ shareCache?, seenCertificate? }`; `DELETE` turns it off; `POST
+/dashboard/api-access/key` → `{ key }`; `GET
+/dashboard/api-access/certificate` → the PEM. A Turn on whose model can't
+load (`too_big`) turns API access off again, with the reason as
+`lastError`.
+
 ## Status and control: `/host/v1`
 
 ### `GET /host/v1/status`
@@ -143,10 +206,13 @@ seconds of audio.
   }],
   "downloads": { "active": 1 },
   "modelsFolder": { "path": "/srv/models", "free": 512110190592 },
+  "apiAccess": null,
   "problems": []
 }
 ```
 
+- `apiAccess`: `{ "model": "<id>" }` while API access is on, else `null`:
+  never its key, addresses or certificate (API access, above).
 - `state`: `running`, `pausing` (finishing the current job), `paused` or
   `restarting`.
 - `commit`: the commit `install.sh` installed (absent on a host installed
@@ -379,7 +445,10 @@ seconds of audio.
   restoration fails. Nothing happens to a model that isn't loaded.
 - `POST /host/v1/models/pin` `{ "model": "<id>", "pinned": true }`: a pinned
   model is loaded now, where its placement says, and kept loaded; it is
-  never unloaded to make room. Pins survive a restart.
+  never unloaded to make room. Pins survive a restart. API access's model
+  is kept loaded the same way, apart from this pin: its entry in
+  `GET /host/v1/models` has `apiAccess: true`, the GPU status counts it as
+  pinned, and `/host/v1/models/unload` refuses it.
 
 ### Placement and serving settings
 

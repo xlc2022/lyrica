@@ -2,7 +2,7 @@
 // a route out and write access to lyrica/. A hub token passes through, used
 // for that request only, and is never logged or kept.
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { HostError, invalid, onlyFields, readJson, sendJson } from "./http.ts";
+import { HostError, invalid, onlyFields, readJson, refused, sendJson } from "./http.ts";
 import type { Logger } from "./log.ts";
 import type { TextModel } from "./library.ts";
 import { parseRecipe, parseRepo, repoOf, type HubName, type Recommended } from "./recommended.ts";
@@ -111,6 +111,10 @@ export class Downloads {
   /** Deletes one downloaded file, unloading any model that uses it first. */
   async remove(file: string): Promise<{ deleted: string; unloaded: string[] }> {
     const unloaded: string[] = [];
+    const served = this.runtime.state.get().apiAccess?.model;
+    if (served && this.runtime.models.some((m) => m.id === served && (m.id === file || m.mmproj === file || file.startsWith(`${m.id}/`)))) {
+      throw refused("API access serves this model. Turn it off first.");
+    }
     for (const m of this.runtime.models) {
       if ((m.id === file || m.mmproj === file || file.startsWith(`${m.id}/`)) && this.runtime.scheduler.placement(m.id)) {
         await this.runtime.scheduler.unloadNow(m.id);

@@ -6,7 +6,10 @@
   },
   "Web": {
     "${TS_CERT_DOMAIN}:443": {
-      "Handlers": { "/": { "Proxy": "https+insecure://host-api:7443" } }
+      "Handlers": {
+        "/": { "Proxy": "https+insecure://host-api:7443" },
+        "/v1/": { "Proxy": "https+insecure://host-api:7444/v1" }
+      }
     }
   }
 }
