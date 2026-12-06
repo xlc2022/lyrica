@@ -15,6 +15,7 @@ import { RowMenu } from "./Machines.tsx";
 import { canEdit, Frame, GB, gb, hostOf, Kind, plural, Price, Retires, UsedIn, VoiceDrawer, type MCtx } from "./ModelsFrame.tsx";
 import { replyCap } from "../../core/src/models/settings.ts";
 import { go } from "./route.ts";
+import { SERVING_TIPS as TIPS } from "./serving-tips.ts";
 import { ConfirmDialog, Dialog, ErrorText, moved, useAction, useDismiss, useLoad, useReorder } from "./ui.tsx";
 import { companionsOf, fileChoices, HUB_WORD, size, type FileChoice, type HubFiles } from "./downloads.ts";
 
@@ -455,12 +456,69 @@ type Scope = "mine" | "shared";
 type Placement = { mode: "auto" } | { mode: "gpus"; gpus: number[]; split?: number[]; parallel?: "tensor" | "pipeline" };
 type Stretch = { type: "yarn"; factor: number; originalContext?: number };
 /** The host's settings that size the model's memory: Reset in the Memory group takes them back to the host's defaults. */
-const VISION_TIP = "The vision projector: off saves its memory, and the model no longer sees images.";
-const PROJECTOR_TIP = "The vision projector the model loads with. By name is the one beside it whose name matches; a fine-tune may need one picked by hand. A wrong one fails when the model loads.";
+const VISION_TIP = TIPS.vision;
+const PROJECTOR_TIP = TIPS.projector;
 const fileName = (path: string) => path.split("/").pop() ?? path;
 /** A projector's file name, with its folder when another projector shares the name. */
 const projectorName = (path: string, all: { path: string }[]) =>
   all.some((p) => p.path !== path && fileName(p.path) === fileName(path)) ? path.split("/").slice(-2).join("/") : fileName(path);
+
+type Lora = { file: string; strength: number };
+/** An adapter's name in the drawers: its file name without `.gguf`. */
+export const loraName = (file: string) => fileName(file).replace(/\.gguf$/i, "");
+
+/**
+ * Serving's LoRAs (llama.cpp chat models): each adapter the model loads with its strength "of 2" and Remove, one
+ * no longer on the host marked missing, and Add… listing the host's others for the model's architecture.
+ */
+function LorasRow({ sv, value, onChange }: { sv: ServingSettings; value: Lora[]; onChange: (v: Lora[]) => void }) {
+  const adapters = sv.adapters ?? [];
+  const [texts, setTexts] = useState<Record<string, string>>({});
+  const left = adapters.filter((a) => !value.some((l) => l.file === a.path));
+  const strength = (file: string, text: string) => {
+    setTexts((t) => ({ ...t, [file]: text }));
+    const n = Number(text);
+    if (text.trim() !== "" && Number.isFinite(n)) onChange(value.map((l) => (l.file === file ? { ...l, strength: n } : l)));
+  };
+  const clampOne = (file: string) => {
+    setTexts(({ [file]: _, ...t }) => t);
+    onChange(value.map((l) => (l.file === file ? { ...l, strength: Math.min(2, Math.max(0, Math.round(l.strength * 100) / 100)) } : l)));
+  };
+  return (
+    <div className="loras">
+      <span className="lbl" title={TIPS.loras}>LoRAs</span>
+      {value.length > 0 && (
+        <ul className="lora-list">
+          {value.map((l) => {
+            const here = adapters.find((a) => a.path === l.file);
+            return (
+              <li key={l.file}>
+                <span className="lora-file"><code className="raw" title={l.file}>{fileName(l.file)}</code>{here ? <span className="unit">{size(here.size)}</span> : <span className="pill warn">Missing on this host</span>}</span>
+                <span className={here ? "lora-acts" : "lora-acts gone"}>
+                  {here && (
+                    <span className="with-unit">
+                      <span className="unit">Strength</span>
+                      <input type="number" min={0} max={2} step={0.1} aria-label={`Strength of ${loraName(l.file)}`} value={texts[l.file] ?? String(l.strength)}
+                        onChange={(e) => strength(l.file, e.target.value)} onBlur={() => clampOne(l.file)} />
+                      <span className="unit">of 2</span>
+                    </span>
+                  )}
+                  <button type="button" className="link sm" aria-label={`Remove the LoRA ${loraName(l.file)}`} onClick={() => onChange(value.filter((x) => x.file !== l.file))}>Remove</button>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {left.length ? (
+        <select aria-label="Add LoRA" value="" onChange={(e) => e.target.value && onChange([...value, { file: e.target.value, strength: 1 }])}>
+          <option value="">Add…</option>
+          {left.map((a) => <option key={a.path} value={a.path}>{fileName(a.path)} · {size(a.size)}</option>)}
+        </select>
+      ) : !adapters.length && <p className="estimate">No LoRAs for {sv.architecture ?? "this model"} on this host.</p>}
+    </div>
+  );
+}
 
 /**
  * A downloaded model's missing vision projector or MTP file, looked up in the
@@ -504,15 +562,12 @@ function MissingCompanions({ userId, hostId, model, origin, lacks, onStarted }: 
     </fieldset>
   );
 }
-const MTP_TIPS = {
-  file: "Multi-token prediction with the model's MTP file: faster answers for a little more memory.",
-  "built-in": "Multi-token prediction with the model's own MTP layers: faster answers.",
-} as const;
-const MEMORY_KEYS = ["contextLength", "stretch", "kvCacheType", "gpuLayers", "systemRam", "layerTable", "flashAttention", "vision", "mmproj", "mtp", "draftMax"];
+const MTP_TIPS = { file: TIPS.mtpFile, "built-in": TIPS.mtpBuiltIn } as const;
+const MEMORY_KEYS = ["contextLength", "stretch", "kvCacheType", "gpuLayers", "systemRam", "layerTable", "flashAttention", "vision", "mmproj", "mtp", "draftMax", "loras"];
 const MAX_STRETCH = 8;
 
 /** A label, a control and its unit; `word` is the value's source after the label. */
-const RAM_TIP = "Lets this model keep part of itself in system RAM, which is slower, for a longer context or a model too big for its GPUs. Unticked, it stays on its GPUs, and a context they can't hold isn't saved.";
+const RAM_TIP = TIPS.ram;
 
 function SRow({ label, word, title, unit, children }: { label: string; word?: string; title?: string; unit?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -781,7 +836,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
         <span className="eyebrow" aria-hidden="true">Memory</span>
         <span className="spacer" />
         <button type="button" className="link sm" disabled={looking} onClick={() => void lookUp()}>Look up</button>
-        {memorySet && <button type="button" className="link sm" title="Back to the host's defaults" onClick={resetMemory}>Reset</button>}
+        {memorySet && <button type="button" className="link sm" title={TIPS.memoryReset} onClick={resetMemory}>Reset</button>}
         {repo !== undefined && (
           <form ref={popRef} className="repo-pop" onSubmit={(e) => { e.preventDefault(); if (repo.trim()) void lookUp(repo.trim()); }}
             onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); closeRepo(); } }}>
@@ -795,13 +850,13 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
         <input type="number" min={512} max={maxContext ?? undefined} step={1024} aria-label="Context length" placeholder={String(sv.contextLength)} value={num("contextLength")}
           onChange={(e) => setNum("contextLength", e.target.value)} onBlur={() => clamp("contextLength", 512, maxContext ?? Infinity)} />
       </SRow>
-      <SRow label="Stretch" title={`RoPE scaling (YaRN): off while empty. It applies to every request, so publishers suggest it only for long contexts.${rec?.factor ? ` The model's card suggests ${rec.factor}×.` : ""}`}
+      <SRow label="Stretch" title={`${TIPS.stretch}${rec?.factor ? ` The model's card suggests ${rec.factor}×.` : ""}`}
         word={stretch ? "yours" : undefined} unit="×">
         <input type="number" min={1} max={MAX_STRETCH} step={llama ? 1 : 0.5} aria-label="Stretch" disabled={!base}
           placeholder="Off" value={stretch ? String(stretch.factor) : ""} onChange={(e) => setFactor(e.target.value)} onBlur={clampFactor} />
       </SRow>
       {stretch && (
-        <SRow label="Original context" title="The context the model was trained for, which the stretch multiplies." word={stretch.originalContext ? "yours" : undefined} unit="tokens">
+        <SRow label="Original context" title={TIPS.originalContext} word={stretch.originalContext ? "yours" : undefined} unit="tokens">
           <input type="number" min={512} step={1024} aria-label="Original context"
             placeholder={String(rec?.originalContext ?? sv.trainedContextLength ?? "")} value={stretch.originalContext ? String(stretch.originalContext) : ""} onChange={(e) => setOriginal(e.target.value)} />
         </SRow>
@@ -828,7 +883,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
           </div>
         )}
         {!!sv.layerTableBytes && (
-          <SRow label="Embedding table" title={`Disk reads this model's per-layer embedding table from its file as needed, which is slow when other files crowd it out of memory.${allowance || draft.layerTable === "ram" ? ` RAM loads it whole, ${gb(sv.layerTableBytes)} GB of the host's allowance.` : ""} GPU loads it whole onto the model's first GPU, taking that room from its context and other models.`}>
+          <SRow label="Embedding table" title={`${TIPS.tableDisk}${allowance || draft.layerTable === "ram" ? ` RAM loads it whole, ${gb(sv.layerTableBytes)} GB of the host's allowance.` : ""} ${TIPS.tableGpu}`}>
             <select aria-label="Embedding table" value={draft.layerTable === "ram" || draft.layerTable === "gpu" ? draft.layerTable : "disk"} onChange={(e) => set("layerTable", e.target.value === "disk" ? undefined : e.target.value)}>
               <option value="disk">Disk</option>
               {(!!allowance || draft.layerTable === "ram") && <option value="ram">RAM</option>}
@@ -846,6 +901,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
             </select>
           </SRow>
         )}
+        {sv.adapters && <LorasRow sv={sv} value={Array.isArray(draft.loras) ? draft.loras as Lora[] : []} onChange={(v) => set("loras", v.length ? v : undefined)} />}
         {sv.extras?.vision && (
           <label className="check" title={VISION_TIP}>
             <input type="checkbox" checked={draft.vision !== false} onChange={(e) => set("vision", e.target.checked ? undefined : false)} /> Vision<span className="sr-only">. {VISION_TIP}</span>
@@ -856,7 +912,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
             <input type="checkbox" checked={draft.mtp !== false} onChange={(e) => set("mtp", e.target.checked ? undefined : false)} /> MTP<span className="sr-only">. {MTP_TIPS[sv.extras.mtp]}</span>
           </label>
           {draft.mtp !== false && (
-            <SRow label="Draft tokens" title="Tokens MTP guesses ahead. Try 1 to 6." unit="of 6">
+            <SRow label="Draft tokens" title={TIPS.draftTokens} unit="of 6">
               <input type="number" min={1} max={6} step={1} aria-label="Draft tokens" placeholder="2" value={num("draftMax")} onChange={(e) => setNum("draftMax", e.target.value)} onBlur={() => clamp("draftMax", 1, 6)} />
             </SRow>
           )}
