@@ -191,7 +191,8 @@ first (part 7). While it is off:
   applies to `/v1/embeddings` and whether vLLM pooling requests take
   `cache_salt` with prefix caching. One that can't be isolated is held back
   as SGLang is (chosen only while sharing is on) until the build shows it
-  can.
+  can. The build holds both back for now (`keepsApart` is false for an
+  embedding model).
 - **SGLang:** can't be chosen while sharing is off, until the build shows its pinned release
   isolates a request's cache; the model's row says why.
 - **The build proves it** with a test against each real server: a Lyrica
@@ -259,7 +260,7 @@ calls) or **OpenAI endpoint**. This brief writes API access.
   can use this model. Treat it like the host's password."
 - **Off:** **Model** (a select of the chat and embedding models here, short
   names), then, while an SGLang model is listed and sharing is off, a muted
-  line "SGLang models need Share prompt cache." (its option disabled);
+  line "Embedding and SGLang models need Share prompt cache." (their options disabled);
   **Share prompt cache**; **Turn on** (primary).
 - **Turning on** loads and pins the model: the section head shows its state
   as the dashboard does elsewhere ("Loading 64%"), and a refusal (the

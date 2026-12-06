@@ -563,15 +563,16 @@ export class Runtime {
         this.apiWaiting.push(go);
       });
       if (!ok) throw new HostError(503, "busy", "API access is busy: every slot it may use is taken.");
-    }
-    this.apiRunning++;
+      // The finished request handed its slot over, still counted, so a new arrival can't take it first.
+    } else this.apiRunning++;
     const started = Date.now();
     const scrubber = new Scrubber(body.stream === true, scrub);
     try {
       await this.pass(req, res, model, path, Buffer.from(JSON.stringify(body)), "application/json", undefined, { external: true, rewrite: scrubber });
     } finally {
-      this.apiRunning--;
-      this.apiWaiting.shift()?.();
+      const next = this.apiWaiting.shift();
+      if (next) next();
+      else this.apiRunning--;
     }
     const tokens = (scrubber.usage?.prompt_tokens ?? 0) + (scrubber.usage?.completion_tokens ?? 0);
     this.count(model.id, { requests: 1, promptTokens: scrubber.usage?.prompt_tokens ?? 0, completionTokens: scrubber.usage?.completion_tokens ?? 0, seconds: (Date.now() - started) / 1000 });

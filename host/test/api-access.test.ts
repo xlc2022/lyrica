@@ -4,7 +4,9 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { hashKey, keyMatches, rebuild } from "../src/api-access.ts";
+import { execFileSync } from "node:child_process";
+import { hashKey, keyMatches, rebuild, Scrubber } from "../src/api-access.ts";
+import { makeIdentity } from "../src/identity.ts";
 import { LlamaCpp, Vllm } from "../src/backends.ts";
 import { ggufBytes } from "../src/gguf.ts";
 import type { TextModel } from "../src/library.ts";
@@ -177,7 +179,9 @@ describe("the body it sends on", () => {
     expect(rebuild(msg, model("vllm"), { shareCache: false, salt: "s1" })).toMatchObject({ cache_salt: "s1" });
     expect(rebuild(msg, model("vllm"), { shareCache: true, salt: "s1" })).not.toHaveProperty("cache_salt");
     expect(() => rebuild(msg, model("sglang"), { shareCache: false, salt: "s1" })).toThrow(/keep its cache apart/);
-    expect(rebuild({ model: "m", input: "x", truncate: true }, model("llamacpp", "embedding"), { shareCache: false, salt: "" })).toEqual({ model: "m", input: "x", cache_prompt: false });
+    // Embeddings too, until a real server shows cache_prompt or cache_salt reaches /v1/embeddings.
+    for (const server of ["llamacpp", "vllm"] as const) expect(() => rebuild({ model: "m", input: "x" }, model(server, "embedding"), { shareCache: false, salt: "s1" })).toThrow(/keep its cache apart/);
+    expect(rebuild({ model: "m", input: "x", truncate: true }, model("llamacpp", "embedding"), { shareCache: true, salt: "" })).toEqual({ model: "m", input: "x" });
   });
 
   it("takes only inline media, and only so much of it", () => {
@@ -187,6 +191,30 @@ describe("the body it sends on", () => {
     const many = { model: "m", messages: [{ role: "user", content: Array.from({ length: 17 }, () => ({ type: "image_url", image_url: { url: "data:," } })) }] };
     expect(() => rebuild(many, model("vllm"), { shareCache: true, salt: "" })).toThrow(/At most 16/);
     expect(() => rebuild({ model: "m", messages: Array(257).fill({ role: "user", content: "x" }) }, model("vllm"), { shareCache: true, salt: "" })).toThrow(/256/);
+  });
+
+  it("keeps a character whole when a stream splits it across chunks", () => {
+    const line = Buffer.from(`data: ${JSON.stringify({ choices: [{ delta: { content: "héllo 😀" } }], timings: { cache_n: 5 } })}\n\n`);
+    const cut = line.indexOf(Buffer.from("😀")) + 2;
+    const s = new Scrubber(true, true);
+    const out = Buffer.concat([s.feed(line.subarray(0, cut)), s.feed(line.subarray(cut)), s.end()]).toString("utf8");
+    expect(out).toContain("héllo 😀");
+    expect(out).not.toContain("\ufffd");
+    expect(out).not.toContain("timings");
+  });
+
+  it("makes a certificate that vouches only for its own names", () => {
+    const dir = mkdtempSync(join(tmpdir(), "cert-"));
+    const ext = (cert: string) => {
+      writeFileSync(join(dir, "c.pem"), cert);
+      return execFileSync("openssl", ["x509", "-in", join(dir, "c.pem"), "-noout", "-text"], { encoding: "utf8" });
+    };
+    const text = ext(makeIdentity("box", ["box.lan"], ["10.0.0.5", "fd00::5"], true).cert);
+    expect(text).toMatch(/Basic Constraints: critical\s+CA:TRUE, pathlen:0/);
+    expect(text).toMatch(/Name Constraints: critical\s+Permitted:\s+DNS:box\.lan\s+IP:10\.0\.0\.5\/255\.255\.255\.255\s+IP:FD00:0:0:0:0:0:0:5\/FFFF:FFFF:FFFF:FFFF:FFFF:FFFF:FFFF:FFFF/);
+    // One that isn't a trust anchor (the pairing identity, which has no names) is no CA.
+    expect(ext(makeIdentity("box").cert)).not.toMatch(/CA:TRUE|Name Constraints/);
+    expect(ext(makeIdentity("box", ["box.lan"]).cert)).not.toMatch(/CA:TRUE|Name Constraints/);
   });
 
   it("matches a key in constant time by its hash, and nothing else", () => {
