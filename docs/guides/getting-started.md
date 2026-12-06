@@ -1466,7 +1466,7 @@ refused. To replace the destination, enter the full URL and token again;
   recipes match her release ("Operating a host" in
   [model-hosts.md](model-hosts.md#operating-a-host)).
   The home page header (the greeting, then the date, the time and
-  "0.1.0 · <build>") shows the git commit that is running.
+  "0.1.2 · <build>") shows the git commit that is running.
 
 ## Move to a new server
 
