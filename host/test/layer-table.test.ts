@@ -6,7 +6,7 @@ import { LlamaCpp } from "../src/backends.ts";
 import { ggufBytes } from "../src/gguf.ts";
 import type { Gpu } from "../src/gpus.ts";
 import { scanTextModels } from "../src/library.ts";
-import { defaultGpu, options, tableBytes, validate, type GpuSettings } from "../src/placement.ts";
+import { autoContext, defaultGpu, options, tableBytes, validate, type GpuSettings } from "../src/placement.ts";
 import { fakeLlamaRouter, GIB, textModel } from "./fakes.ts";
 
 const gpu = (index: number, gb: number): Gpu => ({ index, name: "RTX PRO 6000", vendor: "nvidia", total: gb * GIB, used: 0 });
@@ -35,6 +35,14 @@ describe("a per-layer embedding table", () => {
     expect(validate(flash(), { ...s, layerTable: "ram" }, [gpu(0, 128)], all, false, 32 * GIB)).toMatchObject({ layerTable: "ram" });
     // llama.cpp keeps a table of 4 GiB or less loaded anyway.
     expect(() => validate(textModel("small", 10, { layerTable: 3 * GIB }), { ...s, layerTable: "ram" }, [gpu(0, 128)], all, false, 32 * GIB)).toThrow(/over 4 GiB/);
+  });
+
+  it("kept in RAM doesn't hold an automatic context to 32k when System RAM is off", () => {
+    // The table takes from the allowance whether or not the model may spill; the search for a context its GPUs
+    // hold counted it against none, found nothing that fit, and fell back to 32k.
+    const m = textModel("flash", 134, { layers: 48, layerTable: 23 * GIB, contextLength: 262144, kvPerToken: 10240 });
+    const auto = { placement: { mode: "auto" as const }, layerTable: "ram" as const };
+    expect(autoContext(m, auto, [gpu(0, 128)], all, 32 * GIB)).toBe(262144);
   });
 
   it("adds to what a spilled model keeps in RAM", () => {
