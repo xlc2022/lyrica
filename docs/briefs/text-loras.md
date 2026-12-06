@@ -1,6 +1,7 @@
 # Brief: LoRAs for text models
 
-**Status:** planned. UI rows wait on UI review before they're built.
+**Status:** steps 1 and 2 and the request mapping built (host); rows 3
+and 4 set by UI review, being built.
 
 Owner: the "Support Qwen 4 models" thread. Tests: the development
 deployment's hosts (one RTX 3090; two RTX PRO 6000).
@@ -38,9 +39,11 @@ Principle 1: the operator's model works this month.
 2. **Turning one on.** A llama.cpp model's settings gain
    `loras: [{ file, strength }]` (strength 0 to 2, default 1). `validate`
    refuses an adapter that isn't on the host or whose architecture
-   differs. `writePreset` writes `lora-scaled = <path>:<strength>,...` in
-   the list's order, so the adapter ids are that order. A change reloads
-   the model, as an Embedding table change does. Each adapter's size
+   differs (the host's settings route checks it, as it does a picked
+   projector). `writePreset` writes `lora-scaled = <path>:<strength>,...` in
+   the list's order, so the adapter ids are that order; an adapter deleted
+   since is left out. A change applies at the next load, or on Reload, as
+   any setting does. Each adapter's size
    counts on the model's first GPU (llama.cpp splits it with the layers;
    counting it on the first GPU is slightly cautious). The measurement
    already includes it.
@@ -74,9 +77,10 @@ Principle 1: the operator's model works this month.
 
 - library: a LoRA GGUF header is an adapter with its architecture, not a
   model.
-- placement: `validate` refuses a missing or mismatched adapter.
-- backends: the preset carries `lora-scaled` in order.
-- runtime: a request's strengths by file become llama.cpp ids, all of them.
+- routing (host/test/routing.test.ts, "loads LoRAs…"): an adapter isn't a
+  model; the settings route refuses a missing or mismatched adapter; the
+  preset carries `lora-scaled` in order; a request's strengths by file
+  become llama.cpp ids, all of them; a deleted adapter drops out.
 
 ## Docs
 
@@ -86,5 +90,13 @@ once UI review has set them), docs/models.md.
 
 ## Handoff
 
-Done: the plan, agreed with the operator 2026-12-06. Next: UI review of
-rows 3 and 4, then build steps 1 and 2 (host), then 3 and 4.
+Done: the plan, agreed with the operator 2026-12-06; UI review set rows 3
+and 4 (row 3 in Serving after Projector: each adapter's short name in mono,
+its size, Strength "of 2", Remove; an "Add…" select; "No LoRAs for <arch>
+on this host." when there are none; "Missing on this host" for a saved one
+that's gone. Row 4 after Thinking, before Fallback, each input named
+"Strength of <name>", with the muted line "Chats with other strengths on
+this model take turns, and each reads its prompt again." only while a value
+differs from the model's; saved strengths are dropped when the model
+changes). Steps 1 and 2 and the request mapping are built. Next: rows 3
+and 4, and the daemon sending `loras`.

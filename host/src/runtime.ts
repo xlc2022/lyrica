@@ -4,7 +4,7 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { RecordEntry } from "./downloads.ts";
 import { HostError, invalid, notFound, onlyFields, readJson, refused, sendJson } from "./http.ts";
 import { Scrubber } from "./api-access.ts";
-import { projectorFiles, scanTextModels, type TextModel } from "./library.ts";
+import { projectorFiles, scanTextModels, type Adapter, type TextModel } from "./library.ts";
 import type { Logger } from "./log.ts";
 import { SERVER_NAMES, SERVERS, concurrentOf, contextOf, maxContextOf, serverOf, sizes, tableBytes, usesVision, validate, type Server } from "./placement.ts";
 import { PRIORITIES, type Priority, type Scheduler } from "./scheduler.ts";
@@ -110,6 +110,8 @@ export class Runtime {
   models: TextModel[] = [];
   /** Every vision projector in the models folder: what a model's projector may be picked from. */
   projectors: { path: string; size: number }[] = [];
+  /** The LoRA adapters for text models in the models folder. */
+  adapters: Adapter[] = [];
   /** The projector each model's name matches, which a pick in its settings replaces. */
   private readonly matched = new Map<string, { path: string; size: number } | null>();
   /** The download record, by path, from the fetch service. */
@@ -135,12 +137,15 @@ export class Runtime {
   }
 
   scan(): { models: number; parts: number; proposals: number } {
-    this.models = scanTextModels(this.modelsDir).filter((m) => this.scheduler.serves(m));
+    const adapters: Adapter[] = [];
+    this.models = scanTextModels(this.modelsDir, adapters).filter((m) => this.scheduler.serves(m));
+    this.adapters = adapters.sort((a, b) => a.path.localeCompare(b.path));
     this.projectors = projectorFiles(this.modelsDir);
     this.matched.clear();
     for (const m of this.models) {
       this.matched.set(m.id, m.mmproj ? { path: m.mmproj, size: m.mmprojSize ?? 0 } : null);
       this.pickProjector(m, this.scheduler.settings(m).mmproj);
+      this.pickLoras(m, this.scheduler.settings(m).loras);
     }
     const images = this.afterScan?.() ?? { parts: 0, proposals: 0 };
     this.log("scanned", { models: this.models.length, ...images });
@@ -163,6 +168,21 @@ export class Runtime {
     if (p) m.mmprojSize = p.size;
     else delete m.mmprojSize;
     m.capabilities = { ...m.capabilities, vision: !!p };
+  }
+
+  /** The LoRAs a model loads: those its settings name that are here, for its architecture, in their order. */
+  private pickLoras(m: TextModel, picked: { file: string; strength: number }[] | undefined): void {
+    const here = (picked ?? []).flatMap((l) => {
+      const a = this.adapters.find((x) => x.path === l.file && x.architecture === m.architecture);
+      return a ? [{ ...l, size: a.size }] : [];
+    });
+    if (m.server !== "llamacpp" || m.kind !== "chat" || !here.length) {
+      delete m.loras;
+      delete m.loraBytes;
+      return;
+    }
+    m.loras = here.map(({ file, strength }) => ({ file, strength }));
+    m.loraBytes = here.reduce((n, l) => n + l.size, 0);
   }
 
   find(id: unknown): TextModel {
@@ -240,9 +260,19 @@ export class Runtime {
       if (!body.settings || typeof body.settings !== "object") throw invalid("settings is needed.");
       const picked = (body.settings as Record<string, unknown>).mmproj;
       if (picked !== undefined && !this.projectors.some((p) => p.path === picked)) throw invalid("There's no projector at that path in the models folder.");
-      // Checked with the projector it would have.
+      // An adapter must be here, and made for the model's architecture (llama.cpp refuses another).
+      const loras = (body.settings as Record<string, unknown>).loras;
+      if (Array.isArray(loras)) {
+        for (const l of loras) {
+          const a = this.adapters.find((x) => x.path === (l as { file?: unknown })?.file);
+          if (!a) throw invalid("There's no LoRA at that path in the models folder.");
+          if (a.architecture !== model.architecture) throw invalid(`That LoRA is for ${a.architecture} models.`);
+        }
+      }
+      // Checked with the projector and LoRAs it would have.
       const as = { ...model, capabilities: { ...model.capabilities } };
       this.pickProjector(as, picked as string | undefined);
+      this.pickLoras(as, Array.isArray(loras) ? loras as { file: string; strength: number }[] : undefined);
       // Refused when saved if the placement can't work, with the reason. Applies at the next load, or on Reload.
       const saved = validate(as, body.settings as Record<string, unknown>, await s.validationGpus(serverOf(model)), (i) => s.gpuSettings(i), s.onCpu(model), s.ramAllowance);
       // A stretch past what the publisher documents was never tested by them: saved only when asked for anyway.
@@ -250,8 +280,9 @@ export class Runtime {
       if (saved.stretch && rec?.factor && saved.stretch.factor > rec.factor && body.anyway !== true) {
         throw new HostError(409, "above_recommended", `${rec.source.repo.split("/")[0]} documents ${rec.factor}.`);
       }
-      s.saveSettings(model, saved);
       this.pickProjector(model, saved.mmproj);
+      this.pickLoras(model, saved.loras);
+      s.saveSettings(model, saved);
       sendJson(res, 200, this.describe(model));
       return true;
     }
@@ -365,6 +396,8 @@ export class Runtime {
       projector: m.mmproj,
       matchedProjector: this.matched.get(m.id)?.path ?? null,
       projectors: [...this.projectors].sort((a, b) => near(b.path) - near(a.path) || a.path.localeCompare(b.path)),
+      // The LoRAs here made for its architecture, to add.
+      adapters: this.adapters.filter((a) => a.architecture === m.architecture),
       origin: entry?.repo && (entry.source === "huggingface" || entry.source === "modelscope") ? { source: entry.source, repo: entry.repo, revision: entry.revision } : null,
     };
   }
@@ -401,6 +434,8 @@ export class Runtime {
       ...(at?.loading ? { loading: at.loading } : {}),
       gpus: at?.gpus ?? null,
       placement: this.scheduler.settings(m).placement,
+      // The LoRAs it loads, in order, with their strengths: a request's `loras` can set others.
+      ...(m.loras ? { loras: m.loras } : {}),
       pinned: s.pins.includes(m.id),
       ...(s.apiAccess?.model === m.id ? { apiAccess: true } : {}),
       vram: Object.fromEntries(Object.entries(s.vram).filter(([k]) => k.startsWith(`${m.id}@`)).map(([k, v]) => [k.slice(m.id.length + 1), v])),
@@ -421,7 +456,7 @@ export class Runtime {
 
   private async proxy(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     let raw = await readRaw(req);
-    let body: { model?: unknown; stream?: unknown; reasoning_effort?: unknown; chat_template_kwargs?: unknown };
+    let body: { model?: unknown; stream?: unknown; reasoning_effort?: unknown; chat_template_kwargs?: unknown; loras?: unknown };
     try {
       body = JSON.parse(raw.toString("utf8"));
     } catch {
@@ -431,6 +466,7 @@ export class Runtime {
     const model = this.modelFor(body.model, path === "/v1/embeddings" ? "embedding" : path === "/v1/completions" ? "rerank" : "chat");
     const mapped = withEffort(body, model);
     if (mapped !== body) raw = Buffer.from(JSON.stringify(mapped));
+    if (body.loras !== undefined) raw = Buffer.from(JSON.stringify(withLoras(JSON.parse(raw.toString("utf8")), model)));
     const started = Date.now();
     const sniffer = new UsageSniffer(body.stream === true);
     await this.pass(req, res, model, path, raw, "application/json", (chunk) => sniffer.feed(chunk));
@@ -593,4 +629,23 @@ export class Runtime {
       });
     }, undefined, abort.signal, token ? { waitLimit: TAGGED_WAIT_MS, phase: (p) => job.waiting(p) } : {}));
   }
+}
+
+/**
+ * A request's LoRA strengths by file (`loras: [{ file, strength }]`) as
+ * llama.cpp's `lora: [{ id, scale }]`, for every adapter the model loads:
+ * one the request leaves out keeps the model's strength, where llama.cpp
+ * would give it 0. A file the model no longer loads is left out, so a
+ * chat's saved strengths outlive a change to the model's settings.
+ */
+export function withLoras(body: Record<string, unknown>, model: TextModel): Record<string, unknown> {
+  const { loras, ...rest } = body;
+  const list = loras as unknown;
+  const ok = (x: unknown) => !!x && typeof x === "object" && typeof (x as { file?: unknown }).file === "string"
+    && typeof (x as { strength?: unknown }).strength === "number" && (x as { strength: number }).strength >= 0 && (x as { strength: number }).strength <= 2;
+  if (!Array.isArray(list) || !list.every(ok)) throw invalid("loras lists { file, strength }, each strength from 0 to 2.");
+  const loaded = model.loras ?? [];
+  if (!loaded.length) return rest;
+  const asked = list as { file: string; strength: number }[];
+  return { ...rest, lora: loaded.map((l, id) => ({ id, scale: asked.find((x) => x.file === l.file)?.strength ?? l.strength })) };
 }
