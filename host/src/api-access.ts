@@ -10,6 +10,7 @@ import https from "node:https";
 import { isIP } from "node:net";
 import { join } from "node:path";
 import { HostError, invalid, notFound, sendError, sendJson } from "./http.ts";
+import { StringDecoder } from "node:string_decoder";
 import { makeIdentity } from "./identity.ts";
 import { fingerprint } from "./pairing.ts";
 import type { TextModel } from "./library.ts";
@@ -99,7 +100,12 @@ function checkMessages(messages: unknown): void {
 }
 
 /** Whether a request to this model can be kept from Lyrica's cache: llama.cpp (cache_prompt) and vLLM (cache_salt), not SGLang. */
-export const keepsApart = (model: TextModel) => model.server === "llamacpp" || (model.server === "vllm" && model.engine !== "sglang");
+/**
+ * Whether the host can keep this model's prompt cache apart from Lyrica's. Not an embedding model: nothing yet shows
+ * that llama.cpp's cache_prompt or vLLM's cache_salt reaches /v1/embeddings (vLLM drops a field it doesn't know).
+ */
+export const keepsApart = (model: TextModel) =>
+  model.kind !== "embedding" && (model.server === "llamacpp" || (model.server === "vllm" && model.engine !== "sglang"));
 
 /**
  * The body sent on: only the allowlisted fields, media inline, and while the cache isn't shared, the fields
@@ -149,6 +155,8 @@ function scrub(obj: Record<string, unknown>): Record<string, unknown> {
  */
 export class Scrubber {
   private partial = "";
+  // A character split across two chunks stays whole.
+  private readonly text = new StringDecoder("utf8");
   private whole: Buffer[] | null;
   usage: { prompt_tokens?: number; completion_tokens?: number } | null = null;
 
@@ -164,7 +172,7 @@ export class Scrubber {
       this.whole.push(chunk);
       return Buffer.alloc(0);
     }
-    const lines = (this.partial + chunk.toString("utf8")).split("\n");
+    const lines = (this.partial + this.text.write(chunk)).split("\n");
     this.partial = lines.pop() ?? "";
     return Buffer.from(lines.map((l) => this.line(l) + "\n").join(""), "utf8");
   }
@@ -181,7 +189,7 @@ export class Scrubber {
         return raw;
       }
     }
-    const rest = this.partial;
+    const rest = this.partial + this.text.end();
     this.partial = "";
     return rest ? Buffer.from(this.line(rest), "utf8") : Buffer.alloc(0);
   }
@@ -275,7 +283,7 @@ export class ApiAccess {
         return this.cert;
       }
     }
-    const made = makeIdentity(this.o.name, want.dns, want.ips);
+    const made = makeIdentity(this.o.name, want.dns, want.ips, true);
     writeFileSync(keyPath, made.key, { mode: 0o600 });
     writeFileSync(certPath, made.cert, { mode: 0o600 });
     // A remade certificate: clients that trusted the old one fail until they trust this one.
@@ -337,7 +345,7 @@ export class ApiAccess {
     if (this.current) throw new HostError(409, "in_use", "API access is already on. Turn it off first.");
     const model = this.servable(modelId);
     const share = shareCache === true;
-    if (!share && !keepsApart(model)) throw invalid("SGLang models need Share prompt cache.");
+    if (!share && !keepsApart(model)) throw invalid("Embedding and SGLang models need Share prompt cache.");
     const key = newKey();
     this.o.state.update((s) => {
       s.apiAccess = { model: model.id, keyHash: hashKey(key), salt: randomBytes(24).toString("base64url"), shareCache: share, since: new Date(this.now()).toISOString(), requests: 0, tokens: 0, certChangedAt: null };
@@ -391,7 +399,7 @@ export class ApiAccess {
     if (!now) throw new HostError(409, "off", "API access is off.");
     if (typeof share !== "boolean") throw invalid("shareCache is true or false.");
     const model = this.o.runtime()?.models.find((m) => m.id === now.model);
-    if (!share && model && !keepsApart(model)) throw invalid("SGLang models need Share prompt cache.");
+    if (!share && model && !keepsApart(model)) throw invalid("Embedding and SGLang models need Share prompt cache.");
     this.o.state.update((s) => {
       if (s.apiAccess) s.apiAccess.shareCache = share;
     });

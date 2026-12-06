@@ -22,6 +22,7 @@ const oid = (bytes: number[]) => der(0x06, Buffer.from(bytes));
 const ECDSA_SHA256 = oid([0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02]); // 1.2.840.10045.4.3.2
 const COMMON_NAME = oid([0x55, 0x04, 0x03]); // 2.5.4.3
 const SUBJECT_ALT_NAME = oid([0x55, 0x1d, 0x11]); // 2.5.29.17
+const NAME_CONSTRAINTS = oid([0x55, 0x1d, 0x1e]); // 2.5.29.30
 
 function name(cn: string): Buffer {
   return seq(der(0x31, seq(COMMON_NAME, der(0x0c, Buffer.from(cn, "utf8")))));
@@ -51,13 +52,19 @@ function ipBytes(ip: string): Buffer {
 
 /**
  * A new ECDSA P-256 key and a self-signed certificate that never expires, optionally for some DNS names and IP
- * addresses. One with names is a server's own trust anchor, so it says so in the extensions strict
- * verifiers ask for (Python 3.13's VERIFY_X509_STRICT): a CA that may sign only itself, for TLS servers.
+ * addresses. An `anchor` is one that clients install as a trust anchor (API access's), so it says so in the
+ * extensions strict verifiers ask for (Python 3.13's VERIFY_X509_STRICT): a CA that may sign only itself, for TLS
+ * servers, and only for its own names (critical name constraints), so its key can't vouch for any other site.
  */
-export function makeIdentity(commonName: string, dnsNames: string[] = [], ips: string[] = []): Identity {
+export function makeIdentity(commonName: string, dnsNames: string[] = [], ips: string[] = [], anchor = false): Identity {
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const spki = publicKey.export({ type: "spki", format: "der" });
   const names = [...dnsNames.map((n) => der(0x82, Buffer.from(n, "ascii"))), ...ips.map((ip) => der(0x87, ipBytes(ip)))];
+  // Name constraints permit exactly these names: each DNS name, and each address with an all-ones mask (/32, /128).
+  const permitted = [
+    ...dnsNames.map((n) => seq(der(0x82, Buffer.from(n, "ascii")))),
+    ...ips.map((ip) => { const b = ipBytes(ip); return seq(der(0x87, Buffer.concat([b, Buffer.alloc(b.length, 0xff)]))); }),
+  ];
   const ext = (id: Buffer, value: Buffer, critical = false) => seq(id, ...(critical ? [TRUE] : []), der(0x04, value));
   // The key's ID: SHA-1 of the subjectPublicKey's bits, RFC 5280's method 1 (the SPKI's last 65 bytes for P-256).
   const keyId = createHash("sha1").update(spki.subarray(spki.length - 65)).digest();
@@ -71,15 +78,16 @@ export function makeIdentity(commonName: string, dnsNames: string[] = [], ips: s
     seq(time(new Date(Date.now() - 86_400_000)), time(new Date("9999-12-31T23:59:59Z"))),
     name(commonName),
     spki,
-    ...(names.length
+    ...(names.length && anchor
       ? [der(0xa3, seq(
-        ext(BASIC_CONSTRAINTS, seq(TRUE, der(0x02, Buffer.from([0])))),
+        ext(BASIC_CONSTRAINTS, seq(TRUE, der(0x02, Buffer.from([0]))), true),
         ext(KEY_USAGE, der(0x03, Buffer.from([0x02, 0x84])), true), // digitalSignature, keyCertSign
         ext(EXT_KEY_USAGE, seq(SERVER_AUTH)),
         ext(SUBJECT_KEY_ID, der(0x04, keyId)),
         ext(SUBJECT_ALT_NAME, seq(...names)),
+        ext(NAME_CONSTRAINTS, seq(der(0xa0, ...permitted)), true),
       ))]
-      : []),
+      : names.length ? [der(0xa3, seq(ext(SUBJECT_ALT_NAME, seq(...names))))] : []),
   );
   const signature = sign("sha256", tbs, { key: privateKey, dsaEncoding: "der" });
   const cert = seq(tbs, seq(ECDSA_SHA256), der(0x03, Buffer.from([0]), signature));
