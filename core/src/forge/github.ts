@@ -6,7 +6,7 @@
 // reads a clock. Bodies are made-up in tests; real ones never reach disk.
 
 import type { CheckResult, ForgeCheck, ForgePullRequest, ForgeReview } from "./types.ts";
-import { asList, asObj, mergedByOf, numOf, type Obj, strOf, timeOf } from "./parse.ts";
+import { asList, asObj, headBranchOf, mergedByOf, numOf, type Obj, strOf, timeOf } from "./parse.ts";
 
 /** The parsed bodies of the calls (brief step 3), lists already joined across pages. */
 export interface GitHubAnswers {
@@ -129,6 +129,7 @@ export function githubPullRequest(answers: GitHubAnswers): ForgePullRequest {
     ...mergedByOf(pull.merged_by),
     ...(pull.draft === true ? { draft: true as const } : {}),
     head: strOf(asObj(pull.head, "pull.head"), "sha", "pull.head"),
+    ...headBranchOf(asObj(pull.head, "pull.head")),
     checks: [...checks.values()],
     reviews,
   };

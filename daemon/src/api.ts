@@ -1853,7 +1853,8 @@ export interface RewindResponse { removed: number; subagents: number; pins: numb
 // --- Changes: a thread's branch against its base ---
 
 /** A thread's open pull request on a repository, as the forge watcher last saw it (docs/briefs/ci-wakes.md). `draft`: marked a draft there. */
-export interface OpenPull { repo: string; number: number; head: string; url: string; draft?: true; checks: { name: string; result: CheckResult | null }[] }
+/** `head`: the head commit; `branch`: its branch's name, where the forge gives it. */
+export interface OpenPull { repo: string; number: number; head: string; branch?: string; url: string; draft?: true; checks: { name: string; result: CheckResult | null }[] }
 /** One checkout's changes with its pull request where the watcher knows one. `worktree`: a project thread's own checkout. */
 export interface RepositoryChangesInfo extends RepositoryChanges { pull?: OpenPull; worktree?: boolean }
 /**
@@ -1863,8 +1864,9 @@ export interface RepositoryChangesInfo extends RepositoryChanges { pull?: OpenPu
  * repository), its branch, base, commits since the base (newest first, at
  * most 100), whether anything is uncommitted, and every file changed since
  * the base with its line counts. A clone's open pull request whose head
- * branch exists in it while the checkout sits on another branch is read as
- * that branch's changes (the pull request's, against its base). Read with
+ * branch the checkout isn't on is read as its head's changes (the local
+ * branch, else origin's, else the head commit; the pull request's, against
+ * its base). Read with
  * git where the thread's tools run; nothing is stored. 409 while the
  * thread's folders can't be reached (a locked home, an SSH target).
  * GET …/changes/commit?repo=<path>&hash=<commit> → CommitChanges, one
