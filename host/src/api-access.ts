@@ -99,13 +99,13 @@ function checkMessages(messages: unknown): void {
   if (media > MAX_MEDIA) throw invalid(`At most ${MAX_MEDIA} images, clips or sounds a request.`);
 }
 
-/** Whether a request to this model can be kept from Lyrica's cache: llama.cpp (cache_prompt) and vLLM (cache_salt), not SGLang. */
 /**
- * Whether the host can keep this model's prompt cache apart from Lyrica's. Not an embedding model: nothing yet shows
- * that llama.cpp's cache_prompt or vLLM's cache_salt reaches /v1/embeddings (vLLM drops a field it doesn't know).
+ * Whether the host can keep this model's prompt cache apart from Lyrica's: a llama.cpp chat model, with cache_prompt
+ * false, which a run against llama.cpp's real server (b12973) showed keeps both the slot and the RAM prompt cache apart.
+ * Not vLLM until a run against its real server shows cache_salt does (the salt is made and set below, ready for it), not SGLang, and not an
+ * embedding model: nothing yet shows cache_prompt or cache_salt reaches /v1/embeddings.
  */
-export const keepsApart = (model: TextModel) =>
-  model.kind !== "embedding" && (model.server === "llamacpp" || (model.server === "vllm" && model.engine !== "sglang"));
+export const keepsApart = (model: TextModel) => model.kind !== "embedding" && model.server === "llamacpp";
 
 /**
  * The body sent on: only the allowlisted fields, media inline, and while the cache isn't shared, the fields
@@ -125,7 +125,7 @@ export function rebuild(body: unknown, model: TextModel, o: { shareCache: boolea
   if (!o.shareCache) {
     if (!keepsApart(model)) throw new HostError(403, "refused", "This model's server can't keep its cache apart from Lyrica's.");
     if (model.server === "llamacpp") out.cache_prompt = false;
-    else out.cache_salt = o.salt;
+    else out.cache_salt = o.salt; // vLLM, once keepsApart lets it in
   }
   return out;
 }
@@ -345,7 +345,7 @@ export class ApiAccess {
     if (this.current) throw new HostError(409, "in_use", "API access is already on. Turn it off first.");
     const model = this.servable(modelId);
     const share = shareCache === true;
-    if (!share && !keepsApart(model)) throw invalid("Embedding and SGLang models need Share prompt cache.");
+    if (!share && !keepsApart(model)) throw invalid("vLLM, SGLang and embedding models need Share prompt cache.");
     const key = newKey();
     this.o.state.update((s) => {
       s.apiAccess = { model: model.id, keyHash: hashKey(key), salt: randomBytes(24).toString("base64url"), shareCache: share, since: new Date(this.now()).toISOString(), requests: 0, tokens: 0, certChangedAt: null };
@@ -399,7 +399,7 @@ export class ApiAccess {
     if (!now) throw new HostError(409, "off", "API access is off.");
     if (typeof share !== "boolean") throw invalid("shareCache is true or false.");
     const model = this.o.runtime()?.models.find((m) => m.id === now.model);
-    if (!share && model && !keepsApart(model)) throw invalid("Embedding and SGLang models need Share prompt cache.");
+    if (!share && model && !keepsApart(model)) throw invalid("vLLM, SGLang and embedding models need Share prompt cache.");
     this.o.state.update((s) => {
       if (s.apiAccess) s.apiAccess.shareCache = share;
     });

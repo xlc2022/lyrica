@@ -176,7 +176,9 @@ describe("the body it sends on", () => {
   const msg = { model: "m", messages: [{ role: "user", content: "x" }] };
 
   it("salts vLLM's cache and refuses a server that can't keep caches apart", () => {
-    expect(rebuild(msg, model("vllm"), { shareCache: false, salt: "s1" })).toMatchObject({ cache_salt: "s1" });
+    expect(rebuild(msg, model("llamacpp"), { shareCache: false, salt: "s1" })).toMatchObject({ cache_prompt: false });
+    // vLLM too, until a run against its real server shows cache_salt keeps Lyrica's cache apart.
+    expect(() => rebuild(msg, model("vllm"), { shareCache: false, salt: "s1" })).toThrow(/keep its cache apart/);
     expect(rebuild(msg, model("vllm"), { shareCache: true, salt: "s1" })).not.toHaveProperty("cache_salt");
     expect(() => rebuild(msg, model("sglang"), { shareCache: false, salt: "s1" })).toThrow(/keep its cache apart/);
     // Embeddings too, until a real server shows cache_prompt or cache_salt reaches /v1/embeddings.

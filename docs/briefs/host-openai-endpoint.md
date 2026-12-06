@@ -203,6 +203,19 @@ first (part 7). While it is off:
   settings Lyrica uses (if the cache leaks with
   `cache_prompt: false`, the host turns `--cache-ram` off for that model
   while the endpoint is on, and says so).
+- **What the build showed** (2026-12-06, llama-server built for CPU from
+  the host's pinned tag b12973, Qwen3-0.6B Q8_0 and Qwen3.5-0.8B with MTP,
+  a synthetic 3,324-token prompt): with `cache_prompt: false`, every
+  endpoint request after Lyrica's same prompt reported `cache_n` 0 and
+  `cached_tokens` 0 and took as long as a cold read (15 to 17 s), on a
+  plain model at parallel 2 with `kv-unified`, at parallel 1, and with
+  `spec-type = draft-mtp`; after other prompts pushed it out of the slots,
+  it still read cold, while the same request with the cache shared got
+  3,323 tokens back from the RAM prompt cache in under 0.5 s. So
+  `--cache-ram` stays on. The host passes no draft model or n-gram
+  lookup settings today, so MTP is the only speculative mode there is to
+  check. vLLM has no run yet (no GPU here), so it is held back like SGLang
+  until one shows `cache_salt` works; embeddings are held back on both.
 
 Cost of keeping them apart: on llama.cpp, a long endpoint chat reads its
 whole prompt again each turn. That is why the switch exists.
@@ -260,7 +273,7 @@ calls) or **OpenAI endpoint**. This brief writes API access.
   can use this model. Treat it like the host's password."
 - **Off:** **Model** (a select of the chat and embedding models here, short
   names), then, while an SGLang model is listed and sharing is off, a muted
-  line "Embedding and SGLang models need Share prompt cache." (their options disabled);
+  line "vLLM, SGLang and embedding models need Share prompt cache." (their options disabled);
   **Share prompt cache**; **Turn on** (primary).
 - **Turning on** loads and pins the model: the section head shows its state
   as the dashboard does elsewhere ("Loading 64%"), and a refusal (the
@@ -381,6 +394,10 @@ Unload and file delete, the dashboard section, Lyrica's facts line and
 Pinned checkbox, host/test/api-access.test.ts, and the docs (host/API.md,
 host/README.md, host/PAIRING.md, DESIGN.md, docs/ux.md). Following PR
 review's note, `timings` is stripped from each streamed chunk, not only
-from a whole answer; the test streams. Next: the reviews, then merge and
-the operator docs notice (port 7237, the certificate, the tailnet URL,
-hosts need Update…). Open: none.
+from a whole answer; the test streams. PR review's round: embeddings held
+back, UTF-8 kept whole across chunks, the certificate's name constraints,
+a freed slot handed to a waiter, and the llama.cpp isolation run (part 4,
+"What the build showed"). Next: the reviews, then merge and the operator
+docs notice (port 7237, the certificate, the tailnet URL, hosts need
+Update…). Open: a run against vLLM's real server on a GPU host, which
+would let vLLM models be chosen without sharing.
