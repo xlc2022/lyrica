@@ -344,7 +344,8 @@ seconds of audio.
     `capabilities.vision` is true while it runs with its projector
     (`vision` below).
   - Nor is a LoRA adapter: a GGUF whose `general.type` is `adapter` and
-    `adapter.type` is `lora`, anywhere in the models folder. A chat model's
+    `adapter.type` is `lora`, anywhere in the models folder, whose path has no
+    `,`, `:` or control character (llama.cpp's `lora-scaled` separators). A chat model's
     serving settings list those for its architecture (`adapters` below).
   - `loras`: the LoRAs a llama.cpp chat model loads, in order, `[{ file,
     strength }]` (only those on the host); absent when none.
