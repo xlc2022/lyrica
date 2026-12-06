@@ -131,7 +131,7 @@ export async function memorySections(view: PoolView, prompt: string, ctx: Memory
   const stores = [{ prefix: "", store: own }, ...view.reads.map((store) => ({ prefix: `${store.pool}/`, store }))];
   const folderPages = stores.flatMap(({ prefix, store }) => store.forFolders(ctx.folders).map((p) => ({ ...p, id: prefix + p.id })));
   const vector = await queryVector(ctx, prompt);
-  const found = prompt.trim() ? search(view, prompt, { current: true, said: true, limit: ctx.rerank ? RERANK_FROM : RECALL_HITS, text: !!ctx.rerank, minWords: RECALL_WORDS, skip: ctx.name ? [ctx.name] : undefined, excludeThread: ctx.threadId, fromThread: ctx.code ? codeMemoryThread(view, ctx.threadId) : ctx.threadId, ...(ctx.code ? { only: { project: true, about: "working" } } : {}), ...(vector ? { vector } : {}) }, ctx.hide) : [];
+  const found = prompt.trim() ? search(view, prompt, { current: true, said: true, pages: true, limit: ctx.rerank ? RERANK_FROM : RECALL_HITS, text: !!ctx.rerank, minWords: RECALL_WORDS, skip: ctx.name ? [ctx.name] : undefined, excludeThread: ctx.threadId, fromThread: ctx.code ? codeMemoryThread(view, ctx.threadId) : ctx.threadId, ...(ctx.code ? { only: { project: true, about: "working" } } : {}), ...(vector ? { vector } : {}) }, ctx.hide) : [];
   // The reranker reads a past message with its thread and what it answered, as she will.
   const hits = await aboutMessage(ctx, prompt, inContext(view, found, ctx.hide).map((h) => ({ ...h, ...(h.text !== undefined ? { text: contextText(h) } : {}) })));
   countRecalls(view, hits.map((h) => h.id), "recalled", ctx);
@@ -187,7 +187,7 @@ export function hiddenBy(...hides: (((id: string) => boolean) | undefined)[]): (
 export function search(view: PoolView, query: string, opts: SearchOptions, hide?: (id: string) => boolean): Hit[] {
   if (!hide) return searchView(view, query, opts);
   const limit = opts.limit ?? 8;
-  return searchView(view, query, { ...opts, limit: limit * 4 }).filter((h) => !hide(h.id)).slice(0, limit);
+  return searchView(view, query, { ...opts, hide, limit: limit * 4 }).filter((h) => !hide(h.id)).slice(0, limit);
 }
 
 /** A hit with where a past message was said: its thread's title and, for a short one, the message it answered. */

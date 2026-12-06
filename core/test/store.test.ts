@@ -248,6 +248,35 @@ describe("notes", () => {
     expect(own.unembedded(model, 10).map((p) => p.id)).toContain(thyme);
   });
 
+  it("brings a note a current page cites up as that page, once (pages before notes)", async () => {
+    const { memory, ada } = await setup();
+    const { own } = memory.openThreadView(ada.id, "general");
+    const s = said(own, "notes");
+    const [risotto, mushrooms, cilantro] = own.addNotes([
+      { text: "{user}'s favourite recipe is mushroom risotto", source: s.entry },
+      { text: "{user} picks mushrooms for the risotto recipe in autumn", source: s.entry },
+      { text: "{user} doesn't like cilantro in any recipe", source: s.entry },
+    ], { author: "lyrica", thread: s.thread });
+    await new Promise((r) => setTimeout(r, 5));
+    own.putPage({ slug: "cooking", title: "Cooking", summary: "what {user} cooks", text: `Risotto with mushrooms [${risotto}] [${mushrooms}].` }, "sleep");
+    const query = "Which risotto recipe should I cook?";
+    const auto = { minWords: 2, said: true, current: true, limit: 5 };
+    // Without it, the page and the notes it states fill three of five places; with it, the page comes up once, and an uncited note stays.
+    expect(own.search(query, auto).map((h) => h.id).sort()).toEqual(["p:cooking", risotto, mushrooms].sort());
+    expect(own.search("recipe cilantro risotto", { ...auto, pages: true }).map((h) => h.id).sort()).toEqual(["p:cooking", cilantro].sort());
+    expect(own.search(query, { ...auto, pages: true }).map((h) => h.id)).toEqual(["p:cooking"]);
+    // A page the thread must not see leaves the note itself.
+    expect(own.search(query, { ...auto, pages: true, hide: (id) => id === "p:cooking" }).map((h) => h.id).sort()).toEqual(["p:cooking", risotto, mushrooms].sort());
+    // A note changed since the page was written may say more than it: it comes up itself.
+    await new Promise((r) => setTimeout(r, 5));
+    const owner = memory.openOwnerView(ada.id).general;
+    owner.edit(risotto!, { text: "{user}'s favourite recipe is now pumpkin risotto" }, `user:${ada.id}`);
+    expect(own.search(query, { ...auto, pages: true }).map((h) => h.id).sort()).toEqual(["p:cooking", risotto].sort());
+    // An archived page stands for nothing.
+    owner.archive("p:cooking", true, `user:${ada.id}`);
+    expect(own.search(query, { ...auto, pages: true }).map((h) => h.id).sort()).toEqual([risotto, mushrooms].sort());
+  });
+
   it("automatic recall doesn't count words common in her memory", async () => {
     const { memory, ada } = await setup();
     const { own } = memory.openThreadView(ada.id, "general");

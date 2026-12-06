@@ -2063,6 +2063,11 @@ Details in [docs/memory.md](docs/memory.md).
 
 - **Layers:** threads → notes (small facts she saves whenever she likes) →
   pages (her understanding of one subject) → WAKE (her orientation) → journal.
+- **Pages before notes** (the owner, 2026-12-06): automatic recall and
+  `recall` bring up a note that a current page cites as that page, once,
+  so the consolidated page wins over its pieces. Notes are kept for
+  provenance, deletion and sleep's rewrites; the memory browser still
+  shows them.
 - **Reranking** (the owner, 2026-12-01;
   [briefs/recall-rerank.md](docs/briefs/recall-rerank.md)): measured on a
   real memory, most of what automatic recall brought up for a new thread's

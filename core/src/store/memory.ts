@@ -143,7 +143,7 @@ function readers(view: PoolView): { prefix: string; store: PoolReader }[] {
 export function searchView(view: PoolView, query: string, opts: SearchOptions = {}): Hit[] {
   const limit = opts.limit ?? 8;
   return readers(view)
-    .flatMap(({ prefix, store }) => store.search(query, opts).map((h) => ({ ...h, id: prefix + h.id })))
+    .flatMap(({ prefix, store }) => store.search(query, { ...opts, ...(opts.hide ? { hide: (id: string) => opts.hide!(prefix + id) } : {}) }).map((h) => ({ ...h, id: prefix + h.id })))
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
 }
