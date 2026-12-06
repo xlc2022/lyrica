@@ -623,7 +623,11 @@ per host, and Lyrica's router filters create tiers by it.
   recipe is its own model to the scheduler (`recipe:<id>@gpu<g>`), so two
   jobs of one recipe can run at once, each with its own memory.
   A ComfyUI that is off, or doesn't answer a request within 30 seconds,
-  fails that job as `unavailable`, and the next job still runs.
+  fails that job as `unavailable`, and the next job still runs. The
+  workflow itself may take as long as the job to be accepted (ComfyUI
+  checks it first, slowly while the machine swaps); the host sends the
+  job's ID with it, so a job that fails anyway is still stopped in
+  ComfyUI rather than left running there.
 - **Videos** come from video recipes, through the same ComfyUI, one clip
   per job (API.md, "Making videos"). A clip can take from a few minutes
   to most of an hour, and holds its ComfyUI's GPU until it is done; on a
@@ -874,7 +878,10 @@ unpairs it here too, when the host can be reached.
 - **Making room.** When a model needs room, idle models are unloaded, least
   recently used first. A pinned model or one in use is never unloaded.
   A model that can never fit fails at once, saying why for the way that
-  uses the most GPUs.
+  uses the most GPUs. ComfyUI can hold more than its recipes count (a
+  recipe whose first job failed has only its estimate), so before an
+  image model is called too big, every idle recipe on its GPU is unloaded
+  and the plan made again.
 - **Queues.** Requests wait in a queue per GPU: chat first, then images,
   then background work. A request that waits too long fails with "The GPU
   is busy with …", except a request tagged with `X-Lyrica-Job` (`/v1`, an
