@@ -98,8 +98,7 @@ Each user has two pools of memory.
   first and everything else is quiet, familiar and in its one place. IBM
   Plex, five type sizes, one icon set; three button looks; labels are nouns
   and explanations are tooltips; badges carry state only; numbers are typed
-  with their maximum shown; editing in context happens in the drawer and
-  dialogs only confirm; a thread's header is its title, one line of facts
+  with their maximum shown; editing in context happens in the drawer; a thread's header is its title, one line of facts
   and two actions; everything works at phone width.
 - **Where things are:**
   - **Sidebar:** New thread, Search (with a Pinned messages view),
@@ -799,13 +798,14 @@ Lyrica runs on a mix of models: DeepSeek 4.1 Flash, GLM 5.3 Flash, Qwen 3.8
   - Endpoints are still declared local by the user. As a guard against
     mistakes, Lyrica warns when a local endpoint resolves to an address
     outside private, loopback or tailnet ranges.
-- **Later: Lyrica manages her own models.** A small **model host** runs on
+- **Model hosts: Lyrica manages her own models.** A small **model host** runs on
   each GPU machine: the 3090 VM and the Blackwell workstation. It serves text
   models through vLLM or llama.cpp (`llama-server`), and images through
   ComfyUI (see [Images](#images)).
   - **Containers.**
     - The model host ships as a Docker Compose file with pinned images, run
-      with Docker or Podman on Linux.
+      with Docker on Linux (Podman isn't supported: the egress rules need
+      Docker's own firewall chain).
     - Containers keep the GPU stacks (CUDA, ROCm or Vulkan, vLLM) pinned and apart
       from the rest of the machine, which matters on a personal workstation.
     - Windows isn't a model host: when the workstation is booted into
@@ -930,7 +930,7 @@ Lyrica runs on a mix of models: DeepSeek 4.1 Flash, GLM 5.3 Flash, Qwen 3.8
       folder. `lyricad` has its own key in `self.db`.
     - On the Models page, **Add model host** takes a name and one or more
       addresses (a LAN address, a tailnet name). Lyrica tries them in order.
-    - The host's dashboard (and its log) shows a one-time **pairing code**,
+    - The host's dashboard shows a one-time **pairing code** (never logged),
       about 16 characters long, which expires after 10 minutes. It is pasted
       into Lyrica. Each side proves it knows the code, tied to both
       certificates as it sees them, so a machine in the middle, or someone on
@@ -985,7 +985,7 @@ Lyrica runs on a mix of models: DeepSeek 4.1 Flash, GLM 5.3 Flash, Qwen 3.8
         model that can't fit its GPUs at all), and for vLLM its
         **memory share**, so one large GPU holds several vLLM models side
         by side.
-    - **Each GPU says what it may run** (llama.cpp, vLLM, images) and how
+    - **Each GPU says what it may run** (llama.cpp, vLLM, images, speech) and how
       much memory to **keep free**, or it is left out entirely, such as a
       GPU kept for the display. A GPU older than a server's image has
       kernels for (by compute capability) never runs that server.
@@ -2995,6 +2995,10 @@ new evidence.
   lines and comments), with almost no duplicated or dead code to trim. The
   owner raised the budget again and fixed the count as every line in
   `extension/src`.
+- **Core extension budget: removed (2026-12-06).** A docs audit found
+  `extension/src` at 14,563 lines (10,548 without the Claude plan bridge in
+  `claude-plan/`). The owner dropped the line budget from principle 8
+  rather than raise it a third time; the other budgets stay.
 - **Calendar and sorting: first duties → later (2026-10-12).** The owner's
   direction is running work and coding now, a companion later, so the
   calendar and sorting integrations, which had no code, left the contracts

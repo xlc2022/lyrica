@@ -383,9 +383,9 @@ interface Endpoint {
   id: string;                               // permanent (UUID); the name is a label
   name: string;
   kind: "cloud" | "local";                  // declared by whoever adds it, never inferred
-  api: "openai-compatible" | "host" | "chatgpt" | "codex" | "grok";  // a paired model host: always local; a plan: always cloud, never shared
+  api: "openai-compatible" | "host" | "chatgpt" | "codex" | "grok" | "claude";  // (PlanKind) a paired model host: always local; a plan: always cloud, never shared
   baseUrl: string; apiKey?: string;         // a host: its first address's /v1, and no key; a plan: PLAN_URLS[api], and no key
-  signedOut?: boolean;                      // a plan whose refresh its provider (OpenAI or xAI) refused; the router skips it
+  signedOut?: boolean;                      // a plan whose refresh its provider (OpenAI, xAI or Claude Code) refused; the router skips it
   shared: boolean;
   addresses?: string[]; fingerprint?: string;   // a host's addresses, in order, and its pinned key
   unencrypted: boolean;                     // local, plain HTTP, outside this machine and the tailnet
@@ -646,7 +646,7 @@ class Models {                                              // new Models(keyrin
   declared, `pairHost` makes a host local, `editEndpoint` can't change it,
   and `replace` and `merge` refuse to cross kinds. `probe` only warns when a
   local endpoint resolves outside loopback, private or tailnet ranges.
-- **Subscription plans** (ChatGPT, Codex, Grok). `addPlan(actor, { name, plan, credential })` (personal only),
+- **Subscription plans** (ChatGPT, Codex, Grok; the Claude plan, `api: "claude"`, keeps no tokens in core and is described under "The Claude plan" below). `addPlan(actor, { name, plan, credential })` (personal only),
   `planCredential(userId, id)`, `planAccount(userId, id)` (explicit email or
   account ID only; never tokens), `setPlanCredential(userId, id, credential |
   null)` (null signs it out), `setPlanCatalog(list)` (discovery, from Pi's
@@ -1174,9 +1174,8 @@ Custom roles override built-ins by name.
   else is refused before a thread is made. A read-only subagent there runs
   in Plan mode itself.
 - **Thread worktrees:** `StartRequest.base?: boolean` keeps a project child's
-  original checkout. `children.ts` refuses a second open base holder (queued
-  starts count), naming it, and guards reopening too: `ChildThreads.baseHeld`
-  lets the message and answer routes refuse (409) before anything is sent. Resolved queued threads
+  original checkout. The base checkout is not exclusive: `children.ts` only records
+  `{ base: true }` (`setThreadWork`) and refuses no second holder. Resolved queued threads
   do not start until reopened. Code children, including those requested outside projects, use
   shared `makeWorktrees`, `worktreeGrants`, `removeWorktrees` in
   `core/src/workspace/worktree.ts`. `ThreadWorkspace.threadWork?: ThreadWork`
@@ -1598,7 +1597,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   of literals, which is shorter and accepted by every provider; a tool's
   description says what each action is for once, and its parameters say how
   to call it.
-- **Tools** (budget: 30; see principle 8):
+- **Tools** (budget: 50; see principle 8):
   - `read`, `write`, `edit` and `bash` (Workspace thread; see
     [workspace.md](workspace.md));
   - `remember`, `recall` and `read_memory` (Memory thread);
@@ -2096,7 +2095,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     and `serverTool`, in every mode. Read-only MCP tools stay on in Plan mode.
   - `toolsOff(settings, registered)`: Plan mode leaves only `PLAN_TOOLS`
     (`read`, `recall`, `read_memory`, `web_search`, `web_fetch`,
-    `delegate`, `ask_parent`, `threads`, `react`, `propose_plan`, `tool_search`, and `proxmox` and `browse`, whose
+    `delegate`, `ask_parent`, `threads`, `react`, `propose_plan`, `tool_search`, `look`, and `proxmox` and `browse`, whose
     `tool_call` refuses all but their reading actions); outside Plan
     mode `propose_plan` is off. `SWITCHED_TOOLS`: `webSearch` turns off
     `web_search`, `web_fetch` and `browse`, `images` turns off `image`. The gate runs
@@ -2655,7 +2654,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
       `PUT`/`DELETE hub-tokens/:hub` (`?shared=1`). Types: `ModelsPage`,
       `CleanupItem`, `ModelUse`, `ModelsNotice`, `CallInfo`, `TextLibrary`,
       `LibraryEntry`, `HubTokenInfo` (last four characters), `HubTokenInput`.
-    - **Threads:** `ThreadSettings` gains `preset`, `presetChoice`, `thinking`,
+    - **Threads:** `ThreadSettings` gains `profile`, `preset`, `thinking`, `thinkingSet`,
       `thinkingLevels` (off only where the model can stop thinking),
       `thinkingNames` (the model's own word for a level: "On" for a
       template's switch, a host's `efforts` such as GLM-5.3's High and Max
@@ -2665,7 +2664,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
       gains `preset` and `thinking`. `DELETE` on a thread calls
       `Models.forgetThread` for it and each subagent thread under it.
     - **Errors from core** (`statusOf`): `CloudModelForbidden`, `NoModel`,
-      `PairingFailed`, `GitAccountProblem` and a plain `Error` (a validation
+      `PairingFailed`, `GitAccountProblem`, `McpServerProblem` and a plain `Error` (a validation
       message; a system error with `errno` or `syscall` is `500`) are `400`; `AuthError` and `WrongPassword` are `401`;
       `Forbidden` is `403`; `SchemaTooNew` and `MigrationFailed` are `409`;
       `Offline` is `502`; `Locked` is `503`. A `HostRefused` keeps the
