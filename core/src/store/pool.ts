@@ -283,6 +283,13 @@ export interface SearchOptions {
   vector?: { model: string; values: Float32Array };
   /** Each hit carries its whole text (`Hit.text`), for a reranker to read. */
   text?: boolean;
+  /**
+   * A note a current page cites comes up as that page, once, at the note's rank, so recall brings her consolidated
+   * understanding rather than its pieces (docs/memory.md, "Pages before notes"). Automatic recall and `recall` set it.
+   */
+  pages?: boolean;
+  /** With `pages`: a page the searching thread must not see, which a note doesn't come up as. */
+  hide?: (id: string) => boolean;
 }
 
 export interface MemoryRevision {
@@ -1033,8 +1040,9 @@ export class PoolReader {
       for (const r of candidates) {
         if (opts.only && !((opts.only.project && ours?.has(r.id)) || (r.kind === "note" && working.has(r.id)))) continue;
         if (opts.kinds && !opts.kinds.includes(r.kind)) continue;
-        const hit = this.hit(r.id, r.kind, words, terms, -r.rank * (ours?.has(r.id) ? PROJECT_BOOST : 1), opts, common);
-        if (hit) hits.push(hit);
+        const found = this.hit(r.id, r.kind, words, terms, -r.rank * (ours?.has(r.id) ? PROJECT_BOOST : 1), opts, common);
+        const hit = found && this.asPage(found, words, opts);
+        if (hit && !hits.some((h) => h.id === hit.id)) hits.push(hit);
         if (hits.length >= want) break;
       }
       offset += candidates.length;
@@ -1048,8 +1056,8 @@ export class PoolReader {
     const nearOurs = threads.length ? this.inProject(near.map((n) => n.id), threads) : undefined;
     const byMeaning = near
       .filter((n) => !(opts.only && !((opts.only.project && nearOurs?.has(n.id)) || (n.kind === "note" && working.has(n.id)))) && !(opts.kinds && !opts.kinds.includes(n.kind)))
-      .map((n) => this.hit(n.id, n.kind, words, [], n.score, { ...opts, minWords: undefined }, undefined))
-      .filter((h): h is Hit => !!h).slice(0, limit);
+      .map((n) => { const h = this.hit(n.id, n.kind, words, [], n.score, { ...opts, minWords: undefined }, undefined); return h && this.asPage(h, words, opts); })
+      .filter((h, i, all): h is Hit => !!h && all.findIndex((o) => o?.id === h.id) === i).slice(0, limit);
     const fused = new Map<string, Hit>();
     for (const list of [byWords, byMeaning]) {
       list.forEach((h, rank) => {
@@ -1129,6 +1137,21 @@ export class PoolReader {
       .all({ ids: JSON.stringify(ids), threads: JSON.stringify(threads) }) as { src: string }[];
     for (const r of citing) ours.add(r.src);
     return ours;
+  }
+
+  /**
+   * With `pages`, a note hit as the current page that cites it (the latest written, when several do), with the note's
+   * score. A note changed since that page was written stays itself: the page may not say what it says now.
+   */
+  private asPage(hit: Hit, words: string[], opts: SearchOptions): Hit {
+    // Code mode's narrowed search (`only`) keeps its own notes: a page citing one may be outside it.
+    if (!opts.pages || opts.only || hit.kind !== "note") return hit;
+    const note = hit.at ?? "";
+    const page = (this.db.prepare(`SELECT 'p:' || p.slug AS id FROM citations c JOIN pages p ON 'p:' || p.slug = c.src
+      WHERE c.dst = ? AND p.archived = 0 AND p.updated_at >= ? ORDER BY p.updated_at DESC`).all(hit.id, note) as { id: string }[])
+      .find((p) => !opts.hide?.(p.id));
+    const shown = page && this.hit(page.id, "page", words, [], hit.score, { ...opts, minWords: undefined });
+    return shown ?? hit;
   }
 
   private hit(id: string, kind: Kind, words: string[], terms: string[][], score: number, opts: SearchOptions, common?: boolean[]): Hit | undefined {
