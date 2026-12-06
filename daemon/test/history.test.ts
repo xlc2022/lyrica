@@ -240,7 +240,8 @@ describe("server-side history", () => {
       expect(matches.entries.every((r) => r.download.state === "done")).toBe(true);
       const preview = (await s.ada.get<{ downloads: HostDownload[]; finishedTotal: number }>(`${s.u}/hosts/${endpoint.id}/downloads?preview=1`)).body;
       expect(preview.finishedTotal).toBe(24);
-      expect(preview.downloads.map((d) => d.id)).toEqual(["download-24", "download-23"]);
+      // The running download-24, then the 20 newest finished ones, download-23 down to download-4.
+      expect(preview.downloads.map((d) => d.id)).toEqual(["download-24", ...Array.from({ length: 20 }, (_, k) => `download-${23 - k}`)]);
       const sam = s.client(s.rt.sam.id);
       downloads.mockClear();
       const own = (await sam.get<DownloadHistory>(`/api/u/${s.rt.sam.id}/models/downloads/history`)).body;

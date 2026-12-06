@@ -2750,8 +2750,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     work before counting. Ordered by startedAt and download ID descending,
     then endpoint ID ascending. Search matches host name, path, source,
     repository, state, date and error. `GET …/hosts/:endpointId/downloads`
-    with `preview=1` returns all active downloads, only the newest finished
-    one, and `finishedTotal`; without it, the existing host array remains.
+    with `preview=1` returns all active downloads, only the 20 newest finished
+    ones, and `finishedTotal`; without it, the existing host array remains.
     Clear finished reads history in pages and clears each returned entry.
   - sleep: overview (newest run per pool only, and `pools`: each pool's
     `SleepPoolSettings`, mode, time and fallback), `PATCH sleep/:pool`
