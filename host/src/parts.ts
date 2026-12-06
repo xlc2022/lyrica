@@ -91,8 +91,8 @@ export function classify(names: string[], shapes: Record<string, number[]>, file
     const slot = expert ?? (/turbo|lightning|lightx2v|fastwan|\d+[_-]?steps?/.test(name) ? "speed" : /(^|[^a-z])dpo([^a-z]|$)/.test(name) ? "dpo" : /vfx[_-]?edit|moss[_-]?image[_-]?edit/.test(name) ? "edit" : null);
     // Wan 2.2 5B's blocks are 3072 wide, the 14B's (and Wan 2.1's) 5120: a LoRA's down matrix is its rank by that width.
     const wanDown = Object.entries(shapes).find(([n]) => /blocks[._]\d+[._]self[._]attn[._]q[._.]lora_(down|A)\b/.test(n))?.[1];
-    // Qwen-Image 2.1's LoRAs have Qwen-Image's tensor names; the trainer's metadata, or the file name, says which.
-    const qwen21 = /qwen[_-]?image[_-]?2/.test(meta.ss_base_model_version ?? "") || /qwen[_-]?image[_-]?2[._-]?1/.test(name);
+    // Qwen-Image 2.1's LoRAs have Qwen-Image's tensor names; the trainer's metadata, or the file name (qwen-image-2.1, qwen21), says which.
+    const qwen21 = /qwen[_-]?image[_-]?2/.test(meta.ss_base_model_version ?? "") || /qwen[_-]?(image[_-]?)?2[._-]?1/.test(name);
     // H3's LoRAs are told by their keys (attention as one qkv_proj, and the token refiner) when the name doesn't say.
     const arch = /minimax[_-]?h3/.test(name) || (has(/(^|\.)blocks[._]\d+[._]attn[._]qkv_proj[._]lora_(A|B|up|down)\b/) && has(/(^|\.)token_refiner[._]/)) ? h3
       : has(/blocks[._]\d+[._](self|cross)[._]attn[._][qkvo]\b/) ? (wanDown?.[1] === 3072 ? "wan2.2-5b" : "wan")
