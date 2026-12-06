@@ -890,15 +890,15 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   Downloads (`src/Downloads.tsx`, its wording in `src/downloads.ts`) lists
   the downloads of every host the user may manage (`GET
   …/hosts/:id/downloads?preview=1`; a shared host's need an administrator),
-  active downloads and the newest finished entry per host, read again 2 s
+  active downloads and the 20 newest finished entries per host, read again 2 s
   after each answer while
   anything runs; that count is the Downloads link's, which elsewhere in the
   area is the hosts' own `downloads.active`. A running download has its
   bar and **Cancel** (`DELETE …/downloads/:id`); a finished one its ending
   and, once it is a model, its group or **Add to the group “<g>”** (a group
   holding a copy the strong suggestions pair it with); **Clear finished**
-  collects finished IDs in one walk over the pages, then deletes each once. **History** shows only
-  the newest finished download, with **Show all** beside its eyebrow opening
+  collects finished IDs in one walk over the pages, then deletes each once. **History** shows the 20
+  newest finished downloads, with **Show all** beside its eyebrow opening
   `…/models/downloads/history`: server-side search and numbered pages,
   retaining the existing ending and group actions. The header has **Download text model** and
   **Download image model**. **Download text model**

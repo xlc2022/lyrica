@@ -663,7 +663,7 @@ async function fakeHost(page: Page, downloads: Record<string, unknown>[], models
     const id = /downloads\/([^/]+)$/.exec(route.request().url())?.[1];
     if (method === "GET") {
       const finished = downloads.filter((d) => !["queued", "downloading", "uploading", "verifying"].includes(String(d.state)));
-      return route.fulfill(json({ downloads: new URL(route.request().url()).searchParams.has("preview") ? [...downloads.filter((d) => !finished.includes(d)), ...finished.sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt))).slice(0, 1)] : downloads, finishedTotal: finished.length }));
+      return route.fulfill(json({ downloads: new URL(route.request().url()).searchParams.has("preview") ? [...downloads.filter((d) => !finished.includes(d)), ...finished.sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt))).slice(0, 20)] : downloads, finishedTotal: finished.length }));
     }
     if (method === "POST") { started.push(route.request().postDataJSON()); return route.fulfill(json({ downloads: [] })); }
     // DELETE cancels a running one, or clears a finished one from the list.
@@ -757,7 +757,9 @@ test("Downloads History: the queue shows progress with Cancel and how each ended
   await running.getByRole("button", { name: "Cancel m-Q4_K_M.gguf" }).click();
   await expect(running.locator(".dl-end")).toHaveText("Cancelled");
   await expect(page.locator(".head .cap")).toHaveText("Nothing running · 2 finished");
-  await expect(page.locator("li.dl")).toHaveCount(1);
+  // Both finished entries fit the 20-entry History preview, newest first: the cancelled one, then the done one.
+  await expect(page.locator("section[aria-label=History] li.dl")).toHaveCount(2);
+  await expect(page.locator("section[aria-label=History] li.dl").first()).toHaveAttribute("data-download", "d1");
   await page.getByRole("link", { name: "Show all", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Download history" })).toBeVisible();
   await expect(page.locator("li.dl")).toHaveCount(2);
@@ -866,6 +868,43 @@ test("Downloads History: the queue shows progress with Cancel and how each ended
   await page.getByLabel("Link to the file").fill("http://example.org/m.bin");
   await page.getByRole("button", { name: "Download", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Use an https link to one .gguf or .safetensors file." })).toHaveText("Use an https link to one .gguf or .safetensors file.");
+});
+
+test("Downloads History previews the 20 newest finished entries, newest first, and Show all reaches the older ones", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const GB = 2 ** 30;
+  const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/downloads-${name}-${page.viewportSize()!.width}.png`, fullPage: true }); };
+  // One running and 25 finished: old-00 is the newest finished, old-24 the oldest, so the preview keeps old-00 to old-19.
+  const downloads: Record<string, unknown>[] = [
+    { id: "run-01", source: "url", repo: null, url: null, path: "lyrica/url/example.org/mixtral-8x7b-Q4_K_M.gguf", size: 4 * GB, received: GB,
+      state: "downloading", verified: null, error: null, startedAt: "2026-12-01T09:00:00Z" },
+    ...Array.from({ length: 25 }, (_, i) => ({ id: `old-${String(i).padStart(2, "0")}`, source: "url", repo: null, url: null,
+      path: `lyrica/url/example.org/model-${String(25 - i).padStart(2, "0")}.gguf`, size: GB, received: GB,
+      state: i % 4 === 3 ? "failed" : "done", verified: true, error: i % 4 === 3 ? "The checksum did not match." : null,
+      startedAt: `2026-11-${String(25 - i).padStart(2, "0")}T08:00:00Z` })),
+  ];
+  await fakeHost(page, downloads);
+  await page.goto(`/#/u/${userId}/models/downloads`);
+  await expect(page.locator(".head .cap")).toHaveText("1 running · 25 finished");
+  // The preview holds the 20 newest finished, newest first; the 5 oldest wait on the history page.
+  const history = page.locator("section[aria-label=History]");
+  await expect(history.locator("li.dl")).toHaveCount(20);
+  await expect(history.locator("li.dl").first()).toHaveAttribute("data-download", "old-00");
+  await expect(history.locator("li.dl").nth(19)).toHaveAttribute("data-download", "old-19");
+  await expect(history.locator("li.dl[data-download=old-20]")).toHaveCount(0);
+  await noHorizontalScroll(page);
+  await shot("history-20");
+  // Show all opens the history page, which holds every finished entry: page 2 carries the oldest five.
+  await page.getByRole("link", { name: "Show all", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Download history" })).toBeVisible();
+  const pager = page.locator("main").getByRole("navigation", { name: "Pages", exact: true });
+  await expect(pager).toContainText("Page 1 of 2");
+  await expect(page.locator("li.dl[data-download=old-24]")).toHaveCount(0);
+  await pager.getByRole("button", { name: "Page 2" }).click();
+  await expect(page.locator("li.dl")).toHaveCount(5);
+  await expect(page.locator("li.dl[data-download=old-20]")).toBeVisible();
+  await expect(page.locator("li.dl[data-download=old-24]")).toBeVisible();
+  await noHorizontalScroll(page);
 });
 
 test("Upload sends a model file from this computer in pieces, and Downloads shows it, or Paused when no tab sends it", async ({ page, baseURL }) => {
