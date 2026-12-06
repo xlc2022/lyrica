@@ -31,6 +31,7 @@
 // "fetch: <url>, <url>" reads each with web_fetch in turn (then says "Read them."); /page/<slug> is an article.
 // "background: <name> | <command>" starts the command as a background job with that name (then says "The command finished.").
 // "think slowly: <text>" streams twelve sentences of reasoning, slowly, before the echo.
+// "think wide: <text>" reasons in long lines (a path, an unbroken array, a sentence past any width) before the echo.
 // "write slowly: <path>" writes twelve lines to that file, its call's arguments streamed in small pieces.
 // "prefill slowly: <text>" first reads its prompt in steps and reasons with llama.cpp's counts; "wait slowly: <text>" waits, then reasons with none.
 import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -416,6 +417,11 @@ function fakeModel() {
             send({ role: "assistant", reasoning_content: `Step ${n} of my reasoning. ` });
             await new Promise((r) => setTimeout(r, pace));
           }
+        }
+        // "think wide:" reasons in lines no box is wide enough for: a list of ids in quotes and a path have no break in them.
+        if (said.startsWith("think wide:")) {
+          const ids = Array.from({ length: 24 }, (_, i) => `"download_${24 - i}"`).join(",");
+          send({ role: "assistant", reasoning_content: `Look at ./daemon/test/history.test.ts:120 and /workspace/repos/lyrica/web/src/Downloads.tsx first, then the expected array is:\n[${ids}]\nThat's 24 items, ${"and a long sentence that keeps going ".repeat(8)}to the end.` });
         }
         for (const piece of text.match(/.{1,12}/gs) ?? []) {
           send({ role: "assistant", content: piece });
