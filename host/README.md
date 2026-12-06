@@ -797,7 +797,9 @@ unpairs it here too, when the host can be reached.
 - **Text models** are found by scanning the models folder:
   - GGUF files are served by llama.cpp. A file whose name starts with
     `mmproj` next to one is its vision projector, and split files count as
-    one model.
+    one model. A GGUF LoRA adapter (`general.type` `adapter`) is never a
+    model: a chat model of its architecture can load it (`loras` in its
+    settings, host/API.md).
   - Folders with a `config.json` and safetensors are served by vLLM. A model
     whose config asks for remote code is listed but never loaded. One in
     ModelOpt's mixed format is served by SGLang where it is installed
@@ -864,8 +866,8 @@ unpairs it here too, when the host can be reached.
   before a llama.cpp model loads, the router's measure child reads the GGUF
   and the preset and reports, per GPU, the weights, cache and compute
   buffers at that context without allocating anything (`--models-memory-margin`,
-  llama.cpp's README "Memory-based unloading"; the vision projector, which
-  it leaves out, is added on the first GPU), plus 0.5 GiB per GPU for the
+  llama.cpp's README "Memory-based unloading"; the vision projector and
+  LoRA adapters, which it leaves out, are added on the first GPU), plus 0.5 GiB per GPU for the
   driver's own context, which the measurement leaves out. When it finds a
   GPU short, what it measured beyond the estimate's weights and cache
   becomes that GPU's overhead in the planner (the planner adds its own
