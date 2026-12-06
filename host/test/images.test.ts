@@ -395,12 +395,13 @@ describe("video parts", () => {
     const dir = folder({
       "w5.safetensors": wan(3072), "w14.safetensors": wan(5120),
       "q21.safetensors": safetensors(qwen, { ss_base_model_version: "qwen_image_2" }), "q1.safetensors": safetensors(qwen, { ss_base_model_version: "qwen_image" }),
-      "my_qwen-image-2.1_style.safetensors": safetensors(qwen),
+      "my_qwen-image-2.1_style.safetensors": safetensors(qwen), "film_qwen21_r64.safetensors": safetensors(qwen),
     });
     const arch = Object.fromEntries(scanParts(dir).map((p) => [p.file, [p.role, p.arch]]));
     expect(arch).toEqual({
       "w5.safetensors": ["lora", "wan2.2-5b"], "w14.safetensors": ["lora", "wan"],
       "q21.safetensors": ["lora", "qwen-image-2.1"], "q1.safetensors": ["lora", "qwen-image"], "my_qwen-image-2.1_style.safetensors": ["lora", "qwen-image-2.1"],
+      "film_qwen21_r64.safetensors": ["lora", "qwen-image-2.1"],
     });
   });
 

@@ -1048,7 +1048,7 @@ as `{ "parts": [...] }`, each entry like this:
   `minimax-h3-ref2va` recipes; a Wan LoRA 3072 wide (`self_attn.q`) is the 5B's,
   `wan2.2-5b`. A Qwen-Image 2.1 LoRA has Qwen-Image's tensor names, so it
   reads as `qwen-image-2.1` only when its metadata's `ss_base_model_version`
-  says `qwen_image_2` or its file name says "qwen-image-2.1". A file whose
+  says `qwen_image_2` or its file name says "qwen-image-2.1" or "qwen21". A file whose
   architecture has no template stays a file: it is listed but no recipe
   can use it.
 - `precision`: `fp32`, `bf16`, `fp16`, `fp8`, `int8`, or a GGUF quantisation such
