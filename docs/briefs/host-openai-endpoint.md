@@ -39,11 +39,21 @@ What the endpoint must hold against, in order:
    through cached-token counts, not through timing (see "Prompt cache").
    This is the boundary that keeps private memory from reaching whoever
    holds the key.
-3. **A web page in the operator's browser.** No CORS headers, and the key
+3. **The host as a proxy (SSRF).** vLLM fetches `image_url`,
+   `video_url` and `audio_url` http(s) addresses in `messages` itself. A key
+   holder must not be able to make the host fetch anything: not the LAN,
+   the tailnet, the Docker networks (host-api, the other containers) or the
+   internet. Only `data:` URLs pass (part 3).
+4. **A web page in the operator's browser.** No CORS headers, and the key
    is a header, so a page can't call the endpoint.
-4. **The endpoint crowding Lyrica out.** The pinned model takes its memory
+5. **The endpoint crowding Lyrica out.** The pinned model takes its memory
    for good (that is what the operator asked for), and endpoint requests
    never take more than their share of the model's slots.
+
+Accepted, not closed: **load and timing metadata.** The endpoint shares
+slots and GPUs with Lyrica, so a key holder can see when Lyrica is busy and
+roughly how much (queueing, `busy` answers, time to the first token). That
+leaks no content. No later change should assume it is closed.
 
 Out of bounds: the operator themselves. Users are protected from each
 other, not from the operator; the key is an operator credential and the UI
@@ -64,7 +74,14 @@ says so.
   `/v1/` on 443 that proxies to `https+insecure://host-api:7444`, so clients
   on the tailnet reach `https://<host>.<tailnet>.ts.net/v1` with Tailscale's
   real certificate and nothing to install. No Funnel, ever. Port 443's other
-  paths keep serving the dashboard as today.
+  paths keep serving the dashboard as today. Both serve files get the
+  handler, `serve.json` and `serve-ssh.json`. The handler is there even
+  while the endpoint is off; the tailnet then gets a 502 from serve.
+  Serve matches the longest path prefix, so a path that misses `/v1/`
+  (`/v1`, another case, `/x/../v1/`) reaches 7443, which refuses `/v1` to
+  anything but a paired client (server.ts, `route`). The 7444 listener
+  checks the key and its route allowlist itself and never relies on serve's
+  routing; 7443 never learns to serve the endpoint.
 - **The LAN certificate.** The host's identity certificate names no
   address, so a client can't verify it. The endpoint gets its own key and
   self-signed certificate (`endpoint.key`, `endpoint.crt` in the data
@@ -88,11 +105,15 @@ says so.
   usually weak, and the endpoint faces the network.
 - Sent as `Authorization: Bearer <key>`, which every OpenAI client does.
   Compared in constant time against the hash.
-- **Wrong keys are limited:** 10 failures in 15 minutes from one address, or
-  40 in all, and that listener answers `too_many` (429) until the window
-  passes. On the tailnet every client shares the tailscale container's
-  address, so it shares one limit, as dashboard sign-ins do. A right key
-  is never counted.
+- **Wrong keys are limited:** the key is checked first, so a right key
+  always works. A wrong one counts against its address: 10 in 15 minutes
+  from one address, or 40 in all, and further wrong keys get `too_many`
+  (429) until the window passes, without being checked. That way nobody on
+  the LAN can lock the operator out. The address is the socket's, never
+  `X-Forwarded-For` (Tailscale serve adds that header, and anyone can forge
+  it on the LAN). On the tailnet every client shares the tailscale
+  container's address, so it shares one limit. With a 256-bit key the
+  limit is hygiene, not the defence.
 - Regenerate ends the old key at once. Turning the endpoint off forgets the
   hash; turning it on again makes a new key.
 - The key and the Authorization header are never logged, never sent on to a
@@ -119,19 +140,26 @@ The body is rebuilt, not passed through as Lyrica's is:
   `top_p`, `top_k`, `min_p`, `presence_penalty`, `frequency_penalty`,
   `repetition_penalty`, `stop`, `seed`, `tools`, `tool_choice`,
   `parallel_tool_calls`, `response_format`, `logprobs`, `top_logprobs`,
-  `reasoning_effort` (mapped as Lyrica's is), `n` (1 only). Embeddings:
+  `reasoning_effort` (mapped as Lyrica's is), `n` (1 only; more is refused
+  with `invalid`, not dropped).
+- **Media must be inline.** Every content part of `messages` is checked:
+  an `image_url`, `video_url`, `audio_url` or `input_audio` whose URL isn't
+  a `data:` URL is refused with `invalid`, for every server. At most 256
+  messages and 16 media parts a request. Embeddings:
   `model`, `input`, `encoding_format`, `dimensions`. Anything else is
   dropped, which removes llama.cpp's `id_slot`, `cache_prompt`,
   `n_cache_reuse`, `lora` and `chat_template_kwargs`, and vLLM's
   `cache_salt` and `kv_transfer_params`.
-- **Headers are dropped** except `content-type`: no `X-Lyrica-Priority`,
-  no `X-Lyrica-Job`.
+- **Headers are dropped** except `content-type`: no `Authorization`, no
+  `Cookie`, no `X-Lyrica-Priority`, no `X-Lyrica-Job`.
 - The body limit stays 64 MiB (vision models take images in `messages`).
 
-Answers pass back unchanged, streaming included, except that while the
-cache isn't shared (part 4) the host sets usage's cached-token counts
-(`timings.cache_n`, `usage.prompt_tokens_details.cached_tokens`) to 0
-rather than trusting the server to.
+Answers pass back unchanged, streaming included, except while the cache
+isn't shared (part 4): then the host drops llama.cpp's `timings` whole
+(`prompt_n`, `prompt_ms`, `cache_n` and the draft counts would show a
+reused prefix or what a shared draft cache holds) and passes back only the
+standard `usage` (`prompt_tokens`, `completion_tokens`, `total_tokens`),
+with any cached-token count at 0, rather than trusting the server.
 
 ### 4. Prompt cache
 
@@ -159,12 +187,19 @@ first (part 7). While it is off:
   endpoint is turned on. vLLM's prefix-caching design doc: the salt goes
   into the first block's hash, so only requests with the same salt share
   blocks. Endpoint requests then reuse each other's cache, never Lyrica's.
+- **Embeddings:** the build checks whether llama.cpp's `cache_prompt`
+  applies to `/v1/embeddings` and whether vLLM pooling requests take
+  `cache_salt` with prefix caching. One that can't be isolated is held back
+  as SGLang is (chosen only while sharing is on) until the build shows it
+  can.
 - **SGLang:** can't be chosen while sharing is off, until the build shows its pinned release
   isolates a request's cache; the model's row says why.
 - **The build proves it** with a test against each real server: a Lyrica
   request with a long prefix, then an endpoint request with the same prefix,
   must report 0 cached tokens; and the RAM prompt cache must not restore
-  Lyrica's prompt into an endpoint request's slot (if it does with
+  Lyrica's prompt into an endpoint request's slot. It runs on a plain
+  model, once with MTP on, and once with the draft and n-gram lookup
+  settings Lyrica uses (if the cache leaks with
   `cache_prompt: false`, the host turns `--cache-ram` off for that model
   while the endpoint is on, and says so).
 
@@ -295,13 +330,16 @@ its compose files, which Update… brings.
 Only what the operator would notice:
 
 - No key, a wrong key and a revoked key get 401; the 11th wrong key from one
-  address gets 429; a right key works during the limit.
+  address gets 429; a right key works during the limit; `X-Forwarded-For`
+  doesn't change whose limit it is.
+- An `image_url` (or video or audio) that isn't a `data:` URL is refused,
+  and nothing is fetched; `n: 2` is refused.
 - The endpoint's listener refuses `/host/v1/status`, `/dashboard/me`,
   `/pair/v1`, `/v1/completions` and another model; off, nothing listens.
 - The body sent to the model server has no `id_slot`, `lora` or Lyrica
   headers; with sharing off it has `cache_prompt: false` (llama.cpp) or the
-  salt (vLLM) and cached-token counts come back 0; with it on, neither is
-  added.
+  salt (vLLM), and the answer has no `timings` and 0 cached tokens; with it
+  on, neither is added. No `Authorization` or `Cookie` reaches the server.
 - The endpoint's model is never chosen for eviction, and turning off leaves
   an operator pin alone.
 - On a GPU host, once: the cache isolation check in part 4.
@@ -324,8 +362,9 @@ it (the operator, 2026-12-06).
 ## Handoff
 
 Done: this brief, the operator's prompt-cache choice, UI review's design
-corrections and the mockup. Next: the name and the mockup's approval, PR
-review's read of the brief, then one PR (host) and one small PR (Lyrica's
+corrections, the mockup and PR review's design notes (SSRF, timings,
+embeddings, residuals, serve routing, the limit). Next: the name and the mockup's approval, PR
+review's re-read of the brief, then one PR (host) and one small PR (Lyrica's
 facts line), both to PR review. The "Support Qwen 4 models" thread is
 changing host/src/dashboard at the same time; build on top of its merged
 PRs.
