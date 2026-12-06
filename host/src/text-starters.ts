@@ -60,6 +60,13 @@ export const TEXT_STARTERS: TextStarter[] = [
   // OpenUncensored's Qwen 4 (Apache 2.0): Qwen's weights with refusals removed from 78 tensors, the n-gram table
   // untouched, quantised by its publisher in one file each, the table inside (14 GB at Q4, 22 GB at Q6 and Q8). Its
   // MTP layers come as a separate draft file: Q4 takes the Q4 one, Q6 and Q8 the Q8 one. Q4 is for a 32 GB GPU.
+  // Its Q3, for a 24 GB GPU, is bartowski's Q3_K_L of it: one file with the MTP layers and the n-gram table (Q4_0, 11.5 GB,
+  // never on a GPU) inside, about 19 GB on GPUs with the projector, as Unsloth's Q3 of Qwen's own weights.
+  { id: "qwen4-35b-a3b-uncensored-q3", model: "lyrica/huggingface/bartowski/OpenUncensored_Qwen4-35B-A3B-Uncensored-GGUF/OpenUncensored_Qwen4-35B-A3B-Uncensored-Q3_K_L.gguf",
+    name: "Qwen4 35B-A3B Uncensored Q3", variantOf: "Qwen4 35B-A3B Uncensored", variant: "Q3", kind: "chat", server: "llamacpp",
+    repo: "bartowski/OpenUncensored_Qwen4-35B-A3B-Uncensored-GGUF", revision: "e5f9144f581c49e996fcd679039991ca77d894e1",
+    files: ["OpenUncensored_Qwen4-35B-A3B-Uncensored-Q3_K_L.gguf", "mmproj-OpenUncensored_Qwen4-35B-A3B-Uncensored-bf16.gguf"],
+    size: 30_539_928_448 + 902_822_624, needs: 22 * GiB },
   ...(["Q4", "Q6", "Q8"] as const).map((q) => {
     const quant = { Q4: "Q4_K_M", Q6: "Q6_K", Q8: "Q8_0" }[q];
     const draft = q === "Q4" ? "Q4_K_M" : "Q8_0";
