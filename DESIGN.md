@@ -2142,7 +2142,10 @@ Details in [docs/memory.md](docs/memory.md).
 - **Deletion has four levels:** archive, delete a memory, forget a thread, and
   forget a topic. A deleted memory leaves a **tombstone** that holds no text,
   only IDs, so sleep doesn't extract the same fact again from a thread that
-  still exists. Forgetting a thread can keep its memories: the notes stay, and
+  still exists. A page that rested on what was deleted stays in use until
+  the next sleep, which writes it again from what it still rests on without
+  reading the old text, so the deleted fact is not carried over; WAKE is
+  written afresh that night too. Forgetting a thread can keep its memories: the notes stay, and
   the thread leaves a text-free tombstone (its ID and deletion time) that the
   notes' citations of it lead to. Sleep's own threads are never indexed and
   are forgotten 36 hours after each run, so a deleted memory doesn't live on
