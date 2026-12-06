@@ -149,8 +149,8 @@ export class Scheduler {
   private changing = 0;
   /** Invalidates GPU-delta attribution when another request or memory change starts. */
   private memoryEpoch = 0;
-  /** GPUs whose unloaded model's memory hasn't come back yet: the lowest use seen, and when it last fell (null: not yet). */
-  private readonly releasing = new Map<number, { until: number; low: number; fell: number | null }>();
+  /** GPUs whose unloaded model's memory hasn't come back yet: the lowest use seen, when it last fell (null: not yet), and when it began. */
+  private readonly releasing = new Map<number, { until: number; low: number; fell: number | null; at: number }>();
   private retry: ReturnType<typeof setTimeout> | null = null;
   runState: HostRunState = "running";
   /** What went wrong the last time the host paused, restarted or reset: shown in the status. */
@@ -634,7 +634,7 @@ export class Scheduler {
           if (job.rounds && !("option" in plan)) this.backend(job.model).forget?.(job.model);
           if (plan instanceof HostError) {
             // Too big while an unloaded model's memory is still coming back: wait for it before saying so.
-            const releasing = plan.code === "too_big" ? this.stillReleasing() : [];
+            const releasing = plan.code === "too_big" ? this.stillReleasing(true) : [];
             if (releasing.length) {
               job.waitingOn = releasing;
               this.tell(job, { state: "loading" });
@@ -833,7 +833,7 @@ export class Scheduler {
       if (signal?.aborted) {
         // What the stopped server had taken comes back over the next seconds, as after an unload.
         const now = Date.now();
-        for (const g of o.gpus) this.releasing.set(g, { until: now + (this.o.settleMs ?? 30_000), low: before[g] ?? 0, fell: now });
+        for (const g of o.gpus) this.releasing.set(g, { until: now + (this.o.settleMs ?? 30_000), low: before[g] ?? 0, fell: now, at: now });
         throw loadCancelled();
       }
       throw e;
@@ -872,12 +872,10 @@ export class Scheduler {
       this.changing--;
     }
     this.loaded.delete(l.model.id);
-    // Until the server's process lets go of the memory, it looks like other programs'. The quiet time starts once
-    // its use first falls: ComfyUI's /free moves every model to system RAM before it hands any memory back, which
-    // took longer than quietMs on a 3090 with 30 GB of RAM (a 16 GB text encoder), and the next recipe failed too_big.
+    // Until the server's process lets go of the memory, it looks like other programs'.
     const now = Date.now();
     const until = now + (this.o.settleMs ?? 30_000);
-    for (const g of l.option.gpus) this.releasing.set(g, { until, low: before[g] ?? 0, fell: (l.vram[g] ?? 0) > NOISE ? null : now });
+    for (const g of l.option.gpus) this.releasing.set(g, { until, low: before[g] ?? 0, fell: (l.vram[g] ?? 0) > NOISE ? null : now, at: now });
     this.o.log("unloaded", { model: l.model.id });
   }
 
@@ -885,16 +883,24 @@ export class Scheduler {
    * GPUs an unloaded model may still hold memory on: a server's process can
    * take seconds to exit after it says it unloaded, and ComfyUI frees a
    * model in steps, only after moving it to system RAM. Done once a GPU's
-   * use has fallen and then not fallen for `quietMs`, or after `settleMs`.
+   * use hasn't fallen for `quietMs`, or after `settleMs`. `patient` (a load
+   * that would otherwise fail too_big) counts the quiet time only from the
+   * first fall: ComfyUI's /free moved a 16 GB text encoder to a 30 GB
+   * machine's RAM for longer than quietMs before handing anything back, and
+   * the next recipe failed too_big. Elsewhere a GPU reading that never falls
+   * shouldn't hold a load for settleMs.
    */
-  private stillReleasing(): number[] {
+  private stillReleasing(patient = false): number[] {
     const now = Date.now();
+    const quiet = this.o.quietMs ?? 2_000;
+    const out: number[] = [];
     for (const [g, r] of this.releasing) {
       const used = this.gpus.find((x) => x.index === g)?.used ?? 0;
       if (used < r.low - NOISE) Object.assign(r, { low: used, fell: now });
-      if ((r.fell !== null && now - r.fell >= (this.o.quietMs ?? 2_000)) || now >= r.until) this.releasing.delete(g);
+      if ((r.fell !== null && now - r.fell >= quiet) || now >= r.until) this.releasing.delete(g);
+      else if (patient || now - (r.fell ?? r.at) < quiet) out.push(g);
     }
-    return [...this.releasing.keys()];
+    return out;
   }
 
   /** Waits, reading the GPUs, until none of these is still letting go of an unloaded model's memory (at most settleMs). */
