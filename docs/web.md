@@ -787,7 +787,11 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   `layerTable`, shown when the host reports `layerTableBytes`, RAM only with
   an allowance; the system RAM estimate leaves a table kept there out),
   Flash attention, **Projector** (the setting `mmproj`, picked
-  from the host's `projectors`), Vision, MTP; **Look up**, `POST …/lookup`,
+  from the host's `projectors`), **LoRAs** (`LorasRow`: the setting `loras`,
+  `[{ file, strength }]`, Add… picking from the host's `adapters` for the
+  model's architecture, each Strength 0 to 2 clamped when the field is left,
+  Remove, and "Missing on this host" for a saved file the host no longer
+  lists), Vision, MTP; **Look up**, `POST …/lookup`,
   with a **Repository** popover on `need_repo`), **Missing files**
   (`MissingCompanions`: for a model with an `origin` that lacks a projector
   or MTP file, `GET …/hosts/:id/hub/files` for its repository, the missing
