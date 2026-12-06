@@ -42,7 +42,7 @@ on `/v1`, where OpenAI clients read `error.message`.
 | 503 | `restarting` | A restart is under way. |
 | 503 | `model_unavailable` | The server for this model (llama.cpp, vLLM, ComfyUI, stable-diffusion.cpp or a speech server) isn't running, didn't answer or couldn't load it (or, for a Qwen3-TTS voice model, the host has no NVIDIA GPU) (a llama.cpp server that died while loading: "llama.cpp's server for this model exited with code 134 while loading."; one that stopped reading: "llama.cpp read 128.0 GB of this model's 200.0 GB, then nothing more for 10 minutes."), or ComfyUI refused or failed the job (the message names the error type and node types, never an input's value; when it ran out of GPU memory mid-job, "ComfyUI ran out of GPU memory making the image (SeedVR2VideoUpscaler). A smaller size, scale or maxSize fits."). The host itself is up: its other models may still work. |
 | 503 | `unavailable` | A part of the host itself isn't running, such as the download service. |
-| 507 | `too_big` | The model can't fit on any GPU it may use, even with everything idle unloaded. Not 413, which Pi reads as a request too large and compacts the thread for (hosts before this one sent 413). |
+| 507 | `too_big` | The model can't fit on any GPU it may use, even with everything idle unloaded (idle image recipes are unloaded first, since ComfyUI may hold more than they count). Not 413, which Pi reads as a request too large and compacts the thread for (hosts before this one sent 413). |
 | 507 | `no_space` | Not enough free space for a download. |
 
 ## Priority

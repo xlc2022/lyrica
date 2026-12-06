@@ -122,7 +122,9 @@ export class Comfy implements Backend {
       const names: Record<string, string> = {};
       const pngs: Buffer[] = [];
       const videos: Buffer[] = [];
-      let promptId: string | null = null;
+      // Our own ID, sent with the workflow, so a job can be interrupted and dequeued even when ComfyUI's answer to
+      // /prompt never arrived: it may still queue the job, and run it unseen, holding the GPU.
+      const promptId = randomUUID();
       let finished = false;
       let ws: WebSocket | null = null;
       try {
@@ -160,7 +162,7 @@ export class Comfy implements Backend {
               return;
             }
             // Only this client's messages arrive here; skip any for another prompt.
-            if (promptId && msg.data?.prompt_id && msg.data.prompt_id !== promptId) return;
+            if (msg.data?.prompt_id && msg.data.prompt_id !== promptId) return;
             // The node and the exception's type name what broke; the exception's message can carry the prompt, so it stays out.
             // Out of GPU memory mid-job is about this job's size, not the recipe: say what to lower.
             if (msg.type === "execution_error") {
@@ -186,15 +188,20 @@ export class Comfy implements Backend {
           // The listener is attached now; an abort during the uploads or the
           // websocket's opening is caught here, before anything is queued.
           signal?.throwIfAborted();
-          const res = await fetch(`${this.base}/prompt`, {
+          // ComfyUI checks the workflow before it answers, which took over 30 s on a 3090 host swapping a 30 GB
+          // model; it then queued the job anyway. So the answer may take as long as the job (its timer, a cancel or
+          // a closed socket end the wait), not CALL_MS.
+          const posted = fetch(`${this.base}/prompt`, {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ prompt, client_id: clientId }), signal: AbortSignal.timeout(this.callMs),
+            body: JSON.stringify({ prompt, client_id: clientId, prompt_id: promptId }), signal: AbortSignal.timeout(timeoutMs),
           }).catch(() => {
             throw unavailable();
           });
-          if (!res.ok) throw new HostError(503, "model_unavailable", `ComfyUI refused the workflow${await refusal(res, prompt)}.`);
-          promptId = ((await res.json()) as { prompt_id: string }).prompt_id;
+          posted.catch(() => {});
+          // null: the job ended (or its socket said it ran) before the answer came.
+          const res = await Promise.race([posted, done.then(() => null)]);
+          if (res && !res.ok) throw new HostError(503, "model_unavailable", `ComfyUI refused the workflow${await refusal(res, prompt)}.`);
           await done;
           finished = true;
           const sampling = timing?.result();
@@ -209,7 +216,7 @@ export class Comfy implements Backend {
           ws.close();
         }
         // A job that didn't finish stops now, and doesn't run later.
-        if (promptId && !finished) {
+        if (!finished) {
           await this.post("/interrupt", { prompt_id: promptId });
           await this.post("/queue", { delete: [promptId] });
         }

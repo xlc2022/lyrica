@@ -131,7 +131,8 @@ export interface Loading { read: number; of: number }
 
 export type HostRunState = "running" | "pausing" | "paused" | "restarting";
 
-type Plan = { option: Option; evict: Loaded[] } | { wait: number[] } | HostError;
+/** `replan`: unload `evict`, then plan again from the top once their memory is back, rather than load. */
+type Plan = { option: Option; evict: Loaded[]; replan?: true } | { wait: number[] } | HostError;
 
 /** Lyrica calls an embedding model and a reranker on every turn (recall), so a loaded one stays, and other models are sized around it. */
 const recalls = (m: TextModel): boolean => m.kind === "embedding" || m.kind === "rerank";
@@ -657,6 +658,10 @@ export class Scheduler {
             // An image recipe evicted for another server's model stops ComfyUI first: else the plan after this one
             // reads its CUDA context and cache as another program's, and SGLang sizes itself around them.
             for (const e of plan.evict) await this.unload(e, e.model.server !== job.model.server);
+            if (plan.replan) {
+              this.again = true;
+              break;
+            }
             if (plan.evict.length) {
               // Load only once what was unloaded has let go of its memory: plan again from the top.
               await this.readGpus();
@@ -768,6 +773,11 @@ export class Scheduler {
     const o = opts.reduce((best, x) => (x.gpus.length > best.gpus.length ? x : best), opts[0]!);
     const reason = neverFits(model, s, measured(o), empty, (i) => this.gpuSettings(i), this.ramAllowance);
     if (reason) return new HostError(507, "too_big", reason);
+    // ComfyUI can hold more than its recipes count: a recipe whose first job failed has only its estimate, and a job
+    // it went on running after the host gave up holds its memory. Unloading every idle recipe there gives all of
+    // that back (ComfyUI stops once none is loaded), so do that and plan again before saying it can't fit.
+    const comfy = [...new Set(o.gpus.flatMap(loadedOn))].filter((l) => l.model.server === "comfyui" && l.ready && l.active === 0 && gives(l));
+    if (comfy.length) return { option: o, evict: comfy, replan: true };
     if (o.ram && o.ram > this.ramAllowance - this.ramUsed(new Set([...this.loaded.values()].filter((l) => !this.pinned(l.model.id))))) {
       const gb = (n: number) => (n / GIB).toFixed(1);
       const pinned = [...this.loaded.values()].filter((l) => this.pinned(l.model.id) && l.option.ram).reduce((n, l) => n + l.option.ram!, 0);

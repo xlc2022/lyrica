@@ -305,9 +305,9 @@ export const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("fty
  * A fake ComfyUI: /upload/image, /prompt, /history, /free, and a websocket
  * that sends one PNG per batch item and then "executing" with node null.
  */
-export async function fakeComfy(o: { hang?: boolean; hold?: () => Promise<void>; objectInfo?: Record<string, unknown>; refuse?: (prompt: Record<string, unknown>) => object } = {}) {
+export async function fakeComfy(o: { hang?: boolean; slow?: number; hold?: () => Promise<void>; objectInfo?: Record<string, unknown>; refuse?: (prompt: Record<string, unknown>) => object } = {}) {
   const { createHash } = await import("node:crypto");
-  const seen = { uploads: [] as string[], uploadBodies: [] as Buffer[], prompts: [] as any[], historyCleared: 0, freed: 0, interrupted: [] as string[], deleted: [] as string[] };
+  const seen = { uploads: [] as string[], uploadBodies: [] as Buffer[], prompts: [] as any[], historyCleared: 0, freed: 0, interrupted: [] as string[], deleted: [] as string[], ids: [] as string[] };
   const sockets = new Map<string, import("node:net").Socket>();
   const frame = (op: number, data: Buffer) => {
     const head = data.length < 126 ? Buffer.from([0x80 | op, data.length]) : Buffer.from([0x80 | op, 126, data.length >> 8, data.length & 0xff]);
@@ -343,10 +343,14 @@ export async function fakeComfy(o: { hang?: boolean; hold?: () => Promise<void>;
       return res.writeHead(200).end();
     }
     if (url.pathname === "/prompt") {
-      const { prompt, client_id } = JSON.parse(body.toString());
+      const { prompt, client_id, prompt_id } = JSON.parse(body.toString());
       seen.prompts.push(prompt);
       if (o.refuse) return res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify(o.refuse(prompt)));
-      const id = `p${seen.prompts.length}`;
+      // ComfyUI takes the client's own ID when it sends one.
+      const id: string = prompt_id ?? `p${seen.prompts.length}`;
+      seen.ids.push(id);
+      // `slow`: it checks the workflow for this long before it answers, and queues the job all the same.
+      if (o.slow) await new Promise((r) => setTimeout(r, o.slow));
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ prompt_id: id }));
       if (o.hang) return;
       const ws = sockets.get(client_id);
