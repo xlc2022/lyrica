@@ -1276,7 +1276,7 @@ export function apiRoutes(d: Lyricad): Route[] {
           try {
             threadsLoras = chosenLoras(newThreadsOffering(d, user, pool, thread.id, change.threadsModel === undefined ? s().projects.settings(user.id, pool, thread.id).model : change.threadsModel ?? undefined), change.threadsLoras);
           } catch (err) { throw new HttpError(400, (err as Error).message); }
-        }
+        } else if (change.threadsModel !== undefined) threadsLoras = null; // as a thread's model change drops its strengths
         if (change.threadsEvidence !== undefined && change.threadsEvidence !== null && !EVIDENCE_SETTINGS.includes(change.threadsEvidence)) throw new HttpError(400, "threadsEvidence is auto, on, off or null");
         if (change.threadsStarts !== undefined && change.threadsStarts !== null && (!Number.isInteger(change.threadsStarts) || change.threadsStarts < 1)) throw new HttpError(400, "threadsStarts is a whole number from 1, or null");
         if (settings) {

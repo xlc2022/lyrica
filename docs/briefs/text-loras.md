@@ -61,7 +61,9 @@ Principle 1: the operator's model works this month.
    the host maps them to llama.cpp's ids and sends every adapter, so one
    left out keeps the model's strength rather than llama.cpp's 0. The
    thread drawer's tooltip says that chats with different strengths on one
-   model take turns and read their prompt again.
+   model take turns and read their prompt again. The strengths go with
+   every call to that host copy under the thread's context (compaction and
+   titles too), so the chat keeps one voice; a model change drops them.
 
 ## Out of bounds
 

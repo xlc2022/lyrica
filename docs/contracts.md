@@ -2140,6 +2140,9 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   llama.cpp's `lora` ids (host/API.md). A host model's `loras` are kept on its
   offering as `chatLoras`; ThreadSettings lists them as `loras`
   (`{ file, strength | null, modelStrength }`), and a project's as `threadsLoras`.
+  Every call on that host copy under the thread's context carries them,
+  compaction and titles included. A change of a thread's model, or of a
+  project's New threads model, drops its strengths.
 - **Projects:** a `project` section in `assemble` (`projectSection`), with
   its own `DEFAULT_BUDGETS.project` (10,000 characters, about 2,500 tokens):
   the goal, the project's instructions (at most 4,000 characters), project
