@@ -72,6 +72,13 @@ export const TEXT_STARTERS: TextStarter[] = [
       size: bytes + 902_822_528 + (draft === "Q4_K_M" ? 1_288_913_056 : 2_018_664_608), needs: { Q4: 26, Q6: 34, Q8: 42 }[q] * GiB,
     };
   }),
+  // Its BF16 comes from bartowski's quants of it, in four parts (the table among them), MTP layers built in: about
+  // 71 GB on GPUs as Unsloth's BF16, for a 96 GB card.
+  { id: "qwen4-35b-a3b-uncensored-bf16", model: "lyrica/huggingface/bartowski/OpenUncensored_Qwen4-35B-A3B-Uncensored-GGUF/OpenUncensored_Qwen4-35B-A3B-Uncensored-bf16/OpenUncensored_Qwen4-35B-A3B-Uncensored-bf16-00001-of-00004.gguf",
+    name: "Qwen4 35B-A3B Uncensored BF16", variantOf: "Qwen4 35B-A3B Uncensored", variant: "BF16", kind: "chat", server: "llamacpp",
+    repo: "bartowski/OpenUncensored_Qwen4-35B-A3B-Uncensored-GGUF", revision: "e5f9144f581c49e996fcd679039991ca77d894e1",
+    files: [1, 2, 3, 4].map((n) => `OpenUncensored_Qwen4-35B-A3B-Uncensored-bf16/OpenUncensored_Qwen4-35B-A3B-Uncensored-bf16-0000${n}-of-00004.gguf`).concat("mmproj-OpenUncensored_Qwen4-35B-A3B-Uncensored-bf16.gguf"),
+    size: 1_084_723_424 + 40_960_917_696 + 39_734_908_640 + 31_030_438_816 + 902_822_624, needs: 71 * GiB },
   { id: "glm-5.3-flash-q3", model: "lyrica/huggingface/unsloth/GLM-5.3-Flash-GGUF/UD-Q3_K_XL/GLM-5.3-Flash-UD-Q3_K_XL-00001-of-00004.gguf", name: "GLM 5.3 Flash Q3",
     variantOf: "GLM 5.3 Flash", variant: "Q3", kind: "chat", server: "llamacpp",
     repo: "unsloth/GLM-5.3-Flash-GGUF", revision: "a38483c8cd5df544f53d70fb281afe97369d5ab6",

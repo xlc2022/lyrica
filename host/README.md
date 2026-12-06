@@ -294,7 +294,9 @@ BF16 (the unquantised weights in three parts with the projector, about 114 GB;
 the third part is the n-gram table, 41 GB, so it wants about 71 GiB of GPU
 memory, a 96 GB card), Qwen4 35B-A3B Uncensored Q4, Q6 and Q8 (OpenUncensored's
 own quants, one file each with the n-gram table inside, plus its projector and
-MTP draft: about 38, 54 and 62 GB, wanting 26, 34 and 42 GiB of GPU memory), GLM 5.3 Flash Q3 (Unsloth's UD-Q3_K_XL in
+MTP draft: about 38, 54 and 62 GB, wanting 26, 34 and 42 GiB of GPU memory),
+Qwen4 35B-A3B Uncensored BF16 (bartowski's, in four parts with the projector,
+about 114 GB, wanting 71 GiB as Unsloth's BF16 does), GLM 5.3 Flash Q3 (Unsloth's UD-Q3_K_XL in
 four parts with its projector, about 149 GB, for two 96 GB GPUs), GLM 5.3
 Flash Q4 (UD-Q4_K_XL in six parts, about 201 GB, for two 96 GB GPUs with
 a system RAM allowance), GLM 5.3 Flash NVFP4 (ormandj's NVFP4 build in
