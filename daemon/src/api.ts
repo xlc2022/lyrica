@@ -2787,9 +2787,10 @@ export interface SleepItemInfo {
 
 /**
  * GET /api/u/:userId/sleep → SleepOverview: each pool's schedule and fallback, the sleep time, open items, the newest
- * run of each pool, newest first, and each pool's line for tonight's dream, where the person left one.
+ * run of each pool, newest first, each pool's line for tonight's dream, where the person left one, and the pools whose
+ * run was asked for and waits behind another (runs go one at a time, across pools and users).
  */
-export interface SleepOverview { pools: Record<Pool, SleepPoolSettings>; time: string; items: SleepItemInfo[]; runs: SleepRunInfo[]; focus: Partial<Record<Pool, string>> }
+export interface SleepOverview { pools: Record<Pool, SleepPoolSettings>; time: string; items: SleepItemInfo[]; runs: SleepRunInfo[]; focus: Partial<Record<Pool, string>>; waiting: Pool[] }
 /**
  * A pool's own sleep: nightly or only when asked; its nightly time (`HH:MM` in the user's zone: its own, or the
  * server's sleep time when it has none); and fallback for its phases (on by default; off, a phase whose first model is
@@ -2824,7 +2825,7 @@ export interface SleepRunDetail extends SleepRunInfo {
  * POST /api/u/:userId/sleep/:pool → SleepStarted. Sleeps the pool now (`/sleep`).
  * In manual mode it answers `confirm` unless `confirm: true` is sent. It never
  * creates a thread. Anything that stops it at once (no key, endpoint down,
- * nothing new) is a 409 in plain words.
+ * nothing new) is a 409 in plain words. A pool already sleeping, or waiting its turn, answers `started` and adds no run.
  */
 export interface SleepRequest { confirm?: boolean }
 export type SleepStarted = { started: true } | { confirm: string };
@@ -2834,6 +2835,7 @@ export type SleepStarted = { started: true } | { confirm: string };
 
 /** GET /api/u/:userId/sleep/events: SSE of SleepEvent, for this user's runs. */
 export type SleepEvent =
+  | { type: "queued"; pool: Pool; runId: ""; reason: "scheduled" | "manual" }
   | { type: "started"; pool: Pool; runId: string; reason: "scheduled" | "manual" }
   | { type: "phase"; pool: Pool; runId: string; phase: SleepPhase; state: "started" | "done" | "stopped" }
   | { type: "finished"; pool: Pool; runId: string; status: SleepRunInfo["status"]; skipReason?: SkipReason };
