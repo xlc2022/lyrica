@@ -6,7 +6,7 @@
 // 7). Pure: the poller has already fetched every page; nothing here does I/O.
 
 import type { CheckResult, ForgeCheck, ForgeKind, ForgePullRequest, ForgeReview } from "./types.ts";
-import { asList, asObj, mergedByOf, numOf, type Obj, strOf, timeOf } from "./parse.ts";
+import { asList, asObj, headBranchOf, mergedByOf, numOf, type Obj, strOf, timeOf } from "./parse.ts";
 
 /** The parsed bodies of the four calls (brief step 3), lists already joined across pages. */
 export interface ForgejoAnswers {
@@ -98,6 +98,7 @@ export function forgejoPullRequest(kind: Extract<ForgeKind, "forgejo" | "gitea">
     ...mergedByOf(pull.merged_by),
     ...(pull.draft === true ? { draft: true as const } : {}),
     head: strOf(asObj(pull.head, "pull.head"), "sha", "pull.head"),
+    ...headBranchOf(asObj(pull.head, "pull.head")),
     checks: [...checks.values()],
     reviews,
   };

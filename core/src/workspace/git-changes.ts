@@ -99,13 +99,24 @@ async function baseOf(run: Run): Promise<string | undefined> {
   return undefined;
 }
 
-/** The pull request's head branch to read in place of the checkout, when the checkout isn't on it and the branch exists; the full ref, so a same-named tag can't shadow the branch in git's reads. */
-async function headBranchOf(run: Run, head?: string): Promise<{ name: string; ref: string } | undefined> {
-  if (!head) return undefined;
+/** A pull request's head as the forge reports it: the branch's name and the commit it points at. */
+export interface PullHead { branch?: string; sha?: string }
+
+/**
+ * The pull request's head to read in place of the checkout, when the checkout isn't on its branch: the local branch,
+ * else origin's copy of it, else the head commit itself, whichever is there first. Full refs, so a same-named tag
+ * can't shadow the branch in git's reads.
+ */
+async function headBranchOf(run: Run, head?: PullHead): Promise<{ name: string; ref: string } | undefined> {
+  const branch = head?.branch, sha = head?.sha && /^[0-9a-f]{40}$/.test(head.sha) ? head.sha : undefined;
+  if (!branch && !sha) return undefined;
   const on = await run(["branch", "--show-current"]);
-  if (on.code !== 0 || on.out.trim() === head) return undefined;
-  const ref = `refs/heads/${head}`;
-  return (await run(["rev-parse", "--verify", "--quiet", ref])).code === 0 ? { name: head, ref } : undefined;
+  if (on.code !== 0 || (branch && on.out.trim() === branch)) return undefined;
+  const refs = [...(branch ? [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`] : []), ...(sha ? [sha] : [])];
+  for (const ref of refs) {
+    if ((await run(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`])).code === 0) return { name: branch ?? "", ref };
+  }
+  return undefined;
 }
 
 /** `added` and `deleted` where a side is missing: numstat alone can't tell a new file from a changed one. */
@@ -131,13 +142,13 @@ async function untracked(run: Run, repo: string): Promise<ChangedFile[]> {
 }
 
 /** Everything a branch holds against its base, uncommitted work included; `head` reads a pull request's head branch in place of the checkout's. */
-export async function repositoryChanges(target: ExecutionTarget, repo: { name: string; path: string }, head?: string): Promise<RepositoryChanges> {
+export async function repositoryChanges(target: ExecutionTarget, repo: { name: string; path: string }, head?: PullHead): Promise<RepositoryChanges> {
   const run = runner(target, repo.path);
   const branch = await run(["branch", "--show-current"]);
   if (branch.code !== 0) throw new ChangesUnavailable(`${repo.name} can't be read now`);
-  // A clone checked out on its base's branch (say `main`) while the pull request's work sits on the head branch, in
-  // a worktree, reads as nothing: its merge base with the base is itself. There the head branch is what is read, so
-  // the badge and the view show the pull request's changes, not the clone's empty state.
+  // A clone checked out on its base's branch (say `main`) while the pull request's work sits on the head branch (in
+  // a worktree, or pushed and left) reads as nothing: its merge base with the base is itself. There the head is
+  // what is read, so the badge and the view show the pull request's changes, not the clone's empty state.
   const named = await headBranchOf(run, head);
   const base = await baseOf(run);
   const mergeBase = base ? await run(["merge-base", base, named?.ref ?? "HEAD"]) : undefined;
@@ -187,10 +198,10 @@ const isBinary = (b: Buffer) => b.subarray(0, 8000).includes(0);
 
 /**
  * A file's two sides: against the base (`commit` "all": the base's version and the working tree's — or a pull
- * request's head branch's, when `head` names one the checkout isn't on), uncommitted (WORKING: the last commit's
+ * request's head's, when `head` names one the checkout isn't on), uncommitted (WORKING: the last commit's
  * and the working tree's) or in one commit (its parent's version and its own). A side that doesn't exist is left out.
  */
-export async function fileSides(target: ExecutionTarget, repo: string, path: string, oldPath: string | undefined, commit: string, head?: string): Promise<FileSides> {
+export async function fileSides(target: ExecutionTarget, repo: string, path: string, oldPath: string | undefined, commit: string, head?: PullHead): Promise<FileSides> {
   if (!target.run) throw new ChangesUnavailable("this thread's tools run where git can't be read");
   for (const p of [path, oldPath ?? path]) if (p.startsWith("/") || p.split("/").includes("..")) throw new ChangesUnavailable("not a path in the repository");
   const run = runner(target, repo);
