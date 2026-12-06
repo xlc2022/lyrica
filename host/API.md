@@ -179,7 +179,7 @@ load (`too_big`) turns API access off again, with the reason as
 ```json
 {
   "name": "lyrica-blackwell",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "commit": "<the commit it runs>",
   "update": { "available": true, "state": "idle" },
   "fingerprint": "<host key fingerprint>",
