@@ -2,6 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { PRONOUN_PRESETS, type Persona, type Profile } from "@lyrica/core";
 import { describe, expect, it } from "vitest";
 import { CONTINUATION_GUIDELINES, WORK_GUIDELINES, createLyricaExtension, DEFAULT_BUDGETS, toolGuidance, type Budgets, UNLOGGED_NOTICE, type ThreadContext } from "../src/index.ts";
+import { readMemory } from "../src/memory.ts";
 import { withMemory } from "./helpers.ts";
 
 const persona: Persona = {
@@ -108,6 +109,30 @@ describe("extension", () => {
     expect(JSON.stringify(options.sections)).not.toContain("Gerald");
     expect(threadId).not.toBe(past.id);
     owner.close();
+  });
+
+  it("read_memory opens a general memory in a private thread whether or not the ID keeps its general/ prefix", async () => {
+    const m = await withMemory();
+    const general = m.thread("general");
+    const past = general.view.own.createThread({ interface: "web" });
+    for (const text of ["first photo", "here is another example of this kind of thing", "third photo"]) {
+      general.view.own.appendEntry(past.id, { piId: text, role: "user", data: {}, text });
+    }
+    const { context } = m.thread("private");
+    const ctx = { threadId: context.threadId, user: { id: m.user.id, profile } };
+    const asked = `e:${past.id}#2`;
+    const bare = readMemory(context.view, asked, ctx), prefixed = readMemory(context.view, `general/${asked}`, ctx);
+    expect(bare.id).toBe(`general/${asked}`);
+    expect(bare.text).toBe(prefixed.text);
+    // Every entry it shows carries the pool, so an ID copied from it opens again.
+    expect(bare.text).toContain(`[general/e:${past.id}#1] user`);
+    expect(bare.text).toContain("another example of this kind of thing");
+    // A general thread never reads private memory, prefix or not.
+    const secret = context.view.own.createThread({ interface: "web" });
+    context.view.own.appendEntry(secret.id, { piId: "s", role: "user", data: {}, text: "a private thing" });
+    const generalCtx = { threadId: general.threadId, user: ctx.user };
+    expect(readMemory(general.view, `e:${secret.id}#1`, generalCtx)).toEqual({ text: `Nothing found for e:${secret.id}#1.` });
+    expect(readMemory(general.view, `private/e:${secret.id}#1`, generalCtx).id).toBeUndefined();
   });
 
   describe("the page about the user", () => {

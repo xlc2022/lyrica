@@ -257,7 +257,12 @@ The cheapest mechanism comes first:
 3. **Deliberate lookup** through tools. `recall(query)` searches.
    `read_memory(id)` opens a page, a note, or a window of a past thread around an
    entry (four either side); with `page: "back"` or `"on"` it reads the nine
-   entries just before or just after it.
+   entries just before or just after it. In a private thread, recall shows
+   general memory as `general/…`; a bare ID her own pool doesn't hold is
+   tried in the pools her view also reads, so dropping the prefix still opens
+   it, and the entries it shows carry the pool. A general thread has no other
+   pool to try. The thread's memory marker links to where it was found, and a
+   read that found nothing leaves no marker.
    After a compaction, her own thread's entries before the first one it kept
    are out of her context, so `recall` searches them too (`keepBefore`), and
    her prompt gets an `earlier` section naming them
