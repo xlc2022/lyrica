@@ -57,6 +57,21 @@ export const TEXT_STARTERS: TextStarter[] = [
     repo: "unsloth/Qwen4-35B-A3B-GGUF", revision: "85a51187d937d87d799be9a10fa30732ee31432c",
     files: [1, 2, 3].map((n) => `BF16/Qwen4-35B-A3B-BF16-0000${n}-of-00003.gguf`).concat("mmproj-F16.gguf"),
     size: 36_113_704_416 + 35_736_365_888 + 40_960_917_696 + 899_283_200, needs: 71 * GiB },
+  // OpenUncensored's Qwen 4 (Apache 2.0): Qwen's weights with refusals removed from 78 tensors, the n-gram table
+  // untouched, quantised by its publisher in one file each, the table inside (14 GB at Q4, 22 GB at Q6 and Q8). Its
+  // MTP layers come as a separate draft file: Q4 takes the Q4 one, Q6 and Q8 the Q8 one. Q4 is for a 32 GB GPU.
+  ...(["Q4", "Q6", "Q8"] as const).map((q) => {
+    const quant = { Q4: "Q4_K_M", Q6: "Q6_K", Q8: "Q8_0" }[q];
+    const draft = q === "Q4" ? "Q4_K_M" : "Q8_0";
+    const bytes = { Q4: 36_007_915_296, Q6: 51_009_596_992, Q8: 59_402_710_592 }[q];
+    return {
+      id: `qwen4-35b-a3b-uncensored-${q.toLowerCase()}`, model: `lyrica/huggingface/OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF/Qwen4-35B-A3B-Uncensored-${quant}.gguf`,
+      name: `Qwen4 35B-A3B Uncensored ${q}`, variantOf: "Qwen4 35B-A3B Uncensored", variant: q, kind: "chat" as const, server: "llamacpp" as const,
+      repo: "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF", revision: "81a0b3d826fcfb27cdc3a04ee91df94218a451d7",
+      files: [`Qwen4-35B-A3B-Uncensored-${quant}.gguf`, "mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf", `mtp-Qwen4-35B-A3B-Uncensored-${draft}.gguf`],
+      size: bytes + 902_822_528 + (draft === "Q4_K_M" ? 1_288_913_056 : 2_018_664_608), needs: { Q4: 26, Q6: 34, Q8: 42 }[q] * GiB,
+    };
+  }),
   { id: "glm-5.3-flash-q3", model: "lyrica/huggingface/unsloth/GLM-5.3-Flash-GGUF/UD-Q3_K_XL/GLM-5.3-Flash-UD-Q3_K_XL-00001-of-00004.gguf", name: "GLM 5.3 Flash Q3",
     variantOf: "GLM 5.3 Flash", variant: "Q3", kind: "chat", server: "llamacpp",
     repo: "unsloth/GLM-5.3-Flash-GGUF", revision: "a38483c8cd5df544f53d70fb281afe97369d5ab6",
