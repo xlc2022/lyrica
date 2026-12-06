@@ -11,7 +11,10 @@ import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import type { Db } from "../db.ts";
 import type { Keyring } from "../keyring.ts";
-import { DEFAULT_THINKING, TASK_NAMES, TASKS, THINKING_LEVELS, type CallContext, type Column, type ModelRef, type Pool, type PresetScope, type Task, type ThinkingLevel } from "../types.ts";
+import { checkLoras, DEFAULT_THINKING, TASK_NAMES, TASKS, THINKING_LEVELS, type CallContext, type ThreadLoras, type Column, type ModelRef, type Pool, type PresetScope, type Task, type ThinkingLevel } from "../types.ts";
+
+/** A thread's own LoRA strengths, in the user's settings: `thread.loras.<thread>`. */
+const LORAS_KEY = "thread.loras.";
 import { selfName } from "../persona.ts";
 import { Forbidden, type User, type Users } from "../users.ts";
 import { addressesOutside, discoverModels, llamaServerModel, type LlamaServerModel, modelDefaults, lmStudioLoad, lmStudioModel, lmStudioModels, probeUrl, type DiscoveredModel, type ModelDefaults, type ModelIdentity, type ModelPrice } from "./http.ts";
@@ -263,6 +266,8 @@ export interface Offering extends Capabilities {
   references?: number;
   /** A host recipe's LoRA files it takes for one call; a call naming a LoRA it lacks skips it. */
   loras?: string[];
+  /** A host chat model's LoRA adapters, loaded with it, with the strength each has unless a thread sets another. */
+  chatLoras?: { file: string; strength: number }[];
   /** "Not this model": kept out of the entry its name would put it in. */
   separate?: boolean;
   /** A host's chat template writes `<think>` itself, so a reply can start mid-thought. */
@@ -597,7 +602,7 @@ const toEndpoint = (r: EndpointRow, shared: boolean, now = Date.now()): Endpoint
   };
 };
 const toOffering = (r: OfferingRow, now = Date.now()): Offering => {
-  const caps: Capabilities & { digest?: string; identity?: ModelIdentity; downloaded?: boolean; size?: number; recipe?: string; mask?: boolean; references?: number; loras?: string[]; extend?: boolean; upscalesClips?: boolean; longestSeconds?: number; sound?: boolean; useFor?: Offering["useFor"]; separate?: boolean; servedContext?: number; servedParallel?: number; opensThinking?: boolean; alwaysThinks?: boolean; levelNames?: Offering["levelNames"]; lmStudio?: boolean; llamaServer?: boolean; server?: string; price?: ModelPrice; retiresAt?: string; maxOutput?: number; disabled?: boolean } = { ...JSON.parse(r.found), ...JSON.parse(r.hand) };
+  const caps: Capabilities & { digest?: string; identity?: ModelIdentity; downloaded?: boolean; size?: number; recipe?: string; mask?: boolean; references?: number; loras?: string[]; extend?: boolean; upscalesClips?: boolean; longestSeconds?: number; sound?: boolean; useFor?: Offering["useFor"]; chatLoras?: Offering["chatLoras"]; separate?: boolean; servedContext?: number; servedParallel?: number; opensThinking?: boolean; alwaysThinks?: boolean; levelNames?: Offering["levelNames"]; lmStudio?: boolean; llamaServer?: boolean; server?: string; price?: ModelPrice; retiresAt?: string; maxOutput?: number; disabled?: boolean } = { ...JSON.parse(r.found), ...JSON.parse(r.hand) };
   // A host's serving settings decide its context window, over one set by hand and one discovered.
   const served = (JSON.parse(r.found) as { servedContext?: number }).servedContext;
   if (served) caps.contextWindow = served;
@@ -620,6 +625,7 @@ const toOffering = (r: OfferingRow, now = Date.now()): Offering => {
     ...(caps.sound ? { sound: true } : {}),
     ...(typeof caps.references === "number" ? { references: caps.references } : {}),
     ...(Array.isArray(caps.loras) && caps.loras.length ? { loras: caps.loras.filter((f): f is string => typeof f === "string") } : {}),
+    ...(Array.isArray(caps.chatLoras) && caps.chatLoras.length ? { chatLoras: caps.chatLoras } : {}),
     ...(caps.separate ? { separate: true } : {}),
     ...(caps.opensThinking ? { opensThinking: true } : {}),
     ...(caps.alwaysThinks ? { alwaysThinks: true } : {}),
@@ -2048,6 +2054,7 @@ export class Models {
   private async hostModels(ep: Endpoint): Promise<DiscoveredModel[]> {
     const list = listIn<{
       id: string; kind?: string; server?: string; sha256?: string | null; contextLength?: number | null; parallel?: number | null; size?: number; downloaded?: boolean; identity?: ModelIdentity | null; sampling?: Record<string, unknown> | null;
+      loras?: { file?: unknown; strength?: unknown }[];
       capabilities?: { tools?: boolean; vision?: boolean; embedding?: boolean; reasoning?: string[] | null; opensThinking?: boolean; efforts?: Record<string, unknown>; transcribe?: boolean; speak?: { voices?: unknown; instruct?: unknown } | null };
     }>(await this.hostCall(ep, "GET", "/host/v1/models"), "models");
     if (!list) throw new Error(`${ep.name} didn't return a model list`);
@@ -2089,6 +2096,8 @@ export class Models {
         ...(m.downloaded !== undefined ? { downloaded: !!m.downloaded } : {}),
         ...(m.size ? { size: m.size } : {}),
         ...(m.sampling ? { defaults: modelDefaults((k) => m.sampling![k]) } : {}),
+        // The LoRAs it loads (host/API.md "Models"), which a thread may set other strengths for.
+        ...(Array.isArray(m.loras) && m.loras.length ? { chatLoras: m.loras.flatMap((l) => typeof l?.file === "string" && typeof l.strength === "number" ? [{ file: l.file, strength: l.strength }] : []) } : {}),
       } as DiscoveredModel;
     }), ...recipes];
   }
@@ -2786,6 +2795,17 @@ export class Models {
     return v ?? null;
   }
 
+  /**
+   * Sets (or with null, clears) a thread's own LoRA strengths for one host offering, its conversation model.
+   * Kept in the user's settings (`thread.loras.<thread>`); requests to another offering don't carry them.
+   */
+  setThreadLoras(userId: string, threadId: string, loras: ThreadLoras | null): void {
+    const v = loras === null || !loras.list.length ? null : checkLoras(loras);
+    this.withUser(userId, (db) => v
+      ? db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`${LORAS_KEY}${threadId}`, JSON.stringify(v))
+      : db.prepare("DELETE FROM settings WHERE key = ?").run(`${LORAS_KEY}${threadId}`));
+  }
+
   /** Sets (or with null, clears) a thread's thinking level. */
   setThinking(userId: string, threadId: string, level: ThinkingLevel | null): void {
     this.threadChoice(userId, threadId, "thinking", level === null ? null : checkThinking(level));
@@ -2814,6 +2834,7 @@ export class Models {
       db.prepare("DELETE FROM call_totals WHERE pool = ? AND thread = ?").run(pool, threadId);
       db.prepare("DELETE FROM thread_choices WHERE thread = ?").run(threadId);
       db.prepare("DELETE FROM local_only_threads WHERE thread = ?").run(threadId);
+      db.prepare("DELETE FROM settings WHERE key = ?").run(`${LORAS_KEY}${threadId}`);
       this.index(userId, db);
     })());
   }
@@ -2825,12 +2846,14 @@ export class Models {
       const localOnly = pool === "private" || !!db.prepare("SELECT 1 FROM local_only_threads WHERE thread = ?").get(threadId);
       const choice = db.prepare("SELECT preset, thinking, fallback, context FROM thread_choices WHERE thread = ?").get(threadId) as { preset: string | null; thinking: string | null; fallback: number | null; context: number | null } | undefined;
       const setting = (key: string) => (db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined)?.value;
+      const loras = setting(`${LORAS_KEY}${threadId}`);
       const chosen = choice?.thinking ?? setting("thinking");
       const thinking = (chosen ?? DEFAULT_THINKING) as ThinkingLevel;
       const fallback = choice?.fallback !== null && choice?.fallback !== undefined ? choice.fallback === 1 : setting("fallback") !== "off";
       return {
         userId, pool, localOnly, ...(choice?.preset ? { preset: choice.preset } : {}), thinking: THINKING_LEVELS.includes(thinking) ? thinking : DEFAULT_THINKING, ...(chosen ? {} : { thinkingUnset: true }), fallback,
         ...(choice?.context ? { contextLimit: choice.context } : {}),
+        ...(loras ? { loras: JSON.parse(loras) as ThreadLoras } : {}),
         overrides: Object.fromEntries(rows.map((r) => [r.task, JSON.parse(r.entry) as ModelRef[]])),
       };
     });
@@ -2870,6 +2893,7 @@ export class Models {
     // A child starts with its parent's Fallback, whatever the default becomes; a subagent can't change it.
     if (parent.fallback !== undefined) this.setThreadFallback(userId, childThreadId, parent.fallback);
     if (parent.contextLimit) this.setContextLimit(userId, childThreadId, parent.contextLimit);
+    if (parent.loras) this.setThreadLoras(userId, childThreadId, parent.loras);
     for (const [task, r] of Object.entries(parent.overrides ?? {})) {
       if (task !== "chat" || opts.chat !== false) this.setThreadModel(userId, pool, childThreadId, task as Task, r);
     }

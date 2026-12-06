@@ -1,7 +1,7 @@
 # Brief: LoRAs for text models
 
-**Status:** steps 1 and 2 and the request mapping built (host); rows 3
-and 4 set by UI review, being built.
+**Status:** built in three stacked PRs (host, rows 3, row 4); untested on
+a GPU.
 
 Owner: the "Support Qwen 4 models" thread. Tests: the development
 deployment's hosts (one RTX 3090; two RTX PRO 6000).
@@ -98,5 +98,9 @@ that's gone. Row 4 after Thinking, before Fallback, each input named
 "Strength of <name>", with the muted line "Chats with other strengths on
 this model take turns, and each reads its prompt again." only while a value
 differs from the model's; saved strengths are dropped when the model
-changes). Steps 1 and 2 and the request mapping are built. Next: rows 3
-and 4, and the daemon sending `loras`.
+changes). Steps 1 and 2 and the request mapping: PR 1336. Row 3 and the
+host dashboard's parity with Lyrica's Serving: PR 1338. Row 4 and Lyrica
+sending `loras` (thread strengths in the user's settings,
+`thread.loras.<thread>`, for one host copy; a project's in
+`project.loras.<pool>/<project>`): PR stacked on 1338. Next: a test on a
+GPU with a real adapter.

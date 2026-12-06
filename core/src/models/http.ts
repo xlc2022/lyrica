@@ -62,6 +62,8 @@ export interface DiscoveredModel {
   useFor?: "fast" | "quality" | "both";
   /** For a host recipe: the LoRA files on its host it takes for one call (`takesLoras`). */
   loras?: string[];
+  /** For a host chat model: the LoRA adapters it loads, with their strengths (host/API.md "Models", `loras`). */
+  chatLoras?: { file: string; strength: number }[];
   /** The context window a host serves the model with, which wins over one set by hand. */
   servedContext?: number;
   /** LM Studio listed it on its own API, so its context can be changed by loading it again. */

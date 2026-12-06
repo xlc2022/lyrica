@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 import { describe, expect, it } from "vitest";
+import { fakeHost } from "../../core/test/fake-host.ts";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
 import { fakeProxmox, TOKEN as PVE_TOKEN } from "../../core/test/fake-proxmox.ts";
 import type { CallInfo, EndpointInfo, MachineInfo, MachineProbe, MemoryDetail, MessagePage, PermissionRequest, ThreadEvent, ThreadTombstone, ThreadSettings, ThreadSummary, UploadResponse } from "../src/api.ts";
@@ -541,6 +542,23 @@ describe("modes and switches", () => {
 });
 
 describe("the thread's model", () => {
+  it("offers the LoRAs its host model loads, keeps this thread's strengths for that model only, and refuses another file", async () => {
+    const { rt, ada, path } = await setup();
+    const host = await fakeHost({ name: "lyrica-loras", models: [{ id: "z/qwen4-Q4.gguf", kind: "chat", loras: [{ file: "loras/a.gguf", strength: 0.6 }, { file: "loras/b.gguf", strength: 1 }] }] });
+    const ep = (await ada.post<EndpointInfo>(`/api/u/${rt.ada.id}/hosts`, { name: "box", addresses: [host.address], code: host.newCode() })).body;
+    const offeringId = ep.models[0]!.id;
+    expect((await ada.get<ThreadSettings>(`${path}/settings`)).body.loras).toBeUndefined();
+    const on = (await ada.patch<ThreadSettings>(`${path}/settings`, { models: { chat: { offeringId } } })).body;
+    expect(on.loras).toEqual([{ file: "loras/a.gguf", strength: null, modelStrength: 0.6 }, { file: "loras/b.gguf", strength: null, modelStrength: 1 }]);
+    const set = (await ada.patch<ThreadSettings>(`${path}/settings`, { loras: [{ file: "loras/a.gguf", strength: 0 }] })).body;
+    expect(set.loras![0]).toEqual({ file: "loras/a.gguf", strength: 0, modelStrength: 0.6 });
+    expect((await ada.patch(`${path}/settings`, { loras: [{ file: "loras/c.gguf", strength: 1 }] })).status).toBe(400);
+    // Another conversation model drops them: back on this one, it has the model's own again.
+    expect((await ada.patch<ThreadSettings>(`${path}/settings`, { models: { chat: null } })).body.loras).toBeUndefined();
+    expect((await ada.patch<ThreadSettings>(`${path}/settings`, { models: { chat: { offeringId } } })).body.loras![0]!.strength).toBeNull();
+    await host.stop();
+  });
+
   it("shows the profile, the thinking levels on offer and which model answered; recent calls hold no prompt text", async () => {
     const { rt, ada, model, path, thread } = await setup();
     model.reply({ text: "A reply about Miso." });

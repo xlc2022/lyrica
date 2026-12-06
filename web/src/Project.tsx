@@ -1,6 +1,8 @@
 // Projects (DESIGN.md "Projects", docs/ux.md §6): the project chat's Threads fact and
 // tokens, the card each of its threads gets under the message that started it, the
 // Suggested threads card, and the Project settings page.
+import { LoraStrengths } from "./LoraStrengths.tsx";
+import { SERVING_TIPS } from "./serving-tips.ts";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   del, get, patch, post, put, STARTS_MAX, threadPath, u,
@@ -433,6 +435,9 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
   const [code, setCode] = useState(ps?.threadsCode ?? settings.code);
   const [evidence, setEvidence] = useState<EvidenceSetting | "">(ps?.threadsEvidence ?? "");
   const [thinking, setThinking] = useState<ThinkingLevel | "">(ps?.threadsThinking ?? "");
+  const [loras, setLoras] = useState(ps?.threadsLoras);
+  // Strengths are for the model they were set on: a new model drops them.
+  const modelChanged = model !== refOf(ps?.threadsModel);
   const [fallback, setFallback] = useState<"" | "on" | "off">(ps?.threadsFallback === undefined ? "" : ps.threadsFallback ? "on" : "off");
   const [starts, setStarts] = useState(ps?.threadsStarts === undefined ? "" : String(ps.threadsStarts));
   // Typed numbers are clamped to 1 to the most; empty follows the default.
@@ -447,6 +452,7 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
       ...(code !== (ps?.threadsCode ?? settings.code) ? { threadsCode: code } : {}),
       threadsEvidence: evidence || null,
       threadsThinking: thinking || null,
+      ...(modelChanged ? { threadsLoras: null } : loras ? { threadsLoras: loras.flatMap((l) => (l.strength === null ? [] : [{ file: l.file, strength: l.strength }])) } : {}),
       threadsFallback: fallback ? fallback === "on" : null,
       threadsStarts: clampStarts(starts) ? Number(clampStarts(starts)) : null,
     }));
@@ -487,6 +493,11 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
           {THINKING.map((l) => <option key={l} value={l}>{levelName(l)}</option>)}
         </select>
       </Row>
+      {loras && !modelChanged && (
+        <Row label="LoRAs" hint={SERVING_TIPS.chatLoras}>
+          <LoraStrengths bare loras={loras} onChange={(list) => setLoras(loras.map((l) => ({ ...l, strength: list.find((x) => x.file === l.file)?.strength ?? null })))} />
+        </Row>
+      )}
       <Row label="Fallback" htmlFor="p-fallback" hint="When off, only the first model in each list answers; if it can't, the message waits for it.">
         <select id="p-fallback" value={fallback} onChange={(e) => setFallback(e.target.value as "" | "on" | "off")}>
           <option value="">{withDefault(settings.fallbackOn === undefined ? undefined : settings.fallbackOn ? "On" : "Off")}</option>
