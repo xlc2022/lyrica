@@ -104,6 +104,8 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
   onGpuWait?: (w: GpuWait | null) => void; live?: boolean;
   /** Whether a photo of the user may go to a cloud model now (photosToCloud). Without it, none does (photos.ts). */
   photos?: () => boolean;
+  /** The thread's LoRA strengths as they are now, read at each request (a drawer change applies at the next); `ctx.loras` without it. */
+  loras?: () => CallContext["loras"];
 } = {}): Promise<ModelRuntime> {
   const allowed = models.allowed(ctx);
   const kinds = new Map(allowed.map(({ endpoint }) => [endpoint.id, endpoint.kind]));
@@ -145,12 +147,16 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
       const values = models.offeringSettings(ctx.userId, found.offering.id).values;
       // A thread's own turns ask a server that can say more while it streams to say it (live-call.ts).
       const live = opts.live ? now ?? found.offering : undefined;
-      if (Object.keys(values).length || live) {
+      // The thread's own LoRA strengths go to the host copy they were chosen for (only a host's copy has LoRAs to choose),
+      // which maps them to llama.cpp's ids (host/API.md).
+      const chosen = opts.loras ? opts.loras() : ctx.loras;
+      const loras = chosen?.offering === found.offering.id ? chosen.list : undefined;
+      if (Object.keys(values).length || live || loras) {
         const before = prepared.options.onPayload;
         const repetition = found.endpoint.kind === "local" && found.endpoint.api !== "host" ? "repeat_penalty" : "repetition_penalty";
         prepared.options.onPayload = async (payload, m) => {
           const params = ((await before?.(payload, m)) ?? payload) as Record<string, unknown>;
-          return { ...params, ...payloadFields(values, repetition, params, acceptedSettings(found.endpoint)), ...(live ? liveFields(live, params) : {}) };
+          return { ...params, ...payloadFields(values, repetition, params, acceptedSettings(found.endpoint)), ...(live ? liveFields(live, params) : {}), ...(loras ? { loras } : {}) };
         };
       }
     }

@@ -1863,6 +1863,10 @@ code.raw { font-size: 12px; overflow-wrap: anywhere; }
 .lora-file { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; min-width: 0; }
 .lora-acts { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 .lora-acts input { width: 72px; }
+/* A thread's (or a project's New threads') LoRA strengths: each adapter's name, then its strength "of 2". */
+.lora-strengths { display: grid; gap: 6px; }
+.lora-strength { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 8px; min-width: 0; }
+.lora-strength input { width: 72px; flex: none; }
 .estimate.bad { color: var(--danger); }
 .copy-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: end; padding: 10px 16px; border-top: 1px solid var(--line); }
 .copy-foot > .error { flex-basis: 100%; }
