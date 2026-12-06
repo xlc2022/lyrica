@@ -295,7 +295,9 @@ the third part is the n-gram table, 41 GB, so it wants about 71 GiB of GPU
 memory, a 96 GB card), Qwen4 35B-A3B Uncensored Q4, Q6 and Q8 (OpenUncensored's
 own quants, one file each with the n-gram table inside, plus its projector and
 MTP draft: about 38, 54 and 62 GB, wanting 26, 34 and 42 GiB of GPU memory),
-Qwen4 35B-A3B Uncensored BF16 (bartowski's, in four parts with the projector,
+Qwen4 35B-A3B Uncensored Q3 (bartowski's Q3_K_L, one file with the n-gram
+table and MTP layers inside, plus the projector: about 31 GB, wanting 22 GiB,
+so it fits a 24 GB GPU), Qwen4 35B-A3B Uncensored BF16 (bartowski's, in four parts with the projector,
 about 114 GB, wanting 71 GiB as Unsloth's BF16 does), GLM 5.3 Flash Q3 (Unsloth's UD-Q3_K_XL in
 four parts with its projector, about 149 GB, for two 96 GB GPUs), GLM 5.3
 Flash Q4 (UD-Q4_K_XL in six parts, about 201 GB, for two 96 GB GPUs with
