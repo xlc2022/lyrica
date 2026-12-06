@@ -14,6 +14,15 @@
       ]
     },
     {
+      "role": "lora",
+      "slot": "realism",
+      "arch": [
+        "qwen-image-2.1"
+      ],
+      "optional": true,
+      "strength": 0.5
+    },
+    {
       "role": "text_encoder",
       "slot": "qwen3vl_8b"
     },
