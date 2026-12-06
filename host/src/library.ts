@@ -309,12 +309,16 @@ function ggufModel(root: string, path: string, siblings: string[]): TextModel | 
     },
     capabilities: { ...templateCapabilities(plain ? null : str(meta["tokenizer.chat_template"])), vision: !!mmproj, embedding },
     contextLength: context === undefined || context === null ? null : Number(context),
-    kvPerToken: kvElements(
-      ggufKvLayers(meta, arch),
-      Number(meta[`${arch}.embedding_length`]),
-      Number(meta[`${arch}.attention.head_count`]),
-      Number(meta[`${arch}.attention.head_count_kv`] ?? meta[`${arch}.attention.head_count`]),
-      meta[`${arch}.attention.key_length`] === undefined ? undefined : Number(meta[`${arch}.attention.key_length`]),
+    kvPerToken: withIndexer(
+      kvElements(
+        ggufKvLayers(meta, arch),
+        Number(meta[`${arch}.embedding_length`]),
+        Number(meta[`${arch}.attention.head_count`]),
+        Number(meta[`${arch}.attention.head_count_kv`] ?? meta[`${arch}.attention.head_count`]),
+        meta[`${arch}.attention.key_length`] === undefined ? undefined : Number(meta[`${arch}.attention.key_length`]),
+      ),
+      meta,
+      arch,
     ),
     mmproj,
     mtp,
@@ -376,6 +380,18 @@ export function configKvLayers(text: any): number {
   }
   if (Number.isInteger(text.full_attention_interval) && text.full_attention_interval > 1) return Math.floor(layers / text.full_attention_interval);
   return layers;
+}
+
+/**
+ * Qwen 4's sparse attention keeps an indexer cache beside the KV cache: one
+ * key per token on each attention layer, stored raw and pooled side by side
+ * (llama.cpp's llama-memory-hybrid-idx.cpp, and indexer_kpool_row in
+ * models/qwen4exp.cpp).
+ */
+function withIndexer(kv: number | null, meta: Record<string, GgufValue>, arch: string): number | null {
+  const key = Number(meta[`${arch}.attention.indexer.key_length`]);
+  if (kv === null || arch !== "qwen4exp" || !(key > 0)) return kv;
+  return kv + ggufKvLayers(meta, arch) * key * 2;
 }
 
 /** 2 × layers × KV heads × head size, or null when the header doesn't say. */

@@ -864,7 +864,8 @@ unpairs it here too, when the host can be reached.
   GPU short, what it measured beyond the estimate's weights and cache
   becomes that GPU's overhead in the planner (the planner adds its own
   cache estimate for each context it tries, so the measured cache isn't
-  counted twice) and the load is planned again from the top, so idle
+  counted twice): cache beyond the estimate's counts per token of context,
+  so a shorter context sheds it, and the rest counts at any context. The load is planned again from the top, so idle
   models are unloaded, more of the model moves to system RAM, or an
   automatic context shrinks to fit, and the new placement is measured; after two such rounds a short GPU refuses the
   load, naming the measured need. Reload takes the same path. A measurement
