@@ -1019,10 +1019,11 @@ Lyrica runs on a mix of models: DeepSeek 4.1 Flash, GLM 5.3 Flash, Qwen 3.8
       GPUs). Interactive chat comes first, then
       images, then background work (sleep, cheap subagents). If a request
       can't fit, it fails with a plain reason, such as "the GPU is busy with a
-      chat model", rather than running out of memory. Lyrica's text, voice
-      and embedding requests wait up to 15 minutes first, so a very large
-      model can load, and a chat thread says what it waits for; then the
-      next model in the list is tried.
+      chat model", rather than running out of memory. Lyrica's text, voice,
+      embedding, image and video requests wait up to 15 minutes first, so a
+      very large model can load or another recipe's images finish, and a
+      chat thread says what it waits for; then the next model in the list
+      is tried.
     - A llama.cpp model's placement is measured by llama.cpp itself before
       it loads (the router reads the file and the preset and reports each
       GPU's weights, cache and compute buffers, allocating nothing), and a

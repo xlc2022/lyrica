@@ -301,6 +301,19 @@ describe("the GPU queue", () => {
     expect(llamacpp.calls).toEqual(["load edit@0", "unload edit", "load create@0"]);
   });
 
+  it("waits for an unloaded model's memory to start coming back, however long ComfyUI takes to move it to RAM", async () => {
+    const { scheduler, llamacpp, gpus } = setup([24], { quietMs: 50 });
+    await scheduler.start([]);
+    await scheduler.run(textModel("base", 18), "chat", async () => {});
+    // Nothing falls until every model is off the GPU (ComfyUI's free_memory, then empty_cache): here 6 quiet times.
+    llamacpp.unload = async (model) => {
+      llamacpp.calls.push(`unload ${model.id}`);
+      setTimeout(() => gpus.loaded.delete(model.id), 300);
+    };
+    await scheduler.run(textModel("turbo", 16), "chat", async () => {});
+    expect(llamacpp.calls).toEqual(["load base@0", "unload base", "load turbo@0"]);
+  });
+
   it("fails at once with a plain reason when a model can never fit", async () => {
     const { scheduler } = setup([24]);
     await scheduler.start([]);

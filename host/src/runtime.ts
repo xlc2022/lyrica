@@ -10,8 +10,6 @@ import { SERVER_NAMES, SERVERS, concurrentOf, contextOf, maxContextOf, serverOf,
 import { PRIORITIES, type Priority, type Scheduler } from "./scheduler.ts";
 import { Jobs } from "./jobs.ts";
 
-/** How long a /v1 request tagged with X-Lyrica-Job may wait for the GPU: long enough to load a very large model. */
-export const TAGGED_WAIT_MS = 15 * 60_000;
 /** How long an API access request waits for one of its slots, as long as a chat request waits for the GPU. */
 const CHAT_WAIT_MS = 120_000;
 import { NO_USAGE, type StateFile, type Usage } from "./state.ts";
@@ -633,7 +631,7 @@ export class Runtime {
           resolve();
         });
       });
-    }, undefined, abort.signal, token ? { waitLimit: TAGGED_WAIT_MS, phase: (p) => job.waiting(p) } : {}));
+    }, undefined, abort.signal, job.queue));
   }
 }
 
