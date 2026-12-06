@@ -194,6 +194,8 @@ export class LlamaCpp implements Backend {
       if (s.chatTemplate) lines.push(`chat-template-file = ${this.templates.write(s.chatTemplate)}`);
       if (model.kind === "embedding") lines.push("embeddings = true");
       if (usesVision(model, s)) lines.push(`mmproj = ${this.o.models}/${model.mmproj}`);
+      // LoRA adapters with their strengths, in order: a request's `lora` names them by that order.
+      if (model.loras?.length) lines.push(`lora-scaled = ${model.loras.map((l) => `${this.o.models}/${l.file}:${l.strength}`).join(",")}`);
       // Multi-token prediction: llama.cpp drafts with the model's MTP layers, or with its MTP file.
       if (usesMtp(model, s)) {
         if (model.mtp) lines.push(`model-draft = ${this.o.models}/${model.mtp}`);
@@ -241,7 +243,7 @@ export class LlamaCpp implements Backend {
    * weights, cache and compute buffers at the preset's context, allocating
    * nothing. Null when the router has none (measurement off, failed, or not
    * done in time), so the estimate stands. The router leaves the vision
-   * projector out, so it is added on the first GPU.
+   * projector and LoRA adapters out, so they are added on the first GPU.
    */
   async measure(model: TextModel, at: Option, settings: ModelSettings, signal?: AbortSignal): Promise<Record<number, Measured> | null> {
     this.placed.set(model.id, { model, at, settings });
@@ -288,6 +290,11 @@ export class LlamaCpp implements Backend {
       const d = memory.min.devices.find((x) => x.kind === "device" && x.name === this.o.device(g));
       if (!d) return missing(`no figure for ${this.o.device(g)}`);
       measured[g] = { bytes: d.model + d.context + d.compute, extra: d.context + d.compute, cache: d.context, cacheAll };
+    }
+    // llama.cpp's fit leaves LoRA adapters out too (common/fit.cpp): counted on the first GPU, as placement does.
+    if (model.loraBytes) {
+      const first = at.gpus[0]!;
+      measured[first] = { bytes: measured[first]!.bytes + model.loraBytes, extra: measured[first]!.extra + model.loraBytes };
     }
     if (usesVision(model, settings) && model.mmprojSize) {
       const first = at.gpus[0]!;
