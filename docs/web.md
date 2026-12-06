@@ -437,12 +437,15 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   `checkInOnThreads`: on only when both are, and a change sets both),
   **Thread starts** (`threadsStarts`, a typed number wide enough for its placeholder, with "of 32" beside it,
   clamped on leaving the box; empty shows `Default (<startsDefault>)`), then
-  **New threads**: Model, Thinking, Fallback and Code mode the project's
-  threads start with, and Evidence judge while Code mode is on. Each
+  **New threads**: Model, Thinking, LoRAs, Fallback and Code mode the
+  project's threads start with, and Evidence judge while Code mode is on.
+  LoRAs is `LoraStrengths` for the project chat's model's adapters, shown
+  only while that model has some and Model is unchanged; changing Model
+  sends `threadsLoras: null`. Each
   select's empty choice is **Default**, with the project chat's own value
   in brackets; Model becomes a new thread's Coding in Code mode and its
   Main conversation otherwise. Save patches `threadsModel`,
-  `threadsThinking`, `threadsFallback`, `threadsCode`, `threadsEvidence`
+  `threadsThinking`, `threadsLoras`, `threadsFallback`, `threadsCode`, `threadsEvidence`
   the two watching fields and `threadsStarts`. **Access**: **Folders**, **Machines**,
   **Repositories** and **MCP servers**, the drawer's own controls; Save
   patches the chat's settings (`grants`, `machines`, `repositories`,
@@ -468,7 +471,12 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   focus.
 - **Thread settings drawer:** Models has the preset, **Conversation** (the
   `code` task in Code mode, else `chat`, as `ModelBadge`), **Thinking**
-  (`thinking`, Default while `thinkingSet` is false), Fallback, then the
+  (`thinking`, Default while `thinkingSet` is false), **LoRAs** (only while
+  the chat model has adapters: one typed strength "of 2" per adapter, its
+  placeholder the model's own strength, clamped to 0 to 2 and saved as
+  `loras` on leaving the box; empty follows the model; a muted line says
+  chats with other strengths take turns while a value differs; a change of
+  model drops them), Fallback, then the
   nested groups **Helpers** (subagents, Titles, and **Watching threads** only in
   a project chat) and **Images and speech** (**Fast images**, **Quality images**, **Image edits** and
   **Image upscaling**, offering the models that do each, recipes by name;

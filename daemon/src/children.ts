@@ -248,6 +248,7 @@ export class ChildThreads implements ThreadsHost {
       // New threads › Model is the model it talks on: Coding in Code mode, Main conversation otherwise.
       if (chosen?.model && !req.preset) this.o.models.setThreadModel(userId, parent.pool, child.id, ws.effective(child.id).code ? "code" : "chat", chosen.model);
       if (chosen?.thinking) this.o.models.setThinking(userId, child.id, chosen.thinking);
+      if (chosen?.loras) this.o.models.setThreadLoras(userId, child.id, chosen.loras);
       if (chosen?.fallback !== undefined) this.o.models.setThreadFallback(userId, child.id, chosen.fallback);
       // A preset the person named: the child follows it alone, so the model picks it copied from its parent, which beat a preset, go.
       // Its local-only switch stays as inherited, and setThreadPreset refuses a general preset for a private or local-only child.
@@ -763,6 +764,7 @@ export class ChildThreads implements ThreadsHost {
         if (chosen?.evidence !== undefined) this.o.workspace.settings(userId).setThread(made.id, pool, { evidence: chosen.evidence });
         if (chosen?.model) this.o.models.setThreadModel(userId, pool, made.id, this.o.workspace.settings(userId).effective(made.id).code ? "code" : "chat", chosen.model);
         if (chosen?.thinking) this.o.models.setThinking(userId, made.id, chosen.thinking);
+        if (chosen?.loras) this.o.models.setThreadLoras(userId, made.id, chosen.loras);
         if (chosen?.fallback !== undefined) this.o.models.setThreadFallback(userId, made.id, chosen.fallback);
         if (project) this.db(userId, db => db.prepare("INSERT INTO child_threads (pool, thread, parent, started_at) VALUES (?, ?, ?, ?)").run(pool, made.id, project, new Date().toISOString()));
         return made.id;

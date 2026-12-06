@@ -427,6 +427,7 @@ interface CallContext {
   thinkingUnset?: boolean;                  // nobody chose the level (thread or user default): it is DEFAULT_THINKING
   fallback?: boolean;                       // Fallback; false: only a list's first entry answers; absent is on
   contextLimit?: number;                    // the most context the thread plans for, below its model's window; inherited by children
+  loras?: ThreadLoras;                      // { offering, list: [{ file, strength }] }: the thread's LoRA strengths for that host copy only; inherited by children
 }
 interface Need { tools?; tokens?; imageTier?: "fast" | "quality"; imageMask?; imageReferences?; animate?; motion?; videoEdit?; extend?; seconds?; loras?: string[];
                sampling?: boolean; first?: string[]; after?: string[] }   // what the call needs from a model; sampling: it sets its own JobSettings; first/after: offering IDs tried before/after the list for one call
@@ -535,6 +536,7 @@ class Models {                                              // new Models(keyrin
   modelsOnHost(ctx, tasks: Task[], host: string, named?: string[]): { ids; hosts; known }   // the models on a local host a name asks for: those of `named` there, or the tasks' listed models there, for `first`; no call
   // Thinking and call records
   defaultThinking(userId) / setDefaultThinking(userId, level) / setThinking(userId, threadId, level | null)
+  setThreadLoras(userId, threadId, ThreadLoras | null)   // settings key thread.loras.<thread>; checkLoras: up to 8, each once, 0 to 2; forgetThread removes it
   thinkingFor(resolution, asked, unset?): { level; note? }   // asked defaults to DEFAULT_THINKING ("medium"), also the per-user default; unset (CallContext.thinkingUnset) or an opensThinking model with no levels drops the can't-think note
   mandatoryThinking(offering) / mustThink(offeringId)   // a model whose provider refused thinking off: medium or the nearest level; in memory for the run
   sawThinking(userId, offeringId, { pool, threadId, task })   // a model with no levels thought anyway: clears the can't-think note on that call and drops it from later ones; in memory for the run
@@ -2132,6 +2134,15 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   `max_tokens`. A request sent with thinking off that the provider refuses
   because the model must think ("Reasoning is mandatory") is sent again at
   `mandatoryThinking`, and `mustThink` is called (`thinkWhenRequired`).
+- A request to the host copy a thread chose LoRA strengths for carries them as
+  `loras: [{ file, strength }]` (read from the thread's CallContext at each
+  request, so a drawer change applies at the next); the host maps them to
+  llama.cpp's `lora` ids (host/API.md). A host model's `loras` are kept on its
+  offering as `chatLoras`; ThreadSettings lists them as `loras`
+  (`{ file, strength | null, modelStrength }`), and a project's as `threadsLoras`.
+  Every call on that host copy under the thread's context carries them,
+  compaction and titles included. A change of a thread's model, or of a
+  project's New threads model, drops its strengths.
 - **Projects:** a `project` section in `assemble` (`projectSection`), with
   its own `DEFAULT_BUDGETS.project` (10,000 characters, about 2,500 tokens):
   the goal, the project's instructions (at most 4,000 characters), project

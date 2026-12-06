@@ -1,5 +1,5 @@
 import { STARTS_MAX } from "./api.ts";
-import { EVIDENCE_SETTINGS, INSTRUCTIONS_LIMIT, type EvidenceSetting, type ModelRef, type Pool, type ThinkingLevel, type Users } from "@lyrica/core";
+import { checkLoras, EVIDENCE_SETTINGS, INSTRUCTIONS_LIMIT, type EvidenceSetting, type ModelRef, type Pool, type ThinkingLevel, type ThreadLoras, type Users } from "@lyrica/core";
 
 // What a user sets about threads and projects that isn't conversation: thread
 // pins, and each project's settings (paused, the model, thinking and Fallback its new
@@ -16,6 +16,8 @@ export interface ProjectSettings {
   /** The chat model new threads of the project start with; none: the project chat's. */
   model?: ModelRef | ModelRef[];
   thinking?: ThinkingLevel;
+  /** LoRA strengths its new threads start with, for the model they were chosen for. */
+  loras?: ThreadLoras;
   /** Fallback for its new threads; none: the project chat's. */
   fallback?: boolean;
   /** The project chat looks at what the person and its threads said (watch.ts), while `checkIn` is on too. On unless turned off. */
@@ -63,6 +65,10 @@ export class Projects {
         const saved = Number((db.prepare("SELECT value FROM settings WHERE key = ?").get(`project.starts.${pool}/${project}`) as { value: string } | undefined)?.value);
         return Number.isInteger(saved) && saved >= 1 ? { starts: Math.min(saved, STARTS_MAX) } : {};
       }),
+      ...this.db(userId, db => {
+        const saved = (db.prepare("SELECT value FROM settings WHERE key = ?").get(`project.loras.${pool}/${project}`) as { value: string } | undefined)?.value;
+        return saved ? { loras: JSON.parse(saved) as ThreadLoras } : {};
+      }),
       ...(row?.draft_goal !== null && row?.draft_goal !== undefined ? { draftGoal: row.draft_goal } : {}),
       ...(row?.draft_instructions !== null && row?.draft_instructions !== undefined ? { draftInstructions: row.draft_instructions } : {}),
       ...(row?.model ? { model: JSON.parse(row.model) as ModelRef | ModelRef[] } : {}),
@@ -71,8 +77,8 @@ export class Projects {
     };
   }
 
-  /** Changes some of a project's settings; `null` clears the model, thinking, Fallback or evidence judge. */
-  set(userId: string, pool: Pool, project: string, change: { code?: boolean; evidence?: EvidenceSetting | null; checkIn?: boolean; askFirst?: boolean; starts?: number | null; paused?: boolean; model?: ModelRef | ModelRef[] | null; thinking?: ThinkingLevel | null; fallback?: boolean | null; watch?: boolean; draftGoal?: string | null; draftInstructions?: string | null }): ProjectSettings {
+  /** Changes some of a project's settings; `null` clears the model, thinking, LoRA strengths, Fallback or evidence judge. */
+  set(userId: string, pool: Pool, project: string, change: { loras?: ThreadLoras | null; code?: boolean; evidence?: EvidenceSetting | null; checkIn?: boolean; askFirst?: boolean; starts?: number | null; paused?: boolean; model?: ModelRef | ModelRef[] | null; thinking?: ThinkingLevel | null; fallback?: boolean | null; watch?: boolean; draftGoal?: string | null; draftInstructions?: string | null }): ProjectSettings {
     if (change.fallback !== undefined && change.fallback !== null && typeof change.fallback !== "boolean") throw new Error("fallback is true, false or null");
     for (const [value, limit] of [[change.draftGoal, 2000], [change.draftInstructions, INSTRUCTIONS_LIMIT]] as const) if (value !== undefined && value !== null && (typeof value !== "string" || value.length > limit)) throw new Error(`a project draft has at most ${limit} characters`);
     if (change.code !== undefined) {
@@ -84,6 +90,12 @@ export class Projects {
       this.db(userId, db => change.evidence === null
         ? db.prepare("DELETE FROM settings WHERE key = ?").run(`project.evidence.${pool}/${project}`)
         : db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`project.evidence.${pool}/${project}`, change.evidence));
+    }
+    if (change.loras !== undefined) {
+      const v = change.loras === null || !change.loras.list.length ? null : checkLoras(change.loras);
+      this.db(userId, db => v === null
+        ? db.prepare("DELETE FROM settings WHERE key = ?").run(`project.loras.${pool}/${project}`)
+        : db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`project.loras.${pool}/${project}`, JSON.stringify(v)));
     }
     if (change.checkIn !== undefined) {
       if (typeof change.checkIn !== "boolean") throw new Error("checkIn is true or false");
@@ -131,7 +143,7 @@ export class Projects {
   forget(userId: string, pool: Pool, threads: string[]): void {
     const t = JSON.stringify(threads);
     this.db(userId, (db) => {
-      for (const thread of threads) for (const key of ["code", "evidence", "checkIn", "askFirst", "starts"]) db.prepare("DELETE FROM settings WHERE key = ?").run(`project.${key}.${pool}/${thread}`);
+      for (const thread of threads) for (const key of ["code", "evidence", "checkIn", "askFirst", "starts", "loras"]) db.prepare("DELETE FROM settings WHERE key = ?").run(`project.${key}.${pool}/${thread}`);
       for (const table of ["pinned_threads", "project_settings", "started_suggestions"]) {
         db.prepare(`DELETE FROM ${table} WHERE pool = ? AND thread IN (SELECT value FROM json_each(?))`).run(pool, t);
       }

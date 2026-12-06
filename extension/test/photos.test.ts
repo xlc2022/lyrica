@@ -44,3 +44,16 @@ describe("a photo of the user in a tool result", () => {
     expect(await send("cloud", false)).toContain(PNG);
   });
 });
+
+describe("a thread's LoRA strengths", () => {
+  it("go with requests to the copy they were chosen for, as they are at each request, and to no other", async () => {
+    const s = await withModels();
+    const gpu = s.models.offerings(s.ada.id, s.gpu.id).find((o) => o.modelId === "qwen3.8-27b")!;
+    let chosen: { offering: string; list: { file: string; strength: number }[] } | undefined = { offering: gpu.id, list: [{ file: "loras/a.gguf", strength: 0.5 }] };
+    const runtime = await modelRuntimeFor(s.models, s.ctx(), { loras: () => chosen });
+    const ask = async () => { await runtime.streamSimple(runtime.getModel(s.gpu.id, "qwen3.8-27b")!, { messages: [{ role: "user", content: "hi", timestamp: 1 }] }).result(); return s.local.requests.at(-1) as { loras?: unknown }; };
+    expect((await ask()).loras).toEqual([{ file: "loras/a.gguf", strength: 0.5 }]);
+    chosen = { offering: "another", list: [{ file: "loras/a.gguf", strength: 1 }] };
+    expect((await ask()).loras).toBeUndefined();
+  });
+});
