@@ -2,7 +2,8 @@
 // management calls in API.md ("Status and control").
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { RecordEntry } from "./downloads.ts";
-import { HostError, invalid, notFound, onlyFields, readJson, sendJson } from "./http.ts";
+import { HostError, invalid, notFound, onlyFields, readJson, refused, sendJson } from "./http.ts";
+import { Scrubber } from "./api-access.ts";
 import { projectorFiles, scanTextModels, type TextModel } from "./library.ts";
 import type { Logger } from "./log.ts";
 import { SERVER_NAMES, SERVERS, concurrentOf, contextOf, maxContextOf, serverOf, sizes, tableBytes, usesVision, validate, type Server } from "./placement.ts";
@@ -11,6 +12,8 @@ import { Jobs } from "./jobs.ts";
 
 /** How long a /v1 request tagged with X-Lyrica-Job may wait for the GPU: long enough to load a very large model. */
 export const TAGGED_WAIT_MS = 15 * 60_000;
+/** How long an API access request waits for one of its slots, as long as a chat request waits for the GPU. */
+const CHAT_WAIT_MS = 120_000;
 import { NO_USAGE, type StateFile, type Usage } from "./state.ts";
 
 const BODY_LIMIT = 64 * 1024 * 1024;
@@ -85,6 +88,22 @@ export async function readRaw(req: AsyncIterable<unknown>): Promise<Buffer> {
     chunks.push(chunk as Buffer);
   }
   return Buffer.concat(chunks);
+}
+
+/**
+ * A template that reads `reasoning_effort` gets it as a template argument, in its own words (GLM-5.3's high is max).
+ * One that also has an off (Qwen 4) is asked for none, and gets its switch turned off. Answers the body unchanged
+ * (the same object) when there is nothing to map.
+ */
+export function withEffort<B extends { reasoning_effort?: unknown; chat_template_kwargs?: unknown }>(body: B, model: TextModel): B {
+  const efforts = model.capabilities.efforts;
+  const level = body.reasoning_effort;
+  const off = level === "none" && !!efforts && !!model.capabilities.reasoning?.includes("off");
+  if (!efforts || !(off || level === "low" || level === "medium" || level === "high")) return body;
+  const kwargs = body.chat_template_kwargs && typeof body.chat_template_kwargs === "object" ? body.chat_template_kwargs : {};
+  const { reasoning_effort, ...rest } = body;
+  const set = off ? { enable_thinking: false } : { reasoning_effort: efforts[reasoning_effort as "low" | "medium" | "high"] };
+  return { ...rest, chat_template_kwargs: { ...kwargs, ...set } } as B;
 }
 
 export class Runtime {
@@ -251,7 +270,9 @@ export class Runtime {
           sendJson(res, 200, { id: body.model, state: "unloaded", gpus: null });
           return true;
         }
-        await s.unloadNow(this.find(body.model).id);
+        const model = this.find(body.model);
+        if (this.state.get().apiAccess?.model === model.id) throw refused("API access serves this model. Turn it off first.");
+        await s.unloadNow(model.id);
       } else if (action === "reload") {
         onlyFields(body, ["model"]);
         await s.reload(this.find(body.model));
@@ -381,6 +402,7 @@ export class Runtime {
       gpus: at?.gpus ?? null,
       placement: this.scheduler.settings(m).placement,
       pinned: s.pins.includes(m.id),
+      ...(s.apiAccess?.model === m.id ? { apiAccess: true } : {}),
       vram: Object.fromEntries(Object.entries(s.vram).filter(([k]) => k.startsWith(`${m.id}@`)).map(([k, v]) => [k.slice(m.id.length + 1), v])),
     };
   }
@@ -407,17 +429,8 @@ export class Runtime {
     }
     // A raw prompt is a reranker's alone: a chat model is only ever sent messages.
     const model = this.modelFor(body.model, path === "/v1/embeddings" ? "embedding" : path === "/v1/completions" ? "rerank" : "chat");
-    // A template that reads `reasoning_effort` gets it as a template argument, in its own words (GLM-5.3's high is max).
-    // One that also has an off (Qwen 4) is asked for none, and gets its switch turned off.
-    const efforts = model.capabilities.efforts;
-    const level = body.reasoning_effort;
-    const off = level === "none" && !!efforts && !!model.capabilities.reasoning?.includes("off");
-    if (efforts && (off || level === "low" || level === "medium" || level === "high")) {
-      const kwargs = body.chat_template_kwargs && typeof body.chat_template_kwargs === "object" ? body.chat_template_kwargs : {};
-      const { reasoning_effort, ...rest } = body;
-      const set = off ? { enable_thinking: false } : { reasoning_effort: efforts[reasoning_effort as "low" | "medium" | "high"] };
-      raw = Buffer.from(JSON.stringify({ ...rest, chat_template_kwargs: { ...kwargs, ...set } }));
-    }
+    const mapped = withEffort(body, model);
+    if (mapped !== body) raw = Buffer.from(JSON.stringify(mapped));
     const started = Date.now();
     const sniffer = new UsageSniffer(body.stream === true);
     await this.pass(req, res, model, path, raw, "application/json", (chunk) => sniffer.feed(chunk));
@@ -475,21 +488,72 @@ export class Runtime {
     this.count(model.id, { requests: 1, seconds: (Date.now() - started) / 1000, audioSeconds: bytes / (SPEECH_RATE * 2) });
   }
 
+  /** Endpoint requests running now, and those waiting for one of their slots (API access, "Sharing slots with Lyrica"). */
+  private apiRunning = 0;
+  private readonly apiWaiting: (() => void)[] = [];
+
+  /** How many API access requests may run at once: one less than the model's Parallel, so Lyrica always has one. */
+  private apiSlots(model: TextModel): number {
+    return Math.max(1, (concurrentOf(model, this.scheduler.settings(model)) ?? 1) - 1);
+  }
+
+  /**
+   * An API access request (src/api-access.ts): its body rebuilt by `rebuild`, run at chat priority whatever its
+   * headers say, at most apiSlots at once (others wait up to 120 s), and its answer scrubbed while the cache isn't
+   * shared. Counted in the model's usage like any request. Answers the tokens it used.
+   */
+  async serveApiAccess(req: IncomingMessage, res: ServerResponse, model: TextModel, path: string, rebuild: (body: unknown) => Record<string, unknown>, scrub: boolean): Promise<number> {
+    const raw = await readRaw(req);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw.toString("utf8"));
+    } catch {
+      throw invalid("The body isn't valid JSON.");
+    }
+    const body = withEffort(rebuild(parsed), model);
+    if (this.apiRunning >= this.apiSlots(model)) {
+      const ok = await new Promise<boolean>((resolve) => {
+        const go = () => { clearTimeout(timer); resolve(true); };
+        const timer = setTimeout(() => {
+          const i = this.apiWaiting.indexOf(go);
+          if (i >= 0) this.apiWaiting.splice(i, 1);
+          resolve(false);
+        }, CHAT_WAIT_MS);
+        this.apiWaiting.push(go);
+      });
+      if (!ok) throw new HostError(503, "busy", "API access is busy: every slot it may use is taken.");
+    }
+    this.apiRunning++;
+    const started = Date.now();
+    const scrubber = new Scrubber(body.stream === true, scrub);
+    try {
+      await this.pass(req, res, model, path, Buffer.from(JSON.stringify(body)), "application/json", undefined, { external: true, rewrite: scrubber });
+    } finally {
+      this.apiRunning--;
+      this.apiWaiting.shift()?.();
+    }
+    const tokens = (scrubber.usage?.prompt_tokens ?? 0) + (scrubber.usage?.completion_tokens ?? 0);
+    this.count(model.id, { requests: 1, promptTokens: scrubber.usage?.prompt_tokens ?? 0, completionTokens: scrubber.usage?.completion_tokens ?? 0, seconds: (Date.now() - started) / 1000 });
+    return tokens;
+  }
+
   /**
    * Passes one request to the server holding the model, loading it first,
    * and its answer back as it arrives. A client that goes away cancels the
    * request, queued or running; an answer the server cuts short is cut short
    * too. A server that doesn't answer is `unavailable`. A request tagged with
    * X-Lyrica-Job waits for the GPU up to 15 minutes, and its job
-   * says what it waits for.
+   * says what it waits for. An `external` request (API access) is never tagged and runs at chat priority, whatever
+   * its headers say; `rewrite` changes its answer on the way back.
    */
-  private async pass(req: IncomingMessage, res: ServerResponse, model: TextModel, path: string, raw: Buffer, type: string, onChunk?: (chunk: Buffer) => void): Promise<void> {
-    const token = this.jobs.token(req);
+  private async pass(req: IncomingMessage, res: ServerResponse, model: TextModel, path: string, raw: Buffer, type: string, onChunk?: (chunk: Buffer) => void,
+    o: { external?: boolean; rewrite?: { feed(chunk: Buffer): Buffer; end(): Buffer } } = {}): Promise<void> {
+    const token = o.external ? undefined : this.jobs.token(req);
     const abort = new AbortController();
     res.on("close", () => {
       if (!res.writableFinished) abort.abort();
     });
-    await this.jobs.track(token, (job) => this.scheduler.run(model, this.priority(req), async (base) => {
+    await this.jobs.track(token, (job) => this.scheduler.run(model, o.external ? "chat" : this.priority(req), async (base) => {
       job.running();
       // http.request, not fetch: fetch gives up on headers after 300 seconds,
       // which a long answer that isn't streamed can take.
@@ -517,11 +581,12 @@ export class Runtime {
       await new Promise<void>((resolve) => {
         upstream.on("data", (chunk: Buffer) => {
           onChunk?.(chunk);
-          res.write(chunk);
+          const out = o.rewrite ? o.rewrite.feed(chunk) : chunk;
+          if (out.length) res.write(out);
         });
         upstream.on("error", () => {});
         upstream.on("close", () => {
-          if (upstream.complete) res.end();
+          if (upstream.complete) res.end(o.rewrite ? o.rewrite.end() : undefined);
           else res.destroy();
           resolve();
         });

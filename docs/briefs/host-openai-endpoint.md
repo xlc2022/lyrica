@@ -1,8 +1,8 @@
 # Brief: OpenAI endpoint on a model host
 
-**Status:** planned. Nothing is built. UI review has given its design
-corrections (part 7); the mockup waits on the operator's approval. The build needs PR review: it touches host security
-and the boundary around private memory.
+**Status:** built in one PR (host and Lyrica's facts line together), on
+branch `claude/project-thread-4eu9j8`; PR review and UI review to verify.
+The operator approved the mockup and the name "API access".
 
 **Thread:** "Expose an OpenAI endpoint from the model host". **Branch:** one
 `claude/*` branch per PR.
@@ -372,10 +372,14 @@ it (the operator, 2026-12-06).
 
 ## Handoff
 
-Done: this brief, the operator's prompt-cache choice, UI review's design
-corrections, the mockup and PR review's design notes (SSRF, timings,
-embeddings, residuals, serve routing, the limit). Next: the name and the mockup's approval, PR
-review's re-read of the brief, then one PR (host) and one small PR (Lyrica's
-facts line), both to PR review. The "Support Qwen 4 models" thread is
-changing host/src/dashboard at the same time; build on top of its merged
-PRs.
+Done: this brief, the operator's choices (prompt cache kept apart behind
+Share prompt cache; the name API access; the mockup), and the build:
+host/src/api-access.ts (key, limit, body rebuild, Scrubber), the listener
+on 7444 (LAN 7237, tailnet `/v1/`), pinning in the scheduler, refusals for
+Unload and file delete, the dashboard section, Lyrica's facts line and
+Pinned checkbox, host/test/api-access.test.ts, and the docs (host/API.md,
+host/README.md, host/PAIRING.md, DESIGN.md, docs/ux.md). Following PR
+review's note, `timings` is stripped from each streamed chunk, not only
+from a whole answer; the test streams. Next: the reviews, then merge and
+the operator docs notice (port 7237, the certificate, the tailnet URL,
+hosts need Update…). Open: none.

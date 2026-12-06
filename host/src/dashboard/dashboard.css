@@ -162,6 +162,21 @@ a.tile:hover { border-color: color-mix(in oklab, var(--fg) 25%, var(--line)); }
 .foot { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: flex-end; padding: 10px 16px; margin: 0 -16px; background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius); }
 .foot .picked { margin-right: auto; min-width: 0; font-size: 13px; }
 
+/* API access: one card, its key, its addresses. */
+.card.narrow { max-width: 720px; }
+.block { display: grid; gap: 6px; }
+.block > .lbl { color: var(--muted); font-size: 13px; }
+.keyline { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
+.keyline code.key { font-size: 14px; background: var(--tool); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; word-break: break-all; flex: 1 1 260px; }
+.addr { display: grid; gap: 6px; }
+.addr > div { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; }
+.addr .tag { color: var(--muted); font-size: 13px; }
+.end { display: flex; flex-wrap: wrap; gap: 8px; }
+a.pill { color: inherit; text-decoration: none; }
+button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+@media (pointer: coarse) { .check.tall { min-height: var(--tap); } }
+@media (max-width: 760px) { .addr > div { grid-template-columns: minmax(0, 1fr) auto; } .addr .tag { grid-column: 1 / -1; } }
+
 /* Usage: a table that stacks on a phone. */
 .table { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; }

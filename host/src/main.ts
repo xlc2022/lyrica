@@ -47,6 +47,7 @@ const host = new Host({
   names: [name, ...(env.HOST_NAMES ?? "").split(",")].map((n) => n.trim()).filter(Boolean),
   tailnetName: env.TAILNET_NAME || undefined,
   localPeers: env.LOCAL_PEERS ? env.LOCAL_PEERS.split(",") : defaultGateway(),
+  apiLanPort: Number(env.API_LAN_PORT || 7237),
   modelsDir,
   modelsHostPath: env.MODELS_HOST_PATH || modelsDir,
   log: stdoutLog,
@@ -106,7 +107,7 @@ const scheduler = new Scheduler({
 });
 host.runtime = new Runtime({ scheduler, modelsDir, state: host.state, log: stdoutLog });
 
-await host.listen(Number(env.TLS_PORT || 7443), Number(env.LOCAL_PORT || 7080));
+await host.listen(Number(env.TLS_PORT || 7443), Number(env.LOCAL_PORT || 7080), "0.0.0.0", Number(env.API_PORT || 7444));
 host.downloads = new Downloads({ url: env.FETCH_URL || "http://fetch:7300", runtime: host.runtime, log: stdoutLog });
 await host.downloads.start();
 const dataDir = env.DATA_DIR || "/data";

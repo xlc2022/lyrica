@@ -268,6 +268,20 @@ tailscale container's bridge address, and must listen on the Docker bridge
 - **Over Tailscale:** `https://NAME.<tailnet>.ts.net`, with the password and
   Tailscale's certificate.
 
+### API access
+
+The dashboard's **API access** lets the operator's other programs use one
+model here through the OpenAI API: pick the model, **Turn on**, and copy the
+key, which is shown once. The model then stays loaded. Point a client at
+`https://<LAN address>:7237/v1`, trusting the certificate the section
+offers (`curl --cacert`, `SSL_CERT_FILE` for Python's OpenAI SDK,
+`NODE_EXTRA_CA_CERTS` for Node), or on the tailnet at
+`https://NAME.<tailnet>.ts.net/v1`, which needs nothing installed. A host
+updated from before it needs its compose files from Update… for port 7237.
+Anyone with the key can use that model, so treat it like the password.
+Lyrica's chats and the key's requests don't share the prompt cache unless
+**Share prompt cache** is ticked (host/API.md, "API access").
+
 The password is set at the machine, either by `install.sh` or on the
 dashboard. Until it is set, the dashboard opens only at the machine. Five
 wrong tries in 15 minutes from one address, or 20 in all, lock the login
@@ -938,6 +952,8 @@ unpairs it here too, when the host can be reached.
   - `<LAN address>:7236` for everything else, over TLS 1.3. It is never
     published on every interface, because Docker's published ports bypass
     the machine's firewall.
+  - `<LAN address>:7237` for API access (host/API.md, "API access"), which
+    only listens while the operator has it on.
 - The model servers are the official llama.cpp and vLLM images, pinned by
   digest; vLLM's gets one layer over it here (`vllm/Dockerfile`): the audio
   libraries `soundfile` and `soxr`, pinned by hash, which Voxtral's
