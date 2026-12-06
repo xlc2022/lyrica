@@ -746,12 +746,7 @@ clearly more skin texture than CFG 1; 40 steps looked barely better
 than 25. **Qwen-Image 2.1 Max Realism**, also for Quality images, is the
 same model on the res_2s sampler with the beta scheduler at CFG 3: the
 most lifelike skin of the test, at about 150 seconds an image, and it
-sometimes over-sharpens. **Qwen-Image 2.1 Film Realism**, also for
-Quality images, adds a 0.3 GiB realism LoRA (35mm film texture: skin
-pores, fabric weave, film grain) to the base model at the strength,
-steps (40) and CFG (2) its maker recommends; it needs a Civitai token
-(Downloads), and was set from its maker's card rather than our test.
-Turbo, at about 9 seconds, looked nearly as
+sometimes over-sharpens. Turbo, at about 9 seconds, looked nearly as
 real as the base. Every 2.1 starter decodes with a texture-fix VAE
 (0.6 GiB, the same licence as the model), which cleans up the stock
 decoder's fine checkerboard at no extra time. A model installed from a

@@ -859,16 +859,6 @@ describe("recipes", () => {
     expect(qi21Real.scheduled!.inputs).toMatchObject({ scheduler: "beta", steps: 25 });
     expect(qi21Real.guider!.inputs).toMatchObject({ model: ["cache", 0], cfg: 3 });
     expect(JSON.stringify(qi21Real)).not.toContain("$");
-    // Film Realism puts the 35mm film texture LoRA on the model at 0.5, before the cache, at its card's 40 steps and CFG 2.
-    const filmStarter = STARTERS.find((s) => s.id === "qwen-image-2.1-film-realism")!;
-    expect(filmStarter.parts.find((x) => x.role === "lora")).toMatchObject({ slot: "realism", source: "civitai", repo: "3010645" });
-    const qi21Film = fill(TEMPLATES.get("qwen-image-2.1")!, [...qi21Parts, { role: "lora" as const, slot: "realism", file: "film.safetensors", added: false }], [], { negativePrompt: "", ...filmStarter.defaults, prompt: "x", count: 1, seed: 1 });
-    expect(qi21Film.lora_realism!.inputs).toEqual({ model: ["load_model", 0], lora_name: "film.safetensors", strength_model: 0.5 });
-    expect(qi21Film.cache!.inputs.model).toEqual(["lora_realism", 0]);
-    expect(qi21Film.scheduled!.inputs).toMatchObject({ scheduler: "simple", steps: 40 });
-    expect(qi21Film.guider!.inputs).toMatchObject({ model: ["cache", 0], cfg: 2 });
-    // The other 2.1 starters have no realism LoRA.
-    expect(qi21Base).not.toHaveProperty("lora_realism");
     // Every 2.1 starter decodes with the texture-fix VAE.
     for (const st of STARTERS.filter((x) => x.template === "qwen-image-2.1")) expect(st.parts.find((x) => x.role === "vae")!.repo, st.id).toBe("madebyollin/texture-fix-vae-for-qwen-image-2.1");
     expect(qi21Base.sample!.inputs.sigmas).toEqual(["scheduled", 0]);
@@ -2038,7 +2028,7 @@ describe("the image API", () => {
     // The test folder holds two of its parts at their download paths, but not its diffusion model.
     expect(z.parts.map((p: { present: boolean }) => p.present)).toEqual([false, true, true]);
     expect(body.starters.map((st: { id: string }) => st.id)).toEqual([
-      "cobijada-h3-hybrid-realism-w4a8", "cobijada-h3-hybrid-realism", "cobijada-h3-hybrid-w4a8", "cobijada-h3-hybrid", "cyberrealistic-krea2-4-fast", "cyberrealistic-krea2-4", "flux-schnell", "flux2-klein-4b", "flux2-klein-9b", "flux3-klein", "gonzalomo-krea2-4-fast", "gonzalomo-krea2-4", "juggernaut-xl-v9", "krea2-raw", "krea2-turbo-uncensored", "krea2-turbo", "kroma-fast", "kroma", "ltx-2.5-distilled", "minimax-h3-edit", "minimax-h3-image-w4a8", "minimax-h3-image", "minimax-h3-turbo-realism-w6a8", "minimax-h3-turbo-w6a8", "minimax-h3-turbo", "moss-image-edit", "moss-image", "p-h3-image-w4a8", "p-h3-image", "qwen-image-2.1-film-realism", "qwen-image-2.1-max-realism", "qwen-image-2.1-turbo-bf16", "qwen-image-2.1-turbo", "qwen-image-2.1", "qwen-image-2512", "qwen-image-edit", "qwen-image", "realism-stable-yogi-3-fast", "realism-stable-yogi-3", "realism-stable-yogi-moss-2", "realvisxl-v5", "scail-2", "sdxl", "seedvr2-3b", "seedvr2-7b", "singularity-h3-v2-realism-w6a8", "singularity-h3-v2-realism", "singularity-h3-v2-w6a8", "singularity-h3-v2",
+      "cobijada-h3-hybrid-realism-w4a8", "cobijada-h3-hybrid-realism", "cobijada-h3-hybrid-w4a8", "cobijada-h3-hybrid", "cyberrealistic-krea2-4-fast", "cyberrealistic-krea2-4", "flux-schnell", "flux2-klein-4b", "flux2-klein-9b", "flux3-klein", "gonzalomo-krea2-4-fast", "gonzalomo-krea2-4", "juggernaut-xl-v9", "krea2-raw", "krea2-turbo-uncensored", "krea2-turbo", "kroma-fast", "kroma", "ltx-2.5-distilled", "minimax-h3-edit", "minimax-h3-image-w4a8", "minimax-h3-image", "minimax-h3-turbo-realism-w6a8", "minimax-h3-turbo-w6a8", "minimax-h3-turbo", "moss-image-edit", "moss-image", "p-h3-image-w4a8", "p-h3-image", "qwen-image-2.1-max-realism", "qwen-image-2.1-turbo-bf16", "qwen-image-2.1-turbo", "qwen-image-2.1", "qwen-image-2512", "qwen-image-edit", "qwen-image", "realism-stable-yogi-3-fast", "realism-stable-yogi-3", "realism-stable-yogi-moss-2", "realvisxl-v5", "scail-2", "sdxl", "seedvr2-3b", "seedvr2-7b", "singularity-h3-v2-realism-w6a8", "singularity-h3-v2-realism", "singularity-h3-v2-w6a8", "singularity-h3-v2",
       "wan2.2-i2v-14b-q5", "wan2.2-i2v-14b", "wan2.2-t2v-14b-q5", "wan2.2-t2v-14b", "wan2.2-ti2v-5b", "z-image-turbo",
     ]);
     // Download image model groups them by family and folds a model's variants into one row.

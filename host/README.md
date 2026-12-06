@@ -445,12 +445,7 @@ per host, and Lyrica's router filters create tiers by it.
   workflow run it; 2048×2048; tagged `quality`), Max Realism (the same
   model at 25 steps of res_2s on beta at CFG 3 with the negative prompt
   and no APG or FreSca, as the civitaxian Qwen 2.1 workflow samples it;
-  tagged `quality`; about twice the base's time), Film Realism (the base
-  model with Deno2026's 35mm Film Texture LoRA in the template's optional
-  `realism` slot at 0.5, at 40 steps of euler/simple at CFG 2 with the
-  negative prompt, as the LoRA's Civitai card recommends, against the base
-  model's plastic-looking skin; tagged `quality`; the LoRA needs a Civitai
-  token) and Turbo with the bf16
+  tagged `quality`; about twice the base's time) and Turbo with the bf16
   Qwen3-VL 8B encoder, a variant of the Turbo starter with the int8 one.
   Every 2.1 starter decodes with madebyollin's texture-fix VAE, a
   finetune of the stock decoder that ComfyUI's Qwen-Image 2.1 tutorial
