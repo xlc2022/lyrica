@@ -1856,6 +1856,13 @@ code.raw { font-size: 12px; overflow-wrap: anywhere; }
 .unit { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .gpu-pick { display: grid; gap: 2px; font-size: 13px; }
 .estimate { margin: 0; font-size: 13px; color: var(--muted); }
+/* Serving's LoRAs: the label, a line per adapter (its file and size, then its strength and Remove), then Add…. */
+.loras { display: grid; gap: 8px; font-size: 14px; }
+.lora-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.lora-list > li { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line); }
+.lora-file { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; min-width: 0; }
+.lora-acts { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.lora-acts input { width: 72px; }
 .estimate.bad { color: var(--danger); }
 .copy-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: end; padding: 10px 16px; border-top: 1px solid var(--line); }
 .copy-foot > .error { flex-basis: 100%; }
@@ -1868,7 +1875,7 @@ code.raw { font-size: 12px; overflow-wrap: anywhere; }
   .srow { grid-template-columns: minmax(0, 1fr) minmax(120px, 52%); }
 }
 @media (pointer: coarse) {
-  .models .chip, .lrow-main, .models button.link.sm, .ldetail button.sm, .copy-drawer .seg button, .copy-foot button.sm { min-height: 44px; }
+  .models .chip, .lrow-main, .models button.link.sm, .loras button.link.sm, .ldetail button.sm, .copy-drawer .seg button, .copy-foot button.sm { min-height: 44px; }
 }
 /* Downloads: the queue, In progress then Finished; Accounts; the pages that start a download. */
 .models .list > li.group-head { display: block; padding: 5px 14px; background: var(--tool); }
