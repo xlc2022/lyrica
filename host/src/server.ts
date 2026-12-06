@@ -8,6 +8,7 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import https from "node:https";
 import type { AddressInfo } from "node:net";
 import type { TLSSocket } from "node:tls";
+import { ApiAccess } from "./api-access.ts";
 import { LoginLimit, Sessions, browserCheck, checkPassword, cookie, hashPassword } from "./dashboard-auth.ts";
 import { HostError, invalid, notFound, onlyFields, readJson, refused, sendError, sendJson } from "./http.ts";
 import { loadIdentity, type Identity } from "./identity.ts";
@@ -36,6 +37,8 @@ export interface HostOptions {
   tailnetName?: string;
   /** Peer addresses the local listener accepts: Docker's gateway for the published loopback port. */
   localPeers: string[];
+  /** The port API access's listener is published on, on the LAN (compose.lan.yaml). */
+  apiLanPort?: number;
   /** The models folder inside the container, and as the host machine sees it. */
   modelsDir: string;
   modelsHostPath: string;
@@ -79,6 +82,7 @@ export class Host {
   downloads: Downloads | null = null;
   images: Images | null = null;
   readonly updates: Updates;
+  readonly apiAccess: ApiAccess;
   private readonly limit: LoginLimit;
   private readonly isOurs: (name: string) => boolean;
 
@@ -102,16 +106,23 @@ export class Host {
       (req, res) => void this.handle(req, res, "tls"),
     );
     this.local = http.createServer((req, res) => void this.handle(req, res, "local"));
+    this.apiAccess = new ApiAccess({
+      dataDir: opts.dataDir, name: opts.name, names: opts.names, tailnetName: opts.tailnetName, lanPort: opts.apiLanPort ?? 7237,
+      state: this.state, runtime: () => this.runtime, refusePeer: (a) => this.refusePeer(a), log: opts.log, now: opts.now,
+    });
   }
 
-  async listen(tlsPort: number, localPort: number, address = "0.0.0.0"): Promise<{ tls: number; local: number }> {
+  async listen(tlsPort: number, localPort: number, address = "0.0.0.0", apiPort = 7444): Promise<{ tls: number; local: number; api: number }> {
     await new Promise<void>((r) => this.tls.listen(tlsPort, address, r));
     await new Promise<void>((r) => this.local.listen(localPort, address, r));
+    // API access's own listener, only while it is on (src/api-access.ts).
+    const api = await this.apiAccess.open(apiPort, address);
     this.opts.log("listening", { tls: (this.tls.address() as AddressInfo).port, local: (this.local.address() as AddressInfo).port, fingerprint: this.identity.fingerprint });
-    return { tls: (this.tls.address() as AddressInfo).port, local: (this.local.address() as AddressInfo).port };
+    return { tls: (this.tls.address() as AddressInfo).port, local: (this.local.address() as AddressInfo).port, api };
   }
 
   async close(): Promise<void> {
+    await this.apiAccess.close();
     this.runtime?.close();
     this.downloads?.close();
     this.images?.close();
@@ -290,6 +301,8 @@ export class Host {
       problems: [...(this.runtime?.scheduler.problems ?? []), ...(this.images?.problems ?? [])],
       downloads: { active: this.downloads?.active ?? 0 },
       modelsFolder: { path: this.opts.modelsHostPath, free },
+      // Only that it is on, and its model: never the key, addresses or certificate.
+      apiAccess: this.state.get().apiAccess ? { model: this.state.get().apiAccess!.model } : null,
     };
   }
 
@@ -365,6 +378,36 @@ export class Host {
       });
       this.opts.log("revoked", { client: fp });
       return sendJson(res, 200, {});
+    }
+    // API access (host/API.md, "API access"): only here, never from a paired Lyrica server.
+    if (pathname === "/dashboard/api-access" && method === "GET") {
+      return sendJson(res, 200, { apiAccess: this.apiAccess.view(), lastError: this.apiAccess.lastError });
+    }
+    if (pathname === "/dashboard/api-access" && method === "POST") {
+      const body = await readJson(req);
+      onlyFields(body, ["model", "shareCache"]);
+      const key = await this.apiAccess.turnOn(body.model, body.shareCache);
+      return sendJson(res, 200, { key, apiAccess: this.apiAccess.view() });
+    }
+    if (pathname === "/dashboard/api-access" && method === "PUT") {
+      const body = await readJson(req);
+      onlyFields(body, ["shareCache", "seenCertificate"]);
+      if (body.shareCache !== undefined) this.apiAccess.setShare(body.shareCache);
+      if (body.seenCertificate === true) this.apiAccess.seenCertificate();
+      return sendJson(res, 200, { apiAccess: this.apiAccess.view() });
+    }
+    if (pathname === "/dashboard/api-access" && method === "DELETE") {
+      await this.apiAccess.turnOff();
+      this.apiAccess.lastError = null;
+      return sendJson(res, 200, { apiAccess: null });
+    }
+    if (pathname === "/dashboard/api-access/key" && method === "POST") {
+      return sendJson(res, 200, { key: this.apiAccess.regenerate() });
+    }
+    if (pathname === "/dashboard/api-access/certificate" && method === "GET") {
+      res.writeHead(200, { "content-type": "application/x-pem-file", "content-disposition": `attachment; filename="${this.opts.name.replace(/[^A-Za-z0-9._-]/g, "-")}-api-access.pem"`, "cache-control": "no-store" });
+      res.end(this.apiAccess.certificate().cert);
+      return;
     }
     if (pathname === "/dashboard/password" && method === "POST") {
       const body = await readJson(req);

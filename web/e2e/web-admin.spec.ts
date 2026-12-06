@@ -1459,6 +1459,63 @@ test("a host's System RAM: off until set in its drawer, then a block on its card
   await noHorizontalScroll(page);
 });
 
+test("a host's API access: its card names the served model, and that model's Pinned is ticked and fixed", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const GB = 2 ** 30;
+  const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/api-access-${name}-${page.viewportSize()!.width}.png` }); };
+  const big = "lyrica/huggingface/ada/Big-MoE-GGUF/Big-MoE-Q6_K.gguf";
+  let localOffering = "";
+  await page.route(/\/api\/u\/[^/]+\/models\/page$/, async (route) => {
+    const real = await (await fetchReal(route)).json() as { endpoints: Record<string, unknown>[]; hosts: unknown[] };
+    const local = real.endpoints.find((e) => e.kind === "local")!;
+    const model = (local.models as Record<string, unknown>[])[0]!;
+    real.endpoints.push({ ...local, id: "ep-box", name: "box", api: "host", addresses: ["box.lan:7236"], fingerprint: "SHA256:aaaa", state: "up", shared: false,
+      models: [{ ...model, id: "off-big", endpointId: "ep-box", rawName: big, name: "Big-MoE-Q6_K" }] });
+    real.hosts.push({ endpointId: "ep-box", status: {
+      name: "box", version: "0.9.0", fingerprint: "SHA256:aaaa", state: "running", downloads: { active: 0 }, modelsFolder: { path: "/srv/models", free: 2 ** 40 }, apiAccess: { model: big },
+      gpus: [{ index: 0, name: "RTX 6000 Pro", vendor: "nvidia", role: "shared", vram: { total: 96 * GB, used: 40 * GB }, queue: { chat: 0, image: 0, background: 0 },
+        models: [{ id: big, kind: "chat", state: "loaded", pinned: true, busy: false, vram: 40 * GB, lastUsed: null }] }],
+    } });
+    localOffering = String(model.id);
+    await route.fulfill(json(real));
+  });
+  await page.goto(`/#/u/${userId}/models/hosts`);
+  const card = page.locator("article.host[data-endpoint=ep-box]");
+  await expect(card).toContainText("API accessBig-MoE-Q6_K");
+  await card.scrollIntoViewIfNeeded();
+  await shot("card");
+
+  await page.route(/\/api\/u\/[^/]+\/offerings\/off-big\/settings$/, (route) => route.continue({ url: route.request().url().replace("off-big", encodeURIComponent(localOffering)) }));
+  await page.route(/\/api\/u\/[^/]+\/offerings\/off-big\/serving$/, (route) => route.fulfill(json({
+    model: big, settings: {}, contextLength: 32768, maxContextLength: 131072, trainedContextLength: 131072, kvBytes: 3 * GB, ramBytes: 0, layerTableBytes: 0,
+    recommended: null, stretchUntested: false, architecture: "qwen4exp", adapters: [],
+  })));
+  await page.route(/\/api\/u\/[^/]+\/library\/text(\?.*)?$/, async (route) => {
+    const real = await (await fetchReal(route)).json() as { total: number; entries: { copies: Record<string, unknown>[] }[] };
+    const copy = real.entries.flatMap((e) => e.copies).find((c) => c.offeringId === localOffering)!;
+    real.entries.unshift({ key: "big-moe", name: "Big-MoE-Q6_K", starred: false, groups: [],
+      copies: [{ ...copy, offeringId: "off-big", label: "box", rawName: big, endpointId: "ep-box", endpointName: "box" }] } as never);
+    real.total += 1;
+    await route.fulfill(json(real));
+  });
+  await page.goto(`/#/u/${userId}/models/text`);
+  const row = page.locator("li.lrow").filter({ hasText: "Big-MoE-Q6_K" });
+  await row.locator(".lrow-main").click();
+  await row.locator(".ldetail").getByRole("button", { name: /^Settings for .*Big-MoE-Q6_K/ }).click();
+  const settings = page.getByRole("complementary", { name: /^Settings for Big-MoE-Q6_K/ });
+  await settings.getByRole("button", { name: "Serving" }).click();
+  const pinned = settings.getByRole("checkbox", { name: "Pinned" });
+  await expect(pinned).toBeChecked();
+  await expect(pinned).toHaveAttribute("aria-disabled", "true");
+  await pinned.click({ force: true });
+  await expect(pinned).toBeChecked();
+  await expect(settings).toContainText("API access serves this model.");
+  await pinned.scrollIntoViewIfNeeded();
+  await shot("pinned");
+  await noHorizontalScroll(page);
+});
+
 test("a thread's LoRA strengths: a row after Thinking for a host model with LoRAs, empty for the model's own, and a note while one differs", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/loras-${name}-${page.viewportSize()!.width}.png`, fullPage: true }); };

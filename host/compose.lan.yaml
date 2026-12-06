@@ -5,3 +5,5 @@ services:
     ports:
       # LAN_BIND is the address, in brackets for IPv6.
       - "${LAN_BIND:?set LAN_BIND}:7236:7443"
+      # API access, only while it is on: nothing listens on 7444 otherwise.
+      - "${LAN_BIND:?set LAN_BIND}:7237:7444"

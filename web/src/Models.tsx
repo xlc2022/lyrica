@@ -1292,6 +1292,7 @@ function HostCard({ ctx, ep, host, others, onVoice, onEdit }: { ctx: MCtx; ep: E
         {editable && status && <><span className="sep">·</span><span title={folderHow(status)}>models folder</span><code>{status.modelsFolder.path}</code>
           {folderHow(status) && <span className="sr-only">. {folderHow(status)}</span>}
           <span className="sep">·</span><span><Size text={size(status.modelsFolder.free)} /> free</span></>}
+        {status?.apiAccess && <><span className="sep">·</span><span title="Other programs use this model through the host's own API access, with a key. Set on the host's dashboard.">API access</span><code title={status.apiAccess.model}>{shortId(status.apiAccess.model)}</code></>}
         <span className="sep">·</span><span>{ep.shared ? "shared" : "only you"}</span>
         <span className="sep">·</span><button type="button" className="link sm" aria-expanded={open} onClick={() => setOpen(!open)}>{plural(ep.models.length, "model", "models")}</button>
         {editable && <><span className="sep">·</span><DashboardButton ctx={ctx} ep={ep} /></>}
