@@ -490,6 +490,28 @@ describe("the GPU queue", () => {
     expect(at.need[0]).toBe(Math.round(0.99 * 94.6 * GIB));
   });
 
+  it("unloads idle recipes and plans again before calling an image model too big, as ComfyUI may hold more than they count", async () => {
+    const gpus = new FakeGpus([24]);
+    const comfyui = new FakeBackend(gpus);
+    // Stopping ComfyUI (its last recipe unloaded) gives back all it held, a job it ran on after the host gave up included.
+    comfyui.unload = async (model) => {
+      comfyui.calls.push(`unload ${model.id}`);
+      gpus.loaded.delete(model.id);
+      gpus.loaded.delete("orphaned job");
+    };
+    const state = new StateFile(mkdtempSync(join(tmpdir(), "lyrica-sched-")));
+    const scheduler = new Scheduler({ monitor: gpus, backends: { llamacpp: new FakeBackend(gpus), vllm: new FakeBackend(gpus), comfyui }, state, log: () => {}, quietMs: 50 });
+    await scheduler.start([]);
+    const recipe = (id: string, gb: number) => textModel(id, gb, { kind: "image", server: "comfyui", format: "safetensors", contextLength: null });
+    // Its first job fails while ComfyUI is still loading parts, which go on taking memory after the host has given up.
+    await scheduler.run(recipe("recipe:film", 15), "image", async () => {
+      throw new Error("ComfyUI didn't answer.");
+    }, 0).catch(() => {});
+    gpus.loaded.set("orphaned job", { 0: 4 * GIB });
+    await scheduler.run(recipe("recipe:turbo", 18.9), "image", async () => {}, 0);
+    expect(comfyui.calls).toEqual(["load recipe:film@0", "unload recipe:film", "load recipe:turbo@0"]);
+  });
+
   it("reports the shorter context while a server's cache holds less than it was given", async () => {
     const { scheduler, llamacpp } = setup([24]);
     await scheduler.start([]);

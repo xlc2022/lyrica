@@ -1148,11 +1148,27 @@ describe("ComfyUI jobs", () => {
     const fake = await fakeComfy({ hang: true });
     open.push(fake);
     await expect(new Comfy(fake.url, 50).run({ image: PNG }, () => ({}))).rejects.toThrow("took too long");
-    expect(fake.seen).toMatchObject({ interrupted: ["p1"], deleted: ["p1"], historyCleared: 1 });
+    const [first] = fake.seen.ids;
+    expect(fake.seen).toMatchObject({ interrupted: [first], deleted: [first], historyCleared: 1 });
     const abort = new AbortController();
     setTimeout(() => abort.abort(), 50);
     await expect(new Comfy(fake.url).run({}, () => ({}), abort.signal)).rejects.toThrow("cancelled");
-    expect(fake.seen).toMatchObject({ interrupted: ["p1", "p2"], deleted: ["p1", "p2"] });
+    expect(fake.seen).toMatchObject({ interrupted: fake.seen.ids, deleted: fake.seen.ids });
+  });
+
+  it("waits for a ComfyUI slow to accept a workflow, rather than leaving the job running unseen", async () => {
+    // A 3090 host swapping a 30 GB model took over 30 s to answer /prompt, then queued the job anyway.
+    const fake = await fakeComfy({ slow: 300 });
+    open.push(fake);
+    const { pngs } = await new Comfy(fake.url, 60_000, 100).run({}, () => ({}));
+    expect(pngs).toHaveLength(1);
+    expect(fake.seen.interrupted).toEqual([]);
+    // One that never gets its answer within the job's time still knows the job's ID, and stops it.
+    const stuck = await fakeComfy({ slow: 500 });
+    open.push(stuck);
+    await expect(new Comfy(stuck.url, 100, 100).run({}, () => ({}))).rejects.toThrow("took too long");
+    expect(stuck.seen.ids).toHaveLength(1);
+    expect(stuck.seen).toMatchObject({ interrupted: stuck.seen.ids, deleted: stuck.seen.ids });
   });
 });
 
