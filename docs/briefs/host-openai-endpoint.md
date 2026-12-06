@@ -300,6 +300,17 @@ calls) or **OpenAI endpoint**. This brief writes API access.
   docs/ux.md's Names in use: API access, Turn on, Turn off…, Regenerate
   key…, Share prompt cache, Certificate, Address, API.
 
+UI review verified the mockup as a design (2026-12-06), with notes for the
+build:
+
+- The Share dialog is a real modal like the dashboard's other confirms,
+  and ticking the box in the Off form opens it too.
+- The Share prompt cache row is 44 px tall on touch (`.check` is 30 px).
+- A tap on the disabled Unload or Unpin shows "API access serves this
+  model." in the row, since a phone shows no tooltip.
+- "since" carries its date once it isn't today.
+- The key breaks anywhere, so its first line fills on a phone.
+
 docs/ux.md's "Model host dashboard" row gains these in the build PR.
 
 ### 8. Lyrica
