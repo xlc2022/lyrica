@@ -267,6 +267,9 @@ export function familyParsers(family: string, name = ""): { toolCallParser?: str
   return {};
 }
 
+/** A path llama.cpp's `lora-scaled` can carry: no "," or ":" (its separators) and no control character. */
+const LORA_PATH = /^[^,:\x00-\x1f]+$/;
+
 /** A LoRA adapter for text models: a GGUF whose `general.type` is `adapter` and `adapter.type` is `lora` (llama.cpp's llama-adapter.cpp). */
 export interface Adapter {
   /** Relative to the models folder, with `/`. */
@@ -282,9 +285,11 @@ function ggufModel(root: string, path: string, siblings: string[], adapters?: Ad
   const meta = readGguf(path);
   if (meta["general.type"] === "adapter") {
     const architecture = str(meta["general.architecture"]);
-    if (meta["adapter.type"] === "lora" && architecture) {
+    const rel = relative(root, path).split("\\").join("/");
+    // llama.cpp's lora-scaled splits on "," and ":", and the preset is one line: a path with either, or a control character, can't be listed.
+    if (meta["adapter.type"] === "lora" && architecture && LORA_PATH.test(rel)) {
       const alpha = Number(meta["adapter.lora.alpha"]);
-      adapters?.push({ path: relative(root, path).split("\\").join("/"), size: statSync(path).size, architecture, alpha: Number.isFinite(alpha) && meta["adapter.lora.alpha"] !== undefined ? alpha : null });
+      adapters?.push({ path: rel, size: statSync(path).size, architecture, alpha: Number.isFinite(alpha) && meta["adapter.lora.alpha"] !== undefined ? alpha : null });
     }
     return null;
   }
