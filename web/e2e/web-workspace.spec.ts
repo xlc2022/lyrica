@@ -244,6 +244,32 @@ test("coming back to a thread while she reasons shows her reasoning from its sta
   await expect(page.locator(".thought")).toHaveText(/^Step 1 of my reasoning\. [\s\S]*Step 12 of my reasoning\.\s*$/);
 });
 
+test("open reasoning wraps inside its box, long paths and unbroken lines too", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  await newThread(page, "General");
+  await send(page, "think wide: about the downloads");
+  await expect(page.getByText("in a few pieces.")).toBeVisible();
+  await page.getByRole("button", { name: "Show reasoning" }).click();
+  const body = page.locator(".marker[data-type=thinking] .marker-body");
+  await expect(body.locator(".thought")).toContainText('"download_1"');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/reasoning-${phone(page) ? 390 : 1280}.png` });
+  // Nothing in the box reaches past its right edge.
+  const past = (el: Element) => Math.max(...[...el.querySelectorAll("*")].map((c) => c.getBoundingClientRect().right)) - el.getBoundingClientRect().right;
+  expect(await body.evaluate(past)).toBeLessThanOrEqual(0);
+  await noHorizontalScroll(page);
+
+  // A tool call's open marker keeps a long address inside its box too.
+  const path = Array.from({ length: 12 }, (_, i) => `part_${i}`).join("/");
+  await send(page, `fetch: http://127.0.0.1:9/${path}`);
+  await expect(page.getByText("Read them.")).toBeVisible();
+  const tool = page.locator(".marker[data-type=tool]").filter({ hasText: "web_fetch" });
+  await tool.getByRole("button").click();
+  await expect(tool.locator(".marker-body")).toContainText("part_11");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/tool-${phone(page) ? 390 : 1280}.png` });
+  expect(await tool.locator(".marker-body").evaluate(past)).toBeLessThanOrEqual(0);
+  await noHorizontalScroll(page);
+});
+
 test("each message shows when it was sent in mono after its name, her reply once it is stored, and on a phone the header line stays on one line", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");
