@@ -57,6 +57,7 @@ export type SleepRun = SleepRunRecord;
 
 interface Who { userId: string; pool: Pool; runId: string }
 export type SleepEvent =
+  | ({ type: "queued"; reason: SleepRun["reason"] } & Who)
   | ({ type: "started"; reason: SleepRun["reason"] } & Who)
   | ({ type: "phase"; phase: SleepPhase; state: "started" | "done" | "stopped" } & Who)
   | ({ type: "finished"; status: SleepRun["status"]; skipReason?: SkipReason } & Who);
@@ -85,7 +86,9 @@ export class Sleep {
   readonly events = new EventEmitter();
   readonly limits: SleepLimits;
   private queue: Promise<unknown> = Promise.resolve();
-  private readonly running = new Map<string, { stopped: boolean; abort?: () => Promise<void>; done: Promise<unknown> }>();
+  private readonly running = new Map<string, { pool: Pool; stopped: boolean; abort?: () => Promise<void>; done: Promise<unknown> }>();
+  /** Runs asked for and not yet begun, by `userId/pool`: they wait for the run going now. */
+  private readonly pending = new Map<string, number>();
   /** Runs in progress, so a check doesn't take one for a run cut short by a restart. */
   private readonly active = new Set<string>();
   /** Sleep that waits for a plan's usage limit to reset, by user and pool: it runs again then, or when the user falls back. */
@@ -160,7 +163,15 @@ export class Sleep {
 
   /** Sleeps one pool, after whatever run is going now. Never throws for a skip: it is the run's status. */
   run(userId: string, pool: Pool, reason: SleepRun["reason"]): Promise<SleepRun> {
-    const next = this.queue.then(() => this.runNow(userId, pool, reason));
+    const key = `${userId}/${pool}`;
+    this.pending.set(key, (this.pending.get(key) ?? 0) + 1);
+    // Until it begins (behind another run, for as long as that takes), the pool says it waits, so a page shows it.
+    this.emit({ type: "queued", userId, pool, runId: "", reason });
+    const next = this.queue.then(() => {
+      const n = (this.pending.get(key) ?? 1) - 1;
+      if (n > 0) this.pending.set(key, n); else this.pending.delete(key);
+      return this.runNow(userId, pool, reason);
+    });
     this.queue = next.catch(() => {});
     return next;
   }
@@ -206,6 +217,16 @@ export class Sleep {
     return n;
   }
 
+  /** Whether a pool has a run asked for that waits behind another run, or is going now: a second ask adds nothing. */
+  busy(userId: string, pool: Pool): boolean {
+    return this.pending.has(`${userId}/${pool}`) || this.running.get(userId)?.pool === pool;
+  }
+
+  /** The user's pools whose run waits behind another run. */
+  queued(userId: string): Pool[] {
+    return (["general", "private"] as const).filter((p) => this.pending.has(`${userId}/${p}`));
+  }
+
   /** Users with a sleep run going now: what an update's drain waits for. */
   working(): string[] { return [...this.running.keys()]; }
 
@@ -242,7 +263,7 @@ export class Sleep {
       this.emit({ type: "finished", userId, pool, runId: "", status: "skipped", skipReason: "no-key" });
       return run;
     }
-    const state = { stopped: false, abort: undefined as (() => Promise<void>) | undefined, done: Promise.resolve() as Promise<unknown> };
+    const state = { pool, stopped: false, abort: undefined as (() => Promise<void>) | undefined, done: Promise.resolve() as Promise<unknown> };
     let finish!: () => void;
     state.done = new Promise<void>((r) => (finish = r));
     this.running.set(userId, state);

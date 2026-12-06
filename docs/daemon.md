@@ -1389,7 +1389,11 @@ is recorded as a call and only counts are logged.
   newest run that can be undone, with `blocked` saying why not when it can't;
   `POST …/sleep/:pool/runs/:runId/undo` undoes it and returns the detail, and
   answers `409` in the store's words, or while sleep runs for that user.
-  `GET …/sleep/events` streams `started`, `phase`, `finished` and `thread`.
+  `GET …/sleep/events` streams `queued`, `started`, `phase`, `finished` and `thread`.
+  Runs go one at a time, across pools and users: a pool asked to sleep behind
+  another run is in the overview's `waiting` until its run begins, and a
+  `POST …/sleep/:pool` for a pool already waiting or sleeping answers
+  `started` and adds no run.
 
 Lock and shutdown stop a running sleep before the key goes; the run is
 recorded as partial and resumes next time.

@@ -17,7 +17,7 @@ async function setup() {
   const logs: string[] = [];
   const d = {
     keyring,
-    services: { users, memory, models, sleep: { mode: () => "scheduled", fallback: () => true } },
+    services: { users, memory, models, sleep: { mode: () => "scheduled", fallback: () => true, queued: () => [] } },
     sleepTime: () => "04:00", poolSleepTime: () => "04:00",
     userFor: (r: Request) => {
       const user = users.get(r.params.userId!);

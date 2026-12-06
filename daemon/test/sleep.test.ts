@@ -134,8 +134,41 @@ describe("sleep in lyricad", () => {
     await events.until((e) => (e as unknown as SleepEvent).type === "finished");
     events.close();
     const types = events.events.map((e) => (e.event as unknown as SleepEvent).type);
-    expect(types).toEqual(["started", "phase", "phase", "phase", "phase", "phase", "phase", "finished"]);
+    expect(types).toEqual(["queued", "started", "phase", "phase", "phase", "phase", "phase", "phase", "finished"]);
     expect((await s.ada.get<SleepOverview>(`${s.u}/sleep`)).body.runs.map((r) => [r.status, r.reason])).toEqual([["complete", "manual"]]);
+  });
+
+  it("shows a pool asked to sleep behind another run as waiting, and a second press adds no run", async () => {
+    const s = await setup();
+    for (const pool of ["general", "private"]) await s.ada.patch(`${s.u}/sleep/${pool}`, { mode: "manual" });
+    await s.talk();
+    const priv = (await s.ada.post<ThreadSummary>(`${s.u}/threads`, { pool: "private" })).body;
+    const privPath = `${s.u}/threads/private/${enc(priv.id)}`;
+    const stream = s.ada.events(`${privPath}/events`);
+    await s.ada.post(`${privPath}/messages`, { text: `I love pelicans too, remember ${MARKER}` });
+    await stream.until((e: ThreadEvent) => e.type === "turn_end");
+    stream.close();
+    let release!: () => void;
+    const hold = new Promise<void>((r) => { release = r; });
+    s.model.respond((c) => night(c, { note: s.note, hold }));
+    const events = s.sleepEvents();
+    await events.ready;
+    expect((await s.ada.post<SleepStarted>(`${s.u}/sleep/general`, { confirm: true })).body).toEqual({ started: true });
+    await expect.poll(() => s.d.services!.sleep.working()).toContain(s.rt.ada.id);
+    expect((await s.ada.post<SleepStarted>(`${s.u}/sleep/private`, { confirm: true })).body).toEqual({ started: true });
+    const waiting = (await s.ada.get<SleepOverview>(`${s.u}/sleep`)).body;
+    expect(waiting.waiting).toEqual(["private"]);
+    expect(waiting.runs.map((r) => [r.pool, r.status])).toEqual([["general", "running"]]);
+    // Pressed again while it waits, or while General sleeps: no dialog, and no second run.
+    expect((await s.ada.post<SleepStarted>(`${s.u}/sleep/private`, {})).body).toEqual({ started: true });
+    expect((await s.ada.post<SleepStarted>(`${s.u}/sleep/general`, {})).body).toEqual({ started: true });
+    release();
+    await events.until(finished("private"));
+    events.close();
+    expect(events.events.map((e) => (e.event as unknown as SleepEvent)).filter((e) => e.type === "queued").map((e) => e.pool)).toEqual(["general", "private"]);
+    const after = (await s.ada.get<HistoryPage<SleepRunInfo>>(`${s.u}/sleep/history`)).body;
+    expect(after.entries.map((r) => [r.pool, r.status]).sort()).toEqual([["general", "complete"], ["private", "complete"]]);
+    expect((await s.ada.get<SleepOverview>(`${s.u}/sleep`)).body.waiting).toEqual([]);
   });
 
   it("sleeps each pool on its own schedule", async () => {

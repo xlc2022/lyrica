@@ -3024,7 +3024,9 @@ async function startSleep(d: Lyricad, user: User, pool: Pool, confirmed: boolean
   d.refuseWhileDraining();
   const { sleep } = d.services!;
   const manual = sleep.mode(user.id, pool) === "manual";
-  if (manual && !confirmed) return { confirm: `Sleep now? She'll consolidate, dream and wake for your ${pool} memory.` };
+  // Already asked for, or sleeping now: a second press adds no run (it would only be skipped as nothing new).
+  if (sleep.busy(user.id, pool)) return { started: true };
+  if (manual && !confirmed) return { confirm: `Sleep now? Consolidate, dream and wake for your ${pool} memory.` };
   const { skip, reason } = await sleep.check(user.id, pool);
   const run = sleep.run(user.id, pool, "manual"); // records a skip too
   if (skip) {
@@ -3053,6 +3055,7 @@ function sleepOverview(d: Lyricad, user: User): Api.SleepOverview {
       items: pools.flatMap((p) => o[p].listItems().map((i) => sleepItemInfo(p, i))).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
       runs: pools.flatMap((p) => o[p].listSleepRuns(1).map((r) => sleepRunInfo(p, r))).sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
       focus: Object.fromEntries(pools.flatMap((p) => { const f = o[p].sleepFocus(); return f ? [[p, f.text]] : []; })),
+      waiting: d.services!.sleep.queued(user.id),
     };
   });
 }
