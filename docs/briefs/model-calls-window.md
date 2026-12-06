@@ -1,6 +1,6 @@
 # Model calls window
 
-**Status:** Built on `claude/project-thread-v48zw0`; in review.
+**Status:** Merged as #932 (20b704cb).
 
 Serves principles 1 (experience before infrastructure) and 8 (small surface):
 the operator asked for Administration → Status's Model calls card to reach

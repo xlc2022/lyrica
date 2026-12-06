@@ -1,6 +1,6 @@
 # Brief: Evidence for "done" in code turns
 
-**Status:** Built (2026-11-01, PR pending review). Comes from a study of the hermes-agent and opencode
+**Status:** Merged as #750 (056916d6). Comes from a study of the hermes-agent and opencode
 coding prompts (2026-11-01); the prompt-only lessons from that study are in
 the code-mode brief's follow-up note.
 

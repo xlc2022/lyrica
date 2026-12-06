@@ -954,8 +954,9 @@ the subagent's.
 `POST …/threads/:pool/:threadId/uploads?name=<file>` with the file's bytes
 (up to 50 MB) saves it with `Workspace.saveUpload` into the thread's
 `uploads/`, and answers with the path she sees (`/workspace/uploads/<file>`).
-The name is cleaned (no path, no control characters), and a name already
-taken gets a suffix (`image-2.jpg`) rather than overwriting.
+The name is cleaned (no path, no control characters). An image gets a
+random 12-hex-digit name with its extension; any other name already
+taken gets a suffix (`notes-2.txt`) rather than overwriting.
 
 ## Files
 
@@ -1894,7 +1895,7 @@ encrypt.
   lyricad's groups.
 - It builds the checkout's commit into `/opt/lyrica/releases/<commit>` as
   `lyrica-build` (`npm ci`, the web build, `npm prune --omit=dev`), writes
-  its `RELEASE.json` (commit, version, schema, min_reader), makes it
+  its `RELEASE.json` (`commit`, `builtAt`, `version`, `schema`, `minReader`), makes it
   read-only and owned by root, and points `/opt/lyrica/current` at it, with
   a drain, a stop and a snapshot first when lyricad was running another
   release. A flat install from before releases moves to
@@ -2187,7 +2188,8 @@ system with the module on. Only x86_64-linux.
   See docs/workspace.md.
 - **Options:** `enable`, `package`, `port` (7340), `tailscale` (on),
   `tailscalePackage`, `openFirewall` (on), `searxng` (on), `zimDir` (null),
-  `mcpNixos` (off), `ebayMcp` (off), `caddyPackage`, `sandboxPackages`.
+  `mcpNixos` (off), `ebayMcp` (off), `caddyPackage`, `claudeCodePackage`,
+  `sandboxPackages`.
 - **Releases** are generations of the profile `/nix/var/nix/profiles/lyrica`,
   which lyricad runs. An Update builds `git+file:///opt/lyrica/repo.git?rev=<commit>#lyrica`
   as root (Nix's own sandboxed builders do the building, not `lyrica-build`),

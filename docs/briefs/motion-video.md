@@ -1,6 +1,6 @@
 # Clips that move like another clip
 
-**Status:** Part 1 (the host) merged as #646; part 2 in review.
+**Status:** Part 1 (the host) merged as #646; part 2 merged as #650 (0ed63a66).
 
 The owner asked (2026-10-29) for better human movement in generated
 clips. Wan 2.2 makes a person move vaguely and often weakly from a prompt

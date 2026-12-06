@@ -1,6 +1,6 @@
 # Brief: Update a host from its ⋯ menu
 
-**Status:** Merged as #797 (7c911444); the follow-up below is in review.
+**Status:** Merged as #797 (7c911444); the follow-up below merged as #811 (5af36a26).
 **Branch:** `claude/project-thread-uy30v4`.
 **Builds on:** [host-updates.md](host-updates.md) (#311), which made the
 updater and a hidden **Update**.

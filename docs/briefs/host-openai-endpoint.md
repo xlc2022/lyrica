@@ -1,7 +1,7 @@
 # Brief: OpenAI endpoint on a model host
 
-**Status:** built in one PR (host and Lyrica's facts line together), on
-branch `claude/project-thread-4eu9j8`; PR review and UI review to verify.
+**Status:** Merged as #1340 (4eeb491d), one PR (host and Lyrica's facts
+line together).
 The operator approved the mockup and the name "API access".
 
 **Thread:** "Expose an OpenAI endpoint from the model host". **Branch:** one

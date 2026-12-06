@@ -1,7 +1,7 @@
 # Brief: LoRAs for text models
 
-**Status:** built in three stacked PRs (host, rows 3, row 4); untested on
-a GPU.
+**Status:** Merged as three stacked PRs: #1336 (host), #1338 and #1339;
+untested on a GPU when built.
 
 Owner: the "Support Qwen 4 models" thread. Tests: the development
 deployment's hosts (one RTX 3090; two RTX PRO 6000).

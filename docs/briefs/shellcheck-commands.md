@@ -1,6 +1,6 @@
 # Brief: ShellCheck before her commands run
 
-**Status:** In review. **Thread:** Check Lyrica's bash commands with shellcheck.
+**Status:** Merged as #916 (794c78b3). **Thread:** Check Lyrica's bash commands with shellcheck.
 **Branch:** `claude/project-thread-0zct1l`. **Model:** Opus.
 **Read first:** AGENTS.md, docs/briefs/destructive-commands.md, docs/workspace.md
 "Machines".
