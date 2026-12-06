@@ -356,8 +356,11 @@ subfolder, under `lyrica/<source>/<repository>/`.
   written down. A gated download interrupted by a restart must be started
   again; it resumes from its partial file.
 - Free space is checked first, counting downloads already queued, and no
-  file grows past its size. A broken connection, a stalled transfer or a
-  busy server is tried again from where it stopped, after 5 s, 15 s, 30 s,
+  file grows past its size. A broken connection, a stalled transfer (a
+  minute without data, or a connection that falls below a tenth of its own
+  best speed over 30 s, as a CDN connection sometimes does) or a busy
+  server is tried again from where it stopped, carrying on its checksum
+  rather than reading the partial file again, after 5 s, 15 s, 30 s,
   1 and 2 minutes; the count starts over whenever a try got further, and
   the download fails only after five tries in a row get nowhere. While it
   waits it still shows as downloading. Downloads resume after a restart (a
