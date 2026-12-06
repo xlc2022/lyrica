@@ -3018,6 +3018,8 @@ test("question cards answer in chat and Notifications and close on words", async
   await send(page, "ask: How much should we plant?");
   const card = page.locator(".question-card").filter({ hasText: "How much should we plant?" });
   await expect(card.getByRole("button", { name: /^Small/ })).toBeEnabled();
+  // The card answers while she writes; its stored copy takes the live one's place once the turn ends, so measure after.
+  await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
   await expect(card.getByRole("button", { name: /^Small/ })).toHaveClass("primary");
   await expect(card).toContainText("Plant a small bed first.");
   await noHorizontalScroll(page);
@@ -3064,6 +3066,25 @@ test("question cards answer in chat and Notifications and close on words", async
   await expect(herbs).toHaveCount(1);
   await expect(herbs).toContainText("Answered in words.");
   expect(await page.evaluate(async base => (await fetch(`${base}/messages`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "[Answer to q:1]" }) })).status, base)).toBe(400);
+});
+
+test("a question card answers while her reply is still being written", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  await newThread(page, "General");
+  // "slowly" streams her reply after the card in pieces, so the card shows while she still writes.
+  await send(page, "ask: Is the soil ready, slowly?");
+  const card = page.locator(".question-card").filter({ hasText: "Is the soil ready, slowly?" });
+  await expect(card.getByRole("button", { name: /^Small/ })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/question-while-writing-${page.viewportSize()!.width}.png` });
+  await card.getByRole("button", { name: /^Small/ }).click();
+  await expect(card.locator(".question-result")).toHaveText("Small");
+  // The answer joins the running turn as the person's own words, its mark never shown.
+  await expect(page.locator(".msg.user .body").filter({ hasText: /^Small$/ }).first()).toBeVisible();
+  await expect(page.locator(".msg.user").filter({ hasText: "[Answer to q:" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+  await expect(card).toHaveCount(1);
+  await expect(card.locator(".question-result")).toHaveText("Small");
 });
 
 test("a run card's Notifications row opens the card in place and takes the password there", async ({ page, baseURL }) => {

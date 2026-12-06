@@ -157,7 +157,7 @@ export function liveReducer(s: Live, e: LiveAction): Live {
     case "tool_end":
       return withParts({ ...s, tools: s.tools + 1 }, (parts) => parts.flatMap((p) =>
         p.type === "tool" && p.toolCallId === e.toolCallId
-          ? [{ ...p, result: e.result, isError: e.isError, ...(e.imageRefusal && { imageRefusal: e.imageRefusal }), ...(e.threads && { threads: e.threads }), ...(e.root && { root: e.root }) }, ...(e.image ? [e.image] : []), ...(e.video ? [e.video] : []), ...(e.artifact ? [e.artifact] : [])]
+          ? [{ ...p, result: e.result, isError: e.isError, ...(e.imageRefusal && { imageRefusal: e.imageRefusal }), ...(e.threads && { threads: e.threads }), ...(e.root && { root: e.root }), ...(e.question && { question: e.question }) }, ...(e.image ? [e.image] : []), ...(e.video ? [e.video] : []), ...(e.artifact ? [e.artifact] : [])]
           : [p]));
     case "recall":
     case "remember":
