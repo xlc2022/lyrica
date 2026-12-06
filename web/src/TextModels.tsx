@@ -494,7 +494,7 @@ function LorasRow({ sv, value, onChange }: { sv: ServingSettings; value: Lora[];
             return (
               <li key={l.file}>
                 <span className="lora-file"><code className="raw" title={l.file}>{fileName(l.file)}</code>{here ? <span className="unit">{size(here.size)}</span> : <span className="pill warn">Missing on this host</span>}</span>
-                <span className="lora-acts">
+                <span className={here ? "lora-acts" : "lora-acts gone"}>
                   {here && (
                     <span className="with-unit">
                       <span className="unit">Strength</span>

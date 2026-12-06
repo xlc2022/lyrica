@@ -1863,6 +1863,8 @@ code.raw { font-size: 12px; overflow-wrap: anywhere; }
 .lora-file { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; min-width: 0; }
 .lora-acts { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 .lora-acts input { width: 72px; }
+.lora-acts.gone { margin-top: -4px; }
+.lora-acts button.link { padding-left: 0; }
 .estimate.bad { color: var(--danger); }
 .copy-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: end; padding: 10px 16px; border-top: 1px solid var(--line); }
 .copy-foot > .error { flex-basis: 100%; }
