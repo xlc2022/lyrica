@@ -340,15 +340,41 @@ interfaces (Docker's, for one). That is how you change a setting.
 - Over Tailscale: `https://NAME.<tailnet>.ts.net`, with the password and
   Tailscale's certificate.
 
-Until a password is set (by the script, or on the dashboard at the machine)
-it opens only at the machine. It looks like Lyrica's own pages: the host's
-state with **Pause** at the top, and sections down the left: **Overview**
-(the GPUs and what is loaded on them), **Text models** (each model's
-**Settings** opens a drawer), **Image models**, **Downloads** (the queue
-only), usage, paired Lyrica servers and the password. Text models and
-Image models each open their own Download page, with Starters, Hugging
-Face, ModelScope and Link. A host shows this layout from its 2026-11-16
-update.
+Until a password is set (by the script, or on the dashboard at the
+machine) it opens only at the machine. It looks like Lyrica's own pages:
+the host's state with **Pause** at the top, and sections down the left:
+**Overview** (the GPUs and what is loaded on them), **Text models** (each
+model's **Settings** opens a drawer), **Image models**, **Downloads** (the
+queue only), **API access** (below), usage, paired Lyrica servers and the
+password. Text models and Image models each open their own Download page,
+with Starters, Hugging Face, ModelScope and Link. A host shows this layout
+from its 2026-11-16 update.
+
+### Use a model from your own programs
+
+Your own programs can use one model on the host through the OpenAI API.
+Run Update… on the host first: it brings the new port and Tailscale
+settings. Then, at the machine or signed in with the password, open **API
+access** on the dashboard, pick the **Model**, press **Turn on** and copy
+the key, which is shown only once. Anyone with the key can use that model,
+so keep it like the password. **Regenerate key…** makes a new one, and
+**Turn off…** stops it.
+
+Point the program at one of the section's **Address** lines:
+
+- On the LAN: `https://<LAN address>:7237/v1`. Port 7237 answers only
+  while API access is on. Download the host's certificate under
+  **Certificate** and have the client trust it: `curl --cacert`,
+  `SSL_CERT_FILE` for Python's OpenAI SDK, `NODE_EXTRA_CA_CERTS` for Node.
+- Over Tailscale: `https://NAME.<tailnet>.ts.net/v1`, with Tailscale's
+  certificate, so nothing needs installing.
+
+The served model stays loaded, and Unload is refused while it is served;
+to serve another model, turn API access off first. Its requests don't
+share the prompt cache with Lyrica's chats unless you tick **Share prompt
+cache**; a vLLM, SGLang or embedding model can only be picked with it
+ticked. Details are in [host/README.md](../../host/README.md#api-access)
+and [host/API.md](../../host/API.md#api-access).
 
 ## Pair it with Lyrica
 
