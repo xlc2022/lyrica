@@ -1,4 +1,4 @@
-import { ARTIFACT_LIMIT, ArtifactError, artifactExtension, artifactKind, buildReactPage, EVIDENCE_SETTINGS, DEFAULT_THINKING, PushStore, titleFromName, type Artifact, type ArtifactKind, type OutputSort, type PushSettings, type SkillLibrary } from "@lyrica/core";
+import { ARTIFACT_LIMIT, ArtifactError, artifactExtension, artifactKind, buildReactPage, checkLoras, EVIDENCE_SETTINGS, type ThreadLoras, DEFAULT_THINKING, PushStore, titleFromName, type Artifact, type ArtifactKind, type OutputSort, type PushSettings, type SkillLibrary } from "@lyrica/core";
 import { pushTarget } from "./push.ts";
 import { imageRetryOptions } from "./image-retry.ts";
 import { autoNames } from "./auto-name.ts";
@@ -1236,7 +1236,7 @@ export function apiRoutes(d: Lyricad): Route[] {
           s().workspace.settings(user.id).seedCommandRules(pool, thread.id);
         }
         const project = !!store.getThread(thread.id)!.project;
-        const settings = change.threadsCode !== undefined || change.threadsEvidence !== undefined || change.paused !== undefined || change.threadsModel !== undefined || change.threadsThinking !== undefined || change.threadsFallback !== undefined || change.watchThreads !== undefined || change.checkInOnThreads !== undefined || change.askFirstInstructions !== undefined || change.threadsStarts !== undefined || change.commandRules !== undefined || change.checks !== undefined || change.setup !== undefined;
+        const settings = change.threadsCode !== undefined || change.threadsEvidence !== undefined || change.paused !== undefined || change.threadsModel !== undefined || change.threadsThinking !== undefined || change.threadsLoras !== undefined || change.threadsFallback !== undefined || change.watchThreads !== undefined || change.checkInOnThreads !== undefined || change.askFirstInstructions !== undefined || change.threadsStarts !== undefined || change.commandRules !== undefined || change.checks !== undefined || change.setup !== undefined;
         if ((change.goal !== undefined || change.instructions !== undefined || change.discardDraft !== undefined || settings) && !project) {
           throw new HttpError(400, "only a project has a goal, instructions and project settings");
         }
@@ -1270,6 +1270,13 @@ export function apiRoutes(d: Lyricad): Route[] {
         }
         if (change.threadsThinking !== undefined && change.threadsThinking !== null && !THINKING_LEVELS.includes(change.threadsThinking)) throw new HttpError(400, "threadsThinking is off, low, medium or high");
         if (change.threadsFallback !== undefined && change.threadsFallback !== null && typeof change.threadsFallback !== "boolean") throw new HttpError(400, "threadsFallback is true, false or null");
+        // Strengths for the model its new threads start on, with this change's model applied.
+        let threadsLoras: ThreadLoras | null | undefined;
+        if (change.threadsLoras !== undefined) {
+          try {
+            threadsLoras = chosenLoras(newThreadsOffering(d, user, pool, thread.id, change.threadsModel === undefined ? s().projects.settings(user.id, pool, thread.id).model : change.threadsModel ?? undefined), change.threadsLoras);
+          } catch (err) { throw new HttpError(400, (err as Error).message); }
+        } else if (change.threadsModel !== undefined) threadsLoras = null; // as a thread's model change drops its strengths
         if (change.threadsEvidence !== undefined && change.threadsEvidence !== null && !EVIDENCE_SETTINGS.includes(change.threadsEvidence)) throw new HttpError(400, "threadsEvidence is auto, on, off or null");
         if (change.threadsStarts !== undefined && change.threadsStarts !== null && (!Number.isInteger(change.threadsStarts) || change.threadsStarts < 1)) throw new HttpError(400, "threadsStarts is a whole number from 1, or null");
         if (settings) {
@@ -1279,6 +1286,7 @@ export function apiRoutes(d: Lyricad): Route[] {
             ...(change.threadsCode !== undefined ? { code: change.threadsCode } : {}),
             ...(change.threadsEvidence !== undefined ? { evidence: change.threadsEvidence } : {}),
             ...(change.threadsThinking !== undefined ? { thinking: change.threadsThinking } : {}),
+            ...(threadsLoras !== undefined ? { loras: threadsLoras } : {}),
             ...(change.threadsFallback !== undefined ? { fallback: change.threadsFallback } : {}),
             ...(change.watchThreads !== undefined ? { watch: !!change.watchThreads } : {}),
             ...(change.checkInOnThreads !== undefined ? { checkIn: !!change.checkInOnThreads } : {}),
@@ -3115,7 +3123,7 @@ function summary(d: Lyricad, user: User, pool: Pool, store: PoolStore, th: Threa
     ...(settings ? { projectSettings: {
       ...(settings.draftGoal !== undefined ? { draftGoal: settings.draftGoal } : {}),
       ...(settings.draftInstructions !== undefined ? { draftInstructions: settings.draftInstructions } : {}),
-      commandRules: d.services!.workspace.settings(user.id).commandRules(pool, th.id), checks: d.services!.workspace.settings(user.id).checks(pool, th.id), setup: d.services!.workspace.settings(user.id).setup(pool, th.id), pageId: `p:${projectSlug(th.id)}`, paused: settings.paused, threadsCode: settings.code, ...(settings.evidence ? { threadsEvidence: settings.evidence } : {}), watchThreads: settings.watch, checkInOnThreads: settings.checkIn, askFirstInstructions: settings.askFirst, ...(settings.model ? { threadsModel: settings.model } : {}), ...(settings.thinking ? { threadsThinking: settings.thinking } : {}),
+      commandRules: d.services!.workspace.settings(user.id).commandRules(pool, th.id), checks: d.services!.workspace.settings(user.id).checks(pool, th.id), setup: d.services!.workspace.settings(user.id).setup(pool, th.id), pageId: `p:${projectSlug(th.id)}`, paused: settings.paused, threadsCode: settings.code, ...(settings.evidence ? { threadsEvidence: settings.evidence } : {}), watchThreads: settings.watch, checkInOnThreads: settings.checkIn, askFirstInstructions: settings.askFirst, ...(settings.model ? { threadsModel: settings.model } : {}), ...(settings.thinking ? { threadsThinking: settings.thinking } : {}), ...newThreadsLoras(d, user, pool, th.id, settings),
       ...(settings.fallback !== undefined ? { threadsFallback: settings.fallback } : {}),
       ...(settings.starts !== undefined ? { threadsStarts: settings.starts } : {}), startsDefault: d.services!.children.defaultPerRequest(user.id, pool, th.id),
     } } : {}),
@@ -3281,6 +3289,7 @@ function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): A
   const isUnlogged = owner(d, user, (o) => o[pool].getThread(threadId)?.unlogged ?? false);
   let thinkingLevels: Api.ThinkingLevel[] = ["off"];
   let thinkingNames: Partial<Record<Api.ThinkingLevel, string>> = {};
+  let loras: Api.LoraStrength[] | undefined;
   const taskModel = (task: Api.ThreadTask): Api.TaskModel => {
     const override = ctx.overrides?.[task];
     const list = override?.length ? { list: override } : {};
@@ -3294,6 +3303,7 @@ function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): A
         thinkingLevels = [...(r.offering.alwaysThinks && levels.length ? [] : ["off" as const]), ...levels];
         const toggle = levels.length === 1 && (r.endpoint.api === "host" || !!r.offering.lmStudio || !!r.offering.llamaServer);
         thinkingNames = toggle ? { [levels[0]!]: "On" } : { ...r.offering.levelNames };
+        loras = loraStrengths(r.offering, ctx.loras);
       }
       return {
         model: r.ref, ...list, kind: r.endpoint.kind, endpointName: r.endpoint.name, label: r.label, modelId: r.offering.modelId, name: modelName(r.offering),
@@ -3315,6 +3325,7 @@ function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): A
   return {
     models: Object.fromEntries(THREAD_TASKS.map((task) => [task, taskModel(task)])) as Api.ThreadSettings["models"],
     profile: effective?.name ?? "Custom", preset: ctx.preset ?? null, thinking: ctx.thinking ?? DEFAULT_THINKING, thinkingSet: !ctx.thinkingUnset, thinkingLevels, thinkingNames,
+    ...(loras ? { loras } : {}),
     ...(answered ? { answered } : {}),
     ...(threadId ? contextOf(d, user, pool, threadId, answered) ?? {} : {}),
     code: applies.code, localOnly: ctx.localOnly,
@@ -3404,6 +3415,9 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
   const preset = change.preset === undefined ? current.preset : change.preset;
   const next = { ...current, localOnly, overrides, ...(preset ? { preset } : {}) };
   for (const [task, list] of Object.entries(overrides)) overrides[task as Api.ThreadTask] = models.checkThreadList(next, task as Api.ThreadTask, list);
+  // LoRA strengths are for the model it will talk on, this change's model and Code switch applied: checked before anything is written.
+  const loras = change.loras === undefined ? undefined
+    : chosenLoras(models.resolve((change.code ?? ws.effective(thread.id).code) ? "code" : "chat", next, {}, { evenIfDown: true }).offering, change.loras);
   if (change.unlogged === false && thread.parent) {
     owner(d, user, (o) => { if (o[pool].getThread(thread.parent!)?.unlogged) throw new Error("this thread's parent isn't logged, so it can't be logged either"); });
   }
@@ -3424,6 +3438,47 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
   for (const task of Object.keys(change.models ?? {})) models.setThreadModel(user.id, pool, thread.id, task as Api.ThreadTask, overrides[task as Api.ThreadTask]);
   if (change.unlogged !== undefined) owner(d, user, (o) => o[pool].setUnlogged(thread.id, !!change.unlogged));
   if (change.fallback !== undefined) models.setThreadFallback(user.id, thread.id, change.fallback);
+  if (loras !== undefined) models.setThreadLoras(user.id, thread.id, loras);
+  // A new conversation model drops strengths set for the one before.
+  else if (current.loras && (change.models || change.preset !== undefined || change.code !== undefined)) {
+    const talk = ws.effective(thread.id).code ? "code" : "chat";
+    let now: string | undefined;
+    try { now = models.resolve(talk, models.callContext(user.id, pool, thread.id), {}, { evenIfDown: true }).offering.id; } catch {}
+    if (now !== current.loras.offering) models.setThreadLoras(user.id, thread.id, null);
+  }
+}
+
+/** The model a project's new threads start on: its New threads model, else the project chat's own. */
+function newThreadsOffering(d: Lyricad, user: User, pool: Pool, project: string, model: ModelRef | ModelRef[] | undefined) {
+  const models = d.services!.models;
+  const ctx = models.callContext(user.id, pool, project);
+  const at = model ? { ...ctx, overrides: { ...ctx.overrides, chat: Array.isArray(model) ? model : [model] } } : ctx;
+  return models.resolve("chat", at, {}, { evenIfDown: true }).offering;
+}
+
+/** The LoRAs a project's New threads model loads, with the strengths its new threads start with. */
+function newThreadsLoras(d: Lyricad, user: User, pool: Pool, project: string, settings: { model?: ModelRef | ModelRef[]; loras?: ThreadLoras }): { threadsLoras?: Api.LoraStrength[] } {
+  try {
+    const loras = loraStrengths(newThreadsOffering(d, user, pool, project, settings.model), settings.loras);
+    return loras ? { threadsLoras: loras } : {};
+  } catch {
+    return {};
+  }
+}
+
+/** A chat model's LoRAs with the strengths chosen for it, by file (none chosen for another offering shows). */
+function loraStrengths(offering: { id: string; chatLoras?: { file: string; strength: number }[] }, chosen?: ThreadLoras): Api.LoraStrength[] | undefined {
+  if (!offering.chatLoras?.length) return undefined;
+  const mine = chosen?.offering === offering.id ? chosen.list : [];
+  return offering.chatLoras.map((l) => ({ file: l.file, strength: mine.find((x) => x.file === l.file)?.strength ?? null, modelStrength: l.strength }));
+}
+
+/** Strengths sent for a model, checked against the LoRAs it loads; null or none clears them. */
+function chosenLoras(offering: { id: string; chatLoras?: { file: string; strength: number }[] }, list: { file: string; strength: number }[] | null): ThreadLoras | null {
+  if (list === null || (Array.isArray(list) && !list.length)) return null;
+  const v = checkLoras({ offering: offering.id, list });
+  for (const l of v.list) if (!offering.chatLoras?.some((x) => x.file === l.file)) throw new Error(`the conversation model doesn't load the LoRA ${l.file}`);
+  return v;
 }
 
 /** A signal that stops when the client goes away before the answer is sent. */

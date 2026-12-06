@@ -1093,6 +1093,8 @@ export interface ProjectSettingsInfo {
   threadsEvidence?: EvidenceSetting;
   threadsModel?: ModelRef | ModelRef[];
   threadsThinking?: ThinkingLevel;
+  /** The LoRAs its New threads model loads, with the strengths its new threads start with; absent when that model loads none. */
+  threadsLoras?: LoraStrength[];
   /** Fallback for new threads of the project; none: the project chat's. */
   threadsFallback?: boolean;
   /** Threads the project chat may start in one request (1 to `STARTS_MAX`); none: `startsDefault`. */
@@ -1134,7 +1136,7 @@ export interface ThreadChange {
   threadsCode?: boolean;
   /** null follows the project chat. */
   threadsEvidence?: EvidenceSetting | null;
-  paused?: boolean; threadsModel?: ModelRef | ModelRef[] | null; threadsThinking?: ThinkingLevel | null; threadsFallback?: boolean | null; watchThreads?: boolean; checkInOnThreads?: boolean;
+  paused?: boolean; threadsModel?: ModelRef | ModelRef[] | null; threadsThinking?: ThinkingLevel | null; threadsLoras?: { file: string; strength: number }[] | null; threadsFallback?: boolean | null; watchThreads?: boolean; checkInOnThreads?: boolean;
   askFirstInstructions?: boolean;
   /** Threads the project chat may start in one request, 1 to `STARTS_MAX`; null follows the default. */
   threadsStarts?: number | null;
@@ -1434,6 +1436,11 @@ export interface ThreadSettings {
   thinkingLevels: ThinkingLevel[];
   /** What the model calls a level, where that differs from the level ("On" for a template's switch; GLM-5.3's High and Max). */
   thinkingNames: Partial<Record<ThinkingLevel, string>>;
+  /**
+   * The LoRAs the conversation model loads on its host, each with this thread's strength (null: the model's own)
+   * and the model's; absent when it loads none. Strengths chosen for another model don't show.
+   */
+  loras?: LoraStrength[];
   /** The last call in this thread: which model answered, and any fallback. */
   answered?: CallInfo;
   /**
@@ -1495,6 +1502,13 @@ export interface CompactRequest { notes?: string }
 /** `queued`: a turn was running, so it compacts when the turn ends. */
 export interface CompactResponse { queued: boolean }
 
+/** A LoRA a chat model loads: its file on the host, the strength chosen here (null: the model's own), and the model's. */
+export interface LoraStrength {
+  file: string;
+  strength: number | null;
+  modelStrength: number;
+}
+
 export interface ThreadSettingsChange {
   code?: boolean;
   evidence?: EvidenceSetting;
@@ -1504,6 +1518,8 @@ export interface ThreadSettingsChange {
   preset?: string | null;
   /** null follows the user's default. */
   thinking?: ThinkingLevel | null;
+  /** This thread's strengths for its conversation model's LoRAs, by file (0 to 2; one left out keeps the model's); null or [] clears them. */
+  loras?: { file: string; strength: number }[] | null;
   localOnly?: boolean;
   internet?: boolean | null;
   services?: boolean | null;
