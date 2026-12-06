@@ -360,6 +360,20 @@ memory is judged by a local model or not at all. Like embedding, a rerank
 isn't recorded in Model calls. The `recall` tool and the memory browser
 don't rerank: there she or the user asked for those words.
 
+**Pages before notes.** A page is her consolidated understanding of a
+subject and cites the notes it was built from, so a note and its page
+often match the same message, and the pieces would crowd out the whole.
+Automatic recall and the `recall` tool search with `pages: true`: a note
+hit that a current page cites comes up as that page, once, at the note's
+rank (the latest written page, when several cite it). A note changed
+since the page was last written comes up itself, since the page may not
+say what it says now, and so does a note whose page the thread must not
+see. Notes stay: they carry where each fact came from, which forgetting a
+thread and the deletion rules follow, and sleep rewrites pages from them.
+Sleep also archives a note once a page states all of it (docs/sleep.md);
+this covers the many notes a page only summarizes. Code mode's narrowed
+search (`only`, below) and the memory browser show notes as themselves.
+
 Core search accepts `only: { project: true, about: "working" }` to retain
 project items or notes tagged with the whole `working` word. It reuses
 project membership and the memory browser's whole-tag matching. Filtering
