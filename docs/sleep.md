@@ -279,7 +279,10 @@ person's line for tonight's dream (see "Focus").
 Above the runs are her **items**, with a badge on the section while any are
 new. Each item has **Start a chat**, which opens a new thread in that pool
 where she begins with it, and **Dismiss**. Everything links into the memory
-browser. A pool's **Sleep now** sleeps it at once. Its time defaults to the
+browser. A pool's **Sleep now** sleeps it at once, or, while another run goes (runs
+go one at a time), after it: the pool's card then reads "Waiting for
+General's sleep" (or "Waiting for another sleep", behind another user's) and
+its **Sleep now** is greyed until its run begins. Its time defaults to the
 administrator's **Sleep time**, and every time is reached in the user's own
 **Time zone** (Settings → Profile). How it is laid out is in
 [web.md](web.md) and docs/ux.md.
@@ -303,7 +306,8 @@ sleeps then (`Sleep.catchUp`). A pool that has never slept isn't caught up.
   a plan out of usage is skipped, and one a plan's limit cuts off ends
   partial; either waits (`planWaits`) and runs again from lyricad's tick
   once the plan resets or the user falls back (`resumeWaiting`). Runs queue, so pools and users sleep one
-  at a time. `check()` says at once what would stop a run, for `/sleep`.
+  at a time; a queued run is emitted as `queued` and listed by `queued(userId)` until it begins, and
+  `busy(userId, pool)` says one is already asked for or going. `check()` says at once what would stop a run, for `/sleep`.
   `stop(userId)` (Lock, shutdown) aborts the phase and marks the run partial.
 - **`core/src/store/sleep-prompt.ts`**: what each phase is told
   (`sleepInstruction`), built from the night's material, and the pages a

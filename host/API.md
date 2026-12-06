@@ -50,7 +50,7 @@ on `/v1`, where OpenAI clients read `error.message`.
 A request may send `X-Lyrica-Priority: chat`, `image` or `background`.
 Each GPU has one queue, served in that order, then oldest first. `/v1`
 defaults to `chat`. `/host/v1/images/*` always runs at `image`; the header
-is ignored there. Lyrica sends `background` for sleep and cheap subagents.
+is ignored there. Lyrica sends no priority, so its requests, sleep and subagents included, run at `chat`.
 
 A queued request waits at most 120 seconds (`chat`), 300 (`image`) or 900
 (`background`) for room, then fails with `busy`. A request tagged with
