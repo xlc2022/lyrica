@@ -1459,6 +1459,43 @@ test("a host's System RAM: off until set in its drawer, then a block on its card
   await noHorizontalScroll(page);
 });
 
+test("a thread's LoRA strengths: a row after Thinking for a host model with LoRAs, empty for the model's own, and a note while one differs", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/loras-${name}-${page.viewportSize()!.width}.png`, fullPage: true }); };
+  const json = (body: unknown) => ({ json: body });
+  const loras = [{ file: "loras/abliterated-r2.gguf", strength: null as number | null, modelStrength: 1 }, { file: "loras/uncensored-r8.gguf", strength: null as number | null, modelStrength: 0.6 }];
+  const sent: unknown[] = [];
+  await page.route(/\/api\/u\/[^/]+\/threads\/general\/[^/]+\/settings$/, async (route) => {
+    const body = route.request().method() === "PATCH" ? route.request().postDataJSON() as { loras?: { file: string; strength: number }[] } : {};
+    if (body.loras) {
+      sent.push(body.loras);
+      for (const l of loras) l.strength = body.loras.find((x) => x.file === l.file)?.strength ?? null;
+      return route.fulfill(json({ ...(await (await route.fetch({ postData: "{}" })).json()), loras }));
+    }
+    await route.fulfill(json({ ...(await (await fetchReal(route)).json()), loras }));
+  });
+  await page.goto(`/#/u/${userId}`);
+  await newThread(page, "General");
+  await send(page, "Hello there");
+  await expect(page.getByText("You said: Hello there")).toBeVisible();
+  const settings = await openSettings(page);
+  const first = settings.getByLabel("Strength of abliterated-r2");
+  await expect(first).toHaveValue("");
+  await expect(first).toHaveAttribute("placeholder", "1");
+  await expect(settings.getByText("Chats with other strengths on this model take turns, and each reads its prompt again.")).toHaveCount(0);
+  await first.fill("5");
+  await first.blur();
+  await expect.poll(() => sent.at(-1)).toEqual([{ file: "loras/abliterated-r2.gguf", strength: 2 }]);
+  await expect(first).toHaveValue("2");
+  await expect(settings.getByText("Chats with other strengths on this model take turns, and each reads its prompt again.")).toBeVisible();
+  await first.scrollIntoViewIfNeeded();
+  await shot("thread");
+  await first.fill("");
+  await first.blur();
+  await expect.poll(() => sent.at(-1)).toEqual([]);
+  await noHorizontalScroll(page);
+});
+
 test("Image models: groups by architecture with Role and Where; a recipe opens to its parts with Change, Add part and Delete model…; Parts lists the files; To review selects and ignores; Download image model makes a starter after asking, scans and downloads", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const images = await fakeImages(page);

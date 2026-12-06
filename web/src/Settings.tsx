@@ -1,4 +1,5 @@
 // The model badge and its picker, and the thread settings drawer.
+import { LoraStrengths } from "./LoraStrengths.tsx";
 import { isChatModel, matchesModel, ModelLabel, modelName, shortModel } from "./ModelLabel.tsx";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
@@ -226,6 +227,7 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
               {[...new Set([...settings.thinkingLevels, ...(settings.thinkingSet ? [settings.thinking] : [])])].map((l) => <option key={l} value={l}>{modelLevel(l)}</option>)}
             </select>
           </label>
+          {settings.loras && <LoraStrengths loras={settings.loras} onChange={(list) => change({ loras: list })} />}
           <NetSwitch label="Fallback" hint="When off, only the first model in each list answers; if it can't, the message waits for it." value={settings.fallback} effective={settings.fallbackOn}
             onChange={(v) => change({ fallback: v })} />
           <fieldset className="subgroup">

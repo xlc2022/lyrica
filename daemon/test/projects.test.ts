@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { HostedThread } from "../src/hosted.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeOpenAI, type ChatRequest, type Reply } from "../../core/test/fake-openai.ts";
+import { fakeHost } from "../../core/test/fake-host.ts";
 import type { CallInfo, EndpointInfo, MessagePage, Presets, ProjectOverview, RemovalPlan, RewindResponse, ThreadEvent, ThreadSettings, ThreadSummary } from "../src/api.ts";
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
 
@@ -184,6 +185,22 @@ describe("projects", () => {
     expect((await models(plain)).chat).toMatchObject({ source: "thread", fallbacks: 0 });
     await s.ada.patch(`${s.path}/settings`, { fallback: false });
     expect((await models(s.project.id)).chat.fallbacks).toBe(0);
+  });
+
+  it("keeps New threads LoRA strengths for that model only, and drops them when the model changes", async () => {
+    const s = await setup();
+    const host = await fakeHost({ name: "lyrica-project-loras", models: [{ id: "z/qwen4-Q4.gguf", kind: "chat", loras: [{ file: "loras/a.gguf", strength: 0.6 }] }] });
+    const ep = (await s.ada.post<EndpointInfo>(`${s.u}/hosts`, { name: "box", addresses: [host.address], code: host.newCode() })).body;
+    const offeringId = ep.models[0]!.id;
+    await s.ada.patch(s.path, { threadsModel: { offeringId }, threadsLoras: [{ file: "loras/a.gguf", strength: 0 }] });
+    expect((await s.get(s.project.id)).projectSettings?.threadsLoras).toEqual([{ file: "loras/a.gguf", strength: 0, modelStrength: 0.6 }]);
+    expect((await s.ada.patch(s.path, { threadsLoras: [{ file: "loras/b.gguf", strength: 1 }] })).status).toBe(400);
+    // Another model without threadsLoras clears them, as a thread's model change does.
+    await s.ada.patch(s.path, { threadsModel: null });
+    expect(s.d.services!.projects.settings(s.rt.ada.id, "general", s.project.id).loras).toBeUndefined();
+    await s.ada.patch(s.path, { threadsModel: { offeringId } });
+    expect((await s.get(s.project.id)).projectSettings?.threadsLoras?.[0]?.strength).toBeNull();
+    await host.stop();
   });
 
   it("starts a child in code mode, with the Coding model and its task as the Code task, when she asks", async () => {
