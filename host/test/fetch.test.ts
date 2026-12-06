@@ -20,14 +20,14 @@ async function fakeHub(opts?: Parameters<typeof makeHub>[0]) {
 }
 
 
-function setup(hub: { base: string; ca: string }, free = 100 * 1024 ** 3, retryDelays = [10, 10, 10]) {
+function setup(hub: { base: string; ca: string }, free = 100 * 1024 ** 3, retryDelays = [10, 10, 10], slowWindow?: number) {
   const models = mkdtempSync(join(tmpdir(), "lyrica-fetch-models-"));
   const data = mkdtempSync(join(tmpdir(), "lyrica-fetch-data-"));
   const lines: string[] = [];
   // The fake hub is on loopback; everything else follows the real rule.
   const net = new Net({ allowed: (a) => a === "127.0.0.1" || a === "::1" || isPublic(a), ca: hub.ca });
   const make = () =>
-    new Downloader({ models, data, net, hubs: { huggingface: huggingFace(net, hub.base), modelscope: modelScope(net, hub.base), civitai: civitai(net, hub.base) }, log: (e, f) => void lines.push(JSON.stringify({ e, ...f })), free: () => free, retryDelays });
+    new Downloader({ models, data, net, hubs: { huggingface: huggingFace(net, hub.base), modelscope: modelScope(net, hub.base), civitai: civitai(net, hub.base) }, log: (e, f) => void lines.push(JSON.stringify({ e, ...f })), free: () => free, retryDelays, slowWindow });
   return { models, data, lines, make, d: make() };
 }
 
@@ -189,6 +189,16 @@ describe("downloads", () => {
     expect(d.get(x!.id)).toMatchObject({ state: "done", verified: true, received: 300_000, error: null });
     expect(readFileSync(join(models, "lyrica/huggingface/org/repo/model-Q4_K_M.gguf"))).toEqual(hub.files["model-Q4_K_M.gguf"]);
     expect(lines.filter((l) => l.includes("download retrying"))).toHaveLength(2);
+  });
+
+  it("drops a connection that slows to a trickle and carries on from where it stopped", async () => {
+    const hub = await fakeHub({ trickles: 1 });
+    const { d, models, lines } = setup(hub, undefined, undefined, 200);
+    const [x] = await d.request({ source: "huggingface", repo: "org/repo", files: ["model-Q4_K_M.gguf"] });
+    await settle(d);
+    expect(d.get(x!.id)).toMatchObject({ state: "done", verified: true, received: 300_000, error: null });
+    expect(readFileSync(join(models, "lyrica/huggingface/org/repo/model-Q4_K_M.gguf"))).toEqual(hub.files["model-Q4_K_M.gguf"]);
+    expect(lines.filter((l) => l.includes("download retrying"))).toHaveLength(1);
   });
 
   it("gives up on a server that keeps failing, after the retries", async () => {
