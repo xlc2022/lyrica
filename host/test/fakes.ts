@@ -162,11 +162,13 @@ export async function fakeLlamaRouter(loadState = "loaded", opts: { serving?: st
         res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`);
         return void setTimeout(() => res.socket?.destroy(), 5);
       }
-      const usage = { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 };
-      if (!body.stream) return json(200, { choices: [{ message: { role: "assistant", content: text } }], usage });
+      // As llama.cpp answers: standard usage with a cached count, and its own timings, which show a reused prefix.
+      const usage = { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10, prompt_tokens_details: { cached_tokens: 5 } };
+      const timings = { cache_n: 5, prompt_n: 2, prompt_ms: 1.5, predicted_n: 3 };
+      if (!body.stream) return json(200, { choices: [{ message: { role: "assistant", content: text } }], usage, timings });
       res.writeHead(200, { "content-type": "text/event-stream" });
       for (const word of text.split(" ")) res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: word + " " } }] })}\n\n`);
-      res.write(`data: ${JSON.stringify({ choices: [], usage })}\n\n`);
+      res.write(`data: ${JSON.stringify({ choices: [], usage, timings })}\n\n`);
       return res.end("data: [DONE]\n\n");
     }
     if (url.pathname === "/v1/embeddings") return json(200, { data: [{ embedding: [0.1, 0.2] }], usage: { prompt_tokens: 2, total_tokens: 2 } });

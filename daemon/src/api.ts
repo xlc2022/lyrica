@@ -397,6 +397,8 @@ export interface HostStatus {
   systemRam?: { total: number; most: number; allowance: number; used: number; models: { id: string; name?: string; ram: number }[] };
   downloads: { active: number };
   modelsFolder: { path: string; free: number };
+  /** API access (host/API.md): the model it serves while on, which the host keeps loaded; absent from a host from before it. */
+  apiAccess?: { model: string } | null;
 }
 /** GET /api/u/:userId/hosts/:endpointId/status → HostStatus */
 /** POST /api/u/:userId/hosts/:endpointId/pause|resume|restart → HostStatus. A shared host needs an administrator. */

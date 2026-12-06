@@ -131,6 +131,9 @@ host proof   an8T3niOqqc4RbFGohVv7KASZd_iq2rLT4l6gaCy_l4
 - Pairing again from a client that is already paired replaces its name.
 - Only the dashboard can make a code or revoke another client. A paired
   client can't.
+- API access (host/API.md) is outside pairing: its own listener takes a key
+  and never a client certificate, and a paired client can't turn it on or
+  read its key.
 
 ## For a Node client
 

@@ -99,7 +99,9 @@ function rowMenu(label, items) {
     closeMenu();
     if (was) return;
     openMenu = h("div", { class: "menu", role: "menu" },
-      items.filter(Boolean).map(([text, fn, opts = {}]) => h("button", { type: "button", role: "menuitem", class: opts.danger ? "danger" : undefined, onclick: () => { closeMenu(); act(fn)(); } }, text)));
+      items.filter(Boolean).map(([text, fn, opts = {}]) => h("button", { type: "button", role: "menuitem", class: opts.danger ? "danger" : undefined, title: opts.title,
+        // A disabled item stays focusable and says why when pressed (its tooltip, which a phone never shows).
+        "aria-disabled": opts.disabled ? "true" : undefined, onclick: () => { closeMenu(); if (opts.disabled) { fn(); render(); } else act(fn)(); } }, text)));
     wrap.append(openMenu);
   };
   wrap.append(toggle);
@@ -107,8 +109,10 @@ function rowMenu(label, items) {
 }
 
 /** Asks first: the sentence and two buttons. Resolves true on the action. */
-function confirmFirst(text, ok, danger = false) {
+function confirmFirst(text, ok, danger = false, title = null) {
   const dlg = $("confirm");
+  $("confirm-title").textContent = title ?? "";
+  $("confirm-title").hidden = !title;
   $("confirm-text").textContent = text;
   $("confirm-ok").textContent = ok;
   $("confirm-ok").className = danger ? "danger primary" : "primary";
@@ -164,16 +168,19 @@ const field = (label, input, title) => h("label", { class: "field", title }, h("
 
 // ---- State and refreshing ----
 
-const S = { me: null, status: null, models: [], downloads: [], recipes: [], starters: [], textStarters: [], usage: [], clients: [], code: null, hub: { source: "huggingface", repo: "", token: "", url: "", sha: "", listing: null } };
+const S = { me: null, status: null, models: [], downloads: [], recipes: [], starters: [], textStarters: [], usage: [], clients: [], code: null, api: null, apiError: null, hub: { source: "huggingface", repo: "", token: "", url: "", sha: "", listing: null } };
 // What the user has set on the page: searches, chips, open groups (true or false once toggled), the picked starters.
-const UI = { textQ: "", textShow: "all", open: new Map(), source: "starters", q: "", show: "all", does: "all", pick: {} };
+const UI = { textQ: "", textShow: "all", open: new Map(), source: "starters", q: "", show: "all", does: "all", pick: {},
+  // API access: the key while its card is open (until Done; never fetched again), the model and Share prompt cache picked while off,
+  // and the model whose disabled Unload or Unpin was tapped, to show why on a phone.
+  apiKey: null, apiModel: null, apiShare: false, apiWhy: null, apiFailed: null };
 
 const SECTIONS = [
-  ["overview", "Overview"], ["text", "Text models"], ["images", "Image models"], ["downloads", "Downloads"], ["usage", "Usage"], ["servers", "Lyrica servers"], ["password", "Password"],
+  ["overview", "Overview"], ["text", "Text models"], ["images", "Image models"], ["downloads", "Downloads"], ["usage", "Usage"], ["servers", "Lyrica servers"], ["api", "API access"], ["password", "Password"],
 ];
 // Pages under a section: the two download pages.
 const PAGES = { "download-text": "text", "download-image": "images" };
-const ownerOnly = new Set(["servers", "password"]);
+const ownerOnly = new Set(["servers", "api", "password"]);
 const page = () => (location.hash.slice(1) in PAGES ? location.hash.slice(1) : null);
 const section = () => {
   const want = PAGES[location.hash.slice(1)] ?? location.hash.slice(1);
@@ -205,7 +212,7 @@ async function refresh(force = false) {
     $("login-unset").hidden = me.passwordSet;
     return;
   }
-  const [status, models, downloads, recipes, starters, textStarters, usage, clients] = await Promise.all([
+  const [status, models, downloads, recipes, starters, textStarters, usage, clients, access] = await Promise.all([
     api("/host/v1/status"),
     api("/host/v1/models").catch(() => ({ models: [] })),
     api("/host/v1/downloads").catch(() => ({ downloads: [] })),
@@ -214,8 +221,9 @@ async function refresh(force = false) {
     api("/host/v1/text-starters").catch(() => ({ starters: [] })),
     api("/host/v1/usage").catch(() => ({ models: [] })),
     me.access === "client" ? { clients: [] } : api("/dashboard/clients"),
+    me.access === "client" ? { apiAccess: null } : api("/dashboard/api-access").catch(() => ({ apiAccess: null })),
   ]);
-  Object.assign(S, { status, models: models.models, downloads: downloads.downloads, recipes: recipes.recipes.filter((r) => r.state !== "ignored"), starters: starters.starters, textStarters: textStarters.starters, usage: usage.models, clients: clients.clients });
+  Object.assign(S, { status, models: models.models, downloads: downloads.downloads, recipes: recipes.recipes.filter((r) => r.state !== "ignored"), starters: starters.starters, textStarters: textStarters.starters, usage: usage.models, clients: clients.clients, api: access.apiAccess, apiError: access.lastError ?? null });
   show();
   if (!busy() || force) render();
 }
@@ -265,7 +273,7 @@ function render() {
   if (!S.status) return;
   renderHead();
   const draw = page() ? () => downloadPage(page() === "download-text" ? "text" : "image")
-    : { overview, text: textModels, images: imageModels, downloads: downloadsSection, usage: usageSection, servers: serversSection, password: passwordSection }[section()];
+    : { overview, text: textModels, images: imageModels, downloads: downloadsSection, usage: usageSection, servers: serversSection, api: apiSection, password: passwordSection }[section()];
   // A redraw keeps the keyboard where it was: the search box and its caret, a chip, a group's heading.
   const at = document.activeElement?.closest?.("#content") ? document.activeElement : null;
   const caret = at?.type === "search" ? at.selectionStart : null;
@@ -306,7 +314,7 @@ function loadingWord(id) {
 function overview() {
   const { gpus: list, servers, modelsFolder } = S.status;
   const loaded = S.models.filter((m) => m.state === "loaded").length, loading = S.models.filter((m) => m.state === "loading").length;
-  const pinned = S.models.filter((m) => m.pinned).length, images = S.recipes.filter((r) => r.state === "confirmed").length;
+  const pinned = S.models.filter((m) => m.pinned || m.apiAccess).length, images = S.recipes.filter((r) => r.state === "confirmed").length;
   const used = list.reduce((n, g) => n + g.vram.used, 0), total = list.reduce((n, g) => n + g.vram.total, 0);
   const running = S.downloads.filter(going).length;
   const tile = (href, label, value, sub) => h(href ? "a" : "div", { class: "tile", href }, h("span", { class: "k" }, label), h("span", { class: "v" }, value), h("span", { class: "s" }, sub));
@@ -432,19 +440,23 @@ function textModels() {
     const reading = pct == null ? undefined : `${size(m.loading.read)} of ${size(m.loading.of)} read from disk`;
     return h("li", {},
       h("div", { class: "main" },
-        h("div", { class: "name" }, shortName(m.id), m.pinned ? h("span", { class: "pill" }, "pinned") : null),
+        h("div", { class: "name" }, shortName(m.id), m.pinned ? h("span", { class: "pill" }, "pinned") : null,
+          m.apiAccess ? h("a", { class: "pill", href: "#api", title: API_SERVES }, "API") : null),
         facts(h("span", {}, KINDS[m.kind] ?? m.kind), h("span", {}, serverName(m)), num(size(m.size)), h("span", {}, where),
           m.capabilities?.speak ? h("span", {}, num(m.capabilities.speak.voices.length), " voices") : null,
           m.contextLength ? h("span", {}, num(m.contextLength), " context") : null,
           m.stretch ? h("span", {}, "stretch ×", num(m.stretch)) : null,
-          m.kvBytes ? h("span", {}, "KV ", num(size(m.kvBytes))) : null)),
+          m.kvBytes ? h("span", {}, "KV ", num(size(m.kvBytes))) : null),
+        UI.apiWhy === m.id ? h("p", { class: "cap", role: "status" }, API_SERVES) : null),
       h("div", { class: "actions" },
         state(word, dot, reading),
         m.state === "unloaded" ? button("Load", () => loadModel(m.id))
+          : m.apiAccess ? servedButton(m, m.state === "loading" ? "Cancel" : "Unload")
           : h("button", { type: "button", class: "sm", disabled: m.pinned, title: m.pinned ? "Unpin it first." : undefined, onclick: act(() => post("/host/v1/models/unload", { model: m.id })) }, m.state === "loading" ? "Cancel" : "Unload"),
         h("button", { type: "button", class: "sm", onclick: () => editModel(m).catch(failed) }, "Settings"),
         rowMenu(short(m.id), [
-          [m.pinned ? "Unpin" : "Pin", () => post("/host/v1/models/pin", { model: m.id, pinned: !m.pinned })],
+          m.apiAccess && m.pinned ? ["Unpin", () => { UI.apiWhy = m.id; }, { disabled: true, title: API_SERVES }]
+            : [m.pinned ? "Unpin" : "Pin", () => post("/host/v1/models/pin", { model: m.id, pinned: !m.pinned })],
           m.state !== "unloaded" && ["Reload", () => post("/host/v1/models/reload", { model: m.id })],
         ])));
   }) : h("li", { class: "empty" }, "No models match."))];
@@ -1009,6 +1021,96 @@ function serversSection() {
         facts(h("code", { title: c.fingerprint }, `${c.fingerprint.slice(0, 16)}…`), h("span", {}, c.lastSeen ? "seen " : "paired ", h("span", { class: "num" }, when(c.lastSeen ?? c.pairedAt))))),
       h("div", { class: "actions" }, button("Revoke…", async () => (await confirmFirst(`Revoke ${c.name}? It will need to pair again.`, "Revoke", true)) && api(`/dashboard/clients/${c.fingerprint}`, { method: "DELETE" })))))
       : h("li", { class: "empty" }, "None paired yet.")),
+  ];
+}
+
+// ---- API access ----
+
+const API_SERVES = "API access serves this model.";
+const SHARE_TIP = "Lets requests here reuse prompts Lyrica's chats left in the cache. Faster for long chats, but anyone with the key could slowly work out what those prompts said.";
+const SHARE_ASK = "Requests here will reuse prompts Lyrica's chats left in the cache. Faster for long chats, but anyone with the key could slowly work out what those prompts said.";
+
+/** A served model's Unload: focusable, disabled, and a tap says why in its row. */
+const servedButton = (m, label) => h("button", { type: "button", class: "sm", "aria-disabled": "true", title: API_SERVES, onclick: () => { UI.apiWhy = m.id; render(); } }, label);
+
+/** Share prompt cache: ticking asks first; unticking doesn't. `set` saves the choice. */
+function shareBox(checked, set) {
+  const box = h("input", { type: "checkbox", id: "api-share", checked });
+  box.onchange = async () => {
+    const want = box.checked;
+    box.checked = !want;
+    if (want && !(await confirmFirst(SHARE_ASK, "Share", false, "Share the prompt cache?"))) return;
+    await set(want);
+  };
+  return h("div", { class: "block" },
+    h("label", { class: "check tall", title: SHARE_TIP }, box, "Share prompt cache"),
+    checked ? h("p", { class: "warn-text" }, "Anyone with the key could slowly work out what Lyrica's chats said.") : null);
+}
+
+const copyButton = (text) => h("button", { type: "button", class: "sm", "aria-live": "polite", onclick: (e) => navigator.clipboard?.writeText(text).then(() => { e.target.textContent = "Copied"; setTimeout(() => (e.target.textContent = "Copy"), 1500); }, failed) }, "Copy");
+
+function apiSection() {
+  const a = S.api;
+  const intro = [h("p", {}, "Other programs can use one model here through the OpenAI API, with a key."), h("p", {}, "Anyone with the key can use this model. Treat it like the host's password.")];
+  const refusal = UI.apiFailed ?? S.apiError;
+  if (!a) {
+    const choices = S.models.filter((m) => m.kind === "chat" || m.kind === "embedding");
+    const needsShare = (m) => m.kind === "embedding" || m.server !== "llamacpp";
+    const usable = choices.filter((m) => UI.apiShare || !needsShare(m));
+    if (!usable.some((m) => m.id === UI.apiModel)) UI.apiModel = usable[0]?.id ?? null;
+    const select = h("select", { id: "api-model", onchange: (e) => { UI.apiModel = e.target.value; } },
+      choices.map((m) => h("option", { value: m.id, disabled: !UI.apiShare && needsShare(m), selected: m.id === UI.apiModel }, short(m.id))));
+    const turnOn = h("button", { type: "button", class: "primary", disabled: !UI.apiModel, onclick: () => {
+      dismiss();
+      UI.apiFailed = null;
+      api("/dashboard/api-access", { method: "POST", body: JSON.stringify({ model: UI.apiModel, shareCache: UI.apiShare }) })
+        .then((r) => { UI.apiKey = r.key; return refresh(true); }, (e) => { UI.apiFailed = e.message; render(); });
+    } }, "Turn on");
+    return [
+      h("div", { class: "section-head" }, h("h2", {}, "API access")),
+      h("form", { class: "card narrow", onsubmit: (e) => e.preventDefault() }, intro,
+        choices.length ? field("Model", select) : h("p", { class: "muted" }, "No chat or embedding models in the models folder."),
+        choices.some(needsShare) && !UI.apiShare ? h("p", { class: "cap" }, "vLLM, SGLang and embedding models need Share prompt cache.") : null,
+        shareBox(UI.apiShare, (v) => { UI.apiShare = v; render(); }),
+        h("div", {}, turnOn),
+        refusal ? h("p", { class: "error", role: "alert" }, refusal) : null),
+    ];
+  }
+  const m = S.models.find((x) => x.id === a.model);
+  const pct = m?.state === "loading" && m.loading?.of ? Math.min(100, Math.floor((100 * m.loading.read) / m.loading.of)) : null;
+  const word = !m ? state("Missing", "down") : m.state === "loaded" ? state("Loaded", "up") : m.state === "loading" ? state(pct == null ? "Loading" : h("span", {}, "Loading ", num(`${pct}%`)), "info") : state("Unloaded", "");
+  const since = new Date(a.since);
+  const sinceText = since.toDateString() === new Date().toDateString() ? since.toLocaleTimeString(undefined, { timeStyle: "short" }) : since.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const keyCard = UI.apiKey ? h("section", { class: "card narrow", "aria-label": "API key" }, h("h3", {}, "API key"),
+    h("div", { class: "keyline" }, h("code", { class: "key" }, UI.apiKey), copyButton(UI.apiKey)),
+    h("p", { class: "cap" }, "Shown once. Regenerate key… makes a new one."),
+    h("div", {}, h("button", { type: "button", class: "primary", onclick: () => { UI.apiKey = null; render(); } }, "Done"))) : null;
+  const lines = [["LAN", a.addresses.lan], ["Tailnet", a.addresses.tailnet ?? (a.addresses.tailnetName ? `https://${a.addresses.tailnetName}.<tailnet>.ts.net/v1` : null)]].filter(([, v]) => v);
+  const fp = a.certificate.fingerprint;
+  const save = (body) => api("/dashboard/api-access", { method: "PUT", body: JSON.stringify(body) }).then(() => refresh(true), failed);
+  return [
+    h("div", { class: "section-head" }, h("h2", {}, "API access"), word),
+    keyCard,
+    h("section", { class: "card narrow" }, intro,
+      facts(h("code", { title: a.model }, short(a.model)), h("span", {}, "since ", num(sinceText)), h("span", {}, num(a.requests), " requests"), h("span", {}, num(a.tokens), " tokens")),
+      a.certificate.changedAt ? h("p", { class: "warn-text" }, "The LAN address changed, so the certificate is new. Programs that trusted the old one need this one.") : null,
+      lines.length ? h("div", { class: "block" }, h("span", { class: "lbl" }, "Address"), h("div", { class: "addr" },
+        lines.map(([tag, url]) => h("div", {}, h("span", { class: "tag" }, tag), h("code", {}, url), url.includes("<tailnet>") ? h("span", { class: "muted", title: "The host doesn't know its tailnet's name." }, "your tailnet's name") : copyButton(url))))) : null,
+      a.addresses.lan ? h("div", { class: "block" }, h("span", { class: "lbl" }, "Certificate"), h("p", { class: "cap" }, "Only the LAN address needs it."),
+        h("div", { class: "keyline" }, h("code", { class: "fp", title: fp }, `${fp.slice(0, 4)} ${fp.slice(4, 8)} ${fp.slice(8, 12)} … ${fp.slice(-4)}`),
+          h("a", { class: "button sm", href: "/dashboard/api-access/certificate", download: "", onclick: () => a.certificate.changedAt && save({ seenCertificate: true }) }, "Download"))) : null,
+      shareBox(a.shareCache, (v) => save({ shareCache: v })),
+      h("p", { class: "cap" }, "To use another model, turn it off first; that makes a new key."),
+      h("div", { class: "end" },
+        h("button", { type: "button", onclick: async () => {
+          if (!(await confirmFirst("Programs using the old key stop working.", "Regenerate key", false, "Regenerate the key?"))) return;
+          post("/dashboard/api-access/key").then((r) => { UI.apiKey = r.key; render(); }, failed);
+        } }, "Regenerate key…"),
+        h("button", { type: "button", class: "danger", onclick: async () => {
+          if (!(await confirmFirst(`Programs using it stop working. ${short(a.model)} stays loaded only if you pinned it.`, "Turn off", true, "Turn off API access?"))) return;
+          UI.apiKey = null;
+          api("/dashboard/api-access", { method: "DELETE" }).then(() => refresh(true), failed);
+        } }, "Turn off…"))),
   ];
 }
 

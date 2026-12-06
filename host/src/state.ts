@@ -24,6 +24,21 @@ export interface Usage {
 
 export const NO_USAGE = (): Usage => ({ requests: 0, promptTokens: 0, completionTokens: 0, images: 0, seconds: 0, audioSeconds: 0 });
 
+/** API access (host/API.md, "API access"): one model, a key kept only as its hash. */
+export interface ApiAccessState {
+  model: string;
+  /** SHA-256 of the key, hex. */
+  keyHash: string;
+  /** vLLM's cache_salt for its requests while the cache isn't shared. */
+  salt: string;
+  shareCache: boolean;
+  since: string;
+  requests: number;
+  tokens: number;
+  /** When the LAN certificate was last remade, until the operator has seen it. */
+  certChangedAt: string | null;
+}
+
 export interface HostState {
   clients: PairedClient[];
   /** scrypt$<N>$<salt b64>$<hash b64>, set at the machine. */
@@ -37,6 +52,8 @@ export interface HostState {
   recommended: Record<string, Recommended>;
   /** Model IDs kept loaded. */
   pins: string[];
+  /** API access, while it is on; its model is kept loaded too. */
+  apiAccess: ApiAccessState | null;
   /** Bytes of system RAM llama.cpp models may keep there when they don't fit the GPUs; 0 is off. */
   systemRam: number;
   /** "<model ID>@<placement>" → bytes measured on each GPU on its first load there. */
@@ -47,7 +64,7 @@ export interface HostState {
   migrations: string[];
 }
 
-const EMPTY: HostState = { clients: [], password: null, paused: false, gpuSettings: {}, models: {}, recommended: {}, pins: [], systemRam: 0, vram: {}, usageSince: "", usage: {}, migrations: [] };
+const EMPTY: HostState = { clients: [], password: null, paused: false, gpuSettings: {}, models: {}, recommended: {}, pins: [], apiAccess: null, systemRam: 0, vram: {}, usageSince: "", usage: {}, migrations: [] };
 
 export class StateFile {
   readonly path: string;

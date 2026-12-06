@@ -663,6 +663,8 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
   const gpus = (() => { const h = ctx.models.page && hostOf(ctx.models.page, copy.endpointId); return h && "status" in h ? h.status.gpus : []; })();
   const here = onGpus(ctx, copy);
   const loaded = here.length > 0, pinned = here.some((m) => m.pinned);
+  // The host's API access keeps this model loaded: its pin isn't Lyrica's to change.
+  const served = (() => { const h = ctx.models.page && hostOf(ctx.models.page, copy.endpointId); return !!h && "status" in h && h.status.apiAccess?.model === copy.rawName; })();
   const llama = /\.gguf$/i.test(copy.rawName);
   const server = llama ? "llama.cpp" : sv?.engine === "sglang" ? "GLM-SGLang" : "vLLM";
   const set = (k: string, v: unknown) => { setAbove(false); setDraft((d) => { const n = { ...d }; if (v === undefined) delete n[k]; else n[k] = v; return n; }); };
@@ -825,7 +827,8 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
             onBlur={() => { const v = draft.memoryShare; if (typeof v === "number") set("memoryShare", Math.min(95, Math.max(5, Math.round(v * 100))) / 100); }} />
         </SRow>
       )}
-      <label className="check"><input type="checkbox" checked={pin ?? pinned} onChange={(e) => setPin(e.target.checked)} /> Pinned</label>
+      <label className="check" title={served ? "API access serves this model." : undefined}><input type="checkbox" checked={served || (pin ?? pinned)} aria-disabled={served || undefined} onChange={(e) => { if (!served) setPin(e.target.checked); }} /> Pinned</label>
+      {served && <p className="cap">API access serves this model.</p>}
       {invalid ? <p className="estimate bad" role="status">{invalid}</p>
         : sv.kvBytes !== null && <p className="estimate" role="status">KV cache <span className="num">{gb(sv.kvBytes)}</span> GB at <span className="num">{tokensK(sv.contextLength)}</span> tokens</p>}
       {!invalid && spilled > 0 && <p className="estimate" role="status"><span className="num">{gb(spilled)}</span> GB stays in system RAM, so it runs slower.</p>}

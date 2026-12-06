@@ -329,8 +329,10 @@ export class Scheduler {
     }));
   }
 
+  /** Kept loaded: pinned by the operator, or served by API access (its own pin, apart from the operator's). */
   private pinned(id: string): boolean {
-    return this.o.state.get().pins.includes(id);
+    const s = this.o.state.get();
+    return s.pins.includes(id) || s.apiAccess?.model === id;
   }
 
   private backend(model: TextModel): Backend {
@@ -1046,7 +1048,8 @@ export class Scheduler {
   }
 
   private async loadPins(models: TextModel[]): Promise<void> {
-    for (const id of this.o.state.get().pins) {
+    const s = this.o.state.get();
+    for (const id of new Set([...s.pins, ...(s.apiAccess ? [s.apiAccess.model] : [])])) {
       const model = models.find((m) => m.id === id);
       if (!model) continue;
       await this.loadNow(model).catch((e) => this.o.log("pin not loaded", { model: id, code: e instanceof HostError ? e.code : "error" }));

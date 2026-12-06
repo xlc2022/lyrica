@@ -815,6 +815,14 @@ Lyrica runs on a mix of models: DeepSeek 4.1 Flash, GLM 5.3 Flash, Qwen 3.8
     images; Vulkan for llama.cpp on AMD GPUs ROCm's images don't cover, and
     integrated GPUs count their shared memory). The machine needs only the
     GPU driver and the container runtime's GPU support.
+  - **API access.** The operator can let their own programs use one model
+    on a host through the OpenAI API, with a key the host makes and shows
+    once, on a listener of its own that exists only while it is on (LAN
+    port 7237, or `/v1/` on the tailnet name). That model is kept loaded
+    like a pin. Unless the operator shares the prompt cache, its requests
+    can't reuse or see what Lyrica's chats left in the model server's
+    cache. Set only on the host's dashboard; Lyrica shows it on the host
+    card (host/API.md, "API access").
   - **Optional gpu-unlock.** On GeForce RTX 20/30/40 cards, a kernel module
     can lift the half-rate FP16/BF16 tensor math at boot, before the driver
     loads. It is off unless the operator turns it on (`host/gpu-unlock.sh`,
