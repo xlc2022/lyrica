@@ -244,7 +244,10 @@ read it for anything not covered here.
 8. The first run below is the same. `lyrica` is on the system path and
    runs as her user with her state folder, as on Debian.
 9. Instead of "Check the deploy", run `nix/check-host.sh` from a checkout
-   of the repository, as root, after the first run. It checks `lyricad`
+   of the repository, as root, after the first run (the configuration
+   above installs no git, so
+   `nix shell nixpkgs#git -c git clone https://github.com/xlc2022/lyrica`
+   makes one, then `sudo lyrica/nix/check-host.sh`). It checks `lyricad`
    and Caddy, that her `tailscaled` answers on its socket, `NoNewPrivs`,
    the setuid `fusermount3`, Caddy's socket, `lyrica-update.path`, a
    sandbox and `pasta` as the `lyrica` user, the network self-test, the
@@ -338,12 +341,15 @@ Debian.
    next update, which restarts `lyricad` on it. NixOS gets it with the
    next flake update and rebuild, and a model host with its next Update….
 
-6. **Internet access** during the install: npm, `proxy.golang.org` for the
-   Caddy build, Playwright's download servers for headless Chromium, and
-   `pkgs.tailscale.com` when Tailscale isn't installed yet, and Docker Hub
-   for the SearXNG image when you say yes to it. Updates later
-   fetch from GitHub over HTTPS (over SSH with a deploy key if the
-   repository isn't public).
+6. **Internet access** during the install: your Debian or Ubuntu mirror,
+   npm, `proxy.golang.org` and `sum.golang.org` for the Caddy build,
+   Playwright's download servers for headless Chromium, PyPI (`pypi.org`
+   and `files.pythonhosted.org`) for the PDF tools,
+   `raw.githubusercontent.com` for Tesseract's language files,
+   `releases.nixos.org` for Nix, `pkgs.tailscale.com` when Tailscale isn't
+   installed yet, and Docker Hub for the SearXNG image when you say yes to
+   it. Updates later fetch from GitHub over HTTPS (over SSH with a deploy
+   key if the repository isn't public).
 7. As root, from a git checkout of the repository outside `/opt/lyrica`:
 
    ```sh
