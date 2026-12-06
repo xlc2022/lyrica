@@ -111,7 +111,7 @@ release passed probation there.
    endpoints and sign in (docs/models.md, "Claude on the user's plan"):
    its models then join her lists like any cloud model's, and a
    delegation step the person asks Claude for by name runs there, in its
-   role (docs/delegation.md, "Subagents").
+   role (docs/delegation.md, "What a run is").
    Project settings → Code → **Command rules** can save trusted checks as
    Allow rules, pushes as Ask, and commands she must leave to the user as
    Forbid. These apply to the project chat, its threads and subagents;
@@ -338,7 +338,7 @@ Conferring with Claude is the owner's to ask for, per change or as a
 standing wish said in her project. She then gives the change (the PR, its
 head and what to look at) to a delegation step whose model names Claude,
 which runs on the owner's Claude plan model (docs/models.md, "Claude on
-the user's plan"; docs/delegation.md, "Subagents"), reads its report
+the user's plan"; docs/delegation.md, "What a run is"), reads its report
 and treats what it finds like a reviewer's findings. That Claude is a
 model of hers; it isn't Claude's project and knows nothing of it. It needs
 the Claude plan from "Setup, by the owner, once", step 1.

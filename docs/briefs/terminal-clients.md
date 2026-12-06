@@ -1,6 +1,6 @@
 # Brief: `lyrica chat` and `lyrica mem`
 
-**Status:** built (2026-11-07), in review. The user decided (2026-11-07):
+**Status:** Merged as #800 (b7ce569d). The user decided (2026-11-07):
 build it now, keep the terminal's threads separate, add Forget a topic to
 `mem`, and let a `lyrica-clients` group reach it (option b under A).
 

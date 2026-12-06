@@ -1,7 +1,8 @@
 # Brief: Artifacts
 
 **Status:** Agreed (2026-11-11): the owner chose to build it with React
-components. Building; nothing has merged.
+components. Merged as #983 (c0a9048a, versioned pages and the Files
+panel) and #1003 (eb4dcce8, sealed React artifacts).
 
 **Thread:** Add artifacts to Lyrica. **Branch:** `claude/project-thread-sso301`.
 **Model:** Opus.

@@ -1,6 +1,6 @@
 # Brief: Qwen3-TTS voices for Read aloud
 
-**Status:** Built (2026-11-16), waiting on its tests on danube and lunasa. Owner: the read-aloud thread.
+**Status:** Merged as #1182 (ed94e715) and #1185 (5c420a18); its tests on danube and lunasa aren't recorded here. Owner: the read-aloud thread.
 
 ## Why
 

@@ -74,7 +74,8 @@ These are estimates. None was measured on a real host.
 
 - **Lyrica alone.** Measured on the repository's build: `npm ci` peaks near
   0.5 GB of memory, the web build near 0.3 GB, and a built release takes
-  about 280 MB (`/opt/lyrica/releases` keeps up to five, so about 1.4 GB).
+  about 280 MB (`/opt/lyrica/releases` keeps the newest five, plus the current and
+  previous ones, so up to about 2 GB).
   The Caddy build (Go, `xcaddy`) is the heaviest step and, inferred,
   needs 1 to 2 GB of memory and a few hundred MB of disk while it runs. On
   NixOS the Nix store holds the system, the package and the sandbox tools
@@ -385,19 +386,22 @@ answers ahead; without a terminal the answer is no), then:
    (`@openai/codex`, pinned) with `npm install -g --prefix
    /opt/lyrica/tools` for ChatGPT Images, and the official
    Nix binary tarball (pinned, in `/opt/lyrica/tools/lib/nix`) for Nix
-   in her sandbox; if any of them fails it only prints a warning. IBM
+   in her sandbox; if Codex or Nix fails it only prints a warning, while a
+   failed Chromium install stops the script. IBM
    Plex, the web UI's and her screenshots' font, comes from apt
    (`fonts-ibm-plex`), and Noto Sans CJK for Chinese, Japanese and Korean
    (`fonts-noto-cjk`). An install from before 2026-11-01 had Chromium,
    Claude Code and Codex in `/usr/local`; this run moves Codex and
-   removes the old copies. A Claude Code an earlier run put in her tool
+   removes the old Chromium and Codex. A Claude Code an earlier run put in her tool
    prefix is removed too (the Claude plan runs the copy that comes with
-   Lyrica); one you installed in `/usr/local` yourself stays. When
+   Lyrica); one in `/usr/local`, yours or an old install's, stays until
+   `uninstall.sh`. When
    Tailscale's binaries are missing it adds Tailscale's apt repository
    and installs `tailscale`; the package turns on the host's own
    `tailscaled`,
    and the script turns it off again unless it was on before.
-2. Creates the `lyrica`, `lyrica-caddy` and `lyrica-build` system users.
+2. Creates the `lyrica`, `lyrica-caddy` and `lyrica-build` system users
+   and the `lyrica-clients` group.
    `lyricad` gets the `lyrica-caddy` group from its unit, so it alone can
    reach Caddy's admin socket. `lyrica-build` builds releases with no
    access to her data.
@@ -417,7 +421,8 @@ answers ahead; without a terminal the answer is no), then:
 5. Builds Caddy with `xcaddy` from pinned versions of Go, xcaddy, Caddy and
    every DNS plugin in `daemon/src/web/providers.ts`, in a clean
    environment. This takes a few minutes the first time. Running the script
-   again rebuilds only when a pin changed.
+   again rebuilds only when a pin changed. It builds wireproxy (for
+   Mullvad) with the same Go into `/usr/local/bin/wireproxy`.
 6. Sets `net.ipv4.ip_nonlocal_bind=1`, so Caddy can bind a Tailscale address
    before Tailscale is up.
 7. Installs, enables and starts `lyrica-caddy.service`,
@@ -711,7 +716,7 @@ on their own; for another name, use **Add a model by hand** and tick
 
   ```sh
   lyrica admin models endpoints add openrouter cloud https://openrouter.ai/api/v1 --shared
-  lyrica admin models preset set general chat openrouter/<model-id> --user ada
+  lyrica admin models preset set general chat shared.openrouter/<model-id> --user ada
   lyrica admin models preset list --user ada
   ```
 
@@ -844,7 +849,8 @@ sends her commands, fetches and browser out only through Mullvad, once an
 administrator has set it up (below). Turning **Page reader** on (off by default) has
 another model read each page she fetches and give her only its answer. Change
 them under Settings, Network (below its "New threads" group, which holds
-the default mode and Fallback), or with `lyrica admin net`. Each
+the default mode, Allow bypass and Fallback), or with `lyrica admin net` (for example `lyrica admin net set --user ada
+--pool general uploads off`). Each
 thread can narrow or widen its own from the thread settings drawer.
 
 ## Give her web search
@@ -888,8 +894,8 @@ else on the machine goes through it.
    Its line says **Connected** with the city once Mullvad's own check sees
    the tunnel.
 3. Turn **Mullvad** on per thread in its settings drawer, or as a default
-   under Settings, **Network**. **SearXNG through Mullvad**, in the same
-   section, sends her searches through it too; some engines refuse
+   under Settings, **Network**. **SearXNG through Mullvad**, under
+   Administration, **Web search**, sends her searches through it too; some engines refuse
    Mullvad's addresses.
 
 While the tunnel is down, a thread with Mullvad on has no internet: it is
@@ -1155,8 +1161,9 @@ reinstalled machine, or one added before 2026-11-16 (its key line is
 pinned to her server's old addresses) after her server moves network, the
 page shows her key's setup block again to run and **Test**; **New key
 pair** makes a fresh pair instead, and the old key line stays on the
-machine until you remove it by hand. `lyrica admin ssh list` shows each
-machine's pool, limit and confirmed key, and `ssh remove` takes one away.
+machine until you remove it by hand. `lyrica admin ssh list --user ada` shows each
+machine's pool, limit and confirmed key, and `ssh remove --user ada <name>`
+takes one away.
 Removing one under Settings, Machines leaves the machine as it is, but its
 dialog offers commands to paste there that take away her key line, her
 sudoers lines or her whole account (on your own account, only the key);
@@ -1166,7 +1173,7 @@ means taking the module out of your configuration and rebuilding (NixOS
 then removes her account, key and sudo), plus deleting her home folder,
 which NixOS keeps. SSH targets added before machines existed became
 general machines at Ask; one that had never connected has no confirmed key
-and must be added again (`ssh remove <name>`, then `add`). The same cure
+and must be added again (`ssh remove --user ada <name>`, then `add`). The same cure
 applies to a machine added before 2026-10-11 that never connects, even
 though its setup was run: about one key in 256 made before #96 was one
 OpenSSH could not load, and saved keys are not checked.
@@ -1242,10 +1249,10 @@ ask; start and shutdown ask like a command under the thread's mode and the
 machine's limit; stop and reboot always ask with a warning. If the node's
 certificate changes (Proxmox renews it), every call fails until you confirm
 the new fingerprint (Replace key in the row's ⋯ menu under Settings,
-Machines, which takes a new token too; or `ssh remove <name>`, then
+Machines, which takes a new token too; or `ssh remove --user ada <name>`, then
 `proxmox add` again). Add machine there, with Proxmox as the kind, is the
-same as the command. `lyrica admin ssh list` shows Proxmox machines with
-the SSH ones, and `ssh remove <name>` takes one away. Removing one under
+same as the command. `lyrica admin ssh list --user ada` shows Proxmox machines with
+the SSH ones, and `ssh remove --user ada <name>` takes one away. Removing one under
 Settings offers the `pveum` commands to delete her token there, and her
 user if it was made for her.
 
@@ -1411,12 +1418,9 @@ refused. To replace the destination, enter the full URL and token again;
     `install.sh` set up keeps its old `settings.yml`, so its engines rest
     for up to a day after one CAPTCHA: copy the new sections in by hand
     ([searxng.md](searxng.md#engines-that-refuse)).
-  - **Before 2026-11-01:** headless Chromium, Claude Code and Codex move
-    from `/usr/local` into her tool prefix `/opt/lyrica/tools`, and the
-    old copies are removed.
-  - **Before 2026-12-04:** Claude Code leaves her tool prefix (the Claude
-    plan runs the copy that comes with Lyrica), and a saved Claude Code
-    token is deleted: sign in a Claude plan under Models instead.
+  - **Before 2026-11-01:** headless Chromium and Codex move from
+    `/usr/local` into her tool prefix `/opt/lyrica/tools`, and their old
+    copies are removed.
   - **Before 2026-11-07:** the `lyrica-clients` group and the
     `/run/lyrica-clients` folder for `lyrica chat` and `lyrica mem` from
     other accounts; until then she starts without that socket.
@@ -1447,6 +1451,9 @@ refused. To replace the destination, enter the full URL and token again;
     (and Tailscale support can't read them). The run rewrites the unit but
     doesn't restart it: run `systemctl restart lyrica-tailscaled`
     afterwards, or reboot.
+  - **Before 2026-12-04:** Claude Code leaves her tool prefix (the Claude
+    plan runs the copy that comes with Lyrica), and a saved Claude Code
+    token is deleted: sign in a Claude plan under Models instead.
   - **Any install missing them:** headless Chromium and IBM Plex for her
     screenshots, Codex, ffmpeg and ffprobe (until then
     she can't check a clip's length or streams), and the Python baseline
@@ -1492,7 +1499,7 @@ exports), and so does the tailnet.
    answer without pairing again. Tick it only when the new server replaces
    the old one, and stop the old one: two running servers must not share
    an identity, and plan sign-ins and a Mullvad configuration work on one
-   server at a time. Web access comes in only while its mode is Off on the
+   server at a time. Web access comes in only while its mode is Only this machine on the
    new server, and the import never changes the mode. An import adds and
    replaces by name and never deletes.
 4. Each user imports their own file in Settings, **Backup**.

@@ -892,7 +892,8 @@ fixed actions, the token never shown to her.
     requests), the releases (`/opt/lyrica`), the updater's state and
     snapshots (`/var/lib/lyrica-update`, `/var/lib/lyrica-snapshots`),
     her tailscaled's state and socket (`/var/lib/lyrica-tailscale`,
-    `/run/lyrica-tailscale`) or Caddy's runtime directory. A row that overlaps one of them, whenever it
+    `/run/lyrica-tailscale`), Caddy's runtime directory or the terminal
+    clients' socket folder (`/run/lyrica-clients`). A row that overlaps one of them, whenever it
     was listed, doesn't count.
   - No folder may be in both lists, or overlap one in the other list.
   - A general thread can't take a folder that overlaps a private one.
@@ -1364,7 +1365,8 @@ browser=$(command -v chromium || command -v chromium-headless-shell || command -
 The outer bubblewrap sandbox provides isolation and no network; Chromium's
 profile is on its temporary tmpfs. NixOS includes Chromium and fonts through
 `nix/sandbox-tools.nix` and the module's read-only closure. Debian/Ubuntu's
-`daemon/deploy/install.sh` installs `chromium-headless-shell` under `/usr`.
+`daemon/deploy/install.sh` installs `chromium-headless-shell` into her tool prefix
+`/opt/lyrica/tools`.
 `npx vitest run core/test/image-render.test.ts` renders inside a real encrypted
 home with internet off, using `describe.skipIf` when Chromium or the encrypted
 sandbox prerequisites are missing.
@@ -1739,7 +1741,7 @@ form out). Such a run:
   and `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`, `PIP_CERT`,
   `GIT_SSL_CAINFO` and `NIX_SSL_CERT_FILE` pointing at the system's
   authorities followed by the run's (`/run/lyrica/certs/bundle.pem`;
-  `NODE_EXTRA_CA_CERTS` the run's alone) (`readOnlyEnv` in sandbox.ts);
+  `NODE_EXTRA_CA_CERTS` the run's alone) (`relayEnv` in sandbox.ts);
 - gives Chromium (`web_fetch`'s render and `browse`) the relay as its
   proxy and the key of the relay's host certificates
   (`LYRICA_PROXY`, `LYRICA_PROXY_KEY`; `chromium-agent.cjs`), since
@@ -2213,7 +2215,7 @@ The NixOS module can run one for her: mcp-nixos, for Nix and NixOS
 lookups (`services.lyrica.mcpNixos`, docs/guides/nixos-mcp.md).
 
 - **A server** is a row in Settings → **MCP servers**, kept in the user's
-  `user.db` (`mcp_servers`, user steps 3, 21 and 22): a name (letters, digits,
+  `user.db` (`mcp_servers`, user steps 3, 21, 22 and 27): a name (letters, digits,
   `-` and `_`), a URL with an optional token never shown back, or a
   command (one line: the program and its arguments, split like a shell
   does, nothing expanded) with its own environment (`KEY=value` lines,
@@ -2698,7 +2700,7 @@ judgment and make review easy. Each thread has a **mode**:
 - **Accept edits** (`acceptEdits`): asks before `bash`. Both also ask
   before `browse` clicks, types or selects.
 - **Plan** (`plan`): only `read`, `recall`, `read_memory`, `web_search`, read-only MCP tools and `tool_search`,
-  `web_fetch`, `proxmox` and `browse` for reading (`browse` opens, reads, scrolls, goes back and takes screenshots), `delegate` with read-only roles, a subagent's `ask_parent`,
+  `web_fetch`, `look`, `proxmox` and `browse` for reading (`browse` opens, reads, scrolls, goes back and takes screenshots), `delegate` with read-only roles, a subagent's `ask_parent`,
   `threads` (child threads and project actions, wake-ups, routines,
   checklists, and compacting her context), `react` and
   `propose_plan` are active. A child thread of a Plan-mode thread is in

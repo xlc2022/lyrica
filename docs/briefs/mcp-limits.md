@@ -1,6 +1,6 @@
 # Brief: a call budget for an MCP server
 
-**Status:** built, in review. **Thread:** "Add eBay's MCP server to Lyrica".
+**Status:** Merged as #862 (c59ffc4c). **Thread:** "Add eBay's MCP server to Lyrica".
 Follows [mcp-local.md](mcp-local.md); the line is in DESIGN.md, "MCP servers".
 
 ## Why

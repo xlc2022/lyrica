@@ -40,7 +40,8 @@ folder; restart the service afterwards.
 
 ## Set up by the NixOS module
 
-Put the file in a folder root can read, say `/srv/lyrica/zim`, and set
+Put the file in a folder every user can read, outside `/home` (the
+service runs as its own user and cannot see home folders), say `/srv/lyrica/zim`, and set
 
 ```nix
 services.lyrica.zimDir = "/srv/lyrica/zim";
@@ -58,8 +59,11 @@ address lyricad already stored.
 
 ## Set up by install.sh
 
-Put the file in `/var/lib/lyrica-kiwix` (or set `LYRICA_ZIM_DIR` to its
-folder when you run the script), then run `install.sh` again. With a
+Make the folder `/var/lib/lyrica-kiwix` (`mkdir -p`) and put the file
+there, then run `install.sh` again. To use another folder, set
+`LYRICA_ZIM_DIR` to it on every run of the script: the script doesn't
+remember it, and a run without it finds no `.zim` in
+`/var/lib/lyrica-kiwix` and removes the service. With a
 `.zim` there it installs Debian's `kiwix-tools`, writes
 `/etc/lyrica/kiwix.env` (the folder and the port), installs
 `/usr/local/sbin/lyrica-kiwix-start` and starts

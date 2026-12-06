@@ -291,15 +291,7 @@ detected one is private), and the models folder. Then it:
    working. If Lyrica reaches the host by its LAN address, put the new
    one in the host's Edit → Addresses; a host reached over Tailscale needs
    nothing. A DHCP reservation for the machine avoids both.
-3. Builds the `host-api` and speech images and starts the stack
-   (`docker compose up -d`). The ComfyUI image is large and builds here
-   too, from pinned commits.
-4. Checks that `host-api` can't open a connection to the internet, by
-   address or by name, and stops it if it can.
-5. Offers to set a dashboard password.
-6. Prints the dashboard addresses and the host's **key fingerprint**. Keep
-   the fingerprint: you check it against what Lyrica shows after pairing.
-7. On a systemd machine, installs the updater (see Upgrade below); on
+3. On a systemd machine, installs the updater (see Upgrade below); on
    NixOS the module declares it, and this step sets up the rest. While the
    repository is public the updater fetches over
    HTTPS and needs no key. If it isn't, the first run makes a key and
@@ -307,6 +299,14 @@ detected one is private), and the models folder. Then it:
    repository as a read-only deploy key (Settings → Deploy keys). The
    updater needs `jq` and `git`, and `ssh` for a deploy key; without them
    the host reports it unavailable and says which to install.
+4. Builds the `host-api` and speech images and starts the stack
+   (`docker compose up -d`). The ComfyUI image is large and builds here
+   too, from pinned commits.
+5. Checks that `host-api` can't open a connection to the internet, by
+   address or by name, and stops it if it can.
+6. Offers to set a dashboard password.
+7. Prints the dashboard addresses and the host's **key fingerprint**. Keep
+   the fingerprint: you check it against what Lyrica shows after pairing.
 
 Options, for a second run or a non-interactive one (`host/install.sh --help`):
 
@@ -570,8 +570,8 @@ or quant bigger than its GPUs still runs, slower. It is off until you set
 **System RAM** in GB: in the host's **Edit** drawer under Models, Hosts
 and endpoints, or on its dashboard's Overview. A 96 GB machine allows up
 to 76 GB, leaving room for llama.cpp's prompt cache and the system. A
-model uses it only when you tick its own **System RAM** setting (in
-Lyrica's Serving settings or the dashboard's model Settings) and give it a
+model uses it only when you tick its own **System RAM** setting (on
+the **Serving** tab of its Settings drawer in Lyrica, or in the dashboard's model Settings) and give it a
 limit in GB. Then an automatic context is the longest its GPUs and that
 much RAM hold, and a context you type fills the GPUs first and puts the
 rest in RAM. Unticked, the model stays on its GPUs, and a context they
@@ -602,8 +602,8 @@ projector takes about its size in GPU memory, so a model that only just
 fits may need a shorter context. Hosts get both on their next update.
 
 A chat model can serve more context than it was trained for with a YaRN
-stretch: in the model's **Settings** on the dashboard, or its Serving
-settings in Lyrica, set **Stretch** to the factor (4, say) and **Context
+stretch: in the model's **Settings** on the dashboard, or the **Serving**
+tab of its Settings drawer in Lyrica, set **Stretch** to the factor (4, say) and **Context
 length** to what it should serve. You can also ask Lyrica to do it: her
 `models` tool asks you on a card before it changes anything. The stretch
 raises the most the model may serve (the trained length times the factor;
@@ -1237,6 +1237,8 @@ second pairing. Then:
   its volumes, including the host's key (a new pairing afterwards), and
   `sudo systemctl disable --now lyrica-host-egress lyrica-host-lan.timer` with `sudo
   host/egress.sh remove` takes the rules out. The models folder stays.
+  The updater, its key and its folders stay too; `host/install.sh
+  --uninstall` (below) removes everything.
 
 ## Uninstall
 

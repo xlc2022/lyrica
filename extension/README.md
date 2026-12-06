@@ -81,7 +81,7 @@ The Lyrica Pi extension. `createLyricaExtension(thread, options)` returns a Pi
 - **`images.ts`**: `createImageExtension` adds the one `image` tool (create,
   edit, upscale), checks portrait consent before each routed attempt, saves
   results through `Workspace.imageFiles` at full size and returns Pi image
-  content fitted to 2,000 x 2,000 pixels (`fitImage`), which keeps stored
+  content fitted to 2,000 x 2,000 pixels (`fitImage`, from `look.ts`), which keeps stored
   threads small enough to load without stalling lyricad. Its
   parameters are one object with `action`, never a top-level union, which
   LM Studio refuses and small models can't read; a failed call names the
@@ -132,7 +132,7 @@ bin/lyrica admin ssh add --user <login> <name> <account>@<host>[:<port>] [--root
 bin/lyrica admin ssh list|remove --user <login> [<name>]    # every machine, Proxmox ones too
 bin/lyrica admin proxmox add --user <login> <name> https://<host>[:<port>] [--pool general|private] [--limit ask|acceptEdits|auto]
 bin/lyrica admin net show --user <login>
-bin/lyrica admin net set --user <login> --pool general|private internet|services on|off
+bin/lyrica admin net set --user <login> --pool general|private internet|services|uploads|pagereader|mullvad on|off
 bin/lyrica admin net hosts add|remove --user <login> --pool general|private <host>
 bin/lyrica admin models endpoints add <name> cloud|local <base-url> [--shared | --user <login>]
 bin/lyrica admin models endpoints list|remove|probe [<name>] [--shared | --user <login>]

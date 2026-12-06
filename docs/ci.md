@@ -79,7 +79,7 @@ self-hosted runners, which no workflow uses at the moment.
     `check (3)`, each running a third of the test files (`npm test --
     --shard=N/3`: Vitest deals the files out by a hash of their paths, so
     a new file joins a shard on its own, and the shards' lengths differ
-    somewhat); the typecheck runs in the first. Alone, the 195 files took
+    somewhat); the typecheck runs in the first. Alone, the 195 files of the time (2026-11) took
     4.6 minutes on one runner, 11 minutes of work on three workers, and
     the four longest files (the daemon's children, projects and updater
     tests, and the core sandbox tests) are a third of it, so a failing
@@ -160,8 +160,9 @@ same as the code hosts update from.
 ## CMP images
 
 `cmp-images.yml` builds the CMP 100-210's llama.cpp, sd-server and
-whisper-server images (host/README.md) when `host/llamacpp/`,
-`host/sdcpp/`, `host/whispercpp/` or `host/prebuilt.sh` change. Each job
+whisper-server images and the Qwen3-TTS speech server's two CUDA flavours
+(host/README.md) when `host/llamacpp/`, `host/sdcpp/`, `host/whispercpp/`,
+`host/speech-qwen/`, `host/prebuilt.sh` or the workflow itself change. Each job
 first works out its image's tag, a hash of the image's own folder and CUDA
 list (`prebuilt.sh`), and asks the registry for it without logging in (the
 packages are public). A tag that is already published is the same image, so

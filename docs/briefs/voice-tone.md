@@ -1,6 +1,6 @@
 # Brief: a tone for each paragraph Read aloud speaks
 
-**Status:** Built (2026-11-16). Owner: the read-aloud thread. What exists
+**Status:** Merged as #1186 (e98ecab1). Owner: the read-aloud thread. What exists
 is in docs/daemon.md (Speech, "Tone notes") and docs/memory.md (Storage).
 
 ## Why

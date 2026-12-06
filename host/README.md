@@ -293,8 +293,8 @@ asks for is same-origin.
 The page has Lyrica's look (docs/ux.md), with its fonts served by the host
 itself: the host's name, state and facts at the top, with **Pause** or
 **Resume** and a ⋯ (Restart…, Sign out), and sections down the left (a
-row on a phone): GPUs, Models, Image models, Downloads, Usage, Lyrica
-servers and Password. A GPU's servers, the memory it keeps free and Left
+row on a phone): Overview (the GPUs and the host), Text models, Image
+models, Downloads, Usage, Lyrica servers, API access and Password. A GPU's servers, the memory it keeps free and Left
 out are edited in its drawer (**Edit**); a model's placement and serving
 settings in its **Settings** drawer, where **Look up** reads its card.
 Under the model list, **Starters** offers models to begin with (the list
@@ -843,7 +843,7 @@ unpairs it here too, when the host can be reached.
     must be unloaded, else split over every GPU that allows its server.
   - Or chosen GPUs: one, or several, split by ratio (llama.cpp) or by
     tensor or pipeline parallel (vLLM).
-  - Its context length (32k by default, 16k for dictation, or more with a YaRN stretch),
+  - Its context length (by default the largest that fits its GPUs, or 32k when nothing fits; 16k for dictation; more with a YaRN stretch),
     KV-cache type, flash attention, GPU layers, System RAM (a limit in GB,
     off unless set: how much of the host's allowance it may use), Embedding table (Disk,
     RAM or GPU: where llama.cpp reads a per-layer embedding table over 4 GiB

@@ -67,11 +67,12 @@ The script, in order:
    checksum in its release notes, into `/home/runner/actions-runner`. It
    updates itself after that.
 4. Registers it with the repository under the name of the VM's hostname
-   and the label `lyrica-ci`, and installs it as a systemd service. A runner
-   on a fast machine also needs the label `lyrica-fast`, which the `check`
-   and `e2e` jobs require: add it on the repository's Settings, Actions, Runners page
-   (the runner's labels), since `setup.sh` does not set it. Without a
-   `lyrica-fast` runner, they wait in the queue.
+   and the label `lyrica-ci`, and installs it as a systemd service. If
+   the `check` and `e2e` jobs are moved back to these runners
+   ([docs/ci.md](../ci.md)), a runner on a fast machine also needs the label
+   `lyrica-fast`: add it on the repository's Settings, Actions, Runners page
+   (the runner's labels), since `setup.sh` does not set it. No workflow
+   asks for either label today.
 5. Installs `lyrica-ci-firewall`: an nftables table applied at boot before
    the runner starts, which lets the VM reach the internet, its DHCP
    resolvers on port 53 and DHCP, and rejects any new connection to a

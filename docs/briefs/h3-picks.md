@@ -1,6 +1,6 @@
 # More MiniMax H3: its own picture model, community models, LoRAs
 
-**Status:** built, awaiting review and a GPU run.
+**Status:** Merged as #1054 (7b2d8062); the GPU run is done (Handoff).
 
 The operator picked (2026-11-14) from a survey of H3 finetunes and quants:
 MiniMax-H3-Image, H3 LoRAs recognised by their tensors, a 24 GB-sized H3

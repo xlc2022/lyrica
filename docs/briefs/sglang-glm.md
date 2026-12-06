@@ -1,7 +1,8 @@
 # Brief: GLM 5.3 Flash NVFP4 on SGLang
 
-**Status:** built on branch `claude/project-thread-q9ev6m`; a trial, to be
-removed if it serves worse than the Q4.
+**Status:** Merged (`host/compose.sglang.yaml` is on main; follow-ups
+#1230, #1235, #1237); a trial, to be removed if it serves worse than the
+Q4. The verdict isn't recorded here.
 
 Owner: the "Run GLM 5.3 Flash NVFP4 on SGLang" thread. Tests: the two-card
 Blackwell host (two RTX PRO 6000, 96 GB each).
@@ -88,5 +89,5 @@ Principle 1: a model she talks with this month, faster on the same host.
 ## Handoff
 
 Done: this brief, the flag, the service, the supervisor, the backend, the
-starter and their docs. Next: merge, install on the two-card host with
+starter and their docs. Merged since. Next: install on the two-card host with
 `--glm5.3f-sglang`, load, compare with the Q4. If it's worse, remove it all.

@@ -1,6 +1,6 @@
 # Brief: Undo a night, and a thought for tonight
 
-**Status:** built, in review. **Branch:** `claude/project-thread-tehlh0`.
+**Status:** Merged as #824 (51daee3d). **Branch:** `claude/project-thread-tehlh0`.
 **Built by:** the dreaming comparison thread (Opus).
 **Read first:** AGENTS.md, PRINCIPLES.md, docs/sleep.md, docs/memory.md
 ("Every edit is a revision"), docs/contracts.md (Writing memories, Sleep
