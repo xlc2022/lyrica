@@ -127,9 +127,9 @@ export const ABOUT_USER_PAGE = "p:about-user";
 /** Reads WAKE, the about-user page, the page index, folder pages and this message's recall hits from the view. */
 export async function memorySections(view: PoolView, prompt: string, ctx: MemoryContext): Promise<MemorySections> {
   const { own } = view;
-  const index = own.pageIndex().map((p) => `- [${p.id}] ${p.title}: ${p.summary}`).join("\n");
+  const index = own.pageIndex().filter((p) => !ctx.hide?.(p.id)).map((p) => `- [${p.id}] ${p.title}: ${p.summary}`).join("\n");
   const stores = [{ prefix: "", store: own }, ...view.reads.map((store) => ({ prefix: `${store.pool}/`, store }))];
-  const folderPages = stores.flatMap(({ prefix, store }) => store.forFolders(ctx.folders).map((p) => ({ ...p, id: prefix + p.id })));
+  const folderPages = stores.flatMap(({ prefix, store }) => store.forFolders(ctx.folders).map((p) => ({ ...p, id: prefix + p.id }))).filter((p) => !ctx.hide?.(p.id));
   const vector = await queryVector(ctx, prompt);
   const found = prompt.trim() ? search(view, prompt, { current: true, said: true, pages: true, limit: ctx.rerank ? RERANK_FROM : RECALL_HITS, text: !!ctx.rerank, minWords: RECALL_WORDS, skip: ctx.name ? [ctx.name] : undefined, excludeThread: ctx.threadId, fromThread: ctx.code ? codeMemoryThread(view, ctx.threadId) : ctx.threadId, ...(ctx.code ? { only: { project: true, about: "working" } } : {}), ...(vector ? { vector } : {}) }, ctx.hide) : [];
   // The reranker reads a past message with its thread and what it answered, as she will.
@@ -140,7 +140,7 @@ export async function memorySections(view: PoolView, prompt: string, ctx: Memory
     notice: own.getThread(ctx.threadId)?.unlogged ? UNLOGGED_NOTICE : undefined,
     wake: ctx.code || ctx.hide?.("wake") ? undefined : own.getWake(),
     // The thread's own pool comes first; the about section's budget cuts whatever doesn't fit.
-    about: ctx.code ? undefined : [own, ...view.reads].map((store) => store.get(ABOUT_USER_PAGE)).filter((p) => p && !p.archived)
+    about: ctx.code ? undefined : stores.filter(({ prefix }) => !ctx.hide?.(prefix + ABOUT_USER_PAGE)).map(({ store }) => store.get(ABOUT_USER_PAGE)).filter((p) => p && !p.archived)
       .map((p) => p!.text.trim()).filter(Boolean).join("\n\n") || undefined,
     pageIndex: ctx.code ? undefined : index || undefined,
     folders: folderPages.map((p) => `<page id="${p.id}" title="${p.title}">\n${p.text}\n</page>`).join("\n\n") || undefined,

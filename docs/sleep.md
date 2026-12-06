@@ -105,9 +105,13 @@ kept apart from its entry (docs/memory.md, Storage), never reach a memory.
    archived, stay. A private page citing a removed general note is
    rewritten like one citing a deleted note. Only
    contradictions with no plain later word become questions for the user.
-   This step also rewrites pages flagged by a deletion or a supersede; a
-   rewrite of one resting on deleted memory also removes the version before
-   it, and undoing the night leaves it ([memory.md](memory.md#deletion)). Notes and pages a user edited or added since the last sleep are
+   This step also rewrites pages flagged by a supersede, and writes again
+   the pages resting on deleted memory. Those she never reads: their text is
+   kept from every sleep session, and she is given only what each still
+   rests on and the words a user wrote on it, so what was deleted is not
+   carried over; one with nothing left is removed by plain code first. The
+   new version replaces the one before it, and undoing the night leaves it
+   ([memory.md](memory.md#deletion)). Notes and pages a user edited or added since the last sleep are
    authoritative: she builds on them, and asks rather than overwriting them.
    She never edits or deletes a memory a user wrote (step 0's respelling of
    a renamed file's path is plain code, not hers).
@@ -119,7 +123,10 @@ kept apart from its entry (docs/memory.md, Storage), never reach a memory.
    holds no dream content: the wake phase can't see the journal at all. The
    old WAKE isn't in its context; the instruction shows it as a draft beside
    the current notes written since, which win where they say work finished
-   or changed.
+   or changed. A WAKE written before a deletion of memory, or while a
+   page still rests on deleted memory, is not shown at all, to any phase
+   (`staleWake`): it may say what was deleted, so WAKE is written without a
+   draft that night.
 
 Along the way she keeps the few things she'd like to raise as **items** for
 the Sleep section: a question from consolidation, a thought or a persona
@@ -221,7 +228,8 @@ page is never changed from the private side.
 
 **Citations across pools.** A private page may cite general notes, but a general
 page can never cite private ones. If a general note is deleted, the private
-pool's next sleep notices the dangling citation and rewrites the page. General
+pool's next sleep notices the dangling citation and writes the page again,
+as it does one resting on deleted memory. General
 code therefore never needs to open a private database.
 
 ## Modes
@@ -311,13 +319,19 @@ sleeps then (`Sleep.catchUp`). A pool that has never slept isn't caught up.
   `stop(userId)` (Lock, shutdown) aborts the phase and marks the run partial.
 - **`core/src/store/sleep-prompt.ts`**: what each phase is told
   (`sleepInstruction`), built from the night's material, and the pages a
-  private pool must rewrite (`danglingPages`), and whether the private
+  private pool must rewrite (`danglingPages`), the pages kept from sleep
+  because they rest on deleted memory (`restingOnDeleted`) with what each
+  still rests on (`standing`), and whether the private
   page about the user needs tidying against the general one (`aboutToTidy`).
 - **A run.** It opens the pool with `openThreadView`, so general sleep never
   holds a private handle. It covers entries written after the watermark and
   before it started, in logged threads other than sleep's own, plus user
   edits and flagged pages (and, in private, pages citing deleted general
-  memory, and the general `p:about-user` if it changed since). General sleep
+  memory, and the general `p:about-user` if it changed since). Pages resting
+  on deleted memory come apart from those flagged by a supersede
+  (`SleepMaterial.deleted`), and each phase's `hide` keeps them, and a WAKE
+  that may still say what was deleted, out of her context and tools until she has
+  written them again. General sleep
   leaves out the user's local-only threads and the notes citing them, and its
   tools hide them, whatever its models ([memory.md](memory.md), "Local-only
   threads"); `foldCopies` never folds into one. It probes
