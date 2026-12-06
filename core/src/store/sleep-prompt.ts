@@ -13,6 +13,39 @@ export function danglingPages(view: PoolView): string[] {
 }
 
 /**
+ * Pages resting on deleted memory, as sleep's sessions name them: this pool's (flagged by a deletion, or private
+ * ones citing deleted general memory) and, in a private pool, general's as `general/p:…`. Sleep never reads their
+ * text, so nothing deleted is carried into what it writes.
+ */
+export function restingOnDeleted(view: PoolView): string[] {
+  return [...new Set([...view.own.restingOnDeleted(), ...danglingPages(view)]), ...view.reads.flatMap((r) => r.restingOnDeleted().map((id) => `${r.pool}/${id}`))];
+}
+
+/**
+ * Whether WAKE may still say what was deleted, so no sleep session reads it and the next is written without a
+ * draft: memory was deleted since it was written (here or in a pool this one reads), or a page in use still rests
+ * on deleted memory, which WAKE may have been written from.
+ */
+export function staleWake(view: PoolView): boolean {
+  const wake = view.own.get("wake");
+  if (!wake) return false;
+  return [view.own, ...view.reads].some((s) => s.deletedSince(wake.updatedAt) || s.restingOnDeleted({ inUse: true }).length > 0) || danglingPages(view).length > 0;
+}
+
+/** What a page still rests on: its citations that still lead somewhere, a replaced note as the note that replaced it. */
+export function standing(view: PoolView, page: string): string[] {
+  const withheld = new Set(restingOnDeleted(view));
+  return [...new Set(view.own.cameFrom(page).flatMap((cite) => {
+    const prefix = /^general\//.exec(cite)?.[0] ?? "";
+    const store = prefix ? view.reads.find((r) => r.pool === "general") : view.own;
+    let id = cite.slice(prefix.length);
+    // A chain of replacements ends at a current note; a note can't replace itself, and the hops are bounded anyway.
+    for (let hop = 0, by = store?.get(id, { raw: true })?.supersededBy; by && hop < 20; hop++, by = store?.get(id, { raw: true })?.supersededBy) id = by;
+    return store?.holds(id) && !withheld.has(prefix + id) ? [prefix + id] : [];
+  }))];
+}
+
+/**
  * In a private pool, general memory's page about the user: every private
  * thread loads it after the private one, so private sleep keeps out of its
  * own page what this one already says.
@@ -20,7 +53,7 @@ export function danglingPages(view: PoolView): string[] {
 export function generalAbout(view: PoolView): Item | undefined {
   if (view.pool !== "private") return undefined;
   const page = view.reads.find((r) => r.pool === "general")?.get("p:about-user");
-  return page && !page.archived && page.text.trim() ? page : undefined;
+  return page && !page.archived && page.text.trim() && !restingOnDeleted(view).includes("general/p:about-user") ? page : undefined;
 }
 
 /** A private page about the user that general's page, changed since the last sleep, may now repeat. */
@@ -30,7 +63,7 @@ export function aboutToTidy(view: PoolView): boolean {
   return !!general && !!own && !own.archived && general.updatedAt > (view.own.watermark() ?? "");
 }
 
-export const emptySleepMaterial = (): SleepMaterial => ({ threads: [], notes: [], edited: [], flagged: [] });
+export const emptySleepMaterial = (): SleepMaterial => ({ threads: [], notes: [], edited: [], flagged: [], deleted: [] });
 
 const NOTES_SHOWN = 150;
 /** How much of general's page about the user private consolidation is shown; read_memory has the rest. */
@@ -64,7 +97,11 @@ export function sleepInstruction(phase: SleepPhase, c: { view: PoolView; user: s
       section("Notes since you last slept", notes),
       section("Conversations with something new (skim them with read_memory)", threads),
       section(`Memories ${user} changed or added (authoritative)`, edited),
-      section("Pages to rewrite (something they cited was deleted or replaced)", m.flagged.map((id) => `- [${id}]`)),
+      section("Pages to rewrite (a note they cited was replaced)", m.flagged.map((id) => `- [${id}]`)),
+      section("Pages to write again (something each rested on was deleted, so its old text is kept from you; after each is what it still rests on)", m.deleted.map((id) => {
+        const theirs = view.own.userWords(id);
+        return `- [${id}]: ${standing(view, id).map((c) => `[${c}]`).join(", ") || "nothing else"}` + (theirs ? `\n  ${user} wrote this on it, and it stays word for word:\n${theirs}` : "");
+      })),
       section("Notes that read much the same (if a group says one thing, keep one note and supersede the rest with it)", (m.similar ?? []).map((g) => `- ${g.map((id) => `[${id}]`).join(", ")}`)),
       section("Projects with something new", projects),
       section("Tags in use, most used first (reuse these in about rather than a new spelling)", tagLine(view)),
@@ -77,7 +114,8 @@ export function sleepInstruction(phase: SleepPhase, c: { view: PoolView; user: s
         `4. What ${user} wrote or edited is authoritative: build on it, and never change their words. If newer conversation contradicts it, raise a question instead.`,
         "5. When a newer note records a change (a rule, a plan, a decision, a status), the newer one holds: supersede the older notes with it, and keep only the current version on pages. Raise a question only when notes disagree and neither is plainly the later word.",
         "6. Fold notes that say the same thing, or track work step by step, into one: once work such as a pull request is finished, keep one note with its outcome and anything learned (remember, citing the entry it came from), and supersede the step-by-step notes with it. Superseded notes stay readable, and notes can still cite them, but pages cite the note that replaced them.",
-        "7. Rewrite the pages listed above from current notes: something they cited was deleted or replaced.",
+        "7. Rewrite the pages listed for a rewrite from current notes.",
+        ...(m.deleted.length ? ["Write each page listed to write again with write_page, from only what is listed after it. What was deleted is meant to be forgotten: leave out anything you remember of it, and don't say that something was removed."] : []),
         "Gather what was settled about a machine or a model (settings that work, what failed and why) into one page each, such as host-<machine> or model-<name>, citing its notes; the steps of a test belong to its conversation, not a page.",
         "Once a page states everything a note says and cites it, archive the note with archive_notes: recall then finds the page. Keep notes a page only summarizes.",
         ...(projects.length ? [`8. Keep each project's page (the slug given above): what you know about the project, such as decisions, requirements, pitfalls, who to ask and what's open, citing its notes and conversations. Its instructions are ${user}'s and stay as they are; write only what you know.`] : []),
@@ -95,8 +133,10 @@ export function sleepInstruction(phase: SleepPhase, c: { view: PoolView; user: s
         `${user} sometime, raise it (a few at most). Don't write WAKE: that comes next, without your dreams.`,
     ].filter(Boolean).join("\n\n");
   }
-  const wake = view.own.get("wake");
-  const since = wake ? view.own.notesSince(wake.updatedAt) : [];
+  // A WAKE that may still say what was deleted is no draft: this one is written without it.
+  const last = view.own.get("wake");
+  const wake = staleWake(view) ? undefined : last;
+  const since = last ? view.own.notesSince(last.updatedAt) : [];
   const newer = since.slice(-NOTES_SHOWN).map((n) => `- [${n.id}] ${short(n.text)}`);
   if (since.length > NOTES_SHOWN) newer.unshift(`- (${since.length - NOTES_SHOWN} earlier ones: use recall.)`);
   const questions = view.own.listItems({ run: c.runId }).filter((i: SleepItem) => i.kind === "question").map((i) => `- ${i.text}`);

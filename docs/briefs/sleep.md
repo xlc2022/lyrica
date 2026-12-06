@@ -41,8 +41,8 @@ becomes understanding (principle 5), and where she wakes up continuous
 3. **Consolidate**, as in docs/sleep.md:
    - Read the notes since the watermark, and skim the threads they came from.
      Note what was missed, lightly.
-   - Create or update pages with citations, and rewrite pages flagged by a
-     deletion.
+   - Create or update pages with citations, and write again, without reading
+     them, pages flagged by a deletion.
    - Turn contradictions into questions. They are listed in the run and
      raised in WAKE.
    - User-written or user-edited memories are authoritative: she builds on

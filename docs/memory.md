@@ -101,7 +101,9 @@ the Recall counts below; step 17 adds
 `artifact_versions`, each version's bytes and who made it; step 18
 `command_outputs`, each bash call's and background job's kept output,
 docs/workspace.md "Command output"; step 20 `tones`, a reply's tone notes
-for Read aloud, below), never DDL in the
+for Read aloud, below; step 21 flags, once, the pages sleep rewrote after a
+deletion while it could still read them, "A page resting on deleted memory"
+below), never DDL in the
 memory module. Routine labels stay encrypted in their own pool: an optional
 one-line title (80 characters) and description (300 characters), checked after
 credential removal. Metadata edits preserve omitted fields, clear a label
@@ -597,6 +599,36 @@ memory whose earlier version cited what went (a page that since dropped the
 citation, a note) keeps only its newest version, unflagged. Undoing a night
 that brings back a version citing deleted memory flags the page 2 too.
 
+Sleep writes such a page again without ever reading it, so nothing that was
+deleted can be carried over. While a page rests on deleted memory, no sleep
+session of either pool is shown its text, title or summary: not in her
+context (the page about the user, the page index, a folder's pages), not
+through `read_memory` or `recall`, and not as general's page about the user
+in private sleep (`restingOnDeleted`, the phase's `hide`). Consolidation is
+given only what the page still rests on (`standing`: its citations that
+still lead somewhere, a replaced note as the note that replaced it) and the
+words a user wrote on it (`userWords`), which stay word for word; a user's
+version of a page is theirs whatever it says, and only they can change it.
+A page with nothing left behind it and no words of a user's is deleted by
+plain code before consolidation starts, with a tombstone; a project's page
+with instructions is emptied instead and keeps them. The page is hers to
+read again once she has written it.
+
+WAKE cites nothing, so it can't be flagged. It may still say what was
+deleted (`staleWake`) when a note, page or journal entry was deleted after
+it was written, in its pool or one that pool reads (a thread forgotten with
+its memories kept doesn't count), when a page in use still rests on deleted
+memory, or when one was written again since (`deletedSince`: a thread or
+entries forgotten with no note leave no tombstone, only the flagged page).
+Such a WAKE stays in use in conversation until the next sleep, but no sleep
+session reads it, and that night's WAKE is written from the pages and the
+notes since, with no draft. The journal is
+not covered: a dream written before a deletion keeps what it says.
+
+Pool step 21 flagged, once, every page sleep had rewritten after a deletion
+before this held (a revision by sleep marked `forgot`), and every page whose
+text names a deleted note's ID.
+
 **Branches.** `branchThread(threadId, n)` makes a child thread holding the
 entries up to `n` (and the results of its tool calls), copied as an export
 copies them: each keeps its original's ID in `orig`, so citations resolve
@@ -826,7 +858,7 @@ into their own memory or another user's (`core/src/store/transfer.ts`).
   and `read_memory` with `memoryTools: "read"`, and minus whatever `hide`
   and `keepOut` hide); `memory.ts`
   builds the prompt sections (an unlogged notice, WAKE, the about-user page,
-  page index, pages for `folders()`) and the recall hits, and `countRecalls` counts the notes and pages
+  page index, pages for `folders()`, each minus what `hide` hides) and the recall hits, and `countRecalls` counts the notes and pages
   recall, `recall` and `read_memory` reached (off for sleep, `countRecalls` in the context); `record.ts` copies Pi entries into the
   thread at each turn end (`recordEntries`). Pi entry IDs make copying
   idempotent.
