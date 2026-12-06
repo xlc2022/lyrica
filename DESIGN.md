@@ -98,8 +98,7 @@ Each user has two pools of memory.
   first and everything else is quiet, familiar and in its one place. IBM
   Plex, five type sizes, one icon set; three button looks; labels are nouns
   and explanations are tooltips; badges carry state only; numbers are typed
-  with their maximum shown; editing in context happens in the drawer and
-  dialogs only confirm; a thread's header is its title, one line of facts
+  with their maximum shown; editing in context happens in the drawer; a thread's header is its title, one line of facts
   and two actions; everything works at phone width.
 - **Where things are:**
   - **Sidebar:** New thread, Search (with a Pinned messages view),
@@ -2996,6 +2995,10 @@ new evidence.
   lines and comments), with almost no duplicated or dead code to trim. The
   owner raised the budget again and fixed the count as every line in
   `extension/src`.
+- **Core extension budget: removed (2026-12-06).** A docs audit found
+  `extension/src` at 14,563 lines (10,548 without the Claude plan bridge in
+  `claude-plan/`). The owner dropped the line budget from principle 8
+  rather than raise it a third time; the other budgets stay.
 - **Calendar and sorting: first duties → later (2026-10-12).** The owner's
   direction is running work and coding now, a companion later, so the
   calendar and sorting integrations, which had no code, left the contracts
