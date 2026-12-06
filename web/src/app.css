@@ -472,13 +472,14 @@ button.jump-latest { font-size: 13px; min-height: var(--tap); }
 /* Where a call's answer came from instead, when not what it asked ("from Offline Wikipedia"): kept whole while the address shortens. */
 .marker > button .via { flex: none; }
 .state[data-state="failed"] { color: var(--danger); }
-.marker-body { margin-top: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--tool); padding: 8px 12px; display: grid; gap: 8px; }
+/* One column no wider than the box: an auto track grows to its widest unbreakable line, so text past it spills out of the box. */
+.marker-body { margin-top: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--tool); padding: 8px 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
 .marker-body pre { margin: 0; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); font-size: 12px; line-height: 1.5; }
 .subagent > pre { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .marker-body ul { margin: 0; padding-left: 18px; }
-.thought { margin: 0; white-space: pre-wrap; font-style: italic; }
+.thought { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-style: italic; }
 .tool-error { color: var(--danger) !important; }
-.subagent { border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--radius); background: var(--panel); padding: 10px 12px; display: grid; gap: 4px; }
+.subagent { border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--radius); background: var(--panel); padding: 10px 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; overflow-wrap: anywhere; }
 .sub-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; }
 .sub-head b { text-transform: capitalize; }
 .sub-head b.as-is { text-transform: none; }
