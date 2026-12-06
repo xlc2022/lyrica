@@ -289,7 +289,10 @@ too), each downloaded at a pinned revision: Qwen3.8 27B (Unsloth's UD-Q4_K_M wit
 vision projector, for a 24 GB GPU), Qwen4 35B-A3B Q3 and Q4 (Unsloth's
 UD-Q3_K_XL and UD-Q4_K_XL, each in two parts with the projector, about 32 and
 37 GB; the second part is the 11.5 GB n-gram table llama.cpp reads from the
-file as needed, so Q3 fits a 24 GB GPU and Q4 a 32 GB one), GLM 5.3 Flash Q3 (Unsloth's UD-Q3_K_XL in
+file as needed, so Q3 fits a 24 GB GPU and Q4 a 32 GB one), Qwen4 35B-A3B
+BF16 (the unquantised weights in three parts with the projector, about 114 GB;
+the third part is the n-gram table, 41 GB, so it wants about 71 GiB of GPU
+memory, a 96 GB card), GLM 5.3 Flash Q3 (Unsloth's UD-Q3_K_XL in
 four parts with its projector, about 149 GB, for two 96 GB GPUs), GLM 5.3
 Flash Q4 (UD-Q4_K_XL in six parts, about 201 GB, for two 96 GB GPUs with
 a system RAM allowance), GLM 5.3 Flash NVFP4 (ormandj's NVFP4 build in
