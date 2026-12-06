@@ -2,7 +2,7 @@
 // can write. Each file arrives under a temporary name, is checked against
 // the hub's checksum, and only then gets its real name and a line in the
 // download record. Tokens are held in memory for one download, never written.
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, type Hash } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import {
   closeSync, ftruncateSync, createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync,
@@ -92,10 +92,20 @@ export interface DownloaderOptions {
   free?: () => number;
   /** The waits before each automatic retry after a temporary failure; tests shorten them. */
   retryDelays?: number[];
+  /** How often a transfer's speed is looked at; tests shorten it. */
+  slowWindow?: number;
 }
 
 /** A dropped connection or a busy server is retried from where it stopped, 5 times in a row without progress at most. */
 const RETRY_DELAYS = [5_000, 15_000, 30_000, 60_000, 120_000];
+/**
+ * A CDN connection can sink to a trickle and stay there without ever going
+ * quiet, so the 60 s idle timeout never ends it. Every SLOW_WINDOW the speed is
+ * looked at, and a connection that has fallen below a tenth of its own best is
+ * dropped and tried again from where it stopped; a new one usually runs fast.
+ */
+const SLOW_WINDOW = 30_000;
+const SLOW_SHARE = 0.1;
 
 export class Downloader {
   private readonly o: DownloaderOptions;
@@ -107,6 +117,8 @@ export class Downloader {
   private current: { id: string; abort: AbortController } | null = null;
   /** Retries in a row without progress, and the bytes the last try had, per download; in memory only. */
   private readonly retries = new Map<string, { count: number; received: number }>();
+  /** The checksums so far of a download being retried, so a retry doesn't read the whole partial file again; in memory only. */
+  private readonly hashes = new Map<string, { sha256: Hash; sha1: Hash; bytes: number }>();
   private running = false;
   private lastSave = 0;
 
@@ -373,6 +385,7 @@ export class Downloader {
       d.state = "cancelled";
       d.finishedAt = new Date().toISOString();
       this.tokens.delete(id);
+      this.hashes.delete(id);
       this.removePart(d);
     } else {
       this.downloads = this.downloads.filter((x) => x !== d);
@@ -535,16 +548,24 @@ export class Downloader {
     const final = join(this.o.models, d.path);
     const part = partName(final);
     const token = this.tokens.get(d.id);
+    // The checksums, and how many bytes of the partial file they cover.
+    let sums: { sha256: Hash; sha1: Hash; bytes: number } | null = null;
     try {
       const link = this.links.get(d.id);
       if (d.gated && !token && !link) throw new DownloadError("Start this download again to give the token.");
       this.makeDirs(dirname(final));
       d.state = "downloading";
       this.save();
-      const sha256 = createHash("sha256");
-      const sha1 = createHash("sha1");
       let have = existsSync(part) ? statSync(part).size : 0;
-      if (have) for await (const c of createReadStream(part)) sha256.update(c as Buffer), sha1.update(c as Buffer);
+      // A retry carries on the checksums it had, when the partial file is exactly what they cover; otherwise they are
+      // read again from the file (after a restart, that is minutes for a large one).
+      const kept = this.hashes.get(d.id);
+      this.hashes.delete(d.id);
+      const reuse = !!kept && have > 0 && kept.bytes === have;
+      const sha256 = reuse ? kept!.sha256 : createHash("sha256");
+      const sha1 = reuse ? kept!.sha1 : createHash("sha1");
+      if (have && !reuse) for await (const c of createReadStream(part)) sha256.update(c as Buffer), sha1.update(c as Buffer);
+      sums = { sha256, sha1, bytes: have };
       // The git blob hash starts with a header, so it can only be checked from the start.
       const gitHeader = () => sha1.update(`blob ${d.size}\0`);
       const res = await this.o.net.get({
@@ -580,6 +601,7 @@ export class Downloader {
         transform: (chunk: Buffer, _enc, done) => {
           sha256.update(chunk);
           if (d.gitSha1) sha1.update(chunk);
+          sums!.bytes += chunk.length;
           d.received += chunk.length;
           // Never more than the file's size: a server sending more is cut off.
           if (d.received > d.size) return done(new DownloadError("The server sent more than the file's size.", 400));
@@ -589,7 +611,20 @@ export class Downloader {
       });
       // O_NOFOLLOW: a symlink planted at the partial file's name isn't followed.
       const flags = fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_NOFOLLOW | (have ? fsConstants.O_APPEND : fsConstants.O_TRUNC);
-      await pipeline(res, count, createWriteStream(part, { fd: openSync(part, flags, 0o644) }), { signal: abort.signal });
+      const window = this.o.slowWindow ?? SLOW_WINDOW;
+      let best = 0;
+      let mark = d.received;
+      const watch = setInterval(() => {
+        const rate = (d.received - mark) / window;
+        mark = d.received;
+        if (best > 0 && rate < best * SLOW_SHARE) res.destroy(new DownloadError("The connection slowed to a trickle.", 503));
+        else best = Math.max(best, rate);
+      }, window);
+      try {
+        await pipeline(res, count, createWriteStream(part, { fd: openSync(part, flags, 0o644) }), { signal: abort.signal });
+      } finally {
+        clearInterval(watch);
+      }
       if (d.size && d.received !== d.size) throw new DownloadError("The download ended early.", 503);
       d.state = "verifying";
       this.save();
@@ -615,8 +650,11 @@ export class Downloader {
       const temporary = !(e instanceof ChecksumMismatch) && (!(e instanceof DownloadError) || e.status === 0 || e.status === 408 || e.status === 429 || e.status >= 500);
       // Only the network or the server is tried again, not a refusal such as a missing token.
       const network = temporary && (!(e instanceof DownloadError) || e.status !== 0);
+      // Checksums already finished (a failure while checking) can't be carried on.
+      const resumable = d.state === "downloading" ? sums : null;
       if (d.state !== "cancelled" && network && (await this.retryLater(d, abort.signal))) {
         d.state = "queued";
+        if (resumable) this.hashes.set(d.id, resumable);
       } else if (d.state === "cancelled") {
         this.removePart(d);
       } else {
@@ -630,6 +668,7 @@ export class Downloader {
         d.finishedAt = d.finishedAt ?? new Date().toISOString();
         this.tokens.delete(d.id);
         this.links.delete(d.id);
+        this.hashes.delete(d.id);
       }
       this.current = null;
       this.save();
