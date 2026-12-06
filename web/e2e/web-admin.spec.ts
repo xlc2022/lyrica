@@ -3018,15 +3018,20 @@ test("question cards answer in chat and Notifications and close on words", async
   await send(page, "ask: How much should we plant?");
   const card = page.locator(".question-card").filter({ hasText: "How much should we plant?" });
   await expect(card.getByRole("button", { name: /^Small/ })).toBeEnabled();
-  // The card answers while she writes; its stored copy takes the live one's place once the turn ends, so measure after.
+  // The card answers while she writes; its stored copy takes the live one's place after the turn ends, a moment
+  // after Stop goes, so a measurement that lands on the live copy as it leaves is taken again.
   await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
   await expect(card.getByRole("button", { name: /^Small/ })).toHaveClass("primary");
   await expect(card).toContainText("Plant a small bed first.");
   await noHorizontalScroll(page);
-  if (phone(page)) for (const button of await card.getByRole("button").all()) {
-    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    expect(Math.round((await button.boundingBox())!.width)).toBe(Math.round((await card.locator(".question-options").boundingBox())!.width));
-  }
+  if (phone(page)) await expect(async () => {
+    const options = (await card.locator(".question-options").boundingBox())!;
+    for (const button of await card.getByRole("button").all()) {
+      const box = (await button.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(Math.round(box.width)).toBe(Math.round(options.width));
+    }
+  }).toPass();
   const width = page.viewportSize()!.width;
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/question-open-${width}.png` });
   const threadId = threadIdOf(page.url());
