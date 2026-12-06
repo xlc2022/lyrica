@@ -133,7 +133,7 @@ export function SleepPage({ ctx }: { ctx: ShellContext }) {
   useEffect(() => {
     const es = new EventSource(u(userId, "sleep", "events"));
     const on = () => reload();
-    for (const type of ["started", "phase", "finished"]) es.addEventListener(type, on);
+    for (const type of ["queued", "started", "phase", "finished"]) es.addEventListener(type, on);
     return () => es.close();
   }, [userId, reload]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -200,7 +200,11 @@ export function SleepPage({ ctx }: { ctx: ShellContext }) {
             <HistoryHead to={{ page: "history", userId, kind: "sleep" }} count={runTotal.data && runTotal.data.total - Math.max(0, last.length - 1)} />
             {o && pools.map((p) => {
               const r = last.find((x) => x.pool === p);
-              return <PoolCard key={p} ctx={ctx} pool={p}>{r ? row(r) : <div className="sleep-sum"><span className="t"><PoolName pool={p} /></span><span className="meta">No sleep yet.</span></div>}</PoolCard>;
+              // Runs go one at a time: a pool asked to sleep says what it waits for until its run begins.
+              const other = p === "general" ? "private" : "general";
+              const waits = o.waiting?.includes(p) && (o.runs.some((x) => x.pool === other && x.status === "running") ? <>Waiting for {poolWord(other)}'s sleep</> : "Waiting for another sleep");
+              const line = (meta: ReactNode) => <div className="sleep-sum"><span className="t"><PoolName pool={p} /></span><span className="meta">{meta}</span></div>;
+              return <PoolCard key={p} ctx={ctx} pool={p}>{waits ? line(waits) : r ? row(r) : line("No sleep yet.")}</PoolCard>;
             })}
           </section>
         </div>
@@ -370,7 +374,7 @@ function PoolCard({ ctx, pool, children }: { ctx: ShellContext; pool: Pool; chil
   const userId = ctx.user.id;
   const o = ctx.sleep.overview!;
   const mine = o.pools[pool];
-  const sleeping = o.runs.some((r) => r.pool === pool && r.status === "running");
+  const sleeping = o.runs.some((r) => r.pool === pool && r.status === "running") || !!o.waiting?.includes(pool);
   const [asking, setAsking] = useState<string>();
   const [editing, setEditing] = useState(false);
   const [toast, setToast] = useState("");
