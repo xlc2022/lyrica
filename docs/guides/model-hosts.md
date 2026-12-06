@@ -576,27 +576,36 @@ projector takes about its size in GPU memory, so a model that only just
 fits may need a shorter context. Hosts get both on their next update.
 
 A chat model can serve more context than it was trained for with a YaRN
-stretch, set in the model's settings on the dashboard together with the
-context to serve, for example
-`"contextLength": 1010000, "stretch": { "type": "yarn", "factor": 4 }`.
-You can also ask Lyrica to do it: her `models` tool asks you on a card
-before it changes anything. The stretch raises the most the model may
-serve (the trained length times the factor; `originalContext`, the length
-YaRN scales from, defaults to the trained length); `contextLength` still
-picks what it serves. Unset, a chat model gets the largest context that
-fits its GPUs, up to its trained length (32k when the host can't tell);
-only a model with its own System RAM ticked keeps part of itself in RAM,
-with the largest context the GPUs and its limit hold. So it may fill a GPU
-and be unloaded whenever another model needs the room; set a smaller
-context to keep both loaded. The editor's hint shows what the model's card
-recommends; **Look up** in the model's Settings reads the card (it asks
-for the repository when the host doesn't know it). A factor above the
-card's asks "<publisher> documents N. Save anyway?". Each model row shows
-"stretched ×N" and the size of its KV cache, which grows with the context
-length, so a stretched model may need a lower context or more memory. The
-host reports a stretch on any vLLM model as untested (vllm#58870) until
-its image carries the fix; llama.cpp is the safer choice for it. Details
-are in [host/API.md](../../host/API.md#recommended-settings).
+stretch: in the model's **Settings** on the dashboard, or its Serving
+settings in Lyrica, set **Stretch** to the factor (4, say) and **Context
+length** to what it should serve. You can also ask Lyrica to do it: her
+`models` tool asks you on a card before it changes anything. The stretch
+raises the most the model may serve (the trained length times the factor;
+**Original context**, the length YaRN scales from, defaults to the trained
+length); Context length still picks what it serves. Unset, a chat model
+gets the largest context that fits its GPUs, up to its trained length (32k
+when the host can't tell); only a model with its own System RAM ticked
+keeps part of itself in RAM, with the largest context the GPUs and its
+limit hold. So it may fill a GPU and be unloaded whenever another model
+needs the room; set a smaller context to keep both loaded. The editor's
+hint shows what the model's card recommends; **Look up** in the model's
+Settings reads the card (it asks for the repository when the host doesn't
+know it). A factor above the card's asks "<publisher> documents N. Save
+anyway?". Each model row shows "stretched ×N" and the size of its KV
+cache, which grows with the context length, so a stretched model may need
+a lower context or more memory. The host reports a stretch on any vLLM
+model as untested (vllm#58870) until its image carries the fix; llama.cpp
+is the safer choice for it. Details are in
+[host/API.md](../../host/API.md#recommended-settings).
+
+A llama.cpp chat model can also load text LoRAs. Run Update… on the host
+first, then put a GGUF LoRA adapter (one converted with llama.cpp's
+`convert_lora_to_gguf.py`; PEFT safetensors aren't supported yet) anywhere
+under the host's models folder, with no "," or ":" in its path. Under
+**LoRAs** in the model's Settings, **Add…** lists the adapters for its
+architecture; give each a **Strength** from 0 to 2. Saving reloads the
+model, and each adapter takes room on its first GPU. Details are in
+[host/API.md](../../host/API.md#placement-and-serving-settings).
 
 On a host with one large GPU, voice and a big chat model compete for
 memory. On 24 GB, the 27B below at 128k leaves no room for pinned voice:
