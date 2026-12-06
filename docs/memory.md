@@ -234,7 +234,13 @@ The cheapest mechanism comes first:
    message hit says who said it (`entry by Ada` or `entry by you`) and a
    journal hit says `your journal` (in the `recall` tool, a tool result says `tool result`), so the model doesn't blend what the user
    asked with her own replies and dreams. (A thread shared from another user
-   is the recipient's from then on, so its messages read as theirs.) The
+   is the recipient's from then on, so its messages read as theirs.) A
+   message hit also names its thread (`thread "Fixing the bike"`), and a
+   short one that isn't a question (at most 120 characters) carries the
+   message it answered, its last 200 characters (`replying to you: "…"`),
+   so "Yes, it is completely clean." from another conversation isn't read
+   as being about this one (`inContext` in `extension/src/memory.ts`; the
+   `recall` tool shows hits the same way). The
    search leaves out her own name, which nearly everything mentions, and the
    filler of a question ("some", "should", "try", "something"), which says
    nothing about what it is about. When the message has three words or more
@@ -335,8 +341,9 @@ and vectors find what is near a message, not what is about it: on a real
 memory most of the five nearest hits were off the subject, and no cut-off
 on their scores told the two apart. So with a model in the **Reranking**
 task's list, automatic recall takes the ten best hits (`RERANK_FROM`)
-with their whole text (`search`'s `text` option; never stored or logged)
-and asks the model about each (`aboutMessage` in
+with their whole text (`search`'s `text` option; never stored or logged),
+a message's preceded by its thread's title and the message it answered as
+above, and asks the model about each (`aboutMessage` in
 `extension/src/memory.ts`, through the thread's `rerank`: lyricad's
 `models.rerank(call, message, texts)`). The model is a Qwen3-Reranker,
 which answers one prompt with "yes" or "no"

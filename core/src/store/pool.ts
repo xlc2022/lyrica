@@ -693,6 +693,23 @@ export class PoolReader {
     return copy ? this.entryWindow(entryId(copy.thread, copy.n), radius) : rows.map(toEntry);
   }
 
+  /**
+   * The message an entry answered: the last logged message before it in its thread, by the user or her, in its own
+   * words. A short reply ("Yes, it is completely clean.") means nothing without it.
+   */
+  answered(id: string): { id: string; role: "user" | "assistant"; text: string } | undefined {
+    const m = /^e:(.+)#(\d+)$/.exec(id);
+    if (!m) return undefined;
+    const rows = this.db.prepare("SELECT n, role FROM entries WHERE thread = ? AND n < ? AND unlogged = 0 AND role IN ('user', 'assistant') ORDER BY n DESC LIMIT 4")
+      .all(m[1]!, Number(m[2])) as { n: number; role: "user" | "assistant" }[];
+    for (const r of rows) {
+      const at = entryId(m[1]!, r.n);
+      const text = this.render(this.saidText(at)).trim();
+      if (text) return { id: at, role: r.role, text };
+    }
+    return undefined;
+  }
+
   /** An entry's own words: the text parts of its message, without the tool calls its stored text also holds. */
   protected saidText(id: string): string {
     const [, thread, n] = /^e:(.+)#(\d+)$/.exec(id) as unknown as [string, string, string];

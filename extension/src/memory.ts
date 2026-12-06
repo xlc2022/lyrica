@@ -88,8 +88,8 @@ const RERANK_BAR = 0.8;
  * Automatic recall's last step: of the hits found, those the reranker says are about the message, the surest first,
  * so fewer than five come up, or none. Without a reranker, or when it is away or slow, the first five as found.
  */
-export async function aboutMessage(ctx: Pick<MemoryContext, "rerank">, message: string, found: Hit[]): Promise<Hit[]> {
-  const plain = (hits: Hit[]) => hits.slice(0, RECALL_HITS).map(({ text: _text, ...h }) => h);
+export async function aboutMessage<H extends Hit>(ctx: Pick<MemoryContext, "rerank">, message: string, found: H[]): Promise<Omit<H, "text">[]> {
+  const plain = (hits: H[]) => hits.slice(0, RECALL_HITS).map(({ text: _text, ...h }) => h);
   if (!ctx.rerank || !found.length) return plain(found);
   let scores: number[] | undefined;
   try {
@@ -132,7 +132,8 @@ export async function memorySections(view: PoolView, prompt: string, ctx: Memory
   const folderPages = stores.flatMap(({ prefix, store }) => store.forFolders(ctx.folders).map((p) => ({ ...p, id: prefix + p.id })));
   const vector = await queryVector(ctx, prompt);
   const found = prompt.trim() ? search(view, prompt, { current: true, said: true, limit: ctx.rerank ? RERANK_FROM : RECALL_HITS, text: !!ctx.rerank, minWords: RECALL_WORDS, skip: ctx.name ? [ctx.name] : undefined, excludeThread: ctx.threadId, fromThread: ctx.code ? codeMemoryThread(view, ctx.threadId) : ctx.threadId, ...(ctx.code ? { only: { project: true, about: "working" } } : {}), ...(vector ? { vector } : {}) }, ctx.hide) : [];
-  const hits = await aboutMessage(ctx, prompt, found);
+  // The reranker reads a past message with its thread and what it answered, as she will.
+  const hits = await aboutMessage(ctx, prompt, inContext(view, found, ctx.hide).map((h) => ({ ...h, ...(h.text !== undefined ? { text: contextText(h) } : {}) })));
   countRecalls(view, hits.map((h) => h.id), "recalled", ctx);
   const item = own.itemForThread(ctx.threadId);
   return {
@@ -189,10 +190,55 @@ export function search(view: PoolView, query: string, opts: SearchOptions, hide?
   return searchView(view, query, { ...opts, limit: limit * 4 }).filter((h) => !hide(h.id)).slice(0, limit);
 }
 
-/** One recall hit: `[id] (entry by Ada, 2026-10-12) snippet`, `(your journal, …)`, `(note, …, added by Sam)`. */
-export function formatHit(h: Hit, user: MemoryContext["user"]): string {
-  const labels = [kindLabel(h, user), h.at?.slice(0, 10), authorLabel(h.author, user), h.supersededBy && `superseded by ${h.supersededBy}`].filter(Boolean);
-  return `[${h.id}] (${labels.join(", ")}) ${h.snippet}`;
+/** A hit with where a past message was said: its thread's title and, for a short one, the message it answered. */
+export interface Recalled extends Hit {
+  thread?: string;
+  answered?: { role: "user" | "assistant"; text: string };
+}
+
+/** A message this short, not a question, is a reply ("Yes, it is completely clean.") that means nothing without what it answered. */
+const SHORT_SAID = 120;
+/** How much of the answered message comes along: its end, where a question usually is. */
+const ANSWERED_CHARS = 200;
+
+/**
+ * Past messages among the hits, given their thread's title and, when short, what they answered, so a reply from
+ * another conversation isn't read as being about this one. A thread the view must not see adds nothing.
+ */
+export function inContext(view: PoolView, hits: Hit[], hide?: (id: string) => boolean): Recalled[] {
+  return hits.map((h) => {
+    if (h.kind !== "entry") return h;
+    const found = resolve(view, h.id);
+    const thread = found && /^e:(.+)#\d+$/.exec(found.id)?.[1];
+    if (!found || !thread) return h;
+    const prefix = h.id.slice(0, h.id.length - found.id.length);
+    const title = found.store.getThread(thread)?.title?.replace(/\s+/g, " ").trim();
+    // A question opens its own topic; a short answer needs what it answered.
+    const reply = h.snippet.length <= SHORT_SAID && !h.snippet.startsWith("…") && !h.snippet.endsWith("…") && !h.snippet.endsWith("?");
+    const before = reply ? found.store.answered(found.id) : undefined;
+    const answered = before && !hide?.(prefix + before.id) ? { role: before.role, text: tail(before.text, ANSWERED_CHARS) } : undefined;
+    return { ...h, ...(title ? { thread: title } : {}), ...(answered ? { answered } : {}) };
+  });
+}
+
+function tail(text: string, max: number): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length <= max ? flat : `…${flat.slice(flat.length - max).trimStart()}`;
+}
+
+/** What the reranker reads for a hit: the thread and the answered message before the hit's own words. */
+function contextText(h: Recalled): string {
+  return [h.thread && `Thread: ${h.thread}`, h.answered && `Replying to: ${h.answered.text}`, h.text ?? h.snippet].filter(Boolean).join("\n");
+}
+
+/**
+ * One recall hit: `[id] (entry by Ada, 2026-10-12, thread "Fixing the bike") snippet (replying to you: "…")`,
+ * `(your journal, …)`, `(note, …, added by Sam)`.
+ */
+export function formatHit(h: Recalled, user: MemoryContext["user"]): string {
+  const labels = [kindLabel(h, user), h.at?.slice(0, 10), h.thread && `thread "${h.thread}"`, authorLabel(h.author, user), h.supersededBy && `superseded by ${h.supersededBy}`].filter(Boolean);
+  const answered = h.answered && ` (replying to ${h.answered.role === "assistant" ? "you" : user.profile.displayName}: "${h.answered.text}")`;
+  return `[${h.id}] (${labels.join(", ")}) ${h.snippet}${answered ?? ""}`;
 }
 
 /** Who said a recalled message, and that a journal entry is her own, so hits from different speakers don't blend. */
