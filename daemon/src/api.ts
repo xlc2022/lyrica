@@ -592,6 +592,9 @@ export interface ServingSettings {
   projector?: string | null;
   matchedProjector?: string | null;
   projectors?: { path: string; size: number }[];
+  /** A GGUF chat model's `general.architecture`, and the LoRA adapters on the host made for it (its `loras` setting picks from them). */
+  architecture?: string | null;
+  adapters?: { path: string; size: number; architecture: string; alpha: number | null }[];
   origin?: { source: Hub; repo: string; revision: string | null } | null;
 }
 /**
