@@ -1500,7 +1500,7 @@ refusal throws before anything is written. `delegate` itself belongs to the
 Delegation thread ([delegation.md](delegation.md)).
 
 Finished downloads use the same History preview and Show all page: active
-work stays in Queue, while the latest finished entry sits under History.
+work stays in Queue, while the 20 latest finished entries sit under History.
 The history page searches and pages on lyricad, keeping group actions.
 Clear finished clears the full history, including entries outside the preview.
 

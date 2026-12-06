@@ -44,6 +44,8 @@ const DISPLAY_DEFAULTS: Api.Display = { theme: "device", showGeneral: true, show
 const THREAD_SORTS: Api.ThreadSort[] = ["date", "activity", "started", "title"];
 const DISPLAY_DEFAULTS_ALL: Api.Display = { ...DISPLAY_DEFAULTS, showPrivate: true, showGeneral: true, showHidden: true };
 const MESSAGE_PAGE = 50;
+/** How many of a host's newest finished entries its `?preview=1` download list carries (docs/contracts.md). */
+const DOWNLOAD_PREVIEW_FINISHED = 20;
 /** The composer's unsent text, in bytes. */
 const DRAFT_LIMIT = 64 * 1024;
 
@@ -544,7 +546,7 @@ export function apiRoutes(d: Lyricad): Route[] {
       const downloads = result.downloads as Api.HostDownload[];
       const active = downloads.filter((x) => ["queued", "downloading", "uploading", "verifying"].includes(x.state));
       const finished = downloads.filter((x) => !active.includes(x)).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-      return { downloads: [...active, ...finished.slice(0, 1)], finishedTotal: finished.length };
+      return { downloads: [...active, ...finished.slice(0, DOWNLOAD_PREVIEW_FINISHED)], finishedTotal: finished.length };
     }),
     route("POST", `${u}/hosts/:endpointId/uploads`, async (r) => s().models.startUpload(d.userFor(r), r.params.endpointId!, await r.json<Api.UploadInput>())),
     route("PUT", `${u}/hosts/:endpointId/uploads/:uploadId`, async (r) => {
