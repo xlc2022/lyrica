@@ -34,6 +34,8 @@ export interface ForgePullRequest {
   draft?: true;
   /** Full commit hash; checks belong only to this head. */
   head: string;
+  /** The head's branch name, where the forge gives it. */
+  headBranch?: string;
   checks: ForgeCheck[];
   /** Submitted reviews, review comments and pull request comments. */
   reviews: ForgeReview[];

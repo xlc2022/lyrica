@@ -36,7 +36,7 @@ commits and checks reached her prompt only.
    repositories: `GET …/changes`, `…/changes/commit`, `…/changes/file`.
    The diff is computed in the browser (`diff.ts`); nothing is stored.
 4. **The pull request** from the forge watcher's last poll
-   (`ForgeWatcher.openPull`): number, head, URL, draft flag, checks.
+   (`ForgeWatcher.openPull`): number, head commit and branch, URL, draft flag, checks.
 5. **Docs:** DESIGN.md, docs/ux.md, docs/web.md, docs/daemon.md,
    docs/contracts.md, the `api.ts` comments, the app mockup.
 
