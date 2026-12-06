@@ -51,6 +51,11 @@ export interface ModelSettings {
   mtp?: boolean;
   /** llama.cpp: tokens MTP drafts ahead, 1 to 6; 2 unless set. */
   draftMax?: number;
+  /**
+   * llama.cpp: LoRA adapters loaded with the model, in order (their ids in a request), each relative to the models
+   * folder with its strength, 0 to 2. A request may set other strengths for itself.
+   */
+  loras?: { file: string; strength: number }[];
 }
 
 /** Whether a model runs with its projector and with MTP, under its settings. */
@@ -206,7 +211,7 @@ export function sizes(model: TextModel, s: ModelSettings): { weights: number; kv
   const context = model.kind === "embedding" ? Math.min(contextOf(model, s), 8192) : servedContext(model, s);
   const bytes = KV_BYTES[s.kvCacheType ?? "f16"];
   const perToken = model.kvPerToken !== null ? model.kvPerToken * bytes : (2 * GIB) / DEFAULT_CONTEXT;
-  const extras = (usesVision(model, s) ? model.mmprojSize ?? 0 : 0) + (usesMtp(model, s) ? model.mtpSize ?? 0 : 0);
+  const extras = (usesVision(model, s) ? model.mmprojSize ?? 0 : 0) + (usesMtp(model, s) ? model.mtpSize ?? 0 : 0) + (model.loraBytes ?? 0);
   // llama.cpp keeps a per-layer embedding table off the GPUs unless told otherwise (layerTable "gpu", counted by option()).
   const table = model.server === "llamacpp" ? model.layerTable ?? 0 : 0;
   const weights = Math.round((model.size - table + extras) * 1.05) + (model.buffers ?? 0);
@@ -458,7 +463,7 @@ const oneOf = (v: unknown, values: readonly string[], what: string) => {
   if (v !== undefined && !values.includes(v as string)) throw invalid(`${what} must be one of ${values.join(", ")}.`);
 };
 
-const LLAMA_ONLY = ["kvCacheType", "flashAttention", "gpuLayers", "systemRam", "layerTable", "parallel", "vision", "mmproj", "mtp", "draftMax"] as const;
+const LLAMA_ONLY = ["kvCacheType", "flashAttention", "gpuLayers", "systemRam", "layerTable", "parallel", "vision", "mmproj", "mtp", "draftMax", "loras"] as const;
 const VLLM_ONLY = ["memoryShare", "maxSeqs", "dtype"] as const;
 const KEYS = ["placement", "contextLength", "batchSize", "chatTemplate", "stretch", ...LLAMA_ONLY, ...VLLM_ONLY];
 
@@ -537,6 +542,16 @@ export function validate(model: TextModel, body: Record<string, unknown>, gpus: 
   if (body.vision !== undefined && !model.mmproj) throw invalid("This model has no vision projector.");
   if (body.mtp !== undefined && !model.mtp && !model.builtInMtp) throw invalid("This model has no MTP file or layers.");
   int(body.draftMax, 1, 6, "draftMax");
+  if (body.loras !== undefined) {
+    const list = body.loras;
+    const ok = (x: unknown) => !!x && typeof x === "object" && typeof (x as { file?: unknown }).file === "string" && typeof (x as { strength?: unknown }).strength === "number"
+      && (x as { strength: number }).strength >= 0 && (x as { strength: number }).strength <= 2 && Object.keys(x).length === 2;
+    if (!Array.isArray(list) || list.length > 8 || !list.every(ok) || new Set(list.map((x) => x.file)).size !== list.length) {
+      throw invalid("loras lists up to 8 adapters, each once, as { file, strength } with a strength from 0 to 2.");
+    }
+    if (model.kind !== "chat") throw invalid("LoRAs are for chat models.");
+    if (!list.length) delete body.loras;
+  }
   int(body.parallel, 1, 64, "parallel");
   int(body.batchSize, 32, 65536, "batchSize");
   int(body.maxSeqs, 1, 1024, "maxSeqs");

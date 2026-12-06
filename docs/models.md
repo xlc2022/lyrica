@@ -1058,6 +1058,13 @@ ticked companions can fetch its missing projector or MTP file from its
 repository with **Missing files**: the file lands beside the model, and the
 host finds it at the next load.
 
+**LoRAs.** A GGUF LoRA adapter in the models folder is never a model of its
+own; a llama.cpp chat model's serving settings list those made for its
+architecture (`adapters`), and its `loras` setting loads some with it, each
+with a strength 0 to 2. A chat request's `loras` sets other strengths for
+that request (host/API.md). PEFT safetensors adapters and vLLM aren't
+supported.
+
 **Downloading when asked** (extension/src/downloads-tool.ts):
 `model_files { host?, source?, repo }` lists what a repository offers as
 the host sees it (sizes, present, fits, and which files are a vision
