@@ -1,5 +1,5 @@
 // The Models area's Downloads tab (docs/ux.md §6, "Downloads and hub accounts"): the queue of every host's downloads,
-// Active work and one finished History preview, read again every 2 s while anything runs; the Download text model page (and what Download
+// Active work and the 20 newest finished History entries, read again every 2 s while anything runs; the Download text model page (and what Download
 // image model shares with it); and Accounts, the hub tokens for gated repositories. A host's downloads need its
 // management, so a shared host's need an administrator, and only those hosts are listed. Its pure parts are in
 // src/downloads.ts.
@@ -14,6 +14,9 @@ import { ErrorText, useAction, useLoad } from "./ui.tsx";
 import { isSending, MARGIN, stopSending, upload, useSending, whyStopped } from "./uploads.ts";
 
 type Endpoint = ModelsPage["endpoints"][number];
+
+/** How many finished entries the History preview shows; each host's `?preview=1` list is already bounded to these by lyricad (docs/contracts.md). */
+const HISTORY_PREVIEW = 20;
 
 /** The model hosts this user manages (a shared one needs an administrator), with their status when they answered. */
 export function managedHosts(ctx: MCtx): { ep: Endpoint; status?: HostStatus }[] {
@@ -148,7 +151,7 @@ export function Downloads({ ctx, history = false, route }: { ctx: MCtx; history?
         {history ? <HistoryList<DownloadHistory["entries"][number], DownloadHistory> route={route} path={u(userId, "models", "downloads", "history")} render={(page) => <ul className="list downloads">{page.entries.map(({ endpointId, download }) => {
           const ep = hosts.find((h) => h.id === endpointId);
           return ep ? finishedRow(ep, download) : null;
-        })}</ul>} /> : <ul className="list downloads">{finished.slice(0, 1).map(({ ep, d }) => finishedRow(ep, d))}</ul>}
+        })}</ul>} /> : <ul className="list downloads">{finished.slice(0, HISTORY_PREVIEW).map(({ ep, d }) => finishedRow(ep, d))}</ul>}
       </section>
       {!history && <Accounts ctx={ctx} />}
     </Frame>
