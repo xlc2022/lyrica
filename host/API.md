@@ -148,9 +148,9 @@ sees only `apiAccess` in the status.
   parts. No header but `content-type` is passed on, and none of Lyrica's
   (`X-Lyrica-Priority`, `X-Lyrica-Job`) is read: it runs at `chat`.
 - **Its prompt cache is kept apart from Lyrica's** unless the operator
-  ticks Share prompt cache: llama.cpp gets `cache_prompt: false`, vLLM a
-  `cache_salt` made when it was turned on, and an embedding or SGLang
-  model can't be chosen; its answers lose llama.cpp's `timings` (on every streamed chunk
+  ticks Share prompt cache: llama.cpp gets `cache_prompt: false`, and a
+  vLLM, SGLang or embedding model can't be chosen (vLLM's `cache_salt`
+  isn't relied on until a run against its real server shows it works); its answers lose llama.cpp's `timings` (on every streamed chunk
   too) and keep only `prompt_tokens`, `completion_tokens` and
   `total_tokens` in `usage`.
 - **Its model is kept loaded** as a pin of its own: never evicted, its

@@ -1055,7 +1055,7 @@ function apiSection() {
   const refusal = UI.apiFailed ?? S.apiError;
   if (!a) {
     const choices = S.models.filter((m) => m.kind === "chat" || m.kind === "embedding");
-    const needsShare = (m) => m.kind === "embedding" || m.engine === "sglang" || (m.server !== "llamacpp" && m.server !== "vllm");
+    const needsShare = (m) => m.kind === "embedding" || m.server !== "llamacpp";
     const usable = choices.filter((m) => UI.apiShare || !needsShare(m));
     if (!usable.some((m) => m.id === UI.apiModel)) UI.apiModel = usable[0]?.id ?? null;
     const select = h("select", { id: "api-model", onchange: (e) => { UI.apiModel = e.target.value; } },
@@ -1070,7 +1070,7 @@ function apiSection() {
       h("div", { class: "section-head" }, h("h2", {}, "API access")),
       h("form", { class: "card narrow", onsubmit: (e) => e.preventDefault() }, intro,
         choices.length ? field("Model", select) : h("p", { class: "muted" }, "No chat or embedding models in the models folder."),
-        choices.some(needsShare) && !UI.apiShare ? h("p", { class: "cap" }, "Embedding and SGLang models need Share prompt cache.") : null,
+        choices.some(needsShare) && !UI.apiShare ? h("p", { class: "cap" }, "vLLM, SGLang and embedding models need Share prompt cache.") : null,
         shareBox(UI.apiShare, (v) => { UI.apiShare = v; render(); }),
         h("div", {}, turnOn),
         refusal ? h("p", { class: "error", role: "alert" }, refusal) : null),
