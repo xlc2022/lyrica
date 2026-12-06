@@ -347,6 +347,8 @@ describe("routing /v1 to the model servers", () => {
     writeFileSync(join(s.models, "loras/a.gguf"), lora("qwen3", 1000));
     writeFileSync(join(s.models, "loras/b.gguf"), lora("qwen3", 2000));
     writeFileSync(join(s.models, "loras/other.gguf"), lora("llama", 10));
+    // llama.cpp's lora-scaled can't carry a "," or ":" in a path, so such a file isn't listed.
+    writeFileSync(join(s.models, "loras/style, v2.gguf"), lora("qwen3", 10));
     await call({ port: s.tls, path: "/host/v1/scan", identity: s.me, pinned, body: {} });
     const models = (await call({ port: s.tls, path: "/host/v1/models", identity: s.me, pinned })).body.models;
     // An adapter is never a model of its own.
@@ -359,6 +361,7 @@ describe("routing /v1 to the model servers", () => {
     const put = (settings: object) => call({ port: s.tls, path: "/host/v1/models/settings", method: "PUT", identity: s.me, pinned, body: { model: id, settings } });
     expect((await put({ placement: { mode: "auto" }, loras: [{ file: "loras/none.gguf", strength: 1 }] })).body.error.message).toMatch(/no LoRA at that path/);
     expect((await put({ placement: { mode: "auto" }, loras: [{ file: "loras/other.gguf", strength: 1 }] })).body.error.message).toBe("That LoRA is for llama models.");
+    expect((await put({ placement: { mode: "auto" }, loras: [{ file: "loras/style, v2.gguf", strength: 1 }] })).body.error.message).toMatch(/no LoRA at that path/);
     expect((await put({ placement: { mode: "auto" }, loras: [{ file: "loras/a.gguf", strength: 3 }] })).body.error.message).toMatch(/strength from 0 to 2/);
     const saved = await put({ placement: { mode: "auto" }, loras: [{ file: "loras/b.gguf", strength: 0.5 }, { file: "loras/a.gguf", strength: 1 }] });
     expect(saved.body.loras).toEqual([{ file: "loras/b.gguf", strength: 0.5 }, { file: "loras/a.gguf", strength: 1 }]);
