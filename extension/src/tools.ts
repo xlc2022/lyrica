@@ -2,7 +2,7 @@ import { StringEnum } from "./string-enum.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { PoolView } from "@lyrica/core";
 import { Type } from "typebox";
-import { codeMemoryThread, countRecalls, formatHit, formatRead, keptFrom, nearCopy, sameText, search, type MemoryContext, queryVector } from "./memory.ts";
+import { codeMemoryThread, countRecalls, formatHit, keptFrom, readMemory, nearCopy, sameText, search, type MemoryContext, queryVector } from "./memory.ts";
 import { syncEntries } from "./record.ts";
 
 // The Memory component's model-facing tools: remember, recall, read_memory.
@@ -111,9 +111,9 @@ export function registerMemoryTools(pi: ExtensionAPI, view: PoolView, ctx: () =>
     }),
     async execute(_id, params) {
       if (opts.skill && params.id.startsWith("s:")) return text(opts.skill(params.id.slice(2)) ?? `No skill ${params.id.slice(2)}.`);
-      const c = ctx(), read = formatRead(view, params.id, c, params.page);
-      if (!params.page && !read.startsWith("Nothing found")) countRecalls(view, [params.id], "opened", c);
-      return text(read);
+      const c = ctx(), read = readMemory(view, params.id, c, params.page);
+      if (!params.page && read.id) countRecalls(view, [read.id], "opened", c);
+      return text(read.text);
     },
   });
 }

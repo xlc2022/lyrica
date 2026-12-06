@@ -133,7 +133,10 @@ export function markersFor(tool: string, args: unknown, result: string): Marker[
   }
   if (tool === "read_memory") {
     const id = (args as { id?: unknown })?.id;
-    return typeof id === "string" ? [{ type: "recall", ids: [id] }] : [];
+    if (typeof id !== "string" || result.startsWith("Nothing found")) return [];
+    // A bare ID found in the general pool reads back as `[general/…]`: the marker links there, not to her own pool.
+    const pool = /^(?:general|private)\//.test(id) ? "" : /^\[((?:general|private)\/)/.exec(result)?.[1] ?? "";
+    return [{ type: "recall", ids: [pool + id.trim()] }];
   }
   return [];
 }

@@ -206,12 +206,20 @@ function authorLabel(author: string | undefined, user: MemoryContext["user"]): s
   return `added by ${author === `user:${user.id}` ? user.profile.displayName : "a user"}`;
 }
 
-/** A memory or a stretch of a past thread, as `read_memory` shows it. */
-export function formatRead(view: PoolView, id: string, ctx: Pick<MemoryContext, "threadId" | "user" | "hide">, page?: "back" | "on"): string {
-  if (ctx.hide?.(id.trim())) return `Nothing found for ${id}.`;
-  const found = readView(view, id, ctx.threadId, page);
-  if (!found) return `Nothing found for ${id}.`;
-  if (found.entries) return found.entries.filter((e) => !ctx.hide?.(e.id)).map(formatEntry).join("\n\n") || `Nothing found for ${id}.`;
+/**
+ * A memory or a stretch of a past thread, as `read_memory` shows it, with the ID it was found under
+ * (`general/…` when her own pool didn't hold the bare ID); no ID when nothing was found.
+ */
+export function readMemory(view: PoolView, asked: string, ctx: Pick<MemoryContext, "threadId" | "user" | "hide">, page?: "back" | "on"): { id?: string; text: string } {
+  const { id, found } = readAnywhere(view, asked.trim(), ctx.threadId, page);
+  const text = found && !ctx.hide?.(id) ? shown(view, id, found, ctx) : undefined;
+  return text ? { id, text } : { text: `Nothing found for ${asked}.` };
+}
+
+function shown(view: PoolView, id: string, found: NonNullable<ReturnType<typeof readView>>, ctx: Pick<MemoryContext, "user" | "hide">): string | undefined {
+  // Entries read from another pool keep its prefix, so an ID she copies from them opens again.
+  const prefix = /^(?:general|private)\//.exec(id)?.[0] ?? "";
+  if (found.entries) return found.entries.filter((e) => !ctx.hide?.(prefix + e.id)).map((e) => formatEntry({ ...e, id: prefix + e.id })).join("\n\n") || undefined;
   const item = found.item as Item;
   const { store } = resolve(view, id)!;
   const head = [item.kind, item.title, authorLabel(item.author, ctx.user), item.supersededBy && `superseded by ${item.supersededBy}`,
@@ -223,6 +231,21 @@ export function formatRead(view: PoolView, id: string, ctx: Pick<MemoryContext, 
   if (from.length) lines.push(`Came from: ${from.join(", ")}`);
   if (usedIn.length) lines.push(`Used in: ${usedIn.join(", ")}`);
   return lines.join("\n");
+}
+
+/**
+ * `readView`, and for a bare ID her own pool doesn't hold, the pools her view also reads: recall shows
+ * a general memory in a private thread as `general/…`, and a model often drops the prefix when it opens one.
+ * Only the view's own reads are tried, so this reaches nothing recall couldn't. The ID it was found under is returned.
+ */
+function readAnywhere(view: PoolView, id: string, fromThread: string, page?: "back" | "on"): { id: string; found: ReturnType<typeof readView> } {
+  const found = readView(view, id, fromThread, page);
+  if (found || /^(?:general|private)\//.test(id)) return { id, found };
+  for (const store of view.reads) {
+    const there = readView(view, `${store.pool}/${id}`, fromThread, page);
+    if (there) return { id: `${store.pool}/${id}`, found: there };
+  }
+  return { id, found };
 }
 
 /** One entry of a past thread, cut as `read_memory` cuts it. */
