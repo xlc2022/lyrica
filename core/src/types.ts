@@ -50,4 +50,22 @@ export interface CallContext {
   fallback?: boolean;
   /** The most context the thread plans for, below its model's window. Absent is the whole window. */
   contextLimit?: number;
+  /** LoRA strengths the thread chose for its conversation model (that offering only), sent as a request's `loras`. */
+  loras?: ThreadLoras;
+}
+
+/** A thread's or project's own LoRA strengths, for one model-host offering: an adapter left out keeps the model's strength. */
+export interface ThreadLoras {
+  offering: string;
+  list: { file: string; strength: number }[];
+}
+
+/** Checks a ThreadLoras from outside: up to 8 adapters, each once, strengths 0 to 2. */
+export function checkLoras(v: unknown): ThreadLoras {
+  const o = v as ThreadLoras;
+  const ok = !!o && typeof o === "object" && typeof o.offering === "string" && Array.isArray(o.list) && o.list.length <= 8
+    && o.list.every((l) => !!l && typeof l.file === "string" && typeof l.strength === "number" && l.strength >= 0 && l.strength <= 2)
+    && new Set(o.list.map((l) => l.file)).size === o.list.length;
+  if (!ok) throw new Error("loras lists up to 8 adapters, each once, with a strength from 0 to 2");
+  return { offering: o.offering, list: o.list.map((l) => ({ file: l.file, strength: l.strength })) };
 }

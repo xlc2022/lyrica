@@ -46,6 +46,25 @@ describe("pairing", () => {
     expect(m.models.thinkingFor({ offering: o!, label: "glm", endpoint: { api: "host" } }, "off")).toEqual({ level: "medium", note: "glm can't turn thinking off, so it thought at medium" });
   });
 
+  it("keeps the LoRAs a host model loads, and a thread's own strengths for that copy, which children inherit and forgetting removes", async () => {
+    const m = await withModels();
+    const loras = [{ file: "loras/a.gguf", strength: 0.6 }, { file: "loras/b.gguf", strength: 1 }];
+    const host = await fakeHost({ name: "lyrica-loras", models: [{ id: "z/qwen4-Q4.gguf", kind: "chat", loras }] });
+    const ep = await m.models.pairHost(m.ada, { name: "loras", addresses: [host.address], code: host.newCode() });
+    const [o] = await m.models.discover(m.ada, ep.id);
+    expect(o!.chatLoras).toEqual(loras);
+    expect(m.models.offering(m.ada.id, o!.id)?.offering.chatLoras).toEqual(loras);
+    m.models.setThreadLoras(m.ada.id, "web/l", { offering: o!.id, list: [{ file: "loras/a.gguf", strength: 0 }] });
+    expect(m.models.callContext(m.ada.id, "general", "web/l").loras).toEqual({ offering: o!.id, list: [{ file: "loras/a.gguf", strength: 0 }] });
+    expect(() => m.models.setThreadLoras(m.ada.id, "web/l", { offering: o!.id, list: [{ file: "loras/a.gguf", strength: 3 }] })).toThrow(/strength from 0 to 2/);
+    m.models.inheritContext(m.models.callContext(m.ada.id, "general", "web/l"), "web/l.child");
+    expect(m.models.callContext(m.ada.id, "general", "web/l.child").loras?.list).toEqual([{ file: "loras/a.gguf", strength: 0 }]);
+    m.models.forgetThread(m.ada.id, "general", "web/l");
+    expect(m.models.callContext(m.ada.id, "general", "web/l").loras).toBeUndefined();
+    m.models.setThreadLoras(m.ada.id, "web/l.child", null);
+    expect(m.models.callContext(m.ada.id, "general", "web/l.child").loras).toBeUndefined();
+  });
+
   it("refuses a malformed code without contacting the host, and a wrong one without pinning", async () => {
     const s = await setup();
     await expect(s.models.pairHost(s.ada, { name: "blackwell", addresses: [s.host.address], code: "short" })).rejects.toThrow(PairingFailed);
