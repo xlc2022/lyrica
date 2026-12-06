@@ -1016,8 +1016,10 @@ Lyrica runs on a mix of models: DeepSeek 4.1 Flash, GLM 5.3 Flash, Qwen 3.8
       a recipe counts at least the recipe's measurement: another model
       can't load into the room its next job needs.
     - Requests wait in a queue per GPU (a split model waits for all of its
-      GPUs). Interactive chat comes first, then
-      images, then background work (sleep, cheap subagents). If a request
+      GPUs). The host serves chat first, then
+      images, then background work. Lyrica doesn't yet mark sleep or cheap
+      subagents as background, so they run as chat (docs/contracts.md,
+      Planned). If a request
       can't fit, it fails with a plain reason, such as "the GPU is busy with a
       chat model", rather than running out of memory. Lyrica's text, voice,
       embedding, image and video requests wait up to 15 minutes first, so a
