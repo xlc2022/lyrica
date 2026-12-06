@@ -1047,7 +1047,7 @@ function shareBox(checked, set) {
     checked ? h("p", { class: "warn-text" }, "Anyone with the key could slowly work out what Lyrica's chats said.") : null);
 }
 
-const copyButton = (text) => h("button", { type: "button", class: "sm", onclick: (e) => navigator.clipboard?.writeText(text).then(() => { e.target.textContent = "Copied"; setTimeout(() => (e.target.textContent = "Copy"), 1500); }, failed) }, "Copy");
+const copyButton = (text) => h("button", { type: "button", class: "sm", "aria-live": "polite", onclick: (e) => navigator.clipboard?.writeText(text).then(() => { e.target.textContent = "Copied"; setTimeout(() => (e.target.textContent = "Copy"), 1500); }, failed) }, "Copy");
 
 function apiSection() {
   const a = S.api;
@@ -1095,7 +1095,7 @@ function apiSection() {
       facts(h("code", { title: a.model }, short(a.model)), h("span", {}, "since ", num(sinceText)), h("span", {}, num(a.requests), " requests"), h("span", {}, num(a.tokens), " tokens")),
       a.certificate.changedAt ? h("p", { class: "warn-text" }, "The LAN address changed, so the certificate is new. Programs that trusted the old one need this one.") : null,
       lines.length ? h("div", { class: "block" }, h("span", { class: "lbl" }, "Address"), h("div", { class: "addr" },
-        lines.map(([tag, url]) => h("div", {}, h("span", { class: "tag" }, tag), h("code", {}, url), url.includes("<tailnet>") ? h("span") : copyButton(url))))) : null,
+        lines.map(([tag, url]) => h("div", {}, h("span", { class: "tag" }, tag), h("code", {}, url), url.includes("<tailnet>") ? h("span", { class: "muted", title: "The host doesn't know its tailnet's name." }, "your tailnet's name") : copyButton(url))))) : null,
       a.addresses.lan ? h("div", { class: "block" }, h("span", { class: "lbl" }, "Certificate"), h("p", { class: "cap" }, "Only the LAN address needs it."),
         h("div", { class: "keyline" }, h("code", { class: "fp", title: fp }, `${fp.slice(0, 4)} ${fp.slice(4, 8)} ${fp.slice(8, 12)} … ${fp.slice(-4)}`),
           h("a", { class: "button sm", href: "/dashboard/api-access/certificate", download: "", onclick: () => a.certificate.changedAt && save({ seenCertificate: true }) }, "Download"))) : null,

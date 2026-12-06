@@ -651,7 +651,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   while an update is available, `POST …/update`; Read its models; Pair
   again…; the endpoint actions). One facts line: the first address and "+n",
   "version" and the version, for its managers "models folder", its path and
-  free space, shared or only you, "N models" opening its model list (a
+  free space, shared or only you, "API access" and the served model's
+  short name while the host's `status.apiAccess` is set, "N models" opening its model list (a
   search box above it past twelve models; for its managers an **Enabled**
   checkbox per model, `PATCH …/endpoints/:id/models` with that one
   `offeringId`, an unticked model muted there and seen nowhere else, others
@@ -778,7 +779,9 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   `PATCH …/offerings/:id`) and, on a model host, **Serving** (`GET|PUT
   …/serving`, the server read from the raw name: a `.gguf` is llama.cpp,
   else vLLM): Placement (Auto or Choose GPUs, Split ratio or Parallelism,
-  Memory share, Pinned through the host's pin route, the KV cache estimate,
+  Memory share, Pinned through the host's pin route (ticked and fixed, with
+  "API access serves this model." under it, while the host's
+  `status.apiAccess.model` is this model), the KV cache estimate,
   and "<n> GB stays in system RAM, so it runs slower." from `ramBytes`),
   Memory (Context length "of <max>", Stretch, Original context, KV cache,
   **System RAM** (a checkbox and "up to <GB> of <allowance> GB", the
