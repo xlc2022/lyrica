@@ -1111,12 +1111,17 @@ Custom roles override built-ins by name.
   open pointer. `MessagePage.questions?: QuestionState[]` carries the saved
   states (`n`, `asked`, optional `closed` and `answer`), including closed
   ones, so a log card can show its outcome. A new ask or close publishes
-  settings/child refreshes to open views.
+  settings/child refreshes to open views. The three question tools return
+  `details.question: n`, and their `tool_end` event carries that card's
+  `question: QuestionState` (with `kept` on a root step), so the live card
+  can be answered before the turn ends and its message is on the page.
   `POST /api/u/:userId/threads/:pool/:id/questions/:n/answer { option }`
   returns 204, 404 for an unknown question or one in another thread, 409
   once closed, and 400 for an option out of range or a `secret` option. It sends the chosen
   `<label>` as a user message prefixed `[Answer to q:<n>]` and starts a
-  turn normally. `ANSWER`, beside `FROM_PARENT` and `WATCHING`, guards that
+  turn normally; while a turn runs it joins that turn as the person's steer
+  (taken after the current tool call or reply, kept in the thread on Stop),
+  never the follow-up queue. `ANSWER`, beside `FROM_PARENT` and `WATCHING`, guards that
   prefix: only lyricad writes it, and typed/API messages starting with it
   are refused with 400 or `MarkedText` by `HostedThread.send`. The reader
   strips the mark for display; `Message.from.kind` remains `user`. A typed

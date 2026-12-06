@@ -598,7 +598,8 @@ the card is for machines without it. The lines she may *offer* on a card
   refuses passwords for her account (every setup's rule says so now), runs
   `passwd` for it at the person's prompt and adds `<account> ALL=(root)
   ALL` through `sudoersCommand`.
-- The answer arrives in a later turn as `[Answer to q:<n>]` with the
+- The answer arrives as `[Answer to q:<n>]` (in a later turn, or in the
+  running one when the card is answered while she writes) with the
   option's label or the user's words; she checks the result then. After
   Run, the background command's end tells her, with its output.
 - Not in an ordinary child thread (it asks its parent), a subagent, or

@@ -19,7 +19,7 @@
 // of PCM; POST /speech/down and /speech/up make the whole server fail (503)
 // or answer again. An MCP server ("house", get_status and turn_on) listens on
 // the model port + 20, and "mcp: <tool>" searches for that tool and calls it.
-// "ask: <question>" asks on a card; "ask twice:" replaces it in one turn.
+// "ask: <question>" asks on a card; "ask twice:" replaces it in one turn; with "slowly" in it, her words after the card stream slowly.
 // "need: <text>" says the thread waits on the person (a bare `needsYou` status, no card).
 // "start ask: <title>" starts a project thread whose task asks on a card;
 // "start need: <title>" one whose task posts that status.
@@ -369,7 +369,13 @@ function fakeModel() {
       } else if (ask || need || child || suggest || steps || fold || draft || tell || read || compact || rootCard) {
         // Her words after a Fold in card come two seconds late, so the card's dialog is open when her reply ends.
         if (fold) await new Promise((r) => setTimeout(r, 2000));
-        send({ role: "assistant", content: child ? "Started it." : tell ? "Sent it." : read ? "Read it." : compact ? "Compacting." : steps ? "Checklist set." : need ? "I'll wait for her." : rootCard ? "It's on a card." : "Suggested." });
+        // "ask: … slowly" writes her words after the card in pieces, so the card can be answered while she still writes.
+        const words = ask && /slowly/.test(said) ? "The card says what this is about, so pick whenever you like. I'll carry on with the small bed meanwhile.".match(/.{1,12}/gs)! : [];
+        for (const piece of words) {
+          send({ role: "assistant", content: piece });
+          await new Promise((r) => setTimeout(r, 300));
+        }
+        if (!words.length) send({ role: "assistant", content: child ? "Started it." : tell ? "Sent it." : read ? "Read it." : compact ? "Compacting." : steps ? "Checklist set." : need ? "I'll wait for her." : rootCard ? "It's on a card." : "Suggested." });
         send({}, "stop");
       } else if (/^write slowly: \S+/.test(said) && last?.role !== "tool") {
         // A long call written a piece at a time, as a model writes a file: the name first, then its arguments.

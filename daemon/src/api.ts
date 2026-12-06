@@ -1644,7 +1644,7 @@ export type MessagePart =
   | { type: "text"; text: string }
   | { type: "thinking"; text: string }
   /** `root`: a run_as_root card's script, hash and command, as the tool read them on the machine. */
-  | { type: "tool"; toolCallId: string; name: string; args: unknown; /** Live only: its arguments as written so far, until it runs. */ draft?: unknown; result?: string; isError?: boolean; threads?: ThreadRef[]; imageRefusal?: ImageRefusal; root?: RootStep }
+  | { type: "tool"; toolCallId: string; name: string; args: unknown; /** Live only: its arguments as written so far, until it runs. */ draft?: unknown; result?: string; isError?: boolean; threads?: ThreadRef[]; imageRefusal?: ImageRefusal; root?: RootStep; /** Live only: a question card's state from its tool_end, until the stored copy brings it. */ question?: QuestionState }
   | { type: "recall"; ids: string[] }
   | { type: "remember"; ids: string[] }
   /**
@@ -2090,7 +2090,7 @@ export type ThreadEvent =
   /** It was made, failed or stopped: its placeholder goes. */
   | { type: "made"; toolCallId: string }
   /** `result` is short: the first lines of the tool's output. */
-  | { type: "tool_end"; toolCallId: string; name: string; result: string; isError: boolean; threads?: ThreadRef[]; image?: ImagePart; video?: VideoPart; artifact?: ArtifactPart; imageRefusal?: ImageRefusal; root?: RootStep }
+  | { type: "tool_end"; toolCallId: string; name: string; result: string; isError: boolean; threads?: ThreadRef[]; image?: ImagePart; video?: VideoPart; artifact?: ArtifactPart; imageRefusal?: ImageRefusal; root?: RootStep; /** A question card's state once its tool has opened it, so it can be answered while the turn runs. */ question?: QuestionState }
   /** Memories recalled for this turn, automatically or with recall/read_memory. */
   | { type: "recall"; ids: string[] }
   /** Notes she saved. */

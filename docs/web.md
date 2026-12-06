@@ -1868,7 +1868,13 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   saves every option is disabled. The closed card keeps the question and a
   check with the chosen label, **Answered in words.**, or **Withdrawn.**
   `MessagePage.questions` supplies state, joined by the call's entry number;
-  the settings event reloads the page even while a turn is running. An open
+  a card still in the running turn takes its state from its tool's
+  `tool_end` (`question` on the live part), so it can be answered while her
+  words after it still stream. The settings event reloads the page only
+  between turns, and an answer given mid-turn doesn't reload the thread (a
+  reload would drop the reply being written): the card closes by itself and
+  the turn's end reloads. The answer's live copy drops its
+  `[Answer to q:<n>]` mark and shows as the person's message. An open
   card participates in the pending bar; the sidebar shows Waiting on you.
   A project's thread card reads the question from that thread's messages
   (paging back to the call if needed) and offers the same answers without

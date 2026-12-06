@@ -607,7 +607,13 @@ export class HostedThread {
    */
   async send(text: string, opts: { answer?: number; fromParent?: string; fromThread?: string; watching?: boolean; wakeup?: string; routine?: string; recentThreadIds?: string[]; recentWorkSource?: string } = {}): Promise<{ queued: boolean }> {
     if (!text.trim()) throw new Error("the message is empty");
-    if (opts.answer !== undefined) return this.post(`${answerMark(opts.answer)}${text}`);
+    if (opts.answer !== undefined) {
+      // A card answered while she still writes joins the running turn, as Steer now does: Pi takes it after the
+      // current tool call or reply, and a Stop keeps it in the thread rather than handing it back to the composer.
+      if (!this.busy) return this.post(`${answerMark(opts.answer)}${text}`);
+      this.steer(`${answerMark(opts.answer)}${text}`, true);
+      return { queued: false };
+    }
     if (ANSWER.test(text)) throw new MarkedText("a message can’t start with [Answer to q:");
     if (FROM_PARENT.test(text)) throw new MarkedText("a message can't start with a [From t:…] line");
     if (WATCHING.test(text)) throw new MarkedText("a message can't start with a [Watching threads] line");
@@ -628,6 +634,17 @@ export class HostedThread {
     if (opts.wakeup) return this.post(`${opts.wakeup}${text}`, true);
     const from = opts.fromParent ?? opts.fromThread;
     return from ? this.post(`${fromParent(from)}${text}`, true) : this.post(text);
+  }
+
+  /** The card a question tool just opened, as the messages page will show it, so the live card can be answered at once (a root step's with its kept password, as the card route gives it). */
+  private questionState(n: unknown, root: Api.RootStep | undefined): Api.QuestionState | undefined {
+    if (typeof n !== "number") return undefined;
+    const view = this.o.memory.openThreadView(this.userId, this.pool);
+    let q: Api.QuestionState | undefined;
+    try { q = view.own.questions(this.threadId).find((x) => x.n === n); } catch { return undefined; } finally { view.close(); }
+    if (!q || q.closed) return q;
+    const kept = root && root.secret === undefined ? this.o.workspace.passwordKept(this.userId, root.machine) : undefined;
+    return kept ? { ...q, kept } : q;
   }
 
   /** The text as it goes to the session, its marks already checked. `marked`: from another thread or a look. */
@@ -1711,7 +1728,8 @@ export class HostedThread {
         const refusedImage = imageRefusal(e.toolName, (e.result as { details?: unknown } | undefined)?.details);
         const root = !e.isError ? rootPart(e.toolName, (e.result as { details?: unknown } | undefined)?.details) : undefined;
         const artifact = !e.isError ? artifactPart(e.toolName, (e.result as { details?: unknown } | undefined)?.details) : undefined;
-        this.emit({ type: "tool_end", ...(artifact ? { artifact } : {}), ...(refusedImage ? { imageRefusal: refusedImage } : {}), toolCallId: e.toolCallId, name: e.toolName, result, isError: e.isError, ...(threads ? { threads } : {}), ...(image ? { image } : {}), ...(video ? { video } : {}), ...(root ? { root } : {}) });
+        const question = !e.isError ? this.questionState((e.result as { details?: { question?: unknown } } | undefined)?.details?.question, root) : undefined;
+        this.emit({ type: "tool_end", ...(artifact ? { artifact } : {}), ...(question ? { question } : {}), ...(refusedImage ? { imageRefusal: refusedImage } : {}), toolCallId: e.toolCallId, name: e.toolName, result, isError: e.isError, ...(threads ? { threads } : {}), ...(image ? { image } : {}), ...(video ? { video } : {}), ...(root ? { root } : {}) });
         const full = Array.isArray(content) ? content.map((p: { text?: string }) => p.text ?? "").join("\n") : String(content ?? "");
         for (const m of markersFor(e.toolName, (e as { args?: unknown }).args, full)) this.emit(m);
         break;
