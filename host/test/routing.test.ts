@@ -379,6 +379,8 @@ describe("routing /v1 to the model servers", () => {
     unlinkSync(join(s.models, "loras/b.gguf"));
     await call({ port: s.tls, path: "/host/v1/scan", identity: s.me, pinned, body: {} });
     expect(s.host.runtime!.models.find((m) => m.id === id)!.loras).toEqual([{ file: "loras/a.gguf", strength: 1 }]);
+    // Still saved, so the model's other settings can change around it.
+    expect((await put({ placement: { mode: "auto" }, contextLength: 8192, loras: [{ file: "loras/b.gguf", strength: 0.5 }, { file: "loras/a.gguf", strength: 1 }] })).status).toBe(200);
   });
 
   it("serves a stretched model with llama.cpp's YaRN flags, and a stretch past the card's only when asked for anyway", async () => {

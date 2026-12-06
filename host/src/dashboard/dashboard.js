@@ -128,19 +128,25 @@ function closeDrawer() {
   render();
 }
 /** Edits one thing in context: a title, its facts, the fields and one Save. save() throws to keep it open. */
-function openDrawer({ title, sub, fields, save, saveLabel = "Save", saveTitle }) {
+function openDrawer({ title, sub, fields, save, saveLabel = "Save", saveTitle, alt }) {
   closeDrawer();
   const error = h("p", { class: "error", role: "alert", hidden: true });
+  // `alt`, a second way to save ({ label, title, run }), sits before Save.
   const form = h("form", { class: "drawer", role: "dialog", "aria-label": title },
     h("div", { class: "drawer-head" },
       h("div", { class: "head-title" }, h("h2", {}, title), sub ? h("p", { class: "facts" }, sub) : null),
       h("button", { type: "button", class: "icon sm", "aria-label": "Close", onclick: closeDrawer }, icon("close"))),
     h("div", { class: "drawer-body" }, fields, error),
-    h("div", { class: "drawer-foot" }, h("button", { type: "submit", class: "primary", title: saveTitle }, saveLabel)));
+    h("div", { class: "drawer-foot" },
+      alt ? h("button", { type: "button", title: alt.title, onclick: () => submit(alt.run) }, alt.label) : null,
+      h("button", { type: "submit", class: "primary", title: saveTitle }, saveLabel)));
   form.onsubmit = (e) => {
     e.preventDefault();
+    submit(save);
+  };
+  function submit(run) {
     error.hidden = true;
-    Promise.resolve(save()).then((keep) => {
+    Promise.resolve(run()).then((keep) => {
       if (keep === false) return;
       closeDrawer();
       refresh(true);
@@ -148,7 +154,7 @@ function openDrawer({ title, sub, fields, save, saveLabel = "Save", saveTitle })
       error.textContent = err.message;
       error.hidden = false;
     });
-  };
+  }
   // A block body: a handler property that returns false cancels the key, so no field could be typed in.
   form.onkeydown = (e) => {
     if (e.key === "Escape") closeDrawer();
@@ -480,106 +486,308 @@ function textStarters() {
   });
 }
 
-/** A model's placement and serving settings; what isn't a field stays as JSON under Other settings. */
-async function editModel(m) {
-  const info = await api(`/host/v1/models/settings?model=${encodeURIComponent(m.id)}`);
-  const { placement = { mode: "auto" }, contextLength, stretch, parallel, maxSeqs, kvCacheType, memoryShare, systemRam: ramSetting, batchSize, ...rest } = info.settings;
-  const { mode, gpus: chosen = [], ...placementRest } = placement;
-  const llama = m.server === "llamacpp", vllm = m.server === "vllm", chat = m.kind === "chat";
-  const usable = S.status.gpus.filter((g) => !g.settings.excluded);
-
-  const where = h("select", {}, h("option", { value: "auto" }, "Automatic"), h("option", { value: "gpus" }, "Custom allocation"));
-  where.value = mode === "gpus" ? "gpus" : "auto";
-  const picks = usable.map((g) => [g.index, h("input", { type: "checkbox", checked: chosen.includes(g.index) })]);
-  const gpuChecks = picks.map(([i, box]) => h("label", { class: "check", hidden: where.value !== "gpus" }, box, `GPU ${i} · ${usable.find((g) => g.index === i).name}`));
-  // llama.cpp can keep part of a model in the host's System RAM allowance, up to the model's own limit in GB, when ticked.
-  const allowance = S.status.systemRam?.allowance ?? 0;
-  const allowGb = Math.floor(allowance / 2 ** 30);
-  const ramBox = h("input", { type: "checkbox", checked: typeof ramSetting === "number", disabled: !allowance && typeof ramSetting !== "number" });
-  const ramGb = h("input", { type: "number", min: "1", max: String(Math.max(1, allowGb)), step: "1", class: "num", "aria-label": "System RAM limit (GB)",
-    value: typeof ramSetting === "number" ? Math.round(ramSetting / 2 ** 30) : Math.max(1, allowGb) });
-  const ramLimit = h("span", { hidden: !ramBox.checked }, " up to ", ramGb, " of ", num(allowGb), " GB");
-  ramBox.onchange = () => (ramLimit.hidden = !ramBox.checked);
-  const ramCheck = llama ? h("div", { class: "row", style: "align-items: center" },
-    h("label", { class: "check", title: allowance ? "Lets this model keep part of itself in system RAM, which is slower, for a longer context or a model too big for its GPUs. Unticked, it stays on its GPUs." : "The host's System RAM allowance is off; set it in the System RAM card on Overview." },
-      ramBox, h("span", {}, "System RAM", allowance ? "" : " · off")), ramLimit) : null;
-  const pickBox = h("fieldset", { hidden: where.value !== "gpus" && !llama }, h("legend", {}, "Memory"), gpuChecks, ramCheck);
-  where.onchange = () => {
-    gpuChecks.forEach((l) => (l.hidden = where.value !== "gpus"));
-    pickBox.hidden = where.value !== "gpus" && !llama;
+// The serving settings' tooltips, word for word as Lyrica's Serving drawer has them (web/src/serving-tips.ts; host/test/dashboard-tips.test.ts checks).
+const TIPS = {
+  ram: "Lets this model keep part of itself in system RAM, which is slower, for a longer context or a model too big for its GPUs. Unticked, it stays on its GPUs, and a context they can't hold isn't saved.",
+  stretch: "RoPE scaling (YaRN): off while empty. It applies to every request, so publishers suggest it only for long contexts.",
+  originalContext: "The context the model was trained for, which the stretch multiplies.",
+  tableDisk: "Disk reads this model's per-layer embedding table from its file as needed, which is slow when other files crowd it out of memory.",
+  tableGpu: "GPU loads it whole onto the model's first GPU, taking that room from its context and other models.",
+  projector: "The vision projector the model loads with. By name is the one beside it whose name matches; a fine-tune may need one picked by hand. A wrong one fails when the model loads.",
+  vision: "The vision projector: off saves its memory, and the model no longer sees images.",
+  mtpFile: "Multi-token prediction with the model's MTP file: faster answers for a little more memory.",
+  mtpBuiltIn: "Multi-token prediction with the model's own MTP layers: faster answers.",
+  draftTokens: "Tokens MTP guesses ahead. Try 1 to 6.",
+  loras: "Adapters loaded with this model. Each takes room on its first GPU and can slow it down.",
+  memoryReset: "Back to the host's defaults",
+};
+/** The settings that size a model's memory: the Memory group's Reset takes them back to the host's defaults. */
+const MEMORY_KEYS = ["contextLength", "stretch", "kvCacheType", "gpuLayers", "systemRam", "layerTable", "flashAttention", "vision", "mmproj", "mtp", "draftMax", "loras"];
+/** The settings with a control in the drawer; Other settings holds the rest. */
+const CONTROLLED = ["placement", "contextLength", "stretch", "kvCacheType", "systemRam", "layerTable", "flashAttention", "mmproj", "loras", "vision", "mtp", "draftMax", "parallel", "batchSize", "maxSeqs", "dtype", "memoryShare", "chatTemplate"];
+const GiB = 2 ** 30;
+const tokensK = (n) => `${Math.round(n / 1024).toLocaleString("en")}k`;
+const gbText = (bytes) => (bytes / GiB).toFixed(1);
+const fileName = (path) => path.split("/").pop() ?? path;
+/** A label, its control and unit, as Lyrica's Serving rows: `word` is the value's source after the label. */
+function srow(label, control, { title, unit, word } = {}) {
+  return h("label", { class: "srow" },
+    h("span", { class: "lbl" }, h("span", { title }, label), word ? h("span", { class: "cap src" }, word) : null),
+    unit ? h("span", { class: "with-unit" }, control, h("span", { class: "unit" }, unit)) : control);
+}
+const checkRow = (label, box, title) => h("label", { class: "check", title }, box, label, title ? h("span", { class: "sr-only" }, `. ${title}`) : null);
+/** A typed number: empty unsets it, a value outside min..max is brought back in when the field is left. */
+function numberInput(label, value, { min, max, step = 1, placeholder, whole = true, onValue }) {
+  const el = h("input", { type: "number", min: String(min), ...(max !== undefined && max !== Infinity ? { max: String(max) } : {}), step: String(step), class: "num", "aria-label": label, placeholder, value: value ?? "" });
+  el.oninput = () => onValue(el.value.trim() === "" ? undefined : Number(el.value));
+  el.onblur = () => {
+    if (el.value.trim() === "" || !Number.isFinite(Number(el.value))) return;
+    const n = Math.min(el.max ? Number(el.max) : Infinity, Math.max(min, whole ? Math.round(Number(el.value)) : Number(el.value)));
+    el.value = String(n);
+    onValue(n);
   };
+  return el;
+}
 
-  const ctx = h("input", { type: "number", min: "512", step: "1024", class: "num", value: contextLength ?? "", placeholder: String(info.contextLength ?? "") });
-  const factor = h("input", { type: "number", min: "1", max: "8", step: llama ? "1" : "0.5", class: "num", value: stretch?.factor ?? "", placeholder: "none" });
-  const card = h("p", { class: "facts" });
-  const repo = h("input", { placeholder: "owner/name", hidden: true });
-  const describe = (r) => card.replaceChildren(...facts(
-    r ? h("span", {}, "card ", num(r.native ?? "?"), r.factor ? h("span", {}, " tokens, or ", num(r.stretched), " with a stretch of ", num(r.factor)) : " tokens, no stretch documented") : h("span", {}, "card not read"),
-    h("button", { type: "button", class: "link", onclick: () => lookUp().catch((e) => { card.append(h("span", { class: "error" }, e.message)); }) }, "Look up")).childNodes);
-  async function lookUp() {
+/**
+ * A model's serving settings, in the groups, order, labels and tooltips of Lyrica's Serving drawer (docs/ux.md):
+ * Placement, Memory, Throughput and Template, then Other settings, collapsed, for keys with no control.
+ */
+async function editModel(m) {
+  let info = await api(`/host/v1/models/settings?model=${encodeURIComponent(m.id)}`);
+  const d = JSON.parse(JSON.stringify(info.settings));
+  const set = (k, v) => { if (v === undefined) delete d[k]; else d[k] = v; sync(); };
+  const llama = m.server === "llamacpp", vllm = m.server === "vllm";
+  const server = llama ? "llama.cpp" : info.engine === "sglang" ? "GLM-SGLang" : m.server === "vllm" ? "vLLM" : m.server;
+  const gpus = S.status.gpus.filter((g) => !g.settings.excluded);
+  const allowance = S.status.systemRam?.allowance ?? 0;
+  const allowGb = Math.floor(allowance / GiB);
+  const placement = () => d.placement ?? { mode: "auto" };
+  const chosen = () => (placement().mode === "gpus" ? placement().gpus ?? [] : []);
+  const place = (next) => set("placement", next.mode === "auto" && !info.settings.placement ? undefined : next);
+  const refresh = []; // what to redo when the draft changes: shown or hidden rows, values set by another control
+  const sync = () => refresh.forEach((f) => f());
+
+  // ---- Placement ----
+  const seg = h("div", { class: "seg", role: "group", "aria-label": "Placement" });
+  const segAuto = h("button", { type: "button", onclick: () => place({ mode: "auto" }) }, "Auto");
+  const segPick = h("button", { type: "button", onclick: () => placement().mode !== "gpus" && place({ mode: "gpus", gpus: [] }) }, "Choose GPUs");
+  seg.append(segAuto, segPick);
+  const gpuBoxes = gpus.map((g) => {
+    const box = h("input", { type: "checkbox" });
+    box.onchange = () => {
+      const p = placement();
+      if (p.mode !== "gpus") return;
+      const list = box.checked ? [...(p.gpus ?? []), g.index].sort((a, b) => a - b) : (p.gpus ?? []).filter((i) => i !== g.index);
+      const { split, parallel, ...rest } = p;
+      split_.value = "";
+      place(list.length > 1 ? { ...rest, gpus: list, ...(parallel ? { parallel } : {}) } : { ...rest, gpus: list });
+    };
+    return [g, box];
+  });
+  const gpuPick = h("div", { class: "gpu-pick" }, gpuBoxes.map(([g, box]) => h("label", { class: "check" }, box, h("span", {}, "GPU ", num(g.index), ` · ${g.name} · `, num(Math.round(g.vram.total / GiB)), " GB"))));
+  const split_ = h("input", { type: "text", class: "mono", "aria-label": "Split ratio", placeholder: "even", value: placement().split?.join(", ") ?? "" });
+  const splitNums = () => split_.value.split(/[\s,:]+/).filter(Boolean).map(Number);
+  const splitBad = () => !!split_.value.trim() && (splitNums().length !== chosen().length || splitNums().some((n) => !(n >= 0.01 && n <= 1000)));
+  split_.oninput = () => {
+    const p = placement();
+    if (p.mode !== "gpus") return;
+    const { split, ...rest } = p;
+    if (!split_.value.trim()) place(rest);
+    else if (!splitBad()) place({ ...rest, split: splitNums() });
+    else sync();
+  };
+  const splitRow = srow("Split ratio", split_);
+  const parallelism = h("select", { "aria-label": "Parallelism" }, h("option", { value: "tensor" }, "Tensor parallel"), h("option", { value: "pipeline" }, "Pipeline parallel"));
+  parallelism.onchange = () => placement().mode === "gpus" && place({ ...placement(), parallel: parallelism.value });
+  const parallelismRow = srow("Parallelism", parallelism);
+  const share = numberInput("Memory share", d.memoryShare ? Math.round(d.memoryShare * 100) : "", { min: 5, max: 95, step: 5, onValue: (v) => set("memoryShare", v === undefined ? undefined : v / 100) });
+  const estimate = h("p", { class: "estimate", role: "status" });
+  const spilled = (info.ramBytes ?? 0) - (info.settings.layerTable === "ram" ? info.layerTableBytes ?? 0 : 0);
+  refresh.push(() => {
+    const p = placement();
+    segAuto.setAttribute("aria-pressed", String(p.mode === "auto"));
+    segPick.setAttribute("aria-pressed", String(p.mode === "gpus"));
+    gpuPick.hidden = p.mode !== "gpus";
+    gpuBoxes.forEach(([g, box]) => (box.checked = chosen().includes(g.index)));
+    splitRow.hidden = !llama || chosen().length < 2;
+    const same = new Set(chosen().map((i) => gpus.find((g) => g.index === i)?.name)).size === 1;
+    parallelism.value = p.mode === "gpus" ? p.parallel ?? (same ? "tensor" : "pipeline") : "tensor";
+    parallelismRow.hidden = llama || chosen().length < 2;
+    const bad = p.mode === "gpus" && !chosen().length ? "Choose at least one GPU." : splitBad() ? "Split ratio needs one number per chosen GPU, each from 0.01 to 1000." : "";
+    estimate.className = bad ? "estimate bad" : "estimate";
+    estimate.replaceChildren(...(bad ? [bad] : info.kvBytes != null ? ["KV cache ", num(gbText(info.kvBytes)), " GB at ", num(tokensK(info.contextLength)), " tokens"] : []));
+  });
+  const placementGroup = h("fieldset", { class: "sgroup" }, h("legend", { class: "eyebrow" }, `Placement · ${server}`),
+    seg, gpuPick, splitRow, parallelismRow,
+    !llama ? srow("Memory share", share, { unit: "%" }) : null,
+    estimate,
+    spilled > 0 ? h("p", { class: "estimate", role: "status" }, num(gbText(spilled)), " GB stays in system RAM, so it runs slower.") : null);
+
+  // ---- Memory ----
+  const rec = () => info.recommended;
+  const base = () => info.trainedContextLength ?? rec()?.originalContext ?? null;
+  const maxContext = () => (base() ? (d.stretch?.originalContext ?? base()) * (d.stretch?.factor ?? 1) : info.maxContextLength);
+  const ctx = numberInput("Context length", d.contextLength, { min: 512, max: maxContext() ?? Infinity, step: 1024, placeholder: String(info.contextLength ?? ""), onValue: (v) => set("contextLength", v) });
+  const ctxUnit = h("span", {});
+  const factor = numberInput("Stretch", d.stretch?.factor, { min: 1, max: 8, step: llama ? 1 : 0.5, whole: llama, placeholder: "Off",
+    onValue: (v) => set("stretch", v === undefined ? undefined : { type: "yarn", factor: v, ...(d.stretch?.originalContext ? { originalContext: d.stretch.originalContext } : !info.trainedContextLength && rec()?.originalContext ? { originalContext: rec().originalContext } : {}) }) });
+  const stretchRow = srow("Stretch", factor, { unit: "×" });
+  const original = numberInput("Original context", d.stretch?.originalContext, { min: 512, step: 1024, placeholder: String(rec()?.originalContext ?? info.trainedContextLength ?? ""),
+    onValue: (v) => { if (!d.stretch) return; const { originalContext, ...rest } = d.stretch; set("stretch", v === undefined ? rest : { ...rest, originalContext: v }); } });
+  const originalRow = srow("Original context", original, { title: TIPS.originalContext, unit: "tokens" });
+  const kv = h("select", { "aria-label": "KV cache" }, ["f16", "q8_0", "q4_0"].map((v) => h("option", { value: v }, v.toUpperCase())));
+  // A Q8_0 or Q4_0 KV cache needs Flash attention on (host/API.md), so choosing one turns it on.
+  kv.onchange = () => { d.kvCacheType = kv.value; if (kv.value !== "f16") d.flashAttention = "on"; sync(); };
+  const ramBox = h("input", { type: "checkbox" });
+  const ramGb = numberInput("System RAM limit", "", { min: 1, max: Math.max(1, allowGb), onValue: (v) => v !== undefined && set("systemRam", v * GiB) });
+  ramBox.onchange = () => set("systemRam", ramBox.checked ? Math.max(GiB, allowGb * GiB) : undefined);
+  const ramLimit = h("span", { class: "with-unit" }, h("span", { class: "unit" }, "up to"), ramGb, h("span", { class: "unit" }, `of ${allowGb} GB`));
+  const ramRow = llama && (allowance || typeof d.systemRam === "number") ? h("div", { class: "srow" }, checkRow("System RAM", ramBox, TIPS.ram), ramLimit) : null;
+  const table = h("select", { "aria-label": "Embedding table" }, h("option", { value: "disk" }, "Disk"), allowance || d.layerTable === "ram" ? h("option", { value: "ram" }, "RAM") : null, h("option", { value: "gpu" }, "GPU"));
+  table.onchange = () => set("layerTable", table.value === "disk" ? undefined : table.value);
+  const tableRow = llama && info.layerTableBytes ? srow("Embedding table", table,
+    { title: `${TIPS.tableDisk}${allowance || d.layerTable === "ram" ? ` RAM loads it whole, ${gbText(info.layerTableBytes)} GB of the host's allowance.` : ""} ${TIPS.tableGpu}` }) : null;
+  const flash = h("input", { type: "checkbox" });
+  flash.onchange = () => set("flashAttention", flash.checked ? "on" : undefined);
+  const projector = h("select", { "aria-label": "Projector" },
+    h("option", { value: "" }, info.matchedProjector ? `By name: ${fileName(info.matchedProjector)}` : "By name: none"),
+    (info.projectors ?? []).map((p) => h("option", { value: p.path }, `${(info.projectors ?? []).some((x) => x.path !== p.path && fileName(x.path) === fileName(p.path)) ? p.path.split("/").slice(-2).join("/") : fileName(p.path)} · ${size(p.size)}`)));
+  projector.onchange = () => set("mmproj", projector.value || undefined);
+  const projectorRow = llama && info.projectors?.length ? srow("Projector", projector, { title: TIPS.projector }) : null;
+  const vision = h("input", { type: "checkbox" });
+  vision.onchange = () => set("vision", vision.checked ? undefined : false);
+  const mtp = h("input", { type: "checkbox" });
+  mtp.onchange = () => set("mtp", mtp.checked ? undefined : false);
+  const draftMax = numberInput("Draft tokens", d.draftMax, { min: 1, max: 6, placeholder: "2", onValue: (v) => set("draftMax", v) });
+  const draftRow = srow("Draft tokens", draftMax, { title: TIPS.draftTokens, unit: "of 6" });
+  const loras = llama && info.adapters ? lorasRow(info, () => d.loras ?? [], (v) => set("loras", v.length ? v : undefined), refresh) : null;
+  const reset = h("button", { type: "button", class: "link sm", title: TIPS.memoryReset, onclick: () => { for (const k of MEMORY_KEYS) delete d[k]; fill(); sync(); } }, "Reset");
+  const repo = h("input", { class: "mono", placeholder: "owner/name", "aria-label": "Repository", autocapitalize: "none" });
+  const repoPop = h("div", { class: "row", hidden: true }, field("Repository", repo), h("button", { type: "button", class: "sm", onclick: () => lookUp(repo.value.trim()) }, "Look up"));
+  const lookError = h("p", { class: "error", hidden: true });
+  async function lookUp(r) {
+    lookError.hidden = true;
     try {
-      const entry = await post("/host/v1/models/lookup", { model: m.id, ...(repo.value.trim() ? { repo: repo.value.trim() } : {}) });
-      repo.hidden = true;
-      describe(entry.recommended);
+      info = await post("/host/v1/models/lookup", { model: m.id, ...(r ? { repo: r } : {}) });
+      repoPop.hidden = true;
+      sync();
     } catch (e) {
-      if (e.code !== "need_repo") throw e;
-      repo.hidden = false;
-      repo.focus();
+      if (e.code === "need_repo" && !r) { repoPop.hidden = false; repo.focus(); return; }
+      lookError.textContent = e.message;
+      lookError.hidden = false;
     }
   }
-  describe(info.recommended);
-  const atOnce = h("input", { type: "number", min: "1", class: "num", value: (llama ? parallel : maxSeqs) ?? "", placeholder: m.parallel ? String(m.parallel) : "" });
-  const batch = h("input", { type: "number", min: "32", max: "65536", step: "32", class: "num", value: batchSize ?? "", placeholder: "llama.cpp's" });
-  const kv = h("select", {}, ["", "f16", "q8_0", "q4_0"].map((v) => h("option", { value: v }, v || "Default (f16)")));
-  kv.value = kvCacheType ?? "";
-  const share = h("input", { type: "number", min: "5", max: "95", step: "5", class: "num", value: memoryShare ? Math.round(memoryShare * 100) : "", placeholder: "what it needs" });
-  const other = h("textarea", { rows: "5", spellcheck: "false" });
-  other.value = Object.keys(rest).length || Object.keys(placementRest).length ? JSON.stringify({ ...rest, ...(Object.keys(placementRest).length ? { placement: placementRest } : {}) }, null, 2) : "";
+  refresh.push(() => {
+    ctxUnit.textContent = maxContext() ? `of ${tokensK(maxContext())}` : "tokens";
+    if (maxContext()) ctx.max = String(maxContext());
+    factor.disabled = !base();
+    stretchRow.querySelector(".lbl > span").title = `${TIPS.stretch}${rec()?.factor ? ` The model's card suggests ${rec().factor}×.` : ""}`;
+    originalRow.hidden = !d.stretch;
+    kv.value = d.kvCacheType ?? "f16";
+    ramBox.checked = typeof d.systemRam === "number";
+    ramLimit.hidden = !ramBox.checked;
+    if (ramBox.checked && document.activeElement !== ramGb) ramGb.value = String(Math.round(d.systemRam / GiB));
+    table.value = d.layerTable ?? "disk";
+    flash.checked = d.flashAttention === "on";
+    projector.value = typeof d.mmproj === "string" ? d.mmproj : "";
+    vision.checked = d.vision !== false;
+    mtp.checked = d.mtp !== false;
+    draftRow.hidden = d.mtp === false;
+    reset.hidden = !MEMORY_KEYS.some((k) => d[k] !== undefined);
+  });
+  // After Reset: the typed fields show the defaults again.
+  const fill = () => { ctx.value = d.contextLength ?? ""; factor.value = d.stretch?.factor ?? ""; original.value = d.stretch?.originalContext ?? ""; draftMax.value = d.draftMax ?? ""; };
+  const memoryGroup = h("fieldset", { class: "sgroup" }, h("legend", { class: "sr-only" }, "Memory"),
+    h("div", { class: "sgroup-head" }, h("span", { class: "eyebrow", "aria-hidden": "true" }, "Memory"), h("span", { class: "spacer" }),
+      h("button", { type: "button", class: "link sm", onclick: () => lookUp() }, "Look up"), reset),
+    repoPop, lookError,
+    info.contextLength != null ? h("label", { class: "srow" }, h("span", { class: "lbl" }, h("span", {}, "Context length")), h("span", { class: "with-unit" }, ctx, h("span", { class: "unit" }, ctxUnit))) : null,
+    m.kind === "chat" ? [stretchRow, originalRow] : null,
+    llama ? [srow("KV cache", kv), ramRow, tableRow, checkRow("Flash attention", flash), projectorRow, loras,
+      info.extras?.vision ? checkRow("Vision", vision, TIPS.vision) : null,
+      info.extras?.mtp ? [checkRow("MTP", mtp, info.extras.mtp === "file" ? TIPS.mtpFile : TIPS.mtpBuiltIn), draftRow] : null].flat() : null);
+
+  // ---- Throughput ----
+  const throughput = h("fieldset", { class: "sgroup" }, h("legend", { class: "eyebrow" }, "Throughput"),
+    llama ? [
+      srow("Parallel", numberInput("Parallel", d.parallel, { min: 1, max: 64, placeholder: "1", onValue: (v) => set("parallel", v) }), { unit: "of 64" }),
+      srow("Batch size", numberInput("Batch size", d.batchSize, { min: 32, max: 65536, step: 128, onValue: (v) => set("batchSize", v) }), { unit: "tokens" }),
+    ] : vllm ? [
+      srow("Max sequences", numberInput("Max sequences", d.maxSeqs, { min: 1, max: 1024, onValue: (v) => set("maxSeqs", v) }), { unit: "of 1,024" }),
+      srow("Data type", (() => {
+        const el = h("select", { "aria-label": "Data type" }, h("option", { value: "auto" }, "Auto"), h("option", { value: "bfloat16" }, "BF16"), h("option", { value: "float16" }, "FP16"));
+        el.value = d.dtype ?? "auto";
+        el.onchange = () => set("dtype", el.value === "auto" ? undefined : el.value);
+        return el;
+      })()),
+    ] : null);
+
+  // ---- Template ----
+  const template = h("select", { "aria-label": "Template" }, h("option", { value: "model" }, "From the model"), h("option", { value: "custom" }, "Custom file…"));
+  const templateFile = h("input", { type: "file", hidden: true, accept: ".jinja,.j2,.txt,text/plain" });
+  template.onchange = () => { if (template.value === "custom") templateFile.click(); else set("chatTemplate", undefined); };
+  templateFile.onchange = async () => { const file = templateFile.files?.[0]; templateFile.value = ""; if (file) set("chatTemplate", await file.text()); else sync(); };
+  refresh.push(() => (template.value = typeof d.chatTemplate === "string" ? "custom" : "model"));
+  const templateGroup = h("fieldset", { class: "sgroup" }, h("legend", { class: "eyebrow" }, "Template"), srow("Template", template), templateFile);
+
+  // ---- Other settings: only keys with no control of their own ----
+  const rest = Object.fromEntries(Object.entries(info.settings).filter(([k]) => !CONTROLLED.includes(k)));
+  const other = h("textarea", { rows: "4", spellcheck: "false", "aria-label": "Other settings" });
+  other.value = Object.keys(rest).length ? JSON.stringify(rest, null, 2) : "";
+  const otherGroup = h("details", { class: "other", open: Object.keys(rest).length > 0 },
+    h("summary", {}, "Other settings"), h("p", { class: "estimate" }, "Settings with no control here, as JSON (the host's API.md), such as gpuLayers."), other);
 
   const build = () => {
     let extra = {};
     if (other.value.trim()) {
       try { extra = JSON.parse(other.value); } catch { throw new Error("Other settings isn't valid JSON."); }
+      if (!extra || typeof extra !== "object" || Array.isArray(extra)) throw new Error("Other settings isn't a JSON object.");
     }
-    const { placement: extraPlacement, ...extraRest } = extra;
-    const settings = { ...extraRest };
-    settings.placement = where.value === "gpus" ? { ...extraPlacement, mode: "gpus", gpus: picks.filter(([, b]) => b.checked).map(([i]) => i) } : { mode: "auto" };
-    if (llama && ramBox.checked) settings.systemRam = Math.max(1, Math.round(Number(ramGb.value) || allowGb)) * 2 ** 30;
-    if (ctx.value) settings.contextLength = Number(ctx.value);
-    if (chat && Number(factor.value) > 1) settings.stretch = { ...stretch, type: "yarn", factor: Number(factor.value) };
-    if (atOnce.value) settings[llama ? "parallel" : "maxSeqs"] = Number(atOnce.value);
-    if (llama && kv.value) settings.kvCacheType = kv.value;
-    if (llama && batch.value) settings.batchSize = Number(batch.value);
-    if (vllm && share.value) settings.memoryShare = Number(share.value) / 100;
-    return settings;
+    const twice = Object.keys(extra).find((k) => CONTROLLED.includes(k));
+    if (twice) throw new Error(`${twice} has its own control; set it there.`);
+    if (placement().mode === "gpus" && !chosen().length) throw new Error("Choose at least one GPU.");
+    if (splitBad()) throw new Error("Split ratio needs one number per chosen GPU, each from 0.01 to 1000.");
+    const kept = Object.fromEntries(Object.entries(d).filter(([k]) => CONTROLLED.includes(k)));
+    return { ...extra, ...kept, placement: d.placement ?? { mode: "auto" } };
   };
   const put = (anyway) => api("/host/v1/models/settings", { method: "PUT", body: JSON.stringify({ model: m.id, settings: build(), ...(anyway ? { anyway } : {}) }) });
+  const save = (reload) => async () => {
+    try {
+      await put(false);
+    } catch (e) {
+      // A stretch past the publisher's: saved only on purpose.
+      if (e.code !== "above_recommended") throw e;
+      if (!(await confirmFirst(`${e.message} Save the stretch anyway?`, "Save anyway"))) return false;
+      await put(true);
+    }
+    if (reload) await post("/host/v1/models/reload", { model: m.id });
+  };
 
+  sync();
   openDrawer({
     title: "Model settings",
-    saveTitle: "They apply at the next load, or on Reload.",
+    saveTitle: "Applies at the next load",
     sub: [h("code", {}, m.id)],
-    fields: [
-      field("Placement", where), pickBox,
-      info.contextLength != null ? field("Context length", ctx, "Unset: the largest that fits.") : null,
-      chat ? h("div", { class: "field" }, field("Stretch", factor, info.stretchUntested ? "A YaRN factor, 1 to 8. Untested on vLLM for this model." : "A YaRN factor, 1 to 8."), card, repo) : null,
-      chat && (llama || vllm) ? field("Requests at once", atOnce, "Unset: by its context, 1 below 200k tokens.") : null,
-      llama ? field("Batch size", batch, "Tokens per step, 32 to 65,536. Unset: llama.cpp's default.") : null,
-      llama ? field("KV cache", kv, "q8_0 and q4_0 need flashAttention on, under Other settings.") : null,
-      vllm ? field("Memory share (%)", share, "Of each of its GPUs. Unset: what it needs.") : null,
-      field("Other settings", other, "JSON: flashAttention, gpuLayers, batchSize, chatTemplate and the rest in the host's API.md."),
-    ],
-    save: async () => {
-      try {
-        await put(false);
-      } catch (e) {
-        // A stretch past the publisher's: saved only on purpose.
-        if (e.code !== "above_recommended") throw e;
-        if (!(await confirmFirst(`${e.message} Save the stretch anyway?`, "Save anyway"))) return false;
-        await put(true);
-      }
-    },
+    fields: [placementGroup, memoryGroup, throughput, templateGroup, otherGroup],
+    save: save(false),
+    alt: m.state !== "unloaded" ? { label: "Save and reload", title: "Reload the model with these settings now", run: save(true) } : undefined,
   });
+}
+
+/**
+ * Memory's LoRAs (llama.cpp chat models), as Lyrica's: each adapter the model loads with its file, size, strength
+ * "of 2" and Remove, one no longer here marked missing, and Add… listing the host's others for its architecture.
+ */
+function lorasRow(info, get, onChange, refresh) {
+  const adapters = info.adapters ?? [];
+  const list = h("ul", { class: "lora-list" });
+  const add = h("select", { "aria-label": "Add LoRA" });
+  add.onchange = () => add.value && onChange([...get(), { file: add.value, strength: 1 }]);
+  const none = h("p", { class: "estimate" }, `No LoRAs for ${info.architecture ?? "this model"} on this host.`);
+  const name = (file) => fileName(file).replace(/\.gguf$/i, "");
+  refresh.push(() => {
+    const value = get();
+    list.hidden = !value.length;
+    list.replaceChildren(...value.map((l) => {
+      const here = adapters.find((a) => a.path === l.file);
+      const strength = numberInput(`Strength of ${name(l.file)}`, l.strength, { min: 0, max: 2, step: 0.1, whole: false,
+        onValue: (v) => v !== undefined && onChange(get().map((x) => (x.file === l.file ? { ...x, strength: Math.round(v * 100) / 100 } : x))) });
+      // While typing, the draft changes in place: redrawing the list would take the field away.
+      strength.oninput = () => { const v = Number(strength.value); if (strength.value.trim() !== "" && Number.isFinite(v)) l.strength = v; };
+      return h("li", {},
+        h("span", { class: "lora-file" }, h("code", { title: l.file }, fileName(l.file)), here ? h("span", { class: "unit" }, size(here.size)) : h("span", { class: "pill warn" }, "Missing on this host")),
+        h("span", { class: "lora-acts" },
+          here ? h("span", { class: "with-unit" }, h("span", { class: "unit" }, "Strength"), strength, h("span", { class: "unit" }, "of 2")) : null,
+          h("button", { type: "button", class: "link sm", "aria-label": `Remove the LoRA ${name(l.file)}`, onclick: () => onChange(get().filter((x) => x.file !== l.file)) }, "Remove")));
+    }));
+    const left = adapters.filter((a) => !value.some((l) => l.file === a.path));
+    add.replaceChildren(h("option", { value: "" }, "Add…"), ...left.map((a) => h("option", { value: a.path }, `${fileName(a.path)} · ${size(a.size)}`)));
+    add.value = "";
+    add.hidden = !left.length;
+    none.hidden = adapters.length > 0;
+  });
+  return h("div", { class: "loras" }, h("span", { class: "lbl", title: TIPS.loras }, "LoRAs"), list, add, none);
 }
 
 // ---- Image models ----

@@ -1398,8 +1398,9 @@ test("a host's System RAM: off until set in its drawer, then a block on its card
   // A model's Serving: System RAM is a checkbox with a limit in GB, of the host's allowance, and the estimate says what stays there.
   await page.route(/\/api\/u\/[^/]+\/offerings\/off-big\/settings$/, (route) => route.continue({ url: route.request().url().replace("off-big", encodeURIComponent(localOffering)) }));
   await page.route(/\/api\/u\/[^/]+\/offerings\/off-big\/serving$/, (route) => route.fulfill(json({
-    model: big, settings: { systemRam: 24 * GB }, contextLength: 32768, maxContextLength: 131072, trainedContextLength: 131072, kvBytes: 3 * GB, ramBytes: 18 * GB,
-    layerTableBytes: 23 * GB, recommended: null, stretchUntested: false,
+    model: big, settings: { systemRam: 24 * GB, loras: [{ file: "loras/abliterated-r2.gguf", strength: 0.6 }, { file: "loras/old-style.gguf", strength: 1 }] }, contextLength: 32768,
+    maxContextLength: 131072, trainedContextLength: 131072, kvBytes: 3 * GB, ramBytes: 18 * GB, layerTableBytes: 23 * GB, recommended: null, stretchUntested: false,
+    architecture: "qwen4exp", adapters: [{ path: "loras/abliterated-r2.gguf", size: 66e6, architecture: "qwen4exp", alpha: 32 }, { path: "loras/uncensored-r8.gguf", size: 132e6, architecture: "qwen4exp", alpha: null }],
   })));
   await page.route(/\/api\/u\/[^/]+\/library\/text(\?.*)?$/, async (route) => {
     const real = await (await fetchReal(route)).json() as { total: number; entries: { copies: Record<string, unknown>[] }[] };
@@ -1442,6 +1443,19 @@ test("a host's System RAM: off until set in its drawer, then a block on its card
   await expect(table).toHaveValue("ram");
   await limit.scrollIntoViewIfNeeded();
   await shot("serving");
+  // LoRAs: each with its strength and Remove, one gone from the host marked, and Add… with the others for its architecture.
+  const loras = settings.locator(".loras");
+  await expect(loras.getByLabel("Strength of abliterated-r2")).toHaveValue("0.6");
+  await expect(loras.locator("li").nth(1)).toContainText("Missing on this host");
+  await expect(loras.getByLabel("Add LoRA").locator("option")).toHaveText(["Add…", /^uncensored-r8\.gguf · /]);
+  await loras.getByLabel("Add LoRA").selectOption("loras/uncensored-r8.gguf");
+  await expect(loras.getByLabel("Strength of uncensored-r8")).toHaveValue("1");
+  await expect(loras.getByLabel("Add LoRA")).toHaveCount(0);
+  await loras.getByLabel("Strength of uncensored-r8").fill("5");
+  await loras.getByLabel("Strength of uncensored-r8").blur();
+  await expect(loras.getByLabel("Strength of uncensored-r8")).toHaveValue("2");
+  await loras.scrollIntoViewIfNeeded();
+  await shot("serving-loras");
   await noHorizontalScroll(page);
 });
 

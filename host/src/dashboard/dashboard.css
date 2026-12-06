@@ -227,7 +227,32 @@ dialog form { display: grid; gap: 12px; }
 .content > form.card { max-width: 480px; }
 .code { font: 600 28px var(--mono); letter-spacing: 2px; }
 
+/* Model settings: Lyrica's Serving rows (web/src/app.css .sgroup, .srow), a label on the left and its control on the right. */
+.sgroup { display: grid; gap: 8px; }
+.sgroup > legend { margin-bottom: 8px; }
+.sgroup-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.sgroup-head .spacer { flex: 1; }
+.srow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, 200px); gap: 10px; align-items: center; font-size: 14px; }
+.srow .lbl { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; min-width: 0; }
+.srow input:not([type="checkbox"]), .srow select { width: 100%; }
+.srow .with-unit { gap: 6px; min-width: 0; }
+.unit { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.gpu-pick { display: grid; gap: 2px; }
+.estimate { margin: 0; font-size: 13px; color: var(--muted); }
+.estimate.bad { color: var(--danger); }
+.loras { display: grid; gap: 8px; font-size: 14px; }
+.lora-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.lora-list > li { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line); }
+.lora-file { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; min-width: 0; }
+.lora-acts { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.lora-acts input { width: 72px; flex: none; }
+.lora-acts button.link { padding-left: 0; }
+details.other > summary { cursor: pointer; color: var(--muted); font-size: 13px; min-height: 30px; display: flex; align-items: center; }
+details.other[open] { display: grid; gap: 6px; }
+@media (pointer: coarse) { .sgroup button.link.sm, details.other > summary { min-height: var(--tap); } }
+
 @media (max-width: 760px) {
+  .srow { grid-template-columns: minmax(0, 1fr) minmax(120px, 52%); }
   .head { flex-wrap: wrap; }
   .page { grid-template-columns: minmax(0, 1fr); }
   .subnav { position: static; min-height: 0; border-right: 0; border-bottom: 1px solid var(--line); display: flex; overflow-x: auto; padding: 8px 12px; gap: 4px; scrollbar-width: none; }

@@ -263,8 +263,12 @@ export class Runtime {
       // An adapter must be here, and made for the model's architecture (llama.cpp refuses another).
       const loras = (body.settings as Record<string, unknown>).loras;
       if (Array.isArray(loras)) {
+        // One saved before and deleted since stays saved (left out at load), so the rest can still be changed.
+        const before = s.settings(model).loras ?? [];
         for (const l of loras) {
-          const a = this.adapters.find((x) => x.path === (l as { file?: unknown })?.file);
+          const file = (l as { file?: unknown })?.file;
+          const a = this.adapters.find((x) => x.path === file);
+          if (!a && before.some((x) => x.file === file)) continue;
           if (!a) throw invalid("There's no LoRA at that path in the models folder.");
           if (a.architecture !== model.architecture) throw invalid(`That LoRA is for ${a.architecture} models.`);
         }
@@ -396,6 +400,7 @@ export class Runtime {
       projector: m.mmproj,
       matchedProjector: this.matched.get(m.id)?.path ?? null,
       projectors: [...this.projectors].sort((a, b) => near(b.path) - near(a.path) || a.path.localeCompare(b.path)),
+      architecture: m.architecture ?? null,
       // The LoRAs here made for its architecture, to add.
       adapters: this.adapters.filter((a) => a.architecture === m.architecture),
       origin: entry?.repo && (entry.source === "huggingface" || entry.source === "modelscope") ? { source: entry.source, repo: entry.repo, revision: entry.revision } : null,
