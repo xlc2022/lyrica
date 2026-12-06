@@ -600,11 +600,15 @@ plain code before consolidation starts, with a tombstone; a project's page
 with instructions is emptied instead and keeps them. The page is hers to
 read again once she has written it.
 
-WAKE cites nothing, so it can't be flagged: a WAKE written before the newest
-deletion of a note, page or journal entry (`wakePredatesDeletion`; a thread
-forgotten with its memories kept doesn't count) stays in use in conversation
-until the next sleep, but no sleep session reads it, and that night's WAKE
-is written from the pages and the notes since, with no draft. The journal is
+WAKE cites nothing, so it can't be flagged. It may still say what was
+deleted (`staleWake`) when a note, page or journal entry was deleted after
+it was written, in its pool or one that pool reads (a thread forgotten with
+its memories kept doesn't count), when a page in use still rests on deleted
+memory, or when one was written again since (`deletedSince`: a thread or
+entries forgotten with no note leave no tombstone, only the flagged page).
+Such a WAKE stays in use in conversation until the next sleep, but no sleep
+session reads it, and that night's WAKE is written from the pages and the
+notes since, with no draft. The journal is
 not covered: a dream written before a deletion keeps what it says.
 
 Pool step 21 flagged, once, every page sleep had rewritten after a deletion

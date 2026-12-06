@@ -123,9 +123,10 @@ kept apart from its entry (docs/memory.md, Storage), never reach a memory.
    holds no dream content: the wake phase can't see the journal at all. The
    old WAKE isn't in its context; the instruction shows it as a draft beside
    the current notes written since, which win where they say work finished
-   or changed. A WAKE older than the newest deletion of a memory is not
-   shown at all, to any phase: it may say what was deleted, so WAKE is
-   written without a draft that night.
+   or changed. A WAKE written before a deletion of memory, or while a
+   page still rests on deleted memory, is not shown at all, to any phase
+   (`staleWake`): it may say what was deleted, so WAKE is written without a
+   draft that night.
 
 Along the way she keeps the few things she'd like to raise as **items** for
 the Sleep section: a question from consolidation, a thought or a persona
@@ -325,7 +326,7 @@ sleeps then (`Sleep.catchUp`). A pool that has never slept isn't caught up.
   memory, and the general `p:about-user` if it changed since). Pages resting
   on deleted memory come apart from those flagged by a supersede
   (`SleepMaterial.deleted`), and each phase's `hide` keeps them, and a WAKE
-  older than the newest deletion, out of her context and tools until she has
+  that may still say what was deleted, out of her context and tools until she has
   written them again. General sleep
   leaves out the user's local-only threads and the notes citing them, and its
   tools hide them, whatever its models ([memory.md](memory.md), "Local-only

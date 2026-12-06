@@ -21,6 +21,17 @@ export function restingOnDeleted(view: PoolView): string[] {
   return [...new Set([...view.own.restingOnDeleted(), ...danglingPages(view)]), ...view.reads.flatMap((r) => r.restingOnDeleted().map((id) => `${r.pool}/${id}`))];
 }
 
+/**
+ * Whether WAKE may still say what was deleted, so no sleep session reads it and the next is written without a
+ * draft: memory was deleted since it was written (here or in a pool this one reads), or a page in use still rests
+ * on deleted memory, which WAKE may have been written from.
+ */
+export function staleWake(view: PoolView): boolean {
+  const wake = view.own.get("wake");
+  if (!wake) return false;
+  return [view.own, ...view.reads].some((s) => s.deletedSince(wake.updatedAt) || s.restingOnDeleted({ inUse: true }).length > 0) || danglingPages(view).length > 0;
+}
+
 /** What a page still rests on: its citations that still lead somewhere, a replaced note as the note that replaced it. */
 export function standing(view: PoolView, page: string): string[] {
   const withheld = new Set(restingOnDeleted(view));
@@ -122,9 +133,9 @@ export function sleepInstruction(phase: SleepPhase, c: { view: PoolView; user: s
         `${user} sometime, raise it (a few at most). Don't write WAKE: that comes next, without your dreams.`,
     ].filter(Boolean).join("\n\n");
   }
-  // A WAKE written before the newest deletion may still say what was deleted: this one is written without it.
+  // A WAKE that may still say what was deleted is no draft: this one is written without it.
   const last = view.own.get("wake");
-  const wake = view.own.wakePredatesDeletion() ? undefined : last;
+  const wake = staleWake(view) ? undefined : last;
   const since = last ? view.own.notesSince(last.updatedAt) : [];
   const newer = since.slice(-NOTES_SHOWN).map((n) => `- [${n.id}] ${short(n.text)}`);
   if (since.length > NOTES_SHOWN) newer.unshift(`- (${since.length - NOTES_SHOWN} earlier ones: use recall.)`);

@@ -618,6 +618,28 @@ describe("consolidation that keeps to its job", () => {
     v.close();
   });
 
+  it("keeps the old WAKE from sleep when a forgotten thread left no tombstone, only a page that cited its entry", async () => {
+    const s = await setup();
+    const v = s.view();
+    const cat = s.talk(v, "My cat is called Miso.");
+    const lab = s.talk(v, "My homelab has three nodes now.", "{user}'s homelab has three nodes");
+    s.script({
+      consolidate: [call("write_page", { slug: "about-user", title: "About {user}", summary: "homelab, and a cat", text: `Three nodes [${lab.note}]. The cat is called Miso [${cat.entry}].` })],
+      wake: [call("write_wake", { text: `Miso the cat is on my mind. ${words(420)}` })],
+    });
+    expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
+    v.own.forgetThread(cat.thread, "lyrica");
+    expect(v.own.isTombstoned(cat.entry)).toBe(false);
+
+    const seen = s.script({ consolidate: [call("write_page", { slug: "about-user", title: "About {user}", summary: "homelab", text: `Three nodes [${lab.note}].` })] });
+    await new Promise((r) => setTimeout(r, 2));
+    expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
+    // The page is written again before the wake phase starts, and the old WAKE still stays out of it.
+    for (const c of [...seen.consolidate, ...seen.dream, ...seen.wake]) expect(said(c)).not.toContain("Miso");
+    expect(said(seen.wake[0]!)).not.toContain("Last WAKE");
+    v.close();
+  });
+
   it("removes a page with nothing left behind it, and keeps general's page resting on deleted memory from private sleep", async () => {
     const s = await setup();
     const v = s.view();

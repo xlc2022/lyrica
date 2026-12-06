@@ -780,8 +780,8 @@ export class PoolReader {
    * Pages resting on deleted memory (`flagged = 2`, docs/memory.md, "A page resting on deleted memory"), archived
    * ones too: sleep is never shown their text, and writes those in use again from what they still rest on.
    */
-  restingOnDeleted(): string[] {
-    return (this.db.prepare("SELECT slug FROM pages WHERE flagged = 2 ORDER BY slug").all() as { slug: string }[]).map((r) => `p:${r.slug}`);
+  restingOnDeleted(opts: { inUse?: boolean } = {}): string[] {
+    return (this.db.prepare(`SELECT slug FROM pages WHERE flagged = 2 ${opts.inUse ? "AND archived = 0" : ""} ORDER BY slug`).all() as { slug: string }[]).map((r) => `p:${r.slug}`);
   }
 
   /** Whether a cited ID of this pool still leads somewhere: a memory, a thread, or an entry that wasn't removed. */
@@ -792,9 +792,14 @@ export class PoolReader {
     return !!this.load(id);
   }
 
-  /** Whether WAKE was written before the newest deletion of a memory, so it may still say what was deleted. */
-  wakePredatesDeletion(): boolean {
-    return !!this.db.prepare("SELECT 1 FROM wake, tombstones WHERE tombstones.kind != 'thread' AND tombstones.deleted_at > wake.updated_at LIMIT 1").get();
+  /**
+   * Whether memory was deleted here after `at` (an ISO time): a note, page or journal entry went (a thread forgotten
+   * with its memories kept doesn't count), or a page resting on deleted memory was written again. A thread or entries
+   * forgotten with no note leave no tombstone, so the second half is how a deletion that only flagged a page shows.
+   */
+  deletedSince(at: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM tombstones WHERE kind != 'thread' AND deleted_at > ? LIMIT 1").get(at)
+      || !!this.db.prepare("SELECT 1 FROM revisions WHERE created_at > ? AND json_valid(body) AND json_extract(body, '$.forgot') = 1 LIMIT 1").get(at);
   }
 
   /** Pages whose folders contain or equal any of the paths. */

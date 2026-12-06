@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { AgentSessionEvent, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import {
-  pronounLabel, aboutToTidy, citationsIn, CORE_LIMIT, danglingPages, emptySleepMaterial, restingOnDeleted, standing, kindOf, NoModel, CloudModelForbidden, projectSlug, sleepInstruction,
+  pronounLabel, aboutToTidy, citationsIn, CORE_LIMIT, danglingPages, emptySleepMaterial, restingOnDeleted, staleWake, standing, kindOf, NoModel, CloudModelForbidden, projectSlug, sleepInstruction,
   type CallContext, type Memory, type ModelRef, type Models, type PersonaProposals, type PersonaStore, type Pool, type PoolView,
   type SkipReason, type SleepItem, type SleepMaterial, type SleepLimit, type SleepPhase, type SleepRunRecord, type Users,
 } from "@lyrica/core";
@@ -455,12 +455,12 @@ export class Sleep {
       const window = this.o.models.offering(userId, ref.offeringId)?.offering.contextWindow ?? 0;
       const budget = Math.max(this.limits.tokens, this.limits.windows * window);
       const ctx: ThreadContext = { user, pool, interface: "sleep", threadId: thread.id, view, call };
-      // What sleep is never shown: pages resting on deleted memory until she has written them again, and a WAKE older than the newest deletion.
+      // What sleep is never shown: pages resting on deleted memory until she has written them again, and a WAKE that may still say what was deleted.
       const withheld = new Set(restingOnDeleted(view));
-      const staleWake = view.own.wakePredatesDeletion();
+      const stale = staleWake(view);
       // Her own pool's memories answer to their bare IDs and to the pool's prefix alike.
       const bare = (id: string) => (id.trim().startsWith(`${pool}/`) ? id.trim().slice(pool.length + 1) : id.trim());
-      const forgotten = (id: string): boolean => withheld.has(bare(id)) || (staleWake && bare(id) === "wake");
+      const forgotten = (id: string): boolean => withheld.has(bare(id)) || (stale && bare(id) === "wake");
       const tools: SleepTools = { view, runId, threadId: thread.id, withheld, proposals: this.o.proposals, done, user: user.profile.displayName, pagesFirst: material.notes.length > 0,
         projectThreads: new Set(material.threads.flatMap((t) => (t.project ? [`t:${t.id}`, `t:${t.project}`] : []))) };
       const { session, dispose } = await openThreadSession({
