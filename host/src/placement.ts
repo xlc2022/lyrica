@@ -102,9 +102,17 @@ export const tableBytes = (model: TextModel) =>
   model.server === "llamacpp" && (model.layerTable ?? 0) > LAZY_TABLE ? model.layerTable! + (model.inputBytes ?? 0) : 0;
 /** Each GPU a model uses needs room for the server's own buffers; with a measurement of those, for the driver's context and workspace. */
 export const OVERHEAD = GIB / 2;
-/** What a GPU needs besides the weights: llama.cpp's own measurement of its cache and compute buffers there, else the flat allowance. */
-export type Overhead = Record<number, number>;
-const overheadOn = (overhead: Overhead | undefined, g: number) => overhead?.[g] ?? OVERHEAD;
+/**
+ * What a GPU needs besides the estimate's weights and cache, from llama.cpp's
+ * own measurement: bytes at any context (its compute buffers, the driver's
+ * allowance), and bytes for each token of context (cache the estimate leaves
+ * out, such as Qwen 4's indexer keys). Without one, the flat allowance.
+ */
+export type Overhead = Record<number, { fixed: number; perToken: number }>;
+export const overheadOn = (overhead: Overhead | undefined, g: number, context: number) => {
+  const o = overhead?.[g];
+  return o ? o.fixed + o.perToken * context : OVERHEAD;
+};
 const KV_BYTES = { f16: 2, q8_0: 1.0625, q4_0: 0.5625 };
 
 export const defaultGpu = (): GpuSettings => ({ servers: [...SERVERS], keepFree: GIB / 2, excluded: false });
@@ -226,8 +234,8 @@ export interface Option {
 
 const room = (g: Gpu, gs: GpuSettings) => g.total - gs.keepFree;
 /** Auto's split: each GPU's free room less its server buffers, in whole GiB; by room alone when none is free. */
-function autoSplit(gpus: Gpu[], settings: (i: number) => GpuSettings, overhead?: Overhead): number[] {
-  const free = gpus.map((g) => Math.max(0, Math.floor((room(g, settings(g.index)) - Math.max(0, g.used) - overheadOn(overhead, g.index)) / GIB)));
+function autoSplit(gpus: Gpu[], settings: (i: number) => GpuSettings, context: number, overhead?: Overhead): number[] {
+  const free = gpus.map((g) => Math.max(0, Math.floor((room(g, settings(g.index)) - Math.max(0, g.used) - overheadOn(overhead, g.index, context)) / GIB)));
   return free.some((n) => n > 0) ? free : gpus.map((g) => Math.max(1, Math.floor(room(g, settings(g.index)) / GIB)));
 }
 const matching = (gpus: Gpu[]) => gpus.every((g) => g.name === gpus[0]!.name && g.total === gpus[0]!.total);
@@ -258,7 +266,8 @@ function option(model: TextModel, s: ModelSettings, gpus: Gpu[], settings: (i: n
   }
   // llama.cpp splits by ratio: the one set, or by what each GPU has free for the weights and cache, in whole GiB,
   // so a GPU another program fills takes less of the model and the others more (any number of GPUs).
-  const ratios = split ?? autoSplit(gpus, settings, overhead);
+  const context = servedContext(model, s);
+  const ratios = split ?? autoSplit(gpus, settings, context, overhead);
   const sum = ratios.reduce((a, b) => a + b, 0);
   // Layers left off the GPUs by hand take their share of the weights and cache to system RAM.
   const off = s.gpuLayers !== undefined && model.layers && s.gpuLayers < model.layers ? Math.round((total * (model.layers - s.gpuLayers)) / model.layers) : 0;
@@ -270,7 +279,7 @@ function option(model: TextModel, s: ModelSettings, gpus: Gpu[], settings: (i: n
     split: gpus.length > 1 ? ratios : null,
     parallel: null,
     share: null,
-    need: Object.fromEntries(gpus.map((g, i) => [g.index, Math.round(((total - off) * ratios[i]!) / sum + overheadOn(overhead, g.index) + (i === 0 ? table : 0))])),
+    need: Object.fromEntries(gpus.map((g, i) => [g.index, Math.round(((total - off) * ratios[i]!) / sum + overheadOn(overhead, g.index, context) + (i === 0 ? table : 0))])),
     ...(ram ? { ram } : {}),
     ...(off ? { gpuLayers: s.gpuLayers } : {}),
   };
@@ -291,7 +300,8 @@ export function spill(model: TextModel, s: ModelSettings, o: Option, gpus: Gpu[]
   const layers = model.layers!;
   // A per-layer embedding table on the first GPU stays there whole: only the layers move.
   const table = tableOnGpu(model, s);
-  const avail = o.gpus.map((i, k) => { const g = gpus.find((x) => x.index === i)!; return room(g, settings(i)) - Math.max(0, g.used) - overheadOn(overhead, i) - (k === 0 ? table : 0); });
+  const context = servedContext(model, s);
+  const avail = o.gpus.map((i, k) => { const g = gpus.find((x) => x.index === i)!; return room(g, settings(i)) - Math.max(0, g.used) - overheadOn(overhead, i, context) - (k === 0 ? table : 0); });
   const { weights, kv } = sizes(model, s);
   const experts = model.expertLayers ?? [];
   const expertSum = experts.reduce((a, b) => a + b, 0);
@@ -314,7 +324,7 @@ export function spill(model: TextModel, s: ModelSettings, o: Option, gpus: Gpu[]
       const ram = Math.round(experts.slice(0, n).reduce((a, x) => a + x, 0)) + (o.ram ?? 0);
       return {
         ...o,
-        need: Object.fromEntries(o.gpus.map((i, k) => [i, Math.round(held[k]! + overheadOn(overhead, i) + (k === 0 ? table : 0))])),
+        need: Object.fromEntries(o.gpus.map((i, k) => [i, Math.round(held[k]! + overheadOn(overhead, i, context) + (k === 0 ? table : 0))])),
         // In slots, the output layer's on the last GPU, so llama.cpp gives each GPU the layers planned for it.
         ...(o.gpus.length > 1 && !fixed ? { split: counts.map((c, k) => c + (k === outOn ? 1 : 0)) } : {}),
         ram, cpuMoe: n,
@@ -324,7 +334,7 @@ export function spill(model: TextModel, s: ModelSettings, o: Option, gpus: Gpu[]
   // Whole layers: llama.cpp spreads the layers left on the GPUs by the split, so each GPU sheds its share.
   const need = Object.fromEntries(o.gpus.map((i, k) => [i, o.need[i]! - (k === 0 ? table : 0)]));
   const sum = Object.values(need).reduce((a, b) => a + b, 0);
-  const lack = Math.max(0, ...o.gpus.map((i, k) => ((need[i]! - overheadOn(overhead, i) - avail[k]!) * sum) / need[i]!));
+  const lack = Math.max(0, ...o.gpus.map((i, k) => ((need[i]! - overheadOn(overhead, i, context) - avail[k]!) * sum) / need[i]!));
   if (lack <= 0) return null;
   const perLayer = (weights + kv) / layers;
   const n = Math.ceil(lack / perLayer);

@@ -57,8 +57,11 @@ estimate with special cases.
    GPU's measurement (plus the 0.5 GiB) needs beyond the estimate's weights
    and cache becomes the model's overhead in the planner, in place of the
    flat allowance (counting the measured cache there too counted it twice,
-   and an automatic context, sized without the overhead, was then refused),
-   and the load is planned again from the top, the automatic context sized
+   and an automatic context, sized without the overhead, was then refused).
+   The overhead keeps the measured cache beyond the estimate's per token
+   of context and the rest whole: kept whole, a cache the estimate missed,
+   measured at a long context, left no room for any context, and the
+   automatic context fell back to 32k. Then the load is planned again from the top, the automatic context sized
    with that overhead: the usual plan then unloads idle models or
    moves more experts to RAM, and the new placement is measured. After two
    such rounds a GPU still short refuses the load with `too_big` naming the
