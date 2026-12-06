@@ -93,7 +93,7 @@ export function registerMemoryTools(pi: ExtensionAPI, view: PoolView, ctx: () =>
       // Her own thread's entries that a compaction took out of context are found like any other conversation's.
       const keepBefore = toolCtx?.sessionManager ? keptFrom(view, toolCtx.sessionManager.getBranch(), c.threadId) : undefined;
       const vector = await queryVector(c, params.query);
-      const hits = search(view, params.query, { limit: params.limit ?? 8, excludeThread: c.threadId, keepBefore, fromThread: c.code ? codeMemoryThread(view, c.threadId) : c.threadId, ...(c.code && !params.everywhere ? { only: { project: true, about: "working" } } : {}), ...(vector ? { vector } : {}) }, c.hide);
+      const hits = search(view, params.query, { limit: params.limit ?? 8, pages: true, excludeThread: c.threadId, keepBefore, fromThread: c.code ? codeMemoryThread(view, c.threadId) : c.threadId, ...(c.code && !params.everywhere ? { only: { project: true, about: "working" } } : {}), ...(vector ? { vector } : {}) }, c.hide);
       countRecalls(view, hits.map((h) => h.id), "searched", c);
       return text(hits.length ? inContext(view, hits, c.hide).map((h) => formatHit(h, c.user)).join("\n") : "Nothing found.");
     },
