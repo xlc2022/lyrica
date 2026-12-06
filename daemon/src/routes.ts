@@ -3024,7 +3024,7 @@ async function startSleep(d: Lyricad, user: User, pool: Pool, confirmed: boolean
   d.refuseWhileDraining();
   const { sleep } = d.services!;
   const manual = sleep.mode(user.id, pool) === "manual";
-  if (manual && !confirmed) return { confirm: `Sleep now? She'll consolidate, dream and wake for your ${pool} memory.` };
+  if (manual && !confirmed) return { confirm: `Sleep now? Consolidate, dream and wake for your ${pool} memory.` };
   const { skip, reason } = await sleep.check(user.id, pool);
   const run = sleep.run(user.id, pool, "manual"); // records a skip too
   if (skip) {
