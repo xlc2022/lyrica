@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -336,6 +336,46 @@ describe("routing /v1 to the model servers", () => {
     expect((await get()).projector).toBe("shared/finetune-mmproj-F16.gguf");
     await put({ placement: { mode: "auto" } });
     expect(await get()).toMatchObject({ projector: null, extras: { vision: false } });
+  });
+
+  it("loads LoRAs made for the model's architecture, counts them, and turns a chat's strengths by file into llama.cpp's ids", async () => {
+    const s = await stack();
+    const pinned = await paired(s);
+    const id = "lyrica/huggingface/Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf";
+    mkdirSync(join(s.models, "loras"), { recursive: true });
+    const lora = (arch: string, size: number) => Buffer.concat([ggufBytes({ "general.architecture": arch, "general.type": "adapter", "adapter.type": "lora", "adapter.lora.alpha": 32 }), Buffer.alloc(size)]);
+    writeFileSync(join(s.models, "loras/a.gguf"), lora("qwen3", 1000));
+    writeFileSync(join(s.models, "loras/b.gguf"), lora("qwen3", 2000));
+    writeFileSync(join(s.models, "loras/other.gguf"), lora("llama", 10));
+    await call({ port: s.tls, path: "/host/v1/scan", identity: s.me, pinned, body: {} });
+    const models = (await call({ port: s.tls, path: "/host/v1/models", identity: s.me, pinned })).body.models;
+    // An adapter is never a model of its own.
+    expect(models.some((m: { id: string }) => m.id.startsWith("loras/"))).toBe(false);
+    const get = async () => (await call({ port: s.tls, path: `/host/v1/models/settings?model=${encodeURIComponent(id)}`, identity: s.me, pinned })).body;
+    expect((await get()).adapters).toEqual([
+      { path: "loras/a.gguf", size: expect.any(Number), architecture: "qwen3", alpha: 32 },
+      { path: "loras/b.gguf", size: expect.any(Number), architecture: "qwen3", alpha: 32 },
+    ]);
+    const put = (settings: object) => call({ port: s.tls, path: "/host/v1/models/settings", method: "PUT", identity: s.me, pinned, body: { model: id, settings } });
+    expect((await put({ placement: { mode: "auto" }, loras: [{ file: "loras/none.gguf", strength: 1 }] })).body.error.message).toMatch(/no LoRA at that path/);
+    expect((await put({ placement: { mode: "auto" }, loras: [{ file: "loras/other.gguf", strength: 1 }] })).body.error.message).toBe("That LoRA is for llama models.");
+    expect((await put({ placement: { mode: "auto" }, loras: [{ file: "loras/a.gguf", strength: 3 }] })).body.error.message).toMatch(/strength from 0 to 2/);
+    const saved = await put({ placement: { mode: "auto" }, loras: [{ file: "loras/b.gguf", strength: 0.5 }, { file: "loras/a.gguf", strength: 1 }] });
+    expect(saved.body.loras).toEqual([{ file: "loras/b.gguf", strength: 0.5 }, { file: "loras/a.gguf", strength: 1 }]);
+    const model = s.host.runtime!.models.find((m) => m.id === id)!;
+    expect(model.loraBytes).toBe(statSync(join(s.models, "loras/a.gguf")).size + statSync(join(s.models, "loras/b.gguf")).size);
+    await call({ port: s.tls, path: "/host/v1/models/load", identity: s.me, pinned, body: { model: id } });
+    expect(readFileSync(join(s.serving, "llamacpp.ini"), "utf8")).toContain("lora-scaled = /models/loras/b.gguf:0.5,/models/loras/a.gguf:1");
+    // Every adapter is sent: one the chat leaves out keeps the model's strength, and a file it no longer loads is dropped.
+    const chat = (loras: object) => call({ port: s.tls, path: "/v1/chat/completions", identity: s.me, pinned, body: { model: id, loras, messages: [{ role: "user", content: "x" }] } });
+    await chat([{ file: "loras/a.gguf", strength: 0 }, { file: "loras/gone.gguf", strength: 1 }]);
+    expect(s.router.chats.at(-1)).toMatchObject({ lora: [{ id: 0, scale: 0.5 }, { id: 1, scale: 0 }] });
+    expect(s.router.chats.at(-1)).not.toHaveProperty("loras");
+    expect((await chat([{ file: "loras/a.gguf", strength: 5 }])).status).toBe(400);
+    // Gone from the preset once the file is.
+    unlinkSync(join(s.models, "loras/b.gguf"));
+    await call({ port: s.tls, path: "/host/v1/scan", identity: s.me, pinned, body: {} });
+    expect(s.host.runtime!.models.find((m) => m.id === id)!.loras).toEqual([{ file: "loras/a.gguf", strength: 1 }]);
   });
 
   it("serves a stretched model with llama.cpp's YaRN flags, and a stretch past the card's only when asked for anyway", async () => {

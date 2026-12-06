@@ -55,6 +55,12 @@ export interface TextModel {
   contextLength: number | null;
   /** KV-cache elements per token (keys and values, every layer that holds a cache), to size the cache; null if unknown. */
   kvPerToken: number | null;
+  /** A GGUF model's `general.architecture`: a LoRA adapter applies only to a model of its own. */
+  architecture?: string;
+  /** The LoRA adapters it loads, in order (llama.cpp's ids): those its settings name that are on the host, set by the host. */
+  loras?: { file: string; strength: number }[];
+  /** Their bytes, counted with its weights. */
+  loraBytes?: number;
   /** A vision projector next to a GGUF model, or the one picked in its settings, relative like `id`. */
   mmproj: string | null;
   /** A GGUF model's MTP draft file (`mtp-…`, beside it or in an `MTP` folder), relative like `id`. */
@@ -261,8 +267,27 @@ export function familyParsers(family: string, name = ""): { toolCallParser?: str
   return {};
 }
 
-function ggufModel(root: string, path: string, siblings: string[]): TextModel | null {
+/** A LoRA adapter for text models: a GGUF whose `general.type` is `adapter` and `adapter.type` is `lora` (llama.cpp's llama-adapter.cpp). */
+export interface Adapter {
+  /** Relative to the models folder, with `/`. */
+  path: string;
+  size: number;
+  /** The `general.architecture` of the models it applies to. */
+  architecture: string;
+  /** `adapter.lora.alpha`, when it says. */
+  alpha: number | null;
+}
+
+function ggufModel(root: string, path: string, siblings: string[], adapters?: Adapter[]): TextModel | null {
   const meta = readGguf(path);
+  if (meta["general.type"] === "adapter") {
+    const architecture = str(meta["general.architecture"]);
+    if (meta["adapter.type"] === "lora" && architecture) {
+      const alpha = Number(meta["adapter.lora.alpha"]);
+      adapters?.push({ path: relative(root, path).split("\\").join("/"), size: statSync(path).size, architecture, alpha: Number.isFinite(alpha) && meta["adapter.lora.alpha"] !== undefined ? alpha : null });
+    }
+    return null;
+  }
   if (meta["tokenizer.ggml.model"] === undefined) return null; // an image model's GGUF
   const arch = str(meta["general.architecture"]) ?? "";
   const count = Number(meta["general.base_model.count"] ?? 0);
@@ -299,6 +324,7 @@ function ggufModel(root: string, path: string, siblings: string[]): TextModel | 
     server: "llamacpp",
     ...familyParsers(arch, str(meta["general.name"]) ?? basename(path)),
     format: "gguf",
+    architecture: arch,
     size,
     identity: {
       basename: str(meta["general.basename"]),
@@ -625,8 +651,11 @@ function qwenTtsModel(root: string, dir: string, entries: string[]): TextModel |
   };
 }
 
-/** Every text and speech model under `root`. Unreadable files are skipped. */
-export function scanTextModels(root: string): TextModel[] {
+/**
+ * Every text and speech model under `root`. Unreadable files are skipped.
+ * `adapters`, when given, gets the LoRA adapters found on the way.
+ */
+export function scanTextModels(root: string, adapters?: Adapter[]): TextModel[] {
   const found: TextModel[] = [];
   const walk = (dir: string, depth: number) => {
     if (depth > 12) return;
@@ -669,7 +698,7 @@ export function scanTextModels(root: string): TextModel[] {
           if (present < total) continue;
         }
         try {
-          const model = ggufModel(root, path, entries);
+          const model = ggufModel(root, path, entries, adapters);
           if (model) found.push(model);
         } catch {}
       } else if (st.isFile() && WHISPER_FILE.test(e)) {
