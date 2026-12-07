@@ -169,6 +169,17 @@ export function InlineRename({ value, label, className, file, onSave, onDone }: 
   );
 }
 
+/** A section's one Save, at the card's foot and in view while the card is taller than the screen (docs/ux.md §7). */
+export function SaveBar({ busy, saved, disabled, children }: { busy: boolean; saved: boolean; disabled?: boolean; children?: React.ReactNode }) {
+  return (
+    <div className="savebar">
+      <button type="submit" className="primary" disabled={busy || disabled}>Save</button>
+      {children}
+      {saved && <span className="muted" role="status">Saved.</span>}
+    </div>
+  );
+}
+
 export function ErrorText({ error }: { error?: string }) {
   return error ? <p className="error" role="alert">{error}</p> : null;
 }

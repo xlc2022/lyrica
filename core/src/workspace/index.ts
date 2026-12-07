@@ -678,7 +678,8 @@ export class Workspace {
   forThread(t: WorkspaceThread) {
     return {
       prepareWorktrees: () => this.prepareWorktrees(t),
-      commandRules: () => t.project ? this.settings(t.userId).commandRules(t.pool, t.project) : [],
+      /** The user's own command rules and, in a project, the project's: each list decides, and the strictest wins. */
+      commandRules: () => { const s = this.settings(t.userId); return [s.userCommandRules(), ...t.project ? [s.commandRules(t.pool, t.project)] : []]; },
       /** The project's checks, read when a code turn ends; none outside a project or in its read-only chat. */
       checks: () => t.project && !t.coordinates ? this.settings(t.userId).checks(t.pool, t.project) : [],
       target: (machine?: string) => this.targetFor(t, machine),

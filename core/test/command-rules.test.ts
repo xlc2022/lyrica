@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alwaysAllowPrefix, commandRules, decide, DEFAULT_COMMAND_RULES, setupOnly, sourcedFile } from "../src/workspace/rules.ts";
+import { alwaysAllowPrefix, commandRules, decide, decideAll, DEFAULT_COMMAND_RULES, setupOnly, sourcedFile } from "../src/workspace/rules.ts";
 
 const forbid = commandRules([{ prefix: "git push", decision: "forbid" }]);
 describe("project command matching", () => {
@@ -151,5 +151,17 @@ describe("project command matching", () => {
     expect(commandRules([{ prefix: ' npm   test ', decision: 'ask' }, { prefix: 'npm test', decision: 'allow' }])).toEqual([{ prefix: 'npm test', decision: 'allow' }]);
     for (const prefix of ['', 'x'.repeat(65), 'a b c d e f g h i', 'git\npush']) expect(() => commandRules([{ prefix, decision: 'allow' }])).toThrow();
     expect(() => commandRules(Array.from({ length: 101 }, () => ({ prefix: 'ls', decision: 'allow' })))).toThrow();
+  });
+});
+
+describe("the user's list and a project's together", () => {
+  it("each list decides and the strictest wins, so neither list's Allow lifts the other's Ask or Forbid", () => {
+    const user = [{ prefix: "git push", decision: "forbid" as const }, { prefix: "npm test", decision: "allow" as const }];
+    const project = [{ prefix: "git push origin", decision: "allow" as const }, { prefix: "npm test", decision: "ask" as const }];
+    expect(decideAll("git push origin main", [user, project])?.decision).toBe("forbid");
+    expect(decideAll("npm test", [user, project])?.decision).toBe("ask");
+    expect(decideAll("npm test", [user, []])?.decision).toBe("allow");
+    expect(decideAll("ls", [user, project])).toBeUndefined();
+    expect(decideAll("ls", [])).toBeUndefined();
   });
 });

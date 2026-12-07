@@ -997,7 +997,7 @@ test("MCP servers: one is checked before it's saved, granted in a thread's drawe
   await expect(drawer.getByLabel("Calls per day")).toHaveValue("");
   await drawer.getByLabel("Calls per day").fill("4000");
   await drawer.getByLabel("Calls per minute").fill("20");
-  // Allow bypass shows only while Settings → Network's Allow bypass is on.
+  // Allow bypass shows only while Settings → Permissions' Allow bypass is on.
   await expect(drawer.getByLabel("Allow bypass")).toHaveCount(0);
   await shot("mcp-drawer");
   await drawer.getByRole("button", { name: "Save" }).click();

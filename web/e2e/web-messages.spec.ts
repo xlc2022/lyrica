@@ -674,7 +674,7 @@ test("a thread making a clip after its turn pulses its sidebar row until the cli
 
 test("Allow bypass adds Bypass permissions, where nothing asks, and taking it off moves the thread to Auto", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
-  await page.goto(`/#/u/${userId}/settings/network`);
+  await page.goto(`/#/u/${userId}/settings/permissions`);
   const allow = page.getByLabel("Allow bypass");
   await expect(allow).not.toBeChecked();
   await expect(page.getByRole("combobox", { name: "Mode", exact: true }).getByRole("option")).toHaveCount(4);
@@ -694,11 +694,37 @@ test("Allow bypass adds Bypass permissions, where nothing asks, and taking it of
   await expect(page.getByText("The command finished.")).toBeVisible();
   await expect(page.getByRole("group", { name: "Allow bash?" })).toHaveCount(0);
   const thread = page.url();
-  await page.goto(`/#/u/${userId}/settings/network`);
+  await page.goto(`/#/u/${userId}/settings/permissions`);
   await page.getByLabel("Allow bypass").click();
   await expect(page.getByRole("combobox", { name: "Mode", exact: true }).getByRole("option")).toHaveCount(4);
   await page.goto(thread);
   await expect(page.locator(".mode-picker")).toContainText("Auto");
+});
+
+test("Settings → Permissions: the user's own command rules start with the four Forbid rows, save once and come back after a reload", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/permissions-${name}-${page.viewportSize()!.width}.png`, fullPage: true }); };
+  await page.goto(`/#/u/${userId}/settings/permissions`);
+  const rules = page.getByRole("form", { name: "Command rules" });
+  await expect(rules.getByLabel("Command prefix")).toHaveCount(4);
+  await expect(rules.getByLabel("Command prefix").first()).toHaveValue("git push --force");
+  await expect(rules.getByRole("group", { name: "Decision for git push --force" }).getByRole("button", { name: "Forbid" })).toHaveAttribute("aria-pressed", "true");
+  await shot("rules");
+  await rules.getByRole("button", { name: "Add rule" }).click();
+  await rules.getByLabel("Command prefix").last().fill("npm publish");
+  await rules.getByRole("button", { name: "Save" }).click();
+  await expect(rules.getByRole("status")).toHaveText("Saved.");
+  await noHorizontalScroll(page);
+  await page.reload();
+  await expect(page.getByRole("form", { name: "Command rules" }).getByLabel("Command prefix")).toHaveCount(5);
+  await expect(page.getByRole("form", { name: "Command rules" }).getByRole("group", { name: "Decision for npm publish" }).getByRole("button", { name: "Ask" })).toHaveAttribute("aria-pressed", "true");
+  // Network keeps only the two pools; Fallback's default is in Models → Tasks.
+  await page.goto(`/#/u/${userId}/settings/network`);
+  await expect(page.getByLabel("Allow bypass")).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Mode", exact: true })).toHaveCount(0);
+  await page.goto(`/#/u/${userId}/models/tasks`);
+  await expect(page.getByRole("checkbox", { name: "Fallback" })).toBeChecked();
+  await shot("tasks");
 });
 
 test("in an ask mode, a command can be allowed, and denying it stops the tool", async ({ page, baseURL }) => {

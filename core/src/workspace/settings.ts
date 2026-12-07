@@ -434,9 +434,21 @@ export class WorkspaceSettings {
     return checked;
   }
 
-  /** A new project's starting rules (`DEFAULT_COMMAND_RULES`), for a project that has none yet; one that has any is left as it is. */
-  seedCommandRules(pool: Pool, project: string): void {
-    if (!this.commandRules(pool, project).length) this.setCommandRules(pool, project, DEFAULT_COMMAND_RULES);
+  /**
+   * The user's own rules, for every thread of theirs in a project or not (docs/workspace.md, "Command rules"). Until
+   * the user saves a list, it is `DEFAULT_COMMAND_RULES`; a saved empty list stays empty.
+   */
+  userCommandRules(): CommandRule[] {
+    const stored = this.setting("workspace.command_rules");
+    if (stored === undefined) return [...DEFAULT_COMMAND_RULES];
+    // A value from an imported settings file is checked as it is read: one that isn't a list of rules falls back.
+    try { return checkCommandRules(JSON.parse(stored)); } catch { return [...DEFAULT_COMMAND_RULES]; }
+  }
+
+  setUserCommandRules(rules: unknown): CommandRule[] {
+    const checked = checkCommandRules(rules);
+    this.db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('workspace.command_rules', ?)").run(JSON.stringify(checked));
+    return checked;
   }
 
   /** The person's commands that run when a code turn in the project ends (docs/workspace.md, "Project checks"). */
@@ -467,11 +479,13 @@ export class WorkspaceSettings {
     return command ?? undefined;
   }
 
-  addCommandRule(pool: Pool, project: string, rule: CommandRule): void {
+  /** Always allow on a card: into the project's list, or the user's own outside a project. Saving a prefix again replaces it. */
+  addCommandRule(pool: Pool, project: string | undefined, rule: CommandRule): void {
     this.db.transaction(() => {
       const checked = checkCommandRules([rule])[0]!;
-      const rules = this.commandRules(pool, project).filter(r => r.prefix !== checked.prefix);
-      this.setCommandRules(pool, project, [...rules, checked]);
+      const rules = (project ? this.commandRules(pool, project) : this.userCommandRules()).filter(r => r.prefix !== checked.prefix);
+      if (project) this.setCommandRules(pool, project, [...rules, checked]);
+      else this.setUserCommandRules([...rules, checked]);
     })();
   }
 

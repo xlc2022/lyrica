@@ -1795,8 +1795,8 @@ NAS, and Proxmox nodes. Decided 2026-10-11 from
   choice, **Allow in this thread**: that exact command no longer asks in
   that thread, and nowhere else. The list is a warning layer; the boundary
   is the sandbox's mounts, or the account's rights and the root-owned keys
-  file. A new project also starts with Forbid rules for `git push --force`
-  and `rm -rf /` (docs/workspace.md, "Project command rules").
+  file. Every user's own command rules also start with Forbid rules for
+  `git push --force` and `rm -rf /` (docs/workspace.md, "Command rules").
 - **ShellCheck reads every command first**, in the sandbox and on a
   machine. A parse error, or a delete or move written wrong (an unquoted
   or unset variable in its path, a path that may expand to `/`, a `cd`
@@ -2410,13 +2410,16 @@ Details in [docs/sleep.md](docs/sleep.md).
   - **Plan:** she can only read, recall and use read-only subagents. She
     writes a plan and asks to go ahead; approving it switches the thread to
     the mode the user picks, and she carries on.
-  - **Project command rules:** Allow, Ask or Forbid prefixes, edited under
-    Command rules in Project settings → Code, apply to the project chat, its
-    threads and their subagents. Forbid refuses `bash` in every mode and
-    place; Ask always asks. Allow skips mode prompts only in the sandbox,
-    never machine limits or irreversible-action prompts. A sandbox command
-    card can save its computed prefix with **Always allow**. Opaque commands
-    ask when the project has a forbid rule.
+  - **Command rules:** Allow, Ask or Forbid prefixes in two lists. The
+    user's own, edited under Command rules in Settings → Permissions, apply
+    to every thread of theirs and its subagents; a project's, edited in
+    Project settings → Code, apply on top to the project chat, its threads
+    and their subagents. Each list decides and the strictest wins. Forbid
+    refuses `bash` in every mode and place; Ask always asks. Allow skips mode
+    prompts only in the sandbox, never machine limits or irreversible-action
+    prompts. A sandbox command card can save its computed prefix with
+    **Always allow** (into the project's list, or the user's outside a
+    project). Opaque commands ask when a list has a forbid rule.
   - **Project checks:** up to 8 commands, edited under Checks in Project
     settings → Code, run without a card when a code turn in the
     project's threads ends after a change, since the person wrote them.

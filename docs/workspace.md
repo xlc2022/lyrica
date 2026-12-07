@@ -2564,24 +2564,34 @@ and none repeats a block from a page, file, report or message she was given,
 with the words around them kept as her text; stored as calls, her history
 holds no text call for her to copy.
 
-## Project command rules
+## Command rules
 
-Principles 6, 2 and 8: a project keeps at most 100 Allow, Ask or Forbid
-prefixes in encrypted `user.db` (`project_settings.command_rules`, expand-only
-user step 6). A prefix has 1 to 8 words, each at most 64 characters, with no
-control characters; saving it again replaces its decision. `Projects.set`
-upserts other settings without replacing rules.
+Principles 6, 2 and 8: there are two lists of Allow, Ask or Forbid prefixes,
+each of at most 100. **The user's own list** applies to every thread of
+theirs, in a project or not; it is kept in encrypted `user.db` as the setting
+`workspace.command_rules` (`userCommandRules`, `setUserCommandRules`), edited in
+Settings → Permissions, and travels in the settings backup's New threads part
+(checked again when read; an unreadable value reads as the defaults). **A
+project's list** (`project_settings.command_rules`, expand-only user step 6)
+applies on top in that project's threads. A prefix has 1 to 8 words, each at
+most 64 characters, with no control characters; saving it again replaces its
+decision. `Projects.set` upserts other settings without replacing rules.
 
-**A new project starts with four Forbid rules** (`DEFAULT_COMMAND_RULES` in
-`rules.ts`, seeded by `seedCommandRules` when a project is made, continued
-from a thread or made from one; a project that already has rules is left
-alone, and existing projects get none): `git push --force`, `git push -f`,
-`rm -rf /` and `rm -fr /`. They show in Project settings → Code like
-any rule, and the person removes or changes them there. Since rules match
-words exactly, `git push --force-with-lease` and `rm -rf /*` pass the rules
-and reach the suspect-command card instead. Having any Forbid rule means an
-opaque command (`bash script.sh`, `eval`, `$cmd`) asks in every mode, as
-below.
+Each list decides on its own (`decide`), and the strictest answer wins
+(`decideAll`): Forbid, then Ask, then Allow. So a project's longer Allow
+(`git push origin`) never lifts the user's Forbid (`git push`), as it would if
+the lists were one.
+
+**Until the user saves their list, it is four Forbid rules**
+(`DEFAULT_COMMAND_RULES` in `rules.ts`, read in place of a missing setting, so
+existing users have them too; a saved empty list stays empty): `git push
+--force`, `git push -f`, `rm -rf /` and `rm -fr /`. A new project starts with
+no rules of its own; a project made before this keeps the four it was seeded
+with, which change nothing beside the user's. Since rules match words exactly,
+`git push --force-with-lease` and `rm -rf /*` pass the rules and reach the
+suspect-command card instead. Having any Forbid rule in a list means an opaque
+command (`bash script.sh`, `eval`, `$cmd`) asks in every mode, as below, in
+every thread while the user's list has one.
 
 A forbid rule refuses any command she writes that contains a matching command, however
 chained or wrapped, and inside a shell script she runs or sources first on the line
@@ -2674,21 +2684,24 @@ as it never looks inside `./x.sh` either. A `cd` starting with `-` (`cd -`,
 it opaque. Only that one script is read. Other languages (`python3 x.py`,
 `node x.js`) were never opaque: their program is the interpreter.
 
-The hook reads rules on every `bash` call through `ThreadTools.commandRules`.
+The hook reads both lists on every `bash` call through `ThreadTools.commandRules`
+(the user's, then the project's when there is one).
 Forbid blocks without a card, Ask always asks, and Allow skips Ask and Accept
 edits prompts in the sandbox only. Machine limits, suspect commands (in the
 sandbox too, [Machines](#machines)), moving to a machine and irreversible
 calls still ask. The user's `user_bash` is
 unaffected. `WorkspaceThread.project` follows delegation at every depth.
 
-Project settings → Code has Command rules after Checks, with prefix,
-Allow | Ask | Forbid, Remove and Add rule, applied by the section's Save.
-For a single plain sandbox command in a project, the card offers Always allow
+Settings → Permissions has the user's Command rules under New threads, and
+Project settings → Code a project's after Checks, each with prefix,
+Allow | Ask | Forbid, Remove and Add rule, applied by one Save.
+For a single plain sandbox command, the card offers Always allow
 with lyricad's computed prefix. Shells, interpreters and wrappers get no such
 choice. The prefix is the program and its plain subcommand, plus the next
 plain word for package runners' run, exec or x (for example `npm run test`).
-The answer stores that server-held prefix in the project, including when a
-subagent asks; the browser never supplies the prefix.
+The answer stores that server-held prefix in the project's list in a
+project, and in the user's own list outside one, including when a subagent
+asks; the browser never supplies the prefix.
 
 ## Approval
 
@@ -2708,7 +2721,7 @@ judgment and make review easy. Each thread has a **mode**:
 - **Auto** (`auto`, the default): works freely inside the grants.
 - **Bypass permissions** (`bypass`): offered only while the user has turned
   on **Allow bypass** (`bypassAllowed`, `setBypassAllowed`;
-  Settings → Network → New threads). In the sandbox no mode prompt
+  Settings → Permissions → New threads). In the sandbox no mode prompt
   and no suspect-command warning asks. The cards that ask in every mode
   still do: an MCP tool that isn't read-only, an open-world tool, and a
   `browse` form or attachment. The MCP card goes too for a server whose own

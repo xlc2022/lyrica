@@ -146,7 +146,7 @@ async function run(mode: ThreadWorkspace["mode"], calls: ReturnType<typeof fauxT
     machines: (o.machines ?? []).map((m) => m.name), repositories: [], mcpServers: [], parent: null, ...o.settings,
   };
   const workspace = createWorkspaceExtension({
-    commandRules: () => o.rules ?? [],
+    commandRules: () => [o.rules ?? []],
     target: (machine) => (!machine && o.sandbox) || fakeTarget(files, commands, machine, o.secrets), settings: () => settings,
     machines: () => o.machines ?? [],
     proxmox: async (machine, action, vm) => { commands.push(`${machine}: proxmox ${action}${vm ? ` ${vm}` : ""}`); return `${action} done`; },
@@ -1082,7 +1082,7 @@ describe("project command rules in the hook", () => {
     const result = await run(mode, [fauxToolCall("bash", { command: 'g"i"t -C . push' })], { rules: [{ prefix: "git push", decision: "forbid" }], approve: async () => { asked++; return true; } });
     expect(result.commands).toEqual([]);
     expect(asked).toBe(0);
-    expect(result.results.join()).toContain("This project's rules forbid `git push`");
+    expect(result.results.join()).toContain("The command rules forbid `git push`");
   });
   it("ask and opaque commands ask in Auto; sandbox allow skips Ask", async () => {
     for (const command of ["git push", "x=git && $x push"]) {
@@ -1099,7 +1099,7 @@ describe("project command rules in the hook", () => {
       let asked = 0;
       const result = await run("auto", [fauxToolCall("bash", { command })], { rules: [...DEFAULT_COMMAND_RULES], files: { "/workspace/build/env.sh": env }, approve: async () => { asked++; return false; } });
       expect(asked).toBe(0);
-      if (asks) expect(result.results.join()).toContain("This project's rules forbid `git push -f`");
+      if (asks) expect(result.results.join()).toContain("The command rules forbid `git push -f`");
       else expect(result.commands).toEqual([command]);
     }
     let asked = 0;

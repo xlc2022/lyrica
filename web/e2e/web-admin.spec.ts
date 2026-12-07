@@ -25,7 +25,7 @@ test("no horizontal scrolling and big enough tap targets on a phone", async ({ p
   }
   await openSettings(page);
   await noHorizontalScroll(page);
-  for (const hash of ["memory", "settings/network", "admin/users"]) {
+  for (const hash of ["memory", "settings/permissions", "settings/network", "admin/users"]) {
     await page.goto(`/#/u/${userId}/${hash}`);
     // Not networkidle: the shell's user stream stays open for as long as the page does.
     await expect(page.locator("header.head h1")).toBeVisible();

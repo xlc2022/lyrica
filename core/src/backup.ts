@@ -94,6 +94,8 @@ export const USER_PARTS: BackupPart[] = [
     { key: "thinking" }, { key: "fallback" }, { key: "workspace.network.general" }, { key: "workspace.network.private" },
     // Bypass is each server's own to allow: the file carries Auto instead.
     { key: "workspace.mode", out: bypassToAuto },
+    // The user's own command rules (Settings → Permissions), checked again when read.
+    { key: "workspace.command_rules" },
   ] },
   { key: "sleep", settings: [{ key: "sleep.mode" }, { key: "sleep.fallback" }, { key: "sleep.time.general" }, { key: "sleep.time.private" }] },
   { key: "machines", tables: [{ name: "machines", pk: ["name"], secret: ["private_key"], needs: "private_key", reset: { state: null, state_since: null, last_used: null } }] },

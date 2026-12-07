@@ -1004,8 +1004,11 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   (model presets moved to Models → Tasks and endpoints to Hosts and
   endpoints, so `…/settings/profiles` and `…/settings/endpoints` go there; each
   pool's sleep schedule and fallback are on the Sleep page's cards, so
-  `…/settings/sleep` goes there), Network (New threads: the default
-  mode, Allow bypass and Fallback; then network defaults per pool), and **Machines**
+  `…/settings/sleep` goes there), **Permissions** (New threads: the default
+  mode and Allow bypass, saved at once; then the user's own Command rules,
+  `src/CommandRules.tsx` as Project settings → Code uses it, with one Save),
+  Network (network defaults per pool; Fallback's default is in Models →
+  Tasks' header), and **Machines**
   (`src/Machines.tsx`, docs/ux.md section 6): a row per machine with its
   name, a facts line in mono (address, pool, "SSH · key" or "Proxmox API ·
   token", "up to Accept edits") and at most one state as a dot and a word
