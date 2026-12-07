@@ -3670,7 +3670,7 @@ test("Status shows each model host's state and its GPUs, and refreshes itself wh
   const hosts = page.getByRole("region", { name: "Model hosts" });
   const box = hosts.locator(".status-host").filter({ hasText: "box" });
   await expect(box.locator(".status-word")).toHaveText("Online");
-  await expect(box.locator(".gpu-line")).toHaveText("GPU 0 · Fixture GPU13.0 / 16 GB");
+  await expect(box.locator(".gpu-line")).toHaveText(["GPU 0 · Fixture GPU13.0 / 16 GB", "CPU8 cores · 16 threads · 64 GB RAM"]);
   await expect(box).toContainText("Fixture-27B-Q4_K_M (loaded)");
   // An image model shows its recipe's name, not its recipe ID.
   await expect(box).toContainText("Fixture Image (loaded)");
