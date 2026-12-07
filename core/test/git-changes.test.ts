@@ -118,6 +118,24 @@ describe("the changes a thread made", () => {
     const bySha = await repositoryChanges(local, { name: "garden/controller", path: sub }, head);
     expect([bySha.branch, bySha.files.length, bySha.commits.length]).toEqual(["feature/sort", 2, 1]);
     expect(await fileSides(local, sub, "sort.ts", undefined, "all", head)).toEqual({ after: "export const byName = (a: string, b: string) => a.localeCompare(b);\n" });
+
+    // Merged with a merge commit and origin's main fetched: the head is in the base, so against origin's main it reads
+    // as nothing. With the base the pull request was opened against, it still reads as its changes.
+    const openedOn = inSub("rev-parse", "main").trim();
+    inSub("merge", "-q", "--no-ff", "-X", "theirs", "-m", "Merge the sort", sha);
+    inSub("update-ref", "refs/remotes/origin/main", "HEAD");
+    expect((await repositoryChanges(local, { name: "garden/controller", path: sub }, head)).files).toEqual([]);
+    const merged = await repositoryChanges(local, { name: "garden/controller", path: sub }, { ...head, base: openedOn });
+    expect([merged.branch, merged.files.map((f) => [f.path, f.added, f.removed]), merged.commits.map((c) => c.subject)])
+      .toEqual(["feature/sort", [["a.txt", 1, 0], ["sort.ts", 1, 0]], ["The table sorts by its heads"]]);
+    expect(await fileSides(local, sub, "a.txt", undefined, "all", { ...head, base: openedOn })).toEqual({ before: "one\n", after: "one\ntwo changed\n" });
+    // The checkout on the merged head branch reads the same; one on another branch never borrows the pull request's base.
+    inSub("checkout", "-q", "-b", "feature/sort", sha);
+    const onBranch = await repositoryChanges(local, { name: "garden/controller", path: sub }, { ...head, base: openedOn });
+    expect(onBranch.files.map((f) => f.path)).toEqual(["a.txt", "sort.ts"]);
+    expect(await fileSides(local, sub, "a.txt", undefined, "all", { ...head, base: openedOn })).toEqual({ before: "one\n", after: "one\ntwo changed\n" });
+    inSub("checkout", "-q", "main");
+    expect((await repositoryChanges(local, { name: "garden/controller", path: sub }, { branch: "feature/other", sha: "0".repeat(40), base: openedOn })).files).toEqual([]);
   });
 
   it("parses numstat with renames and binaries, and the log format", () => {

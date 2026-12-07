@@ -73,7 +73,8 @@ describe("the GitHub module", () => {
     expect(closed.draft).toBeUndefined();
     expect(githubPullRequest(answers({ pull: { number: 7, state: "open", draft: true, head: { sha: HEAD } } })).draft).toBe(true);
     // The head's branch, for the changes view; the head commit is what the checks follow.
-    expect(githubPullRequest(answers({ pull: { number: 7, state: "open", head: { sha: HEAD, ref: "feature/sort" } } })).headBranch).toBe("feature/sort");
+    const named = githubPullRequest(answers({ pull: { number: 7, state: "open", head: { sha: HEAD, ref: "feature/sort" }, base: { sha: "b".repeat(40), ref: "main" } } }));
+    expect([named.headBranch, named.baseSha]).toEqual(["feature/sort", "b".repeat(40)]);
   });
 
   it("reads a stale run as cancelled, and an unfinished suite with runs as one pending check", () => {

@@ -99,8 +99,25 @@ async function baseOf(run: Run): Promise<string | undefined> {
   return undefined;
 }
 
-/** A pull request's head as the forge reports it: the branch's name and the commit it points at. */
-export interface PullHead { branch?: string; sha?: string }
+/** A pull request as the forge reports it: its head branch's name, the commit it points at, and its base's commit. */
+export interface PullHead { branch?: string; sha?: string; base?: string }
+
+const isSha = (s?: string): s is string => !!s && /^[0-9a-f]{40}$/.test(s);
+
+/**
+ * Where a branch's changes start: its merge base with origin's default branch. Once the pull request is merged there,
+ * that merge base is the head itself and the changes would read as nothing; then (`pull` given, its base commit in the
+ * clone) the merge base with the base the pull request was opened against is used, so it still reads as its changes.
+ */
+async function fromOf(run: Run, base: string | undefined, read: string, pull?: PullHead): Promise<string> {
+  const mb = base ? await run(["merge-base", base, read]) : undefined;
+  const from = mb?.code === 0 && mb.out.trim() ? mb.out.trim() : "HEAD";
+  if (from === "HEAD" || !isSha(pull?.base)) return from;
+  const tip = await run(["rev-parse", "--verify", "--quiet", `${read}^{commit}`]);
+  if (tip.code !== 0 || tip.out.trim() !== from) return from;
+  const opened = await run(["merge-base", pull.base, read]);
+  return opened.code === 0 && opened.out.trim() ? opened.out.trim() : from;
+}
 
 /**
  * The pull request's head to read in place of the checkout, when the checkout isn't on its branch: the local branch,
@@ -108,7 +125,7 @@ export interface PullHead { branch?: string; sha?: string }
  * can't shadow the branch in git's reads.
  */
 async function headBranchOf(run: Run, head?: PullHead): Promise<{ name: string; ref: string } | undefined> {
-  const branch = head?.branch, sha = head?.sha && /^[0-9a-f]{40}$/.test(head.sha) ? head.sha : undefined;
+  const branch = head?.branch, sha = isSha(head?.sha) ? head.sha : undefined;
   if (!branch && !sha) return undefined;
   const on = await run(["branch", "--show-current"]);
   if (on.code !== 0 || (branch && on.out.trim() === branch)) return undefined;
@@ -151,9 +168,10 @@ export async function repositoryChanges(target: ExecutionTarget, repo: { name: s
   // what is read, so the badge and the view show the pull request's changes, not the clone's empty state.
   const named = await headBranchOf(run, head);
   const base = await baseOf(run);
-  const mergeBase = base ? await run(["merge-base", base, named?.ref ?? "HEAD"]) : undefined;
-  const from = mergeBase?.code === 0 && mergeBase.out.trim() ? mergeBase.out.trim() : "HEAD";
   const read = named?.ref ?? "HEAD";
+  // The pull request's own base counts only where its head is what is read: a checkout on another branch isn't it.
+  const onPull = named || (head?.branch && branch.out.trim() === head.branch) ? head : undefined;
+  const from = await fromOf(run, base, read, onPull);
   const log = from === read ? { code: 0, out: "" } : await run(["log", `-${COMMITS}`, LOG_FORMAT, `${from}..${read}`, "--"]);
   const status = named ? { code: 0, out: "" } : await run(["status", "--porcelain", "-z", "--untracked-files=normal"]);
   const numstat = await run(["diff", "--numstat", "-M", "-z", from, ...(named ? [named.ref] : []), "--"]);
@@ -215,14 +233,12 @@ export async function fileSides(target: ExecutionTarget, repo: string, path: str
     const named = commit === "all" ? await headBranchOf(run, head) : undefined;
     if (named) {
       // The head branch stands in for the working tree, which belongs to the branch the checkout is on.
-      const base = await baseOf(run);
-      const mb = base ? await run(["merge-base", base, named.ref]) : undefined;
-      before = await show(mb?.code === 0 && mb.out.trim() ? mb.out.trim() : "HEAD", oldPath ?? path);
+      before = await show(await fromOf(run, await baseOf(run), named.ref, head), oldPath ?? path);
       after = await show(named.ref, path);
     } else {
       const base = commit === "all" ? await baseOf(run) : undefined;
-      const mb = base ? await run(["merge-base", base, "HEAD"]) : undefined;
-      const from = mb?.code === 0 && mb.out.trim() ? mb.out.trim() : "HEAD";
+      const on = head?.branch && commit === "all" ? (await run(["branch", "--show-current"])).out.trim() : "";
+      const from = await fromOf(run, base, "HEAD", on && on === head?.branch ? head : undefined);
       before = await show(from, oldPath ?? path);
       // A symlink reads as its target's path, as git keeps it, never as what it points at.
       after = await sideOf(["sh", "-c", 'if [ -L "$1" ]; then readlink -- "$1"; else cat -- "$1"; fi', "sh", posix.join(repo, path)]);
