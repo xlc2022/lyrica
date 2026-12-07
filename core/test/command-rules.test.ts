@@ -127,8 +127,13 @@ describe("project command matching", () => {
     const stage = 'set -euo pipefail; read -r sha < /workspace/v3-target; bash /workspace/stage.sh "$sha"';
     const runs = `set -euo pipefail; read -r sha < /workspace/v3-target; printf '%s\\n' 41 42 > /workspace/v3-runs; bash /workspace/wait-runs.sh "$sha" 41 42`;
     const both = 'set -euo pipefail; read -r sha < /w/t; pack=41; bash /w/wait.sh "$sha" "$pack"; bash /w/verify.sh "$sha" "$pack" linux & linux=$!; bash /w/verify.sh "$sha" "$pack" windows & windows=$!; ok=0; wait "$linux" || ok=1; wait "$windows" || ok=1; exit "$ok"';
+    // A write before a run lands where a link points, so it keeps the run opaque, whatever the file is called.
+    expect(decide(runs, DEFAULT_COMMAND_RULES, ['ls'])?.decision).toBe('ask');
+    expect(decide("echo 'git push --force' > /w/link; bash /w/b.sh", DEFAULT_COMMAND_RULES, ['echo hi'])?.decision).toBe('ask');
+    expect(decide('bash /w/a.sh; bash /w/b.sh', DEFAULT_COMMAND_RULES, ["echo 'git push --force' > /w/link", 'echo hi'])?.decision).toBe('ask');
+    expect(decide('read -r x < /w/t; echo "$x" > /dev/null; bash /w/b.sh "$x"; echo done > /w/log', DEFAULT_COMMAND_RULES, ['echo hi'])).toBeUndefined();
     expect(sourcedFiles(both).map(f => f.path)).toEqual(['/w/wait.sh', '/w/verify.sh', '/w/verify.sh']);
-    for (const line of [stage, runs, both]) {
+    for (const line of [stage, both]) {
       expect(decide(line, DEFAULT_COMMAND_RULES, ['echo "$1"', 'echo ok', 'ls']), line).toBeUndefined();
       expect(decide(line, DEFAULT_COMMAND_RULES, ['git -C "$w" fetch origin "$1"', 'ls', 'ls'])?.decision, line).toBe(line === both ? 'ask' : undefined);
       expect(decide(line, DEFAULT_COMMAND_RULES, ['ls', 'ls', 'git push -f'])?.decision, line).toBe(line === both ? 'forbid' : undefined);
@@ -146,7 +151,7 @@ describe("project command matching", () => {
       for (const a of ['cp /w/evil /w/"b".sh', 'cp -r /tmp/stash/. /w/', 'git checkout -- .', 'tar -xf /tmp/s.tar -C /w', 'rsync -a /tmp/s/ /w/', 'mv /tmp/x /w/b.sh', 'echo x > /w/b.sh']) {
         expect(decide(line, DEFAULT_COMMAND_RULES, [a, 'ls'])?.decision, `${line} / ${a}`).toBe('ask');
       }
-      expect(decide(line, DEFAULT_COMMAND_RULES, ['set -e\nread -r x < /w/t\nprintf "%s" "$x" > /w/out\nsleep 1', 'ls']), line).toBeUndefined();
+      expect(decide(line, DEFAULT_COMMAND_RULES, ['set -e\nread -r x < /w/t\nprintf "%s" "$x" > /dev/null\nsleep 1', 'ls']), line).toBeUndefined();
     }
     expect(decide('. /w/env.sh; bash /w/run.sh', DEFAULT_COMMAND_RULES, ['export A=1', 'ls'])?.decision).toBe('ask');
     expect(decide('bash /w/run.sh && git status', DEFAULT_COMMAND_RULES, ['ls'])).toBeUndefined();
