@@ -110,6 +110,7 @@ export function FilesSection({ ctx, pool, threadId }: { ctx: ShellContext; pool:
   };
   const menu = (e: FileEntry) => [
     { label: e.kind === "folder" ? "Download as zip" : "Download", onPick: () => void download(e) },
+    { label: "Copy path", onPick: () => void run(() => navigator.clipboard.writeText(e.path)) },
     { label: "Rename…", onPick: () => setRenaming(e.path) },
     { label: "Move to…", onPick: () => setMoving(e) },
     ...(e.kind !== "folder" && (IMAGE_NAME.test(e.name) || VIDEO_NAME.test(e.name)) ? [{ label: "Auto-name…", onPick: () => setNaming([e.path]) }] : []),
