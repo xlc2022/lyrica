@@ -2644,24 +2644,32 @@ since every word it expands to fits the pattern (`harmlessGlob`). It stays
 opaque when the name holds a `[` set or ends in `*`, `?`, a digit or `o`,
 which a loader's name (`ld-….so.2`) could.
 
-A script a shell runs or sources can be read instead (`sourcedFile`,
-`setupOnly`). The line's first part, after only `cd DIR`s and `set` with
-nothing but options (`set -e`, `set -euo pipefail`; `-o` only with
+A script a shell runs or sources can be read instead (`sourcedFiles`,
+`setupOnly`). A run is `source FILE`, `. FILE`, or `sh`, `bash` or `dash`
+running `FILE` (with options that only change how it runs, such as `-e`,
+`-u`, `-x`, `-o pipefail`, and behind a wrapper such as `timeout` or `nohup`
+only with an absolute path, never `chroot`). FILE is a literal path that
+holds a `/`. Before a run, and between runs, the line may hold only `cd DIR`s,
+`set` with nothing but options (`set -e`, `set -euo pipefail`; `-o` only with
 `pipefail`, `errexit`, `nounset`, `xtrace`, `verbose`, `errtrace`,
 `functrace` or `noclobber`; never `B`, since with brace expansion off bash
 sources a different file than the one read, and not `set --` or other words,
-which would replace `$1`…), is `source FILE`,
-`. FILE`, or `sh`, `bash` or `dash` running `FILE`
-(with options that only change how it runs, such as `-e`, `-u`, `-x`,
-`-o pipefail`, and behind a wrapper such as `timeout` or `nohup` only with an
-absolute path, never `chroot`). FILE is a literal path that holds a `/`.
-The hook then reads that file where the command will run (the sandbox or the
-SSH machine, at most 64 KiB). When the line writes the file first, after only
-`cd`s, with `cat > /abs/path <<'EOF'` (or `cat <<'EOF' > /abs/path`), quoted
-so the body is taken as it stands, and then runs that same path, the body is
-the script and nothing is read. The text goes to `decide`, and to
-`suspectCommand`, so a destructive command inside the script warns as it
-would on the line.
+which would replace `$1`…), and inert parts: a plain assignment to a
+lower-case name (bash's own names are upper case), or `read`, `printf`,
+`echo`, `true`, `false`, `:`, `test`, `[`, `wait`, `sleep` or `exit`, whose
+only writes are redirections to literal files not named like any script on
+the line (`read -r sha < /w/target`, `printf '%s\n' 1 2 > /w/runs`,
+`wait "$pid"`; `read` only into lower-case names with `-r`, `printf` never
+with `-v`). Several scripts run by shells on one line are each read, at most
+eight (`SCRIPTS_READ`); a sourced script must be the line's only run. After
+the last run anything may follow, unless the line puts a job in the
+background (`&`): then the rest must be inert too. The hook reads each file
+where the command will run (the sandbox or the SSH machine, at most 64 KiB).
+When the line writes the file first, after only `cd`s, with
+`cat > /abs/path <<'EOF'` (or `cat <<'EOF' > /abs/path`), quoted so the body
+is taken as it stands, and then runs that same path, the body is the script
+and nothing is read. The text goes to `decide`, and to `suspectCommand`, so a
+destructive command inside the script warns as it would on the line.
 
 A rule the script's own commands meet counts for the line, so a forbidden
 command inside it is refused and an opaque one asks. A script a shell runs
@@ -2682,11 +2690,13 @@ isn't opaque either. A file that couldn't be read, a path without a slash
 other shell (zsh, ksh, mksh, fish and the like have syntax that runs code
 `parse` can't see), a variable set for the shell on its part
 (`BASH_ENV=… bash`, `env PS4=… bash -x`), and anything else on the line before it keep the run opaque, so the line
-can't rewrite the file between the read and the run. A background job or a
-parallel call could still change it in that moment; the gate accepts that,
-as it never looks inside `./x.sh` either. A `cd` starting with `-` (`cd -`,
+can't rewrite the file between the read and the run. A script whose text
+names a later script on the line (`cp x /w/b.sh`, `> /w/b.sh`) keeps that
+later one opaque. A background job, a parallel call, or an earlier script
+that builds a later one's path from variables could still change it in that
+moment; the gate accepts that, as it never looks inside `./x.sh` either. A `cd` starting with `-` (`cd -`,
 `cd -P`) and a nameref (`declare`, `typeset` or `local` with `-n`) also keep
-it opaque. Only that one script is read. Other languages (`python3 x.py`,
+it opaque. Other languages (`python3 x.py`,
 `node x.js`) were never opaque: their program is the interpreter.
 
 The hook reads both lists on every `bash` call through `ThreadTools.commandRules`
