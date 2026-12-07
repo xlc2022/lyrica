@@ -70,6 +70,8 @@ const SHELL_READS = /^(?:BASH\w*|ENV|IFS|PS\d|PROMPT_COMMAND|SHELLOPTS|CDPATH|GL
 const LITERAL = /^[\w./@%+,:-]+$/;
 const SOURCES = /^(?:source|\.)$/;
 export const SCRIPT_LIMIT = 64 * 1024;
+/** How many scripts on one line the gate reads; one past it stays opaque. */
+export const SCRIPTS_READ = 8;
 
 // A `#!` line is a comment to the shell that sources the file.
 const withoutShebang = (script: string) => script.replace(/^#!.*/, "");
@@ -108,39 +110,92 @@ const setOptions = (args: string[]) => {
   return true;
 };
 
-/** The one part of a parsed line `decide` may look through: `source FILE`, `. FILE`, or a shell running a script
- * (`bash FILE …`, `bash -eu FILE`, `timeout 60 sh /abs/FILE`), with a literal path, with nothing before it but
- * `cd DIR`s and `set` options, so nothing on the line can change the file between the gate reading it and the shell running it.
+// Builtins and plain programs that change no file but by a redirection the gate reads, and run nothing else
+// (`read -r sha < /w/target`, `printf '%s\n' 1 2 > /w/runs`, `wait "$pid"`).
+const INERT = new Set(["read", "printf", "echo", "true", "false", ":", "test", "[", "wait", "sleep", "exit"]);
+// A name bash itself never acts on: its own are upper case (`PATH`, `BASH_ENV`, `IFS`).
+const OWN_NAME = /^[a-z_][a-z0-9_]*$/;
+const REDIRECT = /^(?:\d*|&)(?:>>?|>\|)$/;
+/** Whether a part next to a script run can't change a script or how a shell runs one: a cd or `set` options (which
+ * `sourcing` reads itself), a plain assignment to a name of her own, or an `INERT` command whose only writes are
+ * redirections to literal files that aren't one of `scripts` (by name, wherever they are). */
+function inert(raw: string[], scripts: readonly string[]): boolean {
+  const words = programs(raw);
+  if (!words.length) return raw.every(w => OWN_NAME.test(w.slice(0, w.indexOf("="))));
+  if (words.length !== raw.length || !INERT.has(words[0]!)) return false;
+  // `read` and `printf -v` set a variable: only one of her own.
+  if (words[0] === "read" && !words.slice(1).every((w, i, a) => w === "-r" || OWN_NAME.test(w) || w === "<" || a[i - 1] === "<")) return false;
+  if (words[0] === "printf" && words[1] === "-v") return false;
+  for (let i = 1; i < words.length; i++) {
+    const joined = /^(?:\d*|&)>>?(.+)$/.exec(words[i]!);
+    const target = REDIRECT.test(words[i]!) ? words[++i] : joined && !joined[1]!.startsWith("&") ? joined[1] : undefined;
+    if (target === undefined) continue;
+    if (target.startsWith("/dev/")) continue;
+    if (!LITERAL.test(target) || scripts.includes(posix.basename(target))) return false;
+  }
+  return true;
+}
+// A `&` that sends a job to the background, not `&&`, `&>` or `>&`.
+const BACKGROUND = /(?:^|[^&>|])&(?![&>])/;
+
+interface Run { at: number; cds: string[]; path: string; shell: boolean }
+/** The parts of a parsed line `decide` may look through: `source FILE`, `. FILE`, or shells running scripts
+ * (`bash FILE …`, `bash -eu FILE`, `timeout 60 sh /abs/FILE`), each with a literal path. Before a run, and between
+ * runs, only `cd DIR`s, `set` options and `inert` parts may stand, so nothing on the line can change a file between
+ * the gate reading it and the shell running it. After the last run anything may follow, unless the line puts a job in
+ * the background (`bash /w/a.sh & …`): then the rest must be inert too, since it runs while the script starts.
+ * A source must be the line's only run: what it sets changes what a later script would do.
  * `parts` are the line's words as parsed, assignments kept: a variable set for the shell (`BASH_ENV=… bash`,
  * `env PS4=… bash -x`) runs code the script doesn't show, so a part with one isn't looked through. */
-function sourcing(parts: string[][]): { at: number; cds: string[]; path: string; shell: boolean } | undefined {
+function sourcing(parts: string[][], background = false): Run[] {
   const cds: string[] = [];
+  const runs: Run[] = [];
   for (const [at, raw] of parts.entries()) {
     const words = programs(raw);
-    if (words.length !== raw.length) return undefined;
-    // `cd -` goes back to the last folder, and `-P`/`-L` are flags: none is a folder to resolve against.
-    if (words[0] === "cd" && words.length === 2 && LITERAL.test(words[1]!) && !words[1]!.startsWith("-")) { cds.push(words[1]!); continue; }
-    // `set -e`, `set -euo pipefail` and the like only change how the shell runs, not which file it reads.
-    if (words[0] === "set" && words.length > 1 && setOptions(words.slice(1))) continue;
-    const wrapped = WRAPPER.test(words[0] ?? "");
-    // chroot reads the path inside another root.
-    if (wrapped && words.some(w => posix.basename(w) === "chroot")) return undefined;
-    const run = wrapped ? unwrapped(words) : words;
-    const source = !wrapped && SOURCES.test(run[0] ?? "");
-    const shell = SCRIPT_SHELLS.test(run[0] ?? "");
-    let i = 1;
-    while (shell) {
-      if (SHELL_OPTION.test(run[i] ?? "")) i++;
-      else if (/^[-+]o$/.test(run[i] ?? "") && /^\w+$/.test(run[i + 1] ?? "")) i += 2;
-      else break;
+    const run = script(raw, words);
+    if (run) {
+      if (runs.some(r => !r.shell) || (!run.shell && runs.length)) return [];
+      runs.push({ at, cds: [...cds], ...run });
+      continue;
     }
-    const path = run[i];
-    // Without a slash, bash looks the name up on PATH first, so which file it is isn't known; behind a wrapper
-    // (`env -C`, `sudo -D`) the folder may change, so the path must be absolute.
-    return (source || shell) && path && LITERAL.test(path) && path.includes("/") && !path.startsWith("-") && (!wrapped || path.startsWith("/"))
-      ? { at, cds, path, shell } : undefined;
+    if (words.length === raw.length) {
+      // `cd -` goes back to the last folder, and `-P`/`-L` are flags: none is a folder to resolve against.
+      if (words[0] === "cd" && words.length === 2 && LITERAL.test(words[1]!) && !words[1]!.startsWith("-")) { cds.push(words[1]!); continue; }
+      // `set -e`, `set -euo pipefail` and the like only change how the shell runs, not which file it reads.
+      if (words[0] === "set" && words.length > 1 && setOptions(words.slice(1))) continue;
+    }
+    if (inert(raw, scriptNames(parts))) continue;
+    // Anything else: no script is looked through before it, and none after it.
+    if (!runs.length || background) return [];
+    break;
   }
-  return undefined;
+  if (background && runs.length && runs.some(r => !r.shell)) return [];
+  return runs;
+}
+
+/** The names of every script a shell runs or sources on the line, for `inert` to keep its writes off them. */
+const scriptNames = (parts: string[][]) => parts.flatMap(raw => { const run = script(raw, programs(raw)); return run ? [posix.basename(run.path)] : []; });
+
+/** One part as a script run: `source FILE`, `. FILE`, or `sh`, `bash` or `dash` running FILE. */
+function script(raw: string[], words: string[]): { path: string; shell: boolean } | undefined {
+  if (words.length !== raw.length) return undefined;
+  const wrapped = WRAPPER.test(words[0] ?? "");
+  // chroot reads the path inside another root.
+  if (wrapped && words.some(w => posix.basename(w) === "chroot")) return undefined;
+  const run = wrapped ? unwrapped(words) : words;
+  const source = !wrapped && SOURCES.test(run[0] ?? "");
+  const shell = SCRIPT_SHELLS.test(run[0] ?? "");
+  let i = 1;
+  while (shell) {
+    if (SHELL_OPTION.test(run[i] ?? "")) i++;
+    else if (/^[-+]o$/.test(run[i] ?? "") && /^\w+$/.test(run[i + 1] ?? "")) i += 2;
+    else break;
+  }
+  const path = run[i];
+  // Without a slash, bash looks the name up on PATH first, so which file it is isn't known; behind a wrapper
+  // (`env -C`, `sudo -D`) the folder may change, so the path must be absolute.
+  return (source || shell) && path && LITERAL.test(path) && path.includes("/") && !path.startsWith("-") && (!wrapped || path.startsWith("/"))
+    ? { path, shell } : undefined;
 }
 
 /** A script the line writes first (after only `cd DIR`s) with `cat > /path <<'EOF'` (or `cat <<'EOF' > /path`), quoted so the body is taken
@@ -156,13 +211,18 @@ function writtenScript(command: string): { path: string; text: string; head: str
   return { path: (m[1] ?? m[6])!, text: command.slice(body, body + close.index + (close[0].startsWith("\n") ? 1 : 0)), head: command.slice(0, end), rest: command.slice(end) };
 }
 
-/** The script a command runs or sources that the gate should know before `decide`: its text, when the line wrote it
- * just before; otherwise the file to read, with the `cd`s before it to resolve it from. */
-export function sourcedFile(command: string): { cds: string[]; path: string; text?: string } | undefined {
+/** The scripts a command runs or sources that the gate should know before `decide`, in order: a script's text, when
+ * the line wrote it just before; otherwise the file to read, with the `cd`s before it to resolve it from. */
+export function sourcedFiles(command: string): { cds: string[]; path: string; text?: string }[] {
   const written = writtenScript(command);
-  const found = sourcing(simpleCommands(written?.rest ?? command));
-  if (written) return found && found.path === written.path && written.text.length <= SCRIPT_LIMIT ? { cds: [], path: found.path, text: written.text } : undefined;
-  return found && { cds: found.cds, path: found.path };
+  const runs = sourcing(simpleCommands(written?.rest ?? command), BACKGROUND.test(command));
+  if (written) return runs.length === 1 && runs[0]!.path === written.path && written.text.length <= SCRIPT_LIMIT ? [{ cds: [], path: written.path, text: written.text }] : [];
+  return runs.map(({ cds, path }) => ({ cds, path }));
+}
+
+/** The first of `sourcedFiles`. */
+export function sourcedFile(command: string): { cds: string[]; path: string; text?: string } | undefined {
+  return sourcedFiles(command)[0];
 }
 
 const definesAlias = (script: string) => simpleCommands(withoutShebang(script)).some(part => programs(part).includes("alias"));
@@ -170,8 +230,8 @@ const definesAlias = (script: string) => simpleCommands(withoutShebang(script)).
 const worst = (results: (CommandRule | undefined)[]) => results.find(r => r?.decision === "forbid") ?? results.find(r => r?.decision === "ask")
   ?? (results.length && results.every(r => r?.decision === "allow") ? results[0] : undefined);
 
-/** `sourced` is the text of the script `sourcedFile` names, when the gate has it. */
-export function decide(command: string, rules: readonly CommandRule[], sourced?: string): CommandRule | undefined {
+/** `sourced` is the text of each script `sourcedFiles` names, in its order, when the gate has it (one text: the first). */
+export function decide(command: string, rules: readonly CommandRule[], sourced?: string | readonly (string | undefined)[]): CommandRule | undefined {
   // A script written on the line and then run: the writing is checked as it is, the run with the script's own text.
   const written = writtenScript(command);
   const known = written && sourcedFile(command)?.text;
@@ -179,17 +239,28 @@ export function decide(command: string, rules: readonly CommandRule[], sourced?:
   const raw = simpleCommands(command);
   const parts = raw.map(programs);
   const rank = { allow: 0, ask: 1, forbid: 2 };
-  const run = sourced === undefined ? undefined : sourcing(raw);
-  const read = run?.at;
-  const inside = read === undefined ? undefined : decide(withoutShebang(sourced!), rules);
-  // A forbidden command in the script is refused whatever else it does. A script a shell runs can't change the rest
-  // of the line, so its own commands are the whole of it; one sourced is seen through only if it just sets things up.
-  // An alias the script defines may be expanded (dash does by default, bash after `shopt -s expand_aliases`), so
-  // its commands aren't what `parse` reads: a script with one stays opaque.
-  const seen = inside?.decision === "forbid" || (run && (run.shell ? !definesAlias(sourced!) : setupOnly(sourced!))) ? read : undefined;
+  const texts = typeof sourced === "string" ? [sourced] : sourced ?? [];
+  const runs = texts.length ? sourcing(raw, BACKGROUND.test(command)) : [];
+  // Each script read counts as its own commands. A forbidden command in one is refused whatever else it does. A script
+  // a shell runs can't change the rest of the line, so its own commands are the whole of it; one sourced is seen through
+  // only if it just sets things up. An alias the script defines may be expanded (dash does by default, bash after
+  // `shopt -s expand_aliases`), so its commands aren't what `parse` reads: a script with one stays opaque. A script
+  // that names a later one on the line (`cp x /w/b.sh`, `> /w/b.sh`) may rewrite it after the gate read it, so the
+  // later one stays opaque.
+  const inside = new Map<number, CommandRule | undefined>();
+  const seen = new Set<number>();
+  for (const [n, run] of runs.entries()) {
+    const text = texts[n];
+    if (text === undefined) continue;
+    const verdict = decide(withoutShebang(text), rules);
+    inside.set(run.at, verdict);
+    const rewritten = runs.slice(0, n).some((earlier, e) => { const t = texts[e]; return t === undefined || t.includes(posix.basename(run.path)); });
+    if (verdict?.decision === "forbid" || (!rewritten && (run.shell ? !definesAlias(text) : setupOnly(text)))) seen.add(run.at);
+  }
   const results = parts.map((words, at) => {
     // A script seen through counts as its own commands: a rule it breaks is broken here, and otherwise it hides nothing.
-    if (at === seen && inside && inside.decision !== "allow") return inside;
+    const own = inside.get(at);
+    if (seen.has(at) && own && own.decision !== "allow") return own;
     const matches = rules.filter(rule => {
       const prefix = rule.prefix.split(" ");
       if (rule.decision === "allow") return !opaque(words) && prefix.every((w, i) => w === words[i]);
@@ -201,7 +272,7 @@ export function decide(command: string, rules: readonly CommandRule[], sourced?:
     }).sort((a, b) => b.prefix.split(" ").length - a.prefix.split(" ").length || rank[b.decision] - rank[a.decision]);
     const hit = matches[0];
     if (hit?.decision === "forbid") return hit;
-    if (at !== seen && opaque(words, rules.filter(r => r.decision !== "allow").map(r => r.prefix.split(" ")[0]!)) && rules.some(r => r.decision === "forbid")) return { prefix: "", decision: "ask" } as CommandRule;
+    if (!seen.has(at) && opaque(words, rules.filter(r => r.decision !== "allow").map(r => r.prefix.split(" ")[0]!)) && rules.some(r => r.decision === "forbid")) return { prefix: "", decision: "ask" } as CommandRule;
     return hit;
   });
   return worst(results);
@@ -211,7 +282,7 @@ export function decide(command: string, rules: readonly CommandRule[], sourced?:
  * The user's own rules and, in a project, the project's: each list decides on its own, and the strictest answer wins
  * (Forbid, then Ask, then Allow), so a longer Allow in one list never lifts the other's Forbid.
  */
-export function decideAll(command: string, lists: readonly (readonly CommandRule[])[], sourced?: string): CommandRule | undefined {
+export function decideAll(command: string, lists: readonly (readonly CommandRule[])[], sourced?: string | readonly (string | undefined)[]): CommandRule | undefined {
   const results = lists.map(rules => decide(command, rules, sourced));
   return results.find(r => r?.decision === "forbid") ?? results.find(r => r?.decision === "ask") ?? results.find(r => r?.decision === "allow");
 }

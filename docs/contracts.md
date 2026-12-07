@@ -2059,9 +2059,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     blocks in all modes and targets; Ask always prompts; Allow skips only
     sandbox mode prompts, never a suspect command's. Opaque commands ask with any forbid rule;
     a variable the line plainly sets first is read as its value, not as opaque (`knownValues`),
-    and a script the line sources or runs with a shell first by a literal path (or writes just before
+    and each script the line sources or runs with a shell by a literal path, with only cds, `set` options and
+    inert parts (`read`, `printf`, plain assignments…) before it (or writes just before
     with a quoted here-document) is read where it runs and meets the rules and the suspect checks by its
-    own commands; a run one isn't opaque, a sourced one only if it just sets things up (`sourcedFile`, `setupOnly`).
+    own commands; a run one isn't opaque, a sourced one only if it just sets things up (`sourcedFiles`, `setupOnly`).
     `user_bash` is never checked. A new project starts with `DEFAULT_COMMAND_RULES`.
     `settings()` is the thread's effective settings. `fileNotes()` returns
     `{ added, removed }` paths the Files panel changed since her last turn,
@@ -3007,7 +3008,7 @@ settings(userId).userCommandRules(): CommandRule[] / setUserCommandRules(rules)
 // New projects get no rules of their own. ThreadTools.commandRules() → [user's list, project's list when in one];
 // the hook takes decideAll(command, lists, sourced?): each list decides, then Forbid, Ask, Allow.
 // user step 6 adds project_settings.command_rules, JSON default []; Projects.set upserts other columns.
-// rules.ts exports commandRules (validation), decide(command, rules, sourced?), decideAll(command, lists, sourced?), sourcedFile (→ { cds, path, text? }), setupOnly, SCRIPT_LIMIT, alwaysAllowPrefix, DEFAULT_COMMAND_RULES; machines.ts exports simpleCommands.
+// rules.ts exports commandRules (validation), decide(command, rules, sourced? — one text or one per script, in order), decideAll(command, lists, sourced?), sourcedFiles (→ { cds, path, text? }[]), sourcedFile (the first), setupOnly, SCRIPT_LIMIT, SCRIPTS_READ, alwaysAllowPrefix, DEFAULT_COMMAND_RULES; machines.ts exports simpleCommands.
 settings(userId).checks(pool, project): string[] / setChecks(pool, project, checks)
 // checkChecks: at most 8 commands, each one line of at most 300 characters, no control characters; blanks dropped.
 // user step 16 adds project_settings.checks, JSON default [].

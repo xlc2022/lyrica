@@ -5,7 +5,7 @@ import {
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import {
-  BROWSE_READS, OUTSIDE_GUIDELINE, browseFormText, foldOutput, browseFormWarning, type Browser, type BrowseCall, decideAll, sourcedFile, SCRIPT_LIMIT, type CommandRule, withoutNoMachine, holdsSecret, librariesLine, JOB_LIMITS, jobLine, OUTPUT_LIMITS, outputPage, sleepWait, cutOutput, type JobInfo, malformedCommand, mcpNamespace, onFloor, sandboxNix, sandboxTools, PROXMOX_READS, PROXMOX_SUSPECT, SANDBOX_ALLOW, stricterMode, suspectCommand, suspectKey, discardingGit, removedFolders, SHARED, FAMILY_ROOT, WORKDIR, writtenFiles, type ExecutionTarget, type ProxmoxAction, type Network, type NewChange, type PermissionMode, type ThreadGitRepository, type ThreadMachine, type ThreadRepository, type ThreadWorkspace, type ToolOps,
+  BROWSE_READS, OUTSIDE_GUIDELINE, browseFormText, foldOutput, browseFormWarning, type Browser, type BrowseCall, decideAll, sourcedFiles, SCRIPT_LIMIT, SCRIPTS_READ, type CommandRule, withoutNoMachine, holdsSecret, librariesLine, JOB_LIMITS, jobLine, OUTPUT_LIMITS, outputPage, sleepWait, cutOutput, type JobInfo, malformedCommand, mcpNamespace, onFloor, sandboxNix, sandboxTools, PROXMOX_READS, PROXMOX_SUSPECT, SANDBOX_ALLOW, stricterMode, suspectCommand, suspectKey, discardingGit, removedFolders, SHARED, FAMILY_ROOT, WORKDIR, writtenFiles, type ExecutionTarget, type ProxmoxAction, type Network, type NewChange, type PermissionMode, type ThreadGitRepository, type ThreadMachine, type ThreadRepository, type ThreadWorkspace, type ToolOps,
 } from "@lyrica/core";
 import { Type } from "typebox";
 import { setToolsOff } from "./gate.ts";
@@ -555,17 +555,19 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
 
     pi.on("session_start", (_event, ctx) => gate(ctx));
 
-    // The file a command sources, read where it will run so `decide` can look inside it; unread, it stays opaque.
-    const sourcedText = async (command: string, machine: string | undefined): Promise<string | undefined> => {
-      const found = sourcedFile(command);
-      if (!found) return undefined;
-      if (found.text !== undefined) return found.text;
-      if (machine && !tools.machines?.().some((m) => m.name === machine && m.kind !== "proxmox")) return undefined;
-      try {
-        const target = tools.target(machine || undefined);
-        const bytes = await target.ops().read.readFile(posix.resolve(await target.cwd(), ...found.cds, found.path));
-        return bytes.length > SCRIPT_LIMIT ? undefined : bytes.toString("utf8");
-      } catch { return undefined; }
+    // The files a command runs or sources, read where they will run so `decide` can look inside them; one unread stays opaque.
+    const sourcedTexts = async (command: string, machine: string | undefined): Promise<(string | undefined)[]> => {
+      const found = sourcedFiles(command).slice(0, SCRIPTS_READ);
+      if (!found.length) return [];
+      if (machine && !tools.machines?.().some((m) => m.name === machine && m.kind !== "proxmox")) return [];
+      const target = tools.target(machine || undefined);
+      return Promise.all(found.map(async (file) => {
+        if (file.text !== undefined) return file.text;
+        try {
+          const bytes = await target.ops().read.readFile(posix.resolve(await target.cwd(), ...file.cds, file.path));
+          return bytes.length > SCRIPT_LIMIT ? undefined : bytes.toString("utf8");
+        } catch { return undefined; }
+      }));
     };
     const sandboxSecrets = (): string[] => { try { return tools.target().secrets?.() ?? []; } catch { return []; } };
     pi.on("tool_call", async (event, ctx) => {
@@ -575,9 +577,9 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       }
       const input = event.input as Record<string, unknown>;
       const rules = tools.commandRules?.() ?? [];
-      // The script a command runs or sources, so the rules and the suspect checks see its own commands.
-      const script = event.toolName === "bash" ? await sourcedText(String(input.command), input.machine as string | undefined) : undefined;
-      const rule = event.toolName === "bash" ? decideAll(String(input.command), rules, script) : undefined;
+      // The scripts a command runs or sources, so the rules and the suspect checks see its own commands.
+      const scripts = event.toolName === "bash" ? await sourcedTexts(String(input.command), input.machine as string | undefined) : [];
+      const rule = event.toolName === "bash" ? decideAll(String(input.command), rules, scripts) : undefined;
       if (rule?.decision === "forbid") return { block: true, reason: `The command rules forbid \`${rule.prefix}\`. Ask the user to run it, or do it another way.` };
       // Bypass permissions (only when the user turned on Allow bypass): no mode or suspect card in the sandbox.
       // Forbid rules above, the user's own Ask rules, the cards that ask in every mode (MCP tools unless the user also
@@ -669,7 +671,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       const a = pi.getAllTools().find((t) => t.name === event.toolName)?.annotations;
       const irreversible = !!a?.openWorldHint && !a.readOnlyHint && !OWN_CARD.has(event.toolName);
       // A suspect command asks in every mode, in the sandbox too (only the rules for work she can't undo there), until allowed in the thread.
-      const warning = pve ? PROXMOX_SUSPECT[input.action as ProxmoxAction] : event.toolName === "bash" ? suspectCommand(String(input.command), machine ? "machine" : "sandbox") ?? (script === undefined ? undefined : suspectCommand(script, machine ? "machine" : "sandbox")) : undefined;
+      const warning = pve ? PROXMOX_SUSPECT[input.action as ProxmoxAction] : event.toolName === "bash" ? suspectCommand(String(input.command), machine ? "machine" : "sandbox") ?? scripts.reduce<string | undefined>((found, text) => found ?? (text === undefined ? undefined : suspectCommand(text, machine ? "machine" : "sandbox")), undefined) : undefined;
       const suspect = !!warning && !tools.allowedInThread?.(machine?.name ?? SANDBOX_ALLOW, suspectKey(event.toolName, input));
       // The first call on a machine in a turn asks if anything earlier ran somewhere else, so output from one place can't steer her onto another.
       const moved = !!machine && !places.has(machine.name) && places.size > 0;
