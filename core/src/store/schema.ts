@@ -201,6 +201,19 @@ CREATE TABLE IF NOT EXISTS tones (
 );
 `;
 
+/**
+ * Deletion windows (docs/memory.md, "Dreams"): a deletion at `at` removed a conversation or note that had existed
+ * since `since`. Times only. The pool's own dreams from the window go at once; a pool that reads this one drops
+ * its own at its next sleep.
+ */
+export const FORGETTINGS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS forgettings (
+  id    INTEGER PRIMARY KEY,
+  since TEXT NOT NULL,
+  at    TEXT NOT NULL
+);
+`;
+
 /** Wake-ups (DESIGN.md, Projects): a thread's note to itself for later. Fired ones stay a day, for the daily cap. */
 export const WAKEUPS_SCHEMA = `
 CREATE TABLE IF NOT EXISTS wakeups (

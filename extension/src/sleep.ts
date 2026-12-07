@@ -274,6 +274,9 @@ export class Sleep {
       // Files renamed since the last run: the memories citing their threads get the new paths first, by plain code (docs/sleep.md, "Renamed files").
       const respelled = view.own.applyRenames();
       if (respelled.length) this.log(`sleep ${pool}: respelled renamed files in ${respelled.length} memories`);
+      // Dreams here written while memory since deleted from a pool this one reads still existed go, by plain code (docs/memory.md, "Dreams").
+      const dreams = view.own.forgetDreamsWithin(view.reads.flatMap((r) => r.forgettings()), "sleep");
+      if (dreams) this.log(`sleep ${pool}: removed ${dreams} dreams written before a deletion`);
       const keepOut = this.keepOut(userId, view);
       const plan = this.plan(view, keepOut);
       const skip = (s: SkipReason) => {

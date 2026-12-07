@@ -791,6 +791,11 @@ export class PoolReader {
     return (this.db.prepare(`SELECT slug FROM pages WHERE flagged = 2 ${opts.inUse ? "AND archived = 0" : ""} ORDER BY slug`).all() as { slug: string }[]).map((r) => `p:${r.slug}`);
   }
 
+  /** Each deletion's window, as times only: it removed, at `at`, memory that had existed since `since`. */
+  forgettings(): { since: string; at: string }[] {
+    return this.db.prepare("SELECT since, at FROM forgettings ORDER BY id").all() as { since: string; at: string }[];
+  }
+
   /** Whether a cited ID of this pool still leads somewhere: a memory, a thread, or an entry that wasn't removed. */
   holds(id: string): boolean {
     const kind = kindOf(id);
@@ -1795,7 +1800,7 @@ export class PoolStore extends PoolReader {
     this.mustThread(threadId);
     return this.questionChange(threadId, () => this.deletingHistory(() => {
       const subagents = this.subagentsSince(threadId, fromN);
-      const rows = this.db.prepare("SELECT n, pinned FROM entries WHERE thread = ? AND n >= ? ORDER BY n").all(threadId, fromN) as { n: number; pinned: number }[];
+      const rows = this.db.prepare("SELECT n, pinned, created_at, unlogged, orig FROM entries WHERE thread = ? AND n >= ? ORDER BY n").all(threadId, fromN) as { n: number; pinned: number; created_at: string; unlogged: number; orig: string | null }[];
       // An entry a branch still holds a copy of keeps its notes and search row: the copy still says it.
       const removed = rows.map((r) => entryId(threadId, r.n));
       const copied = new Set((this.db.prepare("SELECT DISTINCT orig FROM entries WHERE orig IN (SELECT value FROM json_each(?))")
@@ -1806,6 +1811,8 @@ export class PoolStore extends PoolReader {
       this.forgetSet(subagents, author, {}, new Set(JSON.parse(gone) as string[]), new Set(candidates.map((c) => c.src)));
       if (!rows.length) { this.optimize(); return { removed: 0, pins: 0, subagents }; }
       this.forgotten(JSON.parse(gone) as string[], []);
+      // Dreams written since the first logged message that really went (no branch holds a copy) may hold what it said.
+      this.existedSince(rows.find((r) => !r.unlogged && !r.orig && !copied.has(entryId(threadId, r.n)))?.created_at, author);
       this.db.prepare("DELETE FROM search WHERE kind = 'entry' AND id IN (SELECT value FROM json_each(?))").run(gone);
       this.db.prepare("DELETE FROM vectors WHERE id IN (SELECT value FROM json_each(?))").run(gone);
       this.db.prepare("DELETE FROM questions WHERE thread = ? AND n >= ?").run(threadId, fromN);
@@ -2042,6 +2049,8 @@ export class PoolStore extends PoolReader {
       .all(`t:${threadId}`, `e:${threadId}#`, `e:${threadId}$`) as { src: string }[]) candidates.add(src);
     // Pages citing the thread or its entries directly are flagged, as a rewind flags them, so the next sleep rewrites them without it.
     if (!keep) this.forgotten([], [threadId]);
+    // Dreams written since its first logged message of its own (not a branch's copy) may hold what it said.
+    if (!keep) this.existedSince((this.db.prepare("SELECT min(created_at) AS at FROM entries WHERE thread = ? AND unlogged = 0 AND orig IS NULL").get(threadId) as { at: string | null }).at, author);
     // A thread deleted with its memories kept leaves a text-free tombstone: its ID and deletion time, so a citation of it still leads somewhere.
     if (keep) {
       this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, sources, deleted_by, deleted_at) VALUES (?, 'thread', '[]', ?, ?)")
@@ -2564,10 +2573,10 @@ export class PoolStore extends PoolReader {
   delete(id: string, author: Author): void {
     this.checkAuthor(author);
     if (!this.load(id)) throw new Error(`no such memory: ${id}`);
-    this.tx(() => {
+    this.tx(() => this.deletingHistory(() => {
       this.remove(id, author, false);
       this.optimize();
-    });
+    }));
   }
 
   /** Forgetting a topic: delete every memory the user picked from a search, at once. */
@@ -2646,11 +2655,49 @@ export class PoolStore extends PoolReader {
     this.history = { ids: [], threads: [] };
     try {
       const out = fn();
+      this.dropDreams();
       this.dropHistory(this.history.ids, this.history.threads);
       return out;
     } finally {
       this.history = undefined;
+      this.dreamt = undefined;
     }
+  }
+
+  /** The earliest time the memory a deletion in progress removes had existed since, and who deletes it. */
+  private dreamt: { since: string; author: Author } | undefined;
+
+  /** A deletion in progress removes a conversation or a note that existed from `since` (an ISO time) on. */
+  private existedSince(since: string | null | undefined, author: Author): void {
+    if (since && (!this.dreamt || since < this.dreamt.since)) this.dreamt = { since, author };
+  }
+
+  /**
+   * A dream cites nothing, so nothing tells which dreams drew on what a deletion removed, and none can be written
+   * again from what is left: every journal entry written since the removed memory began goes with it, leaving
+   * tombstones. The window is recorded, as times only, for a pool that reads this one (`forgettings`).
+   */
+  private dropDreams(): void {
+    const d = this.dreamt;
+    this.dreamt = undefined;
+    if (!d) return;
+    this.db.prepare("INSERT INTO forgettings (since, at) VALUES (?, ?)").run(d.since, now());
+    for (const r of this.db.prepare("SELECT id FROM journal WHERE created_at >= ?").all(d.since) as { id: string }[]) this.remove(r.id, d.author, true);
+  }
+
+  /**
+   * In a pool that reads another (private reads general): the journal entries written inside the other pool's
+   * deletion windows go too, since a dream here may have read what was deleted there. Returns how many went.
+   */
+  forgetDreamsWithin(windows: { since: string; at: string }[], author: Author): number {
+    this.checkAuthor(author);
+    return this.tx(() => {
+      const ids = new Set<string>();
+      for (const w of windows) for (const r of this.db.prepare("SELECT id FROM journal WHERE created_at >= ? AND created_at <= ?").all(w.since, w.at) as { id: string }[]) ids.add(r.id);
+      for (const id of ids) this.remove(id, author, true);
+      if (ids.size) this.optimize();
+      return ids.size;
+    });
   }
 
   /** Older versions citing what went: the citations table holds only current ones, so the stored bodies are read, narrowed by text first. */
@@ -2692,6 +2739,7 @@ export class PoolStore extends PoolReader {
     this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, sources, deleted_by, deleted_at) VALUES (?, ?, ?, ?, ?)")
       .run(id, item.kind, JSON.stringify(sources), author, now());
     this.forgotten([id], []);
+    if (item.kind === "note") this.existedSince(item.createdAt, author);
     if (item.kind === "note") this.db.prepare("DELETE FROM notes WHERE id = ?").run(id);
     if (item.kind === "page") this.db.prepare("DELETE FROM pages WHERE slug = ?").run(id.slice(2));
     if (item.kind === "journal") this.db.prepare("DELETE FROM journal WHERE id = ?").run(id);

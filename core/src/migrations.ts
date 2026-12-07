@@ -6,7 +6,7 @@ import { addNotice, ENDPOINT_SCHEMA, MIXED_PRESET, migrate as moveModels, MODEL_
 import { PREFS_SCHEMA } from "./prefs.ts";
 import { ARTIFACTS_SCHEMA } from "./store/artifacts.ts";
 import { OUTPUTS_SCHEMA } from "./store/outputs.ts";
-import { POOL_SCHEMA, POOL_UPGRADES, RECALLS_SCHEMA, RENAMES_SCHEMA, ROUTINES_SCHEMA, TONES_SCHEMA, VECTORS_SCHEMA, WAKEUPS_SCHEMA, WATCHES_SCHEMA } from "./store/schema.ts";
+import { FORGETTINGS_SCHEMA, POOL_SCHEMA, POOL_UPGRADES, RECALLS_SCHEMA, RENAMES_SCHEMA, ROUTINES_SCHEMA, TONES_SCHEMA, VECTORS_SCHEMA, WAKEUPS_SCHEMA, WATCHES_SCHEMA } from "./store/schema.ts";
 import { CHANGES_SCHEMA } from "./workspace/changes.ts";
 import { SKILLS_SCHEMA } from "./skills.ts";
 import { MACHINES_SCHEMA, ORIGINS_SCHEMA, upgradeWorkspace, WORKSPACE_SCHEMA } from "./workspace/settings.ts";
@@ -514,6 +514,11 @@ export const STEPS: Record<DbKind, MigrationStep[]> = {
         'p:' || slug IN (SELECT item FROM revisions WHERE author = 'sleep' AND json_valid(body) AND json_extract(body, '$.forgot') = 1)
         OR EXISTS (SELECT 1 FROM tombstones WHERE tombstones.kind = 'note' AND instr(pages.text, tombstones.id) > 0)`);
     },
+  }, {
+    // Principle 7: deleting memory also deletes the dreams written while it existed; each deletion's window is kept,
+    // as two times, so a pool that reads this one can drop its own (docs/memory.md, "Dreams"). Adds a table only.
+    version: 22,
+    run(db) { db.exec(FORGETTINGS_SCHEMA); },
   }],
 };
 
