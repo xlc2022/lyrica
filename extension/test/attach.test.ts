@@ -3,7 +3,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { crc32, deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { attachedPaths, createAttachExtension, MAX_ATTACHED } from "../src/attach.ts";
+import { attachedPaths, attachImages, createAttachExtension, MAX_ATTACHED } from "../src/attach.ts";
 
 function png(width: number, height: number): Buffer {
   const chunk = (type: string, data: Buffer) => {
@@ -62,5 +62,12 @@ describe("attached images", () => {
     const s = setup(Object.fromEntries(paths.map((p) => [p, { portrait: false }])));
     const out = await s.input({ text: paths.join("\n") }, s.vision);
     expect(out.images).toHaveLength(MAX_ATTACHED);
+  });
+
+  it("reads a steer's images as a prompt's, counting those it already has", async () => {
+    const files = { read: async () => ({ input: { bytes: png(4, 4), type: "image/png" as const }, portrait: false }) };
+    const text = "/workspace/uploads/a.png\n/workspace/uploads/b.png";
+    expect(await attachImages(files, { input: ["text", "image"] } as never, text, MAX_ATTACHED - 1)).toHaveLength(1);
+    expect(await attachImages(files, { input: ["text"] } as never, text)).toEqual([]);
   });
 });
