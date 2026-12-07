@@ -1007,10 +1007,10 @@ async function fakeImages(page: Page) {
     part("comfy/diffusion_models/qwen_image_fp8.safetensors", "diffusion", "qwen-image", 20.4, { precision: "fp8", usedBy: [qi] }),
   ];
   const recipes = [
-    { id: zi, name: "Z-Image Turbo", useFor: "both", state: "confirmed", ready: true, arch: "z-image", template: "z-image", does: ["create"], loras: [], base: null, starter: "z-image-turbo",
+    { id: zi, name: "Z-Image Turbo", useFor: "both", state: "confirmed", ready: true, arch: "z-image", template: "z-image", does: ["create"], loras: [], takesLoras: ["comfy/loras/pixel-art.safetensors"], base: null, starter: "z-image-turbo",
       parts: [{ role: "diffusion", slot: null, file: parts[0]!.file, added: false }, { role: "text_encoder", slot: "qwen3", file: parts[1]!.file, added: false }, { role: "vae", slot: null, file: parts[2]!.file, added: false }],
       defaults: { steps: 8, cfg: 1, width: 1024, height: 1024 } },
-    { id: qi, name: "Qwen-Image", state: "proposed", ready: false, arch: "qwen-image", template: "qwen-image", does: ["create"], loras: [], base: null, starter: null, defaults: { steps: 30, cfg: 4 },
+    { id: qi, name: "Qwen-Image", useFor: "both", takesLoras: [], state: "proposed", ready: false, arch: "qwen-image", template: "qwen-image", does: ["create"], loras: [], base: null, starter: null, defaults: { steps: 30, cfg: 4 },
       parts: [{ role: "diffusion", slot: null, file: parts[5]!.file, added: false },
         { role: "vae", slot: null, file: null, added: false, missing: { source: "huggingface", repo: "Comfy-Org/Qwen-Image_ComfyUI", path: "split_files/vae/qwen_image_vae.safetensors", size: 0.25 * GB } }] },
   ];
@@ -1029,7 +1029,7 @@ async function fakeImages(page: Page) {
     const path = new URL(route.request().url()).pathname.replace(/^.*\/ep-box\//, "");
     const body = route.request().postDataJSON() as { do?: string; name?: string; change?: { op?: string; useFor?: string; defaults?: { steps?: number }; file?: string; strength?: number } };
     asked.push({ path, body });
-    if (body.do === "change" && body.change?.op === "useFor") recipes.find((r) => path === `recipes/${r.id}`)!.useFor = body.change.useFor;
+    if (body.do === "change" && body.change?.op === "useFor") recipes.find((r) => path === `recipes/${r.id}`)!.useFor = body.change.useFor!;
     if (body.do === "change" && body.change?.op === "defaults") {
       const d = recipes.find((r) => path === `recipes/${r.id}`)!.defaults as Record<string, unknown>;
       for (const [k, v] of Object.entries(body.change.defaults!)) if (v === null) delete d[k]; else d[k] = v;
@@ -1080,7 +1080,7 @@ test("Copy to host… shows where each of a model's files would come from on the
   const copied: unknown[] = [];
   let made = false;
   await page.route(/\/api\/u\/[^/]+\/hosts\/ep-studio\/images$/, (route) => route.fulfill(json(made ? {
-    recipes: [{ id: "00000000-0000-4000-8000-000000000009", name: "Z-Image Turbo", useFor: "both", state: "confirmed", ready: false, arch: "z-image", template: "z-image", does: ["create"], loras: [], base: null, starter: null, copiedFrom: images.zi,
+    recipes: [{ id: "00000000-0000-4000-8000-000000000009", name: "Z-Image Turbo", useFor: "both", takesLoras: [], state: "confirmed", ready: false, arch: "z-image", template: "z-image", does: ["create"], loras: [], base: null, starter: null, copiedFrom: images.zi,
       parts: [{ role: "diffusion", slot: null, file: `${Z}/diffusion_models/z_image_turbo_bf16.safetensors`, added: false }, { role: "text_encoder", slot: "qwen3", file: "lyrica/upload/qwen_3_4b.safetensors", added: false }, { role: "vae", slot: null, file: "mine/ae.safetensors", added: false }],
       defaults: { steps: 8, cfg: 1, width: 1024, height: 1024 } }],
     parts: { vae: [{ file: "mine/ae.safetensors", size: 0.3 * GB, format: "safetensors", role: "vae", slot: null, arch: "z-image", precision: "bf16", downloaded: false, usedBy: [], vram: null }] },
@@ -3656,6 +3656,7 @@ test("Status shows each model host's state and its GPUs, and refreshes itself wh
     real.endpoints.push({ ...local, id: "ep-box", name: "box", api: "host", state: "up", shared: false, models: [] });
     real.hosts.push({ endpointId: "ep-box", status: {
       name: "box", version: "0.9.0", fingerprint: "SHA256:aaaa", state: "running", downloads: { active: 0 }, modelsFolder: { path: "/srv/models", free: 96 * GB },
+      update: { available: false, state: "idle" }, machine: { cpu: null, cores: 8, threads: 16, memory: 64 * GB }, apiAccess: null,
       gpus: [{ index: 0, name: "Fixture GPU", vendor: "nvidia", role: "shared", vram: { total: 16 * GB, used: 13 * GB },
         models: [{ id: "fixture/Fixture-27B-Q4_K_M.gguf", kind: "chat", state: "loaded", pinned: false, busy: false, vram: 9 * GB, lastUsed: null },
           { id: "recipe:00000000-0000-4000-8000-000000000001", name: "Fixture Image", kind: "image", state: "loaded", pinned: false, busy: false, vram: 4 * GB, lastUsed: null }],
@@ -3669,7 +3670,7 @@ test("Status shows each model host's state and its GPUs, and refreshes itself wh
   const hosts = page.getByRole("region", { name: "Model hosts" });
   const box = hosts.locator(".status-host").filter({ hasText: "box" });
   await expect(box.locator(".status-word")).toHaveText("Online");
-  await expect(box.locator(".gpu-line")).toHaveText("GPU 0 · Fixture GPU13.0 / 16 GB");
+  await expect(box.locator(".gpu-line")).toHaveText(["GPU 0 · Fixture GPU13.0 / 16 GB", "CPU8 cores · 16 threads · 64 GB RAM"]);
   await expect(box).toContainText("Fixture-27B-Q4_K_M (loaded)");
   // An image model shows its recipe's name, not its recipe ID.
   await expect(box).toContainText("Fixture Image (loaded)");

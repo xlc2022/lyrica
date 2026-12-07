@@ -38,41 +38,29 @@ describe("image calls through the router (principles 1 and 2)", () => {
     expect(first.sampling).toEqual({ ms: 6250, steps: 8 });
     const pair = await s.models.image(ctx, { action: "create", prompt: "A garden", tier: "quality", size: { width: 1024, height: 512 }, count: 2 });
     expect(pair.sampling).toEqual({ ms: 12_500, steps: 16 });
-    // An aspect ratio goes to the host as it is, which keeps its recipe's area in that shape; a host from before that
-    // refuses the field, and the call asks again with about one megapixel in the shape.
+    // An aspect ratio goes to the host as it is, which keeps its recipe's area in that shape.
     await s.models.image(ctx, { action: "create", prompt: "A pond", tier: "fast", aspectRatio: "16:9" });
-    s.workstation.server.olderHost();
-    await s.models.image(ctx, { action: "create", prompt: "A lake", tier: "fast", aspectRatio: "16:9" });
     await s.models.image(ctx, { action: "edit", prompt: "Add flowers", image: input, mask: input, references: [input] });
     await s.models.image(ctx, { action: "edit", prompt: "A round mirror on a beige wall", image: input, mask: input, replace: true });
     // An upscaler's plain pass has no sampler, so the host says nothing.
     expect((await s.models.image(ctx, { action: "upscale", image: input })).sampling).toBeUndefined();
     expect(s.workstation.server.images.map(i => i.body)).toEqual([
       { recipe: "art", prompt: "A garden" }, { recipe: "art", prompt: "A garden", width: 1024, height: 512, count: 2 },
-      { recipe: "art", prompt: "A pond", aspectRatio: "16:9" }, { recipe: "art", prompt: "A lake", width: 1360, height: 768 },
+      { recipe: "art", prompt: "A pond", aspectRatio: "16:9" },
       { recipe: "art", prompt: "Add flowers", image: png.toString("base64"), mask: png.toString("base64"), references: [png.toString("base64")] },
       { recipe: "art", prompt: "A round mirror on a beige wall", image: png.toString("base64"), mask: png.toString("base64"), replace: true },
       { recipe: "art", image: png.toString("base64") },
     ]);
     expect(s.heard).toEqual([]);
   });
-  it("sends a host its images and clips as bytes in a form, and as JSON again to a host from before forms", async () => {
+  it("sends a host its images and clips as bytes in a form", async () => {
     const s = await setup(), ctx = s.ctx({ pool: "private", localOnly: true });
     const input = { bytes: png, type: "image/png" as const };
     s.models.setColumnTask(s.ada.id, "private", "video", [s.workstation.long]);
     const edited = await s.models.image(ctx, { action: "edit", prompt: "Add flowers", image: input, references: [input, input] });
     const clip = await s.models.video(ctx, { prompt: "It goes on", extend: mp4, duration: 4 });
-    expect(s.workstation.server.sent).toEqual({ forms: 2, json: 0 });
-    s.workstation.server.beforeForms();
-    const again = await s.models.image(ctx, { action: "edit", prompt: "Add flowers", image: input, references: [input, input] });
-    const older = await s.models.video(ctx, { prompt: "It goes on", extend: mp4, duration: 4 });
-    expect(s.workstation.server.sent).toEqual({ forms: 2, json: 2 });
-    // Either way the host read the same job, and its answer is the same.
-    const [a, b] = s.workstation.server.images.map(i => i.body);
-    expect(a).toEqual(b);
-    expect(a).toMatchObject({ image: png.toString("base64"), references: [png.toString("base64"), png.toString("base64")] });
-    expect(again.images.map(i => Buffer.from(i.bytes))).toEqual(edited.images.map(i => Buffer.from(i.bytes)));
-    expect(Buffer.from(older.video.bytes)).toEqual(Buffer.from(clip.video.bytes));
+    expect(s.workstation.server.images[0]!.body).toMatchObject({ image: png.toString("base64"), references: [png.toString("base64"), png.toString("base64")] });
+    expect(edited.images).toHaveLength(1);
     expect(Buffer.from(clip.video.bytes)).toEqual(mp4);
     expect(clip.video).toMatchObject({ width: 1280, height: 704, frames: 121, seed: 7 });
   });
@@ -463,7 +451,12 @@ describe("a failed image call's error", () => {
   });
   it("refuses a reference over 20 MB for a cloud model before sending it, and sends it to a host", async () => {
     const big = { bytes: Buffer.concat([png, Buffer.alloc(25 * 1024 * 1024)]), type: "image/png" as const };
-    const fetch = vi.fn(async () => Response.json({ images: [{ png: png.toString("base64") }] })) as unknown as typeof globalThis.fetch;
+    const fetch = vi.fn(async () => {
+      const out = new FormData();
+      out.set("json", JSON.stringify({ images: [{ width: 1, height: 1 }] }));
+      out.append("images", new Blob([png]), "images");
+      return new Response(out);
+    }) as unknown as typeof globalThis.fetch;
     await expect(imageAt({ fetch, baseUrl: "https://images.example/v1", host: false, modelId: "gpt-image-1", apiKey: "fake-key" }, { action: "create", prompt: "A garden", tier: "fast", references: [big] }))
       .rejects.toThrow("a cloud image model takes input images of at most 20 MB");
     expect(fetch).not.toHaveBeenCalled();

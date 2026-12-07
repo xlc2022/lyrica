@@ -78,8 +78,7 @@ const KEY = "web.access";
  * loopback's forwarded headers, since her userspace tailscaled hands every
  * tailnet peer to loopback too. The mode is in self.db, so this is also kept
  * in a plain file in lyricad's state directory, for the listeners before
- * unlock. A release from before `both` reads it as no file at all, and
- * believes loopback on both listeners until its first unlock writes it again.
+ * unlock. A fresh install has neither file and believes no proxy until setup.
  */
 export type Front = "builtin" | "tailnet" | "both" | "none";
 
@@ -87,15 +86,20 @@ export type Front = "builtin" | "tailnet" | "both" | "none";
 export const fronts = (f: Front, proxy: "builtin" | "tailnet"): boolean => f === proxy || f === "both";
 export const FRONT_FILE = "web-front";
 
-/** The front as last saved, or undefined when the file isn't there (an install from before it, until its first unlock). */
+/** The front as last saved, or undefined when the file isn't there (a fresh install, until its first unlock). Throws on anything else. */
 export function readFront(path: string): Front | undefined {
-  try {
-    const v = readFileSync(path, "utf8").trim();
-    return v === "builtin" || v === "tailnet" || v === "both" || v === "none" ? v : undefined;
-  } catch {
-    return undefined;
-  }
+  const v = readIfThere(path)?.trim();
+  if (v === undefined) return undefined;
+  if (v === "builtin" || v === "tailnet" || v === "both" || v === "none") return v;
+  throw new Error(`${path} says "${v.slice(0, 40)}", not builtin, tailnet, both or none`);
 }
+
+const readIfThere = (path: string): string | undefined => {
+  try { return readFileSync(path, "utf8"); } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw err;
+  }
+};
 
 /**
  * The names the front's proxies are reached by (the built-in Caddy's name,
@@ -107,13 +111,9 @@ export function readFront(path: string): Front | undefined {
  */
 export const FRONT_NAMES_FILE = "web-front-names";
 
-/** The front's names as last saved, or undefined when the file isn't there (an install from before it, until its first unlock). */
+/** The front's names as last saved, or undefined when the file isn't there (a fresh install, until its first unlock). */
 export function readFrontNames(path: string): string[] | undefined {
-  try {
-    return readFileSync(path, "utf8").split("\n").map((n) => n.trim().toLowerCase()).filter(Boolean);
-  } catch {
-    return undefined;
-  }
+  return readIfThere(path)?.split("\n").map((n) => n.trim().toLowerCase()).filter(Boolean);
 }
 
 export function writeFront(path: string, front: Front, names: string[] = []): void {
@@ -569,8 +569,7 @@ export class WebAccess {
       if (keep.length) await this.caddy.load(caddyConfig(this.site(next), this.o.caddy, [], ts));
       await this.o.external.set(undefined);
       if (ts) {
-        // `tailscale serve` (the Tailnet mode, or Tailnet beside from a release before this) held 443 on her
-        // address; with it reset, her tailscaled hands 443 to Caddy on 127.0.0.1, which now has both names.
+        // `tailscale serve` (the Tailnet mode) may hold 443 on her address; with it reset, her tailscaled hands 443 to Caddy on 127.0.0.1, which now has both names.
         await this.o.tailnet!.serveReset().catch((err: Error) => this.o.log(`tailscale serve didn't reset: ${err.message}`));
         next.tailnet!.certificates = !(await answers(next.tailnet!.dnsName, 5000));
       }
@@ -678,8 +677,6 @@ export class WebAccess {
       const have = await this.caddy.config();
       if (have === undefined) this.o.log("Caddy doesn't answer; web access waits for it");
       else if (canonical(have) !== canonical(want)) await this.caddy.load(want);
-      // Tailnet beside from a release before this one ran `tailscale serve` on 443; Caddy has her name now.
-      if (ts && have !== undefined) await this.o.tailnet!.serveReset().catch((err: Error) => this.o.log(`tailscale serve didn't reset: ${err.message}`));
     } catch (err) {
       this.o.log(`web access didn't come back: ${this.redact((err as Error).message, s).split("\n")[0]}`);
     }

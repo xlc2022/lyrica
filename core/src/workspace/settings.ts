@@ -30,8 +30,6 @@ const MODE_RANK = Object.fromEntries(PERMISSION_MODES.map((m, i) => [m, i])) as 
 /** The stricter of the two. */
 export const stricterMode = (a: PermissionMode, b: PermissionMode): PermissionMode => (MODE_RANK[a] >= MODE_RANK[b] ? a : b);
 const BYPASS_OFF = "Bypass permissions needs Allow bypass on in Settings";
-/** The names modes had before Plan mode, and what they became. */
-const OLD_MODES: Record<string, PermissionMode> = { "ask-changes": "ask", "ask-commands": "acceptEdits" };
 
 /** What a thread's tools may reach on the network. */
 export interface Network {
@@ -292,7 +290,8 @@ function confirmedKey(kind: MachineKind, key: string): string {
 export const WORKSPACE_SCHEMA = `
 -- What each thread was given: grants, network overrides, permission mode, switches,
 -- machines, the suspect commands allowed in it, and for a subagent the parent
--- thread it can't be wider than.
+-- thread it can't be wider than; its repositories and MCP servers, code mode, the
+-- evidence judge, and an approval nobody answered during the turn (held).
 CREATE TABLE IF NOT EXISTS thread_workspaces (
   thread_id  TEXT PRIMARY KEY,
   grants     TEXT NOT NULL,
@@ -305,7 +304,11 @@ CREATE TABLE IF NOT EXISTS thread_workspaces (
   images     INTEGER NOT NULL DEFAULT 1,
   machines   TEXT NOT NULL DEFAULT '[]',
   allowed    TEXT NOT NULL DEFAULT '[]',
-  evidence   TEXT NOT NULL DEFAULT 'auto'
+  evidence   TEXT NOT NULL DEFAULT 'auto',
+  repositories TEXT NOT NULL DEFAULT '[]',
+  mcp_servers  TEXT NOT NULL DEFAULT '[]',
+  code         INTEGER NOT NULL DEFAULT 0,
+  held         TEXT
 );
 -- What the Files panel added or removed since her last turn in the thread: paths only, cleared when her turn takes them.
 CREATE TABLE IF NOT EXISTS panel_files (
@@ -336,7 +339,7 @@ CREATE INDEX IF NOT EXISTS file_origins_thread ON file_origins (thread);
 /** Everything under `path`, as a LIKE pattern (with ESCAPE '\\'). */
 const under = (path: string) => `${path.replace(/[\\%_]/g, "\\$&")}/%`;
 
-/** Machines she can work on, with the key she signs in with. Older databases call it ssh_targets; migrate renames it. */
+/** Machines she can work on, with the key she signs in with. */
 export const MACHINES_SCHEMA = `
 CREATE TABLE IF NOT EXISTS machines (
   name        TEXT PRIMARY KEY,
@@ -806,7 +809,7 @@ export class WorkspaceSettings {
 
   private write(threadId: string, t: ThreadWorkspace): void {
     const int = (v: boolean | null) => (v === null ? null : v ? 1 : 0);
-    // The upsert keeps the thread's allowed commands. claude_code is no longer read or written (migrations.ts, user step 29).
+    // The upsert keeps the thread's allowed commands.
     this.db.prepare(`INSERT INTO thread_workspaces (thread_id, grants, internet, services, hosts, mode, parent, web_search, images, code, evidence, machines, repositories, mcp_servers)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (thread_id) DO UPDATE SET grants = excluded.grants, internet = excluded.internet,
       services = excluded.services, hosts = excluded.hosts, mode = excluded.mode, parent = excluded.parent, web_search = excluded.web_search,
@@ -1609,38 +1612,7 @@ const toGitAccount = (r: GitAccountRow): GitAccountConfig => ({
   webhookSecret: r.webhook_secret,
 });
 
-const columnsOf = (db: Db, table: string) => (db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all() as { name: string }[]).map((c) => c.name);
 
-/**
- * Brings an older user.db's workspace tables up to date in place, before
- * WORKSPACE_SCHEMA: the switches, the old mode names, SSH targets as general
- * machines at Ask, and a thread's target as its one machine. Run by the
- * user.db migration (migrations.ts), inside its transaction.
- */
-export function upgradeWorkspace(db: Db): void {
-  const columns = columnsOf(db, "thread_workspaces");
-  if (!columns.length) return;
-  for (const c of ["web_search", "images"]) if (!columns.includes(c)) db.exec(`ALTER TABLE thread_workspaces ADD COLUMN ${c} INTEGER NOT NULL DEFAULT 1`);
-  for (const [old, mode] of Object.entries(OLD_MODES)) db.prepare("UPDATE thread_workspaces SET mode = ? WHERE mode = ?").run(mode, old);
-  if (columnsOf(db, "ssh_targets").length) {
-    db.exec(`ALTER TABLE ssh_targets RENAME TO machines;
-      ALTER TABLE machines ADD COLUMN kind TEXT NOT NULL DEFAULT 'ssh';
-      ALTER TABLE machines ADD COLUMN pool TEXT NOT NULL DEFAULT 'general';
-      ALTER TABLE machines ADD COLUMN mode_limit TEXT NOT NULL DEFAULT 'ask';
-      ALTER TABLE machines ADD COLUMN off_network INTEGER NOT NULL DEFAULT 0;
-      ALTER TABLE machines ADD COLUMN last_used TEXT;`);
-  }
-  const machineColumns = columnsOf(db, "machines");
-  if (machineColumns.length && !machineColumns.includes("state")) {
-    db.exec("ALTER TABLE machines ADD COLUMN state TEXT; ALTER TABLE machines ADD COLUMN state_since TEXT;");
-  }
-  if (columns.includes("target")) {
-    db.exec(`ALTER TABLE thread_workspaces ADD COLUMN machines TEXT NOT NULL DEFAULT '[]';
-      ALTER TABLE thread_workspaces ADD COLUMN allowed TEXT NOT NULL DEFAULT '[]';
-      UPDATE thread_workspaces SET machines = json_array(substr(target, 5)) WHERE target LIKE 'ssh:%';
-      ALTER TABLE thread_workspaces DROP COLUMN target;`);
-  }
-}
 
 interface MachineRow {
   name: string; kind: MachineKind; host: string; port: number; username: string; private_key: string; root: string | null; host_key: string | null;

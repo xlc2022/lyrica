@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  callArgs, cleanOutput, discardingGit, machineSetup, machineSudo, removedFolders, generateSshKey, maskKeys, migrate, RemoteMissing, suspectCommand, Users, writtenFiles, Workspace, WorkspaceSettings,
-  type Db, type NewMachine, type SshSession, type SshTransport,
+  callArgs, cleanOutput, discardingGit, machineSetup, machineSudo, removedFolders, generateSshKey, maskKeys, RemoteMissing, suspectCommand, Users, writtenFiles, Workspace,
+  type NewMachine, type SshSession, type SshTransport,
 } from "../src/index.ts";
 import { freshKeyring, profile } from "./helpers.ts";
 import { NOT_NIXOS } from "../src/workspace/sudoers.ts";
@@ -494,28 +494,6 @@ describe("output cleaning", () => {
     clean.push(Buffer.from("ATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----\nok\n"));
     clean.end();
     expect(got.join("")).toBe(`你好\n${long}[private key removed]\nok\n`);
-  });
-});
-
-describe("an older user.db", () => {
-  it("turns SSH targets into general machines at Ask, and a thread's target into its machine", async () => {
-    const keyring = await freshKeyring();
-    const users = new Users(keyring);
-    const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
-    await users.authenticate("ada", "pw");
-    const db: Db = users.openUserDb(ada.id);
-    db.exec(`DROP TABLE thread_workspaces; DROP TABLE machines; DROP TABLE model_presets; DROP TABLE model_columns; PRAGMA user_version = 0;
-      CREATE TABLE thread_workspaces (thread_id TEXT PRIMARY KEY, grants TEXT NOT NULL, internet INTEGER, services INTEGER, hosts TEXT,
-        mode TEXT NOT NULL, target TEXT NOT NULL, parent TEXT, web_search INTEGER NOT NULL DEFAULT 1, images INTEGER NOT NULL DEFAULT 1);
-      CREATE TABLE ssh_targets (name TEXT PRIMARY KEY, host TEXT NOT NULL, port INTEGER NOT NULL, username TEXT NOT NULL, private_key TEXT NOT NULL, root TEXT, host_key TEXT);
-      INSERT INTO ssh_targets VALUES ('nas', 'nas.lan', 22, 'lyrica', 'key', NULL, NULL);
-      INSERT INTO thread_workspaces (thread_id, grants, mode, target) VALUES ('t1', '[]', 'ask-changes', 'ssh:nas'), ('t2', '[]', 'auto', 'sandbox');`);
-    migrate(db, "user");
-    const settings = new WorkspaceSettings(db, () => ({ general: [], private: [] }));
-    expect(settings.machine("nas")).toMatchObject({ pool: "general", limit: "ask", hostKey: null, offNetwork: false, state: null });
-    expect(settings.thread("t1")).toMatchObject({ machines: ["nas"], mode: "ask" });
-    expect(settings.thread("t2").machines).toEqual([]);
-    settings.close();
   });
 });
 

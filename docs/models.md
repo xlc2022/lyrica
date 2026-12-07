@@ -281,9 +281,9 @@ A forgotten thread's lists, choices and call records go with it (`forgetThread`)
 
 Tables: `endpoints`, `offerings`, `offering_settings` and `model_groups` (in both `self.db` and
 `user.db`); `offering_redirects`, `redirect_pending`, `shared_refs`,
-`shared_refs_indexed`, `host_pins` and `legacy_refs` (in `self.db`); `model_presets`,
+`shared_refs_indexed` and `host_pins` (in `self.db`); `model_presets`,
 `model_columns`, `thread_models`, `thread_choices`, `local_only_threads`,
-`starred_offerings`, `model_calls` and the legacy `model_profiles` mirror (in `user.db`). See `core/src/models/schema.ts`.
+`starred_offerings`, `model_calls` and `call_totals` (in `user.db`). See `core/src/models/schema.ts`.
 
 ## Model groups
 
@@ -967,7 +967,7 @@ is missing, and the host downloads those and confirms the recipe. A shared
 host needs an administrator. **Text starters** (`textStarters`,
 `downloadTextStarter`): the chat, embedding, reranker, voice and dictation starters
 from `GET /host/v1/text-starters`, each with its `state` and where it
-`fits`, or `outdated` for a host from before them; downloading one posts
+`fits`; downloading one posts
 `…/text-starters/<id>/download` with the Hugging Face token, the same
 administrator rule applying. Only confirmed recipes become offerings (`recipe/<id>`,
 with `image`, `edit`, `upscale`, `video`, `animate`, `motion` or `videoEdit` (`edit_video`) as the recipe does),

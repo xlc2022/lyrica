@@ -238,8 +238,7 @@ test("Settings → Codex shows Codex's own sign-in and then Signed in", async ({
     state = { installed: true, signedIn: false, signIn: { url: "https://auth.openai.com/codex/device", code: "ABCD-12345" } };
     await route.fulfill({ json: state });
   });
-  // settings/claude-code, from before the Claude plan, opens the Codex section too.
-  await page.goto(`/#/u/${userId}/settings/claude-code`);
+  await page.goto(`/#/u/${userId}/settings/codex`);
   await expect(page.getByRole("link", { name: "Codex", exact: true })).toHaveAttribute("aria-current", "page");
   const section = page.getByRole("region", { name: "Codex" });
   await expect(section.getByText("What you ask it for goes to OpenAI.")).toBeVisible();

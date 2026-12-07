@@ -396,12 +396,8 @@ answers ahead; without a terminal the answer is no), then:
    failed Chromium install stops the script. IBM
    Plex, the web UI's and her screenshots' font, comes from apt
    (`fonts-ibm-plex`), and Noto Sans CJK for Chinese, Japanese and Korean
-   (`fonts-noto-cjk`). An install from before 2026-11-01 had Chromium,
-   Claude Code and Codex in `/usr/local`; this run moves Codex and
-   removes the old Chromium and Codex. A Claude Code an earlier run put in her tool
-   prefix is removed too (the Claude plan runs the copy that comes with
-   Lyrica); one in `/usr/local`, yours or an old install's, stays until
-   `uninstall.sh`. When
+   (`fonts-noto-cjk`). The Claude plan runs the Claude Code that comes
+   with Lyrica. When
    Tailscale's binaries are missing it adds Tailscale's apt repository
    and installs `tailscale`; the package turns on the host's own
    `tailscaled`,
@@ -1404,79 +1400,20 @@ refused. To replace the destination, enter the full URL and token again;
   The script installs that commit as a release the same way: turns finish, a
   snapshot, the switch and a restart, which logs everyone out. It rebuilds
   Caddy only if a pin changed, and installs whatever packages, units and
-  tools the install is missing, so one run catches up an install of any age.
-  Check Node first: releases from 2026-11-16 need 24.15 or later, or 22.22.2
-  on 22 (NodeSource, as in "On Debian or Ubuntu"). What one run brings to an
-  older install:
+  tools the install is missing. An install older than 2026-12-07 (#1360)
+  installs that commit first: this release's databases don't migrate from
+  anything older. Check Node first: releases from 2026-11-16 need 24.15 or
+  later, or 22.22.2 on 22 (NodeSource, as in "On Debian or Ubuntu").
 
-  - **Before releases** (no `/opt/lyrica/releases`): the old `lyricad`
-    has no update socket, so the run can't wait for turns: stop
-    `lyricad` first, or let turns finish. It moves the old code to
-    `/opt/lyrica/before-releases`; delete that once the new release runs.
-  - **Before 2026-10-11:** the `lyrica` command and ImageMagick; until
-    then the Files panel shows images themselves instead of thumbnails.
-  - **Before 2026-10-12:** `gh`, and `tea` where it is packaged, for
-    threads with repositories.
-  - **Before Tailscale was added:** Tailscale and her `tailscaled`; the
-    install keeps its web access as it was, and Direct comes only with a
-    fresh install.
-  - **Before 2026-10-31:** her `tailscaled` unit gains `--statedir`, which
-    Web access, Tailnet needs for its certificate. A SearXNG that
-    `install.sh` set up keeps its old `settings.yml`, so its engines rest
-    for up to a day after one CAPTCHA: copy the new sections in by hand
-    ([searxng.md](searxng.md#engines-that-refuse)).
-  - **Before 2026-11-01:** headless Chromium and Codex move from
-    `/usr/local` into her tool prefix `/opt/lyrica/tools`, and their old
-    copies are removed.
-  - **Before 2026-11-07:** the `lyrica-clients` group and the
-    `/run/lyrica-clients` folder for `lyrica chat` and `lyrica mem` from
-    other accounts; until then she starts without that socket.
-  - **Before 2026-11-08:** an updater that gives up a fetch after 10
-    minutes and always records how Check or Update ended (until then a
-    fetch that hangs is never stopped), and a built-in Caddy unit that
-    turns Multipath TCP off (`GODEBUG=multipathtcp=0`); restart
-    `lyrica-caddy` after the run.
-  - **Before 2026-11-10:** shellcheck, which checks her bash commands
-    before they run; until then they run unchecked.
-  - **Before 2026-11-11:** Nix for her sandbox (`nix build`, `nix
-    develop`), from a pinned tarball in `/opt/lyrica/tools/lib/nix`; until
-    then her sandbox has no `nix`.
-  - **Before 2026-11-15:** `LimitCORE=0` in `lyricad`'s unit, so a crash
-    leaves no core dump of her decrypted memory; until then the system's
-    core dump setting decides.
-  - **Before 2026-11-17:** the PDF tools her `pdf` skill uses: qpdf,
-    Tesseract with OCRmyPDF, python3-pil, python3-reportlab, python3-pandas
-    and python3-numpy, then pdfplumber and pypdf (pinned wheels in
-    `/opt/lyrica/tools/lib/python`) and Tesseract's large English, Chinese
-    and orientation files (in `/opt/lyrica/tools/share/tessdata`, about
-    130 MiB); until then she has only `pdftotext` and poppler's other tools
-    for PDFs. About 380 MiB in all. Also `fonts-noto-cjk` (about 90 MiB),
-    so what she renders shows Chinese, Japanese and Korean; until then
-    those come out as boxes.
-  - **Before 2026-11-22:** her `tailscaled` unit gains
-    `--no-logs-no-support`, so her device sends Tailscale no client logs
-    (and Tailscale support can't read them). The run rewrites the unit but
-    doesn't restart it: run `systemctl restart lyrica-tailscaled`
-    afterwards, or reboot.
-  - **Before 2026-12-04:** Claude Code leaves her tool prefix (the Claude
-    plan runs the copy that comes with Lyrica), and a saved Claude Code
-    token is deleted: sign in a Claude plan under Models instead.
-  - **Any install missing them:** headless Chromium and IBM Plex for her
-    screenshots, Codex, ffmpeg and ffprobe (until then
-    she can't check a clip's length or streams), and the Python baseline
-    (python3-bs4, python3-lxml, python3-requests, python3-html5lib,
-    python3-yaml; until then `import bs4` fails in her sandbox), and
-    the everyday tools (ripgrep, file, bc, xxd, hexdump, zip, tree, fd,
-    sqlite3, yq, pdftotext, wget, lsof, strace, pandoc; until then a command using one
-    fails with "command not found").
+  Whatever is missing includes headless Chromium and IBM Plex for her
+  screenshots, Codex, ffmpeg and ffprobe, the Python baseline
+  (python3-bs4, python3-lxml, python3-requests, python3-html5lib,
+  python3-yaml) and the everyday tools (ripgrep, file, bc, xxd, hexdump,
+  zip, tree, fd, sqlite3, yq, pdftotext, wget, lsof, strace, pandoc).
 
   On NixOS the next `nixos-rebuild switch` brings all of these, applies
   the SearXNG settings, and starts SearXNG for her web search unless
-  `services.lyrica.searxng = false`. A NixOS install rebuilt on 2026-11-07
-  or 2026-11-08 has an updater without `awk`, so Check and Update fail
-  ("stopped unexpectedly") until one more `nix flake update lyrica` and
-  `nixos-rebuild switch`; an Update can't fix it, since the updater comes
-  from the module. Update her model hosts too, so their
+  `services.lyrica.searxng = false`. Update her model hosts too, so their
   recipes match her release ("Operating a host" in
   [model-hosts.md](model-hosts.md#operating-a-host)).
   The home page header (the greeting, then the date, the time and
@@ -1535,9 +1472,7 @@ Without `--purge` it stops and removes her units, all of `/opt/lyrica`
 (the releases, the bare repository and her tool prefix with everything
 installed there for her sandboxes, an MCP server included), the updater,
 the `lyrica` command, Caddy and the kiwix start script in `/usr/local`,
-`/etc/lyrica`, the caches, the SearXNG container, and any copies of
-Claude Code, Codex, Chromium and eBay's MCP server an install from before
-2026-11-01 left in `/usr/local`; then it lists what it kept:
+`/etc/lyrica`, the caches and the SearXNG container; then it lists what it kept:
 `/var/lib/lyrica`, the update snapshots (`/var/lib/lyrica-snapshots`,
 `/var/lib/lyrica-update`), Caddy's certificates, her Tailscale node, the
 ZIM files and the three service users. `--purge` deletes those too and

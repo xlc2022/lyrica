@@ -37,19 +37,17 @@ export const decideWatch: ForgeDecide = ({ number, account, now, last, poll }) =
   // A new head — the first sight counts as one — starts the wait again.
   const headSince = last.head === pull.head ? last.headSince : now;
 
-  // Notified keys: `<head>:<finished set>` for a finished CI wake and `<head>:none` for the no-checks note. A bare head
-  // was saved before re-runs counted: it stands for whatever finished set the head has now, once.
+  // Notified keys: `<head>:<finished set>` for a finished CI wake and `<head>:none` for the no-checks note.
   let ci: ForgeWakeNote["ci"] = null;
   let notified: string | undefined;
   const finished = pull.checks.length > 0 && pull.checks.every((c) => c.result !== null);
   if (finished) {
     const key = finishedKey(pull.head, pull.checks as { id: string; result: string }[]);
-    const legacy = last.notifiedHeads.includes(pull.head) && !last.notifiedHeads.some((k) => k.startsWith(`${pull.head}:`));
     if (!last.notifiedHeads.includes(key)) {
       notified = key;
-      if (!legacy) ci = { kind: "finished", checks: pull.checks.map((c) => ({ name: c.name, result: c.result! })) };
+      ci = { kind: "finished", checks: pull.checks.map((c) => ({ name: c.name, result: c.result! })) };
     }
-  } else if (pull.checks.length === 0 && !last.notifiedHeads.includes(`${pull.head}:none`) && !last.notifiedHeads.includes(pull.head)
+  } else if (pull.checks.length === 0 && !last.notifiedHeads.includes(`${pull.head}:none`)
     && Date.parse(now) - Date.parse(headSince) >= NO_CHECKS_WAIT_MS) {
     ci = { kind: "noChecks" };
     notified = `${pull.head}:none`;

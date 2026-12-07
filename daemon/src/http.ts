@@ -4,7 +4,7 @@ import { createSecureServer, type Http2Session } from "node:http2";
 import type { Server as NetServer } from "node:net";
 import type { TLSSocket } from "node:tls";
 import { extname, join, normalize, sep } from "node:path";
-import { AuthError, CloudModelForbidden, Forbidden, GitAccountProblem, HostRefused, McpServerProblem, Locked, MigrationFailed, NoModel, Offline, PairingFailed, SchemaTooNew, WrongPassword } from "@lyrica/core";
+import { AuthError, CloudModelForbidden, Forbidden, GitAccountProblem, HostRefused, McpServerProblem, Locked, MigrationFailed, NoModel, Offline, PairingFailed, SchemaTooNew, SchemaTooOld, WrongPassword } from "@lyrica/core";
 import { COOKIE } from "./auth.ts";
 
 /** An error with an HTTP status. Its message is shown to the user. */
@@ -160,16 +160,14 @@ const bareName = (host: string): string => host.trim().replace(/:\d+$/, "").toLo
  * `names`: the front's own names (WebAccess.frontNames). Behind the proxy,
  * Host must be one of them or loopback's, and X-Forwarded-Host one of them:
  * a page that rebinds its own name to 127.0.0.1 can set the forwarded
- * headers but not the Host its browser sends. Undefined only on an install
- * from before the names were kept, until its first unlock.
+ * headers but not the Host its browser sends.
  */
-export function wrongDoor(req: IncomingMessage, trusted: boolean, names?: string[]): string | undefined {
+export function wrongDoor(req: IncomingMessage, trusted: boolean, names: string[]): string | undefined {
   if (!req.socket.remoteAddress) return undefined; // the Unix socket
   const host = req.headers.host;
   if (!host) return "";
   const name = bareName(host);
   if (trusted && req.headers["x-forwarded-proto"] === "https") {
-    if (!names) return undefined;
     if (!LOOPBACK_NAME.test(name) && !names.includes(name)) return name;
     const forwarded = req.headers["x-forwarded-host"];
     const fwd = typeof forwarded === "string" ? bareName(forwarded.split(",")[0]!) : undefined;
@@ -251,7 +249,7 @@ export function statusOf(err: unknown): number {
   if (err instanceof Offline) return 502;
   if (err instanceof AuthError || err instanceof WrongPassword) return 401;
   // A database this release can't read or migrate: said plainly, and a failed health check for the updater.
-  if (err instanceof SchemaTooNew || err instanceof MigrationFailed) return 409;
+  if (err instanceof SchemaTooNew || err instanceof SchemaTooOld || err instanceof MigrationFailed) return 409;
   // A Git host that refused a token or didn't answer: said as the reason the account wasn't saved.
   if (err instanceof CloudModelForbidden || err instanceof NoModel || err instanceof PairingFailed || err instanceof GitAccountProblem || err instanceof McpServerProblem) return 400;
   // A model host's refusal keeps its meaning; anything else from it is a bad gateway.
