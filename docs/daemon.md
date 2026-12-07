@@ -1282,8 +1282,9 @@ proposals.
 **Skills** (docs/briefs/skills.md) live in each pool's database and are
 reached through that pool's `openThreadView`, one per request, only for the
 pools the display shows (another pool is 404). `GET …/skills` → `Skills`
-(every skill with its state, waiting ones first, and the auto-approve
-switch); `POST …/skills` (`SkillChange`, `pool` defaulting to General) adds
+(the active and waiting skills, waiting ones first, `declined` with the
+save_skill calls of declined drafts, which aren't listed, and the
+auto-approve switch); `POST …/skills` (`SkillChange`, `pool` defaulting to General) adds
 the person's own, active at once, → `SkillInfo`, 400 with the reason when it
 doesn't fit `SKILL_LIMITS`; `PUT …/skills/auto-approve`
 (`SkillsAutoApprove`), `POST …/skills/:pool/:name/approve`, `…/decline` and

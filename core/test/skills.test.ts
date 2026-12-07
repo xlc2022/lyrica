@@ -29,8 +29,12 @@ describe("skills", () => {
     s.propose(draft("release", "v3"), "web/t1", "call-2", false);
     s.decline("release");
     expect(s.byCall("call-2")?.state).toBe("declined");
+    expect(s.all().map((k) => [k.name, k.state])).toEqual([["release", "active"]]);
+    expect(s.declinedCalls()).toEqual(["call-2"]);
     expect(s.read("release")?.body).toBe("v2");
     expect(() => s.approve("release")).toThrow(/waiting/);
+    s.remove("release");
+    expect([s.all(), s.declinedCalls()]).toEqual([[], []]);
   });
 
   it("make her drafts active at once when the person turned on auto-approve, a user.db setting", () => {

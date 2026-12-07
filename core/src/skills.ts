@@ -40,6 +40,9 @@ export interface Skill extends SkillDraft {
   at: string;
 }
 
+/** A skill Settings lists: a declined draft isn't one. */
+export type ListedSkill = Skill & { state: "active" | "waiting" };
+
 /** A skill's fields, checked: trimmed, within SKILL_LIMITS, or a plain Error. */
 export function checkSkill(input: unknown): SkillDraft {
   if (typeof input !== "object" || input === null) throw new Error("A skill has a name, a description and a body.");
@@ -67,9 +70,18 @@ export class SkillLibrary {
     ...(r.thread ? { thread: r.thread } : {}), ...(r.call ? { call: r.call } : {}), at: r.at,
   });
 
-  /** Every skill, for Settings: waiting first, then by name. */
-  all(): Skill[] {
-    return (this.db.prepare("SELECT * FROM skills ORDER BY state = 'waiting' DESC, name, state").all() as Row[]).map(this.toSkill);
+  /**
+   * The skills Settings lists, active and waiting: waiting first, then by name. A declined draft stays out; its row is
+   * kept only so her card can say Declined (`declinedCalls`) until Remove, a later declined draft or an import of
+   * that name.
+   */
+  all(): ListedSkill[] {
+    return (this.db.prepare("SELECT * FROM skills WHERE state != 'declined' ORDER BY state = 'waiting' DESC, name, state").all() as Row[]).map(this.toSkill) as ListedSkill[];
+  }
+
+  /** The save_skill calls whose drafts the person declined, for their cards. */
+  declinedCalls(): string[] {
+    return (this.db.prepare("SELECT call FROM skills WHERE state = 'declined' AND call IS NOT NULL").all() as { call: string }[]).map((r) => r.call);
   }
 
   /** The active skills, by name. */
@@ -90,12 +102,12 @@ export class SkillLibrary {
   }
 
   /** The person's own skill, active at once. */
-  put(input: unknown): Skill {
+  put(input: unknown): ListedSkill {
     const draft = checkSkill(input);
-    return this.db.transaction(() => {
+    return this.db.transaction((): ListedSkill => {
       this.limit(draft.name);
       this.db.prepare("DELETE FROM skills WHERE name = ? AND state IN ('active', 'waiting')").run(draft.name);
-      return this.insert({ ...draft, pool: this.pool, state: "active", author: "user", at: this.now().toISOString() });
+      return { ...this.insert({ ...draft, pool: this.pool, state: "active", author: "user", at: this.now().toISOString() }), state: "active" };
     })();
   }
 

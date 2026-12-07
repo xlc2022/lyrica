@@ -1078,11 +1078,12 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   shows), after Routines, its explanation the heading's tooltip
   (`Section`'s `hint`): the
   **Approve her skills automatically** switch (`PUT …/skills/auto-approve`),
-  then each skill with its name in mono, Waiting or Declined as a state, Yours
+  then each active or waiting skill with its name in mono, Waiting as a state, Yours
   or her name, Private when it is, its description and its steps folded under
   **Steps** (a button with the chevron turning down while open, `--tap` tall
   on touch). A waiting one has plain **Approve** and **Decline**
-  (`POST …/skills/:pool/:name/approve|decline`); the others have **Remove**,
+  (`POST …/skills/:pool/:name/approve|decline`), and a declined one leaves the
+  list (`Skills.declined` keeps only its call, for its card); the others have **Remove**,
   confirmed in place (`DELETE`). **Add skill** opens Name, When to use it and
   Steps with Save and Cancel (`POST …/skills`); its ⋯ holds **Export all**
   (`POST …/skills/export`, the file made in the browser from the response)

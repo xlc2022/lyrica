@@ -55,6 +55,15 @@ describe("skills", () => {
     s.stream.close();
   });
 
+  it("leave Settings once declined, while her card still reads Declined", async () => {
+    const s = await setup();
+    await s.save();
+    const after = (await s.ada.post<Skills>(`${s.u}/skills/general/render-check/decline`)).body;
+    expect(after).toMatchObject({ skills: [], declined: ["call_skill"] });
+    expect((await s.ada.get<Skills>(`${s.u}/skills`)).body.skills).toEqual([]);
+    s.stream.close();
+  });
+
   it("are the person's at once, refuse what doesn't fit, and make hers active at once with auto-approve", async () => {
     const s = await setup();
     const mine = await s.ada.post<SkillInfo>(`${s.u}/skills`, { name: "release", description: "When cutting a release.", body: "Tag it." });
