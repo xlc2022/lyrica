@@ -961,6 +961,9 @@ test("Project settings → Files: the project folder one folder at a time, with 
   await expect(row("sowing.txt")).toBeVisible();
   // Move to… opens a drawer with every other folder.
   await row("plan.md").getByRole("button", { name: "Actions for plan.md" }).click();
+  // Copy path sits in the row's ⋯, since the viewer's Copy takes a text file's contents.
+  await expect(page.getByRole("menuitem", { name: "Copy path" })).toBeVisible();
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/project-files-menu-${page.viewportSize()!.width}.png` });
   await page.getByRole("menuitem", { name: "Move to…" }).click();
   const drawer = page.getByRole("complementary", { name: "Move plan.md" });
   await expect(drawer.getByLabel("Folder").locator("option")).toHaveText(["Project folder", "notes", "shared"]);
@@ -1587,10 +1590,12 @@ test("the Files panel: a tree one folder at a time, a file shown, search, the Im
   // Download and Copy sit in the viewer's header as buttons, beside the library's ⋯; a text file's Copy takes its
   // text, not its path (Copy path is in the ⋯).
   await expect(linked.getByRole("button", { name: "Download", exact: true })).toBeVisible();
-  await expect(linked.getByRole("button", { name: "Copy path", exact: true })).toHaveCount(0);
+  await expect(linked.locator(".viewer-head").getByRole("button", { name: "Copy path", exact: true })).toHaveCount(0);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await linked.getByRole("button", { name: "Copy", exact: true }).click();
-  await expect(linked.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
+  // The header's own Copy: the thread beside the file has its messages' Copy buttons too.
+  const head = linked.locator(".viewer-head");
+  await head.getByRole("button", { name: "Copy", exact: true }).click();
+  await expect(head.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("# The plan\n\nWater the trays.\n");
   await linked.getByRole("button", { name: "Close", exact: true }).click();
   await expect(linked).toHaveCount(0);
