@@ -2,10 +2,6 @@
 // attached from the Files panel) is a path on a line of its own in the message; such a model gets the image itself
 // with the message, so it needn't spend a whole call on `read` to see what they sent. A model without vision gets
 // the path alone and looks through the look tool (look.ts). The message's text is stored and shown as it was written.
-//
-// Principle 2: a user message has no details to carry the photoOfUser mark (photos.ts), so an image that counts as a
-// photo of the user (ThreadImages.read's portrait: the photos folder, a recorded hash or a marked folder) is never
-// attached. She reads it, and that read is marked, so a cloud model gets it only under the user's photo setting.
 import type { ExtensionAPI, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type { ThreadImages } from "@lyrica/core";
 import { fitImage, MAX_LOOK_FILES, sees } from "./look.ts";
@@ -36,11 +32,9 @@ export function createAttachExtension(o: AttachTools): ExtensionFactory {
       const images = [...event.images ?? []];
       for (const path of attachedPaths(event.text)) {
         if (images.length >= MAX_ATTACHED) break;
-        // One she can't read here (gone, too big, not an image) or that is a photo of the user stays a path: her
-        // own read of it says why, or marks it.
+        // One she can't read here (gone, too big, not an image) stays a path: her own read of it says why.
         try {
           const read = await o.files.read(path);
-          if (read.portrait) continue;
           images.push({ type: "image", ...await fitImage(read.input.bytes, read.input.type, path) });
         } catch { continue; }
       }

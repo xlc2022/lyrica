@@ -887,7 +887,7 @@ export function describe(tools: ThreadTools, start = WORKDIR): string {
   const machines = all.filter((m) => m.kind !== "proxmox").map((m) => `${m.name} (${limit(m)}${m.root ? `, in ${m.root}` : ""}${m.asUser ? ", logged in as the person's own account" : ""})`);
   const pves = all.filter((m) => m.kind === "proxmox").map((m) => `${m.name} (${limit(m)}${m.asUser ? ", with a token on the person's own Proxmox user" : ""})`);
   return [
-    `Your file and command tools run in a sandbox. ${WORKDIR} is this conversation's folder; uploads arrive in ${WORKDIR}/uploads. When your model sees images, those a message names on lines of their own come with it, in that order (a photo of the person excepted: read that one).`,
+    `Your file and command tools run in a sandbox. ${WORKDIR} is this conversation's folder; uploads arrive in ${WORKDIR}/uploads. When your model sees images, those a message names on lines of their own come with it, in that order.`,
     `Commands start in ${start}, and relative paths resolve there.`,
     SERVER_LINE,
     ...(tools.startJob ? [WAIT_LINE] : []),
