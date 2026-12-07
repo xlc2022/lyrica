@@ -146,7 +146,7 @@ function SkillHead({ skill: s }: { skill: SkillInfo }) {
   return (
     <div className="row skill-head">
       <b className="mono">{s.name}</b>
-      {s.state !== "active" && <span className="status-word"><span className={`dot ${s.state === "waiting" ? "away" : "down"}`} aria-hidden="true" />{s.state === "waiting" ? "Waiting" : "Declined"}</span>}
+      {s.state === "waiting" && <span className="status-word"><span className="dot away" aria-hidden="true" />Waiting</span>}
       <span className="muted small">{s.author === "user" ? "Yours" : her()}{s.pool === "private" ? " · Private" : ""}</span>
     </div>
   );
@@ -196,7 +196,7 @@ export function SkillCard({ args, call, userId }: { args: unknown; call: string;
   const skill = page.data?.skills.find((s) => s.call === call);
   if (!a.name) return null;
   const waiting = skill?.state === "waiting";
-  const outcome = !page.data ? "" : !skill ? "Replaced or removed" : skill.state === "active" ? `In ${her()}'s skills` : skill.state === "declined" ? "Declined" : "";
+  const outcome = !page.data ? "" : skill ? (skill.state === "active" ? `In ${her()}'s skills` : "") : page.data.declined.includes(call) ? "Declined" : "Replaced or removed";
   return (
     <div className={waiting ? "permission skill-card" : "subagent delivered skill-card"} role="group" aria-label={`Skill ${a.name}`} {...(waiting ? { "data-pending": "Skill" } : {})}>
       <div className="sub-head">
