@@ -42,6 +42,8 @@ export interface MemoryContext {
   rerank?: (message: string, texts: string[]) => Promise<number[] | undefined>;
   /** Count the notes and pages she reaches, for Status's Memory use card. Off for sleep's threads. */
   countRecalls?: boolean;
+  /** Told the IDs of every memory and message this thread is shown (recall, read_memory, its own page about the user): a dream keeps them. */
+  reached?: (ids: string[]) => void;
 }
 
 /**
@@ -135,6 +137,8 @@ export async function memorySections(view: PoolView, prompt: string, ctx: Memory
   // The reranker reads a past message with its thread and what it answered, as she will.
   const hits = await aboutMessage(ctx, prompt, inContext(view, found, ctx.hide).map((h) => ({ ...h, ...(h.text !== undefined ? { text: contextText(h) } : {}) })));
   countRecalls(view, hits.map((h) => h.id), "recalled", ctx);
+  const aboutPages = ctx.code ? [] : stores.filter(({ prefix, store }) => !ctx.hide?.(prefix + ABOUT_USER_PAGE) && store.get(ABOUT_USER_PAGE)?.archived === false).map(({ prefix }) => prefix + ABOUT_USER_PAGE);
+  ctx.reached?.([...hits.map((h) => h.id), ...folderPages.map((p) => p.id), ...aboutPages]);
   const item = own.itemForThread(ctx.threadId);
   return {
     notice: own.getThread(ctx.threadId)?.unlogged ? UNLOGGED_NOTICE : undefined,

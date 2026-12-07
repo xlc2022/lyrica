@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { AgentSessionEvent, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import {
-  pronounLabel, aboutToTidy, citationsIn, CORE_LIMIT, danglingPages, emptySleepMaterial, restingOnDeleted, staleWake, standing, kindOf, NoModel, CloudModelForbidden, projectSlug, sleepInstruction,
+  pronounLabel, aboutToTidy, citationsIn, CORE_LIMIT, danglingPages, emptySleepMaterial, dreamsOnDeleted, restingOnDeleted, staleWake, standing, kindOf, NoModel, CloudModelForbidden, projectSlug, sleepInstruction,
   type CallContext, type Memory, type ModelRef, type Models, type PersonaProposals, type PersonaStore, type Pool, type PoolView,
   type SkipReason, type SleepItem, type SleepMaterial, type SleepLimit, type SleepPhase, type SleepRunRecord, type Users,
 } from "@lyrica/core";
@@ -274,6 +274,9 @@ export class Sleep {
       // Files renamed since the last run: the memories citing their threads get the new paths first, by plain code (docs/sleep.md, "Renamed files").
       const respelled = view.own.applyRenames();
       if (respelled.length) this.log(`sleep ${pool}: respelled renamed files in ${respelled.length} memories`);
+      // Dreams here that read memory since deleted from a pool this one reads go, by plain code (docs/memory.md, "Dreams").
+      const dreams = view.own.forgetDreams(dreamsOnDeleted(view), "sleep");
+      if (dreams) this.log(`sleep ${pool}: removed ${dreams} dreams that read deleted memory`);
       const keepOut = this.keepOut(userId, view);
       const plan = this.plan(view, keepOut);
       const skip = (s: SkipReason) => {
@@ -482,7 +485,9 @@ export class Sleep {
       // Her own pool's memories answer to their bare IDs and to the pool's prefix alike.
       const bare = (id: string) => (id.trim().startsWith(`${pool}/`) ? id.trim().slice(pool.length + 1) : id.trim());
       const forgotten = (id: string): boolean => withheld.has(bare(id)) || (stale && bare(id) === "wake");
-      const tools: SleepTools = { view, runId, threadId: thread.id, withheld, proposals: this.o.proposals, done, user: user.profile.displayName, pagesFirst: material.notes.length > 0,
+      // What the dream is shown of memory, kept with its journal entry so it goes when any of it is deleted.
+      const read = new Set<string>();
+      const tools: SleepTools = { view, runId, threadId: thread.id, withheld, read, proposals: this.o.proposals, done, user: user.profile.displayName, pagesFirst: material.notes.length > 0,
         projectThreads: new Set(material.threads.flatMap((t) => (t.project ? [`t:${t.id}`, `t:${t.project}`] : []))) };
       const { session, dispose } = await openThreadSession({
         thread: ctx, models: this.o.models, cwd: this.o.cwd,
@@ -490,7 +495,7 @@ export class Sleep {
         extensions: [
           createLyricaExtension(ctx, {
             persona: () => this.o.persona.read(), profile: () => this.o.users.get(userId)!.profile,
-            memoryTools: "read", hide: hiddenBy(phase === "wake" ? hideFromWake : undefined, keepOut, forgotten)!,
+            memoryTools: "read", ...(phase === "dream" ? { reached: (ids: string[]) => { for (const id of ids) read.add(id); } } : {}), hide: hiddenBy(phase === "wake" ? hideFromWake : undefined, keepOut, forgotten)!,
           }),
           sleepTools(phase, tools),
         ],
@@ -582,6 +587,8 @@ interface SleepTools {
   user: string;
   /** Pages resting on deleted memory, kept from her until she writes them again (the phase's hide reads this set). */
   withheld: Set<string>;
+  /** The IDs of what the dream phase was shown of memory. */
+  read: Set<string>;
   /** Consolidation has notes to build pages from, so pages come before skimming conversations. */
   pagesFirst: boolean;
   /** Projects' conversations, which their pages are written from, so readable before any page. */
@@ -735,7 +742,7 @@ export function sleepTools(phase: SleepPhase, s: SleepTools): ExtensionFactory {
         promptSnippet: "write tonight's journal entry",
         parameters: Type.Object({ text: Type.String() }),
         async execute(_id, params) {
-          const id = own.addJournal(`${DREAM_HEADER}\n\n${asUserToken(params.text.replace(LEADING_HEADERS, "").trim(), s.user)}`, "sleep");
+          const id = own.addJournal(`${DREAM_HEADER}\n\n${asUserToken(params.text.replace(LEADING_HEADERS, "").trim(), s.user)}`, "sleep", s.read);
           s.done.journal = id;
           return text(`Wrote ${id}.`);
         },

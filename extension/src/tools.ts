@@ -95,6 +95,7 @@ export function registerMemoryTools(pi: ExtensionAPI, view: PoolView, ctx: () =>
       const vector = await queryVector(c, params.query);
       const hits = search(view, params.query, { limit: params.limit ?? 8, pages: true, excludeThread: c.threadId, keepBefore, fromThread: c.code ? codeMemoryThread(view, c.threadId) : c.threadId, ...(c.code && !params.everywhere ? { only: { project: true, about: "working" } } : {}), ...(vector ? { vector } : {}) }, c.hide);
       countRecalls(view, hits.map((h) => h.id), "searched", c);
+      c.reached?.(hits.map((h) => h.id));
       return text(hits.length ? inContext(view, hits, c.hide).map((h) => formatHit(h, c.user)).join("\n") : "Nothing found.");
     },
   });
@@ -113,6 +114,7 @@ export function registerMemoryTools(pi: ExtensionAPI, view: PoolView, ctx: () =>
       if (opts.skill && params.id.startsWith("s:")) return text(opts.skill(params.id.slice(2)) ?? `No skill ${params.id.slice(2)}.`);
       const c = ctx(), read = readMemory(view, params.id, c, params.page);
       if (!params.page && read.id) countRecalls(view, [read.id], "opened", c);
+      if (read.id) c.reached?.([read.id]);
       return text(read.text);
     },
   });
