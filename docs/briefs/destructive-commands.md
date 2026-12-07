@@ -47,7 +47,10 @@ owner chose three changes (01:14Z).
    (`L=/…/ld-linux-x86-64.so.2; "$L" …`) is read as its value, not as
    opaque, and the dynamic loader is a wrapper (`knownValues`, `LOADER`;
    docs/workspace.md, Command rules), so such read-only calls
-   don't ask in Auto mode. A script the line sources first
+   don't ask in Auto mode. Any other variable naming the program
+   (`"$package" --appimage-extract`) isn't opaque either (the owner's call,
+   2026-12-07: a program behaves the same whatever name reaches it); command
+   output as the program (`$(…)`), `"$@"` and `bash -c "$cmd"` still are. A script the line sources first
    (`cd … && source /…/env.sh && make`, also after `set -e;`), or runs with a shell
    (`timeout 600 bash -e /…/run.sh`, also one written just before with
    `cat > /…/run.sh <<'EOF'`), is read where it runs: a forbidden command in
