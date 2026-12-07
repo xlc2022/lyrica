@@ -2397,4 +2397,8 @@ dialog .eyebrow { margin: 10px 0 4px; }
 /* Settings → Permissions: the user's own command rules under New threads. */
 .perm-rules { margin-top: 18px; max-width: 640px; }
 .perm-rules > .eyebrow { margin-bottom: 8px; }
-.perm-rules .savebar { margin-top: 10px; }
+.perm-rules .savebar { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+/* Command rule rows (Settings → Permissions, Project settings → Code): full-size taps on touch. */
+@media (pointer: coarse) { .command-rule .seg button, .perm-rules button.sm, .project-form .prow button.sm { min-height: var(--tap); } }
+/* The thread drawer's Mode: why some modes are refused, in view (a disabled option's tooltip never shows on a phone). */
+.mode-why { margin: -4px 0 0; font-size: 13px; }

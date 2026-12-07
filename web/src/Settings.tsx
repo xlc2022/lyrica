@@ -289,6 +289,7 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
               })}
             </select>
           </label>
+          {modeOrder(settings.bypassAllowed).some((m) => m !== settings.mode && aboveParent(m, settings.parentMode)) && <p className="muted mode-why">{parentLine(settings.parentMode!)}</p>}
           <Switch label="Code mode" hint={CODE_MODE_HINT} checked={settings.code} onChange={(v) => change({ code: v })} />
           <label className="field" title={EVIDENCE_HINT}><span>Evidence judge</span>
             <select value={settings.evidence} onChange={(e) => change({ evidence: e.target.value as EvidenceSetting })}>
