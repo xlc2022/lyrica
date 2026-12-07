@@ -2576,7 +2576,7 @@ each of at most 100. **The user's own list** applies to every thread of
 theirs, in a project or not; it is kept in encrypted `user.db` as the setting
 `workspace.command_rules` (`userCommandRules`, `setUserCommandRules`), edited in
 Settings → Permissions, and travels in the settings backup's New threads part
-(checked again when read; an unreadable value reads as the defaults). **A
+(checked again when read; an unreadable value reads as none). **A
 project's list** (`project_settings.command_rules`, expand-only user step 6)
 applies on top in that project's threads. A prefix has 1 to 8 words, each at
 most 64 characters, with no control characters; saving it again replaces its
@@ -2587,16 +2587,17 @@ Each list decides on its own (`decide`), and the strictest answer wins
 (`git push origin`) never lifts the user's Forbid (`git push`), as it would if
 the lists were one.
 
-**Until the user saves their list, it is four Forbid rules**
-(`DEFAULT_COMMAND_RULES` in `rules.ts`, read in place of a missing setting, so
-existing users have them too; a saved empty list stays empty): `git push
---force`, `git push -f`, `rm -rf /` and `rm -fr /`. A new project starts with
-no rules of its own; a project made before this keeps the four it was seeded
-with, which change nothing beside the user's. Since rules match words exactly,
-`git push --force-with-lease` and `rm -rf /*` pass the rules and reach the
+**The user's own list starts empty** (decided 2026-12-07): any Forbid rule
+makes an opaque command ask, and threads outside projects never had such
+cards. **A new project starts with four Forbid rules** (`DEFAULT_COMMAND_RULES`
+in `rules.ts`, seeded by `seedCommandRules` when a project is made, continued
+from a thread or made from one; a project that already has rules is left
+alone): `git push --force`, `git push -f`, `rm -rf /` and `rm -fr /`. They
+show in Project settings → Code like any rule, and the person removes or
+changes them there. Since rules match words exactly, `git push
+--force-with-lease` and `rm -rf /*` pass the rules and reach the
 suspect-command card instead. Having any Forbid rule in a list means an opaque
-command (`bash script.sh`, `eval`, `$cmd`) asks in every mode, as below, in
-every thread while the user's list has one.
+command (`bash script.sh`, `eval`, `$cmd`) asks in every mode, as below.
 
 A forbid rule refuses any command she writes that contains a matching command, however
 chained or wrapped, and inside a shell script she runs or sources first on the line

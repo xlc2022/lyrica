@@ -701,22 +701,25 @@ test("Allow bypass adds Bypass permissions, where nothing asks, and taking it of
   await expect(page.locator(".mode-picker")).toContainText("Auto");
 });
 
-test("Settings → Permissions: the user's own command rules start with the four Forbid rows, save once and come back after a reload", async ({ page, baseURL }) => {
+test("Settings → Permissions: the user's own command rules start empty, save once and come back after a reload", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/permissions-${name}-${page.viewportSize()!.width}.png`, fullPage: true }); };
   await page.goto(`/#/u/${userId}/settings/permissions`);
   const rules = page.getByRole("form", { name: "Command rules" });
-  await expect(rules.getByLabel("Command prefix")).toHaveCount(4);
-  await expect(rules.getByLabel("Command prefix").first()).toHaveValue("git push --force");
-  await expect(rules.getByRole("group", { name: "Decision for git push --force" }).getByRole("button", { name: "Forbid" })).toHaveAttribute("aria-pressed", "true");
-  await shot("rules");
+  await expect(rules.getByText("No rules: commands ask as the mode says.")).toBeVisible();
+  await shot("empty");
+  await rules.getByRole("button", { name: "Add rule" }).click();
+  await rules.getByLabel("Command prefix").last().fill("git push");
+  await rules.getByRole("group", { name: "Decision for git push" }).getByRole("button", { name: "Forbid" }).click();
   await rules.getByRole("button", { name: "Add rule" }).click();
   await rules.getByLabel("Command prefix").last().fill("npm publish");
   await rules.getByRole("button", { name: "Save" }).click();
   await expect(rules.getByRole("status")).toHaveText("Saved.");
   await noHorizontalScroll(page);
+  await shot("rules");
   await page.reload();
-  await expect(page.getByRole("form", { name: "Command rules" }).getByLabel("Command prefix")).toHaveCount(5);
+  await expect(page.getByRole("form", { name: "Command rules" }).getByLabel("Command prefix")).toHaveCount(2);
+  await expect(page.getByRole("form", { name: "Command rules" }).getByRole("group", { name: "Decision for git push" }).getByRole("button", { name: "Forbid" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("form", { name: "Command rules" }).getByRole("group", { name: "Decision for npm publish" }).getByRole("button", { name: "Ask" })).toHaveAttribute("aria-pressed", "true");
   // Network keeps only the two pools; Fallback's default is in Models → Tasks.
   await page.goto(`/#/u/${userId}/settings/network`);

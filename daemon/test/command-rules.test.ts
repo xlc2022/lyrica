@@ -53,9 +53,9 @@ describe("project command rules through lyricad", () => {
     expect(s.commands).toEqual([]);
     expect((await s.ada.patch(s.childPath, { commandRules: [] })).status).toBe(400);
   });
-  it("a new project starts with no rules of its own; the user's default list forbids a force push without a card", async () => {
+  it("a new project starts with the default rules, which forbid a force push without a card", async () => {
     const s = await setup();
-    expect((await s.ada.get<ThreadSummary>(s.path)).body.projectSettings!.commandRules).toEqual([]);
+    expect((await s.ada.get<ThreadSummary>(s.path)).body.projectSettings!.commandRules).toEqual(DEFAULT_COMMAND_RULES);
     s.model.respond(c => c.messages.some(m => m.role === "tool") ? { text: "Refused." } : bash("git push --force origin main"));
     const stream = s.ada.events(`${s.path}/events`);
     await s.ada.post(`${s.path}/messages`, { text: "Push it" });
@@ -97,9 +97,9 @@ describe("project command rules through lyricad", () => {
     expect(p.alwaysAllow).toBe("npm run test");
     expect((await s.ada.post(`${s.path}/permissions/${p.requestId}`, { allow: true, alwaysAllow: true, prefix: "git push" })).status).toBe(200);
     await stream.until(e => e.type === "turn_end");
-    // Into the project's own list; the user's own is left as it was.
-    expect((await s.ada.get<ThreadSummary>(s.path)).body.projectSettings!.commandRules).toEqual([{ prefix: "npm run test", decision: "allow" }]);
-    expect((await s.ada.get(`/api/u/${s.rt.ada.id}/command-rules`)).body).toEqual(DEFAULT_COMMAND_RULES);
+    // Into the project's own list, beside the rules a new project starts with; the user's own is left empty.
+    expect((await s.ada.get<ThreadSummary>(s.path)).body.projectSettings!.commandRules).toEqual([...DEFAULT_COMMAND_RULES, { prefix: "npm run test", decision: "allow" }]);
+    expect((await s.ada.get(`/api/u/${s.rt.ada.id}/command-rules`)).body).toEqual([]);
     const from = stream.events.length;
     s.model.reply(bash("npm run test -- --watch=false"), { text: "Next done." });
     await s.ada.post(`${s.path}/messages`, { text: "Test again" });
@@ -142,10 +142,10 @@ describe("project command rules through lyricad", () => {
     stream.close();
   });
 
-  it("the user's own list: defaults until saved, checked on save, and it rules a thread outside a project, where Always allow adds to it", async () => {
+  it("the user's own list: empty until saved, checked on save, and it rules a thread outside a project, where Always allow adds to it", async () => {
     const s = await setup();
     const own = `/api/u/${s.rt.ada.id}/command-rules`;
-    expect((await s.ada.get(own)).body).toEqual(DEFAULT_COMMAND_RULES);
+    expect((await s.ada.get(own)).body).toEqual([]);
     expect((await s.ada.put(own, [{ prefix: "git\u0001push", decision: "ask" }])).status).toBe(400);
     expect((await s.ada.put(own, { prefix: "ls" })).status).toBe(400);
     expect((await s.ada.put(own, [{ prefix: " git  push ", decision: "forbid" }])).body).toEqual([{ prefix: "git push", decision: "forbid" }]);
@@ -167,7 +167,7 @@ describe("project command rules through lyricad", () => {
     await stream.until(e => e.type === "turn_end", from);
     expect((await s.ada.get(own)).body).toEqual([{ prefix: "git push", decision: "forbid" }, { prefix: "npm run test", decision: "allow" }]);
     expect(s.commands).toEqual(["npm run test"]);
-    // An empty list stays empty rather than going back to the defaults.
+    // Saving an empty list empties it again.
     expect((await s.ada.put(own, [])).body).toEqual([]);
     expect((await s.ada.get(own)).body).toEqual([]);
     stream.close();

@@ -2,7 +2,7 @@ import { posix } from "node:path";
 import { LOADER, SHELLS, shellLines, simpleCommands, unwrapped } from "./machines.ts";
 
 export interface CommandRule { prefix: string; decision: "allow" | "ask" | "forbid" }
-/** What a user's own list starts with (docs/workspace.md, "Command rules"): the person removes or changes them in Settings → Permissions. */
+/** What a new project starts with (docs/workspace.md, "Command rules"): the person removes or changes them in Project settings. */
 export const DEFAULT_COMMAND_RULES: readonly CommandRule[] = [
   { prefix: "git push --force", decision: "forbid" },
   { prefix: "git push -f", decision: "forbid" },

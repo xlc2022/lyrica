@@ -436,15 +436,19 @@ export class WorkspaceSettings {
     return checked;
   }
 
+  /** A new project's starting rules (`DEFAULT_COMMAND_RULES`), for a project that has none yet; one that has any is left as it is. */
+  seedCommandRules(pool: Pool, project: string): void {
+    if (!this.commandRules(pool, project).length) this.setCommandRules(pool, project, DEFAULT_COMMAND_RULES);
+  }
+
   /**
-   * The user's own rules, for every thread of theirs in a project or not (docs/workspace.md, "Command rules"). Until
-   * the user saves a list, it is `DEFAULT_COMMAND_RULES`; a saved empty list stays empty.
+   * The user's own rules, for every thread of theirs in a project or not (docs/workspace.md, "Command rules"). It
+   * starts empty: any Forbid rule makes an opaque command ask, which threads outside projects never did.
    */
   userCommandRules(): CommandRule[] {
     const stored = this.setting("workspace.command_rules");
-    if (stored === undefined) return [...DEFAULT_COMMAND_RULES];
-    // A value from an imported settings file is checked as it is read: one that isn't a list of rules falls back.
-    try { return checkCommandRules(JSON.parse(stored)); } catch { return [...DEFAULT_COMMAND_RULES]; }
+    // A value from an imported settings file is checked as it is read: one that isn't a list of rules reads as none.
+    try { return stored === undefined ? [] : checkCommandRules(JSON.parse(stored)); } catch { return []; }
   }
 
   setUserCommandRules(rules: unknown): CommandRule[] {
