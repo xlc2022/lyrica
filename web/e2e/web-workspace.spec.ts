@@ -1015,7 +1015,7 @@ test("MCP servers: one is checked before it's saved, granted in a thread's drawe
   const warn = page.getByRole("dialog", { name: "Allow bypass for “house”?" });
   await expect(warn).toContainText("in subagents too");
   await shot("mcp-bypass-confirm");
-  await warn.getByRole("button", { name: "Allow" }).click();
+  await warn.getByRole("button", { name: "Allow", exact: true }).click();
   await expect(bypass).toBeChecked();
   await shot("mcp-bypass");
   await drawer.getByRole("button", { name: "Save" }).click();

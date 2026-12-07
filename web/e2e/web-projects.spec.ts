@@ -1657,7 +1657,7 @@ test("the Files panel: a tree one folder at a time, a file shown, search, the Im
   if (!phone(page)) {
     await send(page, "run: echo made > /workspace/uploads/made.txt");
     const allow = page.getByRole("group", { name: "Allow bash?" });
-    if (await allow.isVisible({ timeout: 3000 }).catch(() => false)) await allow.getByRole("button", { name: "Allow" }).click();
+    if (await allow.isVisible({ timeout: 3000 }).catch(() => false)) await allow.getByRole("button", { name: "Allow", exact: true }).click();
     await expect(page.getByText("The command finished.")).toBeVisible();
     await expect(panel.getByRole("button", { name: "made.txt", exact: true })).toBeVisible();
   }
