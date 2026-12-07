@@ -131,6 +131,12 @@ describe("project command matching", () => {
     expect(decide(runs, DEFAULT_COMMAND_RULES, ['ls'])?.decision).toBe('ask');
     expect(decide("echo 'git push --force' > /w/link; bash /w/b.sh", DEFAULT_COMMAND_RULES, ['echo hi'])?.decision).toBe('ask');
     expect(decide('bash /w/a.sh; bash /w/b.sh', DEFAULT_COMMAND_RULES, ["echo 'git push --force' > /w/link", 'echo hi'])?.decision).toBe('ask');
+    // Only exact devices: a path through /dev, a file in /dev/shm or a device named by a variable could be the script.
+    for (const target of ['/dev/../w/b.sh', '/dev/shm/link', '/dev/$x']) {
+      expect(decide(`echo 'git push --force' > ${target}; bash /w/b.sh`, DEFAULT_COMMAND_RULES, ['echo hi'])?.decision, target).toBe('ask');
+      expect(decide('bash /w/a.sh; bash /w/b.sh', DEFAULT_COMMAND_RULES, [`echo 'git push --force' > ${target}`, 'echo hi'])?.decision, target).toBe('ask');
+    }
+    for (const target of ['/dev/null', '/dev/stderr']) expect(decide(`echo x > ${target}; bash /w/b.sh`, DEFAULT_COMMAND_RULES, ['echo hi']), target).toBeUndefined();
     expect(decide('read -r x < /w/t; echo "$x" > /dev/null; bash /w/b.sh "$x"; echo done > /w/log', DEFAULT_COMMAND_RULES, ['echo hi'])).toBeUndefined();
     expect(sourcedFiles(both).map(f => f.path)).toEqual(['/w/wait.sh', '/w/verify.sh', '/w/verify.sh']);
     for (const line of [stage, both]) {
