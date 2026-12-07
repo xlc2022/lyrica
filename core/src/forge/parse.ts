@@ -45,3 +45,9 @@ export function mergedByOf(user: unknown): { mergedBy?: string } {
 export function headBranchOf(head: Obj): { headBranch?: string } {
   return typeof head.ref === "string" && head.ref ? { headBranch: head.ref } : {};
 }
+
+/** The base's commit (`base.sha`), when the forge gives one; GitHub and Forgejo both do. */
+export function baseShaOf(pull: Obj): { baseSha?: string } {
+  const base = pull.base && typeof pull.base === "object" ? (pull.base as { sha?: unknown }).sha : undefined;
+  return typeof base === "string" && base ? { baseSha: base } : {};
+}
