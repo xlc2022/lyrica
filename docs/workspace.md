@@ -2445,7 +2445,9 @@ settings:
   `CallContext`. In a local-only or private thread, only local models are
   available (see [models.md](models.md)).
 - **Mode:** the parent's or stricter, in the order Plan, Ask, Accept edits,
-  Auto.
+  Auto, Bypass permissions. A project's thread whose mode the user chose in its
+  mode menu or drawer keeps that mode, looser than the project chat's
+  included; its subagents and branches are capped by it.
 - **Switches:** each off if the parent's is off.
 - **Machines:** the parent's or a subset. Delegation gives none to a read-only,
   offline or folder-narrowed subagent or child thread, or to a writer in a

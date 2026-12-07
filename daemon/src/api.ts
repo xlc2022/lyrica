@@ -1490,6 +1490,8 @@ export interface ThreadSettings {
   speech: Speech;
   /** Set for a subagent or a branch: its settings are its parent's or stricter. A subagent's UI shows them read-only. */
   parent: string | null;
+  /** With a parent: the parent's mode as it applies now. The thread's own can be that one or stricter, so the mode menus leave the looser ones disabled. */
+  parentMode?: PermissionMode;
   /** The endpoints and models this thread may choose from (local only when restricted). */
   allowed: EndpointInfo[];
 }

@@ -727,6 +727,29 @@ test("Settings → Permissions: the user's own command rules start with the four
   await shot("tasks");
 });
 
+test("a branch's mode menus leave modes looser than its parent's disabled, saying why", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  await page.goto(`/#/u/${userId}/settings/permissions`);
+  await page.getByLabel("Allow bypass").click();
+  await expect(page.getByLabel("Allow bypass")).toBeChecked();
+  await newThread(page, "General");
+  await send(page, "a question");
+  await page.getByRole("button", { name: "Branch", exact: true }).nth(1).click();
+  await expect(page.getByText("Branched from")).toBeVisible();
+  await page.locator(".mode-picker > button").click();
+  const bypass = page.getByRole("menu", { name: "Mode" }).getByRole("menuitemradio").last();
+  await expect(bypass).toBeDisabled();
+  await expect(bypass).toContainText("The parent thread is in Auto.");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/branch-mode-${phone(page) ? 390 : 1280}.png` });
+  // Its number key does nothing.
+  await page.keyboard.press("5");
+  await expect(page.locator(".mode-picker > button")).toContainText("Auto");
+  await page.keyboard.press("Escape");
+  await page.goto(`/#/u/${userId}/settings/permissions`);
+  await page.getByLabel("Allow bypass").click();
+  await expect(page.getByLabel("Allow bypass")).not.toBeChecked();
+});
+
 test("in an ask mode, a command can be allowed, and denying it stops the tool", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");

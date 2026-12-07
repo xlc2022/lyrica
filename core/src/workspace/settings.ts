@@ -641,9 +641,12 @@ export class WorkspaceSettings {
     const t = this.thread(threadId);
     // Only while Allow bypass is on; setBypassAllowed moves threads back too.
     if (t.mode === "bypass" && !this.bypassAllowed()) t.mode = "auto";
+    // A project thread whose mode the user chose (`ownMode`) caps its own subagents and branches; the project chat above it caps neither.
+    let capped = !this.ownMode(threadId);
     for (let id = t.parent, i = 0; id && i < 100; i++) {
       const up = this.thread(id);
-      t.mode = stricterMode(t.mode, up.mode);
+      if (capped) t.mode = stricterMode(t.mode, up.mode);
+      if (this.ownMode(id)) capped = false;
       t.webSearch &&= up.webSearch;
       t.images &&= up.images;
       t.grants = narrowGrants(t.grants, up.grants);
@@ -659,11 +662,22 @@ export class WorkspaceSettings {
   }
 
   /**
+   * Whether the user chose this thread's mode themselves and it is a project's thread, so the project chat's mode
+   * doesn't cap it (`setThread`'s `ownMode`). Its subagents and branches are still capped by it.
+   */
+  ownMode(threadId: string): boolean {
+    return this.setting(`workspace.ownmode.${threadId}`) === "1";
+  }
+
+  /**
    * Changes a thread's workspace. Grants are checked against the allowed
    * folders for `pool`, and a subagent's settings against its parent's.
+   * `ownMode`: the user is choosing the mode of a project's thread, which then keeps it whatever the project chat's
+   * mode is (only the daemon's settings route passes it, never a tool).
    */
-  setThread(threadId: string, pool: Pool, change: Partial<Omit<ThreadWorkspace, "parent">>): ThreadWorkspace {
+  setThread(threadId: string, pool: Pool, change: Partial<Omit<ThreadWorkspace, "parent">>, opts: { ownMode?: boolean } = {}): ThreadWorkspace {
     const before = this.thread(threadId).repositories;
+    const ownMode = this.ownMode(threadId) || (!!opts.ownMode && change.mode !== undefined);
     const next = { ...this.thread(threadId), ...change };
     // Folders, machines, repositories and MCP servers a parent has since taken away go with any other change, rather than refusing it.
     if (next.parent && (change.grants === undefined || change.machines === undefined || change.repositories === undefined || change.mcpServers === undefined)) {
@@ -701,11 +715,12 @@ export class WorkspaceSettings {
       if (!m) throw new Error(`no MCP server ${name}`);
       if (m.pool !== pool) throw new Error(`${name} is a ${m.pool} MCP server; a ${pool} thread can't use it`);
     }
-    if (next.parent) this.checkNarrower(next.parent, pool, next);
+    if (next.parent) this.checkNarrower(next.parent, pool, next, ownMode);
     // Page reader is on wherever an ancestor's is (network), so turning it off there would do nothing: say so.
     if (change.pageReader === false && next.parent && this.network(next.parent, pool).pageReader) throw new Error("the parent thread has Page reader on");
     if (change.mullvad === false && next.parent && this.network(next.parent, pool).mullvad) throw new Error("the parent thread goes through Mullvad");
     this.write(threadId, next);
+    if (ownMode) this.db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, '1')").run(`workspace.ownmode.${threadId}`);
     this.carryAccounts(threadId, before, next.repositories);
     this.followParent(threadId, before, next.repositories);
     this.narrowChildren(threadId);
@@ -842,6 +857,8 @@ export class WorkspaceSettings {
 
   /** Existing work moved into a project keeps its grants, narrowed by its new parent. */
   reparent(threadId: string, projectId: string, pool: Pool): void {
+    // A mode chosen under another project is not a choice made under this one.
+    this.db.prepare("DELETE FROM settings WHERE key = ?").run(`workspace.ownmode.${threadId}`);
     const mine = this.network(threadId, pool), parent = this.network(projectId, pool);
     this.write(threadId, { ...this.effective(threadId), parent: projectId,
       internet: mine.internet && parent.internet, services: mine.services && parent.services,
@@ -879,11 +896,11 @@ export class WorkspaceSettings {
     if (t.parent) {
       this.checkInherited(t.parent, pool);
       // Folders, machines, repositories and MCP servers a parent dropped later are dropped from the child by `effective`, not refused.
-      this.checkNarrower(t.parent, pool, { ...t, grants: [], machines: [], repositories: [], mcpServers: [] });
+      this.checkNarrower(t.parent, pool, { ...t, grants: [], machines: [], repositories: [], mcpServers: [] }, this.ownMode(threadId));
     }
   }
 
-  private checkNarrower(parentThreadId: string, pool: Pool, child: ThreadWorkspace): void {
+  private checkNarrower(parentThreadId: string, pool: Pool, child: ThreadWorkspace, ownMode = false): void {
     const parent = this.effective(parentThreadId);
     for (const g of child.grants) {
       const from = [...parent.grants].sort((a, b) => b.path.length - a.path.length).find((p) => within(g.path, p.path));
@@ -897,7 +914,7 @@ export class WorkspaceSettings {
     if (mine.services && !theirs.services) throw new Error("the parent thread can't reach local services");
     const extra = mine.hosts.find((h) => !theirs.hosts.includes(h));
     if (extra) throw new Error(`${extra} isn't in the parent thread's hosts`);
-    if (MODE_RANK[child.mode] < MODE_RANK[parent.mode]) throw new Error(`the parent thread's permission mode is ${parent.mode}`);
+    if (!ownMode && MODE_RANK[child.mode] < MODE_RANK[parent.mode]) throw new Error(`the parent thread's permission mode is ${parent.mode}`);
     if (child.webSearch && !parent.webSearch) throw new Error("the parent thread has web search off");
     if (child.images && !parent.images) throw new Error("the parent thread has images off");
     const machine = child.machines.find((m) => !parent.machines.includes(m));
@@ -1027,7 +1044,7 @@ export class WorkspaceSettings {
     const t = JSON.stringify(threads);
     this.db.prepare("DELETE FROM thread_workspaces WHERE thread_id IN (SELECT value FROM json_each(?))").run(t);
     this.db.prepare("DELETE FROM panel_files WHERE thread_id IN (SELECT value FROM json_each(?))").run(t);
-    this.db.prepare("DELETE FROM settings WHERE key IN (SELECT 'workspace.' || k.value || '.' || t.value FROM json_each(?) t, json_each('[\"uploads\",\"pagereader\",\"mullvad\"]') k)").run(t);
+    this.db.prepare("DELETE FROM settings WHERE key IN (SELECT 'workspace.' || k.value || '.' || t.value FROM json_each(?) t, json_each('[\"uploads\",\"pagereader\",\"mullvad\",\"ownmode\"]') k)").run(t);
   }
 
   /**
@@ -1042,7 +1059,7 @@ export class WorkspaceSettings {
     const gone = rows.map((r) => r.id).filter((id) => !exists(id));
     if (!gone.length) return 0;
     const t = JSON.stringify(gone);
-    this.db.prepare("DELETE FROM settings WHERE key IN (SELECT 'workspace.' || k.value || '.' || t.value FROM json_each(?) t, json_each('[\"uploads\",\"pagereader\",\"mullvad\"]') k)").run(t);
+    this.db.prepare("DELETE FROM settings WHERE key IN (SELECT 'workspace.' || k.value || '.' || t.value FROM json_each(?) t, json_each('[\"uploads\",\"pagereader\",\"mullvad\",\"ownmode\"]') k)").run(t);
     return Number(this.db.prepare("DELETE FROM thread_workspaces WHERE thread_id IN (SELECT value FROM json_each(?))").run(t).changes)
       + Number(this.db.prepare("DELETE FROM panel_files WHERE thread_id IN (SELECT value FROM json_each(?))").run(t).changes);
   }
