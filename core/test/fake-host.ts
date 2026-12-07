@@ -63,6 +63,9 @@ export async function fakeHost(opts: { name?: string; models?: HostModel[]; port
   /** Speech requests, by path; while `speechDown`, the speech server is off and they answer with that code. */
   const speech: string[] = [];
   let speechDown: string | false = false;
+  /** Image jobs as they arrived: the action, the form's json part and its files' bytes; each answers with `jobAnswer`. */
+  const jobs: { action: string; fields: Record<string, unknown>; files: Record<string, Buffer[]> }[] = [];
+  let jobAnswer: Buffer = Buffer.alloc(0);
 
   const json = (res: import("node:http").ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, { "content-type": "application/json" });
@@ -72,8 +75,9 @@ export async function fakeHost(opts: { name?: string; models?: HostModel[]; port
     requests++;
     if (req.method === "POST" && req.url?.startsWith("/v1/")) jobTags.push(req.headers["x-lyrica-job"] as string | undefined);
     let raw = "";
-    req.on("data", (c) => (raw += c));
-    req.on("end", () => {
+    const bytes: Buffer[] = [];
+    req.on("data", (c: Buffer) => { raw += c; bytes.push(c); });
+    req.on("end", async () => {
       const peer = (req.socket as TLSSocket).getPeerX509Certificate?.();
       const clientFp = peer ? fingerprint(peer) : undefined;
       const url = new URL(req.url ?? "/", "https://host");
@@ -157,6 +161,22 @@ export async function fakeHost(opts: { name?: string; models?: HostModel[]; port
         d.received += Buffer.byteLength(raw);
         if (d.received === d.size) d.state = "done";
         return json(res, 200, d);
+      }
+      // An image job, as host/src/http.ts readJob takes it: a form, or else JSON, so anything else is "not valid JSON".
+      const make = /^\/host\/v1\/images\/(create|edit|upscale)$/.exec(url.pathname);
+      if (make && req.method === "POST") {
+        const type = String(req.headers["content-type"] ?? "");
+        if (!/^multipart\/form-data\s*;/i.test(type)) return json(res, 400, { error: { code: "invalid", message: "The body isn't valid JSON." } });
+        const form = await new Response(Buffer.concat(bytes), { headers: { "content-type": type } }).formData();
+        const files: Record<string, Buffer[]> = {};
+        for (const [name, v] of form.entries()) if (typeof v !== "string") (files[name] ??= []).push(Buffer.from(await v.arrayBuffer()));
+        jobs.push({ action: make[1]!, fields: JSON.parse(String(form.get("json"))), files });
+        const out = new FormData();
+        out.set("json", JSON.stringify({ images: [{ seed: 7 }] }));
+        out.append("images", new Blob([jobAnswer], { type: "image/png" }), "images");
+        const answer = new Response(out);
+        res.writeHead(200, { "content-type": answer.headers.get("content-type")! });
+        return res.end(Buffer.from(await answer.arrayBuffer()));
       }
       if (req.method === "GET" && url.pathname === "/host/v1/starters") return json(res, 200, { starters });
       const install = /^\/host\/v1\/starters\/([\w.-]+)\/install$/.exec(url.pathname);
@@ -291,6 +311,9 @@ export async function fakeHost(opts: { name?: string; models?: HostModel[]; port
     answerImport(a: unknown) { importAnswer = a; },
     record,
     busy,
+    jobs,
+    /** The PNG an image job answers with. */
+    answerJobs(png: Buffer) { jobAnswer = png; },
     /** Shows a new pairing code on the "dashboard", as typed by a person. */
     newCode(): string {
       const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";

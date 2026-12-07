@@ -206,6 +206,17 @@ export function hostFetch(id: Identity, host: { addresses: string[]; pin: string
       headers.set("x-lyrica-job", randomBytes(16).toString("base64url"));
       init = { ...init, headers };
     }
+    // undici's own fetch knows only its own FormData: it sends Node's as the text "[object FormData]", which a host
+    // refuses as not JSON. So a form goes as the stream Node's Response makes of it, with that stream's boundary.
+    // Each try makes its own stream, as a stream is read only once.
+    const form = init?.body instanceof FormData ? init.body : undefined;
+    const sendable = (): RequestInit | undefined => {
+      if (!form) return init;
+      const r = new Response(form);
+      const headers = new Headers(init!.headers);
+      headers.set("content-type", r.headers.get("content-type")!);
+      return { ...init, headers, body: r.body, duplex: "half" } as RequestInit;
+    };
     // A kept-alive connection the host already closed fails before any answer; a GET is safe to send again on a fresh one.
     const attempts = method === "GET" || method === "HEAD" ? 2 : 1;
     for (const origin of origins) {
@@ -213,7 +224,7 @@ export function hostFetch(id: Identity, host: { addresses: string[]; pin: string
         try {
           // undici's own fetch, so the dispatcher and the fetch are the same version.
           const job = v1 || (method === "POST" && /^\/host\/v1\/(images|videos)\//.test(url.pathname));
-          const res = (await undiciFetch(new URL(url.pathname + url.search, origin), { ...(init as object), dispatcher: job ? jobs : dispatcher })) as unknown as Response;
+          const res = (await undiciFetch(new URL(url.pathname + url.search, origin), { ...(sendable() as object), dispatcher: job ? jobs : dispatcher })) as unknown as Response;
           reached?.(origin);
           const err = await hostError(res);
           if (err && AWAY.has(err.code)) away(err.message, err.code);
