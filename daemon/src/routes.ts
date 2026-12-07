@@ -3893,9 +3893,10 @@ function skillRoutes(d: Lyricad, u: string): Route[] {
     try { return fn(view.own.skills); } finally { view.close(); }
   };
   const page = (userId: string): Api.Skills => {
-    const skills = shownPools(display(d, userId)).flatMap((p) => inPool(userId, p, (k) => k.all()));
+    const pools = shownPools(display(d, userId)).map((p) => inPool(userId, p, (k) => ({ skills: k.all(), declined: k.declinedCalls() })));
+    const skills = pools.flatMap((p) => p.skills);
     skills.sort((a, b) => Number(b.state === "waiting") - Number(a.state === "waiting") || a.name.localeCompare(b.name) || a.pool.localeCompare(b.pool));
-    return { skills, autoApprove: s().workspace.settings(userId).skillsAutoApprove() };
+    return { skills, declined: pools.flatMap((p) => p.declined), autoApprove: s().workspace.settings(userId).skillsAutoApprove() };
   };
   /** A shown pool from the path, or 404. */
   const pool = (r: Request, userId: string): Pool => {

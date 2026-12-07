@@ -2942,7 +2942,7 @@ export interface PortraitPhoto { path: string; size: number; type: string }
 export interface SkillInfo {
   pool: Pool;
   name: string;
-  state: "active" | "waiting" | "declined";
+  state: "active" | "waiting";
   description: string;
   body: string;
   author: "user" | "lyrica";
@@ -2950,8 +2950,11 @@ export interface SkillInfo {
   call?: string;
   at: string;
 }
-/** GET /api/u/:userId/skills → Skills. */
-export interface Skills { skills: SkillInfo[]; autoApprove: boolean }
+/**
+ * GET /api/u/:userId/skills → Skills: the active and waiting skills. A declined draft isn't listed; `declined` holds
+ * only the save_skill calls of declined drafts, so their cards can say Declined.
+ */
+export interface Skills { skills: SkillInfo[]; declined: string[]; autoApprove: boolean }
 /** POST /api/u/:userId/skills: the person's own skill, active at once (400 with the reason when it doesn't fit) → SkillInfo. */
 export interface SkillChange { name: string; description: string; body: string; pool?: Pool }
 /** PUT /api/u/:userId/skills/auto-approve → Skills. Her drafts are active at once while it is on. */
