@@ -390,6 +390,9 @@ const TOOL_TEXT_LIMIT = 2000;
 const GOAL_LIMIT = 2000;
 /** The most a person's line for tonight's dream holds. */
 export const SLEEP_FOCUS_LIMIT = 300;
+/** Days of sleep runs Sleep History keeps (docs/sleep.md, "History"). */
+export const SLEEP_HISTORY_DAYS = 90;
+const sleepHistoryCutoff = () => new Date(Date.now() - SLEEP_HISTORY_DAYS * 24 * 3600_000).toISOString();
 /** Well under the project section's budget, so the notes and threads after them always fit. */
 export const INSTRUCTIONS_LIMIT = 4000;
 /** How much more a project's own memories weigh in recall from inside that project. A boost, never a filter. */
@@ -2171,7 +2174,7 @@ export class PoolStore extends PoolReader {
         if (note.supersededBy) throw new Error(`${id} is already superseded`);
         if (!this.db.prepare("SELECT 1 FROM citations WHERE src = ? AND dst = ?").get(page, id)) throw new Error(`${page} doesn't cite ${id}: cite it there first`);
         this.db.prepare("UPDATE sleep_runs SET superseded = json_insert(superseded, '$[#]', json(?)) WHERE id = ? AND superseded IS NOT NULL").run(JSON.stringify({ note: id, was: null, archived: true }), run);
-        this.db.prepare("UPDATE notes SET archived = 1 WHERE id = ?").run(id);
+        this.db.prepare("UPDATE notes SET archived = 1, absorbed = 1 WHERE id = ?").run(id);
       }
     });
   }
@@ -2180,10 +2183,9 @@ export class PoolStore extends PoolReader {
   private releaseAbsorbed(ids: string[]): void {
     for (const id of ids) {
       if (kindOf(id) !== "note") continue;
-      const absorbed = this.db.prepare(`SELECT 1 FROM notes n WHERE n.id = ? AND n.archived = 1
-        AND EXISTS (SELECT 1 FROM sleep_runs r, json_each(r.superseded) j WHERE r.superseded IS NOT NULL AND json_extract(j.value, '$.note') = n.id AND json_extract(j.value, '$.archived') = 1)
+      const absorbed = this.db.prepare(`SELECT 1 FROM notes n WHERE n.id = ? AND n.archived = 1 AND n.absorbed = 1
         AND NOT EXISTS (SELECT 1 FROM citations c JOIN pages p ON 'p:' || p.slug = c.src WHERE c.dst = n.id AND p.archived = 0)`).get(id);
-      if (absorbed) this.db.prepare("UPDATE notes SET archived = 0 WHERE id = ?").run(id);
+      if (absorbed) this.db.prepare("UPDATE notes SET archived = 0, absorbed = 0 WHERE id = ?").run(id);
     }
   }
 
@@ -2349,6 +2351,33 @@ export class PoolStore extends PoolReader {
       .run(change.status ?? run.status, JSON.stringify(change.phases ?? run.phases), change.finished ? now() : run.finishedAt ?? null, id);
   }
 
+  /**
+   * Sleep History keeps the last SLEEP_HISTORY_DAYS days: runs that began
+   * before `before` go, with their dismissed items that started no chat. Kept
+   * whatever their age: the newest run (catching up a missed night), the
+   * newest that wasn't skipped (resuming, Undo), and the newest whose
+   * consolidate finished and that began before `before` (the watermark, also
+   * after the newer ones are undone). Returns how many runs went.
+   */
+  pruneSleepRuns(before = sleepHistoryCutoff()): number {
+    const id = (sql: string, ...args: string[]) => (this.db.prepare(sql).get(...args) as { id: string } | undefined)?.id;
+    const floor = (this.db.prepare("SELECT id, phases FROM sleep_runs WHERE status != 'skipped' AND started_at < ? ORDER BY until DESC").all(before) as { id: string; phases: string }[])
+      .find((r) => json<SleepRunRecord["phases"]>(r.phases).consolidate?.done)?.id;
+    const keep = [
+      id("SELECT id FROM sleep_runs ORDER BY started_at DESC, rowid DESC LIMIT 1"),
+      id("SELECT id FROM sleep_runs WHERE status != 'skipped' ORDER BY started_at DESC, rowid DESC LIMIT 1"),
+      floor,
+    ].filter((k): k is string => !!k);
+    const old = (this.db.prepare("SELECT id FROM sleep_runs WHERE started_at < ? AND id NOT IN (SELECT value FROM json_each(?))").all(before, JSON.stringify(keep)) as { id: string }[]).map((r) => r.id);
+    if (!old.length) return 0;
+    this.tx(() => {
+      const items = this.db.prepare("DELETE FROM sleep_items WHERE run = ? AND dismissed = 1 AND thread IS NULL");
+      const runs = this.db.prepare("DELETE FROM sleep_runs WHERE id = ?");
+      for (const r of old) { items.run(r); runs.run(r); }
+    });
+    return old.length;
+  }
+
   /** A skipped run: nothing moves, and the reason is kept. */
   /** `startedAt`: earlier than `at` only when the skipped run still respelled renamed files, which its changes then list. */
   recordSleepRun(reason: SleepRunRecord["reason"], skipReason: SkipReason, at = now(), startedAt = at): string {
@@ -2445,7 +2474,7 @@ export class PoolStore extends PoolReader {
       }
       // What the night replaced gets back what replaced it before, newest change first; a note replaced by one that went is current again.
       for (const s of [...plan.superseded].reverse()) {
-        if (s.archived) { this.db.prepare("UPDATE notes SET archived = 0 WHERE id = ?").run(s.note); continue; }
+        if (s.archived) { this.db.prepare("UPDATE notes SET archived = 0, absorbed = 0 WHERE id = ?").run(s.note); continue; }
         const by = s.was && this.load(s.was) ? s.was : null;
         this.db.prepare("UPDATE notes SET superseded_by = ? WHERE id = ?").run(by, s.note);
       }
@@ -2476,6 +2505,8 @@ export class PoolStore extends PoolReader {
     }
     // A run from before pool step 14, or made under a rollback, never recorded what it replaced.
     if (run.superseded === null) return { block: "That night was before nights could be undone.", items, superseded: [] };
+    // The runs before it may be pruned, so undoing it could leave no watermark and the next sleep would cover everything.
+    if (run.started_at < sleepHistoryCutoff()) return { block: `That night is more than ${SLEEP_HISTORY_DAYS} days old.`, items, superseded: [] };
     const superseded = json<{ note: string; was: string | null; archived?: boolean }[]>(run.superseded);
     const revs = this.db.prepare("SELECT * FROM revisions WHERE author = 'sleep' AND created_at >= ? AND created_at <= ? ORDER BY id")
       .all(run.started_at, run.finished_at) as RevisionRow[];
@@ -2578,7 +2609,8 @@ export class PoolStore extends PoolReader {
     this.checkAuthor(author);
     const table = { note: "notes", page: "pages" }[kindOf(id) as "note"];
     if (!table || !this.load(id)) throw new Error(`no such note or page: ${id}`);
-    this.db.prepare(`UPDATE ${table} SET archived = ? WHERE ${table === "pages" ? "slug" : "id"} = ?`)
+    // A note archived or brought back by hand is no longer one sleep archived as absorbed.
+    this.db.prepare(`UPDATE ${table} SET archived = ?${table === "notes" ? ", absorbed = 0" : ""} WHERE ${table === "pages" ? "slug" : "id"} = ?`)
       .run(archived ? 1 : 0, table === "pages" ? id.slice(2) : id);
     if (archived && table === "pages") this.releaseAbsorbed(this.cameFrom(id));
   }

@@ -900,6 +900,39 @@ describe("pool step 22 (what each dream read)", () => {
   });
 });
 
+describe("pool step 23 (a note sleep absorbed says so)", () => {
+  it("marks archived notes a run recorded as absorbed, from every released pool schema, keeping earlier readers", () => {
+    for (let version = 14; version < 23; version++) {
+      const db = scratchDb();
+      const previous = STEPS.pool.filter((s) => s.version <= version);
+      migrate(db, "pool", {}, previous);
+      SEED.pool(db);
+      const note = db.prepare("INSERT INTO notes (id, text, origin, author, archived, created_at, updated_at) VALUES (?, 'A synthetic note.', 'lyrica', 'lyrica', ?, '2026-01-01', '2026-01-01')");
+      note.run("n:20260101-0000aaaa", 1);
+      note.run("n:20260101-0000bbbb", 1);
+      note.run("n:20260101-0000cccc", 0);
+      db.prepare("INSERT INTO sleep_runs (id, reason, status, until, started_at, superseded) VALUES ('s:1', 'manual', 'complete', '2026-01-01', '2026-01-01', ?)")
+        .run(JSON.stringify([{ note: "n:20260101-0000aaaa", was: null, archived: true }, { note: "n:20260101-0000cccc", was: null, archived: true }, { note: "n:20260101-0000bbbb", was: null }]));
+      migrate(db, "pool");
+      expect(schemaOf(db), `v${version}`).toEqual({ version: SCHEMA.pool, minReader: MIN_READER.pool });
+      expect(() => checkReadable(db, "pool", previous)).not.toThrow();
+      expect(db.prepare("SELECT id FROM notes WHERE absorbed = 1").all(), `v${version}`).toEqual([{ id: "n:20260101-0000aaaa" }]);
+      db.close();
+    }
+  });
+
+  it("adds the column from the schemas before runs recorded anything", () => {
+    for (let version = 1; version < 14; version++) {
+      const db = scratchDb();
+      migrate(db, "pool", {}, STEPS.pool.filter((s) => s.version <= version));
+      SEED.pool(db);
+      migrate(db, "pool");
+      expect(db.prepare("SELECT count(*) AS n FROM notes WHERE absorbed = 1").get(), `v${version}`).toEqual({ n: 0 });
+      db.close();
+    }
+  });
+});
+
 describe("user step 29 (the Claude Code setup token goes)", () => {
   it("deletes the stored token from every released user schema, keeping other settings and earlier readers", () => {
     for (let version = 1; version < 29; version++) {
