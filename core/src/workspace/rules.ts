@@ -124,8 +124,9 @@ const INERT = new Set(["read", "printf", "echo", "true", "false", ":", "test", "
 // A name bash itself never acts on: its own are upper case (`PATH`, `BASH_ENV`, `IFS`).
 const OWN_NAME = /^[a-z_][a-z0-9_]*$/;
 const REDIRECT = /^(?:\d*|&)(?:>>?|>\|)$/;
+const DEVICES = new Set(["/dev/null", "/dev/stdout", "/dev/stderr"]);
 /** Whether a part next to a script run can't change a script or how a shell runs one: a plain assignment to a name
- * of her own, or an `INERT` command that writes nowhere but `/dev/…`. With `writes` (only after the last run) it may
+ * of her own, or an `INERT` command that writes nowhere but `/dev/null`, `/dev/stdout` or `/dev/stderr`. With `writes` (only after the last run) it may
  * also write literal files not named like one of `scripts`. Before a run a name proves nothing: a link (`/w/link` →
  * `b.sh`) or a hard link writes the script under another name. */
 function inert(raw: string[], scripts: readonly string[], writes = false): boolean {
@@ -139,7 +140,8 @@ function inert(raw: string[], scripts: readonly string[], writes = false): boole
     const joined = /^(?:\d*|&)>>?(.+)$/.exec(words[i]!);
     const target = REDIRECT.test(words[i]!) ? words[++i] : joined && !joined[1]!.startsWith("&") ? joined[1] : undefined;
     if (target === undefined) continue;
-    if (target.startsWith("/dev/")) continue;
+    // Only these exact devices: `/dev/../w/b.sh` and `/dev/shm/link` are files a script could be.
+    if (DEVICES.has(target)) continue;
     if (!writes || !LITERAL.test(target) || scripts.includes(posix.basename(target))) return false;
   }
   return true;
