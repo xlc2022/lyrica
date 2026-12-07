@@ -21,8 +21,16 @@ export const BYPASS_HINT = "Adds Bypass permissions to the mode menu, where comm
 /** The modes a plan can go ahead in. */
 export const GO_AHEAD: GoAhead[] = ["ask", "acceptEdits", "auto"];
 
-export const nextMode = (m: PermissionMode, bypass = false) => {
-  const order = modeOrder(bypass);
+/** Strictest first: a mode above a machine's limit asks there, and one above the parent thread's is refused. */
+const RANK: Record<PermissionMode, number> = { plan: 0, ask: 1, acceptEdits: 2, auto: 3, bypass: 4 };
+/** Whether a thread whose parent is in `parent` can't be in `mode`: a child thread or subagent is its parent's mode or stricter. */
+export const aboveParent = (mode: PermissionMode, parent?: PermissionMode) => parent !== undefined && RANK[mode] > RANK[parent];
+/** The line a mode the parent refuses shows instead of its own. */
+export const parentLine = (parent: PermissionMode) => `The parent thread is in ${MODES[parent].label}.`;
+
+/** The next mode Shift+Tab gives, past those the parent thread refuses. */
+export const nextMode = (m: PermissionMode, bypass = false, parent?: PermissionMode) => {
+  const order = modeOrder(bypass).filter((x) => x === m || !aboveParent(x, parent));
   return order[(order.indexOf(m) + 1) % order.length]!;
 };
 
@@ -36,8 +44,6 @@ function useMenu() {
   return { open, setOpen, anchor };
 }
 
-/** Strictest first: a mode above a machine's limit asks there. */
-const RANK: Record<PermissionMode, number> = { plan: 0, ask: 1, acceptEdits: 2, auto: 3, bypass: 4 };
 /** A thread's granted machine, for the mode menu's "Asks on" line. */
 export interface GrantedMachine { name: string; limit: MachineLimit }
 /** The machines whose limit is below `mode`, where that mode asks instead. */
@@ -46,22 +52,23 @@ export const asksOn = (mode: PermissionMode, machines: GrantedMachine[]) => mach
 /**
  * One mode in a menu or list: a check on the current one, the name with its
  * line, and its number key. Above a granted machine's limit the line reads
- * "Asks on <machine>".
+ * "Asks on <machine>"; above the parent thread's mode it is disabled and says the parent's.
  */
-export function ModeItem({ mode, checked, n, role, machines = [], onClick }: {
-  mode: PermissionMode; checked?: boolean; n?: number; role?: "menuitem" | "menuitemradio" | "radio"; machines?: GrantedMachine[]; onClick: () => void;
+export function ModeItem({ mode, checked, n, role, machines = [], parent, onClick }: {
+  mode: PermissionMode; checked?: boolean; n?: number; role?: "menuitem" | "menuitemradio" | "radio"; machines?: GrantedMachine[]; parent?: PermissionMode; onClick: () => void;
 }) {
   const asks = asksOn(mode, machines);
+  const refused = !checked && aboveParent(mode, parent);
   return (
-    <button type="button" className="mode-item" role={role ?? (checked === undefined ? "menuitem" : "menuitemradio")} aria-checked={checked} onClick={onClick}>
+    <button type="button" className="mode-item" role={role ?? (checked === undefined ? "menuitem" : "menuitemradio")} aria-checked={checked} disabled={refused} onClick={onClick}>
       <span className="mk" aria-hidden="true">{checked ? <Icon name="check" /> : null}</span>
-      <span><span>{MODES[mode].label}</span><small>{asks.length ? `Asks on ${asks.join(", ")}` : MODES[mode].description}</small></span>
+      <span><span>{MODES[mode].label}</span><small>{refused ? parentLine(parent!) : asks.length ? `Asks on ${asks.join(", ")}` : MODES[mode].description}</small></span>
       {n !== undefined && <kbd>{n}</kbd>}
     </button>
   );
 }
 
-export function ModePicker({ mode, machines, bypass = false, onChange }: { mode: PermissionMode; machines?: GrantedMachine[]; bypass?: boolean; onChange: (m: PermissionMode) => void }) {
+export function ModePicker({ mode, machines, bypass = false, parent, onChange }: { mode: PermissionMode; machines?: GrantedMachine[]; bypass?: boolean; parent?: PermissionMode; onChange: (m: PermissionMode) => void }) {
   const { open, setOpen, anchor } = useMenu();
   const order = modeOrder(bypass);
   const pick = (m: PermissionMode) => { setOpen(false); if (m !== mode) onChange(m); };
@@ -70,7 +77,7 @@ export function ModePicker({ mode, machines, bypass = false, onChange }: { mode:
     if (!open) return;
     const key = (e: KeyboardEvent) => {
       const m = order[Number(e.key) - 1];
-      if (m) { e.preventDefault(); pick(m); }
+      if (m) { e.preventDefault(); if (m === mode || !aboveParent(m, parent)) pick(m); }
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
@@ -83,7 +90,7 @@ export function ModePicker({ mode, machines, bypass = false, onChange }: { mode:
       </button>
       {open && (
         <div className="menu up end" role="menu" aria-label="Mode">
-          {order.map((m, i) => <ModeItem key={m} mode={m} checked={m === mode} n={i + 1} machines={machines} onClick={() => pick(m)} />)}
+          {order.map((m, i) => <ModeItem key={m} mode={m} checked={m === mode} n={i + 1} machines={machines} parent={parent} onClick={() => pick(m)} />)}
         </div>
       )}
     </div>
