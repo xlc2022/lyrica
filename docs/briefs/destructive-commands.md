@@ -35,16 +35,18 @@ owner chose three changes (01:14Z).
    one card, once per exact command per thread, for the handful of
    commands nothing can take back.
 2. **Default Forbid rules.** `DEFAULT_COMMAND_RULES` (`git push --force`,
-   `git push -f`, `rm -rf /`, `rm -fr /`), seeded by
-   `WorkspaceSettings.seedCommandRules` wherever the daemon makes a
-   project, only when it has no rules. Existing projects are untouched.
-   Because any Forbid rule makes opaque commands ask, a new project's
-   `bash script.sh` or `eval` asks in every mode; the person removes the
-   rules in Project settings → Commands if that is wrong for them. A
+   `git push -f`, `rm -rf /`, `rm -fr /`) are the user's own list until
+   they save one (`WorkspaceSettings.userCommandRules`, Settings →
+   Permissions), so they cover every thread, in a project or not. Until
+   2026-12 they were seeded into each new project instead
+   (`seedCommandRules`, now gone); projects made then keep theirs.
+   Because any Forbid rule makes opaque commands ask, `bash script.sh` or
+   `eval` asks in every mode; the person removes the rules in Settings →
+   Permissions if that is wrong for them. A
    program named by a variable the same line plainly sets
    (`L=/…/ld-linux-x86-64.so.2; "$L" …`) is read as its value, not as
    opaque, and the dynamic loader is a wrapper (`knownValues`, `LOADER`;
-   docs/workspace.md, Project command rules), so such read-only calls
+   docs/workspace.md, Command rules), so such read-only calls
    don't ask in Auto mode. A script the line sources first
    (`cd … && source /…/env.sh && make`, also after `set -e;`), or runs with a shell
    (`timeout 600 bash -e /…/run.sh`, also one written just before with
@@ -70,7 +72,7 @@ owner chose three changes (01:14Z).
 
 ## Docs updated
 
-docs/workspace.md (Machines, Project command rules, Approval), DESIGN.md
+docs/workspace.md (Machines, Command rules, Approval), DESIGN.md
 (Machines), docs/contracts.md (ThreadTools, machines.ts, rules.ts),
 docs/ux.md (rows 331 and 334), docs/daemon.md (command rules).
 

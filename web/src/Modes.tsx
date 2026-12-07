@@ -16,7 +16,7 @@ export const MODES: Record<PermissionMode, { label: string; description: string 
   auto: { label: "Auto", description: "Works freely inside the thread's folders." },
   bypass: { label: "Bypass permissions", description: "Commands and file changes never ask. Forbid rules still refuse." },
 };
-/** Allow bypass, under Settings → Network → New threads. */
+/** Allow bypass, under Settings → Permissions → New threads. */
 export const BYPASS_HINT = "Adds Bypass permissions to the mode menu, where commands and file changes in the sandbox never ask. Forbid rules still refuse. Off moves those threads to Auto. MCP servers skip cards only where their own Allow bypass is on.";
 /** The modes a plan can go ahead in. */
 export const GO_AHEAD: GoAhead[] = ["ask", "acceptEdits", "auto"];

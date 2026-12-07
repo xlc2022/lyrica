@@ -1073,6 +1073,11 @@ export interface ThreadSummary {
 /** One step of a thread's checklist: done, under way, or not started. */
 export interface ThreadStep { text: string; state: "done" | "doing" | "todo" }
 
+/**
+ * A command rule. GET /api/u/:userId/command-rules → CommandRule[]: the user's own list, for every thread of theirs
+ * in a project or not; until first saved it is the four Forbid rules. PUT with the whole list (at most 100) → the
+ * list as saved. A project's own list (ProjectSettingsInfo) applies on top: each list decides, and the strictest wins.
+ */
 export interface CommandRule { prefix: string; decision: "allow" | "ask" | "forbid" }
 
 export interface ProjectSettingsInfo {

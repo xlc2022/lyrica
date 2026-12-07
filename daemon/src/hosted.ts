@@ -258,7 +258,7 @@ export class ThreadHost {
   approveSubagent(r: SubagentApproval, signal: AbortSignal): Promise<Approval> {
     const holdable = !NOT_HELD.has(r.tool);
     const request: PermissionRequest = {
-      requestId: randomBytes(8).toString("hex"), toolCallId: r.toolCallId, tool: r.tool, args: r.input, ...onMachine(r), ...commandApproval(this.opts, r.userId, r.pool, r.threadId, r),
+      requestId: randomBytes(8).toString("hex"), toolCallId: r.toolCallId, tool: r.tool, args: r.input, ...onMachine(r), ...commandApproval(r),
       askedAt: new Date().toISOString(), ...(holdable ? {} : { expiresAt: new Date(Date.now() + this.opts.permissionMs).toISOString() }),
       subagent: { runId: r.runId, threadId: r.threadId, parentThreadId: r.parentThreadId, role: r.role },
     };
@@ -1320,7 +1320,7 @@ export class HostedThread {
 
   /** Asks every open view of the thread. Stop denies; a timeout answers "timeout", so her result says nobody answered. */
   private async approve(r: ApprovalRequest): Promise<Approval> {
-    const { allowed, reason } = await this.ask(r.toolCallId, r.tool, r.input, { ...onMachine(r), ...commandApproval(this.o, this.userId, this.pool, this.threadId, r) }, !NOT_HELD.has(r.tool));
+    const { allowed, reason } = await this.ask(r.toolCallId, r.tool, r.input, { ...onMachine(r), ...commandApproval(r) }, !NOT_HELD.has(r.tool));
     return allowed || (reason === "timeout" || reason === "held" ? reason : false);
   }
 
@@ -1381,8 +1381,8 @@ export class HostedThread {
     if (allow && alwaysAllow && allowInThread) throw new Error("Choose Always allow or Allow in this thread, not both.");
     if (allow && alwaysAllow) {
       if (!p.request.alwaysAllow || p.request.machine || p.request.tool !== "bash") throw new Error("This request cannot always allow a command.");
+      // Into the project's list in a project, the user's own list outside one.
       const project = projectFor(this.o, this.userId, this.pool, p.request.subagent?.threadId ?? this.threadId);
-      if (!project) throw new Error("This thread no longer belongs to a project.");
       this.o.workspace.settings(this.userId).addCommandRule(this.pool, project, { prefix: p.request.alwaysAllow, decision: "allow" });
     }
     if (allow && allowInThread) {
@@ -1972,9 +1972,9 @@ function projectFor(o: HostOptions, userId: string, pool: Pool, threadId: string
   } finally { view.close(); }
 }
 
-/** Always allow for a plain sandbox command in a project; a suspect command gets no such choice, since the rule couldn't lift its warning anyway. */
-function commandApproval(o: HostOptions, userId: string, pool: Pool, threadId: string, { tool, input, machine, warning }: ApprovalRequest): Partial<PermissionRequest> {
-  if (tool !== "bash" || machine || warning || !projectFor(o, userId, pool, threadId)) return {};
+/** Always allow for a plain sandbox command, in a project or not; a suspect command gets no such choice, since the rule couldn't lift its warning anyway. */
+function commandApproval({ tool, input, machine, warning }: ApprovalRequest): Partial<PermissionRequest> {
+  if (tool !== "bash" || machine || warning) return {};
   const prefix = alwaysAllowPrefix(String(input.command));
   return prefix ? { alwaysAllow: prefix } : {};
 }

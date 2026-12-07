@@ -70,6 +70,9 @@ describe("settings backup", () => {
   it("a file without secrets holds none, keeps the keys already here, and points a preset at this server's own copy of a model", async () => {
     const { rt, d, ada, sam, u, su, db, seed, text, header, send } = await setup();
     const ids = seed(rt.ada.id);
+    // The user's own command rules travel in New threads.
+    const rules = [{ prefix: "npm publish", decision: "ask" }];
+    await ada.put(`${u}/command-rules`, rules);
     const parts = (await ada.get<{ parts: string[] }>(`${u}/settings/export`)).body.parts;
     const file = (await ada.bytes("POST", `${u}/settings/export`, { parts, secrets: false })).bytes;
     expect(header(file)).toMatchObject({ secrets: false });
@@ -94,6 +97,7 @@ describe("settings backup", () => {
       expect(x.prepare("SELECT count(*) AS n FROM machines").get()).toEqual({ n: 0 });
     });
     expect(ids.endpoint).not.toBe(theirs.endpoint);
+    expect((await sam.get(`${su}/command-rules`)).body).toEqual(rules);
     // The profile wasn't asked for, so the other user's name is their own still.
     expect(d.services!.users.get(rt.sam.id)!.profile.displayName).toBe("Sam");
   });

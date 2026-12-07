@@ -838,6 +838,11 @@ export function apiRoutes(d: Lyricad): Route[] {
       if (change?.mode !== undefined) ws.setDefaultMode(change.mode);
       return { mode: ws.defaultMode(), bypass: ws.bypassAllowed() };
     }),
+    route("GET", `${u}/command-rules`, (r): Api.CommandRule[] => s().workspace.settings(d.userFor(r).id).userCommandRules()),
+    route("PUT", `${u}/command-rules`, async (r): Promise<Api.CommandRule[]> => {
+      const ws = s().workspace.settings(d.userFor(r).id);
+      try { return ws.setUserCommandRules(await r.json<unknown>()); } catch (err) { throw new HttpError(400, (err as Error).message); }
+    }),
     route("GET", `${u}/paths`, (r) => s().workspace.allowedPaths.list(d.userFor(r).id)),
     route("GET", `${u}/machines`, (r) => s().workspace.settings(d.userFor(r).id).machines().map(machineInfo)),
     route("POST", `${u}/machines/probe`, async (r): Promise<Api.MachineProbe> => {
@@ -1142,8 +1147,8 @@ export function apiRoutes(d: Lyricad): Route[] {
           ...(input.project ? { project: true, ...(typeof input.goal === "string" && input.goal.trim() ? { goal: input.goal } : {}) } : {}),
         });
         s().workspace.settings(user.id).startThread(thread.id, pool);
-        // A new project starts pinned, with the default command rules.
-        if (thread.project) { s().projects.pin(user.id, pool, thread.id, true); s().workspace.settings(user.id).seedCommandRules(pool, thread.id); }
+        // A new project starts pinned, with no command rules of its own: the user's own list covers it.
+        if (thread.project) s().projects.pin(user.id, pool, thread.id, true);
         return summary(d, user, pool, o[pool], thread, []);
       });
     }),
@@ -1185,7 +1190,6 @@ export function apiRoutes(d: Lyricad): Route[] {
         const { parent: _parent, ...settings } = ws.effective(source.id);
         ws.setThread(project.id, pool, settings);
         s().projects.pin(user.id, pool, project.id, true);
-        ws.seedCommandRules(pool, project.id);
         moveWork(d, user, pool, view.own, project.id, source.id, 1, true);
       } finally { view.close(); }
       await s().host.get(user.id, pool, project.id).send(`Continue from [t:${r.params.threadId!}].`, { recentThreadIds: [r.params.threadId!], recentWorkSource: r.params.threadId! });
@@ -1233,7 +1237,6 @@ export function apiRoutes(d: Lyricad): Route[] {
         if (change.project && !thread.project) {
           try { store.setProject(thread.id); } catch (err) { throw new HttpError(409, (err as Error).message); }
           s().projects.pin(user.id, pool, thread.id, true);
-          s().workspace.settings(user.id).seedCommandRules(pool, thread.id);
         }
         const project = !!store.getThread(thread.id)!.project;
         const settings = change.threadsCode !== undefined || change.threadsEvidence !== undefined || change.paused !== undefined || change.threadsModel !== undefined || change.threadsThinking !== undefined || change.threadsLoras !== undefined || change.threadsFallback !== undefined || change.watchThreads !== undefined || change.checkInOnThreads !== undefined || change.askFirstInstructions !== undefined || change.threadsStarts !== undefined || change.commandRules !== undefined || change.checks !== undefined || change.setup !== undefined;

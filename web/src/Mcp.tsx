@@ -58,7 +58,7 @@ const offNetworkSentence = (name: string) => `${name}'s host is outside your net
 export function McpServersSection({ ctx }: { ctx: ShellContext }) {
   const userId = ctx.user.id;
   const servers = useLoad(() => get<McpServerInfo[]>(u(userId, "mcp-servers")), [userId]);
-  // Allow bypass (Settings → Network): only while it is on does a server's own Allow bypass show, or count.
+  // Allow bypass (Settings → Permissions): only while it is on does a server's own Allow bypass show, or count.
   const bypass = useLoad(() => get<ModeDefault>(u(userId, "mode")), [userId]).data?.bypass === true;
   const [open, setOpen] = useState<string | { adding: true }>();
   const list = servers.data ?? [];

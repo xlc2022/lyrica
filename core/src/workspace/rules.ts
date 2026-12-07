@@ -2,7 +2,7 @@ import { posix } from "node:path";
 import { LOADER, SHELLS, shellLines, simpleCommands, unwrapped } from "./machines.ts";
 
 export interface CommandRule { prefix: string; decision: "allow" | "ask" | "forbid" }
-/** What a new project starts with (docs/workspace.md, "Project command rules"): the person removes or changes them in Project settings. */
+/** What a user's own list starts with (docs/workspace.md, "Command rules"): the person removes or changes them in Settings → Permissions. */
 export const DEFAULT_COMMAND_RULES: readonly CommandRule[] = [
   { prefix: "git push --force", decision: "forbid" },
   { prefix: "git push -f", decision: "forbid" },
@@ -47,7 +47,7 @@ const opaque = (words: string[], names?: readonly string[]) => {
 
 /** Validate and normalize saved prefixes; saving a prefix again replaces it. */
 export function commandRules(value: unknown): CommandRule[] {
-  if (!Array.isArray(value) || value.length > 100) throw new Error("A project has at most 100 command rules.");
+  if (!Array.isArray(value) || value.length > 100) throw new Error("A list has at most 100 command rules.");
   const unique = new Map<string, CommandRule>();
   for (const rule of value) {
     if (!rule || typeof rule.prefix !== "string" || /[\x00-\x1f\x7f-\x9f]/.test(rule.prefix)) throw new Error("A command prefix has no control characters.");
@@ -74,7 +74,7 @@ export const SCRIPT_LIMIT = 64 * 1024;
 // A `#!` line is a comment to the shell that sources the file.
 const withoutShebang = (script: string) => script.replace(/^#!.*/, "");
 
-/** Whether a sourced script only sets things up (docs/workspace.md, "Project command rules"). */
+/** Whether a sourced script only sets things up (docs/workspace.md, "Command rules"). */
 export function setupOnly(script: string): boolean {
   if (script.length > SCRIPT_LIMIT) return false;
   return simpleCommands(withoutShebang(script)).every(part => {
@@ -205,6 +205,15 @@ export function decide(command: string, rules: readonly CommandRule[], sourced?:
     return hit;
   });
   return worst(results);
+}
+
+/**
+ * The user's own rules and, in a project, the project's: each list decides on its own, and the strictest answer wins
+ * (Forbid, then Ask, then Allow), so a longer Allow in one list never lifts the other's Forbid.
+ */
+export function decideAll(command: string, lists: readonly (readonly CommandRule[])[], sourced?: string): CommandRule | undefined {
+  const results = lists.map(rules => decide(command, rules, sourced));
+  return results.find(r => r?.decision === "forbid") ?? results.find(r => r?.decision === "ask") ?? results.find(r => r?.decision === "allow");
 }
 
 export function alwaysAllowPrefix(command: string): string | undefined {

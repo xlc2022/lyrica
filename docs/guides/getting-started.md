@@ -854,8 +854,8 @@ internet, through Lyrica's own relay. Turning **Mullvad** on (off by default)
 sends her commands, fetches and browser out only through Mullvad, once an
 administrator has set it up (below). Turning **Page reader** on (off by default) has
 another model read each page she fetches and give her only its answer. Change
-them under Settings, Network (below its "New threads" group, which holds
-the default mode, Allow bypass and Fallback), or with `lyrica admin net` (for example `lyrica admin net set --user ada
+them under Settings, Network (the default mode and Allow bypass are under
+Settings, Permissions, and Fallback's default in Models, Tasks), or with `lyrica admin net` (for example `lyrica admin net set --user ada
 --pool general uploads off`). Each
 thread can narrow or widen its own from the thread settings drawer.
 
@@ -1135,7 +1135,7 @@ NixOS, this block stops before changing anything and says so; and on
    asks with a warning, whatever the mode. A recursive delete, a force
    push and git commands that throw work away (`reset --hard`, `clean`,
    deleting a branch or stash) ask too, and in her own sandbox as well,
-   unless a user has turned on **Allow bypass** (Settings, Network, New
+   unless a user has turned on **Allow bypass** (Settings, Permissions, New
    threads) and put the thread in **Bypass permissions**. On a machine
    they always ask. While Allow bypass is on, each MCP server's drawer
    (Settings, MCP servers) has its own **Allow bypass**, off by default

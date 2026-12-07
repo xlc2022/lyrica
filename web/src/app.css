@@ -2394,3 +2394,7 @@ dialog .eyebrow { margin: 10px 0 4px; }
 .dl-picked { display: grid; margin-right: auto; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
 /* A plan's sign-in address is long: one line, cut with an ellipsis; the link opens it whole. */
 .sign-in-page > a { display: block; padding: 6px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Settings → Permissions: the user's own command rules under New threads. */
+.perm-rules { margin-top: 18px; max-width: 640px; }
+.perm-rules > .eyebrow { margin-bottom: 8px; }
+.perm-rules .savebar { margin-top: 10px; }
