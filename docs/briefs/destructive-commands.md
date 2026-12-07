@@ -55,7 +55,7 @@ owner chose three changes (01:14Z).
    it is refused, a destructive one warns, and otherwise a run script, or a
    sourced one that only sets variables, isn't opaque (`sourcedFiles`,
    `setupOnly`). Inert parts may stand before and between runs
-   (`read -r sha < /w/t`, `printf … > /w/runs`, `wait "$pid"`, plain
+   (`read -r sha < /w/t`, `wait "$pid"`, writes only to `/dev/…`, plain
    assignments to lower-case names), and several scripts run by shells on
    one line are each read (a later one only when every earlier script is
    itself inert, so none can rewrite it) (`set -e; read -r sha < /w/t; bash /w/a.sh "$sha";
