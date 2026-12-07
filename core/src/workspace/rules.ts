@@ -119,15 +119,16 @@ const setOptions = (args: string[]) => {
 };
 
 // Builtins and plain programs that change no file but by a redirection the gate reads, and run nothing else
-// (`read -r sha < /w/target`, `printf '%s\n' 1 2 > /w/runs`, `wait "$pid"`).
+// (`read -r sha < /w/target`, `printf '%s' "$x" > /dev/null`, `wait "$pid"`).
 const INERT = new Set(["read", "printf", "echo", "true", "false", ":", "test", "[", "wait", "sleep", "exit"]);
 // A name bash itself never acts on: its own are upper case (`PATH`, `BASH_ENV`, `IFS`).
 const OWN_NAME = /^[a-z_][a-z0-9_]*$/;
 const REDIRECT = /^(?:\d*|&)(?:>>?|>\|)$/;
-/** Whether a part next to a script run can't change a script or how a shell runs one: a cd or `set` options (which
- * `sourcing` reads itself), a plain assignment to a name of her own, or an `INERT` command whose only writes are
- * redirections to literal files that aren't one of `scripts` (by name, wherever they are). */
-function inert(raw: string[], scripts: readonly string[]): boolean {
+/** Whether a part next to a script run can't change a script or how a shell runs one: a plain assignment to a name
+ * of her own, or an `INERT` command that writes nowhere but `/dev/…`. With `writes` (only after the last run) it may
+ * also write literal files not named like one of `scripts`. Before a run a name proves nothing: a link (`/w/link` →
+ * `b.sh`) or a hard link writes the script under another name. */
+function inert(raw: string[], scripts: readonly string[], writes = false): boolean {
   const words = programs(raw);
   if (!words.length) return raw.every(w => OWN_NAME.test(w.slice(0, w.indexOf("="))));
   if (words.length !== raw.length || !INERT.has(words[0]!)) return false;
@@ -139,7 +140,7 @@ function inert(raw: string[], scripts: readonly string[]): boolean {
     const target = REDIRECT.test(words[i]!) ? words[++i] : joined && !joined[1]!.startsWith("&") ? joined[1] : undefined;
     if (target === undefined) continue;
     if (target.startsWith("/dev/")) continue;
-    if (!LITERAL.test(target) || scripts.includes(posix.basename(target))) return false;
+    if (!writes || !LITERAL.test(target) || scripts.includes(posix.basename(target))) return false;
   }
   return true;
 }
@@ -158,6 +159,8 @@ interface Run { at: number; cds: string[]; path: string; shell: boolean }
 function sourcing(parts: string[][], background = false): Run[] {
   const cds: string[] = [];
   const runs: Run[] = [];
+  const names = scriptNames(parts);
+  const last = parts.findLastIndex(raw => script(raw, programs(raw)));
   for (const [at, raw] of parts.entries()) {
     const words = programs(raw);
     const run = script(raw, words);
@@ -172,7 +175,7 @@ function sourcing(parts: string[][], background = false): Run[] {
       // `set -e`, `set -euo pipefail` and the like only change how the shell runs, not which file it reads.
       if (words[0] === "set" && words.length > 1 && setOptions(words.slice(1))) continue;
     }
-    if (inert(raw, scriptNames(parts))) continue;
+    if (inert(raw, names, at > last)) continue;
     // Anything else: no script is looked through before it, and none after it.
     if (!runs.length || background) return [];
     break;
