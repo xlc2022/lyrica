@@ -157,6 +157,28 @@ describe("calling a host", () => {
   });
 });
 
+describe("image jobs on a paired host", () => {
+  // The real pinned fetch, not a stand-in: undici's fetch sent Node's FormData as "[object FormData]" (12/07).
+  it("sends an edit's image and mask as bytes in a form, and reads the edited image from the form it answers", async () => {
+    const s = await setup();
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS1sAAAAASUVORK5CYII=", "base64");
+    s.host.recipes.push({ id: "qwen-edit", name: "Qwen-Image 2.1", state: "confirmed", does: ["create", "edit"], parts: [] });
+    s.host.answerJobs(png);
+    const ep = await s.models.pairHost(s.ada, { name: "Mystria", addresses: [s.host.address], code: s.host.newCode() });
+    await s.models.discover(s.ada, ep.id);
+    const o = s.models.offerings(s.ada.id, ep.id).find((x) => x.modelId === "recipe/qwen-edit")!;
+    s.models.setColumnTask(s.ada.id, "private", "image.edit", [{ offeringId: o.id }]);
+    const photo = Buffer.concat([png, Buffer.from([0, 255, 13, 10])]);
+    const out = await s.models.image(s.ctx({ pool: "private", localOnly: true }), { action: "edit", prompt: "Add flowers", image: { bytes: photo, type: "image/png" }, mask: { bytes: png, type: "image/png" } });
+    expect(s.host.jobs).toHaveLength(1);
+    expect(s.host.jobs[0]).toMatchObject({ action: "edit", fields: { recipe: "qwen-edit", prompt: "Add flowers" } });
+    expect(s.host.jobs[0]!.fields).not.toHaveProperty("image");
+    expect(s.host.jobs[0]!.files.image![0]!.equals(photo)).toBe(true);
+    expect(s.host.jobs[0]!.files.mask![0]!.equals(png)).toBe(true);
+    expect(out.images).toEqual([expect.objectContaining({ type: "image/png", width: 1, height: 1, seed: 7 })]);
+  });
+});
+
 describe("host updates", () => {
   it("asks the host for Lyrica's release, and keeps showing it updating while it restarts", async () => {
     const s = await setup();
