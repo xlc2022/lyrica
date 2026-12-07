@@ -1160,7 +1160,7 @@ as `{ "parts": [...] }`, each entry like this:
 - `takesLoras`: the LoRA files on this host a request may add for one job
   ("LoRAs for one job"): those whose architecture fits the recipe's, other
   than the ones its template loads itself. Empty on a stable-diffusion.cpp
-  host and for SeedVR2.
+  host, for SeedVR2 and for a recipe that does nothing (`unsupported`).
 - `mask`: whether its template's edits take a mask (Lyrica's router skips
   one that doesn't for a masked edit).
 - `references`: how many reference images its template's creates and edits
