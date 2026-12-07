@@ -1129,6 +1129,59 @@ describe("undoing a night", () => {
   });
 });
 
+describe("sleep history", () => {
+  it("prunes runs older than 90 days, keeping the watermark's, the newest, Undo's, and what an absorbed note needs", async () => {
+    const { keyring, users, memory, ada } = await setup();
+    const view = memory.openThreadView(ada.id, "general");
+    const consolidated = { consolidate: { thread: "t", done: true } };
+    const night = (skip?: boolean) => {
+      if (skip) return view.own.recordSleepRun("scheduled", "no-activity");
+      const id = view.own.startSleepRun("scheduled", new Date().toISOString());
+      view.own.updateSleepRun(id, { status: "complete", phases: consolidated, finished: true });
+      return id;
+    };
+    const { entry } = said(view.own, "I drink green tea.");
+    const [note] = view.own.addNotes([{ text: "{user} drinks green tea", source: entry }], { author: "lyrica" });
+    const oldest = night();
+    view.own.putPage({ slug: "tea", title: "Tea", summary: "tea", text: `Green tea [${note}].` }, "sleep");
+    view.own.archiveAbsorbed([note!], "p:tea", oldest);
+    const floor = night();
+    const skipped = night(true);
+    const item = view.own.addItem(skipped, { kind: "thought", text: "A thought." });
+    view.own.dismissItem(item);
+    const open = view.own.addItem(skipped, { kind: "question", text: "A question?" });
+    const recent = night();
+    const recentSkip = night(true);
+    // Age every run but the last two past 90 days.
+    const raw = openEncrypted(join(users.userDir(ada.id), "general.db"), { raw: keyring.subkey(ada.id, "pool:general") });
+    const age = raw.prepare("UPDATE sleep_runs SET started_at = ?, until = ?, finished_at = ? WHERE id = ?");
+    for (const [i, id] of [oldest, floor, skipped].entries()) {
+      const at = new Date(Date.now() - (200 - i) * 24 * 3600_000).toISOString();
+      age.run(at, at, at, id);
+    }
+    raw.close();
+    try {
+      expect(view.own.pruneSleepRuns()).toBe(2);
+      expect(view.own.listSleepRuns(10).map((r) => r.id)).toEqual([recentSkip, recent, floor]);
+      // An item still open stays, though its run went; a dismissed one goes.
+      expect(view.own.getItem(open)).toBeDefined();
+      expect(view.own.getItem(item)).toBeUndefined();
+      expect(view.own.watermark()).toBe(view.own.getSleepRun(recent)!.until);
+      // The note sleep archived stays absorbed after its run's record went, and comes back once no page cites it.
+      expect(view.own.get(note!)!.archived).toBe(true);
+      view.own.putPage({ slug: "tea", title: "Tea", summary: "tea", text: "Tea, unsourced." }, "sleep");
+      expect(view.own.get(note!)!.archived).toBe(false);
+    } finally { view.close(); }
+    // Undoing the recent night leaves the kept older one as the watermark, and that one is too old to undo.
+    const owner = memory.openOwnerView(ada.id);
+    try {
+      owner.general.undoSleepRun(recent, `user:${ada.id}`);
+      expect(owner.general.watermark()).toBe(owner.general.getSleepRun(floor)!.until);
+      expect(owner.general.sleepUndoBlock(floor)).toBe("That night is more than 90 days old.");
+    } finally { owner.close(); }
+  });
+});
+
 describe("code-mode core storage", () => {
   it("filters before the candidate cut, keeping project items or whole working tags only", async () => {
     const { memory, ada } = await setup();

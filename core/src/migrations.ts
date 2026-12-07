@@ -519,6 +519,16 @@ export const STEPS: Record<DbKind, MigrationStep[]> = {
     // read it (docs/memory.md, "Dreams"). Adds a table only.
     version: 22,
     run(db) { db.exec(DREAM_READS_SCHEMA); },
+  }, {
+    // Principle 5: a note sleep archived as absorbed by a page says so itself, not only in its run's record, so the run
+    // can be pruned after 90 days and the note still comes back when no page cites it (docs/sleep.md, "History").
+    // Adds a column only, filled from the runs' records.
+    version: 23,
+    run(db) {
+      addColumns(db, [["notes", "absorbed", "INTEGER NOT NULL DEFAULT 0"]]);
+      db.exec(`UPDATE notes SET absorbed = 1 WHERE archived = 1 AND id IN (SELECT json_extract(j.value, '$.note') FROM sleep_runs r, json_each(r.superseded) j
+        WHERE r.superseded IS NOT NULL AND json_extract(j.value, '$.archived') = 1)`);
+    },
   }],
 };
 

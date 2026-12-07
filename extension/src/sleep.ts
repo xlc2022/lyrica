@@ -269,6 +269,9 @@ export class Sleep {
     const view = this.o.memory.openThreadView(userId, pool);
     try {
       this.flushSkips(view, userId, pool);
+      // History keeps 90 days of runs, and what resuming, the watermark and Undo still need (docs/sleep.md, "History").
+      const prunedRuns = view.own.pruneSleepRuns();
+      if (prunedRuns) this.log(`sleep ${pool}: removed ${prunedRuns} runs from history`);
       // The run begins here, so the night's changes include the renamed-files edits, a skipped night's too.
       const begun = new Date().toISOString();
       // Files renamed since the last run: the memories citing their threads get the new paths first, by plain code (docs/sleep.md, "Renamed files").

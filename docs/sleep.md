@@ -93,7 +93,8 @@ kept apart from its entry (docs/memory.md, Storage), never reach a memory.
    behind it go. She gathers what was settled about a machine or a model
    into one page each (`host-…`, `model-…`). Once a page states all a note
    says and cites it, `archive_notes` archives the note
-   (`archiveAbsorbed`, never a user's note), so recall finds the page; the
+   (`archiveAbsorbed`, never a user's note; the note's `absorbed`, pool
+   step 23, says so), so recall finds the page; the
    note stays readable by ID, and comes back by itself when no current page
    cites it any more (a rewrite drops it, or the page is archived or
    deleted). She is shown the pool's most used tags, to reuse their
@@ -168,8 +169,22 @@ revision (someone edited it, or a later run respelled it), or when something it
 didn't write cites a memory it made: the person restores that one from its
 History instead. A night from before pool step 14, or one made while a rollback
 ran the release before, never recorded what it replaced (its `superseded` is
-NULL), so it can't be undone ("That night was before nights could be undone."). A note pruned as superseded (`pruneSuperseded`) isn't brought
+NULL), so it can't be undone ("That night was before nights could be undone.").
+Nor can a night that began more than 90 days ago ("That night is more than 90
+days old."): the runs before it may be pruned (see "History"), and undoing it
+would leave no watermark. A note pruned as superseded (`pruneSuperseded`) isn't brought
 back: only notes replaced two weeks earlier go that way.
+
+**History.** A pool keeps 90 days of runs (`SLEEP_HISTORY_DAYS`). Each
+time sleep starts in a pool, scheduled or asked for, whether it then sleeps or
+skips, it first removes runs that began earlier than that
+(`PoolStore.pruneSleepRuns`), with their dismissed items that started no chat;
+an item still open, or one a chat started from, stays. Whatever their age it
+keeps the newest run (catching up a missed night), the newest that wasn't
+skipped (resuming a partial run, Undo), and the newest older run whose
+consolidate finished, so the watermark stays put when the newer nights are
+undone. A note archived as absorbed carries that on the note itself, so it
+still comes back after its run is gone.
 
 **Waking up.** A new thread starts with persona, WAKE, the page index, and how
 long it has been since she last talked in this pool. Items are not in it. A

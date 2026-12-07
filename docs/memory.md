@@ -103,7 +103,9 @@ the Recall counts below; step 17 adds
 docs/workspace.md "Command output"; step 20 `tones`, a reply's tone notes
 for Read aloud, below; step 21 flags, once, the pages sleep rewrote after a
 deletion while it could still read them, "A page resting on deleted memory"
-below; step 22 `dream_reads`, what each dream read, "Dreams" below), never DDL in the
+below; step 22 `dream_reads`, what each dream read, "Dreams" below; step 23
+`notes.absorbed`, a note sleep archived as absorbed by a page, so its run can be
+pruned, docs/sleep.md "History"), never DDL in the
 memory module. Routine labels stay encrypted in their own pool: an optional
 one-line title (80 characters) and description (300 characters), checked after
 credential removal. Metadata edits preserve omitted fields, clear a label
