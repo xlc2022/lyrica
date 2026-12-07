@@ -809,7 +809,7 @@ export class WorkspaceSettings {
 
   private write(threadId: string, t: ThreadWorkspace): void {
     const int = (v: boolean | null) => (v === null ? null : v ? 1 : 0);
-    // The upsert keeps the thread's allowed commands. claude_code is no longer read or written (migrations.ts, user step 29).
+    // The upsert keeps the thread's allowed commands.
     this.db.prepare(`INSERT INTO thread_workspaces (thread_id, grants, internet, services, hosts, mode, parent, web_search, images, code, evidence, machines, repositories, mcp_servers)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (thread_id) DO UPDATE SET grants = excluded.grants, internet = excluded.internet,
       services = excluded.services, hosts = excluded.hosts, mode = excluded.mode, parent = excluded.parent, web_search = excluded.web_search,

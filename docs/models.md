@@ -967,7 +967,7 @@ is missing, and the host downloads those and confirms the recipe. A shared
 host needs an administrator. **Text starters** (`textStarters`,
 `downloadTextStarter`): the chat, embedding, reranker, voice and dictation starters
 from `GET /host/v1/text-starters`, each with its `state` and where it
-`fits`, or `outdated` for a host from before them; downloading one posts
+`fits`; downloading one posts
 `…/text-starters/<id>/download` with the Hugging Face token, the same
 administrator rule applying. Only confirmed recipes become offerings (`recipe/<id>`,
 with `image`, `edit`, `upscale`, `video`, `animate`, `motion` or `videoEdit` (`edit_video`) as the recipe does),
