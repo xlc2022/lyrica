@@ -3103,24 +3103,36 @@ export class Models {
   }
 
   /**
-   * The image models a name asks for, for one call: those whose name contains it,
-   * ignoring case, spaces and punctuation ("Krea2" finds "Krea 2 Turbo"), that can do
-   * the action, in the list's order and then the rest. A local-only or private
-   * context matches local models only. `names`: the models on the context's image
-   * lists that can do the action (`imageModels`), for the error she reads when it
-   * matches none: a model off the lists is used only when asked for by name.
+   * The image models a name asks for, for one call: those whose name is it, ignoring
+   * case, spaces and punctuation, or when none is, those whose name contains it
+   * ("Krea2" finds "Krea 2 Turbo"), that can do the action, in the list's order and
+   * then the rest. An exact name never widens to its variants: "Qwen-Image 2.1" is
+   * the base model, not "Qwen-Image 2.1 Turbo". A local-only or private context
+   * matches local models only. `names`: the models on the context's image lists that
+   * can do the action (`imageModels`), for the error she reads when it matches none:
+   * a model off the lists is used only when asked for by name. `unable`: why a model
+   * with exactly that name can't do the action, when none of its copies can.
    */
-  namedImageModels(ctx: CallContext, action: "create" | "edit" | "upscale", name: string): { ids: string[]; names: string[] } {
+  namedImageModels(ctx: CallContext, action: "create" | "edit" | "upscale", name: string): { ids: string[]; names: string[]; unable?: string } {
     const task = `image.${action}` as Task, c = this.catalog(ctx.userId);
     const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
     const order = (this.listFor(task, ctx, c)?.list ?? []).flatMap((r) => "offeringId" in r ? [r.offeringId] : c.groups.get(r.groupId)?.members ?? []);
-    const able = [...c.offerings.values()].filter((o) => {
+    const reachable = [...c.offerings.values()].flatMap((o) => {
       const ep = c.endpoints.get(o.endpointId);
-      return ep && !(isRestricted(ctx) && ep.kind !== "local") && !this.unfit(task, o, ep, {});
-    }).sort((a, b) => (order.indexOf(a.id) + 1 || Infinity) - (order.indexOf(b.id) + 1 || Infinity));
+      return ep && !(isRestricted(ctx) && ep.kind !== "local") ? [{ o, ep }] : [];
+    });
+    const able = reachable.filter(({ o, ep }) => !this.unfit(task, o, ep, {})).map(({ o }) => o)
+      .sort((a, b) => (order.indexOf(a.id) + 1 || Infinity) - (order.indexOf(b.id) + 1 || Infinity));
+    const names = () => this.imageModels(ctx).filter((m) => m.actions.includes(action)).map((m) => m.name);
     const want = flat(name);
-    const ids = want ? able.filter((o) => flat(modelName(o)).includes(want)).map((o) => o.id) : [];
-    return { ids, names: this.imageModels(ctx).filter((m) => m.actions.includes(action)).map((m) => m.name) };
+    if (!want) return { ids: [], names: names() };
+    const exact = reachable.filter(({ o }) => flat(modelName(o)) === want);
+    if (exact.length) {
+      const ids = able.filter((o) => flat(modelName(o)) === want).map((o) => o.id);
+      if (ids.length) return { ids, names: names() };
+      return { ids, names: names(), unable: this.unfit(task, exact[0]!.o, exact[0]!.ep, {}) };
+    }
+    return { ids: able.filter((o) => flat(modelName(o)).includes(want)).map((o) => o.id), names: names() };
   }
 
   /**

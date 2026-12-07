@@ -164,6 +164,27 @@ describe("an image model asked for by name", () => {
     expect(() => s.models.resolve("image.create", { ...priv, fallback: false }, need)).toThrow(Offline);
   });
 
+  it("takes an exact name as that model, never a variant whose name is longer", async () => {
+    const s = await setup();
+    const turbo = s.models.addModel(s.ada, s.blackwell.ep.id, { modelId: "Qwen-Image 2.1 Turbo bf16", image: true, edit: true });
+    const base = s.models.addModel(s.ada, s.blackwell.ep.id, { modelId: "Qwen-Image 2.1", image: true, edit: true, useFor: "quality" });
+    s.models.setColumnTask(s.ada.id, "private", "image.edit", [{ offeringId: turbo.id }]);
+    const priv = s.ctx({ pool: "private", localOnly: true });
+    // The list's Turbo came first while any name containing the words matched.
+    expect(s.models.namedImageModels(priv, "edit", "Qwen-Image 2.1").ids).toEqual([base.id]);
+    expect(s.models.namedImageModels(priv, "edit", "qwen image 2.1 turbo").ids).toEqual([turbo.id]);
+    // A partial name still finds every model containing it, the list's first.
+    expect(s.models.namedImageModels(priv, "edit", "qwen image").ids).toEqual([turbo.id, base.id]);
+  });
+
+  it("says why a model with exactly that name can't do the action, rather than using another", async () => {
+    const s = await setup();
+    s.models.addModel(s.ada, s.blackwell.ep.id, { modelId: "Qwen-Image 2.1 Turbo", image: true, edit: true });
+    s.models.addModel(s.ada, s.blackwell.ep.id, { modelId: "Qwen-Image 2.1", image: true });
+    const named = s.models.namedImageModels(s.ctx({ pool: "private", localOnly: true }), "edit", "Qwen-Image 2.1");
+    expect([named.ids, named.unable]).toEqual([[], "it doesn't edit images"]);
+  });
+
   it("runs on the host they named when a model is on several, and says it when that host can't", async () => {
     const s = await setup();
     const here = s.models.addModel(s.ada, s.blackwell.ep.id, { modelId: "Qwen Image", image: true });
