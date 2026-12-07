@@ -1021,6 +1021,8 @@ fixed actions, the token never shown to her.
   at `/shared/uploads/`; its image tool's results go in `shared/images/`
   the same way. The chat can't copy it there itself: its folders are
   read-only. Its Files panel can add files under `shared/` too.
+  The message box puts an upload's path on a line of its own; a model with
+  vision gets such images with the message (docs/models.md, Look at images).
 - **The Files panel** (`core/src/workspace/files.ts`, `Workspace.files(t)`)
   lists, searches, reads, uploads, renames, deletes and zips in the thread's
   folder, its family's `/shared` (a root of its own, kind `shared`, for a
