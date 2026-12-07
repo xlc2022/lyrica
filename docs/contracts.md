@@ -2058,7 +2058,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `commandRules()` reads the owning project on every bash call. Forbid
     blocks in all modes and targets; Ask always prompts; Allow skips only
     sandbox mode prompts, never a suspect command's. Opaque commands ask with any forbid rule;
-    a variable the line plainly sets first is read as its value, not as opaque (`knownValues`),
+    a variable the line plainly sets first is read as its value, not as opaque (`knownValues`), and any
+    other variable naming the program isn't opaque for Ask and Forbid (Allow never matches it),
     and each script the line sources or runs with a shell by a literal path, with only cds, `set` options and
     inert parts (`read`, `printf`, plain assignments…) before it (or writes just before
     with a quoted here-document) is read where it runs and meets the rules and the suspect checks by its

@@ -2580,7 +2580,7 @@ alone, and existing projects get none): `git push --force`, `git push -f`,
 any rule, and the person removes or changes them there. Since rules match
 words exactly, `git push --force-with-lease` and `rm -rf /*` pass the rules
 and reach the suspect-command card instead. Having any Forbid rule means an
-opaque command (`bash script.sh`, `eval`, `$cmd`) asks in every mode, as
+opaque command (`bash script.sh`, `eval`, `$(which x)`) asks in every mode, as
 below.
 
 A forbid rule refuses any command she writes that contains a matching command, however
@@ -2609,12 +2609,17 @@ keyword, nested shell or `-exec`, no other mention of the name, and not one
 of bash's own names (`PATH`, `IFS`, `BASH…`…). So `L=/…/ld-linux-x86-64.so.2;
 "$L" --library-path "$P" cmake --version` is read as the loader running
 cmake, not as an opaque `$L`, and `x=git; $x push --force` meets the rules
-as `git push --force`; any other `$NAME` stays opaque. Allow matches
+as `git push --force`. Any other `$NAME` naming the program (`"$package" --help`) is
+not opaque for Ask and Forbid: a program behaves as it always does, whatever name
+reaches it. Allow never matches one, and it stays opaque when its words hold a
+shell, `eval`, `source` or `.` (the variable may name `env` or a loader).
+Allow matches
 leading words after assignments. Ask and Forbid match
 the program anywhere, then the other prefix words in order with intervening
 words allowed. The longest prefix wins; ties prefer Forbid, then Ask, then
 Allow. Across parts Forbid wins, then Ask, and Allow needs every part allowed.
-Opaque programs (expansions not read as above, eval, source, dot, or a shell
+Opaque programs (a command's output as the program, `$(…)` or a backquote, `"$@"`,
+a shell handed an expansion such as `bash -c "$cmd"`, eval, source, dot, or a shell
 without a `-c` line it is sure of: only fish's `-C` line, or a `-c` found only
 past a word an unknown option may have taken; for a wrapper, any of its words, but a glob only in the
 wrapper's own words and its program (past any word that may be a flag's
