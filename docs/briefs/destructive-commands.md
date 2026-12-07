@@ -50,8 +50,12 @@ owner chose three changes (01:14Z).
    (`timeout 600 bash -e /…/run.sh`, also one written just before with
    `cat > /…/run.sh <<'EOF'`), is read where it runs: a forbidden command in
    it is refused, a destructive one warns, and otherwise a run script, or a
-   sourced one that only sets variables, isn't opaque (`sourcedFile`,
-   `setupOnly`). A program glob that can't name a shell,
+   sourced one that only sets variables, isn't opaque (`sourcedFiles`,
+   `setupOnly`). Inert parts may stand before and between runs
+   (`read -r sha < /w/t`, `printf … > /w/runs`, `wait "$pid"`, plain
+   assignments to lower-case names), and several scripts run by shells on
+   one line are each read (`set -e; read -r sha < /w/t; bash /w/a.sh "$sha";
+   bash /w/b.sh "$sha" & pid=$!; wait "$pid"`). A program glob that can't name a shell,
    wrapper, loader or ruled program (`/…/bin/*-gcc --version`) isn't opaque
    either (`harmlessGlob`).
 3. **`cd` on the same line.** `suspectCommand` follows `cd`/`pushd` through

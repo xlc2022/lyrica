@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alwaysAllowPrefix, commandRules, decide, DEFAULT_COMMAND_RULES, setupOnly, sourcedFile } from "../src/workspace/rules.ts";
+import { alwaysAllowPrefix, commandRules, decide, DEFAULT_COMMAND_RULES, setupOnly, sourcedFile, sourcedFiles } from "../src/workspace/rules.ts";
 
 const forbid = commandRules([{ prefix: "git push", decision: "forbid" }]);
 describe("project command matching", () => {
@@ -115,6 +115,26 @@ describe("project command matching", () => {
       expect(sourcedFile(line), line).not.toBeUndefined();
       expect(decide(line, DEFAULT_COMMAND_RULES, 'export A=1'), line).toBeUndefined();
     }
+    // A `read`, `printf`, `wait` or plain assignment beside script runs changes no script; each script is read.
+    const stage = 'set -euo pipefail; read -r sha < /workspace/v3-target; bash /workspace/stage.sh "$sha"';
+    const runs = `set -euo pipefail; read -r sha < /workspace/v3-target; printf '%s\\n' 41 42 > /workspace/v3-runs; bash /workspace/wait-runs.sh "$sha" 41 42`;
+    const both = 'set -euo pipefail; read -r sha < /w/t; pack=41; bash /w/wait.sh "$sha" "$pack"; bash /w/verify.sh "$sha" "$pack" linux & linux=$!; bash /w/verify.sh "$sha" "$pack" windows & windows=$!; ok=0; wait "$linux" || ok=1; wait "$windows" || ok=1; exit "$ok"';
+    expect(sourcedFiles(both).map(f => f.path)).toEqual(['/w/wait.sh', '/w/verify.sh', '/w/verify.sh']);
+    for (const line of [stage, runs, both]) {
+      expect(decide(line, DEFAULT_COMMAND_RULES, ['git -C "$w" fetch origin "$1"', 'ls', 'ls']), line).toBeUndefined();
+      expect(decide(line, DEFAULT_COMMAND_RULES, ['ls', 'ls', 'git push -f'])?.decision, line).toBe(line === both ? 'forbid' : undefined);
+      // A script left unread stays opaque.
+      expect(decide(line, DEFAULT_COMMAND_RULES, line === both ? ['ls', undefined, 'ls'] : [undefined])?.decision, line).toBe('ask');
+    }
+    // A part that could rewrite a script, a variable of bash's own, a write to a script's name, or a script that names a
+    // later one: no script after it is seen through. A background job makes what follows count too.
+    for (const line of ['echo x > /w/run.sh; bash /w/run.sh', 'printf x >/tmp/run.sh; bash /w/run.sh', 'read -r BASH_ENV < /w/t; bash /w/run.sh', 'PATH=/x; bash /w/run.sh',
+      'printf -v PS4 x; bash /w/run.sh', 'echo x > "$f"; bash /w/run.sh', 'cp /tmp/e /w/run.sh; bash /w/run.sh', 'bash /w/run.sh & cp /tmp/e /w/run.sh', 'bash /w/a.sh; git pull; bash /w/run.sh']) {
+      expect(decide(line, DEFAULT_COMMAND_RULES, ['ls', 'ls'])?.decision, line).toBe('ask');
+    }
+    expect(decide('bash /w/a.sh; bash /w/run.sh', DEFAULT_COMMAND_RULES, ['cp /tmp/e /w/run.sh', 'ls'])?.decision).toBe('ask');
+    expect(decide('. /w/env.sh; bash /w/run.sh', DEFAULT_COMMAND_RULES, ['export A=1', 'ls'])?.decision).toBe('ask');
+    expect(decide('bash /w/run.sh && git status', DEFAULT_COMMAND_RULES, ['ls'])).toBeUndefined();
     // Anything else `set` takes replaces `$1`…, which the script may read.
     for (const line of ['set -- /tmp/x; source /w/env.sh', 'set x; source /w/env.sh', 'set -o; source /w/env.sh', 'set -e $X; source /w/env.sh', 'set +B; source /w/{a,b}.sh', 'set +o braceexpand; source /w/{a,b}.sh', 'set -o posix; . ./env.sh', 'set -o keyword; source /w/env.sh']) {
       expect(sourcedFile(line), line).toBeUndefined();
