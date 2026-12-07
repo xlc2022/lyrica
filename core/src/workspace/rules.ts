@@ -28,8 +28,12 @@ const harmlessGlob = (word: string, named: readonly string[]) => {
   const pattern = new RegExp(`^${name.replace(/[.+^${}()|\\]/g, "\\$&").replaceAll("*", ".*").replaceAll("?", ".")}$`);
   return ![...hiding(), ...named].some(n => pattern.test(n));
 };
-/** `names`, the first words of the project's Ask and Forbid rules, lets a harmless program glob through (`harmlessGlob`). */
-const opaque = (words: string[], names?: readonly string[]) => {
+/** `names`, the first words of the project's Ask and Forbid rules, lets a harmless program glob through (`harmlessGlob`).
+ * `expansions` false lets a program named by a variable (`"$package" --help`, `"$inno" --test`) through: a program
+ * behaves as it always does, whatever name reaches it (the owner's call, 2026-12-07). Only an Allow rule, which must
+ * know the program, needs it spelled out. A command's output as the program (`$(…)`, `` `…` ``), or a shell handed an
+ * expansion to run, still hides what runs. */
+const opaque = (words: string[], names?: readonly string[], expansions = true) => {
   // `command -v` and `-V` only look a name up; they run nothing.
   if (words[0] === "command" && /^-[vV]+$/.test(words[1] ?? "")) return false;
   const wrapped = WRAPPER.test(words[0] ?? "");
@@ -42,7 +46,11 @@ const opaque = (words: string[], names?: readonly string[]) => {
   while (wrapped && flag(words[at - 1]) && at + 1 < words.length) { at++; while (flag(words[at]) && at + 1 < words.length) at++; }
   const named = words.slice(0, at + 1);
   // `[` globs only with a `]` after it: a lone `[` is the test command (`[ "$n" = 1 ]`).
-  return named.some((w, i) => /[*?]|\[.*\]/.test(w) && !(names && i === at && harmlessGlob(w, names))) || candidates.some((w, i) => /[$`]/.test(w) || /^(?:eval|source|\.)$/.test(w) || (SHELL.test(posix.basename(w)) && !shellLines(words.slice(i)).sure));
+  return named.some((w, i) => /[*?]|\[.*\]/.test(w) && !(names && i === at && harmlessGlob(w, names))) || candidates.some((w, i) => (expansions ? /[$`]/.test(w) : /^\$(?:substitution|braces|[@*])|`/.test(w)) || /^(?:eval|source|\.)$/.test(w)
+    // A shell handed an expansion (`bash -c "$cmd"`) runs a whole line nobody wrote out, not a program.
+    || (SHELL.test(posix.basename(w)) && (!shellLines(words.slice(i)).sure || (!expansions && words.slice(i + 1).some(a => a.startsWith("$"))))))
+    // A variable may name a wrapper (`env`, a loader), so a shell or eval among its words still hides what runs.
+    || (!expansions && !!words[0]?.startsWith("$") && words.slice(1).some(w => SHELL.test(posix.basename(w)) || /^(?:eval|source|\.)$/.test(w)));
 };
 
 /** Validate and normalize saved prefixes; saving a prefix again replaces it. */
@@ -272,7 +280,7 @@ export function decide(command: string, rules: readonly CommandRule[], sourced?:
     }).sort((a, b) => b.prefix.split(" ").length - a.prefix.split(" ").length || rank[b.decision] - rank[a.decision]);
     const hit = matches[0];
     if (hit?.decision === "forbid") return hit;
-    if (!seen.has(at) && opaque(words, rules.filter(r => r.decision !== "allow").map(r => r.prefix.split(" ")[0]!)) && rules.some(r => r.decision === "forbid")) return { prefix: "", decision: "ask" } as CommandRule;
+    if (!seen.has(at) && opaque(words, rules.filter(r => r.decision !== "allow").map(r => r.prefix.split(" ")[0]!), false) && rules.some(r => r.decision === "forbid")) return { prefix: "", decision: "ask" } as CommandRule;
     return hit;
   });
   return worst(results);

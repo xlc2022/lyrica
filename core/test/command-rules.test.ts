@@ -7,7 +7,15 @@ describe("project command matching", () => {
     expect(decide(command, forbid)).toEqual(forbid[0]);
   });
   it("asks about opaque programs and never allows them", () => {
-    for (const command of ['$x push', 'x=git && $x push', 'x=git; x=ls; $x push', "x='git'; $x push", 'x=git y; $x push', 'echo # x=git\n$x push', 'L=/lib/ld.so; $L bash task.sh', 'eval "$cmd"', 'source task.sh', '. task.sh', 'bash task.sh', 'g* push', 'fish -C true ./push.fish', 'fish -C true', "zsh --emulate sh -c 'ls'"]) {
+    // A program a variable names isn't opaque (it behaves as that program always does), but Allow never matches it.
+    for (const command of ['$x push', 'x=git && $x push', 'x=git; x=ls; $x push', "x='git'; $x push", 'x=git y; $x push', 'echo # x=git\n$x push', '"$package" --appimage-extract', 'timeout 5 "$inno" --test x']) {
+      expect(decide(command, DEFAULT_COMMAND_RULES), command).toBeUndefined();
+      expect(decide(command, [...forbid, { prefix: '$x', decision: 'allow' }])?.decision, command).not.toBe('allow');
+      expect(alwaysAllowPrefix(command)).toBeUndefined();
+    }
+    // Command output as the program, a shell handed an expansion, "$@", or a variable program running a shell still hide what runs.
+    for (const command of ['$(which git) push', '`which git` push', 'bash -c "$cmd"', 'sh -c $line', '"$@"', '$L bash task.sh', '$x eval y']) expect(decide(command, DEFAULT_COMMAND_RULES)?.decision, command).toBe('ask');
+    for (const command of ['L=/lib/ld.so; $L bash task.sh', 'eval "$cmd"', 'source task.sh', '. task.sh', 'bash task.sh', 'g* push', 'fish -C true ./push.fish', 'fish -C true', "zsh --emulate sh -c 'ls'"]) {
       expect(decide(command, [...forbid, { prefix: 'bash', decision: 'allow' }])?.decision).toBe('ask');
       expect(alwaysAllowPrefix(command)).toBeUndefined();
     }
@@ -22,10 +30,10 @@ describe("project command matching", () => {
     expect(decide(command, DEFAULT_COMMAND_RULES)).toBeUndefined();
     expect(decide("sudo grep -r 'a.*b' /etc", DEFAULT_COMMAND_RULES)).toBeUndefined();
     expect(decide(`cd /workspace && for t in pdftoppm gs qpdf; do printf '%-12s ' $t; command -v $t || echo "-"; done`, DEFAULT_COMMAND_RULES)).toBeUndefined();
-    expect(decide("command $t push", DEFAULT_COMMAND_RULES)?.decision).toBe("ask");
+    expect(decide("command $(t) push", DEFAULT_COMMAND_RULES)?.decision).toBe("ask");
     expect(decide(`for p in '**Device:**' '| Part |'; do\n  n=$(grep -c -F -e "$p" STATUS.md); [ "$n" = 1 ] || printf 'MISS %s\\n' "$p"\ndone`, DEFAULT_COMMAND_RULES)).toBeUndefined();
     for (const c of ["gi[t] push", "/usr/bin/[g]it push", "[[ -f x ]] && g* push"]) expect(decide(c, DEFAULT_COMMAND_RULES)?.decision, c).toBe("ask");
-    for (const c of ["timeout 5 /usr/bin/gi? push", "sudo -u root g* push", "timeout --signal KILL 5 /bin/gi[t] push", "timeout 5 $x push", "sudo eval x", "nice bash task.sh",
+    for (const c of ["timeout 5 /usr/bin/gi? push", "sudo -u root g* push", "timeout --signal KILL 5 /bin/gi[t] push", "timeout 5 $(x) push", "sudo eval x", "nice bash task.sh",
       "sudo --user root g* push --force", "sudo -D /tmp g* push --force", "env --chdir /tmp g* push --force", "nice --adjustment 5 g* push --force", "sudo --user root --group adm g* push"]) {
       expect(decide(c, DEFAULT_COMMAND_RULES)?.decision, c).toBe("ask");
     }
