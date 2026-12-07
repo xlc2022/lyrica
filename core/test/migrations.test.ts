@@ -883,6 +883,23 @@ describe("pool step 21 (pages sleep rewrote after a deletion with their old text
   });
 });
 
+describe("pool step 22 (what each dream read)", () => {
+  it("adds dream_reads from every released pool schema, keeping earlier readers", () => {
+    for (let version = 1; version < 22; version++) {
+      const db = scratchDb();
+      const previous = STEPS.pool.filter((s) => s.version <= version);
+      migrate(db, "pool", {}, previous);
+      SEED.pool(db);
+      migrate(db, "pool");
+      expect(schemaOf(db), `v${version}`).toEqual({ version: SCHEMA.pool, minReader: MIN_READER.pool });
+      expect(() => checkReadable(db, "pool", previous)).not.toThrow();
+      db.prepare("INSERT INTO dream_reads (journal, id) VALUES ('j:20260101-0000aaaa', 'n:20260101-0000bbbb')").run();
+      expect(db.prepare("SELECT title FROM threads WHERE id = 'web/a'").get()).toEqual({ title: "A test thread" });
+      db.close();
+    }
+  });
+});
+
 describe("user step 29 (the Claude Code setup token goes)", () => {
   it("deletes the stored token from every released user schema, keeping other settings and earlier readers", () => {
     for (let version = 1; version < 29; version++) {

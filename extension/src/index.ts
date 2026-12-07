@@ -80,6 +80,8 @@ export interface LyricaOptions {
   hide?: (id: string) => boolean;
   /** Read at each recall and read_memory: what the thread must not see as it is now (lyricad: local-only threads' words while it may call a cloud model). */
   keepOut?: () => ((id: string) => boolean) | undefined;
+  /** Told what the thread is shown of memory, by ID (sleep's dream keeps it with its journal entry). */
+  reached?: (ids: string[]) => void;
   /** The /sleep command, where the host offers it (the bench). */
   sleep?: (ctx: ExtensionCommandContext) => Promise<void>;
   /** lyricad's meter for this thread: measures each turn, adds her status line; the `threads` tool compacts with it. */
@@ -117,7 +119,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
   const { view } = thread;
   let turnCode = opts.code?.() ?? false;
   // Sleep's own reading isn't her reaching for a memory: Memory use counts only conversation threads.
-  const who = () => ({ threadId: thread.threadId, user: { id: thread.user.id, profile: opts.profile() }, hide: hiddenBy(opts.hide, opts.keepOut?.()), code: turnCode, embed: opts.embed, countRecalls: thread.interface !== "sleep" });
+  const who = () => ({ threadId: thread.threadId, user: { id: thread.user.id, profile: opts.profile() }, hide: hiddenBy(opts.hide, opts.keepOut?.()), code: turnCode, embed: opts.embed, countRecalls: thread.interface !== "sleep", reached: opts.reached });
   return (pi) => {
     const router = new TopicRouter();
     registerMemoryTools(pi, view, who, { readOnly: opts.memoryTools === "read", skill: opts.skills?.read });

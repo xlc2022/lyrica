@@ -103,7 +103,7 @@ the Recall counts below; step 17 adds
 docs/workspace.md "Command output"; step 20 `tones`, a reply's tone notes
 for Read aloud, below; step 21 flags, once, the pages sleep rewrote after a
 deletion while it could still read them, "A page resting on deleted memory"
-below), never DDL in the
+below; step 22 `dream_reads`, what each dream read, "Dreams" below), never DDL in the
 memory module. Routine labels stay encrypted in their own pool: an optional
 one-line title (80 characters) and description (300 characters), checked after
 credential removal. Metadata edits preserve omitted fields, clear a label
@@ -579,8 +579,8 @@ Turning the switch off lets them reach cloud models from then on.
 | Level | Effect |
 |---|---|
 | **Archive** | She stops using the memory. It is kept, and archiving can be undone. |
-| **Delete a memory** | The text and its revisions are removed. A tombstone is left. Pages that cited it are flagged, and the next sleep rewrites them (see "A page resting on deleted memory" below). |
-| **Forget a thread** | The thread and its entries are deleted, along with notes whose only sources were in it, and its subagents' threads the same way. A note is weighed against everything one delete takes (`forgetThreads`: the threads named, their subagents and, with `children`, their child threads), so a note whose sources were all in that set goes even when they span two of its threads. Each deleted note leaves a tombstone, and pages that cited them, or the thread and its entries directly, are flagged. Its child threads (Lyrica's, branches, copies) go too with `forgetThread(id, author, { children: true })`; otherwise they are kept, with no parent. With `keepMemories` no note goes (nor, with `children`, the project's page and notes), its subagents' and child threads are forgotten the same way, and each forgotten thread leaves a thread tombstone. Its files go too: its folder in the home workspace, and the snapshots kept to undo its changes, and so do its rows in user.db (its settings, model choices, call records, pins). |
+| **Delete a memory** | The text and its revisions are removed, and the dreams that read it ("Dreams" below). A tombstone is left. Pages that cited it are flagged, and the next sleep rewrites them (see "A page resting on deleted memory" below). |
+| **Forget a thread** | The thread and its entries are deleted, along with notes whose only sources were in it and the dreams that read it, and its subagents' threads the same way. A note is weighed against everything one delete takes (`forgetThreads`: the threads named, their subagents and, with `children`, their child threads), so a note whose sources were all in that set goes even when they span two of its threads. Each deleted note leaves a tombstone, and pages that cited them, or the thread and its entries directly, are flagged. Its child threads (Lyrica's, branches, copies) go too with `forgetThread(id, author, { children: true })`; otherwise they are kept, with no parent. With `keepMemories` no note goes (nor, with `children`, the project's page and notes), its subagents' and child threads are forgotten the same way, and each forgotten thread leaves a thread tombstone. Its files go too: its folder in the home workspace, and the snapshots kept to undo its changes, and so do its rows in user.db (its settings, model choices, call records, pins). |
 | **Forget a topic** | Search, review the matches, then delete them in bulk. |
 | **Sleep's transcripts** | Not a level the user picks: sleep's own threads are never indexed, so recall can't find a deleted memory's copy in one, and each is forgotten 36 hours after it was made, keeping what it wrote ([sleep.md](sleep.md#in-code)). |
 | **Remove turns** | A rewind (Delete from here, Regenerate, Edit) removes entries from one onwards as forgetting does (`truncateThread`, which also counts the pins it takes); what the turns did outside memory is in daemon.md, "What removed turns did": notes whose only sources were in them, or in them and the subagent threads started in them, go with tombstones, pages citing those notes or the entries are flagged, and subagent threads started in them are forgotten; the command output of their calls and the versions of the thread's artifacts published since the first of them go too; a Code task set in them goes back to the one set before; child threads they started are forgotten too, and those they only messaged are truncated from that message on (docs/delegation.md), unless the user keeps them. An entry a branch still holds a copy of keeps its notes and search row, and its citations resolve through the copy. |
@@ -622,8 +622,30 @@ memory, or when one was written again since (`deletedSince`: a thread or
 entries forgotten with no note leave no tombstone, only the flagged page).
 Such a WAKE stays in use in conversation until the next sleep, but no sleep
 session reads it, and that night's WAKE is written from the pages and the
-notes since, with no draft. The journal is
-not covered: a dream written before a deletion keeps what it says.
+notes since, with no draft.
+
+**Dreams.** A dream cites nothing and can't be written again from what is
+left, so a journal entry goes with what its dream read. Each dream's entry
+keeps the IDs of what its session was shown of memory (`dream_reads`, pool
+step 22, IDs only): its recall hits, what `recall` and `read_memory`
+returned, folder pages and the page about the user in its context; a
+message counts as its thread. A deletion (a memory, a thread, a rewind)
+deletes, in the same transaction and leaving tombstones, the entries whose
+dream read a memory or thread that went, or a page that rested on one, now
+or in an earlier version, when the entry was written after what it read
+first existed: a thread's first logged message of its own, the first
+removed message, a note's or a dream's creation, any time for a page or
+WAKE, and for a page that rested on what went, the time of what went. Each
+deleted memory keeps its own time, so a page and a newer note deleted
+together each take their dreams; a thread with nothing logged takes none.
+A dream that read a deleted dream goes too, and so on until none is left. A private dream that read general memory goes
+at the private pool's next sleep, before any phase runs (`dreamsOnDeleted`:
+the note, page or thread is gone, or the page rests on deleted memory or
+was written again for it since). Not covered, and stated here once: a dream
+written before step 22 or imported has no record and stays; what reached a
+dream only through WAKE or a page's one-line summary in the page index
+isn't recorded; and a private dream that read a general thread stays when
+that thread is only rewound.
 
 Pool step 21 flagged, once, every page sleep had rewritten after a deletion
 before this held (a revision by sleep marked `forgot`), and every page whose
@@ -859,7 +881,7 @@ into their own memory or another user's (`core/src/store/transfer.ts`).
   and `keepOut` hide); `memory.ts`
   builds the prompt sections (an unlogged notice, WAKE, the about-user page,
   page index, pages for `folders()`, each minus what `hide` hides) and the recall hits, and `countRecalls` counts the notes and pages
-  recall, `recall` and `read_memory` reached (off for sleep, `countRecalls` in the context); `record.ts` copies Pi entries into the
+  recall, `recall` and `read_memory` reached (off for sleep, `countRecalls` in the context), and `reached` is told their IDs (sleep's dream keeps them); `record.ts` copies Pi entries into the
   thread at each turn end (`recordEntries`). Pi entry IDs make copying
   idempotent.
 

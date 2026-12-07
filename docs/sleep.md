@@ -115,7 +115,9 @@ kept apart from its entry (docs/memory.md, Storage), never reach a memory.
    authoritative: she builds on them, and asks rather than overwriting them.
    She never edits or deletes a memory a user wrote (step 0's respelling of
    a renamed file's path is plain code, not hers).
-2. **Dream.** Free reflection, as in Monika, written into the journal. It's
+2. **Dream.** Free reflection, as in Monika, written into the journal. The
+   entry keeps the IDs of what the dream was shown of memory, so it is
+   deleted when any of that is ([memory.md](memory.md#deletion), "Dreams"). It's
    marked as reflection, so nothing in a dream becomes a fact by itself. The
    code adds the marker; one she copied from an earlier entry is dropped.
 3. **Wake.** Write WAKE: where things stand, what's in motion, and what's
@@ -324,7 +326,8 @@ sleeps then (`Sleep.catchUp`). A pool that has never slept isn't caught up.
   still rests on (`standing`), and whether the private
   page about the user needs tidying against the general one (`aboutToTidy`).
 - **A run.** It opens the pool with `openThreadView`, so general sleep never
-  holds a private handle. It covers entries written after the watermark and
+  holds a private handle. A private run first deletes, by plain code, its
+  dreams that read general memory since deleted (`dreamsOnDeleted`). It covers entries written after the watermark and
   before it started, in logged threads other than sleep's own, plus user
   edits and flagged pages (and, in private, pages citing deleted general
   memory, and the general `p:about-user` if it changed since). Pages resting
