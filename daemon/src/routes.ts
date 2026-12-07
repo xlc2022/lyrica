@@ -838,6 +838,11 @@ export function apiRoutes(d: Lyricad): Route[] {
       if (change?.mode !== undefined) ws.setDefaultMode(change.mode);
       return { mode: ws.defaultMode(), bypass: ws.bypassAllowed() };
     }),
+    route("GET", `${u}/command-rules`, (r): Api.CommandRule[] => s().workspace.settings(d.userFor(r).id).userCommandRules()),
+    route("PUT", `${u}/command-rules`, async (r): Promise<Api.CommandRule[]> => {
+      const ws = s().workspace.settings(d.userFor(r).id);
+      try { return ws.setUserCommandRules(await r.json<unknown>()); } catch (err) { throw new HttpError(400, (err as Error).message); }
+    }),
     route("GET", `${u}/paths`, (r) => s().workspace.allowedPaths.list(d.userFor(r).id)),
     route("GET", `${u}/machines`, (r) => s().workspace.settings(d.userFor(r).id).machines().map(machineInfo)),
     route("POST", `${u}/machines/probe`, async (r): Promise<Api.MachineProbe> => {
@@ -3336,7 +3341,8 @@ function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): A
     network: workspace.network({ userId: user.id, pool, threadId }),
     grants: applies.grants, machines: applies.machines, repositories: applies.repositories, mcpServers: applies.mcpServers, mode: applies.mode, bypassAllowed: workspace.settings(user.id).bypassAllowed(), webSearch: applies.webSearch,
     searchProvider: !!(searxngAddress(d.keyring.self()) || kiwixAddress(d.keyring.self())), images: applies.images, unlogged: isUnlogged, parent: tw.parent,
-    evidence: tw.evidence,
+    ...(tw.parent && !(owner(d, user, (o) => o[pool].projectOf(threadId)) === tw.parent) ? { parentMode: workspace.settings(user.id).effective(tw.parent).mode } : {}),
+    evidence: applies.evidence,
     speech: speechState(models, ctx),
     fallback: models.threadFallback(user.id, threadId), fallbackOn: ctx.fallback !== false,
     // Every model picker reads this list, so a model switched off in its endpoint's list is left out.
@@ -3430,7 +3436,9 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
   if (change.fallback !== undefined && change.fallback !== null && typeof change.fallback !== "boolean") throw new Error("fallback is true, false or null");
   // The workspace checks grants, hosts, mode, switches, machines and the parent's limits, and writes only if all pass.
   const wsChange = pick(change, [...WORKSPACE_KEYS]);
-  if (Object.keys(wsChange).length) ws.setThread(thread.id, pool, wsChange);
+  // The mode of a project's thread is the user's to choose, not capped by the project chat's (DESIGN.md, Permission modes).
+  const projectThread = !!parent && owner(d, user, (o) => o[pool].projectOf(thread.id)) === parent;
+  if (Object.keys(wsChange).length) ws.setThread(thread.id, pool, wsChange, { ownMode: projectThread });
 
   if (change.localOnly !== undefined && pool === "general") {
     models.setLocalOnly(user.id, pool, thread.id, change.localOnly);
@@ -3887,9 +3895,10 @@ function skillRoutes(d: Lyricad, u: string): Route[] {
     try { return fn(view.own.skills); } finally { view.close(); }
   };
   const page = (userId: string): Api.Skills => {
-    const skills = shownPools(display(d, userId)).flatMap((p) => inPool(userId, p, (k) => k.all()));
+    const pools = shownPools(display(d, userId)).map((p) => inPool(userId, p, (k) => ({ skills: k.all(), declined: k.declinedCalls() })));
+    const skills = pools.flatMap((p) => p.skills);
     skills.sort((a, b) => Number(b.state === "waiting") - Number(a.state === "waiting") || a.name.localeCompare(b.name) || a.pool.localeCompare(b.pool));
-    return { skills, autoApprove: s().workspace.settings(userId).skillsAutoApprove() };
+    return { skills, declined: pools.flatMap((p) => p.declined), autoApprove: s().workspace.settings(userId).skillsAutoApprove() };
   };
   /** A shown pool from the path, or 404. */
   const pool = (r: Request, userId: string): Pool => {

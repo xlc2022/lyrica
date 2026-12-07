@@ -674,7 +674,7 @@ test("a thread making a clip after its turn pulses its sidebar row until the cli
 
 test("Allow bypass adds Bypass permissions, where nothing asks, and taking it off moves the thread to Auto", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
-  await page.goto(`/#/u/${userId}/settings/network`);
+  await page.goto(`/#/u/${userId}/settings/permissions`);
   const allow = page.getByLabel("Allow bypass");
   await expect(allow).not.toBeChecked();
   await expect(page.getByRole("combobox", { name: "Mode", exact: true }).getByRole("option")).toHaveCount(4);
@@ -694,11 +694,68 @@ test("Allow bypass adds Bypass permissions, where nothing asks, and taking it of
   await expect(page.getByText("The command finished.")).toBeVisible();
   await expect(page.getByRole("group", { name: "Allow bash?" })).toHaveCount(0);
   const thread = page.url();
-  await page.goto(`/#/u/${userId}/settings/network`);
+  await page.goto(`/#/u/${userId}/settings/permissions`);
   await page.getByLabel("Allow bypass").click();
   await expect(page.getByRole("combobox", { name: "Mode", exact: true }).getByRole("option")).toHaveCount(4);
   await page.goto(thread);
   await expect(page.locator(".mode-picker")).toContainText("Auto");
+});
+
+test("Settings → Permissions: the user's own command rules start empty, save once and come back after a reload", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/permissions-${name}-${page.viewportSize()!.width}.png`, fullPage: true }); };
+  await page.goto(`/#/u/${userId}/settings/permissions`);
+  const rules = page.getByRole("form", { name: "Command rules" });
+  await expect(rules.getByText("No rules: commands ask as the mode says.")).toBeVisible();
+  await shot("empty");
+  await rules.getByRole("button", { name: "Add rule" }).click();
+  await rules.getByLabel("Command prefix").last().fill("git push");
+  await rules.getByRole("group", { name: "Decision for git push" }).getByRole("button", { name: "Forbid" }).click();
+  await rules.getByRole("button", { name: "Add rule" }).click();
+  await rules.getByLabel("Command prefix").last().fill("npm publish");
+  await rules.getByRole("button", { name: "Save" }).click();
+  await expect(rules.getByRole("status")).toHaveText("Saved.");
+  await noHorizontalScroll(page);
+  await shot("rules");
+  await page.reload();
+  await expect(page.getByRole("form", { name: "Command rules" }).getByLabel("Command prefix")).toHaveCount(2);
+  await expect(page.getByRole("form", { name: "Command rules" }).getByRole("group", { name: "Decision for git push" }).getByRole("button", { name: "Forbid" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("form", { name: "Command rules" }).getByRole("group", { name: "Decision for npm publish" }).getByRole("button", { name: "Ask" })).toHaveAttribute("aria-pressed", "true");
+  // Network keeps only the two pools; Fallback's default is in Models → Tasks.
+  await page.goto(`/#/u/${userId}/settings/network`);
+  await expect(page.getByLabel("Allow bypass")).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Mode", exact: true })).toHaveCount(0);
+  await page.goto(`/#/u/${userId}/models/tasks`);
+  await expect(page.getByRole("checkbox", { name: "Fallback" })).toBeChecked();
+  await shot("tasks");
+});
+
+test("a branch's mode menus leave modes looser than its parent's disabled, saying why", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  await page.goto(`/#/u/${userId}/settings/permissions`);
+  await page.getByLabel("Allow bypass").click();
+  await expect(page.getByLabel("Allow bypass")).toBeChecked();
+  await newThread(page, "General");
+  await send(page, "a question");
+  await page.getByRole("button", { name: "Branch", exact: true }).nth(1).click();
+  await expect(page.getByText("Branched from")).toBeVisible();
+  await page.locator(".mode-picker > button").click();
+  const bypass = page.getByRole("menu", { name: "Mode" }).getByRole("menuitemradio").last();
+  await expect(bypass).toBeDisabled();
+  await expect(bypass).toContainText("The parent thread is in Auto.");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/branch-mode-${phone(page) ? 390 : 1280}.png` });
+  // Its number key does nothing.
+  await page.keyboard.press("5");
+  await expect(page.locator(".mode-picker > button")).toContainText("Auto");
+  await page.keyboard.press("Escape");
+  // The drawer's Mode select says why in view, since a disabled option's tooltip never shows on a phone.
+  const drawer = await openSettings(page);
+  await expect(drawer.getByText("The parent thread is in Auto.")).toBeVisible();
+  await drawer.getByText("The parent thread is in Auto.").scrollIntoViewIfNeeded();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/branch-mode-drawer-${phone(page) ? 390 : 1280}.png` });
+  await page.goto(`/#/u/${userId}/settings/permissions`);
+  await page.getByLabel("Allow bypass").click();
+  await expect(page.getByLabel("Allow bypass")).not.toBeChecked();
 });
 
 test("in an ask mode, a command can be allowed, and denying it stops the tool", async ({ page, baseURL }) => {
@@ -719,7 +776,7 @@ test("in an ask mode, a command can be allowed, and denying it stops the tool", 
   // While the turn waits, the thread's sidebar row pulses its pool dot; it rests once the turn ends.
   const row = page.locator(".side a.thread[aria-current='page']");
   await expect(row).toHaveClass(/\bworking\b/);
-  await prompt.getByRole("button", { name: "Allow" }).click();
+  await prompt.getByRole("button", { name: "Allow", exact: true }).click();
   await expect(page.getByText("The command finished.")).toBeVisible();
   await expect(row).not.toHaveClass(/\bworking\b/);
   await page.locator(".marker", { hasText: "echo allowed" }).getByRole("button").click();

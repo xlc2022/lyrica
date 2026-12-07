@@ -255,7 +255,7 @@ test("Settings → Codex shows Codex's own sign-in and then Signed in", async ({
   await noHorizontalScroll(page);
 });
 
-test("her saved skill waits on a card until Approve, then shows in Settings → Skills, where Add skill and Remove work", async ({ page, baseURL }) => {
+test("her saved skill waits on a card until Approve, then shows in Settings → Skills, where Add skill and Remove work, and a declined one doesn't", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   // Private, so its words stay out of later General threads' automatic recall on this server.
   await newThread(page, "Private");
@@ -275,6 +275,11 @@ test("her saved skill waits on a card until Approve, then shows in Settings → 
   await expect(card.getByText(/In .*'s skills/)).toBeVisible();
   await expect(card.getByRole("button", { name: "Approve" })).toHaveCount(0);
   await page.unrouteAll({ behavior: "ignoreErrors" });
+  // A declined one says so on its card and stays out of Settings.
+  await send(page, "skill: tidy-logs | When logs pile up. | 1. Delete old ones.");
+  const declined = page.getByRole("group", { name: "Skill tidy-logs" });
+  await declined.getByRole("button", { name: "Decline" }).click();
+  await expect(declined.getByText("Declined")).toBeVisible();
 
   await page.goto(`/#/u/${userId}/settings/skills`);
   const section = page.getByRole("region", { name: "Skills" });

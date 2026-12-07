@@ -47,7 +47,7 @@ describe("project command rules through lyricad", () => {
       await s.ada.post(`${path}/messages`, { text: "Try the command" });
       await stream.until(e => e.type === "turn_end");
       expect(stream.events.some(e => e.event.type === "permission")).toBe(false);
-      expect(JSON.stringify(s.model.requests.at(-1)!.messages)).toContain("This project's rules forbid");
+      expect(JSON.stringify(s.model.requests.at(-1)!.messages)).toContain("The command rules forbid");
       stream.close();
     }
     expect(s.commands).toEqual([]);
@@ -55,12 +55,13 @@ describe("project command rules through lyricad", () => {
   });
   it("a new project starts with the default rules, which forbid a force push without a card", async () => {
     const s = await setup();
+    expect((await s.ada.get<ThreadSummary>(s.path)).body.projectSettings!.commandRules).toEqual(DEFAULT_COMMAND_RULES);
     s.model.respond(c => c.messages.some(m => m.role === "tool") ? { text: "Refused." } : bash("git push --force origin main"));
     const stream = s.ada.events(`${s.path}/events`);
     await s.ada.post(`${s.path}/messages`, { text: "Push it" });
     await stream.until(e => e.type === "turn_end");
     expect(stream.events.some(e => e.event.type === "permission")).toBe(false);
-    expect(JSON.stringify(s.model.requests.at(-1)!.messages)).toContain("This project's rules forbid `git push --force`");
+    expect(JSON.stringify(s.model.requests.at(-1)!.messages)).toContain("The command rules forbid `git push --force`");
     expect(s.commands).toEqual([]);
     stream.close();
   });
@@ -96,8 +97,9 @@ describe("project command rules through lyricad", () => {
     expect(p.alwaysAllow).toBe("npm run test");
     expect((await s.ada.post(`${s.path}/permissions/${p.requestId}`, { allow: true, alwaysAllow: true, prefix: "git push" })).status).toBe(200);
     await stream.until(e => e.type === "turn_end");
-    // Beside the rules a new project starts with.
+    // Into the project's own list, beside the rules a new project starts with; the user's own is left empty.
     expect((await s.ada.get<ThreadSummary>(s.path)).body.projectSettings!.commandRules).toEqual([...DEFAULT_COMMAND_RULES, { prefix: "npm run test", decision: "allow" }]);
+    expect((await s.ada.get(`/api/u/${s.rt.ada.id}/command-rules`)).body).toEqual([]);
     const from = stream.events.length;
     s.model.reply(bash("npm run test -- --watch=false"), { text: "Next done." });
     await s.ada.post(`${s.path}/messages`, { text: "Test again" });
@@ -117,7 +119,7 @@ describe("project command rules through lyricad", () => {
     await stream.until(e => e.type === "permission");
     const p = stream.events.find(e => e.event.type === "permission")!.event as PermissionRequest;
     expect(p).toMatchObject({ alwaysAllow: "npm run test", subagent: { role: "worker" } });
-    expect(JSON.stringify(s.sub.requests)).toContain("This project's rules forbid");
+    expect(JSON.stringify(s.sub.requests)).toContain("The command rules forbid");
     expect(s.commands).toEqual(["npm test"]);
     await s.ada.post(`${s.childPath}/permissions/${p.requestId}`, { allow: true, alwaysAllow: true });
     await stream.until(e => e.type === "notice" && e.status === "finished");
@@ -126,6 +128,51 @@ describe("project command rules through lyricad", () => {
     expect((await s.ada.get<ThreadSummary>(s.path)).body.projectSettings!.commandRules).toContainEqual({ prefix: "npm run test", decision: "allow" });
     stream.close();
   });
+  it("in a project both lists apply and the strictest wins: a project's longer Allow doesn't lift the user's Forbid", async () => {
+    const s = await setup();
+    const own = `/api/u/${s.rt.ada.id}/command-rules`;
+    expect((await s.ada.put(own, [{ prefix: "git push", decision: "forbid" }])).status).toBe(200);
+    await s.ada.patch(s.path, { commandRules: [{ prefix: "git push origin", decision: "allow" }] });
+    s.model.respond(c => c.messages.some(m => m.role === "tool") ? { text: "Refused." } : bash("git push origin main"));
+    const stream = s.ada.events(`${s.path}/events`);
+    await s.ada.post(`${s.path}/messages`, { text: "Push it" });
+    await stream.until(e => e.type === "turn_end");
+    expect(JSON.stringify(s.model.requests.at(-1)!.messages)).toContain("The command rules forbid `git push`");
+    expect(s.commands).toEqual([]);
+    stream.close();
+  });
+
+  it("the user's own list: empty until saved, checked on save, and it rules a thread outside a project, where Always allow adds to it", async () => {
+    const s = await setup();
+    const own = `/api/u/${s.rt.ada.id}/command-rules`;
+    expect((await s.ada.get(own)).body).toEqual([]);
+    expect((await s.ada.put(own, [{ prefix: "git\u0001push", decision: "ask" }])).status).toBe(400);
+    expect((await s.ada.put(own, { prefix: "ls" })).status).toBe(400);
+    expect((await s.ada.put(own, [{ prefix: " git  push ", decision: "forbid" }])).body).toEqual([{ prefix: "git push", decision: "forbid" }]);
+    expect((await s.ada.get(own)).body).toEqual([{ prefix: "git push", decision: "forbid" }]);
+    const thread = (await s.ada.post<ThreadSummary>(`/api/u/${s.rt.ada.id}/threads`, { pool: "general" })).body;
+    const path = `/api/u/${s.rt.ada.id}/threads/general/${enc(thread.id)}`;
+    await s.ada.patch(`${path}/settings`, { mode: "ask" });
+    s.model.reply(bash("git push"), { text: "Refused." }, bash("npm run test"), { text: "Done." });
+    const stream = s.ada.events(`${path}/events`);
+    await s.ada.post(`${path}/messages`, { text: "Push it" });
+    await stream.until(e => e.type === "turn_end");
+    expect(JSON.stringify(s.model.requests.at(-1)!.messages)).toContain("The command rules forbid `git push`");
+    const from = stream.events.length;
+    await s.ada.post(`${path}/messages`, { text: "Test" });
+    await stream.until(e => e.type === "permission", from);
+    const p = stream.events.slice(from).find(e => e.event.type === "permission")!.event as PermissionRequest;
+    expect(p.alwaysAllow).toBe("npm run test");
+    expect((await s.ada.post(`${path}/permissions/${p.requestId}`, { allow: true, alwaysAllow: true })).status).toBe(200);
+    await stream.until(e => e.type === "turn_end", from);
+    expect((await s.ada.get(own)).body).toEqual([{ prefix: "git push", decision: "forbid" }, { prefix: "npm run test", decision: "allow" }]);
+    expect(s.commands).toEqual(["npm run test"]);
+    // Saving an empty list empties it again.
+    expect((await s.ada.put(own, [])).body).toEqual([]);
+    expect((await s.ada.get(own)).body).toEqual([]);
+    stream.close();
+  });
+
   it("nested subagents keep live project rules at every depth", async () => {
     const s = await setup();
     await s.ada.patch(s.path, { commandRules: [{ prefix: "git push", decision: "forbid" }, { prefix: "npm test", decision: "allow" }] });
@@ -140,7 +187,7 @@ describe("project command rules through lyricad", () => {
     const stream = s.ada.events(`${s.childPath}/events`);
     await s.ada.post(`${s.childPath}/messages`, { text: "Delegate twice" });
     await stream.until(e => e.type === "turn_end");
-    expect(JSON.stringify(s.sub.requests)).toContain("This project's rules forbid");
+    expect(JSON.stringify(s.sub.requests)).toContain("The command rules forbid");
     expect(s.commands).toEqual(["npm test"]);
     expect(stream.events.some(e => e.event.type === "permission")).toBe(false);
     stream.close();
@@ -160,8 +207,8 @@ describe("project checks through lyricad", () => {
     expect((await s.ada.patch(s.childPath, { setup: "make deps" })).status).toBe(400);
     expect((await s.ada.patch<ThreadSummary>(s.path, { setup: " make deps " })).body.projectSettings!.setup).toBe("make deps");
     expect((await s.ada.patch<ThreadSummary>(s.path, { setup: null })).body.projectSettings!.setup).toBeUndefined();
-    await s.ada.patch(`${s.childPath}/settings`, { code: true, mode: "auto" });
-    // Code mode runs on the Coding model, the workers endpoint here; so does the evidence judge, which sees the turn's calls.
+    await s.ada.patch(`${s.childPath}/settings`, { code: true, mode: "auto", evidence: "auto" });
+    // Code mode runs on the Coding model, the workers endpoint here; so does the evidence judge (Automatic, the model being local), which sees the turn's calls.
     let judged = 0;
     s.sub.respond(c => {
       if (JSON.stringify(c.messages).includes("<tool_calls>")) return { text: ++judged === 1 ? '{"verdict":"continue","reason":"Nothing shows the build ran.","next":"Run it."}' : '{"verdict":"done"}' };
@@ -196,7 +243,9 @@ describe("project checks through lyricad", () => {
     const answer = (c: { messages: { role: string }[] }) => JSON.stringify(c.messages).includes("<tool_calls>") ? { text: '{"verdict":"done"}' } : c.messages.at(-1)!.role === "tool" ? { text: "Done." } : bash("echo built");
     cloud.respond(answer);
     s.sub.respond(answer);
-    expect((await s.ada.patch<ThreadSettings>(`${s.childPath}/settings`, { code: true, mode: "auto" })).body.evidence).toBe("auto");
+    // A new thread starts with the judge Off; Automatic is a choice.
+    expect((await s.ada.patch<ThreadSettings>(`${s.childPath}/settings`, { code: true, mode: "auto" })).body.evidence).toBe("off");
+    expect((await s.ada.patch<ThreadSettings>(`${s.childPath}/settings`, { evidence: "auto" })).body.evidence).toBe("auto");
     expect((await s.ada.patch(`${s.childPath}/settings`, { evidence: "sometimes" })).status).toBe(400);
     const messages = async () => (await s.ada.get<MessagePage>(`${s.childPath}/messages`)).body.messages;
     const judgements = async () => (await messages()).filter((m) => m.role === "notice" && m.parts[0]?.type === "delegation" && m.parts[0].status === "evidence-checked").length;

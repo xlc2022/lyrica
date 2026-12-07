@@ -1073,6 +1073,11 @@ export interface ThreadSummary {
 /** One step of a thread's checklist: done, under way, or not started. */
 export interface ThreadStep { text: string; state: "done" | "doing" | "todo" }
 
+/**
+ * A command rule. GET /api/u/:userId/command-rules → CommandRule[]: the user's own list, for every thread of theirs
+ * in a project or not; it starts empty. PUT with the whole list (at most 100) → the
+ * list as saved. A project's own list (ProjectSettingsInfo) applies on top: each list decides, and the strictest wins.
+ */
 export interface CommandRule { prefix: string; decision: "allow" | "ask" | "forbid" }
 
 export interface ProjectSettingsInfo {
@@ -1485,6 +1490,8 @@ export interface ThreadSettings {
   speech: Speech;
   /** Set for a subagent or a branch: its settings are its parent's or stricter. A subagent's UI shows them read-only. */
   parent: string | null;
+  /** With a parent: the parent's mode as it applies now. The thread's own can be that one or stricter, so the mode menus leave the looser ones disabled. */
+  parentMode?: PermissionMode;
   /** The endpoints and models this thread may choose from (local only when restricted). */
   allowed: EndpointInfo[];
 }
@@ -2935,7 +2942,7 @@ export interface PortraitPhoto { path: string; size: number; type: string }
 export interface SkillInfo {
   pool: Pool;
   name: string;
-  state: "active" | "waiting" | "declined";
+  state: "active" | "waiting";
   description: string;
   body: string;
   author: "user" | "lyrica";
@@ -2943,8 +2950,11 @@ export interface SkillInfo {
   call?: string;
   at: string;
 }
-/** GET /api/u/:userId/skills → Skills. */
-export interface Skills { skills: SkillInfo[]; autoApprove: boolean }
+/**
+ * GET /api/u/:userId/skills → Skills: the active and waiting skills. A declined draft isn't listed; `declined` holds
+ * only the save_skill calls of declined drafts, so their cards can say Declined.
+ */
+export interface Skills { skills: SkillInfo[]; declined: string[]; autoApprove: boolean }
 /** POST /api/u/:userId/skills: the person's own skill, active at once (400 with the reason when it doesn't fit) → SkillInfo. */
 export interface SkillChange { name: string; description: string; body: string; pool?: Pool }
 /** PUT /api/u/:userId/skills/auto-approve → Skills. Her drafts are active at once while it is on. */

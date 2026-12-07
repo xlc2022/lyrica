@@ -85,8 +85,9 @@ can't open private.db, and Settings lists only the pools the display shows.
   Once the person answers, or when auto-approve is on, the card shows the
   outcome instead.
 - **In Settings → Skills:**
-  - every library skill, with its source (yours or hers), its pool and its
-    state;
+  - every active or waiting skill, with its source (yours or hers), its pool
+    and Waiting when it waits; a declined draft isn't listed (its row stays,
+    hidden, only so its card can say Declined);
   - **Approve** and **Decline** on waiting ones, and **Remove** on each;
   - **Add skill**, with name, description and body fields;
   - the switch **Approve her skills automatically**, off by default (user

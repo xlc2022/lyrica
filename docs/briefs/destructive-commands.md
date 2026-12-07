@@ -3,7 +3,7 @@
 **Status:** Merged as #854 (33d4809). **Thread:** Guard against destructive commands.
 **Branch:** `claude/project-thread-2w0npl`. **Model:** Fable.
 **Read first:** AGENTS.md, PRINCIPLES.md, DESIGN.md "Machines" and "Modes",
-docs/workspace.md "Machines", "Project command rules" and "Approval",
+docs/workspace.md "Machines", "Command rules" and "Approval",
 docs/ux.md rows 331, 334 and 335.
 
 ## Why
@@ -38,20 +38,30 @@ owner chose three changes (01:14Z).
    `git push -f`, `rm -rf /`, `rm -fr /`), seeded by
    `WorkspaceSettings.seedCommandRules` wherever the daemon makes a
    project, only when it has no rules. Existing projects are untouched.
-   Because any Forbid rule makes opaque commands ask, a new project's
-   `bash script.sh` or `eval` asks in every mode; the person removes the
-   rules in Project settings → Commands if that is wrong for them. A
+   The user's own list (Settings → Permissions) starts empty, so threads
+   outside projects get none: any Forbid rule makes opaque commands ask,
+   so a new project's `bash script.sh` or `eval` asks in every mode; the
+   person removes the rules in Project settings → Code if that is wrong
+   for them. A
    program named by a variable the same line plainly sets
    (`L=/…/ld-linux-x86-64.so.2; "$L" …`) is read as its value, not as
    opaque, and the dynamic loader is a wrapper (`knownValues`, `LOADER`;
-   docs/workspace.md, Project command rules), so such read-only calls
-   don't ask in Auto mode. A script the line sources first
+   docs/workspace.md, Command rules), so such read-only calls
+   don't ask in Auto mode. Any other variable naming the program
+   (`"$package" --appimage-extract`) isn't opaque either (the owner's call,
+   2026-12-07: a program behaves the same whatever name reaches it); command
+   output as the program (`$(…)`), `"$@"` and `bash -c "$cmd"` still are. A script the line sources first
    (`cd … && source /…/env.sh && make`, also after `set -e;`), or runs with a shell
    (`timeout 600 bash -e /…/run.sh`, also one written just before with
    `cat > /…/run.sh <<'EOF'`), is read where it runs: a forbidden command in
    it is refused, a destructive one warns, and otherwise a run script, or a
-   sourced one that only sets variables, isn't opaque (`sourcedFile`,
-   `setupOnly`). A program glob that can't name a shell,
+   sourced one that only sets variables, isn't opaque (`sourcedFiles`,
+   `setupOnly`). Inert parts may stand before and between runs
+   (`read -r sha < /w/t`, `wait "$pid"`, writes only to `/dev/null`, `/dev/stdout` or `/dev/stderr`, plain
+   assignments to lower-case names), and several scripts run by shells on
+   one line are each read (a later one only when every earlier script is
+   itself inert, so none can rewrite it) (`set -e; read -r sha < /w/t; bash /w/a.sh "$sha";
+   bash /w/b.sh "$sha" & pid=$!; wait "$pid"`). A program glob that can't name a shell,
    wrapper, loader or ruled program (`/…/bin/*-gcc --version`) isn't opaque
    either (`harmlessGlob`).
 3. **`cd` on the same line.** `suspectCommand` follows `cd`/`pushd` through
@@ -70,7 +80,7 @@ owner chose three changes (01:14Z).
 
 ## Docs updated
 
-docs/workspace.md (Machines, Project command rules, Approval), DESIGN.md
+docs/workspace.md (Machines, Command rules, Approval), DESIGN.md
 (Machines), docs/contracts.md (ThreadTools, machines.ts, rules.ts),
 docs/ux.md (rows 331 and 334), docs/daemon.md (command rules).
 

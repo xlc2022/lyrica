@@ -7,7 +7,7 @@ import { shortModel } from "./ModelLabel.tsx";
 import { useCallback, useEffect, useState } from "react";
 import {
   del, get, HttpError, patch, post, put, saveName, u,
-  type AdminMemoryUse, type AdminStatus, type AdminStatusReset, type AllowedPaths, type Me, type ModeDefault, type NetworkDefaults, type PersonaProposal,
+  type AdminMemoryUse, type AdminStatus, type AdminStatusReset, type AllowedPaths, type CommandRule, type Me, type ModeDefault, type NetworkDefaults, type PersonaProposal,
   type MemoryOverview, type Pool, type Presets, type ProposalDraft, type Pronouns, type SleepOverview, type SleepRunInfo, type SleepTime, type Theme, type UserCard,
   type NameSetting,
 } from "./api.ts";
@@ -24,13 +24,14 @@ import { SKIPPED, SleepTimeSection } from "./Sleep.tsx";
 import { TailnetSection } from "./Tailnet.tsx";
 import { UpdatesSection } from "./Updates.tsx";
 import { BYPASS_HINT, modeOrder, MODES } from "./Modes.tsx";
+import { CommandRuleRows, commandRuleError } from "./CommandRules.tsx";
 import { href } from "./route.ts";
 import { PageHead, type ShellContext } from "./Shell.tsx";
 import { WebAccessSection } from "./WebAccess.tsx";
 import { mullvadHint, WebSearchSection } from "./WebSearch.tsx";
 import { WipeSection } from "./Wipe.tsx";
 import { DeleteUserButton } from "./DeleteUser.tsx";
-import { browserZone, clock, Confirm, ConfirmDialog, ErrorText, hidden, Prose, shortTime, Switch, useAction, useLoad } from "./ui.tsx";
+import { browserZone, clock, Confirm, ConfirmDialog, ErrorText, hidden, Prose, SaveBar, shortTime, Switch, useAction, useLoad } from "./ui.tsx";
 import { Icon } from "./icons.tsx";
 import { duration } from "./Machines.tsx";
 import { CpuBlock, GpuBlock, RamBlock, StateWord } from "./Models.tsx";
@@ -54,6 +55,7 @@ const SETTINGS: SectionDef[] = [
   { key: "password", label: "Password", body: (ctx) => <PasswordSection ctx={ctx} /> },
   { key: "personas", label: "Your personas", body: (ctx) => <LinksSection ctx={ctx} /> },
   { key: "suggestions", label: "Persona suggestions", body: (ctx) => <DraftsSection ctx={ctx} /> },
+  { key: "permissions", label: "Permissions", body: (ctx) => <PermissionsSection ctx={ctx} /> },
   { key: "network", label: "Network", body: (ctx) => <NetworkSection ctx={ctx} /> },
   { key: "machines", label: "Machines", body: (ctx, rest) => <MachinesSection ctx={ctx} rest={rest} /> },
   { key: "git", label: "Git accounts", body: (ctx) => <GitAccountsSection ctx={ctx} /> },
@@ -256,36 +258,57 @@ function PasswordSection({ ctx }: { ctx: ShellContext }) {
   );
 }
 
+/** New threads (Mode, Allow bypass, saved at once) and the user's own Command rules, with one Save. */
+function PermissionsSection({ ctx }: { ctx: ShellContext }) {
+  const userId = ctx.user.id;
+  const mode = useLoad(() => get<ModeDefault>(u(userId, "mode")), [userId]);
+  const saved = useLoad(() => get<CommandRule[]>(u(userId, "command-rules")), [userId]);
+  const [run, , error] = useAction();
+  const [save, busy, saveError] = useAction();
+  const [rules, setRules] = useState<CommandRule[]>();
+  const [done, setDone] = useState(false);
+  const shown = rules ?? saved.data;
+  const putMode = (c: Partial<ModeDefault>) => run(async () => mode.set(await put<ModeDefault>(u(userId, "mode"), c)));
+  const submit = () => save(async () => {
+    setDone(false);
+    const next = await put<CommandRule[]>(u(userId, "command-rules"), (shown ?? []).filter(r => r.prefix.trim()));
+    saved.set(next); setRules(undefined); setDone(true);
+  });
+  return (
+    <Section title="Permissions">
+      <ErrorText error={error || mode.error} />
+      <div className="eyebrow">New threads</div>
+      <div className="row top defaults">
+        {mode.data && (
+          <label className="field"><span>Mode</span>
+            <select value={mode.data.mode} onChange={(e) => putMode({ mode: e.target.value as ModeDefault["mode"] })}>
+              {modeOrder(mode.data.bypass).map((m) => <option key={m} value={m} title={MODES[m].description}>{MODES[m].label}</option>)}
+            </select>
+          </label>
+        )}
+        {mode.data && <Switch label="Allow bypass" hint={BYPASS_HINT} checked={mode.data.bypass} onChange={(bypass) => putMode({ bypass })} />}
+      </div>
+      <form className="perm-rules" aria-label="Command rules" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        <div className="eyebrow" title="For every thread of yours, in a project or not. A project's own rules add to these, and Forbid wins.">Command rules</div>
+        <ErrorText error={saved.error} />
+        {shown && <CommandRuleRows rules={shown} onChange={(r) => { setRules(r); setDone(false); }} />}
+        <ErrorText error={saveError} />
+        {shown && <SaveBar busy={busy} saved={done} disabled={!!commandRuleError(shown)} />}
+      </form>
+    </Section>
+  );
+}
+
 function NetworkSection({ ctx }: { ctx: ShellContext }) {
   const userId = ctx.user.id;
   const net = useLoad(() => get<NetworkDefaults>(u(userId, "network")), [userId]);
-  const mode = useLoad(() => get<ModeDefault>(u(userId, "mode")), [userId]);
-  const presets = useLoad(() => get<Presets>(u(userId, "presets")), [userId]);
   const [run, , error] = useAction();
   const [host, setHost] = useState<Record<Pool, string>>({ general: "", private: "" });
-  const putMode = (c: Partial<ModeDefault>) => run(async () => mode.set(await put<ModeDefault>(u(userId, "mode"), c)));
   if (!net.data) return <Section title="Network"><ErrorText error={net.error} /></Section>;
   const change = (pool: Pool, c: Partial<NetworkDefaults[Pool]>) => run(async () => net.set(await patch<NetworkDefaults>(u(userId, "network", pool), c)));
   return (
     <Section title="Network">
       <ErrorText error={error} />
-      <div className="eyebrow">New threads</div>
-      <div className="row top defaults">
-        {mode.data && (
-          <label className="field"><span>Mode</span>
-            <select value={mode.data.mode} onChange={(e) => run(async () => mode.set(await put<ModeDefault>(u(userId, "mode"), { mode: e.target.value })))}>
-              {modeOrder(mode.data.bypass).map((m) => <option key={m} value={m} title={MODES[m].description}>{MODES[m].label}</option>)}
-            </select>
-          </label>
-        )}
-        {mode.data && (
-          <Switch label="Allow bypass" hint={BYPASS_HINT} checked={mode.data.bypass} onChange={(bypass) => putMode({ bypass })} />
-        )}
-        {presets.data && (
-          <Switch label="Fallback" hint="When off, only the first model in each list answers; if it can't, the message waits for it."
-            checked={presets.data.fallback} onChange={(fallback) => run(async () => presets.set(await patch<Presets>(u(userId, "presets"), { fallback })))} />
-        )}
-      </div>
       <div className="profiles">
         {(["general", "private"] as const).map((pool) => {
           const n = net.data![pool];
