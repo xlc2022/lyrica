@@ -3000,12 +3000,12 @@ sandboxedTransport(sandbox: () => HelperSandbox): SshTransport  // the only clie
 // HelperSandbox { exclude, front?, frontHosts?, bwrap?, pasta?, refused? }: refused (the self-test's reason) fails the call
 helperSandbox(address, port, sandbox): Sandbox           // the helper's sandbox: no workspace, that address and port only
 settings(userId).commandRules(pool, project): CommandRule[]
-settings(userId).setCommandRules(pool, project, rules) / addCommandRule(pool, project | undefined, rule)
+settings(userId).setCommandRules(pool, project, rules) / addCommandRule(pool, project | undefined, rule) / seedCommandRules(pool, project)
 settings(userId).userCommandRules(): CommandRule[] / setUserCommandRules(rules)
 // CommandRule { prefix; decision: "allow" | "ask" | "forbid" }; at most 100 per list; duplicate prefix replaces.
+// seedCommandRules writes DEFAULT_COMMAND_RULES for a project with none yet (the daemon calls it when a project is made).
 // The user's own list is the setting workspace.command_rules (no migration); missing or unreadable reads as
-// DEFAULT_COMMAND_RULES, a saved [] stays empty. addCommandRule with no project adds to the user's list.
-// New projects get no rules of their own. ThreadTools.commandRules() → [user's list, project's list when in one];
+// empty. addCommandRule with no project adds to the user's list. ThreadTools.commandRules() → [user's list, project's list when in one];
 // the hook takes decideAll(command, lists, sourced?): each list decides, then Forbid, Ask, Allow.
 // user step 6 adds project_settings.command_rules, JSON default []; Projects.set upserts other columns.
 // rules.ts exports commandRules (validation), decide(command, rules, sourced? — one text or one per script, in order), decideAll(command, lists, sourced?), sourcedFiles (→ { cds, path, text? }[]), sourcedFile (the first), setupOnly, SCRIPT_LIMIT, SCRIPTS_READ, alwaysAllowPrefix, DEFAULT_COMMAND_RULES; machines.ts exports simpleCommands.

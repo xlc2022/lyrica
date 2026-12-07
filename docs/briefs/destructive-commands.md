@@ -35,14 +35,14 @@ owner chose three changes (01:14Z).
    one card, once per exact command per thread, for the handful of
    commands nothing can take back.
 2. **Default Forbid rules.** `DEFAULT_COMMAND_RULES` (`git push --force`,
-   `git push -f`, `rm -rf /`, `rm -fr /`) are the user's own list until
-   they save one (`WorkspaceSettings.userCommandRules`, Settings →
-   Permissions), so they cover every thread, in a project or not. Until
-   2026-12 they were seeded into each new project instead
-   (`seedCommandRules`, now gone); projects made then keep theirs.
-   Because any Forbid rule makes opaque commands ask, `bash script.sh` or
-   `eval` asks in every mode; the person removes the rules in Settings →
-   Permissions if that is wrong for them. A
+   `git push -f`, `rm -rf /`, `rm -fr /`), seeded by
+   `WorkspaceSettings.seedCommandRules` wherever the daemon makes a
+   project, only when it has no rules. Existing projects are untouched.
+   The user's own list (Settings → Permissions) starts empty, so threads
+   outside projects get none: any Forbid rule makes opaque commands ask,
+   so a new project's `bash script.sh` or `eval` asks in every mode; the
+   person removes the rules in Project settings → Code if that is wrong
+   for them. A
    program named by a variable the same line plainly sets
    (`L=/…/ld-linux-x86-64.so.2; "$L" …`) is read as its value, not as
    opaque, and the dynamic loader is a wrapper (`knownValues`, `LOADER`;
