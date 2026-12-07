@@ -116,6 +116,20 @@ describe("rewinding a thread", () => {
     expect((await ada.post(`${path}/messages/1/rewind`, { action: "edit", text: " " })).status).toBe(400);
   });
 
+  it("drops the Files panel's notes made since the removed turns began, so the resent message doesn't hear of them", async () => {
+    const { rt, d, ada, model, path, thread, stream, say, messages } = await setup();
+    model.reply({ text: "Unzipped." }, { text: "Fresh start." });
+    await say("unzip the photos");
+    // The user deletes what the removed turn made, then edits the first message.
+    d.services!.workspace.settings(rt.ada.id).noteFiles(thread.id, "removed", ["photos"]);
+    const first = (await messages()).find((m) => m.role === "user")!;
+    const from = stream.events.length;
+    expect((await ada.post(`${path}/messages/${first.n}/rewind`, { action: "edit", text: "unzip the photos, please" })).status).toBe(200);
+    await stream.until(turnEnd, from);
+    expect(JSON.stringify(model.requests.at(-1)!.messages)).not.toContain("in the Files panel");
+    expect(d.services!.workspace.settings(rt.ada.id).takeFileNotes(thread.id)).toMatchObject({ added: [], removed: [] });
+  });
+
   it("puts the Code task back to what it was before the removed turns", async () => {
     const { model, ada, path, stream, say, messages } = await setup();
     const code = (task: string, done: string) => ({ tools: [{ name: "threads", args: { action: "code", on: true, task, done } }] });
