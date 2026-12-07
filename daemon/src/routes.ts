@@ -1975,7 +1975,7 @@ export function apiRoutes(d: Lyricad): Route[] {
       for (const c of checkouts) {
         // A granted folder that isn't a repository, or a clone that isn't there yet, is left out.
         const pull = c.kind === "clone" ? s().forge.openPull(thread.userId, thread.pool, thread.threadId, c.name) : undefined;
-        const changes = await repositoryChanges(target, c, pull && { branch: pull.branch, sha: pull.head }).catch((err) => { if (err instanceof ChangesUnavailable) return undefined; throw err; });
+        const changes = await repositoryChanges(target, c, pull && { branch: pull.branch, sha: pull.head, base: pull.baseSha }).catch((err) => { if (err instanceof ChangesUnavailable) return undefined; throw err; });
         if (!changes) continue;
         repositories.push({ ...changes, ...(pull ? { pull } : {}), ...(c.kind === "worktree" ? { worktree: true } : {}) });
       }
@@ -1991,7 +1991,7 @@ export function apiRoutes(d: Lyricad): Route[] {
       const repo = checkoutIn(checkouts, r.query.get("repo"));
       const checkout = checkouts.find((c) => c.path === repo)!;
       const pull = checkout.kind === "clone" ? s().forge.openPull(thread.userId, thread.pool, thread.threadId, checkout.name) : undefined;
-      return unavailable(() => fileSides(target, repo, r.query.get("path") ?? "", r.query.get("old") || undefined, r.query.get("commit") || "all", pull && { branch: pull.branch, sha: pull.head }));
+      return unavailable(() => fileSides(target, repo, r.query.get("path") ?? "", r.query.get("old") || undefined, r.query.get("commit") || "all", pull && { branch: pull.branch, sha: pull.head, base: pull.baseSha }));
     }),
     // --- Speech: Dictation and Read aloud ---
     route("GET", `${u}/speech`, (r): Api.Speech => {

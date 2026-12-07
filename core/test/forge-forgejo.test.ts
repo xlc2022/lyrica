@@ -87,7 +87,8 @@ describe("the Forgejo/Gitea module", () => {
     expect(byFlag.state).toBe("merged");
     expect(byFlag.draft).toBeUndefined();
     expect(forgejoPullRequest("forgejo", answers({ pull: { number: 7, state: "open", draft: true, head: { sha: HEAD } } })).draft).toBe(true);
-    expect(forgejoPullRequest("forgejo", answers({ pull: { number: 7, state: "open", head: { sha: HEAD, ref: "feature/sort" } } })).headBranch).toBe("feature/sort");
+    const named = forgejoPullRequest("forgejo", answers({ pull: { number: 7, state: "open", head: { sha: HEAD, ref: "feature/sort" }, base: { sha: "b".repeat(40), ref: "main" } } }));
+    expect([named.headBranch, named.baseSha]).toEqual(["feature/sort", "b".repeat(40)]);
     const byStamp = forgejoPullRequest("gitea", answers({ pull: { number: 7, state: "closed", merged: false, merged_at: "2026-10-12T12:00:00Z", head: { sha: HEAD } } }));
     expect(byStamp.state).toBe("merged");
     expect(() => forgejoPullRequest("forgejo", answers({ status: { state: "", statuses: [{ id: 1, context: "ci", status: "half-done" }] } })))
