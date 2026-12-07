@@ -63,7 +63,7 @@ export class Keyring {
     this.openSelf(passphrase);
   }
 
-  /** Opens self.db and brings it up to this release's schema. A wrong passphrase is WrongPassword; SchemaTooNew and MigrationFailed pass through. */
+  /** Opens self.db and brings it up to this release's schema. A wrong passphrase is WrongPassword; SchemaTooNew, SchemaTooOld and MigrationFailed pass through. */
   private openSelf(passphrase: string): void {
     this.selfDb?.close();
     this.selfDb = undefined;

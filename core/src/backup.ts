@@ -86,9 +86,8 @@ export const USER_PARTS: BackupPart[] = [
     // A built-in preset is found by what it is, since each server made its own ID for it; any other by its name.
     { name: "model_presets", pk: ["id"], match: [["builtin", "scope"], ["name"]], nocase: true },
     { name: "model_columns", pk: ["column"] },
-    { name: "model_profiles", pk: ["profile", "task"] },
     { name: "starred_offerings", pk: ["offering"] },
-  ], settings: [{ key: "free_only" }, { key: "read_daily" }, { key: "presets.mixed" }] },
+  ], settings: [{ key: "free_only" }, { key: "read_daily" }] },
   { key: "endpoints", tables: ENDPOINT_TABLES },
   { key: "threads", settings: [
     { key: "thinking" }, { key: "fallback" }, { key: "workspace.network.general" }, { key: "workspace.network.private" },
@@ -97,7 +96,7 @@ export const USER_PARTS: BackupPart[] = [
     // The user's own command rules (Settings → Permissions), checked again when read.
     { key: "workspace.command_rules" },
   ] },
-  { key: "sleep", settings: [{ key: "sleep.mode" }, { key: "sleep.fallback" }, { key: "sleep.time.general" }, { key: "sleep.time.private" }] },
+  { key: "sleep", settings: [{ key: "sleep.mode.general" }, { key: "sleep.mode.private" }, { key: "sleep.fallback.general" }, { key: "sleep.fallback.private" }, { key: "sleep.time.general" }, { key: "sleep.time.private" }] },
   { key: "machines", tables: [{ name: "machines", pk: ["name"], secret: ["private_key"], needs: "private_key", reset: { state: null, state_since: null, last_used: null } }] },
   { key: "git", tables: [{ name: "git_accounts", pk: ["name"], secret: ["token", "webhook_secret"], needs: "token", reset: { state: null, state_since: null } }] },
   { key: "mcp", tables: [{ name: "mcp_servers", pk: ["name"], secret: ["token", "env"], reset: { state: null, checked_at: null, bypass: 0 }, force: { bypass: 0 } }] },

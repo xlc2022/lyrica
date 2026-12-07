@@ -253,9 +253,8 @@ code therefore never needs to open a private database.
 
 Each pool has its own mode, time and fallback (`sleep.mode.<pool>`,
 `sleep.time.<pool>`, `sleep.fallback.<pool>` in `user.db`), set on its card
-on the Sleep page. A pool with no mode or fallback of its own yet follows the
-user's older one setting (`sleep.mode`, `sleep.fallback`); one with no time
-of its own follows the administrator's `sleep.time`.
+on the Sleep page. A pool is scheduled with fallback on until set otherwise;
+one with no time of its own follows the administrator's `sleep.time`.
 
 | Mode | Behavior |
 |---|---|

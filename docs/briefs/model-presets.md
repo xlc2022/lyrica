@@ -106,6 +106,8 @@ third column with one control per column).
    kept in step (Local with local, Cloud with cloud, Mixed with custom, and
    the General column's preset with the default where it is one of those),
    so a rollback keeps the user's choices. A test migrates from every released `user.db` schema.
+   (User step 30, 2026-12-07, dropped the legacy tables and settings; the
+   built-in presets are now made by the baseline step.)
 3. **Daemon.** `GET`/`POST presets`, `PATCH`/`DELETE presets/:id`,
    `PUT columns/:column` (`{ preset }`), `PUT columns/:column/:task`
    (`{ models }`, `{ same }` or `{}`, as profiles take today),

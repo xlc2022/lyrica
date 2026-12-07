@@ -75,7 +75,7 @@ export class Users {
     const recovery = this.recoveryWrap(dataKey);
     mkdirSync(this.userDir(user.id), { recursive: true, mode: 0o700 });
     const db = openEncrypted(join(this.userDir(user.id), "user.db"), { raw: dataKey });
-    try { migrate(db, "user", { self: this.db }); } finally { db.close(); }
+    try { migrate(db, "user"); } finally { db.close(); }
     dataKey.fill(0);
 
     this.db.prepare("INSERT INTO users (id, login, admin, profile, wrapped_key, recovery_wrap, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
@@ -310,7 +310,7 @@ export class Users {
   openUserDb(userId: string): Db {
     const db = openEncrypted(join(this.userDir(userId), "user.db"), { raw: this.keyring.userKey(userId) });
     if (!this.migrated.has(userId)) {
-      try { migrate(db, "user", { self: this.db }); } catch (err) { db.close(); throw err; }
+      try { migrate(db, "user"); } catch (err) { db.close(); throw err; }
       this.migrated.add(userId);
     }
     return db;

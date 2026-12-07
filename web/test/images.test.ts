@@ -11,7 +11,7 @@ const recipe = (r: Partial<HostRecipe>): HostRecipe => ({
     { role: "text_encoder", slot: "qwen3", file: "lyrica/z/qwen_3_4b.safetensors", added: false },
     { role: "vae", slot: null, file: "lyrica/z/ae.safetensors", added: false },
   ],
-  loras: [], defaults: {}, base: null, ...r,
+  loras: [], defaults: {}, base: null, useFor: "both", takesLoras: [], ...r,
 });
 const part = (file: string, p: Partial<HostPart> = {}): HostPart => ({ file, size: GB, role: "vae", slot: null, arch: "z-image", precision: "bf16", downloaded: true, usedBy: ["r1"], ...p });
 

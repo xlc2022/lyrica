@@ -353,7 +353,7 @@ function RecipeRow({ L, row, groups, offeringOf, open, reveal, starred, onStar, 
   const ids = row.copies.map((c) => offeringOf(c)?.id).filter(Boolean);
   const group = groups.find((g) => g.members.some((m) => ids.includes(m)));
   const base = row.copies.map((c) => c.recipe.base && nameOf(L, c.hostId, c.recipe.base)).find(Boolean);
-  const tiers = new Set(row.copies.filter((c) => c.recipe.does.includes("create")).map((c) => c.recipe.useFor ?? "both"));
+  const tiers = new Set(row.copies.filter((c) => c.recipe.does.includes("create")).map((c) => c.recipe.useFor));
   const facts = [
     archWord(row.copies[0]!.recipe.arch),
     ...new Set(row.copies.flatMap((c) => c.recipe.does.map(doesWord))),
@@ -527,8 +527,8 @@ function CopyBlock({ L, c, details }: { L: Lib; c: RecipeCopy; details?: boolean
     <div className="field">
       <span>Use for</span>
       <div className="seg" role="group" aria-label="Use for">
-        {(["fast", "quality", "both"] as const).map((t) => <button key={t} type="button" aria-pressed={(r.useFor ?? "both") === t}
-          disabled={!editable || L.busy} onClick={() => { if (t !== (r.useFor ?? "both")) change({ op: "useFor", useFor: t }); }}>
+        {(["fast", "quality", "both"] as const).map((t) => <button key={t} type="button" aria-pressed={r.useFor === t}
+          disabled={!editable || L.busy} onClick={() => { if (t !== r.useFor) change({ op: "useFor", useFor: t }); }}>
           {t === "fast" ? "Fast" : t === "quality" ? "Quality" : "Both"}
         </button>)}
       </div>
@@ -678,7 +678,7 @@ function AddPart({ L, c, onAdd, onCancel }: {
   }, []);
   const used = new Set([...r.parts.map((x) => x.file), ...r.loras.map((l) => l.file)]);
   // A LoRA the host says this recipe takes (Wan 2.1 LoRAs fit Wan 2.2 14B); else a file of its architecture.
-  const takes = role === "lora" && r.takesLoras ? new Set(r.takesLoras) : null;
+  const takes = role === "lora" ? new Set(r.takesLoras) : null;
   const files = (L.libOf(c.hostId)?.parts ?? []).filter((x) => x.role === role && (takes ? takes.has(x.file) : x.arch === r.arch) && !used.has(x.file));
   const chosen = files.find((x) => x.file === file) ?? files[0];
   const lora = role === "lora";
@@ -997,8 +997,7 @@ function Starters({ list: all, added, picked, setPicked, free }: { list: HostSta
   const [kind, setKind] = useState<StarterKind>("all");
   const [show, setShow] = useState<StarterShow>("all");
   const [open, setOpen] = useState<Set<string>>(() => new Set());
-  // A host from before families lists none: its template's architecture stands in, and does nothing to filter by.
-  const list = useMemo(() => all.map((s) => ({ ...s, family: s.family || archWord(s.template), does: s.does ?? [] })), [all]);
+  const list = all;
   if (!all.length) return <p className="muted">This host ships no starter recipes.</p>;
   const tooBig = (s: HostStarter) => toFetch(s).bytes > free;
   const ofKind = list.filter((s) => kind === "all" || s.does.some((d) => kindOf(d) === kind));

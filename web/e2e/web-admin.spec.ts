@@ -3656,6 +3656,7 @@ test("Status shows each model host's state and its GPUs, and refreshes itself wh
     real.endpoints.push({ ...local, id: "ep-box", name: "box", api: "host", state: "up", shared: false, models: [] });
     real.hosts.push({ endpointId: "ep-box", status: {
       name: "box", version: "0.9.0", fingerprint: "SHA256:aaaa", state: "running", downloads: { active: 0 }, modelsFolder: { path: "/srv/models", free: 96 * GB },
+      update: { available: false, state: "idle" }, machine: { cpu: null, cores: 8, threads: 16, memory: 64 * GB }, apiAccess: null,
       gpus: [{ index: 0, name: "Fixture GPU", vendor: "nvidia", role: "shared", vram: { total: 16 * GB, used: 13 * GB },
         models: [{ id: "fixture/Fixture-27B-Q4_K_M.gguf", kind: "chat", state: "loaded", pinned: false, busy: false, vram: 9 * GB, lastUsed: null },
           { id: "recipe:00000000-0000-4000-8000-000000000001", name: "Fixture Image", kind: "image", state: "loaded", pinned: false, busy: false, vram: 4 * GB, lastUsed: null }],

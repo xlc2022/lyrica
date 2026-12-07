@@ -507,12 +507,11 @@ if [[ -e /etc/NIXOS ]]; then
   # NixOS's /etc is read-only: services.lyrica-host declares the unit (nix/host-module.nix).
   # It runs egress.sh from the folder the host runs from (the updater's `current`,
   # else `checkout`), so an update's tree is followed; run from a checkout, this
-  # checks that `checkout` names it (an older module names it in ExecStart).
+  # checks that `checkout` names it.
   systemctl cat lyrica-host-egress.service >/dev/null 2>&1 ||
     fail "add services.lyrica-host to this machine's NixOS configuration (host/README.md, \"On NixOS\"), rebuild, and run install.sh again."
   CHECKOUT=$(systemctl show -p Environment --value lyrica-host-egress.service | tr ' ' '\n' | sed -n 's/^LYRICA_HOST_CHECKOUT=//p')
   [[ -n ${LYRICA_HOST_UPDATING:-} || $CHECKOUT == "$(dirname "$PWD")" ]] ||
-    [[ -z $CHECKOUT && $(systemctl show -p ExecStart --value lyrica-host-egress.service) == *"$PWD/egress.sh"* ]] ||
     fail "services.lyrica-host.checkout doesn't name this clone ($(dirname "$PWD")). Set it, rebuild, and run install.sh again."
   "${SUDO[@]}" systemctl restart lyrica-host-egress.service
 elif [[ -d /run/systemd/system ]]; then

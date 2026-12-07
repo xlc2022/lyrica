@@ -19,10 +19,6 @@ describe("wrongDoor behind the built-in Caddy", () => {
     expect(wrongDoor(req({ host: "evil.example:7340" }), true, names)).toBe("evil.example");
   });
 
-  it("trusts the forwarded headers as before on an install that hasn't saved its names yet", () => {
-    expect(wrongDoor(proxied("evil.example:7340"), true, undefined)).toBeUndefined();
-  });
-
   it("ignores forwarded headers from a listener with no proxy in front", () => {
     expect(wrongDoor(proxied("lyrica.example.net"), false, names)).toBe("lyrica.example.net");
     expect(wrongDoor(req({ host: "localhost:7340" }), false, [])).toBeUndefined();
