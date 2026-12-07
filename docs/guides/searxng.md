@@ -286,11 +286,10 @@ tooltip. From then on, every thread with the Web search switch on has
 A SearXNG on Lyrica's own machine (NixOS's module, or install.sh's) sends
 its searches through `lyricad` (`socks5h://127.0.0.1:1058`, the
 `outgoing.proxies` above), which sends them straight on, or through
-Mullvad while **SearXNG through Mullvad** is on under Administration →
-Web search (set Mullvad up there first: [getting-started.md](getting-started.md#send-her-browsing-through-mullvad)).
+Mullvad while **SearXNG through Mullvad** is on under Administration → Web
+search (set Mullvad up there first:
+[getting-started.md](getting-started.md#send-her-browsing-through-mullvad)).
 The switch takes effect at once, with no restart. While Lyrica is locked,
-SearXNG's searches go nowhere. Settings written by an earlier install.sh
-get the proxy added on its next run, unless they name proxies of their
-own. A SearXNG elsewhere leaves `proxies` out, since it can't reach
-`127.0.0.1:1058` on Lyrica's machine. Some engines refuse Mullvad's
-addresses more often than a home address.
+SearXNG's searches go nowhere. A SearXNG elsewhere leaves `proxies` out,
+since it can't reach `127.0.0.1:1058` on Lyrica's machine. Some engines
+refuse Mullvad's addresses more often than a home address.
