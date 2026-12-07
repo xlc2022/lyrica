@@ -1003,7 +1003,7 @@ test("MCP servers: one is checked before it's saved, granted in a thread's drawe
   await drawer.getByRole("button", { name: "Save" }).click();
   await expect(drawer).toHaveCount(0);
   await expect(row).toContainText("0 of 4,000 today");
-  await page.goto(`/#/u/${userId}/settings/network`);
+  await page.goto(`/#/u/${userId}/settings/permissions`);
   await page.getByLabel("Allow bypass").click();
   await expect(page.getByLabel("Allow bypass")).toBeChecked();
   await page.goto(`/#/u/${userId}/settings/mcp`);
