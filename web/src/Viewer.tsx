@@ -68,8 +68,8 @@ const size = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.max
 /**
  * `base` is the library's `…/files` route. `thread`: the thread whose library it is; the thread that wrote the file
  * (`file.madeBy`, in the same pool) is shown in its place where there is one. It shows beside the file from the
- * split width up and a toggle away below it; without one the file shows on its own. Download and Copy path are buttons
- * in the header; `onMenu`, where given, adds a ⋯ that opens the library's own menu (rendered as `children`, inside the dialog).
+ * split width up and a toggle away below it; without one the file shows on its own. Download and Copy are buttons in
+ * the header (Copy takes a text file's contents, any other file's path, as Copy path); `onMenu`, where given, adds a ⋯ that opens the library's own menu (rendered as `children`, inside the dialog).
  * `list`: the files it was opened among, in their order; a picture steps to the previous or next picture of them
  * with the buttons on its sides or Left and Right, through `onStep`, stopping at the ends.
  */
@@ -125,9 +125,9 @@ export function Viewer({ ctx, threads, file, base, shownPath, thread, list, onSt
       onCancel={(e) => { e.preventDefault(); if (!document.activeElement?.closest("[role='menu'], .ctx-menu, .drawer")) onClose(); }}>
       {showFile && (
         <FilePane file={file} shownPath={shownPath} contentUrl={contentUrl()} viewUrl={viewUrl} settingsUrl={settingsUrl} steps={steps} heading={from?.heading} facts={from?.facts} kind={from?.kind} sealed={from?.sealed}
-          actions={<>
+          actions={(copy) => <>
             <button type="button" className="icon sm" aria-label="Download" title="Download" onClick={download}><Icon name="download" /></button>
-            {from ? from.actions : <CopyIconButton text={file.path} label="Copy path" className="icon sm" />}
+            {from ? from.actions : copy}
             {onMenu && <button type="button" className="icon sm" aria-label="File actions" aria-haspopup="menu" title="File actions" onClick={onMenu}><Icon name="more" /></button>}
             {known && <button type="button" className="sm" title={`Thread: ${known.title || "New thread"}`} aria-pressed={showThread} onClick={toggleThread}>Thread</button>}
           </>}
@@ -154,7 +154,8 @@ type Loaded = { kind: "loading" } | { kind: ViewKind; text?: string } | { kind: 
 
 /** The file itself: its header line, then what it shows as. */
 function FilePane({ file, shownPath, contentUrl, viewUrl, settingsUrl, steps, heading, facts, kind: given, sealed, actions, close, onDownload }: {
-  kind?: ViewKind; sealed?: boolean; file: ViewerFile; shownPath: string; contentUrl: string; viewUrl: string; settingsUrl?: string; steps?: Steps; heading?: ReactNode; facts?: ReactNode; actions: ReactNode;
+  kind?: ViewKind; sealed?: boolean; file: ViewerFile; shownPath: string; contentUrl: string; viewUrl: string; settingsUrl?: string; steps?: Steps; heading?: ReactNode; facts?: ReactNode;
+  /** The header's buttons, given its copy button: Copy, the text itself, once a file's text is read; else Copy path. */ actions: (copy: ReactNode) => ReactNode;
   /** Close, after the actions; on a phone it stays on the path's line and the actions take the line below. */ close: ReactNode; onDownload: () => void;
 }) {
   const byName = given ?? viewKindOf(file.name);
@@ -205,7 +206,9 @@ function FilePane({ file, shownPath, contentUrl, viewUrl, settingsUrl, steps, he
             </div>
           )}
           {!raw && (kind === "image" || kind === "video") && <ActualSize fit={fit} />}
-          {actions}
+          {actions(text !== undefined
+            ? <CopyIconButton key="text" text={text} label="Copy" className="icon sm" />
+            : <CopyIconButton key="path" text={file.path} label="Copy path" className="icon sm" />)}
         </span>
         {close}
       </div>

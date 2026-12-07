@@ -377,8 +377,10 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   `ActualSize` in `paths.tsx`, shared with the Lightbox: a ResizeObserver
   compares the shown size to the picture's own; pictures sit in a flex box
   with auto margins, so they fit both ways and, at Actual size, scroll from
-  their edge), **Download** and **Copy path** as icon buttons (Copy path is
-  `CopyIconButton`, reading Copied for 2 s), and the library's ⋯ where it has one.
+  their edge), **Download** and **Copy** as icon buttons (`CopyIconButton`,
+  reading Copied for 2 s: **Copy**, the text itself, once the pane has read
+  the file as text; **Copy path** for anything else), and the library's ⋯
+  where it has one.
   What it shows depends on the name: HTML in an `iframe` of
   `…/files/view` with `sandbox="allow-scripts allow-popups"`, its console
   messages (posted by the route's bridge, taken only from that frame's
@@ -466,7 +468,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   through the Files panel's routes on the project chat, one folder at a time
   with crumbs, Files | Images | Videos, Upload… (to the folder shown, or by dropping
   files on the section), New folder, and per row Open (a folder in the list,
-  a file in the file viewer with the project chat beside it) and a ⋯: Download, Rename… in place, Move
+  a file in the file viewer with the project chat beside it) and a ⋯: Download, Copy path, Rename… in place, Move
   to… (a drawer listing up to 500 folders, found folder by folder; `rename`
   moves) and Delete… with its dialog. Images is the panel's grid with its
   filter, a tile opening the image in the file viewer; Videos is the same for clips. It reloads when any thread finishes a tool call or a turn, and on
