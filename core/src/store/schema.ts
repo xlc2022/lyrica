@@ -101,7 +101,7 @@ CREATE TABLE IF NOT EXISTS tombstones (
   deleted_at TEXT NOT NULL
 );
 -- One sleep run. until: entries written before it are covered; phases: JSON of each phase's thread and
--- whether it finished. The watermark is the latest until whose consolidate finished.
+-- whether it finished. The watermark is the latest until whose consolidate finished. Kept 90 days (pruneSleepRuns).
 CREATE TABLE IF NOT EXISTS sleep_runs (
   id          TEXT PRIMARY KEY,
   reason      TEXT NOT NULL,
