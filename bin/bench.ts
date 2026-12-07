@@ -82,7 +82,7 @@ export async function openBench(keyring: Keyring, users: Users, user: User, opts
       createLyricaExtension(ctx, { persona: () => persona.read(), profile: () => users.get(user.id)!.profile, folders: tools.folders, debugPrompt: opts.debugPrompt, sleep: sleepNow }),
       createWorkspaceExtension(tools),
       createImageExtension({ models, threadId: thread.id, call: () => models.callContext(user.id, pool, thread.id),
-        files: workspace.imageFiles({ userId: user.id, pool, threadId: thread.id }), settings: () => workspace.settings(user.id),
+        files: workspace.imageFiles({ userId: user.id, pool, threadId: thread.id }),
         enabled: () => tools.settings().images && tools.settings().mode !== "plan" }),
       createDelegateExtension(ctx, delegation),
       onShutdown,

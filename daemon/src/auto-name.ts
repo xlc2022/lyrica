@@ -1,9 +1,8 @@
 // Auto-name in the Files panel's Images and Videos tabs (docs/ux.md §6): a name for each image, or clip by its poster,
 // from what the `vision` task's model sees, for names a machine made up; a name a person chose stays unless asked. Principles 1 and 2: the call goes through core/models with the thread's own CallContext, so a private or
-// local-only thread gets local models only, and a photo of the user reaches a cloud model only under the user's own
-// photo setting. The image and the names are never logged; the call is recorded like any other (task, model).
+// local-only thread gets local models only. The image and the names are never logged; the call is recorded like any other (task, model).
 import { posix } from "node:path";
-import { photosToCloud, WORKDIR, type CallContext, type Models, type Pool, type Workspace } from "@lyrica/core";
+import { WORKDIR, type CallContext, type Models, type Pool, type Workspace } from "@lyrica/core";
 import { modelRuntimeFor, piModelFor, timedReply } from "@lyrica/extension";
 import type { AutoName } from "./api.ts";
 
@@ -83,16 +82,12 @@ export function freeName(stem: string, ext: string, taken: Set<string>): string 
  * A suggested name for each image or clip, nothing renamed: the panel shows them and the user applies them with Rename.
  * One whose name a person chose (not `machineName`) comes back as it is with `kept`, and no model is asked, unless
  * `all`. One that couldn't be named carries `error` in place of `name`. Every call is the thread's own, so its
- * models are the thread's; a portrait counts as local-only unless the user's photo setting is Always, or Ask
- * with today's approval given.
+ * models are the thread's.
  */
-export async function autoNames(models: Models, workspace: Workspace, t: { userId: string; pool: Pool; threadId: string; coordinates?: boolean }, paths: string[], o: { all?: boolean; now?: Date; timeoutMs?: number } = {}): Promise<AutoName[]> {
-  const now = o.now ?? new Date();
+export async function autoNames(models: Models, workspace: Workspace, t: { userId: string; pool: Pool; threadId: string; coordinates?: boolean }, paths: string[], o: { all?: boolean; timeoutMs?: number } = {}): Promise<AutoName[]> {
   const files = workspace.files(t);
   const images = workspace.imageFiles(t);
-  const settings = workspace.settings(t.userId);
-  const base = models.callContext(t.userId, t.pool, t.threadId);
-  const cloudPhotos = () => photosToCloud(settings, now);
+  const ctx: CallContext = models.callContext(t.userId, t.pool, t.threadId);
   // Each folder's names, read once, so a suggestion never takes a name that is there.
   // The promise is kept, so images named at once share one read of their folder.
   const taken = new Map<string, Promise<Set<string>>>();
@@ -106,24 +101,16 @@ export async function autoNames(models: Models, workspace: Workspace, t: { userI
     try {
       const video = VIDEO.test(name);
       if (!IMAGE.test(name) && !video) throw new Error("only images and clips can be named this way");
-      // Only the thread's own folder, as the Images and Videos tabs list it: never photos-of-me/ or a grant.
+      // Only the thread's own folder, as the Images and Videos tabs list it: never a grant.
       if (!path.startsWith(`${WORKDIR}/`) || posix.normalize(path) !== path) throw new Error("only files in the thread's folder can be named this way");
       // A name a person chose stays, and costs no call.
       if (!o.all && !machineName(name)) return { path, name, kept: true };
-      // The whole image, for the portrait rule; a GIF or a clip's poster can't be read as one, so it counts as a
-      // portrait (local only).
-      let portrait = true, whole: { bytes: Uint8Array; type: string } | undefined;
-      if (!video) try {
-        const read = await images.read(path);
-        portrait = read.portrait;
-        whole = read.input;
-      } catch { /* the thumbnail below */ }
       // The small copy where there is one: fewer bytes to the model, and it is all a name needs.
       const thumb = await files.thumb(path).catch(() => undefined);
+      const whole = thumb || video ? undefined : await images.read(path).then((r) => r.input, () => undefined);
       const sent = thumb ? { data: thumb.bytes.toString("base64"), mimeType: thumb.type }
         : whole ? { data: Buffer.from(whole.bytes).toString("base64"), mimeType: whole.type } : undefined;
       if (!sent) throw new Error(video ? "it has no poster to look at" : "it couldn't be read as an image");
-      const ctx: CallContext = portrait && !cloudPhotos() ? { ...base, localOnly: true } : base;
       const stem = stemOf(await inTime(o.timeoutMs ?? AUTO_NAME_TIMEOUT_MS, (signal) => ask(models, ctx, t, sent, signal)));
       if (!stem) throw new Error("the model gave no name");
       const ext = (posix.extname(name) || "").toLowerCase();

@@ -18,7 +18,6 @@ import { CodexSection } from "./Codex.tsx";
 import { GitAccountsSection } from "./Git.tsx";
 import { McpServersSection } from "./Mcp.tsx";
 import { MachinesSection } from "./Machines.tsx";
-import { PortraitPhotosSection } from "./PortraitPhotos.tsx";
 import { checkName, her, setHer } from "./name.ts";
 import { SKIPPED, SleepTimeSection } from "./Sleep.tsx";
 import { TailnetSection } from "./Tailnet.tsx";
@@ -62,7 +61,6 @@ const SETTINGS: SectionDef[] = [
   { key: "codex", label: "Codex", body: (ctx) => <CodexSection ctx={ctx} /> },
   { key: "routines", label: "Routines", body: (ctx) => <RoutinesSection ctx={ctx} /> },
   { key: "skills", label: "Skills", body: (ctx) => <SkillsSection ctx={ctx} /> },
-  { key: "portraits", label: "Portrait photos", body: (ctx) => <PortraitPhotosSection key={ctx.user.id} userId={ctx.user.id} /> },
   { key: "backup", label: "Backup", body: (ctx) => <BackupSection key={ctx.user.id} userId={ctx.user.id} scope="user" /> },
   { key: "reset", label: "Reset", body: (ctx) => <WipeSection ctx={ctx} mine /> },
 ];

@@ -421,8 +421,6 @@ const DEFAULTS: Record<Pool, Network> = {
   private: { internet: false, services: false, hosts: [], uploads: true, pageReader: false, mullvad: false },
 };
 
-export type PhotoCloudPolicy = "never" | "ask" | "always";
-
 /**
  * One user's workspace settings, in their user.db. The folders the user may
  * grant are an administrator's, in self.db; `allowed` reads them.
@@ -520,40 +518,6 @@ export class WorkspaceSettings {
   setThreadWork(threadId: string, work: ThreadWork): void {
     this.db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
       .run(`workspace.threadWork.${threadId}`, JSON.stringify(work));
-  }
-
-  /** Portrait photos sent to a cloud model; ask once per server-local calendar day (photosToCloud). */
-  photoCloudPolicy(): PhotoCloudPolicy {
-    const policy = this.setting("images.photos.cloud");
-    return policy === "never" || policy === "always" ? policy : "ask";
-  }
-
-  setPhotoCloudPolicy(policy: PhotoCloudPolicy): void {
-    if (!["never", "ask", "always"].includes(policy)) throw new Error("photo cloud policy is never, ask or always");
-    this.db.transaction(() => {
-      this.db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('images.photos.cloud', ?)").run(policy);
-      this.db.prepare("DELETE FROM settings WHERE key = 'images.photos.approved_day'").run();
-    })();
-  }
-
-  photoCloudApproved(day: string): boolean { return this.setting("images.photos.approved_day") === day; }
-  approvePhotoCloud(day: string): void {
-    this.db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('images.photos.approved_day', ?)").run(day);
-  }
-
-  /** Principle 2: derived portraits retain their cloud policy across copies and renames, by their bytes; the folder's mark below covers copies with other bytes. */
-  isPortraitImage(hash: string): boolean { return this.setting(`images.portrait.sha256.${hash}`) === "1"; }
-  recordPortraitImage(hash: string): void {
-    this.db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES (?, '1')").run(`images.portrait.sha256.${hash}`);
-  }
-  /**
-   * Principle 2, the folder's mark: once a portrait result lands in a thread's folder, every image read from that
-   * folder (and every image that thread reads) counts as a portrait too, so a copy re-saved in the sandbox, whose
-   * bytes the hash no longer knows, keeps the rule. Keyed by the folder's thread (`folderThread`); never cleared.
-   */
-  isPortraitFolder(folderThread: string): boolean { return this.setting(`images.portrait.thread.${folderThread}`) === "1"; }
-  markPortraitFolder(folderThread: string): void {
-    this.db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES (?, '1')").run(`images.portrait.thread.${folderThread}`);
   }
 
   /** The user's network defaults for threads in `pool`. */
@@ -1628,11 +1592,3 @@ const toMachine = (r: MachineRow): MachineConfig => ({
 /** A repository's HTTPS address on its account's host. */
 export const repositoryUrl = (host: string, name: string): string => `https://${host}/${name}.git`;
 
-/** The server-local day an approval of photos to the cloud under Ask lasts for. */
-export const dayOf = (date: Date) => `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
-
-/** Whether a photo of the user may go to a cloud model now without asking: Always, or Ask approved today. */
-export function photosToCloud(s: Pick<WorkspaceSettings, "photoCloudPolicy" | "photoCloudApproved">, now = new Date()): boolean {
-  const policy = s.photoCloudPolicy();
-  return policy === "always" || (policy === "ask" && s.photoCloudApproved(dayOf(now)));
-}
