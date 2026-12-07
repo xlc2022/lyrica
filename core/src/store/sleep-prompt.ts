@@ -32,6 +32,21 @@ export function staleWake(view: PoolView): boolean {
   return [view.own, ...view.reads].some((s) => s.deletedSince(wake.updatedAt) || s.restingOnDeleted({ inUse: true }).length > 0) || danglingPages(view).length > 0;
 }
 
+/**
+ * A private pool's dreams that read general memory since deleted: the note, page or thread is gone, or the page
+ * rests on deleted memory or was written again for it after the dream. General deletes its own dreams at once and
+ * never opens a private database, so the private pool's sleep drops these.
+ */
+export function dreamsOnDeleted(view: PoolView): string[] {
+  return [...new Set(view.reads.flatMap((r) => {
+    const flagged = new Set(r.restingOnDeleted());
+    return view.own.dreamReads(`${r.pool}/`).filter((d) => {
+      const id = d.id.slice(r.pool.length + 1);
+      return !r.holds(id) || flagged.has(id) || r.forgotSince(id, d.at);
+    }).map((d) => d.journal);
+  }))];
+}
+
 /** What a page still rests on: its citations that still lead somewhere, a replaced note as the note that replaced it. */
 export function standing(view: PoolView, page: string): string[] {
   const withheld = new Set(restingOnDeleted(view));

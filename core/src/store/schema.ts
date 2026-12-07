@@ -202,16 +202,16 @@ CREATE TABLE IF NOT EXISTS tones (
 `;
 
 /**
- * Deletion windows (docs/memory.md, "Dreams"): a deletion at `at` removed a conversation or note that had existed
- * since `since`. Times only. The pool's own dreams from the window go at once; a pool that reads this one drops
- * its own at its next sleep.
+ * What each dream read (docs/memory.md, "Dreams"): the IDs of the notes, pages and threads its session was shown,
+ * another pool's with its prefix. IDs only. A dream goes when something it read is deleted.
  */
-export const FORGETTINGS_SCHEMA = `
-CREATE TABLE IF NOT EXISTS forgettings (
-  id    INTEGER PRIMARY KEY,
-  since TEXT NOT NULL,
-  at    TEXT NOT NULL
+export const DREAM_READS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS dream_reads (
+  journal TEXT NOT NULL,
+  id      TEXT NOT NULL,
+  PRIMARY KEY (journal, id)
 );
+CREATE INDEX IF NOT EXISTS dream_reads_id ON dream_reads (id);
 `;
 
 /** Wake-ups (DESIGN.md, Projects): a thread's note to itself for later. Fired ones stay a day, for the daily cap. */

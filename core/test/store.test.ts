@@ -440,6 +440,36 @@ describe("user-introduced memories", () => {
 });
 
 describe("deletion", () => {
+  it("deletes the dreams that read what was deleted, by thread, note or the page resting on it, and no others", async () => {
+    const { memory, ada } = await setup();
+    const { own } = memory.openThreadView(ada.id, "general");
+    const before = own.addJournal("An early dream about the garden page.", "sleep", ["p:garden"]);
+    await new Promise((r) => setTimeout(r, 2));
+    const cat = said(own, "the cat is called Miso");
+    const lab = said(own, "three nodes");
+    const [catNote] = own.addNotes([{ text: "{user}'s cat is called Miso", source: cat.entry }], { author: "lyrica", thread: cat.thread });
+    const [labNote] = own.addNotes([{ text: "{user}'s homelab has three nodes", source: lab.entry }], { author: "lyrica", thread: lab.thread });
+    own.putPage({ slug: "garden", title: "Garden", summary: "the garden", text: `Miso digs up the beds [${catNote}].` }, "sleep");
+    const readThread = own.addJournal("I dreamt of a cat called Miso.", "sleep", [cat.entry]);
+    const readNote = own.addJournal("Miso again.", "sleep", [`general/${catNote}`]);
+    const readPage = own.addJournal("The beds, dug up.", "sleep", ["p:garden"]);
+    const other = own.addJournal("Racks of humming machines.", "sleep", [labNote!, lab.entry]);
+
+    own.forgetThread(cat.thread, "lyrica");
+    // The dream that read the page before the thread existed can't hold what it said, and stays.
+    expect(own.listJournal().map((j) => j.id).sort()).toEqual([before, other].sort());
+    for (const id of [readThread, readNote, readPage]) expect(own.get(id)).toBeUndefined();
+
+    // A rewind takes the dreams that read the thread since the removed turn; deleting a note, those that read it.
+    const again = own.addJournal("Three nodes, humming.", "sleep", [lab.entry]);
+    own.delete(labNote!, "lyrica");
+    expect(own.listJournal().map((j) => j.id)).toEqual(expect.arrayContaining([before, again]));
+    expect(own.get(other)).toBeUndefined();
+    own.truncateThread(lab.thread, 1, "lyrica");
+    expect(own.listJournal().map((j) => j.id)).toEqual([before]);
+    own.close();
+  });
+
   it("removes text and revisions, leaves a text-free tombstone and flags citing pages", async () => {
     const { memory, ada } = await setup();
     const { own } = memory.openThreadView(ada.id, "general");

@@ -640,6 +640,37 @@ describe("consolidation that keeps to its job", () => {
     v.close();
   });
 
+  it("keeps what each dream read, so forgetting a thread takes the dreams that read it, a private pool's at its next sleep", async () => {
+    const s = await setup();
+    const v = s.view();
+    const lab = s.talk(v, "My homelab has three nodes now.", "{user}'s homelab has three nodes");
+    s.script({ dream: [call("read_memory", { id: lab.note! }), call("write_journal", { text: "Racks of humming machines." })] });
+    expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
+    const cat = s.talk(v, "My cat is called Miso.", "{user}'s cat is called Miso");
+    s.script({ dream: [call("read_memory", { id: cat.entry }), call("write_journal", { text: "A cat called Miso walked through." })] });
+    await new Promise((r) => setTimeout(r, 2));
+    expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
+    // A private dream reads the general note.
+    const pv = s.view("private");
+    s.talk(pv, "I like tea.", "{user} likes tea");
+    s.script({ dream: [call("read_memory", { id: `general/${cat.note}` }), call("write_journal", { text: "Miso, asleep on the tea towels." })] });
+    expect((await s.sleep.run(s.ada.id, "private", "manual")).status).toBe("complete");
+    expect(pv.own.listJournal()).toHaveLength(1);
+
+    v.own.forgetThread(cat.thread, "lyrica");
+    expect(v.own.listJournal().map((j) => j.text)).toEqual([expect.stringContaining("humming machines")]);
+    // General never opens the private pool: its dream goes when private next sleeps, before any phase runs.
+    expect(pv.own.listJournal()).toHaveLength(1);
+    s.talk(pv, "And coffee.", "{user} likes coffee too");
+    const seen = s.script({});
+    await new Promise((r) => setTimeout(r, 2));
+    expect((await s.sleep.run(s.ada.id, "private", "manual")).status).toBe("complete");
+    expect(pv.own.listJournal().map((j) => j.text).join()).not.toContain("Miso");
+    for (const c of [...seen.consolidate, ...seen.dream, ...seen.wake]) expect(said(c)).not.toContain("Miso");
+    pv.close();
+    v.close();
+  });
+
   it("removes a page with nothing left behind it, and keeps general's page resting on deleted memory from private sleep", async () => {
     const s = await setup();
     const v = s.view();
