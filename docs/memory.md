@@ -632,9 +632,13 @@ returned, folder pages and the page about the user in its context; a
 message counts as its thread. A deletion (a memory, a thread, a rewind)
 deletes, in the same transaction and leaving tombstones, the entries whose
 dream read a memory or thread that went, or a page that rested on one, now
-or in an earlier version, when the entry was written after what went first
-existed (a thread's first logged message of its own, the first removed
-message, a note's creation). A private dream that read general memory goes
+or in an earlier version, when the entry was written after what it read
+first existed: a thread's first logged message of its own, the first
+removed message, a note's or a dream's creation, any time for a page or
+WAKE, and for a page that rested on what went, the time of what went. Each
+deleted memory keeps its own time, so a page and a newer note deleted
+together each take their dreams; a thread with nothing logged takes none.
+A dream that read a deleted dream goes too, and so on until none is left. A private dream that read general memory goes
 at the private pool's next sleep, before any phase runs (`dreamsOnDeleted`:
 the note, page or thread is gone, or the page rests on deleted memory or
 was written again for it since). Not covered, and stated here once: a dream

@@ -470,6 +470,36 @@ describe("deletion", () => {
     own.close();
   });
 
+  it("takes a dream that read a page deleted along with a newer note, a dream that read a deleted dream, and none for an unlogged thread", async () => {
+    const { memory, ada } = await setup();
+    const { own } = memory.openThreadView(ada.id, "general");
+    // Each deleted memory has its own time: a page may have said it at any time, a note only since it was written.
+    own.putPage({ slug: "garden", title: "Garden", summary: "the garden", text: "Beds and a pond." }, "lyrica");
+    const readPage = own.addJournal("The pond at night.", "sleep", ["p:garden"]);
+    await new Promise((r) => setTimeout(r, 2));
+    const s = said(own, "the gift");
+    const [note] = own.addNotes([{ text: "{user} is getting a red bicycle", source: s.entry }], { author: "lyrica", thread: s.thread });
+    own.deleteMany(["p:garden", note!], "lyrica");
+    expect(own.get(readPage)).toBeUndefined();
+
+    // A dream that read a dream goes with it.
+    const cat = said(own, "the cat is called Miso");
+    const [catNote] = own.addNotes([{ text: "{user}'s cat is called Miso", source: cat.entry }], { author: "lyrica", thread: cat.thread });
+    const first = own.addJournal("A cat called Miso.", "sleep", [catNote!]);
+    const second = own.addJournal("Last night's cat again.", "sleep", [first]);
+    const third = own.addJournal("And again.", "sleep", [second]);
+    own.delete(catNote!, "lyrica");
+    expect(own.listJournal()).toEqual([]);
+    for (const id of [first, second, third]) expect(own.isTombstoned(id) || own.get(id) === undefined).toBe(true);
+
+    // Nothing an unlogged thread said was ever in memory: forgetting it takes no dream.
+    const quiet = said(own, "off the record", { unlogged: true });
+    const kept = own.addJournal("A quiet night.", "sleep", [`t:${quiet.thread}`]);
+    own.forgetThread(quiet.thread, "lyrica");
+    expect(own.get(kept)).toBeDefined();
+    own.close();
+  });
+
   it("removes text and revisions, leaves a text-free tombstone and flags citing pages", async () => {
     const { memory, ada } = await setup();
     const { own } = memory.openThreadView(ada.id, "general");

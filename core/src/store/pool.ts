@@ -1816,9 +1816,8 @@ export class PoolStore extends PoolReader {
       // The subagents and the removed entries are weighed together: a note from both goes.
       this.forgetSet(subagents, author, {}, new Set(JSON.parse(gone) as string[]), new Set(candidates.map((c) => c.src)));
       if (!rows.length) { this.optimize(); return { removed: 0, pins: 0, subagents }; }
-      this.forgotten(JSON.parse(gone) as string[], []);
       // Dreams written since the first logged message that really went (no branch holds a copy) may hold what it said.
-      this.existedSince(rows.find((r) => !r.unlogged && !r.orig && !copied.has(entryId(threadId, r.n)))?.created_at, author);
+      this.forgotten(JSON.parse(gone) as string[], [], rows.find((r) => !r.unlogged && !r.orig && !copied.has(entryId(threadId, r.n)))?.created_at, author);
       this.db.prepare("DELETE FROM search WHERE kind = 'entry' AND id IN (SELECT value FROM json_each(?))").run(gone);
       this.db.prepare("DELETE FROM vectors WHERE id IN (SELECT value FROM json_each(?))").run(gone);
       this.db.prepare("DELETE FROM questions WHERE thread = ? AND n >= ?").run(threadId, fromN);
@@ -2054,9 +2053,8 @@ export class PoolStore extends PoolReader {
     if (!keep) for (const { src } of this.db.prepare("SELECT DISTINCT src FROM citations WHERE src LIKE 'n:%' AND (dst = ? OR (dst >= ? AND dst < ?))")
       .all(`t:${threadId}`, `e:${threadId}#`, `e:${threadId}$`) as { src: string }[]) candidates.add(src);
     // Pages citing the thread or its entries directly are flagged, as a rewind flags them, so the next sleep rewrites them without it.
-    if (!keep) this.forgotten([], [threadId]);
     // Dreams written since its first logged message of its own (not a branch's copy) may hold what it said.
-    if (!keep) this.existedSince((this.db.prepare("SELECT min(created_at) AS at FROM entries WHERE thread = ? AND unlogged = 0 AND orig IS NULL").get(threadId) as { at: string | null }).at, author);
+    if (!keep) this.forgotten([], [threadId], (this.db.prepare("SELECT min(created_at) AS at FROM entries WHERE thread = ? AND unlogged = 0 AND orig IS NULL").get(threadId) as { at: string | null }).at ?? undefined, author);
     // A thread deleted with its memories kept leaves a text-free tombstone: its ID and deletion time, so a citation of it still leads somewhere.
     if (keep) {
       this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, sources, deleted_by, deleted_at) VALUES (?, 'thread', '[]', ?, ?)")
@@ -2646,7 +2644,7 @@ export class PoolStore extends PoolReader {
    * earlier version citing one keeps only its newest version, unflagged, so no
    * History holds what was deleted.
    */
-  private forgotten(ids: string[], threads: string[]): void {
+  private forgotten(ids: string[], threads: string[], since: string | undefined, author: Author): void {
     const flagged = new Set<string>();
     if (ids.length) for (const r of this.db.prepare("SELECT DISTINCT src FROM citations WHERE src LIKE 'p:%' AND dst IN (SELECT value FROM json_each(?))").all(JSON.stringify(ids)) as { src: string }[]) flagged.add(r.src);
     for (const t of threads) {
@@ -2656,8 +2654,15 @@ export class PoolStore extends PoolReader {
       if (!this.db.prepare("UPDATE pages SET flagged = 2 WHERE slug = ?").run(src.slice(2)).changes) continue;
       this.keepOnlyNewest(src, false);
     }
-    // A dream is kept by thread, not by entry: one that read any of a thread counts as having read what went from it.
-    for (const id of [...ids.map((i) => (kindOf(i) === "entry" ? `t:${i.slice(2, i.lastIndexOf("#"))}` : i)), ...threads.map((t) => `t:${t}`), ...flagged]) this.reached?.ids.add(id);
+    // What a dream may have read of it, from `since` on (nothing, when nothing logged went). A dream is kept by thread, not
+    // by entry: one that read any of a thread counts as having read what went from it. A page that rested on it counts too.
+    if (since !== undefined && this.reached) {
+      this.reached.author = author;
+      for (const id of [...ids.map((i) => (kindOf(i) === "entry" ? `t:${i.slice(2, i.lastIndexOf("#"))}` : i)), ...threads.map((t) => `t:${t}`), ...flagged]) {
+        const had = this.reached.ids.get(id);
+        if (had === undefined || since < had) this.reached.ids.set(id, since);
+      }
+    }
     if (this.history) { this.history.ids.push(...ids); this.history.threads.push(...threads); }
     else this.dropHistory(ids, threads);
   }
@@ -2671,18 +2676,19 @@ export class PoolStore extends PoolReader {
   private deletingHistory<T>(fn: () => T): T {
     if (this.history) return fn();
     this.history = { ids: [], threads: [] };
-    this.reached = { ids: new Set() };
+    this.reached = { ids: new Map() };
     try {
       const out = fn();
-      this.dropHistory(this.history.ids, this.history.threads);
-      // The dreams that read what went go too; each is a deleted memory in turn, so its older versions get one more pass.
-      const dreams = this.dreamsThatRead(this.reached);
-      if (dreams.length) {
+      // The dreams that read what went go too. Each is a deleted memory in turn, with its own older versions and the
+      // dreams that read it, so this repeats until none is found: every round deletes at least one journal entry.
+      for (;;) {
+        this.dropHistory(this.history.ids, this.history.threads);
+        const dreams = this.dreamsThatRead(this.reached);
+        if (!dreams.length) break;
         const author = this.reached.author!;
         this.history = { ids: [], threads: [] };
-        this.reached = { ids: new Set() };
+        this.reached = { ids: new Map() };
         for (const id of dreams) this.remove(id, author, true);
-        this.dropHistory(this.history.ids, []);
       }
       return out;
     } finally {
@@ -2692,27 +2698,20 @@ export class PoolStore extends PoolReader {
   }
 
   /**
-   * What a deletion in progress takes from a dream's point of view: the memories and threads that went, the pages
-   * that rested on them (now or in an earlier version), the earliest time what went had existed since, and who
-   * deletes it.
+   * What a deletion in progress takes from a dream's point of view: each memory and thread that went, and each page
+   * that rested on one (now or in an earlier version), with the time from which a dream may have read it there
+   * ("" for any time), and who deletes it.
    */
-  private reached: { ids: Set<string>; since?: string; author?: Author } | undefined;
-
-  /** A deletion in progress removes a conversation or a note that existed from `since` (an ISO time) on. */
-  private existedSince(since: string | null | undefined, author: Author): void {
-    if (!this.reached) return;
-    this.reached.author = author;
-    if (since && (!this.reached.since || since < this.reached.since)) this.reached.since = since;
-  }
+  private reached: { ids: Map<string, string>; author?: Author } | undefined;
 
   /**
    * The journal entries whose dream read any of what a deletion took (`dream_reads`), written since it first
    * existed: a dream cites nothing and can't be written again from what is left, so it goes with what it read.
    */
-  private dreamsThatRead(r: { ids: Set<string>; since?: string; author?: Author }): string[] {
+  private dreamsThatRead(r: { ids: Map<string, string>; author?: Author }): string[] {
     if (!r.ids.size || !r.author) return [];
     return (this.db.prepare(`SELECT DISTINCT d.journal AS id FROM dream_reads d JOIN journal j ON j.id = d.journal
-      WHERE d.id IN (SELECT value FROM json_each(?)) AND j.created_at >= ?`).all(JSON.stringify([...r.ids]), r.since ?? "") as { id: string }[]).map((x) => x.id);
+      JOIN json_each(?) took ON took.key = d.id WHERE j.created_at >= took.value`).all(JSON.stringify(Object.fromEntries(r.ids))) as { id: string }[]).map((x) => x.id);
   }
 
   /** Deletes journal entries by plain code: a private pool's dreams that read general memory since deleted. Returns how many went. */
@@ -2735,7 +2734,12 @@ export class PoolStore extends PoolReader {
     for (const r of this.db.prepare("SELECT item, body FROM revisions WHERE instr(body, '[') > 0").iterate() as Iterable<{ item: string; body: string }>) {
       if (!items.has(r.item) && citationsIn(revisionBody(r.body).text, this.pool).some(went)) items.add(r.item);
     }
-    for (const item of items) { this.keepOnlyNewest(item, false); this.reached?.ids.add(item); }
+    // A dream that read one of these read a version that rested on what went: from the earliest time any of it existed.
+    const since = this.reached?.ids.size ? [...this.reached.ids.values()].sort()[0]! : undefined;
+    for (const item of items) {
+      this.keepOnlyNewest(item, false);
+      if (since !== undefined && this.reached && (this.reached.ids.get(item) ?? "\uffff") > since) this.reached.ids.set(item, since);
+    }
   }
 
   /**
@@ -2761,9 +2765,8 @@ export class PoolStore extends PoolReader {
     const sources = [...new Set([...this.cameFrom(id), ...this.revisions(id).flatMap((r) => citationsIn(r.body.text, this.pool))])].sort();
     this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, sources, deleted_by, deleted_at) VALUES (?, ?, ?, ?, ?)")
       .run(id, item.kind, JSON.stringify(sources), author, now());
-    this.forgotten([id], []);
-    // A note existed from when it was written; a page, WAKE or dream may have said it at any time.
-    this.existedSince(item.kind === "note" ? item.createdAt : undefined, author);
+    // A note or a dream said what it says from when it was written; a page or WAKE may have said it at any time.
+    this.forgotten([id], [], item.kind === "note" || item.kind === "journal" ? item.createdAt : "", author);
     if (item.kind === "note") this.db.prepare("DELETE FROM notes WHERE id = ?").run(id);
     if (item.kind === "page") this.db.prepare("DELETE FROM pages WHERE slug = ?").run(id.slice(2));
     if (item.kind === "journal") { this.db.prepare("DELETE FROM journal WHERE id = ?").run(id); this.db.prepare("DELETE FROM dream_reads WHERE journal = ?").run(id); }
