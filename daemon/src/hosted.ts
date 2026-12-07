@@ -615,7 +615,7 @@ export class HostedThread {
       // A card answered while she still writes joins the running turn, as Steer now does: Pi takes it after the
       // current tool call or reply, and a Stop keeps it in the thread rather than handing it back to the composer.
       if (!this.busy) return this.post(`${answerMark(opts.answer)}${text}`);
-      this.steer(`${answerMark(opts.answer)}${text}`, true);
+      await this.steerAttached(`${answerMark(opts.answer)}${text}`, true);
       return { queued: false };
     }
     if (ANSWER.test(text)) throw new MarkedText("a message can’t start with [Answer to q:");
@@ -655,7 +655,7 @@ export class HostedThread {
   private async post(text: string, marked = false): Promise<{ queued: boolean }> {
     if (this.busy) {
       if (marked) {
-        this.steer(text);
+        await this.steerAttached(text);
         return { queued: false };
       }
       this.queued.push(text);
@@ -713,13 +713,28 @@ export class HostedThread {
     if (this.queued[index] !== text || !this.busy || !this.opened) return false;
     this.queued.splice(index, 1);
     this.emit({ type: "queue", queued: [...this.queued], steered: true });
-    // Pi's steers skip the input event, so the images it names are read here, as attach.ts reads a prompt's.
-    const opened = this.opened;
-    const images = this.attachFiles ? await attachImages(this.attachFiles, opened.session.model, text) : [];
-    // The turn ended while they were read: it goes as the next message, where the attach extension reads them.
-    if (!this.busy || this.opened !== opened) { await this.post(text); return true; }
-    this.steer(text, true, images);
+    await this.steerAttached(text, true);
     return true;
+  }
+
+  /** Steers in the order they came, while one waits on its images. */
+  private steers: Promise<unknown> = Promise.resolve();
+
+  /**
+   * A steer with the images it names on lines of their own: Pi's steers skip the input event, so lyricad reads them
+   * here, as attach.ts reads a prompt's, through the thread's own files. If the turn ended while they were read, it
+   * goes as the next message instead (the person's unmarked), where the attach extension reads them.
+   */
+  private steerAttached(text: string, person?: true): Promise<unknown> {
+    const go = async () => {
+      const opened = this.opened;
+      const images = opened && this.attachFiles ? await attachImages(this.attachFiles, opened.session.model, text) : [];
+      if (opened && (!this.busy || this.opened !== opened)) return this.post(text, !person);
+      this.steer(text, person, images);
+    };
+    const done = this.steers.then(go, go);
+    this.steers = done.catch(() => {});
+    return done;
   }
 
   /** A message for the running turn: into Pi's steering queue if the session is open, else at the next turn's start. */
