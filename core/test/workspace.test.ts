@@ -657,11 +657,11 @@ describe("modes and switches", () => {
     settings.close();
   });
 
-  it("starts new threads in the user's default mode", async () => {
+  it("starts new threads in the user's default mode, with the evidence judge Off", async () => {
     const { settings } = await setup();
     expect(settings.defaultMode()).toBe("auto");
     settings.setDefaultMode("plan");
-    expect(settings.startThread("t1", "general").mode).toBe("plan");
+    expect(settings.startThread("t1", "general")).toMatchObject({ mode: "plan", evidence: "off" });
     settings.setDefaultMode("ask");
     // A thread keeps the mode it started in.
     expect(settings.thread("t1").mode).toBe("plan");

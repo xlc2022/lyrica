@@ -2938,9 +2938,11 @@ copies it to descendants; each child can edit it independently. It is not
 narrowed by ancestors and never changes permission mode.
 `ThreadSettings` returns `code: boolean`; PATCH accepts `code?: boolean`.
 `ThreadWorkspace.evidence` (`EvidenceSetting`: `auto`, `on` or `off`,
-`EVIDENCE_SETTINGS`) is the evidence judge's setting, `auto` by default
-(judged only on a local code model), stored by expand-only user step 20
-(`thread_workspaces.evidence`, TEXT default 'auto'), copied to descendants
+`EVIDENCE_SETTINGS`) is the evidence judge's setting, `off` by default
+(`DEFAULT_EVIDENCE`: `newThread` and a thread with no row; `auto` judges only
+on a local code model), stored by expand-only user step 20
+(`thread_workspaces.evidence`, TEXT default 'auto', which only rows from
+before step 20 took; every write names the value), copied to descendants
 and edited independently like `code`. `ThreadSettings` returns it; PATCH
 accepts `evidence?: EvidenceSetting`; a change reloads the thread's session
 as the other workspace keys do.

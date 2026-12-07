@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { Readable, type Writable } from "node:stream";
 import { createGunzip, createGzip } from "node:zlib";
 import {
-  BUNDLE_FORMAT, BUNDLE_THREADS, conversationEntries, EVIDENCE_SETTINGS, exportBundle, importBundle, PERMISSION_MODES,
+  BUNDLE_FORMAT, BUNDLE_THREADS, conversationEntries, DEFAULT_EVIDENCE, EVIDENCE_SETTINGS, exportBundle, importBundle, PERMISSION_MODES,
   type BundleContents, type BundledArtifact, type BundledEntry, type BundledFiles, type BundledThread, type BundleImport, type CommandRule, type EvidenceSetting, type OwnerView, type PermissionMode, type Pool, type Thread,
   type ThreadRecord, type User,
 } from "@lyrica/core";
@@ -282,7 +282,7 @@ function threadRecord(raw: Extract<Line, { t: "thread" }>): { record: ThreadReco
       ...(Number.isInteger(m.anchor) ? { anchor: m.anchor } : {}),
       settings: {
         internet: optional(w.internet), services: optional(w.services), hosts: Array.isArray(w.hosts) ? w.hosts.filter((h): h is string => typeof h === "string").slice(0, 200) : null,
-        uploads: optional(w.uploads), pageReader: optional(w.pageReader), mullvad: optional(w.mullvad), mode, webSearch: w.webSearch !== false, images: w.images !== false, code: bool(w.code), evidence: evidence(w.evidence) ?? "auto",
+        uploads: optional(w.uploads), pageReader: optional(w.pageReader), mullvad: optional(w.mullvad), mode, webSearch: w.webSearch !== false, images: w.images !== false, code: bool(w.code), evidence: evidence(w.evidence) ?? DEFAULT_EVIDENCE,
       },
       ...(p ? { project: {
         ...(typeof p.code === "boolean" ? { code: p.code } : {}), ...(evidence(p.evidence) ? { evidence: evidence(p.evidence)! } : {}), watch: p.watch !== false, checkIn: p.checkIn !== false, askFirst: bool(p.askFirst),
