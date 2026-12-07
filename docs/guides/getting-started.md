@@ -625,7 +625,7 @@ snapshots aren't wiped.
 
 To remove someone from the server, use **Delete user…** on their row under
 Administration, Users: tick the box and give your own password. Their
-login, threads, projects, memories, files, portrait photos and settings
+login, threads, projects, memories, files and settings
 are deleted; threads they already shared stay with whoever accepted them.
 You can't delete yourself, so an administrator always remains. If any of
 their work is running it is stopped first. There is no export: a user who
@@ -810,19 +810,17 @@ When a model refuses, the image says it declined, and nothing falls back.
 **Edit message** puts the request back in the composer while it is still
 the last message, **Resend** asks the same model again, and **Try**
 followed by a model name appears when an eligible model on another
-endpoint follows it in the list. A retry checks portrait consent again and
-doesn't change your task lists.
+endpoint follows it in the list. A retry doesn't change your task lists.
 
-Add reference photos and choose their cloud setting in **Settings → Portrait
-photos**. Ask once a day is the default; **Send today** allows them through
-server-local midnight, and **Not today** declines the request.
+To use a photo of yourself as a reference or the image to edit, upload it to
+the thread. It goes wherever that thread's models go, like any other image.
 
 Diagrams with exact layouts render offline with the headless Chromium and
 fonts already in her sandbox (`install.sh` installs them; on NixOS they are
 in the default `sandboxPackages`, so keep them if you override it). An
 install from before them gets them on its next `install.sh` run or rebuild.
 No GPU is needed: see
-[docs/workspace.md](../workspace.md#images-and-portrait-photos).
+[docs/workspace.md](../workspace.md#images).
 
 ## Give her folders and a network
 
@@ -1423,7 +1421,7 @@ refused. To replace the destination, enter the full URL and token again;
 
 To move Lyrica to another machine, or rebuild the one she is on, carry her
 settings across in backup files. A backup holds settings, not data: users
-and passwords, threads, projects, memories, files, portrait photos and
+and passwords, threads, projects, memories, files and
 history stay behind (threads, projects and memories have their own
 exports), and so does the tailnet.
 

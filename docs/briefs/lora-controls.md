@@ -45,8 +45,7 @@ own LoRAs work the way they ask for them.
 ## Out of scope
 
 - An enable list or trigger words per LoRA: the owner reads the library as
-  every LoRA on the hosts. The personal LoRA (`personal-lora.md`, shelved)
-  would need its own rule before it joins.
+  every LoRA on the hosts.
 - LoRAs on stable-diffusion.cpp hosts.
 
 ## Handoff

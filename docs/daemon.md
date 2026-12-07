@@ -5,9 +5,9 @@ their threads as in-process Pi sessions, and serves the HTTP and SSE API the
 web UI is built on. Code: `daemon/src/`. Every request, response and event
 type is in `daemon/src/api.ts`, with its route beside it.
 
-## Images and portrait photos
+## Images
 
-Principles 1 and 2: image results and portraits stay in the user's encrypted
+Principles 1 and 2: image results stay in the user's encrypted
 home. All routes below require an unlocked daemon, a login holding that user's
 key, and the usual same-origin check for mutations. Another user's resource
 is 404; a missing login is 401.
@@ -22,15 +22,6 @@ is 404; a missing login is 401.
   `Content-Range`, and 416 for a range past the end, so a clip seeks in the
   browser's player. Project
   and child threads use their workspace's shared folder, as their tools do.
-- `GET /api/u/:userId/photos-of-me` returns `PortraitPhoto[]` (`path`, `size`,
-  `type`), sorted by path. `POST` accepts raw PNG/JPEG/WebP bytes, at most
-  20 MB, removes metadata and saves an exclusive generated filename;
-  it returns `{ path: "/photos-of-me/<file>" }`. `DELETE …/photos-of-me/:name`
-  deletes one regular file, returning `{ ok: true }`; names with traversal
-  and symlinks are 404. Portraits are outside thread folders and sandbox grants.
-  `GET …/photos-of-me/:name` serves one sniffed PNG/JPEG/WebP for thumbnails
-  and downloads, with the same no-store, nosniff and sandbox CSP as thread
-  images; traversal, symlinks and non-images are 404.
 - `GET /api/u/:userId/web/picture?url=<address>` serves a picture of the
   offline copy of Wikipedia for a message to show (`kiwixPicture`): only a
   PNG/JPEG/GIF/WebP of at most 5 MB under the server's kiwix-serve
@@ -45,25 +36,11 @@ is 404; a missing login is 401.
   it (`kiwixPage`), its pictures as Markdown images at the end. A picture, a
   page no book has, any other URL, or no kiwix-serve set is 404; nothing is
   fetched online. Any signed-in user may ask.
-- `GET /api/u/:userId/photo-cloud` returns `{ policy }`; `PUT` accepts
-  `{ policy: "never" | "ask" | "always" }`, returns the saved setting, and
-  clears the user's daily approval. Other values are 400. Default is `ask`;
-  the `image` tool enforces consent before each actual cloud attempt, including
-  fallbacks, with approval lasting until server-local midnight.
-  The portrait permission request's `args` carries `question`, the endpoint
-  name as `provider`, and the resolved model label as `model` for the web card.
-  The thread's own chat model is held to the same setting
-  (extension/src/photos.ts): a tool result holding a photo of the user (an
-  image result made from one, a clip's first frame made from one, Pi's `read` of a file
-  `ThreadImages.isPortrait` counts as one) carries `photoOfUser: true` in its
-  details, and every request the thread's model runtime sends to a cloud
-  endpoint, a subagent's too, has those images in words unless the setting
-  is Always or Ask approved today (`photosToCloud`); nothing asks mid-reply.
 
 `daemon/test/image-routes.test.ts` exercises the actual handlers, sessions and
 encrypted databases without sockets. The image tool returns Pi image content;
 messages and `tool_end.image` carry paths/model/tier rather than image bytes.
-The web UI renders image parts and manages portraits in Settings → Portrait photos.
+The web UI renders image parts.
 `POST …/hosts/:endpointId/recipes/:recipeId` accepts
 `{ do: "change", change: { op: "useFor", useFor: "fast" | "quality" | "both" } }`.
 It saves on the host and refreshes discovered offerings; the tag is in the
@@ -906,7 +883,7 @@ turn that tells her (the parent's, for a subagent's): it is cleared when
 that turn ends, used or not, and by the person's Stop, Resolve, forgetting
 the thread, or a wake that can't start. A held request keeps its
 thread `waiting` (so wakes wait too) but holds no session and no update's
-drain. Requests that can't wait (`browse` and portrait consent, and the
+drain. Requests that can't wait (`browse`, and the
 `models` and `download_model` cards) carry `expiresAt` and are denied when
 it passes, as `timeout`.
 
@@ -963,10 +940,7 @@ Image tool results add an `image` part to the assistant message that made the
 call: `{ type: "image", paths, model, tier? }`. The live `tool_end` event carries
 the same part as `image`; neither sends base64 image bytes. `model` is the model
 label and `tier` is present for create. A `pick` adds `picked: true` with an
-empty `model` (docs/workspace.md, "Rejected attempts"). The image tool itself uses the existing
-permission flow for portrait photos, with `Send photos of you to <endpoint>?`
-in its warning and `{ question, provider }` in its arguments. Approval is per
-user through the end of that server-local day, without Allow in this thread.
+empty `model` (docs/workspace.md, "Rejected attempts"). The image tool asks nothing.
 
 Content refusals carry fixed `imageRefusal` metadata on stored tool markers
 and live `tool_end`. `GET …/image-calls/:toolCallId` returns current retry
@@ -975,7 +949,7 @@ stored image call, on its original model or the next eligible endpoint
 (a model the call named counts as first in that list, and a retry runs on
 the chosen model alone).
 Both require the thread's user session. The shared image executor rechecks
-privacy, tools and portrait consent, and saves a `lyrica-image-retry` custom
+privacy and tools, and saves a `lyrica-image-retry` custom
 entry in the encrypted thread. Busy threads refuse retries; Stop cancels
 them. Model lists are unchanged.
 
@@ -1016,9 +990,7 @@ documented in `daemon/src/api.ts`, "The Files panel".
   three minutes, a local server's queue included, comes back with `error`
   (`AUTO_NAME_TIMEOUT_MS`), so a batch always finishes. The image's thumbnail (or the image itself
   without one; a clip's poster, and a clip without one can't be named) goes through `Models.callWithFallback("vision", …)` with
-  the thread's CallContext, made local-only for a photo of the user (or an
-  image it can't check, such as a GIF or a clip) unless the photo setting is Always or
-  Ask approved today. The reply becomes a lowercase, hyphenated stem with the
+  the thread's CallContext. The reply becomes a lowercase, hyphenated stem with the
   image's extension, free in its folder and among the others suggested. It
   renames nothing; the panel renames with `…/files/rename`. Up to three images
   are asked at once (`AUTO_NAME_AT_ONCE`; a local server takes them as its

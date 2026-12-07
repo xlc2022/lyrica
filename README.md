@@ -62,8 +62,8 @@ The repository was rebuilt from scratch starting 2026-10-09.
 - Model and speech hosts on GPU machines, and the web's Models area for
   text and image models, their downloads and hub tokens.
 - The `image` tool for creation, edits and upscaling, with encrypted results,
-  inline web images, portrait settings and consent, Fast/Quality recipe tags
-  and authenticated file/photo APIs; offline diagram rendering
+  inline web images, Fast/Quality recipe tags and an authenticated file
+  API; offline diagram rendering
   through the sandbox's Chromium.
 - Releases with automatic rollback, and numbered database migrations.
 
