@@ -418,7 +418,8 @@ Each active thread is one Pi session from `openThreadSession`, with
   `preview` checks it without saving, so cancelling leaves the thread's
   model as it was. It holds the thread's turn (`409` while one runs): the session
   closes, subagents started in the removed turns are stopped and forgotten
-  (`Delegation.forgetSubagents`), the entries go (`truncateThread`), and
+  (`Delegation.forgetSubagents`), the entries go (`truncateThread`), the
+  Files panel's notes waiting for her next turn are dropped, and
   every view gets `rewound` (the first removed number, and whether a message
   is sent in their place). Messages sent meanwhile wait and go after it. Not
   in a subagent's thread.
@@ -1136,6 +1137,7 @@ documented in `daemon/src/api.ts`, "The Files panel".
 - What the panel adds or removes is noted in `user.db` (`panel_files`), and
   her next turn's prompt gets one line naming it ("Since your last turn, in the
   Files panel, the person added … and removed …"), then the notes are cleared.
+  A rewind clears them too: they describe the folder after the removed turns.
 
 ## Changes
 

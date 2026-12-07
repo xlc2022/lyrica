@@ -3654,6 +3654,9 @@ async function rewind(d: Lyricad, user: User, r: Request, req: Api.RewindRequest
       hosted.dropMarked(ids);
       d.services!.children.dropWakes(user.id, pool, thread.id, ids);
       const done = owner(d, user, (o) => o[pool].truncateThread(thread.id, from, author(user)));
+      // What the Files panel did since her last turn was after the removed turns began: a note of it would tell her about
+      // the branch the rewind took away (a folder a removed command made, which the user then deleted).
+      d.services!.workspace.settings(user.id).takeFileNotes(thread.id);
       // A project's threads hanging off removed messages that were kept (unticked) stay, unanchored.
       if (thread.project) d.services!.children.unanchor(user.id, pool, thread.id, from);
       result = { removed: done.removed, subagents: done.subagents.length, pins: done.pins, ...undone, threads };
