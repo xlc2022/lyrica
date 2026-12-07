@@ -1029,7 +1029,7 @@ async function fakeImages(page: Page) {
     const path = new URL(route.request().url()).pathname.replace(/^.*\/ep-box\//, "");
     const body = route.request().postDataJSON() as { do?: string; name?: string; change?: { op?: string; useFor?: string; defaults?: { steps?: number }; file?: string; strength?: number } };
     asked.push({ path, body });
-    if (body.do === "change" && body.change?.op === "useFor") recipes.find((r) => path === `recipes/${r.id}`)!.useFor = body.change.useFor;
+    if (body.do === "change" && body.change?.op === "useFor") recipes.find((r) => path === `recipes/${r.id}`)!.useFor = body.change.useFor!;
     if (body.do === "change" && body.change?.op === "defaults") {
       const d = recipes.find((r) => path === `recipes/${r.id}`)!.defaults as Record<string, unknown>;
       for (const [k, v] of Object.entries(body.change.defaults!)) if (v === null) delete d[k]; else d[k] = v;
