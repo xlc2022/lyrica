@@ -2664,7 +2664,7 @@ which would replace `$1`…), and inert parts: a plain assignment to a
 lower-case name (bash's own names are upper case), or `read`, `printf`,
 `echo`, `true`, `false`, `:`, `test`, `[`, `wait`, `sleep` or `exit`, which
 write nowhere but `/dev/null`, `/dev/stdout` or `/dev/stderr` (`read -r sha < /w/target`, `wait "$pid"`; a
-write to a file could land in a script through a link of another name; `read` only into lower-case names with `-r`, `printf` never
+write to a file could land in a script through a link of another name, and any `<` or `>` other than reading a literal file, copying a descriptor or writing one of those devices, such as `1<>file`, counts as a write; `read` only into lower-case names with `-r`, `printf` never
 with `-v`). Several scripts run by shells on one line are each read, at most
 eight (`SCRIPTS_READ`); a sourced script must be the line's only run. After
 the last run anything may follow, unless the line puts a job in the

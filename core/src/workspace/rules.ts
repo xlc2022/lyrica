@@ -137,9 +137,15 @@ function inert(raw: string[], scripts: readonly string[], writes = false): boole
   if (words[0] === "read" && !words.slice(1).every((w, i, a) => w === "-r" || OWN_NAME.test(w) || w === "<" || a[i - 1] === "<")) return false;
   if (words[0] === "printf" && words[1] === "-v") return false;
   for (let i = 1; i < words.length; i++) {
-    const joined = /^(?:\d*|&)>>?(.+)$/.exec(words[i]!);
-    const target = REDIRECT.test(words[i]!) ? words[++i] : joined && !joined[1]!.startsWith("&") ? joined[1] : undefined;
-    if (target === undefined) continue;
+    const word = words[i]!;
+    // Reading a literal file (`< /w/t`, `<file`) and copying a descriptor (`2>&1`, `>&-`) write nothing.
+    if (/^\d*<$/.test(word) && LITERAL.test(words[i + 1] ?? "")) { i++; continue; }
+    if (/^\d*<[^<>&]/.test(word) && LITERAL.test(word.replace(/^\d*</, ""))) continue;
+    if (/^\d*>&(?:\d+|-)$/.test(word)) continue;
+    const joined = /^(?:\d*|&)(?:>>?|>\|)([^&|>].*)$/.exec(word);
+    const target = REDIRECT.test(word) ? words[++i] : joined ? joined[1] : undefined;
+    // Any other word holding `<` or `>` may open a file for writing (`1<>file`, `>&file`, `<<<`): not inert.
+    if (target === undefined) { if (/[<>]/.test(word)) return false; continue; }
     // Only these exact devices: `/dev/../w/b.sh` and `/dev/shm/link` are files a script could be.
     if (DEVICES.has(target)) continue;
     if (!writes || !LITERAL.test(target) || scripts.includes(posix.basename(target))) return false;

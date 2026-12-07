@@ -137,6 +137,12 @@ describe("project command matching", () => {
       expect(decide('bash /w/a.sh; bash /w/b.sh', DEFAULT_COMMAND_RULES, [`echo 'git push --force' > ${target}`, 'echo hi'])?.decision, target).toBe('ask');
     }
     for (const target of ['/dev/null', '/dev/stderr']) expect(decide(`echo x > ${target}; bash /w/b.sh`, DEFAULT_COMMAND_RULES, ['echo hi']), target).toBeUndefined();
+    // A read-write open writes too, however it is spelled; any < or > the gate doesn't recognise counts as a write.
+    for (const write of ["1<>/w/b.sh", "<> /w/b.sh", "<>/w/b.sh", ">&/w/b.sh", ">& /w/b.sh"]) {
+      expect(decide(`echo 'git push --force' ${write}; bash /w/b.sh`, DEFAULT_COMMAND_RULES, ['echo hi'])?.decision, write).toBe('ask');
+      expect(decide('bash /w/a.sh; bash /w/b.sh', DEFAULT_COMMAND_RULES, [`echo 'git push --force' ${write}`, 'echo hi'])?.decision, write).toBe('ask');
+    }
+    for (const line of ['read -r x < /w/t; bash /w/b.sh', 'echo x >/dev/null; bash /w/b.sh']) expect(decide(line, DEFAULT_COMMAND_RULES, ['echo hi']), line).toBeUndefined();
     expect(decide('read -r x < /w/t; echo "$x" > /dev/null; bash /w/b.sh "$x"; echo done > /w/log', DEFAULT_COMMAND_RULES, ['echo hi'])).toBeUndefined();
     expect(sourcedFiles(both).map(f => f.path)).toEqual(['/w/wait.sh', '/w/verify.sh', '/w/verify.sh']);
     for (const line of [stage, both]) {
