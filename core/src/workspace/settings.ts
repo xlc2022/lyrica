@@ -85,7 +85,7 @@ export interface ThreadWorkspace {
   images: boolean;
   /** Coding preference: copied at creation, editable independently of ancestors. */
   code: boolean;
-  /** The evidence judge on a code turn's reply: on its local code model only (auto), always, or never. Copied at creation, editable independently. */
+  /** The evidence judge on a code turn's reply: on its local code model only (auto), always, or never (the default). Copied at creation, editable independently. */
   evidence: EvidenceSetting;
   /** The machines it may work on besides the sandbox, by name, from its pool's machines. */
   machines: string[];
@@ -100,6 +100,8 @@ export interface ThreadWorkspace {
 /** The evidence judge's setting: `auto` judges only on a local code model (docs/workspace.md, "The evidence judge"). */
 export type EvidenceSetting = "auto" | "on" | "off";
 export const EVIDENCE_SETTINGS: readonly EvidenceSetting[] = ["auto", "on", "off"];
+/** What a thread with no saved choice judges with: Off, so the judge spends nothing unless someone turns it on (decided 2026-12-07). */
+export const DEFAULT_EVIDENCE: EvidenceSetting = "off";
 
 /** The loosest mode she may use on a machine. */
 export type MachineLimit = Exclude<PermissionMode, "plan" | "bypass">;
@@ -585,11 +587,11 @@ export class WorkspaceSettings {
   }
 
   /**
-   * What a new thread starts with beyond the network defaults: the default mode, and Web search on only in general,
-   * since `web_search` reaches SearXNG from lyricad, past a private thread's internet switch.
+   * What a new thread starts with beyond the network defaults: the default mode, Web search on only in general,
+   * since `web_search` reaches SearXNG from lyricad, past a private thread's internet switch, and the evidence judge Off.
    */
-  newThread(pool: Pool): Pick<ThreadWorkspace, "mode" | "webSearch"> {
-    return { mode: this.defaultMode(), webSearch: pool === "general" };
+  newThread(pool: Pool): Pick<ThreadWorkspace, "mode" | "webSearch" | "evidence"> {
+    return { mode: this.defaultMode(), webSearch: pool === "general", evidence: DEFAULT_EVIDENCE };
   }
 
   /** A new thread's settings: `newThread`'s, everything else as the user's defaults say. */
@@ -600,7 +602,7 @@ export class WorkspaceSettings {
   thread(threadId: string): ThreadWorkspace {
     const row = this.db.prepare("SELECT * FROM thread_workspaces WHERE thread_id = ?").get(threadId) as ThreadRow | undefined;
     // A thread from before modes were saved for every new thread: Auto, as it had then. New threads get the default from startThread.
-    if (!row) return { grants: [], internet: null, services: null, hosts: null, uploads: null, pageReader: null, mullvad: null, mode: "auto", webSearch: true, images: true, code: false, evidence: "auto", machines: [], repositories: [], mcpServers: [], parent: null };
+    if (!row) return { grants: [], internet: null, services: null, hosts: null, uploads: null, pageReader: null, mullvad: null, mode: "auto", webSearch: true, images: true, code: false, evidence: DEFAULT_EVIDENCE, machines: [], repositories: [], mcpServers: [], parent: null };
     const threadWork = this.threadWork(threadId);
     const bool = (v: number | null) => (v === null ? null : v === 1);
     const uploads = this.setting(`workspace.uploads.${threadId}`), reader = this.setting(`workspace.pagereader.${threadId}`),
@@ -609,7 +611,7 @@ export class WorkspaceSettings {
       grants: JSON.parse(row.grants), internet: bool(row.internet), services: bool(row.services), uploads: uploads === undefined ? null : uploads === "1",
       pageReader: reader === undefined ? null : reader === "1", mullvad: mullvad === undefined ? null : mullvad === "1",
       hosts: row.hosts === null ? null : JSON.parse(row.hosts), mode: row.mode, webSearch: row.web_search === 1, images: row.images === 1,
-      code: row.code === 1, evidence: EVIDENCE_SETTINGS.includes(row.evidence as EvidenceSetting) ? (row.evidence as EvidenceSetting) : "auto", machines: JSON.parse(row.machines), repositories: JSON.parse(row.repositories), mcpServers: JSON.parse(row.mcp_servers), parent: row.parent, ...(threadWork ? { threadWork } : {}),
+      code: row.code === 1, evidence: EVIDENCE_SETTINGS.includes(row.evidence as EvidenceSetting) ? (row.evidence as EvidenceSetting) : DEFAULT_EVIDENCE, machines: JSON.parse(row.machines), repositories: JSON.parse(row.repositories), mcpServers: JSON.parse(row.mcp_servers), parent: row.parent, ...(threadWork ? { threadWork } : {}),
     };
   }
 
@@ -803,7 +805,7 @@ export class WorkspaceSettings {
     this.db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`workspace.narrowed.${childThreadId}`, narrowed ? "1" : "0");
     // Start from nothing, so a refused narrowing leaves the child with no access at all.
     this.write(childThreadId, {
-      grants: [], internet: false, services: false, hosts: [], uploads: false, pageReader: true, mullvad: true, mode: "plan", webSearch: false, images: false, code: false, evidence: "auto", machines: [], repositories: [], mcpServers: [], parent: parentThreadId,
+      grants: [], internet: false, services: false, hosts: [], uploads: false, pageReader: true, mullvad: true, mode: "plan", webSearch: false, images: false, code: false, evidence: DEFAULT_EVIDENCE, machines: [], repositories: [], mcpServers: [], parent: parentThreadId,
     });
     return this.setThread(childThreadId, pool, {
       grants: narrower.grants ?? parent.grants,
