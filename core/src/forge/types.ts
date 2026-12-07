@@ -36,6 +36,8 @@ export interface ForgePullRequest {
   head: string;
   /** The head's branch name, where the forge gives it. */
   headBranch?: string;
+  /** The base branch's commit the forge compares the head with, where it gives one. */
+  baseSha?: string;
   checks: ForgeCheck[];
   /** Submitted reviews, review comments and pull request comments. */
   reviews: ForgeReview[];
