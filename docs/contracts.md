@@ -1381,6 +1381,15 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   images" note) gets `USE_LOOK` appended while the `look` tool is on, else
   `NO_VISION`, telling her she saw nothing and must not describe it; a
   `read` of an image then fails. Her model is never switched for an image.
+- `createAttachExtension({ files })` (extension/src/attach.ts, hosted.ts):
+  on Pi's `input` event, when `sees(ctx.model)`, each image path (PNG,
+  JPEG, WebP) on a line of its own in the message (`attachedPaths`, as the
+  message box puts an upload's), at most `MAX_ATTACHED` (8), is read with
+  `ThreadImages.read`, fitted by `fitImage` and sent as the message's
+  `images`; the text is unchanged. One that is a portrait, or can't be
+  read, stays a path: a user message can't carry `photoOfUser`, so she
+  reads a photo of the user and that read is marked. A message Pi takes as
+  a steer (`agent.steer`) gets none.
 - `createLookExtension(LookTools)` registers `look` in every thread's and
   subagent's session (hosted.ts, delegate/runs.ts). `LookTools`: `models`,
   `call()` (a subagent's through `lookContext(own, parent)`, local-only
