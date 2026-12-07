@@ -233,6 +233,12 @@ export function sourcedFile(command: string): { cds: string[]; path: string; tex
   return sourcedFiles(command)[0];
 }
 
+/** Whether every command in a script is inert, as `inert` reads a line's parts, so it can't rewrite a later script. */
+const inertScript = (script: string, names: readonly string[]) => script.length <= SCRIPT_LIMIT && simpleCommands(withoutShebang(script)).every(part => {
+  const words = programs(part);
+  return (words[0] === "cd" && words.length === 2) || (words[0] === "set" && setOptions(words.slice(1))) || inert(part, names);
+});
+
 const definesAlias = (script: string) => simpleCommands(withoutShebang(script)).some(part => programs(part).includes("alias"));
 
 const worst = (results: (CommandRule | undefined)[]) => results.find(r => r?.decision === "forbid") ?? results.find(r => r?.decision === "ask")
@@ -255,6 +261,7 @@ export function decide(command: string, rules: readonly CommandRule[], sourced?:
   // `shopt -s expand_aliases`), so its commands aren't what `parse` reads: a script with one stays opaque. A script
   // that names a later one on the line (`cp x /w/b.sh`, `> /w/b.sh`) may rewrite it after the gate read it, so the
   // later one stays opaque.
+  const names = scriptNames(raw);
   const inside = new Map<number, CommandRule | undefined>();
   const seen = new Set<number>();
   for (const [n, run] of runs.entries()) {
@@ -262,7 +269,8 @@ export function decide(command: string, rules: readonly CommandRule[], sourced?:
     if (text === undefined) continue;
     const verdict = decide(withoutShebang(text), rules);
     inside.set(run.at, verdict);
-    const rewritten = runs.slice(0, n).some((earlier, e) => { const t = texts[e]; return t === undefined || t.includes(posix.basename(run.path)); });
+    // Any earlier script that does more than inert work (`cp -r /stash/. /w/`, `git checkout -- .`) may rewrite this one.
+    const rewritten = runs.slice(0, n).some((_, e) => { const t = texts[e]; return t === undefined || !inertScript(t, names); });
     if (verdict?.decision === "forbid" || (!rewritten && (run.shell ? !definesAlias(text) : setupOnly(text)))) seen.add(run.at);
   }
   const results = parts.map((words, at) => {

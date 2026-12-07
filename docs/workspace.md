@@ -2696,11 +2696,11 @@ isn't opaque either. A file that couldn't be read, a path without a slash
 other shell (zsh, ksh, mksh, fish and the like have syntax that runs code
 `parse` can't see), a variable set for the shell on its part
 (`BASH_ENV=… bash`, `env PS4=… bash -x`), and anything else on the line before it keep the run opaque, so the line
-can't rewrite the file between the read and the run. A script whose text
-names a later script on the line (`cp x /w/b.sh`, `> /w/b.sh`) keeps that
-later one opaque. A background job, a parallel call, or an earlier script
-that builds a later one's path from variables could still change it in that
-moment; the gate accepts that, as it never looks inside `./x.sh` either. A `cd` starting with `-` (`cd -`,
+can't rewrite the file between the read and the run. A later script on the line is looked through only when every earlier
+script's commands are inert by the same rule (`cd`, `set` options, `read`,
+`printf`, `echo`, `wait`…), since any other (`cp -r /stash/. /w/`,
+`git checkout -- .`) may rewrite it. A background job from an earlier call
+or a parallel call could still change a script in that moment; the gate accepts that, as it never looks inside `./x.sh` either. A `cd` starting with `-` (`cd -`,
 `cd -P`) and a nameref (`declare`, `typeset` or `local` with `-n`) also keep
 it opaque. Other languages (`python3 x.py`,
 `node x.js`) were never opaque: their program is the interpreter.
