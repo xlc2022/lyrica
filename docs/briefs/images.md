@@ -2,6 +2,8 @@
 
 **Status:** Merged as #219 (f87acbd); the Web UI part is in [web-2.md](web-2.md). The notes below are as of 2026-10-12.
 
+**Removed 2026-12-07:** the portrait photos (`photos-of-me/`, its cloud setting, daily card, marks and Settings page) described below are gone; photos of the user are ordinary images (DESIGN, "Photos of the user").
+
 **Thread:** Images. **Branch:** `feature/images`.
 
 **Depends on:** Models 2 (hosts and fallbacks) and Model host (the image API

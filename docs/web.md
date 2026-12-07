@@ -355,8 +355,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   where the server makes none.
   The image tool also supplies `ImagePart` path/model/tier metadata on
   messages and `tool_end.image`, and an owner-only `…/file?path=` route.
-  Messages render that part inline as described below. Settings manages
-  portraits separately from the Files panel.
+  Messages render that part inline as described below.
 - **The file viewer** (`Viewer.tsx`, docs/ux.md §6): a modal dialog almost
   the window's size (the whole screen on a phone) holding the file large and,
   from 1180 px up, the thread whose library it is beside it (a `Thread`
@@ -1097,19 +1096,6 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   skill**, the name in mono, the description and the folded steps, with
   Approve primary and Decline while it waits, and otherwise its outcome as a dot and
   words (In her skills, Declined, Replaced or removed).
-- **Portrait photos** (`src/PortraitPhotos.tsx`, `…/settings/portraits`): a card with the photo count pill and a grid of square
-  thumbnails (132 px minimum, 12 px gap), the filename in mono underneath,
-  and the existing row menu for Download and Delete…. The existing confirm
-  dialog asks "Delete <name>?". Add photos is secondary and opens a multiple
-  PNG/JPEG/WebP picker; each file over 20 MB is refused with its filename in
-  the error line, while the remaining files are uploaded. Empty: "No photos yet."
-  The select Sending them to a cloud image model has Ask once a day (default),
-  Never and Always; it saves immediately. Its explanation is a tooltip.
-  Listing, raw uploads and deletion use `…/photos-of-me`; thumbnails and
-  downloads use the authenticated `…/photos-of-me/:name`; the setting uses
-  `GET|PUT …/photo-cloud`. This follows the Images brief and principles 1
-  and 2; controls reuse §3's secondary button and menu, §4's short labels
-  and tooltips, and §6's confirmation dialog. No drawer or extra captions.
 - **Administration**, for administrators: Status (`StatusSection` in
   `Panel.tsx`, four cards: Status, Model hosts, Model calls, Memory use, in two
   `.status-col` columns inside `.status-grid` (side by side once each can be 560 px,
@@ -1505,11 +1491,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   `notice` message, shows as a card headed by what it is, linking to the
   subagent.
 - Permission requests appear inline with Allow and Deny and the time left.
-  A portrait request (`tool: "image"` or `"look"`) instead asks "Send your portrait
-  photos to <model> (cloud) for this image? A yes lasts until the end of the
-  day." The resolved model label comes from `args.model`; Send today is
-  primary, Not today secondary, and there is no thread-wide Allow. Answers
-  use the existing permission route with `{ allow }`, including for subagents.
+  Answers use the existing permission route with `{ allow }`, including for subagents.
   Her `models` tool's proposal is worded as its question ("Serve
   Qwen3.8-27B on Blackwell with 1,010,000 tokens of context for every thread? It reloads,
   and its KV cache grows to 17 GB."; an LM Studio model's ends "It reloads
@@ -1935,8 +1917,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
 A content refusal's image marker says "The model declined this image." (never
 the code) and the small text
 links Edit message, Resend and Try <model> (ux §5's agreed action exception
-and §6's image row). The server computes choices from the current task list
-and portrait policy. Edit message appears only for the last user message
+and §6's image row). The server computes choices from the current task list. Edit message appears only for the last user message
 and copies it into the composer through an in-memory event; Resend repeats
 the image call, Try selects the next eligible endpoint. Resend shows at once;
 the other two join it when the options arrive. Busy calls hide the links. Both retries save results in the conversation and recheck consent.
@@ -2000,7 +1981,7 @@ turns animations off.
 - `npm run e2e -w @lyrica/web` runs Playwright (after a build). The upload
   test needs `gocryptfs`, as `lyricad` does. The specs are
   `web/e2e/web-chat.spec.ts` (a thread's replies and their counts,
-  routines, the sidebar, skills, portraits, images and clips),
+  routines, the sidebar, skills, images and clips),
   `web-messages.spec.ts` (a message's menu, pins and reactions, runs of
   tool calls, removing turns, child threads, models and modes, scrolling),
   `web-workspace.spec.ts` (the composer and header, search, memory,

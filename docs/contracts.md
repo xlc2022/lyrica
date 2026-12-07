@@ -372,7 +372,7 @@ type Task = "chat" | "code" | "subagent.cheap" | "subagent.strong" | "compaction
 // vision (Look at images): its own list only, of models with vision; no task follows it. The look tool (extension/src/look.ts)
 // calls it for a thread's or subagent's model without vision: the images and her question in, words out.
 // The Files panel's Auto-name (POST …/files/auto-name, daemon/src/auto-name.ts) calls it too, one image (or clip's poster) per call, up to three at once, only for names a
-// machine made up unless the user ticks Overwrite existing names, with the thread's context, made local-only for a photo of the user unless the photo setting allows the cloud.
+// machine made up unless the user ticks Overwrite existing names, with the thread's context.
 // code (Coding) defaults to { same: "subagent.strong" } in new tables and
 // populated saved presets missing it, subject to the one-level Same as rule.
 // A thread's code list wins; its chat override never supplies code's fallback.
@@ -490,7 +490,7 @@ class Models {                                              // new Models(keyrin
   resolveModel(task, ctx, need?): { offeringId }             // resolve(…).ref
   allowed(ctx): { endpoint; offerings }[]                   // local endpoints only when restricted
   textModels(ctx): { id; label; local; vision; paid }[]    // allowed listed chat models, for her to name; paid: a known price that isn't free
-  nextImageModel(ctx, action, need, afterEndpoint, noCloud?): Resolution | undefined // current task list; no probes; next eligible endpoint
+  nextImageModel(ctx, action, need, afterEndpoint): Resolution | undefined // current task list; no probes; next eligible endpoint
   // Images (memory only; caller stores and records results)
   image(ctx, request: ImageRequest, { signal?, beforeSend?: (resolution) => Promise<void> }?): Promise<{ images: GeneratedImage[]; resolution }>
   // ImageInput { bytes: Uint8Array; type: "image/png" | "image/jpeg" | "image/webp" }
@@ -1391,7 +1391,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   `before_agent_start`). Input `{ paths?: string[] (at most
   MAX_LOOK_FILES, 8), recent?: boolean, question: string, frames?: number
   (1 to MAX_FRAMES, 16; DEFAULT_FRAMES, 8) }`: workspace images (PNG, JPEG,
-  WebP) and `/photos-of-me/<file>` through `ThreadImages.read`, clips (MP4,
+  WebP) through `ThreadImages.read`, clips (MP4,
   WebM, MOV, MKV, M4V, AVI) as `frames` stills, each labelled with its
   second, and with `recent` the images of the latest tool result that held
   any (a browse screenshot), kept in memory for the session. One
@@ -1402,9 +1402,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   which an unreadable one counts as), and 2,048 for the reply, so a vision model whose context
   window can't hold them is passed over, and when none can she is told to
   give fewer images, clips or frames, before any model call; a cloud model is
-  refused in a restricted thread, and a photo of the user (a portrait read,
-  any clip's stills, any recent image not from `browse`) goes to one only
-  through `allowPortrait(…, "look")`, the image tool's daily question. Each
+  refused in a restricted thread. Each
   image goes through Pi's `resizeImage` first (at most 2,000 x 2,000 pixels
   and 4.5 MB of base64, as Pi's `read` sends one; `fitImage`), so eight
   20 MB originals fit the host's 64 MiB and a cloud model's per-image
@@ -1654,28 +1652,16 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     says how much GPU memory the recipe needs and has), or, from a cloud
     endpoint, only its error `code`, `type` and `parameter`, never its prose,
     which may quote the prompt.
-    Inputs name workspace paths or `/photos-of-me/<file>`. `ImageTools` supplies
-    `models`, fresh `call()`, `threadId`, `files: ThreadImages`, user `settings()`,
-    `enabled()`, optional `approve(ApprovalRequest)` and injectable `now()`.
-    It checks portrait consent in `Models.image.beforeSend` for the actual
-    endpoint on each attempt, including fallbacks. Never is a plain refusal; Ask uses
-    `Send photos of you to <endpoint>?` through the existing approval flow;
-    its `tool: "image"` request's `input` (HTTP `PermissionRequest.args`)
-    carries `{ question, provider, model }`, where `provider` is the resolved
-    endpoint name and `model` its resolved model label. The web card asks
-    "Send your portrait photos to <model> (cloud) for this image? A yes lasts
-    until the end of the day.", with Send today and Not today, no thread-wide Allow.
-    Always and local models allow. Ask's approval is per user through the end
-    of that server-local day; a policy change clears it. No viewer means denial.
+    Inputs name workspace paths. `ImageTools` supplies
+    `models`, fresh `call()`, `threadId`, `files: ThreadImages` and `enabled()`.
+    `Models.image.beforeSend` refuses a cloud endpoint in a restricted thread on each
+    attempt, including fallbacks, and the call when the Images switch is off; it asks nothing.
     Outputs save in the encrypted thread folder at full size and return Pi image content
     (`{ type: "image", data: base64, mimeType }`) fitted as look fits one (`fitImage`: at most 2,000 x 2,000 pixels
     and 4.5 MB of base64, in Pi's resize worker, so PNG or JPEG), since the tool result is stored with the thread
     and read back with each page of it on lyricad's one thread; a clip's first frame likewise. One that can't be fitted is a line naming it instead. Then path text and “Made with <model> on <host or endpoint name>” (with the steps and CFG asked for, and the seeds),
     then “With LoRA <name> (<strength>), …” for the LoRAs a host job applied (the recipe's own, then the call's),
     with a note when a named model matched none and `Passed over first: …` when it fell back.
-    A result made from a photo of the user, and a clip's first frame, carry `photoOfUser: true` in their details; only a
-    clip from a prompt alone, or from a still that isn't a portrait, in a folder not marked (`ThreadImages.inPortraitFolder`), goes unmarked
-    (photos.ts markPhoto), so a cloud chat model gets the image only under the photo setting (docs/daemon.md).
     A content refusal returns `isError: true` with the refusal's message
     (fixed, or Codex's quoted reply) and details
     `{ imageRefusal: { code: "image_refusal", offeringId, endpointId } }`;
@@ -1684,7 +1670,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     a model; explicit retries (`executeImage`) are not affected.
     `GET …/threads/:pool/:threadId/image-calls/:toolCallId` returns
     `{ canEdit, userMessage?: { n, text }, next?: { offeringId, label } }`
-    for a stored refusal, under the current routing and portrait policy.
+    for a stored refusal, under the current routing.
     `POST` there with `{ next?: boolean }` repeats that stored call on its
     original model (false) or current next eligible endpoint (true), through
     `executeImage`; no caller-supplied prompt or model is accepted. Busy
@@ -2203,8 +2189,6 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   allowInThread?, alwaysAllow?: true }`, and approving a plan without `mode` is `400`. A
   request on a machine carries `machine` and `cwd`, a suspect one `suspect:
   true` and `warning`, an MCP one `server` and `serverTool`;
-  image portrait consent uses `tool: "image"`, `args: { question, provider, model }`
-  and `warning` with its question, without a thread-wide Allow option;
   `allowInThread` stores that exact command, or that server's tool, for the
   thread it runs in and is refused on any other request. A plan switching the mode, or a
   settings change, sends the thread a `{ type: "settings" }` event.
@@ -2548,15 +2532,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     sniffed regular file bytes from that thread's folder only (relative or
     `/workspace/` paths), with `no-store`, `nosniff` and a sandbox CSP.
     Grants, traversal, symlinks and another user's files are 404; no login is
-    401. `GET /api/u/:userId/photos-of-me` → `PortraitPhoto[]` (`path`, `size`,
-    `type`); `POST` raw PNG/JPEG/WebP, at most 20 MB → `UploadResponse`, with
-    metadata removed and an exclusive generated filename; `DELETE …/:name`
-    → `Ok`. `GET …/photos-of-me/:name` serves sniffed PNG/JPEG/WebP bytes
-    from that user's portrait folder only, with `no-store`, `nosniff` and a
-    sandbox CSP; traversal, symlinks, non-images and another user's files
-    are 404, no login is 401. `GET`/`PUT /api/u/:userId/photo-cloud` → `PhotoCloudSetting`
-    (`policy: "never" | "ask" | "always"`); PUT validates and clears daily
-    approval. All follow session/key checks and mutations require same-origin.
+    401. All follow session/key checks and mutations require same-origin.
     HTTP `Capabilities` includes `upscale`, `video`, `animate`, `motion` and `videoEdit`, as core does.
     `GET …/file` also serves a clip (`video/mp4`) and answers one byte range
     (`Range: bytes=a-b` or `bytes=a-`) with 206 and `Content-Range`, or 416
@@ -3107,16 +3083,9 @@ saveUpload(t, name, bytes): Promise<string>  // cleans the name (cleanUploadName
 imageFiles(t): ThreadImages
 // ThreadImages.content(path): HomeFile { stream: Readable; size; type }; relative or /workspace/ paths,
 //   the thread's folder only (including the shared project folder); traversal/symlinks/nonfiles → HomeFileMissing.
-// ThreadImages.read(path): Promise<{ input: ImageInput; portrait: boolean }>; ordinary paths via ThreadFiles,
-//   /photos-of-me/<file> from that user's mounted encrypted home, refusing symlinks/traversal; PNG/JPEG/WebP.
+// ThreadImages.read(path): Promise<{ input: ImageInput }>; via ThreadFiles under the thread's grants; PNG/JPEG/WebP.
 // ThreadImages.read(path, limit = MAX_IMAGE_BYTES): at most 20 MB, or `limit` (the image tool passes MAX_INPUT_IMAGE_BYTES,
 //   64 MB, for a model host; imageAt refuses an input over CLOUD_IMAGE_BYTES, 20 MB, for a cloud model).
-// ThreadImages.read also marks bytes whose SHA-256 was recorded as a derived portrait, regardless of path; and every read
-//   once this thread's folder is marked (a portrait result was saved there), or a read of a marked folder at
-//   /thread-workspaces/<id> or /shared (folderOf, Workspace.originKey).
-// ThreadImages.isPortrait(path): Promise<boolean>; as read would mark it (a relative path is under /workspace), for Pi's
-//   `read` of an image: the image tool's tool_result handler then sets `photoOfUser` (photos.ts) in its details. One that
-//   can't be read or hashed counts as a portrait.
 // ThreadImages.readClip(path): Promise<Uint8Array>; a workspace MP4 (a clip to upscale) via ThreadFiles, at most 1 GiB, in memory.
 // ThreadImages.clipStart(path, seconds, signal?): Promise<Uint8Array>; a clip's first `seconds` + 1, from its first frame, copied as
 //   they are (ThreadFiles.clipHead, ffmpeg in the sandbox, at most 1 GiB as it streams): what `motion` sends as `drive` and
@@ -3127,23 +3096,13 @@ imageFiles(t): ThreadImages
 //   (ThreadFiles.joinClips: without re-encoding when both have the same encoder settings, the new frames starting where
 //   `path`'s picture ends even when its sound runs longer, else re-encoded at CRF 18),
 //   saved as saveVideo saves, its first frame the poster; the joined clip is at most MAX_JOINED_BYTES (1 GiB) as it streams.
-// ThreadImages.save(GeneratedImage[], portrait = false): string[]; exclusive images/<uuid>.png in the encrypted thread folder,
+// ThreadImages.save(GeneratedImage[]): string[]; exclusive images/<uuid>.png in the encrypted thread folder,
 //   removes PNG metadata, refuses symlinks, returns /workspace/images/<uuid>.png paths. A project chat's (t.coordinates,
 //   as saveUpload) go in shared/images (/workspace/shared/images/<uuid>.png, its threads' /shared/images).
-//   With a portrait input, marks this thread's folder (markPortraitFolder) and records each result's SHA-256 in encrypted
-//   user.db settings before writing, so a re-encoded copy read from the folder still counts; descendants inherit the rule.
 // ThreadImages.saveVideo(GeneratedVideo): string; exclusive videos/<uuid>.mp4 (a project chat's shared/videos/), with its
 //   poster, PNG metadata removed, written first as the clip's thumbnail (.lyrica/thumbs/videos/<uuid>.mp4.png).
 // ThreadImages.content(path, range?: { start, end? }) streams those bytes; a start past the end throws RangeError.
-photos(userId): PortraitPhotos
-// list(): PortraitPhoto[] { path; size; type }; upload(bytes): path (PNG/JPEG/WebP, 20 MB, metadata removed,
-//   exclusive generated name); remove(name): void. Every access checks the user's key and mounted home.
-// content(name): HomeFile; one PNG/JPEG/WebP in the portrait folder, refusing traversal/symlinks/non-images.
-settings(userId).photoCloudPolicy(): "never" | "ask" | "always" / setPhotoCloudPolicy(policy)
-settings(userId).photoCloudApproved(day): boolean / approvePhotoCloud(day) // encrypted day only; no prompt
-settings(userId).isPortraitImage(hash): boolean / recordPortraitImage(hash) // additive images.portrait.sha256.<hash> settings, no schema step
-settings(userId).isPortraitFolder(folderThread): boolean / markPortraitFolder(folderThread) // additive images.portrait.thread.<id> settings; save(…, portrait) marks this thread's
-mountHome(userId) / unmountHome(userId)   // gocryptfs; mount when the user's key becomes available; makes photos-of-me/ outside thread folders
+mountHome(userId) / unmountHome(userId)   // gocryptfs; mount when the user's key becomes available
 selfTest(): Promise<string | undefined>   // lyricad calls this at startup
 ```
 
