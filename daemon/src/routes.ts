@@ -3336,6 +3336,7 @@ function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): A
     network: workspace.network({ userId: user.id, pool, threadId }),
     grants: applies.grants, machines: applies.machines, repositories: applies.repositories, mcpServers: applies.mcpServers, mode: applies.mode, bypassAllowed: workspace.settings(user.id).bypassAllowed(), webSearch: applies.webSearch,
     searchProvider: !!(searxngAddress(d.keyring.self()) || kiwixAddress(d.keyring.self())), images: applies.images, unlogged: isUnlogged, parent: tw.parent,
+    ...(tw.parent && !(owner(d, user, (o) => o[pool].projectOf(threadId)) === tw.parent) ? { parentMode: workspace.settings(user.id).effective(tw.parent).mode } : {}),
     evidence: tw.evidence,
     speech: speechState(models, ctx),
     fallback: models.threadFallback(user.id, threadId), fallbackOn: ctx.fallback !== false,
@@ -3430,7 +3431,9 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
   if (change.fallback !== undefined && change.fallback !== null && typeof change.fallback !== "boolean") throw new Error("fallback is true, false or null");
   // The workspace checks grants, hosts, mode, switches, machines and the parent's limits, and writes only if all pass.
   const wsChange = pick(change, [...WORKSPACE_KEYS]);
-  if (Object.keys(wsChange).length) ws.setThread(thread.id, pool, wsChange);
+  // The mode of a project's thread is the user's to choose, not capped by the project chat's (DESIGN.md, Permission modes).
+  const projectThread = !!parent && owner(d, user, (o) => o[pool].projectOf(thread.id)) === parent;
+  if (Object.keys(wsChange).length) ws.setThread(thread.id, pool, wsChange, { ownMode: projectThread });
 
   if (change.localOnly !== undefined && pool === "general") {
     models.setLocalOnly(user.id, pool, thread.id, change.localOnly);

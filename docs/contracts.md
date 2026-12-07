@@ -3086,7 +3086,7 @@ settings(userId): WorkspaceSettings       // per-pool defaults, per-thread overr
 settings(userId).defaultMode() / setDefaultMode(mode)  // the mode new threads start in (default auto)
 settings(userId).newThread(pool)                       // a new thread's mode and Web search (off in private), as thread-defaults shows them
 settings(userId).startThread(threadId, pool)           // writes newThread(pool) on a new thread
-settings(userId).effective(threadId): ThreadWorkspace  // strictest mode and switches of it and its ancestors; only the folders
+settings(userId).effective(threadId): ThreadWorkspace  // strictest mode (below an ownMode thread, see Modes) and switches of it and its ancestors; only the folders
 //   (read-only where any ancestor's is), machines and repositories every ancestor grants. Sandbox, Files panel, grantsFor and folders() use it.
 //   setThread on a parent writes the narrowing into its descendants' rows; checkInherited no longer refuses a dropped folder.
 allowedPaths.allow(actor, userId, pool, path) / disallow(...) / list(userId)
@@ -3356,7 +3356,16 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   server where it was on. Stored `ask-changes` and
   `ask-commands` migrate in place to `ask` and `acceptEdits`. A thread with
   no row is `auto`. A thread's ancestors changed later still narrow it, at
-  any depth, because `effective` is read at each call.
+  any depth, because `effective` is read at each call. The one exception is
+  `ownMode(threadId)` (the `workspace.ownmode.<thread>` setting): a project's
+  thread whose mode the user chose, written by `setThread(..., { ownMode: true })`
+  when the daemon's settings route changes the mode of a thread whose parent is
+  its project chat. Its mode is then its own, not capped by the project chat's
+  (`checkNarrower`, `checkInherited` and `effective` skip the mode there), while
+  it still caps its own subagents and branches; `reparent` and `forgetThreads`
+  drop the marker. No tool can set it. `ThreadSettings.parentMode` is the
+  parent's effective mode for a thread the parent caps, absent otherwise, so
+  the mode menus disable the looser modes.
 - **File changes** (`FileChanges`, `FileChange`, `NewChange`, `sha256`):
   `user.db` `file_changes` holds each change's thread, tool call, target,
   path, whether it created the file and the hash it left, never content. A

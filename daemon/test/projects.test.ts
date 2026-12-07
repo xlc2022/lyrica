@@ -469,6 +469,19 @@ describe("projects", () => {
     expect((await ada.get<ThreadSettings>(`${path}/settings`)).body).toMatchObject({ fallback: null, fallbackOn: false });
   });
 
+  it("let the user put one of its threads in Bypass permissions while the project chat stays in Auto", async () => {
+    const { ada, u, path, script, say, threadPath } = await setup();
+    expect((await ada.put(`${u}/mode`, { bypass: true })).status).toBe(200);
+    script("chat").push(start(["DNS", "dns: move DNS to the router"]), { text: "Started." });
+    const { events } = await say("move DNS");
+    const dns = ends(events).find((e) => e.result.startsWith("Started"))!.threads![0]!.id;
+    expect((await ada.get<ThreadSettings>(`${path}/settings`)).body.mode).toBe("auto");
+    // Its mode menus offer every mode: no parentMode caps them.
+    expect((await ada.get<ThreadSettings>(`${threadPath(dns)}/settings`)).body.parentMode).toBeUndefined();
+    expect((await ada.patch<ThreadSettings>(`${threadPath(dns)}/settings`, { mode: "bypass" })).body.mode).toBe("bypass");
+    expect((await ada.get<ThreadSettings>(`${path}/settings`)).body.mode).toBe("auto");
+  });
+
   it("start at most the project's Thread starts in one request, clamped to the most", async () => {
     const { ada, path, script, say } = await setup();
     expect((await ada.patch<ThreadSummary>(path, { threadsStarts: 1 })).body.projectSettings).toMatchObject({ threadsStarts: 1, startsDefault: 3 });
