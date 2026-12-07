@@ -393,8 +393,13 @@ default becomes.
 the list, for that one call (`need.after`, those tried after it); the list itself is unchanged, so its first
 model is the second choice. Image calls fill it from
 `namedImageModels(ctx, action, name)`: the models that can do the action
-whose name contains the given one, ignoring case, spaces and punctuation
-("Krea2" finds "Krea 2 Turbo"), those in the list first and in its order.
+whose name is the given one, ignoring case, spaces and punctuation, or when
+no model has that name, those whose name contains it ("Krea2" finds "Krea 2
+Turbo"), those in the list first and in its order. An exact name never widens
+to its variants ("Qwen-Image 2.1" is the base model, not "Qwen-Image 2.1
+Turbo bf16"); when no copy of a model with that exact name can do the action,
+`unable` says why and the call fails before any model is called, rather than
+another model answering in its place.
 Any of the user's image models can match, not only those in the list (its
 `names`, for the error she reads when a name matches none, are only the
 lists' models that do the action, from `imageModels`); a

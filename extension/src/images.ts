@@ -303,6 +303,16 @@ function loraModels(o: ImageTools, call: CallContext, action: string, asks: Lora
   throw new Error(`No ${task === "video" ? "video" : "image"} model here takes ${asks.map(a => `"${a.name}"`).join(" and ")}${asks.length > 1 ? " together" : ""}. ${known}`);
 }
 
+/**
+ * A named model the call can't use stops it: one that exists but can't do the action says why, rather than
+ * a variant with a longer name answering in its place; a name that matches nothing lists the ones that can.
+ */
+function notNamed(model: string, action: string, named: { names: string[]; unable?: string }): Error {
+  const others = named.names.length ? ` The ones that can ${action}: ${named.names.join(", ")}.` : "";
+  if (named.unable) return new Error(`${model} can't ${action} here: ${named.unable}.${others} Tell them, or leave model out.`);
+  return new Error(`No image model here is called "${model}"${named.names.length ? `; the ones that can ${action}: ${named.names.join(", ")}` : ""}. Leave model out unless they name one.`);
+}
+
 /** The lists a host's models are taken from for an action, the call's own first. */
 const hostTasks = (action: string, tier?: "fast" | "quality"): Task[] => action === "create" ? tier === "quality" ? ["image.create", "image.fast"] : ["image.fast", "image.create"]
   : action === "edit" ? ["image.edit"] : action === "upscale" || action === "upscale_video" ? ["image.upscale"] : ["video"];
@@ -401,9 +411,7 @@ export async function executeImage(o: ImageTools, id: string, p: ImageArgs, sign
   // A model they named goes first for this call only; the usual list still follows it. Then the ones that take the LoRAs they named.
   const named = p.model?.trim() ? o.models.namedImageModels(call, p.action, p.model) : undefined;
   // A name that matches nothing is a guess or a slip: the call stops, so she asks rather than reports another model's image.
-  if (named && !named.ids.length) {
-    throw new Error(`No image model here is called "${p.model}"${named.names.length ? `; the ones that can ${p.action}: ${named.names.join(", ")}` : ""}. Leave model out unless they name one.`);
-  }
+  if (named && !named.ids.length) throw notNamed(p.model!, p.action, named);
   // On a host they named, only its copies go first.
   const onHost = hostModels(o, call, p, named?.ids);
   const first = [...p.host?.trim() ? onHost : named?.ids ?? [], ...lora];
@@ -501,9 +509,7 @@ async function executeUpscaleVideo(o: ImageTools, id: string, p: ImageArgs, sign
   loraModels(o, call, p.action, p.loras?.length ? p.loras : undefined);
   const named = p.model?.trim() ? o.models.namedImageModels(call, "upscale", p.model) : undefined;
   // As for images: a name that matches nothing stops the call before anything runs.
-  if (named && !named.ids.length) {
-    throw new Error(`No image model here is called "${p.model}"${named.names.length ? `; the ones that can upscale: ${named.names.join(", ")}` : ""}. Leave model out unless they name one.`);
-  }
+  if (named && !named.ids.length) throw notNamed(p.model!, "upscale", named);
   const first = p.host?.trim() ? hostModels(o, call, p, named?.ids) : named?.ids ?? [];
   const make = async (signal?: AbortSignal, onProgress?: (p: JobProgress) => void) => {
     let attempted: Resolution | undefined;
