@@ -67,10 +67,8 @@ describe("lyrica chat and lyrica mem", () => {
     await expect(mem(["search", "x"], { socket: s.socket }, fakeIo([]).io)).rejects.toThrow("lyrica-clients group");
   });
 
-  it("start lyricad without the group socket when its folder is missing", async () => {
-    const s = await setup({ clientSocket: join(tmpdir(), "no-such-lyrica-clients", "lyricad.sock") });
-    expect(s.dm.logs.join("\n")).toContain("the lyrica-clients socket");
-    expect((await s.ada.get(`${s.u}/threads`)).status).toBe(200);
+  it("refuse to start lyricad when the group socket's folder is missing", async () => {
+    await expect(daemon(await runtime(), { clientSocket: join(tmpdir(), "no-such-lyrica-clients", "lyricad.sock") })).rejects.toThrow();
   });
 
   it("keeps terminal threads out of the web's list, and web threads out of the terminal's", async () => {

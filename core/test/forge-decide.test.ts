@@ -57,14 +57,6 @@ describe("decideWatch", () => {
     expect(run(rerun.next, pull({ checks: [check("build", "passed"), { id: "t:e2e-2", name: "e2e", result: "passed" }] }), "2026-10-12T10:22:00Z").note).toBeNull();
   });
 
-  it("takes a head notified before re-runs counted as notified for the run it has now, once", () => {
-    const old = run(fresh({ head: HEAD_A, notifiedHeads: [HEAD_A] }), pull({ checks: [check("build", "passed")] }));
-    expect(old.note).toBeNull();
-    expect(old.next.notifiedHeads).toEqual([HEAD_A, ran(HEAD_A)]);
-    const rerun = run(old.next, pull({ checks: [{ id: "t:build-2", name: "build", result: "failed" }] }), "2026-10-12T10:20:00Z");
-    expect(rerun.note?.ci).toEqual({ kind: "finished", checks: [{ name: "build", result: "failed" }] });
-  });
-
   it("starts the wait again on a new head", () => {
     const done = run(fresh(), pull({ checks: [check("build", "passed")] }));
     const pushed = run(done.next, pull({ head: HEAD_B, checks: [check("build", null)] }), "2026-10-12T10:30:00Z");

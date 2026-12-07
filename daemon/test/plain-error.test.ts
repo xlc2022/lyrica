@@ -16,12 +16,10 @@ describe("a reply's error in plain words", () => {
     expect(replyError('400 {"error":{"code":"invalid","message":"messages is missing."}}')).toBe("messages is missing.");
   });
 
-  it("says why a model couldn't load, not that the request was too large, from a host before 507 too", () => {
+  it("says why a model couldn't load, not that the request was too large", () => {
     const reason = "This model needs about 30.0 GB on GPU 0; it has 48.0 GB, of which 0.0 GB is pinned and 24.0 GB is used by other programs and 0.5 GB is kept free.";
-    for (const m of [`413 ${reason}`, `507 ${reason}`, `507 {"error":{"code":"too_big","message":"${reason}"}}`]) expect(replyError(m)).toBe(`The model couldn't load: ${reason}`);
-    expect(replyError("413 A context of 131072 tokens needs about 2.1 GB more than GPU 1 has; lower the context length."))
+    for (const m of [`507 ${reason}`, `507 {"error":{"code":"too_big","message":"${reason}"}}`]) expect(replyError(m)).toBe(`The model couldn't load: ${reason}`);
+    expect(replyError("507 A context of 131072 tokens needs about 2.1 GB more than GPU 1 has; lower the context length."))
       .toBe("The model couldn't load: A context of 131072 tokens needs about 2.1 GB more than GPU 1 has; lower the context length.");
-    expect(replyError("413 This model's weights need about 87.5 GB on GPU 0, more than vLLM's share of 60.2 GB; raise the memory share or use more GPUs."))
-      .toBe("The model couldn't load: This model's weights need about 87.5 GB on GPU 0, more than vLLM's share of 60.2 GB; raise the memory share or use more GPUs.");
   });
 });

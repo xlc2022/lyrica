@@ -2711,9 +2711,15 @@ from Monika's runbooks.
   written since the update is set aside, never deleted. A migration that
   removes or renames ships only after the release that stopped using it
   has passed probation, and its update note names it. CI migrates
-  databases built at every released schema version (by code, never real
-  data) and checks that nothing was lost and that, after an expand, the
-  release before still opens them.
+  databases built at the floor and at every released schema version since
+  (by code, never real data) and checks that nothing was lost and that,
+  after an expand, the release before still opens them.
+- **The floor.** Once every deployment has run a release, its schema
+  becomes the floor (`FLOOR` in `core/src/migrations.ts`): the steps before
+  it are deleted, a new database starts from one baseline step that builds
+  the schema at the floor, and a database older than the floor is refused
+  (`SchemaTooOld`, like `SchemaTooNew`) rather than migrated. The floor is
+  the release of 2026-12-07 (self 4, user 29, pool 23).
 - **Update notes.** Every update installs an update note, never a bare
   commit: an annotated tag (`update/<date>`) on a `main` commit whose
   message opens with a one-line summary (at most 80 characters, shown beside

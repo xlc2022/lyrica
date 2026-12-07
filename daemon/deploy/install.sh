@@ -111,9 +111,7 @@ node -e 'const [a, b, c] = process.versions.node.split(".").map(Number); process
 # Programs installed only for her sandboxes go in $TOOLS, root-owned, which
 # every sandbox mounts read-only with its bin first on the PATH
 # (TOOLS_PREFIX in core/src/workspace/sandbox.ts): nothing of hers lands
-# in the host's own /usr or /usr/local. An install from before 2026-11-01
-# put Claude Code, Codex and Chromium in /usr/local; those copies are
-# removed once the prefix has them. uninstall.sh removes the prefix whole.
+# in the host's own /usr or /usr/local. uninstall.sh removes the prefix whole.
 TOOLS=$PREFIX/tools
 install -d -m 0755 "$TOOLS" "$TOOLS/bin" "$TOOLS/lib"
 # Debian names fd's program fdfind; she calls it fd, as on NixOS.
@@ -138,16 +136,6 @@ if [ "$(cat "$BROWSERS/version" 2>/dev/null)" != "$PW_VERSION" ]; then
   [ -n "$SHELL_BIN" ] || die "headless Chromium installed, but its binary isn't in $BROWSERS"
   ln -sfn "$SHELL_BIN" "$TOOLS/bin/chromium-headless-shell"
   printf '%s\n' "$PW_VERSION" >"$BROWSERS/version"
-  rm -rf /usr/local/lib/lyrica-chromium /usr/local/bin/chromium-headless-shell
-fi
-
-# --- Claude Code ---
-# Her sandboxes no longer have Claude Code: the Claude plan runs the Agent
-# SDK's own copy, from lyricad's node_modules (docs/models.md, "Claude on the
-# user's plan"). A copy an earlier install put in her tool prefix goes; one
-# in /usr/local is the operator's own, and stays.
-if [ -d "$TOOLS/lib/node_modules/@anthropic-ai/claude-code" ]; then
-  npm uninstall -g --prefix "$TOOLS" --loglevel=error @anthropic-ai/claude-code >/dev/null 2>&1 || true
 fi
 
 # --- Codex ---
@@ -159,9 +147,6 @@ if [ "$("$TOOLS/bin/codex" --version 2>/dev/null | awk '{print $NF}')" != "$CODE
   say "Installing Codex..."
   npm install -g --prefix "$TOOLS" --no-audit --no-fund --loglevel=error "@openai/codex@$CODEX_VERSION" >/dev/null \
     || say "installing Codex failed: ChatGPT Images can't work until it's installed."
-fi
-if [ -x "$TOOLS/bin/codex" ] && [ -d /usr/local/lib/node_modules/@openai/codex ]; then
-  npm uninstall -g --prefix /usr/local --loglevel=error @openai/codex >/dev/null 2>&1 || true
 fi
 
 # --- PDF tools ---
@@ -306,14 +291,6 @@ COMMIT=$(git -C "$SRC" rev-parse HEAD 2>/dev/null) || die "run it from a git che
 [ -z "$(git -C "$SRC" status --porcelain --untracked-files=no)" ] || die "the checkout has uncommitted changes: a release is exactly one commit"
 REL="$PREFIX/releases/$COMMIT"
 mkdir -p "$PREFIX/releases"
-# Before releases, the code was /opt/lyrica itself: set it aside (not a release to go back to).
-if [ -d "$PREFIX/bin" ] && [ ! -L "$PREFIX/current" ]; then
-  mkdir -p "$PREFIX/before-releases"
-  for f in "$PREFIX"/* "$PREFIX"/.[!.]*; do
-    case "$(basename "$f")" in releases|repo.git|before-releases|build) ;; *) [ -e "$f" ] && mv "$f" "$PREFIX/before-releases/" ;; esac
-  done
-  say "The code from before releases is in $PREFIX/before-releases; delete it once this release runs."
-fi
 if [ -f "$REL/RELEASE.json" ]; then
   say "Release ${COMMIT:0:12} is already built."
 else
@@ -424,15 +401,6 @@ if [ "$SEARXNG" = yes ]; then
     umask 077
     sed "s|@SECRET@|$(openssl rand -hex 32)|" "$SRC/daemon/deploy/searxng-settings.yml" >/etc/lyrica/searxng/settings.yml
     umask 022
-  fi
-  # Settings written before Mullvad: SearXNG's searches go out through lyricad's loopback proxy (direct, or through
-  # Mullvad while Administration's switch is on). Added under outgoing: once; an edited copy keeps its edits.
-  if ! grep -q 'socks5h://127.0.0.1:1058' /etc/lyrica/searxng/settings.yml; then
-    if grep -q '^outgoing:' /etc/lyrica/searxng/settings.yml && ! grep -q '^  proxies:' /etc/lyrica/searxng/settings.yml; then
-      sed -i '/^outgoing:/a\  proxies:          # lyricad sends these on, through Mullvad while its switch is on\n    all://:\n      - socks5h://127.0.0.1:1058' /etc/lyrica/searxng/settings.yml
-    else
-      say "/etc/lyrica/searxng/settings.yml has its own outgoing proxies; add socks5h://127.0.0.1:1058 there for SearXNG to go through Mullvad."
-    fi
   fi
   printf 'SEARXNG_IMAGE=%s\nSEARXNG_PORT=%s\n' "$SEARXNG_IMAGE" "$SEARXNG_PORT" >/etc/lyrica/searxng.env
   say "Fetching SearXNG..."

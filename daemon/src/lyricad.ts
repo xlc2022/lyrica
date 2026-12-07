@@ -46,7 +46,7 @@ import {
 } from "./http.ts";
 import { TailnetControl } from "./tailnet.ts";
 import { listenUpdateSocket, type Drainable, type UpdatePaths } from "./updates.ts";
-import { DIRECT_PORT, directFor, ExternalListener, FRONT_FILE, FRONT_NAMES_FILE, fronts, hostAddresses, readFront, readFrontNames, WebAccess, writeFront, type Bind, type Front } from "./web/access.ts";
+import { DIRECT_PORT, directFor, ExternalListener, FRONT_FILE, FRONT_NAMES_FILE, fronts, hostAddresses, readFront, readFrontNames, WebAccess, type Bind, type Front } from "./web/access.ts";
 import { apiRoutes } from "./routes.ts";
 import { sweepUser, wipeHome, type SweepCounts } from "./sweep.ts";
 
@@ -232,9 +232,9 @@ export class Lyricad implements Drainable {
   /** The external proxy's listener, from its settings file: it opens at start, before unlock. */
   readonly external: ExternalListener;
   /** Which plain listener has its proxy in front, as last saved to its file: for `behind` before unlock. */
-  private frontSaved: Front | undefined;
+  private frontSaved: Front;
   /** The front's names, as last saved to their file: what Host and X-Forwarded-Host may say behind the proxy before unlock. */
-  private frontNamesSaved: string[] | undefined;
+  private frontNamesSaved: string[];
   readonly tailnet: TailnetControl;
   /** The one Mullvad tunnel, set up from Administration and used by threads with Mullvad on. */
   readonly mullvad: Mullvad;
@@ -281,8 +281,9 @@ export class Lyricad implements Drainable {
     this.log = opts.log ?? ((line) => process.stderr.write(`${line}\n`));
     this.routes = apiRoutes(this);
     this.external = new ExternalListener(join(opts.home, "web-external.json"), (o) => this.listenExternal(o));
-    this.frontSaved = readFront(this.frontFile);
-    this.frontNamesSaved = readFrontNames(join(opts.home, FRONT_NAMES_FILE));
+    // A fresh install has no proxy in front of either listener until setup says so.
+    this.frontSaved = readFront(this.frontFile) ?? "none";
+    this.frontNamesSaved = readFrontNames(join(opts.home, FRONT_NAMES_FILE)) ?? [];
     this.updatePaths = { state: opts.update?.state ?? "/var/lib/lyrica-update", requests: opts.update?.requests ?? join(opts.home, "updates") };
     this.tailnet = new TailnetControl({ binary: opts.tailnet?.binary, socket: opts.tailnet?.socket, runtime: opts.home });
     this.mullvad = new Mullvad({ binary: opts.mullvad?.binary, log: this.log });
@@ -347,11 +348,7 @@ export class Lyricad implements Drainable {
       chmodSync(socket, 0o600);
       this.servers.push(local);
     }
-    // Missing its folder (an install from before the group), lyricad still starts.
-    if (this.opts.clientSocket) {
-      await this.listenLocal(this.opts.clientSocket, 0o660).then((s) => this.servers.push(s),
-        (err: Error) => this.log(`the lyrica-clients socket ${this.opts.clientSocket} didn't open: ${firstLine(err)}`));
-    }
+    if (this.opts.clientSocket) this.servers.push(await this.listenLocal(this.opts.clientSocket, 0o660));
     const updateSocket = this.opts.update?.socket === false ? undefined : this.opts.update?.socket ?? join(this.opts.home, "update.sock");
     if (updateSocket) this.servers.push(await listenUpdateSocket(updateSocket, this, this.log));
     // Only her tailscaled's `serve` targets this one, so a request on it came through her tailnet address.
@@ -367,8 +364,6 @@ export class Lyricad implements Drainable {
     }
     this.log(`lyricad listening on 127.0.0.1:${this.port}${socket ? ` and ${socket}` : ""}, and on 127.0.0.1:${this.servePort} for her tailnet`);
     mkdirSync(this.opts.home, { recursive: true, mode: 0o700 });
-    // A fresh install has no proxy in front of either listener; an older one says so at its first unlock.
-    if (this.settingUp && this.frontSaved === undefined) writeFront(this.frontFile, this.frontSaved = "none", this.frontNamesSaved = []);
     if (this.settingUp) await this.beginSetup();
     await this.directAddresses();
     // While locked it answers only state, unlock and the web UI's files here too, so the proxy can show the unlock page.
@@ -547,7 +542,7 @@ export class Lyricad implements Drainable {
 
   /** A database this release can't read or migrate fails the health check; a wrong passphrase doesn't. */
   private unlockFailed(err: Error): void {
-    if (err.name === "SchemaTooNew" || err.name === "MigrationFailed") this.unlockError = `${err.name}: ${err.message}`;
+    if (err.name === "SchemaTooNew" || err.name === "SchemaTooOld" || err.name === "MigrationFailed") this.unlockError = `${err.name}: ${err.message}`;
   }
 
   /** Builds everything that needs self.db, runs the network self-test, and takes saved user keys. */
@@ -1346,7 +1341,7 @@ export class Lyricad implements Drainable {
    * before that file believes loopback as it did, until its first unlock.
    */
   private behind(proxy: "builtin" | "tailnet"): TrustForwarded {
-    return (remote) => fromLoopback(remote) && fronts(this.services?.web.front() ?? this.frontSaved ?? proxy, proxy);
+    return (remote) => fromLoopback(remote) && fronts(this.services?.web.front() ?? this.frontSaved, proxy);
   }
 
   /** Her tailnet DNS name and address while `tailscale serve` is on, which a page it serves may name as its origin. */

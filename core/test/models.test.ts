@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addressesOutside, CloudModelForbidden, Forbidden, NoModel, baseName, type Db } from "../src/index.ts";
 import { deadUrl, fakeOpenAI } from "./fake-openai.ts";
-import { beforeVersions, freshKeyring, profile, withModels } from "./helpers.ts";
-import { Models, Users } from "../src/index.ts";
-import { ENDPOINT_SCHEMA, migrate, MODEL_CHOICE_SCHEMA, PRESET_SCHEMA, REDIRECT_SCHEMA } from "../src/models/schema.ts";
+import { profile, withModels } from "./helpers.ts";
 
 const UUID = /^[0-9a-f-]{36}$/;
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
@@ -309,92 +307,6 @@ describe("endpoints", () => {
   });
 });
 
-describe("migrating to permanent IDs", () => {
-  it("leaves the old tables as they were when a migration is interrupted", async () => {
-    const keyring = await freshKeyring();
-    const users = new Users(keyring);
-    const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
-    await users.authenticate("ada", "pw");
-    const db = users.openUserDb(ada.id);
-    beforeVersions(db, ENDPOINT_SCHEMA, MODEL_CHOICE_SCHEMA, PRESET_SCHEMA);
-    db.exec(`
-      CREATE TABLE endpoints (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, api TEXT NOT NULL, base_url TEXT NOT NULL, api_key TEXT, created_at TEXT NOT NULL);
-      CREATE TABLE endpoint_models (endpoint TEXT NOT NULL REFERENCES endpoints (id) ON DELETE CASCADE, model TEXT NOT NULL, context_window INTEGER, tools INTEGER, manual INTEGER NOT NULL, PRIMARY KEY (endpoint, model));
-      CREATE TABLE model_profiles (profile TEXT NOT NULL, task TEXT NOT NULL, endpoint TEXT NOT NULL, model TEXT NOT NULL, PRIMARY KEY (profile, task));
-      CREATE TABLE thread_models (pool TEXT NOT NULL, thread TEXT NOT NULL, task TEXT NOT NULL, endpoint TEXT NOT NULL, model TEXT NOT NULL, PRIMARY KEY (pool, thread, task));
-      CREATE TABLE offerings (id TEXT PRIMARY KEY, endpoint TEXT NOT NULL, model TEXT NOT NULL, found TEXT NOT NULL DEFAULT '{}', hand TEXT NOT NULL DEFAULT '{}', manual INTEGER NOT NULL, missing_since TEXT, created_at TEXT NOT NULL, UNIQUE (endpoint, model));
-      INSERT INTO endpoints VALUES ('gpu', 'gpu', 'local', 'openai-compatible', 'http://127.0.0.1:9/v1', NULL, '2026-01-01');
-      INSERT INTO endpoint_models VALUES ('gpu', 'qwen', NULL, NULL, 0);
-      INSERT INTO model_profiles VALUES ('local', 'chat', 'gpu', 'qwen');
-      INSERT INTO model_profiles VALUES ('local', 'title', 'shared.lan', 'qwen');`);
-    expect(() => migrate(db, { shared: () => { throw new Error("stopped"); } })).toThrow("stopped");
-    expect(db.prepare("SELECT id FROM endpoints").all()).toEqual([{ id: "gpu" }]);
-    expect(db.prepare("SELECT count(*) AS n FROM endpoint_models").get()).toEqual({ n: 1 });
-    expect(db.prepare("SELECT endpoint, model FROM model_profiles WHERE task = 'chat'").get()).toEqual({ endpoint: "gpu", model: "qwen" });
-    db.close();
-    // Run again, it completes.
-    const models = new Models(keyring, new Users(keyring));
-    expect(models.preset(ada.id, "builtin.local")!.entries.chat).toEqual([models.find(ada.id, "gpu/qwen")]);
-  });
-
-  it("moves endpoints, models and every user's choices, shared ones included, to offerings", async () => {
-    const keyring = await freshKeyring();
-    const users = new Users(keyring);
-    const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
-    const bob = await users.createUser("bob", "pw", profile("Bob"), { admin: false });
-    await users.authenticate("ada", "pw");
-    await users.authenticate("bob", "pw");
-    const OLD = `
-      CREATE TABLE endpoints (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, api TEXT NOT NULL, base_url TEXT NOT NULL, api_key TEXT, created_at TEXT NOT NULL);
-      CREATE TABLE endpoint_models (endpoint TEXT NOT NULL REFERENCES endpoints (id) ON DELETE CASCADE, model TEXT NOT NULL, context_window INTEGER, tools INTEGER, manual INTEGER NOT NULL, PRIMARY KEY (endpoint, model));`;
-    const CHOICES = `
-      CREATE TABLE model_profiles (profile TEXT NOT NULL, task TEXT NOT NULL, endpoint TEXT NOT NULL, model TEXT NOT NULL, PRIMARY KEY (profile, task));
-      CREATE TABLE thread_models (pool TEXT NOT NULL, thread TEXT NOT NULL, task TEXT NOT NULL, endpoint TEXT NOT NULL, model TEXT NOT NULL, PRIMARY KEY (pool, thread, task));
-      CREATE TABLE local_only_threads (thread TEXT PRIMARY KEY);`;
-    const now = new Date().toISOString();
-    const self = keyring.self();
-    beforeVersions(self, ENDPOINT_SCHEMA, REDIRECT_SCHEMA);
-    self.exec(OLD);
-    set(self, "INSERT INTO endpoints VALUES ('shared.lan', 'lan', 'local', 'openai-compatible', 'http://127.0.0.1:9/v1', NULL, ?)", now);
-    set(self, "INSERT INTO endpoint_models VALUES ('shared.lan', 'qwen3.8-27b', 32768, 1, 0)");
-    // Unlocking again migrates self.db, keeping the old pairs for users still to migrate.
-    await keyring.unlockSelf("passphrase");
-    const adaDb = users.openUserDb(ada.id);
-    beforeVersions(adaDb, ENDPOINT_SCHEMA, MODEL_CHOICE_SCHEMA, PRESET_SCHEMA);
-    adaDb.exec(OLD + CHOICES);
-    set(adaDb, "INSERT INTO endpoints VALUES ('openrouter', 'openrouter', 'cloud', 'openai-compatible', 'http://127.0.0.1:9/v1', 'sk', ?)", now);
-    set(adaDb, "INSERT INTO endpoint_models VALUES ('openrouter', 'deepseek/deepseek-4.1-flash', NULL, NULL, 1)");
-    set(adaDb, "INSERT INTO model_profiles VALUES ('cloud', 'chat', 'openrouter', 'deepseek/deepseek-4.1-flash')");
-    set(adaDb, "INSERT INTO model_profiles VALUES ('local', 'chat', 'shared.lan', 'qwen3.8-27b')");
-    set(adaDb, "INSERT INTO model_profiles VALUES ('local', 'title', 'shared.lan', 'long-gone')");
-    set(adaDb, "INSERT INTO thread_models VALUES ('private', 'web/p', 'chat', 'shared.lan', 'qwen3.8-27b')");
-    adaDb.close();
-    const bobDb = users.openUserDb(bob.id);
-    beforeVersions(bobDb, ENDPOINT_SCHEMA, MODEL_CHOICE_SCHEMA, PRESET_SCHEMA);
-    bobDb.exec(CHOICES);
-    set(bobDb, "INSERT INTO model_profiles VALUES ('local', 'chat', 'shared.lan', 'qwen3.8-27b')");
-    bobDb.close();
-    keyring.lockUser(bob.id);
-
-    const models = new Models(keyring, new Users(keyring));
-    const lan = models.findEndpoint(ada.id, "shared.lan")!;
-    expect(lan.id).toMatch(UUID);
-    const [qwen] = models.offerings(ada.id, lan.id);
-    const deepseek = models.find(ada.id, "openrouter/deepseek/deepseek-4.1-flash") as { offeringId: string };
-    expect(models.offering(ada.id, deepseek.offeringId)!.offering).toMatchObject({ manual: true });
-    expect(qwen).toMatchObject({ modelId: "qwen3.8-27b", contextWindow: 32768, tools: true });
-    // Watching, a task added later, follows cheap subagents in a stored profile.
-    const later = { watching: { same: "subagent.cheap" }, code: { same: "subagent.strong" } };
-    expect(models.preset(ada.id, "builtin.cloud")!.entries).toEqual({ chat: [deepseek], ...later });
-    expect(models.preset(ada.id, "builtin.local")!.entries).toEqual({ chat: [{ offeringId: qwen!.id }], ...later });
-    expect(models.callContext(ada.id, "private", "web/p").overrides).toEqual({ chat: [{ offeringId: qwen!.id }] });
-    expect(models.notice(ada.id)).toEqual(["Models that no longer existed were taken out of your lists: shared.lan/long-gone."]);
-    // Bob was locked; his shared reference migrates when he next opens.
-    await users.authenticate("bob", "pw");
-    expect(models.preset(bob.id, "builtin.local")!.entries).toEqual({ chat: [{ offeringId: qwen!.id }], ...later });
-  });
-});
-
 describe("redirects, tombstones and Clean up", () => {
   it("refuses replacing a model with itself", async () => {
     const { models, ada, qwen } = await withShared();
@@ -630,30 +542,15 @@ describe("presets", () => {
     expect(models.column(ada.id, "private").preset?.id).toBe(localSetup.id);
   });
 
-  it("keeps the legacy profile mirror in step with a thread's preset, and clears it when the preset goes", async () => {
-    const { models, ada, users, cloudRef } = await withModels();
-    models.setColumnTask(ada.id, "general", "chat", cloudRef);
+  it("clears a thread's preset when the preset goes", async () => {
+    const { models, ada } = await withModels();
     const mixed = models.addPreset(ada.id, { name: "mixed", scope: "general" }, "general");
-    const other = models.addPreset(ada.id, { name: "other", scope: "general" }, "general");
-    // Mark `mixed` as the migrated Mixed preset, as migration step 8 records it.
-    const db = users.openUserDb(ada.id);
-    set(db, "INSERT INTO settings (key, value) VALUES ('presets.mixed', ?)", mixed.id);
-    db.close();
-    const profile = (thread: string) => {
-      const d = users.openUserDb(ada.id);
-      const row = d.prepare("SELECT profile FROM thread_choices WHERE thread = ?").get(thread) as { profile: string | null } | undefined;
-      d.close();
-      return row?.profile ?? null;
-    };
-    models.setThreadPreset(ada.id, "general", "web/cloud", "builtin.cloud");
     models.setThreadPreset(ada.id, "general", "web/mixed", mixed.id);
-    models.setThreadPreset(ada.id, "general", "web/other", other.id);
-    expect(profile("web/cloud")).toBe("cloud");
-    expect(profile("web/mixed")).toBe("custom");
-    expect(profile("web/other")).toBeNull();
+    expect(models.threadPreset(ada.id, "web/mixed")).toBe(mixed.id);
     models.removePreset(ada.id, mixed.id);
-    expect([models.threadPreset(ada.id, "web/mixed"), profile("web/mixed")]).toEqual([null, null]);
+    expect(models.threadPreset(ada.id, "web/mixed")).toBeNull();
   });
+
 });
 
 

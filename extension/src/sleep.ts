@@ -101,9 +101,9 @@ export class Sleep {
     this.limits = { ...DEFAULT_SLEEP_LIMITS, ...o.limits };
   }
 
-  /** Each pool has its own schedule; a pool not set yet follows the user's one setting from before pools had their own. */
+  /** Each pool has its own schedule, scheduled unless set to manual. */
   mode(userId: string, pool: Pool): SleepMode {
-    return (this.setting(userId, `${SETTING}.${pool}`) ?? this.setting(userId, SETTING)) === "manual" ? "manual" : "scheduled";
+    return this.setting(userId, `${SETTING}.${pool}`) === "manual" ? "manual" : "scheduled";
   }
 
   setMode(userId: string, pool: Pool, mode: SleepMode): void {
@@ -112,7 +112,7 @@ export class Sleep {
   }
 
   /** Fallback for a pool's sleep phases, on unless turned off. Off, each phase uses its list's first model only. */
-  fallback(userId: string, pool: Pool): boolean { return (this.setting(userId, `${FALLBACK}.${pool}`) ?? this.setting(userId, FALLBACK)) !== "off"; }
+  fallback(userId: string, pool: Pool): boolean { return this.setting(userId, `${FALLBACK}.${pool}`) !== "off"; }
   setFallback(userId: string, pool: Pool, on: boolean): void {
     if (typeof on !== "boolean") throw new Error("sleep fallback is true or false");
     this.setting(userId, `${FALLBACK}.${pool}`, on ? "on" : "off");

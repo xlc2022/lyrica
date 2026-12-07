@@ -485,20 +485,18 @@ describe("web access, Tailnet beside built-in Caddy", () => {
     expect(JSON.stringify((await ada.get(url)).body)).not.toContain("TEST-KEY");
   });
 
-  it("after unlock, moves a Tailnet beside Caddy from tailscale serve to Caddy, and picks up a renewed certificate", async () => {
-    const { d, ada, url, caddy, serves } = await both();
+  it("after unlock, puts back a Caddy config that lost her tailnet name", async () => {
+    const { d, ada, url, caddy } = await both();
     expect((await ada.put(url, { ...builtin(), tailnet: true })).status).toBe(200);
     const current = caddy.state.config as any;
-    // As a release before this one left it: Caddy with only its own name, tailscale serve on 443.
+    // Caddy with only its own name.
     const old = structuredClone(current);
     old.apps.http.servers.lyrica.routes = old.apps.http.servers.lyrica.routes.slice(0, 1);
     delete old.apps.tls.certificates;
     old.apps.http.servers.lyrica.automatic_https = { disable_redirects: true };
     caddy.state.config = old;
-    const before = serves().length;
     await d.services!.web.resume();
     expect(caddy.state.config).toEqual(current);
-    expect(serves().slice(before)).toEqual(["serve reset"]);
     // Nothing changed: no reload.
     const loads = caddy.state.loads.length;
     await d.services!.web.resume();

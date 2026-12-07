@@ -353,14 +353,13 @@ describe("a night's sleep", () => {
     v.close();
   });
 
-  it("gives each pool its own schedule, starting from the one setting from before", async () => {
+  it("gives each pool its own schedule", async () => {
     const s = await setup();
-    const db = s.users.openUserDb(s.ada.id);
-    try { db.prepare("INSERT INTO settings (key, value) VALUES ('sleep.mode', 'manual'), ('sleep.fallback', 'off')").run(); } finally { db.close(); }
-    expect([s.sleep.mode(s.ada.id, "general"), s.sleep.mode(s.ada.id, "private")]).toEqual(["manual", "manual"]);
-    expect(s.sleep.fallback(s.ada.id, "private")).toBe(false);
-    s.sleep.setMode(s.ada.id, "private", "scheduled");
+    expect([s.sleep.mode(s.ada.id, "general"), s.sleep.mode(s.ada.id, "private")]).toEqual(["scheduled", "scheduled"]);
+    s.sleep.setMode(s.ada.id, "general", "manual");
+    s.sleep.setFallback(s.ada.id, "private", false);
     expect([s.sleep.mode(s.ada.id, "general"), s.sleep.mode(s.ada.id, "private")]).toEqual(["manual", "scheduled"]);
+    expect([s.sleep.fallback(s.ada.id, "general"), s.sleep.fallback(s.ada.id, "private")]).toEqual([true, false]);
     expect(s.sleep.time(s.ada.id, "private")).toBeUndefined();
     s.sleep.setTime(s.ada.id, "private", "02:30");
     expect([s.sleep.time(s.ada.id, "general"), s.sleep.time(s.ada.id, "private")]).toEqual([undefined, "02:30"]);

@@ -85,7 +85,8 @@ reading them whole.
   renames something waits one release, so the previous release can still
   open the database; the contract raises the database's oldest-reader
   version. Each database migrates in one transaction, with a test from
-  every released schema (DESIGN.md, Updates and self-editing).
+  the floor (the oldest schema a deployment still runs) and from every
+  released schema since (DESIGN.md, Updates and self-editing).
 - **No personal names.** Docs, comments, prompts and test fixtures never
   name the owner or another real person: say "the user" or "the operator",
   and use a made-up name (Ada, Sam) in examples.

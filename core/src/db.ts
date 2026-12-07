@@ -35,13 +35,19 @@ export function openEncrypted(path: string, key: DbKey, opts: { readonly?: boole
 export const SELF_SCHEMA = `
 -- Who can log in. The wrapped key lives here because it is needed before user.db
 -- can open; the profile, so admins can edit it and mentions render while a user is locked.
+-- recovery_wrap: the user's data key under the server's recovery key (settings
+-- 'recovery.key'), so an administrator can set a new password without losing their data;
+-- password_set_by/_at: an administrator set it and the user hasn't changed it since.
 CREATE TABLE IF NOT EXISTS users (
-  id          TEXT PRIMARY KEY,
-  login       TEXT NOT NULL UNIQUE COLLATE NOCASE,
-  admin       INTEGER NOT NULL,
-  profile     TEXT NOT NULL,
-  wrapped_key TEXT NOT NULL,
-  created_at  TEXT NOT NULL
+  id              TEXT PRIMARY KEY,
+  login           TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  admin           INTEGER NOT NULL,
+  profile         TEXT NOT NULL,
+  wrapped_key     TEXT NOT NULL,
+  created_at      TEXT NOT NULL,
+  recovery_wrap   TEXT,
+  password_set_by TEXT,
+  password_set_at TEXT
 );
 -- Every version of every persona file. The latest row per path is current.
 CREATE TABLE IF NOT EXISTS persona_revisions (
@@ -92,7 +98,7 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 `;
 
-/** Self schema step 2 (core/migrations): the Share with transit table, added after the first release's baseline. */
+/** The Share with transit table, in self.db (DESIGN.md, "Where things are"). */
 export const THREAD_SHARES_SCHEMA = `
 -- A thread one user sent to another (Share with), held here until the recipient adds it to a
 -- pool or declines: each user's pools open only with their own key, and self.db is the one place

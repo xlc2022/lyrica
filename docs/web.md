@@ -1067,8 +1067,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   and checks the server first (`POST …/mcp-servers`, which runs the
   check); a private server off network asks first (**Add anyway**, or
   **Save anyway** for a changed URL).
-  **Codex**, after MCP servers (`settings/claude-code` opens it too;
-  `src/Codex.tsx`, `GET …/codex`): **Sign in** (`POST …/codex/sign-in`)
+  **Codex**, after MCP servers (`src/Codex.tsx`, `GET …/codex`): **Sign in** (`POST …/codex/sign-in`)
   shows the Sign-in page link and Code with Waiting for Codex, polling
   every 3 seconds until Signed in, then **Sign out** (`DELETE …/codex`),
   confirmed in place; Not installed when the server lacks Codex.

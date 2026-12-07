@@ -108,10 +108,9 @@ Each plain listener believes loopback's forwarded headers (`X-Forwarded-For`,
 her userspace tailscaled hands every tailnet peer to loopback too (The
 tailnet, below). The mode is read from `self.db` once unlocked, and before
 that from `<runtime>/web-front` (`builtin`, `tailnet`, `both` or `none`,
-mode `0600`), which `lyricad` writes at setup, at each unlock and at each
-change of mode; an install from before that file, or a release from before
-`both` reading it, believes loopback as it did, until its first unlock
-writes it. Behind its proxy, the Host header must
+mode `0600`), which `lyricad` writes at each unlock and at each change of
+mode; a fresh install, without it, believes no proxy until setup. A file
+that says anything else stops `lyricad` from starting. Behind its proxy, the Host header must
 still be loopback's or one of the front's own names (Built-in's name, her
 MagicDNS name and address while Tailnet is on, or all three with both on),
 and `X-Forwarded-Host` one
@@ -119,8 +118,7 @@ of those names, or the request is a wrong door: a web page that rebinds its
 own name to 127.0.0.1 (DNS rebinding) can set the forwarded headers from
 script, but not the Host its browser sends. The names are kept beside the
 mode in `<runtime>/web-front-names` (one per line, mode `0600`), written
-with it; without that file (an install from before it) the forwarded
-headers are believed as before, until the first unlock. A page load is redirected to the HTTPS front door
+with it; without that file no name passes. A page load is redirected to the HTTPS front door
 when one is known (Direct at that very address, or the Tailnet mode's name),
 else answered 403 with one sentence saying how to turn one on; an API call
 gets the sentence as its 403 error, so an open login page shows it. Each
@@ -1376,9 +1374,8 @@ is recorded as a call and only counts are logged.
   first, so a sleep list falls back past one that is off.
 - **The Sleep section.** `GET …/sleep` gives each pool's settings
   (`pools`: mode, time and fallback, from `sleep.mode.<pool>`,
-  `sleep.time.<pool>` and `sleep.fallback.<pool>` in `user.db`; a pool with no
-  mode or fallback of its own yet follows the older one-per-user
-  `sleep.mode` and `sleep.fallback`), set with `PATCH …/sleep/:pool` (a time
+  `sleep.time.<pool>` and `sleep.fallback.<pool>` in `user.db`), set with
+  `PATCH …/sleep/:pool` (a time
   equal to `sleep.time` is cleared, so the pool follows the server's again),
   the server's time, open items and recent runs of both pools. `GET …/sleep/:pool/runs/:runId` gives one run: notes she
   caught up on, pages with their text before and after, questions, the dream,
@@ -1733,8 +1730,7 @@ Plain-HTTP listeners stay HTTP/1.1.
   ACME for it). The key goes only to Caddy, whose saved config holds it as
   it holds the DNS token. The same checks as the Tailnet mode apply; no
   certificate from her tailscaled refuses the change. Once Caddy has both
-  names, `serve reset` frees 443 on her address for it (also after unlock,
-  for a setup from a release that ran `tailscale serve` beside Caddy).
+  names, `serve reset` frees 443 on her address for it.
   After unlock and every 12 hours `lyricad` asks her tailscaled for the
   certificate again, which renews it itself, and reloads Caddy if it
   changed; if none comes, Caddy keeps what it has. Rolled back to a
@@ -1884,11 +1880,8 @@ encrypt.
   `/opt/lyrica/tools/lib/chromium`, linked as
   `/opt/lyrica/tools/bin/chromium-headless-shell`, so her sandboxes can take
   screenshots; reinstalled only when that version changes), Codex there
-  with `npm install -g --prefix` (removing the copies an install from
-  before 2026-11-01 left in `/usr/local`, and the Claude Code an earlier
-  install put in her prefix; one in `/usr/local` is the operator's own and
-  stays: the Claude plan runs the Agent SDK's own copy from lyricad's
-  `node_modules`, docs/models.md) and the official
+  with `npm install -g --prefix` (the Claude plan runs the Agent SDK's own
+  Claude Code from lyricad's `node_modules`, docs/models.md) and the official
   Nix binary tarball in `/opt/lyrica/tools/lib/nix` (pinned with its
   sha256; docs/workspace.md, "Nix"), and creates
   three system users:
@@ -1906,8 +1899,7 @@ encrypt.
   its `RELEASE.json` (`commit`, `builtAt`, `version`, `schema`, `minReader`), makes it
   read-only and owned by root, and points `/opt/lyrica/current` at it, with
   a drain, a stop and a snapshot first when lyricad was running another
-  release. A flat install from before releases moves to
-  `/opt/lyrica/before-releases`, kept for the operator to delete.
+  release.
 - It installs the updater (`/usr/local/sbin/lyrica-update`,
   `lyrica-snapshot`, `lyrica-restore`, `lyrica-rollback`, and
   `/usr/local/lib/lyrica-update/common.sh`), its units, GitHub's pinned
@@ -2095,8 +2087,7 @@ check names and counts, never text.
 - **The operator's part:** add the deploy key to the repository when
   install.sh printed one; keep a
   scheduled Proxmox backup of the VM or container, which the updater can't
-  snapshot; delete `/opt/lyrica/before-releases` once the first release
-  runs.
+  snapshot.
 
 ### On NixOS
 

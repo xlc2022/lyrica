@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import ssh2 from "ssh2";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { testMcpServer } from "./mcp-server.ts";
-import { gitEnv, hostAddresses, keepResult, noReplyEmail, MCP_RESULT_BYTES, generateSshKey, helperSandbox, nftRules, resolveAddresses, sandboxedTransport, SshTarget, subnetOf, migrate, pathRewriter, workspacePaths, Users, Workspace, WorkspaceSettings, type HelperSandbox, type MachineConfig, type SandboxSpec } from "../src/index.ts";
+import { gitEnv, hostAddresses, keepResult, noReplyEmail, MCP_RESULT_BYTES, generateSshKey, helperSandbox, nftRules, resolveAddresses, sandboxedTransport, SshTarget, subnetOf, pathRewriter, workspacePaths, Users, Workspace, type HelperSandbox, type MachineConfig, type SandboxSpec } from "../src/index.ts";
 import { freshKeyring, profile } from "./helpers.ts";
 
 const dirs: string[] = [];
@@ -641,22 +641,6 @@ describe("MCP servers", () => {
 });
 
 describe("modes and switches", () => {
-  it("renames stored modes in place and adds the switches, on", async () => {
-    const { users, ada } = await setup();
-    const db = users.openUserDb(ada.id);
-    db.exec(`DROP TABLE IF EXISTS thread_workspaces;
-      CREATE TABLE thread_workspaces (thread_id TEXT PRIMARY KEY, grants TEXT NOT NULL, internet INTEGER, services INTEGER, hosts TEXT, mode TEXT NOT NULL, target TEXT NOT NULL, parent TEXT);
-      INSERT INTO thread_workspaces VALUES ('a', '[]', NULL, NULL, NULL, 'ask-changes', 'sandbox', NULL),
-        ('b', '[]', NULL, NULL, NULL, 'ask-commands', 'sandbox', NULL), ('c', '[]', NULL, NULL, NULL, 'auto', 'sandbox', NULL);
-      DROP TABLE IF EXISTS model_presets; DROP TABLE IF EXISTS model_columns;
-      PRAGMA user_version = 0;`);
-    migrate(db, "user");
-    const settings = new WorkspaceSettings(db, () => ({ general: [], private: [] }));
-    expect(["a", "b", "c"].map((id) => settings.thread(id).mode)).toEqual(["ask", "acceptEdits", "auto"]);
-    expect(settings.thread("a")).toMatchObject({ webSearch: true, images: true });
-    settings.close();
-  });
-
   it("starts new threads in the user's default mode, with the evidence judge Off", async () => {
     const { settings } = await setup();
     expect(settings.defaultMode()).toBe("auto");

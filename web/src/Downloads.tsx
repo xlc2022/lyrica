@@ -567,7 +567,7 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
   const look = useLookup(userId, host?.ep.id, source === "upload" || source === "starters" ? "url" : source);
   const unfinished = useUnfinishedUploads(userId, host?.ep.id, source === "upload");
   const starterHost = host?.ep.id;
-  const starters = useLoad(() => (starterHost ? get<{ starters: TextStarter[]; outdated?: true }>(u(userId, "hosts", starterHost, "text-starters")) : Promise.resolve(undefined)), [userId, starterHost]);
+  const starters = useLoad(() => (starterHost ? get<{ starters: TextStarter[] }>(u(userId, "hosts", starterHost, "text-starters")) : Promise.resolve(undefined)), [userId, starterHost]);
   const [starter, setStarter] = useState<string>();
   useEffect(() => setStarter(undefined), [starterHost]);
   const pickedStarter = starters.data?.starters.find((x) => x.id === starter);
@@ -670,8 +670,7 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
           </div>
           {source === "starters" ? <>
             <ErrorText error={starters.error} />
-            {starters.data?.outdated ? <p className="muted">Update {host.ep.name} to see its starters.</p>
-              : starters.data && <TextStarters list={starters.data.starters} picked={starter} setPicked={(id) => { setStarter(id); setProblem(""); }} free={host.status!.modelsFolder.free} />}
+            {starters.data && <TextStarters list={starters.data.starters} picked={starter} setPicked={(id) => { setStarter(id); setProblem(""); }} free={host.status!.modelsFolder.free} />}
           </>
           : source === "upload" ? <UploadFields files={files} setFiles={(f) => { setFiles(f); setProblem(""); }} free={host.status!.modelsFolder.free} unfinished={unfinished} />
           : source === "url" ? <LinkFields link={link} setLink={(t) => { setLink(t); setProblem(""); }} sha={sha} setSha={setSha} /> : <>
