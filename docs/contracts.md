@@ -525,8 +525,7 @@ class Models {                                              // new Models(keyrin
   // ("it makes videos of at most N s"); a host recipe that chains clips (MiniMax H3) answers up to 60 s as one clip.
   // POST /host/v1/videos/create with explicit fields only; two hours at most, per 5 s asked (videoTimeout), since a chain gives each clip two hours.
   // Host image and video jobs send their files, and read their results, as bytes in a multipart form (models/job-files.ts
-  // postJob, readAnswer; host/API.md, "Sending files"), and as base64 JSON again when a host from before forms refuses one.
-  // A job whose files pass 360 MB isn't sent as JSON: the host is told to run Update… (a host before forms takes 64 MB clips).
+  // postJob, readAnswer; host/API.md, "Sending files").
   upscaleVideo(ctx, request: VideoUpscaleRequest { video: Uint8Array (an MP4 of at most 1 GiB, MAX_CLIP_BYTES); scale?: 1-4; maxSize?: 256-8192; colorMatch?; seed?: 0 to MAX_UPSCALE_SEED }, { signal?, beforeSend?, onProgress?, first? }?): Promise<{ video: GeneratedVideo; resolution }>
   // The `image.upscale` task's list; only a host recipe that lists `upscale_video` (Offering.upscalesClips) answers ("it doesn't
   // upscale clips"). POST /host/v1/videos/upscale with explicit fields only; two hours at most (VIDEO_TIMEOUT_MS).
@@ -707,13 +706,11 @@ class Models {                                              // new Models(keyrin
 - **Where things live.** In `self.db`: `endpoints`, `offerings`,
   `model_groups`, `offering_settings`, `hub_tokens` (shared), plus
   `offering_redirects`, `redirect_pending`, `shared_refs`,
-  `shared_refs_indexed`, `host_pins`, `legacy_refs` and `host_identity`. In each
+  `shared_refs_indexed`, `host_pins` and `host_identity`. In each
   `user.db`: the same first five (the user's own), `model_presets`,
   `model_columns`, `thread_models`, `thread_choices`, `local_only_threads`,
   `starred_offerings`, `model_calls` and `call_totals`, with the default thinking level
-  and the notice in its `settings`. The legacy `model_profiles` and
-  `thread_choices.profile` stay one release, kept in step by `syncLegacy`, so
-  a rollback keeps the user's choices. Shared rows change only with an
+  and the notice in its `settings`. Shared rows change only with an
   administrator actor. A `user.db` is migrated, has pending shared redirects
   applied, and is indexed into `shared_refs` and `host_pins` the first time
   it is opened in a process.
@@ -931,8 +928,7 @@ Custom roles override built-ins by name.
   results (or `head:none`), the last 50, so a re-run that finishes on the
   same head wakes again (a GitHub re-run is a new check-run id; a commit
   status, `gh:status:<context>`, keeps its id and counts only when its
-  result changes); a bare head stored before counts
-  as the set it next finds. GitHub snapshots also read
+  result changes). GitHub snapshots also read
   `/commits/{sha}/check-suites`: a suite not yet completed that has runs
   is a pending check, and a `stale` conclusion reads as cancelled.
   `ForgeWatcher.load` / `drop` enable / disable polling at unlock / Lock;
@@ -2405,7 +2401,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     refused for its size in bytes (a 413, the host's older "The request is
     too large.", Anthropic's `request_too_large`) says so and to start a new
     thread (`replyError`, `TOO_LARGE_ERROR`), live and stored; a host's
-    `too_big` (a model that doesn't fit its GPUs, 413 from hosts before 507)
+    `too_big` (a model that doesn't fit its GPUs, answered 507)
     is "The model couldn't load: " and the host's reason instead;
   - a `live_call` thread event (`call: LiveCall | null`, and `liveCall` on
     a busy thread's `hello`, its `ms` brought up to date) while a turn waits
@@ -2612,8 +2608,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
       `HostDownload`; held in memory for the request only, never written);
       `GET …/images`; `GET …/starters` (→ `{ starters: HostStarter[] }`, each with its `family`, `does` and, for a variant, `variantOf` and `variant`);
       `POST …/starters/:starterId/install` (→ `{ recipe, downloads }`);
-      `GET …/text-starters` (→ `{ starters: TextStarter[], outdated? }`,
-      `outdated` for a host from before them);
+      `GET …/text-starters` (→ `{ starters: TextStarter[] }`);
       `POST …/text-starters/:starterId/download` (→ `{ downloads }`, with
       the user's Hugging Face token);
       `POST …/recipes/:recipeId` (including
@@ -2670,7 +2665,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     - **Errors from core** (`statusOf`): `CloudModelForbidden`, `NoModel`,
       `PairingFailed`, `GitAccountProblem`, `McpServerProblem` and a plain `Error` (a validation
       message; a system error with `errno` or `syscall` is `500`) are `400`; `AuthError` and `WrongPassword` are `401`;
-      `Forbidden` is `403`; `SchemaTooNew` and `MigrationFailed` are `409`;
+      `Forbidden` is `403`; `SchemaTooNew`, `SchemaTooOld` and `MigrationFailed` are `409`;
       `Offline` is `502`; `Locked` is `503`. A `HostRefused` keeps the
       host's meaning by `code`: `invalid` and `need_repo` 400, `refused` 403,
       `not_found` 404, `in_use`, `load_cancelled` and `above_recommended` 409, `too_big` and
@@ -2862,13 +2857,16 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   its schema version (`PRAGMA user_version`) and the oldest schema that can
   read it (`meta.min_reader`: an expand step leaves it, a contract step
   raises it). `STEPS[kind]` lists `MigrationStep { version, contract?,
-  run(db, ctx) }` for `"self" | "user" | "pool"`; `SCHEMA` and `MIN_READER`
-  are this release's. `migrate(db, kind, ctx?)` runs the missing steps in
+  run(db) }` for `"self" | "user" | "pool"`, starting at `FLOOR[kind]` with a
+  baseline that builds a new database; `SCHEMA` and `MIN_READER` are this
+  release's. `migrate(db, kind)` runs the missing steps in
   one transaction with foreign keys off, then `integrity_check` and
   `foreign_key_check`, and throws `MigrationFailed(kind, check)` leaving the
   database unchanged; opening one whose `min_reader` is above `SCHEMA`
-  throws `SchemaTooNew(kind, minReader, schema)` (unlock answers `409`, and
-  `/health`'s databases check fails). `checkReadable` does only that check,
+  throws `SchemaTooNew(kind, minReader, schema)`, and one below `FLOOR` (or
+  from before schema versions, with tables) throws `SchemaTooOld(kind,
+  version, floor)` (either way unlock answers `409`, and `/health`'s
+  databases check fails). `checkReadable` does only that check,
   for read-only opens. Modules no longer create their own tables.
 
 ## bin/lyrica
@@ -3322,8 +3320,7 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   sets `claude.plain:<endpoint>` in `settings`: under it the thread's
   turns send Claude Code no system prompt of hers and only the turn's
   time (`EndpointInfo.plainPrompt`). `EndpointInfo.notInstalled` marks a
-  Claude plan whose program isn't there. User step 29 deletes the old
-  `claude_code.token`; `thread_workspaces.claude_code` is no longer read.
+  Claude plan whose program isn't there.
 - **Machines API:** `lyricad`'s `/api/u/:userId/machines` (`GET`; `POST
   …/machines/probe` for the Test step, with `replace` for Replace key; `POST …/machines` to confirm;
   `PATCH …/machines/:name` for address, root, pool and limit; `POST
@@ -3361,10 +3358,7 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   moves every thread and the default in it to `auto`. `mcpBypassFor(server)`
   is the server's `bypass` column (`McpServerConfig.bypass`, off by
   default) while `bypassAllowed()`, and false otherwise; Allow bypass going
-  off keeps the column. The `workspace.bypass.mcp` setting it replaced is
-  left for the release before; user step 27 turned `bypass` on for every
-  server where it was on. Stored `ask-changes` and
-  `ask-commands` migrate in place to `ask` and `acceptEdits`. A thread with
+  off keeps the column. A thread with
   no row is `auto`. A thread's ancestors changed later still narrow it, at
   any depth, because `effective` is read at each call. The one exception is
   `ownMode(threadId)` (the `workspace.ownmode.<thread>` setting): a project's

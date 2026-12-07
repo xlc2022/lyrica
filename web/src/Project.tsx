@@ -293,8 +293,6 @@ export function SuggestedCard({ part, userId, pool, projectId, env }: { part: Ex
 // ---- The Project settings page ----
 
 const SECTIONS = [{ key: "project", label: "Project" }, { key: "threads", label: "Threads" }, { key: "access", label: "Access" }, { key: "code", label: "Code" }, { key: "files", label: "Files" }];
-/** Addresses from before the sections were regrouped. */
-const OLD_SECTIONS: Record<string, string> = { general: "project", memory: "project" };
 const THINKING: ThinkingLevel[] = ["off", "low", "medium", "high"];
 const levelName = (l: ThinkingLevel) => l[0]!.toUpperCase() + l.slice(1);
 const refOf = (m?: ModelRef | ModelRef[]) => { const one = Array.isArray(m) ? m[0] : m; return one && "offeringId" in one ? one.offeringId : ""; };
@@ -310,8 +308,7 @@ export function ProjectPage({ ctx, pool, threadId, section }: { ctx: ShellContex
   const base = threadPath(userId, pool, threadId);
   const summary = useLoad(() => get<ThreadSummary>(base), [base]);
   const settings = useLoad(() => get<ThreadSettings>(`${base}/settings`), [base]);
-  const key = OLD_SECTIONS[section ?? ""] ?? section;
-  const cur = SECTIONS.find((s) => s.key === key) ?? SECTIONS[0]!;
+  const cur = SECTIONS.find((s) => s.key === section) ?? SECTIONS[0]!;
   const s = summary.data;
   const title = s?.title || "New project";
   const [run, busy, error] = useAction();

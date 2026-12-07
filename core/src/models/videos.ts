@@ -16,7 +16,7 @@ export type VideoRequest = { prompt: string; image?: ImageInput; drive?: Uint8Ar
 export const LONGEST_VIDEO_SECONDS = 60;
 /**
  * A driving clip's, a clip to edit's or a clip to upscale's largest size (host/API.md, "Making videos"): as much as
- * ComfyUI takes in one upload, now that a host takes clips as bytes in a form. A host from before forms takes 64 MB.
+ * ComfyUI takes in one upload, now that a host takes clips as bytes in a form.
  */
 export const MAX_CLIP_BYTES = 1024 * 1024 * 1024;
 /** A clip's end to extend, at its largest (host/API.md, "Making videos"): from a keyframe, ten-odd seconds at most from a host's encoder. */
@@ -97,7 +97,7 @@ export async function upscaleVideoAt(t: { fetch: typeof fetch; baseUrl: string; 
 /** A video job's request (its files as a form, job-files.ts) and its answer, a clip and its poster. */
 async function postVideo(t: { fetch: typeof fetch; baseUrl: string }, path: string, fields: Record<string, unknown>, files: JobFiles, ms: number, signal?: AbortSignal, onProgress?: (p: JobProgress) => void): Promise<GeneratedVideo> {
   const timeout = AbortSignal.timeout(ms);
-  const send = async (body: FormData | string, type: Record<string, string>, tag: Record<string, string>): Promise<JobAnswer> => {
+  const send = async (body: FormData, type: Record<string, string>, tag: Record<string, string>): Promise<JobAnswer> => {
     let res: Response;
     try { res = await t.fetch(`${t.baseUrl}${path}`, { method: "POST", body, headers: { ...type, ...tag }, redirect: "error", signal: signal ? AbortSignal.any([signal, timeout]) : timeout }); }
     catch (e) {
@@ -111,10 +111,9 @@ async function postVideo(t: { fetch: typeof fetch; baseUrl: string }, path: stri
   };
   const out = await withProgress(t, onProgress, (tag) => postJob(fields, files, (body, type) => send(body, type, tag)));
   const v = out?.video;
-  // A form's clip and poster are parts of their own; JSON's are base64.
+  // The clip and poster are parts of their own.
   const parts = out[FILES];
-  const bytes = parts ? parts.video?.[0] : typeof v?.mp4 === "string" ? Buffer.from(v.mp4, "base64") : undefined;
-  const poster = parts ? parts.poster?.[0] : typeof out.poster === "string" ? Buffer.from(out.poster, "base64") : undefined;
+  const bytes = parts?.video?.[0], poster = parts?.poster?.[0];
   if (!bytes || !isMp4(bytes) || !poster) throw new HostRefused("invalid", "video host returned no MP4");
   const num = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0;
   const sampling = samplingOf(out), loras = appliedLoras(out.loras), unused = unusedSettings(out.unused);

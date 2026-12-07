@@ -24,7 +24,7 @@ import { copyIdentity } from "./library.ts";
 import { acceptedSettings, ANSWER_SETTINGS, checkSettings, DEFAULT_CONTEXT, type AnswerSettings, type SettingSource } from "./settings.ts";
 import { collectRefs, isList, mapMembers, moveSettings, refId, rewrite, type Entry, type Use } from "./refs.ts";
 import type { Named } from "./match.ts";
-import { addNotice, MIXED_PRESET, NOTICE, syncLegacy } from "./schema.ts";
+import { addNotice, NOTICE } from "./schema.ts";
 import { MAX_CLIP_BYTES, MAX_CLIP_SECONDS, MAX_SPEAK_CHARS, speakAt, transcribeAt, wavSeconds, type SpeechTarget } from "./speech.ts";
 import { embedAt, queryText } from "./embed.ts";
 import { rerankAt } from "./rerank.ts";
@@ -361,8 +361,8 @@ export interface ServingEntry {
   trainedContextLength: number | null;
   /** The KV cache at the served context, by the host's estimate. */
   kvBytes: number | null;
-  /** What it would keep in the host's system RAM, not fitting the GPUs; absent from a host from before the allowance. */
-  ramBytes?: number;
+  /** What it would keep in the host's system RAM, not fitting the GPUs. */
+  ramBytes: number;
   /** What keeping a per-layer embedding table over 4 GiB in RAM takes (the table and the input embeddings); absent for a model without one. */
   layerTableBytes?: number;
   recommended: Recommended | null;
@@ -1028,7 +1028,6 @@ export class Models {
           const next = prune(r.entries, r.column);
           if (next) db.prepare("UPDATE model_columns SET entries = ? WHERE column = ?").run(next, r.column);
         }
-        syncLegacy(db);
       })();
       this.index(userId, db);
     });
@@ -1368,15 +1367,10 @@ export class Models {
 
   /**
    * The text, embedding, voice and dictation starters a host lists for its servers, each with its state there
-   * (host/API.md, "Text starters"). A host from before them has none: `outdated` says to update it.
+   * (host/API.md, "Text starters").
    */
-  async textStarters(userId: string, hostId: string): Promise<{ starters: unknown[]; outdated?: true }> {
-    try {
-      return { starters: listIn<unknown>(await this.hostCall(this.needHost(userId, hostId), "GET", "/host/v1/text-starters"), "starters") ?? [] };
-    } catch (e) {
-      if (e instanceof HostRefused && e.code === "not_found") return { starters: [], outdated: true };
-      throw e;
-    }
+  async textStarters(userId: string, hostId: string): Promise<{ starters: unknown[] }> {
+    return { starters: listIn<unknown>(await this.hostCall(this.needHost(userId, hostId), "GET", "/host/v1/text-starters"), "starters") ?? [] };
   }
 
   /** Downloads a text starter at its pinned revision, with the user's Hugging Face token when one is saved. A shared host needs an administrator. */
@@ -2498,7 +2492,6 @@ export class Models {
         id = randomUUID();
         db.prepare("INSERT INTO model_presets (id, name, scope, builtin, entries, updated_at) VALUES (?, ?, ?, NULL, ?, ?)")
           .run(id, name, input.scope, JSON.stringify(checked), new Date().toISOString());
-        syncLegacy(db);
       })();
       this.index(userId, db);
     });
@@ -2515,7 +2508,6 @@ export class Models {
       db.transaction(() => {
         if (db.prepare("SELECT 1 FROM model_presets WHERE lower(name) = lower(?) AND id != ?").get(name, id)) throw new Error(`a preset called ${name} already exists`);
         db.prepare("UPDATE model_presets SET name = ?, updated_at = ? WHERE id = ?").run(name, new Date().toISOString(), id);
-        syncLegacy(db);
       })();
       this.index(userId, db);
     });
@@ -2532,7 +2524,6 @@ export class Models {
         const checked = this.checkedTable(userId, this.readColumn(db, column).entries, r.scope === "private" ? "local" : undefined);
         db.prepare("UPDATE model_presets SET entries = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(checked), new Date().toISOString(), id);
         db.prepare("UPDATE model_columns SET preset = ?, from_preset = NULL, entries = '{}' WHERE column = ?").run(id, column);
-        syncLegacy(db);
       })();
       this.index(userId, db);
     });
@@ -2549,10 +2540,8 @@ export class Models {
         if (!r) throw new NoModel(`no preset ${id}`);
         if (r.builtin) throw new Error("the built-in presets stay");
         db.prepare("UPDATE model_columns SET preset = NULL, from_preset = NULL, entries = ? WHERE preset = ?").run(r.entries, id);
-        db.prepare("UPDATE thread_choices SET preset = NULL, profile = NULL WHERE preset = ?").run(id);
+        db.prepare("UPDATE thread_choices SET preset = NULL WHERE preset = ?").run(id);
         db.prepare("DELETE FROM model_presets WHERE id = ?").run(id);
-        db.prepare("DELETE FROM settings WHERE key = ? AND value = ?").run(MIXED_PRESET, id);
-        syncLegacy(db);
       })();
       this.index(userId, db);
     });
@@ -2566,7 +2555,6 @@ export class Models {
         if (!r) throw new NoModel(`no preset ${id}`);
         if (column === "private" && r.scope !== "private") throw new CloudModelForbidden("the Private column can use only private presets");
         db.prepare("UPDATE model_columns SET preset = ?, from_preset = NULL, entries = '{}' WHERE column = ?").run(id, column);
-        syncLegacy(db);
       })();
       this.index(userId, db);
     });
@@ -2594,7 +2582,6 @@ export class Models {
         if (!stored) delete next[task]; else next[task] = stored;
         db.prepare("UPDATE model_columns SET preset = NULL, from_preset = ?, entries = ? WHERE column = ?")
           .run((c.preset ?? c.fromPreset)?.id ?? null, JSON.stringify(next), column);
-        syncLegacy(db);
       })();
       this.index(userId, db);
     });
@@ -2781,11 +2768,8 @@ export class Models {
         const localOnly = pool === "private" || !!db.prepare("SELECT 1 FROM local_only_threads WHERE thread = ?").get(threadId);
         if (localOnly && r.scope !== "private") throw new CloudModelForbidden("a private or local-only thread can use only private presets");
       }
-      // Keep the legacy profile mirror in step, so a rollback keeps the thread's choice: Cloud writes cloud, the migrated Mixed preset writes custom.
-      const mixed = (db.prepare("SELECT value FROM settings WHERE key = ?").get(MIXED_PRESET) as { value: string } | undefined)?.value;
-      const profile = preset === "builtin.cloud" ? "cloud" : preset === mixed ? "custom" : null;
       db.prepare("INSERT OR IGNORE INTO thread_choices (thread) VALUES (?)").run(threadId);
-      db.prepare("UPDATE thread_choices SET preset = ?, profile = ? WHERE thread = ?").run(preset, profile, threadId);
+      db.prepare("UPDATE thread_choices SET preset = ? WHERE thread = ?").run(preset, threadId);
     });
   }
 

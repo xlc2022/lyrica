@@ -213,7 +213,7 @@ export const CLOUD_IMAGE_PROVIDERS: Readonly<Record<string, CloudImageProvider>>
   chatgpt: { run: (t, r, signal) => t.codex ? t.codex(r, signal) : Promise.reject(new HostRefused("unavailable", "Codex isn't set up on this server.")), create: true, edit: true, mask: false, references: true, sizes: true, count: 4, quality: QUALITY },
 };
 
-/** `loras`: those a host job applied, when its answer names them (an older host's doesn't). */
+/** `loras`: those a host job applied, when it applied any. */
 export async function imageAt(t: Target, r: ImageRequest, signal?: AbortSignal, onProgress?: (p: JobProgress) => void): Promise<{ images: GeneratedImage[]; sampling?: Sampling; loras?: AppliedLora[]; unused?: string[] }> {
   if (!t.host) {
     const provider = CLOUD_IMAGE_PROVIDERS[t.api ?? "openai-compatible"];
@@ -240,20 +240,12 @@ export async function imageAt(t: Target, r: ImageRequest, signal?: AbortSignal, 
   // The images go as bytes in a form (job-files.ts).
   const files: JobFiles = r.action === "upscale" ? { image: r.image.bytes }
     : { ...(r.references ? { references: r.references.map((i) => i.bytes) } : {}), ...(r.action === "edit" ? { image: r.image.bytes, mask: r.mask?.bytes } : {}) };
-  const send = (body: Record<string, unknown>) => withProgress(t, onProgress, (tag) => postJob(body, files, (b, type) => answer(t, `/host/v1/images/${r.action}`, b, { ...type, ...tag }, signal)));
-  let out;
-  try { out = await send(fields); }
-  catch (e) {
-    // A host from before aspect ratios on images (2026-11) refuses the field: ask again with about one megapixel in that shape.
-    if (!(r.action === "create" && r.aspectRatio !== undefined && e instanceof HostRefused && /Unknown field: aspectRatio/.test(e.message))) throw e;
-    const { aspectRatio: _ratio, ...rest } = fields as Record<string, unknown>;
-    out = await send({ ...rest, ...ratioSize(r.aspectRatio) });
-  }
+  const out = await withProgress(t, onProgress, (tag) => postJob(fields, files, (b, type) => answer(t, `/host/v1/images/${r.action}`, b, { ...type, ...tag }, signal)));
   if (!Array.isArray(out.images) || !out.images.length) throw new HostRefused("invalid", "image host returned no images");
-  // A form's images are its `images` parts, in the order its list names them; JSON's are base64 in the list.
+  // The images are the answer's `images` parts, in the order its list names them.
   const pngs = (out as JobAnswer)[FILES]?.images ?? [];
-  const images = out.images.map((i: { png?: string; seed?: number }, n: number) => {
-    const png = typeof i.png === "string" ? Buffer.from(i.png, "base64") : pngs[n];
+  const images = out.images.map((i: { seed?: number }, n: number) => {
+    const png = pngs[n];
     if (!png) throw new HostRefused("invalid", "image host returned no images");
     return { ...cleanPng(png), ...(i.seed === undefined ? {} : { seed: i.seed }) };
   });

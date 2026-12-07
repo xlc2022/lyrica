@@ -1160,7 +1160,7 @@ as `{ "parts": [...] }`, each entry like this:
 - `takesLoras`: the LoRA files on this host a request may add for one job
   ("LoRAs for one job"): those whose architecture fits the recipe's, other
   than the ones its template loads itself. Empty on a stable-diffusion.cpp
-  host and for SeedVR2.
+  host, for SeedVR2 and for a recipe that does nothing (`unsupported`).
 - `mask`: whether its template's edits take a mask (Lyrica's router skips
   one that doesn't for a masked edit).
 - `references`: how many reference images its template's creates and edits
@@ -1462,10 +1462,8 @@ results, either way:
   name, a file given twice, or a field that is also a file is `invalid`.
   Nothing passes through a string, so a clip is bounded only by the limits
   below, and the wire carries a third less than base64.
-- **As JSON**, each file base64 in its field, as shown below. A host from
-  before forms (2026-11) takes only this, and refuses a form as "The body
-  isn't valid JSON."; Lyrica then sends the job again as JSON, so it keeps
-  working until the host has its Update….
+- **As JSON**, each file base64 in its field, as shown below, answered as
+  JSON: for calling a host by hand. Lyrica always sends a form.
 
 ### Making images
 
@@ -1511,9 +1509,7 @@ the action is `invalid`.
   (MiniMax-H3-Image's 20, the top of its card's working range). Instead of a size, `aspectRatio`
   (`width:height`, 1:8 to 8:1) keeps the recipe's area in that shape: past
   the limit (or under 256) both sides scale by one factor, so the shape
-  holds, then go on a 16-pixel grid. A host from before this refuses the
-  field (`Unknown field: aspectRatio`); Lyrica then asks again with about
-  one megapixel in that shape. `steps` is 1 to 150, `cfg` 0 to 30, `seed` 0 to
+  holds, then go on a 16-pixel grid. `steps` is 1 to 150, `cfg` 0 to 30, `seed` 0 to
   2^48 (random when left out; every image of one request shares it).
   `sampler` and `scheduler` are ComfyUI names (lower case, digits and `_`),
   `shift` 0 to 20 and `guidance` 0 to 30, checked as a recipe's defaults

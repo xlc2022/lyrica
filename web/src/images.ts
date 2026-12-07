@@ -22,12 +22,12 @@ export interface HostRecipe {
    * continuation `extend`; an upscaler with a clip workflow also `upscale_video`.
    */
   does: ("create" | "edit" | "upscale" | "upscale_video" | "video" | "animate" | "motion" | "edit_video" | "extend")[];
-  /** Create tiers; absent on older hosts means both. */
-  useFor?: "fast" | "quality" | "both";
+  /** Create tiers. */
+  useFor: "fast" | "quality" | "both";
   parts: { role: Role; slot: string | null; file: string | null; added: boolean; missing?: { source: string; repo: string; path: string; sha256?: string; size?: number } }[];
   loras: { file: string; strength: number }[];
-  /** The LoRA files on its host it takes (host/API.md, "Recipes"); a host before them leaves it out. */
-  takesLoras?: string[];
+  /** The LoRA files on its host it takes (host/API.md, "Recipes"). */
+  takesLoras: string[];
   defaults: Record<string, unknown>;
   /** The recipe this one was copied from. */
   base: string | null;

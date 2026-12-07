@@ -118,9 +118,10 @@ and one across only an expand keeps the data; a drain with a turn running waits
 and gives up cleanly; `SchemaTooNew` is thrown; a migration that fails halfway leaves the
 database as it was; a restore sets the replaced databases aside; a
 snapshot after a crash keeps every committed transaction. A
-migration test builds each database at every released schema version (by
-code, no real data), migrates it, and checks no rows were lost and the
-previous release's schema version still opens it after an expand. The scripts get a test
+migration test builds each database at the floor and at every released
+schema version since (by code, no real data), migrates it, and checks no
+rows were lost and the previous release's schema version still opens it
+after an expand; one older than the floor is `SchemaTooOld`. The scripts get a test
 that runs them against a temporary prefix as an unprivileged user where
 they can be, as the sandbox tests do.
 

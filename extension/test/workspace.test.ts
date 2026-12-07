@@ -489,7 +489,7 @@ describe("workspace tools in a Pi session", () => {
   it("looks a model up without asking, and proposes on its own card, applying the stretch only when allowed", async () => {
     const entry = {
       model: "m.gguf", settings: { placement: { mode: "auto" }, contextLength: 32768 }, contextLength: 32768, maxContextLength: 262144, trainedContextLength: 262144,
-      kvBytes: 2 * 1024 ** 3, recommended: { native: 262144, factor: 4, originalContext: 262144, stretched: 1010000, source: { hub: "huggingface" as const, repo: "Qwen/M", revision: "r", at: "t" } }, stretchUntested: false,
+      kvBytes: 2 * 1024 ** 3, ramBytes: 0, recommended: { native: 262144, factor: 4, originalContext: 262144, stretched: 1010000, source: { hub: "huggingface" as const, repo: "Qwen/M", revision: "r", at: "t" } }, stretchUntested: false,
     };
     const cards: ServingProposal[] = [];
     const applied: [Record<string, unknown>, boolean][] = [];
@@ -526,7 +526,7 @@ describe("workspace tools in a Pi session", () => {
   it("sets the thread's own model's context: at or under what it's served with for this thread alone, above it for everyone on a card", async () => {
     const entry = {
       model: "m.gguf", settings: { placement: { mode: "auto" } }, contextLength: 32768, maxContextLength: 262144, trainedContextLength: 262144,
-      kvBytes: 2 * 1024 ** 3, recommended: null, stretchUntested: false,
+      kvBytes: 2 * 1024 ** 3, ramBytes: 0, recommended: null, stretchUntested: false,
     };
     const cards: ServingProposal[] = [];
     const limits: (number | null)[] = [];

@@ -264,10 +264,11 @@ export class Images {
    */
   private describe(r: Recipe, files: Set<string>) {
     const book = this.book.describe(r, files);
-    if ("unsupported" in book) return book;
+    // A recipe that does nothing takes no LoRA either.
+    if ("unsupported" in book) return { ...book, takesLoras: [] };
     const t = this.book.templates.get(r.template)!;
     const unready = t.custom && this.workflows?.nodes ? this.workflowProblem(t, this.workflows.nodes) : null;
-    if (unready) return { ...book, does: [], unsupported: unready };
+    if (unready) return { ...book, does: [], takesLoras: [], unsupported: unready };
     const d = { ...book, takesLoras: this.sdcpp ? [] : this.takesLoras(r).map((p) => p.file) };
     const reasons = r.parts.every((p) => p.file) ? this.gpus.map((gpu) => this.runtime.scheduler.neverFits({ model: this.asModel(r, gpu), gpu })) : [];
     const tooBig = reasons.length && reasons.every((x) => x) ? reasons[0]! : null;

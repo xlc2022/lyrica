@@ -370,35 +370,35 @@ export interface HostAddresses { addresses: string[] }
 /** A host's status, as it reports it (host/API.md, GET /host/v1/status). */
 export interface HostStatus {
   name: string; version: string; fingerprint: string;
-  /** The commit the host runs, as its installer recorded it; absent on a host from before updates. */
+  /** The commit the host runs, as its installer recorded it; absent when it runs from a checkout no installer recorded. */
   commit?: string;
-  /** Its updater: absent on a host from before updates. */
-  update?: HostUpdate;
+  /** Its updater. */
+  update: HostUpdate;
   state: "running" | "pausing" | "paused" | "restarting";
-  /** The machine: its CPU's name (null when the kernel doesn't say), physical cores, threads, and memory in bytes; absent from a host from before it. */
-  machine?: { cpu: string | null; cores: number; threads: number; memory: number };
+  /** The machine: its CPU's name (null when the kernel doesn't say), physical cores, threads, and memory in bytes. */
+  machine: { cpu: string | null; cores: number; threads: number; memory: number };
   gpus: {
     index: number; name: string; vendor: string; role: "vllm" | "shared";
-    /** PCI vendor:device, as `10de:1df4`; absent from a host from before it reported one. */
+    /** PCI vendor:device, as `10de:1df4`; absent when the GPU's driver doesn't say. */
     pciId?: string;
     vram: { total: number; used: number };
     /** `ram`: bytes it keeps in the host's system RAM, when it didn't fit its GPUs. */
     /** `loading`, while the state is `loading`: bytes read from the models disk so far, of the bytes the load reads. */
-    /** `name`: an image model's recipe name; absent for other models and from a host from before it. */
+    /** `name`: an image model's recipe name; absent for other models. */
     models: { id: string; name?: string; kind: string; state: string; loading?: { read: number; of: number }; pinned: boolean; busy: boolean; vram: number | null; ram?: number; lastUsed: string | null }[];
     queue: { chat: number; image: number; background: number };
   }[];
   /**
    * The system RAM allowance llama.cpp models may keep part of themselves in
    * when they don't fit the GPUs (0 is off), at most `most` of the machine's
-   * `total`; absent from a host from before it. Set with PUT /host/v1/memory
-   * through …/manage.
+   * `total`; absent while the host has no model runtime. Set with PUT
+   * /host/v1/memory through …/manage.
    */
   systemRam?: { total: number; most: number; allowance: number; used: number; models: { id: string; name?: string; ram: number }[] };
   downloads: { active: number };
   modelsFolder: { path: string; free: number };
-  /** API access (host/API.md): the model it serves while on, which the host keeps loaded; absent from a host from before it. */
-  apiAccess?: { model: string } | null;
+  /** API access (host/API.md): the model it serves while on, which the host keeps loaded. */
+  apiAccess: { model: string } | null;
 }
 /** GET /api/u/:userId/hosts/:endpointId/status → HostStatus */
 /** POST /api/u/:userId/hosts/:endpointId/pause|resume|restart → HostStatus. A shared host needs an administrator. */
@@ -537,8 +537,8 @@ export interface HostStarter {
 }
 // POST /api/u/:userId/hosts/:endpointId/starters/:starterId/install → { recipe, downloads }: downloads what is missing, with the user's hub token, and confirms the recipe.
 /**
- * GET /api/u/:userId/hosts/:endpointId/text-starters → { starters, outdated? }: the text, embedding, voice and
- * dictation starters the host lists for its servers (host/API.md "Text starters"); `outdated` for a host from before them.
+ * GET /api/u/:userId/hosts/:endpointId/text-starters → { starters }: the text, embedding, voice and
+ * dictation starters the host lists for its servers (host/API.md "Text starters").
  */
 export interface TextStarter {
   id: string; model: string; name: string;
@@ -574,8 +574,8 @@ export interface ServingSettings {
   /** Original context's placeholder; null when the host couldn't read it, and then nothing can be stretched. */
   trainedContextLength: number | null;
   kvBytes: number | null;
-  /** What it would keep in the host's system RAM, not fitting the GPUs; absent from a host from before the allowance. */
-  ramBytes?: number;
+  /** What it would keep in the host's system RAM, not fitting the GPUs. */
+  ramBytes: number;
   /** What `layerTable: "ram"` keeps in RAM from the allowance (a per-layer embedding table over 4 GiB and the input embeddings); absent for a model without one. */
   layerTableBytes?: number;
   recommended: { native: number | null; stretched?: number; factor?: number; originalContext?: number; source: { hub: Hub; repo: string; revision: string; at: string } } | null;

@@ -1,8 +1,8 @@
 # Brief: Claude on the user's plan as a chat model
 
 **Status:** Merged: the backend as #1315 (189a7285) and the UI, from the
-approved Models mockup (v44), as #1316 (156b6bcd). Still to do, a release
-later: dropping `thread_workspaces.claude_code` (the contract step). Approved to build by the owner,
+approved Models mockup (v44), as #1316 (156b6bcd); user step 30
+(2026-12-07) dropped `thread_workspaces.claude_code`. Approved to build by the owner,
 2026-12-04, after the spike and a clean Usage page. Antigravity is a
 separate piece of work. Facts checked 2026-12-03 against the sources at
 the end.
@@ -255,5 +255,5 @@ the SDK's bundled copy, so its version can differ from the one the SDK was
 built against.
 
 The UI (Models' Claude plan kind, sign-in, Plain prompt, Sign out) merged
-as #1316. Next: a release later, dropping
-`thread_workspaces.claude_code` (the contract step).
+as #1316. User step 30 (2026-12-07) dropped
+`thread_workspaces.claude_code`. Nothing is left.
