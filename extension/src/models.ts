@@ -8,7 +8,6 @@ import { capToolCalls, objectTools } from "./tool-stream.ts";
 import { markOverflow, sharedStream, shareModel } from "./model-share.ts";
 import { reserveFor } from "./context.ts";
 import { liveFields } from "./live-call.ts";
-import { withoutPhotos } from "./photos.ts";
 import { claudePlanModels } from "./claude-plan/index.ts";
 
 const FREE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -102,8 +101,6 @@ export function waitingFetch(f: typeof fetch, origin: string, onWait: (w: GpuWai
 
 export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
   onGpuWait?: (w: GpuWait | null) => void; live?: boolean;
-  /** Whether a photo of the user may go to a cloud model now (photosToCloud). Without it, none does (photos.ts). */
-  photos?: () => boolean;
   /** The thread's LoRA strengths as they are now, read at each request (a drawer change applies at the next); `ctx.loras` without it. */
   loras?: () => CallContext["loras"];
 } = {}): Promise<ModelRuntime> {
@@ -131,9 +128,6 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
   const prepare = r.prepareRequest.bind(runtime);
   r.prepareRequest = async (model, options) => {
     const prepared = await prepare(model, options);
-    // Every request to a cloud endpoint, on any path (a turn, compaction, a plan's own provider), leaves out the
-    // photos of the user that tool results hold, unless the user's photo setting allows them now (principle 2).
-    if (kinds.get(model.provider) !== "local" && !opts.photos?.()) prepared.provider = withoutPhotosIn(prepared.provider);
     const f = fetches.get(model.provider);
     // Pi gives up when no answer has started in 5 minutes. A host's request may wait 15 for the GPU (loading a very
     // large model) and then read a long prompt before it answers, so it waits longer.
@@ -224,18 +218,6 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
   const sealed = () => { throw new Error("Lyrica's model runtime takes no other providers"); };
   Object.assign(runtime, { registerProvider: sealed, registerNativeProvider: sealed, registerVirtualModel: sealed, login: sealed });
   return runtime;
-}
-
-/** A provider whose requests carry the photos of the user in tool results as words (photos.ts). */
-function withoutPhotosIn<P extends object>(provider: P): P {
-  return new Proxy(provider, {
-    get(target, key, receiver) {
-      const value = Reflect.get(target, key, receiver) as unknown;
-      if ((key !== "stream" && key !== "streamSimple") || typeof value !== "function") return value;
-      return (model: unknown, context: { messages: object[] }, options?: unknown) =>
-        (value as (...a: unknown[]) => unknown).call(target, model, { ...context, messages: withoutPhotos(context.messages) }, options);
-    },
-  });
 }
 
 /** A request's payload with llama.cpp's `id_slot`, after any other change made to it. */

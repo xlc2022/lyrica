@@ -1973,8 +1973,7 @@ export interface ImageEntry extends FileEntry { source: "uploaded" | "made"; sec
  * IMG_0042, a screenshot's date, a hash, a UUID, a random token) is renamed: one a person chose comes back as it is
  * with `kept`, and no model is asked, unless `all` (the drawer's **Overwrite existing names**). Nothing is renamed: the panel shows the names and applies them with …/files/rename. A name keeps the image's
  * extension and is free in its folder and among the others suggested ("red-bicycle-2.png"); one already right comes
- * back as it is. A private or local-only thread uses local models only, and a photo of the user (DESIGN "Photos of
- * you") goes to a cloud model only when the user's photo setting is Always, or Ask approved today. An image that
+ * back as it is. A private or local-only thread uses local models only. An image that
  * couldn't be named carries `error` instead, as does one whose call took more than three minutes (AUTO_NAME_TIMEOUT_MS).
  */
 export type AutoName = { path: string; name: string; kept?: true; error?: undefined } | { path: string; name?: undefined; kept?: undefined; error: string };
@@ -2180,7 +2179,7 @@ export interface PermissionRequest {
   alwaysAllow?: string;
   requestId: string;
   toolCallId: string;
-  /** "propose_plan" is a plan to approve, with `args` `{ plan }`: the plan card. "image" asks for daily portrait consent; its args carry { question, provider, model } with the resolved model label. */
+  /** "propose_plan" is a plan to approve, with `args` `{ plan }`: the plan card. */
   tool: string;
   args: unknown;
   /** When it was asked (ISO time). */
@@ -2931,10 +2930,8 @@ export interface WakeupInfo { id: number; dueAt: string; planLimit?: true }
  * /api/u/:userId/codex; POST …/codex/sign-in starts one.
  */
 export interface CodexStatus { installed: boolean; signedIn: boolean; signIn?: { url: string; code: string } }
-// --- Image files and portrait photos ---
+// --- Image files ---
 /** GET /api/u/:userId/threads/:pool/:threadId/file?path=… → sniffed file bytes, no-store; thread folder only. */
-/** GET /api/u/:userId/photos-of-me → PortraitPhoto[]; POST raw image bytes → UploadResponse; GET …/:name → sniffed portrait bytes, no-store; DELETE …/:name → Ok. */
-export interface PortraitPhoto { path: string; size: number; type: string }
 /**
  * A skill in the user's library (docs/briefs/skills.md): the person's ("user") or hers ("lyrica"). Hers waits
  * for approval unless auto-approve is on; `call` is her save_skill call, whose card in `thread` shows its state.
@@ -2970,9 +2967,6 @@ export interface SkillsImport { files: { name?: string; text: string }[]; pool?:
 export interface SkillsImportResult { imported: { pool: Pool; name: string }[]; duplicates: number; renamed: number; skipped: number }
 // POST /api/u/:userId/skills/:pool/:name/approve and …/decline (404 when none waits) → Skills;
 // DELETE /api/u/:userId/skills/:pool/:name removes every version of it → Skills.
-
-/** GET /api/u/:userId/photo-cloud; PUT { policy } → PhotoCloudSetting. */
-export interface PhotoCloudSetting { policy: "never" | "ask" | "always" }
 
 /** Routine metadata only; notes stay in the thread. */
 export interface RoutineInfo { id: number; pool: Pool; threadId: string; threadTitle: string; title?: string; description?: string; newThread: boolean; schedule: string; nextAt: string; paused: boolean }

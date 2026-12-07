@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, describe, expect, it } from "vitest";
-import { ensurePhotosDir, MAX_INPUT_IMAGE_BYTES, ThreadImages, Users, Workspace } from "../src/index.ts";
+import { MAX_INPUT_IMAGE_BYTES, ThreadImages, Users, Workspace } from "../src/index.ts";
 import { cleanPng } from "../src/models/images.ts";
 import { mp4, png } from "./fake-images.ts";
 import { freshKeyring, profile } from "./helpers.ts";
@@ -13,58 +13,21 @@ const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 function setup() {
   const root = mkdtempSync(join(tmpdir(), "lyrica-image-files-")); dirs.push(root);
-  const home = join(root, "home"); mkdirSync(home); ensurePhotosDir(home);
-  const portraits = new Set<string>(), folders = new Set<string>();
-  const marks = { isPortraitImage: (hash: string) => portraits.has(hash), recordPortraitImage: (hash: string) => { portraits.add(hash); },
-    isPortraitFolder: (folder: string) => folders.has(folder), markPortraitFolder: (folder: string) => { folders.add(folder); } };
-  const files = new ThreadImages(() => home, () => ["threads", "web%2Fa"], async () => ({ stream: Readable.from([png]), size: png.length }), marks);
-  return { root, home, files, marks, folders };
+  const home = join(root, "home"); mkdirSync(home);
+  const files = new ThreadImages(() => home, () => ["threads", "web%2Fa"], async () => ({ stream: Readable.from([png]), size: png.length }));
+  return { root, home, files };
 }
 const has = (cmd: string) => { try { execFileSync("sh", ["-c", `command -v ${cmd}`], { stdio: "ignore" }); return true; } catch { return false; } };
 const fuse = process.getuid?.() !== 0 && existsSync("/dev/fuse") && has("gocryptfs") && has("fusermount3");
 if (process.env.LYRICA_SANDBOX_TESTS === "require" && !fuse) throw new Error("encrypted image home tests require gocryptfs, fusermount3 and /dev/fuse as an unprivileged user");
 
 describe("image storage boundaries (principles 2 and 4)", () => {
-  it("marks portrait paths, refuses traversals and symlinks, and sniffs the actual image bytes", async () => {
-    const { root, home, files } = setup();
-    writeFileSync(join(home, "photos-of-me", "portrait.png"), png);
-    expect((await files.read("/photos-of-me/portrait.png")).portrait).toBe(true);
-    expect((await files.read("photos-of-me/portrait.png")).portrait).toBe(true);
-    expect((await files.read("/workspace/uploads/landscape.png")).portrait).toBe(false);
-    symlinkSync(join(home, "photos-of-me", "portrait.png"), join(home, "photos-of-me", "link.png"));
-    await expect(files.read("/photos-of-me/link.png")).rejects.toThrow();
-    await expect(files.read("/photos-of-me/../portrait.png")).rejects.toThrow(/invalid portrait path/);
-    symlinkSync(root, join(home, "photos-of-me", "escape"));
-    await expect(files.read("/photos-of-me/escape/portrait.png")).rejects.toThrow();
-    writeFileSync(join(home, "photos-of-me", "not-an-image.png"), Buffer.alloc(32));
-    await expect(files.read("/photos-of-me/not-an-image.png")).rejects.toThrow(/PNG, JPEG or WebP/);
-  });
   it("reads a 4096-pixel PNG over 20 MB for a model host, and refuses it where a cloud model may take it", async () => {
-    const { home, marks } = setup();
+    const { home } = setup();
     const big = Buffer.concat([png, Buffer.alloc(30 * 1024 * 1024)]);
-    const files = new ThreadImages(() => home, () => ["threads", "web%2Fa"], async () => ({ stream: Readable.from([big]), size: big.length }), marks);
+    const files = new ThreadImages(() => home, () => ["threads", "web%2Fa"], async () => ({ stream: Readable.from([big]), size: big.length }));
     await expect(files.read("/workspace/images/big.png")).rejects.toThrow("an input image is at most 20 MB");
     expect((await files.read("/workspace/images/big.png", MAX_INPUT_IMAGE_BYTES)).input.bytes.length).toBe(big.length);
-  });
-  it("marks the thread's folder with its first portrait result, so a copy with other bytes still counts, in this thread and from its family", async () => {
-    const { home, marks, folders } = setup();
-    // Every read here answers bytes no hash knows (the PNG with a byte after its end), so only the folder's mark can count them.
-    const altered = Buffer.concat([png, Buffer.alloc(1)]);
-    const reads = async () => ({ stream: Readable.from([altered]), size: altered.length });
-    const files = new ThreadImages(() => home, () => ["threads", "web%2Fa"], reads, marks);
-    expect((await files.read("/workspace/uploads/landscape.png")).portrait).toBe(false);
-    files.save([cleanPng(png)], true);
-    expect(folders).toEqual(new Set(["web/a"]));
-    // Whatever this thread reads now counts, wherever it is.
-    expect((await files.read("/workspace/uploads/landscape.png")).portrait).toBe(true);
-    expect((await files.read("/some/grant/photo.png")).portrait).toBe(true);
-    // Another thread reading this one's folder at /thread-workspaces/<id> or /shared counts too; its own doesn't.
-    const other = new ThreadImages(() => home, () => ["threads", "web%2Fb"], reads, marks,
-      () => {}, () => false, () => {}, () => {}, (path) => (path.startsWith("/shared/") ? "web/a" : path.startsWith("/workspace/") ? "web/b" : undefined));
-    expect((await other.read("/thread-workspaces/web%2Fa/images/x.png")).portrait).toBe(true);
-    expect((await other.read("/shared/images/x.png")).portrait).toBe(true);
-    expect((await other.read("/workspace/uploads/landscape.png")).portrait).toBe(false);
-    expect((await other.read("/some/grant/photo.png")).portrait).toBe(false);
   });
   it("saves exclusively inside the thread folder, strips metadata again and refuses an images symlink", () => {
     const { root, home, files } = setup();
@@ -101,7 +64,7 @@ describe("image storage boundaries (principles 2 and 4)", () => {
     const { root, home } = setup();
     const moves: [string, string][] = [], removed: string[] = [];
     const files = new ThreadImages(() => home, () => ["threads", "web%2Fa"], async () => ({ stream: Readable.from([png]), size: png.length }),
-      { isPortraitImage: () => false, recordPortraitImage: () => {}, isPortraitFolder: () => false, markPortraitFolder: () => {} }, () => {}, () => false, (from, to) => { moves.push([from, to]); }, paths => { removed.push(...paths); });
+      () => {}, () => false, (from, to) => { moves.push([from, to]); }, paths => { removed.push(...paths); });
     const [a, b] = files.save([cleanPng(png), cleanPng(png)]);
     const dir = join(home, "threads", "web%2Fa"), name = (p: string) => p.split("/").at(-1)!;
     mkdirSync(join(dir, ".lyrica", "thumbs", "images"), { recursive: true });
@@ -135,20 +98,19 @@ describe("image storage boundaries (principles 2 and 4)", () => {
   it("saves a project chat's results in its shared folder, where the chat still shows them", () => {
     const { home } = setup();
     const chat = new ThreadImages(() => home, () => ["threads", "p1"], async () => ({ stream: Readable.from([png]), size: png.length }),
-      { isPortraitImage: () => false, recordPortraitImage: () => {}, isPortraitFolder: () => false, markPortraitFolder: () => {} }, () => {}, () => true);
+      () => {}, () => true);
     const [path] = chat.save([cleanPng(png)]);
     expect(path).toMatch(/^\/workspace\/shared\/images\/[0-9a-f-]{36}\.png$/);
     expect(readFileSync(join(home, "threads", "p1", "shared", "images", path!.split("/").at(-1)!))).toEqual(png);
     const shown = chat.content(path!); shown.stream.destroy();
     expect(shown.type).toBe("image/png");
   });
-  it("doesn't read portraits or save results while the user's encrypted home is unmounted", async () => {
+  it("doesn't save results while the user's encrypted home is unmounted", async () => {
     const keyring = await freshKeyring(), users = new Users(keyring);
     const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true }); await users.authenticate("ada", "pw");
     const workspace = new Workspace(keyring, users, { excludePorts: [] });
     const files = workspace.imageFiles({ userId: ada.id, pool: "private", threadId: "web/a" });
     expect(() => files.save([cleanPng(png)])).toThrow(/not mounted/);
-    await expect(files.read("/photos-of-me/portrait.png")).rejects.toThrow(/not mounted/);
     keyring.lockUser(ada.id);
     expect(() => files.save([cleanPng(png)])).toThrow(/locked/);
   });
@@ -162,7 +124,6 @@ describe.skipIf(!fuse)("images in a real encrypted home", () => {
     const t = { userId: ada.id, pool: "private" as const, threadId: "web/a" };
     try {
       await workspace.mountHome(ada.id);
-      expect(existsSync(join(workspace.homeDir(ada.id), "photos-of-me"))).toBe(true);
       const [path] = workspace.imageFiles(t).save([cleanPng(png)]);
       expect(readFileSync(join(workspace.threadDir(t), "images", path!.split("/").at(-1)!))).toEqual(png);
     } finally { await workspace.unmountHome(ada.id); }

@@ -2,17 +2,14 @@
 // one without gets the look tool, which shows the images (or a clip's stills) to the thread's Look at images model
 // (task `vision`) with her question and hands back its words. The vision model sees only the images and the question,
 // never the conversation, and the thread's own model keeps the work. The call goes through core/models with the
-// thread's own CallContext, so a private or local-only thread's look stays local, and a photo of the user reaches a
-// cloud model only under the user's photo setting, asked as the image tool asks.
+// thread's own CallContext, so a private or local-only thread's look stays local.
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { resizeImage, type ExtensionAPI, type ExtensionContext, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { CloudModelForbidden, isRestricted, MAX_FRAMES, NoModel, type CallContext, type Models, type ThreadImages, type WorkspaceSettings } from "@lyrica/core";
+import { CloudModelForbidden, isRestricted, MAX_FRAMES, NoModel, type CallContext, type Models, type ThreadImages } from "@lyrica/core";
 import { Type } from "typebox";
 import { timedReply } from "./context.ts";
 import { setToolsOff } from "./gate.ts";
-import { allowPortrait } from "./images.ts";
 import { modelRuntimeFor, piModelFor } from "./models.ts";
-import type { Approval, ApprovalRequest } from "./workspace.ts";
 
 export interface LookTools {
   models: Models;
@@ -22,10 +19,6 @@ export interface LookTools {
   files: Pick<ThreadImages, "read">;
   /** A clip's stills (ThreadFiles.frames). Without it, a clip can't be looked at. */
   frames?(path: string, count: number, signal?: AbortSignal): Promise<{ at: number; bytes: Buffer; type: string }[]>;
-  settings(): WorkspaceSettings;
-  /** As ImageTools.approve, for a photo of the user going to a cloud vision model. */
-  approve?(request: ApprovalRequest): Promise<Approval>;
-  now?: () => Date;
 }
 
 /** At most this many images, or clips, in one look. */
@@ -107,16 +100,16 @@ export function createLookExtension(o: LookTools): ExtensionFactory {
     pi.on("model_select", (_e, ctx) => { gate(ctx); });
     pi.on("before_agent_start", (_e, ctx) => { gate(ctx); });
     // The images of the latest tool result that held any (a browse screenshot, an image she made), for `recent`: a
-    // screenshot has no path. In memory only, for this session; one from anywhere but the browser counts as a portrait.
-    let recent: { images: { data: string; mimeType: string }[]; portrait: boolean } | undefined;
+    // screenshot has no path. In memory only, for this session.
+    let recent: { images: { data: string; mimeType: string }[] } | undefined;
     pi.on("tool_result", (event) => {
       if (event.toolName === "look") return;
       const images = event.content.filter((c) => c.type === "image") as { data: string; mimeType: string }[];
-      if (images.length) recent = { images: images.map((c) => ({ data: c.data, mimeType: c.mimeType })), portrait: event.toolName !== "browse" };
+      if (images.length) recent = { images: images.map((c) => ({ data: c.data, mimeType: c.mimeType })) };
     });
     pi.registerTool({
       name: "look", label: "Look",
-      description: `Look at images or videos your model can't see: the thread's vision model answers your question about them in words. Paths are workspace images (PNG, JPEG or WebP), /photos-of-me/<file>, or clips (MP4, WebM, MOV), at most ${MAX_LOOK_FILES} at once; a clip is shown as stills spread over its length. recent adds the images of the latest tool result that held any, such as a browse screenshot.`,
+      description: `Look at images or videos your model can't see: the thread's vision model answers your question about them in words. Paths are workspace images (PNG, JPEG or WebP) or clips (MP4, WebM, MOV), at most ${MAX_LOOK_FILES} at once; a clip is shown as stills spread over its length. recent adds the images of the latest tool result that held any, such as a browse screenshot.`,
       promptSnippet: "see images and videos through the thread's vision model",
       promptGuidelines: [
         "Use look whenever you need to know what an image or video shows (one the user sent, a screenshot, a result you made): ask exactly what you need, such as \"describe this photo\", \"read all the text\" or \"what changes between these two\".",
@@ -129,7 +122,7 @@ export function createLookExtension(o: LookTools): ExtensionFactory {
         question: Type.String({ description: "What you need to know about them." }),
         frames: Type.Optional(Type.Integer({ description: `Stills per clip, 1 to ${MAX_FRAMES}; ${DEFAULT_FRAMES} if left out.` })),
       }),
-      async execute(id, p, signal, _update, ctx) {
+      async execute(_id, p, signal) {
         const paths = [...new Set(p.paths ?? [])];
         if (paths.length > MAX_LOOK_FILES) throw new Error(`Give at most ${MAX_LOOK_FILES} paths.`);
         if (p.recent && !recent) throw new Error("No tool result has held an image yet: give paths.");
@@ -138,9 +131,8 @@ export function createLookExtension(o: LookTools): ExtensionFactory {
         const frames = Math.max(1, Math.min(MAX_FRAMES, p.frames ?? DEFAULT_FRAMES));
         // Each file's images, with a line naming it; a clip's stills say the second each comes from.
         const content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[] = [{ type: "text", text: p.question.trim() }];
-        let portrait = false, images = 0, tokens = REPLY_TOKENS;
+        let images = 0, tokens = REPLY_TOKENS;
         if (p.recent && recent) {
-          portrait = recent.portrait;
           content.push({ type: "text", text: "From the latest tool result:" });
           for (const image of recent.images) {
             const fit = await fitImage(Buffer.from(image.data, "base64"), image.mimeType, "An image of the latest tool result");
@@ -151,8 +143,6 @@ export function createLookExtension(o: LookTools): ExtensionFactory {
           if (VIDEO.test(path)) {
             if (!o.frames) throw new Error("Videos can't be looked at here.");
             const stills = await o.frames(path, frames, signal);
-            // A clip's stills can't be traced to a portrait as an image can: they count as one, as Auto-name's posters do.
-            portrait = true;
             content.push({ type: "text", text: `Video ${path}, ${stills.length} still${stills.length > 1 ? "s" : ""}:` });
             for (const s of stills) {
               const fit = await fitImage(s.bytes, s.type, `A still of ${path}`);
@@ -161,7 +151,6 @@ export function createLookExtension(o: LookTools): ExtensionFactory {
             }
           } else {
             const read = await o.files.read(path);
-            portrait ||= read.portrait;
             const fit = await fitImage(read.input.bytes, read.input.type, path);
             content.push({ type: "text", text: `Image ${path}:` }, { type: "image", ...fit });
             images++; tokens += imageTokens(Buffer.from(fit.data, "base64"));
@@ -180,10 +169,7 @@ export function createLookExtension(o: LookTools): ExtensionFactory {
         };
         const reply = await o.models.callWithFallback("vision", call, { tokens }, async (resolution) => {
           signal?.throwIfAborted();
-          if (resolution.endpoint.kind === "cloud") {
-            if (isRestricted(o.call())) throw new CloudModelForbidden("This thread uses local models only.");
-            if (portrait) await allowPortrait(o, resolution, id, ctx, signal, "look");
-          }
+          if (resolution.endpoint.kind === "cloud" && isRestricted(o.call())) throw new CloudModelForbidden("This thread uses local models only.");
           const { model } = piModelFor(runtime, o.models, "vision", call, resolution);
           o.models.recordCall(call.userId, { pool: call.pool, threadId: o.threadId, task: "vision", resolution, images });
           const { reply: r, pace } = await timedReply(runtime.streamSimple(model, {
