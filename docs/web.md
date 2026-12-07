@@ -377,8 +377,10 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   `ActualSize` in `paths.tsx`, shared with the Lightbox: a ResizeObserver
   compares the shown size to the picture's own; pictures sit in a flex box
   with auto margins, so they fit both ways and, at Actual size, scroll from
-  their edge), **Download** and **Copy path** as icon buttons (Copy path is
-  `CopyIconButton`, reading Copied for 2 s), and the library's ⋯ where it has one.
+  their edge), **Download** and **Copy** as icon buttons (`CopyIconButton`,
+  reading Copied for 2 s: **Copy**, the text itself, once the pane has read
+  the file as text; **Copy path** for anything else), and the library's ⋯
+  where it has one.
   What it shows depends on the name: HTML in an `iframe` of
   `…/files/view` with `sandbox="allow-scripts allow-popups"`, its console
   messages (posted by the route's bridge, taken only from that frame's
@@ -466,7 +468,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   through the Files panel's routes on the project chat, one folder at a time
   with crumbs, Files | Images | Videos, Upload… (to the folder shown, or by dropping
   files on the section), New folder, and per row Open (a folder in the list,
-  a file in the file viewer with the project chat beside it) and a ⋯: Download, Rename… in place, Move
+  a file in the file viewer with the project chat beside it) and a ⋯: Download, Copy path, Rename… in place, Move
   to… (a drawer listing up to 500 folders, found folder by folder; `rename`
   moves) and Delete… with its dialog. Images is the panel's grid with its
   filter, a tile opening the image in the file viewer; Videos is the same for clips. It reloads when any thread finishes a tool call or a turn, and on
@@ -1004,8 +1006,11 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   (model presets moved to Models → Tasks and endpoints to Hosts and
   endpoints, so `…/settings/profiles` and `…/settings/endpoints` go there; each
   pool's sleep schedule and fallback are on the Sleep page's cards, so
-  `…/settings/sleep` goes there), Network (New threads: the default
-  mode, Allow bypass and Fallback; then network defaults per pool), and **Machines**
+  `…/settings/sleep` goes there), **Permissions** (New threads: the default
+  mode and Allow bypass, saved at once; then the user's own Command rules,
+  `src/CommandRules.tsx` as Project settings → Code uses it, with one Save),
+  Network (network defaults per pool; Fallback's default is in Models →
+  Tasks' header), and **Machines**
   (`src/Machines.tsx`, docs/ux.md section 6): a row per machine with its
   name, a facts line in mono (address, pool, "SSH · key" or "Proxmox API ·
   token", "up to Accept edits") and at most one state as a dot and a word
@@ -1078,11 +1083,12 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   shows), after Routines, its explanation the heading's tooltip
   (`Section`'s `hint`): the
   **Approve her skills automatically** switch (`PUT …/skills/auto-approve`),
-  then each skill with its name in mono, Waiting or Declined as a state, Yours
+  then each active or waiting skill with its name in mono, Waiting as a state, Yours
   or her name, Private when it is, its description and its steps folded under
   **Steps** (a button with the chevron turning down while open, `--tap` tall
   on touch). A waiting one has plain **Approve** and **Decline**
-  (`POST …/skills/:pool/:name/approve|decline`); the others have **Remove**,
+  (`POST …/skills/:pool/:name/approve|decline`), and a declined one leaves the
+  list (`Skills.declined` keeps only its call, for its card); the others have **Remove**,
   confirmed in place (`DELETE`). **Add skill** opens Name, When to use it and
   Steps with Save and Cancel (`POST …/skills`); its ⋯ holds **Export all**
   (`POST …/skills/export`, the file made in the browser from the response)

@@ -2445,7 +2445,9 @@ settings:
   `CallContext`. In a local-only or private thread, only local models are
   available (see [models.md](models.md)).
 - **Mode:** the parent's or stricter, in the order Plan, Ask, Accept edits,
-  Auto.
+  Auto, Bypass permissions. A project's thread whose mode the user chose in its
+  mode menu or drawer keeps that mode, looser than the project chat's
+  included; its subagents and branches are capped by it.
 - **Switches:** each off if the parent's is off.
 - **Machines:** the parent's or a subset. Delegation gives none to a read-only,
   offline or folder-narrowed subagent or child thread, or to a writer in a
@@ -2525,10 +2527,13 @@ the judge's reason as its body. It never runs in a project chat, in Plan
 mode or for a subagent (its parent reads the report). The prompt and
 answer stay in the encrypted conversation and are never logged.
 
-The **Evidence judge** setting (principle 8) says when it runs: **Automatic
-(local models only)**, the default, judges only when the code model that
-answers is local, so a cloud model's tokens are spent only where someone
-chose it; **On** judges on any model; **Off** never. It sits beside Code
+The **Evidence judge** setting (principle 8) says when it runs: **Off**,
+the default for a new thread (and for one with no saved settings), never
+judges, so the judge spends nothing until someone turns it on (decided
+2026-12-07); **Automatic (local models only)** judges only when the code
+model that answers is local, so a cloud model's tokens are spent only where
+someone chose it; **On** judges on any model. A thread that saved Automatic
+before Off became the default keeps it. It sits beside Code
 mode in the thread drawer and in Project settings → Threads, where
 a project sets what its new threads start with; each thread keeps its own
 copy and changes it on its own, and a skipped judgment shows no notice.
@@ -2564,24 +2569,35 @@ and none repeats a block from a page, file, report or message she was given,
 with the words around them kept as her text; stored as calls, her history
 holds no text call for her to copy.
 
-## Project command rules
+## Command rules
 
-Principles 6, 2 and 8: a project keeps at most 100 Allow, Ask or Forbid
-prefixes in encrypted `user.db` (`project_settings.command_rules`, expand-only
-user step 6). A prefix has 1 to 8 words, each at most 64 characters, with no
-control characters; saving it again replaces its decision. `Projects.set`
-upserts other settings without replacing rules.
+Principles 6, 2 and 8: there are two lists of Allow, Ask or Forbid prefixes,
+each of at most 100. **The user's own list** applies to every thread of
+theirs, in a project or not; it is kept in encrypted `user.db` as the setting
+`workspace.command_rules` (`userCommandRules`, `setUserCommandRules`), edited in
+Settings → Permissions, and travels in the settings backup's New threads part
+(checked again when read; an unreadable value reads as none). **A
+project's list** (`project_settings.command_rules`, expand-only user step 6)
+applies on top in that project's threads. A prefix has 1 to 8 words, each at
+most 64 characters, with no control characters; saving it again replaces its
+decision. `Projects.set` upserts other settings without replacing rules.
 
-**A new project starts with four Forbid rules** (`DEFAULT_COMMAND_RULES` in
-`rules.ts`, seeded by `seedCommandRules` when a project is made, continued
+Each list decides on its own (`decide`), and the strictest answer wins
+(`decideAll`): Forbid, then Ask, then Allow. So a project's longer Allow
+(`git push origin`) never lifts the user's Forbid (`git push`), as it would if
+the lists were one.
+
+**The user's own list starts empty** (decided 2026-12-07): any Forbid rule
+makes an opaque command ask, and threads outside projects never had such
+cards. **A new project starts with four Forbid rules** (`DEFAULT_COMMAND_RULES`
+in `rules.ts`, seeded by `seedCommandRules` when a project is made, continued
 from a thread or made from one; a project that already has rules is left
-alone, and existing projects get none): `git push --force`, `git push -f`,
-`rm -rf /` and `rm -fr /`. They show in Project settings → Code like
-any rule, and the person removes or changes them there. Since rules match
-words exactly, `git push --force-with-lease` and `rm -rf /*` pass the rules
-and reach the suspect-command card instead. Having any Forbid rule means an
-opaque command (`bash script.sh`, `eval`, `$cmd`) asks in every mode, as
-below.
+alone): `git push --force`, `git push -f`, `rm -rf /` and `rm -fr /`. They
+show in Project settings → Code like any rule, and the person removes or
+changes them there. Since rules match words exactly, `git push
+--force-with-lease` and `rm -rf /*` pass the rules and reach the
+suspect-command card instead. Having any Forbid rule in a list means an opaque
+command (`bash script.sh`, `eval`, `$(which x)`) asks in every mode, as below.
 
 A forbid rule refuses any command she writes that contains a matching command, however
 chained or wrapped, and inside a shell script she runs or sources first on the line
@@ -2609,12 +2625,17 @@ keyword, nested shell or `-exec`, no other mention of the name, and not one
 of bash's own names (`PATH`, `IFS`, `BASH…`…). So `L=/…/ld-linux-x86-64.so.2;
 "$L" --library-path "$P" cmake --version` is read as the loader running
 cmake, not as an opaque `$L`, and `x=git; $x push --force` meets the rules
-as `git push --force`; any other `$NAME` stays opaque. Allow matches
+as `git push --force`. Any other `$NAME` naming the program (`"$package" --help`) is
+not opaque for Ask and Forbid: a program behaves as it always does, whatever name
+reaches it. Allow never matches one, and it stays opaque when its words hold a
+shell, `eval`, `source` or `.` (the variable may name `env` or a loader).
+Allow matches
 leading words after assignments. Ask and Forbid match
 the program anywhere, then the other prefix words in order with intervening
 words allowed. The longest prefix wins; ties prefer Forbid, then Ask, then
 Allow. Across parts Forbid wins, then Ask, and Allow needs every part allowed.
-Opaque programs (expansions not read as above, eval, source, dot, or a shell
+Opaque programs (a command's output as the program, `$(…)` or a backquote, `"$@"`,
+a shell handed an expansion such as `bash -c "$cmd"`, eval, source, dot, or a shell
 without a `-c` line it is sure of: only fish's `-C` line, or a `-c` found only
 past a word an unknown option may have taken; for a wrapper, any of its words, but a glob only in the
 wrapper's own words and its program (past any word that may be a flag's
@@ -2629,24 +2650,32 @@ since every word it expands to fits the pattern (`harmlessGlob`). It stays
 opaque when the name holds a `[` set or ends in `*`, `?`, a digit or `o`,
 which a loader's name (`ld-….so.2`) could.
 
-A script a shell runs or sources can be read instead (`sourcedFile`,
-`setupOnly`). The line's first part, after only `cd DIR`s and `set` with
-nothing but options (`set -e`, `set -euo pipefail`; `-o` only with
+A script a shell runs or sources can be read instead (`sourcedFiles`,
+`setupOnly`). A run is `source FILE`, `. FILE`, or `sh`, `bash` or `dash`
+running `FILE` (with options that only change how it runs, such as `-e`,
+`-u`, `-x`, `-o pipefail`, and behind a wrapper such as `timeout` or `nohup`
+only with an absolute path, never `chroot`). FILE is a literal path that
+holds a `/`. Before a run, and between runs, the line may hold only `cd DIR`s,
+`set` with nothing but options (`set -e`, `set -euo pipefail`; `-o` only with
 `pipefail`, `errexit`, `nounset`, `xtrace`, `verbose`, `errtrace`,
 `functrace` or `noclobber`; never `B`, since with brace expansion off bash
 sources a different file than the one read, and not `set --` or other words,
-which would replace `$1`…), is `source FILE`,
-`. FILE`, or `sh`, `bash` or `dash` running `FILE`
-(with options that only change how it runs, such as `-e`, `-u`, `-x`,
-`-o pipefail`, and behind a wrapper such as `timeout` or `nohup` only with an
-absolute path, never `chroot`). FILE is a literal path that holds a `/`.
-The hook then reads that file where the command will run (the sandbox or the
-SSH machine, at most 64 KiB). When the line writes the file first, after only
-`cd`s, with `cat > /abs/path <<'EOF'` (or `cat <<'EOF' > /abs/path`), quoted
-so the body is taken as it stands, and then runs that same path, the body is
-the script and nothing is read. The text goes to `decide`, and to
-`suspectCommand`, so a destructive command inside the script warns as it
-would on the line.
+which would replace `$1`…), and inert parts: a plain assignment to a
+lower-case name (bash's own names are upper case), or `read`, `printf`,
+`echo`, `true`, `false`, `:`, `test`, `[`, `wait`, `sleep` or `exit`, which
+write nowhere but `/dev/null`, `/dev/stdout` or `/dev/stderr` (`read -r sha < /w/target`, `wait "$pid"`; a
+write to a file could land in a script through a link of another name, and any `<` or `>` other than reading a literal file, copying a descriptor or writing one of those devices, such as `1<>file`, counts as a write; `read` only into lower-case names with `-r`, `printf` never
+with `-v`). Several scripts run by shells on one line are each read, at most
+eight (`SCRIPTS_READ`); a sourced script must be the line's only run. After
+the last run anything may follow, unless the line puts a job in the
+background (`&`): then the rest must be inert too, though it may write
+literal files not named like a script. The hook reads each file
+where the command will run (the sandbox or the SSH machine, at most 64 KiB).
+When the line writes the file first, after only `cd`s, with
+`cat > /abs/path <<'EOF'` (or `cat <<'EOF' > /abs/path`), quoted so the body
+is taken as it stands, and then runs that same path, the body is the script
+and nothing is read. The text goes to `decide`, and to `suspectCommand`, so a
+destructive command inside the script warns as it would on the line.
 
 A rule the script's own commands meet counts for the line, so a forbidden
 command inside it is refused and an opaque one asks. A script a shell runs
@@ -2667,28 +2696,33 @@ isn't opaque either. A file that couldn't be read, a path without a slash
 other shell (zsh, ksh, mksh, fish and the like have syntax that runs code
 `parse` can't see), a variable set for the shell on its part
 (`BASH_ENV=… bash`, `env PS4=… bash -x`), and anything else on the line before it keep the run opaque, so the line
-can't rewrite the file between the read and the run. A background job or a
-parallel call could still change it in that moment; the gate accepts that,
-as it never looks inside `./x.sh` either. A `cd` starting with `-` (`cd -`,
+can't rewrite the file between the read and the run. A later script on the line is looked through only when every earlier
+script's commands are inert by the same rule (`cd`, `set` options, `read`,
+`printf`, `echo`, `wait`…), since any other (`cp -r /stash/. /w/`,
+`git checkout -- .`) may rewrite it. A background job from an earlier call
+or a parallel call could still change a script in that moment; the gate accepts that, as it never looks inside `./x.sh` either. A `cd` starting with `-` (`cd -`,
 `cd -P`) and a nameref (`declare`, `typeset` or `local` with `-n`) also keep
-it opaque. Only that one script is read. Other languages (`python3 x.py`,
+it opaque. Other languages (`python3 x.py`,
 `node x.js`) were never opaque: their program is the interpreter.
 
-The hook reads rules on every `bash` call through `ThreadTools.commandRules`.
+The hook reads both lists on every `bash` call through `ThreadTools.commandRules`
+(the user's, then the project's when there is one).
 Forbid blocks without a card, Ask always asks, and Allow skips Ask and Accept
 edits prompts in the sandbox only. Machine limits, suspect commands (in the
 sandbox too, [Machines](#machines)), moving to a machine and irreversible
 calls still ask. The user's `user_bash` is
 unaffected. `WorkspaceThread.project` follows delegation at every depth.
 
-Project settings → Code has Command rules after Checks, with prefix,
-Allow | Ask | Forbid, Remove and Add rule, applied by the section's Save.
-For a single plain sandbox command in a project, the card offers Always allow
+Settings → Permissions has the user's Command rules under New threads, and
+Project settings → Code a project's after Checks, each with prefix,
+Allow | Ask | Forbid, Remove and Add rule, applied by one Save.
+For a single plain sandbox command, the card offers Always allow
 with lyricad's computed prefix. Shells, interpreters and wrappers get no such
 choice. The prefix is the program and its plain subcommand, plus the next
 plain word for package runners' run, exec or x (for example `npm run test`).
-The answer stores that server-held prefix in the project, including when a
-subagent asks; the browser never supplies the prefix.
+The answer stores that server-held prefix in the project's list in a
+project, and in the user's own list outside one, including when a subagent
+asks; the browser never supplies the prefix.
 
 ## Approval
 
@@ -2708,7 +2742,7 @@ judgment and make review easy. Each thread has a **mode**:
 - **Auto** (`auto`, the default): works freely inside the grants.
 - **Bypass permissions** (`bypass`): offered only while the user has turned
   on **Allow bypass** (`bypassAllowed`, `setBypassAllowed`;
-  Settings → Network → New threads). In the sandbox no mode prompt
+  Settings → Permissions → New threads). In the sandbox no mode prompt
   and no suspect-command warning asks. The cards that ask in every mode
   still do: an MCP tool that isn't read-only, an open-world tool, and a
   `browse` form or attachment. The MCP card goes too for a server whose own

@@ -13,6 +13,7 @@ import { FoldConfirm, foldLosses, foldLossNames } from "./FoldConfirm.tsx";
 import { ChecklistButton, checklistOf, StepLine } from "./Checklist.tsx";
 import { checksState } from "./Changes.tsx";
 import { Icon } from "./icons.tsx";
+import { CommandRuleRows, commandRuleError } from "./CommandRules.tsx";
 import { her } from "./name.ts";
 import { go, href, parse } from "./route.ts";
 import { Repositories } from "./Git.tsx";
@@ -20,7 +21,7 @@ import { McpServers } from "./Mcp.tsx";
 import { FilesSection } from "./ProjectFiles.tsx";
 import { CODE_MODE_HINT, EVIDENCE_CHOICES, EVIDENCE_HINT, Folders, Machines } from "./Settings.tsx";
 import { Main, PageHead, useWide, type ShellContext } from "./Shell.tsx";
-import { ConfirmDialog, Dialog, ErrorText, Prose, shortTime, Switch, useAction, useDismiss, useInView, useLoad, wakeTime } from "./ui.tsx";
+import { ConfirmDialog, Dialog, ErrorText, Prose, SaveBar, shortTime, Switch, useAction, useDismiss, useInView, useLoad, wakeTime } from "./ui.tsx";
 import { isChatModel, modelName } from "./ModelLabel.tsx";
 
 /**
@@ -357,17 +358,6 @@ export function ProjectPage({ ctx, pool, threadId, section }: { ctx: ShellContex
 
 interface SectionProps { ctx: ShellContext; base: string; summary: ThreadSummary; settings: ThreadSettings; onSummary: (s: ThreadSummary) => void; onSettings: (s: ThreadSettings) => void }
 
-/** A section's one Save, at the card's foot and in view while the card is taller than the screen (docs/ux.md §7). */
-function SaveBar({ busy, saved, disabled, children }: { busy: boolean; saved: boolean; disabled?: boolean; children?: React.ReactNode }) {
-  return (
-    <div className="savebar">
-      <button type="submit" className="primary" disabled={busy || disabled}>Save</button>
-      {children}
-      {saved && <span className="muted" role="status">Saved.</span>}
-    </div>
-  );
-}
-
 /** A label at the left and its control at the right; stacked when the card is narrow. */
 function Row({ label, hint, htmlFor, children }: { label: string; hint?: string; htmlFor?: string; children: React.ReactNode }) {
   const id = useId();
@@ -575,11 +565,7 @@ export function CodeSection({ base, summary, onSummary }: SectionProps) {
     onSummary(updated);
     setSaved(true);
   });
-  const filled = rules.filter(r => r.prefix.trim());
-  const normal = (prefix: string) => prefix.trim().split(/\s+/).join(" ");
-  const ruleError = filled.some(r => /[\x00-\x1f\x7f-\x9f]/.test(r.prefix) || r.prefix.trim().split(/\s+/).length > 8 || r.prefix.trim().split(/\s+/).some(w => w.length > 64))
-    || new Set(filled.map(r => normal(r.prefix))).size < filled.length
-    ? "A command prefix has 1 to 8 words, each at most 64 characters, with no control characters. Each prefix can have one rule." : "";
+  const ruleError = commandRuleError(rules);
   const checkError = checks.some(c => c.trim().length > 300 || /[\x00-\x1f\x7f-\x9f]/.test(c))
     ? "A check is one line of at most 300 characters, with no control characters." : "";
   const setupError = setup.trim().length > 300 || /[\x00-\x1f\x7f-\x9f]/.test(setup)
@@ -599,17 +585,8 @@ export function CodeSection({ base, summary, onSummary }: SectionProps) {
         <ErrorText error={checkError} />
         <button type="button" className="sm" disabled={checks.length >= 8} onClick={() => setChecks([...checks, ""])}>Add check</button>
       </Row>
-      <Row label="Command rules">
-        {!rules.length && <p className="muted">No rules: commands ask as the mode says.</p>}
-        {rules.map((rule, i) => <div className="command-rule" key={i}>
-          <input className="mono" aria-label="Command prefix" placeholder="npm test" autoFocus={!rule.prefix} value={rule.prefix} onChange={e => setRules(rules.map((r, n) => n === i ? { ...r, prefix: e.target.value } : r))} />
-          <div className="seg" role="group" aria-label={`Decision for ${rule.prefix || "new rule"}`}>
-            {(["allow", "ask", "forbid"] as const).map(decision => <button type="button" key={decision} aria-pressed={rule.decision === decision} onClick={() => setRules(rules.map((r, n) => n === i ? { ...r, decision } : r))}>{decision[0]!.toUpperCase() + decision.slice(1)}</button>)}
-          </div>
-          <button type="button" className="icon sm" aria-label={`Remove ${rule.prefix || "rule"}`} onClick={() => setRules(rules.filter((_, n) => n !== i))}><Icon name="close" /></button>
-        </div>)}
-        <ErrorText error={ruleError} />
-        <button type="button" className="sm" disabled={rules.length >= 100} onClick={() => setRules([...rules, { prefix: "", decision: "ask" }])}>Add rule</button>
+      <Row label="Command rules" hint="Added to your own rules in Settings → Permissions.">
+        <CommandRuleRows rules={rules} onChange={setRules} />
       </Row>
       <ErrorText error={error} />
       <SaveBar busy={busy} saved={saved} disabled={!!ruleError || !!checkError || !!setupError} />

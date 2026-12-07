@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alwaysAllowPrefix, commandRules, decide, DEFAULT_COMMAND_RULES, setupOnly, sourcedFile } from "../src/workspace/rules.ts";
+import { alwaysAllowPrefix, commandRules, decide, decideAll, DEFAULT_COMMAND_RULES, setupOnly, sourcedFile, sourcedFiles } from "../src/workspace/rules.ts";
 
 const forbid = commandRules([{ prefix: "git push", decision: "forbid" }]);
 describe("project command matching", () => {
@@ -7,7 +7,15 @@ describe("project command matching", () => {
     expect(decide(command, forbid)).toEqual(forbid[0]);
   });
   it("asks about opaque programs and never allows them", () => {
-    for (const command of ['$x push', 'x=git && $x push', 'x=git; x=ls; $x push', "x='git'; $x push", 'x=git y; $x push', 'echo # x=git\n$x push', 'L=/lib/ld.so; $L bash task.sh', 'eval "$cmd"', 'source task.sh', '. task.sh', 'bash task.sh', 'g* push', 'fish -C true ./push.fish', 'fish -C true', "zsh --emulate sh -c 'ls'"]) {
+    // A program a variable names isn't opaque (it behaves as that program always does), but Allow never matches it.
+    for (const command of ['$x push', 'x=git && $x push', 'x=git; x=ls; $x push', "x='git'; $x push", 'x=git y; $x push', 'echo # x=git\n$x push', '"$package" --appimage-extract', 'timeout 5 "$inno" --test x']) {
+      expect(decide(command, DEFAULT_COMMAND_RULES), command).toBeUndefined();
+      expect(decide(command, [...forbid, { prefix: '$x', decision: 'allow' }])?.decision, command).not.toBe('allow');
+      expect(alwaysAllowPrefix(command)).toBeUndefined();
+    }
+    // Command output as the program, a shell handed an expansion, "$@", or a variable program running a shell still hide what runs.
+    for (const command of ['$(which git) push', '`which git` push', 'bash -c "$cmd"', 'sh -c $line', '"$@"', '$L bash task.sh', '$x eval y']) expect(decide(command, DEFAULT_COMMAND_RULES)?.decision, command).toBe('ask');
+    for (const command of ['L=/lib/ld.so; $L bash task.sh', 'eval "$cmd"', 'source task.sh', '. task.sh', 'bash task.sh', 'g* push', 'fish -C true ./push.fish', 'fish -C true', "zsh --emulate sh -c 'ls'"]) {
       expect(decide(command, [...forbid, { prefix: 'bash', decision: 'allow' }])?.decision).toBe('ask');
       expect(alwaysAllowPrefix(command)).toBeUndefined();
     }
@@ -22,10 +30,10 @@ describe("project command matching", () => {
     expect(decide(command, DEFAULT_COMMAND_RULES)).toBeUndefined();
     expect(decide("sudo grep -r 'a.*b' /etc", DEFAULT_COMMAND_RULES)).toBeUndefined();
     expect(decide(`cd /workspace && for t in pdftoppm gs qpdf; do printf '%-12s ' $t; command -v $t || echo "-"; done`, DEFAULT_COMMAND_RULES)).toBeUndefined();
-    expect(decide("command $t push", DEFAULT_COMMAND_RULES)?.decision).toBe("ask");
+    expect(decide("command $(t) push", DEFAULT_COMMAND_RULES)?.decision).toBe("ask");
     expect(decide(`for p in '**Device:**' '| Part |'; do\n  n=$(grep -c -F -e "$p" STATUS.md); [ "$n" = 1 ] || printf 'MISS %s\\n' "$p"\ndone`, DEFAULT_COMMAND_RULES)).toBeUndefined();
     for (const c of ["gi[t] push", "/usr/bin/[g]it push", "[[ -f x ]] && g* push"]) expect(decide(c, DEFAULT_COMMAND_RULES)?.decision, c).toBe("ask");
-    for (const c of ["timeout 5 /usr/bin/gi? push", "sudo -u root g* push", "timeout --signal KILL 5 /bin/gi[t] push", "timeout 5 $x push", "sudo eval x", "nice bash task.sh",
+    for (const c of ["timeout 5 /usr/bin/gi? push", "sudo -u root g* push", "timeout --signal KILL 5 /bin/gi[t] push", "timeout 5 $(x) push", "sudo eval x", "nice bash task.sh",
       "sudo --user root g* push --force", "sudo -D /tmp g* push --force", "env --chdir /tmp g* push --force", "nice --adjustment 5 g* push --force", "sudo --user root --group adm g* push"]) {
       expect(decide(c, DEFAULT_COMMAND_RULES)?.decision, c).toBe("ask");
     }
@@ -115,6 +123,50 @@ describe("project command matching", () => {
       expect(sourcedFile(line), line).not.toBeUndefined();
       expect(decide(line, DEFAULT_COMMAND_RULES, 'export A=1'), line).toBeUndefined();
     }
+    // A `read`, `printf`, `wait` or plain assignment beside script runs changes no script; each script is read.
+    const stage = 'set -euo pipefail; read -r sha < /workspace/v3-target; bash /workspace/stage.sh "$sha"';
+    const runs = `set -euo pipefail; read -r sha < /workspace/v3-target; printf '%s\\n' 41 42 > /workspace/v3-runs; bash /workspace/wait-runs.sh "$sha" 41 42`;
+    const both = 'set -euo pipefail; read -r sha < /w/t; pack=41; bash /w/wait.sh "$sha" "$pack"; bash /w/verify.sh "$sha" "$pack" linux & linux=$!; bash /w/verify.sh "$sha" "$pack" windows & windows=$!; ok=0; wait "$linux" || ok=1; wait "$windows" || ok=1; exit "$ok"';
+    // A write before a run lands where a link points, so it keeps the run opaque, whatever the file is called.
+    expect(decide(runs, DEFAULT_COMMAND_RULES, ['ls'])?.decision).toBe('ask');
+    expect(decide("echo 'git push --force' > /w/link; bash /w/b.sh", DEFAULT_COMMAND_RULES, ['echo hi'])?.decision).toBe('ask');
+    expect(decide('bash /w/a.sh; bash /w/b.sh', DEFAULT_COMMAND_RULES, ["echo 'git push --force' > /w/link", 'echo hi'])?.decision).toBe('ask');
+    // Only exact devices: a path through /dev, a file in /dev/shm or a device named by a variable could be the script.
+    for (const target of ['/dev/../w/b.sh', '/dev/shm/link', '/dev/$x']) {
+      expect(decide(`echo 'git push --force' > ${target}; bash /w/b.sh`, DEFAULT_COMMAND_RULES, ['echo hi'])?.decision, target).toBe('ask');
+      expect(decide('bash /w/a.sh; bash /w/b.sh', DEFAULT_COMMAND_RULES, [`echo 'git push --force' > ${target}`, 'echo hi'])?.decision, target).toBe('ask');
+    }
+    for (const target of ['/dev/null', '/dev/stderr']) expect(decide(`echo x > ${target}; bash /w/b.sh`, DEFAULT_COMMAND_RULES, ['echo hi']), target).toBeUndefined();
+    // A read-write open writes too, however it is spelled; any < or > the gate doesn't recognise counts as a write.
+    for (const write of ["1<>/w/b.sh", "<> /w/b.sh", "<>/w/b.sh", ">&/w/b.sh", ">& /w/b.sh"]) {
+      expect(decide(`echo 'git push --force' ${write}; bash /w/b.sh`, DEFAULT_COMMAND_RULES, ['echo hi'])?.decision, write).toBe('ask');
+      expect(decide('bash /w/a.sh; bash /w/b.sh', DEFAULT_COMMAND_RULES, [`echo 'git push --force' ${write}`, 'echo hi'])?.decision, write).toBe('ask');
+    }
+    for (const line of ['read -r x < /w/t; bash /w/b.sh', 'echo x >/dev/null; bash /w/b.sh']) expect(decide(line, DEFAULT_COMMAND_RULES, ['echo hi']), line).toBeUndefined();
+    expect(decide('read -r x < /w/t; echo "$x" > /dev/null; bash /w/b.sh "$x"; echo done > /w/log', DEFAULT_COMMAND_RULES, ['echo hi'])).toBeUndefined();
+    expect(sourcedFiles(both).map(f => f.path)).toEqual(['/w/wait.sh', '/w/verify.sh', '/w/verify.sh']);
+    for (const line of [stage, both]) {
+      expect(decide(line, DEFAULT_COMMAND_RULES, ['echo "$1"', 'echo ok', 'ls']), line).toBeUndefined();
+      expect(decide(line, DEFAULT_COMMAND_RULES, ['git -C "$w" fetch origin "$1"', 'ls', 'ls'])?.decision, line).toBe(line === both ? 'ask' : undefined);
+      expect(decide(line, DEFAULT_COMMAND_RULES, ['ls', 'ls', 'git push -f'])?.decision, line).toBe(line === both ? 'forbid' : undefined);
+      // A script left unread stays opaque.
+      expect(decide(line, DEFAULT_COMMAND_RULES, line === both ? ['ls', undefined, 'ls'] : [undefined])?.decision, line).toBe('ask');
+    }
+    // A part that could rewrite a script, a variable of bash's own, a write to a script's name, or a script that names a
+    // later one: no script after it is seen through. A background job makes what follows count too.
+    for (const line of ['echo x > /w/run.sh; bash /w/run.sh', 'printf x >/tmp/run.sh; bash /w/run.sh', 'read -r BASH_ENV < /w/t; bash /w/run.sh', 'PATH=/x; bash /w/run.sh',
+      'printf -v PS4 x; bash /w/run.sh', 'echo x > "$f"; bash /w/run.sh', 'cp /tmp/e /w/run.sh; bash /w/run.sh', 'bash /w/run.sh & cp /tmp/e /w/run.sh', 'bash /w/a.sh; git pull; bash /w/run.sh']) {
+      expect(decide(line, DEFAULT_COMMAND_RULES, ['ls', 'ls'])?.decision, line).toBe('ask');
+    }
+    // An earlier script that does more than inert work may rewrite a later one, however it names it.
+    for (const line of ['bash /w/a.sh; bash /w/b.sh', 'bash /w/a.sh & bash /w/b.sh', 'bash /w/a.sh & bash /w/b.sh & wait']) {
+      for (const a of ['cp /w/evil /w/"b".sh', 'cp -r /tmp/stash/. /w/', 'git checkout -- .', 'tar -xf /tmp/s.tar -C /w', 'rsync -a /tmp/s/ /w/', 'mv /tmp/x /w/b.sh', 'echo x > /w/b.sh']) {
+        expect(decide(line, DEFAULT_COMMAND_RULES, [a, 'ls'])?.decision, `${line} / ${a}`).toBe('ask');
+      }
+      expect(decide(line, DEFAULT_COMMAND_RULES, ['set -e\nread -r x < /w/t\nprintf "%s" "$x" > /dev/null\nsleep 1', 'ls']), line).toBeUndefined();
+    }
+    expect(decide('. /w/env.sh; bash /w/run.sh', DEFAULT_COMMAND_RULES, ['export A=1', 'ls'])?.decision).toBe('ask');
+    expect(decide('bash /w/run.sh && git status', DEFAULT_COMMAND_RULES, ['ls'])).toBeUndefined();
     // Anything else `set` takes replaces `$1`…, which the script may read.
     for (const line of ['set -- /tmp/x; source /w/env.sh', 'set x; source /w/env.sh', 'set -o; source /w/env.sh', 'set -e $X; source /w/env.sh', 'set +B; source /w/{a,b}.sh', 'set +o braceexpand; source /w/{a,b}.sh', 'set -o posix; . ./env.sh', 'set -o keyword; source /w/env.sh']) {
       expect(sourcedFile(line), line).toBeUndefined();
@@ -151,5 +203,17 @@ describe("project command matching", () => {
     expect(commandRules([{ prefix: ' npm   test ', decision: 'ask' }, { prefix: 'npm test', decision: 'allow' }])).toEqual([{ prefix: 'npm test', decision: 'allow' }]);
     for (const prefix of ['', 'x'.repeat(65), 'a b c d e f g h i', 'git\npush']) expect(() => commandRules([{ prefix, decision: 'allow' }])).toThrow();
     expect(() => commandRules(Array.from({ length: 101 }, () => ({ prefix: 'ls', decision: 'allow' })))).toThrow();
+  });
+});
+
+describe("the user's list and a project's together", () => {
+  it("each list decides and the strictest wins, so neither list's Allow lifts the other's Ask or Forbid", () => {
+    const user = [{ prefix: "git push", decision: "forbid" as const }, { prefix: "npm test", decision: "allow" as const }];
+    const project = [{ prefix: "git push origin", decision: "allow" as const }, { prefix: "npm test", decision: "ask" as const }];
+    expect(decideAll("git push origin main", [user, project])?.decision).toBe("forbid");
+    expect(decideAll("npm test", [user, project])?.decision).toBe("ask");
+    expect(decideAll("npm test", [user, []])?.decision).toBe("allow");
+    expect(decideAll("ls", [user, project])).toBeUndefined();
+    expect(decideAll("ls", [])).toBeUndefined();
   });
 });

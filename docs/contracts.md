@@ -228,7 +228,7 @@ nothing else. No code path gives a general view a private handle.
 | Threads | `createThread({ interface, parent?, subagent?, child?, unlogged?, title?, project?, goal? })` (a child of a child is refused), `setProject`, `foldThread(projectId, threadId, childrenOnly?)` (existing children become project siblings, preserving entries, steps and wake-ups), `detachThread(id)` (a daughter that is not a subagent or a project's thread loses its parent and `child`, its entries kept), `setGoal`, `projectOf`, `projectThreads`, `listThreads({ includeHidden?, parent?, children? })` (`children: true` lists the non-subagent daughters), `getThread` (`Thread.child`), `setHidden`, `setUnlogged`, `appendEntry(threadId, { piId, role, data, text }, at?, { unlogged? })` (`unlogged` stores one entry unlogged in a logged thread, for an imported share), `loadEntries`, `lastPiId(threadId)` (the last entry's Pi ID after the session header, a new entry's parent, read without loading the thread), `entryWindow`, `entryPage({ before?, from?, roles?, limit })` (entries carry `pinned`; each row is read whole, images and all, so a caller asks for the few entries it needs), `setTitle`, `exportThread`, `forgetThread(id, author, { children?, keepMemories? })` (forgets its subagents' threads; other daughters go too with `children`, else they are kept with no parent and `child` cleared; `keepMemories` removes no notes or project page and leaves a text-free thread tombstone `t:<thread>` in each forgotten thread's place), `forgetThreads(ids, author, opts)` (the same for several, deepest first, in one transaction, their search rows dropped in one pass and the index merged once; a thread already gone is skipped), `getThreadTombstone(id)` → `{ deletedAt } \| undefined`, `citingThread(id)` → the IDs of the notes and pages citing the thread or its entries, `branchThread(threadId, n, { title? })`, `truncateThread(threadId, fromN, author)` → `{ removed, pins, subagents }`, `subagentsSince(threadId, fromN)`, `copyEntries(from, to, { upTo? })` (a thread's entries into another, for forks and branches), `exportEntries(threadId)` → `ExportedEntry[]` (the conversation alone, for Share with: `conversationOnly` drops her context, memory tool calls and results and thinking, and strips citations; `MEMORY_TOOLS` names the tools; each entry keeps its `unlogged` flag, and a Pi `parentId` left out is replaced by its nearest ancestor that travels), `importEntries(threadId, entries)` (into an empty thread of this pool, as its own entries, indexed unless written unlogged; an entry without the flag, from a share stored before it existed, is unlogged, and a parent missing from the entries before it becomes the entry just before), `entriesMentioning(needle)` → `{ thread, n }[]` (where an upload is still mentioned), `threadsMentioning(needles)` → thread IDs whose entries or draft hold one, `pathsMentioned(threadId)` → the `/workspace` and `/shared` paths its entries (but reasoning and image bytes) and draft name (`workspacePaths`; the files a daughter takes when it leaves), `rewriteMentions(threadId, needles, rewrite)` → `{ entries, draft }` (a renamed file's mentions: every string of the matching entries but reasoning and image bytes, and the draft, in one transaction, re-indexing changed entries; docs/workspace.md "Renaming keeps links"), `recordRename({ thread \| null, swaps }[])`, `pendingRenames()` and `applyRenames()` → memory IDs (pool step 13's `renames`, respelled into citing notes, pages and journal by sleep as author `sleep`; docs/sleep.md step 0), `countEntries(threadId, role)` (such as its compactions) |
 | Pins | `pinEntry(threadId, n, pinned)`, `pins(threadId?)` → `PinnedEntry[]` (one thread's, or the pool's), oldest first |
 | Reactions | `react(threadId, n, emoji, by, on)` → `Reaction[]` (`{ emoji, by: string[] }`, `by` user IDs or `LYRICA_REACTS`); `entryPage` entries carry `reactions`. Pool schema step 2 (`entries.reactions`, JSON) |
-| Skills | `skills` → `SkillLibrary` for this pool (core/src/skills.ts): `all()`, `active()`, `read(name)`, `byCall(call)`; a store's also `put(input)` (the person's, active at once), `propose(input, thread, call, autoApprove)` (hers: active with auto-approve, else waiting beside the active one), `approve(name)`, `decline(name)`, `remove(name)`, `importSkill(draft)` (theirs and active; `{ name, duplicate }`, renaming to `name-2` rather than replacing anything). `exportSkills(skills)`, `parseSkills(text)` and `importSkills({ general, private }, texts, pool?)` move them as Markdown (docs/briefs/skills.md, "Export and import"); lyricad's `GET …/skills` → `Skills`, `POST …/skills` (`SkillChange`) → `SkillInfo`, `PUT …/skills/auto-approve` (`SkillsAutoApprove`), `POST …/skills/:pool/:name/approve|decline` and `DELETE …/skills/:pool/:name` (each → `Skills`) reach a shown pool's store through its thread view (docs/daemon.md, "Memory browser and settings"); `POST …/skills/export` → `SkillsExport` and `POST …/skills/import` (`SkillsImport`) → `SkillsImportResult` use them through the owner view. `checkSkill` and `SKILL_LIMITS` (name 64, description 200, body 8000, 100 per pool). Pool step 10 adds `skills` |
+| Skills | `skills` → `SkillLibrary` for this pool (core/src/skills.ts): `all()` (active and waiting; declined drafts stay out), `declinedCalls()` (their save_skill calls, for the cards), `active()`, `read(name)`, `byCall(call)`; a store's also `put(input)` (the person's, active at once), `propose(input, thread, call, autoApprove)` (hers: active with auto-approve, else waiting beside the active one), `approve(name)`, `decline(name)`, `remove(name)`, `importSkill(draft)` (theirs and active; `{ name, duplicate }`, renaming to `name-2` rather than replacing anything). `exportSkills(skills)`, `parseSkills(text)` and `importSkills({ general, private }, texts, pool?)` move them as Markdown (docs/briefs/skills.md, "Export and import"); lyricad's `GET …/skills` → `Skills` (with `declined`, those calls), `POST …/skills` (`SkillChange`) → `SkillInfo`, `PUT …/skills/auto-approve` (`SkillsAutoApprove`), `POST …/skills/:pool/:name/approve|decline` and `DELETE …/skills/:pool/:name` (each → `Skills`) reach a shown pool's store through its thread view (docs/daemon.md, "Memory browser and settings"); `POST …/skills/export` → `SkillsExport` and `POST …/skills/import` (`SkillsImport`) → `SkillsImportResult` use them through the owner view. `checkSkill` and `SKILL_LIMITS` (name 64, description 200, body 8000, 100 per pool). Pool step 10 adds `skills` |
 | Artifacts | `artifacts` → `ArtifactLibrary` for this pool (core/src/store/artifacts.ts; pool step 17's `artifacts` and `artifact_versions`): `list({ threads? })` → `Artifact[]` (`id`, `pool`, `title`, `kind`: `html`, `svg`, `markdown` or `react`, `thread?`, `path?`, `version`, `size`, `createdAt`, `updatedAt`), newest change first; `get(id)`; `byPath(thread, path)`; `versions(id)` → `{ n, author, size, createdAt }[]`, newest first; `read(id, n?)` → `{ kind, n, bytes, built? }`; a store's also `create({ title, kind, thread?, path?, bytes, built?, author })`, `addVersion(id, { bytes, built?, author, path?, title? })`, `publish({ thread, threads?, path, kind, title?, artifact?, bytes, built?, author })` → `{ artifact, created }` (a version of `artifact` when it belongs to `thread` or one of `threads`, else of the artifact `thread` published from `path`, else a new one; the same bytes add no version; another kind is refused), `restore(id, n, author)` (that version again as a new one), `rename(id, title)`, `delete(id)`, `forgetThread(thread)`. `author` is `lyrica` or `user`. A version is at most `ARTIFACT_LIMIT` (16 MiB), a title at most 120 characters, and a version never changes once written. `forgetThread` deletes a thread's artifacts with it, its memories kept or not. `artifactKind(name)`, `artifactExtension(kind)` and `titleFromName(name)` map file names; `ArtifactError` is a problem with what was given. |
 | Command output | `outputs` → `CommandOutputs` for this pool (core/src/store/outputs.ts; pool step 18's `command_outputs`, deleted with the thread): `save(thread, CommandOutput, output)` (replaces; then empties the thread's oldest outputs past `OUTPUT_LIMITS.threadBytes`, 256 MiB), `get(thread, id)`, `text(thread, id)`, `byCall(thread, call)`, `list(thread, kind, q?)`, `lastNumber(thread, "c" \| "j")`. `CommandOutput` is `{ id, call?, kind: "call" \| "job", name?, place, command, cwd, startedAt, endedAt?, state, exitCode?, reason?, bytes, dropped }`. `KeptOutput` keeps one command's first `headBytes` (1 MiB) and its end within `keepBytes` (16 MiB), `cutMarker` marking the cut; `sortOutputs`, `outputPage`. Reached by `Workspace` through `WorkspaceOptions.outputs(t, fn)`, which lyricad gives the thread's own view |
 | Code tasks | `codeTask(threadId)` → `{ task, done, at }` or undefined; `setCodeTask(threadId, task, done = "")` replaces it (300 / 1,200 characters), with credential removal. Pool step 9 adds `code_tasks`, deleted with the thread; no task text enters user.db |
@@ -2058,10 +2058,12 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `commandRules()` reads the owning project on every bash call. Forbid
     blocks in all modes and targets; Ask always prompts; Allow skips only
     sandbox mode prompts, never a suspect command's. Opaque commands ask with any forbid rule;
-    a variable the line plainly sets first is read as its value, not as opaque (`knownValues`),
-    and a script the line sources or runs with a shell first by a literal path (or writes just before
+    a variable the line plainly sets first is read as its value, not as opaque (`knownValues`), and any
+    other variable naming the program isn't opaque for Ask and Forbid (Allow never matches it),
+    and each script the line sources or runs with a shell by a literal path, with only cds, `set` options and
+    inert parts (`read`, `printf`, plain assignments…) before it (or writes just before
     with a quoted here-document) is read where it runs and meets the rules and the suspect checks by its
-    own commands; a run one isn't opaque, a sourced one only if it just sets things up (`sourcedFile`, `setupOnly`).
+    own commands; a run one isn't opaque, a sourced one only if it just sets things up (`sourcedFiles`, `setupOnly`).
     `user_bash` is never checked. A new project starts with `DEFAULT_COMMAND_RULES`.
     `settings()` is the thread's effective settings. `fileNotes()` returns
     `{ added, removed }` paths the Files panel changed since her last turn,
@@ -2563,7 +2565,9 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     (`Range: bytes=a-b` or `bytes=a-`) with 206 and `Content-Range`, or 416
     outside the file, so the browser's player can seek.
   - modes: `GET`/`PUT /api/u/:userId/mode` (`ModeDefault`), the mode new
-    threads start in; `ThreadSettings` and `ThreadSettingsChange` gain
+    threads start in; `GET`/`PUT /api/u/:userId/command-rules`
+    (`CommandRule[]`, the whole list on PUT, 400 with the reason when a rule
+    is refused), the user's own command rules (Settings → Permissions); `ThreadSettings` and `ThreadSettingsChange` gain
     `webSearch` and `images`, and their mode and switches are the effective
     ones, and so are its `grants` and `machines`;
   - models (paths under `/api/u/:userId/`):
@@ -2936,9 +2940,11 @@ copies it to descendants; each child can edit it independently. It is not
 narrowed by ancestors and never changes permission mode.
 `ThreadSettings` returns `code: boolean`; PATCH accepts `code?: boolean`.
 `ThreadWorkspace.evidence` (`EvidenceSetting`: `auto`, `on` or `off`,
-`EVIDENCE_SETTINGS`) is the evidence judge's setting, `auto` by default
-(judged only on a local code model), stored by expand-only user step 20
-(`thread_workspaces.evidence`, TEXT default 'auto'), copied to descendants
+`EVIDENCE_SETTINGS`) is the evidence judge's setting, `off` by default
+(`DEFAULT_EVIDENCE`: `newThread` and a thread with no row; `auto` judges only
+on a local code model), stored by expand-only user step 20
+(`thread_workspaces.evidence`, TEXT default 'auto', which only rows from
+before step 20 took; every write names the value), copied to descendants
 and edited independently like `code`. `ThreadSettings` returns it; PATCH
 accepts `evidence?: EvidenceSetting`; a change reloads the thread's session
 as the other workspace keys do.
@@ -2995,11 +3001,15 @@ sandboxedTransport(sandbox: () => HelperSandbox): SshTransport  // the only clie
 // HelperSandbox { exclude, front?, frontHosts?, bwrap?, pasta?, refused? }: refused (the self-test's reason) fails the call
 helperSandbox(address, port, sandbox): Sandbox           // the helper's sandbox: no workspace, that address and port only
 settings(userId).commandRules(pool, project): CommandRule[]
-settings(userId).setCommandRules(pool, project, rules) / addCommandRule(pool, project, rule) / seedCommandRules(pool, project)
-// CommandRule { prefix; decision: "allow" | "ask" | "forbid" }; at most 100; duplicate prefix replaces.
+settings(userId).setCommandRules(pool, project, rules) / addCommandRule(pool, project | undefined, rule) / seedCommandRules(pool, project)
+settings(userId).userCommandRules(): CommandRule[] / setUserCommandRules(rules)
+// CommandRule { prefix; decision: "allow" | "ask" | "forbid" }; at most 100 per list; duplicate prefix replaces.
 // seedCommandRules writes DEFAULT_COMMAND_RULES for a project with none yet (the daemon calls it when a project is made).
+// The user's own list is the setting workspace.command_rules (no migration); missing or unreadable reads as
+// empty. addCommandRule with no project adds to the user's list. ThreadTools.commandRules() → [user's list, project's list when in one];
+// the hook takes decideAll(command, lists, sourced?): each list decides, then Forbid, Ask, Allow.
 // user step 6 adds project_settings.command_rules, JSON default []; Projects.set upserts other columns.
-// rules.ts exports commandRules (validation), decide(command, rules, sourced?), sourcedFile (→ { cds, path, text? }), setupOnly, SCRIPT_LIMIT, alwaysAllowPrefix, DEFAULT_COMMAND_RULES; machines.ts exports simpleCommands.
+// rules.ts exports commandRules (validation), decide(command, rules, sourced? — one text or one per script, in order), decideAll(command, lists, sourced?), sourcedFiles (→ { cds, path, text? }[]), sourcedFile (the first), setupOnly, SCRIPT_LIMIT, SCRIPTS_READ, alwaysAllowPrefix, DEFAULT_COMMAND_RULES; machines.ts exports simpleCommands.
 settings(userId).checks(pool, project): string[] / setChecks(pool, project, checks)
 // checkChecks: at most 8 commands, each one line of at most 300 characters, no control characters; blanks dropped.
 // user step 16 adds project_settings.checks, JSON default [].
@@ -3086,7 +3096,7 @@ settings(userId): WorkspaceSettings       // per-pool defaults, per-thread overr
 settings(userId).defaultMode() / setDefaultMode(mode)  // the mode new threads start in (default auto)
 settings(userId).newThread(pool)                       // a new thread's mode and Web search (off in private), as thread-defaults shows them
 settings(userId).startThread(threadId, pool)           // writes newThread(pool) on a new thread
-settings(userId).effective(threadId): ThreadWorkspace  // strictest mode and switches of it and its ancestors; only the folders
+settings(userId).effective(threadId): ThreadWorkspace  // strictest mode (below an ownMode thread, see Modes) and switches of it and its ancestors; only the folders
 //   (read-only where any ancestor's is), machines and repositories every ancestor grants. Sandbox, Files panel, grantsFor and folders() use it.
 //   setThread on a parent writes the narrowing into its descendants' rows; checkInherited no longer refuses a dropped folder.
 allowedPaths.allow(actor, userId, pool, path) / disallow(...) / list(userId)
@@ -3356,7 +3366,16 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   server where it was on. Stored `ask-changes` and
   `ask-commands` migrate in place to `ask` and `acceptEdits`. A thread with
   no row is `auto`. A thread's ancestors changed later still narrow it, at
-  any depth, because `effective` is read at each call.
+  any depth, because `effective` is read at each call. The one exception is
+  `ownMode(threadId)` (the `workspace.ownmode.<thread>` setting): a project's
+  thread whose mode the user chose, written by `setThread(..., { ownMode: true })`
+  when the daemon's settings route changes the mode of a thread whose parent is
+  its project chat. Its mode is then its own, not capped by the project chat's
+  (`checkNarrower`, `checkInherited` and `effective` skip the mode there), while
+  it still caps its own subagents and branches; `reparent` and `forgetThreads`
+  drop the marker. No tool can set it. `ThreadSettings.parentMode` is the
+  parent's effective mode for a thread the parent caps, absent otherwise, so
+  the mode menus disable the looser modes.
 - **File changes** (`FileChanges`, `FileChange`, `NewChange`, `sha256`):
   `user.db` `file_changes` holds each change's thread, tool call, target,
   path, whether it created the file and the hash it left, never content. A

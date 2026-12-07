@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { ModelRef, PermissionMode, ThinkingLevel, ThreadSettings, ThreadSettingsChange } from "./api.ts";
 import { isChatModel, matchesModel, modelName, shortModel } from "./ModelLabel.tsx";
-import { MODES } from "./Modes.tsx";
+import { aboveParent, MODES } from "./Modes.tsx";
 
 /** What the commands work on: the thread's settings and the actions the thread view already has. */
 export interface CommandEnv {
@@ -70,7 +70,7 @@ export function commandList(env: CommandEnv): Command[] {
     { label: s.thinkingSet ? "Default" : `Default (${levelName(s.thinking)})`, value: "default", on: !s.thinkingSet },
     ...[...new Set([...s.thinkingLevels, ...(s.thinkingSet ? [s.thinking] : [])])].map((l) => ({ label: levelName(l), value: l, on: s.thinkingSet && s.thinking === l })),
   ];
-  const modes = (): Choice[] => (Object.keys(MODES) as PermissionMode[]).filter((m) => m !== "bypass" || s.bypassAllowed || s.mode === "bypass")
+  const modes = (): Choice[] => (Object.keys(MODES) as PermissionMode[]).filter((m) => m === s.mode || ((m !== "bypass" || s.bypassAllowed) && !aboveParent(m, s.parentMode)))
     .map((m) => ({ label: MODES[m].label, value: m, on: s.mode === m }));
   const models = (q: string): Choice[] => s.allowed.flatMap((ep) => ep.models.filter((m) => isChatModel(m) && (!q || matchesModel(q, m, ep)))
     .map((m) => ({ label: `${modelName(m)} · ${ep.name}`, value: m.id, on: current.source === "thread" && current.model?.offeringId === m.id })))
