@@ -1387,8 +1387,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   message box puts an upload's), at most `MAX_ATTACHED` (8), is read with
   `ThreadImages.read`, fitted by `fitImage` and sent as the message's
   `images`; the text is unchanged. One that can't be read stays a path.
-  A message Pi takes as
-  a steer (`agent.steer`) gets none.
+  Pi's steers skip `input`, so
+  `steerQueued` (Steer now) reads a follow-up's with `attachImages` before
+  handing it to `agent.steer`; a message from another thread or a card's
+  answer gets none.
 - `createLookExtension(LookTools)` registers `look` in every thread's and
   subagent's session (hosted.ts, delegate/runs.ts). `LookTools`: `models`,
   `call()` (a subagent's through `lookContext(own, parent)`, local-only

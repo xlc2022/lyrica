@@ -6,7 +6,7 @@ import {
   sandboxHas, sandboxTools, createTask, photosToCloud, type ChildStatus, type JobProgress, type Memory, type Models, type PersonaStore, type Pool, type PoolView, type Skill, type Users, type Workspace,
 } from "@lyrica/core";
 import {
-  BUILTIN_SKILLS, checkoutsOf, codeRepositories, repoSkills, skillsIndex, type ListedSkill, createChecksExtension, createSyntaxExtension, codeTaskText, formatEntry, repoRules, appendUserMessage, executeImage, ContextMeter, createDelegateExtension, createDownloadsExtension, createImageExtension, createLookExtension, createAttachExtension, createLyricaExtension, createMcpServersExtension, createModelsExtension, createReactExtension, createThreadsExtension, createTopExtension, createWebExtension, createPageReader, type WebTools, createWorkspaceExtension, createWaitForReportsExtension, localOnlyWords, DELEGATE_MESSAGE, EMPTY_REPLY_NOTICE, TURN_TOOL_NOTICE, OPENING, openThreadSession, type ClipMade, piModelFor, syncEntries, timedReply,
+  BUILTIN_SKILLS, checkoutsOf, codeRepositories, repoSkills, skillsIndex, type ListedSkill, createChecksExtension, createSyntaxExtension, codeTaskText, formatEntry, repoRules, appendUserMessage, executeImage, ContextMeter, createDelegateExtension, createDownloadsExtension, createImageExtension, createLookExtension, createAttachExtension, attachImages, type AttachTools, createLyricaExtension, createMcpServersExtension, createModelsExtension, createReactExtension, createThreadsExtension, createTopExtension, createWebExtension, createPageReader, type WebTools, createWorkspaceExtension, createWaitForReportsExtension, localOnlyWords, DELEGATE_MESSAGE, EMPTY_REPLY_NOTICE, TURN_TOOL_NOTICE, OPENING, openThreadSession, type ClipMade, piModelFor, syncEntries, timedReply,
   GO_AHEAD, grantKey, MODE_LABELS, type Approval, type ApprovalRequest, type ThreadsHost, type Delegation, type DelegationEvent, type GoAhead, type DownloadsHost, type HubListing, type ModelsHost, type PlanRequest, type SubagentApproval, type ThreadContext, type UserReaction,
   type ToneNote, type Tones,
 } from "@lyrica/extension";
@@ -121,7 +121,9 @@ function heldNote(r: PermissionRequest, allowed: boolean): string {
  * turn: `handed` once it is in Pi's steering queue, `prompt` while it is the
  * message a turn starts with.
  */
-interface Steer { text: string; handed: boolean; prompt: boolean; /** The person's own follow-up, moved in with Steer now. */ person?: true }
+type ImageContent = Awaited<ReturnType<typeof attachImages>>[number];
+
+interface Steer { text: string; handed: boolean; prompt: boolean; /** The person's own follow-up, moved in with Steer now. */ person?: true; /** The images it names, for a model that sees (attach.ts). */ images?: ImageContent[] }
 
 interface Opened { session: AgentSession; view: PoolView; meter: ContextMeter; tones: Tones; dispose(): void; title(): Promise<string | undefined>; prepare(opts?: { retry?: boolean }): Promise<unknown> }
 
@@ -381,6 +383,8 @@ const RECENT_WORK_DIRECTIONS = [
  */
 export class HostedThread {
   private opened: Opened | undefined;
+  /** The thread's image files as the open session's attach extension reads them, for the images a steer names. */
+  private attachFiles: AttachTools["files"] | undefined;
   /** A retry's re-resolution, still running, which the next turn waits for. */
   private retrying: Promise<unknown> | undefined;
   private opening: Promise<Opened> | undefined;
@@ -705,17 +709,22 @@ export class HostedThread {
    * takes a marked message. False when no turn is running to take it, or
    * the follow-up at `index` is no longer `text` (sent, or the queue moved).
    */
-  steerQueued(index: number, text: string): boolean {
+  async steerQueued(index: number, text: string): Promise<boolean> {
     if (this.queued[index] !== text || !this.busy || !this.opened) return false;
     this.queued.splice(index, 1);
     this.emit({ type: "queue", queued: [...this.queued], steered: true });
-    this.steer(text, true);
+    // Pi's steers skip the input event, so the images it names are read here, as attach.ts reads a prompt's.
+    const opened = this.opened;
+    const images = this.attachFiles ? await attachImages(this.attachFiles, opened.session.model, text) : [];
+    // The turn ended while they were read: it goes as the next message, where the attach extension reads them.
+    if (!this.busy || this.opened !== opened) { await this.post(text); return true; }
+    this.steer(text, true, images);
     return true;
   }
 
   /** A message for the running turn: into Pi's steering queue if the session is open, else at the next turn's start. */
-  private steer(text: string, person?: true): void {
-    const s: Steer = { text, handed: false, prompt: false, ...(person && { person }) };
+  private steer(text: string, person?: true, images?: ImageContent[]): void {
+    const s: Steer = { text, handed: false, prompt: false, ...(person && { person }), ...(images?.length ? { images } : {}) };
     this.steering.push(s);
     if (this.opened) this.hand(this.opened, s);
   }
@@ -727,7 +736,7 @@ export class HostedThread {
    */
   private hand(opened: Opened, s: Steer): void {
     s.handed = true;
-    opened.session.agent.steer({ role: "user", content: [{ type: "text", text: s.text }], timestamp: Date.now() });
+    opened.session.agent.steer({ role: "user", content: [{ type: "text", text: s.text }, ...s.images ?? []], timestamp: Date.now() });
   }
 
   /** Pi took a user message: a marked one shows in the views now. */
@@ -1536,7 +1545,7 @@ export class HostedThread {
             approve: r => this.approve(r),
           }),
           // A model with vision gets the images sent with the person's message with it, rather than reading each.
-          createAttachExtension({ files: workspace.imageFiles({ userId: this.userId, pool: this.pool, threadId: this.threadId, coordinates: !!thread.project }) }),
+          createAttachExtension({ files: this.attachFiles = workspace.imageFiles({ userId: this.userId, pool: this.pool, threadId: this.threadId, coordinates: !!thread.project }) }),
           // web_search and web_fetch, behind the Web search switch; a fetch runs in the thread's sandbox.
           // browse too: the thread's own browser, in a sandbox with its network and nothing else of the thread's. A project chat has it too (the owner, 2026-11-11); a subagent's is its own (delegate/runs.ts).
           createWebExtension({ searxng: () => this.o.searxng?.(), kiwix: () => this.o.kiwix?.(), botChecks: () => !!this.o.botChecks?.(), tally: (tool, refused) => this.o.tally?.(tool, refused), target: () => tools.target(), canRender: () => !!sandboxTools().browser && sandboxHas("node"),

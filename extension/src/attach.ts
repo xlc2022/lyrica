@@ -2,6 +2,7 @@
 // attached from the Files panel) is a path on a line of its own in the message; such a model gets the image itself
 // with the message, so it needn't spend a whole call on `read` to see what they sent. A model without vision gets
 // the path alone and looks through the look tool (look.ts). The message's text is stored and shown as it was written.
+import type { Api, ImageContent, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type { ThreadImages } from "@lyrica/core";
 import { fitImage, MAX_LOOK_FILES, sees } from "./look.ts";
@@ -25,20 +26,30 @@ export function attachedPaths(text: string): string[] {
   return paths;
 }
 
+/**
+ * The images a message names on lines of their own, read and fitted, for a model that sees (none for one that
+ * doesn't), at most MAX_ATTACHED counting `already`. One she can't read here (gone, too big, not an image) stays a
+ * path: her own read of it says why.
+ */
+export async function attachImages(files: AttachTools["files"], model: Model<Api> | undefined, text: string, already = 0): Promise<ImageContent[]> {
+  if (!sees(model)) return [];
+  const images: ImageContent[] = [];
+  for (const path of attachedPaths(text)) {
+    if (already + images.length >= MAX_ATTACHED) break;
+    try {
+      const read = await files.read(path);
+      images.push({ type: "image", ...await fitImage(read.input.bytes, read.input.type, path) });
+    } catch { continue; }
+  }
+  return images;
+}
+
+/** A message Pi takes as a prompt; lyricad reads a steer's itself (hosted.ts, steerQueued), since Pi's steers skip this. */
 export function createAttachExtension(o: AttachTools): ExtensionFactory {
   return (pi: ExtensionAPI) => {
     pi.on("input", async (event, ctx) => {
-      if (!sees(ctx.model)) return { action: "continue" };
-      const images = [...event.images ?? []];
-      for (const path of attachedPaths(event.text)) {
-        if (images.length >= MAX_ATTACHED) break;
-        // One she can't read here (gone, too big, not an image) stays a path: her own read of it says why.
-        try {
-          const read = await o.files.read(path);
-          images.push({ type: "image", ...await fitImage(read.input.bytes, read.input.type, path) });
-        } catch { continue; }
-      }
-      return images.length === (event.images?.length ?? 0) ? { action: "continue" } : { action: "transform", text: event.text, images };
+      const images = await attachImages(o.files, ctx.model, event.text, event.images?.length ?? 0);
+      return images.length ? { action: "transform", text: event.text, images: [...event.images ?? [], ...images] } : { action: "continue" };
     });
   };
 }
