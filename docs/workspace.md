@@ -2662,14 +2662,14 @@ holds a `/`. Before a run, and between runs, the line may hold only `cd DIR`s,
 sources a different file than the one read, and not `set --` or other words,
 which would replace `$1`…), and inert parts: a plain assignment to a
 lower-case name (bash's own names are upper case), or `read`, `printf`,
-`echo`, `true`, `false`, `:`, `test`, `[`, `wait`, `sleep` or `exit`, whose
-only writes are redirections to literal files not named like any script on
-the line (`read -r sha < /w/target`, `printf '%s\n' 1 2 > /w/runs`,
-`wait "$pid"`; `read` only into lower-case names with `-r`, `printf` never
+`echo`, `true`, `false`, `:`, `test`, `[`, `wait`, `sleep` or `exit`, which
+write nowhere but `/dev/…` (`read -r sha < /w/target`, `wait "$pid"`; a
+write to a file could land in a script through a link of another name; `read` only into lower-case names with `-r`, `printf` never
 with `-v`). Several scripts run by shells on one line are each read, at most
 eight (`SCRIPTS_READ`); a sourced script must be the line's only run. After
 the last run anything may follow, unless the line puts a job in the
-background (`&`): then the rest must be inert too. The hook reads each file
+background (`&`): then the rest must be inert too, though it may write
+literal files not named like a script. The hook reads each file
 where the command will run (the sandbox or the SSH machine, at most 64 KiB).
 When the line writes the file first, after only `cd`s, with
 `cat > /abs/path <<'EOF'` (or `cat <<'EOF' > /abs/path`), quoted so the body
