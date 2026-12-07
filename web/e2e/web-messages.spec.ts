@@ -748,6 +748,11 @@ test("a branch's mode menus leave modes looser than its parent's disabled, sayin
   await page.keyboard.press("5");
   await expect(page.locator(".mode-picker > button")).toContainText("Auto");
   await page.keyboard.press("Escape");
+  // The drawer's Mode select says why in view, since a disabled option's tooltip never shows on a phone.
+  const drawer = await openSettings(page);
+  await expect(drawer.getByText("The parent thread is in Auto.")).toBeVisible();
+  await drawer.getByText("The parent thread is in Auto.").scrollIntoViewIfNeeded();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/branch-mode-drawer-${phone(page) ? 390 : 1280}.png` });
   await page.goto(`/#/u/${userId}/settings/permissions`);
   await page.getByLabel("Allow bypass").click();
   await expect(page.getByLabel("Allow bypass")).not.toBeChecked();
