@@ -2427,7 +2427,11 @@ Details in [docs/sleep.md](docs/sleep.md).
   - Irreversible actions that leave the server always ask, whatever the
     mode. Subagents and child threads get the parent's mode or a stricter
     one, and follow the parent when it is made stricter later, at any
-    depth; a Plan-mode parent's subagents are read-only. Enforced in the
+    depth; a Plan-mode parent's subagents are read-only. One exception: the
+    user may choose any mode for a project's thread, so one thread can run
+    in Bypass permissions while the project chat stays in Auto; that thread
+    then caps its own subagents and branches, and nothing she does can set
+    it. Enforced in the
     `tool_call` hook and by which tools are active, never by instructions.
 - **Switches in the message box,** as in Open WebUI: a "+" beside the
   message box turns tools on or off for this thread, without opening its

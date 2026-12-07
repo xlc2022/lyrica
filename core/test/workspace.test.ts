@@ -713,6 +713,31 @@ describe("modes and switches", () => {
     expect(settings.effective("grandchild")).toMatchObject({ mode: "plan", webSearch: false, images: false });
     expect(settings.thread("grandchild")).toMatchObject({ mode: "ask", webSearch: true });
   });
+
+  it("let the user choose a project thread's own mode, past the project chat's, while its subagents stay capped by it", async () => {
+    const { settings } = await setup();
+    settings.setBypassAllowed(true);
+    settings.setThread("chat", "general", { mode: "auto" });
+    settings.inheritSettings("chat", "task", "general");
+    expect(() => settings.setThread("task", "general", { mode: "bypass" })).toThrow(/permission mode is auto/);
+    expect(settings.setThread("task", "general", { mode: "bypass" }, { ownMode: true }).mode).toBe("bypass");
+    expect(settings.effective("task").mode).toBe("bypass");
+    expect(() => settings.checkInherited("task", "general")).not.toThrow();
+    // The chat made stricter later leaves it as chosen; its own subagent still follows it.
+    settings.setThread("chat", "general", { mode: "ask" });
+    expect(settings.effective("task").mode).toBe("bypass");
+    settings.inheritSettings("task", "sub", "general");
+    expect(settings.setThread("sub", "general", { mode: "bypass" }).mode).toBe("bypass");
+    expect(settings.effective("sub").mode).toBe("bypass");
+    settings.setThread("task", "general", { mode: "auto" });
+    expect(settings.effective("sub").mode).toBe("auto");
+    // Allow bypass off still moves it to Auto, and forgetting it drops the choice.
+    settings.setThread("task", "general", { mode: "bypass" });
+    settings.setBypassAllowed(false);
+    expect(settings.effective("task").mode).toBe("auto");
+    settings.forgetThreads(["task"]);
+    expect(settings.ownMode("task")).toBe(false);
+  });
 });
 
 const unreachable: MachineConfig = {
