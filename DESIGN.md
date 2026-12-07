@@ -2036,11 +2036,11 @@ can tell the thread's work from its environment (2026-10-24).
 Once the checks pass, or where there are none, the thread's own code model
 judges the reply against the turn's tool results, with her reply counted as
 a claim and not evidence: what isn't shown goes back to her unseen, at most
-two rounds, and the thread shows an Evidence notice beside Checks. By
-default the judge runs only on a local code model; the Evidence judge
-setting, per thread and for a project's new threads, turns it on for any
-model or off, since a cloud model's tokens are the person's to spend
-(decided 2026-11-01). A file
+two rounds, and the thread shows an Evidence notice beside Checks. The
+judge is off by default (decided 2026-12-07); the Evidence judge setting,
+per thread and for a project's new threads, turns it on for a local code
+model only (Automatic) or for any model, since a cloud model's tokens are
+the person's to spend (decided 2026-11-01). A file
 she writes that doesn't parse (.js, .json, .py) is said in the write's own
 result, and a small model's tool call that is nearly right (an object sent
 as a JSON string, another harness's tool name) runs rather than failing on

@@ -3442,11 +3442,11 @@ test("Code mode: thread switch, Coding model and project defaults", async ({ pag
   await drawer.getByRole("checkbox", { name: "Code mode", exact: true }).click();
   await expect.poll(async () => (await api("GET", `${path}/settings`)).code).toBe(true);
   await expect(drawer.getByRole("combobox", { name: "Mode", exact: true })).toHaveValue(mode);
-  // The Evidence judge select under it: Automatic until the thread picks, saved at once.
+  // The Evidence judge select under it: Off until the thread picks, saved at once.
   const judge = drawer.getByRole("combobox", { name: "Evidence judge", exact: true });
-  await expect(judge.locator("option:checked")).toHaveText("Automatic (local models only)");
-  await judge.selectOption("off");
-  await expect.poll(async () => (await api("GET", `${path}/settings`)).evidence).toBe("off");
+  await expect(judge.locator("option:checked")).toHaveText("Off");
+  await judge.selectOption("auto");
+  await expect.poll(async () => (await api("GET", `${path}/settings`)).evidence).toBe("auto");
   // One Conversation select edits what answers now: Coding here. A thread's pick replaces the preset's list.
   const conversation = drawer.getByRole("combobox", { name: "Conversation", exact: true });
   await expect(conversation).toHaveValue(local);
@@ -3499,7 +3499,7 @@ test("Code mode: thread switch, Coding model and project defaults", async ({ pag
   await page.reload();
   await expect(page.getByRole("combobox", { name: "Mode", exact: true })).toHaveCount(0);
   await page.getByRole("checkbox", { name: "Code mode", exact: true }).click();
-  await expect(page.getByRole("combobox", { name: "Evidence judge", exact: true }).locator("option").first()).toHaveText("Default (Off)"); // the chat's own, set in its drawer above
+  await expect(page.getByRole("combobox", { name: "Evidence judge", exact: true }).locator("option").first()).toHaveText("Default (Automatic)"); // the chat's own, set in its drawer above
   await page.getByRole("combobox", { name: "Evidence judge", exact: true }).selectOption("on");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(async () => (await api("GET", path)).projectSettings.threadsCode).toBe(true);

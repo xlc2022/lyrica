@@ -207,8 +207,8 @@ describe("project checks through lyricad", () => {
     expect((await s.ada.patch(s.childPath, { setup: "make deps" })).status).toBe(400);
     expect((await s.ada.patch<ThreadSummary>(s.path, { setup: " make deps " })).body.projectSettings!.setup).toBe("make deps");
     expect((await s.ada.patch<ThreadSummary>(s.path, { setup: null })).body.projectSettings!.setup).toBeUndefined();
-    await s.ada.patch(`${s.childPath}/settings`, { code: true, mode: "auto" });
-    // Code mode runs on the Coding model, the workers endpoint here; so does the evidence judge, which sees the turn's calls.
+    await s.ada.patch(`${s.childPath}/settings`, { code: true, mode: "auto", evidence: "auto" });
+    // Code mode runs on the Coding model, the workers endpoint here; so does the evidence judge (Automatic, the model being local), which sees the turn's calls.
     let judged = 0;
     s.sub.respond(c => {
       if (JSON.stringify(c.messages).includes("<tool_calls>")) return { text: ++judged === 1 ? '{"verdict":"continue","reason":"Nothing shows the build ran.","next":"Run it."}' : '{"verdict":"done"}' };
@@ -243,7 +243,9 @@ describe("project checks through lyricad", () => {
     const answer = (c: { messages: { role: string }[] }) => JSON.stringify(c.messages).includes("<tool_calls>") ? { text: '{"verdict":"done"}' } : c.messages.at(-1)!.role === "tool" ? { text: "Done." } : bash("echo built");
     cloud.respond(answer);
     s.sub.respond(answer);
-    expect((await s.ada.patch<ThreadSettings>(`${s.childPath}/settings`, { code: true, mode: "auto" })).body.evidence).toBe("auto");
+    // A new thread starts with the judge Off; Automatic is a choice.
+    expect((await s.ada.patch<ThreadSettings>(`${s.childPath}/settings`, { code: true, mode: "auto" })).body.evidence).toBe("off");
+    expect((await s.ada.patch<ThreadSettings>(`${s.childPath}/settings`, { evidence: "auto" })).body.evidence).toBe("auto");
     expect((await s.ada.patch(`${s.childPath}/settings`, { evidence: "sometimes" })).status).toBe(400);
     const messages = async () => (await s.ada.get<MessagePage>(`${s.childPath}/messages`)).body.messages;
     const judgements = async () => (await messages()).filter((m) => m.role === "notice" && m.parts[0]?.type === "delegation" && m.parts[0].status === "evidence-checked").length;

@@ -2525,10 +2525,13 @@ the judge's reason as its body. It never runs in a project chat, in Plan
 mode or for a subagent (its parent reads the report). The prompt and
 answer stay in the encrypted conversation and are never logged.
 
-The **Evidence judge** setting (principle 8) says when it runs: **Automatic
-(local models only)**, the default, judges only when the code model that
-answers is local, so a cloud model's tokens are spent only where someone
-chose it; **On** judges on any model; **Off** never. It sits beside Code
+The **Evidence judge** setting (principle 8) says when it runs: **Off**,
+the default for a new thread (and for one with no saved settings), never
+judges, so the judge spends nothing until someone turns it on (decided
+2026-12-07); **Automatic (local models only)** judges only when the code
+model that answers is local, so a cloud model's tokens are spent only where
+someone chose it; **On** judges on any model. A thread that saved Automatic
+before Off became the default keeps it. It sits beside Code
 mode in the thread drawer and in Project settings → Threads, where
 a project sets what its new threads start with; each thread keeps its own
 copy and changes it on its own, and a skipped judgment shows no notice.

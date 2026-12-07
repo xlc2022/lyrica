@@ -76,7 +76,8 @@ tier).
 - A judge outside code mode, or for coder subagents (their parent reads
   the report).
 - (Done after review, 2026-11-01: the person asked for it.) The **Evidence
-  judge** setting, Automatic (local models only) by default, On or Off,
+  judge** setting, Automatic (local models only), On or Off (Off by
+  default since 2026-12-07; Automatic was the default before),
   per thread and for a project's new threads; the judge's prompt halved to
   40 calls and 30,000 characters.
 - LSP, type checking on write, formatters.
