@@ -637,7 +637,7 @@ The task `vision` (Look at images) has its own ordered list of models with
 vision, in each column and preset; nothing follows it and it follows
 nothing. A model with vision of its own looks with it, and gets the images a
 message names on lines of their own (uploads) with the message, so it
-needn't `read` them (extension/src/attach.ts; a photo of the user excepted). A thread's or
+needn't `read` them (extension/src/attach.ts). A thread's or
 subagent's model without vision gets the `look` tool (extension/src/look.ts):
 it sends the first model up in that list only the images (or a clip's
 stills) and her question, never the conversation, and returns the answer as

@@ -1,5 +1,5 @@
-// Images sent with a message go to a model that can see with it, so it needn't read them; a photo of the user never
-// does (a user message can't carry the photoOfUser mark), and a model without vision gets the path alone.
+// Images sent with a message go to a model that can see with it, so it needn't read them; a model without vision
+// gets the path alone.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { crc32, deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
@@ -46,9 +46,9 @@ describe("attached images", () => {
     expect(out.images?.map((i) => i.type)).toEqual(["image", "image"]);
   });
 
-  it("never attaches a photo of the user, nor one it can't read", async () => {
-    const s = setup({ "/workspace/uploads/me.png": { portrait: true } });
-    expect(await s.input({ text: "/workspace/uploads/me.png\n/workspace/uploads/gone.png" }, s.vision)).toEqual({ action: "continue" });
+  it("leaves one it can't read a path", async () => {
+    const s = setup({});
+    expect(await s.input({ text: "/workspace/uploads/gone.png" }, s.vision)).toEqual({ action: "continue" });
   });
 
   it("leaves a model without vision the paths alone", async () => {

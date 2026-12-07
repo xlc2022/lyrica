@@ -1386,9 +1386,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   JPEG, WebP) on a line of its own in the message (`attachedPaths`, as the
   message box puts an upload's), at most `MAX_ATTACHED` (8), is read with
   `ThreadImages.read`, fitted by `fitImage` and sent as the message's
-  `images`; the text is unchanged. One that is a portrait, or can't be
-  read, stays a path: a user message can't carry `photoOfUser`, so she
-  reads a photo of the user and that read is marked. A message Pi takes as
+  `images`; the text is unchanged. One that can't be read stays a path.
+  A message Pi takes as
   a steer (`agent.steer`) gets none.
 - `createLookExtension(LookTools)` registers `look` in every thread's and
   subagent's session (hosted.ts, delegate/runs.ts). `LookTools`: `models`,
