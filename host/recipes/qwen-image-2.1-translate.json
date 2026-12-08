@@ -1,0 +1,52 @@
+{
+  "name": "Qwen-Image 2.1 Translate",
+  "family": "Qwen-Image",
+  "template": "qwen-image-2.1",
+  "backend": "comfyui",
+  "parts": [
+    {
+      "role": "diffusion",
+      "source": "huggingface",
+      "repo": "Comfy-Org/Qwen-Image-2.1",
+      "path": "diffusion_models/qwen_image_2.1_bf16.safetensors",
+      "sha256": "89f4158d066cc33906a199fca85634f766892dd78f49b6698dabf187ac86c4bc",
+      "size": 14230280616
+    },
+    {
+      "role": "lora",
+      "slot": "translate",
+      "source": "huggingface",
+      "repo": "ysharma/Qwen-Image-2.1-image-translator-LoRA",
+      "path": "checkpoints/imtrans_full.safetensors",
+      "sha256": "ae101636e0e8e29a0399a2a2420927be9b86a1f8f72c989c142088d1167c808c",
+      "size": 159435960
+    },
+    {
+      "role": "text_encoder",
+      "slot": "qwen3vl_8b",
+      "source": "huggingface",
+      "repo": "Comfy-Org/Qwen-Image-2.1",
+      "path": "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+      "sha256": "8bfd0f6e12abf2d2d697ecc888e5e90b0d6741d6708f05799f53afa560452e8f",
+      "size": 9350798360
+    },
+    {
+      "role": "vae",
+      "source": "huggingface",
+      "repo": "madebyollin/texture-fix-vae-for-qwen-image-2.1",
+      "path": "texture_fix_vae_for_qwen_image_2.1_bf16.safetensors",
+      "sha256": "36f56608b02077a50a08ea3dbcdb88351298ceba49948f41f9f87186378e6908",
+      "size": 675509688
+    }
+  ],
+  "loras": [],
+  "defaults": {
+    "steps": 40,
+    "cfg": 1,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "width": 1024,
+    "height": 1024,
+    "resolution": 1024
+  }
+}
