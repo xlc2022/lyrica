@@ -1,5 +1,5 @@
 import { makeWorktrees, removeWorktrees, unsaved } from "./worktree.ts";
-import { ensurePhotosDir, PortraitPhotos, ThreadImages } from "./images.ts";
+import { ThreadImages } from "./images.ts";
 export * from "./images.ts";
 import { randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
@@ -425,7 +425,6 @@ export class Workspace {
     } finally {
       key.fill(0);
     }
-    ensurePhotosDir(this.imageHome(userId));
     return this.homeDir(userId);
   }
 
@@ -773,7 +772,7 @@ export class Workspace {
       const id = encodeURIComponent(this.settings(t.userId).folderThread(t.threadId));
       if (!id || id === "." || id === "..") throw new Error("unusable thread id");
       return ["threads", id];
-    }, path => this.files(t).read(path), this.settings(t.userId), (paths) => this.madeFiles(t, paths),
+    }, path => this.files(t).read(path), (paths) => this.madeFiles(t, paths),
     // A project chat's go in its shared/, as its uploads do (saveUpload), so its threads can read them at /shared.
     () => this.sharesOwnFolder(t),
     // A rejected or picked image keeps the record of the thread that made it, as a rename in Files does.
@@ -783,8 +782,6 @@ export class Workspace {
     },
     // Cleared rejects take their records with them, as a delete in Files does.
     (paths) => { const s = this.settings(t.userId); for (const p of paths) { const key = this.originKey(t, p); if (key) s.dropOrigins(key.folder, [key.path]); } },
-    // The thread whose folder holds an image she reads (/shared is the family's topmost), for the portrait mark.
-    (path) => this.originKey(t, path.startsWith("/") ? path : posix.join(WORKDIR, path))?.folder,
     () => this.files(t));
   }
 
@@ -916,7 +913,6 @@ export class Workspace {
     return out;
   }
 
-  photos(userId: string): PortraitPhotos { return new PortraitPhotos(() => this.imageHome(userId)); }
 
   /**
    * The thread's Files panel: its folder, its family's /shared (a root of its

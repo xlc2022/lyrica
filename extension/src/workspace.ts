@@ -113,7 +113,7 @@ export interface ApprovalRequest {
   /** The machine the call runs on, and the folder a command runs in there. The approval covers exactly this. */
   machine?: string;
   cwd?: string;
-  /** A suspect command's warning (which may be allowed in this thread), or a portrait-photo consent question. */
+  /** A suspect command's warning (which may be allowed in this thread), or a browse question. */
   warning?: string;
   /** An MCP call: the server's name and the tool's own name on it. The answer may allow that tool in this thread. */
   server?: string;

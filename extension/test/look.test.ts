@@ -1,5 +1,5 @@
 // The look tool: a model that can see uses its own eyes and isn't offered look; one that can't asks the thread's
-// vision model, which gets only the images and the question, and the privacy rules for photos of the user hold.
+// vision model, which gets only the images and the question, and a local-only thread's look stays local.
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { CloudModelForbidden, NoModel } from "@lyrica/core";
 import { crc32, deflateSync } from "node:zlib";
@@ -31,7 +31,7 @@ vi.mock("../src/context.ts", async (original) => ({
 const { createLookExtension, fitImage, imageSize, imageTokens, registerVisionGuard, MAX_IMAGE_TOKENS, NO_VISION, USE_LOOK } = await import("../src/index.ts");
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
-function setup(o: { cloud?: boolean; localOnly?: boolean; portrait?: boolean; policy?: "never" | "ask" | "always"; allow?: boolean; window?: number } = {}) {
+function setup(o: { cloud?: boolean; localOnly?: boolean; window?: number } = {}) {
   const handlers = new Map<string, Handler[]>();
   let tool!: ToolDefinition;
   let active = ["read", "look"];
@@ -42,7 +42,6 @@ function setup(o: { cloud?: boolean; localOnly?: boolean; portrait?: boolean; po
     getActiveTools: () => active,
     setActiveTools: (names: string[]) => { active = names; },
   } as unknown as ExtensionAPI;
-  const asked: unknown[] = [];
   const recorded: unknown[] = [];
   const needs: { tokens?: number }[] = [];
   const models = {
@@ -54,19 +53,16 @@ function setup(o: { cloud?: boolean; localOnly?: boolean; portrait?: boolean; po
     },
     recordCall: (_u: string, c: unknown) => { recorded.push(c); }, recordPace: () => {},
   };
-  const settings = { photoCloudPolicy: () => o.policy ?? "ask", photoCloudApproved: () => false, approvePhotoCloud: () => {} };
   createLookExtension({
     models: models as never, threadId: "web/a",
     call: () => ({ userId: "u", pool: "general", localOnly: !!o.localOnly }),
-    files: { read: async () => ({ input: { bytes: new Uint8Array([1, 2, 3]), type: "image/png" }, portrait: !!o.portrait }) } as never,
+    files: { read: async () => ({ input: { bytes: new Uint8Array([1, 2, 3]), type: "image/png" } }) } as never,
     frames: async (_p, n) => Array.from({ length: n }, (_, i) => ({ at: i * 2 + 1, bytes: Buffer.from("jpg"), type: "image/jpeg" })),
-    settings: () => settings as never,
-    approve: async (r) => { asked.push(r); return !!o.allow; },
   })(pi);
   registerVisionGuard(pi);
   const fire = (name: string, ctx: unknown, event: unknown = {}) => Promise.all((handlers.get(name) ?? []).map((h) => h(event, ctx)));
   const look = (args: object) => tool.execute("call-1", args as never, undefined, undefined, { hasUI: false } as never) as Promise<{ content: { text: string }[]; details: { images: number } }>;
-  return { fire, look, active: () => active, asked, recorded, needs, tool: () => tool };
+  return { fire, look, active: () => active, recorded, needs, tool: () => tool };
 }
 const blind = { model: { input: ["text"] } };
 const seeing = { model: { input: ["text", "image"] } };
@@ -104,11 +100,9 @@ describe("the look tool", () => {
     const s = setup({ cloud: true });
     await expect(s.look({ question: "?", recent: true })).rejects.toThrow(/No tool result/);
     await s.fire("tool_result", blind, { toolName: "browse", content: [{ type: "text", text: "shot" }, { type: "image", data: "c2hvdA==", mimeType: "image/png" }], isError: false });
-    // A screenshot isn't a photo of the user: a cloud vision model gets it without asking.
     const r = await s.look({ question: "What does the page say?", recent: true });
     expect(r.details.images).toBe(1);
     expect(sent!.messages[0]!.content.find((c) => c.type === "image")!.data).toBe("c2hvdA==");
-    expect(s.asked).toEqual([]);
   });
 
   it("sends an image larger than 2,000 pixels shrunk, as Pi's read does, and a small one as it is", async () => {
@@ -145,17 +139,6 @@ describe("the look tool", () => {
 
   it("never sends a local-only thread's images to a cloud model", async () => {
     await expect(setup({ cloud: true, localOnly: true }).look({ paths: ["/workspace/a.png"], question: "?" })).rejects.toBeInstanceOf(CloudModelForbidden);
-  });
-
-  it("asks before a photo of the user goes to a cloud model, and refuses under Never", async () => {
-    const s = setup({ cloud: true, portrait: true });
-    await expect(s.look({ paths: ["/photos-of-me/me.png"], question: "?" })).rejects.toThrow(/wasn't approved/);
-    expect(s.asked).toMatchObject([{ tool: "look" }]);
-    await expect(setup({ cloud: true, portrait: true, policy: "never" }).look({ paths: ["/photos-of-me/me.png"], question: "?" })).rejects.toThrow(/aren't allowed/);
-    // A local vision model needs no question.
-    const local = setup({ portrait: true });
-    await local.look({ paths: ["/photos-of-me/me.png"], question: "?" });
-    expect(local.asked).toEqual([]);
   });
 
   it("tells a model without vision to look rather than describe an image a tool returned", async () => {

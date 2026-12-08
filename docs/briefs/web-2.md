@@ -2,6 +2,8 @@
 
 **Status:** All parts merged, from #80 to #318 (see the Handoff notes). The "remaining parts" designs below are history.
 
+**Removed 2026-12-07:** the portrait photos (`photos-of-me/`, its cloud setting, daily card, marks and Settings page) described below are gone; photos of the user are ordinary images (DESIGN, "Photos of the user").
+
 **Thread:** Web UI. **Branch:** `feature/web`. Each part is its own PR,
 started when its API lands:
 

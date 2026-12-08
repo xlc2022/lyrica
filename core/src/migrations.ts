@@ -219,13 +219,12 @@ export const STEPS: Record<DbKind, MigrationStep[]> = {
     run(db) { db.exec("DROP TABLE IF EXISTS legacy_refs"); },
   }],
   user: [{
-    // The baseline: a new user.db gets the schema at the floor, its photo setting and the built-in presets.
+    // The baseline: a new user.db gets the schema at the floor and the built-in presets.
     version: FLOOR.user, contract: true,
     run(db) {
       db.exec(USER_SCHEMA + PREFS_SCHEMA + WORKSPACE_SCHEMA + MACHINES_SCHEMA + CHANGES_SCHEMA + DELEGATION_SCHEMA + DRAFT_SCHEMA + PROJECTS_SCHEMA
         + CHILD_THREADS_SCHEMA + ENDPOINT_SCHEMA + MODEL_CHOICE_SCHEMA + PRESET_SCHEMA + GIT_ACCOUNTS_SCHEMA + MCP_SERVERS_SCHEMA + MCP_CALLS_SCHEMA
         + ORIGINS_SCHEMA + PUSH_SENT_SCHEMA);
-      db.prepare("INSERT INTO settings (key, value) VALUES ('images.photos.cloud', 'ask')").run();
       const now = new Date().toISOString();
       db.prepare("INSERT INTO model_presets (id, name, scope, builtin, entries, updated_at) VALUES ('builtin.local', 'Local', 'private', 'local', '{}', ?)").run(now);
       db.prepare("INSERT INTO model_presets (id, name, scope, builtin, entries, updated_at) VALUES ('builtin.cloud', 'Cloud', 'general', 'cloud', '{}', ?)").run(now);

@@ -22,7 +22,7 @@ image call goes to one OpenAI adapter that needs an API key and a `gpt-image`
 model, and a ChatGPT plan and an OpenAI API-key endpoint look the same in
 Hosts and endpoints. Serves principle 1 (the user uses images now) and
 principle 8 (no new tool: providers sit behind `core/models`, the router's
-cloud, private-thread and portrait rules apply unchanged).
+cloud and private-thread rules apply unchanged).
 
 ## In scope
 
@@ -48,7 +48,7 @@ sizes, count) and how fast and quality map onto its options.
   three small text links, not buttons: **Edit message** (the triggering
   message back in the composer), **Resend**, and **Try <next model>** (the
   next model on a different endpoint in the list the router would use for
-  this thread, with the cloud, private-thread and portrait rules already
+  this thread, with the cloud and private-thread rules already
   applied). **Try**
   shows only when such a model exists, and **Edit message** only while that
   message is still the thread's last user message; otherwise the link is

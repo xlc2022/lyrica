@@ -1,5 +1,4 @@
-// Auto-name (docs/ux.md §6): names come from the thread's `vision` model, a photo of the user goes to a cloud model
-// only under the user's photo setting, and a name never takes one already in its folder.
+// Auto-name (docs/ux.md §6): names come from the thread's `vision` model, and a name never takes one already in its folder.
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@lyrica/extension", () => ({
@@ -18,7 +17,7 @@ let hang = false;
 const flight = { now: 0, most: 0 };
 const { AUTO_NAME_AT_ONCE, autoNames, freeName, machineName, stemOf } = await import("../src/auto-name.ts");
 
-function setup(o: { portrait?: boolean; policy?: "never" | "ask" | "always"; approved?: boolean; gif?: boolean; names?: string[]; poster?: boolean } = {}) {
+function setup(o: { names?: string[]; poster?: boolean } = {}) {
   const contexts: { localOnly: boolean }[] = [];
   const models = {
     callContext: () => ({ userId: "u", pool: "general", threadId: "t", localOnly: false }),
@@ -31,9 +30,8 @@ function setup(o: { portrait?: boolean; policy?: "never" | "ask" | "always"; app
       thumb: async (p: string) => (p.endsWith(".mp4") && !o.poster ? undefined : { bytes: Buffer.from("thumb"), type: "image/png" }),
     }),
     imageFiles: () => ({
-      read: async () => { if (o.gif) throw new Error("an input image must be PNG, JPEG or WebP"); return { input: { bytes: Buffer.from("img"), type: "image/png" }, portrait: !!o.portrait }; },
+      read: async () => ({ input: { bytes: Buffer.from("img"), type: "image/png" } }),
     }),
-    settings: () => ({ photoCloudPolicy: () => o.policy ?? "ask", photoCloudApproved: () => !!o.approved }),
   };
   return { contexts, run: (paths: string[], all?: boolean, timeoutMs?: number) => autoNames(models as never, workspace as never, { userId: "u", pool: "general", threadId: "t" }, paths, { all, ...(timeoutMs ? { timeoutMs } : {}) }) };
 }
@@ -60,20 +58,6 @@ describe("auto-name", () => {
     expect(new Set(out.map((x) => x.name)).size).toBe(8);
   });
 
-  it.each([
-    [{ portrait: true, policy: "never" as const }, true],
-    [{ portrait: true, policy: "ask" as const }, true],
-    [{ portrait: true, policy: "ask" as const, approved: true }, false],
-    [{ portrait: true, policy: "always" as const }, false],
-    [{ portrait: false, policy: "never" as const }, false],
-    [{ gif: true, policy: "always" as const }, false],
-    [{ gif: true, policy: "never" as const }, true],
-  ])("a photo of the user stays local unless the setting allows the cloud: %j → local only %s", async (o, localOnly) => {
-    const { run, contexts } = setup(o);
-    await run(["/workspace/IMG_0001.png"]);
-    expect(contexts[0]!.localOnly).toBe(localOnly);
-  });
-
   it("keeps a name a person chose, asking no model, unless all names are asked for", async () => {
     const { run, contexts } = setup({ names: [] });
     expect(await run(["/workspace/beach-trip.png", "/workspace/IMG_0042.jpg"])).toEqual([
@@ -84,10 +68,10 @@ describe("auto-name", () => {
     expect((await run(["/workspace/beach-trip.png"], true))[0]).toEqual({ path: "/workspace/beach-trip.png", name: "red-bicycle-by-a-canal.png" });
   });
 
-  it("names a clip by its poster, as a photo of the user unless the setting allows the cloud", async () => {
-    const { run, contexts } = setup({ names: [], poster: true, policy: "never" });
+  it("names a clip by its poster, in the thread's own call context", async () => {
+    const { run, contexts } = setup({ names: [], poster: true });
     expect((await run(["/workspace/videos/VID_20231101_120000.mp4"]))[0]!.name).toBe("red-bicycle-by-a-canal.mp4");
-    expect(contexts[0]!.localOnly).toBe(true);
+    expect(contexts[0]!.localOnly).toBe(false);
     const bare = setup({ names: [] });
     expect((await bare.run(["/workspace/uploads/VID_0001.mp4"]))[0]!.error).toBe("it has no poster to look at");
   });
@@ -109,7 +93,7 @@ describe("auto-name", () => {
 
   it("names nothing outside the thread's folder", async () => {
     const { run, contexts } = setup();
-    const out = await run(["photos-of-me/me.png", "/workspace/../photos-of-me/me.png", "/workspace/notes.md"]);
+    const out = await run(["elsewhere/me.png", "/workspace/../elsewhere/me.png", "/workspace/notes.md"]);
     expect(out.every((x) => x.error && !x.name)).toBe(true);
     expect(contexts).toEqual([]);
   });

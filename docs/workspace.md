@@ -1184,7 +1184,7 @@ their subagents, at any depth (`familyRoot`, `WorkspaceSettings.family`).
   length limit), that saves it in its part of `/shared`; a chat once
   looped on "your own folder" (2026-11-11).
 
-## Images and portrait photos
+## Images
 
 The `image` tool creates, edits and upscales through the thread's model router, and makes and upscales short clips (below).
 It names inputs by workspace path: uploads, earlier results or granted files.
@@ -1272,8 +1272,7 @@ notice and wakes it too, as a background command's end does (never a
 resolved project thread). Lock, a shutdown and deleting the thread stop it
 before it is saved, and wake nothing. A clip comes only
 from the Videos task's list, and only a model host makes one, so a first
-frame, a subject or a driving clip never reaches a cloud model and a
-portrait needs no consent.
+frame, a subject or a driving clip never reaches a cloud model.
 `ThreadImages.saveVideo` writes it as `videos/<uuid>.mp4` (a project chat's
 `shared/videos/`), with its poster, cleaned, written first as its Files
 thumbnail (`.lyrica/thumbs/videos/<uuid>.mp4.png`): deleting the clip in
@@ -1290,42 +1289,12 @@ network, each still from the middle of its share of the clip, at most 768
 pixels on its longer side, as a JPEG kept in memory only, nothing written.
 At most 16 stills per clip. Without ffmpeg, a clip can't be looked at.
 
-Each user's mounted home also has `photos-of-me/`, outside the thread folders
-and sandbox grants. The tool reaches it through `/photos-of-me/<file>` (or
-`photos-of-me/<file>`). `Workspace.imageFiles(t).read` marks these inputs as
-portraits, sniffs PNG/JPEG/WebP and limits each to 20 MB (64 MB for the
-image tool's inputs, which a cloud image model still refuses past 20 MB). It refuses traversal
-and symlinks; ordinary workspace images are read through the thread's Files
-sandbox under its current grants.
-
-Images made from portraits follow the same rule. `ThreadImages.save(images,
-portrait)` records each cleaned result's SHA-256 in encrypted `user.db` settings
-before writing it; `read` checks that hash for every workspace input. Copies
-and renames retain the rule, and a result used to make another result passes it
-on. A copy re-encoded in the sandbox (say, to JPEG) has other bytes, so `save`
-also marks the thread's folder (`markPortraitFolder`, keyed by `folderThread`)
-before the first portrait result is written: from then on every image that
-thread reads counts as a portrait, wherever it is, and so does an image another
-thread reads from that folder at `/thread-workspaces/<id>` or `/shared`
-(`Workspace.originKey` names the folder). The mark is never cleared. Only hashes
-and marks are stored, under additive `images.portrait.sha256.<hash>` and
-`images.portrait.thread.<id>` keys in the existing settings table; no schema
-change or prompt metadata is needed.
-
-`WorkspaceSettings.photoCloudPolicy()` is Never, Ask once a day (default), or
-Always (`never`, `ask`, `always`), in encrypted `user.db` settings. User schema
-5 adds its default, preserving every previous schema and keeping the oldest
-reader at 1. `setPhotoCloudPolicy` clears any previous daily approval.
-When an input, mask or reference is a portrait, the tool checks the actual
-resolved endpoint before each call, including fallback attempts. Never is a
-plain refusal for cloud sends; Ask shows `Send photos of you to <endpoint>?` through the existing
-approval flow, denies without a viewer, and retains a yes for that user until
-server-local midnight. The approved day is encrypted in `user.db`, so it works
-across threads and restarts. Always and local models need no portrait approval.
-The request includes the resolved model label as `input.model`, so the web
-permission card names the model and offers Send today and Not today.
-The clock is injectable for tests; a policy or local-only change while approval
-is pending is checked again before sending.
+`Workspace.imageFiles(t).read` reads an input through the thread's Files
+sandbox under its current grants, sniffs PNG/JPEG/WebP and limits each to
+20 MB (64 MB for the image tool's inputs, which a cloud image model still
+refuses past 20 MB). A photo of the user is an image like any other: it goes
+wherever the thread's models go, under the thread's privacy and local-only
+rules, and nothing asks first (DESIGN, "Photos of the user").
 
 Results have exclusive `images/<uuid>.png` names under the thread's encrypted
 folder, following its shared project/parent folder where applicable. A
@@ -1340,16 +1309,11 @@ model label and the create tier. The prompt stays only in the encrypted tool
 call. The Images switch and Plan mode disable the tool.
 
 The daemon's `GET …/threads/:pool/:threadId/file?path=/workspace/images/<file>`
-serves only the authenticated user's thread folder, never grants or portraits.
+serves only the authenticated user's thread folder, never grants.
 It sniffs Content-Type, sends `Cache-Control: no-store`, and returns 404 for
 another user's files, traversal and symlinks. `ThreadImages.content(path)`
 anchors every directory and the regular file without following symlinks.
-`Workspace.photos(userId)` lists, uploads and deletes portraits in the mounted
-home; uploads are at most 20 MB, PNG/JPEG/WebP, with metadata stripped and
-exclusive generated names. Management and policy routes are in
-[daemon.md](daemon.md#images-and-portrait-photos).
-Its `content(name)` serves one sniffed PNG/JPEG/WebP to the owner's UI and
-refuses traversal, symlinks and non-images.
+The routes are in [daemon.md](daemon.md#images).
 
 For exact wireframes and diagrams, write HTML or SVG in the encrypted thread
 folder, turn Internet and Local services off and leave allowed hosts empty,
