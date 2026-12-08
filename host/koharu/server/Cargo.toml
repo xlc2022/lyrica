@@ -1,9 +1,9 @@
-# Lettering's HTTP server: reads the text in a picture and letters
+# Headless Koharu's HTTP server: reads the text in a picture and letters
 # translations back in, with Koharu's detection, OCR, clean-up and
 # placement. It sits on the model host's internal network; only host-api
 # reaches it.
 [package]
-name = "lettering"
+name = "koharu-headless"
 version.workspace = true
 edition.workspace = true
 license = "MIT OR Apache-2.0"

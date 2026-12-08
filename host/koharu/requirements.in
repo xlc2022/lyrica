@@ -1,4 +1,4 @@
-# libtorch for Lettering: PyTorch's official CUDA 13.2 wheel, whose torch/lib and
+# libtorch for Headless Koharu: PyTorch's official CUDA 13.2 wheel, whose torch/lib and
 # torch/include the shim builds against and the server loads, with NVIDIA's CUDA
 # libraries as wheels. lock.sh pins them, with hashes, in requirements.txt.
 torch==2.15.0

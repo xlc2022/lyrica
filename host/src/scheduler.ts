@@ -92,7 +92,7 @@ interface Job {
 
 export interface SchedulerOptions {
   monitor: GpuMonitor;
-  backends: { llamacpp: Backend; vllm: Backend; sglang?: Backend; comfyui?: Backend; speech?: Backend; whispercpp?: Backend; lettering?: Backend };
+  backends: { llamacpp: Backend; vllm: Backend; sglang?: Backend; comfyui?: Backend; speech?: Backend; whispercpp?: Backend; koharu?: Backend };
   state: StateFile;
   log: Logger;
   now?: () => number;
@@ -347,9 +347,9 @@ export class Scheduler {
       if (!this.o.backends.speech) throw new HostError(503, "model_unavailable", "This host has no speech server.");
       return this.o.backends.speech;
     }
-    if (model.server === "lettering") {
-      if (!this.o.backends.lettering) throw new HostError(503, "model_unavailable", "This host has no Lettering server.");
-      return this.o.backends.lettering;
+    if (model.server === "koharu") {
+      if (!this.o.backends.koharu) throw new HostError(503, "model_unavailable", "This host has no Headless Koharu server.");
+      return this.o.backends.koharu;
     }
     if (model.server === "whispercpp") {
       if (!this.o.backends.whispercpp) throw new HostError(503, "model_unavailable", "This host has no whisper.cpp server.");
@@ -590,7 +590,7 @@ export class Scheduler {
     if (kinds.includes("rerank")) return "a reranker";
     if (kinds.includes("image")) return "image generation";
     if (kinds.includes("transcribe") || kinds.includes("speak")) return "speech";
-    if (kinds.includes("letter")) return "lettering";
+    if (kinds.includes("translate")) return "koharu";
     return "other work";
   }
 

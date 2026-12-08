@@ -222,13 +222,15 @@ export interface Capabilities {
   transcribe?: boolean;
   /** Text to speech (Read aloud), with its voices and the language each speaks; `instruct` when each request may ask for a tone. */
   speak?: { voices: Voice[]; instruct?: true };
+  /** Reads the text in a picture and letters a translation back in (a model host's Headless Koharu): a translation pipeline. */
+  translates?: boolean;
 }
 /** One of a speech model's voices. `language` is a primary language tag, such as "en" or "zh". */
 export interface Voice { id: string; language: string }
 /** What a host recipe can be asked to do (host/API.md "Recipes"). */
 const RECIPE_ACTIONS = ["create", "edit", "upscale", "video", "animate", "motion", "edit_video"];
 
-export const CAPABILITIES = ["contextWindow", "tools", "vision", "embedding", "rerank", "image", "edit", "upscale", "video", "animate", "motion", "videoEdit", "reasoning", "transcribe", "speak", "useFor"] as const satisfies readonly (keyof Capabilities)[];
+export const CAPABILITIES = ["contextWindow", "tools", "vision", "embedding", "rerank", "image", "edit", "upscale", "video", "animate", "motion", "videoEdit", "reasoning", "transcribe", "speak", "translates", "useFor"] as const satisfies readonly (keyof Capabilities)[];
 
 /** One model on one endpoint, with a permanent ID. */
 export interface Offering extends Capabilities {
@@ -529,7 +531,7 @@ export function checkTask(task: string): Task {
 }
 
 /** What a task needs: text models, embeddings, images or speech. `same` stays within one. */
-const capability = (t: Task) => (t === "embedding" ? "embedding" : t === "rerank" ? "rerank" : t === "vision" ? "vision" : t === "image.create" || t === "image.fast" ? "image" : t === "image.edit" || t === "image.translate" ? "edit" : t === "image.upscale" ? "upscale"
+const capability = (t: Task) => (t === "embedding" ? "embedding" : t === "rerank" ? "rerank" : t === "vision" ? "vision" : t === "image.create" || t === "image.fast" ? "image" : t === "image.edit" ? "edit" : t === "image.translate" ? "translates" : t === "image.upscale" ? "upscale"
   : t === "video" ? "video" : t === "speech.transcribe" ? "transcribe" : t === "speech.speak" ? "speak" : "text");
 /** The list a create of a tier goes down: Fast images, or Quality images when quality is asked for. */
 export const createTask = (tier: "fast" | "quality" | undefined): Task => (tier === "quality" ? "image.create" : "image.fast");
@@ -1570,7 +1572,7 @@ export class Models {
     return this.allowed(ctx)
       .filter(({ endpoint }) => endpoint.api === "host" && (!endpoint.shared || admin))
       .flatMap(({ endpoint, offerings }) => offerings
-        .filter((o) => o.status === "listed" && !o.recipe && !o.embedding && !o.rerank && !o.transcribe && !o.speak && !o.image)
+        .filter((o) => o.status === "listed" && !o.recipe && !o.embedding && !o.rerank && !o.transcribe && !o.speak && !o.image && !o.translates)
         .map((o) => ({ offering: o.id, name: o.identity?.basename ?? o.modelId.split("/").pop()!.replace(/\.gguf$/, ""), host: endpoint.name })));
   }
 
@@ -1597,7 +1599,7 @@ export class Models {
     return this.allowed(ctx)
       .filter(({ endpoint }) => endpoint.kind === "local" && endpoint.api !== "host" && !isPlan(endpoint.api) && (!endpoint.shared || admin))
       .flatMap(({ endpoint, offerings }) => offerings
-        .filter((o) => o.status === "listed" && o.lmStudio && !o.embedding && !o.rerank && !o.transcribe && !o.speak && !o.image)
+        .filter((o) => o.status === "listed" && o.lmStudio && !o.embedding && !o.rerank && !o.transcribe && !o.speak && !o.image && !o.translates)
         .map((o) => ({ offering: o.id, name: o.modelId, host: endpoint.name })));
   }
 
@@ -2077,6 +2079,7 @@ export class Models {
         ...(m.capabilities?.vision !== undefined ? { vision: !!m.capabilities.vision } : {}),
         ...(m.capabilities?.embedding || m.kind === "embedding" ? { embedding: true } : {}),
         ...(m.kind === "rerank" ? { rerank: true } : {}),
+        ...(m.kind === "translate" ? { translates: true } : {}),
         ...(m.capabilities?.transcribe || m.kind === "transcribe" ? { transcribe: true } : {}),
         ...(m.capabilities?.speak ? { speak: { voices: hostVoices(m.capabilities.speak.voices), ...(m.capabilities.speak.instruct === true ? { instruct: true as const } : {}) } } : {}),
         ...(levels.length ? { reasoning: reasoning.length ? reasoning : ["medium"] as "medium"[] } : {}),
@@ -3719,7 +3722,7 @@ export class Models {
   /** `claudePlan`: on the user's Claude plan (docs/models.md, "Claude on the user's plan"), which a step naming Claude picks. */
   textModels(ctx: CallContext): (Named & { local: boolean; vision: boolean; paid: boolean; claudePlan?: true })[] {
     return this.allowed(ctx).flatMap(({ endpoint, offerings }) => offerings
-      .filter((o) => o.status === "listed" && o.tools !== false && !o.embedding && !o.rerank && !o.image && !o.transcribe && !o.speak && !o.recipe)
+      .filter((o) => o.status === "listed" && o.tools !== false && !o.embedding && !o.rerank && !o.image && !o.transcribe && !o.speak && !o.recipe && !o.translates)
       .map((o) => ({ id: o.id, label: labelOf(endpoint, o), local: endpoint.kind === "local", vision: !!o.vision, paid: !!o.price && !o.price.free, ...(endpoint.api === "claude" ? { claudePlan: true as const } : {}) })));
   }
 
@@ -3819,10 +3822,10 @@ export class Models {
     if (task === "image.upscale" && !o.upscale) return "it doesn't upscale images";
     if (task === "image.upscale" && need.clip && !o.upscalesClips) return "it doesn't upscale clips";
     if (task === "image.edit" && !o.edit) return "it doesn't edit images";
-    // Only a model host's edit model is tried: a translation stays on the operator's machines.
-    if (task === "image.translate" && (!o.edit || ep.api !== "host")) return "it isn't a model host's edit model";
+    // Only a translation pipeline on a model host is tried: a picture's text stays on the operator's machines.
+    if (task === "image.translate" && (!o.translates || ep.api !== "host")) return "it isn't a translation pipeline";
     // A host recipe whose template takes no mask; one listed before hosts said so is tried.
-    if ((task === "image.edit" || task === "image.translate") && need.imageMask && o.mask === false) return "it doesn't take a mask";
+    if (task === "image.edit" && need.imageMask && o.mask === false) return "it doesn't take a mask";
     // A host recipe takes as many reference images as its template; one listed before hosts said so is tried.
     if (need.imageReferences && o.references !== undefined && o.references < need.imageReferences)
       return o.references ? `it takes at most ${o.references} reference images` : "it doesn't take reference images";
@@ -3852,7 +3855,7 @@ export class Models {
   private checkList(userId: string, list: ModelRef[], opts: { kind?: "local"; task: Task }): ModelRef[] {
     const c = this.catalog(userId);
     const out: ModelRef[] = [];
-    const fits = (o: Offering) => (opts.task === "vision" ? !!o.vision : opts.task === "rerank" ? !!o.rerank : creates(opts.task) ? !!o.image : opts.task === "image.edit" || opts.task === "image.translate" ? !!o.edit : opts.task === "image.upscale" ? !!o.upscale
+    const fits = (o: Offering) => (opts.task === "vision" ? !!o.vision : opts.task === "rerank" ? !!o.rerank : creates(opts.task) ? !!o.image : opts.task === "image.edit" ? !!o.edit : opts.task === "image.translate" ? !!o.translates : opts.task === "image.upscale" ? !!o.upscale
       : opts.task === "video" ? !!(o.video || o.animate || o.motion || o.videoEdit) : opts.task === "speech.transcribe" ? !!o.transcribe : opts.task === "speech.speak" ? !!o.speak?.voices.length : true);
     for (const ref of list) {
       const id = ref && typeof ref === "object" ? refId(ref) : undefined;
@@ -4142,7 +4145,7 @@ function checkCredential(c: PlanCredential): PlanCredential {
 
 /** Tasks a hand-set switch can take away from a model, and the capability each needs. */
 const DROPPABLE: [Task, (o: Offering) => boolean][] = [
-  ["image.fast", (o) => !!o.image], ["image.create", (o) => !!o.image], ["image.edit", (o) => !!o.edit], ["image.translate", (o) => !!o.edit], ["image.upscale", (o) => !!o.upscale], ["speech.transcribe", (o) => !!o.transcribe],
+  ["image.fast", (o) => !!o.image], ["image.create", (o) => !!o.image], ["image.edit", (o) => !!o.edit], ["image.translate", (o) => !!o.translates], ["image.upscale", (o) => !!o.upscale], ["speech.transcribe", (o) => !!o.transcribe],
 ];
 /** What to call a model: an image model (a host recipe, or a plan's image tool) by its name, anything else by its model ID. */
 export const modelName = (o: { modelId: string; recipe?: string }) => o.recipe ?? o.modelId;

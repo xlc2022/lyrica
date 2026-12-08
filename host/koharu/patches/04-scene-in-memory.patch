@@ -6,7 +6,7 @@ index 5c93b48..bd56e4c 100644
          Ok(Self::assemble(store, path, project))
      }
  
-+    /// Lettering: a new project held in memory only, never written to a file.
++    /// Headless Koharu: a new project held in memory only, never written to a file.
 +    pub fn in_memory(meta: Meta) -> Result<Self> {
 +        let (store, project) = Store::in_memory(meta)?;
 +        Ok(Self::assemble(store, Path::new(":memory:"), project))
@@ -23,7 +23,7 @@ index 0754f2b..56697be 100644
          Ok(())
      }
  
-+    /// Lettering: a project in memory only, which never touches a disk. It
++    /// Headless Koharu: a project in memory only, which never touches a disk. It
 +    /// is gone when its session drops.
 +    pub(crate) fn in_memory(meta: Meta) -> Result<(Self, Project)> {
 +        let conn = Connection::open_in_memory_with_flags(

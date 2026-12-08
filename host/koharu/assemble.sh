@@ -1,10 +1,10 @@
 #!/bin/sh
 # Turns a Koharu source tree (the commit KOHARU_COMMIT in the Dockerfile) into
-# Lettering's workspace, in place: the desktop app, Sentry, MCP, the LLM and
+# Headless Koharu's workspace, in place: the desktop app, Sentry, MCP, the LLM and
 # diffusion crates and Koharu's downloading runtime are removed, our patches
 # applied, our runtime and server added, and our Cargo.lock put in. Run by the
 # Dockerfile; also by hand to rebuild the lock or the patches:
-#   host/lettering/assemble.sh /path/to/koharu
+#   host/koharu/assemble.sh /path/to/koharu
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$1"
@@ -21,7 +21,7 @@ for patch in "$here"/patches/*.patch; do
   git apply --whitespace=nowarn "$patch"
 done
 cp -r "$here/runtime" crates/koharu-runtime
-cp -r "$here/server" crates/lettering
+cp -r "$here/server" crates/koharu-headless
 cp "$here/Cargo.lock" Cargo.lock
 # What must never come back: Sentry, the app shell, the hub client and the
 # keyring-backed secrets.

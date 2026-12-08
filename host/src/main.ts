@@ -18,7 +18,7 @@ import { Scheduler } from "./scheduler.ts";
 import { SdCpp } from "./sdcpp.ts";
 import { WhisperCpp } from "./whispercpp.ts";
 import { Speech } from "./speech.ts";
-import { Lettering } from "./lettering.ts";
+import { Koharu } from "./koharu.ts";
 import { Host } from "./server.ts";
 
 /** Docker's gateway on our default route: where the published loopback port arrives from. */
@@ -102,8 +102,8 @@ const scheduler = new Scheduler({
     // Qwen3-TTS voices: their own server, on NVIDIA GPUs only (compose.nvidia.yaml).
     speech: new Speech({ url: env.SPEECH_URL || "http://speech:8000", ...(backend === "cuda" ? { qwenUrl: env.SPEECH_QWEN_URL || "http://speech-qwen:8000" } : {}), models: modelsDir }),
     ...(whispercpp ? { whispercpp } : {}),
-    // Lettering (host/lettering/): NVIDIA GPUs only, its libtorch being a CUDA build (compose.nvidia.yaml).
-    ...(backend === "cuda" ? { lettering: new Lettering({ url: env.LETTERING_URL || "http://lettering:8090" }) } : {}),
+    // Headless Koharu (host/koharu/): NVIDIA GPUs only, its libtorch being a CUDA build (compose.nvidia.yaml).
+    ...(backend === "cuda" ? { koharu: new Koharu({ url: env.KOHARU_URL || "http://koharu:8090" }) } : {}),
   },
   state: host.state,
   log: stdoutLog,

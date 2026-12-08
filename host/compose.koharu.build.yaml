@@ -1,0 +1,6 @@
+# compose.nvidia.yaml's Headless Koharu server built here: install.sh adds this
+# when the published image can't be used.
+services:
+  koharu:
+    build:
+      context: koharu

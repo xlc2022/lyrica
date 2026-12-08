@@ -1,10 +1,10 @@
-# Lettering, the model host's picture translator (docs/briefs/lettering.md):
+# Headless Koharu, the model host's picture translator (docs/briefs/headless-koharu.md):
 # Koharu's detection, OCR, clean-up and lettering crates at a pinned commit,
 # assembled with our runtime, server and patches (assemble.sh), against
 # PyTorch's official libtorch and Koharu's C shim built here from source.
 # Nothing prebuilt by Koharu is used, and nothing is fetched at run time.
 # Build from host/ (prebuilt.sh tags it by this folder's content):
-#   docker build -f lettering/Dockerfile lettering
+#   docker build -f koharu/Dockerfile koharu
 ARG RUST=rust:1.97.0-slim-bookworm@sha256:6d220bf85c74e842a79da63997af8d2e74455c0b8847d8bb3a5888572334991d
 ARG RUNTIME=debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 ARG PYTHON=python:3.12.16-slim-bookworm@sha256:e697c81897302a4c4333bade000d98038fbb21eb064f8ee1fd42d02ebcd9d337
@@ -13,9 +13,9 @@ ARG PYTHON=python:3.12.16-slim-bookworm@sha256:e697c81897302a4c4333bade000d98038
 # folder; only their shared libraries and headers are used.
 FROM ${PYTHON} AS torch
 COPY requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir --require-hashes --no-deps --target /opt/lettering/site -r /tmp/requirements.txt \
-    && test -f /opt/lettering/site/torch/lib/libtorch_cuda.so \
-    && test -d /opt/lettering/site/torch/include/ATen
+RUN pip install --no-cache-dir --require-hashes --no-deps --target /opt/koharu/site -r /tmp/requirements.txt \
+    && test -f /opt/koharu/site/torch/lib/libtorch_cuda.so \
+    && test -d /opt/koharu/site/torch/include/ATen
 COPY tools.txt /tmp/tools.txt
 RUN pip install --no-cache-dir --require-hashes --no-deps --target /opt/tools -r /tmp/tools.txt \
     && /opt/tools/cmake/data/bin/cmake --version
@@ -28,10 +28,10 @@ ARG SHIM_COMMIT=a6db5ed4abf1d24374c4de472c96f9c1f4bd9e0f
 ARG PYTORCH_COMMIT=31a77fc9c0a7c6fff15a1ff58c743f53b1a9d457
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      git ca-certificates clang libclang-dev ninja-build python3 python3-yaml python3-typing-extensions \
+      git ca-certificates clang libclang-dev ninja-build pkg-config libfontconfig-dev python3 python3-yaml python3-typing-extensions \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=torch /opt/lettering/site /opt/lettering/site
+COPY --from=torch /opt/koharu/site /opt/koharu/site
 COPY --from=torch /opt/tools/cmake/data /opt/cmake
 ENV PATH=/opt/cmake/bin:$PATH
 
@@ -51,42 +51,42 @@ RUN set -eux; \
 # bindings wouldn't match the library.
 RUN set -eux; \
     cmake -S /src/torch/shim -B /src/shim-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-      -DLIBTORCH=/opt/lettering/site/torch -DPYTORCH_SOURCE=/src/pytorch; \
+      -DLIBTORCH=/opt/koharu/site/torch -DPYTORCH_SOURCE=/src/pytorch; \
     cmake --build /src/shim-build; \
     cmp /src/shim-build/koharu_torch_aten.h /src/koharu/crates/koharu-torch-sys/include/koharu_torch_aten.h; \
     cmp /src/torch/shim/koharu_torch.h /src/koharu/crates/koharu-torch-sys/include/koharu_torch.h; \
-    cp /src/shim-build/libkoharu-torch.so /opt/lettering/site/torch/
+    cp /src/shim-build/libkoharu-torch.so /opt/koharu/site/torch/
 
-# Lettering's workspace, then the server, with every crate checked against
+# Headless Koharu's workspace, then the server, with every crate checked against
 # Cargo.lock.
-COPY . /src/lettering
+COPY . /src/koharu-headless
 RUN set -eux; \
-    /src/lettering/assemble.sh /src/koharu; \
+    /src/koharu-headless/assemble.sh /src/koharu; \
     cd /src/koharu; \
     cargo fetch --locked; \
-    cargo build --release --locked --offline -p lettering; \
-    strip target/release/lettering; \
-    cp target/release/lettering /opt/lettering/lettering; \
-    mkdir -p /opt/lettering/doc; \
-    cp LICENSE-MIT LICENSE-APACHE /opt/lettering/doc/; \
-    cp /src/torch/LICENSE-MIT /opt/lettering/doc/koharu-torch-LICENSE-MIT; \
-    cp /src/lettering/NOTICE /opt/lettering/doc/
+    cargo build --release --locked --offline -p koharu-headless; \
+    strip target/release/koharu-headless; \
+    cp target/release/koharu-headless /opt/koharu/koharu-headless; \
+    mkdir -p /opt/koharu/doc; \
+    cp LICENSE-MIT LICENSE-APACHE /opt/koharu/doc/; \
+    cp /src/torch/LICENSE-MIT /opt/koharu/doc/koharu-torch-LICENSE-MIT; \
+    cp /src/koharu-headless/NOTICE /opt/koharu/doc/
 
 FROM ${RUNTIME}
 # Open fonts only (SIL OFL): Comic Neue for lettering, Noto for other scripts.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       fontconfig fonts-comic-neue fonts-noto-core fonts-noto-cjk libgomp1 \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --uid 10001 --no-create-home --home-dir /tmp lettering
+    && useradd --uid 10001 --no-create-home --home-dir /tmp koharu
 # libtorch keeps its layout (torch/lib beside nvidia/), which its RPATHs use.
-COPY --from=build /opt/lettering/site/torch/lib /opt/lettering/site/torch/lib
-COPY --from=build /opt/lettering/site/torch/libkoharu-torch.so /opt/lettering/site/torch/libkoharu-torch.so
-COPY --from=build /opt/lettering/site/nvidia /opt/lettering/site/nvidia
-COPY --from=build /opt/lettering/lettering /usr/local/bin/lettering
-COPY --from=build /opt/lettering/doc /usr/share/doc/lettering
+COPY --from=build /opt/koharu/site/torch/lib /opt/koharu/site/torch/lib
+COPY --from=build /opt/koharu/site/torch/libkoharu-torch.so /opt/koharu/site/torch/libkoharu-torch.so
+COPY --from=build /opt/koharu/site/nvidia /opt/koharu/site/nvidia
+COPY --from=build /opt/koharu/koharu-headless /usr/local/bin/koharu-headless
+COPY --from=build /opt/koharu/doc /usr/share/doc/koharu-headless
 USER 10001
 # /tmp is a tmpfs (compose): the only place it can write. Models are read
 # from the models folder, mounted read-only at /models.
-ENV HOME=/tmp LETTERING_TORCH=/opt/lettering/site/torch LETTERING_MODELS=/models/lyrica/huggingface \
+ENV HOME=/tmp KOHARU_TORCH=/opt/koharu/site/torch KOHARU_MODELS=/models/lyrica/huggingface \
     HF_HUB_OFFLINE=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1
-ENTRYPOINT ["/usr/local/bin/lettering"]
+ENTRYPOINT ["/usr/local/bin/koharu-headless"]

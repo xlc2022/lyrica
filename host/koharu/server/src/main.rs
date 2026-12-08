@@ -1,4 +1,4 @@
-//! Lettering: the model host's picture translator, without a translator.
+//! Headless Koharu: the model host's picture translator, without a translator.
 //!
 //! `POST /read` takes a picture's bytes, finds and reads its text with
 //! Koharu's detector and OCR, and keeps the picture as a scan in memory for
@@ -127,7 +127,7 @@ fn ours(error: anyhow::Error) -> Failure {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::new("warn,lettering=info")).init();
+    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::new("warn,koharu_headless=info")).init();
     let app = Arc::new(App { pipeline: Pipeline::new(app_config()), renderer: Renderer::new().passing(), scans: Mutex::new(HashMap::new()) });
     let router = Router::new()
         .route("/health", get(|| async { "ok" }))
@@ -138,7 +138,7 @@ async fn main() -> Result<()> {
         .route("/reset", post(unload))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .with_state(app);
-    let port: u16 = std::env::var("LETTERING_PORT").ok().map_or(Ok(8090), |port| port.parse()).context("LETTERING_PORT is a port")?;
+    let port: u16 = std::env::var("KOHARU_PORT").ok().map_or(Ok(8090), |port| port.parse()).context("KOHARU_PORT is a port")?;
     let address = SocketAddr::from(([0, 0, 0, 0], port));
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "listening");
@@ -224,17 +224,17 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LoadRequest {
-    /// The CUDA GPU's index the host placed Lettering on; `null` for the CPU.
+    /// The CUDA GPU's index the host placed Headless Koharu on; `null` for the CPU.
     gpu: Option<usize>,
 }
 
-/// Puts Lettering on the host's chosen device and loads its models there. A
+/// Puts Headless Koharu on the host's chosen device and loads its models there. A
 /// process already on another device exits, and Docker starts it again for
 /// the host's next try (as the speech server does).
 async fn load(Json(request): Json<LoadRequest>) -> Result<StatusCode, Failure> {
     if !koharu_runtime::choose(request.gpu) {
         exit_soon();
-        return Err(Failure(StatusCode::SERVICE_UNAVAILABLE, "Lettering is restarting to move to another device; try again".to_owned()));
+        return Err(Failure(StatusCode::SERVICE_UNAVAILABLE, "Headless Koharu is restarting to move to another device; try again".to_owned()));
     }
     koharu_runtime::device().await.map_err(ours)?;
     Ok(StatusCode::NO_CONTENT)
@@ -255,11 +255,11 @@ fn exit_soon() {
     });
 }
 
-/// Refuses work before the host has loaded Lettering on a device.
+/// Refuses work before the host has loaded Headless Koharu on a device.
 fn ensure_loaded() -> Result<(), Failure> {
     match koharu_runtime::chosen() {
         Some(_) => Ok(()),
-        None => Err(Failure(StatusCode::SERVICE_UNAVAILABLE, "Lettering isn't loaded".to_owned())),
+        None => Err(Failure(StatusCode::SERVICE_UNAVAILABLE, "Headless Koharu isn't loaded".to_owned())),
     }
 }
 
@@ -278,7 +278,7 @@ fn ensure_picture(bytes: &[u8]) -> Result<(), Failure> {
         return Err(bad("send the picture's bytes as the body"));
     }
     let reader = koharu_renderer::image_reader(bytes).map_err(|_| bad("that isn't a picture"))?;
-    let (width, height) = reader.into_dimensions().map_err(|_| bad("that isn't a picture Lettering can read"))?;
+    let (width, height) = reader.into_dimensions().map_err(|_| bad("that isn't a picture Headless Koharu can read"))?;
     if width < 16 || height < 16 || width > 16_384 || height > 16_384 {
         return Err(bad(format!("a {width}×{height} picture is outside 16 to 16,384 pixels a side")));
     }

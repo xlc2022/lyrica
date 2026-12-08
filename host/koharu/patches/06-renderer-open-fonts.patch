@@ -6,7 +6,7 @@ index 7ef087a..89b05d9 100644
      // https://quicksandscans.wordpress.com/resources/
      // https://www.insidescanlation.com/etc/Vorbis-Typesetting-Guide/fonts.htm
      // https://docs.google.com/presentation/d/1hOvjfXMLuvTO6-XofTf4T6asAOp2DOOiYkTvLLj-XEc/htmlpresent
-+    // Lettering: only open fonts the image installs from Debian (SIL OFL):
++    // Headless Koharu: only open fonts the image installs from Debian (SIL OFL):
 +    // Comic Neue for Latin lettering, its bold for shouts and its italic for
 +    // thoughts and captions, and Noto for Cyrillic, Greek and CJK. Koharu's
 +    // catalog of commercial faces is not downloaded.
@@ -97,7 +97,7 @@ index e1a4b83..07c3589 100644
  fn download(file: &str) -> Result<Vec<u8>> {
 -    let [path] = DOWNLOADS.block_on(DATASET.resolve([file]))?;
 -    Ok(fs_err::read(path)?)
-+    // Lettering: the catalog is empty and never downloaded; fonts are the
++    // Headless Koharu: the catalog is empty and never downloaded; fonts are the
 +    // image's own.
-+    anyhow::bail!("Lettering has no font catalog to download {file} from")
++    anyhow::bail!("Headless Koharu has no font catalog to download {file} from")
  }

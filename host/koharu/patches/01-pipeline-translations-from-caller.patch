@@ -47,7 +47,7 @@ index b137534..19aef13 100644
 -                false => translator.model.clone(),
 -            }
 -        }
-+        // Lettering's translations come from the caller: no model to load.
++        // Headless Koharu's translations come from the caller: no model to load.
 +        Stage::Translate => return None,
      };
      Some(Key { stage, name })
@@ -65,7 +65,7 @@ index 09002f3..69cc2d9 100644
 -//! asked again without the history it copied. A text given back unchanged, such
 -//! as a copyright line or a "!?", is in the target's script already, so it
 -//! keeps its own lettering.
-+//! Lettering's translation stage: no model. The caller (Lyrica, whose own
++//! Headless Koharu's translation stage: no model. The caller (Lyrica, whose own
 +//! model translates in its turn) gives each block's translation in the run's
 +//! settings; this stage places and writes them exactly as Koharu's
 +//! translation stage did, so placement and lettering are Koharu's own. A

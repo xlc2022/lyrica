@@ -2,7 +2,7 @@
 # pulls, building them here only when a pull can't be had: the CMP 100-210's
 # own (llamacpp/, sdcpp/, whispercpp/), the Qwen3-TTS speech server's two
 # flavours (speech-qwen/ as speech-qwen-cu126 and speech-qwen-cu130) and
-# Lettering (lettering/). Sourced
+# Headless Koharu (koharu/). Sourced
 # by both, so they agree on where the images are, what they're built for and
 # what they're tagged.
 
@@ -22,8 +22,8 @@ prebuilt_archs() {
     # CUDA 13's start at Turing and add Blackwell.
     speech-qwen-cu126) echo "50-real;52-real;60-real;61-real;70-real;75-real;80-real;86-real;87-real;89-real;90-real" ;;
     speech-qwen-cu130) echo "75-real;80-real;86-real;87-real;89-real;90-real;100-real;103-real;110-real;120-real;121-real" ;;
-    # PyTorch 2.15's CUDA 13.2 libtorch, which Lettering runs on, likewise.
-    lettering) echo "75-real;80-real;86-real;87-real;89-real;90-real;100-real;103-real;110-real;120-real;121-real" ;;
+    # PyTorch 2.15's CUDA 13.2 libtorch, which Headless Koharu runs on, likewise.
+    koharu) echo "75-real;80-real;86-real;87-real;89-real;90-real;100-real;103-real;110-real;120-real;121-real" ;;
   esac
 }
 
@@ -74,7 +74,7 @@ prebuilt_pick() {
 prebuilt_for() {
   case $1 in
     speech-qwen-*) echo "Qwen3-TTS voices" ;;
-    lettering) echo "Lettering" ;;
+    koharu) echo "Headless Koharu" ;;
     *) echo "CMP 100-210" ;;
   esac
 }

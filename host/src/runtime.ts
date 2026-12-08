@@ -10,7 +10,7 @@ import { SERVER_NAMES, SERVERS, concurrentOf, contextOf, maxContextOf, serverOf,
 import { PRIORITIES, type Priority, type Scheduler } from "./scheduler.ts";
 import { Jobs } from "./jobs.ts";
 import { IMAGE_BASE64, inputImage } from "./images.ts";
-import { LETTERING_ID } from "./lettering.ts";
+import { KOHARU_ID } from "./koharu.ts";
 
 /** How long an API access request waits for one of its slots, as long as a chat request waits for the GPU. */
 const CHAT_WAIT_MS = 120_000;
@@ -22,7 +22,7 @@ const SPEECH_RATE = 24000;
 /** The longest tone a speech request may ask for, as the Qwen3-TTS server takes it. */
 const MAX_INSTRUCT = 200;
 const KIND_USE: Record<TextModel["kind"], string> = {
-  chat: "chat", embedding: "embeddings", rerank: "reranking", image: "images", transcribe: "dictation", speak: "speech", letter: "lettering pictures",
+  chat: "chat", embedding: "embeddings", rerank: "reranking", image: "images", transcribe: "dictation", speak: "speech", translate: "translating pictures",
 };
 
 /** A WAV clip's length in seconds, from its header; 0 if it isn't one. */
@@ -233,12 +233,12 @@ export class Runtime {
       await this.speak(req, res);
       return true;
     }
-    if (pathname === "/host/v1/lettering/read" && method === "POST") {
-      await this.letteringRead(req, res);
+    if (pathname === "/host/v1/koharu/read" && method === "POST") {
+      await this.koharuRead(req, res);
       return true;
     }
-    if (pathname === "/host/v1/lettering/letter" && method === "POST") {
-      await this.letteringLetter(req, res);
+    if (pathname === "/host/v1/koharu/letter" && method === "POST") {
+      await this.koharuLetter(req, res);
       return true;
     }
     if (pathname === "/host/v1/models" && method === "GET") {
@@ -371,7 +371,7 @@ export class Runtime {
   servingEntry(m: TextModel) {
     const settings = this.scheduler.settings(m);
     const served = this.scheduler.served(m);
-    const sized = m.kind === "image" || m.kind === "speak" || m.kind === "letter" ? null : sizes(m, served);
+    const sized = m.kind === "image" || m.kind === "speak" || m.kind === "translate" ? null : sizes(m, served);
     return {
       model: m.id,
       // SGLang serves it in vLLM's place (install.sh --glm5.3f-sglang).
@@ -435,7 +435,7 @@ export class Runtime {
       capabilities: { ...m.capabilities, ...(m.mmproj ? { vision: usesVision(m, this.scheduler.settings(m)) } : {}) },
       // The context it is served with; maxContextLength is what it was trained for.
       // Less while its server's cache holds less (SGLang sizes it from what is free as it starts).
-      contextLength: m.kind === "image" || m.kind === "speak" || m.kind === "letter" ? null : this.scheduler.contextFor(m),
+      contextLength: m.kind === "image" || m.kind === "speak" || m.kind === "translate" ? null : this.scheduler.contextFor(m),
       maxContextLength: m.contextLength,
       // Requests it serves at once, sharing that context.
       parallel: concurrentOf(m, this.scheduler.served(m)),
@@ -538,22 +538,22 @@ export class Runtime {
   }
 
   /**
-   * Lettering's read (API.md, "Lettering"): the picture's text, line by line, with a scan to letter. The picture goes to
-   * the Lettering server as bytes; its answer (the lines' text) passes back as is and is never logged.
+   * Headless Koharu's read (API.md, "Headless Koharu"): the picture's text, line by line, with a scan to letter. The picture goes to
+   * the Headless Koharu server as bytes; its answer (the lines' text) passes back as is and is never logged.
    */
-  private async letteringRead(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  private async koharuRead(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = await readJson(req, IMAGE_BASE64 + 4096);
     onlyFields(body, ["image", "recognizer"]);
     const image = inputImage(body.image, "image");
     if (body.recognizer !== undefined && body.recognizer !== "hayai-ocr" && body.recognizer !== "manga-ocr-ar") throw invalid("recognizer is hayai-ocr or manga-ocr-ar.");
-    const model = this.modelFor(LETTERING_ID, "letter");
+    const model = this.modelFor(KOHARU_ID, "translate");
     const started = Date.now();
     await this.pass(req, res, model, body.recognizer ? `/read?recognizer=${body.recognizer}` : "/read", image, "application/octet-stream");
     this.count(model.id, { requests: 1, seconds: (Date.now() - started) / 1000 });
   }
 
-  /** Lettering's letter: the caller's translations of a scan's lines, lettered in; the answer is the PNG. */
-  private async letteringLetter(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  /** Headless Koharu's letter: the caller's translations of a scan's lines, lettered in; the answer is the PNG. */
+  private async koharuLetter(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = await readJson(req, 1024 * 1024);
     onlyFields(body, ["scan", "lines", "language"]);
     if (typeof body.scan !== "string" || !/^[0-9a-f-]{36}$/.test(body.scan)) throw invalid("scan is the id a read answered.");
@@ -565,7 +565,7 @@ export class Runtime {
       if (typeof l.to !== "string" || !l.to.trim() || [...l.to].length > 2000) throw invalid("to is the line's translation, 1 to 2000 characters.");
     }
     if (body.language !== undefined && (typeof body.language !== "string" || !/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/.test(body.language))) throw invalid("language is a BCP 47 tag, such as en.");
-    const model = this.modelFor(LETTERING_ID, "letter");
+    const model = this.modelFor(KOHARU_ID, "translate");
     const raw = Buffer.from(JSON.stringify({ scan: body.scan, lines: lines.map((l: { line: number; to: string }) => ({ line: l.line, to: l.to })), ...(body.language ? { language: body.language } : {}) }));
     const started = Date.now();
     await this.pass(req, res, model, "/letter", raw, "application/json");
