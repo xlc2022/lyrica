@@ -1,0 +1,18 @@
+Lettering is built from Koharu (https://github.com/koharu-rs/koharu), commit
+d72fc4d71d12d7cb9663a49bbac49522e3942d5a (0.117.0), Copyright Mayo Takanashi,
+Wangchong Zhou and the Koharu contributors, licensed MIT OR Apache-2.0
+(LICENSE-MIT, LICENSE-APACHE beside this file). koharu-pipeline also declares
+BSD-3-Clause for code it carries. Koharu's C shim for libtorch
+(https://github.com/koharu-rs/torch, commit a6db5ed4) is MIT OR Apache-2.0.
+libtorch is PyTorch's (BSD-3-Clause); NVIDIA's CUDA libraries are under
+NVIDIA's own licences, as shipped in their wheels.
+
+Lettering's changes (host/lettering/ in Lyrica's repository): its runtime
+replaces koharu-runtime and adapts its CUDA probe; patches/ remove the
+translation model, the diffusion inpainters, the secrets module, Sentry span
+fields and the font catalog download, and keep projects in memory.
+
+Fonts: Comic Neue and Noto, SIL Open Font License, from Debian's packages.
+Models: koharu-layout-highres (Apache-2.0), Hayai OCR v2.7 (Apache-2.0),
+lama-manga (MIT), YuzuMarker font detection (MIT), Manga OCR AR
+(CC BY-NC-SA 4.0), downloaded by the model host, not shipped here.

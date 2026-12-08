@@ -128,7 +128,9 @@ async fn main() -> Result<()> {
         .route("/health", get(|| async { "ok" }))
         .route("/read", post(read))
         .route("/letter", post(letter))
+        .route("/load", post(load))
         .route("/unload", post(unload))
+        .route("/reset", post(unload))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .with_state(app);
     let port: u16 = std::env::var("LETTERING_PORT").ok().map_or(Ok(8090), |port| port.parse()).context("LETTERING_PORT is a port")?;
@@ -140,6 +142,7 @@ async fn main() -> Result<()> {
 }
 
 async fn read(State(app): State<Arc<App>>, bytes: Bytes) -> Result<Json<Read>, Failure> {
+    ensure_loaded()?;
     ensure_picture(&bytes)?;
     let started = Instant::now();
     let (session, page) = import(&bytes).map_err(ours)?;
@@ -182,6 +185,7 @@ async fn read(State(app): State<Arc<App>>, bytes: Bytes) -> Result<Json<Read>, F
 }
 
 async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>) -> Result<Response, Failure> {
+    ensure_loaded()?;
     let started = Instant::now();
     let (session, page, lines) = {
         let mut scans = app.scans.lock();
@@ -208,9 +212,46 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
     Ok(([(header::CONTENT_TYPE, "image/png")], png).into_response())
 }
 
-async fn unload(State(app): State<Arc<App>>) -> StatusCode {
-    app.pipeline.unload();
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoadRequest {
+    /// The CUDA GPU's index the host placed Lettering on; `null` for the CPU.
+    gpu: Option<usize>,
+}
+
+/// Puts Lettering on the host's chosen device and loads its models there. A
+/// process already on another device exits, and Docker starts it again for
+/// the host's next try (as the speech server does).
+async fn load(Json(request): Json<LoadRequest>) -> Result<StatusCode, Failure> {
+    if !koharu_runtime::choose(request.gpu) {
+        exit_soon();
+        return Err(Failure(StatusCode::SERVICE_UNAVAILABLE, "Lettering is restarting to move to another device; try again".to_owned()));
+    }
+    koharu_runtime::device().await.map_err(ours)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Lets go of the GPU: the process exits once it has answered, which frees
+/// every byte libtorch and CUDA held, and Docker starts a fresh one. Scans
+/// go with it.
+async fn unload() -> StatusCode {
+    exit_soon();
     StatusCode::NO_CONTENT
+}
+
+fn exit_soon() {
+    tokio::spawn(async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        std::process::exit(0);
+    });
+}
+
+/// Refuses work before the host has loaded Lettering on a device.
+fn ensure_loaded() -> Result<(), Failure> {
+    match koharu_runtime::chosen() {
+        Some(_) => Ok(()),
+        None => Err(Failure(StatusCode::SERVICE_UNAVAILABLE, "Lettering isn't loaded".to_owned())),
+    }
 }
 
 /// The pipeline's settings for one run: the defaults this server starts with.

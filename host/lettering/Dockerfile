@@ -1,0 +1,87 @@
+# Lettering, the model host's picture translator (docs/briefs/lettering.md):
+# Koharu's detection, OCR, clean-up and lettering crates at a pinned commit,
+# assembled with our runtime, server and patches (assemble.sh), against
+# PyTorch's official libtorch and Koharu's C shim built here from source.
+# Nothing prebuilt by Koharu is used, and nothing is fetched at run time.
+# Build from host/ (prebuilt.sh tags it by this folder's content):
+#   docker build -f lettering/Dockerfile lettering
+ARG RUST=rust:1.97.0-slim-bookworm@sha256:6d220bf85c74e842a79da63997af8d2e74455c0b8847d8bb3a5888572334991d
+ARG RUNTIME=debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+ARG PYTHON=python:3.12.16-slim-bookworm@sha256:e697c81897302a4c4333bade000d98038fbb21eb064f8ee1fd42d02ebcd9d337
+
+# libtorch: the official wheel and NVIDIA's libraries, by hash, into a plain
+# folder; only their shared libraries and headers are used.
+FROM ${PYTHON} AS torch
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir --require-hashes --no-deps --target /opt/lettering/site -r /tmp/requirements.txt \
+    && test -f /opt/lettering/site/torch/lib/libtorch_cuda.so \
+    && test -d /opt/lettering/site/torch/include/ATen
+
+FROM ${RUST} AS build
+# Koharu 0.117.0; koharu-rs/torch's shim source; PyTorch v2.15.0, for the
+# shim's generator (torchgen and two YAML files).
+ARG KOHARU_COMMIT=d72fc4d71d12d7cb9663a49bbac49522e3942d5a
+ARG SHIM_COMMIT=a6db5ed4abf1d24374c4de472c96f9c1f4bd9e0f
+ARG PYTORCH_COMMIT=31a77fc9c0a7c6fff15a1ff58c743f53b1a9d457
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      git ca-certificates clang libclang-dev cmake ninja-build python3 python3-yaml python3-typing-extensions \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=torch /opt/lettering/site /opt/lettering/site
+
+# One fetch per repository at an exact commit, as host/comfyui/Dockerfile does.
+RUN set -eux; \
+    fetch() { mkdir -p "$2"; cd "$2"; git init -q; git remote add origin "https://github.com/$1"; \
+      for try in 1 2 3; do git -c http.lowSpeedLimit=10000 -c http.lowSpeedTime=120 fetch -q --depth 1 origin "$3" && break; [ "$try" -lt 3 ]; sleep 10; done; \
+      git checkout -q FETCH_HEAD; rm -rf .git; }; \
+    fetch koharu-rs/koharu /src/koharu "$KOHARU_COMMIT"; \
+    fetch koharu-rs/torch /src/torch "$SHIM_COMMIT"; \
+    mkdir -p /src/pytorch && cd /src/pytorch && git init -q && git remote add origin https://github.com/pytorch/pytorch \
+      && git sparse-checkout set --no-cone /torchgen/ /aten/src/ATen/native/native_functions.yaml /aten/src/ATen/native/tags.yaml \
+      && git fetch -q --depth 1 --filter=blob:none origin "$PYTORCH_COMMIT" && git checkout -q FETCH_HEAD && rm -rf .git
+
+# The shim, from source, against the wheel's libtorch. Its generated operator
+# header must be the one koharu-torch-sys was written against, or the Rust
+# bindings wouldn't match the library.
+RUN set -eux; \
+    cmake -S /src/torch/shim -B /src/shim-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DLIBTORCH=/opt/lettering/site/torch -DPYTORCH_SOURCE=/src/pytorch; \
+    cmake --build /src/shim-build; \
+    cmp /src/shim-build/koharu_torch_aten.h /src/koharu/crates/koharu-torch-sys/include/koharu_torch_aten.h; \
+    cmp /src/torch/shim/koharu_torch.h /src/koharu/crates/koharu-torch-sys/include/koharu_torch.h; \
+    cp /src/shim-build/libkoharu-torch.so /opt/lettering/site/torch/
+
+# Lettering's workspace, then the server, with every crate checked against
+# Cargo.lock.
+COPY . /src/lettering
+RUN set -eux; \
+    /src/lettering/assemble.sh /src/koharu; \
+    cd /src/koharu; \
+    cargo fetch --locked; \
+    cargo build --release --locked --offline -p lettering; \
+    strip target/release/lettering; \
+    cp target/release/lettering /opt/lettering/lettering; \
+    mkdir -p /opt/lettering/doc; \
+    cp LICENSE-MIT LICENSE-APACHE /opt/lettering/doc/; \
+    cp /src/torch/LICENSE-MIT /opt/lettering/doc/koharu-torch-LICENSE-MIT; \
+    cp /src/lettering/NOTICE /opt/lettering/doc/
+
+FROM ${RUNTIME}
+# Open fonts only (SIL OFL): Comic Neue for lettering, Noto for other scripts.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      fontconfig fonts-comic-neue fonts-noto-core fonts-noto-cjk libgomp1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 10001 --no-create-home --home-dir /tmp lettering
+# libtorch keeps its layout (torch/lib beside nvidia/), which its RPATHs use.
+COPY --from=build /opt/lettering/site/torch/lib /opt/lettering/site/torch/lib
+COPY --from=build /opt/lettering/site/torch/libkoharu-torch.so /opt/lettering/site/torch/libkoharu-torch.so
+COPY --from=build /opt/lettering/site/nvidia /opt/lettering/site/nvidia
+COPY --from=build /opt/lettering/lettering /usr/local/bin/lettering
+COPY --from=build /opt/lettering/doc /usr/share/doc/lettering
+USER 10001
+# /tmp is a tmpfs (compose): the only place it can write. Models are read
+# from the models folder, mounted read-only at /models.
+ENV HOME=/tmp LETTERING_TORCH=/opt/lettering/site/torch LETTERING_MODELS=/models/lyrica/huggingface \
+    HF_HUB_OFFLINE=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1
+ENTRYPOINT ["/usr/local/bin/lettering"]
