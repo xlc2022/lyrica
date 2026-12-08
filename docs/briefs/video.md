@@ -70,7 +70,7 @@ and its users are.
 - The `image` tool's `video` (from a prompt) and `animate` (from a
   workspace image) actions, with an optional size or
   ratio and seconds: no new tool (principle 8). A first frame never
-  leaves the operator's hosts, so the photos-of-you consent never asks.
+  leaves the operator's hosts, so no cloud rule applies.
   She gets the clip's facts and its poster, so she sees its first frame.
 - Clips stored in the encrypted home as `videos/<uuid>.mp4`, with the
   poster as their Files thumbnail; deleting a clip deletes its poster,
