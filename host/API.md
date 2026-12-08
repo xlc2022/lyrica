@@ -1739,6 +1739,12 @@ once, the oldest let go first.
 picture as a PNG: each named line cleaned and lettered level, the others
 untouched. A scan the server no longer holds is `not_found`: read again.
 
+A server that restarted (a crash, or Docker restarting its container) has
+lost its device and its scans: the call it answers is `model_unavailable`
+("The Headless Koharu server restarted and lost its scans; try again."),
+and the host forgets the model's placement, so the next call loads it
+again.
+
 `DELETE /host/v1/starters/headless-koharu` deletes its files the host
 downloaded, answering `{ deleted, kept }` (a file kept says why).
 

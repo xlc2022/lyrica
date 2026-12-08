@@ -210,7 +210,8 @@ models, into `lyrica/huggingface/datasets/mayocream/fonts/`; the image holds
 no fonts. The catalog holds commercial fonts with no licence to
 redistribute them, so it is for the operator's own use and is never shipped
 in an image (the operator's decision; Lyrica is not distributed). There is
-no fallback font: a face that won't load fails the letter call (patch 06).
+no fallback font: a face that won't load fails the letter call, and a catalog
+that didn't load is tried again on the next call (patch 06).
 
 **Notices:** Koharu's LICENSE-MIT and LICENSE-APACHE, and the BSD-3-Clause
 notice that koharu-pipeline declares, go into the image under

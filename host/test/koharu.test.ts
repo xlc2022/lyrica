@@ -1,14 +1,23 @@
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { isKoharuFolder, KOHARU_FILES, koharuModel, koharuStarter } from "../src/koharu.ts";
+import { isKoharuFolder, Koharu, KOHARU_FILES, koharuModel, koharuStarter } from "../src/koharu.ts";
+import { Runtime } from "../src/runtime.ts";
+import { Scheduler } from "../src/scheduler.ts";
 import { defaultGpu, validate, type GpuSettings } from "../src/placement.ts";
 import type { Gpu } from "../src/gpus.ts";
-import { GIB } from "./fakes.ts";
+import { FakeGpus, GIB, PNG } from "./fakes.ts";
+import { call, lyrica, pair, startHost } from "./helpers.ts";
 
 const dirs: string[] = [];
-afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
+const open: { close(): unknown }[] = [];
+afterEach(async () => {
+  for (const o of open.splice(0)) await o.close();
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
 
 /** A models folder with Headless Koharu's files at their sizes (sparse: no bytes are written), all or some. */
 function folder(files = KOHARU_FILES) {
@@ -48,5 +57,52 @@ describe("Headless Koharu in the library (docs/briefs/headless-koharu.md)", () =
     expect(validate(m, { placement: { mode: "gpus", gpus: [1] } }, gpus, all).placement).toEqual({ mode: "gpus", gpus: [1] });
     expect(() => validate(m, { placement: { mode: "gpus", gpus: [0, 1] } }, gpus, all)).toThrow(/one GPU/);
     expect(() => validate(m, { placement: { mode: "auto" }, contextLength: 4096 }, gpus, all)).toThrow(/placement only/);
+  });
+});
+
+describe("the Headless Koharu server through the host", () => {
+  it("notices a server that restarted without its device, and loads it again on the next read", async () => {
+    // A fake server: /load takes a device, and a restart (as Docker's) forgets it.
+    let device: number | null | undefined, loads = 0;
+    const server = http.createServer((req, res) => {
+      req.resume();
+      req.on("end", () => {
+        const answer = (status: number, body: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+        if (req.url === "/health") return answer(200, {});
+        if (req.url === "/load") return (loads++, (device = 0), answer(200, {}));
+        if (req.url === "/read") return device === undefined ? answer(503, { error: "Headless Koharu isn't loaded" }) : answer(200, { scan: "s", lines: [] });
+        answer(404, {});
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    open.push({ close: () => new Promise((r) => server.close(r)) });
+    const models = folder();
+    const h = await startHost({ log: () => {}, modelsDir: models });
+    open.push(h.host);
+    const gpus = new FakeGpus([24]);
+    const koharu = new Koharu({ url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` });
+    const scheduler = new Scheduler({ monitor: gpus, backends: { llamacpp: koharu, vllm: koharu, koharu }, state: h.host.state, log: () => {} });
+    h.host.runtime = new Runtime({ scheduler, modelsDir: models, state: h.host.state, log: () => {} });
+    await h.host.runtime.start();
+    const me = lyrica();
+    const code: string = await new Promise((resolve) => {
+      http.request({ host: "127.0.0.1", port: h.local, path: "/dashboard/pairing", method: "POST", headers: { host: "127.0.0.1:7236" } }, (res) => {
+        let d = "";
+        res.on("data", (c) => (d += c));
+        res.on("end", () => resolve(JSON.parse(d).code));
+      }).end();
+    });
+    const pinned = await pair(h.tls, me, code);
+    const read = () => call({ port: h.tls, path: "/host/v1/koharu/read", identity: me, pinned, body: { image: PNG.toString("base64") } });
+
+    expect((await read()).status).toBe(200);
+    expect(loads).toBe(1);
+    device = undefined; // the container restarted
+    const lost = await read();
+    expect(lost.status).toBe(503);
+    expect(lost.body.error.message).toBe("The Headless Koharu server restarted and lost its scans; try again.");
+    expect(scheduler.placement("koharu")).toBeNull();
+    expect((await read()).status).toBe(200);
+    expect(loads).toBe(2);
   });
 });

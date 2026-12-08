@@ -1,3 +1,58 @@
+diff --git a/crates/koharu-renderer/src/fonts/catalog.rs b/crates/koharu-renderer/src/fonts/catalog.rs
+index e1a4b83..86130b0 100644
+--- a/crates/koharu-renderer/src/fonts/catalog.rs
++++ b/crates/koharu-renderer/src/fonts/catalog.rs
+@@ -2,7 +2,11 @@
+ //! faces, each face downloaded when a text first asks for it and registered
+ //! into the library, where it resolves as an installed face does.
+ 
+-use std::{collections::HashMap, ops::RangeInclusive, sync::LazyLock};
++use std::{
++    collections::HashMap,
++    ops::RangeInclusive,
++    sync::{LazyLock, Mutex, OnceLock},
++};
+ 
+ use anyhow::{Context, Result, anyhow};
+ use fontique::{Attributes, FontStyle};
+@@ -17,11 +21,11 @@ const DATASET: Repository = Repository::dataset(
+     "304901a868bebd5f31f95664a462e5839873d939",
+ );
+ 
+-/// Each family by its normalized name, from the dataset's index, downloaded
+-/// the first time. One that fails to load stays failed until Koharu starts
+-/// again.
+-static CATALOG: LazyLock<Result<HashMap<String, Family>>> =
+-    LazyLock::new(|| parse(&download("index.json")?));
++/// Each family by its normalized name, from the dataset's index, loaded the
++/// first time. Headless Koharu: a load that fails is tried again by the next
++/// caller (the index may land after the server starts), never kept.
++static CATALOG: OnceLock<HashMap<String, Family>> = OnceLock::new();
++static LOADING: Mutex<()> = Mutex::new(());
+ 
+ /// The faces registered into the library, by PostScript name. A second
+ /// caller waits for the first's download, and nothing is ever evicted, so a
+@@ -53,9 +57,17 @@ struct Face {
+ /// The catalog's families by normalized name, loaded on this thread unless
+ /// the preload has: an async caller reaches it through a blocking task.
+ pub(super) fn families() -> Result<&'static HashMap<String, Family>> {
+-    CATALOG
+-        .as_ref()
+-        .map_err(|error| anyhow!("the bundled font catalog didn't load: {error:#}"))
++    if let Some(catalog) = CATALOG.get() {
++        return Ok(catalog);
++    }
++    let _one = LOADING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
++    if let Some(catalog) = CATALOG.get() {
++        return Ok(catalog);
++    }
++    let catalog = download("index.json")
++        .and_then(|index| parse(&index))
++        .map_err(|error| anyhow!("the bundled font catalog didn't load: {error:#}"))?;
++    Ok(CATALOG.get_or_init(|| catalog))
+ }
+ 
+ /// The family named `name`, in any case; `None` when the catalog lacks it.
 diff --git a/crates/koharu-renderer/src/fonts/mod.rs b/crates/koharu-renderer/src/fonts/mod.rs
 index b27fc52..a3b2bec 100644
 --- a/crates/koharu-renderer/src/fonts/mod.rs

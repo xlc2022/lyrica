@@ -660,6 +660,21 @@ export class Runtime {
         res.end(error);
         return;
       }
+      // A Headless Koharu server that restarted (a crash, or Docker restarting it) holds no device: the host forgets
+      // its placement, so the next request loads it again, and says so rather than keep answering 503.
+      if (model.server === "koharu" && upstream.statusCode === 503) {
+        const chunks: Buffer[] = [];
+        for await (const chunk of upstream) chunks.push(Buffer.from(chunk));
+        const error = Buffer.concat(chunks);
+        if (error.toString("utf8").includes("isn't loaded")) {
+          this.scheduler.missing(model.id);
+          this.log("restarted", { model: model.id });
+          throw new HostError(503, "model_unavailable", "The Headless Koharu server restarted and lost its scans; try again.");
+        }
+        res.writeHead(503, { "content-type": upstream.headers["content-type"] ?? "application/json" });
+        res.end(error);
+        return;
+      }
       res.writeHead(upstream.statusCode ?? 502, { "content-type": upstream.headers["content-type"] ?? "application/json", "cache-control": "no-store" });
       // A server that dies half way through ends the answer: "close" always
       // comes, and an answer cut short isn't "complete".
