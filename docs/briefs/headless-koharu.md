@@ -366,7 +366,9 @@ changes with every other line lettered: it is set in its own detected box,
 grown by a quarter of its size each side but no further than where the
 box of any other line on the page begins, lettered or kept (halfway
 into an overlap, as a detector's loose boxes of stacked lines overlap;
-`clear_of`), turned as its source is, at the size asked or its source's
+`clear_of`, which turns each neighbour's own corners into the line's
+frame: the upright page box around a turned neighbour cut a sign's
+stacked tilted lines to nothing, at 4 to 6 pixels, on Lunasa), turned as its source is, at the size asked or its source's
 measured one, shrinking to fit (`in_own_box` in the server), so its
 report's `overflows` is against that box. Koharu stops shrinking at half
 a text's size; a picture's line still running past its room is set again
@@ -382,7 +384,9 @@ for a comic balloon, read a widely spaced 使用说明书 as five columns, at
 font dataset, three more host font files), medium or bold as its source
 is heavy, in its source's ink with no outline: the operator's pick
 (2026-12-08) over Noto Sans and over the comic face, whose white outline
-read as comic lettering on a sign.
+read as comic lettering on a sign. A translation with characters the face
+has no glyph for is refused, line by line, rather than drawn as boxes or
+in another face (the operator ruled out fallback fonts).
 
 **Glossary.** The tool tells her to keep one glossary per series in the
 workspace (`glossary/<series>.md`: source spelling, English, a note) and to translate with it;
@@ -449,7 +453,11 @@ pictures (Commons: a Beijing hutong road sign, the Universal Beijing
 gantry, a JR Hakata notice, a Hong Kong shop sign, a Dutch-Chinese menu)
 found lines spilling past half size, tilted lines in upright boxes, and
 ink read off the ground; the fixes (`fit_down`, turned boxes, ink from
-the line's own glyphs) are on `claude/koharu-picture-boxes-*`.
+the line's own glyphs) are merged (#1396, 99077fc7). Lunasa's run on
+all eight found lines drawn at 4 to 6 pixels where tilted lines stack,
+a menu line keeping Chinese drawn as boxes, and grey letter-shaped smudges
+left on a lit shop sign; the first two are fixed on
+`claude/koharu-readable-*`, the smudges not yet explained.
 Next: Lunasa again. Follow-ups outside it: the renderer should
 pick the wgpu adapter on the CUDA device's PCI bus; a narrow bubble got
 "Hi" set sideways.
