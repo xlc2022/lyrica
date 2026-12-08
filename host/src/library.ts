@@ -6,6 +6,7 @@
 import { closeSync, existsSync, lstatSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { readGguf, readGgufTensorBytes, type GgufValue } from "./gguf.ts";
+import { isLetteringFolder, letteringModel } from "./lettering.ts";
 
 export interface Identity {
   basename: string | null;
@@ -44,9 +45,9 @@ export interface Voice {
 export interface TextModel {
   /** Path relative to the models folder, with `/`. */
   id: string;
-  kind: "chat" | "embedding" | "rerank" | "image" | "transcribe" | "speak";
+  kind: "chat" | "embedding" | "rerank" | "image" | "transcribe" | "speak" | "letter";
   /** ComfyUI runs image recipes, which the scheduler places like models. */
-  server: "llamacpp" | "vllm" | "comfyui" | "speech" | "whispercpp";
+  server: "llamacpp" | "vllm" | "comfyui" | "speech" | "whispercpp" | "lettering";
   format: "gguf" | "safetensors" | "onnx" | "ggml";
   size: number;
   identity: Identity;
@@ -670,6 +671,8 @@ export function scanTextModels(root: string, adapters?: Adapter[]): TextModel[] 
     } catch {
       return;
     }
+    // Lettering's model folders are parts of one model, listed once below, not models of their own.
+    if (isLetteringFolder(relative(root, dir).split("\\").join("/"))) return;
     if (entries.includes("voices") && (entries.includes("onnx") || entries.some((e) => e.endsWith(".onnx")))) {
       const model = speechModel(root, dir, entries);
       if (model) {
@@ -715,5 +718,7 @@ export function scanTextModels(root: string, adapters?: Adapter[]): TextModel[] 
     }
   };
   walk(root, 0);
+  const lettering = letteringModel(root);
+  if (lettering) found.push(lettering);
   return found;
 }

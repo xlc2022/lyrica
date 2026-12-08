@@ -92,7 +92,7 @@ interface Job {
 
 export interface SchedulerOptions {
   monitor: GpuMonitor;
-  backends: { llamacpp: Backend; vllm: Backend; sglang?: Backend; comfyui?: Backend; speech?: Backend; whispercpp?: Backend };
+  backends: { llamacpp: Backend; vllm: Backend; sglang?: Backend; comfyui?: Backend; speech?: Backend; whispercpp?: Backend; lettering?: Backend };
   state: StateFile;
   log: Logger;
   now?: () => number;
@@ -347,6 +347,10 @@ export class Scheduler {
       if (!this.o.backends.speech) throw new HostError(503, "model_unavailable", "This host has no speech server.");
       return this.o.backends.speech;
     }
+    if (model.server === "lettering") {
+      if (!this.o.backends.lettering) throw new HostError(503, "model_unavailable", "This host has no Lettering server.");
+      return this.o.backends.lettering;
+    }
     if (model.server === "whispercpp") {
       if (!this.o.backends.whispercpp) throw new HostError(503, "model_unavailable", "This host has no whisper.cpp server.");
       return this.o.backends.whispercpp;
@@ -586,6 +590,7 @@ export class Scheduler {
     if (kinds.includes("rerank")) return "a reranker";
     if (kinds.includes("image")) return "image generation";
     if (kinds.includes("transcribe") || kinds.includes("speak")) return "speech";
+    if (kinds.includes("letter")) return "lettering";
     return "other work";
   }
 

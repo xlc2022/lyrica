@@ -29,7 +29,7 @@ const WORKFLOW_LIMIT = 2 * 1024 * 1024;
 /** An input image's bytes, at most: ComfyUI takes 100 MB, and the pixel limits below are what bound its memory. */
 const IMAGE_LIMIT = 64 * 1024 * 1024;
 /** Its length in base64, as a JSON body carries it. */
-const IMAGE_BASE64 = Math.ceil(IMAGE_LIMIT / 3) * 4;
+export const IMAGE_BASE64 = Math.ceil(IMAGE_LIMIT / 3) * 4;
 /** The answer's `sampling` (API.md, "Making images"): how long the samplers ran and their steps, when ComfyUI reported them. */
 const samplingField = (s: Sampling | undefined) => (s ? { sampling: { seconds: Math.round(s.ms) / 1000, steps: s.steps } } : {});
 /**

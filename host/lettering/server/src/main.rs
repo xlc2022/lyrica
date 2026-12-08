@@ -22,12 +22,12 @@ use anyhow::{Context as _, Result};
 use axum::{
     Json, Router,
     body::Bytes,
-    extract::{DefaultBodyLimit, State},
+    extract::{DefaultBodyLimit, Query, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use koharu_pipeline::{Event, Outcome, Pipeline, PipelineConfig, Request, Stage, Target};
+use koharu_pipeline::{Event, Outcome, Pipeline, PipelineConfig, Recognizer, Request, Stage, Target};
 use koharu_renderer::{Renderer, RendererConfig};
 use koharu_scene::{Direction, Edit, Hash, LayerId, Meta, Op, PageId, Role, Session};
 use parking_lot::Mutex;
@@ -84,6 +84,14 @@ struct Read {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct ReadQuery {
+    /// The OCR model: `hayai-ocr` (the default) or `manga-ocr-ar`.
+    #[serde(default)]
+    recognizer: Option<Recognizer>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct LetterRequest {
     scan: Uuid,
     lines: Vec<Lettered>,
@@ -120,10 +128,7 @@ fn ours(error: anyhow::Error) -> Failure {
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::new("warn,lettering=info")).init();
-    let mut config = PipelineConfig::default();
-    // The font model reads each line's kind of face, which placement uses.
-    config.detector.style = true;
-    let app = Arc::new(App { pipeline: Pipeline::new(config), renderer: Renderer::new().passing(), scans: Mutex::new(HashMap::new()) });
+    let app = Arc::new(App { pipeline: Pipeline::new(app_config()), renderer: Renderer::new().passing(), scans: Mutex::new(HashMap::new()) });
     let router = Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/read", post(read))
@@ -141,13 +146,17 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-async fn read(State(app): State<Arc<App>>, bytes: Bytes) -> Result<Json<Read>, Failure> {
+async fn read(State(app): State<Arc<App>>, Query(query): Query<ReadQuery>, bytes: Bytes) -> Result<Json<Read>, Failure> {
     ensure_loaded()?;
     ensure_picture(&bytes)?;
     let started = Instant::now();
     let (session, page) = import(&bytes).map_err(ours)?;
     let session = Arc::new(Mutex::new(session));
-    run(&app, &session, Target::Project, [Stage::Detect, Stage::Recognize], None).await?;
+    let mut config = app_config();
+    if let Some(recognizer) = query.recognizer {
+        config.recognizer.model = recognizer;
+    }
+    run(&app, &session, Target::Project, [Stage::Detect, Stage::Recognize], Some(config)).await?;
     let (lines, ids, width, height) = {
         let held = session.lock();
         let project = held.project();
@@ -254,7 +263,9 @@ fn ensure_loaded() -> Result<(), Failure> {
     }
 }
 
-/// The pipeline's settings for one run: the defaults this server starts with.
+/// The pipeline's settings: Koharu's defaults (Koharu Layout HighRes, Hayai
+/// OCR, LaMa), with the font model reading each line's kind of face, which
+/// placement uses.
 fn app_config() -> PipelineConfig {
     let mut config = PipelineConfig::default();
     config.detector.style = true;

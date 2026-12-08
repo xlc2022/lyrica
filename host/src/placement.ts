@@ -5,6 +5,7 @@
 import { HostError, invalid } from "./http.ts";
 import type { Gpu } from "./gpus.ts";
 import type { TextModel } from "./library.ts";
+import { LETTERING_BYTES } from "./lettering.ts";
 
 export type Server = "llamacpp" | "vllm" | "images" | "speech";
 export const SERVERS: Server[] = ["llamacpp", "vllm", "images", "speech"];
@@ -122,9 +123,9 @@ const KV_BYTES = { f16: 2, q8_0: 1.0625, q4_0: 0.5625 };
 
 export const defaultGpu = (): GpuSettings => ({ servers: [...SERVERS], keepFree: GIB / 2, excluded: false });
 
-/** The GPU setting a model's server falls under: whisper.cpp's dictation is speech. */
+/** The GPU setting a model's server falls under: whisper.cpp's dictation is speech, and Lettering's picture work is images. */
 export function serverOf(model: TextModel): Server {
-  return model.server === "comfyui" ? "images" : model.server === "whispercpp" ? "speech" : model.server;
+  return model.server === "comfyui" || model.server === "lettering" ? "images" : model.server === "whispercpp" ? "speech" : model.server;
 }
 
 /** The longest context a model may be served with: what it was trained for, times its stretch. */
@@ -205,6 +206,8 @@ export function concurrentOf(model: TextModel, s: ModelSettings): number | null 
 
 /** Bytes for the weights, and for the KV cache at the model's context. */
 export function sizes(model: TextModel, s: ModelSettings): { weights: number; kv: number } {
+  // Lettering: its four small models and libtorch's working memory, as measured.
+  if (model.kind === "letter") return { weights: LETTERING_BYTES, kv: 0 };
   if (model.kind === "image" || model.kind === "speak") return { weights: Math.round(model.size * 1.1 + (model.buffers ?? 0)), kv: 0 };
   // whisper.cpp: its file, and about half a gigabyte of buffers for the audio.
   if (model.server === "whispercpp") return { weights: Math.round(model.size * 1.1) + GIB / 2, kv: 0 };
@@ -411,8 +414,8 @@ function gpuOptions(model: TextModel, s: ModelSettings, gpus: Gpu[], settings: (
     return chosen.length === p.gpus.length ? [option(model, s, chosen, settings, p.split, p.parallel, overhead)] : [];
   }
   const singles = [...allowed].sort((a, b) => room(b, settings(b.index)) - room(a, settings(a.index))).map((g) => option(model, s, [g], settings, undefined, undefined, overhead));
-  // The speech server runs a voice model on one GPU.
-  return allowed.length > 1 && server !== "speech" ? [...singles, option(model, s, allowed, settings, undefined, undefined, overhead)] : singles;
+  // The speech server runs a voice model on one GPU, and Lettering runs on one.
+  return allowed.length > 1 && server !== "speech" && model.kind !== "letter" ? [...singles, option(model, s, allowed, settings, undefined, undefined, overhead)] : singles;
 }
 
 /** Why an option can never fit, even with its GPUs empty and the system RAM allowance unused; null if it can. */
@@ -500,7 +503,10 @@ export const CPU_OPTION: Option = { gpus: [], split: null, parallel: null, share
 export function validate(model: TextModel, body: Record<string, unknown>, gpus: Gpu[], settings: (i: number) => GpuSettings, onCpu = false, allowance = 0): ModelSettings {
   for (const k of Object.keys(body)) if (!KEYS.includes(k)) throw invalid(`Unknown setting: ${k}.`);
   const server = serverOf(model);
-  if (server === "images") throw invalid("Image recipes run on ComfyUI's GPU and have no settings here.");
+  if (model.kind === "letter") {
+    const extra = Object.keys(body).find((k) => k !== "placement");
+    if (extra) throw invalid(`${extra} isn't a setting for Lettering; it has a placement only.`);
+  } else if (server === "images") throw invalid("Image recipes run on ComfyUI's GPU and have no settings here.");
   if (server === "speech") {
     const extra = Object.keys(body).find((k) => k !== "placement");
     if (extra) throw invalid(`${extra} isn't a setting for a ${model.kind === "speak" ? "voice" : "dictation"} model; it has a placement only.`);
@@ -592,6 +598,7 @@ export function validate(model: TextModel, body: Record<string, unknown>, gpus: 
       }
     }
     if (server === "speech" && chosen.length > 1) throw invalid(`A ${model.kind === "speak" ? "voice" : "dictation"} model runs on one GPU.`);
+    if (model.kind === "letter" && chosen.length > 1) throw invalid("Lettering runs on one GPU.");
     for (const k of Object.keys(p)) if (!["mode", "gpus", "split", "parallel"].includes(k)) throw invalid(`Unknown placement field: ${k}.`);
   } else if (p.mode !== "auto" || Object.keys(p).length !== 1) {
     throw invalid("placement is { mode: \"auto\" } or { mode: \"gpus\", gpus: [...] }.");
