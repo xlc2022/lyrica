@@ -1,22 +1,21 @@
 #!/usr/bin/env bash
-# lyrica-snapshot [--note <file>] [--commit <commit>] [--pin]
+# lyrica-snapshot [--note <file>] [--commit <commit>]
 # Copies her databases and settings (encrypted as they are; never the users'
 # homes) into /var/lib/lyrica-snapshots/<time>-<commit>/, with the commit,
 # the schema each release must read, and a checksum per file. Only with
 # lyricad stopped. A database a crash left with its -wal is copied with it, so
 # every committed transaction is kept: root holds no key to checkpoint it.
-# Checks every copy against its source before returning, then keeps the last
-# 3, plus pinned ones (see common.sh). See docs/daemon.md, "Updates".
+# Checks every copy against its source before returning, then keeps only
+# this one (see common.sh). See docs/daemon.md, "Updates".
 set -euo pipefail
 . "${LYRICA_UPDATER_LIB:-/usr/local/lib/lyrica-update}/common.sh"
 
-NOTE= COMMIT= PIN=false
+NOTE= COMMIT=
 while [ $# -gt 0 ]; do
   case "$1" in
     --note) NOTE=$2; shift 2 ;;
     --commit) COMMIT=$2; shift 2 ;;
-    --pin) PIN=true; shift ;;
-    *) die "usage: lyrica-snapshot [--note <file>] [--commit <commit>] [--pin]" ;;
+    *) die "usage: lyrica-snapshot [--note <file>] [--commit <commit>]" ;;
   esac
 done
 need_root_or_service
@@ -70,8 +69,8 @@ printf '%s\n' "${entries[@]}" | jq -s --arg at "$AT" --arg c "$COMMIT" --argjson
   '{at: $at, commit: $c, minReader: $m, kind: "snapshot", files: .}' >"$DIR/meta.json"
 trap - ERR
 
-write_json "$UPDATE/releases.json" --arg d "$DIR" --arg at "$AT" --arg c "$COMMIT" --argjson m "$MINREADER" --argjson pin "$PIN" \
-  '.snapshots = ((.snapshots // []) + [{dir: $d, at: $at, commit: $c, minReader: $m, kind: "snapshot", pinned: $pin}])'
+write_json "$UPDATE/releases.json" --arg d "$DIR" --arg at "$AT" --arg c "$COMMIT" --argjson m "$MINREADER" \
+  '.snapshots = ((.snapshots // []) + [{dir: $d, at: $at, commit: $c, minReader: $m, kind: "snapshot"}])'
 prune_snapshots
 say "snapshot of ${#FILES[@]} files at $(basename "$DIR")"
 echo "$DIR"
