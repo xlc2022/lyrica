@@ -87,6 +87,13 @@ describe("image tool results (principles 1 and 4)", () => {
     await expect(s.run({ action: "create", prompt: "A garden", model: "Flux" })).rejects.toThrow(/No image model here is called "Flux"; the ones that can create: .*gpt-image-1.*Leave model out/);
     expect(s.heard).toHaveLength(before);
   });
+  it("says how many of a batch it made and why the rest weren't, when one stopped partway", async () => {
+    const s = await setup();
+    const image = s.models.image.bind(s.models);
+    vi.spyOn(s.models, "image").mockImplementationOnce(async (...a) => { const out = await image(...a); return { ...out, images: out.images.slice(0, 1), stopped: "Codex reached its usage limit." }; });
+    const out = await s.run({ action: "create", prompt: "A garden", count: 4 });
+    expect((out.content as { type: string; text?: string }[]).find(c => c.type === "text")!.text!).toMatch(/^Made with gpt-image-1 on openai\. Made 1 of 4: Codex reached its usage limit\. Saved /);
+  });
   it("runs a model on several hosts on the one they named, lists its hosts in the tool, and stops when the host matches none", async () => {
     const s = await setup(), plain = await s.host("plain");
     s.models.setColumnTask(s.ada.id, "general", "image.fast", [s.workstation.ref, plain.ref]);

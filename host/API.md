@@ -1499,7 +1499,7 @@ the action is `invalid`.
   ```
 
   Only `recipe` and `prompt` are required; the rest fall back to the
-  recipe's defaults. `count` is 1 to 4, or only 1 for a template or
+  recipe's defaults. `count` is 1 to 16, or only 1 for a template or
   custom workflow without `$count`, which makes one image at a time
   (P-H3-Image's and MiniMax-H3-Image's). `width` and `height` are multiples
   of 16 from 256 to 2048, or to the template's `maxSide` (P-H3-Image's is

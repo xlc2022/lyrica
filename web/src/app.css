@@ -1489,6 +1489,16 @@ a.fpath { font-family: var(--mono); font-size: 0.93em; overflow-wrap: anywhere; 
 .image-facts { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .image-facts .cap { overflow-wrap: anywhere; min-width: 0; }
 .image-facts .row-menu { margin-left: auto; flex: none; }
+/* Two or more images from one call (docs/ux.md §6), and their placeholders: columns that fill the message's width,
+   two on a phone and more as it widens, each image whole at its own shape, its ⋯ over its top-right corner. */
+.image-grid, .making-cards.image-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, calc(50% - 4px)), 1fr)); gap: 8px; }
+.image-grid > .message-image { position: relative; width: 100%; max-width: none; }
+.image-grid .inline-img { width: 100%; max-width: none; }
+.image-grid .inline-img img { width: 100%; height: auto; max-height: none; }
+.image-grid > .message-image > .image-facts { position: absolute; top: 6px; right: 6px; margin: 0; }
+.image-grid > .message-image > .image-facts .icon { background: var(--panel); border: 1px solid var(--line); }
+.image-grid > .image-facts { grid-column: 1 / -1; margin-top: 0; }
+.making-cards.image-grid > .making { width: 100%; max-width: none; }
 .prose p:has(> .inline-img:only-child) { margin: 8px 0; }
 /* The images a paragraph's or list item's links name (docs/ux.md §6): their thumbnails in a row under it, the links kept. */
 .prose .linked-images { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }

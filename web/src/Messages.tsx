@@ -722,8 +722,11 @@ function MessageImages({ part, env }: { part: ImagePart; env: Env }) {
   const [deleting, setDeleting] = useState<string>();
   // Deleted here, or no longer loading (deleted in Files): its place says so, without the image's actions.
   const [deleted, setDeleted] = useState<ReadonlySet<string>>(new Set());
+  // Two or more make a grid, as their placeholders did: the facts line once under it, a ⋯ under each.
+  const grid = part.paths.length > 1;
+  const made = <span className="cap">Made with {modelShown(part.model)}{part.tier && <> · {part.tier}</>}</span>;
   return (
-    <div className="message-images">
+    <div className={`message-images${grid ? " image-grid" : ""}`}>
       {deleting && (
         <ConfirmDialog title={`Delete ${basename(deleting)}?`} danger confirm="Delete" sentence={`${basename(deleting)} is deleted for good. This can't be undone.`}
           onCancel={() => setDeleting(undefined)}
@@ -737,7 +740,7 @@ function MessageImages({ part, env }: { part: ImagePart; env: Env }) {
         <div key={path} className="message-image">
           <InlineImage src={path} alt={basename(path)} label={basename(path)} files={files} large={(p) => env.large(p, files)} onGone={() => setDeleted((d) => new Set(d).add(path))} />
           <div className="image-facts">
-            <span className="cap">Made with {modelShown(part.model)}{part.tier && <> · {part.tier}</>}</span>
+            {!grid && made}
             <RowMenu label={`Image actions for ${basename(path)}`} items={[
               { label: "Download", onPick: () => { const a = document.createElement("a"); a.href = files.url(path); a.download = basename(path); a.click(); } },
               { label: "Copy path", onPick: () => { void navigator.clipboard.writeText(path).catch((e: Error) => env.onError(e.message)); } },
@@ -748,6 +751,7 @@ function MessageImages({ part, env }: { part: ImagePart; env: Env }) {
           </div>
         </div>
       ))}
+      {grid && <div className="image-facts">{made}</div>}
     </div>
   );
 }

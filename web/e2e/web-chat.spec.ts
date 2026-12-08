@@ -481,7 +481,7 @@ test("an image or clip being made shows a card at its shape with how far it has 
       { type: "tool", toolCallId: "cat", name: "image", args: { action: "video", prompt: "A cat on a roof" }, result: "Making the clip in the background; it takes minutes.", isError: false },
       { type: "text", text: "It's on its way." },
     ] }, { id: `e:${threadId}#3`, n: 3, role: "assistant", createdAt: "2026-10-29T04:02:00Z", parts: [
-      { type: "tool", toolCallId: "pond", name: "image", args: { action: "create", tier: "fast", prompt: "A pond", count: 2 } },
+      { type: "tool", toolCallId: "pond", name: "image", args: { action: "create", tier: "fast", prompt: "A pond", count: 16 } },
     ] }], hasMore: false,
   } }));
   let making: object[] = [
@@ -504,7 +504,7 @@ test("an image or clip being made shows a card at its shape with how far it has 
   // A clip waiting for the host's GPU says so; one with no progress counts the time since it started.
   await expect(page.getByRole("progressbar", { name: "Making a clip" })).toContainText("Waiting");
   const pond = page.locator(".making-cards").nth(2);
-  await expect(pond.locator(".making")).toHaveCount(2);
+  await expect(pond.locator(".making")).toHaveCount(16);
   await expect(pond.getByRole("progressbar")).toHaveText(/^1:2\d$/);
   await noHorizontalScroll(page);
   if (process.env.SCREENSHOTS) {
@@ -518,6 +518,57 @@ test("an image or clip being made shows a card at its shape with how far it has 
   await page.reload();
   await expect(page.getByText("It's on its way.")).toBeVisible();
   await expect(page.locator(".making")).toHaveCount(0);
+});
+
+test("several images from one call make a grid, with the facts line once and a ⋯ on each", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  await newThread(page, "General");
+  await send(page, "Sixteen gardens");
+  await expect(page.getByText("You said: Sixteen gardens")).toBeVisible();
+  const threadId = threadIdOf(page.url());
+  const base = `/api/u/${userId}/threads/general/${encodeURIComponent(threadId)}`;
+  const paths = Array.from({ length: 16 }, (_, i) => `/workspace/images/garden-${i + 1}.png`);
+  await page.route(`**${base}/messages`, (route) => route.fulfill({ json: {
+    messages: [{ id: `e:${threadId}#1`, n: 1, role: "assistant", createdAt: "2026-10-12T12:00:00Z", parts: [
+      { type: "tool", toolCallId: "gardens", name: "image", args: { action: "create", tier: "fast", prompt: "A garden", count: 16 }, result: paths.join(", "), isError: false },
+      { type: "image", paths, model: "box/Z-Image", tier: "fast" },
+    ] }], hasMore: false,
+  } }));
+  // Each image a colour of its own, so the grid's order shows.
+  await page.route(`**${base}/file?*`, (route) => {
+    const n = Number(/garden-(\d+)/.exec(decodeURIComponent(route.request().url()))![1]);
+    // A portrait batch, 9:16: each cell takes the image's own shape, with no bars beside it.
+    const [w, h] = [576, 1024];
+    return route.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="hsl(${n * 22},45%,60%)"/></svg>` });
+  });
+  await page.route(`**${base}/files/thumb?*`, (route) => route.fulfill({ status: 404 }));
+  await page.reload();
+  const grid = page.locator(".image-grid");
+  await expect(grid.locator(".message-image")).toHaveCount(16);
+  // The facts line is said once, under the grid; each image keeps its own ⋯.
+  await expect(page.getByText("Made with box/Z-Image · fast", { exact: true })).toHaveCount(1);
+  await expect(grid.getByRole("button", { name: /^Image actions for garden-\d+\.png$/ })).toHaveCount(16);
+  // Measured once the first row's images have loaded (each falls back from the missing thumbnail first).
+  await expect.poll(() => grid.locator("img").evaluateAll((imgs) => imgs.slice(0, 4).every((i) => (i as HTMLImageElement).naturalWidth > 0))).toBe(true);
+  // Side by side in columns that fill the message's width, each whole at its own shape, its ⋯ over its top-right corner.
+  const first = (await grid.getByRole("button", { name: "garden-1.png", exact: true }).boundingBox())!;
+  const second = (await grid.getByRole("button", { name: "garden-2.png", exact: true }).boundingBox())!;
+  const box = (await grid.boundingBox())!;
+  const perRow = Math.round(box.width / (first.width + 8));
+  const last = (await grid.getByRole("button", { name: `garden-${perRow}.png`, exact: true }).boundingBox())!;
+  expect(Math.abs(first.y - second.y)).toBeLessThan(1);
+  expect(perRow).toBeGreaterThanOrEqual(2);
+  expect(first.width).toBeLessThanOrEqual(box.width / 2);
+  expect(Math.abs(last.x + last.width - (box.x + box.width))).toBeLessThan(2);
+  expect(Math.abs(first.width / first.height - 9 / 16)).toBeLessThan(0.03);
+  const menu = (await grid.getByRole("button", { name: "Image actions for garden-1.png" }).boundingBox())!;
+  expect(menu.y).toBeLessThan(first.y + 16);
+  expect(menu.x + menu.width).toBeLessThanOrEqual(first.x + first.width);
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) {
+    await grid.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${process.env.SCREENSHOTS}/image-grid-${page.viewportSize()!.width}.png` });
+  }
 });
 
 test("an image tool result shows inline, opens large, starts an edit with Images enabled, and deletes after asking", async ({ page, baseURL }) => {
