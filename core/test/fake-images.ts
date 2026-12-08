@@ -26,17 +26,23 @@ export async function fakeImages() {
     const ep = models.addEndpoint(ada, { name, kind: "local", baseUrl: `https://${name}.example/v1` }, { shared: true });
     // A paired host's persisted endpoint shape; TLS itself is covered by host tests.
     keyring.self().prepare("UPDATE endpoints SET api = 'host', addresses = ?, pin = ? WHERE id = ?").run(JSON.stringify([`${name}.example`]), "fake-pin", ep.id);
-    const reads: string[] = [], letters: { scan: string; lines: { line: number; to: string }[] }[] = [], scans = new Set<string>();
-    const server = { images, videos, upscaled, useFor, reads, letters, forgetScans() { scans.clear(); }, imagesOff(code: string | false = "unavailable") { down = code; }, replyImage(bytes: Buffer) { output = bytes; }, recipeLoras(l: typeof own) { own = l; } };
+    const reads: string[] = [], readsAs: string[] = [], overflowing = new Set<number>(), letters: { scan: string; lines: { line: number; to: string }[] }[] = [], scans = new Set<string>();
+    const server = { images, videos, upscaled, useFor, reads, readsAs, letters, overflow(line: number) { overflowing.add(line); }, forgetScans() { scans.clear(); }, imagesOff(code: string | false = "unavailable") { down = code; }, replyImage(bytes: Buffer) { output = bytes; }, recipeLoras(l: typeof own) { own = l; } };
     hostFetches.set(ep.id, (async (url: string, opts: RequestInit = {}) => {
       const path = new URL(url).pathname;
       if (path === "/host/v1/status") return Response.json({ state: "running" });
       if (path === "/host/v1/models") return Response.json({ models: koharu ? [{ id: "koharu", kind: "translate", server: "koharu", size: 1 }] : [] });
       if (path === "/host/v1/koharu/read") {
-        const body = JSON.parse(String(opts.body)) as { image: string };
+        const body = JSON.parse(String(opts.body)) as { image: string; as: string };
         reads.push(body.image);
+        readsAs.push(body.as);
         const scan = `0000000${scans.size}-0000-4000-8000-000000000000`;
         scans.add(scan);
+        // A picture's lines come back with their crops for the caller to read; a comic's, read.
+        if (body.as === "picture") return Response.json({ scan, width: 64, height: 64, lines: [
+          { line: 1, box: [2, 3, 20, 10], vertical: false, kind: "text", crop: png.toString("base64") },
+          { line: 2, box: [2, 20, 30, 10], vertical: false, kind: "text", crop: png.toString("base64") },
+        ] });
         return Response.json({ scan, width: 64, height: 64, lines: [
           { line: 1, box: [2, 3, 20, 40], vertical: true, kind: "text", text: "こんにちは", language: "ja" },
           { line: 2, box: [30, 3, 10, 10], vertical: false, kind: "sfx", text: "ドン", language: "ja" },
@@ -46,7 +52,9 @@ export async function fakeImages() {
         const body = JSON.parse(String(opts.body)) as { scan: string; lines: { line: number; to: string }[] };
         if (!scans.has(body.scan)) return Response.json({ error: { code: "not_found", message: "that scan is gone; read the picture again" } }, { status: 404 });
         letters.push(body);
-        return new Response(output, { headers: { "content-type": "image/png" } });
+        // Each line's size and fit as the host lettered it: a line set at fit none runs past its room.
+        const lettered = body.lines.map((l: { line: number; size?: number; fit?: string }) => ({ line: l.line, size: l.size ?? 20, fit: l.fit ?? (overflowing.has(l.line) ? "none" : "shrink"), overflows: (l.fit ?? (overflowing.has(l.line) ? "none" : "shrink")) === "none" && l.size === undefined }));
+        return new Response(output, { headers: { "content-type": "image/png", "koharu-lettered": JSON.stringify(lettered) } });
       }
       if (path === "/host/v1/recipes") return Response.json({ recipes: [
         { id: "art", name: "Art", state: "confirmed", ready: true, useFor: server.useFor, does: ["create", "edit", "upscale", ...upscalesClips ? ["upscale_video"] : []], ...(mask === undefined ? {} : { mask }), ...(references === undefined ? {} : { references }), ...takes },

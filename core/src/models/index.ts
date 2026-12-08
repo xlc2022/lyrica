@@ -28,7 +28,7 @@ import { addNotice, NOTICE } from "./schema.ts";
 import { MAX_CLIP_BYTES, MAX_CLIP_SECONDS, MAX_SPEAK_CHARS, speakAt, transcribeAt, wavSeconds, type SpeechTarget } from "./speech.ts";
 import { embedAt, queryText } from "./embed.ts";
 import { rerankAt } from "./rerank.ts";
-import { letterAt, readAt, type LetterLine, type ReadLine } from "./koharu.ts";
+import { letterAt, readAt, type LetterLine, type Lettered, type PictureKind, type ReadLine } from "./koharu.ts";
 
 export type SpeechTask = "speech.transcribe" | "speech.speak";
 
@@ -42,7 +42,7 @@ export { claudeAlias, isClaudeModel, matchModel, meansClaude, namedOutright, sam
 export { MAX_CLIP_BYTES, MAX_CLIP_SECONDS, MAX_SPEAK_CHARS, pcmSeconds, SPEECH_CONTENT_TYPE, SPEECH_FORMAT, wavData, wavSeconds } from "./speech.ts";
 export { EMBED_BATCH, queryText, type EmbedTarget } from "./embed.ts";
 export { RERANK_BATCH } from "./rerank.ts";
-export { MAX_LETTER_CHARS, MAX_READ_LINES, type LetterLine, type ReadLine } from "./koharu.ts";
+export { LINE_SIZES, MAX_LETTER_CHARS, MAX_READ_LINES, PICTURE_KINDS, type LetterLine, type Lettered, type LineFit, type PictureKind, type ReadLine } from "./koharu.ts";
 
 /** A cloud model was asked for where only local models are allowed. Nothing falls back. */
 export class CloudModelForbidden extends Error {}
@@ -3270,14 +3270,15 @@ export class Models {
   /**
    * Reads the text in a picture with the first translation pipeline on the Image translation list (a model host's
    * Headless Koharu): the lines in reading order, and the scan the host keeps for `letterImage`. Lyrica translates the
-   * lines herself; the host never sees a translation it didn't letter, and nothing is sent to any other model.
+   * lines herself; the host never sees a translation it didn't letter, and nothing is sent to any other model. A
+   * picture other than a comic (`as: "picture"`) comes back with each line's crop and no text: the caller reads them.
    */
-  async readImage(ctx: CallContext, request: { image: ImageInput }, opts: { signal?: AbortSignal; beforeSend?: (resolution: Resolution) => Promise<void>; first?: string[] } = {}): Promise<{ scan: string; lines: ReadLine[]; resolution: Resolution }> {
+  async readImage(ctx: CallContext, request: { image: ImageInput; as: PictureKind }, opts: { signal?: AbortSignal; beforeSend?: (resolution: Resolution) => Promise<void>; first?: string[] } = {}): Promise<{ scan: string; lines: ReadLine[]; resolution: Resolution }> {
     return this.callWithFallback("image.translate", ctx, { ...(opts.first?.length ? { first: opts.first } : {}) }, async (r) => {
       opts.signal?.throwIfAborted();
       await opts.beforeSend?.(r);
       opts.signal?.throwIfAborted();
-      const read = await readAt(this.koharuTarget(r), request.image, opts.signal);
+      const read = await readAt(this.koharuTarget(r), request.image, request.as, opts.signal);
       return { ...read, resolution: r };
     });
   }
@@ -3286,12 +3287,13 @@ export class Models {
    * Letters her translations into a picture `readImage` read: only the pipeline that holds the scan can, so no other
    * model stands in. A host that no longer holds it (restarted, or 15 minutes passed) refuses, and the picture is read again.
    */
-  async letterImage(ctx: CallContext, request: { offeringId: string; scan: string; lines: LetterLine[] }, opts: { signal?: AbortSignal; beforeSend?: (resolution: Resolution) => Promise<void> } = {}): Promise<{ image: GeneratedImage; resolution: Resolution }> {
+  async letterImage(ctx: CallContext, request: { offeringId: string; scan: string; lines: LetterLine[] }, opts: { signal?: AbortSignal; beforeSend?: (resolution: Resolution) => Promise<void> } = {}): Promise<{ image: GeneratedImage; lettered: Lettered[]; resolution: Resolution }> {
     return this.callWithFallback("image.translate", ctx, { first: [request.offeringId], only: true }, async (r) => {
       opts.signal?.throwIfAborted();
       await opts.beforeSend?.(r);
       opts.signal?.throwIfAborted();
-      return { image: await letterAt(this.koharuTarget(r), request.scan, request.lines, opts.signal), resolution: r };
+      const { lettered, ...image } = await letterAt(this.koharuTarget(r), request.scan, request.lines, opts.signal);
+      return { image, lettered, resolution: r };
     });
   }
 
