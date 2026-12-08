@@ -1761,7 +1761,9 @@ room holds at under 90% of the page's size to `none`; a `size` given to a
 comic line placement left growing to fill its room also stops it growing.
 A picture's line is lettered in its own detected box, grown by a quarter
 of its size each side, at the size asked or its source's, shrinking to
-fit unless `fit` is `none`, so no other line changes it. The
+fit unless `fit` is `none`, so no other line changes it, in Helvetica
+Neue (medium, bold where its source is heavy) in its source's ink with
+no outline. The
 `Koharu-Lettered` header says how each named line came out, in order,
 numbers and fixed words only:
 `[{ "line": 1, "size": 14, "fit": "shrink", "overflows": false }]`

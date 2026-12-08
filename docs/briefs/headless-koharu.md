@@ -343,7 +343,11 @@ changes with every other line lettered: it is set in its own detected box,
 grown by a quarter of its size each side, turned as its source is, at the
 size asked or its source's measured one, shrinking to fit
 (`in_own_box` in the server), so its report's `overflows` is against that
-box.
+box. It is lettered in Helvetica Neue LT Pro (55, 65 and 75 from Koharu's
+font dataset, three more host font files), medium or bold as its source
+is heavy, in its source's ink with no outline: the operator's pick
+(2026-12-08) over Noto Sans and over the comic face, whose white outline
+read as comic lettering on a sign.
 
 **Glossary.** The tool tells her to keep one glossary per series in the
 workspace (`glossary/<series>.md`: source spelling, English, a note) and to translate with it;
@@ -394,7 +398,6 @@ Section 4 (above) is merged (#1388, 5b0a3e25; the crop decode fix
 each other, the comic face with a white outline on signs, and a
 document line only partly cleaned (its grey Chinese lost to one Otsu
 split); the fixes are on branch
-`claude/koharu-picture-lettering-*`. Next: the picture face (the
-operator's call), then Lunasa again. Follow-ups outside it: the renderer should
+`claude/koharu-picture-lettering-*`. Next: review, then Lunasa again. Follow-ups outside it: the renderer should
 pick the wgpu adapter on the CUDA device's PCI bus; a narrow bubble got
 "Hi" set sideways.

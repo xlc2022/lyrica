@@ -461,14 +461,19 @@ const PICTURE_AIR: f64 = 0.25;
 /// size wasn't measured: a line's box holds its em and a little air.
 const PICTURE_EM: f64 = 0.8;
 
-/// The patch letting a picture's line, `block`, in its source's box, turned
-/// as its source is, grown by `PICTURE_AIR` of its size each side, centred,
-/// horizontal, at the size asked or its source's, shrinking to fit unless
-/// asked not to. Placement's room for a text outside a balloon is the widest
-/// free box around it, which on a sign is the whole sign, and its size the
-/// page's, which every other line has a say in: in its own box a line is
-/// lettered the same whatever else is, and runs past its box only when it
-/// can't fit there, which the report says.
+/// The family a picture's lines are lettered in: three of its faces are
+/// among the host's font files (host/src/koharu.ts).
+const PICTURE_FACE: &str = "Helvetica Neue LT Pro";
+
+/// The patch lettering a picture's line, `block`, in its source's box,
+/// turned as its source is, grown by `PICTURE_AIR` of its size each side,
+/// centred, horizontal, at the size asked or its source's, shrinking to fit
+/// unless asked not to, in `PICTURE_FACE` and its source's ink. Placement's
+/// room for a text outside a balloon is the widest free box around it,
+/// which on a sign is the whole sign, and its size the page's, which every
+/// other line has a say in: in its own box a line is lettered the same
+/// whatever else is, and runs past its box only when it can't fit there,
+/// which the report says.
 fn in_own_box(block: &koharu_scene::Block, each: &Lettered) -> Result<serde_json::Value> {
     let source = &block.source;
     let Frame::Box { bounds, .. } = &source.frame else {
@@ -480,6 +485,21 @@ fn in_own_box(block: &koharu_scene::Block, each: &Lettered) -> Result<serde_json
     };
     let size = each.size.or(source.style.chars.size).unwrap_or(PICTURE_EM * across);
     let air = PICTURE_AIR * size;
+    // In Helvetica Neue (the operator's pick for signs and documents), bold
+    // where the source is heavy, else medium, in the ink of the text it
+    // replaces, with no outline: a comic's lettering looks wrong on a sign.
+    let heavy = source.style.chars.weight.is_some_and(|weight| weight >= 600);
+    let mut chars = serde_json::json!({
+        "family": PICTURE_FACE,
+        "weight": if heavy { 700 } else { 500 },
+        "italic": false,
+        "size": size,
+        "stroke": null,
+        "stroke_width": null,
+    });
+    if let Some(fill) = source.style.chars.fill {
+        chars["fill"] = serde_json::json!(fill);
+    }
     Ok(serde_json::json!({
         "frame": {
             "box": {
@@ -491,7 +511,7 @@ fn in_own_box(block: &koharu_scene::Block, each: &Lettered) -> Result<serde_json
         },
         "transform": source.transform,
         "direction": "horizontal",
-        "style": {"chars": {"size": size}, "align": "center"},
+        "style": {"chars": chars, "align": "center"},
     }))
 }
 
@@ -637,6 +657,7 @@ mod tests {
         assert_eq!((fit, anchor), (koharu_scene::Fit::Shrink, koharu_scene::Anchor::Center));
         let style: koharu_scene::TextStyle = serde_json::from_value(patch["style"].clone()).unwrap();
         assert_eq!(style.chars.size, Some(16.0));
+        assert_eq!((style.chars.family.as_deref(), style.chars.weight, style.chars.stroke), (Some(PICTURE_FACE), Some(500), None));
         // The size asked wins, and a source with none measured takes its box's.
         let asked = in_own_box(&block(serde_json::json!(16.0)), &Lettered { size: Some(12.0), fit: Some(Fit::None), ..line(1, "Exit") }).unwrap();
         assert_eq!((asked["style"]["chars"]["size"].as_f64(), asked["frame"]["box"]["fit"].as_str()), (Some(12.0), Some("none")));
