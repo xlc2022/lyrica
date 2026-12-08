@@ -344,7 +344,7 @@ The first PR (#1386, bae083cc) is merged: the service, host wiring,
 starter with Koharu's fonts, Style detection setting (off by default),
 `read` and `translate`, the Translation group. ASan on Lunasa was clean.
 
-Next: section 4 (above), on branch `claude/project-thread-86kq2m`: the
+Next: section 4 (above), on branch `claude/koharu-section4-17967172644638`: the
 Lunasa test, then the build. Follow-ups outside it: the renderer should
 pick the wgpu adapter on the CUDA device's PCI bus; a narrow bubble got
 "Hi" set sideways.
