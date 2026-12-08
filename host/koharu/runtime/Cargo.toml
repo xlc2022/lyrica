@@ -1,7 +1,7 @@
 # Headless Koharu's stand-in for Koharu's koharu-runtime, under the same name so the
 # kept Koharu crates build against it unchanged. It downloads nothing: libtorch
 # and the shim are in the image, and models are files the host downloaded and
-# checked, read from a read-only folder and checked again here by SHA-256.
+# checked against the hub's hashes, read from a read-only folder.
 [package]
 name = "koharu-runtime"
 version.workspace = true
@@ -15,8 +15,6 @@ koharu-torch-sys = { workspace = true }
 libloading = { workspace = true }
 parking_lot = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
-sha2 = "0.10.9"
 strum = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
