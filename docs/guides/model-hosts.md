@@ -764,15 +764,19 @@ under the dashboard's Image models).
 **Headless Koharu** translates the text in pictures: comics and manga,
 and signs, documents and photos. It is its own container, `koharu`, which `install.sh` adds on an
 NVIDIA host with a card of compute capability 7.5 (Turing) or newer and
-leaves out otherwise (a CMP 100-210 alone can't run it). It pulls the
-prebuilt image (`KOHARU_IMAGE` in `.env`), or builds it when none is
-published, which takes a long while. Its models come from the
-**Headless Koharu** starter (Download image model, **Does: Translate**,
-about 1.8 GB with Koharu's fonts): on Lyrica's **Models → Image models**, its **Translation**
-group then shows the model with each part, **Download the missing parts**
-and **Delete model…**. Put it on the **Image translation** list (Tasks):
-that list takes only translation pipelines. Lyrica reads the picture's
-lines with it, translates them herself, and has it letter them back in.
+leaves out otherwise (a CMP 100-210 alone can't run it). An existing host
+gets it with Update…. It pulls the prebuilt image (`KOHARU_IMAGE` in
+`.env`), or builds it when none is published, which takes a long while.
+Its models come from the **Headless Koharu** starter (Download image
+model, **Does: Translate**, about 1.8 GB with Koharu's font catalog, which
+is for your own use and not yours to pass on): on Lyrica's **Models →
+Image models**, its **Translation** group then shows the model with each
+part, **Download the missing parts** and **Delete model…**. Put it on the
+**Image translation** list (Tasks): that list takes only translation
+pipelines. Lyrica reads the picture's lines with it, translates them
+herself, and has it letter them back in. **Style detection**, a checkbox
+at the foot of that group (off by default, per host), reads each line's
+lettering style and matches it; off, every line is set in one comic face.
 A sign, document or photo's lines are read by the first model on the
 **Look at images** list, so keep a vision model there (Qwen3.5 4B reads
 them well). After a host update that adds a part (the picture detector
