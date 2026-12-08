@@ -237,7 +237,7 @@ async fn read(State(app): State<Arc<App>>, Query(query): Query<ReadQuery>, bytes
     };
     run(&app, &session, Target::Project, stages, Some(config)).await?;
     let pixels = match query.route {
-        Route::Picture => Some(image::load_from_memory(&bytes).map_err(|_| bad("that isn't a picture Headless Koharu can read"))?.to_rgb8()),
+        Route::Picture => Some(koharu_renderer::image_reader(&bytes).ok().and_then(|reader| reader.decode().ok()).ok_or_else(|| bad("that isn't a picture Headless Koharu can read"))?.to_rgb8()),
         Route::Comic => None,
     };
     let (lines, ids, width, height) = {
