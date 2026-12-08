@@ -303,9 +303,12 @@ a quiet switch.
   answers them with their boxes and crops (PNG, base64); the scan is made
   in the same read, a block per line. Each block's mask is the line's
   glyphs: its region of the detector's map grown by the unclip distance
-  (so a tilted line takes none of its neighbours'), one Otsu split of the
+  (so a tilted line takes none of its neighbours'), an Otsu split of the
   region's core, the ink the side the region's rim mostly isn't, in parts
-  that reach the core. The image tool has the thread's `vision` model
+  that reach the core. The ground is split again, up to twice, and a part
+  well apart from the rest (48 levels), at least 2% of the core and under
+  10% of the rim joins the ink: a manual's line of black Latin and grey
+  Chinese split once left the Chinese uncleaned. The image tool has the thread's `vision` model
   (Look at images; Qwen3.5 4B) read each crop, one a call
   (extension/src/look.ts `readLines`). With no vision model, `read` stops
   and says so.
@@ -330,6 +333,21 @@ room, `none` to let it run past), applied after placement, and its
 overflows (the renderer's own `overflowed`), so she catches a spill
 herself. The tool says when: a line that overflowed, or one the
 person says is wrong, is lettered again alone, smaller or with more room.
+
+A size given to a comic line that placement left on best fit (which grows
+to fill its room past any size) also sets it to shrink, or the size was
+ignored (Lunasa, 2026-12-08: 14 asked, 26.6 drawn). A picture's line
+isn't placed as Koharu places a text outside a balloon, in the widest free
+box around it at the page's size, which on a sign is the whole sign and
+changes with every other line lettered: it is set in its own detected box,
+grown by a quarter of its size each side, turned as its source is, at the
+size asked or its source's measured one, shrinking to fit
+(`in_own_box` in the server), so its report's `overflows` is against that
+box. It is lettered in Helvetica Neue LT Pro (55, 65 and 75 from Koharu's
+font dataset, three more host font files), medium or bold as its source
+is heavy, in its source's ink with no outline: the operator's pick
+(2026-12-08) over Noto Sans and over the comic face, whose white outline
+read as comic lettering on a sign.
 
 **Glossary.** The tool tells her to keep one glossary per series in the
 workspace (`glossary/<series>.md`: source spelling, English, a note) and to translate with it;
@@ -374,12 +392,12 @@ The first PR (#1386, bae083cc) is merged: the service, host wiring,
 starter with Koharu's fonts, Style detection setting (off by default),
 `read` and `translate`, the Translation group. ASan on Lunasa was clean.
 
-Section 4 (above) is built on branch
-`claude/koharu-section4-17967172644638`: patch 08 (Big-LaMa, the
-PP-OCRv5 detector), `textfind/`, the server's `as`, crops, per-line size
-and fit and the Koharu-Lettered header, the host, core and image tool,
-and the translate-image skill folded into the tool's guidelines. Next:
-the PR's reviews and CI, then a Lunasa run on the new image (picture
-route on the signs and manual; a one-line fix). Follow-ups outside it: the renderer should
+Section 4 (above) is merged (#1388, 5b0a3e25; the crop decode fix
+#1389). The Lunasa run on it (2026-12-08) found a comic or picture line's
+`size` ignored, picture lines lettered across the whole sign and moving
+each other, the comic face with a white outline on signs, and a
+document line only partly cleaned (its grey Chinese lost to one Otsu
+split); the fixes are on branch
+`claude/koharu-picture-lettering-*`. Next: review, then Lunasa again. Follow-ups outside it: the renderer should
 pick the wgpu adapter on the CUDA device's PCI bus; a narrow bubble got
 "Hi" set sideways.

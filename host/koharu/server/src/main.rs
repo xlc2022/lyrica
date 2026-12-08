@@ -301,7 +301,7 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
     run(&app, &session, Target::Blocks(blocks), [Stage::Inpaint, Stage::Translate], Some(config)).await?;
     let (png, reports) = {
         let mut held = session.lock();
-        let ops = overrides(&held.project(), &request.lines, &lines).map_err(ours)?;
+        let ops = overrides(&held.project(), route, &request.lines, &lines).map_err(ours)?;
         if !ops.is_empty() {
             held.apply(Edit { label: "Fit".to_owned(), ops }).map_err(|error| ours(error.into()))?;
         }
@@ -409,32 +409,110 @@ fn block(project: &Project, id: LayerId) -> Result<&koharu_scene::Block> {
 
 /// The ops setting each line given a size or a fit at it, over what
 /// placement chose; every other line, and the rest of this one, stay as
-/// placed.
-fn overrides(project: &Project, lettered: &[Lettered], lines: &[LayerId]) -> Result<Vec<Op>> {
+/// placed. A size given to a line placement left filling its room (best
+/// fit, which grows past any size) also stops it growing: it shrinks to fit
+/// from that size instead. A picture's lines are each set in their own
+/// source's box instead of placement's room (`in_own_box`).
+fn overrides(project: &Project, route: Route, lettered: &[Lettered], lines: &[LayerId]) -> Result<Vec<Op>> {
     let mut ops = Vec::new();
-    for each in lettered.iter().filter(|each| each.size.is_some() || each.fit.is_some()) {
+    for each in lettered {
         let id = lines[each.line - 1];
         let block = block(project, id)?;
         let Some(translation) = &block.translation else {
             // Placement wrote nothing: the translation was the source given back.
             continue;
         };
-        let mut patch = serde_json::json!({});
-        if let Some(size) = each.size {
-            patch["style"] = serde_json::json!({"chars": {"size": size}});
-        }
-        if let Some(fit) = each.fit {
-            let variant = match translation.frame {
-                Frame::Path { .. } => "path",
-                Frame::Box { .. } => "box",
-                // A point text has no room to fit.
-                Frame::Point => continue,
-            };
-            patch["frame"] = serde_json::json!({ variant: { "fit": fit } });
-        }
+        let patch = match route {
+            Route::Picture => in_own_box(block, each)?,
+            Route::Comic if each.size.is_none() && each.fit.is_none() => continue,
+            Route::Comic => {
+                let mut patch = serde_json::json!({});
+                if let Some(size) = each.size {
+                    patch["style"] = serde_json::json!({"chars": {"size": size}});
+                }
+                let fills = matches!(
+                    translation.frame,
+                    Frame::Box { fit: koharu_scene::Fit::Best, .. } | Frame::Path { fit: koharu_scene::PathFit::Best, .. }
+                );
+                let fit = each.fit.or((each.size.is_some() && fills).then_some(Fit::Shrink));
+                if let Some(fit) = fit {
+                    let variant = match translation.frame {
+                        Frame::Path { .. } => "path",
+                        Frame::Box { .. } => "box",
+                        // A point text has no room to fit.
+                        Frame::Point => continue,
+                    };
+                    patch["frame"] = serde_json::json!({ variant: { "fit": fit } });
+                }
+                patch
+            }
+        };
         ops.push(Op::UpdateLayer { layer: id.into(), patch: serde_json::json!({ "translation": patch }) });
     }
     Ok(ops)
+}
+
+/// Of a picture line's size, how far its box grows each side to letter in:
+/// a sign's English runs longer than its Chinese, and a box cut to the ink
+/// left none of the air around it.
+const PICTURE_AIR: f64 = 0.25;
+
+/// Of a picture line's box across its lines, its size when the source's
+/// size wasn't measured: a line's box holds its em and a little air.
+const PICTURE_EM: f64 = 0.8;
+
+/// The family a picture's lines are lettered in: three of its faces are
+/// among the host's font files (host/src/koharu.ts).
+const PICTURE_FACE: &str = "Helvetica Neue LT Pro";
+
+/// The patch lettering a picture's line, `block`, in its source's box,
+/// turned as its source is, grown by `PICTURE_AIR` of its size each side,
+/// centred, horizontal, at the size asked or its source's, shrinking to fit
+/// unless asked not to, in `PICTURE_FACE` and its source's ink. Placement's
+/// room for a text outside a balloon is the widest free box around it,
+/// which on a sign is the whole sign, and its size the page's, which every
+/// other line has a say in: in its own box a line is lettered the same
+/// whatever else is, and runs past its box only when it can't fit there,
+/// which the report says.
+fn in_own_box(block: &koharu_scene::Block, each: &Lettered) -> Result<serde_json::Value> {
+    let source = &block.source;
+    let Frame::Box { bounds, .. } = &source.frame else {
+        anyhow::bail!("line {}'s source has no box", each.line);
+    };
+    let across = match source.direction {
+        Direction::Vertical => bounds.width,
+        Direction::Horizontal => bounds.height,
+    };
+    let size = each.size.or(source.style.chars.size).unwrap_or(PICTURE_EM * across);
+    let air = PICTURE_AIR * size;
+    // In Helvetica Neue (the operator's pick for signs and documents), bold
+    // where the source is heavy, else medium, in the ink of the text it
+    // replaces, with no outline: a comic's lettering looks wrong on a sign.
+    let heavy = source.style.chars.weight.is_some_and(|weight| weight >= 600);
+    let mut chars = serde_json::json!({
+        "family": PICTURE_FACE,
+        "weight": if heavy { 700 } else { 500 },
+        "italic": false,
+        "size": size,
+        "stroke": null,
+        "stroke_width": null,
+    });
+    if let Some(fill) = source.style.chars.fill {
+        chars["fill"] = serde_json::json!(fill);
+    }
+    Ok(serde_json::json!({
+        "frame": {
+            "box": {
+                "bounds": {"x": bounds.x - air, "y": bounds.y - air, "width": bounds.width + 2.0 * air, "height": bounds.height + 2.0 * air},
+                "fit": each.fit.unwrap_or(Fit::Shrink),
+                "anchor": "center",
+            },
+            "path": null,
+        },
+        "transform": source.transform,
+        "direction": "horizontal",
+        "style": {"chars": chars, "align": "center"},
+    }))
 }
 
 /// What line `line`, block `id`, drew as: its size, its fit and whether it
@@ -560,6 +638,31 @@ mod tests {
         let line: Lettered = serde_json::from_value(serde_json::json!({"line": 1, "to": "Hi", "size": 14, "fit": "shrink"})).unwrap();
         assert_eq!((line.size, line.fit), (Some(14.0), Some(Fit::Shrink)));
         assert!(serde_json::from_value::<Lettered>(serde_json::json!({"line": 1, "to": "Hi", "fit": "best"})).is_err());
+    }
+
+    #[test]
+    fn a_picture_line_is_lettered_in_its_own_box_at_its_own_size() {
+        let block = |size: serde_json::Value| -> koharu_scene::Block {
+            serde_json::from_value(serde_json::json!({"source": {
+                "frame": {"box": {"bounds": {"x": 100.0, "y": 50.0, "width": 200.0, "height": 20.0}}},
+                "style": {"chars": {"size": size}},
+            }}))
+            .unwrap()
+        };
+        let patch = in_own_box(&block(serde_json::json!(16.0)), &line(1, "Exit")).unwrap();
+        let frame: Frame = serde_json::from_value(serde_json::json!({"box": patch["frame"]["box"]})).unwrap();
+        let Frame::Box { bounds, fit, anchor } = frame else { panic!("not a box") };
+        // A quarter of its 16 px each side.
+        assert_eq!((bounds.x, bounds.y, bounds.width, bounds.height), (96.0, 46.0, 208.0, 28.0));
+        assert_eq!((fit, anchor), (koharu_scene::Fit::Shrink, koharu_scene::Anchor::Center));
+        let style: koharu_scene::TextStyle = serde_json::from_value(patch["style"].clone()).unwrap();
+        assert_eq!(style.chars.size, Some(16.0));
+        assert_eq!((style.chars.family.as_deref(), style.chars.weight, style.chars.stroke), (Some(PICTURE_FACE), Some(500), None));
+        // The size asked wins, and a source with none measured takes its box's.
+        let asked = in_own_box(&block(serde_json::json!(16.0)), &Lettered { size: Some(12.0), fit: Some(Fit::None), ..line(1, "Exit") }).unwrap();
+        assert_eq!((asked["style"]["chars"]["size"].as_f64(), asked["frame"]["box"]["fit"].as_str()), (Some(12.0), Some("none")));
+        let unmeasured = in_own_box(&block(serde_json::Value::Null), &line(1, "Exit")).unwrap();
+        assert_eq!(unmeasured["style"]["chars"]["size"].as_f64(), Some(16.0));
     }
 
     #[test]
