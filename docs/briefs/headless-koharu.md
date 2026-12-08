@@ -306,14 +306,20 @@ a quiet switch.
   safetensors), a new starter part; lama-manga smears photos. Only the
   lines she letters are cleaned, so logos and text already in the target
   language stay.
+  big-lama's weights are lama-manga's under a `model.generator.` prefix,
+  so Koharu's LaMa loads them as a second inpainter variant.
 - Letter is the same call for both.
 
 **Fixing one line.** Lettering the same scan again with one line changed
-already leaves every other line byte-identical. `letter` gains, per line,
-an optional size limit (`size`, in pixels) and a box change (`grow`, a
-fraction to widen or shrink its room), on top of Koharu's own fitting.
-Its answer says which lines overflowed their room, so she catches a
-spill herself. The tool says when: a line that overflowed, or one the
+already leaves every other line byte-identical (checked on Lunasa: the
+page's difference stayed inside the one bubble). Koharu's placement sets
+a text that its balloon holds at under `NEAR` of the chosen size to
+`fit: none`, so it runs past the balloon rather than shrink (placement
+`size.rs`, `reach`); that is what spilled "Everyone's so amazing!". So
+`letter` gains, per line, an optional `size` (the text's size in pixels,
+`translation.style.chars.size`) and `fit` (`shrink` to keep it inside its
+room, `none` to let it run past), and its answer says which lines were
+set at `fit: none` or still overflow, so she catches a spill herself. The tool says when: a line that overflowed, or one the
 person says is wrong, is lettered again alone, smaller or with more room.
 
 **Glossary.** The tool tells her to keep one glossary per series in the
@@ -347,7 +353,8 @@ Koharu's glyph masks inside the box should avoid.
 
 ## Open questions
 
-- The one-line fix's controls, from the size override test (step 4).
+- How the answer carries the fit report beside the PNG (a header, or a
+  JSON answer with the PNG in it).
 
 ## Handoff
 
