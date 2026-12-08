@@ -283,10 +283,13 @@ service, install.sh, prebuilt.sh, cmp-images.yml); the image starter;
 core `readImage`/`letterImage` and the `image` tool's `read` and
 `translate`; the pickers listing only pipelines; the skill.
 
-Next: finish the local image build (it needed `libfontconfig-dev`); the
-Image models Translation group and the host dashboard rows (UI review);
-host tests for the routes and starter; docs (host/README.md, host/API.md,
-docs/models.md, docs/contracts.md, DESIGN.md, docs/ux.md); build the first
-image on Lunasa and push it from rocketcress (the operator's OK in the
-Lunasa thread); the agreed OCR test; the PR with the `unsafe` review,
-then PR review and UI review. Section 4 in a second PR.
+Also done: the local image builds (7.3 GB) and answers `/health`; the
+Image models Translation group and host dashboard rows; host tests; the
+docs; the `unsafe` review in the PR (one fix: the CUDA primary context is
+retained once, not on every memory read).
+
+Next: PR review and UI review of the PR; build the first image on Lunasa
+and push it from rocketcress (the operator's OK in the Lunasa thread); the
+AddressSanitizer run (a nightly `-Zsanitizer=address` build of the server
+reading and lettering the OCR test pages on Lunasa, since only real models
+exercise the FFI); the agreed OCR test. Section 4 in a second PR.
