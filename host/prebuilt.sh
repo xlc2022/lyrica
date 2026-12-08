@@ -1,4 +1,4 @@
-# The images CI builds (.github/workflows/cmp-images.yml) and install.sh
+# The images CI builds (.github/workflows/prebuilt-images.yml) and install.sh
 # pulls, building them here only when a pull can't be had: the CMP 100-210's
 # own (llamacpp/, sdcpp/, whispercpp/), the Qwen3-TTS speech server's two
 # flavours (speech-qwen/ as speech-qwen-cu126 and speech-qwen-cu130) and

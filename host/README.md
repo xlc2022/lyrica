@@ -1027,7 +1027,7 @@ unpairs it here too, when the host can be reached.
     and newer cards. Unlocked, llama.cpp makes its own choices, which read
     prompts about twice as fast again. CI publishes it, sd-server's and
     whisper-server's images, and the Qwen3-TTS speech server's two flavours
-    (`.github/workflows/cmp-images.yml`) under a tag that hashes their build
+    (`.github/workflows/prebuilt-images.yml`) under a tag that hashes their build
     folder and CUDA capabilities, in the registry `prebuilt.sh` names (one
     line, or `LYRICA_HOST_REGISTRY`). `install.sh` pulls the tag that matches
     its own code when the image covers every GPU's compute capability, and

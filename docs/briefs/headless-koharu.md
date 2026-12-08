@@ -96,7 +96,7 @@ internal `models` network like `speech`: no route out, reached only through
   commit against that libtorch and the PyTorch v2.15.0 source tree (fetched
   by sha256). CMake comes from PyPI by hash (the shim needs 3.27; bookworm
   has 3.25). The image is tagged by its folder's content (host/prebuilt.sh)
-  and pulled by digest like the other prebuilt images; CI (cmp-images.yml)
+  and pulled by digest like the other prebuilt images; CI (prebuilt-images.yml)
   skips a tag already published. The operator asked that the first image
   not be built on GitHub's runners: it is built on Lunasa, sent over HTTP
   to rocketcress, and pushed to ghcr.io from there. CUDA only (PyTorch
@@ -279,7 +279,7 @@ Done (branch `claude/project-thread-86kq2m`): the server, runtime, patches
 and assemble script (`host/koharu/`); the Dockerfile, its local build
 reaching the Rust compile with the shim's headers matching; host wiring
 (library, placement on one GPU, scheduler, routes, compose `koharu`
-service, install.sh, prebuilt.sh, cmp-images.yml); the image starter;
+service, install.sh, prebuilt.sh, prebuilt-images.yml); the image starter;
 core `readImage`/`letterImage` and the `image` tool's `read` and
 `translate`; the pickers listing only pipelines; the skill.
 
