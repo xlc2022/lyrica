@@ -130,7 +130,7 @@ priority:
   `not_found`, and the caller reads again.
 - Keeping the scan (rather than taking boxes back) lets Koharu's own
   segmentation masks and font styles carry from read to letter. Section 4
-  adds boxes from elsewhere.
+  adds boxes from elsewhere (below).
 - `/host/v1/models` lists the model once every pinned file is in the
   models folder at its size. The image starters list it as a starter
   (`headless-koharu`, family Translation, does `translate`, a part per
@@ -279,28 +279,72 @@ handoff.
 - Translation on the host.
 - Video, PDF or archive import (one picture in, one out).
 
+## Section 4: pictures other than comics, and fixing one line
+
+Planned, second PR. Decided by the operator on 2026-12-08 after the OCR
+test on Lunasa: Hayai stays the comic reader; for signs, documents and
+photos Qwen3.5 4B read best (it got a half-hidden sign that PaddleOCR-VL
+missed; PaddleOCR-VL looped on manga), so it is the picture reader, and
+Koharu's comic layout model, which missed the street signs, stays
+comics-only. Nothing replaces Koharu's own OCR for comics.
+
+**Two routes, one tool.** `image` action `read` takes a required `as`:
+`comic` or `picture`. She picks from the ask and the picture; nothing
+guesses for her, and a wrong pick shows as a bad read she can see, never
+a quiet switch.
+
+- `comic`: as now (Koharu's detector, Hayai, lama-manga).
+- `picture`: core asks the `vision` task's model for every line of text
+  with its box (Qwen's grounding, `bbox_2d` on 0 to 1000; the test below
+  checks the format), then hands the host the picture with those lines;
+  the host makes a scan from them (blocks from the given boxes, Koharu's
+  segmentation inside each box) instead of running its detector. With no
+  local vision model, `read` fails and says so. If Qwen's boxes prove too
+  loose, a scene-text detector (PaddleOCR PP-OCRv5 server det) finds the
+  boxes and Qwen reads each crop; the test decides.
+- Clean-up for a picture is a general LaMa (big-lama, Apache-2.0,
+  safetensors), a new starter part; lama-manga smears photos.
+- Letter is the same call for both.
+
+**Fixing one line.** Lettering the same scan again with one line changed
+already leaves every other line byte-identical. `letter` gains, per line,
+an optional size limit (`size`, in pixels) and a box change (`grow`, a
+fraction to widen or shrink its room), on top of Koharu's own fitting.
+Its answer says which lines overflowed their room, so she catches a
+spill herself. The tool says when: a line that overflowed, or one the
+person says is wrong, is lettered again alone, smaller or with more room.
+
+**Glossary.** The tool tells her to keep one glossary per series in the
+workspace (source spelling, English, a note) and to translate with it;
+how she fills it (her guess, a search, the person) follows what the
+person asks, never a built-in cue to search. A correction from the person
+updates the glossary first, then the pages it touches are lettered again.
+
+**The skill goes.** translate-image's points move into the `image` tool's
+guidelines in a few sentences (check the read against the picture, keep
+lines short, read again when a scan has gone, no edit model instead, the
+two routes, the glossary, one-line fixes). Scans still last 15 minutes
+(the operator, 2026-12-08).
+
+**Test on Lunasa first** (the operator's pictures: two street signs, the
+manual cover, a photo with text; and one manga page as a control):
+1. Qwen3.5 4B, asked for every text line with `bbox_2d`: are the boxes
+   tight enough to letter into (each box covers its line, no merges)?
+2. Only if not: PP-OCRv5 server det boxes, Qwen reading each crop.
+3. big-lama against lama-manga on those boxes.
+4. `size` and `grow` on page 2's overflowing line.
+
 ## Open questions
 
-- The OCR and detector picks, from the agreed test (above).
-- Section 4's clean-up for photos: LaMa or ComfyUI edit, by test.
+- Qwen's boxes or a detector, and big-lama, from the section 4 test.
 
 ## Handoff
 
-Done (branch `claude/project-thread-86kq2m`): the server, runtime, patches
-and assemble script (`host/koharu/`); the Dockerfile, its local build
-reaching the Rust compile with the shim's headers matching; host wiring
-(library, placement on one GPU, scheduler, routes, compose `koharu`
-service, install.sh, prebuilt.sh, prebuilt-images.yml); the image starter;
-core `readImage`/`letterImage` and the `image` tool's `read` and
-`translate`; the pickers listing only pipelines; the skill.
+The first PR (#1386, bae083cc) is merged: the service, host wiring,
+starter with Koharu's fonts, Style detection setting (off by default),
+`read` and `translate`, the Translation group. ASan on Lunasa was clean.
 
-Also done: the local image builds (7.3 GB) and answers `/health`; the
-Image models Translation group and host dashboard rows; host tests; the
-docs; the `unsafe` review in the PR (one fix: the CUDA primary context is
-retained once, not on every memory read).
-
-Next: PR review and UI review of the PR; build the first image on Lunasa
-and push it from rocketcress (the operator's OK in the Lunasa thread); the
-AddressSanitizer run (a nightly `-Zsanitizer=address` build of the server
-reading and lettering the OCR test pages on Lunasa, since only real models
-exercise the FFI); the agreed OCR test. Section 4 in a second PR.
+Next: section 4 (above), on branch `claude/project-thread-86kq2m`: the
+Lunasa test, then the build. Follow-ups outside it: the renderer should
+pick the wgpu adapter on the CUDA device's PCI bus; a narrow bubble got
+"Hi" set sideways.
