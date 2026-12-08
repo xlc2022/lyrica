@@ -51,7 +51,7 @@ async function setup() {
     joinClips: async (path: string, added: Buffer) => { joins.push({ path, added }); return { bytes: added, poster: png, width: 64, height: 64, frames: 240, fps: 24, audio: true }; },
   }));
   let context: Partial<CallContext> = {}, enabled = true;
-  const options = { models: s.models, threadId: thread, files, call: () => s.ctx(context), enabled: () => enabled };
+  const options: ImageTools = { models: s.models, threadId: thread, files, call: () => s.ctx(context), enabled: () => enabled };
   let tool!: ToolDefinition;
   const factory = createImageExtension(options);
   // Each run is a turn of its own: the user wrote again.
