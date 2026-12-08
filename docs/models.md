@@ -686,12 +686,16 @@ The task `image.translate` (Image translation) has its own ordered list,
 of translation pipelines only (`Offering.translates`: a model host's
 Headless Koharu, discovered from a host model of kind `translate`); a
 cloud model or an edit recipe is passed over ("it isn't a translation
-pipeline"). `readImage(ctx, { image }, opts)` posts the picture to the
-first one's `/host/v1/koharu/read` and answers its numbered lines (text,
-box, direction, `text` or `sfx`, language) and the scan the host keeps.
-`letterImage(ctx, { offeringId, scan, lines: [{ line, to }] }, opts)`
-posts her translations to `/host/v1/koharu/letter` on that same offering
-only (`Need.only`: no other host holds the scan) and answers the PNG. Her
+pipeline"). `readImage(ctx, { image, as }, opts)` posts the picture to
+the first one's `/host/v1/koharu/read` with what it is (`comic` or
+`picture`) and answers its numbered lines (text, box, direction, `text`
+or `sfx`, language) and the scan the host keeps; a picture's lines come
+with their crops and no text, which the image tool has the `vision`
+task's model read, one crop a call. `letterImage(ctx, { offeringId,
+scan, lines: [{ line, to, size?, fit? }] }, opts)` posts her translations
+to `/host/v1/koharu/letter` on that same offering only (`Need.only`: no
+other host holds the scan) and answers the PNG and how each line was
+lettered (its size, its fit, whether it runs past its room). Her
 own model translates in her turn, so the host never translates. With no
 list set the call is a NoModel, which the image tool turns into the list
 to set.
