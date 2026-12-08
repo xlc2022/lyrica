@@ -372,6 +372,7 @@ export class Images {
       return true;
     }
     const install = path.match(/^\/host\/v1\/starters\/([\w.-]+)\/install$/);
+    if (path === `/host/v1/starters/${KOHARU_STARTER}` && method === "DELETE" && this.koharu) return sendJson(res, 200, await this.removeKoharu()), true;
     if (install && method === "POST" && this.koharu && install[1] === KOHARU_STARTER) {
       sendJson(res, 200, { downloads: await this.downloadKoharu(req) });
       return true;
@@ -893,6 +894,24 @@ export class Images {
     if (!n) return res.end(), true;
     createReadStream(full, { start: offset, end: offset + n - 1 }).on("error", () => res.destroy()).pipe(res);
     return true;
+  }
+
+  /** Headless Koharu's files, those the host downloaded (Lyrica deletes only what she downloaded); the rest are kept, with why. */
+  private async removeKoharu() {
+    const deleted: string[] = [], kept: { file: string; reason: string }[] = [];
+    for (const f of KOHARU_FILES) {
+      const file = `lyrica/huggingface/${f.repo}/${f.file}`;
+      if (!koharuFileHere(this.modelsDir, f)) continue;
+      if (!this.runtime.record.has(file)) { kept.push({ file, reason: "Not downloaded by the host." }); continue; }
+      try {
+        await this.downloads!.remove(file);
+        deleted.push(file);
+      } catch (e) {
+        kept.push({ file, reason: e instanceof HostError ? e.message : "Couldn't delete it." });
+      }
+    }
+    if (deleted.length) this.runtime.scan();
+    return { deleted, kept };
   }
 
   private async remove(id: string) {

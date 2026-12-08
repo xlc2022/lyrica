@@ -314,6 +314,7 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
               );
             })}
             {!archGroups.length && <p className="empty">{rows.length + plain.length ? "No image models match." : "No image models yet."}</p>}
+            {does === "all" && where !== "cloud" && (!needle || "headless koharu translation".includes(needle)) && <Translation ctx={ctx} hosts={reads.map((r) => r.ep)} />}
           </div>
         ) : (
           <Parts libs={all} type={t} arch={arch} needle={needle} reviewHref={href({ page: "models", userId, tab: "images", add: "review" })} reveal={reveal} />
@@ -1262,5 +1263,84 @@ function DownloadParts({ host, s, busy, onConfirm, onCancel }: { host: string; s
         <button type="submit" className="primary" disabled={busy} autoFocus><span>Download (<Size text={size(f.bytes)} />)</span></button>
       </div>
     </Dialog>
+  );
+}
+
+/* ---- Translation: the translation pipelines (a host's Headless Koharu), a group after the architectures ---- */
+
+const KOHARU_STARTER = "headless-koharu";
+const PIPELINE_ROLE: Record<string, string> = { detector: "Detector", reader: "Reader", "clean-up": "Clean-up", "font detection": "Font detection" };
+
+/**
+ * The Translation group: one row per pipeline, opening to a block per host that has any of its parts: each part with
+ * its file and size or "Missing on this host", Download the missing parts while one is, and Delete model….
+ */
+function Translation({ ctx, hosts }: { ctx: MCtx; hosts: Endpoint[] }) {
+  const userId = ctx.user.id;
+  const key = hosts.map((h) => h.id).join(" ");
+  const [stamp, setStamp] = useState(0);
+  const found = useLoad(() => Promise.all(hosts.map(async (ep) => {
+    const all = await get<{ starters: HostStarter[] }>(u(userId, "hosts", ep.id, "starters")).catch(() => ({ starters: [] as HostStarter[] }));
+    return { ep, starter: all.starters.find((s) => s.id === KOHARU_STARTER) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  })), [userId, key, stamp]);
+  const [open, setOpen] = useState(false);
+  const [rowOpen, setRowOpen] = useState(false);
+  const [deleting, setDeleting] = useState<Endpoint>();
+  const [run, busy, error] = useAction();
+  const here = (found.data ?? []).filter((h): h is { ep: Endpoint; starter: HostStarter } => !!h.starter && h.starter.parts.some((p) => p.present));
+  if (!here.length) return null;
+  const reload = () => { setStamp((n) => n + 1); ctx.models.reload(); };
+  const fetchMissing = (ep: Endpoint) => void run(async () => { await post(u(userId, "hosts", ep.id, "starters", KOHARU_STARTER, "install"), {}); reload(); });
+  const remove = () => { const ep = deleting!; setDeleting(undefined); void run(async () => { await post(u(userId, "hosts", ep.id, "manage"), { method: "DELETE", path: `/host/v1/starters/${KOHARU_STARTER}` }); reload(); }); };
+  return (
+    <section className="arch-group" aria-labelledby="arch-translation">
+      <h3 className="arch-head">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Icon name="right" />
+          <span className="arch-name"><span id="arch-translation">Translation</span><span className="cap">translate text in pictures</span></span>
+          <span className="cap">{plural(1, "model", "models")}</span>
+        </button>
+      </h3>
+      {open && <ul className="list library" aria-label="Translation models">
+        <li className={`lrow img-row${rowOpen ? " open" : ""}`} data-entry="headless-koharu">
+          <span />
+          <button type="button" className="lrow-main" aria-expanded={rowOpen} onClick={() => setRowOpen(!rowOpen)}>
+            <span className="name">Headless Koharu</span>
+            <span className="meta">translation · reads and letters comics and manga · {here.map((h) => h.ep.name).join(", ")}</span>
+            <Icon name="right" className="lchev" />
+          </button>
+          {rowOpen && <div className="ldetail">{here.map(({ ep, starter }) => {
+            const missing = starter.parts.filter((p) => !p.present), bytes = missing.reduce((n, p) => n + (p.size ?? 0), 0);
+            const editable = canEdit(ctx, ep);
+            return (
+              <section key={ep.id} className="copyblock" aria-label={`Headless Koharu on ${ep.name}`}>
+                <div className="copyhead"><b>{ep.name}</b><span className="cap">Koharu 0.117.0 · one GPU, about 2.5 GB</span></div>
+                <ul className="partrows" aria-label={`Parts of Headless Koharu on ${ep.name}`}>
+                  {starter.parts.map((p) => (
+                    <li key={p.repo} className={`partrow${p.present ? "" : " missing"}`}>
+                      <span className="role">{PIPELINE_ROLE[p.role] ?? p.role}</span>
+                      <span className="pfile"><code className="raw">{`${p.repo.split("/")[1]}/${p.path}`}</code>{!p.present && <span className="cap warn-text">Missing on this host</span>}</span>
+                      <span className="size">{p.size ? <Size text={size(p.size)} /> : null}</span>
+                      <span className="actions" />
+                    </li>
+                  ))}
+                </ul>
+                {editable && (
+                  <div className="copyfoot"><div className="copyfoot-actions">
+                    {missing.length > 0 && <button type="button" className="sm" disabled={busy} onClick={() => fetchMissing(ep)}><span>Download the missing parts (<Size text={size(bytes)} />)</span></button>}
+                    <button type="button" className="sm danger" disabled={busy} onClick={() => setDeleting(ep)}>Delete model…</button>
+                  </div></div>
+                )}
+              </section>
+            );
+          })}</div>}
+        </li>
+      </ul>}
+      <ErrorText error={error} />
+      {deleting && <ConfirmDialog title={`Delete Headless Koharu on ${deleting.name}?`} danger confirm="Delete"
+        sentence={`Its files on ${deleting.name} that ${her()} downloaded are deleted, and Image translation skips it there until it is downloaded again.`}
+        onCancel={() => setDeleting(undefined)} onConfirm={remove} />}
+    </section>
   );
 }
