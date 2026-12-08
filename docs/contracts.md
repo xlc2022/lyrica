@@ -367,7 +367,7 @@ read through `searchView`; only matching notes then pass.
 
 ```ts
 type Task = "chat" | "code" | "subagent.cheap" | "subagent.strong" | "compaction" | "title" | "watching"
-          | "embedding" | "rerank" | "sleep.consolidate" | "sleep.dream" | "sleep.wake" | "vision" | "image.fast" | "image.create" | "image.edit" | "image.upscale" | "video"
+          | "embedding" | "rerank" | "sleep.consolidate" | "sleep.dream" | "sleep.wake" | "vision" | "image.fast" | "image.create" | "image.edit" | "image.translate" | "image.upscale" | "video"
           | "speech.transcribe" | "speech.speak";
 // vision (Look at images): its own list only, of models with vision; no task follows it. The look tool (extension/src/look.ts)
 // calls it for a thread's or subagent's model without vision: the images and her question in, words out.
@@ -534,7 +534,11 @@ class Models {                                              // new Models(keyrin
   // upscale clips"). POST /host/v1/videos/upscale with explicit fields only; two hours at most (VIDEO_TIMEOUT_MS).
   firstVideoModel(ctx): { name; longestSeconds?; extend; sound } | undefined   // the Videos list's first usable model, for the image tool's duration and prompt; no call
   loraModels(ctx, "image.fast" | "image.create" | "image.edit" | "video", asks: LoraAsk[]): { ids; names }   // local models taking every LoRA asked, list order first, for `first`; names: every LoRA they take (loraName); no call
-  imageModels(ctx): { name; actions: ("create" | "edit" | "upscale")[]; references?; hosts: string[] }[]   // the models on the Images lists that can do their task, with the local hosts each is on, for the image tool's model and host fields; no call
+  translateImage(ctx, request: { image: ImageInput; lines: TranslateLine[] (1 to TRANSLATE_LINES, 8: { from, to }, no line breaks, 500 characters each); mask?: ImageInput; seed? }, { signal?, beforeSend?, onProgress?, first? }?): Promise<{ images; resolution; sampling? }>
+  // The `image.translate` task's list (Image translation); only a model host's edit recipe (Offering.edit) answers ("it isn't a model
+  // host's edit model"). The lines go as an edit (POST /host/v1/images/edit) whose prompt is translatePrompt(lines): exact replacements,
+  // longest line first; the image model never translates. A mask goes with the edit (Need.imageMask), so only its white part changes.
+  imageModels(ctx): { name; actions: ("create" | "edit" | "translate" | "upscale")[]; references?; hosts: string[] }[]   // the models on the Images lists that can do their task, with the local hosts each is on, for the image tool's model and host fields; no call
   modelsOnHost(ctx, tasks: Task[], host: string, named?: string[]): { ids; hosts; known }   // the models on a local host a name asks for: those of `named` there, or the tasks' listed models there, for `first`; no call
   // Thinking and call records
   defaultThinking(userId) / setDefaultThinking(userId, level) / setThinking(userId, threadId, level | null)
@@ -724,7 +728,7 @@ class Models {                                              // new Models(keyrin
   daemon/src/api.ts) for project chats only: the project chat can choose
   its own, and `PATCH …/settings` choosing it for any other thread is 400.
 - **Images in a thread.** `image.fast` (Fast images), `image.create`
-  (Quality images), `image.edit`, `image.upscale` and `video` are thread
+  (Quality images), `image.edit`, `image.translate`, `image.upscale` and `video` are thread
   tasks too: a thread can choose its own model for
   each, as for the text tasks, and a private or local-only thread only
   local ones. The drawer's `video` row shows the first recipe that makes
@@ -1622,7 +1626,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     the `reactions` event. `LyricaOptions.reactions()` hands the extension
     the user's reactions since her last turn; `reactionLines` puts them in
     the turn message as `<reactions>`;
-  - `image` (`createImageExtension(ImageTools)`), one tool with `create`, `edit`,
+  - `image` (`createImageExtension(ImageTools)`), one tool with `create`, `edit`, `translate` (`image`, `lines`
+    `[{ from, to }]` up to 64, optional `mask`, `seed`, `model`, `host` and nothing else, the mask going with every job: at most 8 lines a job through `Models.translateImage`,
+    each job from the last one's picture, only the last saved, each recorded as `image.translate`; with no Image translation model
+    it stops, naming the list),
     `upscale`, `video`, `animate`, `motion`, `edit_video`, `extend` and `upscale_video` (a workspace clip, optional
     `scale` and `maxSize`, through `Models.upscaleVideo`, in the background as other clips are, recorded as `image.upscale`). Create takes `prompt`, `tier` (`fast` or `quality`), optional
     `size: { width, height }` or `aspectRatio` (`width:height`), `count` (1 to

@@ -2,8 +2,12 @@
 // sandbox with an opaque origin, so it never reaches Lyrica's cookies, storage or API; an SVG shows as an image with
 // nothing run; a PDF opens in the browser's own viewer. GET …/files/content stays plain text for all of them.
 import { posix } from "node:path";
+import { HttpError } from "./http.ts";
 
-/** The largest file served as a page; a bigger one is offered as a download. */
+/**
+ * The largest HTML or SVG file served as a page (they are read whole, to add the console bridge); a bigger one is
+ * offered as a download. A PDF has no limit: it streams, a range at a time if the browser's viewer asks for one.
+ */
 export const VIEW_LIMIT = 16 * 1024 * 1024;
 
 export type ViewKind = "html" | "svg" | "pdf";
@@ -74,6 +78,18 @@ export function withConsole(html: Buffer, first = ""): Buffer {
   const at = doctype ? doctype[0].length : 0;
   return Buffer.from(text.slice(0, at) + first + CONSOLE_BRIDGE + text.slice(at), "utf8");
 }
+
+/**
+ * A page route's refusal as the viewer's frame can show it: every other answer carries `frame-ancestors 'none'` and
+ * `X-Frame-Options: DENY`, so a refusal there (a missing file, one too large) showed as the browser's own "can't
+ * open this page" instead of saying why. Its body is the usual JSON error, which runs nothing; only Lyrica's own
+ * pages may frame it. A 500 or a locked lyricad (503) keeps the usual headers.
+ */
+export function framedError(err: unknown, status: number): unknown {
+  if (status === 500 || status === 503 || !(err instanceof Error)) return err;
+  return new HttpError(status, err.message, { ...(err instanceof HttpError ? err.headers : {}), ...FRAMED_ERROR });
+}
+export const FRAMED_ERROR: Record<string, string> = { "content-security-policy": "default-src 'none'; frame-ancestors 'self'", "x-frame-options": "SAMEORIGIN" };
 
 /** A PDF starts with its signature; anything else named .pdf isn't shown as one. */
 export const isPdf = (bytes: Buffer) => bytes.subarray(0, 5).toString("latin1") === "%PDF-";

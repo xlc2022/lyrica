@@ -376,6 +376,39 @@ describe("image tool results (principles 1 and 4)", () => {
     await expect(s.run({ action: "edit", image: "/workspace/uploads/landscape.png" })).rejects.toThrow("edit needs instruction");
     expect(s.heard).toHaveLength(0);
   });
+  it("translates a picture's lines on the Image translation list's host edit model, 8 a pass, each from the last, and nothing else stands in", async () => {
+    const s = await setup();
+    const lines = Array.from({ length: 10 }, (_, i) => ({ from: `原文${"字".repeat(i)}`, to: `Line ${i}` }));
+    // With no Image translation list the call stops, saying where to set one; the Image edits list isn't tried.
+    s.models.setColumnTask(s.ada.id, "general", "image.edit", [s.workstation.ref]);
+    await expect(s.run({ action: "translate", image: "/workspace/uploads/landscape.png", lines })).rejects.toThrow(/no model is set for Image translation.*edit model.*Image translation list/);
+    expect(s.workstation.server.images).toEqual([]);
+    // A cloud edit model on the list is passed over: a translation goes only to a model host.
+    s.models.setColumnTask(s.ada.id, "general", "image.translate", [s.ref]);
+    await expect(s.run({ action: "translate", image: "/workspace/uploads/landscape.png", lines })).rejects.toThrow(/openai\/gpt-image-1: this endpoint has no image provider for the task/);
+    // A host recipe that doesn't edit can't go on the list.
+    expect(() => s.models.setColumnTask(s.ada.id, "general", "image.translate", [s.workstation.clip])).toThrow();
+    s.models.setColumnTask(s.ada.id, "general", "image.translate", [s.ref, s.workstation.ref]);
+    s.workstation.server.replyImage(pngOf(3, 2));
+    const out = await s.run({ action: "translate", image: "/workspace/uploads/landscape.png", lines, seed: 5 });
+    const jobs = s.workstation.server.images;
+    expect(jobs.map(j => [j.action, j.body.recipe, j.body.seed])).toEqual([["edit", "art", 5], ["edit", "art", 5]]);
+    // Exact replacements, longest line first, so a line inside a longer one isn't replaced first.
+    expect(jobs[0]!.body.prompt).toBe(`Replace the text exactly as follows, keeping each line's font style, colour, size and position: ${lines.slice(2).reverse().map(l => `"${l.from}" -> "${l.to}"`).join("; ")}`);
+    expect(jobs[1]!.body.prompt).toMatch(/: "原文字" -> "Line 1"; "原文" -> "Line 0"$/);
+    // The second pass edits the first pass's picture, not the original.
+    expect(jobs[0]!.body.image).toBe(png.toString("base64"));
+    expect(jobs[1]!.body.image).toBe(pngOf(3, 2).toString("base64"));
+    expect(out.content).toContainEqual({ type: "text", text: expect.stringMatching(/^Translated 10 lines in 2 passes of up to 8 lines, each from the last with Art on workstation\. Seed 42\. Saved \/workspace\/images\/.+\. Read it back/) });
+    // A mask goes with every pass, so only its part of the picture changes.
+    s.workstation.server.images.length = 0;
+    writeFileSync(join(s.folder, "uploads", "mask.png"), png);
+    await s.run({ action: "translate", image: "/workspace/uploads/landscape.png", lines, mask: "/workspace/uploads/mask.png" });
+    expect(s.workstation.server.images.map(j => j.body.mask)).toEqual([png.toString("base64"), png.toString("base64")]);
+    // Edit settings aren't taken and quietly dropped.
+    await expect(s.run({ action: "translate", image: "/workspace/uploads/landscape.png", lines, instruction: "Translate it" })).rejects.toThrow(/not instruction/);
+    await expect(s.run({ action: "translate", image: "/workspace/uploads/landscape.png", lines: [{ from: "a\nb", to: "c" }] })).rejects.toThrow(/no line breaks/);
+  });
   it("says which model a failed call reached and what it answered", async () => {
     const s = await setup();
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { message: "bad size" } }, { status: 400 })));

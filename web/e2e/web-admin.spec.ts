@@ -277,7 +277,9 @@ test("Tasks: the table shows each column's models; a cell's drawer adds, reorder
   await page.locator('[data-tile="backend"]').click();
   await expect(page).toHaveURL(new RegExp(`#/u/${userId}/models/tasks$`));
   await expect(page.getByRole("heading", { level: 1, name: "Tasks" })).toBeVisible();
-  await expect(page.locator('tr[data-task="image.edit"] + tr[data-task="image.upscale"] + tr[data-task="video"]')).toHaveCount(1);
+  await expect(page.locator('tr[data-task="image.edit"] + tr[data-task="image.translate"] + tr[data-task="image.upscale"] + tr[data-task="video"]')).toHaveCount(1);
+  await expect(page.locator('tr[data-task="image.translate"]')).toContainText("Image translation");
+  if (process.env.SCREENSHOTS) { await page.locator('tr[data-task="image.translate"]').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SCREENSHOTS}/tasks-translate-${page.viewportSize()!.width}.png` }); }
   await expect(page.locator('tr[data-task="image.upscale"]')).toContainText("Image upscaling");
   const local = page.locator('tr[data-task="chat"] [data-col="Private threads"]'), general = page.locator('tr[data-task="chat"] [data-col="General threads"]');
   await expect(local).toContainText("local-model");
@@ -2434,6 +2436,10 @@ test("image providers run 2: cloud switches and refusal links", async ({ page, b
   const imagesSelect = settings.getByRole("combobox", { name: /^Quality images/ });
   await expect(imagesSelect.locator("option", { hasText: "cloud · art-model · image-switches" })).toHaveCount(1);
   await expect(settings.getByRole("combobox", { name: /^Image upscaling/ }).locator("option", { hasText: "art-model" })).toHaveCount(0);
+  // Image translation lists only model hosts' edit recipes: a cloud edit model isn't one.
+  const translation = settings.getByRole("combobox", { name: /^Image translation/ });
+  await expect(translation.locator("option", { hasText: "art-model" })).toHaveCount(0);
+  if (process.env.SCREENSHOTS) { await translation.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SCREENSHOTS}/thread-translation-${page.viewportSize()!.width}.png` }); }
   // Videos sits beside them, listing only host recipes that make clips: a cloud image model isn't one.
   await expect(settings.getByRole("combobox", { name: /^Videos/ }).locator("option", { hasText: "art-model" })).toHaveCount(0);
   await imagesSelect.selectOption({ label: "cloud · art-model · image-switches" });
