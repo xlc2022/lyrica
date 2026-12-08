@@ -1,7 +1,8 @@
 # Brief: Lettering, a headless image translator on the model host
 
-**Status:** Brief only. No code is built until the security audit of the
-Koharu crates (below) has reported and its findings are folded in here.
+**Status:** Brief only. The security audit of the Koharu crates has
+reported and its findings are folded in (section "Security"); building can
+start.
 
 **Thread:** "Build a headless image translator from Koharu". **Branch:**
 `claude/project-thread-86kq2m`. **Model:** Opus. Needs PR review (the host,
@@ -77,12 +78,20 @@ internal `models` network like `speech`: no route out, reached only through
      models folder (read-only mount) by the files the host downloaded and
      checked; libtorch and Koharu's C shim come from the image. Any path
      that would fetch fails with an error instead.
-  5. scene: sessions in memory (or under the container's tmpfs `/tmp`),
-     never on a disk.
+  5. scene: the project store is plaintext SQLite (`src/store.rs`);
+     sessions open in memory only (SQLite `:memory:`), never a file.
+  6. config: drop the `age`-based secrets module (two crypto advisories,
+     and Lettering holds no secrets).
+  7. renderer: drop the font catalog download (below).
 - **Build:** `cargo build --locked --offline` after `cargo fetch --locked`,
-  so every crate is checked against `Cargo.lock`'s checksums. libtorch and
-  the shim (koharu-rs/torch releases) are fetched at build time by URL and
-  sha256, both pinned in the Dockerfile. The image is built in CI and
+  so every crate is checked against `Cargo.lock`'s checksums; `serde_json`
+  is raised to 1.0.157 or later in our lock (RUSTSEC-2026-0649/0650).
+  Koharu's prebuilt libtorch and C shim releases are **not** used: libtorch
+  comes from PyTorch's official 2.15.0 CUDA wheel (pinned with
+  `--require-hashes`), and the shim (koharu-rs/torch `shim/`, about 1,900
+  lines, MIT OR Apache-2.0) is compiled in the Dockerfile from a pinned
+  commit against that libtorch and the PyTorch v2.15.0 source tree (fetched
+  by sha256). The image is built in CI and
   pinned by digest like the others. CUDA first (the host's existing CUDA 13
   base); ROCm and CPU later if wanted.
 - **Run time:** read-only root, tmpfs `/tmp`, user 10001, no network,
@@ -196,21 +205,36 @@ among those.
 notice that koharu-pipeline declares, go into the image under
 `/usr/share/doc/lettering/` and into `host/lettering/NOTICE`.
 
-## Security review (pending)
+## Security
 
 The operator asked to be certain the code backing this is secure. The
-"Audit Koharu for privacy concerns" thread is auditing the kept crates,
-downloads and file parsing first. Nothing is built until it reports. Its
-findings go here, each as a patch, a setting or a reason it doesn't apply.
+security audit of 0.117.0 (`/mnt/project-files/audits/koharu-0.117.0-security.md`,
+project files) found the following; each is answered here.
 
-Already settled by this design, whatever the audit finds:
+| Finding | Severity | Answer |
+| --- | --- | --- |
+| koharu-runtime downloads libtorch, a custom C shim, llama.cpp, stable-diffusion.cpp, CUDA wheels and ROCm as unhashed archives and loads them with `libloading` | High | Patch 4: no run-time downloads. llama.cpp and stable-diffusion.cpp are gone with their crates. libtorch from the official hashed wheel, the shim built from source, both in the image. |
+| Libraries and models load from `~/.cache/koharu/store`, which the same user can write | High | Libraries live under `/opt/lettering` in a read-only, root-owned image; models come from the host's models folder mounted read-only; the service runs as 10001. |
+| `serde_json` 1.0.154 (RUSTSEC-2026-0649/0650) | Medium | Raised in our lock. |
+| `koharu-config`'s `age` secrets (two crypto advisories) | Medium | Patch 6 drops it. |
+| Hosted LLM providers (ChatGPT, Copilot, Grok, LM Studio) | Medium | `koharu-llm` is not built at all (patch 1). |
+| Plaintext SQLite projects | Medium | Patch 5: in memory only. |
+| About 460 `unsafe` FFI sites | Review | Only torch (54, plus hand-written `Send`/`Sync`), runtime (43, most removed by patch 4) and renderer (8) remain. The build PR reviews each remaining site line by line, lists them in the PR, and runs the service's tests under AddressSanitizer once. |
+| MCP server | Info | Not built; the host API replaces it. |
+| OCR text and model output are outside text | Info | `read` results reach her as outside text in the tool result, like a fetched page. |
+| `sentry.op` span fields; implicit HF token | Info | Patch 2; `HF_HUB_DISABLE_IMPLICIT_TOKEN=1` (and no network). |
+
+Confirmed fine by the audit: zip and tar extraction, the `image` crate's
+allocation cap (koharu-renderer `pixels.rs`), no subprocesses, no regexes,
+rustls, sandboxed minijinja, HF models pinned by commit (Lettering adds a
+per-file sha256). koharu-leptonica has no `unsafe`. Archive and PDF import
+lived in the dropped desktop crate and are out of bounds here.
+
+Also settled by the design:
 - No network in the container, so no telemetry, update check or download
-  can leave the host, even by a future Koharu change.
+  can leave the host, even after a future Koharu bump.
 - Inputs are images Lyrica already holds; the service never opens a path
-  from a request.
-- The image decoders (the `image` crate, leptonica) parse untrusted
-  pictures; the audit names their versions and any known issues, and
-  `letter`/`read` refuse images over the host's existing size limit.
+  from a request, and refuses images over the host's size limit.
 
 ## Docs the build updates
 
@@ -244,5 +268,6 @@ handoff.
 
 ## Handoff
 
-Done: this brief. Next: wait for the security audit, fold it in, then build
-section 1 and 2 (host) and 3 (Lyrica) in one PR, section 4 in a second.
+Done: this brief, with the security audit folded in. Next: build sections
+1 and 2 (host) and 3 (Lyrica) in one PR, with the `unsafe` review in its
+description; run the agreed OCR test; then section 4 in a second PR.
