@@ -967,10 +967,10 @@ const SOURCES: [ImageSource, string][] = [["starters", "Starter recipes"], ["hug
 /** A starter's parts not on the host yet, and their bytes. */
 const toFetch = (s: HostStarter) => { const parts = s.parts.filter((p) => !p.present); return { parts, bytes: parts.reduce((n, p) => n + (p.size ?? 0), 0) }; };
 
-type StarterKind = "all" | "create" | "edit" | "video" | "upscale";
-const STARTER_KINDS: [StarterKind, string][] = [["all", "All"], ["create", "Generate"], ["edit", "Edit"], ["video", "Video"], ["upscale", "Upscale"]];
-/** Which Does a template's action falls under: clips, animating and motion are all Video. */
-const kindOf = (d: string): StarterKind => (d === "create" || d === "edit" ? d : d === "upscale" || d === "upscale_video" ? "upscale" : "video");
+type StarterKind = "all" | "create" | "edit" | "video" | "upscale" | "translate";
+const STARTER_KINDS: [StarterKind, string][] = [["all", "All"], ["create", "Generate"], ["edit", "Edit"], ["video", "Video"], ["upscale", "Upscale"], ["translate", "Translate"]];
+/** Which Does a template's action falls under: clips, animating and motion are all Video; a translation pipeline is Translate. */
+const kindOf = (d: string): StarterKind => (d === "create" || d === "edit" || d === "translate" ? d : d === "upscale" || d === "upscale_video" ? "upscale" : "video");
 type StarterShow = "all" | "new";
 
 /** A row of Starter recipes: one starter, or a model's variants folded together (by name). */

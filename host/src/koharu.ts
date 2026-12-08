@@ -146,3 +146,33 @@ export class Koharu implements Backend {
     await this.unload();
   }
 }
+
+/** The starter's id in the image starters' list (API.md, "Starters"). */
+export const KOHARU_STARTER = "headless-koharu";
+/** What each of its repositories is, for its part's role. */
+const ROLES: Record<string, string> = {
+  "mayocream/koharu-layout-highres": "detector", "JustANormalTinkerer/hayai-ocr-v2.7-supernova": "reader",
+  "mayocream/lama-manga": "clean-up", "mayocream/yuzumarker-fontdetection": "font detection",
+};
+
+/** Whether a file is in the models folder at its pinned size. */
+export function koharuFileHere(root: string, f: KoharuFile): boolean {
+  try { return statSync(join(root, folder(f.repo), f.file)).size === f.size; } catch { return false; }
+}
+
+/**
+ * Headless Koharu as an image starter: family Translation, does translate, a part per repository (its weights file,
+ * the repository's other files counted in its size), each present once all its files are. Installing it downloads
+ * the missing files and makes no recipe: the library lists the model once every file is here.
+ */
+export function koharuStarter(root: string) {
+  const repos = [...new Set(KOHARU_FILES.map((f) => f.repo))];
+  return {
+    id: KOHARU_STARTER, name: "Headless Koharu", family: "Translation", template: "koharu", does: ["translate"], loras: [], defaults: {},
+    parts: repos.map((repo) => {
+      const files = KOHARU_FILES.filter((f) => f.repo === repo), main = files.find((f) => f.file.endsWith(".safetensors"))!;
+      return { role: ROLES[repo] ?? "unknown", source: "huggingface", repo, path: main.file, sha256: main.sha256,
+        size: files.reduce((n, f) => n + f.size, 0), present: files.every((f) => koharuFileHere(root, f)) };
+    }),
+  };
+}

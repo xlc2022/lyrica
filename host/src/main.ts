@@ -119,7 +119,7 @@ const templates = loadTemplates(new URL("../workflows/", import.meta.url).pathna
 const workflows = new Workflows(dataDir, templates);
 for (const c of comfy.byGpu.values()) c.onNodes = (info) => workflows.saveNodes(info);
 const book = new RecipeBook(dataDir, templates, loadStarters(new URL("../recipes/", import.meta.url).pathname));
-host.images = new Images({ book, workflows, runtime: host.runtime, comfy, sdcpp, downloads: host.downloads, modelsDir, serving, log: stdoutLog });
+host.images = new Images({ book, workflows, runtime: host.runtime, comfy, sdcpp, downloads: host.downloads, modelsDir, serving, log: stdoutLog, koharu: backend === "cuda" });
 host.runtime.afterScan = () => host.images!.scan();
 await host.runtime.start();
 // fetch shares a network with host-api (for host-api's calls to it) and may not
