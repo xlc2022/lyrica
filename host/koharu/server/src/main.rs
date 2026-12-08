@@ -167,6 +167,10 @@ struct Report {
     /// Drawn at under `SMALL` of the size it was set at, as a picture's
     /// line shrunk past Koharu's floor to fit its box (`fit_down`).
     small: bool,
+    /// How many of its characters its face has no glyph for, which would
+    /// draw as boxes: `/letter` refuses the line instead.
+    #[serde(skip)]
+    uncovered: usize,
 }
 
 /// Of a line's set size, the share it may shrink to before its report
@@ -312,7 +316,7 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
     // do. A panic there fails this call loudly rather than drop it.
     let renderer = Arc::clone(&app);
     let count = request.lines.len();
-    let (png, reports) = tokio::task::spawn_blocking(move || -> Result<(Vec<u8>, Vec<Report>)> {
+    let lettered = tokio::task::spawn_blocking(move || -> Result<Result<(Vec<u8>, Vec<Report>), Failure>> {
         let mut held = session.lock();
         let ops = overrides(&held.project(), route, &request.lines, &lines)?;
         if !ops.is_empty() {
@@ -341,15 +345,19 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
                 Ok(drawn)
             })
             .collect::<Result<Vec<_>>>()?;
+        if let Some(refused) = uncovered(&reports) {
+            return Ok(Err(refused));
+        }
         let frame = renderer.renderer.render(&held, page)?;
         let raster = frame.rasterize()?;
         let mut png = Vec::new();
         raster.image.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)?;
-        Ok((png, reports))
+        Ok(Ok((png, reports)))
     })
     .await
     .map_err(|_| ours(anyhow::anyhow!("Headless Koharu's server failed while lettering (it panicked); the scan may need reading again")))?
     .map_err(ours)?;
+    let (png, reports) = lettered?;
     let overflowing = reports.iter().filter(|each| each.overflows).count();
     tracing::info!(lines = count, overflowing, seconds = started.elapsed().as_secs_f32(), "lettered");
     // Numbers and fixed words only, never the text.
@@ -531,10 +539,18 @@ fn clear_of(
     let (mut x0, mut y0, mut x1, mut y1) = (room.x, room.y, room.x + room.width, room.y + room.height);
     let (centre_x, centre_y) = (own.x + own.width / 2.0, own.y + own.height / 2.0);
     for (bounds, transform) in neighbours {
-        let Some(page) = transform.map_rect((*bounds).into()) else {
+        // Its own four corners, turned onto the page and back into ours: the
+        // page box around a turned neighbour is far taller than it, and cut
+        // a sign's tilted lines, each beside two others, to nothing (on
+        // Lunasa, 5 pixel text in a 60 pixel line's box).
+        let (left, top, right, bottom) = (bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height);
+        let Some(corners) = [(left, top), (right, top), (left, bottom), (right, bottom)]
+            .into_iter()
+            .map(|corner| transform.map(corner.into()).map(|point| back((point.x, point.y))))
+            .collect::<Option<Vec<_>>>()
+        else {
             continue;
         };
-        let corners = [(page.x0, page.y0), (page.x1, page.y0), (page.x0, page.y1), (page.x1, page.y1)].map(back);
         let (ox0, ox1) = corners.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &(x, _)| (lo.min(x), hi.max(x)));
         let (oy0, oy1) = corners.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &(_, y)| (lo.min(y), hi.max(y)));
         if ox1 <= x0 || ox0 >= x1 || oy1 <= y0 || oy0 >= y1 {
@@ -665,10 +681,28 @@ fn report(renderer: &Renderer, project: &Project, line: usize, id: LayerId) -> R
         _ => Fit::Shrink,
     };
     let laid = renderer.layout(project, id, translation)?;
-    let (size, overflows) = laid.map_or((0.0, false), |laid| {
-        (laid.runs.iter().map(|run| f64::from(run.size)).fold(0.0, f64::max), laid.overflowed)
+    let (size, overflows, uncovered) = laid.map_or((0.0, false, 0), |laid| {
+        (laid.runs.iter().map(|run| f64::from(run.size)).fold(0.0, f64::max), laid.overflowed, laid.uncovered.len())
     });
-    Ok(Report { line, size: (size * 10.0).round() / 10.0, fit, overflows, small: false })
+    Ok(Report { line, size: (size * 10.0).round() / 10.0, fit, overflows, small: false, uncovered })
+}
+
+/// The refusal of the lines whose translations have characters their face
+/// can't draw, which Koharu draws as boxes (on Lunasa, a menu's dish name
+/// kept in Chinese, in Helvetica): no other face stands in for it, as the
+/// operator ruled out fallback fonts. It counts them, never quoting them.
+fn uncovered(reports: &[Report]) -> Option<Failure> {
+    let refused: Vec<String> = reports
+        .iter()
+        .filter(|each| each.uncovered > 0)
+        .map(|each| format!("line {} ({} characters)", each.line, each.uncovered))
+        .collect();
+    (!refused.is_empty()).then(|| {
+        bad(format!(
+            "the lettering's font has no glyphs for some characters of {}: give those lines in letters it has, such as their translation or a romanisation",
+            refused.join(", ")
+        ))
+    })
 }
 
 /// Each line named once, in range, with a translation of sane length.
@@ -822,6 +856,38 @@ mod tests {
         assert_eq!((beside.x, beside.x + beside.width, beside.y, beside.height), (95.0, 302.0, 45.0, 30.0));
         // A line far away changes nothing.
         assert_eq!(clear_of(grown, own, &level, &[(at(400.0, 300.0, 50.0, 20.0), level)]), grown);
+    }
+
+    #[test]
+    fn a_tilted_line_keeps_clear_of_the_tilted_lines_above_and_below_it() {
+        // A sign's lines in perspective: three 280 by 60 boxes, each turned
+        // 20° about its own centre, stacked 70 apart across them.
+        let (sin, cos) = (-20f64).to_radians().sin_cos();
+        let line = |shift: f64| {
+            let (x, y) = (500.0 - shift * sin, 500.0 + shift * cos);
+            let turn: koharu_scene::Projection = serde_json::from_value(serde_json::json!([
+                [cos, -sin, x - cos * x + sin * y],
+                [sin, cos, y - sin * x - cos * y],
+                [0.0, 0.0, 1.0],
+            ]))
+            .unwrap();
+            (koharu_scene::Bounds { x: x - 140.0, y: y - 30.0, width: 280.0, height: 60.0 }, turn)
+        };
+        let (own, turn) = line(0.0);
+        let grown = koharu_scene::Bounds { x: own.x - 20.0, y: own.y - 20.0, width: own.width + 40.0, height: own.height + 40.0 };
+        let room = clear_of(grown, own, &turn, &[line(-70.0), line(70.0)]);
+        // Its air reaches theirs, 10 off each side, and stops there.
+        assert!((room.y - (own.y - 10.0)).abs() < 1e-6 && (room.height - (own.height + 20.0)).abs() < 1e-6, "{room:?}");
+        assert_eq!((room.x, room.width), (grown.x, grown.width));
+    }
+
+    #[test]
+    fn a_line_its_font_cant_draw_is_refused_by_number() {
+        let drawn = |line: usize, uncovered: usize| Report { line, size: 20.0, fit: Fit::Shrink, overflows: false, small: false, uncovered };
+        assert!(uncovered(&[drawn(1, 0), drawn(2, 0)]).is_none());
+        let Some(Failure(status, message)) = uncovered(&[drawn(1, 0), drawn(96, 3)]) else { panic!("not refused") };
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(message.contains("line 96 (3 characters)") && !message.contains("line 1 "), "{message}");
     }
 
     #[test]
