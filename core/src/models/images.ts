@@ -33,19 +33,21 @@ export const TRANSLATE_LINES = 8;
 const LINE_CHARS = 500;
 /**
  * The edit instruction for a translation: every line and its replacement, the longest line first, so a short line
- * that sits inside a longer one isn't replaced first. `level`, for one block of vertical text: its translation is
- * written level, in short lines stacked in its place, since English set in a vertical column is hard to read.
- * Throws when the lines can't go in one job.
+ * that sits inside a longer one isn't replaced first. `write`, for one bubble already cleared of its text: its
+ * translation lettered level in the empty bubble (Qwen-Image copies the layout of text it replaces, so vertical
+ * Japanese comes back as sideways English; into an empty bubble it letters level lines). `erase`, for text over
+ * art: the text taken out, the picture kept. Throws when the lines can't go in one job.
  */
-export function translatePrompt(lines: readonly TranslateLine[], level = false): string {
+export function translatePrompt(lines: readonly TranslateLine[], mode: "replace" | "write" | "erase" = "replace"): string {
   if (!Array.isArray(lines) || !lines.length || lines.length > TRANSLATE_LINES) throw new HostRefused("invalid", `a translation takes 1 to ${TRANSLATE_LINES} lines; translate the rest from its result`);
   for (const l of lines) {
     if (typeof l?.from !== "string" || typeof l.to !== "string" || !l.from.trim() || !l.to.trim()) throw new HostRefused("invalid", "each line has its text (from) and its translation (to)");
     if (l.from.length > LINE_CHARS || l.to.length > LINE_CHARS) throw new HostRefused("invalid", `a line is at most ${LINE_CHARS} characters`);
     if (/[\r\n]/.test(l.from + l.to)) throw new HostRefused("invalid", "a line has no line breaks: give each line of the picture as its own pair");
   }
-  if (level && lines.length !== 1) throw new HostRefused("invalid", "a vertical block is translated on its own");
-  if (level) return `Replace the vertical text "${lines[0]!.from.trim()}" with "${lines[0]!.to.trim()}", written horizontally in short level lines, stacked and centred to fill the same space, in the same font style and colour.`;
+  if (mode !== "replace" && lines.length !== 1) throw new HostRefused("invalid", "a bubble is lettered on its own");
+  if (mode === "erase") return "Remove all the text, keeping the picture behind it as it is.";
+  if (mode === "write") return `Write "${lines[0]!.to.trim()}" in black hand-lettered comic text, in short horizontal lines centred in the empty speech bubble.`;
   const pairs = [...lines].sort((a, b) => b.from.trim().length - a.from.trim().length).map((l) => `"${l.from.trim()}" -> "${l.to.trim()}"`);
   return `Replace the text exactly as follows, keeping each line's font style, colour, size and position: ${pairs.join("; ")}`;
 }

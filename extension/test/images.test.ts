@@ -411,14 +411,23 @@ describe("image tool results (principles 1 and 4)", () => {
     await expect(s.run({ action: "translate", image: "/workspace/uploads/landscape.png", lines, instruction: "Translate it" })).rejects.toThrow(/not instruction/);
     await expect(s.run({ action: "translate", image: "/workspace/uploads/landscape.png", lines: [{ from: "a\nb", to: "c" }] })).rejects.toThrow(/no line breaks/);
   });
-  it("translates boxed lines one crop at a time, vertical ones turned level, and changes nothing outside the boxes", async () => {
+  it("translates bubbles one at a time: clears their lettering without a model, letters each from its own crop, and changes nothing outside them", async () => {
     const s = await setup();
     s.models.setColumnTask(s.ada.id, "general", "image.translate", [s.workstation.ref]);
-    // A 400×300 page of stripes, so a crop in the wrong place or turned the wrong way shows.
-    const page: Pixels = { width: 400, height: 300, data: Buffer.alloc(400 * 300 * 4) };
-    for (let y = 0; y < 300; y++) for (let x = 0; x < 400; x++) page.data.set([x % 251, y % 241, (x * 7 + y) % 256, 255], (y * 400 + x) * 4);
+    // A white page with a bubble (a black ring) holding two dark characters, a coloured drawing inside it too, and a
+    // dark mark outside it.
+    const W = 400, H = 300, page: Pixels = { width: W, height: H, data: Buffer.alloc(W * H * 4, 255) };
+    const set = (x: number, y: number, c: number[]) => page.data.set([...c, 255], (y * W + x) * 4);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const r = Math.hypot(x - 200, y - 150);
+      if (r >= 100 && r < 104) set(x, y, [0, 0, 0]);
+      if (x >= 170 && x < 180 && y >= 100 && y < 140) set(x, y, [10, 10, 10]);
+      if (x >= 220 && x < 230 && y >= 110 && y < 150) set(x, y, [20, 20, 20]);
+      if (x >= 190 && x < 215 && y >= 190 && y < 215) set(x, y, x < 200 ? [240, 200, 40] : [220, 60, 90]);
+      if (x >= 20 && x < 40 && y >= 20 && y < 40) set(x, y, [0, 0, 0]);
+    }
     writeFileSync(join(s.folder, "uploads", "page.png"), encodePng(page));
-    // The host paints the mask's white part red and returns every other pixel as it came, as a masked edit does.
+    // The host keeps what it gets and paints its mask's white part red, as a masked edit keeps everything else.
     const sent: { image: Pixels; mask: Pixels }[] = [];
     s.workstation.server.replyImage((body) => {
       const image = pngPixels(Buffer.from(body.image as string, "base64")), mask = pngPixels(Buffer.from(body.mask as string, "base64"));
@@ -427,32 +436,31 @@ describe("image tool results (principles 1 and 4)", () => {
       for (let i = 0; i < out.data.length; i += 4) if (mask.data[i]) out.data.set([255, 0, 0, 255], i);
       return encodePng(out);
     });
-    const out = await s.run({ action: "translate", image: "/workspace/uploads/page.png", lines: [
-      { from: "縦書き", to: "Vertical", box: [300, 20, 340, 200], vertical: true },
-      { from: "横", to: "Level", box: [20, 250, 120, 280] },
-    ] });
-    const jobs = s.workstation.server.images;
-    expect(jobs.map(j => [j.action, j.body.prompt])).toEqual([
-      ["edit", `Replace the text exactly as follows, keeping each line's font style, colour, size and position: "縦書き" -> "Vertical"`],
-      ["edit", `Replace the text exactly as follows, keeping each line's font style, colour, size and position: "横" -> "Level"`],
+    const out = await s.run({ action: "translate", image: "/workspace/uploads/page.png", lines: [{ from: "縦書き", to: "Vertical", box: [150, 90, 250, 170] }] });
+    expect(s.workstation.server.images.map(j => [j.action, j.body.prompt])).toEqual([
+      ["edit", `Write "Vertical" in black hand-lettered comic text, in short horizontal lines centred in the empty speech bubble.`],
     ]);
-    // The column's crop (40×180 and 96 on every side, white past the page's top) went turned a quarter left: 372 wide, 232 high.
-    expect([sent[0]!.image.width, sent[0]!.image.height]).toEqual([180 + 192, 40 + 192]);
-    expect([sent[1]!.image.width, sent[1]!.image.height]).toEqual([100 + 192, 30 + 192]);
+    // The model got the bubble already cleared: a crop of the box and 96 pixels around it, its characters gone,
+    // the drawing (outside the box) still there.
+    const crop = sent[0]!.image, px = (x: number, y: number) => [...crop.data.subarray(((y - 90 + 96) * crop.width + x - 150 + 96) * 4, ((y - 90 + 96) * crop.width + x - 150 + 96) * 4 + 3)];
+    expect([crop.width, crop.height]).toEqual([100 + 192, 80 + 192]);
+    expect(px(175, 120)).toEqual([255, 255, 255]);
+    expect(px(225, 130)).toEqual([255, 255, 255]);
+    expect(px(195, 200)).toEqual([240, 200, 40]);
     const saved = (out.content as { type: string; text?: string }[]).find(c => c.type === "text")!.text!;
-    expect(saved).toMatch(/^Translated 2 lines, each from its own crop \(vertical ones turned level\), with Art on workstation\. .*Nothing outside the boxes changed\.$/);
+    expect(saved).toMatch(/^Translated 1 bubble, each cleared and lettered from its own crop, with Art on workstation\. .*Nothing outside the bubbles changed\./);
     const result = pngPixels(readFileSync(join(s.folder, saved.match(/Saved \/workspace\/(\S+\.png)/)![1]!)));
-    // Red exactly in the boxes, the page everywhere else.
-    for (let y = 0; y < 300; y++) for (let x = 0; x < 400; x++) {
-      const inBox = (x >= 300 && x < 340 && y >= 20 && y < 200) || (x >= 20 && x < 120 && y >= 250 && y < 280), i = (y * 400 + x) * 4;
+    // Red in the box, the page everywhere else: the ring, the drawing and the mark outside are as they were.
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4, inBox = x >= 150 && x < 250 && y >= 90 && y < 170;
       expect([...result.data.subarray(i, i + 3)], `${x},${y}`).toEqual(inBox ? [255, 0, 0] : [...page.data.subarray(i, i + 3)]);
     }
-    // A model that changes pixels past the mask's reach stops the call, and the lines done so far are saved and named.
+    // A model that changes pixels past the mask's reach stops the call.
     s.workstation.server.replyImage((body) => {
       const image = pngPixels(Buffer.from(body.image as string, "base64"));
-      return encodePng({ ...image, data: Buffer.alloc(image.data.length, 255) });
+      return encodePng({ ...image, data: Buffer.alloc(image.data.length, 0) });
     });
-    await expect(s.run({ action: "translate", image: "/workspace/uploads/page.png", lines: [{ from: "横", to: "Level", box: [20, 250, 120, 280] }] })).rejects.toThrow(/"横": the model changed \d+ pixels outside the mask's reach/);
+    await expect(s.run({ action: "translate", image: "/workspace/uploads/page.png", lines: [{ from: "縦書き", to: "Vertical", box: [150, 90, 250, 170] }] })).rejects.toThrow(/"縦書き": the model changed \d+ pixels outside the mask's reach/);
     await expect(s.run({ action: "translate", image: "/workspace/uploads/page.png", lines: [{ from: "横", to: "Level", box: [20, 250, 420, 280] }] })).rejects.toThrow(/isn't inside the 400×300 picture/);
     await expect(s.run({ action: "translate", image: "/workspace/uploads/page.png", lines: [{ from: "横", to: "Level", box: [20, 250, 120, 280] }, { from: "a", to: "b" }] })).rejects.toThrow(/every line a box, or none/);
   });

@@ -1,7 +1,7 @@
 // Principles 1, 2 and 8: one image tool, which also makes clips, routed through the thread's own models.
 import type { ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { CloudModelForbidden, HostRefused, ratioSize, isRestricted, NoModel, loraName, MAX_LORAS, modelName, type AppliedLora, type CallContext, type LoraAsk, type ImageRequest, type JobProgress, type Models, type Resolution,
-  type ThreadImages, type VideoRequest, type VideoUpscaleRequest, LONGEST_VIDEO_SECONDS, MAX_INPUT_IMAGE_BYTES, boxMask, changedOutside, crop, encodePng, CROP_MARGIN, MASK_REACH, paste, pngPixels, type Box, type GeneratedImage, type ImageInput, MAX_IMAGE_COUNT, MAX_SEED, MAX_UPSCALE_SEED, COLOR_MATCH, JOB_SETTINGS, type JobSettings, imageTask, type Task, TRANSLATE_LINES, type TranslateLine } from "@lyrica/core";
+  type ThreadImages, type VideoRequest, type VideoUpscaleRequest, LONGEST_VIDEO_SECONDS, MAX_INPUT_IMAGE_BYTES, boxMask, changedOutside, crop, encodePng, CROP_MARGIN, MASK_REACH, paste, pngPixels, eraseLettering, type Box, type GeneratedImage, type ImageInput, MAX_IMAGE_COUNT, MAX_SEED, MAX_UPSCALE_SEED, COLOR_MATCH, JOB_SETTINGS, type JobSettings, imageTask, type Task, TRANSLATE_LINES, type TranslateLine } from "@lyrica/core";
 import { Type, type Static } from "typebox";
 import { StringEnum } from "./string-enum.ts";
 import { fitImage } from "./look.ts";
@@ -47,8 +47,8 @@ export const imageParameters = Type.Object({
   instruction: Type.Optional(Type.String({ description: "For edit: the change, and what stays the same. The edited image is image 1; references are image 2 and on. For edit_video: one English sentence, the change first, then what stays the same." })),
   lines: Type.Optional(Type.Array(Type.Object({
     from: Type.String(), to: Type.String(),
-    box: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }), { minItems: 4, maxItems: 4, description: "The text's box in the picture's own pixels: left, top, right, bottom, around the text and the room its translation needs (a speech bubble's inside). With boxes, each entry is its own job from a crop around it, and nothing outside its box changes." })),
-    vertical: Type.Optional(Type.Boolean({ description: "With box: true for vertical text (Chinese or Japanese written top to bottom). Give the whole bubble or block as one entry, its columns joined in reading order: the translation is written level, in short lines stacked in the box." })),
+    box: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }), { minItems: 4, maxItems: 4, description: "One bubble or caption's box in the picture's own pixels: left, top, right, bottom, inside its outline and around all its text. With boxes, each entry is one bubble (from: all its text in reading order), cleared and then lettered level in English, and nothing outside it changes." })),
+    art: Type.Optional(Type.Boolean({ description: "With box: true when the text sits on artwork rather than a bubble or caption's plain paper; the model takes it out first instead of it being cleared." })),
   }), { maxItems: 128, description: "For translate: every line of text in the picture exactly as written (from) and your translation of it (to), one pair per line as it sits in the picture. Numbers, URLs and brand names stay as they are. Give every line a box, or none." })),
   mask: path("For edit and translate: a mask image's path, white where it may change."),
   replace: Type.Optional(Type.Boolean({ description: "For a masked edit: true when what's under the mask becomes something new; omit when it changes what's there." })),
@@ -316,7 +316,7 @@ async function executeTranslate(o: ImageTools, p: ImageArgs, signal?: AbortSigna
   const boxed = (p.lines ?? []).filter((l) => l.box).length;
   if (boxed && boxed !== p.lines!.length) throw new Error("give every line a box, or none");
   if (boxed && p.mask) throw new Error("with boxes, each line's box is its mask: leave mask out");
-  if (!boxed && p.lines?.some((l) => l.vertical)) throw new Error("vertical goes with a box");
+  if (!boxed && p.lines?.some((l) => l.art)) throw new Error("art goes with a box");
   if (!boxed && p.lines!.length > 64) throw new Error("without boxes, translate takes at most 64 lines");
   const call = o.call();
   const named = p.model?.trim() ? o.models.namedImageModels(call, "translate", p.model) : undefined;
@@ -326,9 +326,9 @@ async function executeTranslate(o: ImageTools, p: ImageArgs, signal?: AbortSigna
   const used = new Set<string>();
   let last: Awaited<ReturnType<Models["translateImage"]>> | undefined;
   /** One job; a NoModel before any model was tried says which list to set. */
-  const job = async (image: ImageInput, lines: TranslateLine[], mask?: ImageInput, level?: boolean) => {
+  const job = async (image: ImageInput, lines: TranslateLine[], mask?: ImageInput, mode?: "write" | "erase") => {
     try {
-      last = await o.models.translateImage(call, { image, lines, ...(mask ? { mask } : {}), ...(level ? { level } : {}), ...(p.seed === undefined ? {} : { seed: p.seed }) }, { signal, onProgress, ...(first.length ? { first } : {}), beforeSend: async r => {
+      last = await o.models.translateImage(call, { image, lines, ...(mask ? { mask } : {}), ...(mode ? { mode } : {}), ...(p.seed === undefined ? {} : { seed: p.seed }) }, { signal, onProgress, ...(first.length ? { first } : {}), beforeSend: async r => {
         attempted = r;
         if (!o.enabled()) throw new Error("Images are off in this thread.");
         if (r.endpoint.kind === "cloud" && isRestricted(o.call())) throw new CloudModelForbidden("This thread uses local models only.");
@@ -374,35 +374,42 @@ async function executeTranslate(o: ImageTools, p: ImageArgs, signal?: AbortSigna
 }
 
 /**
- * Translate with boxes: each line is one job on a crop of the picture around its box, CROP_MARGIN wider on every
- * side (white past the picture's edge), masked to the box; vertical text is asked for level, in stacked lines
- * (translatePrompt's `level`). Every pixel of the result outside the box grown by MASK_REACH must equal the crop's, or the call stops:
- * then the crop goes back into the page whole, so nothing outside the boxes changes. Lines run one at a time, each on
- * the page as the last left it; on a failure the page so far is saved and named.
+ * Translate with boxes, one bubble at a time, each on the page as the last left it. A bubble on plain paper is cleared
+ * here without a model (eraseLettering); text over art (`art`) is taken out by a masked job. Then a masked job on a
+ * crop around the cleared area, CROP_MARGIN wider on every side (white past the picture's edge), letters the
+ * translation level into the empty bubble (translatePrompt's `write`). Every pixel of a result outside its mask grown
+ * by MASK_REACH must equal the crop's, or the call stops; the crop then goes back into the page whole, so nothing
+ * outside the bubbles changes and no text lands in another bubble. On a failure the page so far is saved and named.
  */
-async function translateBoxed(o: ImageTools, p: ImageArgs, job: (image: ImageInput, lines: TranslateLine[], mask?: ImageInput, level?: boolean) => Promise<GeneratedImage>,
+async function translateBoxed(o: ImageTools, p: ImageArgs, job: (image: ImageInput, lines: TranslateLine[], mask?: ImageInput, mode?: "write" | "erase") => Promise<GeneratedImage>,
   ending: (paths: string[]) => { model: string; text: string }, signal?: AbortSignal) {
   const page = await o.files.pixels(p.image!, signal);
-  const lines = p.lines!.map((l) => ({ from: l.from.trim(), to: l.to.trim(), box: l.box! as unknown as Box, vertical: !!l.vertical }));
+  const lines = p.lines!.map((l) => ({ from: l.from.trim(), to: l.to.trim(), box: l.box! as unknown as Box, art: !!l.art }));
   for (const l of lines) {
     const [x0, y0, x1, y1] = l.box;
     if (x1 <= x0 || y1 <= y0 || x1 > page.width || y1 > page.height) throw new Error(`"${l.from}": its box ${JSON.stringify(l.box)} isn't inside the ${page.width}×${page.height} picture (left, top, right, bottom)`);
   }
+  /** One masked job on a crop around `area`, checked and pasted back. */
+  const masked = async (area: Box, line: TranslateLine, mode: "write" | "erase") => {
+    const cx = area[0] - CROP_MARGIN, cy = area[1] - CROP_MARGIN;
+    const piece = crop(page, [cx, cy, area[2] + CROP_MARGIN, area[3] + CROP_MARGIN]);
+    const inside: Box = [CROP_MARGIN, CROP_MARGIN, piece.width - CROP_MARGIN, piece.height - CROP_MARGIN];
+    const made = await job({ bytes: encodePng(piece), type: "image/png" }, [line], { bytes: encodePng(boxMask(piece.width, piece.height, inside)), type: "image/png" }, mode);
+    const back = pngPixels(made.bytes);
+    if (back.width !== piece.width || back.height !== piece.height) throw new Error(`the model returned ${back.width}×${back.height} for a ${piece.width}×${piece.height} crop, so it can't go back in place`);
+    // Changes may reach MASK_REACH past the mask; past that the crop must come back as it went.
+    const changed = changedOutside(piece, back, [inside[0] - MASK_REACH, inside[1] - MASK_REACH, inside[2] + MASK_REACH, inside[3] + MASK_REACH]);
+    if (changed) throw new Error(`the model changed ${changed} pixels outside the mask's reach, so the crop can't go back unseen; nothing of this line was pasted`);
+    paste(page, back, cx, cy);
+  };
   for (const [n, l] of lines.entries()) {
     try {
-      const [x0, y0, x1, y1] = l.box, cx = x0 - CROP_MARGIN, cy = y0 - CROP_MARGIN;
-      const piece = crop(page, [cx, cy, x1 + CROP_MARGIN, y1 + CROP_MARGIN]);
-      const inside: Box = [CROP_MARGIN, CROP_MARGIN, piece.width - CROP_MARGIN, piece.height - CROP_MARGIN];
-      const mask = boxMask(piece.width, piece.height, inside);
-      const made = await job({ bytes: encodePng(piece), type: "image/png" }, [{ from: l.from, to: l.to }], { bytes: encodePng(mask), type: "image/png" }, l.vertical);
-      const back = pngPixels(made.bytes);
-      if (back.width !== piece.width || back.height !== piece.height) throw new Error(`the model returned ${back.width}×${back.height} for a ${piece.width}×${piece.height} crop, so it can't go back in place`);
-      // Changes may reach MASK_REACH past the box; past that the crop must come back as it went.
-      const changed = changedOutside(piece, back, [inside[0] - MASK_REACH, inside[1] - MASK_REACH, inside[2] + MASK_REACH, inside[3] + MASK_REACH]);
-      if (changed) throw new Error(`the model changed ${changed} pixels outside the mask's reach, so the crop can't go back unseen; nothing of this line was pasted`);
-      paste(page, back, cx, cy);
+      let area = l.box;
+      if (l.art) await masked(l.box, { from: l.from, to: l.to }, "erase");
+      else { area = eraseLettering(page, l.box).area; }
+      await masked(area, { from: l.from, to: l.to }, "write");
     } catch (err) {
-      const so = n ? ` The ${n} line${n === 1 ? "" : "s"} before it (${lines.slice(0, n).map((d) => `"${d.from}"`).join(", ")}) are in ${o.files.save([{ bytes: encodePng(page), type: "image/png", width: page.width, height: page.height }])[0]}.` : "";
+      const so = n ? ` The ${n} before it (${lines.slice(0, n).map((d) => `"${d.from}"`).join(", ")}) are in ${o.files.save([{ bytes: encodePng(page), type: "image/png", width: page.width, height: page.height }])[0]}.` : "";
       throw err instanceof Error ? new Error(`"${l.from}": ${err.message}.${so}`, { cause: err }) : err;
     }
   }
@@ -410,7 +417,8 @@ async function translateBoxed(o: ImageTools, p: ImageArgs, job: (image: ImageInp
   const paths = o.files.save([{ bytes, type: "image/png", width: page.width, height: page.height }]);
   const end = ending(paths);
   const part: ImagePart = { type: "image", paths, model: end.model };
-  return { content: [{ type: "text" as const, text: `Translated ${lines.length} line${lines.length === 1 ? "" : "s"}, each from its own crop${lines.some((l) => l.vertical) ? " (vertical ones written level)" : ""}, ${end.text} Nothing outside the boxes changed.` },
+  const arts = lines.filter((l) => l.art).length;
+  return { content: [{ type: "text" as const, text: `Translated ${lines.length} bubble${lines.length === 1 ? "" : "s"}, each cleared${arts ? ` (${arts} over art by the model)` : ""} and lettered from its own crop, ${end.text} Nothing outside the bubbles changed. Look for text the boxes missed: Japanese still showing means a box was too small.` },
     await shown(bytes, "image/png", paths[0]!)], details: { image: part } };
 }
 
