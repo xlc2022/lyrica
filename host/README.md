@@ -771,8 +771,13 @@ per host, and Lyrica's router filters create tiers by it.
   It reads the text in a picture and letters a caller's translations back
   in; it never translates. The library lists one model, `koharu` (kind
   `translate`), once every pinned file is in the models folder at its
-  size; host-api places it on one GPU that allows **images** (about
-  2.5 GB), and it exits when unloaded or moved (Docker starts it again).
+  size; host-api places it on one GPU that allows **images** and is of
+  compute capability 7.5 or newer (about 2.5 GB; a CMP 100-210 may run
+  images through sd.cpp but never Koharu), and it exits when unloaded or
+  moved (Docker starts it again). On a host with no such card,
+  `install.sh` adds `compose.nokoharu.yaml`: its service is neither
+  pulled nor started, and host-api lists neither the model nor its
+  starter.
   - Its files are the image starter `headless-koharu` (Download image
     model, Does: Translate; about 1.17 GB), downloaded at pinned commits
     and checked against the hub's SHA-256; the server checks each file's

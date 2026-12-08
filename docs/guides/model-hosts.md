@@ -757,10 +757,21 @@ only the VAE when the model and encoder are there), then pick that VAE
 in the older model's drawer.
 
 A recipe installed from the Qwen-Image 2.1 Translate starter, which is
-gone, still runs, but its LoRA now loads without the trigger that made it
-translate: delete it (**Delete…** in its ⋯ under the dashboard's Image
-models) and put a Qwen-Image 2.1 edit model in the **Image translation**
-list instead.
+gone, is no longer used for translation: delete it (**Delete…** in its ⋯
+under the dashboard's Image models).
+
+**Headless Koharu** translates the text in pictures (comics and manga
+first). It is its own container, `koharu`, which `install.sh` adds on an
+NVIDIA host with a card of compute capability 7.5 (Turing) or newer and
+leaves out otherwise (a CMP 100-210 alone can't run it). It pulls the
+prebuilt image (`KOHARU_IMAGE` in `.env`), or builds it when none is
+published, which takes a long while. Its models come from the
+**Headless Koharu** starter (Download image model, **Does: Translate**,
+about 1.2 GB): on Lyrica's **Models → Image models**, its **Translation**
+group then shows the model with each part, **Download the missing parts**
+and **Delete model…**. Put it on the **Image translation** list (Tasks):
+that list takes only translation pipelines. Lyrica reads the picture's
+lines with it, translates them herself, and has it letter them back in.
 
 The RealVisXL V5.0 starter (one 6.9 GB SDXL checkpoint) is the one to
 pick for SDXL photos: it looks far more like a photograph than base
@@ -915,8 +926,7 @@ more.
 
 Confirmed, ready recipes can go in the `image.fast` (Fast images),
 `image.create` (Quality images), `image.edit`, `image.translate` (Image
-translation: put the host edit model that redraws text best there, such as
-Qwen-Image 2.1, since translating a picture uses only that list) and
+translation: translation pipelines only, such as Headless Koharu, above) and
 `image.upscale` lists, like any other model (see "Use it from Lyrica").
 Set each host recipe's **Use for** in **Models → Image models** to
 **Fast**, **Quality** or **Both** (default). A create goes down Fast
