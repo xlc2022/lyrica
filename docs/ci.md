@@ -171,6 +171,12 @@ folder or CUDA list compiles. llama.cpp and whisper.cpp for six CUDA
 capabilities take 40 to 60 minutes each on a hosted runner, sd-server about
 20.
 
+Headless Koharu's image (`host/koharu/`) rides in the same workflow only to
+be checked: compiling libtorch's shim and the Rust server is too slow for a
+hosted runner, so each new tag is built on one of the operator's GPU machines
+and pushed by hand, and its job fails with the tag's name until that tag is
+published. It never compiles in CI.
+
 A new tag is published by the run that first builds it: a push to `main`, a
 run started by hand on a branch (Actions, CMP images, Run workflow), or a
 pull request from a branch of this repository. That run logs in to the
