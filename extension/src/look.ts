@@ -86,6 +86,59 @@ const SYSTEM = [
   "Say plainly when something can't be made out. Never guess at what isn't shown. Reply in plain text.",
 ].join(" ");
 
+type VisionContent = ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[];
+
+/**
+ * One call to the thread's Look at images model (task `vision`) through core/models, with the thread's own
+ * CallContext: a local-only thread's never reaches a cloud model. Answers its reply and the model's label.
+ */
+async function askVision(o: Pick<LookTools, "models" | "call" | "threadId">, systemPrompt: string, content: VisionContent, tokens: number, signal?: AbortSignal) {
+  const call = o.call();
+  const runtime = await modelRuntimeFor(o.models, call);
+  let label = "";
+  const images = content.filter((c) => c.type === "image").length;
+  const reply = await o.models.callWithFallback("vision", call, { tokens }, async (resolution) => {
+    signal?.throwIfAborted();
+    if (resolution.endpoint.kind === "cloud" && isRestricted(o.call())) throw new CloudModelForbidden("This thread uses local models only.");
+    const { model } = piModelFor(runtime, o.models, "vision", call, resolution);
+    o.models.recordCall(call.userId, { pool: call.pool, threadId: o.threadId, task: "vision", resolution, images });
+    const { reply: r, pace } = await timedReply(runtime.streamSimple(model, {
+      systemPrompt,
+      messages: [{ role: "user", content, timestamp: Date.now() }],
+    }, { signal }), model.contextWindow);
+    if (r.stopReason === "error") throw new Error(r.errorMessage ?? "the vision model failed");
+    if (r.stopReason === "aborted") throw new Error("The look was stopped.");
+    if (pace) o.models.recordPace(call.userId, o.threadId, pace, "vision", call.pool);
+    label = resolution.label;
+    return r;
+  });
+  return { reply, label };
+}
+
+const READ_LINE = [
+  "You read one line of text cut from a picture: a sign, a document, a label or a photo.",
+  "Reply with exactly the text it shows, in its own script and language, on one line, with nothing else: no quotes, no translation, no comment.",
+  "If no text can be made out, reply with nothing.",
+].join(" ");
+
+/**
+ * Reads each of a picture's lines from its crop with the thread's vision model, one crop a call, in order: the
+ * picture route of the image tool's read (docs/briefs/headless-koharu.md, section 4). A crop the model reads as
+ * nothing is "". Answers the texts and the model's label.
+ */
+export async function readLines(o: Pick<LookTools, "models" | "call" | "threadId">, crops: Uint8Array[], signal?: AbortSignal): Promise<{ texts: string[]; model: string }> {
+  const texts: string[] = [];
+  let model = "";
+  for (const crop of crops) {
+    signal?.throwIfAborted();
+    const fit = await fitImage(crop, "image/png", "A line's crop");
+    const { reply, label } = await askVision(o, READ_LINE, [{ type: "image", ...fit }], imageTokens(crop) + 256 + Math.ceil(READ_LINE.length / 4), signal);
+    texts.push(reply.content.filter((c) => c.type === "text").map((c) => (c as { text: string }).text).join("").replace(/\s+/g, " ").trim());
+    model = label;
+  }
+  return { texts, model };
+}
+
 /** Whether a model takes images itself: then it looks with its own eyes and isn't offered the look tool. */
 export const sees = (model: Model<Api> | undefined) => !!model?.input.includes("image");
 
@@ -158,30 +211,13 @@ export function createLookExtension(o: LookTools): ExtensionFactory {
         }
         for (const c of content) if (c.type === "text") tokens += Math.ceil(c.text.length / 4);
         tokens += Math.ceil(SYSTEM.length / 4);
-        const call = o.call();
-        const runtime = await modelRuntimeFor(o.models, call);
-        let label = "";
-        // Too many images for every vision model's context window: say so in her terms, not the router's.
-        const tooMany = (err: unknown) => {
+        const asked = await askVision(o, SYSTEM, content, tokens, signal).catch((err: unknown) => {
+          // Too many images for every vision model's context window: say so in her terms, not the router's.
           if (err instanceof NoModel && /context window/.test(err.message))
-            return new Error(`These ${images} images need about ${tokens} tokens, more than the vision model's context window holds: give fewer images, clips or frames (${err.message}).`);
-          return err;
-        };
-        const reply = await o.models.callWithFallback("vision", call, { tokens }, async (resolution) => {
-          signal?.throwIfAborted();
-          if (resolution.endpoint.kind === "cloud" && isRestricted(o.call())) throw new CloudModelForbidden("This thread uses local models only.");
-          const { model } = piModelFor(runtime, o.models, "vision", call, resolution);
-          o.models.recordCall(call.userId, { pool: call.pool, threadId: o.threadId, task: "vision", resolution, images });
-          const { reply: r, pace } = await timedReply(runtime.streamSimple(model, {
-            systemPrompt: SYSTEM,
-            messages: [{ role: "user", content, timestamp: Date.now() }],
-          }, { signal }), model.contextWindow);
-          if (r.stopReason === "error") throw new Error(r.errorMessage ?? "the vision model failed");
-          if (r.stopReason === "aborted") throw new Error("The look was stopped.");
-          if (pace) o.models.recordPace(call.userId, o.threadId, pace, "vision", call.pool);
-          label = resolution.label;
-          return r;
-        }).catch((err: unknown) => { throw tooMany(err); });
+            throw new Error(`These ${images} images need about ${tokens} tokens, more than the vision model's context window holds: give fewer images, clips or frames (${err.message}).`);
+          throw err;
+        });
+        const { reply, label } = asked;
         const text = reply.content.filter((c) => c.type === "text").map((c) => (c as { text: string }).text).join("").trim();
         if (!text) throw new Error(`${label} gave no answer. Ask again, or tell them you couldn't look.`);
         return { content: [{ type: "text" as const, text: `${label} sees:\n\n${text}` }], details: { model: label, images } };

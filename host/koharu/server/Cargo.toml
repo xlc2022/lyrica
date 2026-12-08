@@ -11,6 +11,7 @@ publish = false
 
 [dependencies]
 anyhow = { workspace = true }
+base64 = { workspace = true }
 axum = { workspace = true }
 image = { workspace = true }
 koharu-pipeline = { workspace = true }

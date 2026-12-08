@@ -1269,7 +1269,7 @@ function DownloadParts({ host, s, busy, onConfirm, onCancel }: { host: string; s
 /* ---- Translation: the translation pipelines (a host's Headless Koharu), a group after the architectures ---- */
 
 const KOHARU_STARTER = "headless-koharu";
-const PIPELINE_ROLE: Record<string, string> = { detector: "Detector", reader: "Reader", "clean-up": "Clean-up", "font detection": "Font detection", fonts: "Fonts" };
+const PIPELINE_ROLE: Record<string, string> = { detector: "Detector", reader: "Reader", "clean-up": "Clean-up", "font detection": "Font detection", fonts: "Fonts", "picture detector": "Picture detector", "picture clean-up": "Picture clean-up" };
 
 /**
  * Headless Koharu's Style detection on one host, its `styles` setting (host/API.md): unchecked, as the desktop app

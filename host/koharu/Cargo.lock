@@ -2456,6 +2456,7 @@ version = "0.117.0"
 dependencies = [
  "anyhow",
  "axum",
+ "base64 0.23.1",
  "image",
  "koharu-pipeline",
  "koharu-renderer",

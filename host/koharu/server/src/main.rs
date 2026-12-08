@@ -103,6 +103,10 @@ struct Line {
     /// The language the reader took it for, as a BCP 47 tag; a comic's only.
     #[serde(skip_serializing_if = "Option::is_none")]
     language: Option<String>,
+    /// A picture's line as a PNG, base64: its box cut from the picture, for
+    /// the caller to read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    crop: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -232,6 +236,10 @@ async fn read(State(app): State<Arc<App>>, Query(query): Query<ReadQuery>, bytes
         }
     };
     run(&app, &session, Target::Project, stages, Some(config)).await?;
+    let pixels = match query.route {
+        Route::Picture => Some(image::load_from_memory(&bytes).map_err(|_| bad("that isn't a picture Headless Koharu can read"))?.to_rgb8()),
+        Route::Comic => None,
+    };
     let (lines, ids, width, height) = {
         let held = session.lock();
         let project = held.project();
@@ -247,10 +255,12 @@ async fn read(State(app): State<Arc<App>>, Query(query): Query<ReadQuery>, bytes
             let Some(bounds) = block.source.bounds() else {
                 continue;
             };
+            let bounds_px = [bounds.x0.round().max(0.0) as i64, bounds.y0.round().max(0.0) as i64, bounds.width().round().max(0.0) as i64, bounds.height().round().max(0.0) as i64];
+            let crop = pixels.as_ref().map(|pixels| crop(pixels, bounds_px)).transpose().map_err(ours)?;
             ids.push(id);
             lines.push(Line {
                 line: ids.len(),
-                bounds: [bounds.x0.round().max(0.0) as i64, bounds.y0.round().max(0.0) as i64, bounds.width().round().max(0.0) as i64, bounds.height().round().max(0.0) as i64],
+                bounds: bounds_px,
                 vertical: block.source.direction == Direction::Vertical,
                 kind: match block.role {
                     Role::Sfx => "sfx",
@@ -258,6 +268,7 @@ async fn read(State(app): State<Arc<App>>, Query(query): Query<ReadQuery>, bytes
                 },
                 text: (query.route == Route::Comic).then_some(text),
                 language: (query.route == Route::Comic).then(|| block.source.language.to_string()),
+                crop,
             });
         }
         (lines, ids, width, height)
@@ -375,6 +386,17 @@ fn ensure_picture(bytes: &[u8]) -> Result<(), Failure> {
         return Err(bad(format!("a {width}×{height} picture is outside 16 to 16,384 pixels a side")));
     }
     Ok(())
+}
+
+/// A box of the picture as a PNG, base64.
+fn crop(pixels: &image::RgbImage, [x, y, width, height]: [i64; 4]) -> Result<String> {
+    use base64::Engine as _;
+    let (x, y) = ((x as u32).min(pixels.width() - 1), (y as u32).min(pixels.height() - 1));
+    let (width, height) = ((width as u32).clamp(1, pixels.width() - x), (height as u32).clamp(1, pixels.height() - y));
+    let cut = image::imageops::crop_imm(pixels, x, y, width, height).to_image();
+    let mut png = Vec::new();
+    cut.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(png))
 }
 
 /// Block `id` of the project.
