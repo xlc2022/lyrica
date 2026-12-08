@@ -168,7 +168,7 @@ const field = (label, input, title) => h("label", { class: "field", title }, h("
 
 // ---- State and refreshing ----
 
-const S = { me: null, status: null, models: [], downloads: [], recipes: [], starters: [], textStarters: [], usage: [], clients: [], code: null, api: null, apiError: null, hub: { source: "huggingface", repo: "", token: "", url: "", sha: "", listing: null } };
+const S = { me: null, status: null, models: [], pipelines: [], downloads: [], recipes: [], starters: [], textStarters: [], usage: [], clients: [], code: null, api: null, apiError: null, hub: { source: "huggingface", repo: "", token: "", url: "", sha: "", listing: null } };
 // What the user has set on the page: searches, chips, open groups (true or false once toggled), the picked starters.
 const UI = { textQ: "", textShow: "all", open: new Map(), source: "starters", q: "", show: "all", does: "all", pick: {},
   // API access: the key while its card is open (until Done; never fetched again), the model and Share prompt cache picked while off,
@@ -223,7 +223,7 @@ async function refresh(force = false) {
     me.access === "client" ? { clients: [] } : api("/dashboard/clients"),
     me.access === "client" ? { apiAccess: null } : api("/dashboard/api-access").catch(() => ({ apiAccess: null })),
   ]);
-  Object.assign(S, { status, models: models.models, downloads: downloads.downloads, recipes: recipes.recipes.filter((r) => r.state !== "ignored"), starters: starters.starters, textStarters: textStarters.starters, usage: usage.models, clients: clients.clients, api: access.apiAccess, apiError: access.lastError ?? null });
+  Object.assign(S, { status, models: models.models.filter((m) => m.kind !== "translate"), pipelines: models.models.filter((m) => m.kind === "translate"), downloads: downloads.downloads, recipes: recipes.recipes.filter((r) => r.state !== "ignored"), starters: starters.starters, textStarters: textStarters.starters, usage: usage.models, clients: clients.clients, api: access.apiAccess, apiError: access.lastError ?? null });
   show();
   if (!busy() || force) render();
 }
@@ -794,13 +794,14 @@ function lorasRow(info, get, onChange, refresh) {
 
 const doesWord = (d) => (d === "create" ? "generate" : d === "upscale_video" ? "upscale clips" : d === "edit_video" ? "edit clips" : d);
 /** Which Does an action falls under: clips, animating and motion are all Video. */
-const doesKind = (d) => (d === "create" || d === "edit" ? d : d === "upscale" || d === "upscale_video" ? "upscale" : "video");
+const doesKind = (d) => (d === "create" || d === "edit" || d === "translate" ? d : d === "upscale" || d === "upscale_video" ? "upscale" : "video");
 const unique = (list) => [...new Set(list)];
 
 function imageModels() {
   const head = sectionHead(h("h2", {}, "Image models"), facts(h("span", {}, plural(S.recipes.length, "model", "models")), h("span", {}, plural(unique(S.recipes.map((r) => r.arch)).length, "group", "groups"))),
     h("button", { type: "button", onclick: act(() => post("/host/v1/scan")) }, "Scan the folder"), h("a", { class: "button primary", href: "#download-image" }, "Download image model"));
-  if (!S.recipes.length) return [head, h("ul", { class: "list" }, h("li", { class: "empty" }, "None yet."))];
+  const translation = translationGroup();
+  if (!S.recipes.length && !translation) return [head, h("ul", { class: "list" }, h("li", { class: "empty" }, "None yet."))];
   const missing = (r) => r.parts.filter((p) => !p.file || p.missing).length;
   const review = (r) => r.state === "proposed" || missing(r) > 0;
   const row = (r) => {
@@ -827,7 +828,26 @@ function imageModels() {
     const waiting = mine.filter(review).length;
     return group(`arch-${arch}`, waiting > 0 || arches.length === 1, [arch, " ", h("span", { class: "cap" }, unique(mine.flatMap((r) => r.does.map(doesWord))).join(" · "))],
       [...plural(mine.length, "model", "models"), ...(waiting ? [" · ", num(waiting), " to review"] : [])], h("ul", { class: "rows" }, mine.map(row)));
-  }))];
+  }), translation)];
+}
+
+/**
+ * The Translation group: Headless Koharu, once any of its parts is here. Ready once every part is (the library lists
+ * the model then); its parts and size as facts; Download parts while one is missing; Delete… deletes the files the
+ * host downloaded.
+ */
+function translationGroup() {
+  const starter = S.starters.find((s) => s.id === "headless-koharu");
+  if (!starter || !starter.parts.some((p) => p.present)) return null;
+  const lacks = starter.parts.filter((p) => !p.present).length;
+  const bytes = starter.parts.reduce((n, p) => n + (p.size ?? 0), 0);
+  const badge = lacks ? h("span", { class: "pill warn" }, `${lacks} part${lacks > 1 ? "s" : ""} missing`) : S.pipelines.length ? state("Ready", "up") : state("Not ready", "away");
+  const parts = ["Download parts", () => post(`/host/v1/starters/${starter.id}/install`)];
+  const del = ["Delete…", async () => (await confirmFirst("Delete Headless Koharu? Its files the host downloaded are deleted.", "Delete", true)) && api(`/host/v1/starters/${starter.id}`, { method: "DELETE" }), { danger: true }];
+  const row = h("li", {},
+    h("div", { class: "main" }, h("div", { class: "name" }, "Headless Koharu"), facts(h("span", {}, "translate"), h("span", {}, plural(starter.parts.length, "part", "parts")), num(size(bytes)))),
+    h("div", { class: "actions" }, badge, lacks ? button(...parts) : null, rowMenu("Headless Koharu", [lacks && parts, del])));
+  return group("arch-translation", lacks > 0, ["Translation", " ", h("span", { class: "cap" }, "translate")], plural(1, "model", "models"), h("ul", { class: "rows" }, row));
 }
 
 /** The host's starter recipes, as the download page's choices: a model's variants share a row. */
@@ -895,7 +915,7 @@ function starterPicker(kind, all) {
   return [
     h("div", { class: "filters" }, search(`${kind}-q`, "q", "Search starters", kind === "text" ? "Search by name" : "Search by name or family"),
       kind === "image" ? h("div", { class: "seg", role: "group", "aria-label": "Does" },
-        [["all", "All"], ["create", "Generate"], ["edit", "Edit"], ["video", "Video"], ["upscale", "Upscale"]].map(([k, label]) => toggle(`does-${k}`, label, UI.does === k, () => (UI.does = k)))) : null),
+        [["all", "All"], ["create", "Generate"], ["edit", "Edit"], ["video", "Video"], ["upscale", "Upscale"], ["translate", "Translate"]].map(([k, label]) => toggle(`does-${k}`, label, UI.does === k, () => (UI.does = k)))) : null),
     h("div", { class: "chip-row", role: "group", "aria-label": "Show" },
       [["all", "All"], ["new", "Not currently installed"]].map(([x, label]) => toggle(`show-${x}`, [label, " ", num(ofKind.filter((s) => shows(s, x)).length)], UI.show === x, () => (UI.show = x), "chip"))),
     h("p", { class: "sr-only", "aria-live": "polite" }, `${kept.length} ${kept.length === 1 ? "starter" : "starters"}`),
