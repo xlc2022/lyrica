@@ -1,0 +1,63 @@
+diff --git a/crates/koharu-ml/src/koharu_layout_highres/measure.rs b/crates/koharu-ml/src/koharu_layout_highres/measure.rs
+index 367ab3b..93726ea 100644
+--- a/crates/koharu-ml/src/koharu_layout_highres/measure.rs
++++ b/crates/koharu-ml/src/koharu_layout_highres/measure.rs
+@@ -58,6 +58,18 @@ impl Lettering {
+     /// The lettering's typography on `page`, or `None` when its block holds
+     /// no ink.
+     pub fn typography(&self, page: &RgbImage) -> Option<Typography> {
++        self.measure(page, true)
++    }
++
++    /// The typography of a lettering that is one line, as a text detector
++    /// finds them: its lines run along its longer side, never in columns.
++    /// The test for columns read a sign's widely spaced 使用说明书 as five
++    /// columns, at 7 pixels for its 30.
++    pub fn line_typography(&self, page: &RgbImage) -> Option<Typography> {
++        self.measure(page, false)
++    }
++
++    fn measure(&self, page: &RgbImage, in_columns: bool) -> Option<Typography> {
+         let block = block(&self.mask, page.width(), page.height());
+         let (crop, ink, [left, top], _) = ink(&block, page, 0, None)?;
+         let (width, height) = (block.width, block.height);
+@@ -159,7 +171,7 @@ impl Lettering {
+             extent_y > extent_x
+         };
+         let vertical =
+-            longer_down || columns(&ink, if angle.abs() < UPRIGHT { 0.0 } else { angle });
++            longer_down || (in_columns && columns(&ink, if angle.abs() < UPRIGHT { 0.0 } else { angle }));
+         let length = if vertical { extent_y } else { extent_x };
+         let strokes = |ink: &GrayImage| {
+             let stroke_width = find_stroke_width(ink, 0.15);
+diff --git a/crates/koharu-pipeline/src/stages/detect/mod.rs b/crates/koharu-pipeline/src/stages/detect/mod.rs
+index dc61054..babead4 100644
+--- a/crates/koharu-pipeline/src/stages/detect/mod.rs
++++ b/crates/koharu-pipeline/src/stages/detect/mod.rs
+@@ -116,18 +116,22 @@ pub(crate) async fn detect(task: &Task, config: &PipelineConfig) -> anyhow::Resu
+     let name = config.model.to_string();
+     let (layout, typography, masks, crops) = tokio::task::spawn_blocking(move || {
+         let pixels = scan.to_rgb8();
+-        let layout = {
++        let (layout, lines) = {
+             let _span = tracing::info_span!("layout").entered();
+             match detected {
+-                model::Found::Comic(detected) => detected.layout(&pixels),
+-                model::Found::Picture(layout) => layout,
++                model::Found::Comic(detected) => (detected.layout(&pixels), false),
++                model::Found::Picture(layout) => (layout, true),
+             }
+         };
+         let _span = tracing::info_span!("typography").entered();
+         let typography: Vec<Option<Typography>> = layout
+             .lettering
+             .par_iter()
+-            .map(|lettering| lettering.typography(&pixels))
++            .map(|lettering| match lines {
++                // A text detector's letterings are a line each.
++                true => lettering.line_typography(&pixels),
++                false => lettering.typography(&pixels),
++            })
+             .collect();
+         let masks = layers::masks(&layout, &typography, config.dilation);
+         let crops = config.style.then(|| layers::crops(&layout, &pixels));

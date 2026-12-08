@@ -431,7 +431,7 @@ fn overrides(project: &Project, route: Route, lettered: &[Lettered], lines: &[La
             continue;
         };
         let patch = match route {
-            Route::Picture => in_own_box(block, each)?,
+            Route::Picture => in_own_box(block, each, &neighbours(project, id, lines)?)?,
             Route::Comic if each.size.is_none() && each.fit.is_none() => continue,
             Route::Comic => {
                 let mut patch = serde_json::json!({});
@@ -473,16 +473,84 @@ const PICTURE_EM: f64 = 0.8;
 /// among the host's font files (host/src/koharu.ts).
 const PICTURE_FACE: &str = "Helvetica Neue LT Pro";
 
+/// The source boxes of every line on the page but `own`, each with its
+/// turn: lettered or kept, a line's text stays clear of them.
+fn neighbours(project: &Project, own: LayerId, lines: &[LayerId]) -> Result<Vec<(koharu_scene::Bounds, koharu_scene::Projection)>> {
+    let mut boxes = Vec::new();
+    for &id in lines.iter().filter(|&&id| id != own) {
+        let source = &block(project, id)?.source;
+        if let Frame::Box { bounds, .. } = &source.frame {
+            boxes.push((*bounds, source.transform));
+        }
+    }
+    Ok(boxes)
+}
+
+/// `room`, a box in a line's own coordinates (turned by `turn` onto the
+/// page), cut back from each of `neighbours` it reaches into: on the side
+/// it lies, to where the two lines' boxes meet, or halfway through where
+/// they overlap, as a detector's loose boxes of stacked lines do. Grown
+/// for air, a sign's line ran over the kept English under it, and its own
+/// box over a tilted line beside it (on Lunasa).
+fn clear_of(
+    mut room: koharu_scene::Bounds,
+    own: koharu_scene::Bounds,
+    turn: &koharu_scene::Projection,
+    neighbours: &[(koharu_scene::Bounds, koharu_scene::Projection)],
+) -> koharu_scene::Bounds {
+    // Page to own coordinates: the turn undone (a source's turn is a
+    // rotation; a perspective one isn't cut).
+    let Some([a, b, c, d, e, f]) = turn.affine().map(|affine| affine.inverse().as_coeffs()) else {
+        return room;
+    };
+    let back = |(x, y): (f64, f64)| (a * x + c * y + e, b * x + d * y + f);
+    let (mut x0, mut y0, mut x1, mut y1) = (room.x, room.y, room.x + room.width, room.y + room.height);
+    let (centre_x, centre_y) = (own.x + own.width / 2.0, own.y + own.height / 2.0);
+    for (bounds, transform) in neighbours {
+        let Some(page) = transform.map_rect((*bounds).into()) else {
+            continue;
+        };
+        let corners = [(page.x0, page.y0), (page.x1, page.y0), (page.x0, page.y1), (page.x1, page.y1)].map(back);
+        let (ox0, ox1) = corners.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &(x, _)| (lo.min(x), hi.max(x)));
+        let (oy0, oy1) = corners.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &(_, y)| (lo.min(y), hi.max(y)));
+        if ox1 <= x0 || ox0 >= x1 || oy1 <= y0 || oy0 >= y1 {
+            continue;
+        }
+        // Cut along the axis the two lie further apart on, for their sizes.
+        let (other_x, other_y) = ((ox0 + ox1) / 2.0, (oy0 + oy1) / 2.0);
+        let apart_x = (other_x - centre_x).abs() / (own.width + ox1 - ox0);
+        let apart_y = (other_y - centre_y).abs() / (own.height + oy1 - oy0);
+        let cut = |near: f64, far: f64, centre: f64| if far >= near { far } else { ((near + far) / 2.0).max(centre) };
+        if apart_x >= apart_y {
+            if other_x > centre_x {
+                x1 = x1.min(cut(own.x + own.width, ox0, centre_x));
+            } else {
+                x0 = x0.max(-cut(-own.x, -ox1, -centre_x));
+            }
+        } else if other_y > centre_y {
+            y1 = y1.min(cut(own.y + own.height, oy0, centre_y));
+        } else {
+            y0 = y0.max(-cut(-own.y, -oy1, -centre_y));
+        }
+    }
+    room = koharu_scene::Bounds { x: x0, y: y0, width: (x1 - x0).max(1.0), height: (y1 - y0).max(1.0) };
+    room
+}
+
 /// The patch lettering a picture's line, `block`, in its source's box,
-/// turned as its source is, grown by `PICTURE_AIR` of its size each side,
-/// centred, horizontal, at the size asked or its source's, shrinking to fit
+/// turned as its source is, grown by `PICTURE_AIR` of its size each side
+/// but clear of its `neighbours` (`clear_of`), centred, horizontal, at the size asked or its source's, shrinking to fit
 /// unless asked not to, in `PICTURE_FACE` and its source's ink. Placement's
 /// room for a text outside a balloon is the widest free box around it,
 /// which on a sign is the whole sign, and its size the page's, which every
 /// other line has a say in: in its own box a line is lettered the same
 /// whatever else is, and runs past its box only when it can't fit there,
 /// which the report says.
-fn in_own_box(block: &koharu_scene::Block, each: &Lettered) -> Result<serde_json::Value> {
+fn in_own_box(
+    block: &koharu_scene::Block,
+    each: &Lettered,
+    neighbours: &[(koharu_scene::Bounds, koharu_scene::Projection)],
+) -> Result<serde_json::Value> {
     let source = &block.source;
     let Frame::Box { bounds, .. } = &source.frame else {
         anyhow::bail!("line {}'s source has no box", each.line);
@@ -508,10 +576,12 @@ fn in_own_box(block: &koharu_scene::Block, each: &Lettered) -> Result<serde_json
     if let Some(fill) = source.style.chars.fill {
         chars["fill"] = serde_json::json!(fill);
     }
+    let grown = koharu_scene::Bounds { x: bounds.x - air, y: bounds.y - air, width: bounds.width + 2.0 * air, height: bounds.height + 2.0 * air };
+    let room = clear_of(grown, *bounds, &source.transform, neighbours);
     Ok(serde_json::json!({
         "frame": {
             "box": {
-                "bounds": {"x": bounds.x - air, "y": bounds.y - air, "width": bounds.width + 2.0 * air, "height": bounds.height + 2.0 * air},
+                "bounds": {"x": room.x, "y": room.y, "width": room.width, "height": room.height},
                 "fit": each.fit.unwrap_or(Fit::Shrink),
                 "anchor": "center",
             },
@@ -657,7 +727,7 @@ mod tests {
             }}))
             .unwrap()
         };
-        let patch = in_own_box(&block(serde_json::json!(16.0)), &line(1, "Exit")).unwrap();
+        let patch = in_own_box(&block(serde_json::json!(16.0)), &line(1, "Exit"), &[]).unwrap();
         let frame: Frame = serde_json::from_value(serde_json::json!({"box": patch["frame"]["box"]})).unwrap();
         let Frame::Box { bounds, fit, anchor } = frame else { panic!("not a box") };
         // A quarter of its 16 px each side.
@@ -667,10 +737,31 @@ mod tests {
         assert_eq!(style.chars.size, Some(16.0));
         assert_eq!((style.chars.family.as_deref(), style.chars.weight, style.chars.stroke), (Some(PICTURE_FACE), Some(500), None));
         // The size asked wins, and a source with none measured takes its box's.
-        let asked = in_own_box(&block(serde_json::json!(16.0)), &Lettered { size: Some(12.0), fit: Some(Fit::None), ..line(1, "Exit") }).unwrap();
+        let asked = in_own_box(&block(serde_json::json!(16.0)), &Lettered { size: Some(12.0), fit: Some(Fit::None), ..line(1, "Exit") }, &[]).unwrap();
         assert_eq!((asked["style"]["chars"]["size"].as_f64(), asked["frame"]["box"]["fit"].as_str()), (Some(12.0), Some("none")));
-        let unmeasured = in_own_box(&block(serde_json::Value::Null), &line(1, "Exit")).unwrap();
+        let unmeasured = in_own_box(&block(serde_json::Value::Null), &line(1, "Exit"), &[]).unwrap();
         assert_eq!(unmeasured["style"]["chars"]["size"].as_f64(), Some(16.0));
+    }
+
+    #[test]
+    fn a_picture_line_keeps_clear_of_the_lines_beside_it() {
+        let at = |x: f64, y: f64, width: f64, height: f64| koharu_scene::Bounds { x, y, width, height };
+        let level = koharu_scene::Projection::default();
+        let own = at(100.0, 50.0, 200.0, 20.0);
+        let grown = at(95.0, 45.0, 210.0, 30.0);
+        // Alone, it has all its air.
+        assert_eq!(clear_of(grown, own, &level, &[]), grown);
+        // A kept line just under it takes the air below; one it overlaps
+        // (a detector's loose boxes) cuts halfway into the overlap.
+        let under = clear_of(grown, own, &level, &[(at(110.0, 72.0, 100.0, 10.0), level)]);
+        assert_eq!((under.y, under.y + under.height), (45.0, 72.0));
+        let overlapping = clear_of(grown, own, &level, &[(at(110.0, 66.0, 100.0, 10.0), level)]);
+        assert_eq!(overlapping.y + overlapping.height, 68.0);
+        // A line to its right takes the air on that side only.
+        let beside = clear_of(grown, own, &level, &[(at(302.0, 50.0, 40.0, 20.0), level)]);
+        assert_eq!((beside.x, beside.x + beside.width, beside.y, beside.height), (95.0, 302.0, 45.0, 30.0));
+        // A line far away changes nothing.
+        assert_eq!(clear_of(grown, own, &level, &[(at(400.0, 300.0, 50.0, 20.0), level)]), grown);
     }
 
     #[test]

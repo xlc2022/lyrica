@@ -310,7 +310,12 @@ a quiet switch.
   glyphs: its region of the detector's map grown by the unclip distance
   (so a tilted line takes none of its neighbours'), an Otsu split of the
   region's core, the ink the side the region's rim mostly isn't, in parts
-  that reach the core. The ground is split again, up to twice, and a part
+  that reach the core, or that the region holds whole, reach the line's
+  own text (the core grown by 0.6 of the unclip distance, about where
+  DBNet's 0.4 shrink put the text's edge) and touch no other line's
+  pixels on the map: a glyph's stroke apart from the rest of it (the
+  foot of 全 on a manual's title) was left on the page, while a kept
+  English line under a Chinese one stays. The ground is split again, up to twice, and a part
   well apart from the rest (48 levels), at least 2% of the core and under
   10% of the rim joins the ink: a manual's line of black Latin and grey
   Chinese split once left the Chinese uncleaned. The image tool has the thread's `vision` model
@@ -345,10 +350,15 @@ ignored (Lunasa, 2026-12-08: 14 asked, 26.6 drawn). A picture's line
 isn't placed as Koharu places a text outside a balloon, in the widest free
 box around it at the page's size, which on a sign is the whole sign and
 changes with every other line lettered: it is set in its own detected box,
-grown by a quarter of its size each side, turned as its source is, at the
-size asked or its source's measured one, shrinking to fit
-(`in_own_box` in the server), so its report's `overflows` is against that
-box. It is lettered in Helvetica Neue LT Pro (55, 65 and 75 from Koharu's
+grown by a quarter of its size each side but no further than where the
+box of any other line on the page begins, lettered or kept (halfway
+into an overlap, as a detector's loose boxes of stacked lines overlap;
+`clear_of`), turned as its source is, at the size asked or its source's
+measured one, shrinking to fit (`in_own_box` in the server), so its
+report's `overflows` is against that box. A picture's line is measured
+as one line along its box (patch 09, `line_typography`): Koharu's test
+for text standing in columns, meant for a comic balloon, read a widely
+spaced 使用说明书 as five columns, at 7 pixels for its 30. It is lettered in Helvetica Neue LT Pro (55, 65 and 75 from Koharu's
 font dataset, three more host font files), medium or bold as its source
 is heavy, in its source's ink with no outline: the operator's pick
 (2026-12-08) over Noto Sans and over the comic face, whose white outline
@@ -408,7 +418,13 @@ picture letter: the runtime didn't pin the three Helvetica Neue files
 (the runtime and the host each kept a list; now only the host does), and the server laid out on an async worker, where
 loading a face (catalog.rs blocks on its own runtime) panics and drops the
 call; it now letters on a blocking thread and a panic fails the call
-loudly.
+loudly (#1393, 7fe7feb6). Its Lunasa run lettered every line and the
+size check passed, but lines ran over kept lines and each other while
+reporting no overflow, a title came out at 7 pixels, and the clean-up
+left stray strokes; the fixes (`clear_of`, patch 09, strokes beside a
+line's text) are on branch `claude/koharu-picture-overlap-*`, to be
+checked on Lunasa on new signs and documents as well as the three it
+found them on, so they aren't fitted to those.
 Next: Lunasa again. Follow-ups outside it: the renderer should
 pick the wgpu adapter on the CUDA device's PCI bus; a narrow bubble got
 "Hi" set sideways.
