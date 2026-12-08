@@ -26,6 +26,25 @@ export type ImageRequest =
   | (Common & { action: "create"; prompt: string; tier: "fast" | "quality"; size?: { width: number; height: number }; aspectRatio?: string })
   | (Common & { action: "edit"; prompt: string; image: ImageInput; mask?: ImageInput; replace?: boolean })
   | { action: "upscale"; image: ImageInput; scale?: number; maxSize?: number; colorMatch?: typeof COLOR_MATCH[number]; seed?: number };
+/** A line of text in a picture and what it becomes: the Translate LoRA's pairs (host/README.md, Qwen-Image 2.1). */
+export interface TranslateLine { from: string; to: string }
+/** The most lines one translation job takes: the LoRA was trained on at most 8 pairs. */
+export const TRANSLATE_LINES = 8;
+const LINE_CHARS = 500;
+/**
+ * The instruction a Translate recipe was trained on, its Mode B, word for word, the longest line first; the host
+ * puts its `<translate>` trigger in front. Throws when the lines can't go in one job.
+ */
+export function translatePrompt(lines: readonly TranslateLine[]): string {
+  if (!Array.isArray(lines) || !lines.length || lines.length > TRANSLATE_LINES) throw new HostRefused("invalid", `a translation takes 1 to ${TRANSLATE_LINES} lines; translate the rest from its result`);
+  for (const l of lines) {
+    if (typeof l?.from !== "string" || typeof l.to !== "string" || !l.from.trim() || !l.to.trim()) throw new HostRefused("invalid", "each line has its text (from) and its translation (to)");
+    if (l.from.length > LINE_CHARS || l.to.length > LINE_CHARS) throw new HostRefused("invalid", `a line is at most ${LINE_CHARS} characters`);
+    if (/[\r\n]/.test(l.from + l.to)) throw new HostRefused("invalid", "a line has no line breaks: give each line of the picture as its own pair");
+  }
+  const pairs = [...lines].sort((a, b) => b.from.trim().length - a.from.trim().length).map((l) => `"${l.from.trim()}" -> "${l.to.trim()}"`);
+  return `Replace the text exactly as follows, keeping each line's font style, colour, size and position: ${pairs.join("; ")}`;
+}
 export interface GeneratedImage { bytes: Uint8Array; type: "image/png"; width: number; height: number; seed?: number }
 /** A LoRA a host job applied, as its answer names it: the recipe's own, then the request's. */
 export interface AppliedLora { file: string; strength: number }

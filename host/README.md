@@ -449,8 +449,8 @@ per host, and Lyrica's router filters create tiers by it.
   model with the int8 encoder and ysharma's 0.15 GiB image-translator
   LoRA in the template's optional `translate` slot at 1, at 40 steps of
   euler/simple at CFG 1 and 1024 pixels, as the LoRA's card runs it; it
-  redraws a picture's text in another language, for her
-  `translate-image` skill) and Turbo with the bf16
+  redraws a picture's text in another language, listed as `translate`
+  only, for Lyrica's Image translation list) and Turbo with the bf16
   Qwen3-VL 8B encoder, a variant of the Turbo starter with the int8 one.
   Every 2.1 starter decodes with madebyollin's texture-fix VAE, a
   finetune of the stock decoder that ComfyUI's Qwen-Image 2.1 tutorial

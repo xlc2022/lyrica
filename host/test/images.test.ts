@@ -2064,6 +2064,12 @@ describe("the image API", () => {
     ]);
     // Download image model groups them by family and folds a model's variants into one row.
     expect(z).toMatchObject({ family: "Z-Image", does: ["create"] });
+    // Translate's recipe only translates, though its template creates and edits: Lyrica sends it nothing else.
+    expect(body.starters.find((st: { id: string }) => st.id === "qwen-image-2.1-translate")).toMatchObject({ family: "Qwen-Image", does: ["translate"] });
+    const book = new RecipeBook(mkdtempSync(join(tmpdir(), "lyrica-book-")), TEMPLATES, STARTERS);
+    const tr = book.fromStarter(STARTERS.find((st) => st.id === "qwen-image-2.1-translate")!, (p) => p.path).recipe;
+    expect(tr.does).toEqual(["create", "edit"]);
+    expect(book.describe(tr, new Set(tr.parts.map((p) => p.file!)))).toMatchObject({ name: "Qwen-Image 2.1 Translate", does: ["translate"], ready: true });
     for (const st of STARTERS) {
       expect(st.family, st.id).toBeTruthy();
       expect(!!st.variantOf, st.id).toBe(!!st.variant);

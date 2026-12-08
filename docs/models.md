@@ -682,6 +682,21 @@ answers, so a cloud model or an image-only upscaler is passed over ("it
 doesn't upscale clips"). It posts `/host/v1/videos/upscale` and waits up
 to two hours; the answer is checked as for `video`.
 
+The task `image.translate` (Image translation) has its own ordered list,
+of model host recipes that list `translate` (`Offering.translate`): a
+recipe holding the template's `translate` LoRA, as the Qwen-Image 2.1
+Translate starter does, which its host lists as translating only, so it is
+discovered with no other image capability and no other list can hold it.
+`translateImage(ctx, { image, lines, seed? }, opts)` sends at most 8
+`{ from, to }` lines as one edit job whose prompt is `translatePrompt`:
+the LoRA's own instruction ("Replace the text exactly as follows, keeping
+each line's font style, colour, size and position: \"…\" -> \"…\"; …"),
+longest line first, so the model only redraws and her own model
+translates. A cloud model or any recipe without `translate` is passed over
+("it doesn't translate the text in images"); with no list set the call is
+a NoModel, which the image tool turns into the model to install and the
+list to put it on.
+
 The tasks `image.fast` (Fast images), `image.create` (Quality images),
 `image.edit` and `image.upscale` have their own ordered lists and require
 `image` (both create lists), `edit` and `upscale` capabilities respectively.

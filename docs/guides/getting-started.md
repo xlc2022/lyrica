@@ -751,7 +751,8 @@ on their own; for another name, use **Add a model by hand** and tick
 Her `image` tool creates and edits pictures through a ChatGPT plan, an
 OpenAI API key or confirmed recipes on a paired model host, and upscales
 through host recipes only. It uses the `image.fast` (Fast images),
-`image.create` (Quality images), `image.edit` and `image.upscale` task
+`image.create` (Quality images), `image.edit`, `image.translate` (Image
+translation, host Translate recipes only) and `image.upscale` task
 lists; private and local-only threads always use the Private column's.
 Each list is an ordered fallback: create takes the first entry that fits
 and falls back down the list. A create goes down Fast images unless she

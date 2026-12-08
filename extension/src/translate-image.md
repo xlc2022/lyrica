@@ -17,15 +17,9 @@ Translate each line yourself into the language they asked for (English when they
 
 ## 3. Redraw it
 
-Call `image` with `action: "edit"`, the picture as `image`, `model: "Qwen-Image 2.1 Translate"`, and as `instruction` exactly this form, with at most 8 pairs, longest first:
+Call `image` with `action: "translate"`, the picture as `image`, and every line as `lines`: `[{ "from": "原文一", "to": "First line" }, …]`. Never use `edit` for this, and don't set `model` unless they name one: the Image translation list picks the model, a host's Qwen-Image 2.1 Translate, which only redraws the lines you give it. With more than 8 lines the tool runs several passes, each from the last result. The model works at about a megapixel: for a full page of small writing, offer to do it a part at a time from crops, since small text comes out unreadable otherwise.
 
-```
-Replace the text exactly as follows, keeping each line's font style, colour, size and position: "原文一" -> "First line"; "原文二" -> "Second line"
-```
-
-The host puts the model's `<translate>` tag in front for you. With more than 8 lines, edit again from the last result with the next 8, until every line is done. The model works at about a megapixel: for a full page of small writing, offer to do it a part at a time from crops, since small text comes out unreadable otherwise.
-
-If no host has that model, the tool says so: tell the person it needs the **Qwen-Image 2.1 Translate** model on a model host (Download image model), and stop. Don't use another image model for this; they redraw text badly and change the rest of the picture.
+If the tool says no model can translate, tell the person what it says (the model to install and the list to put it on) and stop. Don't try another model or an edit instead.
 
 ## 4. Check it
 

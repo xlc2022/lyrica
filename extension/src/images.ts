@@ -1,7 +1,7 @@
 // Principles 1, 2 and 8: one image tool, which also makes clips, routed through the thread's own models.
 import type { ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { CloudModelForbidden, HostRefused, ratioSize, isRestricted, NoModel, loraName, MAX_LORAS, modelName, type AppliedLora, type CallContext, type LoraAsk, type ImageRequest, type JobProgress, type Models, type Resolution,
-  type ThreadImages, type VideoRequest, type VideoUpscaleRequest, LONGEST_VIDEO_SECONDS, MAX_INPUT_IMAGE_BYTES, MAX_SEED, MAX_UPSCALE_SEED, COLOR_MATCH, JOB_SETTINGS, type JobSettings, imageTask, type Task } from "@lyrica/core";
+  type ThreadImages, type VideoRequest, type VideoUpscaleRequest, LONGEST_VIDEO_SECONDS, MAX_INPUT_IMAGE_BYTES, MAX_SEED, MAX_UPSCALE_SEED, COLOR_MATCH, JOB_SETTINGS, type JobSettings, imageTask, type Task, TRANSLATE_LINES, type TranslateLine } from "@lyrica/core";
 import { Type, type Static } from "typebox";
 import { StringEnum } from "./string-enum.ts";
 import { fitImage } from "./look.ts";
@@ -35,16 +35,17 @@ const path = (description: string) => Type.Optional(Type.String({ description })
  * refuses such a tool, and smaller models' chat templates show it no fields.
  */
 export const imageParameters = Type.Object({
-  action: StringEnum(["create", "edit", "upscale", "reject", "pick", "clear_rejected", "video", "animate", "motion", "edit_video", "extend", "upscale_video"] as const),
+  action: StringEnum(["create", "edit", "translate", "upscale", "reject", "pick", "clear_rejected", "video", "animate", "motion", "edit_video", "extend", "upscale_video"] as const),
   prompt: videoPrompt(),
   tier: Type.Optional(StringEnum(["fast", "quality"] as const, { description: "For create: fast (the default), or quality when the image matters: a finished picture, a portrait, something to keep." })),
   model: modelParameter(),
   host: hostParameter(),
   loras: loraParameter(),
-  image: path("For edit, upscale, pick, animate and motion: the image's path (animate's first frame; motion's subject, who moves)."),
+  image: path("For edit, translate, upscale, pick, animate and motion: the image's path (animate's first frame; motion's subject, who moves)."),
   video: path("For motion: the driving clip's path, an MP4 whose person makes the moves. For edit_video: the clip to change. For extend: the clip to make longer. For upscale_video: the clip to upscale."),
   images: Type.Optional(Type.Array(Type.String(), { maxItems: 16, description: "For reject: the attempts to set aside." })),
   instruction: Type.Optional(Type.String({ description: "For edit: the change, and what stays the same. The edited image is image 1; references are image 2 and on. For edit_video: one English sentence, the change first, then what stays the same." })),
+  lines: Type.Optional(Type.Array(Type.Object({ from: Type.String(), to: Type.String() }), { maxItems: 64, description: "For translate: every line of text in the picture exactly as written (from) and your translation of it (to), one pair per line as it sits in the picture. Numbers, URLs and brand names stay as they are." })),
   mask: path("For edit: a mask image's path."),
   replace: Type.Optional(Type.Boolean({ description: "For a masked edit: true when what's under the mask becomes something new; omit when it changes what's there." })),
   references: Type.Optional(Type.Array(Type.String(), { maxItems: 16, description: "For create and edit: reference images' paths." })),
@@ -54,7 +55,7 @@ export const imageParameters = Type.Object({
   duration: videoDuration(),
   steps: Type.Optional(Type.Integer({ minimum: 1, maximum: 150, description: `${SETTING} sampling steps.${ASKED}` })),
   cfg: Type.Optional(Type.Number({ minimum: 0, maximum: 30, description: `${SETTING} CFG (guidance scale).${ASKED} A model without CFG ignores it.` })),
-  seed: Type.Optional(Type.Integer({ minimum: 0, maximum: MAX_SEED, description: `${SETTING} the seed, to remake or vary an earlier result (its seed is in that call's result); omit for a random one. Only model hosts take it. For upscale and upscale_video too, up to ${MAX_UPSCALE_SEED}.` })),
+  seed: Type.Optional(Type.Integer({ minimum: 0, maximum: MAX_SEED, description: `For create, edit, translate, video, animate and motion: the seed, to remake or vary an earlier result (its seed is in that call's result); omit for a random one. Only model hosts take it. For upscale and upscale_video too, up to ${MAX_UPSCALE_SEED}.` })),
   sampler: Type.Optional(Type.String({ description: `${SETTING} a ComfyUI sampler name (euler, res_multistep, dpmpp_2m…).${ASKED}` })),
   scheduler: Type.Optional(Type.String({ description: `${SETTING} a ComfyUI scheduler name (simple, beta, karras…).${ASKED}` })),
   shift: Type.Optional(Type.Number({ minimum: 0, maximum: 20, description: `${SETTING} the model sampling shift, for flow models.${ASKED}` })),
@@ -91,7 +92,7 @@ const modelLine = (m: ImageModel) => `${m.name} (${m.actions.join(", ")}${m.acti
 export function modelParameter(models: readonly ImageModel[] = [], unlisted: readonly string[] = []) {
   const known = (models.length ? ` The image models here: ${models.slice(0, 20).map(modelLine).join(", ")}${models.length > 20 ? ", …" : ""}.` : "")
     + (unlisted.length ? ` Also here, only when they name one: ${unlisted.slice(0, 20).join(", ")}${unlisted.length > 20 ? ", …" : ""}.` : "");
-  return Type.Optional(Type.String({ description: `For create, edit, upscale and upscale_video: an image model they asked for by name; it is tried first, then the usual models. Omit it otherwise: the usual models pick one that can take the call.${known}` }));
+  return Type.Optional(Type.String({ description: `For create, edit, translate, upscale and upscale_video: an image model they asked for by name; it is tried first, then the usual models. Omit it otherwise: the usual models pick one that can take the call.${known}` }));
 }
 
 /** `host`, naming the hosts her image models are on when they are known, so a model on several runs on the one they chose. */
@@ -116,11 +117,11 @@ export function videoDuration(model?: { name: string; longestSeconds?: number; e
   return Type.Optional(Type.Number({ minimum: 1, maximum: longest, description: `For video and animate: seconds, the whole length they asked for; omit for the model's default.${most} For extend: the seconds to add. For motion and edit_video, leave it out: the host uses the clip's own length, up to the model's longest.` }));
 }
 
-const NEEDS = { create: ["prompt"], edit: ["image", "instruction"], upscale: ["image"], reject: ["images"], pick: ["image"], clear_rejected: [], video: ["prompt"], animate: ["image", "prompt"], motion: ["image", "video", "prompt"], edit_video: ["video", "instruction"], extend: ["video", "prompt"], upscale_video: ["video"] } as const;
+const NEEDS = { create: ["prompt"], edit: ["image", "instruction"], translate: ["image", "lines"], upscale: ["image"], reject: ["images"], pick: ["image"], clear_rejected: [], video: ["prompt"], animate: ["image", "prompt"], motion: ["image", "video", "prompt"], edit_video: ["video", "instruction"], extend: ["video", "prompt"], upscale_video: ["video"] } as const;
 
 /** The files each action reads; any other file it is given is refused, not ignored, so a model doesn't take one clip for another. */
-const FILES = { create: ["references"], edit: ["image", "mask", "references"], upscale: ["image"], reject: ["images"], pick: ["image"], clear_rejected: [], video: [], animate: ["image"], motion: ["image", "video"], edit_video: ["video"], extend: ["video"], upscale_video: ["video"] } as const;
-const FILE_USE = { image: "edit, upscale and pick take an image, and animate starts a clip from one", video: "extend makes a clip longer, motion copies a clip's moves, edit_video changes a clip and upscale_video upscales a clip", mask: "edit takes a mask", images: "reject takes images", references: "create and edit take references" } as const;
+const FILES = { create: ["references"], edit: ["image", "mask", "references"], translate: ["image"], upscale: ["image"], reject: ["images"], pick: ["image"], clear_rejected: [], video: [], animate: ["image"], motion: ["image", "video"], edit_video: ["video"], extend: ["video"], upscale_video: ["video"] } as const;
+const FILE_USE = { image: "edit, translate, upscale and pick take an image, and animate starts a clip from one", video: "extend makes a clip longer, motion copies a clip's moves, edit_video changes a clip and upscale_video upscales a clip", mask: "edit takes a mask", images: "reject takes images", references: "create and edit take references" } as const;
 
 /** An upscale's colour matching and seed, in place of its model's. */
 const upscaleSettings = (p: ImageArgs) => ({ ...(p.colorMatch === undefined ? {} : { colorMatch: p.colorMatch }), ...(p.seed === undefined ? {} : { seed: p.seed }) });
@@ -186,7 +187,7 @@ export function createImageExtension(o: ImageTools): ExtensionFactory {
     const rejects = new Set<string>();
     pi.on("agent_start", () => { refused = false; rejects.clear(); });
     pi.registerTool({
-      name: "image", label: "Image", description: "Create, edit or upscale images from workspace paths; results go to images/ (shared/images/ in a project chat). Reject sets attempts aside in images/rejected/; pick shows the one you keep last; clear_rejected deletes the rejected ones for good. Video makes a clip from a prompt, animate one from an image, motion one of an image's subject moving as the person in a clip moves, edit_video changes a clip as an instruction says, extend makes a clip longer, and upscale_video makes a clip sharper and larger; clips go to videos/ (shared/videos/), are made in the background, and you are told here when one is ready.",
+      name: "image", label: "Image", description: "Create, edit or upscale images from workspace paths; results go to images/ (shared/images/ in a project chat). Translate redraws the text in a picture in another language from lines you give. Reject sets attempts aside in images/rejected/; pick shows the one you keep last; clear_rejected deletes the rejected ones for good. Video makes a clip from a prompt, animate one from an image, motion one of an image's subject moving as the person in a clip moves, edit_video changes a clip as an instruction says, extend makes a clip longer, and upscale_video makes a clip sharper and larger; clips go to videos/ (shared/videos/), are made in the background, and you are told here when one is ready.",
       promptSnippet: "create, edit or upscale images, and make and upscale short clips",
       promptGuidelines: ["Write prompts from the conversation; inspect results and retry if needed.",
         "Before retrying, reject the attempts that miss; the chat folds them away. If an earlier attempt is best, pick it.",
@@ -196,6 +197,7 @@ export function createImageExtension(o: ImageTools): ExtensionFactory {
         "For an edit, look at the image first; name the one change plainly, say what goes, and say what stays (faces, body, pose, framing, light).",
         "Make one big change per edit: for a new setting and a new outfit, edit twice, each from the last result. With a mask, say what replaces what is under it.",
         "To change an image (theirs or one you made), use edit with it as image, even when you also pass references; create makes a new picture from a prompt.",
+        "To put the text in a picture into another language, use translate, never edit: read every line yourself first, translate each, pass them as lines, then read the result back against your translation and say plainly which lines came out wrong.",
         "Set model only when they name an image model, to that name; never guess one. Set host only when they name where it runs. When the result says a model was passed over, tell them which model made it and why.",
         "When they ask for a LoRA, set loras with its name and the strength they said (1 if they gave none); say which model it went with. If it isn't found, tell them, with the LoRAs there are.",
         "With a mask, set replace when the masked thing becomes something else (a painting into a mirror), and then write the instruction as the finished scene (a round mirror on a warm beige wall); leave it off to recolour or reshape what's there, which keeps the rest of it.",
@@ -269,7 +271,7 @@ function notNamed(model: string, action: string, named: { names: string[]; unabl
 
 /** The lists a host's models are taken from for an action, the call's own first. */
 const hostTasks = (action: string, tier?: "fast" | "quality"): Task[] => action === "create" ? tier === "quality" ? ["image.create", "image.fast"] : ["image.fast", "image.create"]
-  : action === "edit" ? ["image.edit"] : action === "upscale" || action === "upscale_video" ? ["image.upscale"] : ["video"];
+  : action === "edit" ? ["image.edit"] : action === "translate" ? ["image.translate"] : action === "upscale" || action === "upscale_video" ? ["image.upscale"] : ["video"];
 
 /**
  * With a host they named, the models tried first there: those asked for by name that are on it, or without a name, the
@@ -293,6 +295,59 @@ function lorasUsed(applied: AppliedLora[] | undefined): string {
   const loras = applied ?? [];
   if (!loras.length) return "";
   return ` With LoRA${loras.length > 1 ? "s" : ""} ${loras.map(l => `${loraName(l.file)} (${l.strength})`).join(", ")}.`;
+}
+
+/** The settings translate takes: only a seed. Any other is refused rather than dropped, so she doesn't think it was used. */
+const TRANSLATE_REFUSES = ["count", "references", "loras", "steps", "cfg", "sampler", "scheduler", "shift", "guidance", "negativePrompt", "instruction", "prompt"] as const;
+
+/**
+ * Translate: the lines go down the Image translation list, at most TRANSLATE_LINES a job, each job from the last one's
+ * picture, the longest lines first (core's translatePrompt). Only a model host's Translate recipe answers; with none on
+ * the list the call stops, saying where to set one, and no other model stands in.
+ */
+async function executeTranslate(o: ImageTools, p: ImageArgs, signal?: AbortSignal, onProgress?: (p: JobProgress) => void) {
+  const extra = TRANSLATE_REFUSES.filter((k) => given(p[k]));
+  if (extra.length) throw new Error(`translate takes only image, lines and a seed (and model or host when they name one), not ${extra.join(" or ")}.`);
+  const lines = (p.lines ?? []).map((l) => ({ from: l.from.trim(), to: l.to.trim() })) as TranslateLine[];
+  const sorted = [...lines].sort((a, b) => b.from.length - a.from.length);
+  const passes: TranslateLine[][] = [];
+  for (let i = 0; i < sorted.length; i += TRANSLATE_LINES) passes.push(sorted.slice(i, i + TRANSLATE_LINES));
+  const call = o.call();
+  const named = p.model?.trim() ? o.models.namedImageModels(call, "translate", p.model) : undefined;
+  if (named && !named.ids.length) throw notNamed(p.model!, "translate", named);
+  const first = p.host?.trim() ? hostModels(o, call, p, named?.ids) : named?.ids ?? [];
+  let image = (await o.files.read(p.image!, MAX_INPUT_IMAGE_BYTES)).input;
+  let attempted: Resolution | undefined;
+  let out: Awaited<ReturnType<Models["translateImage"]>> | undefined;
+  const used = new Set<string>();
+  for (const [n, pass] of passes.entries()) {
+    try {
+      out = await o.models.translateImage(call, { image, lines: pass, ...(p.seed === undefined ? {} : { seed: p.seed }) }, { signal, onProgress, ...(first.length ? { first } : {}), beforeSend: async r => {
+        attempted = r;
+        if (!o.enabled()) throw new Error("Images are off in this thread.");
+        if (r.endpoint.kind === "cloud" && isRestricted(o.call())) throw new CloudModelForbidden("This thread uses local models only.");
+      } });
+    } catch (err) {
+      if (err instanceof NoModel && err.name !== "Offline" && !attempted) {
+        throw new Error(`${err.message}. Translating needs a model host's Qwen-Image 2.1 Translate (Image models, Download image model) on the Image translation list (Models, Tasks). Tell them; no other model does it.`, { cause: err });
+      }
+      const done = n ? ` Lines translated before it stopped: ${passes.slice(0, n).flat().map((l) => `"${l.from}"`).join(", ")}; nothing was saved.` : "";
+      const e = withModel(err, "translate", attempted, signal);
+      throw done && e instanceof Error ? new Error(`${e.message}${done}`, { cause: e }) : e;
+    }
+    signal?.throwIfAborted();
+    used.add(`${modelName(out.resolution.offering)} on ${out.resolution.endpoint.name}`);
+    o.models.recordCall(call.userId, { pool: call.pool, threadId: o.threadId, task: "image.translate", resolution: out.resolution, images: out.images.length });
+    const made = out.images[0]!;
+    image = { bytes: made.bytes, type: made.type };
+  }
+  const paths = o.files.save(out!.images);
+  const part: ImagePart = { type: "image", paths, model: out!.resolution.label };
+  const passed = out!.resolution.passedOver ?? [];
+  const fellBack = passed.length ? ` Passed over first: ${passed.map(s => `${s.label} (${s.reason.replace(/^it /, "")})`).join("; ")}.` : "";
+  const jobs = passes.length > 1 ? ` in ${passes.length} passes of up to ${TRANSLATE_LINES} lines, each from the last` : "";
+  return { content: [{ type: "text" as const, text: `Translated ${lines.length} line${lines.length === 1 ? "" : "s"}${jobs} with ${[...used].join(", then ")}.${seedsOf(out!.images.map(i => i.seed))}${fellBack} Saved ${paths.join(", ")}. Read it back against your translation before you show it.` },
+    ...await Promise.all(out!.images.map((i, n) => shown(i.bytes, i.type, paths[n]!)))], details: { image: part } };
 }
 
 /**
@@ -340,6 +395,7 @@ export async function executeImage(o: ImageTools, id: string, p: ImageArgs, sign
     return { content: [{ type: "text" as const, text: `Picked ${path}; the chat shows it last.` }], details: { image: part } };
   }
   if (isVideo(p.action)) return executeVideo(o, id, p, signal, onProgress);
+  if (p.action === "translate") return executeTranslate(o, p, signal, onProgress);
   const read = async (path: string) => (await o.files.read(path, MAX_INPUT_IMAGE_BYTES)).input;
   let request: ImageRequest;
   if (p.action === "upscale") {
