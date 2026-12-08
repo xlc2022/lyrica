@@ -859,21 +859,6 @@ describe("recipes", () => {
     expect(qi21Real.scheduled!.inputs).toMatchObject({ scheduler: "beta", steps: 25 });
     expect(qi21Real.guider!.inputs).toMatchObject({ model: ["cache", 0], cfg: 3 });
     expect(JSON.stringify(qi21Real)).not.toContain("$");
-    // Translate puts the translator LoRA on the model at full strength, before the cache, and starts the
-    // instruction with its trigger, at the card's 40 steps and CFG 1 (no APG or FreSca).
-    const trStarter = STARTERS.find((s) => s.id === "qwen-image-2.1-translate")!;
-    expect(trStarter.parts.find((x) => x.role === "lora")).toMatchObject({ slot: "translate", repo: "ysharma/Qwen-Image-2.1-image-translator-LoRA" });
-    const qi21Tr = fill(TEMPLATES.get("qwen-image-2.1")!, [...qi21Parts, { role: "lora" as const, slot: "translate", file: "tr.safetensors", added: false }], [],
-      { negativePrompt: "", ...trStarter.defaults, prompt: "Translate all text in this image into English.", count: 1, seed: 1, image: "lyrica-image.png", seen: 1 });
-    expect(qi21Tr.lora_translate!.inputs).toEqual({ model: ["load_model", 0], lora_name: "tr.safetensors", strength_model: 1 });
-    expect(qi21Tr.cache!.inputs.model).toEqual(["lora_translate", 0]);
-    expect(qi21Tr.encode!.inputs.prompt).toBe("<translate> Translate all text in this image into English.");
-    expect(qi21Tr.scheduled!.inputs).toMatchObject({ scheduler: "simple", steps: 40 });
-    expect(qi21Tr.guider!.inputs).toMatchObject({ model: ["cache", 0], cfg: 1 });
-    expect(JSON.stringify(qi21Tr)).not.toContain("$");
-    // The other 2.1 starters have no translator LoRA and no trigger.
-    expect(qi21Real).not.toHaveProperty("lora_translate");
-    expect(qi21Real.encode!.inputs.prompt).toBe("x");
     // Every 2.1 starter decodes with the texture-fix VAE.
     for (const st of STARTERS.filter((x) => x.template === "qwen-image-2.1")) expect(st.parts.find((x) => x.role === "vae")!.repo, st.id).toBe("madebyollin/texture-fix-vae-for-qwen-image-2.1");
     expect(qi21Base.sample!.inputs.sigmas).toEqual(["scheduled", 0]);
@@ -2059,7 +2044,7 @@ describe("the image API", () => {
     // The test folder holds two of its parts at their download paths, but not its diffusion model.
     expect(z.parts.map((p: { present: boolean }) => p.present)).toEqual([false, true, true]);
     expect(body.starters.map((st: { id: string }) => st.id)).toEqual([
-      "cobijada-h3-hybrid-realism-w4a8", "cobijada-h3-hybrid-realism", "cobijada-h3-hybrid-w4a8", "cobijada-h3-hybrid", "cyberrealistic-krea2-4-fast", "cyberrealistic-krea2-4", "flux-schnell", "flux2-klein-4b", "flux2-klein-9b", "flux3-klein", "gonzalomo-krea2-4-fast", "gonzalomo-krea2-4", "juggernaut-xl-v9", "krea2-raw", "krea2-turbo-uncensored", "krea2-turbo", "kroma-fast", "kroma", "ltx-2.5-distilled", "minimax-h3-edit", "minimax-h3-image-w4a8", "minimax-h3-image", "minimax-h3-turbo-realism-w6a8", "minimax-h3-turbo-w6a8", "minimax-h3-turbo", "moss-image-edit", "moss-image", "p-h3-image-w4a8", "p-h3-image", "qwen-image-2.1-max-realism", "qwen-image-2.1-translate", "qwen-image-2.1-turbo-bf16", "qwen-image-2.1-turbo", "qwen-image-2.1", "qwen-image-2512", "qwen-image-edit", "qwen-image", "realism-stable-yogi-3-fast", "realism-stable-yogi-3", "realism-stable-yogi-moss-2", "realvisxl-v5", "scail-2", "sdxl", "seedvr2-3b", "seedvr2-7b", "singularity-h3-v2-realism-w6a8", "singularity-h3-v2-realism", "singularity-h3-v2-w6a8", "singularity-h3-v2",
+      "cobijada-h3-hybrid-realism-w4a8", "cobijada-h3-hybrid-realism", "cobijada-h3-hybrid-w4a8", "cobijada-h3-hybrid", "cyberrealistic-krea2-4-fast", "cyberrealistic-krea2-4", "flux-schnell", "flux2-klein-4b", "flux2-klein-9b", "flux3-klein", "gonzalomo-krea2-4-fast", "gonzalomo-krea2-4", "juggernaut-xl-v9", "krea2-raw", "krea2-turbo-uncensored", "krea2-turbo", "kroma-fast", "kroma", "ltx-2.5-distilled", "minimax-h3-edit", "minimax-h3-image-w4a8", "minimax-h3-image", "minimax-h3-turbo-realism-w6a8", "minimax-h3-turbo-w6a8", "minimax-h3-turbo", "moss-image-edit", "moss-image", "p-h3-image-w4a8", "p-h3-image", "qwen-image-2.1-max-realism", "qwen-image-2.1-turbo-bf16", "qwen-image-2.1-turbo", "qwen-image-2.1", "qwen-image-2512", "qwen-image-edit", "qwen-image", "realism-stable-yogi-3-fast", "realism-stable-yogi-3", "realism-stable-yogi-moss-2", "realvisxl-v5", "scail-2", "sdxl", "seedvr2-3b", "seedvr2-7b", "singularity-h3-v2-realism-w6a8", "singularity-h3-v2-realism", "singularity-h3-v2-w6a8", "singularity-h3-v2",
       "wan2.2-i2v-14b-q5", "wan2.2-i2v-14b", "wan2.2-t2v-14b-q5", "wan2.2-t2v-14b", "wan2.2-ti2v-5b", "z-image-turbo",
     ]);
     // Download image model groups them by family and folds a model's variants into one row.

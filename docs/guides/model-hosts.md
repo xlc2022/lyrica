@@ -752,17 +752,6 @@ real as the base. Every 2.1 starter decodes with a texture-fix VAE
 decoder's fine checkerboard at no extra time. A model installed from a
 2.1 starter before these settings keeps its own: **Reset to starter
 settings…** in its drawer brings the new ones, but keeps its files.
-**Qwen-Image 2.1 Translate** redraws the text in a picture in another
-language (Chinese, Japanese, Korean, English, Spanish, French and German),
-keeping its layout: the base model with a 0.15 GiB translator LoRA
-(ysharma's, the same research licence as the model), at the 40 steps and
-CFG 1 its card gives, with the int8 encoder, so it adds only the LoRA to a
-host that has Turbo and the base model. Run Update… on the host first; the
-starter is then under Download image model. Lyrica's `translate-image`
-skill uses it by name; it needn't be on any image list. Its maker trained
-it only on rendered pictures and never compared it with the plain model,
-so try it on your own pictures before relying on it.
-
 For the texture-fix VAE, install the Max Realism starter (it downloads
 only the VAE when the model and encoder are there), then pick that VAE
 in the older model's drawer.
@@ -919,8 +908,10 @@ more.
 ## Images
 
 Confirmed, ready recipes can go in the `image.fast` (Fast images),
-`image.create` (Quality images), `image.edit` and `image.upscale` lists,
-like any other model (see "Use it from Lyrica"). Set each host recipe's
+`image.create` (Quality images), `image.edit`, `image.translate` (Image
+translation: put the host edit model that redraws text best there, such
+as Qwen-Image 2.1, since translating a picture uses only that list) and
+`image.upscale` lists, like any other model (see "Use it from Lyrica"). Set each host recipe's
 **Use for** in **Models → Image models** to **Fast**, **Quality** or
 **Both** (default). A create goes down Fast images unless she asks for
 quality; each of the two lists shows and uses only recipes tagged for its
