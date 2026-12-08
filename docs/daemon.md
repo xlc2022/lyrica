@@ -216,7 +216,12 @@ name/id and error class; stderr is discarded.
 - Every response carries `Content-Security-Policy: default-src 'self'`
   with inline styles allowed (the emoji picker styles its shadow root;
   scripts stay `'self'`), `frame-ancestors 'none'`, `X-Frame-Options: DENY`
-  and `nosniff`.
+  and `nosniff`. The page routes (`…/files/view`, `…/artifacts/…/view`)
+  are the exceptions: their pages carry `frame-ancestors 'self'` and no
+  `X-Frame-Options`, and their refusals (any status but 500 and 503)
+  `default-src 'none'; frame-ancestors 'self'` with `X-Frame-Options:
+  SAMEORIGIN` (`framedError`), so the viewer's frame shows why rather than
+  the browser's "can't open this page".
 
 ## Threads
 
@@ -1049,8 +1054,9 @@ documented in `daemon/src/api.ts`, "The Files panel".
   (`hosted.ts`), as author `lyrica`; its result becomes an `artifact` part
   of her message (`artifactPart`) and rides `tool_end` on the stream.
 - `GET …/files/view?path=<path>` serves an HTML, SVG or PDF file as a page
-  for the web's file viewer (`file-view.ts`), at most 16 MB (413 beyond;
-  415 for any other kind, or a `.pdf` whose bytes aren't a PDF's). HTML is
+  for the web's file viewer (`file-view.ts`): HTML and SVG at most 16 MiB
+  (413 beyond), a PDF of any size; 415 for any other kind, or a `.pdf` whose
+  first bytes aren't `%PDF-`. HTML is
   `text/html` with a small console bridge inserted first (after any
   doctype), which posts the page's console messages and uncaught errors to
   the viewer, and the CSP `sandbox allow-scripts allow-popups; default-src
@@ -1067,7 +1073,11 @@ documented in `daemon/src/api.ts`, "The Files panel".
   `image/svg+xml` under `default-src 'none'; sandbox`, so nothing in it runs.
   A PDF has no sandbox, since browsers refuse to show one in a sandbox, and
   only `frame-ancestors 'self'` (some versions of Chrome's viewer fail under
-  `default-src 'none'`); `nosniff` keeps it a PDF. None carries `X-Frame-Options`.
+  `default-src 'none'`); `nosniff` keeps it a PDF. A PDF streams rather
+  than being read whole, with `Accept-Ranges: bytes`, and answers one byte
+  range as `…/files/content` does (206 with `Content-Range`, 416 past the
+  end), so the browser's viewer can load a large one a part at a time.
+  None carries `X-Frame-Options`.
 - `GET …/files/thumb?path=<path>` serves a copy of an image in the thread's
   folder at most 320 px on a side (PNG, or JPEG for a JPEG), made by
   ImageMagick (`magick`, or `convert` on ImageMagick 6) inside the sandbox
