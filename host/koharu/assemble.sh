@@ -22,6 +22,7 @@ for patch in "$here"/patches/*.patch; do
 done
 cp -r "$here/runtime" crates/koharu-runtime
 cp -r "$here/server" crates/koharu-headless
+cp -r "$here/textfind" crates/koharu-textfind
 cp "$here/Cargo.lock" Cargo.lock
 # What must never come back: Sentry, the app shell, the hub client and the
 # keyring-backed secrets.

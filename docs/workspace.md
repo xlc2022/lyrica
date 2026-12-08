@@ -712,19 +712,27 @@ come from nix/sandbox-tools.nix on NixOS and install.sh on Debian
 
 ### Translating pictures
 
-Every thread's skills list `translate-image`
-(`extension/src/translate-image.md`). The image tool's `read` sends the
-picture to the first translation pipeline on the Image translation list
-(docs/models.md), a model host's Headless Koharu, which answers its lines
-in reading order, numbered, each with its direction and whether it is a
-sound effect. She corrects misreads from what she sees, translates each
-line herself (keeping names as the conversation and her memory have
-them), and calls `translate` with the picture and `[{ line, to }]`. The
-same pipeline letters them in, level whatever the original's direction,
-leaving out lines she left out. Then she gives the translation as text
-beside the picture and names any line that came out wrong. With no
-pipeline on that list the tool stops, naming the list to set, and nothing
-else stands in.
+The image tool's own guidelines say how; there is no skill. `read` takes
+the picture and `as`, which she picks: `comic` for a comic or manga page,
+`picture` for anything else (a sign, a document, a photo). It goes to the
+first translation pipeline on the Image translation list (docs/models.md),
+a model host's Headless Koharu, which answers its lines in reading order,
+numbered, each with its direction and whether it is a sound effect: a
+comic's read by its OCR, a picture's found by PP-OCRv5 and read here,
+crop by crop, by the thread's Look at images model (no model there, and
+the read stops, saying so). She corrects misreads from what she sees,
+translates each line herself, and calls `translate` with the picture and
+`[{ line, to }]`. The same pipeline letters them in, level whatever the
+original's direction, leaving out lines she left out, and the result
+names any line that runs past its balloon or box. She fixes one line by
+translating it alone again, with a `size` in pixels or `fit: shrink`:
+the rest of the picture stays as it was. For a series she keeps a
+glossary in the workspace (`glossary/<series>.md`) and translates with
+it, filling it however the conversation calls for; a correction updates
+it first, then the pages it touches are lettered again. She gives the
+translation as text beside the picture and names any line that came out
+wrong. With no pipeline on that list the tool stops, naming the list to
+set, and nothing else stands in.
 
 ### Installing and running Gentoo
 

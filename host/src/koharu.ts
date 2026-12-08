@@ -24,8 +24,9 @@ export interface KoharuFile {
  * The files Headless Koharu needs, pinned as host/koharu/runtime/src/models.rs
  * pins them (the same repositories, commits and SHA-256s): Koharu Layout
  * HighRes (detection), Hayai OCR v2.7 (reading), LaMa manga (clean-up),
- * YuzuMarker font detection (each line's kind of face) and Koharu's lettering
- * fonts.
+ * YuzuMarker font detection (each line's kind of face), Koharu's lettering
+ * fonts, and for pictures other than comics PP-OCRv5's text detector and
+ * Big-LaMa (clean-up).
  */
 export const KOHARU_FILES: KoharuFile[] = [
   { repo: "mayocream/koharu-layout-highres", revision: "68077eb09401a46e548190ff2786bd405113ea8b", file: "config.json", sha256: "ef4697d18fcdab4e9237e1e6890ea6e7efe4efa063f0088e3600e43fb72a7c29", size: 551 },
@@ -34,6 +35,8 @@ export const KOHARU_FILES: KoharuFile[] = [
   { repo: "JustANormalTinkerer/hayai-ocr-v2.7-supernova", revision: "b00317ed69fccee5f787187d913fcf8a96f37f65", file: "model.safetensors", sha256: "3d8c1971cfb7d2e6d8070041389673ceefed5dc597c9cefbc13be54f837f53cf", size: 633564960 },
   { repo: "JustANormalTinkerer/hayai-ocr-v2.7-supernova", revision: "b00317ed69fccee5f787187d913fcf8a96f37f65", file: "tokenizer.json", sha256: "f8a0a909c628a684fe463094614e236a8b1d3609e7770f77e7beafaf1056bf13", size: 1247253 },
   { repo: "mayocream/lama-manga", revision: "f91c85b26913b3e83f9877867b4c336da3675238", file: "lama-manga.safetensors", sha256: "a790515e9da839b8d89af7d565ceb110d908b7d6fbdb991f2acb2ec7d9b08bdb", size: 204332996 },
+  { repo: "PaddlePaddle/PP-OCRv5_server_det_onnx", revision: "dcf248c4dcc064c6d030db241255f9e8fbc6733a", file: "inference.onnx", sha256: "10803475a591f7dc623e24670fb5752ec94d39a1f8cf069aac1b6f0ce19cfc85", size: 88116791 },
+  { repo: "AEmotionStudio/lama-inpainting", revision: "d194c0932b1b022f0e34b9e574dc25e24db27c27", file: "big-lama.safetensors", sha256: "12cb5eb5d515400f262b48d4e7c1994183e170aedb4b86699d9a55b770038e16", size: 204348820 },
   { repo: "mayocream/yuzumarker-fontdetection", revision: "c58f09e7151904f5b6d3f1e6c5678558a16d5ea9", file: "model.safetensors", sha256: "3a9bb6e52cb715d1d7accf9df195cd6f94ed5a4d539118d54a2530250ce7b100", size: 144778040 },
   { repo: "mayocream/yuzumarker-fontdetection", revision: "c58f09e7151904f5b6d3f1e6c5678558a16d5ea9", file: "kernels.json", sha256: "5f2659670fd7151ad7767d9165076313ea87a68cdd7bb0662a748eb076cc7f3a", size: 64414 },
   // The lettering fonts: Koharu's own, the faces its renderer config names from its mayocream/fonts dataset, and
@@ -223,7 +226,8 @@ export const KOHARU_STARTER = "headless-koharu";
 const ROLES: Record<string, string> = {
   "mayocream/koharu-layout-highres": "detector", "JustANormalTinkerer/hayai-ocr-v2.7-supernova": "reader",
   "mayocream/lama-manga": "clean-up", "mayocream/yuzumarker-fontdetection": "font detection",
-  "datasets/mayocream/fonts": "fonts",
+  "datasets/mayocream/fonts": "fonts", "PaddlePaddle/PP-OCRv5_server_det_onnx": "picture detector",
+  "AEmotionStudio/lama-inpainting": "picture clean-up",
 };
 
 /** Whether a file is in the models folder at its pinned size. */
@@ -241,7 +245,7 @@ export function koharuStarter(root: string) {
   return {
     id: KOHARU_STARTER, name: "Headless Koharu", family: "Translation", template: "koharu", does: ["translate"], loras: [], defaults: {},
     parts: repos.map((repo) => {
-      const files = KOHARU_FILES.filter((f) => f.repo === repo), main = files.find((f) => f.file.endsWith(".safetensors")) ?? files.find((f) => f.file === "index.json")!;
+      const files = KOHARU_FILES.filter((f) => f.repo === repo), main = files.find((f) => /\.(safetensors|onnx)$/.test(f.file)) ?? files.find((f) => f.file === "index.json")!;
       return { role: ROLES[repo] ?? "unknown", source: "huggingface", repo, path: main.file, sha256: main.sha256,
         size: files.reduce((n, f) => n + f.size, 0), present: files.every((f) => koharuFileHere(root, f)) };
     }),

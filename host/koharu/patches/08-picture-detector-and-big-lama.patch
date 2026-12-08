@@ -1,0 +1,208 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 5104110..6ba0fd2 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -25,6 +25,7 @@ koharu-ml = { path = "crates/koharu-ml" }
+ koharu-pipeline = { path = "crates/koharu-pipeline" }
+ koharu-renderer = { path = "crates/koharu-renderer" }
+ koharu-runtime = { path = "crates/koharu-runtime" }
++koharu-textfind = { path = "crates/koharu-textfind" }
+ koharu-scene = { path = "crates/koharu-scene" }
+ koharu-torch = { path = "crates/koharu-torch" }
+ koharu-torch-sys = { path = "crates/koharu-torch-sys" }
+diff --git a/crates/koharu-ml/src/lama/mod.rs b/crates/koharu-ml/src/lama/mod.rs
+index 44fa5a9..2f8ab22 100644
+--- a/crates/koharu-ml/src/lama/mod.rs
++++ b/crates/koharu-ml/src/lama/mod.rs
+@@ -21,6 +21,22 @@ const REPOSITORY: Repository = Repository::model(
+     "f91c85b26913b3e83f9877867b4c336da3675238",
+ );
+ 
++/// Big-LaMa as its authors trained it, on photos (Apache-2.0): the same
++/// generator, its weights under `model.generator.`. Headless Koharu cleans
++/// pictures other than comics with it, where the manga fine-tune smears.
++const BIG: Repository = Repository::model(
++    "AEmotionStudio/lama-inpainting",
++    "d194c0932b1b022f0e34b9e574dc25e24db27c27",
++);
++
++/// Which LaMa's weights: the manga fine-tune, or Big-LaMa's own.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub enum Weights {
++    #[default]
++    Manga,
++    Big,
++}
++
+ /// The longest side LaMa redraws whole; a larger image goes a crop around
+ /// each masked region at a time, as IOPaint's `InpaintModel` does.
+ pub const WHOLE: u32 = 800;
+@@ -33,14 +49,23 @@ pub struct Lama {
+ 
+ impl Lama {
+     pub async fn load(device: &crate::Device) -> Result<Self> {
++        Self::load_weights(device, Weights::Manga).await
++    }
++
++    pub async fn load_weights(device: &crate::Device, which: Weights) -> Result<Self> {
+         let (device, kind) = crate::torch::device(device);
+-        let [weights] = REPOSITORY
+-            .resolve(["lama-manga.safetensors"])
+-            .await
+-            .context("failed to resolve LaMa's files")?;
++        let [weights] = match which {
++            Weights::Manga => REPOSITORY.resolve(["lama-manga.safetensors"]).await,
++            Weights::Big => BIG.resolve(["big-lama.safetensors"]).await,
++        }
++        .context("failed to resolve LaMa's files")?;
+ 
+         let _turn = Turn::take(Library::Torch);
+-        let mut model = Model::new(&FFCResNetGeneratorConfig::default(), device, kind)?;
++        let prefix: &[&str] = match which {
++            Weights::Manga => &[],
++            Weights::Big => &["model", "generator"],
++        };
++        let mut model = Model::new(&FFCResNetGeneratorConfig::default(), device, kind, prefix)?;
+         model.load(&weights)?;
+         Ok(Self { device, model })
+     }
+diff --git a/crates/koharu-ml/src/lama/model.rs b/crates/koharu-ml/src/lama/model.rs
+index 55c88e1..7fa74d1 100644
+--- a/crates/koharu-ml/src/lama/model.rs
++++ b/crates/koharu-ml/src/lama/model.rs
+@@ -22,9 +22,11 @@ impl Model {
+         config: &FFCResNetGeneratorConfig,
+         device: Device,
+         kind: Kind,
++        prefix: &[&str],
+     ) -> Result<Self> {
+         let vs = nn::VarStore::new(device, kind);
+-        let generator = FFCResNetGenerator::new(&vs.root(), config)?;
++        let root = prefix.iter().fold(vs.root(), |path, part| path.sub(part));
++        let generator = FFCResNetGenerator::new(&root, config)?;
+         Ok(Self { vs, generator })
+     }
+ 
+diff --git a/crates/koharu-pipeline/Cargo.toml b/crates/koharu-pipeline/Cargo.toml
+index a8997db..4315983 100644
+--- a/crates/koharu-pipeline/Cargo.toml
++++ b/crates/koharu-pipeline/Cargo.toml
+@@ -26,6 +26,7 @@ koharu-config = { workspace = true }
+ koharu-ml = { workspace = true }
+ koharu-renderer = { workspace = true }
+ koharu-runtime = { workspace = true }
++koharu-textfind = { workspace = true }
+ koharu-scene = { workspace = true }
+ koharu-torch = { workspace = true }
+ kurbo = { workspace = true }
+diff --git a/crates/koharu-pipeline/src/stages/detect/mod.rs b/crates/koharu-pipeline/src/stages/detect/mod.rs
+index d608511..dc61054 100644
+--- a/crates/koharu-pipeline/src/stages/detect/mod.rs
++++ b/crates/koharu-pipeline/src/stages/detect/mod.rs
+@@ -101,8 +101,15 @@ pub(crate) async fn detect(task: &Task, config: &PipelineConfig) -> anyhow::Resu
+             let (detector, _) = models.get(&loading, |device| {
+                 model::load(config.model, config.style, device)
+             })?;
+-            let detected = detector.inference(&scan, &options)?;
+-            Ok((scan, detected))
++            let found = match detector {
++                model::Finder::Comic(detector) => {
++                    model::Found::Comic(detector.inference(&scan, &options)?)
++                }
++                model::Finder::Picture(finder) => {
++                    model::Found::Picture(finder.layout(&scan.to_rgb8())?)
++                }
++            };
++            Ok((scan, found))
+         })
+         .await?;
+     let page = member.page;
+@@ -111,7 +118,10 @@ pub(crate) async fn detect(task: &Task, config: &PipelineConfig) -> anyhow::Resu
+         let pixels = scan.to_rgb8();
+         let layout = {
+             let _span = tracing::info_span!("layout").entered();
+-            detected.layout(&pixels)
++            match detected {
++                model::Found::Comic(detected) => detected.layout(&pixels),
++                model::Found::Picture(layout) => layout,
++            }
+         };
+         let _span = tracing::info_span!("typography").entered();
+         let typography: Vec<Option<Typography>> = layout
+diff --git a/crates/koharu-pipeline/src/stages/detect/model.rs b/crates/koharu-pipeline/src/stages/detect/model.rs
+index 9ca9a37..c9aeaa1 100644
+--- a/crates/koharu-pipeline/src/stages/detect/model.rs
++++ b/crates/koharu-pipeline/src/stages/detect/model.rs
+@@ -1,6 +1,7 @@
+-use koharu_ml::koharu_layout_highres::KoharuLayoutHighres;
++use koharu_ml::koharu_layout_highres::{KoharuLayoutHighres, Layout};
+ use koharu_ml::yuzumarker_font_detection::YuzuMarkerFontDetection;
+ use koharu_runtime::Device;
++use koharu_textfind::TextFinder;
+ use serde::{Deserialize, Serialize};
+ use strum::{Display, VariantArray};
+ 
+@@ -14,6 +15,23 @@ pub enum Detector {
+     #[default]
+     #[strum(to_string = "Koharu Layout HighRes")]
+     KoharuLayoutHighres,
++    /// PaddleOCR's text detector, for signs, documents and photos: lines of
++    /// text only, no balloons or panels, on the CPU.
++    #[strum(to_string = "PP-OCRv5 Detector")]
++    PpOcrV5,
++}
++
++/// A loaded detector.
++pub(super) enum Finder {
++    Comic(Box<KoharuLayoutHighres>),
++    Picture(TextFinder),
++}
++
++/// What a detector found: a comic's detections, laid out on the page's
++/// pixels after, or a picture's layout already.
++pub(super) enum Found<D> {
++    Comic(D),
++    Picture(Layout),
+ }
+ 
+ /// The detector, and with `style`, the font model that reads the style of
+@@ -22,13 +40,14 @@ pub(super) async fn load(
+     model: Detector,
+     style: bool,
+     device: &'static Device,
+-) -> anyhow::Result<(KoharuLayoutHighres, Option<YuzuMarkerFontDetection>)> {
+-    let layout = match model {
+-        Detector::KoharuLayoutHighres => KoharuLayoutHighres::load(device).await?,
++) -> anyhow::Result<(Finder, Option<YuzuMarkerFontDetection>)> {
++    let finder = match model {
++        Detector::KoharuLayoutHighres => Finder::Comic(Box::new(KoharuLayoutHighres::load(device).await?)),
++        Detector::PpOcrV5 => Finder::Picture(TextFinder::load().await?),
+     };
+     let fonts = match style {
+         true => Some(YuzuMarkerFontDetection::load(device).await?),
+         false => None,
+     };
+-    Ok((layout, fonts))
++    Ok((finder, fonts))
+ }
+diff --git a/crates/koharu-pipeline/src/stages/inpaint/model.rs b/crates/koharu-pipeline/src/stages/inpaint/model.rs
+index 5ed8a69..d69e5d9 100644
+--- a/crates/koharu-pipeline/src/stages/inpaint/model.rs
++++ b/crates/koharu-pipeline/src/stages/inpaint/model.rs
+@@ -18,6 +18,9 @@ pub enum Inpainter {
+     #[default]
+     #[strum(to_string = "LaMa")]
+     Lama,
++    /// Headless Koharu: Big-LaMa's own weights, for pictures other than comics.
++    #[strum(to_string = "Big-LaMa")]
++    BigLama,
+ }
+ 
+ /// An inpainter, loaded.
+@@ -66,5 +69,6 @@ impl Inpaint for Lama {
+ pub(super) async fn load(model: Inpainter, device: &'static Device) -> anyhow::Result<Model> {
+     Ok(match model {
+         Inpainter::Lama => Box::new(Lama::load(device).await?),
++        Inpainter::BigLama => Box::new(Lama::load_weights(device, lama::Weights::Big).await?),
+     })
+ }

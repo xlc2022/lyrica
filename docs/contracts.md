@@ -534,13 +534,16 @@ class Models {                                              // new Models(keyrin
   // upscale clips"). POST /host/v1/videos/upscale with explicit fields only; two hours at most (VIDEO_TIMEOUT_MS).
   firstVideoModel(ctx): { name; longestSeconds?; extend; sound } | undefined   // the Videos list's first usable model, for the image tool's duration and prompt; no call
   loraModels(ctx, "image.fast" | "image.create" | "image.edit" | "video", asks: LoraAsk[]): { ids; names }   // local models taking every LoRA asked, list order first, for `first`; names: every LoRA they take (loraName); no call
-  readImage(ctx, request: { image: ImageInput }, { signal?, beforeSend?, first? }?): Promise<{ scan: string; lines: ReadLine[]; resolution }>
-  letterImage(ctx, request: { offeringId; scan; lines: LetterLine[] }, { signal?, beforeSend? }?): Promise<{ image: GeneratedImage; resolution }>
+  readImage(ctx, request: { image: ImageInput; as: "comic" | "picture" }, { signal?, beforeSend?, first? }?): Promise<{ scan: string; lines: ReadLine[]; resolution }>
+  letterImage(ctx, request: { offeringId; scan; lines: LetterLine[] }, { signal?, beforeSend? }?): Promise<{ image: GeneratedImage; lettered: Lettered[]; resolution }>
   // The `image.translate` task's list (Image translation); only a translation pipeline on a model host (Offering.translates, a host's
   // Headless Koharu) answers ("it isn't a translation pipeline"). readImage posts /host/v1/koharu/read; ReadLine is { line (from 1, reading
-  // order), box: [x, y, width, height], vertical, kind: "text" | "sfx", text, language? }. letterImage posts /host/v1/koharu/letter to that
-  // offering only (Need.only), LetterLine { line, to } (1 to MAX_READ_LINES, 500; each line once; to 1 to MAX_LETTER_CHARS, 2000); a host
-  // that let the scan go answers not_found.
+  // order), box: [x, y, width, height], vertical, kind: "text" | "sfx", text, language?, crop? }: a comic's text as the host's OCR read
+  // it; a picture's ("" text) with crop, its box as PNG bytes in memory, which the image tool has the thread's vision model read
+  // (extension/src/look.ts readLines). letterImage posts /host/v1/koharu/letter to that offering only (Need.only), LetterLine { line, to,
+  // size?, fit? } (1 to MAX_READ_LINES, 500; each line once; to 1 to MAX_LETTER_CHARS, 2000; size LINE_SIZES 4 to 400 pixels; fit "shrink"
+  // | "none"), and answers Lettered { line, size, fit, overflows } per line from the Koharu-Lettered header; a host that let the scan go
+  // answers not_found.
   imageModels(ctx): { name; actions: ("create" | "edit" | "translate" | "upscale")[]; references?; hosts: string[] }[]   // the models on the Images lists that can do their task, with the local hosts each is on, for the image tool's model and host fields; no call
   modelsOnHost(ctx, tasks: Task[], host: string, named?: string[]): { ids; hosts; known }   // the models on a local host a name asks for: those of `named` there, or the tasks' listed models there, for `first`; no call
   // Thinking and call records
@@ -1379,7 +1382,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `save_skill({ name, description, body })`, which is turned off with
     `remember` in an unlogged thread. lyricad lists the active skills of the
     thread view's own pool, then of the pools it reads (a name once), then Lyrica's own (`BUILTIN_SKILLS`,
-    extension/src/<name>.md) unless a library skill takes the name: `add-machine`, `pdf` and `translate-image` in every thread, and
+    extension/src/<name>.md) unless a library skill takes the name: `add-machine` and `pdf` in every thread, and
     `model-host`, `secrets`, `gentoo` and `nixos` while the thread has an SSH machine; then `repoSkills(target, checkouts, cache?)`, cached per thread by checkout and HEAD.
     `read(name)` falls back to a built-in skill's body;
   - `name()`: her name for this deployment, read every turn. Automatic
