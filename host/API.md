@@ -1779,8 +1779,9 @@ numbers and fixed words only:
 room, `small` whether it drew under half the size it was set at). A line
 whose translation has characters its font has no glyph for (Chinese left
 in a line lettered in Helvetica) is refused as `invalid`, naming the
-line and how many characters, never them, and nothing is lettered: no
-other font stands in. Every such line is named in the one refusal, so
+line and how many characters, never them, and nothing is lettered: the
+scan goes back to where it stood before the call, and no other font
+stands in. Every such line is named in the one refusal, so
 one retry with them rewritten (a name romanised) letters the call. A scan the server no longer holds is `not_found`: read again.
 
 A server that restarted (a crash, or Docker restarting its container) has

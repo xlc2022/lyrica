@@ -312,6 +312,9 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
     config.translator.target = language.parse().map_err(|_| bad(format!("{language} isn't a language tag")))?;
     config.translator.texts = request.lines.iter().map(|each| (lines[each.line - 1], each.to.clone())).collect::<BTreeMap<_, _>>();
     let blocks: Vec<LayerId> = config.translator.texts.keys().copied().collect();
+    // Where the scan stood before this call: a refused call goes back
+    // there, so a line it refused isn't left set in boxes for the next.
+    let before = session.lock().history().current;
     run(&app, &session, Target::Blocks(blocks), [Stage::Inpaint, Stage::Translate], Some(config)).await?;
     // Laying out and drawing may load a face (fonts/catalog.rs blocks on its
     // own runtime to read the file), which panics on one of this server's
@@ -350,6 +353,7 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
             })
             .collect::<Result<Vec<_>>>()?;
         if let Some(refused) = uncovered(&reports) {
+            held.go_to(before)?;
             return Ok(Err(refused));
         }
         let frame = renderer.renderer.render(&held, page)?;
