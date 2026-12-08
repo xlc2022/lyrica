@@ -515,25 +515,27 @@ mod tests {
     #[test]
     fn a_stroke_apart_from_its_glyph_is_ink_but_a_neighbours_is_not() {
         // White paper; a glyph across the core (rows 8–15), its foot apart
-        // under it (row 18), and a neighbouring line's glyph (rows 24–27).
+        // under it (row 17), and a neighbouring line's glyph (rows 20–21),
+        // both within this line's text reach: only the neighbour's map
+        // pixels tell them apart.
         let page = RgbImage::from_fn(40, 32, |x, y| {
             let ink = ((5..35).contains(&x) && (8..16).contains(&y) && x % 4 == 0)
-                || ((5..35).contains(&x) && y == 18)
-                || ((5..35).contains(&x) && (24..28).contains(&y) && x % 3 == 0);
+                || ((5..35).contains(&x) && y == 17)
+                || ((5..35).contains(&x) && (20..22).contains(&y) && x % 3 == 0);
             image::Rgb(if ink { [40; 3] } else { [250; 3] })
         });
         let mask = glyphs(
             &page,
             [0, 0, 40, 32],
             |_, y| y < 30,
-            |_, y| (6..22).contains(&y),
+            |_, y| (6..24).contains(&y),
             |_, y| (10..14).contains(&y),
-            |_, y| (25..27).contains(&y),
+            |_, y| (20..22).contains(&y),
         );
         let ink = |x: u32, y: u32| mask.pixels[(y * 40 + x) as usize] != 0;
         assert!(ink(8, 10), "the glyph");
-        assert!(ink(20, 18), "its foot");
-        assert!(!ink(6, 25), "the neighbour's glyph");
+        assert!(ink(20, 17), "its foot");
+        assert!(!ink(6, 20), "the neighbour's glyph");
     }
 
     #[test]
