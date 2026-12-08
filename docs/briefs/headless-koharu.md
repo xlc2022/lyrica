@@ -303,9 +303,12 @@ a quiet switch.
   answers them with their boxes and crops (PNG, base64); the scan is made
   in the same read, a block per line. Each block's mask is the line's
   glyphs: its region of the detector's map grown by the unclip distance
-  (so a tilted line takes none of its neighbours'), one Otsu split of the
+  (so a tilted line takes none of its neighbours'), an Otsu split of the
   region's core, the ink the side the region's rim mostly isn't, in parts
-  that reach the core. The image tool has the thread's `vision` model
+  that reach the core. The ground is split again, up to twice, and a part
+  well apart from the rest (48 levels), at least 2% of the core and under
+  10% of the rim joins the ink: a manual's line of black Latin and grey
+  Chinese split once left the Chinese uncleaned. The image tool has the thread's `vision` model
   (Look at images; Qwen3.5 4B) read each crop, one a call
   (extension/src/look.ts `readLines`). With no vision model, `read` stops
   and says so.
@@ -389,8 +392,9 @@ Section 4 (above) is merged (#1388, 5b0a3e25; the crop decode fix
 #1389). The Lunasa run on it (2026-12-08) found a comic or picture line's
 `size` ignored, picture lines lettered across the whole sign and moving
 each other, the comic face with a white outline on signs, and a
-document line only partly cleaned; the lettering fixes are on branch
+document line only partly cleaned (its grey Chinese lost to one Otsu
+split); the fixes are on branch
 `claude/koharu-picture-lettering-*`. Next: the picture face (the
-operator's call), the partly cleaned line, then Lunasa again. Follow-ups outside it: the renderer should
+operator's call), then Lunasa again. Follow-ups outside it: the renderer should
 pick the wgpu adapter on the CUDA device's PCI bus; a narrow bubble got
 "Hi" set sideways.

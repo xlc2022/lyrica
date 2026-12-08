@@ -199,11 +199,10 @@ fn glyphs(
         }
     }
     let level = otsu(&histogram);
-    let dark = |pixel: &Luma<u8>| pixel[0] <= level;
     // The region's edge: its pixels beside one outside it, or the box's.
-    let (mut edge, mut dark_edge) = (0u32, 0u32);
+    let mut rim = [0u32; 256];
     for (px, py, pixel) in gray.enumerate_pixels() {
-        let rim = within(px, py)
+        let on_rim = within(px, py)
             && (px == 0
                 || py == 0
                 || px + 1 == width
@@ -212,12 +211,14 @@ fn glyphs(
                 || !within(px + 1, py)
                 || !within(px, py - 1)
                 || !within(px, py + 1));
-        if rim {
-            edge += 1;
-            dark_edge += u32::from(dark(pixel));
+        if on_rim {
+            rim[pixel[0] as usize] += 1;
         }
     }
+    let (edge, dark_edge) = (rim.iter().sum::<u32>(), rim[..=level as usize].iter().sum::<u32>());
     let light_ink = 2 * dark_edge > edge;
+    let level = deepen(&histogram, &rim, level, light_ink);
+    let dark = |pixel: &Luma<u8>| pixel[0] <= level;
     let mut pixels: Vec<u8> = gray
         .enumerate_pixels()
         .map(|(px, py, pixel)| {
@@ -261,6 +262,52 @@ fn glyphs(
         height,
         pixels,
     }
+}
+
+/// Of the core, how far apart a lighter ink's mean and the ground's must
+/// be for it to count as ink too: well past a ground's own grain.
+const GAP: f64 = 48.0;
+
+/// Of the core, the least share a lighter ink takes to count, and of the
+/// rim, the most: the ground lies on the rim, a line's glyphs don't.
+const INK_SHARE: f64 = 0.02;
+const RIM_SHARE: f64 = 0.1;
+
+/// `level`, Otsu's split of the core's `histogram`, moved into the ground
+/// while the ground splits again into a part that is ink too: a part well
+/// apart from the rest, a share of the core, and seldom on the `rim`. A
+/// line of black Latin and grey Chinese split once lost the Chinese to
+/// the ground (a manual's 型号 line, on Lunasa). Ink is at and below the
+/// level, or above it when `light_ink`.
+fn deepen(histogram: &[u32; 256], rim: &[u32; 256], level: u8, light_ink: bool) -> u8 {
+    // Inkiest first: dark ink's levels as they are, light ink's turned over.
+    let at = |index: usize| if light_ink { 255 - index } else { index };
+    let core: Vec<f64> = (0..256).map(|index| f64::from(histogram[at(index)])).collect();
+    let edge: Vec<f64> = (0..256).map(|index| f64::from(rim[at(index)])).collect();
+    let (total, edges) = (core.iter().sum::<f64>(), edge.iter().sum::<f64>());
+    let mut ink = if light_ink { 254 - usize::from(level) } else { usize::from(level) };
+    for _ in 0..2 {
+        if ink >= 254 {
+            break;
+        }
+        let mut ground = [0u32; 256];
+        for index in ink + 1..256 {
+            ground[index] = histogram[at(index)];
+        }
+        let split = usize::from(otsu(&ground)).max(ink + 1);
+        let part = |range: std::ops::Range<usize>| {
+            let count: f64 = core[range.clone()].iter().sum();
+            let mean = range.clone().map(|index| index as f64 * core[index]).sum::<f64>() / count.max(1.0);
+            (count, mean, edge[range].iter().sum::<f64>())
+        };
+        let (count, mean, on_rim) = part(ink + 1..split + 1);
+        let (rest, rest_mean, _) = part(split + 1..256);
+        if count < INK_SHARE * total || rest == 0.0 || rest_mean - mean < GAP || on_rim > RIM_SHARE * edges {
+            break;
+        }
+        ink = split;
+    }
+    if light_ink { (254 - ink) as u8 } else { ink as u8 }
 }
 
 /// Otsu's threshold of a histogram: the level splitting it with the most
@@ -405,6 +452,31 @@ fn reading_order(lettering: &mut [Lettering]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grey_glyphs_beside_black_ones_are_ink_but_a_grey_ground_is_not() {
+        let levels = |parts: &[(usize, u32)]| {
+            let mut histogram = [0u32; 256];
+            for &(level, count) in parts {
+                histogram[level] = count;
+            }
+            histogram
+        };
+        // Paper at 240, black Latin at 20, grey Chinese at 150, which one
+        // split leaves with the paper; the rim all paper.
+        let core = levels(&[(20, 400), (150, 150), (240, 1500)]);
+        assert!(otsu(&core) < 150);
+        let level = deepen(&core, &levels(&[(240, 400)]), otsu(&core), false);
+        assert!((150..240).contains(&level), "{level}");
+        // The same grey on the rim is ground: a photo's, not a glyph's.
+        let ground = levels(&[(150, 200), (240, 200)]);
+        assert_eq!(deepen(&core, &ground, otsu(&core), false), otsu(&core));
+        // White letters on a dark sign, with a mid-grey second ink, turned over.
+        let sign = levels(&[(235, 400), (110, 150), (20, 1500)]);
+        assert!(otsu(&sign) >= 110);
+        let level = deepen(&sign, &levels(&[(20, 400)]), otsu(&sign), true);
+        assert!((20..110).contains(&level), "{level}");
+    }
 
     #[test]
     fn a_line_on_the_map_is_one_box_grown_by_the_unclip_distance() {
