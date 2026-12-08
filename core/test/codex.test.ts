@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CODEX_DISABLED, codexImage, codexSandbox, codexSignedIn, codexSignIn, codexSignOut, type CodexBox } from "../src/index.ts";
+import { CODEX_DISABLED, codexImage, ImagesCut, codexSandbox, codexSignedIn, codexSignIn, codexSignOut, type CodexBox } from "../src/index.ts";
 
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS1sAAAAASUVORK5CYII=", "base64");
 
@@ -26,6 +26,7 @@ case "$1 $2" in
     cat > "$bin/stdin"
     ls "$PWD" > "$bin/inputs"
     [ ! -f "$bin/fail" ] || { echo "$(cat "$bin/fail"): SECRET prompt text" >&2; exit 1; }
+    [ ! -f "$bin/fail-from" ] || [ "$(grep -c start "$bin/log")" -lt "$(cat "$bin/fail-from")" ] || { echo "You've hit your usage limit" >&2; exit 1; }
     echo '{"type":"thread.started"}'
     # Codex opens its databases whatever --ephemeral says.
     echo x > "$CODEX_HOME/memories_1.sqlite"; echo x > "$CODEX_HOME/logs_2.sqlite-wal"
@@ -158,6 +159,22 @@ describe("ChatGPT Images through the user's own Codex (principles 1 and 2)", () 
     rmSync(join(bin, "fail"));
     writeFileSync(join(bin, "silent"), "");
     await expect(codexImage(box, { action: "create", prompt: "A garden", tier: "fast" })).rejects.toMatchObject({ code: "unavailable", message: "Codex returned no image." });
+  });
+
+  it("keeps the images already made when a later run of a batch fails, and says why it stopped", async () => {
+    writeFileSync(join(home, "auth.json"), "{}");
+    rmSync(join(bin, "log"), { force: true });
+    writeFileSync(join(bin, "fail-from"), "3");
+    const cut = await codexImage(box, { action: "create", prompt: "A garden", tier: "fast", count: 4 }).catch((e: unknown) => e);
+    expect(cut).toBeInstanceOf(ImagesCut);
+    expect(cut).toMatchObject({ code: "unavailable", message: "Codex reached its usage limit." });
+    expect((cut as ImagesCut).made).toHaveLength(2);
+    // A batch whose first run fails has nothing to keep: it fails as before.
+    rmSync(join(bin, "log"), { force: true });
+    writeFileSync(join(bin, "fail-from"), "1");
+    const none = await codexImage(box, { action: "create", prompt: "A garden", tier: "fast", count: 4 }).catch((e: unknown) => e);
+    expect(none).not.toBeInstanceOf(ImagesCut);
+    expect(none).toMatchObject({ message: "Codex reached its usage limit." });
   });
 
   it("passes on Codex's reason when it declines, as a refusal, and keeps it out of the journal", async () => {

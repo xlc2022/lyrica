@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { join, posix } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { HostRefused } from "./host.ts";
-import { cleanPng, type GeneratedImage, type ImageInput, type ImageRequest } from "./images.ts";
+import { cleanPng, ImagesCut, type GeneratedImage, type ImageInput, type ImageRequest } from "./images.ts";
 
 /**
  * Where Codex runs: Lyrica's sandbox (Workspace.codexBox), which holds only
@@ -205,7 +205,8 @@ export async function codexImage(box: CodexBox, r: ImageRequest, signal?: AbortS
     const known = await features(box);
     const disabled = CODEX_DISABLED.filter((f) => known.has(f));
     const images: GeneratedImage[] = [];
-    for (let n = 0; n < (r.count ?? 1); n++) {
+    // A run after the first that fails keeps the images already made (and paid for): ImagesCut carries them, with why it stopped.
+    try { for (let n = 0; n < (r.count ?? 1); n++) {
       signal?.throwIfAborted();
       const id = randomUUID();
       const call = join(box.home, "calls", id), inner = posix.join(box.inner, "calls", id);
@@ -260,6 +261,9 @@ export async function codexImage(box: CodexBox, r: ImageRequest, signal?: AbortS
         // goals, memories), which can hold a prompt; only auth.json needs to outlast a call.
         for (const f of readdirSync(box.home)) if (/\.sqlite(-wal|-shm|-journal)?$/.test(f)) rmSync(join(box.home, f), { force: true });
       }
+    } } catch (e) {
+      if (images.length && e instanceof HostRefused && !signal?.aborted) throw new ImagesCut(images, e);
+      throw e;
     }
     return images;
   });

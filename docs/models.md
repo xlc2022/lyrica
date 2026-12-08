@@ -833,7 +833,9 @@ declares create, edit, mask, references, sizes, count and tier mappings.
   in a general preset or the general column gets it (private ones never
   do). The Models page and every image call discover a signed-in plan that
   lacks it (`planImages`), which reads no network. Count runs Codex once per
-  image (up to 16). Maskless edits are supported; masked edits skip it
+  image (up to 16). A run after the first that fails (a usage limit, a
+  refusal) keeps the images already made: the call returns them with
+  `stopped`, and the tool result says "Made <n> of <count>: <why>". Maskless edits are supported; masked edits skip it
   before anything is sent and continue down the list.
 
 Grok images are unsupported; upscale remains host-only. Returned PNGs lose

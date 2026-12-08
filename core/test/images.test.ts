@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CloudModelForbidden, HostRefused, PLAN_IMAGE_MODEL, type ImageRequest } from "../src/index.ts";
+import { CloudModelForbidden, HostRefused, ImagesCut, PLAN_IMAGE_MODEL, type ImageRequest } from "../src/index.ts";
 import { cleanPng, imageAt } from "../src/models/images.ts";
 import { VIDEO_TIMEOUT_MS, videoTimeout } from "../src/models/videos.ts";
 import { loraFiles, matchLora } from "../src/models/loras.ts";
@@ -391,6 +391,18 @@ describe("image calls through the router (principles 1 and 2)", () => {
     expect((await s.models.image(s.ctx(), { action: "create", prompt: "A garden", tier: "fast" })).resolution.ref).toEqual(s.ref);
     expect(asked).toHaveLength(1);
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it("keeps the images Codex made before a later run failed, says why it stopped, and tries no fallback", async () => {
+    const s = await setup();
+    const { ref } = await planImages(s);
+    s.models.setColumnTask(s.ada.id, "general", "image.fast", [ref, s.ref]);
+    const made = [{ bytes: png, type: "image/png" as const, width: 1, height: 1 }];
+    codex(s, () => new ImagesCut([...made, ...made], new HostRefused("unavailable", "Codex reached its usage limit.")));
+    vi.stubGlobal("fetch", vi.fn());
+    const out = await s.models.image(s.ctx(), { action: "create", prompt: "A garden", tier: "fast", count: 4 });
+    expect(out).toMatchObject({ resolution: { ref }, stopped: "Codex reached its usage limit." });
+    expect(out.images).toHaveLength(2);
+    expect(fetch).not.toHaveBeenCalled();
   });
   it("never makes a Grok plan's model an image model, so no image call reaches the unsupported plan", async () => {
     const s = await setup();

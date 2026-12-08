@@ -27,6 +27,10 @@ export type ImageRequest =
   | (Common & { action: "edit"; prompt: string; image: ImageInput; mask?: ImageInput; replace?: boolean })
   | { action: "upscale"; image: ImageInput; scale?: number; maxSize?: number; colorMatch?: typeof COLOR_MATCH[number]; seed?: number };
 export interface GeneratedImage { bytes: Uint8Array; type: "image/png"; width: number; height: number; seed?: number }
+/** A batch made one image at a time stopped partway: `made` keeps the images already paid for; the code and message are why it stopped. */
+export class ImagesCut extends HostRefused {
+  constructor(readonly made: GeneratedImage[], cause: HostRefused) { super(cause.code, cause.message); }
+}
 /** A LoRA a host job applied, as its answer names it: the recipe's own, then the request's. */
 export interface AppliedLora { file: string; strength: number }
 /** How long a host's samplers ran for a job and the steps they took, as the host measured it (host/API.md, "Making images"). */
@@ -219,7 +223,8 @@ export const CLOUD_IMAGE_PROVIDERS: Readonly<Record<string, CloudImageProvider>>
 };
 
 /** `loras`: those a host job applied, when it applied any. */
-export async function imageAt(t: Target, r: ImageRequest, signal?: AbortSignal, onProgress?: (p: JobProgress) => void): Promise<{ images: GeneratedImage[]; sampling?: Sampling; loras?: AppliedLora[]; unused?: string[] }> {
+/** `stopped`: why a batch made one image at a time ended short of its count (ImagesCut), with the images it made. */
+export async function imageAt(t: Target, r: ImageRequest, signal?: AbortSignal, onProgress?: (p: JobProgress) => void): Promise<{ images: GeneratedImage[]; sampling?: Sampling; loras?: AppliedLora[]; unused?: string[]; stopped?: string }> {
   if (!t.host) {
     const provider = CLOUD_IMAGE_PROVIDERS[t.api ?? "openai-compatible"];
     if (!provider) throw new HostRefused("unsupported", "This endpoint has no image provider.");
@@ -231,6 +236,7 @@ export async function imageAt(t: Target, r: ImageRequest, signal?: AbortSignal, 
     try { return { images: await provider.run(t, req, signal) }; }
     catch (e) {
       signal?.throwIfAborted();
+      if (e instanceof ImagesCut) return { images: e.made, stopped: e.message };
       if (e instanceof HostRefused || e instanceof HostIdentityChanged) throw e;
       throw new HostRefused("invalid", "The image endpoint returned an invalid image response.");
     }

@@ -492,7 +492,8 @@ class Models {                                              // new Models(keyrin
   textModels(ctx): { id; label; local; vision; paid }[]    // allowed listed chat models, for her to name; paid: a known price that isn't free
   nextImageModel(ctx, action, need, afterEndpoint): Resolution | undefined // current task list; no probes; next eligible endpoint
   // Images (memory only; caller stores and records results)
-  image(ctx, request: ImageRequest, { signal?, beforeSend?: (resolution) => Promise<void> }?): Promise<{ images: GeneratedImage[]; resolution }>
+  image(ctx, request: ImageRequest, { signal?, beforeSend?: (resolution) => Promise<void> }?): Promise<{ images: GeneratedImage[]; resolution; stopped? }>
+  //   stopped: why a batch made one image at a time (Codex) ended short of its count; images holds those it made (ImagesCut)
   // ImageInput { bytes: Uint8Array; type: "image/png" | "image/jpeg" | "image/webp" }
   // ImageRequest: create { prompt, tier: "fast" | "quality", size?: { width, height } | aspectRatio?: "w:h" (a host keeps its recipe's area in that shape; a cloud model gets about 1 MP), count?, references?: ImageInput[], loras?: LoraAsk[], ...JobSettings }
   //   | edit { prompt, image: ImageInput, mask?: ImageInput, replace?: boolean, count?, references?: ImageInput[], loras?: LoraAsk[], ...JobSettings }
