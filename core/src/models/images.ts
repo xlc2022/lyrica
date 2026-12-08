@@ -48,10 +48,13 @@ export interface Target {
 /** The most bytes an input image to a cloud image model may have (OpenAI's edits refuse large uploads); a model host takes more. */
 export const CLOUD_IMAGE_BYTES = 20 * 1024 * 1024;
 
+/** The most images one create or edit call makes (the owner, 2026-12-08). A model host makes them as one batch; Codex makes them one at a time. */
+export const MAX_IMAGE_COUNT = 16;
+
 export function validateImageRequest(r: ImageRequest): void {
   if (r.action !== "upscale") {
     if (!r.prompt.trim()) throw new HostRefused("invalid", "an image needs a prompt");
-    if (r.count !== undefined && (!Number.isInteger(r.count) || r.count < 1 || r.count > 4)) throw new HostRefused("invalid", "image count is 1 to 4");
+    if (r.count !== undefined && (!Number.isInteger(r.count) || r.count < 1 || r.count > MAX_IMAGE_COUNT)) throw new HostRefused("invalid", `image count is 1 to ${MAX_IMAGE_COUNT}`);
     const loras = validateLoras(r.loras);
     if (loras) throw new HostRefused("invalid", loras);
     const sampling = validateSampling(r);
@@ -204,13 +207,15 @@ export const PLAN_IMAGE: { modelId: string; recipe: string; image: true; edit: t
 
 export interface CloudImageProvider {
   run: (t: Target, r: ImageRequest, signal?: AbortSignal) => Promise<GeneratedImage[]>;
-  create: boolean; edit: boolean; mask: boolean; references: boolean; sizes: boolean; count: number;
+  create: boolean; edit: boolean; mask: boolean; references: boolean; sizes: boolean;
+  /** The most images one call asks for; more is refused before anything is sent. */
+  count: number;
   quality: { fast: "low"; quality: "high" };
 }
 /** Selected by endpoint API, never by the model's name. */
 export const CLOUD_IMAGE_PROVIDERS: Readonly<Record<string, CloudImageProvider>> = {
-  "openai-compatible": { run: openai, create: true, edit: true, mask: true, references: true, sizes: true, count: 4, quality: QUALITY },
-  chatgpt: { run: (t, r, signal) => t.codex ? t.codex(r, signal) : Promise.reject(new HostRefused("unavailable", "Codex isn't set up on this server.")), create: true, edit: true, mask: false, references: true, sizes: true, count: 4, quality: QUALITY },
+  "openai-compatible": { run: openai, create: true, edit: true, mask: true, references: true, sizes: true, count: 10, quality: QUALITY },
+  chatgpt: { run: (t, r, signal) => t.codex ? t.codex(r, signal) : Promise.reject(new HostRefused("unavailable", "Codex isn't set up on this server.")), create: true, edit: true, mask: false, references: true, sizes: true, count: MAX_IMAGE_COUNT, quality: QUALITY },
 };
 
 /** `loras`: those a host job applied, when it applied any. */
@@ -219,6 +224,7 @@ export async function imageAt(t: Target, r: ImageRequest, signal?: AbortSignal, 
     const provider = CLOUD_IMAGE_PROVIDERS[t.api ?? "openai-compatible"];
     if (!provider) throw new HostRefused("unsupported", "This endpoint has no image provider.");
     const inputs = r.action === "upscale" ? [r.image] : [...(r.action === "edit" ? [r.image, ...(r.mask ? [r.mask] : [])] : []), ...(r.references ?? [])];
+    if (r.action !== "upscale" && (r.count ?? 1) > provider.count) throw new HostRefused("invalid", `this image endpoint makes at most ${provider.count} images a call`);
     if (inputs.some((i) => i.bytes.length > CLOUD_IMAGE_BYTES)) throw new HostRefused("invalid", "a cloud image model takes input images of at most 20 MB");
     // A cloud model has no recipe area to keep: an aspect ratio becomes about one megapixel.
     const req: ImageRequest = r.action === "create" && r.aspectRatio !== undefined ? { ...r, aspectRatio: undefined, size: ratioSize(r.aspectRatio) } : r;

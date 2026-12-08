@@ -776,7 +776,9 @@ declares create, edit, mask, references, sizes, count and tier mappings.
   (or multipart `/images/edits` with references); editing uses multipart
   `/images/edits`. Fast asks for low quality, quality for high. GPT Image 1
   models use the nearest supported canvas shape; other models receive the
-  requested dimensions.
+  requested dimensions. A call asks for at most 10 images (OpenAI's `n`
+  limit, from its Images API reference); a larger count is refused before
+  anything is sent, as "this image endpoint makes at most 10 images a call".
 - **ChatGPT plan:** its one image model, **ChatGPT Images**
   (`PLAN_IMAGE_MODEL`, `chatgpt-images`, named by its `recipe` field), which
   discovery adds to the plan's catalogue; its chat models never make
@@ -831,7 +833,7 @@ declares create, edit, mask, references, sizes, count and tier mappings.
   in a general preset or the general column gets it (private ones never
   do). The Models page and every image call discover a signed-in plan that
   lacks it (`planImages`), which reads no network. Count runs Codex once per
-  image (up to four). Maskless edits are supported; masked edits skip it
+  image (up to 16). Maskless edits are supported; masked edits skip it
   before anything is sent and continue down the list.
 
 Grok images are unsupported; upscale remains host-only. Returned PNGs lose

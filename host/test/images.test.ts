@@ -1436,6 +1436,8 @@ describe("the image API", () => {
     expect(s.sdFake!.seen.started).toHaveLength(1);
     expect(s.sdFake!.seen.jobs[1]).toMatchObject({ width: 1360, height: 768 });
     expect((await s.api("/host/v1/images/create", { body: { recipe: z.id, prompt: "x", aspectRatio: "16:9", width: 1024 } })).status).toBe(400);
+    // A batch is at most 16 images, and more says so rather than making fewer.
+    expect((await s.api("/host/v1/images/create", { body: { recipe: z.id, prompt: "x", count: 17 } })).body.error.message).toBe("count must be a whole number from 1 to 16.");
     // Up to 8:1 as the image tool asks; past a side's limit both sides shrink by one factor, so the shape holds.
     await s.api("/host/v1/images/create", { body: { recipe: z.id, prompt: "wide", aspectRatio: "21:9" } });
     expect(s.sdFake!.seen.jobs[2]).toMatchObject({ width: 1568, height: 672 });

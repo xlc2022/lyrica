@@ -49,7 +49,7 @@ export function MakingCards({ args, making, label, url }: { args: unknown; makin
     return () => clearInterval(timer);
   }, []);
   const ratio = askedRatio(a) ?? sourceRatio ?? (clip ? 16 / 9 : 1);
-  const count = a.action === "create" || a.action === "edit" ? Math.min(4, Math.max(1, Math.floor(Number(a.count) || 1))) : 1;
+  const count = a.action === "create" || a.action === "edit" ? Math.min(16, Math.max(1, Math.floor(Number(a.count) || 1))) : 1;
   const since = now - Date.parse(making.startedAt);
   const pct = making.progress === undefined ? undefined : Math.round(making.progress * 100);
   // Past sampling, the host may say what runs instead: the percent barely moves while it does.

@@ -151,6 +151,14 @@ describe("image calls through the router (principles 1 and 2)", () => {
     expect(form.getAll("image[]")).toHaveLength(2);
     expect(form.get("mask")).toBeTruthy();
   });
+  it("asks a host for up to 16 images, refuses more, and refuses past OpenAI's 10 before sending", async () => {
+    const s = await setup();
+    await s.models.image(s.ctx({ localOnly: true }), { action: "create", prompt: "A garden", tier: "quality", count: 16 });
+    expect(s.workstation.server.images.at(-1)!.body).toMatchObject({ count: 16 });
+    await expect(s.models.image(s.ctx({ localOnly: true }), { action: "create", prompt: "A garden", tier: "quality", count: 17 })).rejects.toThrow(/image count is 1 to 16/);
+    await expect(s.models.image({ ...s.ctx(), overrides: { "image.create": [s.ref] } }, { action: "create", prompt: "A garden", tier: "quality", count: 11 })).rejects.toThrow(/at most 10 images a call/);
+    expect(s.heard).toEqual([]);
+  });
   it("private and local-only contexts never reach cloud even with a cloud override", async () => {
     const s = await setup();
     for (const ctx of [s.ctx({ pool: "private" }), s.ctx({ localOnly: true })]) {

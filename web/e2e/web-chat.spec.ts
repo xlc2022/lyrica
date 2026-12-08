@@ -481,7 +481,7 @@ test("an image or clip being made shows a card at its shape with how far it has 
       { type: "tool", toolCallId: "cat", name: "image", args: { action: "video", prompt: "A cat on a roof" }, result: "Making the clip in the background; it takes minutes.", isError: false },
       { type: "text", text: "It's on its way." },
     ] }, { id: `e:${threadId}#3`, n: 3, role: "assistant", createdAt: "2026-10-29T04:02:00Z", parts: [
-      { type: "tool", toolCallId: "pond", name: "image", args: { action: "create", tier: "fast", prompt: "A pond", count: 2 } },
+      { type: "tool", toolCallId: "pond", name: "image", args: { action: "create", tier: "fast", prompt: "A pond", count: 16 } },
     ] }], hasMore: false,
   } }));
   let making: object[] = [
@@ -504,7 +504,7 @@ test("an image or clip being made shows a card at its shape with how far it has 
   // A clip waiting for the host's GPU says so; one with no progress counts the time since it started.
   await expect(page.getByRole("progressbar", { name: "Making a clip" })).toContainText("Waiting");
   const pond = page.locator(".making-cards").nth(2);
-  await expect(pond.locator(".making")).toHaveCount(2);
+  await expect(pond.locator(".making")).toHaveCount(16);
   await expect(pond.getByRole("progressbar")).toHaveText(/^1:2\d$/);
   await noHorizontalScroll(page);
   if (process.env.SCREENSHOTS) {
