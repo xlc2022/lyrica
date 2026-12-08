@@ -2,7 +2,8 @@
 // translator built from Koharu's detection, OCR, clean-up and lettering. It
 // reads the text in a picture and letters the caller's translations back in;
 // it never translates. Its models are the files below, downloaded like any
-// other into lyrica/huggingface/<repo>/ and checked again by the server; with
+// other into lyrica/huggingface/<repo>/ and checked against the hub's hashes
+// (the server, read-only and offline, reads them as they are); with
 // all of them here the library lists one model, "koharu", which the
 // scheduler places on one GPU like a voice model.
 import { existsSync, statSync } from "node:fs";
@@ -21,8 +22,8 @@ export interface KoharuFile {
 }
 
 /**
- * The files Headless Koharu needs, pinned as host/koharu/runtime/src/models.rs
- * pins them (the same repositories, commits and SHA-256s): Koharu Layout
+ * The files Headless Koharu needs, the one list of them, at pinned commits:
+ * Koharu Layout
  * HighRes (detection), Hayai OCR v2.7 (reading), LaMa manga (clean-up),
  * YuzuMarker font detection (each line's kind of face), Koharu's lettering
  * fonts, and for pictures other than comics PP-OCRv5's text detector and
@@ -40,7 +41,7 @@ export const KOHARU_FILES: KoharuFile[] = [
   { repo: "mayocream/yuzumarker-fontdetection", revision: "c58f09e7151904f5b6d3f1e6c5678558a16d5ea9", file: "model.safetensors", sha256: "3a9bb6e52cb715d1d7accf9df195cd6f94ed5a4d539118d54a2530250ce7b100", size: 144778040 },
   { repo: "mayocream/yuzumarker-fontdetection", revision: "c58f09e7151904f5b6d3f1e6c5678558a16d5ea9", file: "kernels.json", sha256: "5f2659670fd7151ad7767d9165076313ea87a68cdd7bb0662a748eb076cc7f3a", size: 64414 },
   // The lettering fonts: Koharu's own, the faces its renderer config names from its mayocream/fonts dataset, and
-  // the dataset's index (not an LFS file, so the hub gives no SHA-256 for it; the server checks it).
+  // the dataset's index (not an LFS file, so the hub gives its git SHA-1, which the download checks).
   { repo: "datasets/mayocream/fonts", revision: "304901a868bebd5f31f95664a462e5839873d939", file: "index.json", sha256: "7a56a72bd5eec432d947414f68394a8de27b105a2b803e6d3b9f4ee5d243fa62", size: 6502901 },
   { repo: "datasets/mayocream/fonts", revision: "304901a868bebd5f31f95664a462e5839873d939", file: "Adobe 宋体 Std L.otf", sha256: "a0d4b5a9d80162e4d28345813efdb56ee39f4b7b839eab0812125c749bf826c3", size: 15589912 },
   { repo: "datasets/mayocream/fonts", revision: "304901a868bebd5f31f95664a462e5839873d939", file: "Adobe 明體 Std L.otf", sha256: "eb8babf4b99ede6dfeb62aa548f1f72eedda0d9342eee091af43632589266eb5", size: 10174452 },

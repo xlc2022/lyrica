@@ -734,7 +734,7 @@ export class Images {
   /** Starts downloads for parts, grouped by repository, after checking each against its known-good checksum. */
   /**
    * Headless Koharu's files not here yet, each at its pinned commit and checked against the hub's SHA-256 before it
-   * starts (the server checks every file again when it loads them).
+   * starts; the download checks every byte against it. The server reads them as they are.
    */
   private async downloadKoharu(req: IncomingMessage): Promise<unknown[]> {
     if (!this.downloads) throw new HostError(503, "unavailable", "The download service isn't running.");

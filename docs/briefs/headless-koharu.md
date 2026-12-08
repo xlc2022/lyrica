@@ -135,7 +135,12 @@ priority:
   models folder at its size. The image starters list it as a starter
   (`headless-koharu`, family Translation, does `translate`, a part per
   repository); installing it downloads the missing files at their pinned
-  commits, checked against the hub's SHA-256, and makes no recipe.
+  commits, checked against the hub's SHA-256, and makes no recipe. That
+  list (`host/src/koharu.ts`) is the only one: the server's runtime,
+  with the models folder read-only and no network, reads a file by its
+  repository and name and fails loudly when it is missing (a second hash
+  check there and a second list were dropped, the operator's call,
+  2026-12-08).
 
 ### 3. Lyrica: she translates, the host letters
 
@@ -245,8 +250,8 @@ project files) found the following; each is answered here.
 
 Confirmed fine by the audit: zip and tar extraction, the `image` crate's
 allocation cap (koharu-renderer `pixels.rs`), no subprocesses, no regexes,
-rustls, sandboxed minijinja, HF models pinned by commit (Headless Koharu adds a
-per-file sha256). koharu-leptonica has no `unsafe`. Archive and PDF import
+rustls, sandboxed minijinja, HF models pinned by commit (the host checks each
+download against the hub's hash). koharu-leptonica has no `unsafe`. Archive and PDF import
 lived in the dropped desktop crate and are out of bounds here.
 
 Also settled by the design:
@@ -398,6 +403,12 @@ Section 4 (above) is merged (#1388, 5b0a3e25; the crop decode fix
 each other, the comic face with a white outline on signs, and a
 document line only partly cleaned (its grey Chinese lost to one Otsu
 split); the fixes are on branch
-`claude/koharu-picture-lettering-*`. Next: review, then Lunasa again. Follow-ups outside it: the renderer should
+`claude/koharu-picture-lettering-*`. #1391 merged (46d8678b); its Lunasa run failed every
+picture letter: the runtime didn't pin the three Helvetica Neue files
+(the runtime and the host each kept a list; now only the host does), and the server laid out on an async worker, where
+loading a face (catalog.rs blocks on its own runtime) panics and drops the
+call; it now letters on a blocking thread and a panic fails the call
+loudly.
+Next: Lunasa again. Follow-ups outside it: the renderer should
 pick the wgpu adapter on the CUDA device's PCI bus; a narrow bubble got
 "Hi" set sideways.

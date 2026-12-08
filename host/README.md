@@ -793,8 +793,9 @@ per host, and Lyrica's router filters create tiers by it.
   starter.
   - Its files are the image starter `headless-koharu` (Download image
     model, Does: Translate; about 1.8 GB with Koharu's fonts), downloaded at pinned commits
-    and checked against the hub's SHA-256; the server checks each file's
-    SHA-256 again when it loads it.
+    and checked against the hub's hashes; the server, with the models
+    folder read-only and no network, reads them as they are, and a missing
+    one fails loudly.
   - It runs as 10001, on the `models` network only, read-only with no
     capabilities, logs only stage names, timings and counts (never a
     picture's text), reads models read-only and keeps a read's scan in
