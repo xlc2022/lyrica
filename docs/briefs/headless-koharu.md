@@ -1,8 +1,10 @@
-# Brief: Lettering, a headless image translator on the model host
+# Brief: Headless Koharu, a headless image translator on the model host
 
-**Status:** Brief only. The security audit of the Koharu crates has
-reported and its findings are folded in (section "Security"); building can
-start.
+**Status:** Building. The host service, its wiring, the image tool's `read`
+and `translate`, and the Image translation pickers are on the branch; the
+UI (mockup approved by the operator) is partly built; the first image is
+not yet built on a GPU machine. Renamed from "Lettering" at the
+operator's request: users see **Headless Koharu**, the code says `koharu`.
 
 **Thread:** "Build a headless image translator from Koharu". **Branch:**
 `claude/project-thread-86kq2m`. **Model:** Opus. Needs PR review (the host,
@@ -10,11 +12,12 @@ downloads, the cloud boundary) and UI review (one new host model row).
 
 **Read first:** AGENTS.md; DESIGN.md, "Models and endpoints" and "Images";
 docs/models.md, "Image translation" (`image.translate`); docs/contracts.md,
-`translateImage` and the `image` tool's `translate` action; host/README.md
-and host/API.md ("Image models", "Downloads"); host/speech/Dockerfile and
-host/comfyui/Dockerfile (how a pinned backend is built); the audit
-`/mnt/project-files/audits/koharu-0.117.0-privacy.md` (project files, not
-in the repo); the test notes `/mnt/project-files/translate-test/tools/notes.md`.
+the `image` tool; host/README.md and host/API.md ("Image models",
+"Downloads"); host/speech-qwen/Dockerfile (how a pinned backend is built);
+the audits `/mnt/project-files/audits/koharu-0.117.0-privacy.md` and
+`koharu-0.117.0-security.md` (project files, not in the repo); the test
+notes `/mnt/project-files/translate-test/tools/notes.md`; the approved
+mockup `/mnt/project-files/mockups/image-translation-pipelines.html`.
 
 ## Why
 
@@ -41,14 +44,14 @@ service from those crates rather than run the app.
 - **Names** come out transliterated, not the series' own names. A glossary
   fixes that, and only the translator can apply it.
 
-So Lettering takes Koharu's detection, OCR, cleaning and typesetting, and
+So Headless Koharu takes Koharu's detection, OCR, cleaning and typesetting, and
 leaves the translating to Lyrica.
 
 ## What
 
-### 1. The service: `lettering`, a container on the model host
+### 1. The service: `koharu`, a container on the model host
 
-A small Rust server of our own (`host/lettering/`, a few hundred lines)
+A small Rust server of our own (`host/koharu/`, a few hundred lines)
 built against a pinned subset of Koharu's crates. It sits on the host's
 internal `models` network like `speech`: no route out, reached only through
 `host-api`.
@@ -56,7 +59,7 @@ internal `models` network like `speech`: no route out, reached only through
 - **Source:** Koharu at tag `0.117.0`, commit
   `d72fc4d7` (full hash pinned in the Dockerfile), fetched once at build
   time the way host/comfyui/Dockerfile fetches ComfyUI. The repo keeps only
-  our server, its `Cargo.lock` and our patches (`host/lettering/patches/`),
+  our server, its `Cargo.lock` and our patches (`host/koharu/patches/`),
   not 60k lines of copied code (principle 8; deleting code is progress).
   Moving to a newer Koharu is a reviewed bump of one commit hash and the
   patches.
@@ -81,7 +84,7 @@ internal `models` network like `speech`: no route out, reached only through
   5. scene: the project store is plaintext SQLite (`src/store.rs`);
      sessions open in memory only (SQLite `:memory:`), never a file.
   6. config: drop the `age`-based secrets module (two crypto advisories,
-     and Lettering holds no secrets).
+     and Headless Koharu holds no secrets).
   7. renderer: drop the font catalog download (below).
 - **Build:** `cargo build --locked --offline` after `cargo fetch --locked`,
   so every crate is checked against `Cargo.lock`'s checksums; `serde_json`
@@ -91,67 +94,72 @@ internal `models` network like `speech`: no route out, reached only through
   `--require-hashes`), and the shim (koharu-rs/torch `shim/`, about 1,900
   lines, MIT OR Apache-2.0) is compiled in the Dockerfile from a pinned
   commit against that libtorch and the PyTorch v2.15.0 source tree (fetched
-  by sha256). The image is built in CI and
-  pinned by digest like the others. CUDA first (the host's existing CUDA 13
-  base); ROCm and CPU later if wanted.
+  by sha256). CMake comes from PyPI by hash (the shim needs 3.27; bookworm
+  has 3.25). The image is tagged by its folder's content (host/prebuilt.sh)
+  and pulled by digest like the other prebuilt images; CI (cmp-images.yml)
+  skips a tag already published. The operator asked that the first image
+  not be built on GitHub's runners: it is built on Lunasa, sent over HTTP
+  to rocketcress, and pushed to ghcr.io from there. CUDA only (PyTorch
+  2.15's CUDA 13.2 libtorch, Turing and newer); ROCm and CPU later if
+  wanted.
 - **Run time:** read-only root, tmpfs `/tmp`, user 10001, no network,
   `HF_HUB_DISABLE_IMPLICIT_TOKEN=1` and `HF_HUB_OFFLINE=1` as a second
   lock. Logs carry stage names, timings and counts only: never OCR text,
   translations or file names (the hard rule on plaintext).
-- **GPU:** one more server kind for placement, like `speech`, about 1.7 GB
-  at peak. It unloads its models after the host's usual idle time, and a
-  job waits for the GPU through the host's scheduler.
+- **GPU:** one model, `koharu` (kind `translate`, server `koharu`), placed
+  by the host's scheduler on one GPU that allows **images**, about 2.5 GB.
+  `/load {gpu}` picks the device once per process; unloading, or moving it
+  to another GPU, exits the server and Docker starts it again, so nothing
+  of a picture outlives a load.
 
 ### 2. Host API
 
-Two routes on `host-api`, at `image` priority, cancelled when the client
-disconnects. Images go in and out as they do for edits today.
+Two routes on `host-api` (host/API.md, "Headless Koharu"), at `image`
+priority:
 
-- `POST /host/v1/lettering/read` `{ image }` →
-  `{ blocks: [{ id, box, vertical, text, kind }] }`: detection and OCR.
-  `kind` is `dialogue`, `narration` or `sfx`.
-- `POST /host/v1/lettering/letter`
-  `{ image, blocks: [{ box, vertical?, to, font? }] }` → the PNG:
-  segmentation inside each box, LaMa clean-up, typesetting of `to` level,
-  whatever the source direction. A block with no `to` is left untouched.
-  Taking boxes, not ids, keeps the service stateless (nothing kept between
-  calls) and lets boxes come from somewhere else (section 4).
-- `/host/v1/models` and status report the lettering service and its models
-  like the speech models; the dashboard lists them in the image models
-  table (one row, "Lettering", with its parts).
-- A starter downloads its models with their sha256s, by the usual download
-  rules and record.
+- `POST /host/v1/koharu/read` `{ image, recognizer? }` →
+  `{ scan, width, height, lines: [{ line, box, vertical, kind, text, language }] }`:
+  detection and OCR. `kind` is `text` or `sfx`; `box` is x, y, width,
+  height in pixels. The server keeps the scan (the picture and what it
+  found) in memory for 15 minutes, at most 8 at once, oldest out first;
+  never on disk.
+- `POST /host/v1/koharu/letter` `{ scan, lines: [{ line, to }], language? }`
+  → the PNG: segmentation inside each named line's box, LaMa clean-up,
+  typesetting of `to` level, whatever the source direction. Lines left out
+  stay untouched. A scan the server no longer holds answers 404
+  `not_found`, and the caller reads again.
+- Keeping the scan (rather than taking boxes back) lets Koharu's own
+  segmentation masks and font styles carry from read to letter. Section 4
+  adds boxes from elsewhere.
+- `/host/v1/models` lists the model once every pinned file is in the
+  models folder at its size. The image starters list it as a starter
+  (`headless-koharu`, family Translation, does `translate`, a part per
+  repository); installing it downloads the missing files at their pinned
+  commits, checked against the hub's SHA-256, and makes no recipe.
 
 ### 3. Lyrica: she translates, the host letters
 
-The `image.translate` task gains a second kind of model: a host's
-Lettering service, listed in Image translation beside edit recipes.
-No new tool (the tool budget) and no new task.
+`image.translate` lists only translation pipelines (offerings with
+`translates`, a host's Headless Koharu): edit recipes left it, as the
+operator decided with the approved mockup. No new tool (the tool budget)
+and no new task.
 
-- `image` tool, new action `read` (`image`): the host reads the picture
-  and she gets numbered lines (text, direction, kind). Recorded as
-  `image.translate`.
-- `translate` with Lettering: `lines` carry the read line's number and her
-  English (`{ line, to }`); the tool sends the boxes back with her text to
-  `letter`. Her own model does the translating, inside her turn, so the
-  thread's local-only switch, the cloud boundary and her memory of the
-  series' names all apply with no new path (the boundary rule: model calls
-  only through `core/models`, never from the host). A glossary is just her
-  context: names she has learned or been told.
-- With an edit recipe instead, `translate` works as today.
-- The translate-image skill says when to read first, and to keep lines
-  that are already English.
-
-### 4. Pictures that aren't comics (second PR)
-
-Koharu's detector misses signs. For a photo, a sign or a cover, she reads
-the picture herself with her `vision` model (Look at images) and passes
-lines with boxes; `letter` then cleans and letters only those boxes, in a
-plain sans font (Noto Sans and Noto Sans CJK), keeping the original
-colour. Lines already in English, logos and arrows are left alone by
-leaving them out. Whether LaMa's clean-up is good enough on photos, or
-these go to the host's ComfyUI edit model for clean-up, is decided by a
-test on the operator's sign and cover pictures before the second PR.
+- `image` tool, action `read` (`image`): the first pipeline on the list
+  reads the picture, and she gets numbered lines (text, direction, kind,
+  language). Recorded as `image.translate`. The tool remembers, in memory
+  and by image path, which pipeline holds the scan; never the text.
+- `translate` (`image`, `lines: [{ line, to }]`): her translations go back
+  to that same pipeline only (no fallback: no other host holds the scan).
+  Her own model translates, inside her turn, so the thread's local-only
+  switch, the cloud boundary and her memory of a series' names all apply
+  with no new path. Seeds, masks and edit settings are refused.
+- The translate-image skill says to read, correct misreads from what she
+  sees, translate keeping names, letter by number, and check the result.
+- UI (approved mockup): Tasks and the thread drawer list only pipelines;
+  Image models gets a **Translation** group (a row per pipeline, a block
+  per host with its parts, Download the missing parts, Delete model…);
+  Download image model's **Does** gains **Translate**; the host dashboard
+  lists it among image models and on its GPU while loaded.
 
 ## OCR choice
 
@@ -177,7 +185,7 @@ on quality. Koharu ships three recognisers:
   decides which.
 
 The service takes the recogniser as a setting, so a swap is one line. If
-PaddleOCR wins for pictures, its detector and reader join the Lettering
+PaddleOCR wins for pictures, its detector and reader join the Headless Koharu
 container as a second, non-Koharu stage; that is decided with the
 section 4 test, not in the first PR.
 
@@ -195,15 +203,14 @@ host with a recorded sha256:
 | libtorch + shim | koharu-rs/torch release (tag from koharu-torch-sys) | BSD-3-Clause / MIT OR Apache-2.0 |
 
 **Fonts:** Koharu's font catalog (`mayocream/fonts`) holds commercial fonts
-(Adobe, Helvetica and others) with no licence for redistribution. Lettering
-does not download it. It ships open fonts in the image instead: Noto Sans,
-Noto Sans CJK and Noto Serif (OFL), plus OFL comic lettering fonts chosen
-for the dialogue, narration and SFX styles. The YuzuMarker style picks
-among those.
+(Adobe, Helvetica and others) with no licence for redistribution. Headless Koharu
+does not download it. It ships open fonts from Debian's packages instead
+(SIL OFL): Comic Neue for Latin lettering (its bold for shouts, its italic
+for narration), Noto Sans and Noto Serif, and Noto Sans CJK.
 
 **Notices:** Koharu's LICENSE-MIT and LICENSE-APACHE, and the BSD-3-Clause
 notice that koharu-pipeline declares, go into the image under
-`/usr/share/doc/lettering/` and into `host/lettering/NOTICE`.
+`/usr/share/doc/koharu-headless/` and into `host/koharu/NOTICE`.
 
 ## Security
 
@@ -214,7 +221,7 @@ project files) found the following; each is answered here.
 | Finding | Severity | Answer |
 | --- | --- | --- |
 | koharu-runtime downloads libtorch, a custom C shim, llama.cpp, stable-diffusion.cpp, CUDA wheels and ROCm as unhashed archives and loads them with `libloading` | High | Patch 4: no run-time downloads. llama.cpp and stable-diffusion.cpp are gone with their crates. libtorch from the official hashed wheel, the shim built from source, both in the image. |
-| Libraries and models load from `~/.cache/koharu/store`, which the same user can write | High | Libraries live under `/opt/lettering` in a read-only, root-owned image; models come from the host's models folder mounted read-only; the service runs as 10001. |
+| Libraries and models load from `~/.cache/koharu/store`, which the same user can write | High | Libraries live under `/opt/koharu` in a read-only, root-owned image; models come from the host's models folder mounted read-only; the service runs as 10001. |
 | `serde_json` 1.0.154 (RUSTSEC-2026-0649/0650) | Medium | Raised in our lock. |
 | `koharu-config`'s `age` secrets (two crypto advisories) | Medium | Patch 6 drops it. |
 | Hosted LLM providers (ChatGPT, Copilot, Grok, LM Studio) | Medium | `koharu-llm` is not built at all (patch 1). |
@@ -226,7 +233,7 @@ project files) found the following; each is answered here.
 
 Confirmed fine by the audit: zip and tar extraction, the `image` crate's
 allocation cap (koharu-renderer `pixels.rs`), no subprocesses, no regexes,
-rustls, sandboxed minijinja, HF models pinned by commit (Lettering adds a
+rustls, sandboxed minijinja, HF models pinned by commit (Headless Koharu adds a
 per-file sha256). koharu-leptonica has no `unsafe`. Archive and PDF import
 lived in the dropped desktop crate and are out of bounds here.
 
@@ -239,8 +246,8 @@ Also settled by the design:
 ## Docs the build updates
 
 host/README.md and host/API.md (the service and routes); docs/models.md
-and docs/contracts.md (`image.translate` with Lettering, the `read`
-action); DESIGN.md, "Images"; docs/ux.md (the Lettering row in the
+and docs/contracts.md (`image.translate` with Headless Koharu, the `read`
+action); DESIGN.md, "Images"; docs/ux.md (the Headless Koharu row in the
 host's image models); the translate-image skill; the operator guide for
 model hosts (via the Operator docs thread). This brief's status and
 handoff.
@@ -268,6 +275,18 @@ handoff.
 
 ## Handoff
 
-Done: this brief, with the security audit folded in. Next: build sections
-1 and 2 (host) and 3 (Lyrica) in one PR, with the `unsafe` review in its
-description; run the agreed OCR test; then section 4 in a second PR.
+Done (branch `claude/project-thread-86kq2m`): the server, runtime, patches
+and assemble script (`host/koharu/`); the Dockerfile, its local build
+reaching the Rust compile with the shim's headers matching; host wiring
+(library, placement on one GPU, scheduler, routes, compose `koharu`
+service, install.sh, prebuilt.sh, cmp-images.yml); the image starter;
+core `readImage`/`letterImage` and the `image` tool's `read` and
+`translate`; the pickers listing only pipelines; the skill.
+
+Next: finish the local image build (it needed `libfontconfig-dev`); the
+Image models Translation group and the host dashboard rows (UI review);
+host tests for the routes and starter; docs (host/README.md, host/API.md,
+docs/models.md, docs/contracts.md, DESIGN.md, docs/ux.md); build the first
+image on Lunasa and push it from rocketcress (the operator's OK in the
+Lunasa thread); the agreed OCR test; the PR with the `unsafe` review,
+then PR review and UI review. Section 4 in a second PR.
