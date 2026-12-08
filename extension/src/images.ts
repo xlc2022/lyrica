@@ -1,7 +1,7 @@
 // Principles 1, 2 and 8: one image tool, which also makes clips, routed through the thread's own models.
 import type { ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { CloudModelForbidden, HostRefused, ratioSize, isRestricted, NoModel, loraName, MAX_LORAS, modelName, type AppliedLora, type CallContext, type LoraAsk, type ImageRequest, type JobProgress, type Models, type Resolution,
-  type ThreadImages, type VideoRequest, type VideoUpscaleRequest, LONGEST_VIDEO_SECONDS, MAX_INPUT_IMAGE_BYTES, MAX_IMAGE_COUNT, MAX_SEED, MAX_UPSCALE_SEED, COLOR_MATCH, JOB_SETTINGS, type JobSettings, imageTask, type Task, TRANSLATE_LINES, type TranslateLine } from "@lyrica/core";
+  type ThreadImages, type VideoRequest, type VideoUpscaleRequest, LONGEST_VIDEO_SECONDS, MAX_INPUT_IMAGE_BYTES, boxMask, changedOutside, crop, encodePng, CROP_MARGIN, MASK_REACH, paste, pngPixels, type Box, type GeneratedImage, type ImageInput, MAX_IMAGE_COUNT, MAX_SEED, MAX_UPSCALE_SEED, COLOR_MATCH, JOB_SETTINGS, type JobSettings, imageTask, type Task, TRANSLATE_LINES, type TranslateLine } from "@lyrica/core";
 import { Type, type Static } from "typebox";
 import { StringEnum } from "./string-enum.ts";
 import { fitImage } from "./look.ts";
@@ -45,7 +45,11 @@ export const imageParameters = Type.Object({
   video: path("For motion: the driving clip's path, an MP4 whose person makes the moves. For edit_video: the clip to change. For extend: the clip to make longer. For upscale_video: the clip to upscale."),
   images: Type.Optional(Type.Array(Type.String(), { maxItems: 16, description: "For reject: the attempts to set aside." })),
   instruction: Type.Optional(Type.String({ description: "For edit: the change, and what stays the same. The edited image is image 1; references are image 2 and on. For edit_video: one English sentence, the change first, then what stays the same." })),
-  lines: Type.Optional(Type.Array(Type.Object({ from: Type.String(), to: Type.String() }), { maxItems: 64, description: "For translate: every line of text in the picture exactly as written (from) and your translation of it (to), one pair per line as it sits in the picture. Numbers, URLs and brand names stay as they are." })),
+  lines: Type.Optional(Type.Array(Type.Object({
+    from: Type.String(), to: Type.String(),
+    box: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }), { minItems: 4, maxItems: 4, description: "The text's box in the picture's own pixels: left, top, right, bottom, around the text and the room its translation needs (a speech bubble's inside). With boxes, each entry is its own job from a crop around it, and nothing outside its box changes." })),
+    vertical: Type.Optional(Type.Boolean({ description: "With box: true for vertical text (Chinese or Japanese written top to bottom). Give the whole bubble or block as one entry, its columns joined in reading order: the translation is written level, in short lines stacked in the box." })),
+  }), { maxItems: 128, description: "For translate: every line of text in the picture exactly as written (from) and your translation of it (to), one pair per line as it sits in the picture. Numbers, URLs and brand names stay as they are. Give every line a box, or none." })),
   mask: path("For edit and translate: a mask image's path, white where it may change."),
   replace: Type.Optional(Type.Boolean({ description: "For a masked edit: true when what's under the mask becomes something new; omit when it changes what's there." })),
   references: Type.Optional(Type.Array(Type.String(), { maxItems: 16, description: "For create and edit: reference images' paths." })),
@@ -197,7 +201,7 @@ export function createImageExtension(o: ImageTools): ExtensionFactory {
         "For an edit, look at the image first; name the one change plainly, say what goes, and say what stays (faces, body, pose, framing, light).",
         "Make one big change per edit: for a new setting and a new outfit, edit twice, each from the last result. With a mask, say what replaces what is under it.",
         "To change an image (theirs or one you made), use edit with it as image, even when you also pass references; create makes a new picture from a prompt.",
-        "To put the text in a picture into another language, use translate, never edit: read every line yourself first, translate each, pass them as lines, then read the result back against your translation and say plainly which lines came out wrong. Vertical or slanted text goes in turned level (the translate-image skill says how) and its result is turned back.",
+        "To put the text in a picture into another language, use translate, never edit: read every line yourself first, translate each, pass them as lines, then read the result back against your translation and say plainly which lines came out wrong. For speech bubbles, comics or vertical text, give each bubble or block a box (the translate-image skill says how).",
         "Set model only when they name an image model, to that name; never guess one. Set host only when they name where it runs. When the result says a model was passed over, tell them which model made it and why.",
         "When they ask for a LoRA, set loras with its name and the strength they said (1 if they gave none); say which model it went with. If it isn't found, tell them, with the LoRAs there are.",
         "With a mask, set replace when the masked thing becomes something else (a painting into a mirror), and then write the instruction as the finished scene (a round mirror on a warm beige wall); leave it off to recolour or reshape what's there, which keeps the rest of it.",
@@ -301,29 +305,30 @@ function lorasUsed(applied: AppliedLora[] | undefined): string {
 const TRANSLATE_REFUSES = ["count", "references", "loras", "steps", "cfg", "sampler", "scheduler", "shift", "guidance", "negativePrompt", "instruction", "prompt", "replace"] as const;
 
 /**
- * Translate: the lines go down the Image translation list, at most TRANSLATE_LINES a job, each job from the last one's
- * picture, the longest lines first (core's translatePrompt). Only a model host's edit recipe on that list answers; with none on
- * the list the call stops, saying where to set one, and no other model stands in.
+ * Translate: the lines go down the Image translation list. Without boxes, at most TRANSLATE_LINES a job, each job from
+ * the last one's picture, the longest lines first (core's translatePrompt). With boxes, each line is its own masked job
+ * on a crop around it (translateBoxed). Only a model host's edit recipe on that list answers; with none on the list the
+ * call stops, saying where to set one, and no other model stands in.
  */
 async function executeTranslate(o: ImageTools, p: ImageArgs, signal?: AbortSignal, onProgress?: (p: JobProgress) => void) {
   const extra = TRANSLATE_REFUSES.filter((k) => given(p[k]));
   if (extra.length) throw new Error(`translate takes only image, lines, a mask and a seed (and model or host when they name one), not ${extra.join(" or ")}.`);
-  const lines = (p.lines ?? []).map((l) => ({ from: l.from.trim(), to: l.to.trim() })) as TranslateLine[];
-  const sorted = [...lines].sort((a, b) => b.from.length - a.from.length);
-  const passes: TranslateLine[][] = [];
-  for (let i = 0; i < sorted.length; i += TRANSLATE_LINES) passes.push(sorted.slice(i, i + TRANSLATE_LINES));
+  const boxed = (p.lines ?? []).filter((l) => l.box).length;
+  if (boxed && boxed !== p.lines!.length) throw new Error("give every line a box, or none");
+  if (boxed && p.mask) throw new Error("with boxes, each line's box is its mask: leave mask out");
+  if (!boxed && p.lines?.some((l) => l.vertical)) throw new Error("vertical goes with a box");
+  if (!boxed && p.lines!.length > 64) throw new Error("without boxes, translate takes at most 64 lines");
   const call = o.call();
   const named = p.model?.trim() ? o.models.namedImageModels(call, "translate", p.model) : undefined;
   if (named && !named.ids.length) throw notNamed(p.model!, "translate", named);
   const first = p.host?.trim() ? hostModels(o, call, p, named?.ids) : named?.ids ?? [];
-  let image = (await o.files.read(p.image!, MAX_INPUT_IMAGE_BYTES)).input;
-  const mask = p.mask ? (await o.files.read(p.mask, MAX_INPUT_IMAGE_BYTES)).input : undefined;
   let attempted: Resolution | undefined;
-  let out: Awaited<ReturnType<Models["translateImage"]>> | undefined;
   const used = new Set<string>();
-  for (const [n, pass] of passes.entries()) {
+  let last: Awaited<ReturnType<Models["translateImage"]>> | undefined;
+  /** One job; a NoModel before any model was tried says which list to set. */
+  const job = async (image: ImageInput, lines: TranslateLine[], mask?: ImageInput, level?: boolean) => {
     try {
-      out = await o.models.translateImage(call, { image, lines: pass, ...(mask ? { mask } : {}), ...(p.seed === undefined ? {} : { seed: p.seed }) }, { signal, onProgress, ...(first.length ? { first } : {}), beforeSend: async r => {
+      last = await o.models.translateImage(call, { image, lines, ...(mask ? { mask } : {}), ...(level ? { level } : {}), ...(p.seed === undefined ? {} : { seed: p.seed }) }, { signal, onProgress, ...(first.length ? { first } : {}), beforeSend: async r => {
         attempted = r;
         if (!o.enabled()) throw new Error("Images are off in this thread.");
         if (r.endpoint.kind === "cloud" && isRestricted(o.call())) throw new CloudModelForbidden("This thread uses local models only.");
@@ -332,23 +337,81 @@ async function executeTranslate(o: ImageTools, p: ImageArgs, signal?: AbortSigna
       if (err instanceof NoModel && err.name !== "Offline" && !attempted) {
         throw new Error(`${err.message}. Translating needs a model host's edit model, such as Qwen-Image 2.1, on the Image translation list (Models, Tasks). Tell them; no other list stands in.`, { cause: err });
       }
-      const done = n ? ` Lines translated before it stopped: ${passes.slice(0, n).flat().map((l) => `"${l.from}"`).join(", ")}; nothing was saved.` : "";
-      const e = withModel(err, "translate", attempted, signal);
-      throw done && e instanceof Error ? new Error(`${e.message}${done}`, { cause: e }) : e;
+      throw withModel(err, "translate", attempted, signal);
     }
     signal?.throwIfAborted();
-    used.add(`${modelName(out.resolution.offering)} on ${out.resolution.endpoint.name}`);
-    o.models.recordCall(call.userId, { pool: call.pool, threadId: o.threadId, task: "image.translate", resolution: out.resolution, images: out.images.length });
-    const made = out.images[0]!;
+    used.add(`${modelName(last.resolution.offering)} on ${last.resolution.endpoint.name}`);
+    o.models.recordCall(call.userId, { pool: call.pool, threadId: o.threadId, task: "image.translate", resolution: last.resolution, images: last.images.length });
+    return last.images[0]!;
+  };
+  const ending = (paths: string[]) => {
+    const passed = last!.resolution.passedOver ?? [];
+    const fellBack = passed.length ? ` Passed over first: ${passed.map(s => `${s.label} (${s.reason.replace(/^it /, "")})`).join("; ")}.` : "";
+    return { model: last!.resolution.label, text: `with ${[...used].join(", then ")}.${seedsOf(last!.images.map(i => i.seed))}${fellBack} Saved ${paths.join(", ")}. Read it back against your translation before you show it.` };
+  };
+  if (boxed) return translateBoxed(o, p, job, ending, signal);
+  const lines = (p.lines ?? []).map((l) => ({ from: l.from.trim(), to: l.to.trim() })) as TranslateLine[];
+  const sorted = [...lines].sort((a, b) => b.from.length - a.from.length);
+  const passes: TranslateLine[][] = [];
+  for (let i = 0; i < sorted.length; i += TRANSLATE_LINES) passes.push(sorted.slice(i, i + TRANSLATE_LINES));
+  let image = (await o.files.read(p.image!, MAX_INPUT_IMAGE_BYTES)).input;
+  const mask = p.mask ? (await o.files.read(p.mask, MAX_INPUT_IMAGE_BYTES)).input : undefined;
+  let made: GeneratedImage | undefined;
+  for (const [n, pass] of passes.entries()) {
+    try { made = await job(image, pass, mask); }
+    catch (err) {
+      const done = n ? ` Lines translated before it stopped: ${passes.slice(0, n).flat().map((l) => `"${l.from}"`).join(", ")}; nothing was saved.` : "";
+      throw done && err instanceof Error ? new Error(`${err.message}${done}`, { cause: err }) : err;
+    }
     image = { bytes: made.bytes, type: made.type };
   }
-  const paths = o.files.save(out!.images);
-  const part: ImagePart = { type: "image", paths, model: out!.resolution.label };
-  const passed = out!.resolution.passedOver ?? [];
-  const fellBack = passed.length ? ` Passed over first: ${passed.map(s => `${s.label} (${s.reason.replace(/^it /, "")})`).join("; ")}.` : "";
+  const paths = o.files.save([made!]);
+  const end = ending(paths);
+  const part: ImagePart = { type: "image", paths, model: end.model };
   const jobs = passes.length > 1 ? ` in ${passes.length} passes of up to ${TRANSLATE_LINES} lines, each from the last` : "";
-  return { content: [{ type: "text" as const, text: `Translated ${lines.length} line${lines.length === 1 ? "" : "s"}${jobs} with ${[...used].join(", then ")}.${seedsOf(out!.images.map(i => i.seed))}${fellBack} Saved ${paths.join(", ")}. Read it back against your translation before you show it.` },
-    ...await Promise.all(out!.images.map((i, n) => shown(i.bytes, i.type, paths[n]!)))], details: { image: part } };
+  return { content: [{ type: "text" as const, text: `Translated ${lines.length} line${lines.length === 1 ? "" : "s"}${jobs} ${end.text}` },
+    await shown(made!.bytes, made!.type, paths[0]!)], details: { image: part } };
+}
+
+/**
+ * Translate with boxes: each line is one job on a crop of the picture around its box, CROP_MARGIN wider on every
+ * side (white past the picture's edge), masked to the box; vertical text is asked for level, in stacked lines
+ * (translatePrompt's `level`). Every pixel of the result outside the box grown by MASK_REACH must equal the crop's, or the call stops:
+ * then the crop goes back into the page whole, so nothing outside the boxes changes. Lines run one at a time, each on
+ * the page as the last left it; on a failure the page so far is saved and named.
+ */
+async function translateBoxed(o: ImageTools, p: ImageArgs, job: (image: ImageInput, lines: TranslateLine[], mask?: ImageInput, level?: boolean) => Promise<GeneratedImage>,
+  ending: (paths: string[]) => { model: string; text: string }, signal?: AbortSignal) {
+  const page = await o.files.pixels(p.image!, signal);
+  const lines = p.lines!.map((l) => ({ from: l.from.trim(), to: l.to.trim(), box: l.box! as unknown as Box, vertical: !!l.vertical }));
+  for (const l of lines) {
+    const [x0, y0, x1, y1] = l.box;
+    if (x1 <= x0 || y1 <= y0 || x1 > page.width || y1 > page.height) throw new Error(`"${l.from}": its box ${JSON.stringify(l.box)} isn't inside the ${page.width}×${page.height} picture (left, top, right, bottom)`);
+  }
+  for (const [n, l] of lines.entries()) {
+    try {
+      const [x0, y0, x1, y1] = l.box, cx = x0 - CROP_MARGIN, cy = y0 - CROP_MARGIN;
+      const piece = crop(page, [cx, cy, x1 + CROP_MARGIN, y1 + CROP_MARGIN]);
+      const inside: Box = [CROP_MARGIN, CROP_MARGIN, piece.width - CROP_MARGIN, piece.height - CROP_MARGIN];
+      const mask = boxMask(piece.width, piece.height, inside);
+      const made = await job({ bytes: encodePng(piece), type: "image/png" }, [{ from: l.from, to: l.to }], { bytes: encodePng(mask), type: "image/png" }, l.vertical);
+      const back = pngPixels(made.bytes);
+      if (back.width !== piece.width || back.height !== piece.height) throw new Error(`the model returned ${back.width}×${back.height} for a ${piece.width}×${piece.height} crop, so it can't go back in place`);
+      // Changes may reach MASK_REACH past the box; past that the crop must come back as it went.
+      const changed = changedOutside(piece, back, [inside[0] - MASK_REACH, inside[1] - MASK_REACH, inside[2] + MASK_REACH, inside[3] + MASK_REACH]);
+      if (changed) throw new Error(`the model changed ${changed} pixels outside the mask's reach, so the crop can't go back unseen; nothing of this line was pasted`);
+      paste(page, back, cx, cy);
+    } catch (err) {
+      const so = n ? ` The ${n} line${n === 1 ? "" : "s"} before it (${lines.slice(0, n).map((d) => `"${d.from}"`).join(", ")}) are in ${o.files.save([{ bytes: encodePng(page), type: "image/png", width: page.width, height: page.height }])[0]}.` : "";
+      throw err instanceof Error ? new Error(`"${l.from}": ${err.message}.${so}`, { cause: err }) : err;
+    }
+  }
+  const bytes = encodePng(page);
+  const paths = o.files.save([{ bytes, type: "image/png", width: page.width, height: page.height }]);
+  const end = ending(paths);
+  const part: ImagePart = { type: "image", paths, model: end.model };
+  return { content: [{ type: "text" as const, text: `Translated ${lines.length} line${lines.length === 1 ? "" : "s"}, each from its own crop${lines.some((l) => l.vertical) ? " (vertical ones written level)" : ""}, ${end.text} Nothing outside the boxes changed.` },
+    await shown(bytes, "image/png", paths[0]!)], details: { image: part } };
 }
 
 /**

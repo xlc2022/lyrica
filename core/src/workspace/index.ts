@@ -64,6 +64,7 @@ export * from "./paths.ts";
 export * from "./renames.ts";
 export * from "./ops.ts";
 export * from "./page.ts";
+export * from "./pixels.ts";
 export * from "./proxmox.ts";
 export * from "./relay.ts";
 export * from "./sandbox.ts";

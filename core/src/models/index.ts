@@ -3266,8 +3266,8 @@ export class Models {
    * With a mask only its white part, grown and blended at its edge, changes; the rest stays the input's pixels.
    * Only models on that list answer, and with a mask only those that take one; an empty list is a NoModel.
    */
-  async translateImage(ctx: CallContext, request: { image: ImageInput; lines: TranslateLine[]; mask?: ImageInput; seed?: number }, opts: { signal?: AbortSignal; beforeSend?: (resolution: Resolution) => Promise<void>; onProgress?: (p: JobProgress) => void; first?: string[] } = {}): Promise<{ images: GeneratedImage[]; resolution: Resolution; sampling?: Sampling; loras?: AppliedLora[]; unused?: string[] }> {
-    const edit: ImageRequest = { action: "edit", prompt: translatePrompt(request.lines), image: request.image, ...(request.mask ? { mask: request.mask } : {}), ...(request.seed === undefined ? {} : { seed: request.seed }) };
+  async translateImage(ctx: CallContext, request: { image: ImageInput; lines: TranslateLine[]; mask?: ImageInput; level?: boolean; seed?: number }, opts: { signal?: AbortSignal; beforeSend?: (resolution: Resolution) => Promise<void>; onProgress?: (p: JobProgress) => void; first?: string[] } = {}): Promise<{ images: GeneratedImage[]; resolution: Resolution; sampling?: Sampling; loras?: AppliedLora[]; unused?: string[] }> {
+    const edit: ImageRequest = { action: "edit", prompt: translatePrompt(request.lines, request.level), image: request.image, ...(request.mask ? { mask: request.mask } : {}), ...(request.seed === undefined ? {} : { seed: request.seed }) };
     validateImageRequest(edit);
     const need: Need = { ...(request.seed === undefined ? {} : { sampling: true }), ...(request.mask ? { imageMask: true } : {}), ...(opts.first?.length ? { first: opts.first } : {}) };
     return this.callWithFallback("image.translate", ctx, need, async (r) => {

@@ -8,6 +8,7 @@ import { isMp4, MAX_CLIP_BYTES, MAX_EXTEND_BYTES, type GeneratedVideo } from "..
 import { looksLikeText, sniffImage } from "./ops.ts";
 import { WORKDIR } from "./sandbox.ts";
 import type { ThreadFiles } from "./files.ts";
+import { pngPixels, type Pixels } from "./pixels.ts";
 
 /** An upload, and an image a vision model looks at: what cloud models take. */
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -99,7 +100,7 @@ export class ThreadImages {
     /** Hears of the rejects clearRejected deleted, as she saw their paths, so their records go too. */
     private readonly removed: (paths: string[]) => void = () => {},
     /** The thread's files, whose sandbox runs ffmpeg to cut a clip's end and join the next seconds on. */
-    private readonly clips?: () => Pick<ThreadFiles, "clipHead" | "clipTail" | "joinClips">) {}
+    private readonly clips?: () => Pick<ThreadFiles, "clipHead" | "clipTail" | "joinClips" | "png">) {}
 
   private folder(kind: "images" | "videos" = "images"): string[] { return this.shared() ? ["shared", kind] : [kind]; }
 
@@ -203,6 +204,17 @@ export class ThreadImages {
   async read(path: string, limit = MAX_IMAGE_BYTES): Promise<WorkspaceImage> {
     const bytes = await this.readCapped(path, limit, () => `an input image is at most ${mb(limit)}`);
     return { input: imageInput(bytes, limit) };
+  }
+
+  /**
+   * An image's pixels, for translate's crops: an 8-bit RGB or RGBA PNG is read here, any other image through the
+   * thread's sandbox (ThreadFiles.png), turned upright from its EXIF orientation. Nothing is written.
+   */
+  async pixels(path: string, signal?: AbortSignal): Promise<Pixels> {
+    const bytes = await this.readCapped(path, MAX_IMAGE_BYTES, () => `an input image is at most ${mb(MAX_IMAGE_BYTES)}`);
+    try { return pngPixels(bytes); } catch { /* not a plain PNG */ }
+    if (!this.clips) throw new Error(`${path} isn't a plain PNG, and this thread can't convert it`);
+    return pngPixels(await this.clips().png(path, signal));
   }
 
   /** A clip from the workspace (`motion`'s driving clip, one to edit or upscale): an MP4 of at most 1 GiB, read in memory only. */

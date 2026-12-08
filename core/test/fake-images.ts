@@ -18,14 +18,14 @@ export async function fakeImages() {
     const videos: Record<string, unknown>[] = [];
     const upscaled: Record<string, unknown>[] = [];
     let down: string | false = false;
-    let output: Buffer = png;
+    let output: Buffer | ((body: Record<string, unknown>) => Buffer) = png;
     // The recipe's own LoRAs, which a job applies before the request's and its answer names.
     let own: { file: string; strength: number }[] = [];
     const applied = (body: { loras?: { file: string; strength: number }[] }) => { const l = [...own, ...body.loras ?? []]; return l.length ? { loras: l } : {}; };
     const ep = models.addEndpoint(ada, { name, kind: "local", baseUrl: `https://${name}.example/v1` }, { shared: true });
     // A paired host's persisted endpoint shape; TLS itself is covered by host tests.
     keyring.self().prepare("UPDATE endpoints SET api = 'host', addresses = ?, pin = ? WHERE id = ?").run(JSON.stringify([`${name}.example`]), "fake-pin", ep.id);
-    const server = { images, videos, upscaled, useFor, imagesOff(code: string | false = "unavailable") { down = code; }, replyImage(bytes: Buffer) { output = bytes; }, recipeLoras(l: typeof own) { own = l; } };
+    const server = { images, videos, upscaled, useFor, imagesOff(code: string | false = "unavailable") { down = code; }, replyImage(bytes: Buffer | ((body: Record<string, unknown>) => Buffer)) { output = bytes; }, recipeLoras(l: typeof own) { own = l; } };
     hostFetches.set(ep.id, (async (url: string, opts: RequestInit = {}) => {
       const path = new URL(url).pathname;
       if (path === "/host/v1/status") return Response.json({ state: "running" });
@@ -78,7 +78,7 @@ export async function fakeImages() {
         ...(body.guidance === undefined ? {} : { unused: ["guidance"] }) };
       const out = new FormData();
       out.set("json", JSON.stringify(answer));
-      for (let i = 0; i < count; i++) out.append("images", new Blob([output]), "images");
+      for (let i = 0; i < count; i++) out.append("images", new Blob([typeof output === "function" ? output(body) : output]), "images");
       return new Response(out);
     }) as typeof fetch);
     const offerings = await models.discover(ada, ep.id);

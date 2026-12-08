@@ -312,6 +312,22 @@ export class ThreadFiles {
   }
 
   /**
+   * An image in the thread's folder as an 8-bit RGBA PNG, turned upright from its EXIF orientation, for a tool that
+   * works on its pixels (translate's crops). ImageMagick runs inside the sandbox within the thumbnail's limits;
+   * without it, an error saying so. Nothing is written.
+   */
+  async png(path: string, signal?: AbortSignal): Promise<Buffer> {
+    const p = this.allow(path, false);
+    const script = 'test -f "$1" || { echo "$1 is not a file" >&2; exit 1; }; ' +
+      'if command -v magick >/dev/null; then im=magick; elif command -v convert >/dev/null; then im=convert; else exit 3; fi; ' +
+      '"$im" -limit memory 256MiB -limit map 512MiB -limit area 64MP -limit disk 1GiB -limit width 16KP -limit height 16KP "$1[0]" -auto-orient -depth 8 PNG32:-';
+    const r = await this.box.run(["sh", "-c", script, "sh", p], { timeoutMs: THUMB_TIMEOUT_MS, signal });
+    if (r.code === 3) throw new Error("ImageMagick isn't installed, so the picture's pixels can't be read");
+    if (r.code !== 0 || !r.stdout.length) throw new Error(r.stderr.toString().trim() || (r.signal ? "reading the picture took too long" : `${path} couldn't be read as an image`));
+    return r.stdout;
+  }
+
+  /**
    * `count` stills from a clip, evenly spread over it (each from the middle of its share), at most FRAME_SIDE on a
    * side, as JPEGs with the second each comes from: what the look tool shows a vision model of a video. ffprobe and
    * ffmpeg run inside the sandbox, one still at a time within FRAME_TIMEOUT_MS, ended with `signal`; nothing is
