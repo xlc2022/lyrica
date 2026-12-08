@@ -315,7 +315,19 @@ if [ "$(current_commit)" != "$COMMIT" ]; then
   # As an update does: turns finish, then a snapshot from a clean stop, then the switch.
   if [ -f "$STATE/self.db" ]; then
     if [ -d /run/systemd/system ]; then drain || die "lyricad stayed busy for 10 minutes; run this again later"; systemctl stop lyricad; fi
-    lyrica-snapshot --commit "$(current_commit || true)" >/dev/null
+    INFO=$(cat "$REL/RELEASE.json")
+    if reads "$INFO" "$(releases_json | jq -c '.minReader // {}')"; then
+      lyrica-snapshot --commit "$(current_commit || true)" >/dev/null
+    else
+      # An older commit that can't read the databases: the newest snapshot it can read comes back
+      # (what is there now is set aside). No snapshot first: it would replace the only one kept.
+      SNAP=$(releases_json | jq -r --argjson r "$INFO" '
+        [(.snapshots // [])[] | select(.kind == "snapshot") | select([("self","user","pool") as $k | ($r.schema[$k] // 0) >= (.minReader[$k] // 0)] | all)]
+        | sort_by(.at) | last | .dir // empty')
+      [ -n "$SNAP" ] || { [ -d /run/systemd/system ] && systemctl start lyricad; die "${COMMIT:0:12} can't read the databases and no kept snapshot is old enough; nothing changed (lyrica-rollback goes back to the previous release)"; }
+      say "${COMMIT:0:12} can't read the databases: restoring the snapshot from $(jq -r .at "$SNAP/meta.json")"
+      lyrica-restore "$SNAP" >/dev/null
+    fi
   fi
   switch_to "$COMMIT"
   raise_min_reader "$(cat "$REL/RELEASE.json")"

@@ -397,7 +397,7 @@ describe("lyrica-rollback", () => {
     expect(readFileSync(join(aside.dir, "self.db-wal"), "utf8")).toBe("c's log");
     expect(w.json("releases.json").minReader).toEqual(S(1, 1, 1));
 
-    // The next update keeps the set-aside folder (the newest) and only its own snapshot.
+    // The next update keeps the set-aside folder (never pruned) and only its own snapshot.
     w.release("d", S(1, 1, 4), S(1, 1, 4));
     await w.run("lyrica-update", "--tag", "update/d");
     const kinds = w.json("releases.json").snapshots.map((s: { kind: string }) => s.kind).sort();

@@ -2044,12 +2044,12 @@ check names and counts, never text.
   with it), checks room first, and verifies every copy's size and sha256
   into `meta.json`. It keeps only the newest snapshot (the one taken before
   the running release, all going back to the previous release can need)
-  and the newest set-aside folder.
+  and every set-aside folder (never pruned: it holds what was written
+  under the release a restore left).
 - **`lyrica-restore <snapshot>`** checks every file against `meta.json`,
   moves what it replaces (with `-wal` and `-shm`) into
   `<time>-set-aside/`, copies the snapshot in, removes stale logs, and
-  sets the recorded `min_reader` back to the snapshot's. An older
-  set-aside folder goes then.
+  sets the recorded `min_reader` back to the snapshot's.
 - **`sudo lyrica-rollback [commit] [--yes]`** goes back to the previous
   release (the only other kept one). When that release can't read the databases it
   restores the newest snapshot it can read (asking first at a terminal),
