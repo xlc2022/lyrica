@@ -68,7 +68,7 @@ the user notices the first update that goes wrong).
    (cut from the last 3 plus pinned pre-contract ones on 2026-12-08).
    `lyrica-restore` first moves the databases it replaces into
    `/var/lib/lyrica-snapshots/<time>-set-aside/` (encrypted, with their
-   `-wal` and `-shm`, never deleted), then copies the snapshot back with no `-wal` or `-shm` beside it,
+   `-wal` and `-shm`, kept until the next restore), then copies the snapshot back with no `-wal` or `-shm` beside it,
    so SQLite never applies a stale log to it. The updater, the rollback and the NixOS module all use these two,
    so there is one snapshot tool.
 5. **`lyrica-rollback`** (`/usr/local/sbin`, also from `install.sh` only):
