@@ -3,17 +3,17 @@
 //! a layout Koharu's detection stage places like its own. Koharu's comic
 //! layout model misses that text; this finds each line, tight.
 //!
-//! Pre- and post-processing follow PaddleOCR's OCR pipeline (DBNet): the
-//! picture at its own size, its short side at least 64 and its long side at
-//! most 4000, in steps of 32, BGR normalised with ImageNet's mean and
-//! deviation; the probability map thresholded at 0.3, each region kept at a
-//! mean score of 0.6 as its smallest turned rectangle, grown by an unclip
-//! ratio of 1.5 of that rectangle's area over its perimeter.
+//! Pre- and post-processing follow the model's `inference.yml` (DBNet) and
+//! PaddleOCR's DBPostProcess: the long side resized to 960 in steps of 32,
+//! BGR normalised with ImageNet's mean and deviation; the probability map
+//! thresholded at 0.3, each region kept at a mean score of 0.6 as its
+//! smallest turned rectangle, grown by an unclip ratio of 1.5 of that
+//! rectangle's area over its perimeter. An upright box around a line tilted
+//! 20° came out two to three times its height. PaddleOCR's OCR pipeline
+//! runs the detector at the picture's own size up to 4000 pixels; on the
+//! CPU a 12-megapixel photo took about 55 s and 9.7 GB that way, and a
+//! sign's lines came out the same at 960.
 //! https://huggingface.co/PaddlePaddle/PP-OCRv5_server_det_onnx/blob/dcf248c4dcc064c6d030db241255f9e8fbc6733a/inference.yml
-//! https://github.com/PaddlePaddle/PaddleX/blob/develop/paddlex/configs/pipelines/OCR.yaml
-//! (`limit_side_len: 64`, `limit_type: min`, `max_side_limit: 4000`); the
-//! model's own file says a long side of 960, which merged a sign's tilted
-//! lines into boxes two or three times their height.
 
 use std::sync::{Mutex, OnceLock};
 
@@ -44,8 +44,7 @@ fn library() -> std::path::PathBuf {
     )
 }
 
-const SHORTEST: f32 = 64.0;
-const LONGEST: f32 = 4000.0;
+const LONG: u32 = 960;
 const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
 const STD: [f32; 3] = [0.229, 0.224, 0.225];
 const THRESH: f32 = 0.3;
@@ -100,8 +99,7 @@ impl TextFinder {
     pub fn layout(&self, page: &RgbImage) -> Result<(Layout, Vec<Line>)> {
         let (width, height) = page.dimensions();
         ensure!(width > 0 && height > 0, "an empty picture");
-        let (short, long) = (width.min(height) as f32, width.max(height) as f32);
-        let scale = (SHORTEST / short).max(1.0).min(LONGEST / long);
+        let scale = LONG as f32 / width.max(height) as f32;
         let side = |x: u32| (((x as f32 * scale) / 32.0).round() as u32).max(1) * 32;
         let (w, h) = (side(width), side(height));
         let resized = image::imageops::resize(page, w, h, FilterType::Triangle);

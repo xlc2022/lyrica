@@ -306,12 +306,14 @@ a quiet switch.
   the library from the official `onnxruntime` 1.32.0 wheel, pinned by
   hash as libtorch is, with its telemetry off, the operator's rule) and
   answers them with their boxes and crops (PNG, base64). Pre- and
-  post-processing follow PaddleOCR's OCR pipeline: the picture at its own
-  size (short side at least 64, long side at most 4000; the model's own
-  `inference.yml` says a long side of 960), each region as its smallest
-  turned rectangle grown by 1.5 of that rectangle's area over its
-  perimeter. An upright box around a line tilted 20° in perspective came
-  out two to three times its height, overlapping its neighbours. Each line
+  post-processing follow the model's `inference.yml` (long side 960) and
+  PaddleOCR's DBPostProcess: each region as its smallest turned rectangle
+  grown by 1.5 of that rectangle's area over its perimeter. An upright box
+  around a line tilted 20° in perspective came out two to three times its
+  height, overlapping its neighbours. PaddleOCR's OCR pipeline runs the
+  detector at the picture's own size up to 4000 pixels; on the CPU a
+  12-megapixel photo took about 55 s and 9.7 GB that way, and the hutong
+  sign's lines came out the same at 960, so 960 stays. Each line
   carries its turn and its glyphs' colour (the median of the inkiest half
   of its ink) into Koharu's layout (patch 09), which Koharu's own measure
   misread on photos; the scan is made
@@ -369,8 +371,9 @@ measured one, shrinking to fit (`in_own_box` in the server), so its
 report's `overflows` is against that box. Koharu stops shrinking at half
 a text's size; a picture's line still running past its room is set again
 at the size it shrank to, up to six times (`fit_down`), so it always fits
-unless it can't at 4 pixels: the operator's pick (2026-12-08) after a
-sign and a menu each ran a dozen lines over their neighbours. A picture's line is measured
+unless it can't at 4 pixels. Built as the default after a sign and a menu
+each ran a dozen lines over their neighbours; the operator is deciding
+between it and leaving the overflow for Lyrica to fix line by line. A picture's line is measured
 as one line along its box at the detector's turn (patch 09,
 `line_typography`): Koharu's test for text standing in columns, meant
 for a comic balloon, read a widely spaced 使用说明书 as five columns, at
@@ -444,8 +447,8 @@ found them on, so they aren't fitted to those. Lunasa's run on five new
 pictures (Commons: a Beijing hutong road sign, the Universal Beijing
 gantry, a JR Hakata notice, a Hong Kong shop sign, a Dutch-Chinese menu)
 found lines spilling past half size, tilted lines in upright boxes, and
-ink read off the ground; the fixes (`fit_down`, turned boxes at full size,
-ink from the line's own glyphs) are on `claude/koharu-picture-boxes-*`.
+ink read off the ground; the fixes (`fit_down`, turned boxes, ink from
+the line's own glyphs) are on `claude/koharu-picture-boxes-*`.
 Next: Lunasa again. Follow-ups outside it: the renderer should
 pick the wgpu adapter on the CUDA device's PCI bus; a narrow bubble got
 "Hi" set sideways.

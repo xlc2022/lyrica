@@ -604,10 +604,10 @@ const FIT_ROUNDS: usize = 6;
 /// Each of a picture's lines that shrinks to fit (`fit` not `none`) and
 /// still runs past its room, set again at the size it shrank to, so it
 /// shrinks on from there, until it fits or reaches `SIZES`' floor. Koharu
-/// stops shrinking at half a text's size and lets the rest run past: on a
-/// sign that ran over the lines beside it, and the operator chose
-/// (2026-12-08) that a sign's or document's line always fits its own box.
-/// What still runs past at the floor is reported as overflowing.
+/// stops shrinking at half a text's size and lets the rest run past, which
+/// on a sign ran over the lines beside it. Built as the default while the
+/// operator decides between it and leaving the overflow for Lyrica to
+/// fix. What still runs past at the floor is reported as overflowing.
 fn fit_down(renderer: &Renderer, session: &mut Session, lettered: &[Lettered], lines: &[LayerId]) -> Result<()> {
     for _ in 0..FIT_ROUNDS {
         let project = session.project();
