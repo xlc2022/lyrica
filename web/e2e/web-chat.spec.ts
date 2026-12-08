@@ -520,6 +520,45 @@ test("an image or clip being made shows a card at its shape with how far it has 
   await expect(page.locator(".making")).toHaveCount(0);
 });
 
+test("several images from one call make a grid, with the facts line once and a ⋯ under each", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  await newThread(page, "General");
+  await send(page, "Sixteen gardens");
+  await expect(page.getByText("You said: Sixteen gardens")).toBeVisible();
+  const threadId = threadIdOf(page.url());
+  const base = `/api/u/${userId}/threads/general/${encodeURIComponent(threadId)}`;
+  const paths = Array.from({ length: 16 }, (_, i) => `/workspace/images/garden-${i + 1}.png`);
+  await page.route(`**${base}/messages`, (route) => route.fulfill({ json: {
+    messages: [{ id: `e:${threadId}#1`, n: 1, role: "assistant", createdAt: "2026-10-12T12:00:00Z", parts: [
+      { type: "tool", toolCallId: "gardens", name: "image", args: { action: "create", tier: "fast", prompt: "A garden", count: 16 }, result: paths.join(", "), isError: false },
+      { type: "image", paths, model: "box/Z-Image", tier: "fast" },
+    ] }], hasMore: false,
+  } }));
+  // Each image a square of its own colour, so the grid's order shows.
+  await page.route(`**${base}/file?*`, (route) => {
+    const n = Number(/garden-(\d+)/.exec(decodeURIComponent(route.request().url()))![1]);
+    return route.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><rect width="512" height="512" fill="hsl(${n * 22},45%,60%)"/></svg>` });
+  });
+  await page.route(`**${base}/files/thumb?*`, (route) => route.fulfill({ status: 404 }));
+  await page.reload();
+  const grid = page.locator(".image-grid");
+  await expect(grid.locator(".message-image")).toHaveCount(16);
+  // The facts line is said once, under the grid; each image keeps its own ⋯.
+  await expect(page.getByText("Made with box/Z-Image · fast", { exact: true })).toHaveCount(1);
+  await expect(grid.getByRole("button", { name: /^Image actions for garden-\d+\.png$/ })).toHaveCount(16);
+  // Side by side, each at most half the width and 200 px tall, as the placeholders were.
+  const first = (await grid.getByRole("button", { name: "garden-1.png", exact: true }).boundingBox())!;
+  const second = (await grid.getByRole("button", { name: "garden-2.png", exact: true }).boundingBox())!;
+  expect(Math.abs(first.y - second.y)).toBeLessThan(1);
+  expect(first.height).toBeLessThanOrEqual(202);
+  expect(first.width).toBeLessThanOrEqual(((await grid.boundingBox())!.width) / 2);
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) {
+    await grid.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${process.env.SCREENSHOTS}/image-grid-${page.viewportSize()!.width}.png` });
+  }
+});
+
 test("an image tool result shows inline, opens large, starts an edit with Images enabled, and deletes after asking", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   await newThread(page, "General");

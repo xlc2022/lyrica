@@ -1489,6 +1489,12 @@ a.fpath { font-family: var(--mono); font-size: 0.93em; overflow-wrap: anywhere; 
 .image-facts { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .image-facts .cap { overflow-wrap: anywhere; min-width: 0; }
 .image-facts .row-menu { margin-left: auto; flex: none; }
+/* Two or more images from one call (docs/ux.md §6): a wrapping grid, each at most half the width and 200 px tall, as their placeholders were; the facts line spans the grid. */
+.image-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.image-grid > .message-image, .image-grid > .message-image-gone { width: min(calc(50% - 4px), 200px); }
+.image-grid > .image-facts { flex-basis: 100%; margin-top: 0; }
+.image-grid .inline-img { width: 100%; }
+.image-grid .inline-img img { width: 100%; max-height: 200px; }
 .prose p:has(> .inline-img:only-child) { margin: 8px 0; }
 /* The images a paragraph's or list item's links name (docs/ux.md §6): their thumbnails in a row under it, the links kept. */
 .prose .linked-images { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
