@@ -14,16 +14,6 @@
       ]
     },
     {
-      "role": "lora",
-      "slot": "translate",
-      "arch": [
-        "qwen-image-2.1"
-      ],
-      "optional": true,
-      "strength": 1,
-      "trigger": "<translate>"
-    },
-    {
       "role": "text_encoder",
       "slot": "qwen3vl_8b"
     },

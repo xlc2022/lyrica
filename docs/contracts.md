@@ -531,11 +531,10 @@ class Models {                                              // new Models(keyrin
   // upscale clips"). POST /host/v1/videos/upscale with explicit fields only; two hours at most (VIDEO_TIMEOUT_MS).
   firstVideoModel(ctx): { name; longestSeconds?; extend; sound } | undefined   // the Videos list's first usable model, for the image tool's duration and prompt; no call
   loraModels(ctx, "image.fast" | "image.create" | "image.edit" | "video", asks: LoraAsk[]): { ids; names }   // local models taking every LoRA asked, list order first, for `first`; names: every LoRA they take (loraName); no call
-  translateImage(ctx, request: { image: ImageInput; lines: TranslateLine[] (1 to TRANSLATE_LINES, 8: { from, to }, no line breaks, 500 characters each); seed? }, { signal?, beforeSend?, onProgress?, first? }?): Promise<{ images; resolution; sampling? }>
-  // The `image.translate` task's list (Image translation); only a model host's recipe listing `translate` (Offering.translate, a Translate
-  // starter's) answers ("it doesn't translate the text in images"). The lines go as an edit (POST /host/v1/images/edit) whose prompt is
-  // translatePrompt(lines): the LoRA's own instruction, longest line first; the model never translates. A recipe listing `translate` is
-  // discovered with no image, edit or upscale capability, so no other list can hold it.
+  translateImage(ctx, request: { image: ImageInput; lines: TranslateLine[] (1 to TRANSLATE_LINES, 8: { from, to }, no line breaks, 500 characters each); mask?: ImageInput; seed? }, { signal?, beforeSend?, onProgress?, first? }?): Promise<{ images; resolution; sampling? }>
+  // The `image.translate` task's list (Image translation); only a model host's edit recipe (Offering.edit) answers ("it isn't a model
+  // host's edit model"). The lines go as an edit (POST /host/v1/images/edit) whose prompt is translatePrompt(lines): exact replacements,
+  // longest line first; the image model never translates. A mask goes with the edit (Need.imageMask), so only its white part changes.
   imageModels(ctx): { name; actions: ("create" | "edit" | "translate" | "upscale")[]; references?; hosts: string[] }[]   // the models on the Images lists that can do their task, with the local hosts each is on, for the image tool's model and host fields; no call
   modelsOnHost(ctx, tasks: Task[], host: string, named?: string[]): { ids; hosts; known }   // the models on a local host a name asks for: those of `named` there, or the tasks' listed models there, for `first`; no call
   // Thinking and call records
@@ -1625,9 +1624,9 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     the user's reactions since her last turn; `reactionLines` puts them in
     the turn message as `<reactions>`;
   - `image` (`createImageExtension(ImageTools)`), one tool with `create`, `edit`, `translate` (`image`, `lines`
-    `[{ from, to }]` up to 64, optional `seed`, `model`, `host` and nothing else: at most 8 lines a job through `Models.translateImage`,
+    `[{ from, to }]` up to 64, optional `mask`, `seed`, `model`, `host` and nothing else, the mask going with every job: at most 8 lines a job through `Models.translateImage`,
     each job from the last one's picture, only the last saved, each recorded as `image.translate`; with no Image translation model
-    it stops, naming the Translate starter and the list),
+    it stops, naming the list),
     `upscale`, `video`, `animate`, `motion`, `edit_video`, `extend` and `upscale_video` (a workspace clip, optional
     `scale` and `maxSize`, through `Models.upscaleVideo`, in the background as other clips are, recorded as `image.upscale`). Create takes `prompt`, `tier` (`fast` or `quality`), optional
     `size: { width, height }` or `aspectRatio` (`width:height`), `count` and

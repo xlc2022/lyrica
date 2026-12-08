@@ -1070,10 +1070,7 @@ as `{ "parts": [...] }`, each entry like this:
   `qwen-image` (create, and edit for a diffusion model whose file name
   says "edit"), `qwen-image-2.1` (create and edit from one recipe, with
   the Turbo's 8-step `sigmas` from the recipe's defaults, or, for a recipe
-  without them such as the base model, its `steps` on its `scheduler`;
-  an optional `translate` LoRA slot at full strength, which the Translate
-  starter fills, goes on the model before its cache and starts the prompt
-  with its `<translate>` trigger), `p-h3-image`
+  without them such as the base model, its `steps` on its `scheduler`), `p-h3-image`
   (create and edit from one recipe, up to 3 references, one image per
   request; the picture to edit scaled to the recipe's `editMegapixels`
   first and its sigmas from the recipe's defaults), `minimax-h3-image`
@@ -1144,10 +1141,6 @@ as `{ "parts": [...] }`, each entry like this:
   An upscale recipe whose template has a clip workflow
   (`workflows/<template>-clip.json`, SeedVR2's) also lists `upscale_video`
   ("Making videos", `POST /host/v1/videos/upscale`).
-  A recipe holding a LoRA in its template's `translate` slot (the
-  Qwen-Image 2.1 Translate starter's) lists only `translate`: Lyrica sends
-  it translations as edits (`POST /host/v1/images/edit`, which it still
-  takes) and nothing else, since the LoRA garbles other text.
 - `video`: a video recipe's timing, from its template: `{ "fps": 24,
   "frameStep": 4, "frameOffset": 1, "sizeStep": 32, "maxSeconds": 8,
   "audio": false, "longestSeconds": 8 }`. `maxSeconds` is its longest
@@ -1202,8 +1195,7 @@ Calls:
   Download image model lists it under ("Krea 2", "MiniMax H3"); one of a
   model's variants also has `variantOf` (the model's name) and `variant`
   (its label: "w4a8", "Fast", "Full size"), which fold into one row there.
-  The listing adds `does`, its template's actions, or only `translate`
-  for a starter with a `translate` LoRA.
+  The listing adds `does`, its template's actions.
 - `POST /host/v1/starters/<starter>/install`: downloads the missing parts
   (as `POST /host/v1/downloads`, with `X-Hub-Token` if needed) and creates
   the recipe as `confirmed`; it becomes `ready` when they finish. Answers

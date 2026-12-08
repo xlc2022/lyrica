@@ -176,10 +176,7 @@ export class RecipeBook {
     const extend = t.continuation && !r.longestSeconds && r.does.some((a) => a === "video" || a === "animate") ? ["extend" as const] : [];
     // An upscaler whose template has a clip workflow upscales clips too.
     const clips = t.clipWorkflow && r.does.includes("upscale") ? ["upscale_video" as const] : [];
-    // A recipe holding a translator LoRA (the Translate starter's) is listed as translating only: Lyrica sends it
-    // translations, as edits with the instruction its LoRA learned, and nothing else, since the LoRA garbles other text.
-    const translates = r.parts.some((p) => p.role === "lora" && p.slot === "translate" && p.file);
-    return { ...r, does: translates ? ["translate" as const] : [...r.does, ...extend, ...clips], useFor: r.useFor ?? "both", ready: this.ready(r, files), mask: t.mask, references: t.references, custom: !!t.custom, workflowBase: t.custom?.base ?? null,
+    return { ...r, does: [...r.does, ...extend, ...clips], useFor: r.useFor ?? "both", ready: this.ready(r, files), mask: t.mask, references: t.references, custom: !!t.custom, workflowBase: t.custom?.base ?? null,
       // A built-in may take no input for a setting too: SDXL's has no shift.
       unbound: unboundSettings(t, r.defaults),
       ...(t.video ? { video: { ...clipSpec(t.video, present(r, files)), longestSeconds: longestSeconds(t, r.longestSeconds) } } : {}) };

@@ -206,8 +206,6 @@ export interface Capabilities {
   image?: boolean;
   edit?: boolean;
   upscale?: boolean;
-  /** Redraws the text in an image in another language, from exact source and target lines (a host's Translate recipe). */
-  translate?: boolean;
   /** Makes a clip from a prompt (a host's video recipe). */
   video?: boolean;
   /** Makes a clip from a first frame. */
@@ -228,9 +226,9 @@ export interface Capabilities {
 /** One of a speech model's voices. `language` is a primary language tag, such as "en" or "zh". */
 export interface Voice { id: string; language: string }
 /** What a host recipe can be asked to do (host/API.md "Recipes"). */
-const RECIPE_ACTIONS = ["create", "edit", "translate", "upscale", "video", "animate", "motion", "edit_video"];
+const RECIPE_ACTIONS = ["create", "edit", "upscale", "video", "animate", "motion", "edit_video"];
 
-export const CAPABILITIES = ["contextWindow", "tools", "vision", "embedding", "rerank", "image", "edit", "translate", "upscale", "video", "animate", "motion", "videoEdit", "reasoning", "transcribe", "speak", "useFor"] as const satisfies readonly (keyof Capabilities)[];
+export const CAPABILITIES = ["contextWindow", "tools", "vision", "embedding", "rerank", "image", "edit", "upscale", "video", "animate", "motion", "videoEdit", "reasoning", "transcribe", "speak", "useFor"] as const satisfies readonly (keyof Capabilities)[];
 
 /** One model on one endpoint, with a permanent ID. */
 export interface Offering extends Capabilities {
@@ -531,7 +529,7 @@ export function checkTask(task: string): Task {
 }
 
 /** What a task needs: text models, embeddings, images or speech. `same` stays within one. */
-const capability = (t: Task) => (t === "embedding" ? "embedding" : t === "rerank" ? "rerank" : t === "vision" ? "vision" : t === "image.create" || t === "image.fast" ? "image" : t === "image.edit" ? "edit" : t === "image.translate" ? "translate" : t === "image.upscale" ? "upscale"
+const capability = (t: Task) => (t === "embedding" ? "embedding" : t === "rerank" ? "rerank" : t === "vision" ? "vision" : t === "image.create" || t === "image.fast" ? "image" : t === "image.edit" || t === "image.translate" ? "edit" : t === "image.upscale" ? "upscale"
   : t === "video" ? "video" : t === "speech.transcribe" ? "transcribe" : t === "speech.speak" ? "speak" : "text");
 /** The list a create of a tier goes down: Fast images, or Quality images when quality is asked for. */
 export const createTask = (tier: "fast" | "quality" | undefined): Task => (tier === "quality" ? "image.create" : "image.fast");
@@ -2058,8 +2056,6 @@ export class Models {
     // A recipe that does nothing Lyrica can ask for isn't one, so it never shows as a chat model.
     const recipes = (listIn<{ id: string; name: string; state: string; does?: string[]; useFor?: Offering["useFor"]; mask?: boolean; references?: number; takesLoras?: unknown; video?: { longestSeconds?: unknown; audio?: unknown } }>(await this.hostCall(ep, "GET", "/host/v1/recipes?state=confirmed").catch(() => []), "recipes") ?? [])
       .filter((r) => r?.state === "confirmed" && r.does?.some((a) => RECIPE_ACTIONS.includes(a))).map((r) => ({
-        // A recipe that translates (Qwen-Image 2.1 Translate) answers only translations: its LoRA would garble other text.
-        ...(r.does?.includes("translate") ? { modelId: `recipe/${r.id}`, recipe: r.name, useFor: r.useFor ?? "both", translate: true } : {
         modelId: `recipe/${r.id}`, recipe: r.name, useFor: r.useFor ?? "both", ...(r.does?.includes("create") ? { image: true } : {}), ...(r.does?.includes("edit") ? { edit: true, ...(typeof r.mask === "boolean" ? { mask: r.mask } : {}) } : {}), ...(r.does?.includes("upscale") ? { upscale: true, ...(r.does.includes("upscale_video") ? { upscalesClips: true } : {}) } : {}),
         ...((r.does?.includes("create") || r.does?.includes("edit")) && typeof r.references === "number" ? { references: r.references } : {}),
         ...(r.does?.includes("video") ? { video: true } : {}), ...(r.does?.includes("animate") ? { animate: true } : {}),
@@ -2067,7 +2063,7 @@ export class Models {
         ...(typeof r.video?.longestSeconds === "number" && r.video.longestSeconds > 0 ? { longestSeconds: r.video.longestSeconds } : {}),
         ...(r.video?.audio === true ? { sound: true } : {}),
         ...(Array.isArray(r.takesLoras) && r.takesLoras.length ? { loras: r.takesLoras.filter((f): f is string => typeof f === "string") } : {}),
-      }) } as DiscoveredModel));
+      } as DiscoveredModel));
     return [...list.filter((m) => typeof m?.id === "string" && m.kind !== "image").map((m) => {
       const levels = (m.capabilities?.reasoning ?? []).filter((l) => l !== "off");
       // A thinking switch in the chat template is on or off: one level.
@@ -3266,13 +3262,14 @@ export class Models {
 
   /**
    * Redraws the text in a picture in another language down the Image translation list: the lines and their
-   * translations go to a host's Translate recipe as an edit in the instruction its LoRA was trained on
-   * (`translatePrompt`), so the model never translates. Only a recipe that translates answers; none is a NoModel.
+   * translations go to an edit model as exact replacements (`translatePrompt`), so the image model never translates.
+   * With a mask only its white part, grown and blended at its edge, changes; the rest stays the input's pixels.
+   * Only models on that list answer, and with a mask only those that take one; an empty list is a NoModel.
    */
-  async translateImage(ctx: CallContext, request: { image: ImageInput; lines: TranslateLine[]; seed?: number }, opts: { signal?: AbortSignal; beforeSend?: (resolution: Resolution) => Promise<void>; onProgress?: (p: JobProgress) => void; first?: string[] } = {}): Promise<{ images: GeneratedImage[]; resolution: Resolution; sampling?: Sampling; loras?: AppliedLora[]; unused?: string[] }> {
-    const edit: ImageRequest = { action: "edit", prompt: translatePrompt(request.lines), image: request.image, ...(request.seed === undefined ? {} : { seed: request.seed }) };
+  async translateImage(ctx: CallContext, request: { image: ImageInput; lines: TranslateLine[]; mask?: ImageInput; seed?: number }, opts: { signal?: AbortSignal; beforeSend?: (resolution: Resolution) => Promise<void>; onProgress?: (p: JobProgress) => void; first?: string[] } = {}): Promise<{ images: GeneratedImage[]; resolution: Resolution; sampling?: Sampling; loras?: AppliedLora[]; unused?: string[] }> {
+    const edit: ImageRequest = { action: "edit", prompt: translatePrompt(request.lines), image: request.image, ...(request.mask ? { mask: request.mask } : {}), ...(request.seed === undefined ? {} : { seed: request.seed }) };
     validateImageRequest(edit);
-    const need: Need = { ...(request.seed === undefined ? {} : { sampling: true }), ...(opts.first?.length ? { first: opts.first } : {}) };
+    const need: Need = { ...(request.seed === undefined ? {} : { sampling: true }), ...(request.mask ? { imageMask: true } : {}), ...(opts.first?.length ? { first: opts.first } : {}) };
     return this.callWithFallback("image.translate", ctx, need, async (r) => {
       opts.signal?.throwIfAborted();
       await opts.beforeSend?.(r);
@@ -3822,10 +3819,10 @@ export class Models {
     if (task === "image.upscale" && !o.upscale) return "it doesn't upscale images";
     if (task === "image.upscale" && need.clip && !o.upscalesClips) return "it doesn't upscale clips";
     if (task === "image.edit" && !o.edit) return "it doesn't edit images";
-    // Only a model host's Translate recipe redraws text from given lines; nothing else is tried in its place.
-    if (task === "image.translate" && (!o.translate || ep.api !== "host")) return "it doesn't translate the text in images";
+    // Only a model host's edit model is tried: a translation stays on the operator's machines.
+    if (task === "image.translate" && (!o.edit || ep.api !== "host")) return "it isn't a model host's edit model";
     // A host recipe whose template takes no mask; one listed before hosts said so is tried.
-    if (task === "image.edit" && need.imageMask && o.mask === false) return "it doesn't take a mask";
+    if ((task === "image.edit" || task === "image.translate") && need.imageMask && o.mask === false) return "it doesn't take a mask";
     // A host recipe takes as many reference images as its template; one listed before hosts said so is tried.
     if (need.imageReferences && o.references !== undefined && o.references < need.imageReferences)
       return o.references ? `it takes at most ${o.references} reference images` : "it doesn't take reference images";
@@ -3855,7 +3852,7 @@ export class Models {
   private checkList(userId: string, list: ModelRef[], opts: { kind?: "local"; task: Task }): ModelRef[] {
     const c = this.catalog(userId);
     const out: ModelRef[] = [];
-    const fits = (o: Offering) => (opts.task === "vision" ? !!o.vision : opts.task === "rerank" ? !!o.rerank : creates(opts.task) ? !!o.image : opts.task === "image.edit" ? !!o.edit : opts.task === "image.translate" ? !!o.translate : opts.task === "image.upscale" ? !!o.upscale
+    const fits = (o: Offering) => (opts.task === "vision" ? !!o.vision : opts.task === "rerank" ? !!o.rerank : creates(opts.task) ? !!o.image : opts.task === "image.edit" || opts.task === "image.translate" ? !!o.edit : opts.task === "image.upscale" ? !!o.upscale
       : opts.task === "video" ? !!(o.video || o.animate || o.motion || o.videoEdit) : opts.task === "speech.transcribe" ? !!o.transcribe : opts.task === "speech.speak" ? !!o.speak?.voices.length : true);
     for (const ref of list) {
       const id = ref && typeof ref === "object" ? refId(ref) : undefined;
@@ -4145,7 +4142,7 @@ function checkCredential(c: PlanCredential): PlanCredential {
 
 /** Tasks a hand-set switch can take away from a model, and the capability each needs. */
 const DROPPABLE: [Task, (o: Offering) => boolean][] = [
-  ["image.fast", (o) => !!o.image], ["image.create", (o) => !!o.image], ["image.edit", (o) => !!o.edit], ["image.translate", (o) => !!o.translate], ["image.upscale", (o) => !!o.upscale], ["speech.transcribe", (o) => !!o.transcribe],
+  ["image.fast", (o) => !!o.image], ["image.create", (o) => !!o.image], ["image.edit", (o) => !!o.edit], ["image.translate", (o) => !!o.edit], ["image.upscale", (o) => !!o.upscale], ["speech.transcribe", (o) => !!o.transcribe],
 ];
 /** What to call a model: an image model (a host recipe, or a plan's image tool) by its name, anything else by its model ID. */
 export const modelName = (o: { modelId: string; recipe?: string }) => o.recipe ?? o.modelId;

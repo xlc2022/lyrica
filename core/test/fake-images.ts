@@ -37,8 +37,6 @@ export async function fakeImages() {
         { id: "moves", name: "Moves", state: "confirmed", ready: true, does: ["motion"], video: { fps: 16, audio: false } },
         { id: "restyle", name: "Restyle", state: "confirmed", ready: true, does: ["edit_video"], video: { fps: 24, audio: true, maxSeconds: 15, longestSeconds: 15 } },
         { id: "long", name: "Long", state: "confirmed", ready: true, does: ["video", "animate", "extend"], video: { fps: 24, audio: true, maxSeconds: 15, longestSeconds: 60 } },
-        // A Translate starter's recipe: the host lists it as translating only, though its jobs go to the edit route.
-        { id: "tr", name: "Translate", state: "confirmed", ready: true, does: ["translate"], mask: true, references: 3 },
       ] });
       if (down) return Response.json({ error: { code: down, message: "Images unavailable." } }, { status: 503 });
       const action = path.split("/").at(-1)!;
@@ -69,7 +67,7 @@ export async function fakeImages() {
         upscaled.push(body);
         return clip({ width: 2560, height: 1408, frames: 121, fps: 24, duration: 5.04, audio: true, seed: 7 }, { seconds: 600 });
       }
-      if (body.recipe !== "art" && !(body.recipe === "tr" && action === "edit")) return Response.json({ error: { code: "not_found" } }, { status: 404 });
+      if (body.recipe !== "art") return Response.json({ error: { code: "not_found" } }, { status: 404 });
       const allowed = ["recipe", "prompt", "count", "references", "loras", "steps", "cfg", "seed", "sampler", "scheduler", "shift", "guidance", "negativePrompt", ...(action === "create" ? ["width", "height", "aspectRatio"] : action === "edit" ? ["image", "mask", "replace"] : ["image", "scale", "maxSize", "colorMatch"])];
       expect(Object.keys(body).every(k => allowed.includes(k))).toBe(true);
       images.push({ action, body });
@@ -85,10 +83,7 @@ export async function fakeImages() {
     }) as typeof fetch);
     const offerings = await models.discover(ada, ep.id);
     // Art, Clip, Long, Moves and Restyle: a proposal never resolves.
-    expect(offerings.map(o => o.recipe)).toEqual(["Art", "Clip", "Long", "Moves", "Restyle", "Translate"]);
-    // Translate only translates: it never makes, edits or takes references or masks as an image model.
-    expect(offerings[5]).toMatchObject({ translate: true });
-    for (const k of ["image", "edit", "upscale", "mask", "references"]) expect(offerings[5]).not.toHaveProperty(k);
+    expect(offerings.map(o => o.recipe)).toEqual(["Art", "Clip", "Long", "Moves", "Restyle"]);
     expect(offerings[1]).toMatchObject({ video: true, animate: true, longestSeconds: 8 });
     expect(offerings[1]).not.toHaveProperty("sound");
     expect(offerings[1]).not.toHaveProperty("extend");
@@ -97,9 +92,9 @@ export async function fakeImages() {
     expect(offerings[3]).not.toHaveProperty("video");
     expect(offerings[4]).toMatchObject({ videoEdit: true, sound: true, longestSeconds: 15 });
     expect(offerings[4]).not.toHaveProperty("video");
-    const ref = { offeringId: offerings[0]!.id }, clip = { offeringId: offerings[1]!.id }, long = { offeringId: offerings[2]!.id }, moves = { offeringId: offerings[3]!.id }, restyle = { offeringId: offerings[4]!.id }, translate = { offeringId: offerings[5]!.id };
+    const ref = { offeringId: offerings[0]!.id }, clip = { offeringId: offerings[1]!.id }, long = { offeringId: offerings[2]!.id }, moves = { offeringId: offerings[3]!.id }, restyle = { offeringId: offerings[4]!.id };
     models.reportUp(ada.id, ep.id);
-    return { server, ep, ref, clip, moves, long, restyle, translate };
+    return { server, ep, ref, clip, moves, long, restyle };
   };
   const workstation = await host("workstation"), spare = await host("3090");
   const cloud = models.addEndpoint(ada, { name: "openai", kind: "cloud", baseUrl: "https://images.example/v1", apiKey: "fake-key" });
