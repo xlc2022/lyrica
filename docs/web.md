@@ -1343,8 +1343,8 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   in Files", without the facts line. Full images use the thread's authenticated `…/file?path=` route;
   thumbnails use the existing thumbnail route and fall back to that file.
   An image part with two or more paths (`MessageImages`, `.image-grid`) lays
-  them out as a wrapping grid of separate thumbnails, each at most half the
-  width and 200 px tall with its own ⋯ under it, and the facts line once
+  them out as a wrapping grid of separate thumbnails, each at its own shape, at most half
+  the width and 200 px tall, with its own ⋯ under it, and the facts line once
   under the grid.
   A video part (a clip she made) shows its poster (`…/files/thumb`) at the
   clip's shape, at most 320 px tall and 420 px wide, with a round Play

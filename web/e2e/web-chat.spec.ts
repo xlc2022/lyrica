@@ -534,10 +534,12 @@ test("several images from one call make a grid, with the facts line once and a â
       { type: "image", paths, model: "box/Z-Image", tier: "fast" },
     ] }], hasMore: false,
   } }));
-  // Each image a square of its own colour, so the grid's order shows.
+  // Each image a colour of its own, so the grid's order shows.
   await page.route(`**${base}/file?*`, (route) => {
     const n = Number(/garden-(\d+)/.exec(decodeURIComponent(route.request().url()))![1]);
-    return route.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><rect width="512" height="512" fill="hsl(${n * 22},45%,60%)"/></svg>` });
+    // A portrait batch, 9:16: each cell takes the image's own shape, with no bars beside it.
+    const [w, h] = [576, 1024];
+    return route.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="hsl(${n * 22},45%,60%)"/></svg>` });
   });
   await page.route(`**${base}/files/thumb?*`, (route) => route.fulfill({ status: 404 }));
   await page.reload();
@@ -552,6 +554,7 @@ test("several images from one call make a grid, with the facts line once and a â
   expect(Math.abs(first.y - second.y)).toBeLessThan(1);
   expect(first.height).toBeLessThanOrEqual(202);
   expect(first.width).toBeLessThanOrEqual(((await grid.boundingBox())!.width) / 2);
+  expect(Math.abs(first.width / first.height - 9 / 16)).toBeLessThan(0.03);
   await noHorizontalScroll(page);
   if (process.env.SCREENSHOTS) {
     await grid.scrollIntoViewIfNeeded();
