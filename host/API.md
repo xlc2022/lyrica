@@ -1757,7 +1757,11 @@ Big-LaMa for a picture) and lettered level, the others untouched, so
 lettering one line again changes nothing else. `size` (4 to 400 pixels)
 and `fit` (`shrink` keeps the text inside its balloon or box, `none` lets
 it run past) set a line over Koharu's placement, which sets a text its
-room holds at under 90% of the page's size to `none`. The
+room holds at under 90% of the page's size to `none`; a `size` given to a
+comic line placement left growing to fill its room also stops it growing.
+A picture's line is lettered in its own detected box, grown by a quarter
+of its size each side, at the size asked or its source's, shrinking to
+fit unless `fit` is `none`, so no other line changes it. The
 `Koharu-Lettered` header says how each named line came out, in order,
 numbers and fixed words only:
 `[{ "line": 1, "size": 14, "fit": "shrink", "overflows": false }]`
