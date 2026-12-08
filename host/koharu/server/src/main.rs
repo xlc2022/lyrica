@@ -299,27 +299,35 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
     config.translator.texts = request.lines.iter().map(|each| (lines[each.line - 1], each.to.clone())).collect::<BTreeMap<_, _>>();
     let blocks: Vec<LayerId> = config.translator.texts.keys().copied().collect();
     run(&app, &session, Target::Blocks(blocks), [Stage::Inpaint, Stage::Translate], Some(config)).await?;
-    let (png, reports) = {
+    // Laying out and drawing may load a face (fonts/catalog.rs blocks on its
+    // own runtime to read the file), which panics on one of this server's
+    // async workers: it runs on a blocking thread, as the pipeline's stages
+    // do. A panic there fails this call loudly rather than drop it.
+    let renderer = Arc::clone(&app);
+    let count = request.lines.len();
+    let (png, reports) = tokio::task::spawn_blocking(move || -> Result<(Vec<u8>, Vec<Report>)> {
         let mut held = session.lock();
-        let ops = overrides(&held.project(), route, &request.lines, &lines).map_err(ours)?;
+        let ops = overrides(&held.project(), route, &request.lines, &lines)?;
         if !ops.is_empty() {
-            held.apply(Edit { label: "Fit".to_owned(), ops }).map_err(|error| ours(error.into()))?;
+            held.apply(Edit { label: "Fit".to_owned(), ops })?;
         }
         let project = held.project();
         let reports = request
             .lines
             .iter()
-            .map(|each| report(&app.renderer, &project, each.line, lines[each.line - 1]))
-            .collect::<Result<Vec<_>>>()
-            .map_err(ours)?;
-        let frame = app.renderer.render(&held, page).map_err(ours)?;
-        let raster = frame.rasterize().map_err(ours)?;
+            .map(|each| report(&renderer.renderer, &project, each.line, lines[each.line - 1]))
+            .collect::<Result<Vec<_>>>()?;
+        let frame = renderer.renderer.render(&held, page)?;
+        let raster = frame.rasterize()?;
         let mut png = Vec::new();
-        raster.image.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).map_err(|error| ours(error.into()))?;
-        (png, reports)
-    };
+        raster.image.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)?;
+        Ok((png, reports))
+    })
+    .await
+    .map_err(|_| ours(anyhow::anyhow!("Headless Koharu's server failed while lettering (it panicked); the scan may need reading again")))?
+    .map_err(ours)?;
     let overflowing = reports.iter().filter(|each| each.overflows).count();
-    tracing::info!(lines = request.lines.len(), overflowing, seconds = started.elapsed().as_secs_f32(), "lettered");
+    tracing::info!(lines = count, overflowing, seconds = started.elapsed().as_secs_f32(), "lettered");
     // Numbers and fixed words only, never the text.
     let reports = serde_json::to_string(&reports).map_err(|error| ours(error.into()))?;
     Ok(([(header::CONTENT_TYPE, "image/png".to_owned()), (header::HeaderName::from_static(LETTERED), reports)], png).into_response())
