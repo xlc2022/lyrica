@@ -785,7 +785,8 @@ After a host update that adds a part (the picture detector, PP-OCRv5,
 about 88 MB, the picture clean-up, Big-LaMa, about 204 MB, and the three
 Helvetica Neue font files, about 114 KB, came after the first release),
 the model is missing until you **Download the missing parts** again. Until
-then, lettering a picture fails with "couldn't load the font".
+then, lettering a picture fails, naming the file that is missing and
+telling you to download Headless Koharu's missing parts.
 
 The RealVisXL V5.0 starter (one 6.9 GB SDXL checkpoint) is the one to
 pick for SDXL photos: it looks far more like a photograph than base
