@@ -1770,7 +1770,11 @@ no outline. The
 numbers and fixed words only:
 `[{ "line": 1, "size": 14, "fit": "shrink", "overflows": false, "small": false }]`
 (`size` the pixels it drew at, `overflows` whether it runs past its
-room, `small` whether it drew under half the size it was set at). A scan the server no longer holds is `not_found`: read again.
+room, `small` whether it drew under half the size it was set at). A line
+whose translation has characters its font has no glyph for (Chinese left
+in a line lettered in Helvetica) is refused as `invalid`, naming the
+line and how many characters, never them, and nothing is lettered: no
+other font stands in. A scan the server no longer holds is `not_found`: read again.
 
 A server that restarted (a crash, or Docker restarting its container) has
 lost its device and its scans: the call it answers is `model_unavailable`
