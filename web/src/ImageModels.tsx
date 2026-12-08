@@ -1298,7 +1298,7 @@ function Translation({ ctx, hosts }: { ctx: MCtx; hosts: Endpoint[] }) {
       <h3 className="arch-head">
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
           <Icon name="right" />
-          <span className="arch-name"><span id="arch-translation">Translation</span><span className="cap">translate text in pictures</span></span>
+          <span className="arch-name"><span id="arch-translation">Translation</span><span className="cap">translate</span></span>
           <span className="cap">{plural(1, "model", "models")}</span>
         </button>
       </h3>
@@ -1315,7 +1315,7 @@ function Translation({ ctx, hosts }: { ctx: MCtx; hosts: Endpoint[] }) {
             const editable = canEdit(ctx, ep);
             return (
               <section key={ep.id} className="copyblock" aria-label={`Headless Koharu on ${ep.name}`}>
-                <div className="copyhead"><b>{ep.name}</b><span className="cap">Koharu 0.117.0 · one GPU, about 2.5 GB</span></div>
+                <div className="copyhead"><b>{ep.name}</b><span className="cap">Koharu <span className="num">0.117.0</span> · one GPU, about <span className="num">2.5</span> GB</span></div>
                 <ul className="partrows" aria-label={`Parts of Headless Koharu on ${ep.name}`}>
                   {starter.parts.map((p) => (
                     <li key={p.repo} className={`partrow${p.present ? "" : " missing"}`}>

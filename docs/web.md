@@ -895,7 +895,21 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   …/starters/:id/install`), first asking in a dialog, "Download the missing
   parts?", which names each missing file and its size, when anything is
   missing; nothing downloads before Download there. It then opens Downloads,
-  or Image models when nothing was missing. The page shares the text page's
+  or Image models when nothing was missing. The Does filter's **Translate**
+  holds the `translate` starters: Headless Koharu (family Translation),
+  whose install downloads its pinned files and makes no recipe.
+  **Translation** (`Translation` in `ImageModels.tsx`) comes after the
+  architecture groups, only while Role is All and Where isn't Cloud: it
+  reads each host's starters and, where any of Headless Koharu's parts is
+  present, shows one row that opens to a block per host listing its parts
+  (role, file, size, "Missing on this host"), **Download the missing
+  parts** (the starter's install) and **Delete model…** (a
+  `ConfirmDialog`, then `DELETE /host/v1/starters/headless-koharu` through
+  the manage route, which deletes only the files the host downloaded).
+  The Image translation pickers (Tasks' `translate` row in `Models.tsx`,
+  the thread drawer's `fits` in `Settings.tsx`) list only offerings with
+  `translates`; `isChatModel` and `isTextModel` (`ModelLabel.tsx`) leave
+  them out of the text and vision lists. The page shares the text page's
   host field, lookup, token handling and link fields: a Hugging Face repository's files as
   checkboxes (`POST …/downloads` with `files`), a link, or **Scan now**,
   which asks the host to read its models folder (`POST …/manage` with

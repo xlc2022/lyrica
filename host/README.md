@@ -783,11 +783,9 @@ per host, and Lyrica's router filters create tiers by it.
     memory for 15 minutes, never on disk. Nothing is downloaded at run
     time: libtorch comes from PyTorch's official wheel by hash, Koharu's C
     shim is built from source in the image, and the image holds only open
-    fonts (Comic Neue, Noto). Compiling it takes too long for GitHub's
-    runners, so each tag (`prebuilt.sh`) is built on one of the operator's
-    GPU machines and pushed to ghcr by hand; CI only checks that the tag
-    is published and fails until it is. `install.sh` pulls it, building it
-    here (`compose.koharu.build.yaml`) only when it can't.
+    fonts (Comic Neue, Noto). CI publishes it (`prebuilt.sh`), and
+    `install.sh` pulls it, building it here (`compose.koharu.build.yaml`)
+    only when it can't.
 - **Starters**, pinned to the revisions that were benchmarked. Download
   them on the dashboard, from Lyrica's Download text model, or with
   `POST /host/v1/text-starters/<id>/download`:
