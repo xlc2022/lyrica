@@ -332,10 +332,11 @@ a quiet switch.
   well apart from the rest (48 levels), at least 2% of the core and under
   10% of the rim joins the ink: a manual's line of black Latin and grey
   Chinese split once left the Chinese uncleaned. The mask then reaches
-  0.3 of the unclip distance past the ink (`RIM`; about 6 pixels on 50
-  pixel glyphs), within the region and off other lines, before Koharu's
+  0.3 of the unclip distance past the ink (`RIM`; the distance was 21
+  pixels on a shop sign's 50 pixel glyphs, so 6 pixels), within the region and off other lines, before Koharu's
   fixed 3 pixel grow: a shop sign's raised letters left grey letter
-  shapes where their bevel lay past the mask (on test on Lunasa). The image tool has the thread's `vision` model
+  shapes where their bevel lay past the mask; with it, Lunasa's eight
+  pictures came out clean and nothing else was eaten (#1400). The image tool has the thread's `vision` model
   (Look at images; Qwen3.5 4B) read each crop, one a call
   (extension/src/look.ts `readLines`). With no vision model, `read` stops
   and says so.
