@@ -777,7 +777,12 @@ per host, and Lyrica's router filters create tiers by it.
   v2.7), LaMa clean-up and lettering crates with our own small server, on
   NVIDIA hosts only (PyTorch 2.15's CUDA 13.2 libtorch, Turing and newer).
   It reads the text in a picture and letters a caller's translations back
-  in; it never translates. The library lists one model, `koharu` (kind
+  in; it never translates. A comic's lines are found and read by Koharu's
+  own models; any other picture's (a sign, a document, a photo) are found
+  by PaddleOCR's PP-OCRv5 server detector, run on the CPU by ONNX Runtime
+  (its library from the official `onnxruntime` 1.32.0 wheel, pinned by
+  hash in `koharu/onnxruntime.txt`, telemetry off), and cleaned with
+  Big-LaMa; the caller reads those lines (`koharu/textfind/`). The library lists one model, `koharu` (kind
   `translate`), once every pinned file is in the models folder at its
   size; host-api places it on one GPU that allows **images** and is of
   compute capability 7.5 or newer (about 2.5 GB; a CMP 100-210 may run
@@ -787,7 +792,7 @@ per host, and Lyrica's router filters create tiers by it.
   pulled nor started, and host-api lists neither the model nor its
   starter.
   - Its files are the image starter `headless-koharu` (Download image
-    model, Does: Translate; about 1.5 GB with Koharu's fonts), downloaded at pinned commits
+    model, Does: Translate; about 1.8 GB with Koharu's fonts), downloaded at pinned commits
     and checked against the hub's SHA-256; the server checks each file's
     SHA-256 again when it loads it.
   - It runs as 10001, on the `models` network only, read-only with no

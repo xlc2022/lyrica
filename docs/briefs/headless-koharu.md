@@ -153,8 +153,9 @@ and no new task.
   Her own model translates, inside her turn, so the thread's local-only
   switch, the cloud boundary and her memory of a series' names all apply
   with no new path. Seeds, masks and edit settings are refused.
-- The translate-image skill says to read, correct misreads from what she
-  sees, translate keeping names, letter by number, and check the result.
+- The image tool's guidelines say to read, correct misreads from what she
+  sees, translate keeping names, letter by number, and check the result
+  (a translate-image skill until section 4 folded it in).
 - UI (approved mockup): Tasks and the thread drawer list only pipelines;
   Image models gets a **Translation** group (a row per pipeline, a block
   per host with its parts, Download the missing parts, Delete model…);
@@ -259,7 +260,7 @@ Also settled by the design:
 host/README.md and host/API.md (the service and routes); docs/models.md
 and docs/contracts.md (`image.translate` with Headless Koharu, the `read`
 action); DESIGN.md, "Images"; docs/ux.md (the Headless Koharu row in the
-host's image models); the translate-image skill; the operator guide for
+host's image models); the image tool's guidelines; the operator guide for
 model hosts (via the Operator docs thread). This brief's status and
 handoff.
 
@@ -281,7 +282,7 @@ handoff.
 
 ## Section 4: pictures other than comics, and fixing one line
 
-Planned, second PR. Decided by the operator on 2026-12-08 after the OCR
+Built in the second PR. Decided by the operator on 2026-12-08 after the OCR
 test on Lunasa: Hayai stays the comic reader; for signs, documents and
 photos Qwen3.5 4B read best (it got a half-hidden sign that PaddleOCR-VL
 missed; PaddleOCR-VL looped on manga), so it is the picture reader, and
@@ -296,11 +297,17 @@ a quiet switch.
 - `comic`: as now (Koharu's detector, Hayai, lama-manga).
 - `picture`: the host finds the lines with PaddleOCR's PP-OCRv5 server
   detector (ONNX, run by ONNX Runtime on the CPU inside the koharu
-  container; the library from the official `onnxruntime` wheel, pinned by
-  hash as libtorch is) and answers them with their boxes and crops; core
-  has the `vision` task's model (Qwen3.5 4B) read each crop, then the host
-  makes a scan from those lines (blocks from the boxes, Koharu's
-  segmentation inside each box). With no local vision model, `read` fails
+  container, `host/koharu/textfind/`, a `Detector::PpOcrV5` in patch 08;
+  the library from the official `onnxruntime` 1.32.0 wheel, pinned by
+  hash as libtorch is, with its telemetry off, the operator's rule) and
+  answers them with their boxes and crops (PNG, base64); the scan is made
+  in the same read, a block per line. Each block's mask is the line's
+  glyphs: its region of the detector's map grown by the unclip distance
+  (so a tilted line takes none of its neighbours'), one Otsu split of the
+  region's core, the ink the side the region's rim mostly isn't, in parts
+  that reach the core. The image tool has the thread's `vision` model
+  (Look at images; Qwen3.5 4B) read each crop, one a call
+  (extension/src/look.ts `readLines`). With no vision model, `read` stops
   and says so.
 - Clean-up for a picture is a general LaMa (big-lama, Apache-2.0,
   safetensors), a new starter part; lama-manga smears photos. Only the
@@ -316,14 +323,16 @@ page's difference stayed inside the one bubble). Koharu's placement sets
 a text that its balloon holds at under `NEAR` of the chosen size to
 `fit: none`, so it runs past the balloon rather than shrink (placement
 `size.rs`, `reach`); that is what spilled "Everyone's so amazing!". So
-`letter` gains, per line, an optional `size` (the text's size in pixels,
+`letter` takes, per line, an optional `size` (the text's size in pixels,
 `translation.style.chars.size`) and `fit` (`shrink` to keep it inside its
-room, `none` to let it run past), and its answer says which lines were
-set at `fit: none` or still overflow, so she catches a spill herself. The tool says when: a line that overflowed, or one the
+room, `none` to let it run past), applied after placement, and its
+`Koharu-Lettered` header says each line's drawn size, fit and whether it
+overflows (the renderer's own `overflowed`), so she catches a spill
+herself. The tool says when: a line that overflowed, or one the
 person says is wrong, is lettered again alone, smaller or with more room.
 
 **Glossary.** The tool tells her to keep one glossary per series in the
-workspace (source spelling, English, a note) and to translate with it;
+workspace (`glossary/<series>.md`: source spelling, English, a note) and to translate with it;
 how she fills it (her guess, a search, the person) follows what the
 person asks, never a built-in cue to search. A correction from the person
 updates the glossary first, then the pages it touches are lettered again.
@@ -344,7 +353,9 @@ two routes, the glossary, one-line fixes). Scans still last 15 minutes
 | Time | 2.5 to 8.4 s | 0.22 to 0.34 s (CPU) |
 
 PP-OCRv5: PaddlePaddle/PP-OCRv5_server_det_onnx @ dcf248c4, Apache-2.0
-(long side 960, DB thresh 0.3, box 0.6, unclip 1.5). Clean-up: big-lama
+(long side 960, DB thresh 0.3, box 0.6, unclip 1.5, from its
+`inference.yml`). Our Rust port found the same 14 and 10 lines on the
+sign and manual sheets (2.2 s in a debug build on the cloud CPU). Clean-up: big-lama
 (AEmotionStudio/lama-inpainting @ d194c093, `big-lama.safetensors`,
 sha256 12cb5eb5…8e16, 204,348,820 bytes, keys under `model.generator.`)
 kept a sign panel and the manual's logo area clean where lama-manga
@@ -353,8 +364,9 @@ Koharu's glyph masks inside the box should avoid.
 
 ## Open questions
 
-- How the answer carries the fit report beside the PNG (a header, or a
-  JSON answer with the PNG in it).
+- On a two-tone sign, a line whose region crosses a panel's edge, or one
+  under branches, can still take some of the edge or the leaves into its
+  mask; Big-LaMa redraws them.
 
 ## Handoff
 
@@ -362,7 +374,12 @@ The first PR (#1386, bae083cc) is merged: the service, host wiring,
 starter with Koharu's fonts, Style detection setting (off by default),
 `read` and `translate`, the Translation group. ASan on Lunasa was clean.
 
-Next: section 4 (above), on branch `claude/koharu-section4-17967172644638`: the
-Lunasa test, then the build. Follow-ups outside it: the renderer should
+Section 4 (above) is built on branch
+`claude/koharu-section4-17967172644638`: patch 08 (Big-LaMa, the
+PP-OCRv5 detector), `textfind/`, the server's `as`, crops, per-line size
+and fit and the Koharu-Lettered header, the host, core and image tool,
+and the translate-image skill folded into the tool's guidelines. Next:
+the PR's reviews and CI, then a Lunasa run on the new image (picture
+route on the signs and manual; a one-line fix). Follow-ups outside it: the renderer should
 pick the wgpu adapter on the CUDA device's PCI bus; a narrow bubble got
 "Hi" set sideways.

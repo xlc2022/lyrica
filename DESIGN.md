@@ -2199,10 +2199,8 @@ when to use it, and steps in Markdown (at most 8,000 characters).
     fingerprint, giving a thread the machine), listed in every thread; she
     never adds a machine or takes its key or token herself. `pdf`, reading,
     OCR, tables, forms, pages and making PDFs with the sandbox's own tools,
-    and `translate-image`, translating the text in a picture in place (a
-    translation pipeline on the Image translation list, a model host's
-    Headless Koharu, reads its lines; she translates them; the pipeline
-    letters them back in, and she checks the result), both also listed in every thread. And
+    also listed in every thread (translating the text in a picture is the
+    image tool's own guidance, `read` then `translate`, not a skill). And
     `model-host`, installing a model host on one of the thread's
     SSH machines (root steps on a card, the image pull in the background,
     the pairing code), `secrets`, getting a key, token or sudo password

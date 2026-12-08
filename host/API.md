@@ -1186,7 +1186,8 @@ Calls:
   with its parts' files and checksums and which are present. On an NVIDIA
   host it also lists `headless-koharu` (family Translation, does
   `translate`, a part per repository with its role, `detector`, `reader`,
-  `clean-up` or `font detection`); installing it downloads its missing
+  `clean-up`, `font detection`, `fonts`, `picture detector` (PP-OCRv5's
+  text detector, ONNX) or `picture clean-up` (Big-LaMa)); installing it downloads its missing
   files at their pinned commits and answers `{ downloads }` with no
   recipe (Headless Koharu, below). A starter
   with a `backend` (`comfyui` or `sdcpp`) is listed, and installs, only on
@@ -1721,13 +1722,21 @@ On an NVIDIA host with Headless Koharu's model (`koharu`, kind
 `model_unavailable` while it can't load, and pass the server's own fixed
 error words; neither logs a picture's text.
 
-`POST /host/v1/koharu/read` `{ "image": "<base64>", "recognizer"?: "hayai-ocr" | "manga-ocr-ar" }`
-reads the text in a picture:
+`POST /host/v1/koharu/read` `{ "image": "<base64>", "as": "comic" | "picture", "recognizer"?: "hayai-ocr" | "manga-ocr-ar" }`
+finds the lines of text in a picture. `as` is required: the caller says
+what the picture is, and nothing guesses. `comic` finds them with
+Koharu's layout model and reads them with its OCR (`recognizer`, comics
+only):
 
 ```json
 { "scan": "<uuid>", "width": 1200, "height": 1800,
   "lines": [{ "line": 1, "box": [812, 40, 96, 410], "vertical": true, "kind": "text", "text": "…", "language": "ja" }] }
 ```
+
+`picture` (a sign, a document, a photo) finds them with PaddleOCR's
+PP-OCRv5 server detector on the CPU and doesn't read them: each line
+comes with `crop`, its box cut from the picture as a base64 PNG, and no
+`text` or `language`, for the caller's vision model to read.
 
 With the model's `styles` setting on (`PUT /host/v1/models/settings`
 `{ "model": "koharu", "settings": { "placement": …, "styles": true } }`;
@@ -1741,10 +1750,19 @@ height in pixels; `kind` is `text` or `sfx`. The server keeps the scan
 (the picture and what it found) in memory for 15 minutes, at most 8 at
 once, the oldest let go first.
 
-`POST /host/v1/koharu/letter` `{ "scan": "<uuid>", "lines": [{ "line": 1, "to": "…" }], "language"?: "en" }`
+`POST /host/v1/koharu/letter` `{ "scan": "<uuid>", "lines": [{ "line": 1, "to": "…", "size"?: 14, "fit"?: "shrink" | "none" }], "language"?: "en" }`
 (1 to 500 lines, each `to` 1 to 2,000 characters) answers the lettered
-picture as a PNG: each named line cleaned and lettered level, the others
-untouched. A scan the server no longer holds is `not_found`: read again.
+picture as a PNG: each named line cleaned (LaMa manga for a comic,
+Big-LaMa for a picture) and lettered level, the others untouched, so
+lettering one line again changes nothing else. `size` (4 to 400 pixels)
+and `fit` (`shrink` keeps the text inside its balloon or box, `none` lets
+it run past) set a line over Koharu's placement, which sets a text its
+room holds at under 90% of the page's size to `none`. The
+`Koharu-Lettered` header says how each named line came out, in order,
+numbers and fixed words only:
+`[{ "line": 1, "size": 14, "fit": "shrink", "overflows": false }]`
+(`size` the pixels it drew at, `overflows` whether it runs past its
+room). A scan the server no longer holds is `not_found`: read again.
 
 A server that restarted (a crash, or Docker restarting its container) has
 lost its device and its scans: the call it answers is `model_unavailable`
