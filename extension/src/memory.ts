@@ -133,7 +133,7 @@ export async function memorySections(view: PoolView, prompt: string, ctx: Memory
   const stores = [{ prefix: "", store: own }, ...view.reads.map((store) => ({ prefix: `${store.pool}/`, store }))];
   const folderPages = stores.flatMap(({ prefix, store }) => store.forFolders(ctx.folders).map((p) => ({ ...p, id: prefix + p.id }))).filter((p) => !ctx.hide?.(p.id));
   const vector = await queryVector(ctx, prompt);
-  const found = prompt.trim() ? search(view, prompt, { current: true, said: true, pages: true, limit: ctx.rerank ? RERANK_FROM : RECALL_HITS, text: !!ctx.rerank, minWords: RECALL_WORDS, skip: ctx.name ? [ctx.name] : undefined, excludeThread: ctx.threadId, fromThread: ctx.code ? codeMemoryThread(view, ctx.threadId) : ctx.threadId, ...(ctx.code ? { only: { project: true, about: "working" } } : {}), ...(vector ? { vector } : {}) }, ctx.hide) : [];
+  const found = prompt.trim() ? search(view, prompt, { current: true, said: true, pages: true, limit: ctx.rerank ? RERANK_FROM : RECALL_HITS, text: !!ctx.rerank, minWords: RECALL_WORDS, shortUser: SHORT_SAID, skip: ctx.name ? [ctx.name] : undefined, excludeThread: ctx.threadId, fromThread: ctx.code ? codeMemoryThread(view, ctx.threadId) : ctx.threadId, ...(ctx.code ? { only: { project: true, about: "working" } } : {}), ...(vector ? { vector } : {}) }, ctx.hide) : [];
   // The reranker reads a past message with its thread and what it answered, as she will.
   const hits = await aboutMessage(ctx, prompt, inContext(view, found, ctx.hide).map((h) => ({ ...h, ...(h.text !== undefined ? { text: contextText(h) } : {}) })));
   countRecalls(view, hits.map((h) => h.id), "recalled", ctx);
@@ -200,7 +200,10 @@ export interface Recalled extends Hit {
   answered?: { role: "user" | "assistant"; text: string };
 }
 
-/** A message this short, not a question, is a reply ("Yes, it is completely clean.") that means nothing without what it answered. */
+/**
+ * A message this short, not a question, is a reply ("Yes, it is completely clean.") that means nothing without what it
+ * answered. The user's own such messages are left out of automatic recall (`shortUser`): they direct their own thread.
+ */
 const SHORT_SAID = 120;
 /** How much of the answered message comes along: its end, where a question usually is. */
 const ANSWERED_CHARS = 200;
