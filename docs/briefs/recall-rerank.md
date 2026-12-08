@@ -46,7 +46,9 @@ list empty or the model away, recall is unchanged.
   when it is a short reply, the message it answered (docs/memory.md,
   automatic recall), so a bare "Yes, it is completely clean." isn't judged
   on its own words. Added 2026-12-06 after such a reply from another
-  thread was read as being about the current one.
+  thread was read as being about the current one. Since 2026-12-08 the
+  user's own short messages that aren't questions don't reach the
+  reranker at all (docs/memory.md, `shortUser`).
 - **Interface.** Models → Tasks → Memory has a **Reranking** row under
   Embeddings; Download text model's Starters group the two reranker
   starters with the embedding one under **Memory** (was Embedding).
