@@ -1213,7 +1213,7 @@ export class PoolReader {
       const text = opts.said ? this.saidText(id) : entry.text;
       const origin = entry.role === "user" && isMarked(entry.text) ? "lyrica" : ENTRY_ORIGIN[entry.role];
       const said = text.trim();
-      if (!said || (opts.shortUser && origin === "user" && said.length <= opts.shortUser && !said.endsWith("?"))) return undefined;
+      if (!said || (opts.shortUser && origin === "user" && said.length <= opts.shortUser && !/[?？]$/.test(said))) return undefined;
       if (!holdsEnough(text, terms, opts.minWords, common)) return undefined;
       return { id, kind, score, snippet: snippet(text, words), origin, at: entry.createdAt, ...(opts.text ? { text } : {}) };
     }

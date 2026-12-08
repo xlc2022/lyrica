@@ -122,7 +122,8 @@ describe("her context", () => {
     say(open.id, "the zebra vet visit went well");
     const quiet = view.own.createThread({ interface: "web" });
     d.services!.models.setLocalOnly(rt.ada.id, "general", quiet.id, true);
-    const secret = say(quiet.id, "the zebra vet found a diagnosis");
+    // Longer than a short direction, which automatic recall leaves out whatever the thread (docs/memory.md, `shortUser`).
+    const secret = say(quiet.id, "the zebra vet found a diagnosis after looking at the bloodwork twice, and wants another visit in spring to see whether the new food helps");
     const [note] = view.own.addNotes([{ text: "{user} got a zebra diagnosis", source: secret }], { author: "lyrica", thread: quiet.id });
     view.close();
     const seen = () => JSON.stringify(model.requests.slice(asked));
