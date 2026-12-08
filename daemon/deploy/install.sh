@@ -321,6 +321,7 @@ if [ "$(current_commit)" != "$COMMIT" ]; then
   raise_min_reader "$(cat "$REL/RELEASE.json")"
 fi
 prune_releases
+prune_snapshots
 install -d -o lyrica -g lyrica -m 0700 "$STATE"
 # `lyrica` on the PATH runs the CLI as the lyrica user with her state folder.
 sed -e "s|@CLI@|$PREFIX/current/bin/lyrica|" -e "s|@STATE@|$STATE|" "$REL/daemon/deploy/lyrica" >/usr/local/bin/lyrica

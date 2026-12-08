@@ -2029,8 +2029,9 @@ check names and counts, never text.
   check ok, starting over when it locks or restarts. A failed check, or the
   socket gone for 5 minutes, runs `lyrica-rollback --auto` and records
   `lastRollback` (state `failed`); a crash loop does the same through
-  `OnFailure`. Passing prunes releases (the last 5, plus current and
-  previous) and snapshots. A probation cut short (a reboot, the updater
+  `OnFailure`. Passing prunes releases to current and
+  previous (NixOS: the profile's last two generations) and snapshots to the
+  newest. A probation cut short (a reboot, the updater
   stopped) leaves `probation.json`; `lyrica-update --resume` starts it
   over from that file, at boot through `lyrica-probation.service` and
   before any other updater run (`--request`, `--tag`, `--check`). With no
@@ -2041,15 +2042,16 @@ check names and counts, never text.
   databases, the pools and the top-level settings files, each database
   with its `-wal` (root holds no key to checkpoint it, so the log travels
   with it), checks room first, and verifies every copy's size and sha256
-  into `meta.json`. It keeps the last 3; one taken before a contract, and
-  every set-aside folder, stays until a later contract passes probation and
-  it is 30 days old.
+  into `meta.json`. It keeps only the newest snapshot (the one taken before
+  the running release, all going back to the previous release can need)
+  and the newest set-aside folder.
 - **`lyrica-restore <snapshot>`** checks every file against `meta.json`,
   moves what it replaces (with `-wal` and `-shm`) into
   `<time>-set-aside/`, copies the snapshot in, removes stale logs, and
-  sets the recorded `min_reader` back to the snapshot's.
+  sets the recorded `min_reader` back to the snapshot's. An older
+  set-aside folder goes then.
 - **`sudo lyrica-rollback [commit] [--yes]`** goes back to the previous
-  release, or a kept one. When that release can't read the databases it
+  release (the only other kept one). When that release can't read the databases it
   restores the newest snapshot it can read (asking first at a terminal),
   or refuses and names the oldest release it could go back to. Outside
   probation it drains first.
@@ -2172,8 +2174,9 @@ system with the module on. Only x86_64-linux.
   `/var/lib/lyrica-update/releases/<commit>/` and switches the profile;
   rollback switches it back. Before each start, `lyrica-nixos-start` (as
   root) checks the module's package: when `nixos-rebuild switch` changed
-  it, it snapshots the databases and points the profile at it, restoring
-  the newest readable snapshot if the package can't read them. An
+  it, it snapshots the databases and points the profile at it; a package
+  that can't read them instead gets the newest readable snapshot restored,
+  with no snapshot first, which would replace that one. An
   unchanged package leaves an Update's choice in place, and so does a
   package whose commit is older in the running release's history (an
   Update leaves the system flake's lock behind; it fetches `repo.git`

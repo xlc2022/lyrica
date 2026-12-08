@@ -2630,7 +2630,8 @@ from Monika's runbooks.
 
 - **Releases.** Each version is built into its own read-only folder,
   `/opt/lyrica/releases/<commit>`, and `/opt/lyrica/current` points at the
-  running one; the last 5 are kept. `install.sh` builds a release the same
+  running one; only it and the previous one are kept (the operator's
+  choice, 2026-12-08: old copies took too much room). `install.sh` builds a release the same
   way, so a hand install and an update are one path.
 - **The updater runs as root, outside her.** `lyrica-update` and
   `lyrica-rollback` are oneshot systemd units, not daemons, installed by
@@ -2651,8 +2652,8 @@ from Monika's runbooks.
   turn, sleep run, subagent or child thread is working (a subagent only waiting for an answer doesn't count; new messages get
   "Updating", scheduled sleep waits, and what a running turn starts, such as a child thread, finishes first), giving up after 10 minutes with nothing changed, so a restart
   never cuts a turn in half; **snapshot** her databases and settings (copies
-  of encrypted files; homes are left to the operator's backup), keeping the
-  last 3; switch `current`; start; **probation**.
+  of encrypted files; homes are left to the operator's backup), keeping only
+  that one; switch `current`; start; **probation**.
 - **Probation.** The release must pass its checks once unlocked (every
   database opens, migrates and passes its integrity check, the workspace
   self-test, the model router,
@@ -2662,7 +2663,7 @@ from Monika's runbooks.
   failed check rolls back by itself and tells administrators in
   Notifications which commit failed, which check, and, when the snapshot
   was restored, from when messages were lost.
-- **Rollback** goes back to the previous release: automatically in
+- **Rollback** goes back to the previous release, the only other one kept: automatically in
   probation, from Administration, or with `sudo lyrica-rollback` on the
   console when nothing else works. Each database records its schema version and
   the oldest schema that can still read it: a migration that only adds
@@ -2671,19 +2672,18 @@ from Monika's runbooks.
   rollback across a contract restores the pre-update snapshot, and what
   was written since leaves the app; its dialog says from when. A contract
   waits one release after its expand, so most rollbacks keep everything.
-  A kept release that can't read the databases and is older than the last
-  snapshot it could read can't be rolled back to; the dialog and the console
-  say so and name the oldest release that can.
+  A kept release that can't read the databases and has no snapshot it
+  could read can't be rolled back to; the dialog and the console say so
+  and name the oldest release that can.
 - **Her databases are never changed past undoing.** Each database migrates
   in one transaction and checks itself (`integrity_check`,
   `foreign_key_check`) before committing, so a failed migration leaves it
   as it was and the release fails probation instead. The updater checks
-  each snapshot against its source before switching. The snapshot taken
-  before a contract is kept for 30 days and until a later contract has
-  passed probation, beyond the last 3, so damage found late
-  still has a way back. A restore first moves the databases it replaces
-  into the snapshots folder, still encrypted and kept as long, so what was
-  written since the update is set aside, never deleted. A migration that
+  each snapshot against its source before switching. Only the newest
+  snapshot is kept: damage found after the next update has no way back
+  but the operator's own backup. A restore first moves the databases it
+  replaces into the snapshots folder, still encrypted and kept until the
+  next restore, so what was written since the update is set aside. A migration that
   removes or renames ships only after the release that stopped using it
   has passed probation, and its update note names it. CI migrates
   databases built at the floor and at every released schema version since

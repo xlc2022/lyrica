@@ -74,8 +74,8 @@ These are estimates. None was measured on a real host.
 
 - **Lyrica alone.** Measured on the repository's build: `npm ci` peaks near
   0.5 GB of memory, the web build near 0.3 GB, and a built release takes
-  about 280 MB (`/opt/lyrica/releases` keeps the newest five, plus the current and
-  previous ones, so up to about 2 GB).
+  about 280 MB (`/opt/lyrica/releases` keeps only the current and previous
+  ones, so about 0.6 GB).
   The Caddy build (Go, `xcaddy`) is the heaviest step and, inferred,
   needs 1 to 2 GB of memory and a few hundred MB of disk while it runs. On
   NixOS the Nix store holds the system, the package and the sandbox tools
@@ -1324,11 +1324,10 @@ refused. To replace the destination, enter the full URL and token again;
   the service is stopped is a backup, and useless without the passphrase.
   With it, every user's data opens through the recovery copies, so keep the
   passphrase as carefully as the backup. The updater's snapshots are in
-  `/var/lib/lyrica-snapshots`, readable by root only. It keeps the last
-  three, and any taken before a release that drops old schema stay until a
-  later such release has passed probation and they are 30 days old. A
-  restore keeps the databases it replaced in a `<time>-set-aside` folder
-  there, kept the same way.
+  `/var/lib/lyrica-snapshots`, readable by root only. It keeps only the
+  newest, taken before the running release. A restore keeps the databases
+  it replaced in a `<time>-set-aside` folder there, until the next restore
+  replaces it.
 - **Updates:** an update is an annotated `update/<name>` tag on a `main`
   commit, whose message is the update note. Administration, **Updates**
   shows the running version and the newest note; **Check** looks for one
@@ -1375,10 +1374,11 @@ refused. To replace the destination, enter the full URL and token again;
   `journalctl -u lyrica-update` say why; a fetch that hangs gives up after
   10 minutes. The updater itself changes only when `install.sh` runs again
   (NixOS: a rebuild), never through an update.
-- **Rollback:** under Updates, **Roll back** in a kept release's ⋯ goes
-  back to it. As root, `lyrica-rollback` goes back to the previous
-  release, or `lyrica-rollback <commit>` to another kept one, older or
-  newer. When that
+- **Rollback:** under Updates, **Roll back** in the previous release's ⋯
+  goes back to it. As root, `lyrica-rollback` goes back to the previous
+  release, the only other one kept (after a rollback, the newer one you
+  left). Each update keeps only the running release and the one before it,
+  on NixOS the profile's last two generations. When that
   release can't read her databases, it restores the newest snapshot it can
   read, asking first (`--yes` skips the question), or refuses and names the
   oldest release it could go back to. Going back to a release from before

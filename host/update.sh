@@ -36,7 +36,6 @@ API=${LYRICA_HOST_API:-http://127.0.0.1:7236}
 DRAIN_SECONDS=${LYRICA_HOST_DRAIN_SECONDS:-600}
 PROBATION_SECONDS=${LYRICA_HOST_PROBATION_SECONDS:-300}
 POLL=${LYRICA_HOST_POLL:-2}
-KEEP=3
 
 [ "$(id -u)" = 0 ] || [ -n "${LYRICA_TEST:-}" ] || die "run this as root"
 mkdir -p "$UPDATE/status"
@@ -135,6 +134,8 @@ HOST_DIR=$(cat "$UPDATE/current" 2>/dev/null || true)
 # The commit to go back to, from the installed folder's settings: root's to choose, not host-api's.
 OLD=$(sed -n 's/^HOST_COMMIT=\([0-9a-f]\{40\}\)$/\1/p' "$HOST_DIR/.env" | tail -n 1)
 OLD_MODELS=$(sed -n 's/^MODELS_DIR=//p' "$HOST_DIR/.env" | tail -n 1)
+# The tree this run replaces, kept for going back one release.
+OLD_TREE=$(dirname "$HOST_DIR")
 
 # --- A models folder: checked by root, whatever host-api checked ---
 # It must exist, and hold none of the host's own files (its settings, the
@@ -257,15 +258,14 @@ switch() { # commit, version, then optional models folder: install it from its t
   printf '%s\n' "$dir" >"$UPDATE/current"
   HOST_DIR=$dir
 }
-prune() { # keeps the newest $KEEP trees, and the running one; drops half-unpacked ones
-  local keep running d
+prune() { # keeps the running tree and the one it replaced (a rollback's); drops the rest and half-unpacked ones
+  local running d
   rm -rf -- "$RELEASES"/.new.*
   running=$(dirname "$(cat "$UPDATE/current")")
-  keep=$(ls -1td "$RELEASES"/*/ 2>/dev/null | head -n "$KEEP" || true)
   for d in "$RELEASES"/*/; do
     d=${d%/}
     [ -d "$d" ] || continue
-    [ "$d" = "$running" ] || grep -qxF "$d/" <<<"$keep" || rm -rf -- "$d"
+    [ "$d" = "$running" ] || [ "$d" = "$OLD_TREE" ] || rm -rf -- "$d"
   done
 }
 
