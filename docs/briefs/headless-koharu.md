@@ -371,9 +371,10 @@ measured one, shrinking to fit (`in_own_box` in the server), so its
 report's `overflows` is against that box. Koharu stops shrinking at half
 a text's size; a picture's line still running past its room is set again
 at the size it shrank to, up to six times (`fit_down`), so it always fits
-unless it can't at 4 pixels. Built as the default after a sign and a menu
-each ran a dozen lines over their neighbours; the operator is deciding
-between it and leaving the overflow for Lyrica to fix line by line. A picture's line is measured
+unless it can't at 4 pixels, and its report's `small` says when it drew
+under half its set size: the operator's pick (2026-12-08) after a sign and
+a menu each ran a dozen lines over their neighbours, over leaving the
+overflow for Lyrica to fix line by line. A picture's line is measured
 as one line along its box at the detector's turn (patch 09,
 `line_typography`): Koharu's test for text standing in columns, meant
 for a comic balloon, read a widely spaced 使用说明书 as five columns, at

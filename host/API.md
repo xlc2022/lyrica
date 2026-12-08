@@ -1768,9 +1768,9 @@ Neue (medium, bold where its source is heavy) in its source's ink with
 no outline. The
 `Koharu-Lettered` header says how each named line came out, in order,
 numbers and fixed words only:
-`[{ "line": 1, "size": 14, "fit": "shrink", "overflows": false }]`
+`[{ "line": 1, "size": 14, "fit": "shrink", "overflows": false, "small": false }]`
 (`size` the pixels it drew at, `overflows` whether it runs past its
-room). A scan the server no longer holds is `not_found`: read again.
+room, `small` whether it drew under half the size it was set at). A scan the server no longer holds is `not_found`: read again.
 
 A server that restarted (a crash, or Docker restarting its container) has
 lost its device and its scans: the call it answers is `model_unavailable`
