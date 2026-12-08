@@ -1183,7 +1183,12 @@ Calls:
   state, as `{ "recipes": [...] }`.
 - `GET /host/v1/recipes/<id>`
 - `GET /host/v1/starters`: the starter recipes shipped with the host, each
-  with its parts' files and checksums and which are present. A starter
+  with its parts' files and checksums and which are present. On an NVIDIA
+  host it also lists `headless-koharu` (family Translation, does
+  `translate`, a part per repository with its role, `detector`, `reader`,
+  `clean-up` or `font detection`); installing it downloads its missing
+  files at their pinned commits and answers `{ downloads }` with no
+  recipe (Headless Koharu, below). A starter
   with a `backend` (`comfyui` or `sdcpp`) is listed, and installs, only on
   hosts that make images that way (Krea 2 Turbo Q5 is `sdcpp`: the pinned
   ComfyUI-GGUF can't load a Krea 2 GGUF). An sd.cpp host also leaves out
@@ -1708,6 +1713,34 @@ newer host made, read after a rollback).
   many frames that size allows. The answer is as for `videos/create`, its
   `audio` read from the new clip, and past what an answer carries is a 500
   `too_large` as there. It may run for two hours.
+
+### Headless Koharu
+
+On an NVIDIA host with Headless Koharu's model (`koharu`, kind
+`translate`; host/README.md), at image priority. Both refuse with
+`model_unavailable` while it can't load, and pass the server's own fixed
+error words; neither logs a picture's text.
+
+`POST /host/v1/koharu/read` `{ "image": "<base64>", "recognizer"?: "hayai-ocr" | "manga-ocr-ar" }`
+reads the text in a picture:
+
+```json
+{ "scan": "<uuid>", "width": 1200, "height": 1800,
+  "lines": [{ "line": 1, "box": [812, 40, 96, 410], "vertical": true, "kind": "text", "text": "…", "language": "ja" }] }
+```
+
+Lines are numbered from 1 in reading order; `box` is x, y, width and
+height in pixels; `kind` is `text` or `sfx`. The server keeps the scan
+(the picture and what it found) in memory for 15 minutes, at most 8 at
+once, the oldest let go first.
+
+`POST /host/v1/koharu/letter` `{ "scan": "<uuid>", "lines": [{ "line": 1, "to": "…" }], "language"?: "en" }`
+(1 to 500 lines, each `to` 1 to 2,000 characters) answers the lettered
+picture as a PNG: each named line cleaned and lettered level, the others
+untouched. A scan the server no longer holds is `not_found`: read again.
+
+`DELETE /host/v1/starters/headless-koharu` deletes its files the host
+downloaded, answering `{ deleted, kept }` (a file kept says why).
 
 ### Job progress
 

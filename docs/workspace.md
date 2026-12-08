@@ -713,23 +713,18 @@ come from nix/sandbox-tools.nix on NixOS and install.sh on Debian
 ### Translating pictures
 
 Every thread's skills list `translate-image`
-(`extension/src/translate-image.md`). She reads every line of text in the
-picture herself (with `look` when her model can't see), translates each,
-and calls the image tool's `translate` with the picture and the lines as
-`{ from, to }` pairs. The tool goes down the Image translation list
-(docs/models.md), whose only models are host edit recipes (Qwen-Image 2.1,
-say), sending at most 8 lines a job as exact replacements, each job from
-the last one's picture. Vertical or slanted text she turns level first
-with Pillow in the sandbox (the whole picture a quarter turn for vertical
-columns, or a crop for one block), translates, and turns the result back,
-since the model writes English in a vertical column sideways. On a crop or
-a turned picture she passes a mask whose white part stays 64 pixels from
-every edge, so the rest comes back pixel for pixel and the crop pastes
-back exactly. Then she reads the result back against her translation,
-gives the translation as text beside the picture, and names any line that
-came out wrong or anything outside the text that changed. With no model on
-that list the tool stops, naming the list to set, and nothing else stands
-in.
+(`extension/src/translate-image.md`). The image tool's `read` sends the
+picture to the first translation pipeline on the Image translation list
+(docs/models.md), a model host's Headless Koharu, which answers its lines
+in reading order, numbered, each with its direction and whether it is a
+sound effect. She corrects misreads from what she sees, translates each
+line herself (keeping names as the conversation and her memory have
+them), and calls `translate` with the picture and `[{ line, to }]`. The
+same pipeline letters them in, level whatever the original's direction,
+leaving out lines she left out. Then she gives the translation as text
+beside the picture and names any line that came out wrong. With no
+pipeline on that list the tool stops, naming the list to set, and nothing
+else stands in.
 
 ### Installing and running Gentoo
 

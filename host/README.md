@@ -764,6 +764,28 @@ per host, and Lyrica's router filters create tiers by it.
     minutes.
     Every package is pinned with its hash (`speech-qwen/requirements.*.txt`;
     `speech-qwen/lock.sh` remakes them).
+- **Headless Koharu** (`koharu/`, our image; docs/briefs/headless-koharu.md),
+  the translation pipeline: Koharu 0.117.0's detection, OCR (Hayai OCR
+  v2.7), LaMa clean-up and lettering crates with our own small server, on
+  NVIDIA hosts only (PyTorch 2.15's CUDA 13.2 libtorch, Turing and newer).
+  It reads the text in a picture and letters a caller's translations back
+  in; it never translates. The library lists one model, `koharu` (kind
+  `translate`), once every pinned file is in the models folder at its
+  size; host-api places it on one GPU that allows **images** (about
+  2.5 GB), and it exits when unloaded or moved (Docker starts it again).
+  - Its files are the image starter `headless-koharu` (Download image
+    model, Does: Translate; about 1.17 GB), downloaded at pinned commits
+    and checked against the hub's SHA-256; the server checks each file's
+    SHA-256 again when it loads it.
+  - It runs as 10001, on the `models` network only, read-only with no
+    capabilities, logs only stage names, timings and counts (never a
+    picture's text), reads models read-only and keeps a read's scan in
+    memory for 15 minutes, never on disk. Nothing is downloaded at run
+    time: libtorch comes from PyTorch's official wheel by hash, Koharu's C
+    shim is built from source in the image, and the image holds only open
+    fonts (Comic Neue, Noto). CI publishes it (`prebuilt.sh`), and
+    `install.sh` pulls it, building it here (`compose.koharu.build.yaml`)
+    only when it can't.
 - **Starters**, pinned to the revisions that were benchmarked. Download
   them on the dashboard, from Lyrica's Download text model, or with
   `POST /host/v1/text-starters/<id>/download`:
