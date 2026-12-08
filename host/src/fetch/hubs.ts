@@ -93,8 +93,18 @@ export function huggingFace(net: Net, base = "https://huggingface.co"): Hub {
       const enc = (dataset ? repo.slice("datasets/".length) : repo).split("/").map(encodeURIComponent).join("/");
       const info = await net.json({ url: `${base}/api/${kind}/${enc}/revision/${encodeURIComponent(revision)}`, token, tokenHost: host });
       const sha = typeof info.sha === "string" ? info.sha : revision;
-      const tree = await net.json({ url: `${base}/api/${kind}/${enc}/tree/${encodeURIComponent(sha)}?recursive=true`, token, tokenHost: host });
-      const files: HubFile[] = (Array.isArray(tree) ? tree : [])
+      // The tree comes in pages of 1,000 entries; each names the next in its Link header, on the hub itself.
+      const tree: unknown[] = [];
+      let url: string | undefined = `${base}/api/${kind}/${enc}/tree/${encodeURIComponent(sha)}?recursive=true`;
+      for (let pages = 0; url; pages++) {
+        if (pages === 200) throw new DownloadError("The repository lists too many files.");
+        const page = await net.page({ url, token, tokenHost: host });
+        if (Array.isArray(page.body)) tree.push(...page.body);
+        const next = page.next ? new URL(page.next, base) : undefined;
+        if (next && next.origin !== new URL(base).origin) throw new DownloadError("The hub's next page is on another server.");
+        url = next?.href;
+      }
+      const files: HubFile[] = tree
         .filter((f: any) => f.type === "file" && typeof f.path === "string")
         .map((f: any) => ({
           path: f.path,

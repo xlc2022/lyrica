@@ -82,7 +82,13 @@ export class Net {
   }
 
   async json(g: Get): Promise<any> {
+    return (await this.page(g)).body;
+  }
+
+  /** A JSON answer and the link to its next page, from a `Link: <url>; rel="next"` header. */
+  async page(g: Get): Promise<{ body: any; next?: string }> {
     const res = await this.get({ ...g, headers: { accept: "application/json", ...g.headers } });
+    const link = String(res.headers.link ?? "");
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const c of res) {
@@ -90,6 +96,9 @@ export class Net {
       if (size > 32 << 20) throw new DownloadError("The hub's answer is too large.");
       chunks.push(c as Buffer);
     }
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    // Split by hand rather than with a pattern: the header is the hub's text.
+    const rel = link.split(",").find((p) => p.includes('rel="next"'));
+    const open = rel?.indexOf("<") ?? -1, close = rel?.indexOf(">") ?? -1;
+    return { body: JSON.parse(Buffer.concat(chunks).toString("utf8")), ...(rel && open >= 0 && close > open ? { next: rel.slice(open + 1, close) } : {}) };
   }
 }

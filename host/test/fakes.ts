@@ -236,8 +236,12 @@ export async function fakeHub(opts: { lie?: boolean; redirectTo?: string; gated?
     const fromBase = url.pathname.match(/^\/org\/base\/resolve\/def456\/(.+)$/);
     if (fromBase && base[fromBase[1]!]) return void res.writeHead(200, { "content-length": base[fromBase[1]!]!.length }).end(base[fromBase[1]!]);
     if (url.pathname === "/api/models/org/repo/tree/abc123") {
-      return json(Object.entries(files).map(([path, b]) =>
-        path.endsWith(".json") || path.endsWith(".md") ? { type: "file", path, size: b.length, oid: gitSha1(b) } : { type: "file", path, size: b.length, oid: "x", lfs: { oid: opts.lie ? "0".repeat(64) : sha256(b), size: b.length } }));
+      const all = Object.entries(files).map(([path, b]) =>
+        path.endsWith(".json") || path.endsWith(".md") ? { type: "file", path, size: b.length, oid: gitSha1(b) } : { type: "file", path, size: b.length, oid: "x", lfs: { oid: opts.lie ? "0".repeat(64) : sha256(b), size: b.length } });
+      // In pages of 4, as Hugging Face pages its trees (of 1,000), each naming the next in a Link header.
+      const from = Number(url.searchParams.get("cursor") ?? 0), more = from + 4 < all.length;
+      const link = more ? { link: `<https://${req.headers.host}/api/models/org/repo/tree/abc123?recursive=true&limit=4&cursor=${from + 4}>; rel="next"` } : {};
+      return void res.writeHead(200, { "content-type": "application/json", ...link }).end(JSON.stringify(all.slice(from, from + 4)));
     }
     const file = url.pathname.match(/^\/org\/repo\/resolve\/abc123\/(.+)$/);
     if (file && opts.redirectTo) return void res.writeHead(302, { location: opts.redirectTo }).end();
