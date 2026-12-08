@@ -18,7 +18,7 @@ function png(width: number, height: number): Buffer {
 }
 
 type Input = (event: { text: string; images?: unknown[] }, ctx: unknown) => Promise<{ action: string; text?: string; images?: { type: string; data: string }[] }>;
-function setup(files: Record<string, { portrait: boolean } | undefined>) {
+function setup(files: Record<string, object | undefined>) {
   let input!: Input;
   const pi = { on: (name: string, h: Input) => { if (name === "input") input = h; } } as unknown as ExtensionAPI;
   const reads: string[] = [];
@@ -26,7 +26,7 @@ function setup(files: Record<string, { portrait: boolean } | undefined>) {
     reads.push(path);
     const f = files[path];
     if (!f) throw new Error("no such file");
-    return { input: { bytes: png(4, 4), type: "image/png" as const }, portrait: f.portrait };
+    return { input: { bytes: png(4, 4), type: "image/png" as const } };
   } } })(pi);
   const vision = { model: { input: ["text", "image"] } }, blind = { model: { input: ["text"] } };
   return { input, reads, vision, blind };
@@ -38,7 +38,7 @@ describe("attached images", () => {
   });
 
   it("sends a seeing model the images with the message, its text unchanged", async () => {
-    const s = setup({ "/workspace/uploads/a.png": { portrait: false }, "/workspace/uploads/b.png": { portrait: false } });
+    const s = setup({ "/workspace/uploads/a.png": {}, "/workspace/uploads/b.png": {} });
     const text = "what's this?\n/workspace/uploads/a.png\n/workspace/uploads/b.png";
     const out = await s.input({ text }, s.vision);
     expect(out.action).toBe("transform");
@@ -52,20 +52,20 @@ describe("attached images", () => {
   });
 
   it("leaves a model without vision the paths alone", async () => {
-    const s = setup({ "/workspace/uploads/a.png": { portrait: false } });
+    const s = setup({ "/workspace/uploads/a.png": {} });
     expect(await s.input({ text: "/workspace/uploads/a.png" }, s.blind)).toEqual({ action: "continue" });
     expect(s.reads).toEqual([]);
   });
 
   it(`attaches at most ${MAX_ATTACHED}`, async () => {
     const paths = Array.from({ length: MAX_ATTACHED + 2 }, (_, i) => `/workspace/uploads/${i}.png`);
-    const s = setup(Object.fromEntries(paths.map((p) => [p, { portrait: false }])));
+    const s = setup(Object.fromEntries(paths.map((p) => [p, {}])));
     const out = await s.input({ text: paths.join("\n") }, s.vision);
     expect(out.images).toHaveLength(MAX_ATTACHED);
   });
 
   it("reads a steer's images as a prompt's, counting those it already has", async () => {
-    const files = { read: async () => ({ input: { bytes: png(4, 4), type: "image/png" as const }, portrait: false }) };
+    const files = { read: async () => ({ input: { bytes: png(4, 4), type: "image/png" as const } }) };
     const text = "/workspace/uploads/a.png\n/workspace/uploads/b.png";
     expect(await attachImages(files, { input: ["text", "image"] } as never, text, MAX_ATTACHED - 1)).toHaveLength(1);
     expect(await attachImages(files, { input: ["text"] } as never, text)).toEqual([]);
