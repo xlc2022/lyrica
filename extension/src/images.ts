@@ -333,6 +333,8 @@ async function executeRead(o: ImageTools, p: ImageArgs, signal?: AbortSignal) {
     throw withModel(err, "read", attempted, signal);
   }
   o.models.recordCall(call.userId, { pool: call.pool, threadId: o.threadId, task: "image.translate", resolution: out.resolution, images: 0 });
+  // Drops the scans the host has forgotten too, so the map stays bounded.
+  for (const [k, v] of scans) if (Date.now() - v.at > SCAN_MS) scans.delete(k);
   scans.set(scanKey(o, p.image!), { offeringId: out.resolution.offering.id, scan: out.scan, lines: out.lines.length, at: Date.now() });
   const where = `${modelName(out.resolution.offering)} on ${out.resolution.endpoint.name}`;
   if (!out.lines.length) return { content: [{ type: "text" as const, text: `${where} found no text in ${p.image}.` }], details: {} };

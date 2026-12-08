@@ -899,7 +899,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   holds the `translate` starters: Headless Koharu (family Translation),
   whose install downloads its pinned files and makes no recipe.
   **Translation** (`Translation` in `ImageModels.tsx`) comes after the
-  architecture groups, only while Role is All and Where isn't Cloud: it
+  architecture groups while Role is All or Translate (Translate shows it
+  alone and open) and Where isn't Cloud: it
   reads each host's starters and, where any of Headless Koharu's parts is
   present, shows one row that opens to a block per host listing its parts
   (role, file, size, "Missing on this host"), **Download the missing

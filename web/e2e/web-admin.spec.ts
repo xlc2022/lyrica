@@ -1876,6 +1876,12 @@ test("Image models: Translation lists Headless Koharu with its parts per host, d
   await expect(block.locator(".partrow")).toHaveCount(4);
   await expect(block.locator(".partrow.missing")).toContainText("Missing on this host");
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/translation-${page.viewportSize()!.width}.png`, fullPage: true });
+  // Role Translate shows the Translation group alone, open.
+  await page.getByRole("group", { name: "Role" }).getByRole("button", { name: "Translate" }).click();
+  await expect(page.getByRole("list", { name: "Z-Image models" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Z-Image", exact: true })).toHaveCount(0);
+  await expect(head).toHaveAttribute("aria-expanded", "true");
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/translate-role-${page.viewportSize()!.width}.png` });
   await block.getByRole("button", { name: /^Download the missing parts/ }).click();
   await expect.poll(() => asked.map((a) => a.path)).toEqual(["starters/headless-koharu/install"]);
   await block.getByRole("button", { name: "Delete model…" }).click();

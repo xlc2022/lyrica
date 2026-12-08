@@ -52,7 +52,7 @@ const proposalsOf = (libs: HostLibrary[]): RecipeCopy[] => libs.flatMap((l) => l
   .sort((a, b) => a.name.localeCompare(b.name)).map((recipe) => ({ hostId: l.hostId, host: l.host, recipe })));
 
 type Does = "create" | "edit" | "upscale";
-const ROLES: ["all" | Does, string][] = [["all", "All"], ["create", "Generate"], ["edit", "Edit"], ["upscale", "Upscale"]];
+const ROLES: ["all" | Does | "translate", string][] = [["all", "All"], ["create", "Generate"], ["edit", "Edit"], ["upscale", "Upscale"], ["translate", "Translate"]];
 const WHERE: ["all" | "local" | "cloud", string][] = [["all", "All"], ["local", "Local"], ["cloud", "Cloud"]];
 /** A plain model's group: cloud models by themselves, since their architecture isn't known; a local one's under Other. */
 const CLOUD = "\u0000cloud", OTHER = "\u0000other";
@@ -108,7 +108,7 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
   const [view, setView] = useState<"models" | "parts">("models");
   const [q, setQ] = useState("");
   const [arch, setArch] = useState("");
-  const [does, setDoes] = useState<"all" | Does>("all");
+  const [does, setDoes] = useState<"all" | Does | "translate">("all");
   const [where, setWhere] = useState<"all" | "local" | "cloud">("all");
   const [type, setType] = useState<PartType>();
   const [open, setOpen] = useState<string>();
@@ -144,9 +144,9 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
 
   const needle = q.trim().toLowerCase();
   // Recipes run on hosts, so they are local.
-  const shownRows = rows.filter((r) => where !== "cloud" && (does === "all" || r.copies.some((c) => c.recipe.does.includes(does)))
+  const shownRows = rows.filter((r) => where !== "cloud" && (does === "all" || (does !== "translate" && r.copies.some((c) => c.recipe.does.includes(does))))
     && (!needle || `${r.name} ${r.copies.flatMap((c) => recipeFiles(c.recipe)).join(" ")}`.toLowerCase().includes(needle)));
-  const shownPlain = plain.filter(({ ep, m }) => (where === "all" || ep.kind === where) && (does === "all" || plainDoes(m, does))
+  const shownPlain = plain.filter(({ ep, m }) => (where === "all" || ep.kind === where) && (does === "all" || (does !== "translate" && plainDoes(m, does)))
     && (!needle || `${modelName(m)} ${m.modelId}`.toLowerCase().includes(needle)));
   // A group per architecture, by name; then Other and Cloud.
   const byArch = new Map<string, { rows: ImageRow[]; plain: typeof plain }>();
@@ -313,8 +313,8 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
               </section>
               );
             })}
-            {!archGroups.length && <p className="empty">{rows.length + plain.length ? "No image models match." : "No image models yet."}</p>}
-            {does === "all" && where !== "cloud" && (!needle || "headless koharu translation".includes(needle)) && <Translation ctx={ctx} hosts={reads.map((r) => r.ep)} />}
+            {!archGroups.length && does !== "translate" && <p className="empty">{rows.length + plain.length ? "No image models match." : "No image models yet."}</p>}
+            {(does === "all" || does === "translate") && where !== "cloud" && (!needle || "headless koharu translation".includes(needle)) && <Translation ctx={ctx} hosts={reads.map((r) => r.ep)} filtered={does === "translate"} />}
           </div>
         ) : (
           <Parts libs={all} type={t} arch={arch} needle={needle} reviewHref={href({ page: "models", userId, tab: "images", add: "review" })} reveal={reveal} />
@@ -1275,7 +1275,7 @@ const PIPELINE_ROLE: Record<string, string> = { detector: "Detector", reader: "R
  * The Translation group: one row per pipeline, opening to a block per host that has any of its parts: each part with
  * its file and size or "Missing on this host", Download the missing parts while one is, and Delete model….
  */
-function Translation({ ctx, hosts }: { ctx: MCtx; hosts: Endpoint[] }) {
+function Translation({ ctx, hosts, filtered }: { ctx: MCtx; hosts: Endpoint[]; filtered: boolean }) {
   const userId = ctx.user.id;
   const key = hosts.map((h) => h.id).join(" ");
   const [stamp, setStamp] = useState(0);
@@ -1284,12 +1284,14 @@ function Translation({ ctx, hosts }: { ctx: MCtx; hosts: Endpoint[] }) {
     return { ep, starter: all.starters.find((s) => s.id === KOHARU_STARTER) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   })), [userId, key, stamp]);
-  const [open, setOpen] = useState(false);
+  const [opened, setOpen] = useState(false);
+  // Open while Role is Translate, as an architecture's group is while a filter has matches in it.
+  const open = opened || filtered;
   const [rowOpen, setRowOpen] = useState(false);
   const [deleting, setDeleting] = useState<Endpoint>();
   const [run, busy, error] = useAction();
   const here = (found.data ?? []).filter((h): h is { ep: Endpoint; starter: HostStarter } => !!h.starter && h.starter.parts.some((p) => p.present));
-  if (!here.length) return null;
+  if (!here.length) return filtered && found.data ? <p className="empty">No translation models yet.</p> : null;
   const reload = () => { setStamp((n) => n + 1); ctx.models.reload(); };
   const fetchMissing = (ep: Endpoint) => void run(async () => { await post(u(userId, "hosts", ep.id, "starters", KOHARU_STARTER, "install"), {}); reload(); });
   const remove = () => { const ep = deleting!; setDeleting(undefined); void run(async () => { await post(u(userId, "hosts", ep.id, "manage"), { method: "DELETE", path: `/host/v1/starters/${KOHARU_STARTER}` }); reload(); }); };
