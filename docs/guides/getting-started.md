@@ -1326,8 +1326,8 @@ refused. To replace the destination, enter the full URL and token again;
   passphrase as carefully as the backup. The updater's snapshots are in
   `/var/lib/lyrica-snapshots`, readable by root only. It keeps only the
   newest, taken before the running release. A restore keeps the databases
-  it replaced in a `<time>-set-aside` folder there, never deleted by the
-  updater: delete one by hand once you don't need what it holds.
+  it replaced in a `<time>-set-aside` folder there, until the next restore
+  replaces it (what that folder held is then gone).
 - **Updates:** an update is an annotated `update/<name>` tag on a `main`
   commit, whose message is the update note. Administration, **Updates**
   shows the running version and the newest note; **Check** looks for one

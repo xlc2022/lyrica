@@ -2682,8 +2682,9 @@ from Monika's runbooks.
   each snapshot against its source before switching. Only the newest
   snapshot is kept: damage found after the next update has no way back
   but the operator's own backup. A restore first moves the databases it
-  replaces into the snapshots folder, still encrypted and never pruned,
-  so what was written since the update is set aside, never deleted. A migration that
+  replaces into the snapshots folder, still encrypted and kept until the
+  next restore (the operator's choice, 2026-12-08), so what was written
+  since the update is set aside. A migration that
   removes or renames ships only after the release that stopped using it
   has passed probation, and its update note names it. CI migrates
   databases built at the floor and at every released schema version since
