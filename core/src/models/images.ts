@@ -26,14 +26,14 @@ export type ImageRequest =
   | (Common & { action: "create"; prompt: string; tier: "fast" | "quality"; size?: { width: number; height: number }; aspectRatio?: string })
   | (Common & { action: "edit"; prompt: string; image: ImageInput; mask?: ImageInput; replace?: boolean })
   | { action: "upscale"; image: ImageInput; scale?: number; maxSize?: number; colorMatch?: typeof COLOR_MATCH[number]; seed?: number };
-/** A line of text in a picture and what it becomes: the Translate LoRA's pairs (host/README.md, Qwen-Image 2.1). */
+/** A line of text in a picture and what it becomes, for an exact replacement edit (Models.translateImage). */
 export interface TranslateLine { from: string; to: string }
-/** The most lines one translation job takes: the LoRA was trained on at most 8 pairs. */
+/** The most lines one translation job takes; more go in later passes, each from the last result. */
 export const TRANSLATE_LINES = 8;
 const LINE_CHARS = 500;
 /**
- * The instruction a Translate recipe was trained on, its Mode B, word for word, the longest line first; the host
- * puts its `<translate>` trigger in front. Throws when the lines can't go in one job.
+ * The edit instruction for a translation: every line and its replacement, the longest line first, so a short line
+ * that sits inside a longer one isn't replaced first. Throws when the lines can't go in one job.
  */
 export function translatePrompt(lines: readonly TranslateLine[]): string {
   if (!Array.isArray(lines) || !lines.length || lines.length > TRANSLATE_LINES) throw new HostRefused("invalid", `a translation takes 1 to ${TRANSLATE_LINES} lines; translate the rest from its result`);

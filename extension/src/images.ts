@@ -46,7 +46,7 @@ export const imageParameters = Type.Object({
   images: Type.Optional(Type.Array(Type.String(), { maxItems: 16, description: "For reject: the attempts to set aside." })),
   instruction: Type.Optional(Type.String({ description: "For edit: the change, and what stays the same. The edited image is image 1; references are image 2 and on. For edit_video: one English sentence, the change first, then what stays the same." })),
   lines: Type.Optional(Type.Array(Type.Object({ from: Type.String(), to: Type.String() }), { maxItems: 64, description: "For translate: every line of text in the picture exactly as written (from) and your translation of it (to), one pair per line as it sits in the picture. Numbers, URLs and brand names stay as they are." })),
-  mask: path("For edit: a mask image's path."),
+  mask: path("For edit and translate: a mask image's path, white where it may change."),
   replace: Type.Optional(Type.Boolean({ description: "For a masked edit: true when what's under the mask becomes something new; omit when it changes what's there." })),
   references: Type.Optional(Type.Array(Type.String(), { maxItems: 16, description: "For create and edit: reference images' paths." })),
   count: Type.Optional(Type.Integer({ minimum: 1, maximum: 4, description: "For create and edit: how many images." })),
@@ -120,8 +120,8 @@ export function videoDuration(model?: { name: string; longestSeconds?: number; e
 const NEEDS = { create: ["prompt"], edit: ["image", "instruction"], translate: ["image", "lines"], upscale: ["image"], reject: ["images"], pick: ["image"], clear_rejected: [], video: ["prompt"], animate: ["image", "prompt"], motion: ["image", "video", "prompt"], edit_video: ["video", "instruction"], extend: ["video", "prompt"], upscale_video: ["video"] } as const;
 
 /** The files each action reads; any other file it is given is refused, not ignored, so a model doesn't take one clip for another. */
-const FILES = { create: ["references"], edit: ["image", "mask", "references"], translate: ["image"], upscale: ["image"], reject: ["images"], pick: ["image"], clear_rejected: [], video: [], animate: ["image"], motion: ["image", "video"], edit_video: ["video"], extend: ["video"], upscale_video: ["video"] } as const;
-const FILE_USE = { image: "edit, translate, upscale and pick take an image, and animate starts a clip from one", video: "extend makes a clip longer, motion copies a clip's moves, edit_video changes a clip and upscale_video upscales a clip", mask: "edit takes a mask", images: "reject takes images", references: "create and edit take references" } as const;
+const FILES = { create: ["references"], edit: ["image", "mask", "references"], translate: ["image", "mask"], upscale: ["image"], reject: ["images"], pick: ["image"], clear_rejected: [], video: [], animate: ["image"], motion: ["image", "video"], edit_video: ["video"], extend: ["video"], upscale_video: ["video"] } as const;
+const FILE_USE = { image: "edit, translate, upscale and pick take an image, and animate starts a clip from one", video: "extend makes a clip longer, motion copies a clip's moves, edit_video changes a clip and upscale_video upscales a clip", mask: "edit and translate take a mask", images: "reject takes images", references: "create and edit take references" } as const;
 
 /** An upscale's colour matching and seed, in place of its model's. */
 const upscaleSettings = (p: ImageArgs) => ({ ...(p.colorMatch === undefined ? {} : { colorMatch: p.colorMatch }), ...(p.seed === undefined ? {} : { seed: p.seed }) });
@@ -197,7 +197,7 @@ export function createImageExtension(o: ImageTools): ExtensionFactory {
         "For an edit, look at the image first; name the one change plainly, say what goes, and say what stays (faces, body, pose, framing, light).",
         "Make one big change per edit: for a new setting and a new outfit, edit twice, each from the last result. With a mask, say what replaces what is under it.",
         "To change an image (theirs or one you made), use edit with it as image, even when you also pass references; create makes a new picture from a prompt.",
-        "To put the text in a picture into another language, use translate, never edit: read every line yourself first, translate each, pass them as lines, then read the result back against your translation and say plainly which lines came out wrong.",
+        "To put the text in a picture into another language, use translate, never edit: read every line yourself first, translate each, pass them as lines, then read the result back against your translation and say plainly which lines came out wrong. Vertical or slanted text goes in turned level (the translate-image skill says how) and its result is turned back.",
         "Set model only when they name an image model, to that name; never guess one. Set host only when they name where it runs. When the result says a model was passed over, tell them which model made it and why.",
         "When they ask for a LoRA, set loras with its name and the strength they said (1 if they gave none); say which model it went with. If it isn't found, tell them, with the LoRAs there are.",
         "With a mask, set replace when the masked thing becomes something else (a painting into a mirror), and then write the instruction as the finished scene (a round mirror on a warm beige wall); leave it off to recolour or reshape what's there, which keeps the rest of it.",
@@ -298,16 +298,16 @@ function lorasUsed(applied: AppliedLora[] | undefined): string {
 }
 
 /** The settings translate takes: only a seed. Any other is refused rather than dropped, so she doesn't think it was used. */
-const TRANSLATE_REFUSES = ["count", "references", "loras", "steps", "cfg", "sampler", "scheduler", "shift", "guidance", "negativePrompt", "instruction", "prompt"] as const;
+const TRANSLATE_REFUSES = ["count", "references", "loras", "steps", "cfg", "sampler", "scheduler", "shift", "guidance", "negativePrompt", "instruction", "prompt", "replace"] as const;
 
 /**
  * Translate: the lines go down the Image translation list, at most TRANSLATE_LINES a job, each job from the last one's
- * picture, the longest lines first (core's translatePrompt). Only a model host's Translate recipe answers; with none on
+ * picture, the longest lines first (core's translatePrompt). Only a model host's edit recipe on that list answers; with none on
  * the list the call stops, saying where to set one, and no other model stands in.
  */
 async function executeTranslate(o: ImageTools, p: ImageArgs, signal?: AbortSignal, onProgress?: (p: JobProgress) => void) {
   const extra = TRANSLATE_REFUSES.filter((k) => given(p[k]));
-  if (extra.length) throw new Error(`translate takes only image, lines and a seed (and model or host when they name one), not ${extra.join(" or ")}.`);
+  if (extra.length) throw new Error(`translate takes only image, lines, a mask and a seed (and model or host when they name one), not ${extra.join(" or ")}.`);
   const lines = (p.lines ?? []).map((l) => ({ from: l.from.trim(), to: l.to.trim() })) as TranslateLine[];
   const sorted = [...lines].sort((a, b) => b.from.length - a.from.length);
   const passes: TranslateLine[][] = [];
@@ -317,19 +317,20 @@ async function executeTranslate(o: ImageTools, p: ImageArgs, signal?: AbortSigna
   if (named && !named.ids.length) throw notNamed(p.model!, "translate", named);
   const first = p.host?.trim() ? hostModels(o, call, p, named?.ids) : named?.ids ?? [];
   let image = (await o.files.read(p.image!, MAX_INPUT_IMAGE_BYTES)).input;
+  const mask = p.mask ? (await o.files.read(p.mask, MAX_INPUT_IMAGE_BYTES)).input : undefined;
   let attempted: Resolution | undefined;
   let out: Awaited<ReturnType<Models["translateImage"]>> | undefined;
   const used = new Set<string>();
   for (const [n, pass] of passes.entries()) {
     try {
-      out = await o.models.translateImage(call, { image, lines: pass, ...(p.seed === undefined ? {} : { seed: p.seed }) }, { signal, onProgress, ...(first.length ? { first } : {}), beforeSend: async r => {
+      out = await o.models.translateImage(call, { image, lines: pass, ...(mask ? { mask } : {}), ...(p.seed === undefined ? {} : { seed: p.seed }) }, { signal, onProgress, ...(first.length ? { first } : {}), beforeSend: async r => {
         attempted = r;
         if (!o.enabled()) throw new Error("Images are off in this thread.");
         if (r.endpoint.kind === "cloud" && isRestricted(o.call())) throw new CloudModelForbidden("This thread uses local models only.");
       } });
     } catch (err) {
       if (err instanceof NoModel && err.name !== "Offline" && !attempted) {
-        throw new Error(`${err.message}. Translating needs a model host's Qwen-Image 2.1 Translate (Image models, Download image model) on the Image translation list (Models, Tasks). Tell them; no other model does it.`, { cause: err });
+        throw new Error(`${err.message}. Translating needs a model host's edit model, such as Qwen-Image 2.1, on the Image translation list (Models, Tasks). Tell them; no other list stands in.`, { cause: err });
       }
       const done = n ? ` Lines translated before it stopped: ${passes.slice(0, n).flat().map((l) => `"${l.from}"`).join(", ")}; nothing was saved.` : "";
       const e = withModel(err, "translate", attempted, signal);

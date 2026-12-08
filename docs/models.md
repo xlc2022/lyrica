@@ -683,19 +683,18 @@ doesn't upscale clips"). It posts `/host/v1/videos/upscale` and waits up
 to two hours; the answer is checked as for `video`.
 
 The task `image.translate` (Image translation) has its own ordered list,
-of model host recipes that list `translate` (`Offering.translate`): a
-recipe holding the template's `translate` LoRA, as the Qwen-Image 2.1
-Translate starter does, which its host lists as translating only, so it is
-discovered with no other image capability and no other list can hold it.
+of model host recipes that edit (`Offering.edit`), kept apart from Image
+edits so the operator puts there the model that redraws text best.
 `translateImage(ctx, { image, lines, seed? }, opts)` sends at most 8
-`{ from, to }` lines as one edit job whose prompt is `translatePrompt`:
-the LoRA's own instruction ("Replace the text exactly as follows, keeping
-each line's font style, colour, size and position: \"…\" -> \"…\"; …"),
-longest line first, so the model only redraws and her own model
-translates. A cloud model or any recipe without `translate` is passed over
-("it doesn't translate the text in images"); with no list set the call is
-a NoModel, which the image tool turns into the model to install and the
-list to put it on.
+`{ from, to }` lines as one edit job whose prompt is `translatePrompt`
+("Replace the text exactly as follows, keeping each line's font style,
+colour, size and position: \"…\" -> \"…\"; …"), longest line first, so
+the image model only redraws and her own model translates. An optional
+`mask` goes with the edit, so a recipe that takes no mask is passed over
+and only the mask's white part changes. A cloud model
+or a recipe that doesn't edit is passed over ("it isn't a model host's
+edit model"); with no list set the call is a NoModel, which the image tool
+turns into the list to set.
 
 The tasks `image.fast` (Fast images), `image.create` (Quality images),
 `image.edit` and `image.upscale` have their own ordered lists and require

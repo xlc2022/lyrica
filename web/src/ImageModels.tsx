@@ -970,7 +970,7 @@ const toFetch = (s: HostStarter) => { const parts = s.parts.filter((p) => !p.pre
 type StarterKind = "all" | "create" | "edit" | "video" | "upscale";
 const STARTER_KINDS: [StarterKind, string][] = [["all", "All"], ["create", "Generate"], ["edit", "Edit"], ["video", "Video"], ["upscale", "Upscale"]];
 /** Which Does a template's action falls under: clips, animating and motion are all Video. */
-const kindOf = (d: string): StarterKind => (d === "create" || d === "edit" ? d : d === "translate" ? "edit" : d === "upscale" || d === "upscale_video" ? "upscale" : "video");
+const kindOf = (d: string): StarterKind => (d === "create" || d === "edit" ? d : d === "upscale" || d === "upscale_video" ? "upscale" : "video");
 type StarterShow = "all" | "new";
 
 /** A row of Starter recipes: one starter, or a model's variants folded together (by name). */

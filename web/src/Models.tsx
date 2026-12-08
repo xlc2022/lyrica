@@ -483,7 +483,8 @@ const suits = (task: Task, m: OfferingInfo) => {
     case "vision": return !!m.vision && !m.embedding && !m.rerank && !m.image && !m.edit && !m.transcribe && !m.speak && !m.recipe && !companion(m.modelId);
     case "image": return !!m.image;
     case "edit": return !!m.edit;
-    case "translate": return !!m.translate;
+    // A model host's edit recipe: a translation stays on the operator's machines.
+    case "translate": return !!m.edit && !!m.recipe;
     case "upscale": return !!m.upscale;
     case "video": return !!(m.video || m.animate || m.motion || m.videoEdit);
     case "transcribe": return !!m.transcribe;
