@@ -75,7 +75,7 @@ RUN set -eux; \
 FROM ${RUNTIME}
 # Open fonts only (SIL OFL): Comic Neue for lettering, Noto for other scripts.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      fontconfig fonts-comic-neue fonts-noto-core fonts-noto-cjk libgomp1 \
+      fontconfig fonts-comic-neue fonts-noto-core fonts-noto-cjk libgomp1 libvulkan1 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 10001 --no-create-home --home-dir /tmp koharu
 # libtorch keeps its layout (torch/lib beside nvidia/), which its RPATHs use.
@@ -84,9 +84,17 @@ COPY --from=build /opt/koharu/site/torch/libkoharu-torch.so /opt/koharu/site/tor
 COPY --from=build /opt/koharu/site/nvidia /opt/koharu/site/nvidia
 COPY --from=build /opt/koharu/koharu-headless /usr/local/bin/koharu-headless
 COPY --from=build /opt/koharu/doc /usr/share/doc/koharu-headless
+# The letterer draws with wgpu on Vulkan: the loader above, and the NVIDIA
+# driver's ICD, whose library (libGLX_nvidia.so.0) the container toolkit
+# mounts with the graphics capability (compose) or the CDI spec; neither
+# always brings this json.
+COPY nvidia_icd.json /usr/share/vulkan/icd.d/nvidia_icd.json
 USER 10001
 # /tmp is a tmpfs (compose): the only place it can write. Models are read
 # from the models folder, mounted read-only at /models.
+# WGPU_BACKEND: Vulkan only, so a missing driver fails the letter call rather
+# than drawing on some other adapter.
 ENV HOME=/tmp KOHARU_TORCH=/opt/koharu/site/torch KOHARU_MODELS=/models/lyrica/huggingface \
-    HF_HUB_OFFLINE=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1
+    HF_HUB_OFFLINE=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1 WGPU_BACKEND=vulkan \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics
 ENTRYPOINT ["/usr/local/bin/koharu-headless"]

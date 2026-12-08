@@ -751,6 +751,12 @@ per host, and Lyrica's router filters create tiers by it.
     warm-up sentences, about 30 s. On danube's unlocked CMP, CustomVoice
     took 4.9 GB and Base 5.6 GB, started speaking in about 0.45 s and made
     a second of audio in 0.6 s; Kokoro is about ten times as fast.
+  - The letterer draws with wgpu on Vulkan (`WGPU_BACKEND=vulkan`, no
+    GL fallback): the image has the Vulkan loader and NVIDIA's ICD json,
+    and asks the container toolkit for the `graphics` capability, which
+    mounts the driver's `libGLX_nvidia.so.0`. It takes wgpu's default
+    adapter, which on a host with several GPUs may not be the one
+    libtorch runs on (a few hundred MB while it letters).
   - It runs as 10001, on the `models` network only, read-only with no
     capabilities, logs nothing and writes only to its `/tmp` tmpfs (which
     allows running files, for Triton's kernels); like Kokoro's, it exits
