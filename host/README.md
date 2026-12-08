@@ -752,7 +752,9 @@ per host, and Lyrica's router filters create tiers by it.
     took 4.9 GB and Base 5.6 GB, started speaking in about 0.45 s and made
     a second of audio in 0.6 s; Kokoro is about ten times as fast.
   - The letterer draws with wgpu on Vulkan (`WGPU_BACKEND=vulkan`, no
-    GL fallback): the image has the Vulkan loader and NVIDIA's ICD json,
+    GL fallback): the image has the Vulkan loader, NVIDIA's ICD json,
+    libX11, libXext and glvnd's libEGL with NVIDIA's EGL vendor file
+    (the ICD loads the driver's EGL library through it),
     and asks the container toolkit for the `graphics` capability, which
     mounts the driver's `libGLX_nvidia.so.0`. It takes wgpu's default
     adapter, which on a host with several GPUs may not be the one

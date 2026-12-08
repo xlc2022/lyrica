@@ -75,7 +75,7 @@ RUN set -eux; \
 FROM ${RUNTIME}
 # Open fonts only (SIL OFL): Comic Neue for lettering, Noto for other scripts.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      fontconfig fonts-comic-neue fonts-noto-core fonts-noto-cjk libgomp1 libvulkan1 \
+      fontconfig fonts-comic-neue fonts-noto-core fonts-noto-cjk libgomp1 libvulkan1 libx11-6 libxext6 libegl1 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 10001 --no-create-home --home-dir /tmp koharu
 # libtorch keeps its layout (torch/lib beside nvidia/), which its RPATHs use.
@@ -88,7 +88,11 @@ COPY --from=build /opt/koharu/doc /usr/share/doc/koharu-headless
 # driver's ICD, whose library (libGLX_nvidia.so.0) the container toolkit
 # mounts with the graphics capability (compose) or the CDI spec; neither
 # always brings this json.
+# NVIDIA's Vulkan ICD needs libX11 and libXext, and dlopens glvnd's
+# libEGL.so.1, which finds libEGL_nvidia.so.0 (mounted with the driver)
+# through this vendor file; without them it offers no vkCreateInstance.
 COPY nvidia_icd.json /usr/share/vulkan/icd.d/nvidia_icd.json
+COPY 10_nvidia.json /usr/share/glvnd/egl_vendor.d/10_nvidia.json
 USER 10001
 # /tmp is a tmpfs (compose): the only place it can write. Models are read
 # from the models folder, mounted read-only at /models.
