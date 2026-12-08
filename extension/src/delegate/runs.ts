@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { posix } from "node:path";
 import type { AgentSession, ExtensionFactory, SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
-  DelegationStore, isRestricted, photosToCloud, sandboxHas, sandboxTools, LIVE_STATUSES, claudeAlias, isClaudeModel, matchModel, meansClaude, namedOutright, refId, renderThreadMentions, sameModelName, singledOut, unmatched,
+  DelegationStore, isRestricted, sandboxHas, sandboxTools, LIVE_STATUSES, claudeAlias, isClaudeModel, matchModel, meansClaude, namedOutright, refId, renderThreadMentions, sameModelName, singledOut, unmatched,
   type CallContext, type CouncilSpec, type Grant, type LoopSpec, type Memory, type ModelRef, type Models, type Pool, type PoolStore, type Role,
   type ExecutionTarget, type Step, type SubagentRecord, type SubagentStatus, type Tier, type Usage, type User, type Users, type Workflow, type WorkflowSpec, type Workspace,
 } from "@lyrica/core";
@@ -1161,16 +1161,14 @@ export class Delegation {
         if (role.name === "coder") rules = () => repoRules(tools.target(), checkoutsOf(tools.settings(), tools.repositories?.() ?? [], worktrees));
         if (workspace.imageFiles) extensions.push(createImageExtension({ models: this.o.models, threadId: child.id,
           call: () => this.o.models.callContext(parent.user.id, parent.pool, child.id),
-          files: workspace.imageFiles({ ...p, threadId: child.id }), settings: () => workspace.settings(parent.user.id),
+          files: workspace.imageFiles({ ...p, threadId: child.id }),
           enabled: () => !role.readOnly && !narrowing.readOnly && tools.settings().images && tools.settings().mode !== "plan",
-          approve: r => this.approve(sub!, r),
         }));
         // Eyes for a model without vision: the subagent keeps its work and asks the thread's vision model what images show.
         if (workspace.imageFiles) extensions.push(createLookExtension({ models: this.o.models, threadId: child.id,
           call: () => lookContext(this.o.models.callContext(parent.user.id, parent.pool, child.id), this.parentCall(run)),
-          files: workspace.imageFiles({ ...p, threadId: child.id }), settings: () => workspace.settings(parent.user.id),
+          files: workspace.imageFiles({ ...p, threadId: child.id }),
           ...(workspace.files ? { frames: (path: string, count: number, signal?: AbortSignal) => workspace.files!({ ...p, threadId: child.id }).frames(path, count, signal) } : {}),
-          approve: r => this.approve(sub!, r),
         }));
         // Its role says whether it searches and browses; its Web search switch is its parent's or off. Its browser is
         // its own, under its own network, with a profile of its own: it has none of its parent's logins.
@@ -1195,8 +1193,7 @@ export class Delegation {
       extensions.unshift(createSubagentExtension(ctx, role, hooks, allowed, this.o.name?.() ?? "Lyrica", !earlier && role.name === "coder" ? { task, done } : undefined, rules, parentMachines,
         // A local-only thread's words never reach a cloud model: a subagent that may call one recalls without them.
         () => (call.localOnly ? undefined : localOnlyWords(view, this.o.models.localOnlyThreads(parent.user.id)))));
-      const opened = await openThreadSession({ thread: ctx, models, cwd: this.o.cwd, extensions, task: () => role.name === "coder" ? "code" : "chat",
-        ...(workspace ? { photos: () => photosToCloud(workspace.settings(parent.user.id)) } : {}) });
+      const opened = await openThreadSession({ thread: ctx, models, cwd: this.o.cwd, extensions, task: () => role.name === "coder" ? "code" : "chat" });
       opened.session.setThinkingLevel(role.thinking);
       // Passes over a model whose machine is away, and records the call. The role keeps its own thinking level.
       const chat = await opened.prepare({ thinking: false }).catch((err) => { opened.dispose(); throw err; });

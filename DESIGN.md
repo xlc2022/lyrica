@@ -1069,8 +1069,7 @@ it's off.
     `tool_end` carry image paths, model and create tier; the prompts stay in
     encrypted tool calls. The authenticated file API serves the thread's
     folder only. The web shows inline thumbnails, model and tier facts,
-    a lightbox and image actions; Settings → Portrait photos manages references
-    and their cloud setting, with Send today and Not today on the permission card.
+    a lightbox and image actions.
   - An attempt that misses the prompt she **rejects** before trying again:
     it moves to the images folder's `rejected/` and stays the user's. The
     chat folds a turn's rejects into one closed group and shows her pick, or
@@ -1083,7 +1082,7 @@ it's off.
     text links Edit message, Resend and Try <model>. Edit message copies the
     source into the composer only while it is the last user message; Try
     offers the next eligible model on another endpoint in the current task
-    list. Each retry checks privacy and portrait consent again, saves its
+    list. Each retry checks privacy again, saves its
     result in the thread, and leaves the saved task lists in place.
   - Exact layouts and diagrams are HTML or SVG rendered to PNG by the
     sandbox's headless Chromium with internet off, not image-model calls.
@@ -1194,8 +1193,7 @@ it's off.
   recipe of its DiT (3B or 7B, at FP16, FP8 or GGUF) and its VAE, with
   defaults such as the scale and the largest size. The task
   `image.upscale` has its own list in each preset (7B on the Blackwell,
-  3B on the 3090), and the `image` tool offers `upscale`. Portrait photos
-  follow the same rule as for edits. The same recipe upscales whole clips
+  3B on the 3090), and the `image` tool offers `upscale`. The same recipe upscales whole clips
   (`upscale_video`, 2026-10-31): the host runs a clip's frames through
   SeedVR2 in batches and keeps its frame rate and sound, from the same
   list, so no clip reaches a cloud model.
@@ -1265,34 +1263,11 @@ it's off.
   `image_refusal` code, without provider text, except that a Codex that
   declines is quoted, since it is the user's own agent. No more image calls
   run in that turn.
-- **Portrait photos.** Each user can keep reference photos of themselves in
-  `photos-of-me/` in their encrypted home, outside sandbox grants, for edits
-  and for putting them in new scenes. The authenticated API lists, uploads
-  and deletes these photos and reads or changes the setting. Sending
-  these photos to a cloud model is the user's choice, with a setting:
-  - **Never:** a plain refusal for cloud sends.
-  - **Ask once a day**, the default. The first time a day that one would go
-    to a cloud model, she asks first, the way she asks before a command. A yes
-    lasts until server-local midnight, for that user across threads and
-    restarts. Denial grants nothing. Changing the policy clears approval.
-  - **Always.**
-
-  This rule is enforced by the `image` tool before every resolved provider
-  attempt, including fallbacks; local models always remain allowed.
-  Images made from them follow the same rule, and so does the thread: once
-  a result made from a portrait lands in a thread's folder, every image that
-  thread reads, and every image another thread reads from that folder,
-  counts as a portrait, so a copy re-saved in the sandbox keeps the rule.
-  A photo of the user they upload to a thread themselves isn't marked.
-- **Later:** a personal LoRA, trained on the user's photos on the GPU machine
-  for a closer likeness (brief: `docs/briefs/personal-lora.md`). It would be
-  trained only from that user's own `photos-of-me/`, when they start it, by
-  a pinned trainer on their model host with no route out and its photos in
-  memory only; captioned by a local model only; stored encrypted in their
-  home, and loaded into the GPU machine's memory only for a job. Deleting a
-  photo it was trained on deletes it. It would need a rule of its own
-  before it joins the library of LoRAs for one call, which any of the
-  user's threads can name today.
+- **Photos of the user** get no rule of their own (decided 2026-12-07): a
+  photo the user uploads, or an image made from one, goes wherever the
+  thread's models go, under the thread's privacy and local-only rules like
+  any other image. There is no reference-photo folder; the user uploads
+  photos into the thread that uses them.
 - **Wireframes and diagrams** are drawn as code (HTML, SVG or Mermaid) and
   rendered to an image by a headless browser in her sandbox. Image models are
   poor at exact layouts and text. Storyboards suit the image models, with
@@ -1777,8 +1752,8 @@ NAS, and Proxmox nodes. Decided 2026-10-11 from
   A yes wakes her and lets that one call, exactly as shown (a write's
   content too), run once without asking in the turn that tells her; unused,
   it ends with that turn or the person's Stop or Resolve. A no wakes her
-  too. A browse form or file and the day's portrait
-  consent are for the moment they were asked in, so they still time out.
+  too. A browse form or file is for the moment it was
+  asked in, so it still times out.
   There is no "allow from now on", with one exception below.
 - **Suspect commands always ask**, in every mode: a short fixed list,
   documented in docs/workspace.md and never grown one scare at a time. One
@@ -2171,7 +2146,7 @@ Details in [docs/memory.md](docs/memory.md).
   and each thread's folder, Claude plan transcripts, browser profile and file
   snapshots in the home workspace. Users, passwords and keys, endpoints, models, presets,
   machines, Git accounts, MCP servers, delegate roles, settings,
-  portrait photos and Lyrica's persona and name stay, and nobody is logged out.
+  and Lyrica's persona and name stay, and nobody is logged out.
   Anything running is sent a stop first and the wipe waits until everything
   has stopped. A locked user's pools go at once; their user.db rows and
   thread folders at their next unlock. Backups, update snapshots, branches
@@ -2194,7 +2169,7 @@ Details in [docs/memory.md](docs/memory.md).
   always remains. Their running work is stopped first, they are signed out
   everywhere, and their row in self.db goes with the only copies of their
   key, so everything in `users/<id>/` (both pools, user.db, the home with
-  thread folders, uploads, images and portrait photos) is unreadable at
+  thread folders, uploads and images) is unreadable at
   once and then removed. Every other self.db row naming them goes in the
   same transaction: links, threads in transit, persona suggestions, folder
   grants, model-list bookkeeping, and the mark of a password they set for

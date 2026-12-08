@@ -626,8 +626,8 @@ thread's `CallContext`, returning `{ images, resolution }`. Each image has
 PNG `bytes`, `type`, `width`, `height` and an optional host `seed`. Everything
 stays in memory; the caller stores results and records the call without prompts.
 `beforeSend(resolution)` runs before each provider attempt, including fallbacks;
-a refusal stops the call. The image tool uses it for portrait-photo permission
-against the model that would actually receive the bytes.
+a refusal stops the call. The image tool uses it to refuse a cloud model in a
+local-only or private thread, and when the thread's Images switch is off.
 `onProgress` hears how far a model host's job has got (`JobProgress`: queued,
 a fraction when the host knows it, and its `stage` past sampling: decoding,
 upscaling or encoding): the call is tagged with
@@ -647,8 +647,7 @@ starters are small vision models for this list (docs/guides/model-hosts.md,
 "Eyes for a model without vision").
 The Files panel's **Auto-name** calls the same task with the thread's own
 context, one image or clip poster per call, only for names a machine made
-up unless the user ticks **Overwrite existing names**, a photo of the user kept local unless the
-photo setting allows the cloud (docs/daemon.md, Files).
+up unless the user ticks **Overwrite existing names** (docs/daemon.md, Files).
 
 The task `video` (Videos) has its own ordered list in each column and
 preset, of host recipes that do `video`, `animate`, `motion` or `edit_video`; nothing follows it.
@@ -842,13 +841,11 @@ fallback; outages and limits still try the next eligible model. The tool
 keeps fixed `imageRefusal` details (code, offering ID and endpoint ID) for
 the message marker. `nextImageModel` reads the current task list without
 probing: after the refused endpoint, it skips that endpoint's other models,
-unfit or unavailable models, cloud models in restricted threads, and
-cloud models when portrait policy is Never. Resend and Try run the same
-image executor with a one-call model override, checking consent again;
+unfit or unavailable models, and cloud models in restricted threads.
+Resend and Try run the same image executor with a one-call model override;
 saved task lists stay unchanged.
 
-The `image` tool reads workspace paths and `/photos-of-me/<file>`, enforces
-the user's portrait policy before each resolved attempt, and stores results in
+The `image` tool reads workspace paths and stores results in
 the encrypted thread folder. Its text result says “Made with <model> on
 <host or endpoint name>” for every provider, alongside the saved paths, then
 `With LoRA <name> (<strength>), …` (`LoRAs` for more than one) for the
@@ -875,8 +872,7 @@ After a refusal, the tool runs no more image calls for the rest of her turn
 (it resets on Pi's `agent_start`), answering each with
 `REFUSED_THIS_TURN`, so a model can't reword the prompt and spend more of
 a plan on what was just declined; the message's Resend and Try still work.
-The daemon's owner-checked file and portrait
-management API is documented in [daemon.md](daemon.md#images-and-portrait-photos);
+The daemon's owner-checked file API is documented in [daemon.md](daemon.md#images);
 endpoint setup is in [the operator guide](guides/getting-started.md#image-models).
 
 ## Speech
