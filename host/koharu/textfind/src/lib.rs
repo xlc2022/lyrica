@@ -165,9 +165,11 @@ impl TextFinder {
                     let label = labels.get_pixel(mx.min(w - 1), my.min(h - 1))[0];
                     label != 0 && label != region.label
                 };
+                let bevel = (RIM * region.distance * back.0.max(back.1)).round().min(255.0) as u8;
                 let (mask, ink) = glyphs(
                     page,
                     [left, top, right - left, bottom - top],
+                    bevel,
                     inside,
                     lettered,
                     central,
@@ -215,6 +217,7 @@ impl TextFinder {
 fn glyphs(
     page: &RgbImage,
     [x, y, width, height]: [u32; 4],
+    bevel: u8,
     inside: impl Fn(u32, u32) -> bool,
     text: impl Fn(u32, u32) -> bool,
     core: impl Fn(u32, u32) -> bool,
@@ -341,6 +344,19 @@ fn glyphs(
             values[values.len() / 2]
         })
     });
+    // The glyphs' rim: the bevel, shade and blur a photo's lettering
+    // carries past its ink, within the line's region and off any other
+    // line's.
+    if bevel > 0 && pixels.iter().any(|&pixel| pixel != 0) {
+        let ink = GrayImage::from_raw(width, height, pixels.clone()).expect("a byte a pixel");
+        let grown = dilate(&ink, Norm::LInf, bevel);
+        for (at, pixel) in pixels.iter_mut().enumerate() {
+            let (px, py) = (at as u32 % width, at as u32 / width);
+            if grown.get_pixel(px, py)[0] != 0 && within(px, py) && !theirs(x + px, y + py) {
+                *pixel = 255;
+            }
+        }
+    }
     if pixels.iter().all(|&pixel| pixel == 0) {
         for (at, pixel) in pixels.iter_mut().enumerate() {
             let at = at as u32;
@@ -362,6 +378,16 @@ fn glyphs(
         ink,
     )
 }
+
+/// Of a line's unclip distance (about two thirds of its glyphs' height),
+/// how far its mask reaches past the ink, before Koharu grows every mask a
+/// fixed 3 pixels, a margin set for a scan's crisp comic lettering. A
+/// photo's lettering carries a rim past its ink that grows with its size:
+/// a shop sign's raised letters, 50 pixels high, have a bevel and shade
+/// lying just past that 3 pixels, and cleaning each line alone left grey
+/// letter shapes where they stood (on Lunasa). Within the line's region,
+/// which the detector draws around the text and not the ground past it.
+const RIM: f32 = 0.3;
 
 /// How far apart the shares of the two sides reaching a line's rim must be
 /// for the one reaching it more to be the ground: a tenth of the region.
@@ -638,6 +664,7 @@ mod tests {
         let (mask, _) = glyphs(
             &page,
             [0, 0, 40, 32],
+            0,
             |_, y| y < 30,
             |_, y| (6..24).contains(&y),
             |_, y| (10..14).contains(&y),
@@ -647,6 +674,29 @@ mod tests {
         assert!(ink(8, 10), "the glyph");
         assert!(ink(20, 17), "its foot");
         assert!(!ink(6, 20), "the neighbour's glyph");
+    }
+
+    #[test]
+    fn a_glyphs_mask_takes_its_rim_but_not_past_its_region_or_into_a_neighbour() {
+        // A dark glyph (columns 10–19, rows 10–19) with a pale bevel round
+        // it on paper; the region ends at row 22; a neighbour's map pixels
+        // from column 22.
+        let page = RgbImage::from_fn(40, 32, |x, y| {
+            let glyph = (10..20).contains(&x) && (10..20).contains(&y);
+            let bevel = (8..22).contains(&x) && (8..22).contains(&y);
+            image::Rgb(if glyph { [40; 3] } else if bevel { [215; 3] } else { [200; 3] })
+        });
+        let mask = |rim| {
+            glyphs(&page, [0, 0, 40, 32], rim, |_, y| y < 22, |_, _| true, |x, y| (4..26).contains(&x) && (6..21).contains(&y), |x, _| x >= 22).0
+        };
+        let ink = |mask: &Mask, x: u32, y: u32| mask.pixels[(y * 40 + x) as usize] != 0;
+        let bare = mask(0);
+        assert!(ink(&bare, 12, 12) && !ink(&bare, 8, 8), "the ink alone");
+        let rimmed = mask(3);
+        assert!(ink(&rimmed, 7, 7) && ink(&rimmed, 8, 15), "the bevel and a pixel past it");
+        assert!(!ink(&rimmed, 6, 6), "no further than the rim");
+        assert!(!ink(&rimmed, 15, 22), "not past the region");
+        assert!(!ink(&rimmed, 22, 15), "not into the neighbour");
     }
 
     #[test]
