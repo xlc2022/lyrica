@@ -1381,6 +1381,18 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   images" note) gets `USE_LOOK` appended while the `look` tool is on, else
   `NO_VISION`, telling her she saw nothing and must not describe it; a
   `read` of an image then fails. Her model is never switched for an image.
+- `createAttachExtension({ files })` (extension/src/attach.ts, hosted.ts):
+  on Pi's `input` event, when `sees(ctx.model)`, each image path (PNG,
+  JPEG, WebP) on a line of its own in the message (`attachedPaths`, as the
+  message box puts an upload's), at most `MAX_ATTACHED` (8), is read with
+  `ThreadImages.read`, fitted by `fitImage` and sent as the message's
+  `images`; the text is unchanged. One that can't be read stays a path.
+  Pi's steers skip `input`, so
+  every steer lyricad queues mid-turn (Steer now, a card's answer, another
+  thread's message, a wake-up or routine) reads its images first with
+  `attachImages` (`steerAttached`, in arrival order) before
+  `agent.steer`; if the turn ends meanwhile it goes as the next message,
+  where the hook reads them.
 - `createLookExtension(LookTools)` registers `look` in every thread's and
   subagent's session (hosted.ts, delegate/runs.ts). `LookTools`: `models`,
   `call()` (a subagent's through `lookContext(own, parent)`, local-only
