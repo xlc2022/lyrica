@@ -1893,6 +1893,39 @@ test("Image models: Translation lists Headless Koharu with its parts per host, d
   await expect(page.getByRole("dialog")).toBeVisible();
 });
 
+test("Image models: Headless Koharu's Style detection is off by default and saves the host's setting with its placement", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const images = await fakeImages(page);
+  const translator = { id: "off-koharu", modelId: "koharu", label: "box/koharu", manual: false, status: "listed", translates: true };
+  await fakeHost(page, [], [images.offering, translator]);
+  const GB = 2 ** 30;
+  const part = (role: string, repo: string, path: string) => ({ role, source: "huggingface", repo, path, sha256: "0".repeat(64), size: 0.2 * GB, present: true });
+  const koharu = { id: "headless-koharu", name: "Headless Koharu", template: "", family: "Translation", does: ["translate"], loras: [], defaults: {}, parts: [
+    part("detector", "mayocream/koharu-layout-highres", "model.safetensors"), part("reader", "JustANormalTinkerer/hayai-ocr-v2.7-supernova", "model.safetensors"),
+    part("clean-up", "mayocream/lama-manga", "lama-manga.safetensors"), part("font detection", "mayocream/yuzumarker-fontdetection", "model.safetensors"),
+    part("fonts", "datasets/mayocream/fonts", "index.json"),
+  ] };
+  await page.route(/\/api\/u\/[^/]+\/hosts\/ep-box\/starters$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ starters: [koharu] }) }));
+  let settings: Record<string, unknown> = { placement: { mode: "gpus", gpus: [0] } };
+  const saved: unknown[] = [];
+  await page.route(/\/api\/u\/[^/]+\/offerings\/off-koharu\/serving$/, (route) => {
+    if (route.request().method() === "PUT") { const body = route.request().postDataJSON(); saved.push(body); settings = body.settings; }
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ model: "koharu", settings, contextLength: 0, maxContextLength: null, trainedContextLength: null, kvBytes: null, ramBytes: 0, recommended: null, stretchUntested: false }) });
+  });
+  await page.goto(`/#/u/${userId}/models/images`);
+  await page.getByRole("group", { name: "Role" }).getByRole("button", { name: "Translate" }).click();
+  await page.getByRole("list", { name: "Translation models" }).getByRole("button", { name: /^Headless Koharu/ }).click();
+  const block = page.getByRole("region", { name: "Headless Koharu on box" });
+  const styles = block.getByRole("group", { name: "Style detection" });
+  await expect(styles.getByRole("button", { name: "Off" })).toHaveAttribute("aria-pressed", "true");
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) await block.screenshot({ path: `${process.env.SCREENSHOTS}/translation-styles-${page.viewportSize()!.width}.png` });
+  await styles.getByRole("button", { name: "On" }).click();
+  await expect.poll(() => saved).toEqual([{ settings: { placement: { mode: "gpus", gpus: [0] }, styles: true } }]);
+  await expect(styles.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("Image models: a setting the model's own workflow gives a fixed value, or its template has no input for, is left out of the caption and the foot", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const images = await fakeImages(page);

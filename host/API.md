@@ -1729,6 +1729,13 @@ reads the text in a picture:
   "lines": [{ "line": 1, "box": [812, 40, 96, 410], "vertical": true, "kind": "text", "text": "…", "language": "ja" }] }
 ```
 
+With the model's `styles` setting on (`PUT /host/v1/models/settings`
+`{ "model": "koharu", "settings": { "placement": …, "styles": true } }`;
+off by default, as in Koharu's app, and Headless Koharu's only setting
+besides its placement), the read also has the font model read each
+line's lettering style, which the letter sets its translation in; off,
+every line is lettered in CCWildWords.
+
 Lines are numbered from 1 in reading order; `box` is x, y, width and
 height in pixels; `kind` is `text` or `sfx`. The server keeps the scan
 (the picture and what it found) in memory for 15 minutes, at most 8 at

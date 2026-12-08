@@ -40,6 +40,8 @@ export interface ModelSettings {
   memoryShare?: number;
   maxSeqs?: number;
   dtype?: "auto" | "bfloat16" | "float16";
+  /** Headless Koharu: whether a read detects each line's lettering style (off: every line in CCWildWords). */
+  styles?: boolean;
   /** A Jinja chat template used instead of the model's own. */
   chatTemplate?: string;
   /** YaRN: raises the context's limit to the trained length times the factor. Off unless set. */
@@ -468,7 +470,7 @@ const oneOf = (v: unknown, values: readonly string[], what: string) => {
 
 const LLAMA_ONLY = ["kvCacheType", "flashAttention", "gpuLayers", "systemRam", "layerTable", "parallel", "vision", "mmproj", "mtp", "draftMax", "loras"] as const;
 const VLLM_ONLY = ["memoryShare", "maxSeqs", "dtype"] as const;
-const KEYS = ["placement", "contextLength", "batchSize", "chatTemplate", "stretch", ...LLAMA_ONLY, ...VLLM_ONLY];
+const KEYS = ["placement", "contextLength", "batchSize", "chatTemplate", "stretch", "styles", ...LLAMA_ONLY, ...VLLM_ONLY];
 
 const MAX_CONTEXT = 1_048_576;
 
@@ -504,8 +506,11 @@ export function validate(model: TextModel, body: Record<string, unknown>, gpus: 
   for (const k of Object.keys(body)) if (!KEYS.includes(k)) throw invalid(`Unknown setting: ${k}.`);
   const server = serverOf(model);
   if (model.kind === "translate") {
-    const extra = Object.keys(body).find((k) => k !== "placement");
-    if (extra) throw invalid(`${extra} isn't a setting for Headless Koharu; it has a placement only.`);
+    const extra = Object.keys(body).find((k) => k !== "placement" && k !== "styles");
+    if (extra) throw invalid(`${extra} isn't a setting for Headless Koharu; it has a placement and styles only.`);
+    if (body.styles !== undefined && typeof body.styles !== "boolean") throw invalid("styles is true or false.");
+  } else if (body.styles !== undefined) {
+    throw invalid("styles is a setting for Headless Koharu only.");
   } else if (server === "images") throw invalid("Image recipes run on ComfyUI's GPU and have no settings here.");
   if (server === "speech") {
     const extra = Object.keys(body).find((k) => k !== "placement");

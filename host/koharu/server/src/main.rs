@@ -88,6 +88,11 @@ struct ReadQuery {
     /// The OCR model: `hayai-ocr` (the default) or `manga-ocr-ar`.
     #[serde(default)]
     recognizer: Option<Recognizer>,
+    /// Whether the font model reads each line's lettering style, which the
+    /// letter then sets its translation in; off (the desktop app's default)
+    /// letters every line in the antique face.
+    #[serde(default)]
+    style: bool,
 }
 
 #[derive(Deserialize)]
@@ -163,6 +168,7 @@ async fn read(State(app): State<Arc<App>>, Query(query): Query<ReadQuery>, bytes
     if let Some(recognizer) = query.recognizer {
         config.recognizer.model = recognizer;
     }
+    config.detector.style = query.style;
     run(&app, &session, Target::Project, [Stage::Detect, Stage::Recognize], Some(config)).await?;
     let (lines, ids, width, height) = {
         let held = session.lock();
@@ -270,13 +276,12 @@ fn ensure_loaded() -> Result<(), Failure> {
     }
 }
 
-/// The pipeline's settings: Koharu's defaults (Koharu Layout HighRes, Hayai
-/// OCR, LaMa), with the font model reading each line's kind of face, which
-/// placement uses.
+/// The pipeline's settings: Koharu's defaults, as the desktop app starts
+/// with (Koharu Layout HighRes, Hayai OCR, LaMa, no style detection, so every
+/// line is lettered in the antique face, CCWildWords); a read may ask for
+/// style detection.
 fn app_config() -> PipelineConfig {
-    let mut config = PipelineConfig::default();
-    config.detector.style = true;
-    config
+    PipelineConfig::default()
 }
 
 /// Refuses what isn't a picture the renderer can hold, before any model sees it.

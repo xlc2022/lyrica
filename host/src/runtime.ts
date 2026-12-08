@@ -548,7 +548,9 @@ export class Runtime {
     if (body.recognizer !== undefined && body.recognizer !== "hayai-ocr" && body.recognizer !== "manga-ocr-ar") throw invalid("recognizer is hayai-ocr or manga-ocr-ar.");
     const model = this.modelFor(KOHARU_ID, "translate");
     const started = Date.now();
-    await this.pass(req, res, model, body.recognizer ? `/read?recognizer=${body.recognizer}` : "/read", image, "application/octet-stream");
+    // Style detection is the model's setting on this host (`styles`), off by default as in the desktop app.
+    const query = new URLSearchParams({ ...(body.recognizer ? { recognizer: body.recognizer } : {}), ...(this.scheduler.settings(model).styles ? { style: "true" } : {}) }).toString();
+    await this.pass(req, res, model, query ? `/read?${query}` : "/read", image, "application/octet-stream");
     this.count(model.id, { requests: 1, seconds: (Date.now() - started) / 1000 });
   }
 

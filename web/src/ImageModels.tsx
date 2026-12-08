@@ -7,7 +7,7 @@ import { CloudImageControls } from "./CloudImageControls.tsx";
 // …/hosts/:id/images, and every change a RecipeAction (POST …/hosts/:id/recipes/:recipeId), which on a shared host is
 // for administrators. The pure parts are in src/images.ts.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { get, post, put, u, type DeleteCopy, type GroupInfo, type HostStarter, type HubTokenInfo, type ModelsPage, type ModelUse, type OfferingInfo, type RecipeAction, type RecipeCopyPlan } from "./api.ts";
+import { get, post, put, u, type DeleteCopy, type GroupInfo, type HostStarter, type HubTokenInfo, type ModelsPage, type ModelUse, type OfferingInfo, type RecipeAction, type RecipeCopyPlan, type ServingSettings } from "./api.ts";
 import { fileChoices, HUB_WORD, size } from "./downloads.ts";
 import { GatedNote, HostField, LinkFields, linkName, linkProblem, managedHosts, RepoField, Size, startDownload, startUploads, started, tokenFor, UploadFields, uploadProblem, useLookup, useUnfinishedUploads, wayBack } from "./Downloads.tsx";
 import { Icon } from "./icons.tsx";
@@ -1272,6 +1272,34 @@ const KOHARU_STARTER = "headless-koharu";
 const PIPELINE_ROLE: Record<string, string> = { detector: "Detector", reader: "Reader", "clean-up": "Clean-up", "font detection": "Font detection", fonts: "Fonts" };
 
 /**
+ * Headless Koharu's Style detection on one host, its `styles` setting (host/API.md): Off, as the desktop app starts,
+ * letters every line in CCWildWords; On has the font model pick each line's face. Saved at once, with the placement.
+ */
+function KoharuStyles({ ctx, ep, editable }: { ctx: MCtx; ep: Endpoint; editable: boolean }) {
+  const userId = ctx.user.id;
+  const offering = ep.models.find((m) => m.translates)?.id;
+  const [stamp, setStamp] = useState(0);
+  const serving = useLoad(() => (offering ? get<ServingSettings>(u(userId, "offerings", offering, "serving")) : Promise.resolve(undefined)), [userId, offering, stamp]);
+  const [run, busy, error] = useAction();
+  if (!offering || !serving.data) return null;
+  const on = serving.data.settings.styles === true;
+  const save = (styles: boolean) => void run(async () => {
+    await put(u(userId, "offerings", offering, "serving"), { settings: { ...serving.data!.settings, styles } });
+    setStamp((n) => n + 1);
+  });
+  return (
+    <div className="field">
+      <span title="Reads each line's lettering style and sets its translation in a matching face. Off sets every line in CCWildWords.">Style detection</span>
+      <div className="seg" role="group" aria-label="Style detection">
+        {([false, true] as const).map((v) => <button key={String(v)} type="button" aria-pressed={on === v}
+          disabled={!editable || busy} onClick={() => { if (v !== on) save(v); }}>{v ? "On" : "Off"}</button>)}
+      </div>
+      <ErrorText error={error} />
+    </div>
+  );
+}
+
+/**
  * The Translation group: one row per pipeline, opening to a block per host that has any of its parts: each part with
  * its file and size or "Missing on this host", Download the missing parts while one is, and Delete model….
  */
@@ -1328,11 +1356,13 @@ function Translation({ ctx, hosts, filtered }: { ctx: MCtx; hosts: Endpoint[]; f
                     </li>
                   ))}
                 </ul>
-                {editable && (
-                  <div className="copyfoot"><div className="copyfoot-actions">
+                {(editable || starter.parts.every((p) => p.present)) && (
+                  <div className="copyfoot">
+                    {starter.parts.every((p) => p.present) && <div className="copyfoot-settings"><KoharuStyles ctx={ctx} ep={ep} editable={editable} /></div>}
+                    {editable && <div className="copyfoot-actions">
                     {missing.length > 0 && <button type="button" className="sm" disabled={busy} onClick={() => fetchMissing(ep)}><span>Download the missing parts (<Size text={size(bytes)} />)</span></button>}
                     <button type="button" className="sm danger" disabled={busy} onClick={() => setDeleting(ep)}>Delete model…</button>
-                  </div></div>
+                  </div>}</div>
                 )}
               </section>
             );

@@ -56,7 +56,10 @@ describe("Headless Koharu in the library (docs/briefs/headless-koharu.md)", () =
     const all = (i: number): GpuSettings => (void i, defaultGpu());
     expect(validate(m, { placement: { mode: "gpus", gpus: [1] } }, gpus, all).placement).toEqual({ mode: "gpus", gpus: [1] });
     expect(() => validate(m, { placement: { mode: "gpus", gpus: [0, 1] } }, gpus, all)).toThrow(/one GPU/);
-    expect(() => validate(m, { placement: { mode: "auto" }, contextLength: 4096 }, gpus, all)).toThrow(/placement only/);
+    expect(() => validate(m, { placement: { mode: "auto" }, contextLength: 4096 }, gpus, all)).toThrow(/placement and styles only/);
+    // Style detection: off unless set, a boolean, and Headless Koharu's alone.
+    expect(validate(m, { placement: { mode: "auto" }, styles: true }, gpus, all)).toEqual({ placement: { mode: "auto" }, styles: true });
+    expect(() => validate(m, { placement: { mode: "auto" }, styles: "yes" }, gpus, all)).toThrow("styles is true or false.");
   });
 });
 
@@ -64,13 +67,15 @@ describe("the Headless Koharu server through the host", () => {
   it("notices a server that restarted without its device, and loads it again on the next read", async () => {
     // A fake server: /load takes a device, and a restart (as Docker's) forgets it.
     let device: number | null | undefined, loads = 0;
+    const urls: string[] = [];
     const server = http.createServer((req, res) => {
       req.resume();
       req.on("end", () => {
         const answer = (status: number, body: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
         if (req.url === "/health") return answer(200, {});
         if (req.url === "/load") return (loads++, (device = 0), answer(200, {}));
-        if (req.url === "/read") return device === undefined ? answer(503, { error: "Headless Koharu isn't loaded" }) : answer(200, { scan: "s", lines: [] });
+        urls.push(req.url!);
+        if (req.url!.startsWith("/read")) return device === undefined ? answer(503, { error: "Headless Koharu isn't loaded" }) : answer(200, { scan: "s", lines: [] });
         answer(404, {});
       });
     });
@@ -104,5 +109,15 @@ describe("the Headless Koharu server through the host", () => {
     expect(scheduler.placement("koharu")).toBeNull();
     expect((await read()).status).toBe(200);
     expect(loads).toBe(2);
+    // Style detection is off unless the model's setting turns it on.
+    expect(urls.filter((u) => u.startsWith("/read"))).toEqual(["/read", "/read", "/read"]);
+    const model = h.host.runtime.models.find((x) => x.id === "koharu")!;
+    // Saved as any model's settings are, and read back.
+    const put = await call({ port: h.tls, path: "/host/v1/models/settings", method: "PUT", identity: me, pinned, body: { model: "koharu", settings: { placement: { mode: "auto" }, styles: true } } });
+    expect(put.status).toBe(200);
+    expect((await call({ port: h.tls, path: "/host/v1/models/settings?model=koharu", identity: me, pinned })).body.settings).toEqual({ placement: { mode: "auto" }, styles: true });
+    expect(scheduler.settings(model)).toMatchObject({ styles: true });
+    await read();
+    expect(urls.at(-1)).toBe("/read?style=true");
   });
 });

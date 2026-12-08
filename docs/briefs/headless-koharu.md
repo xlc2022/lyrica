@@ -213,6 +213,12 @@ in an image (the operator's decision; Lyrica is not distributed). There is
 no fallback font: a face that won't load fails the letter call, and a catalog
 that didn't load is tried again on the next call (patch 06).
 
+**Style detection** (YuzuMarker reading each line's lettering style, and the
+letter picking a face to match) is off by default, as in Koharu's app, so
+every line is lettered in CCWildWords: on, it read plain speech bubbles as
+handwriting and mixed a hand font in. The model's `styles` setting on each
+host turns it on (Image models, Headless Koharu, **Style detection**).
+
 **Notices:** Koharu's LICENSE-MIT and LICENSE-APACHE, and the BSD-3-Clause
 notice that koharu-pipeline declares, go into the image under
 `/usr/share/doc/koharu-headless/` and into `host/koharu/NOTICE`.
