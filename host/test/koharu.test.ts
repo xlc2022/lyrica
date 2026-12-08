@@ -37,7 +37,7 @@ describe("Headless Koharu in the library (docs/briefs/headless-koharu.md)", () =
     const missing = KOHARU_FILES.find((f) => f.repo === "JustANormalTinkerer/hayai-ocr-v2.7-supernova" && f.file === "tokenizer.json")!;
     const s = koharuStarter(folder(KOHARU_FILES.filter((f) => f !== missing)));
     expect(s).toMatchObject({ id: "headless-koharu", family: "Translation", does: ["translate"] });
-    expect(s.parts.map((p) => [p.role, p.present])).toEqual([["detector", true], ["reader", false], ["clean-up", true], ["font detection", true]]);
+    expect(s.parts.map((p) => [p.role, p.present])).toEqual([["detector", true], ["reader", false], ["clean-up", true], ["font detection", true], ["fonts", true]]);
     expect(s.parts.reduce((n, p) => n + p.size, 0)).toBe(KOHARU_FILES.reduce((n, f) => n + f.size, 0));
   });
 

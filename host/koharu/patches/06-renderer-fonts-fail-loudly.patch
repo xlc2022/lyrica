@@ -1,0 +1,26 @@
+diff --git a/crates/koharu-renderer/src/fonts/mod.rs b/crates/koharu-renderer/src/fonts/mod.rs
+index b27fc52..a3b2bec 100644
+--- a/crates/koharu-renderer/src/fonts/mod.rs
++++ b/crates/koharu-renderer/src/fonts/mod.rs
+@@ -5,7 +5,7 @@
+ 
+ use std::{collections::BTreeMap, ops::RangeInclusive, sync::LazyLock};
+ 
+-use anyhow::Result;
++use anyhow::{Context, Result};
+ use fontique::{Attributes, FontStyle, FontWeight, Language};
+ use koharu_scene::{CharStyle, LanguageIdentifier};
+ use serde::Serialize;
+@@ -141,9 +141,9 @@ pub(crate) fn chain(
+             Some(bundled) => catalog::register(bundled, attributes),
+             None => Ok(()),
+         });
+-        if let Err(error) = registered {
+-            tracing::warn!("couldn't download the font {family:?}: {error:#}");
+-        }
++        // Headless Koharu: a face that won't load fails the letter call, rather
++        // than letting the platform's fallback draw in another font.
++        registered.with_context(|| format!("couldn't load the font {family:?}"))?;
+     }
+     let language = (*language != LanguageIdentifier::UNKNOWN)
+         .then(|| Language::parse(&language.to_string()).ok())

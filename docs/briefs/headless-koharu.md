@@ -202,11 +202,15 @@ host with a recorded sha256:
 | Font style | mayocream/yuzumarker-fontdetection @ c58f09e7 | MIT |
 | libtorch + shim | koharu-rs/torch release (tag from koharu-torch-sys) | BSD-3-Clause / MIT OR Apache-2.0 |
 
-**Fonts:** Koharu's font catalog (`mayocream/fonts`) holds commercial fonts
-(Adobe, Helvetica and others) with no licence for redistribution. Headless Koharu
-does not download it. It ships open fonts from Debian's packages instead
-(SIL OFL): Comic Neue for Latin lettering (its bold for shouts, its italic
-for narration), Noto Sans and Noto Serif, and Noto Sans CJK.
+**Fonts:** Headless Koharu letters with Koharu's own font catalog
+(`mayocream/fonts` @ 304901a8, a Hugging Face dataset: `index.json` and the
+66 faces of the 29 families Koharu's config names, about 340 MB). The model
+host downloads it as a part of the starter, pinned and checked like the
+models, into `lyrica/huggingface/datasets/mayocream/fonts/`; the image holds
+no fonts. The catalog holds commercial fonts with no licence to
+redistribute them, so it is for the operator's own use and is never shipped
+in an image (the operator's decision; Lyrica is not distributed). There is
+no fallback font: a face that won't load fails the letter call (patch 06).
 
 **Notices:** Koharu's LICENSE-MIT and LICENSE-APACHE, and the BSD-3-Clause
 notice that koharu-pipeline declares, go into the image under

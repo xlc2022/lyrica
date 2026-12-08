@@ -10,9 +10,11 @@ NVIDIA's own licences, as shipped in their wheels.
 Headless Koharu's changes (host/koharu/ in Lyrica's repository): its runtime
 replaces koharu-runtime and adapts its CUDA probe; patches/ remove the
 translation model, the diffusion inpainters, the secrets module, Sentry span
-fields and the font catalog download, and keep projects in memory.
+fields, and keep projects in memory; a font that won't load fails the
+letter call.
 
-Fonts: Comic Neue and Noto, SIL Open Font License, from Debian's packages.
+Fonts: Koharu's font catalog (mayocream/fonts on Hugging Face), downloaded
+by the model host, not shipped here.
 Models: koharu-layout-highres (Apache-2.0), Hayai OCR v2.7 (Apache-2.0),
 lama-manga (MIT), YuzuMarker font detection (MIT), Manga OCR AR
 (CC BY-NC-SA 4.0), downloaded by the model host, not shipped here.

@@ -73,9 +73,9 @@ RUN set -eux; \
     cp /src/koharu-headless/NOTICE /opt/koharu/doc/
 
 FROM ${RUNTIME}
-# Open fonts only (SIL OFL): Comic Neue for lettering, Noto for other scripts.
+# No fonts: the host downloads Koharu's own (mayocream/fonts) with the models.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      fontconfig fonts-comic-neue fonts-noto-core fonts-noto-cjk libgomp1 libvulkan1 libx11-6 libxext6 libegl1 \
+      fontconfig libgomp1 libvulkan1 libx11-6 libxext6 libegl1 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 10001 --no-create-home --home-dir /tmp koharu
 # libtorch keeps its layout (torch/lib beside nvidia/), which its RPATHs use.

@@ -34,7 +34,8 @@ export interface Hub {
   checkRepo?(repo: unknown): string;
 }
 
-const REPO = /^[A-Za-z0-9][\w.-]*\/[\w.-]+$/;
+// A Hugging Face dataset is written datasets/<owner>/<name> (Headless Koharu's fonts).
+const REPO = /^(datasets\/)?[A-Za-z0-9][\w.-]*\/[\w.-]+$/;
 
 export function checkRepo(repo: unknown, hub?: Hub): string {
   if (hub?.checkRepo) return hub.checkRepo(repo);
@@ -50,7 +51,7 @@ export function checkRepoPath(path: unknown): string {
   return path;
 }
 
-const ALLOWED = [".gguf", ".safetensors", ".onnx", ".json", ".txt", ".jinja", ".model", ".tiktoken"];
+const ALLOWED = [".gguf", ".safetensors", ".onnx", ".json", ".txt", ".jinja", ".model", ".tiktoken", ".otf", ".ttf"];
 const PICKLE = [".bin", ".pt", ".pth", ".ckpt", ".pkl", ".pickle"];
 /**
  * A voice model's voices (Kokoro's ONNX export): raw float32 arrays named
@@ -70,7 +71,7 @@ export function verdict(path: string): { allowed: boolean; reason: string | null
   if (VOICE_FILE.test(name) || WHISPER_FILE.test(name)) return { allowed: true, reason: null };
   if (PICKLE.some((e) => name.endsWith(e))) return { allowed: false, reason: "Pickle files can run code when loaded." };
   if (name.endsWith(".py")) return { allowed: false, reason: "Code is never downloaded." };
-  if (!ALLOWED.some((e) => name.endsWith(e))) return { allowed: false, reason: "Only GGUF, safetensors and ONNX files, and the small files a model folder needs, are downloaded." };
+  if (!ALLOWED.some((e) => name.endsWith(e))) return { allowed: false, reason: "Only GGUF, safetensors and ONNX files, the small files a model folder needs, and fonts (OTF, TTF) are downloaded." };
   return { allowed: true, reason: null };
 }
 
@@ -88,10 +89,11 @@ export function huggingFace(net: Net, base = "https://huggingface.co"): Hub {
     host,
     async list(repo, revision = "main", token) {
       checkRepo(repo);
-      const enc = repo.split("/").map(encodeURIComponent).join("/");
-      const info = await net.json({ url: `${base}/api/models/${enc}/revision/${encodeURIComponent(revision)}`, token, tokenHost: host });
+      const dataset = repo.startsWith("datasets/"), kind = dataset ? "datasets" : "models";
+      const enc = (dataset ? repo.slice("datasets/".length) : repo).split("/").map(encodeURIComponent).join("/");
+      const info = await net.json({ url: `${base}/api/${kind}/${enc}/revision/${encodeURIComponent(revision)}`, token, tokenHost: host });
       const sha = typeof info.sha === "string" ? info.sha : revision;
-      const tree = await net.json({ url: `${base}/api/models/${enc}/tree/${encodeURIComponent(sha)}?recursive=true`, token, tokenHost: host });
+      const tree = await net.json({ url: `${base}/api/${kind}/${enc}/tree/${encodeURIComponent(sha)}?recursive=true`, token, tokenHost: host });
       const files: HubFile[] = (Array.isArray(tree) ? tree : [])
         .filter((f: any) => f.type === "file" && typeof f.path === "string")
         .map((f: any) => ({

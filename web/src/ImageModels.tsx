@@ -1269,7 +1269,7 @@ function DownloadParts({ host, s, busy, onConfirm, onCancel }: { host: string; s
 /* ---- Translation: the translation pipelines (a host's Headless Koharu), a group after the architectures ---- */
 
 const KOHARU_STARTER = "headless-koharu";
-const PIPELINE_ROLE: Record<string, string> = { detector: "Detector", reader: "Reader", "clean-up": "Clean-up", "font detection": "Font detection" };
+const PIPELINE_ROLE: Record<string, string> = { detector: "Detector", reader: "Reader", "clean-up": "Clean-up", "font detection": "Font detection", fonts: "Fonts" };
 
 /**
  * The Translation group: one row per pipeline, opening to a block per host that has any of its parts: each part with
@@ -1322,7 +1322,7 @@ function Translation({ ctx, hosts, filtered }: { ctx: MCtx; hosts: Endpoint[]; f
                   {starter.parts.map((p) => (
                     <li key={p.repo} className={`partrow${p.present ? "" : " missing"}`}>
                       <span className="role">{PIPELINE_ROLE[p.role] ?? p.role}</span>
-                      <span className="pfile"><code className="raw">{`${p.repo.split("/")[1]}/${p.path}`}</code>{!p.present && <span className="cap warn-text">Missing on this host</span>}</span>
+                      <span className="pfile"><code className="raw">{`${p.repo.split("/").at(-1)}/${p.path}`}</code>{!p.present && <span className="cap warn-text">Missing on this host</span>}</span>
                       <span className="size">{p.size ? <Size text={size(p.size)} /> : null}</span>
                       <span className="actions" />
                     </li>

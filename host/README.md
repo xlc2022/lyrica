@@ -787,7 +787,7 @@ per host, and Lyrica's router filters create tiers by it.
   pulled nor started, and host-api lists neither the model nor its
   starter.
   - Its files are the image starter `headless-koharu` (Download image
-    model, Does: Translate; about 1.17 GB), downloaded at pinned commits
+    model, Does: Translate; about 1.5 GB with Koharu's fonts), downloaded at pinned commits
     and checked against the hub's SHA-256; the server checks each file's
     SHA-256 again when it loads it.
   - It runs as 10001, on the `models` network only, read-only with no
@@ -795,8 +795,9 @@ per host, and Lyrica's router filters create tiers by it.
     picture's text), reads models read-only and keeps a read's scan in
     memory for 15 minutes, never on disk. Nothing is downloaded at run
     time: libtorch comes from PyTorch's official wheel by hash, Koharu's C
-    shim is built from source in the image, and the image holds only open
-    fonts (Comic Neue, Noto). CI publishes it (`prebuilt.sh`), and
+    shim is built from source in the image, and the image holds no fonts:
+    its letters use Koharu's font catalog (`mayocream/fonts`), a starter
+    part, and a font that won't load fails the letter call. CI publishes it (`prebuilt.sh`), and
     `install.sh` pulls it, building it here (`compose.koharu.build.yaml`)
     only when it can't.
 - **Starters**, pinned to the revisions that were benchmarked. Download

@@ -429,7 +429,8 @@ Three ways a model gets into the library:
 - **Download on the dashboard** (Download text model or Download image
   model, from Text models or Image models) from Hugging Face, ModelScope or
   an https link, into `lyrica/<source>/<repository>/` in the models folder.
-  Only GGUF, safetensors and ONNX files are taken; pickles and code are
+  Only GGUF, safetensors and ONNX files (and the small files a model folder
+  needs, and OTF or TTF fonts) are taken; pickles and code are
   refused; every file is checked against the hub's checksum. A gated
   repository's token is used for that download and never kept.
 - **Download from Lyrica**: in Models, Text models, **Download model**
@@ -767,7 +768,7 @@ leaves out otherwise (a CMP 100-210 alone can't run it). It pulls the
 prebuilt image (`KOHARU_IMAGE` in `.env`), or builds it when none is
 published, which takes a long while. Its models come from the
 **Headless Koharu** starter (Download image model, **Does: Translate**,
-about 1.2 GB): on Lyrica's **Models → Image models**, its **Translation**
+about 1.5 GB with Koharu's fonts): on Lyrica's **Models → Image models**, its **Translation**
 group then shows the model with each part, **Download the missing parts**
 and **Delete model…**. Put it on the **Image translation** list (Tasks):
 that list takes only translation pipelines. Lyrica reads the picture's
