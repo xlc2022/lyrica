@@ -370,7 +370,14 @@ into an overlap, as a detector's loose boxes of stacked lines overlap;
 frame: the upright page box around a turned neighbour cut a sign's
 stacked tilted lines to nothing, at 4 to 6 pixels, on Lunasa), turned as its source is, at the size asked or its source's
 measured one, shrinking to fit (`in_own_box` in the server), so its
-report's `overflows` is against that box. Koharu stops shrinking at half
+report's `overflows` is against that box. A line that runs past its box at
+its set size first grows into the free ground around it (`free_space`:
+a strip at a time, up to its size each side, while 97% of the strip is
+within tolerance of the ground read inside its own box past its glyphs,
+then `clear_of` again), so a long translation wraps where the sign has
+room: the operator's pick (2026-12-08) for lines that would otherwise
+shrink. A ground read on the room's edge instead let a Hutong line grow
+over the sky and its neighbours. Koharu stops shrinking at half
 a text's size; a picture's line still running past its room is set again
 at the size it shrank to, up to six times (`fit_down`), so it always fits
 unless it can't at 4 pixels, and its report's `small` says when it drew
@@ -456,8 +463,10 @@ ink read off the ground; the fixes (`fit_down`, turned boxes, ink from
 the line's own glyphs) are merged (#1396, 99077fc7). Lunasa's run on
 all eight found lines drawn at 4 to 6 pixels where tilted lines stack,
 a menu line keeping Chinese drawn as boxes, and grey letter-shaped smudges
-left on a lit shop sign; the first two are fixed on
-`claude/koharu-readable-*`, the smudges not yet explained.
+left on a lit shop sign; the first two are fixed (#1397, 8a941f73), the
+smudges not yet explained (the rim past the mask's 3 pixel grow measured
+as plain ground; Big-LaMa needs Lunasa to test). Growing into free space
+is on `claude/koharu-free-space-*`.
 Next: Lunasa again. Follow-ups outside it: the renderer should
 pick the wgpu adapter on the CUDA device's PCI bus; a narrow bubble got
 "Hi" set sideways.
