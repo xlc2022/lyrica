@@ -113,7 +113,14 @@ struct Failure(StatusCode, String);
 
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
-        (self.0, Json(serde_json::json!({ "error": self.1 }))).into_response()
+        // The model host's error shape (host/API.md, errors): a code a caller can act on, and fixed words.
+        let code = match self.0 {
+            StatusCode::BAD_REQUEST | StatusCode::PAYLOAD_TOO_LARGE => "invalid",
+            StatusCode::NOT_FOUND => "not_found",
+            StatusCode::SERVICE_UNAVAILABLE => "model_unavailable",
+            _ => "internal",
+        };
+        (self.0, Json(serde_json::json!({ "error": { "code": code, "message": self.1 } }))).into_response()
     }
 }
 
@@ -175,7 +182,7 @@ async fn read(State(app): State<Arc<App>>, Query(query): Query<ReadQuery>, bytes
             ids.push(id);
             lines.push(Line {
                 line: ids.len(),
-                bounds: [bounds.x0.round() as i64, bounds.y0.round() as i64, bounds.width().round() as i64, bounds.height().round() as i64],
+                bounds: [bounds.x0.round().max(0.0) as i64, bounds.y0.round().max(0.0) as i64, bounds.width().round().max(0.0) as i64, bounds.height().round().max(0.0) as i64],
                 vertical: block.source.direction == Direction::Vertical,
                 kind: match block.role {
                     Role::Sfx => "sfx",
@@ -198,7 +205,7 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
     let started = Instant::now();
     let (session, page, lines) = {
         let mut scans = app.scans.lock();
-        let scan = scans.get_mut(&request.scan).ok_or_else(|| bad("that scan is gone (scans last 15 minutes, and a host restart drops them); read the picture again"))?;
+        let scan = scans.get_mut(&request.scan).ok_or_else(|| Failure(StatusCode::NOT_FOUND, "that scan is gone (scans last 15 minutes, and a host restart drops them); read the picture again".to_owned()))?;
         scan.used = Instant::now();
         (Arc::clone(&scan.session), scan.page, scan.lines.clone())
     };

@@ -1,5 +1,5 @@
-import { CLOUD_IMAGE_PROVIDERS, imageAt, PLAN_IMAGE, PLAN_IMAGE_MODEL, setsJob, translatePrompt, validateImageRequest, type ImageInput, type ImageRequest, type TranslateLine, type GeneratedImage, type Sampling, type AppliedLora } from "./images.ts";
-export { CLOUD_IMAGE_PROVIDERS, COLOR_MATCH, ImagesCut, JOB_SETTINGS, MAX_IMAGE_COUNT, MAX_SEED, MAX_UPSCALE_SEED, PLAN_IMAGE_MODEL, ratioSize, TRANSLATE_LINES, translatePrompt, type TranslateLine, type JobSettings, type ImageRequest, type GeneratedImage, type ImageInput, type Sampling, type AppliedLora } from "./images.ts";
+import { CLOUD_IMAGE_PROVIDERS, imageAt, PLAN_IMAGE, PLAN_IMAGE_MODEL, setsJob, validateImageRequest, type ImageInput, type ImageRequest, type GeneratedImage, type Sampling, type AppliedLora } from "./images.ts";
+export { CLOUD_IMAGE_PROVIDERS, COLOR_MATCH, ImagesCut, JOB_SETTINGS, MAX_IMAGE_COUNT, MAX_SEED, MAX_UPSCALE_SEED, PLAN_IMAGE_MODEL, ratioSize, type JobSettings, type ImageRequest, type GeneratedImage, type ImageInput, type Sampling, type AppliedLora } from "./images.ts";
 import { upscaleVideoAt, validateVideoRequest, validateVideoUpscale, videoAt, type GeneratedVideo, type VideoRequest, type VideoUpscaleRequest } from "./videos.ts";
 import { loraFiles, loraName, type LoraAsk } from "./loras.ts";
 export { isMp4, LONGEST_VIDEO_SECONDS, type GeneratedVideo, type VideoRequest, type VideoUpscaleRequest } from "./videos.ts";
@@ -28,6 +28,7 @@ import { addNotice, NOTICE } from "./schema.ts";
 import { MAX_CLIP_BYTES, MAX_CLIP_SECONDS, MAX_SPEAK_CHARS, speakAt, transcribeAt, wavSeconds, type SpeechTarget } from "./speech.ts";
 import { embedAt, queryText } from "./embed.ts";
 import { rerankAt } from "./rerank.ts";
+import { letterAt, readAt, type LetterLine, type ReadLine } from "./koharu.ts";
 
 export type SpeechTask = "speech.transcribe" | "speech.speak";
 
@@ -41,6 +42,7 @@ export { claudeAlias, isClaudeModel, matchModel, meansClaude, namedOutright, sam
 export { MAX_CLIP_BYTES, MAX_CLIP_SECONDS, MAX_SPEAK_CHARS, pcmSeconds, SPEECH_CONTENT_TYPE, SPEECH_FORMAT, wavData, wavSeconds } from "./speech.ts";
 export { EMBED_BATCH, queryText, type EmbedTarget } from "./embed.ts";
 export { RERANK_BATCH } from "./rerank.ts";
+export { MAX_LETTER_CHARS, MAX_READ_LINES, type LetterLine, type ReadLine } from "./koharu.ts";
 
 /** A cloud model was asked for where only local models are allowed. Nothing falls back. */
 export class CloudModelForbidden extends Error {}
@@ -421,7 +423,9 @@ export interface CleanupItem {
  * `after`: models tried after the list for this one call, unless Fallback is off (`referenceModels`).
  * `sampling`: the call sets its own steps, CFG, seed or other `JobSettings`, which only a model host takes.
  */
-export interface Need { tools?: boolean; tokens?: number; imageTier?: "fast" | "quality"; imageMask?: boolean; imageReferences?: number; animate?: boolean; motion?: boolean; videoEdit?: boolean; extend?: boolean; clip?: boolean; seconds?: number; first?: string[]; after?: string[]; loras?: string[]; sampling?: boolean }
+export interface Need { tools?: boolean; tokens?: number; imageTier?: "fast" | "quality"; imageMask?: boolean; imageReferences?: number; animate?: boolean; motion?: boolean; videoEdit?: boolean; extend?: boolean; clip?: boolean; seconds?: number; first?: string[]; after?: string[]; loras?: string[]; sampling?: boolean;
+  /** Only the `first` models: a call that must reach one host (a scan only it holds). */
+  only?: boolean }
 /** `evenIfDown`: ignore the health cache (stale still counts). `except`: endpoints to treat as down. */
 export interface ResolveOptions { evenIfDown?: boolean; except?: ReadonlySet<string> }
 
@@ -2916,7 +2920,7 @@ export class Models {
     const restricted = isRestricted(ctx);
     const listed = this.listFor(task, ctx, c);
     if (!listed && !need.first?.length && !need.after?.length) throw new NoModel(`no model is set for ${TASK_NAMES[task]} in ${this.columnName(ctx)}`);
-    const found = { source: "column" as const, profile: "Custom", ...listed, list: [...(need.first ?? []).map((offeringId) => ({ offeringId })), ...listed?.list ?? [], ...(need.after ?? []).map((offeringId) => ({ offeringId }))] };
+    const found = { source: "column" as const, profile: "Custom", ...listed, list: [...(need.first ?? []).map((offeringId) => ({ offeringId })), ...need.only ? [] : [...listed?.list ?? [], ...(need.after ?? []).map((offeringId) => ({ offeringId }))]] };
     const candidates: { id: string; grouped: boolean }[] = [];
     const cut = ctx.fallback === false && found.list.length > 1;
     for (const ref of cut ? found.list.slice(0, 1) : found.list) {
@@ -3074,7 +3078,7 @@ export class Models {
     const task = imageTask(action, need.imageTier);
     const catalog = this.catalog(ctx.userId), listed = this.listFor(task, ctx, catalog);
     if (!listed && !need.first?.length && !need.after?.length) return undefined;
-    const found = { source: "column" as const, profile: "Custom", ...listed, list: [...(need.first ?? []).map((offeringId) => ({ offeringId })), ...listed?.list ?? [], ...(need.after ?? []).map((offeringId) => ({ offeringId }))] };
+    const found = { source: "column" as const, profile: "Custom", ...listed, list: [...(need.first ?? []).map((offeringId) => ({ offeringId })), ...need.only ? [] : [...listed?.list ?? [], ...(need.after ?? []).map((offeringId) => ({ offeringId }))]] };
     const list = ctx.fallback === false ? found.list.slice(0, 1) : found.list;
     const ids = list.flatMap(ref => "offeringId" in ref ? [ref.offeringId] : catalog.groups.get(ref.groupId)?.members ?? []);
     let passed = false;
@@ -3264,24 +3268,37 @@ export class Models {
   }
 
   /**
-   * Redraws the text in a picture in another language down the Image translation list: the lines and their
-   * translations go to an edit model as exact replacements (`translatePrompt`), so the image model never translates.
-   * With a mask only its white part, grown and blended at its edge, changes; the rest stays the input's pixels.
-   * Only models on that list answer, and with a mask only those that take one; an empty list is a NoModel.
+   * Reads the text in a picture with the first translation pipeline on the Image translation list (a model host's
+   * Headless Koharu): the lines in reading order, and the scan the host keeps for `letterImage`. Lyrica translates the
+   * lines herself; the host never sees a translation it didn't letter, and nothing is sent to any other model.
    */
-  async translateImage(ctx: CallContext, request: { image: ImageInput; lines: TranslateLine[]; mask?: ImageInput; seed?: number }, opts: { signal?: AbortSignal; beforeSend?: (resolution: Resolution) => Promise<void>; onProgress?: (p: JobProgress) => void; first?: string[] } = {}): Promise<{ images: GeneratedImage[]; resolution: Resolution; sampling?: Sampling; loras?: AppliedLora[]; unused?: string[] }> {
-    const edit: ImageRequest = { action: "edit", prompt: translatePrompt(request.lines), image: request.image, ...(request.mask ? { mask: request.mask } : {}), ...(request.seed === undefined ? {} : { seed: request.seed }) };
-    validateImageRequest(edit);
-    const need: Need = { ...(request.seed === undefined ? {} : { sampling: true }), ...(request.mask ? { imageMask: true } : {}), ...(opts.first?.length ? { first: opts.first } : {}) };
-    return this.callWithFallback("image.translate", ctx, need, async (r) => {
+  async readImage(ctx: CallContext, request: { image: ImageInput }, opts: { signal?: AbortSignal; beforeSend?: (resolution: Resolution) => Promise<void>; first?: string[] } = {}): Promise<{ scan: string; lines: ReadLine[]; resolution: Resolution }> {
+    return this.callWithFallback("image.translate", ctx, { ...(opts.first?.length ? { first: opts.first } : {}) }, async (r) => {
       opts.signal?.throwIfAborted();
       await opts.beforeSend?.(r);
       opts.signal?.throwIfAborted();
-      const ep = r.endpoint;
-      const made = await imageAt({ fetch: this.fetchFor(ep) ?? fetch, baseUrl: ep.api === "host" ? hostOrigin(ep.addresses![0]!) : ep.baseUrl,
-        host: ep.api === "host", api: ep.api, modelId: r.offering.modelId, apiKey: ep.apiKey }, edit, opts.signal, opts.onProgress);
-      return { ...made, resolution: r };
+      const read = await readAt(this.koharuTarget(r), request.image, opts.signal);
+      return { ...read, resolution: r };
     });
+  }
+
+  /**
+   * Letters her translations into a picture `readImage` read: only the pipeline that holds the scan can, so no other
+   * model stands in. A host that no longer holds it (restarted, or 15 minutes passed) refuses, and the picture is read again.
+   */
+  async letterImage(ctx: CallContext, request: { offeringId: string; scan: string; lines: LetterLine[] }, opts: { signal?: AbortSignal; beforeSend?: (resolution: Resolution) => Promise<void> } = {}): Promise<{ image: GeneratedImage; resolution: Resolution }> {
+    return this.callWithFallback("image.translate", ctx, { first: [request.offeringId], only: true }, async (r) => {
+      opts.signal?.throwIfAborted();
+      await opts.beforeSend?.(r);
+      opts.signal?.throwIfAborted();
+      return { image: await letterAt(this.koharuTarget(r), request.scan, request.lines, opts.signal), resolution: r };
+    });
+  }
+
+  private koharuTarget(r: Resolution) {
+    const ep = r.endpoint;
+    if (ep.api !== "host") throw new HostRefused("invalid", "only a model host runs Headless Koharu");
+    return { fetch: this.fetchFor(ep) ?? fetch, baseUrl: hostOrigin(ep.addresses![0]!) };
   }
 
   /**
