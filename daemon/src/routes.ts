@@ -15,7 +15,7 @@ import {
 import type * as Api from "./api.ts";
 import { MODELS_PAGE_CALLS, THREAD_TASKS } from "./api.ts";
 import { Sessions } from "./auth.ts";
-import { HttpError, route, Updating, type Request, type Route } from "./http.ts";
+import { HttpError, route, statusOf, Updating, type Request, type Route } from "./http.ts";
 import { clearLimit, fallBack, threadPlanWait, type ThreadPlanWait } from "./plan-waits.ts";
 import { claudePlanHome, claudePlanInstalled, claudePlanInstalledNow, claudeSignOut, DEFAULT_BUDGETS, OPENING, OPENROUTER_URL, pinnedBlock, pinnedOf, reserveFor, startOpenRouterSignIn, startPlanSignIn, type OpenRouterSignIn, type PlanSignIn } from "@lyrica/extension";
 import type { ProjectThreadInfo } from "./children.ts";
@@ -34,7 +34,7 @@ import { historyQuery } from "./history.ts";
 import { factsWindow, modelFacts } from "./model-facts.ts";
 import { memoryUse, useCounts } from "./memory-use.ts";
 import { originOnly, redactUrl, unredactUrl } from "./redact.ts";
-import { fromLyrica, isPdf, SEAL_PRELUDE, VIEW_LIMIT, viewHeaders, viewKind, withConsole } from "./file-view.ts";
+import { framedError, fromLyrica, isPdf, SEAL_PRELUDE, VIEW_LIMIT, viewHeaders, viewKind, withConsole } from "./file-view.ts";
 import { relinkFiles, type Relinked } from "./relink.ts";
 
 /** The most one upload piece may carry, as the host allows (host/API.md, "Uploads"). */
@@ -1865,11 +1865,34 @@ export function apiRoutes(d: Lyricad): Route[] {
       stream.pipe(r.res);
       return undefined;
     }),
-    route("GET", `${t}/files/view`, async (r) => {
+    route("GET", `${t}/files/view`, (r) => framed(async () => {
       if (!fromLyrica(r.req.headers["sec-fetch-site"])) throw new HttpError(403, "a page can't open another page");
       const path = r.query.get("path") ?? "";
       const kind = viewKind(path);
       if (!kind) throw new HttpError(415, "only HTML, SVG and PDF files open as a page");
+      if (kind === "pdf") {
+        // Streamed, whatever its size, after its first bytes are checked; a range at a time when the viewer asks.
+        const sign = await refused(() => files(r).read(path, { start: 0, end: 4 })).catch((err: unknown) => {
+          if (err instanceof RangeError) throw new HttpError(415, "this file isn't a PDF");
+          throw err;
+        });
+        const first: Buffer[] = [];
+        for await (const chunk of sign.stream) first.push(chunk as Buffer);
+        if (!isPdf(Buffer.concat(first))) throw new HttpError(415, "this file isn't a PDF");
+        const range = byteRange(r);
+        let read;
+        try { read = await refused(() => files(r).read(path, range)); }
+        catch (err) { if (err instanceof RangeError) throw new HttpError(416, "the range is outside the file"); throw err; }
+        const { stream, size } = read;
+        const end = range ? Math.min(range.end ?? size - 1, size - 1) : size - 1;
+        r.res.writeHead(range ? 206 : 200, {
+          ...viewHeaders(kind, range ? end - range.start + 1 : size), "accept-ranges": "bytes",
+          ...(range ? { "content-range": `bytes ${range.start}-${end}/${size}` } : {}),
+        });
+        stream.on("error", () => r.res.destroy());
+        stream.pipe(r.res);
+        return undefined;
+      }
       const { stream, size } = await refused(() => files(r).read(path));
       if (size > VIEW_LIMIT) { stream.destroy(); throw new HttpError(413, "this file is too large to open as a page; download it instead"); }
       const chunks: Buffer[] = [];
@@ -1880,7 +1903,6 @@ export function apiRoutes(d: Lyricad): Route[] {
         chunks.push(chunk as Buffer);
       }
       let bytes: Buffer = Buffer.concat(chunks);
-      if (kind === "pdf" && !isPdf(bytes)) throw new HttpError(415, "this file isn't a PDF");
       // With the thread's internet off an HTML page runs nothing, so it gets no console bridge either.
       const user = d.userFor(r);
       const internet = kind !== "html" || sendsOut(s().workspace.network({ userId: user.id, pool: poolOf(r), threadId: owner(d, user, (o) => threadOf(o, r)).id }));
@@ -1888,7 +1910,7 @@ export function apiRoutes(d: Lyricad): Route[] {
       r.res.writeHead(200, viewHeaders(kind, bytes.length, internet));
       r.res.end(bytes);
       return undefined;
-    }),
+    })),
     route("POST", `${t}/files/upload`, async (r): Promise<Api.UploadResponse> => {
       const f = files(r);
       const bytes = await r.bytes(d.opts.uploadLimit ?? 50 * 1024 * 1024);
@@ -2652,6 +2674,11 @@ function checkPool(p: unknown): Pool {
 
 const poolOf = (r: Request): Pool => checkPool(r.params.pool);
 /** The one byte range a browser's player seeks with (`bytes=a-b` or `bytes=a-`); any other Range header serves the whole file. */
+/** A page route's answer; its refusal can show in the viewer's frame (`framedError`). */
+async function framed(fn: () => unknown): Promise<unknown> {
+  try { return await fn(); } catch (err) { throw framedError(err, err instanceof URIError ? 400 : statusOf(err)); }
+}
+
 function byteRange(r: Request): ByteRange | undefined {
   const asked = /^bytes=(\d+)-(\d*)$/.exec(r.req.headers.range ?? "");
   return asked ? { start: Number(asked[1]), ...(asked[2] ? { end: Number(asked[2]) } : {}) } : undefined;
@@ -4014,7 +4041,7 @@ function artifactRoutes(d: Lyricad, u: string): Route[] {
       const user = d.userFor(r);
       return inPool(user.id, pool(r, user.id), (own) => { const a = must(own, r); return { artifact: info(own, a), versions: own.artifacts.versions(a.id) }; });
     }),
-    route("GET", `${u}/artifacts/:pool/:id/view`, (r) => {
+    route("GET", `${u}/artifacts/:pool/:id/view`, (r) => framed(() => {
       if (!fromLyrica(r.req.headers["sec-fetch-site"])) throw new HttpError(403, "a page can't open another page");
       const user = d.userFor(r);
       const p = pool(r, user.id);
@@ -4032,7 +4059,7 @@ function artifactRoutes(d: Lyricad, u: string): Route[] {
       r.res.writeHead(200, { ...viewHeaders(kind, bytes.length, internet, sealed), vary: "Sec-Fetch-Dest" });
       r.res.end(bytes);
       return undefined;
-    }),
+    })),
     route("GET", `${u}/artifacts/:pool/:id/content`, (r) => {
       const user = d.userFor(r);
       const { a, content } = inPool(user.id, pool(r, user.id), (own) => { const a = must(own, r); return { a, content: own.artifacts.read(a.id, versionOf(r)) }; });
