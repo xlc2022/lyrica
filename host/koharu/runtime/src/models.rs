@@ -95,6 +95,10 @@ const PINNED: &[(&str, &str, &str, &str)] = &[
     ("datasets/mayocream/fonts", "304901a868bebd5f31f95664a462e5839873d939", "華康漆隸體斜W5.ttf", "945e2f6e46bb626a6a387c6f28f3280964539ad312736673db32595bd7e85892"),
     ("datasets/mayocream/fonts", "304901a868bebd5f31f95664a462e5839873d939", "華康超特楷體斜.ttf", "197c0d91386cb932bb67c93ffdb8b0160059cd25366c40283ad54def9c78da4b"),
     ("datasets/mayocream/fonts", "304901a868bebd5f31f95664a462e5839873d939", "華康鋼筆體W2.ttf", "375d1b2a7193b1b4c7d869a1a6b56685e4d831f12c3f49e5153a1aad907e3050"),
+    // A picture's lines are lettered in Helvetica Neue (the operator's pick).
+    ("datasets/mayocream/fonts", "304901a868bebd5f31f95664a462e5839873d939", "Helvetica Neue LT Pro 55 Roman.otf", "df949d31436f31acc236c7ca97c37f9308ac281f94a6553a461ac32a9773f310"),
+    ("datasets/mayocream/fonts", "304901a868bebd5f31f95664a462e5839873d939", "Helvetica Neue LT Pro 65 Medium.otf", "7c8692e9ffe98147a573bfc15e63a6c2fcfb8676711194cd501d358a31a6be8d"),
+    ("datasets/mayocream/fonts", "304901a868bebd5f31f95664a462e5839873d939", "Helvetica Neue LT Pro 75 Bold.otf", "9a5ed335841f575089947e3ee53d064139db6d877ef282a15e1ea20030af583c"),
     ("mayocream/koharu-layout-highres", "68077eb09401a46e548190ff2786bd405113ea8b", "config.json", "ef4697d18fcdab4e9237e1e6890ea6e7efe4efa063f0088e3600e43fb72a7c29"),
     ("mayocream/koharu-layout-highres", "68077eb09401a46e548190ff2786bd405113ea8b", "model.safetensors", "03de2f77281974f5084cdd8652ace2b55dc15ac0378aed66654e62537cdda255"),
     ("JustANormalTinkerer/hayai-ocr-v2.7-supernova", "b00317ed69fccee5f787187d913fcf8a96f37f65", "config.json", "e5cf0e59b888ef29155edb40b28f42184b1e22523fca3b38ba62261e743cb91b"),

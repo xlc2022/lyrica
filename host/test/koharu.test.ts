@@ -1,10 +1,11 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { isKoharuFolder, Koharu, KOHARU_FILES, koharuModel, koharuStarter } from "../src/koharu.ts";
+import { isKoharuFolder, Koharu, KOHARU_FILES, koharuModel, koharuStarter, MANGA_OCR_AR_FILES } from "../src/koharu.ts";
 import { Runtime } from "../src/runtime.ts";
 import { Scheduler } from "../src/scheduler.ts";
 import { defaultGpu, validate, type GpuSettings } from "../src/placement.ts";
@@ -132,5 +133,16 @@ describe("the Headless Koharu server through the host", () => {
     expect(lettered.headers["koharu-lettered"]).toBe('[{"line":1,"size":14,"fit":"shrink","overflows":false}]');
     expect((await letter({ size: 2 })).body.error.message).toBe("size is the line's size in pixels, 4 to 400.");
     expect((await letter({ fit: "best" })).body.error.message).toBe("fit is shrink or none.");
+  });
+});
+
+describe("Headless Koharu's pinned files", () => {
+  // The server opens only the files its runtime pins (host/koharu/runtime/src/models.rs), so one the host downloads
+  // that the runtime doesn't pin fails at its first use: Helvetica Neue did, on Lunasa.
+  it("are the files the host downloads, by repository, revision, name and SHA-256", () => {
+    const rust = readFileSync(fileURLToPath(new URL("../koharu/runtime/src/models.rs", import.meta.url)), "utf8");
+    const pinned = [...rust.matchAll(/^\s*\("([^"]+)", "([0-9a-f]{40})", "([^"]+)", "([0-9a-f]{64})"\),$/gm)].map((m) => `${m[1]}@${m[2]} ${m[3]} ${m[4]}`);
+    expect(pinned.length).toBeGreaterThan(10);
+    expect(pinned.sort()).toEqual([...KOHARU_FILES, ...MANGA_OCR_AR_FILES].map((f) => `${f.repo}@${f.revision} ${f.file} ${f.sha256}`).sort());
   });
 });

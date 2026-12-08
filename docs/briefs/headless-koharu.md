@@ -398,6 +398,12 @@ Section 4 (above) is merged (#1388, 5b0a3e25; the crop decode fix
 each other, the comic face with a white outline on signs, and a
 document line only partly cleaned (its grey Chinese lost to one Otsu
 split); the fixes are on branch
-`claude/koharu-picture-lettering-*`. Next: review, then Lunasa again. Follow-ups outside it: the renderer should
+`claude/koharu-picture-lettering-*`. #1391 merged (46d8678b); its Lunasa run failed every
+picture letter: the runtime didn't pin the three Helvetica Neue files
+(`runtime/src/models.rs`; a host test now checks it pins exactly the
+host's files), and the server laid out on an async worker, where loading
+a face (catalog.rs blocks on its own runtime) panics and drops the call;
+it now letters on a blocking thread and a panic fails the call loudly.
+Next: Lunasa again. Follow-ups outside it: the renderer should
 pick the wgpu adapter on the CUDA device's PCI bus; a narrow bubble got
 "Hi" set sideways.
