@@ -1,10 +1,14 @@
 //! Headless Koharu: the model host's picture translator, without a translator.
 //!
-//! `POST /read` takes a picture's bytes, finds and reads its text with
-//! Koharu's detector and OCR, and keeps the picture as a scan in memory for
-//! `SCAN_LIFE`. `POST /letter` takes a scan and the caller's translation of
-//! some of its lines, cleans those lines away and letters the translations
-//! in, as Koharu places them, and answers the picture as a PNG.
+//! `POST /read?as=comic` takes a picture's bytes, finds and reads its text
+//! with Koharu's detector and OCR; `POST /read?as=picture` (a sign, a
+//! document, a photo) finds its lines with PP-OCRv5's detector and leaves
+//! reading them to the caller. Either keeps the picture as a scan in memory
+//! for `SCAN_LIFE`. `POST /letter` takes a scan and the caller's translation
+//! of some of its lines, each with an optional size and fit, cleans those
+//! lines away (LaMa for comics, Big-LaMa for pictures) and letters the
+//! translations in, as Koharu places them, and answers the picture as a PNG
+//! with each lettered line's size and fit in a header.
 //!
 //! Nothing is written to a disk: projects are in-memory SQLite, the root
 //! file system is read-only, and nothing about a picture's text is logged
@@ -27,9 +31,9 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use koharu_pipeline::{Event, Outcome, Pipeline, PipelineConfig, Recognizer, Request, Stage, Target};
+use koharu_pipeline::{Detector, Event, Inpainter, Outcome, Pipeline, PipelineConfig, Recognizer, Request, Stage, Target};
 use koharu_renderer::{Renderer, RendererConfig};
-use koharu_scene::{Direction, Edit, Hash, LayerId, Meta, Op, PageId, Role, Session};
+use koharu_scene::{Direction, Edit, Frame, Hash, LayerId, Meta, Op, PageId, Project, Role, Session};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -44,12 +48,36 @@ const MAX_BODY: usize = 64 << 20;
 const MAX_LINE: usize = 2_000;
 /// How long one run may take before the request fails.
 const RUN_LIMIT: Duration = Duration::from_secs(600);
+/// The sizes a line may be set at, in pixels.
+const SIZES: std::ops::RangeInclusive<f64> = 4.0..=400.0;
+/// The header `/letter` reports each lettered line's size and fit in.
+const LETTERED: &str = "koharu-lettered";
+
+/// What a picture is, which the caller says: a comic's page, read by
+/// Koharu's own detector and OCR, or anything else with text in it (a sign,
+/// a document, a photo), whose lines PP-OCRv5 finds and the caller reads.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Route {
+    Comic,
+    Picture,
+}
+
+/// How a line's translation meets its room: shrunk to stay inside it, or at
+/// its size, running past it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Fit {
+    Shrink,
+    None,
+}
 
 struct Scan {
     session: Arc<Mutex<Session>>,
     page: PageId,
     /// Each line's block, in reading order; line n is `lines[n - 1]`.
     lines: Vec<LayerId>,
+    route: Route,
     used: Instant,
 }
 
@@ -69,9 +97,12 @@ struct Line {
     vertical: bool,
     /// `text` or `sfx`.
     kind: &'static str,
-    text: String,
-    /// The language the reader took it for, as a BCP 47 tag.
-    language: String,
+    /// What the OCR read, for a comic; a picture's lines the caller reads.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<String>,
+    /// The language the reader took it for, as a BCP 47 tag; a comic's only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    language: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -85,7 +116,10 @@ struct Read {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ReadQuery {
-    /// The OCR model: `hayai-ocr` (the default) or `manga-ocr-ar`.
+    /// What the picture is: `comic` or `picture`.
+    #[serde(rename = "as")]
+    route: Route,
+    /// A comic's OCR model: `hayai-ocr` (the default) or `manga-ocr-ar`.
     #[serde(default)]
     recognizer: Option<Recognizer>,
     /// Whether the font model reads each line's lettering style, which the
@@ -110,6 +144,22 @@ struct LetterRequest {
 struct Lettered {
     line: usize,
     to: String,
+    /// The size to set it at, in pixels, in place of the page's.
+    #[serde(default)]
+    size: Option<f64>,
+    /// How it meets its room, in place of placement's choice.
+    #[serde(default)]
+    fit: Option<Fit>,
+}
+
+/// What `/letter` reports of a line it lettered: the size it drew at, in
+/// pixels, how it meets its room, and whether it runs past it.
+#[derive(Serialize)]
+struct Report {
+    line: usize,
+    size: f64,
+    fit: Fit,
+    overflows: bool,
 }
 
 /// A failure the caller made (400) or one of ours (500), with a message that
@@ -165,11 +215,23 @@ async fn read(State(app): State<Arc<App>>, Query(query): Query<ReadQuery>, bytes
     let (session, page) = import(&bytes).map_err(ours)?;
     let session = Arc::new(Mutex::new(session));
     let mut config = app_config();
-    if let Some(recognizer) = query.recognizer {
-        config.recognizer.model = recognizer;
-    }
     config.detector.style = query.style;
-    run(&app, &session, Target::Project, [Stage::Detect, Stage::Recognize], Some(config)).await?;
+    let stages = match query.route {
+        Route::Comic => {
+            if let Some(recognizer) = query.recognizer {
+                config.recognizer.model = recognizer;
+            }
+            vec![Stage::Detect, Stage::Recognize]
+        }
+        Route::Picture => {
+            if query.recognizer.is_some() {
+                return Err(bad("a recognizer reads comics only; a picture's lines are read by the caller"));
+            }
+            config.detector.model = Detector::PpOcrV5;
+            vec![Stage::Detect]
+        }
+    };
+    run(&app, &session, Target::Project, stages, Some(config)).await?;
     let (lines, ids, width, height) = {
         let held = session.lock();
         let project = held.project();
@@ -179,7 +241,7 @@ async fn read(State(app): State<Arc<App>>, Query(query): Query<ReadQuery>, bytes
         let mut ids = Vec::new();
         for (id, block) in project.blocks(page).map_err(|error| ours(error.into()))? {
             let text = block.source.content.text();
-            if text.trim().is_empty() {
+            if query.route == Route::Comic && text.trim().is_empty() {
                 continue;
             }
             let Some(bounds) = block.source.bounds() else {
@@ -194,14 +256,14 @@ async fn read(State(app): State<Arc<App>>, Query(query): Query<ReadQuery>, bytes
                     Role::Sfx => "sfx",
                     Role::Text => "text",
                 },
-                text,
-                language: block.source.language.to_string(),
+                text: (query.route == Route::Comic).then_some(text),
+                language: (query.route == Route::Comic).then(|| block.source.language.to_string()),
             });
         }
         (lines, ids, width, height)
     };
     let scan = Uuid::new_v4();
-    keep(&app, scan, Scan { session, page, lines: ids, used: Instant::now() });
+    keep(&app, scan, Scan { session, page, lines: ids, route: query.route, used: Instant::now() });
     tracing::info!(lines = lines.len(), seconds = started.elapsed().as_secs_f32(), "read");
     Ok(Json(Read { scan, width, height, lines }))
 }
@@ -209,29 +271,47 @@ async fn read(State(app): State<Arc<App>>, Query(query): Query<ReadQuery>, bytes
 async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>) -> Result<Response, Failure> {
     ensure_loaded()?;
     let started = Instant::now();
-    let (session, page, lines) = {
+    let (session, page, lines, route) = {
         let mut scans = app.scans.lock();
         let scan = scans.get_mut(&request.scan).ok_or_else(|| Failure(StatusCode::NOT_FOUND, "that scan is gone (scans last 15 minutes, and a host restart drops them); read the picture again".to_owned()))?;
         scan.used = Instant::now();
-        (Arc::clone(&scan.session), scan.page, scan.lines.clone())
+        (Arc::clone(&scan.session), scan.page, scan.lines.clone(), scan.route)
     };
     ensure_lines(&request.lines, lines.len())?;
     let language = request.language.as_deref().unwrap_or("en");
     let mut config = app_config();
+    if route == Route::Picture {
+        // LaMa's manga weights smear photos; Big-LaMa's keep them.
+        config.inpainter.model = Inpainter::BigLama;
+    }
     config.translator.target = language.parse().map_err(|_| bad(format!("{language} isn't a language tag")))?;
     config.translator.texts = request.lines.iter().map(|each| (lines[each.line - 1], each.to.clone())).collect::<BTreeMap<_, _>>();
     let blocks: Vec<LayerId> = config.translator.texts.keys().copied().collect();
     run(&app, &session, Target::Blocks(blocks), [Stage::Inpaint, Stage::Translate], Some(config)).await?;
-    let png = {
-        let held = session.lock();
+    let (png, reports) = {
+        let mut held = session.lock();
+        let ops = overrides(&held.project(), &request.lines, &lines).map_err(ours)?;
+        if !ops.is_empty() {
+            held.apply(Edit { label: "Fit".to_owned(), ops }).map_err(|error| ours(error.into()))?;
+        }
+        let project = held.project();
+        let reports = request
+            .lines
+            .iter()
+            .map(|each| report(&app.renderer, &project, each.line, lines[each.line - 1]))
+            .collect::<Result<Vec<_>>>()
+            .map_err(ours)?;
         let frame = app.renderer.render(&held, page).map_err(ours)?;
         let raster = frame.rasterize().map_err(ours)?;
         let mut png = Vec::new();
         raster.image.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).map_err(|error| ours(error.into()))?;
-        png
+        (png, reports)
     };
-    tracing::info!(lines = request.lines.len(), seconds = started.elapsed().as_secs_f32(), "lettered");
-    Ok(([(header::CONTENT_TYPE, "image/png")], png).into_response())
+    let overflowing = reports.iter().filter(|each| each.overflows).count();
+    tracing::info!(lines = request.lines.len(), overflowing, seconds = started.elapsed().as_secs_f32(), "lettered");
+    // Numbers and fixed words only, never the text.
+    let reports = serde_json::to_string(&reports).map_err(|error| ours(error.into()))?;
+    Ok(([(header::CONTENT_TYPE, "image/png".to_owned()), (header::HeaderName::from_static(LETTERED), reports)], png).into_response())
 }
 
 #[derive(Deserialize)]
@@ -297,6 +377,62 @@ fn ensure_picture(bytes: &[u8]) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Block `id` of the project.
+fn block(project: &Project, id: LayerId) -> Result<&koharu_scene::Block> {
+    match &project.layer(id)?.content {
+        koharu_scene::Content::Block(block) => Ok(block),
+        _ => anyhow::bail!("a line's layer isn't a block"),
+    }
+}
+
+/// The ops setting each line given a size or a fit at it, over what
+/// placement chose; every other line, and the rest of this one, stay as
+/// placed.
+fn overrides(project: &Project, lettered: &[Lettered], lines: &[LayerId]) -> Result<Vec<Op>> {
+    let mut ops = Vec::new();
+    for each in lettered.iter().filter(|each| each.size.is_some() || each.fit.is_some()) {
+        let id = lines[each.line - 1];
+        let block = block(project, id)?;
+        let Some(translation) = &block.translation else {
+            // Placement wrote nothing: the translation was the source given back.
+            continue;
+        };
+        let mut patch = serde_json::json!({});
+        if let Some(size) = each.size {
+            patch["style"] = serde_json::json!({"chars": {"size": size}});
+        }
+        if let Some(fit) = each.fit {
+            let variant = match translation.frame {
+                Frame::Path { .. } => "path",
+                Frame::Box { .. } => "box",
+                // A point text has no room to fit.
+                Frame::Point => continue,
+            };
+            patch["frame"] = serde_json::json!({ variant: { "fit": fit } });
+        }
+        ops.push(Op::UpdateLayer { layer: id.into(), patch: serde_json::json!({ "translation": patch }) });
+    }
+    Ok(ops)
+}
+
+/// What line `line`, block `id`, drew as: its size, its fit and whether it
+/// runs past its room, as the renderer lays it out.
+fn report(renderer: &Renderer, project: &Project, line: usize, id: LayerId) -> Result<Report> {
+    let block = block(project, id)?;
+    let Some(translation) = &block.translation else {
+        anyhow::bail!("line {line} wasn't lettered");
+    };
+    let fit = match &translation.frame {
+        Frame::Path { fit: koharu_scene::PathFit::None, .. } | Frame::Box { fit: koharu_scene::Fit::None, .. } | Frame::Point => Fit::None,
+        _ => Fit::Shrink,
+    };
+    let laid = renderer.layout(project, id, translation)?;
+    let (size, overflows) = laid.map_or((0.0, false), |laid| {
+        (laid.runs.iter().map(|run| f64::from(run.size)).fold(0.0, f64::max), laid.overflowed)
+    });
+    Ok(Report { line, size: (size * 10.0).round() / 10.0, fit, overflows })
+}
+
 /// Each line named once, in range, with a translation of sane length.
 fn ensure_lines(lines: &[Lettered], count: usize) -> Result<(), Failure> {
     if lines.is_empty() {
@@ -312,6 +448,11 @@ fn ensure_lines(lines: &[Lettered], count: usize) -> Result<(), Failure> {
         }
         if each.to.trim().is_empty() || each.to.chars().count() > MAX_LINE {
             return Err(bad(format!("line {}'s translation must have 1 to {MAX_LINE} characters", each.line)));
+        }
+        if let Some(size) = each.size
+            && !SIZES.contains(&size)
+        {
+            return Err(bad(format!("line {}'s size must be {} to {} pixels", each.line, SIZES.start(), SIZES.end())));
         }
     }
     Ok(())
@@ -372,7 +513,7 @@ mod tests {
     use super::*;
 
     fn line(line: usize, to: &str) -> Lettered {
-        Lettered { line, to: to.to_owned() }
+        Lettered { line, to: to.to_owned(), size: None, fit: None }
     }
 
     #[test]
@@ -384,6 +525,19 @@ mod tests {
         assert!(ensure_lines(&[line(1, "Hi"), line(1, "Yo")], 2).is_err());
         assert!(ensure_lines(&[line(1, "  ")], 2).is_err());
         assert!(ensure_lines(&[line(1, &"a".repeat(MAX_LINE + 1))], 2).is_err());
+        assert!(ensure_lines(&[Lettered { size: Some(14.0), ..line(1, "Hi") }], 2).is_ok());
+        assert!(ensure_lines(&[Lettered { size: Some(2.0), ..line(1, "Hi") }], 2).is_err());
+    }
+
+    #[test]
+    fn a_read_says_what_the_picture_is_and_a_line_its_fit() {
+        let query: ReadQuery = serde_json::from_value(serde_json::json!({"as": "picture"})).unwrap();
+        assert_eq!(query.route, Route::Picture);
+        assert!(serde_json::from_value::<ReadQuery>(serde_json::json!({})).is_err());
+        assert!(serde_json::from_value::<ReadQuery>(serde_json::json!({"as": "photo"})).is_err());
+        let line: Lettered = serde_json::from_value(serde_json::json!({"line": 1, "to": "Hi", "size": 14, "fit": "shrink"})).unwrap();
+        assert_eq!((line.size, line.fit), (Some(14.0), Some(Fit::Shrink)));
+        assert!(serde_json::from_value::<Lettered>(serde_json::json!({"line": 1, "to": "Hi", "fit": "best"})).is_err());
     }
 
     #[test]

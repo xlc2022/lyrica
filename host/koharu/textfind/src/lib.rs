@@ -1,0 +1,434 @@
+//! PaddleOCR's PP-OCRv5 server text detector (Apache-2.0), run by ONNX
+//! Runtime on the CPU: the lines of text in a sign, a document or a photo, as
+//! a layout Koharu's detection stage places like its own. Koharu's comic
+//! layout model misses that text; this finds each line, tight.
+//!
+//! Pre- and post-processing follow the model's `inference.yml` (DBNet):
+//! the long side resized to 960 in steps of 32, BGR normalised with
+//! ImageNet's mean and deviation; the probability map thresholded at 0.3,
+//! each region kept at a mean score of 0.6, grown by an unclip ratio of 1.5.
+//! https://huggingface.co/PaddlePaddle/PP-OCRv5_server_det_onnx/blob/dcf248c4dcc064c6d030db241255f9e8fbc6733a/inference.yml
+
+use std::sync::{Mutex, OnceLock};
+
+use anyhow::{Context, Result, ensure};
+use image::{GrayImage, ImageBuffer, Luma, RgbImage, imageops::FilterType};
+use imageproc::{
+    distance_transform::Norm,
+    morphology::dilate,
+    region_labelling::{Connectivity, connected_components},
+};
+use koharu_ml::koharu_layout_highres::{Kind, Layout, Lettering, Mask};
+use koharu_runtime::Repository;
+use ort::{environment::Environment, session::Session, value::Tensor};
+
+const REPOSITORY: Repository = Repository::model(
+    "PaddlePaddle/PP-OCRv5_server_det_onnx",
+    "dcf248c4dcc064c6d030db241255f9e8fbc6733a",
+);
+
+/// ONNX Runtime's library, from the pinned wheel: where the image keeps it,
+/// or `KOHARU_ONNXRUNTIME` for a build outside it.
+fn library() -> std::path::PathBuf {
+    std::env::var_os("KOHARU_ONNXRUNTIME").map_or_else(
+        || "/opt/koharu/onnxruntime/libonnxruntime.so.1.32.0".into(),
+        Into::into,
+    )
+}
+
+const LONG: u32 = 960;
+const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
+const STD: [f32; 3] = [0.229, 0.224, 0.225];
+const THRESH: f32 = 0.3;
+const BOX_THRESH: f32 = 0.6;
+const UNCLIP: f32 = 1.5;
+const MIN_SIDE: f32 = 3.0;
+
+/// The detector, loaded: one session, run one picture at a time.
+pub struct TextFinder {
+    session: Mutex<Session>,
+}
+
+impl std::fmt::Debug for TextFinder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TextFinder")
+    }
+}
+
+impl TextFinder {
+    pub async fn load() -> Result<Self> {
+        // ONNX Runtime is loaded once, from the image's own library, with its
+        // telemetry off (the operator's rule; it only sends any on Windows,
+        // and the container has no network).
+        static RUNTIME: OnceLock<std::result::Result<Environment, String>> = OnceLock::new();
+        let environment = RUNTIME
+            .get_or_init(|| {
+                ort::init_from(library())
+                    .map_err(|error| error.to_string())?
+                    .with_name("koharu-textfind")
+                    .with_telemetry(false)
+                    .build()
+                    .map_err(|error| error.to_string())
+            })
+            .as_ref()
+            .map_err(|error| anyhow::anyhow!("ONNX Runtime didn't load: {error}"))?;
+        let [model] = REPOSITORY
+            .resolve(["inference.onnx"])
+            .await
+            .context("failed to resolve the text detector's files")?;
+        let session = Session::builder(environment)
+            .and_then(|builder| builder.with_intra_threads(4).map_err(ort::Error::from))
+            .and_then(|mut builder| builder.commit_from_file(model))
+            .map_err(|error| anyhow::anyhow!("the text detector didn't load: {error}"))?;
+        Ok(Self {
+            session: Mutex::new(session),
+        })
+    }
+
+    /// The picture's lines of text in reading order, each a block of text
+    /// whose mask is its glyphs.
+    pub fn layout(&self, page: &RgbImage) -> Result<Layout> {
+        let (width, height) = page.dimensions();
+        ensure!(width > 0 && height > 0, "an empty picture");
+        let scale = LONG as f32 / width.max(height) as f32;
+        let side = |x: u32| (((x as f32 * scale) / 32.0).round() as u32).max(1) * 32;
+        let (w, h) = (side(width), side(height));
+        let resized = image::imageops::resize(page, w, h, FilterType::Triangle);
+        let mut input = vec![0f32; (3 * w * h) as usize];
+        let plane = (w * h) as usize;
+        for (x, y, pixel) in resized.enumerate_pixels() {
+            let at = (y * w + x) as usize;
+            // BGR, as Paddle decodes.
+            for (channel, value) in [pixel[2], pixel[1], pixel[0]].into_iter().enumerate() {
+                input[channel * plane + at] = (value as f32 / 255.0 - MEAN[channel]) / STD[channel];
+            }
+        }
+        let tensor = Tensor::from_array(([1usize, 3, h as usize, w as usize], input))?;
+        let mut session = self
+            .session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let outputs = session.run(ort::inputs![tensor])?;
+        let (shape, map) = outputs[0].try_extract_tensor::<f32>()?;
+        ensure!(
+            shape.len() == 4 && shape[2] as u32 == h && shape[3] as u32 == w,
+            "the text detector answered a {shape:?} map for a {w}×{h} input"
+        );
+        let (labels, found) = regions(map, w, h);
+        let back = (width as f32 / w as f32, height as f32 / h as f32);
+        let mut lettering: Vec<Lettering> = found
+            .into_iter()
+            .filter_map(|region| {
+                let [x0, y0, x1, y1] = region.grown;
+                let [x0, x1] = [x0 * back.0, x1 * back.0].map(|x| x.clamp(0.0, width as f32));
+                let [y0, y1] = [y0 * back.1, y1 * back.1].map(|y| y.clamp(0.0, height as f32));
+                let (left, top) = (x0.floor() as u32, y0.floor() as u32);
+                let (right, bottom) = (x1.ceil() as u32, y1.ceil() as u32);
+                if right <= left || bottom <= top {
+                    return None;
+                }
+                let (grown, core) = (
+                    region_of(&labels, &region, true),
+                    region_of(&labels, &region, false),
+                );
+                let on_map = |x: u32, y: u32| {
+                    (
+                        ((x as f32 + 0.5) / back.0) as u32,
+                        ((y as f32 + 0.5) / back.1) as u32,
+                    )
+                };
+                let inside = |x: u32, y: u32| {
+                    let (mx, my) = on_map(x, y);
+                    grown(mx, my)
+                };
+                let central = |x: u32, y: u32| {
+                    let (mx, my) = on_map(x, y);
+                    core(mx, my)
+                };
+                Some(Lettering {
+                    kind: Kind::Text,
+                    score: region.score,
+                    bbox: [x0, y0, x1, y1],
+                    mask: glyphs(
+                        page,
+                        [left, top, right - left, bottom - top],
+                        inside,
+                        central,
+                    ),
+                    bubble: None,
+                    panel: None,
+                    room: None,
+                })
+            })
+            .collect();
+        reading_order(&mut lettering);
+        Ok(Layout {
+            width,
+            height,
+            lettering,
+            bubbles: Vec::new(),
+            panels: Vec::new(),
+        })
+    }
+}
+
+/// The glyphs of a line, as a mask over its box, within the line's own
+/// region (its part of the map, grown as its box is, so a tilted line's box
+/// takes none of its neighbours'): one Otsu split of the region's core, the
+/// map's own pixels, which hold the glyphs and the ground right around them
+/// (a line beside a panel's edge has a second ground in its grown region),
+/// the ink the side the grown region's edge mostly isn't, light lettering
+/// on dark counting too, in parts that reach the core. The whole region
+/// when the split finds no ink. Detection grows the mask past the glyphs as
+/// it does a comic's, so the clean-up covers their edges but not the art
+/// around them.
+fn glyphs(
+    page: &RgbImage,
+    [x, y, width, height]: [u32; 4],
+    inside: impl Fn(u32, u32) -> bool,
+    core: impl Fn(u32, u32) -> bool,
+) -> Mask {
+    let gray = image::imageops::grayscale(
+        &image::imageops::crop_imm(page, x, y, width, height).to_image(),
+    );
+    let within = |px: u32, py: u32| inside(x + px, y + py);
+    let mut histogram = [0u32; 256];
+    for (px, py, pixel) in gray.enumerate_pixels() {
+        if core(x + px, y + py) {
+            histogram[pixel[0] as usize] += 1;
+        }
+    }
+    let level = otsu(&histogram);
+    let dark = |pixel: &Luma<u8>| pixel[0] <= level;
+    // The region's edge: its pixels beside one outside it, or the box's.
+    let (mut edge, mut dark_edge) = (0u32, 0u32);
+    for (px, py, pixel) in gray.enumerate_pixels() {
+        let rim = within(px, py)
+            && (px == 0
+                || py == 0
+                || px + 1 == width
+                || py + 1 == height
+                || !within(px - 1, py)
+                || !within(px + 1, py)
+                || !within(px, py - 1)
+                || !within(px, py + 1));
+        if rim {
+            edge += 1;
+            dark_edge += u32::from(dark(pixel));
+        }
+    }
+    let light_ink = 2 * dark_edge > edge;
+    let mut pixels: Vec<u8> = gray
+        .enumerate_pixels()
+        .map(|(px, py, pixel)| {
+            if within(px, py) && dark(pixel) != light_ink {
+                255
+            } else {
+                0
+            }
+        })
+        .collect();
+    // Ink that doesn't reach the core is the ground's: a panel's edge, a
+    // branch across the line.
+    let ink = GrayImage::from_raw(width, height, pixels.clone()).expect("a byte a pixel");
+    let parts = connected_components(&ink, Connectivity::Eight, Luma([0u8]));
+    let mut touches =
+        vec![false; parts.pixels().map(|part| part[0]).max().unwrap_or(0) as usize + 1];
+    for (px, py, part) in parts.enumerate_pixels() {
+        if part[0] != 0 && core(x + px, y + py) {
+            touches[part[0] as usize] = true;
+        }
+    }
+    for (pixel, part) in pixels.iter_mut().zip(parts.pixels()) {
+        if !touches[part[0] as usize] {
+            *pixel = 0;
+        }
+    }
+    if pixels.iter().all(|&pixel| pixel == 0) {
+        for (at, pixel) in pixels.iter_mut().enumerate() {
+            let at = at as u32;
+            *pixel = if within(at % width, at / width) {
+                255
+            } else {
+                0
+            };
+        }
+    }
+    Mask {
+        x,
+        y,
+        width,
+        height,
+        pixels,
+    }
+}
+
+/// Otsu's threshold of a histogram: the level splitting it with the most
+/// variance between its two sides.
+fn otsu(histogram: &[u32; 256]) -> u8 {
+    let total: f64 = histogram.iter().map(|&count| f64::from(count)).sum();
+    let sum: f64 = histogram
+        .iter()
+        .enumerate()
+        .map(|(level, &count)| level as f64 * f64::from(count))
+        .sum();
+    let (mut below, mut below_sum, mut best, mut level) = (0.0, 0.0, -1.0, 0u8);
+    for (at, &count) in histogram.iter().enumerate() {
+        below += f64::from(count);
+        below_sum += at as f64 * f64::from(count);
+        let above = total - below;
+        if below == 0.0 || above == 0.0 {
+            continue;
+        }
+        let between = below * above * (below_sum / below - (sum - below_sum) / above).powi(2);
+        if between > best {
+            (best, level) = (between, at as u8);
+        }
+    }
+    level
+}
+
+/// A region DBNet found: its mean score, its box grown by the unclip
+/// distance, in the map's pixels, its label on the map, and that distance.
+struct Region {
+    score: f32,
+    grown: [f32; 4],
+    label: u32,
+    distance: f32,
+}
+
+/// Whether a pixel of the map is in `region`: its own pixels, and with
+/// `grow` those dilated by its unclip distance, within its grown box.
+fn region_of(
+    labels: &ImageBuffer<Luma<u32>, Vec<u32>>,
+    region: &Region,
+    grow: bool,
+) -> impl Fn(u32, u32) -> bool {
+    let (w, h) = labels.dimensions();
+    let [x0, y0, x1, y1] = region.grown;
+    let (left, top) = (x0.max(0.0) as u32, y0.max(0.0) as u32);
+    let (right, bottom) = ((x1.ceil() as u32).min(w), (y1.ceil() as u32).min(h));
+    let own = GrayImage::from_fn(right - left, bottom - top, |x, y| {
+        Luma([if labels.get_pixel(left + x, top + y)[0] == region.label {
+            255
+        } else {
+            0
+        }])
+    });
+    let grown = match grow {
+        true => dilate(&own, Norm::LInf, region.distance.ceil().min(255.0) as u8),
+        false => own,
+    };
+    move |x, y| {
+        (left..right).contains(&x)
+            && (top..bottom).contains(&y)
+            && grown.get_pixel(x - left, y - top)[0] != 0
+    }
+}
+
+/// DBNet's post-processing on the probability map: each region over the
+/// threshold whose mean score passes, as a box grown by the unclip distance
+/// (area × ratio ÷ perimeter), in the map's pixels.
+fn regions(map: &[f32], w: u32, h: u32) -> (ImageBuffer<Luma<u32>, Vec<u32>>, Vec<Region>) {
+    let bitmap = GrayImage::from_fn(w, h, |x, y| {
+        Luma([u8::from(map[(y * w + x) as usize] > THRESH)])
+    });
+    let labels = connected_components(&bitmap, Connectivity::Eight, Luma([0u8]));
+    let mut found: Vec<Option<(f32, u32, [u32; 4])>> = Vec::new();
+    for (x, y, label) in labels.enumerate_pixels() {
+        let label = label[0] as usize;
+        if label == 0 {
+            continue;
+        }
+        if found.len() < label {
+            found.resize(label, None);
+        }
+        let probability = map[(y * w + x) as usize];
+        let entry = found[label - 1].get_or_insert((0.0, 0, [x, y, x, y]));
+        entry.0 += probability;
+        entry.1 += 1;
+        entry.2 = [
+            entry.2[0].min(x),
+            entry.2[1].min(y),
+            entry.2[2].max(x),
+            entry.2[3].max(y),
+        ];
+    }
+    let found = found
+        .into_iter()
+        .enumerate()
+        .filter_map(|(at, found)| found.map(|found| (at as u32 + 1, found)))
+        .filter_map(|(label, (sum, count, [x0, y0, x1, y1]))| {
+            let score = sum / count as f32;
+            let (bw, bh) = ((x1 - x0 + 1) as f32, (y1 - y0 + 1) as f32);
+            if score < BOX_THRESH || bw.min(bh) < MIN_SIDE {
+                return None;
+            }
+            let distance = bw * bh * UNCLIP / (2.0 * (bw + bh));
+            let grown = [
+                x0 as f32 - distance,
+                y0 as f32 - distance,
+                x1 as f32 + 1.0 + distance,
+                y1 as f32 + 1.0 + distance,
+            ];
+            ((grown[2] - grown[0]).min(grown[3] - grown[1]) >= MIN_SIDE + 2.0).then_some(Region {
+                score,
+                grown,
+                label,
+                distance,
+            })
+        })
+        .collect();
+    (labels, found)
+}
+
+/// Top to bottom, then left to right among boxes whose tops are within 10
+/// pixels, as PaddleOCR sorts its boxes.
+fn reading_order(lettering: &mut [Lettering]) {
+    lettering.sort_by(|a, b| {
+        a.bbox[1]
+            .total_cmp(&b.bbox[1])
+            .then(a.bbox[0].total_cmp(&b.bbox[0]))
+    });
+    for i in 1..lettering.len() {
+        let mut j = i;
+        while j > 0
+            && (lettering[j].bbox[1] - lettering[j - 1].bbox[1]).abs() < 10.0
+            && lettering[j].bbox[0] < lettering[j - 1].bbox[0]
+        {
+            lettering.swap(j, j - 1);
+            j -= 1;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_on_the_map_is_one_box_grown_by_the_unclip_distance() {
+        let (w, h) = (64, 32);
+        let mut map = vec![0f32; (w * h) as usize];
+        for y in 10..14 {
+            for x in 8..48 {
+                map[(y * w + x) as usize] = 0.9;
+            }
+        }
+        // A faint speck is no text.
+        map[(30 * w + 60) as usize] = 0.35;
+        let (labels, found) = regions(&map, w, h);
+        assert_eq!(found.len(), 1);
+        let Region {
+            score,
+            grown: [x0, y0, x1, y1],
+            ..
+        } = found[0];
+        let inside = region_of(&labels, &found[0], true);
+        assert!(inside(8, 10) && inside(47, 13) && !inside(60, 30));
+        assert!((score - 0.9).abs() < 1e-5);
+        let distance = 40.0 * 4.0 * UNCLIP / (2.0 * 44.0);
+        assert!((x0 - (8.0 - distance)).abs() < 1e-4 && (y0 - (10.0 - distance)).abs() < 1e-4);
+        assert!((x1 - (48.0 + distance)).abs() < 1e-4 && (y1 - (14.0 + distance)).abs() < 1e-4);
+    }
+}

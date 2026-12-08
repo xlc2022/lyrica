@@ -16,6 +16,9 @@ COPY requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --require-hashes --no-deps --target /opt/koharu/site -r /tmp/requirements.txt \
     && test -f /opt/koharu/site/torch/lib/libtorch_cuda.so \
     && test -d /opt/koharu/site/torch/include/ATen
+COPY onnxruntime.txt /tmp/onnxruntime.txt
+RUN pip install --no-cache-dir --require-hashes --no-deps --target /opt/onnxruntime -r /tmp/onnxruntime.txt \
+    && test -f /opt/onnxruntime/onnxruntime/capi/libonnxruntime.so.1.32.0
 COPY tools.txt /tmp/tools.txt
 RUN pip install --no-cache-dir --require-hashes --no-deps --target /opt/tools -r /tmp/tools.txt \
     && /opt/tools/cmake/data/bin/cmake --version
@@ -83,6 +86,9 @@ COPY --from=build /opt/koharu/site/torch/lib /opt/koharu/site/torch/lib
 COPY --from=build /opt/koharu/site/torch/libkoharu-torch.so /opt/koharu/site/torch/libkoharu-torch.so
 COPY --from=build /opt/koharu/site/nvidia /opt/koharu/site/nvidia
 COPY --from=build /opt/koharu/koharu-headless /usr/local/bin/koharu-headless
+# The picture text finder's runtime, with its telemetry off in the server.
+COPY --from=torch /opt/onnxruntime/onnxruntime/capi/libonnxruntime.so.1.32.0 /opt/koharu/onnxruntime/libonnxruntime.so.1.32.0
+COPY --from=torch /opt/onnxruntime/onnxruntime/LICENSE /usr/share/doc/koharu-headless/onnxruntime-LICENSE
 COPY --from=build /opt/koharu/doc /usr/share/doc/koharu-headless
 # The letterer draws with wgpu on Vulkan: the loader above, and the NVIDIA
 # driver's ICD, whose library (libGLX_nvidia.so.0) the container toolkit
