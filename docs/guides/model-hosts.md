@@ -915,32 +915,34 @@ more.
 
 Confirmed, ready recipes can go in the `image.fast` (Fast images),
 `image.create` (Quality images), `image.edit`, `image.translate` (Image
-translation: put the host edit model that redraws text best there, such
-as Qwen-Image 2.1, since translating a picture uses only that list) and
-`image.upscale` lists, like any other model (see "Use it from Lyrica"). Set each host recipe's
-**Use for** in **Models → Image models** to **Fast**, **Quality** or
-**Both** (default). A create goes down Fast images unless she asks for
-quality; each of the two lists shows and uses only recipes tagged for its
-tier or Both, including on fallback, and Fast images reads Quality images'
-list until you give it its own. Edits and upscaling use their lists as
-before. Her `image` tool keeps a recipe's defaults unless she gives a size
-or count, and never picks parts or LoRAs itself. Each list is an ordered
-fallback, and private threads only use local models. SeedVR2 recipes
-upscale images, and whole clips, from the same **Image upscaling** list.
-They need a host on a commit from 2026-11-08 or later (an Update, or `git
-pull && host/install.sh`), which rebuilds its ComfyUI image; an older
-image can't write SeedVR2's model folder, so upscaling fails. OpenAI setup
-and offline diagrams are in the [getting-started
-guide](getting-started.md#image-models). Qwen-Image 2.1 edits (masked
-too) and Z-Image and Krea 2 Q5 on stable-diffusion.cpp have made real
-images; other starters haven't yet: item 9 of the checklist below.
-ComfyUI runs only while an image recipe is loaded, and stops once none
-is. A recipe too big for every image GPU even with nothing else loaded,
-or whose template the host lacks (one a newer release made, after a
-rollback), is unsupported: `GET
-/host/v1/recipes` lists it with no actions and the reason, Lyrica never
-offers it for a task, and a job for it fails as too big. A host gets
-this with its next Update or `host/install.sh`.
+translation: put the host edit model that redraws text best there, such as
+Qwen-Image 2.1, since translating a picture uses only that list) and
+`image.upscale` lists, like any other model (see "Use it from Lyrica").
+Set each host recipe's **Use for** in **Models → Image models** to
+**Fast**, **Quality** or **Both** (default). A create goes down Fast
+images unless she asks for quality; each of the two lists shows and uses
+only recipes tagged for its tier or Both, including on fallback, and Fast
+images reads Quality images' list until you give it its own. Edits and
+upscaling use their lists as before. Her `image` tool keeps a recipe's
+defaults unless she gives a size or count, and never picks parts or LoRAs
+itself. A count runs from 1 to 16 (a host refuses more than 4 until its
+Update… from 2026-12-08), and 16 large images on a big model can run out
+of GPU memory. Each list is an ordered fallback, and private threads only
+use local models. SeedVR2 recipes upscale images, and whole clips, from
+the same **Image upscaling** list. They need a host on a commit from
+2026-11-08 or later (an Update, or `git pull && host/install.sh`), which
+rebuilds its ComfyUI image; an older image can't write SeedVR2's model
+folder, so upscaling fails. OpenAI setup and offline diagrams are in the
+[getting-started guide](getting-started.md#image-models). Qwen-Image 2.1
+edits (masked too) and Z-Image and Krea 2 Q5 on stable-diffusion.cpp have
+made real images; other starters haven't yet: item 9 of the checklist
+below. ComfyUI runs only while an image recipe is loaded, and stops once
+none is. A recipe too big for every image GPU even with nothing else
+loaded, or whose template the host lacks (one a newer release made, after
+a rollback), is unsupported: `GET /host/v1/recipes` lists it with no
+actions and the reason, Lyrica never offers it for a task, and a job for
+it fails as too big. A host gets this with its next Update or
+`host/install.sh`.
 
 ### Custom workflows
 
