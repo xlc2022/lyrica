@@ -1860,6 +1860,8 @@ test("Image models: Translation lists Headless Koharu with its parts per host, d
     part("reader", "JustANormalTinkerer/hayai-ocr-v2.7-supernova", "model.safetensors", 0.4, true),
     part("clean-up", "mayocream/lama-manga", "model.safetensors", 0.2, false),
     part("font detection", "mayocream/yuzumarker-fontdetection", "model.safetensors", 0.1, true),
+    part("picture detector", "PaddlePaddle/PP-OCRv5_server_det_onnx", "inference.onnx", 0.1, true),
+    part("picture clean-up", "AEmotionStudio/lama-inpainting", "big-lama.safetensors", 0.2, false),
   ] };
   const asked: { path: string; body: unknown }[] = [];
   await page.route(/\/api\/u\/[^/]+\/hosts\/ep-box\/starters(\/[^/]+\/install)?$/, (route) => {
@@ -1873,8 +1875,9 @@ test("Image models: Translation lists Headless Koharu with its parts per host, d
   await head.click();
   await page.getByRole("list", { name: "Translation models" }).getByRole("button", { name: /^Headless Koharu/ }).click();
   const block = page.getByRole("region", { name: "Headless Koharu on box" });
-  await expect(block.locator(".partrow")).toHaveCount(4);
-  await expect(block.locator(".partrow.missing")).toContainText("Missing on this host");
+  await expect(block.locator(".partrow")).toHaveCount(6);
+  await expect(block.locator(".partrow").filter({ hasText: "Picture detector" })).toContainText("inference.onnx");
+  await expect(block.locator(".partrow.missing").filter({ hasText: "Picture clean-up" })).toContainText("Missing on this host");
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/translation-${page.viewportSize()!.width}.png`, fullPage: true });
   // Role Translate shows the Translation group alone, open.
   await page.getByRole("group", { name: "Role" }).getByRole("button", { name: "Translate" }).click();

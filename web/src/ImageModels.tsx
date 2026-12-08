@@ -1335,7 +1335,7 @@ function Translation({ ctx, hosts, filtered }: { ctx: MCtx; hosts: Endpoint[]; f
           <span />
           <button type="button" className="lrow-main" aria-expanded={rowOpen} onClick={() => setRowOpen(!rowOpen)}>
             <span className="name">Headless Koharu</span>
-            <span className="meta">translation · reads and letters comics and manga · {here.map((h) => h.ep.name).join(", ")}</span>
+            <span className="meta">translation · reads and letters comics, signs and documents · {here.map((h) => h.ep.name).join(", ")}</span>
             <Icon name="right" className="lchev" />
           </button>
           {rowOpen && <div className="ldetail">{here.map(({ ep, starter }) => {
