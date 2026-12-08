@@ -7,7 +7,7 @@ import { CloudImageControls } from "./CloudImageControls.tsx";
 // …/hosts/:id/images, and every change a RecipeAction (POST …/hosts/:id/recipes/:recipeId), which on a shared host is
 // for administrators. The pure parts are in src/images.ts.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { get, post, put, u, type DeleteCopy, type GroupInfo, type HostStarter, type HubTokenInfo, type ModelsPage, type ModelUse, type OfferingInfo, type RecipeAction, type RecipeCopyPlan } from "./api.ts";
+import { get, post, put, u, type DeleteCopy, type GroupInfo, type HostStarter, type HubTokenInfo, type ModelsPage, type ModelUse, type OfferingInfo, type RecipeAction, type RecipeCopyPlan, type ServingSettings } from "./api.ts";
 import { fileChoices, HUB_WORD, size } from "./downloads.ts";
 import { GatedNote, HostField, LinkFields, linkName, linkProblem, managedHosts, RepoField, Size, startDownload, startUploads, started, tokenFor, UploadFields, uploadProblem, useLookup, useUnfinishedUploads, wayBack } from "./Downloads.tsx";
 import { Icon } from "./icons.tsx";
@@ -52,7 +52,7 @@ const proposalsOf = (libs: HostLibrary[]): RecipeCopy[] => libs.flatMap((l) => l
   .sort((a, b) => a.name.localeCompare(b.name)).map((recipe) => ({ hostId: l.hostId, host: l.host, recipe })));
 
 type Does = "create" | "edit" | "upscale";
-const ROLES: ["all" | Does, string][] = [["all", "All"], ["create", "Generate"], ["edit", "Edit"], ["upscale", "Upscale"]];
+const ROLES: ["all" | Does | "translate", string][] = [["all", "All"], ["create", "Generate"], ["edit", "Edit"], ["upscale", "Upscale"], ["translate", "Translate"]];
 const WHERE: ["all" | "local" | "cloud", string][] = [["all", "All"], ["local", "Local"], ["cloud", "Cloud"]];
 /** A plain model's group: cloud models by themselves, since their architecture isn't known; a local one's under Other. */
 const CLOUD = "\u0000cloud", OTHER = "\u0000other";
@@ -108,7 +108,7 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
   const [view, setView] = useState<"models" | "parts">("models");
   const [q, setQ] = useState("");
   const [arch, setArch] = useState("");
-  const [does, setDoes] = useState<"all" | Does>("all");
+  const [does, setDoes] = useState<"all" | Does | "translate">("all");
   const [where, setWhere] = useState<"all" | "local" | "cloud">("all");
   const [type, setType] = useState<PartType>();
   const [open, setOpen] = useState<string>();
@@ -144,9 +144,9 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
 
   const needle = q.trim().toLowerCase();
   // Recipes run on hosts, so they are local.
-  const shownRows = rows.filter((r) => where !== "cloud" && (does === "all" || r.copies.some((c) => c.recipe.does.includes(does)))
+  const shownRows = rows.filter((r) => where !== "cloud" && (does === "all" || (does !== "translate" && r.copies.some((c) => c.recipe.does.includes(does))))
     && (!needle || `${r.name} ${r.copies.flatMap((c) => recipeFiles(c.recipe)).join(" ")}`.toLowerCase().includes(needle)));
-  const shownPlain = plain.filter(({ ep, m }) => (where === "all" || ep.kind === where) && (does === "all" || plainDoes(m, does))
+  const shownPlain = plain.filter(({ ep, m }) => (where === "all" || ep.kind === where) && (does === "all" || (does !== "translate" && plainDoes(m, does)))
     && (!needle || `${modelName(m)} ${m.modelId}`.toLowerCase().includes(needle)));
   // A group per architecture, by name; then Other and Cloud.
   const byArch = new Map<string, { rows: ImageRow[]; plain: typeof plain }>();
@@ -313,7 +313,8 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
               </section>
               );
             })}
-            {!archGroups.length && <p className="empty">{rows.length + plain.length ? "No image models match." : "No image models yet."}</p>}
+            {!archGroups.length && (does !== "translate" || where === "cloud" || (!!needle && !"headless koharu translation".includes(needle))) && <p className="empty">{rows.length + plain.length ? "No image models match." : "No image models yet."}</p>}
+            {(does === "all" || does === "translate") && where !== "cloud" && (!needle || "headless koharu translation".includes(needle)) && <Translation ctx={ctx} hosts={reads.map((r) => r.ep)} filtered={does === "translate"} />}
           </div>
         ) : (
           <Parts libs={all} type={t} arch={arch} needle={needle} reviewHref={href({ page: "models", userId, tab: "images", add: "review" })} reveal={reveal} />
@@ -967,10 +968,10 @@ const SOURCES: [ImageSource, string][] = [["starters", "Starter recipes"], ["hug
 /** A starter's parts not on the host yet, and their bytes. */
 const toFetch = (s: HostStarter) => { const parts = s.parts.filter((p) => !p.present); return { parts, bytes: parts.reduce((n, p) => n + (p.size ?? 0), 0) }; };
 
-type StarterKind = "all" | "create" | "edit" | "video" | "upscale";
-const STARTER_KINDS: [StarterKind, string][] = [["all", "All"], ["create", "Generate"], ["edit", "Edit"], ["video", "Video"], ["upscale", "Upscale"]];
-/** Which Does a template's action falls under: clips, animating and motion are all Video. */
-const kindOf = (d: string): StarterKind => (d === "create" || d === "edit" ? d : d === "upscale" || d === "upscale_video" ? "upscale" : "video");
+type StarterKind = "all" | "create" | "edit" | "video" | "upscale" | "translate";
+const STARTER_KINDS: [StarterKind, string][] = [["all", "All"], ["create", "Generate"], ["edit", "Edit"], ["video", "Video"], ["upscale", "Upscale"], ["translate", "Translate"]];
+/** Which Does a template's action falls under: clips, animating and motion are all Video; a translation pipeline is Translate. */
+const kindOf = (d: string): StarterKind => (d === "create" || d === "edit" || d === "translate" ? d : d === "upscale" || d === "upscale_video" ? "upscale" : "video");
 type StarterShow = "all" | "new";
 
 /** A row of Starter recipes: one starter, or a model's variants folded together (by name). */
@@ -1262,5 +1263,114 @@ function DownloadParts({ host, s, busy, onConfirm, onCancel }: { host: string; s
         <button type="submit" className="primary" disabled={busy} autoFocus><span>Download (<Size text={size(f.bytes)} />)</span></button>
       </div>
     </Dialog>
+  );
+}
+
+/* ---- Translation: the translation pipelines (a host's Headless Koharu), a group after the architectures ---- */
+
+const KOHARU_STARTER = "headless-koharu";
+const PIPELINE_ROLE: Record<string, string> = { detector: "Detector", reader: "Reader", "clean-up": "Clean-up", "font detection": "Font detection", fonts: "Fonts" };
+
+/**
+ * Headless Koharu's Style detection on one host, its `styles` setting (host/API.md): unchecked, as the desktop app
+ * starts, it letters every line in CCWildWords; checked, the font model picks each line's face. Saved at once, with the placement.
+ */
+function KoharuStyles({ ctx, ep, editable }: { ctx: MCtx; ep: Endpoint; editable: boolean }) {
+  const userId = ctx.user.id;
+  const offering = ep.models.find((m) => m.translates)?.id;
+  const [stamp, setStamp] = useState(0);
+  const serving = useLoad(() => (offering ? get<ServingSettings>(u(userId, "offerings", offering, "serving")) : Promise.resolve(undefined)), [userId, offering, stamp]);
+  const [run, busy, error] = useAction();
+  if (!offering || !serving.data) return null;
+  const on = serving.data.settings.styles === true;
+  const save = (styles: boolean) => void run(async () => {
+    await put(u(userId, "offerings", offering, "serving"), { settings: { ...serving.data!.settings, styles } });
+    setStamp((n) => n + 1);
+  });
+  return (
+    <div className="field">
+      <label className="check" title="Reads each line's lettering style and sets its translation in a matching face. Off sets every line in CCWildWords.">
+        <input type="checkbox" checked={on} disabled={!editable || busy} onChange={(e) => save(e.target.checked)} /> <span>Style detection</span>
+      </label>
+      <ErrorText error={error} />
+    </div>
+  );
+}
+
+/**
+ * The Translation group: one row per pipeline, opening to a block per host that has any of its parts: each part with
+ * its file and size or "Missing on this host", Download the missing parts while one is, and Delete model….
+ */
+function Translation({ ctx, hosts, filtered }: { ctx: MCtx; hosts: Endpoint[]; filtered: boolean }) {
+  const userId = ctx.user.id;
+  const key = hosts.map((h) => h.id).join(" ");
+  const [stamp, setStamp] = useState(0);
+  const found = useLoad(() => Promise.all(hosts.map(async (ep) => {
+    const all = await get<{ starters: HostStarter[] }>(u(userId, "hosts", ep.id, "starters")).catch(() => ({ starters: [] as HostStarter[] }));
+    return { ep, starter: all.starters.find((s) => s.id === KOHARU_STARTER) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  })), [userId, key, stamp]);
+  const [opened, setOpen] = useState(false);
+  // Open while Role is Translate, as an architecture's group is while a filter has matches in it.
+  const open = opened || filtered;
+  const [rowOpen, setRowOpen] = useState(false);
+  const [deleting, setDeleting] = useState<Endpoint>();
+  const [run, busy, error] = useAction();
+  const here = (found.data ?? []).filter((h): h is { ep: Endpoint; starter: HostStarter } => !!h.starter && h.starter.parts.some((p) => p.present));
+  if (!here.length) return filtered && found.data ? <p className="empty">No translation models yet.</p> : null;
+  const reload = () => { setStamp((n) => n + 1); ctx.models.reload(); };
+  const fetchMissing = (ep: Endpoint) => void run(async () => { await post(u(userId, "hosts", ep.id, "starters", KOHARU_STARTER, "install"), {}); reload(); });
+  const remove = () => { const ep = deleting!; setDeleting(undefined); void run(async () => { await post(u(userId, "hosts", ep.id, "manage"), { method: "DELETE", path: `/host/v1/starters/${KOHARU_STARTER}` }); reload(); }); };
+  return (
+    <section className="arch-group" aria-labelledby="arch-translation">
+      <h3 className="arch-head">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Icon name="right" />
+          <span className="arch-name"><span id="arch-translation">Translation</span><span className="cap">translate</span></span>
+          <span className="cap">{plural(1, "model", "models")}</span>
+        </button>
+      </h3>
+      {open && <ul className="list library" aria-label="Translation models">
+        <li className={`lrow img-row${rowOpen ? " open" : ""}`} data-entry="headless-koharu">
+          <span />
+          <button type="button" className="lrow-main" aria-expanded={rowOpen} onClick={() => setRowOpen(!rowOpen)}>
+            <span className="name">Headless Koharu</span>
+            <span className="meta">translation · reads and letters comics and manga · {here.map((h) => h.ep.name).join(", ")}</span>
+            <Icon name="right" className="lchev" />
+          </button>
+          {rowOpen && <div className="ldetail">{here.map(({ ep, starter }) => {
+            const missing = starter.parts.filter((p) => !p.present), bytes = missing.reduce((n, p) => n + (p.size ?? 0), 0);
+            const editable = canEdit(ctx, ep);
+            return (
+              <section key={ep.id} className="copyblock" aria-label={`Headless Koharu on ${ep.name}`}>
+                <div className="copyhead"><b>{ep.name}</b><span className="cap">Koharu <span className="num">0.117.0</span> · one GPU, about <span className="num">2.5</span> GB</span></div>
+                <ul className="partrows" aria-label={`Parts of Headless Koharu on ${ep.name}`}>
+                  {starter.parts.map((p) => (
+                    <li key={p.repo} className={`partrow${p.present ? "" : " missing"}`}>
+                      <span className="role">{PIPELINE_ROLE[p.role] ?? p.role}</span>
+                      <span className="pfile"><code className="raw">{`${p.repo.split("/").at(-1)}/${p.path}`}</code>{!p.present && <span className="cap warn-text">Missing on this host</span>}</span>
+                      <span className="size">{p.size ? <Size text={size(p.size)} /> : null}</span>
+                      <span className="actions" />
+                    </li>
+                  ))}
+                </ul>
+                {(editable || starter.parts.every((p) => p.present)) && (
+                  <div className="copyfoot">
+                    {starter.parts.every((p) => p.present) && <div className="copyfoot-settings"><KoharuStyles ctx={ctx} ep={ep} editable={editable} /></div>}
+                    {editable && <div className="copyfoot-actions">
+                    {missing.length > 0 && <button type="button" className="sm" disabled={busy} onClick={() => fetchMissing(ep)}><span>Download the missing parts (<Size text={size(bytes)} />)</span></button>}
+                    <button type="button" className="sm danger" disabled={busy} onClick={() => setDeleting(ep)}>Delete model…</button>
+                  </div>}</div>
+                )}
+              </section>
+            );
+          })}</div>}
+        </li>
+      </ul>}
+      <ErrorText error={error} />
+      {deleting && <ConfirmDialog title={`Delete Headless Koharu on ${deleting.name}?`} danger confirm="Delete"
+        sentence={`Its files on ${deleting.name} that ${her()} downloaded are deleted, and Image translation skips it there until it is downloaded again.`}
+        onCancel={() => setDeleting(undefined)} onConfirm={remove} />}
+    </section>
   );
 }

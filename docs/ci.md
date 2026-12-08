@@ -137,7 +137,7 @@ internet and nothing else:
 ## Who can run code on it
 
 Every job runs the code of the branch it checks, with root on the VM, and
-the workflows' token is read-only, except that the CMP images job may write
+the workflows' token is read-only, except that the Prebuilt images job may write
 packages (below), from a push, a run started by hand or a pull request
 from a branch of this repository. The repository is public, so anyone can
 open a pull request from a fork, and a pull request's run uses the
@@ -154,15 +154,16 @@ Settings, Actions, General, keep "Workflow permissions" at "Read repository
 contents" and "Allow GitHub Actions to create and approve pull requests"
 off. No workflow uses `pull_request_target`. Any branch pushed to this repository can
 carry a workflow that asks for `packages: write` and push any tag, so the
-CMP images are trusted exactly as far as pushes to the repository are, the
+Prebuilt images are trusted exactly as far as pushes to the repository are, the
 same as the code hosts update from.
 
-## CMP images
+## Prebuilt images
 
-`cmp-images.yml` builds the CMP 100-210's llama.cpp, sd-server and
-whisper-server images and the Qwen3-TTS speech server's two CUDA flavours
-(host/README.md) when `host/llamacpp/`, `host/sdcpp/`, `host/whispercpp/`,
-`host/speech-qwen/`, `host/prebuilt.sh` or the workflow itself change. Each job
+`prebuilt-images.yml` builds the CMP 100-210's llama.cpp, sd-server and
+whisper-server images, the Qwen3-TTS speech server's two CUDA flavours
+and Headless Koharu (host/README.md; its first tag was built on the
+operator's machine and pushed by hand) when `host/llamacpp/`, `host/sdcpp/`,
+`host/whispercpp/`, `host/speech-qwen/`, `host/koharu/`, `host/prebuilt.sh` or the workflow itself change. Each job
 first works out its image's tag, a hash of the image's own folder and CUDA
 list (`prebuilt.sh`), and asks the registry for it without logging in (the
 packages are public). A tag that is already published is the same image, so
@@ -172,7 +173,7 @@ capabilities take 40 to 60 minutes each on a hosted runner, sd-server about
 20.
 
 A new tag is published by the run that first builds it: a push to `main`, a
-run started by hand on a branch (Actions, CMP images, Run workflow), or a
+run started by hand on a branch (Actions, Prebuilt images, Run workflow), or a
 pull request from a branch of this repository. That run logs in to the
 registry `prebuilt.sh` names with the job's token, which may write packages
 there, and pushes the image, so main finds the tag after the merge and

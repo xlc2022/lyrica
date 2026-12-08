@@ -1,6 +1,6 @@
 # The model host's Qwen3-TTS speech server: Qwen3-TTS voice models through
 # faster-qwen3-tts on one NVIDIA GPU each. CI publishes both flavours
-# (prebuilt.sh, cmp-images.yml); install.sh builds one here only when it
+# (prebuilt.sh, prebuilt-images.yml); install.sh builds one here only when it
 # can't pull it:
 #   docker build --build-arg FLAVOUR=cu126|cu130 host/speech-qwen
 # cu126 covers a CMP 100-210 (Volta) through Hopper; cu130, Turing and newer

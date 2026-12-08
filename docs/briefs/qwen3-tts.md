@@ -105,4 +105,4 @@ model with the voice (docs/ux.md, Thread settings).
   files' size plus a buffer per kind (0.3 GiB CustomVoice, 1 GiB Base),
   set from danube's numbers, not measured on load.
 - The image build was checked only by installing its locked packages;
-  the first CI run of `cmp-images.yml` builds it for real.
+  the first CI run of `prebuilt-images.yml` builds it for real.

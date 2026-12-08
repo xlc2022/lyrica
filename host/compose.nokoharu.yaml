@@ -1,0 +1,11 @@
+# A host with no NVIDIA card of compute capability 7.5 or newer (a CMP 100-210
+# alone, or older cards): Headless Koharu's libtorch can't run there, so
+# install.sh adds this, its service is neither pulled nor started, and
+# host-api lists neither its model nor its starter.
+services:
+  host-api:
+    environment:
+      KOHARU: "off"
+
+  koharu:
+    profiles: [koharu]

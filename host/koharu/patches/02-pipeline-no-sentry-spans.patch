@@ -1,0 +1,20 @@
+diff --git a/crates/koharu-pipeline/src/event.rs b/crates/koharu-pipeline/src/event.rs
+index 3466634..4c594e8 100644
+--- a/crates/koharu-pipeline/src/event.rs
++++ b/crates/koharu-pipeline/src/event.rs
+@@ -125,7 +125,6 @@ impl Events {
+                 Event::Queued { run, steps } => {
+                     record.span = Some(info_span!(
+                         "pipeline run",
+-                        sentry.op = "pipeline.run",
+                         run = run.0,
+                         steps,
+                         outcome = tracing::field::Empty,
+@@ -136,7 +135,6 @@ impl Events {
+                         let stage_span = info_span!(
+                             parent: span,
+                             "pipeline stage",
+-                            sentry.op = "pipeline.stage",
+                             %stage,
+                             %page,
+                         );

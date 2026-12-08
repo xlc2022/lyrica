@@ -29,7 +29,7 @@ Transcripts were accurate in both languages. Flash attention off was
    `GGML_CUDA_FORCE_MMQ=ON`, into the CUDA runtime image. It is a third
    prebuilt image, built for the same CUDA list as llama.cpp's since it may
    run on any GPU of the host
-   (`host/prebuilt.sh`, `cmp-images.yml`). `install.sh` adds
+   (`host/prebuilt.sh`, `prebuilt-images.yml`). `install.sh` adds
    `compose.whisper.yaml` on a host with a CMP. Like sd-server, it runs as
    10001, on the models network only, logs nothing and saves nothing.
 2. **One model at a time.** whisper-server takes its model at start-up,

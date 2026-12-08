@@ -683,18 +683,18 @@ doesn't upscale clips"). It posts `/host/v1/videos/upscale` and waits up
 to two hours; the answer is checked as for `video`.
 
 The task `image.translate` (Image translation) has its own ordered list,
-of model host recipes that edit (`Offering.edit`), kept apart from Image
-edits so the operator puts there the model that redraws text best.
-`translateImage(ctx, { image, lines, seed? }, opts)` sends at most 8
-`{ from, to }` lines as one edit job whose prompt is `translatePrompt`
-("Replace the text exactly as follows, keeping each line's font style,
-colour, size and position: \"…\" -> \"…\"; …"), longest line first, so
-the image model only redraws and her own model translates. An optional
-`mask` goes with the edit, so a recipe that takes no mask is passed over
-and only the mask's white part changes. A cloud model
-or a recipe that doesn't edit is passed over ("it isn't a model host's
-edit model"); with no list set the call is a NoModel, which the image tool
-turns into the list to set.
+of translation pipelines only (`Offering.translates`: a model host's
+Headless Koharu, discovered from a host model of kind `translate`); a
+cloud model or an edit recipe is passed over ("it isn't a translation
+pipeline"). `readImage(ctx, { image }, opts)` posts the picture to the
+first one's `/host/v1/koharu/read` and answers its numbered lines (text,
+box, direction, `text` or `sfx`, language) and the scan the host keeps.
+`letterImage(ctx, { offeringId, scan, lines: [{ line, to }] }, opts)`
+posts her translations to `/host/v1/koharu/letter` on that same offering
+only (`Need.only`: no other host holds the scan) and answers the PNG. Her
+own model translates in her turn, so the host never translates. With no
+list set the call is a NoModel, which the image tool turns into the list
+to set.
 
 The tasks `image.fast` (Fast images), `image.create` (Quality images),
 `image.edit` and `image.upscale` have their own ordered lists and require

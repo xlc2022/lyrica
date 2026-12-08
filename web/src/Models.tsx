@@ -61,7 +61,7 @@ function modelAndEndpoint(label: string, endpointName?: string, short = false): 
 }
 
 /** A text model: not one that draws, films, embeds, hears or speaks, and not gone. */
-export const isTextModel = (m: EndpointInfo["models"][number]) => m.status !== "gone" && !m.image && !m.edit && !m.video && !m.animate && !m.motion && !m.videoEdit && !m.embedding && !m.rerank && !m.transcribe && !m.speak;
+export const isTextModel = (m: EndpointInfo["models"][number]) => m.status !== "gone" && !m.image && !m.edit && !m.video && !m.animate && !m.motion && !m.videoEdit && !m.embedding && !m.rerank && !m.transcribe && !m.speak && !m.translates;
 
 /** The text models, counted once per model ID. */
 function textModels(eps: EndpointInfo[]): number {
@@ -480,16 +480,16 @@ const suits = (task: Task, m: OfferingInfo) => {
   switch (capability(task)) {
     case "embedding": return !!m.embedding;
     case "rerank": return !!m.rerank;
-    case "vision": return !!m.vision && !m.embedding && !m.rerank && !m.image && !m.edit && !m.transcribe && !m.speak && !m.recipe && !companion(m.modelId);
+    case "vision": return !!m.vision && !m.embedding && !m.rerank && !m.image && !m.edit && !m.transcribe && !m.speak && !m.translates && !m.recipe && !companion(m.modelId);
     case "image": return !!m.image;
     case "edit": return !!m.edit;
-    // A model host's edit recipe: a translation stays on the operator's machines.
-    case "translate": return !!m.edit && !!m.recipe;
+    // A translation pipeline on a model host (Headless Koharu): a picture's text stays on the operator's machines.
+    case "translate": return !!m.translates;
     case "upscale": return !!m.upscale;
     case "video": return !!(m.video || m.animate || m.motion || m.videoEdit);
     case "transcribe": return !!m.transcribe;
     case "speak": return !!m.speak?.voices.length;
-    default: return !m.embedding && !m.rerank && !m.image && !m.edit && !m.upscale && !m.video && !m.animate && !m.motion && !m.videoEdit && !m.transcribe && !m.speak && !m.recipe && !companion(m.modelId);
+    default: return !m.embedding && !m.rerank && !m.image && !m.edit && !m.upscale && !m.video && !m.animate && !m.motion && !m.videoEdit && !m.transcribe && !m.speak && !m.translates && !m.recipe && !companion(m.modelId);
   }
 };
 /** A vision projector or MTP draft a host listed before it knew them as companions (host/API.md): never a model to pick. */

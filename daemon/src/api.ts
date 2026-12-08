@@ -219,6 +219,8 @@ export interface Capabilities {
   reasoning?: ("low" | "medium" | "high")[];
   /** Speech to text (Dictation). */
   transcribe?: boolean;
+  /** Reads a picture's text and letters a translation back in (a model host's Headless Koharu): a translation pipeline. */
+  translates?: boolean;
   /** Text to speech (Read aloud): its voices, each with the language it speaks ("en", "zh"); `instruct` when each request may ask for a tone. */
   speak?: { voices: Voice[]; instruct?: true };
 }
