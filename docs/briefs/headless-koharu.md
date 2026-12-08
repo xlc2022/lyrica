@@ -135,7 +135,11 @@ priority:
   models folder at its size. The image starters list it as a starter
   (`headless-koharu`, family Translation, does `translate`, a part per
   repository); installing it downloads the missing files at their pinned
-  commits, checked against the hub's SHA-256, and makes no recipe.
+  commits, checked against the hub's SHA-256, and makes no recipe. The
+  files are one list, `host/koharu/runtime/files.json` (repository,
+  commit, file, SHA-256, size), which the host downloads by and the
+  server's runtime builds in: it opens only those files, checking each
+  hash again.
 
 ### 3. Lyrica: she translates, the host letters
 
@@ -400,10 +404,11 @@ document line only partly cleaned (its grey Chinese lost to one Otsu
 split); the fixes are on branch
 `claude/koharu-picture-lettering-*`. #1391 merged (46d8678b); its Lunasa run failed every
 picture letter: the runtime didn't pin the three Helvetica Neue files
-(`runtime/src/models.rs`; a host test now checks it pins exactly the
-host's files), and the server laid out on an async worker, where loading
-a face (catalog.rs blocks on its own runtime) panics and drops the call;
-it now letters on a blocking thread and a panic fails the call loudly.
+(the runtime and the host each kept a list; now there is one,
+`runtime/files.json`), and the server laid out on an async worker, where
+loading a face (catalog.rs blocks on its own runtime) panics and drops the
+call; it now letters on a blocking thread and a panic fails the call
+loudly.
 Next: Lunasa again. Follow-ups outside it: the renderer should
 pick the wgpu adapter on the CUDA device's PCI bus; a narrow bubble got
 "Hi" set sideways.

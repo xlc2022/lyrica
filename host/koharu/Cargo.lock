@@ -2599,6 +2599,7 @@ dependencies = [
  "libloading 0.9.1",
  "parking_lot 0.13.0",
  "serde",
+ "serde_json",
  "sha2",
  "strum",
  "tokio",

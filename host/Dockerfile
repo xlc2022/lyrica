@@ -6,6 +6,7 @@ WORKDIR /app
 COPY host/src ./src
 COPY host/workflows ./workflows
 COPY host/recipes/*.json ./recipes/
+COPY host/koharu/runtime/files.json ./koharu/runtime/files.json
 USER 10001:10001
 EXPOSE 7080 7443
 CMD ["node", "--disable-warning=ExperimentalWarning", "src/main.ts"]
