@@ -244,7 +244,13 @@ The cheapest mechanism comes first:
    message it answered, its last 200 characters (`replying to you: "…"`),
    so "Yes, it is completely clean." from another conversation isn't read
    as being about this one (`inContext` in `extension/src/memory.ts`; the
-   `recall` tool shows hits the same way). The
+   `recall` tool shows hits the same way). Automatic recall leaves out the
+   user's own short messages (the same 120 characters) that aren't
+   questions, found by words or by meaning (`shortUser`): "Continue" or
+   "Your job was accidentally killed." directs the thread it was said in,
+   and recalled into another it would read as a direction there. What lasts
+   in such a message reaches memory as sleep's notes; the `recall` tool and
+   the memory browser still find it. The
    search leaves out her own name, which nearly everything mentions, and the
    filler of a question ("some", "should", "try", "something"), which says
    nothing about what it is about. When the message has three words or more
@@ -315,7 +321,7 @@ big alone is scanned from disk as before. A pool's vectors leave memory after
 by reciprocal rank (`RRF_K` 60), so an item found both ways comes first and
 one that shares no word with the question still comes up. The keyword
 rules (`minWords`, common words, `said`, `current`, project boost) apply to
-the keyword side; `said`, `current`, `kinds` and `only` to both. Vectors
+the keyword side; `said`, `shortUser`, `current`, `kinds` and `only` to both. Vectors
 compare only within one model: `putVectors(model, rows)` drops any other
 model's rows, so a changed Embeddings list re-embeds the pool from the
 start, keyword recall working meanwhile. A row carrying `seen` and `row` (the
