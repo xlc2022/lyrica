@@ -6,7 +6,8 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { FilesRefused, Workspace, type Sandbox, type ThreadFiles } from "@lyrica/core";
+import { FilesRefused, Workspace, type ByteRange, type Sandbox, type ThreadFiles } from "@lyrica/core";
+import { VIEW_LIMIT } from "../src/file-view.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FileListing, ThreadSummary, UploadResponse } from "../src/api.ts";
 import { browser, daemon, login, runtime } from "./helpers.ts";
@@ -228,6 +229,44 @@ describe("the Files panel's routes", () => {
     expect(pdf.headers.get("content-security-policy")).toBe("frame-ancestors 'self'");
     expect((await get("/workspace/fake.pdf")).status).toBe(415);
     expect((await get("/workspace/a.txt")).status).toBe(415);
+  });
+
+  it("streams a PDF of any size, a range at a time, and says why it refused in a frame it may show in", async () => {
+    const { ada, base, path } = await setup();
+    const { files } = fakeFiles();
+    // Past the 16 MiB an HTML page may have: a large PDF was refused, and the refusal couldn't show in the frame.
+    const big = Buffer.alloc(VIEW_LIMIT + 1024, 0x20);
+    big.write("%PDF-1.7\n", 0, "latin1");
+    big.write("%%EOF", big.length - 5, "latin1");
+    const bodies: Record<string, Buffer> = { "/workspace/big.pdf": big, "/workspace/big.html": Buffer.alloc(VIEW_LIMIT + 1, 0x20) };
+    files.read = async (p: string, range?: ByteRange) => {
+      const body = bodies[p];
+      if (!body) throw new Error(`${p} is not a file`);
+      const part = range ? body.subarray(range.start, (range.end ?? body.length - 1) + 1) : body;
+      return { stream: Readable.from([part]), size: body.length, type: "application/octet-stream" };
+    };
+    const get = (p: string, headers: Record<string, string> = {}) => fetch(`${base}${path}/view?path=${enc(p)}`, { headers: { cookie: ada.cookie!, ...headers } });
+
+    const whole = await get("/workspace/big.pdf");
+    expect(whole.status).toBe(200);
+    expect(whole.headers.get("content-type")).toBe("application/pdf");
+    expect(whole.headers.get("content-security-policy")).toBe("frame-ancestors 'self'");
+    expect(whole.headers.get("x-frame-options")).toBeNull();
+    expect(whole.headers.get("accept-ranges")).toBe("bytes");
+    expect(Buffer.from(await whole.arrayBuffer()).equals(big)).toBe(true);
+
+    const tail = await get("/workspace/big.pdf", { range: `bytes=${big.length - 5}-` });
+    expect(tail.status).toBe(206);
+    expect(tail.headers.get("content-range")).toBe(`bytes ${big.length - 5}-${big.length - 1}/${big.length}`);
+    expect(await tail.text()).toBe("%%EOF");
+
+    for (const [p, status] of [["/workspace/big.html", 413], ["/workspace/gone.pdf", 400]] as const) {
+      const refused = await get(p);
+      expect(refused.status).toBe(status);
+      expect(refused.headers.get("content-security-policy")).toBe("default-src 'none'; frame-ancestors 'self'");
+      expect(refused.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+      expect((await refused.json() as { error: string }).error).toBeTruthy();
+    }
   });
 
   it("serves HTML with nothing run and nothing fetched when the thread's internet is off", async () => {
