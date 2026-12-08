@@ -379,7 +379,8 @@ fn glyphs(
     )
 }
 
-/// Of a line's unclip distance (about two thirds of its glyphs' height),
+/// Of a line's unclip distance (about two fifths of its glyphs' height:
+/// 21 pixels on a shop sign's 50 pixel glyphs, so a 6 pixel rim),
 /// how far its mask reaches past the ink, before Koharu grows every mask a
 /// fixed 3 pixels, a margin set for a scan's crisp comic lettering. A
 /// photo's lettering carries a rim past its ink that grows with its size:
