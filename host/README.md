@@ -756,7 +756,7 @@ per host, and Lyrica's router filters create tiers by it.
     and asks the container toolkit for the `graphics` capability, which
     mounts the driver's `libGLX_nvidia.so.0`. It takes wgpu's default
     adapter, which on a host with several GPUs may not be the one
-    libtorch runs on (a few hundred MB while it letters).
+    libtorch runs on.
   - It runs as 10001, on the `models` network only, read-only with no
     capabilities, logs nothing and writes only to its `/tmp` tmpfs (which
     allows running files, for Triton's kernels); like Kokoro's, it exits
