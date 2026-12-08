@@ -177,6 +177,9 @@ struct Report {
 /// says it is small: Koharu's own floor for shrinking.
 const SMALL: f64 = 0.5;
 
+/// A lettered picture's PNG and its lines' reports.
+type Lettering = (Vec<u8>, Vec<Report>);
+
 /// A failure the caller made (400) or one of ours (500), with a message that
 /// never quotes the picture's text.
 struct Failure(StatusCode, String);
@@ -316,7 +319,7 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
     // do. A panic there fails this call loudly rather than drop it.
     let renderer = Arc::clone(&app);
     let count = request.lines.len();
-    let lettered = tokio::task::spawn_blocking(move || -> Result<Result<(Vec<u8>, Vec<Report>), Failure>> {
+    let lettered = tokio::task::spawn_blocking(move || -> Result<Result<Lettering, Failure>> {
         let mut held = session.lock();
         let ops = overrides(&held.project(), route, &request.lines, &lines)?;
         if !ops.is_empty() {
@@ -332,6 +335,8 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
                 .collect::<Result<Vec<_>>>()?
         };
         if route == Route::Picture {
+            let pixels = background(&held, page)?;
+            into_free_space(&renderer.renderer, &mut held, &pixels, &request.lines, &lines)?;
             fit_down(&renderer.renderer, &mut held, &request.lines, &lines)?;
         }
         let project = held.project();
@@ -341,7 +346,7 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
             .zip(set)
             .map(|(each, set)| {
                 let mut drawn = report(&renderer.renderer, &project, each.line, lines[each.line - 1])?;
-                drawn.small = set.is_some_and(|set| drawn.size < SMALL * f64::from(set));
+                drawn.small = set.is_some_and(|set| drawn.size < SMALL * set);
                 Ok(drawn)
             })
             .collect::<Result<Vec<_>>>()?;
@@ -633,6 +638,172 @@ fn in_own_box(
     }))
 }
 
+/// The page's picture, as the scan read it.
+fn background(session: &Session, page: PageId) -> Result<image::RgbImage> {
+    let file = session.project().page(page)?.background.as_ref().context("the page has no picture")?.file;
+    let bytes = session.file(&file)?;
+    Ok(koharu_renderer::image_reader(&bytes)?.decode()?.to_rgb8())
+}
+
+/// Of a picture line's size, the most its room grows into free space on
+/// each side: as much again as a line, for a second line to wrap onto.
+const FREE_REACH: f64 = 1.0;
+
+/// Of the pixels along a strip the room grows over, the share that must be
+/// its ground for the strip to be free: a sign's grain and a few specks
+/// pass, a panel's edge, an arrow or another line's ink doesn't.
+const FREE_SHARE: f64 = 0.97;
+
+/// The least a pixel may stray from the ground's colour, in any channel,
+/// and still be ground; a grainier ground's own spread raises it.
+const FREE_TOLERANCE: f64 = 16.0;
+
+/// Each of a picture's lines that shrinks to fit and runs past its room at
+/// its set size, given its room grown into the free space around it
+/// (`free_space`) and still clear of every other line (`clear_of`), so a
+/// long translation wraps onto a second line, or runs longer, where the
+/// sign has room, before it shrinks: a sign's English often needs twice
+/// its Chinese's length, and its box cut to the Chinese came out at a
+/// quarter of its size where the panel around it stood empty (on Lunasa).
+/// The operator's pick (2026-12-08): grow into free space, and past that
+/// shrink as before (`fit_down`).
+fn into_free_space(renderer: &Renderer, session: &mut Session, pixels: &image::RgbImage, lettered: &[Lettered], lines: &[LayerId]) -> Result<()> {
+    let project = session.project();
+    let mut ops = Vec::new();
+    for each in lettered.iter().filter(|each| each.fit != Some(Fit::None)) {
+        let id = lines[each.line - 1];
+        if !report(renderer, &project, each.line, id)?.overflows {
+            continue;
+        }
+        let block = block(&project, id)?;
+        let (Frame::Box { bounds: own, .. }, Some(translation)) = (&block.source.frame, &block.translation) else {
+            continue;
+        };
+        let Frame::Box { bounds: room, .. } = &translation.frame else {
+            continue;
+        };
+        let size = translation.style.chars.size.unwrap_or(own.height);
+        let grown = free_space(pixels, *own, *room, &block.source.transform, FREE_REACH * size);
+        let grown = clear_of(grown, *own, &block.source.transform, &neighbours(&project, id, lines)?);
+        if grown != *room {
+            ops.push(Op::UpdateLayer {
+                layer: id.into(),
+                patch: serde_json::json!({"translation": {"frame": {"box": {"bounds": {
+                    "x": grown.x, "y": grown.y, "width": grown.width, "height": grown.height,
+                }}}}}),
+            });
+        }
+    }
+    drop(project);
+    if !ops.is_empty() {
+        session.apply(Edit { label: "Fit".to_owned(), ops })?;
+    }
+    Ok(())
+}
+
+/// `room`, a box in a line's own coordinates turned onto `pixels` by
+/// `turn`, grown on each side, a pixel at a time and at most `reach`, while
+/// the strip it would take is the ground of the line's own box `own`: at
+/// least `FREE_SHARE` of the strip's pixels within the ground's tolerance
+/// of its colour, and on the picture. A panel's edge, an icon, an arrow,
+/// another line or the end of the sign stops it. The ground is read inside
+/// the line's box, past its glyphs: a room's edge on a crowded sign runs
+/// through other lines and the sky, and a ground read there let a line
+/// grow across both (measured on the Hutong sign).
+fn free_space(pixels: &image::RgbImage, own: koharu_scene::Bounds, room: koharu_scene::Bounds, turn: &koharu_scene::Projection, reach: f64) -> koharu_scene::Bounds {
+    let Some([a, b, c, d, e, f]) = turn.affine().map(|affine| affine.as_coeffs()) else {
+        return room;
+    };
+    let (width, height) = (f64::from(pixels.width()), f64::from(pixels.height()));
+    let at = |x: f64, y: f64| -> Option<[f64; 3]> {
+        let (px, py) = (a * x + c * y + e, b * x + d * y + f);
+        (px >= 0.0 && py >= 0.0 && px < width && py < height).then(|| pixels.get_pixel(px as u32, py as u32).0.map(f64::from))
+    };
+    // Points a pixel apart along a segment of the room's frame.
+    let along = |(x0, y0): (f64, f64), (x1, y1): (f64, f64)| {
+        let steps = (x1 - x0).abs().max((y1 - y0).abs()).ceil().max(1.0) as usize;
+        (0..=steps).map(move |step| {
+            let t = step as f64 / steps as f64;
+            (x0 + t * (x1 - x0), y0 + t * (y1 - y0))
+        })
+    };
+    // The ground: in the line's own box, the larger side of an Otsu split
+    // of its pixels' brightness, the glyphs the smaller; its colour their
+    // median, its tolerance twice their 90th percentile off it.
+    let mut inside = Vec::new();
+    let mut y = own.y;
+    while y < own.y + own.height {
+        let mut x = own.x;
+        while x < own.x + own.width {
+            inside.extend(at(x, y));
+            x += 1.0;
+        }
+        y += 1.0;
+    }
+    if inside.is_empty() {
+        return room;
+    }
+    let luma = |color: &[f64; 3]| ((color[0] + color[1] + color[2]) / 3.0) as u8;
+    let mut histogram = [0u32; 256];
+    for color in &inside {
+        histogram[usize::from(luma(color))] += 1;
+    }
+    let level = otsu(&histogram);
+    let (dark, light): (Vec<[f64; 3]>, Vec<[f64; 3]>) = inside.into_iter().partition(|color| luma(color) <= level);
+    let ground_pixels = if dark.len() >= light.len() { dark } else { light };
+    let ground: [f64; 3] = [0, 1, 2].map(|channel| {
+        let mut values: Vec<f64> = ground_pixels.iter().map(|color| color[channel]).collect();
+        values.sort_by(f64::total_cmp);
+        values[values.len() / 2]
+    });
+    let off = |color: [f64; 3]| (0..3).map(|channel| (color[channel] - ground[channel]).abs()).fold(0.0, f64::max);
+    let mut spread: Vec<f64> = ground_pixels.iter().map(|&color| off(color)).collect();
+    spread.sort_by(f64::total_cmp);
+    let tolerance = (2.0 * spread[spread.len() * 9 / 10]).max(FREE_TOLERANCE);
+    let (mut x0, mut y0, mut x1, mut y1) = (room.x, room.y, room.x + room.width, room.y + room.height);
+    let free = |strip: &mut dyn Iterator<Item = (f64, f64)>| {
+        let (mut all, mut ground) = (0usize, 0usize);
+        for (x, y) in strip {
+            let Some(color) = at(x, y) else {
+                return false;
+            };
+            all += 1;
+            ground += usize::from(off(color) <= tolerance);
+        }
+        all > 0 && ground as f64 >= FREE_SHARE * all as f64
+    };
+    let (mut open, mut grown) = ([true; 4], 0.0);
+    while grown < reach && open.iter().any(|&side| side) {
+        grown += 1.0;
+        if open[0] && free(&mut along((x0, y0 - 1.0), (x1, y0 - 1.0))) { y0 -= 1.0 } else { open[0] = false }
+        if open[1] && free(&mut along((x0, y1 + 1.0), (x1, y1 + 1.0))) { y1 += 1.0 } else { open[1] = false }
+        if open[2] && free(&mut along((x0 - 1.0, y0), (x0 - 1.0, y1))) { x0 -= 1.0 } else { open[2] = false }
+        if open[3] && free(&mut along((x1 + 1.0, y0), (x1 + 1.0, y1))) { x1 += 1.0 } else { open[3] = false }
+    }
+    koharu_scene::Bounds { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
+}
+
+/// Otsu's threshold of a histogram: the level splitting it into the two
+/// classes furthest apart for their sizes.
+fn otsu(histogram: &[u32; 256]) -> u8 {
+    let total: f64 = histogram.iter().map(|&count| f64::from(count)).sum();
+    let sum: f64 = histogram.iter().enumerate().map(|(level, &count)| level as f64 * f64::from(count)).sum();
+    let (mut below, mut below_sum, mut best, mut level) = (0.0, 0.0, -1.0, 0u8);
+    for (at, &count) in histogram.iter().enumerate() {
+        below += f64::from(count);
+        below_sum += at as f64 * f64::from(count);
+        let above = total - below;
+        if below == 0.0 || above == 0.0 {
+            continue;
+        }
+        let apart = below * above * (below_sum / below - (sum - below_sum) / above).powi(2);
+        if apart > best {
+            (best, level) = (apart, at as u8);
+        }
+    }
+    level
+}
+
 /// Of the times a picture's line that still runs past its room is set
 /// again at the size it shrank to, the most: each halves it again, so six
 /// take a line to 1/128 of its size, past `SIZES`' floor from any size.
@@ -879,6 +1050,36 @@ mod tests {
         // Its air reaches theirs, 10 off each side, and stops there.
         assert!((room.y - (own.y - 10.0)).abs() < 1e-6 && (room.height - (own.height + 20.0)).abs() < 1e-6, "{room:?}");
         assert_eq!((room.x, room.width), (grown.x, grown.width));
+    }
+
+    #[test]
+    fn a_line_grows_into_the_free_ground_around_it_and_stops_at_a_panels_edge() {
+        // A grainy blue panel from y 20 to 180, its white edge rows above
+        // and below, an icon at x 300 to 330 beside the line.
+        let pixels = image::RgbImage::from_fn(400, 200, |x, y| {
+            if !(20..180).contains(&y) {
+                image::Rgb([240, 240, 240])
+            } else if (300..330).contains(&x) && (80..120).contains(&y) {
+                image::Rgb([250, 250, 250])
+            } else if (95..105).contains(&y) && (115..235).contains(&x) && x % 12 < 4 {
+                // The line's own white glyphs.
+                image::Rgb([235, 235, 235])
+            } else {
+                let grain = ((x * 7 + y * 13) % 9) as u8;
+                image::Rgb([20 + grain, 60 + grain, 180 + grain])
+            }
+        });
+        let room = koharu_scene::Bounds { x: 100.0, y: 85.0, width: 150.0, height: 30.0 };
+        let level = koharu_scene::Projection::default();
+        let own = koharu_scene::Bounds { x: 110.0, y: 90.0, width: 130.0, height: 20.0 };
+        let grown = free_space(&pixels, own, room, &level, 100.0);
+        // Up and down to the panel's edge; left as far as it may reach;
+        // right to the icon.
+        assert_eq!((grown.y, grown.y + grown.height), (20.0, 179.0));
+        assert_eq!((grown.x, grown.x + grown.width), (0.0, 299.0));
+        // A reach of 10 lets it grow 10 each side at most.
+        let near = free_space(&pixels, own, room, &level, 10.0);
+        assert_eq!((near.x, near.y, near.width, near.height), (90.0, 75.0, 170.0, 50.0));
     }
 
     #[test]

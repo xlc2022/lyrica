@@ -1761,7 +1761,10 @@ room holds at under 90% of the page's size to `none`; a `size` given to a
 comic line placement left growing to fill its room also stops it growing.
 A picture's line is lettered in its own detected box, grown by a quarter
 of its size each side but not into any other line's box (lettered or
-kept), at the size asked or its source's, shrinking to
+kept), at the size asked or its source's. One that runs past that box
+first grows into the free ground around it (as far as its size each
+side, stopping at a panel's edge, an icon or anything else not its
+ground, and still clear of other lines), wrapping there; then it shrinks to
 fit unless `fit` is `none` (past half its size too, down to 4 pixels,
 so it overflows only where even that won't fit), so no other line changes it, in Helvetica
 Neue (medium, bold where its source is heavy) in its source's ink with
