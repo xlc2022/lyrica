@@ -21,7 +21,7 @@ export interface HostRecipe {
    * A video recipe does `video` and/or `animate`, or `motion` (docs/briefs/video.md, motion-video.md), or `edit_video` (video-edit.md), and with a
    * continuation `extend`; an upscaler with a clip workflow also `upscale_video`.
    */
-  does: ("create" | "edit" | "upscale" | "upscale_video" | "video" | "animate" | "motion" | "edit_video" | "extend")[];
+  does: ("create" | "edit" | "translate" | "upscale" | "upscale_video" | "video" | "animate" | "motion" | "edit_video" | "extend")[];
   /** Create tiers. */
   useFor: "fast" | "quality" | "both";
   parts: { role: Role; slot: string | null; file: string | null; added: boolean; missing?: { source: string; repo: string; path: string; sha256?: string; size?: number } }[];

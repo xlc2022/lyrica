@@ -758,8 +758,10 @@ keeping its layout: the base model with a 0.15 GiB translator LoRA
 (ysharma's, the same research licence as the model), at the 40 steps and
 CFG 1 its card gives, with the int8 encoder, so it adds only the LoRA to a
 host that has Turbo and the base model. Run Update… on the host first; the
-starter is then under Download image model. Lyrica's `translate-image`
-skill uses it by name; it needn't be on any image list. Its maker trained
+starter is then under Download image model. Then put it on the **Image
+translation** list in **Models → Tasks** (and a thread's own, if it has
+one): Lyrica's `image` tool translates only down that list, and no other
+list takes it. Its maker trained
 it only on rendered pictures and never compared it with the plain model,
 so try it on your own pictures before relying on it.
 
@@ -920,6 +922,7 @@ more.
 
 Confirmed, ready recipes can go in the `image.fast` (Fast images),
 `image.create` (Quality images), `image.edit` and `image.upscale` lists,
+and a Translate recipe only in `image.translate` (Image translation),
 like any other model (see "Use it from Lyrica"). Set each host recipe's
 **Use for** in **Models → Image models** to **Fast**, **Quality** or
 **Both** (default). A create goes down Fast images unless she asks for

@@ -714,15 +714,16 @@ come from nix/sandbox-tools.nix on NixOS and install.sh on Debian
 
 Every thread's skills list `translate-image` (`extension/src/translate-image.md`).
 She reads every line of text in the picture herself (with `look` when her
-model can't see), translates each, and has the host's **Qwen-Image 2.1
-Translate** recipe redraw them, naming it with `model`, in the instruction
-form its LoRA was trained on: at most 8 `"source" -> "target"` pairs,
-longest first, another edit from the last result for the next 8. Then she
-reads the result back against her translation, gives the translation as
-text beside the picture, and names any line that came out wrong or
-anything outside the text that changed. With no host holding that recipe
-the image tool's error stands: she tells the person to install it and uses
-no other model.
+model can't see), translates each, and calls the image tool's `translate`
+with the picture and the lines as `{ from, to }` pairs. The tool goes down
+the Image translation list (docs/models.md), whose only models are host
+recipes that translate (Qwen-Image 2.1 Translate), sending at most 8 lines
+a job in the instruction its LoRA was trained on, each job from the last
+one's picture. Then she reads the result back against her translation,
+gives the translation as text beside the picture, and names any line that
+came out wrong or anything outside the text that changed. With no model on
+that list the tool stops, naming the starter to install and the list, and
+nothing else stands in.
 
 ### Installing and running Gentoo
 

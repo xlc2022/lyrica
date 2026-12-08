@@ -26,9 +26,9 @@ export type Column = "private" | "general";
 export type Task =
   | "chat" | "code" | "subagent.cheap" | "subagent.strong" | "compaction"
   | "title" | "watching" | "embedding" | "rerank" | "sleep.consolidate" | "sleep.dream" | "sleep.wake"
-  | "vision" | "image.fast" | "image.create" | "image.edit" | "image.upscale" | "video" | "speech.transcribe" | "speech.speak";
+  | "vision" | "image.fast" | "image.create" | "image.edit" | "image.translate" | "image.upscale" | "video" | "speech.transcribe" | "speech.speak";
 /** The tasks a thread can choose models for. Compaction isn't one: Pi compacts with the thread's chat model. */
-export const THREAD_TASKS = ["chat", "code", "subagent.cheap", "subagent.strong", "title", "watching", "image.fast", "image.create", "image.edit", "image.upscale", "video", "speech.transcribe", "speech.speak"] as const satisfies readonly Task[];
+export const THREAD_TASKS = ["chat", "code", "subagent.cheap", "subagent.strong", "title", "watching", "image.fast", "image.create", "image.edit", "image.translate", "image.upscale", "video", "speech.transcribe", "speech.speak"] as const satisfies readonly Task[];
 export type ThreadTask = (typeof THREAD_TASKS)[number];
 
 /** One model on one endpoint, by its permanent offering ID, or a model group, which expands into its members in order. */
@@ -214,7 +214,7 @@ export interface CredentialsChange { save: boolean }
 /** What a model can do: discovered where the endpoint says, else set by hand. */
 export interface Capabilities {
   useFor?: "fast" | "quality" | "both";
-  contextWindow?: number; tools?: boolean; vision?: boolean; embedding?: boolean; rerank?: boolean; image?: boolean; edit?: boolean; upscale?: boolean; video?: boolean; animate?: boolean; motion?: boolean; videoEdit?: boolean;
+  contextWindow?: number; tools?: boolean; vision?: boolean; embedding?: boolean; rerank?: boolean; image?: boolean; edit?: boolean; translate?: boolean; upscale?: boolean; video?: boolean; animate?: boolean; motion?: boolean; videoEdit?: boolean;
   /** The thinking levels it offers, besides off. */
   reasoning?: ("low" | "medium" | "high")[];
   /** Speech to text (Dictation). */
