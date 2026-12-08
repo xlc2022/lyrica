@@ -1,10 +1,10 @@
 // Principles 1, 2 and 8: one image tool, which also makes clips, routed through the thread's own models.
 import type { ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { CloudModelForbidden, HostRefused, ratioSize, isRestricted, NoModel, loraName, MAX_LORAS, modelName, type AppliedLora, type CallContext, type LoraAsk, type ImageRequest, type JobProgress, type Models, type Resolution,
-  type ThreadImages, type VideoRequest, type VideoUpscaleRequest, LONGEST_VIDEO_SECONDS, MAX_INPUT_IMAGE_BYTES, MAX_IMAGE_COUNT, MAX_SEED, MAX_UPSCALE_SEED, MAX_READ_LINES, COLOR_MATCH, JOB_SETTINGS, type JobSettings, imageTask, type Task } from "@lyrica/core";
+  type ThreadImages, type VideoRequest, type VideoUpscaleRequest, LONGEST_VIDEO_SECONDS, MAX_INPUT_IMAGE_BYTES, MAX_IMAGE_COUNT, MAX_SEED, MAX_UPSCALE_SEED, MAX_READ_LINES, LINE_SIZES, PICTURE_KINDS, COLOR_MATCH, JOB_SETTINGS, type JobSettings, imageTask, type Task } from "@lyrica/core";
 import { Type, type Static } from "typebox";
 import { StringEnum } from "./string-enum.ts";
-import { fitImage } from "./look.ts";
+import { fitImage, readLines } from "./look.ts";
 
 /** `picked`: her pick among attempts made earlier, shown again last; its model is the earlier part's, so empty here. */
 export interface ImagePart { type: "image"; paths: string[]; model: string; tier?: "fast" | "quality"; picked?: true }
@@ -21,6 +21,8 @@ export interface ImageTools {
    * thread hears of the clip when it is made, and of its progress while it is. Without it a clip is made within the call.
    */
   background?(make: (signal: AbortSignal, onProgress: (p: JobProgress) => void) => Promise<ClipMade>, toolCallId: string): void;
+  /** Reads a picture's lines from their crops; the thread's vision model (look.ts readLines) without it. */
+  readLines?(crops: Uint8Array[], signal?: AbortSignal): Promise<{ texts: string[]; model: string }>;
 }
 
 /** A clip made in the background: what she is told, the part the chat shows, and the call's arguments, shown with it. */
@@ -42,10 +44,15 @@ export const imageParameters = Type.Object({
   host: hostParameter(),
   loras: loraParameter(),
   image: path("For edit, read, translate, upscale, pick, animate and motion: the image's path (animate's first frame; motion's subject, who moves)."),
+  as: Type.Optional(StringEnum(PICTURE_KINDS, { description: "For read: comic for a comic or manga page (balloons, captions, sound effects); picture for anything else with text in it (a sign, a document, a label, a screenshot, a photo)." })),
   video: path("For motion: the driving clip's path, an MP4 whose person makes the moves. For edit_video: the clip to change. For extend: the clip to make longer. For upscale_video: the clip to upscale."),
   images: Type.Optional(Type.Array(Type.String(), { maxItems: 16, description: "For reject: the attempts to set aside." })),
   instruction: Type.Optional(Type.String({ description: "For edit: the change, and what stays the same. The edited image is image 1; references are image 2 and on. For edit_video: one English sentence, the change first, then what stays the same." })),
-  lines: Type.Optional(Type.Array(Type.Object({ line: Type.Integer({ minimum: 1 }), to: Type.String() }), { maxItems: MAX_READ_LINES, description: "For translate: each line to change, by its number from read, with your translation (to). Leave out lines already in the target language and numbers, URLs and brand names that stay as they are." })),
+  lines: Type.Optional(Type.Array(Type.Object({
+    line: Type.Integer({ minimum: 1 }), to: Type.String(),
+    size: Type.Optional(Type.Number({ minimum: LINE_SIZES.min, maximum: LINE_SIZES.max, description: "Only to fix a line: its size in pixels, in place of the host's." })),
+    fit: Type.Optional(StringEnum(["shrink", "none"] as const, { description: "Only to fix a line: shrink keeps it inside its balloon or box; none lets it run past." })),
+  }), { maxItems: MAX_READ_LINES, description: "For translate: each line to change, by its number from read, with your translation (to). Leave out lines already in the target language and numbers, URLs and brand names that stay as they are." })),
   mask: path("For edit: a mask image's path, white where it may change."),
   replace: Type.Optional(Type.Boolean({ description: "For a masked edit: true when what's under the mask becomes something new; omit when it changes what's there." })),
   references: Type.Optional(Type.Array(Type.String(), { maxItems: 16, description: "For create and edit: reference images' paths." })),
@@ -117,7 +124,7 @@ export function videoDuration(model?: { name: string; longestSeconds?: number; e
   return Type.Optional(Type.Number({ minimum: 1, maximum: longest, description: `For video and animate: seconds, the whole length they asked for; omit for the model's default.${most} For extend: the seconds to add. For motion and edit_video, leave it out: the host uses the clip's own length, up to the model's longest.` }));
 }
 
-const NEEDS = { create: ["prompt"], edit: ["image", "instruction"], read: ["image"], translate: ["image", "lines"], upscale: ["image"], reject: ["images"], pick: ["image"], clear_rejected: [], video: ["prompt"], animate: ["image", "prompt"], motion: ["image", "video", "prompt"], edit_video: ["video", "instruction"], extend: ["video", "prompt"], upscale_video: ["video"] } as const;
+const NEEDS = { create: ["prompt"], edit: ["image", "instruction"], read: ["image", "as"], translate: ["image", "lines"], upscale: ["image"], reject: ["images"], pick: ["image"], clear_rejected: [], video: ["prompt"], animate: ["image", "prompt"], motion: ["image", "video", "prompt"], edit_video: ["video", "instruction"], extend: ["video", "prompt"], upscale_video: ["video"] } as const;
 
 /** The files each action reads; any other file it is given is refused, not ignored, so a model doesn't take one clip for another. */
 const FILES = { create: ["references"], edit: ["image", "mask", "references"], read: ["image"], translate: ["image"], upscale: ["image"], reject: ["images"], pick: ["image"], clear_rejected: [], video: [], animate: ["image"], motion: ["image", "video"], edit_video: ["video"], extend: ["video"], upscale_video: ["video"] } as const;
@@ -197,7 +204,10 @@ export function createImageExtension(o: ImageTools): ExtensionFactory {
         "For an edit, look at the image first; name the one change plainly, say what goes, and say what stays (faces, body, pose, framing, light).",
         "Make one big change per edit: for a new setting and a new outfit, edit twice, each from the last result. With a mask, say what replaces what is under it.",
         "To change an image (theirs or one you made), use edit with it as image, even when you also pass references; create makes a new picture from a prompt.",
-        "To put the text in a picture into another language, use read, then translate, never edit: read gives its lines, numbered; translate each yourself, keeping names as this conversation and your memory have them, pass them to translate by number, then look at the result against your translation and say plainly which lines came out wrong.",
+        "To put the text in a picture into another language, use read, then translate, never edit, and no other model instead: if read says no model can, tell them what it says and stop. Read with as comic for a comic or manga page, picture for anything else. Check each line it gives against the picture and fix a misreading first; say which lines are too faint to read rather than guess.",
+        "Translate each line yourself (English unless they say), about as short as the original, so it fits its balloon or box; leave out lines already in the target language, numbers, prices, URLs and brand names. Pass them to translate by number. A reading lasts 15 minutes: after that, or when the host says it no longer holds it, read again and use the new numbers.",
+        "For a series, keep a glossary in the workspace (glossary/<series>.md: each name or term as written, your English, a note) and translate with it; fill it however the conversation calls for. When they correct a name or line, update the glossary first, then letter the pages it touches again.",
+        "Look at a result against your translation before you show it, with your translation as text beside it; say plainly which lines are missing, cut off or wrong. When translate says a line runs past its room, or they say one is wrong, translate that line alone again: the rest of the picture stays as it was. Give it a smaller size, or fit shrink to keep it inside.",
         "Set model only when they name an image model, to that name; never guess one. Set host only when they name where it runs. When the result says a model was passed over, tell them which model made it and why.",
         "When they ask for a LoRA, set loras with its name and the strength they said (1 if they gave none); say which model it went with. If it isn't found, tell them, with the LoRAs there are.",
         "With a mask, set replace when the masked thing becomes something else (a painting into a mirror), and then write the instruction as the finished scene (a round mirror on a warm beige wall); leave it off to recolour or reshape what's there, which keeps the rest of it.",
@@ -314,9 +324,13 @@ const refuseExtras = (p: ImageArgs, also: readonly (keyof ImageArgs)[] = []) => 
   if (extra.length) throw new Error(`${p.action} doesn't take ${extra.join(" or ")}.`);
 };
 
-/** Read: the picture goes to the first translation pipeline on the Image translation list, which answers its lines. */
+/**
+ * Read: the picture goes to the first translation pipeline on the Image translation list, which answers its lines: a
+ * comic's read by its OCR, a picture's as crops that the thread's vision model reads here, one line at a time.
+ */
 async function executeRead(o: ImageTools, p: ImageArgs, signal?: AbortSignal) {
   refuseExtras(p, ["lines"]);
+  const as = p.as!;
   const call = o.call();
   const named = p.model?.trim() ? o.models.namedImageModels(call, "translate", p.model) : undefined;
   if (named && !named.ids.length) throw notNamed(p.model!, "translate", named);
@@ -325,7 +339,7 @@ async function executeRead(o: ImageTools, p: ImageArgs, signal?: AbortSignal) {
   let attempted: Resolution | undefined;
   let out: Awaited<ReturnType<Models["readImage"]>>;
   try {
-    out = await o.models.readImage(call, { image }, { signal, ...(first.length ? { first } : {}), beforeSend: async (r) => { attempted = r; checkSend(o, r); } });
+    out = await o.models.readImage(call, { image, as }, { signal, ...(first.length ? { first } : {}), beforeSend: async (r) => { attempted = r; checkSend(o, r); } });
   } catch (err) {
     if (err instanceof NoModel && err.name !== "Offline" && !attempted) {
       throw new Error(`${err.message}. Reading a picture's text needs a translation pipeline (Headless Koharu on a model host) on the Image translation list (Models, Tasks). Tell them; no other model stands in.`, { cause: err });
@@ -336,21 +350,37 @@ async function executeRead(o: ImageTools, p: ImageArgs, signal?: AbortSignal) {
   // Drops the scans the host has forgotten too, so the map stays bounded.
   for (const [k, v] of scans) if (Date.now() - v.at > SCAN_MS) scans.delete(k);
   scans.set(scanKey(o, p.image!), { offeringId: out.resolution.offering.id, scan: out.scan, lines: out.lines.length, at: Date.now() });
-  const where = `${modelName(out.resolution.offering)} on ${out.resolution.endpoint.name}`;
+  let where = `${modelName(out.resolution.offering)} on ${out.resolution.endpoint.name}`;
   if (!out.lines.length) return { content: [{ type: "text" as const, text: `${where} found no text in ${p.image}.` }], details: {} };
-  const listed = out.lines.map((l) => `${l.line}. ${[l.vertical ? "vertical" : "", l.kind === "sfx" ? "sound effect" : "", l.language ?? ""].filter(Boolean).join(", ")}: ${JSON.stringify(l.text)}`);
-  return { content: [{ type: "text" as const, text: `${where} read ${out.lines.length} line${out.lines.length === 1 ? "" : "s"} in ${p.image}, in reading order:\n${listed.join("\n")}\nThe reader can misread: fix a line from what you see before you translate it. Then call translate with this image and lines by number; this reading is kept for 15 minutes.` }], details: {} };
+  let lines = out.lines;
+  if (as === "picture") {
+    // The host found the lines; the thread's vision model reads them, no other model standing in.
+    let read: { texts: string[]; model: string };
+    try {
+      read = await (o.readLines ? o.readLines(out.lines.map((l) => l.crop!), signal) : readLines(o, out.lines.map((l) => l.crop!), signal));
+    } catch (err) {
+      if (err instanceof NoModel && err.name !== "Offline") {
+        throw new Error(`${err.message}. Reading a picture's lines needs a model with vision on the Look at images list (Models, Tasks). Tell them; no other model stands in.`, { cause: err });
+      }
+      throw err;
+    }
+    lines = out.lines.map((l, n) => ({ ...l, text: read.texts[n] ?? "" }));
+    where = `${where} found them and ${read.model} read them`;
+  }
+  const listed = lines.map((l) => `${l.line}. ${[l.vertical ? "vertical" : "", l.kind === "sfx" ? "sound effect" : "", l.language ?? "",
+    as === "picture" ? `box ${l.box[0]},${l.box[1]} ${l.box[2]}×${l.box[3]}` : ""].filter(Boolean).join(", ")}: ${JSON.stringify(l.text)}`);
+  return { content: [{ type: "text" as const, text: `${where}: ${lines.length} line${lines.length === 1 ? "" : "s"} in ${p.image}, in reading order:\n${listed.join("\n")}\nThe reader can misread: fix a line from what you see before you translate it. Then call translate with this image and lines by number; this reading is kept for 15 minutes.` }], details: {} };
 }
 
 /** Translate: her lines, by number, go back to the pipeline that read the picture, which letters them in. */
 async function executeTranslate(o: ImageTools, p: ImageArgs, signal?: AbortSignal) {
-  refuseExtras(p, ["model", "host"]);
+  refuseExtras(p, ["model", "host", "as"]);
   const key = scanKey(o, p.image!), held = scans.get(key);
   if (!held || Date.now() - held.at > SCAN_MS) {
     scans.delete(key);
     throw new Error(`Read ${p.image} first (action read), then translate its numbered lines${held ? ": the last reading is more than 15 minutes old" : ""}.`);
   }
-  const lines = (p.lines ?? []).map((l) => ({ line: l.line, to: l.to.trim() }));
+  const lines = (p.lines ?? []).map((l) => ({ line: l.line, to: l.to.trim(), ...(l.size !== undefined ? { size: l.size } : {}), ...(l.fit ? { fit: l.fit } : {}) }));
   const beyond = lines.filter((l) => l.line > held.lines).map((l) => l.line);
   if (beyond.length) throw new Error(`${p.image} has lines 1 to ${held.lines}; there is no line ${beyond.join(" or ")}.`);
   const call = o.call();
@@ -370,7 +400,11 @@ async function executeTranslate(o: ImageTools, p: ImageArgs, signal?: AbortSigna
   o.models.recordCall(call.userId, { pool: call.pool, threadId: o.threadId, task: "image.translate", resolution: out.resolution, images: 1 });
   const paths = o.files.save([out.image]);
   const part: ImagePart = { type: "image", paths, model: out.resolution.label };
-  return { content: [{ type: "text" as const, text: `Lettered ${lines.length} line${lines.length === 1 ? "" : "s"} with ${modelName(out.resolution.offering)} on ${out.resolution.endpoint.name}. Saved ${paths.join(", ")}. Look at it against your translation before you show it.` },
+  const over = out.lettered.filter((l) => l.overflows);
+  const fit = over.length
+    ? ` Line${over.length === 1 ? "" : "s"} ${over.map((l) => `${l.line} (${l.size} px)`).join(", ")} run${over.length === 1 ? "s" : ""} past ${over.length === 1 ? "its" : "their"} balloon or box: translate ${over.length === 1 ? "it" : "each"} again alone, shorter, with a smaller size, or with fit shrink.`
+    : "";
+  return { content: [{ type: "text" as const, text: `Lettered ${lines.length} line${lines.length === 1 ? "" : "s"} with ${modelName(out.resolution.offering)} on ${out.resolution.endpoint.name}. Saved ${paths.join(", ")}.${fit} Look at it against your translation before you show it.` },
     await shown(out.image.bytes, out.image.type, paths[0]!)], details: { image: part } };
 }
 

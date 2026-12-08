@@ -101,6 +101,8 @@ const PINNED: &[(&str, &str, &str, &str)] = &[
     ("JustANormalTinkerer/hayai-ocr-v2.7-supernova", "b00317ed69fccee5f787187d913fcf8a96f37f65", "model.safetensors", "3d8c1971cfb7d2e6d8070041389673ceefed5dc597c9cefbc13be54f837f53cf"),
     ("JustANormalTinkerer/hayai-ocr-v2.7-supernova", "b00317ed69fccee5f787187d913fcf8a96f37f65", "tokenizer.json", "f8a0a909c628a684fe463094614e236a8b1d3609e7770f77e7beafaf1056bf13"),
     ("mayocream/lama-manga", "f91c85b26913b3e83f9877867b4c336da3675238", "lama-manga.safetensors", "a790515e9da839b8d89af7d565ceb110d908b7d6fbdb991f2acb2ec7d9b08bdb"),
+    ("AEmotionStudio/lama-inpainting", "d194c0932b1b022f0e34b9e574dc25e24db27c27", "big-lama.safetensors", "12cb5eb5d515400f262b48d4e7c1994183e170aedb4b86699d9a55b770038e16"),
+    ("PaddlePaddle/PP-OCRv5_server_det_onnx", "dcf248c4dcc064c6d030db241255f9e8fbc6733a", "inference.onnx", "10803475a591f7dc623e24670fb5752ec94d39a1f8cf069aac1b6f0ce19cfc85"),
     ("mayocream/yuzumarker-fontdetection", "c58f09e7151904f5b6d3f1e6c5678558a16d5ea9", "model.safetensors", "3a9bb6e52cb715d1d7accf9df195cd6f94ed5a4d539118d54a2530250ce7b100"),
     ("mayocream/yuzumarker-fontdetection", "c58f09e7151904f5b6d3f1e6c5678558a16d5ea9", "kernels.json", "5f2659670fd7151ad7767d9165076313ea87a68cdd7bb0662a748eb076cc7f3a"),
     ("muscgab/manga-ocr-ar-experimental", "20208154a8d34dc6e5fc13ba81bc35f0a2f1a26e", "config.json", "692bf989b2e2b37f8c2e99f9f3f8ac0876302749dc5bd74541f14905b906a4ec"),

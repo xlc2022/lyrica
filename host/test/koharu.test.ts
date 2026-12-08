@@ -46,7 +46,7 @@ describe("Headless Koharu in the library (docs/briefs/headless-koharu.md)", () =
     const missing = KOHARU_FILES.find((f) => f.repo === "JustANormalTinkerer/hayai-ocr-v2.7-supernova" && f.file === "tokenizer.json")!;
     const s = koharuStarter(folder(KOHARU_FILES.filter((f) => f !== missing)));
     expect(s).toMatchObject({ id: "headless-koharu", family: "Translation", does: ["translate"] });
-    expect(s.parts.map((p) => [p.role, p.present])).toEqual([["detector", true], ["reader", false], ["clean-up", true], ["font detection", true], ["fonts", true]]);
+    expect(s.parts.map((p) => [p.role, p.present])).toEqual([["detector", true], ["reader", false], ["clean-up", true], ["picture detector", true], ["picture clean-up", true], ["font detection", true], ["fonts", true]]);
     expect(s.parts.reduce((n, p) => n + p.size, 0)).toBe(KOHARU_FILES.reduce((n, f) => n + f.size, 0));
   });
 
@@ -76,6 +76,7 @@ describe("the Headless Koharu server through the host", () => {
         if (req.url === "/load") return (loads++, (device = 0), answer(200, {}));
         urls.push(req.url!);
         if (req.url!.startsWith("/read")) return device === undefined ? answer(503, { error: "Headless Koharu isn't loaded" }) : answer(200, { scan: "s", lines: [] });
+        if (req.url === "/letter") return res.writeHead(200, { "content-type": "image/png", "koharu-lettered": '[{"line":1,"size":14,"fit":"shrink","overflows":false}]' }).end(PNG);
         answer(404, {});
       });
     });
@@ -98,7 +99,7 @@ describe("the Headless Koharu server through the host", () => {
       }).end();
     });
     const pinned = await pair(h.tls, me, code);
-    const read = () => call({ port: h.tls, path: "/host/v1/koharu/read", identity: me, pinned, body: { image: PNG.toString("base64") } });
+    const read = (as: unknown = "comic") => call({ port: h.tls, path: "/host/v1/koharu/read", identity: me, pinned, body: { image: PNG.toString("base64"), as } });
 
     expect((await read()).status).toBe(200);
     expect(loads).toBe(1);
@@ -110,7 +111,7 @@ describe("the Headless Koharu server through the host", () => {
     expect((await read()).status).toBe(200);
     expect(loads).toBe(2);
     // Style detection is off unless the model's setting turns it on.
-    expect(urls.filter((u) => u.startsWith("/read"))).toEqual(["/read", "/read", "/read"]);
+    expect(urls.filter((u) => u.startsWith("/read"))).toEqual(["/read?as=comic", "/read?as=comic", "/read?as=comic"]);
     const model = h.host.runtime.models.find((x) => x.id === "koharu")!;
     // Saved as any model's settings are, and read back.
     const put = await call({ port: h.tls, path: "/host/v1/models/settings", method: "PUT", identity: me, pinned, body: { model: "koharu", settings: { placement: { mode: "auto" }, styles: true } } });
@@ -118,6 +119,18 @@ describe("the Headless Koharu server through the host", () => {
     expect((await call({ port: h.tls, path: "/host/v1/models/settings?model=koharu", identity: me, pinned })).body.settings).toEqual({ placement: { mode: "auto" }, styles: true });
     expect(scheduler.settings(model)).toMatchObject({ styles: true });
     await read();
-    expect(urls.at(-1)).toBe("/read?style=true");
+    expect(urls.at(-1)).toBe("/read?as=comic&style=true");
+    // A picture other than a comic: its lines come back for the caller to read; it says which it is.
+    await read("picture");
+    expect(urls.at(-1)).toBe("/read?as=picture&style=true");
+    expect((await call({ port: h.tls, path: "/host/v1/koharu/read", identity: me, pinned, body: { image: PNG.toString("base64") } })).status).toBe(400);
+    expect((await read("photo")).body.error.message).toBe("as is comic or picture.");
+    // A letter's line may set its size and fit; the answer says how each line fit.
+    const letter = (line: Record<string, unknown>) => call({ port: h.tls, path: "/host/v1/koharu/letter", identity: me, pinned, body: { scan: "0".repeat(36), lines: [{ line: 1, to: "Hi", ...line }] } });
+    const lettered = await letter({ size: 14, fit: "shrink" });
+    expect(lettered.status).toBe(200);
+    expect(lettered.headers["koharu-lettered"]).toBe('[{"line":1,"size":14,"fit":"shrink","overflows":false}]');
+    expect((await letter({ size: 2 })).body.error.message).toBe("size is the line's size in pixels, 4 to 400.");
+    expect((await letter({ fit: "best" })).body.error.message).toBe("fit is shrink or none.");
   });
 });

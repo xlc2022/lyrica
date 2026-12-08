@@ -538,23 +538,30 @@ export class Runtime {
   }
 
   /**
-   * Headless Koharu's read (API.md, "Headless Koharu"): the picture's text, line by line, with a scan to letter. The picture goes to
-   * the Headless Koharu server as bytes; its answer (the lines' text) passes back as is and is never logged.
+   * Headless Koharu's read (API.md, "Headless Koharu"): the picture's lines, with a scan to letter. `as` says what the picture
+   * is: a comic's page, whose lines Koharu's OCR reads, or any other picture, whose lines come back with their boxes for the
+   * caller to read. The picture goes to the Headless Koharu server as bytes; its answer passes back as is and is never logged.
    */
   private async koharuRead(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = await readJson(req, IMAGE_BASE64 + 4096);
-    onlyFields(body, ["image", "recognizer"]);
+    onlyFields(body, ["image", "as", "recognizer"]);
     const image = inputImage(body.image, "image");
+    if (body.as !== "comic" && body.as !== "picture") throw invalid("as is comic or picture.");
     if (body.recognizer !== undefined && body.recognizer !== "hayai-ocr" && body.recognizer !== "manga-ocr-ar") throw invalid("recognizer is hayai-ocr or manga-ocr-ar.");
+    if (body.recognizer !== undefined && body.as !== "comic") throw invalid("recognizer reads comics only.");
     const model = this.modelFor(KOHARU_ID, "translate");
     const started = Date.now();
     // Style detection is the model's setting on this host (`styles`), off by default as in the desktop app.
-    const query = new URLSearchParams({ ...(body.recognizer ? { recognizer: body.recognizer } : {}), ...(this.scheduler.settings(model).styles ? { style: "true" } : {}) }).toString();
-    await this.pass(req, res, model, query ? `/read?${query}` : "/read", image, "application/octet-stream");
+    const query = new URLSearchParams({ as: body.as, ...(body.recognizer ? { recognizer: body.recognizer } : {}), ...(this.scheduler.settings(model).styles ? { style: "true" } : {}) }).toString();
+    await this.pass(req, res, model, `/read?${query}`, image, "application/octet-stream");
     this.count(model.id, { requests: 1, seconds: (Date.now() - started) / 1000 });
   }
 
-  /** Headless Koharu's letter: the caller's translations of a scan's lines, lettered in; the answer is the PNG. */
+  /**
+   * Headless Koharu's letter: the caller's translations of a scan's lines, each with an optional size (pixels) and fit
+   * (shrink or none), lettered in; the answer is the PNG, with each lettered line's size, fit and overflow in its
+   * Koharu-Lettered header.
+   */
   private async koharuLetter(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = await readJson(req, 1024 * 1024);
     onlyFields(body, ["scan", "lines", "language"]);
@@ -562,13 +569,16 @@ export class Runtime {
     const lines = body.lines;
     if (!Array.isArray(lines) || !lines.length || lines.length > 500) throw invalid("lines is 1 to 500 { line, to }.");
     for (const l of lines) {
-      if (!l || typeof l !== "object" || Object.keys(l).some((k) => k !== "line" && k !== "to")) throw invalid("Each line is { line, to }.");
+      if (!l || typeof l !== "object" || Object.keys(l).some((k) => !["line", "to", "size", "fit"].includes(k))) throw invalid("Each line is { line, to, size?, fit? }.");
       if (!Number.isInteger(l.line) || l.line < 1) throw invalid("line is a line's number from the read, from 1.");
       if (typeof l.to !== "string" || !l.to.trim() || [...l.to].length > 2000) throw invalid("to is the line's translation, 1 to 2000 characters.");
+      if (l.size !== undefined && (typeof l.size !== "number" || !Number.isFinite(l.size) || l.size < 4 || l.size > 400)) throw invalid("size is the line's size in pixels, 4 to 400.");
+      if (l.fit !== undefined && l.fit !== "shrink" && l.fit !== "none") throw invalid("fit is shrink or none.");
     }
     if (body.language !== undefined && (typeof body.language !== "string" || !/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/.test(body.language))) throw invalid("language is a BCP 47 tag, such as en.");
     const model = this.modelFor(KOHARU_ID, "translate");
-    const raw = Buffer.from(JSON.stringify({ scan: body.scan, lines: lines.map((l: { line: number; to: string }) => ({ line: l.line, to: l.to })), ...(body.language ? { language: body.language } : {}) }));
+    type Line = { line: number; to: string; size?: number; fit?: string };
+    const raw = Buffer.from(JSON.stringify({ scan: body.scan, lines: lines.map((l: Line) => ({ line: l.line, to: l.to, ...(l.size !== undefined ? { size: l.size } : {}), ...(l.fit ? { fit: l.fit } : {}) })), ...(body.language ? { language: body.language } : {}) }));
     const started = Date.now();
     await this.pass(req, res, model, "/letter", raw, "application/json");
     this.count(model.id, { requests: 1, seconds: (Date.now() - started) / 1000 });
@@ -677,7 +687,9 @@ export class Runtime {
         res.end(error);
         return;
       }
-      res.writeHead(upstream.statusCode ?? 502, { "content-type": upstream.headers["content-type"] ?? "application/json", "cache-control": "no-store" });
+      // Headless Koharu's letter says how each line fit in a header of numbers and fixed words.
+      const lettered = model.server === "koharu" ? upstream.headers["koharu-lettered"] : undefined;
+      res.writeHead(upstream.statusCode ?? 502, { "content-type": upstream.headers["content-type"] ?? "application/json", "cache-control": "no-store", ...(typeof lettered === "string" ? { "koharu-lettered": lettered } : {}) });
       // A server that dies half way through ends the answer: "close" always
       // comes, and an answer cut short isn't "complete".
       await new Promise<void>((resolve) => {

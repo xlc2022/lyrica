@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { crc32, deflateSync } from "node:zlib";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { createAgentSession, DefaultResourceLoader, SessionManager, type ExtensionAPI, type ExtensionToolContext, type ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { ThreadImages, Workspace, type CallContext, type JobProgress } from "@lyrica/core";
+import { NoModel, ThreadImages, Workspace, type CallContext, type JobProgress } from "@lyrica/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeImages, mp4, png } from "../../core/test/fake-images.ts";
 import { imageSize } from "../src/look.ts";
@@ -51,7 +51,7 @@ async function setup() {
     joinClips: async (path: string, added: Buffer) => { joins.push({ path, added }); return { bytes: added, poster: png, width: 64, height: 64, frames: 240, fps: 24, audio: true }; },
   }));
   let context: Partial<CallContext> = {}, enabled = true;
-  const options = { models: s.models, threadId: thread, files, call: () => s.ctx(context), enabled: () => enabled };
+  const options: ImageTools = { models: s.models, threadId: thread, files, call: () => s.ctx(context), enabled: () => enabled };
   let tool!: ToolDefinition;
   const factory = createImageExtension(options);
   // Each run is a turn of its own: the user wrote again.
@@ -383,16 +383,19 @@ describe("image tool results (principles 1 and 4)", () => {
     const reader = await s.host("reader", undefined, undefined, undefined, undefined, true, true);
     // With no Image translation list the call stops, saying where to set one; an edit model isn't tried.
     s.models.setColumnTask(s.ada.id, "general", "image.edit", [s.workstation.ref]);
-    await expect(s.run({ action: "read", image })).rejects.toThrow(/no model is set for Image translation.*translation pipeline.*Image translation list/);
+    await expect(s.run({ action: "read", image, as: "comic" })).rejects.toThrow(/no model is set for Image translation.*translation pipeline.*Image translation list/);
     // An edit model can't go on the list: only a translation pipeline can.
     expect(() => s.models.setColumnTask(s.ada.id, "general", "image.translate", [s.workstation.ref])).toThrow();
     expect(() => s.models.setColumnTask(s.ada.id, "general", "image.translate", [s.ref])).toThrow();
     s.models.setColumnTask(s.ada.id, "general", "image.translate", [reader.koharu!]);
     // Translating before reading has no lines to number.
     await expect(s.run({ action: "translate", image, lines: [{ line: 1, to: "Hello" }] })).rejects.toThrow(/Read \/workspace\/uploads\/landscape\.png first/);
-    const read = text(await s.run({ action: "read", image }));
+    // She says what the picture is; nothing guesses for her.
+    await expect(s.run({ action: "read", image })).rejects.toThrow(/read needs as/);
+    const read = text(await s.run({ action: "read", image, as: "comic" }));
     expect(reader.server.reads).toEqual([png.toString("base64")]);
-    expect(read).toContain(`koharu on reader read 2 lines in ${image}`);
+    expect(reader.server.readsAs).toEqual(["comic"]);
+    expect(read).toContain(`koharu on reader: 2 lines in ${image}`);
     expect(read).toContain('1. vertical, ja: "こんにちは"');
     expect(read).toContain('2. sound effect, ja: "ドン"');
     // A line the read didn't have, and settings translate doesn't take, are refused rather than dropped.
@@ -403,11 +406,36 @@ describe("image tool results (principles 1 and 4)", () => {
     const out = await s.run({ action: "translate", image, lines: [{ line: 1, to: " Hello " }, { line: 2, to: "Boom" }] });
     expect(reader.server.letters).toEqual([{ scan: expect.stringMatching(/^[0-9a-f-]{36}$/), lines: [{ line: 1, to: "Hello" }, { line: 2, to: "Boom" }] }]);
     expect(text(out)).toMatch(/^Lettered 2 lines with koharu on reader\. Saved \/workspace\/images\/.+\. Look at it/);
+    // A line the host set past its balloon is named, and fixed alone with a size and fit of its own.
+    reader.server.overflow(2);
+    expect(text(await s.run({ action: "translate", image, lines: [{ line: 1, to: "Hello" }, { line: 2, to: "Kaboom" }] })))
+      .toContain("Line 2 (20 px) runs past its balloon or box: translate it again alone, shorter, with a smaller size, or with fit shrink.");
+    const fixed = await s.run({ action: "translate", image, lines: [{ line: 2, to: "Kaboom", size: 14, fit: "shrink" }] });
+    expect(reader.server.letters.at(-1)!.lines).toEqual([{ line: 2, to: "Kaboom", size: 14, fit: "shrink" }]);
+    expect(text(fixed)).not.toContain("runs past");
+    await expect(s.run({ action: "translate", image, lines: [{ line: 2, to: "Kaboom", size: 2 }] })).rejects.toThrow(/size is 4 to 400 pixels/);
     expect(s.workstation.server.images).toEqual([]);
     // A host that let the scan go says so, and she reads again rather than lettering a guess.
     reader.server.forgetScans();
     await expect(s.run({ action: "translate", image, lines: [{ line: 1, to: "Hello" }] })).rejects.toThrow(/no longer holds the reading.*Read it again/);
     await expect(s.run({ action: "translate", image, lines: [{ line: 1, to: "Hello" }] })).rejects.toThrow(/Read .* first/);
+  });
+  it("reads a picture that isn't a comic: the host finds its lines, the thread's vision model reads each crop", async () => {
+    const s = await setup();
+    const image = "/workspace/uploads/landscape.png";
+    const reader = await s.host("reader", undefined, undefined, undefined, undefined, true, true);
+    s.models.setColumnTask(s.ada.id, "general", "image.translate", [reader.koharu!]);
+    const crops: Uint8Array[][] = [];
+    s.options.readLines = async (c: Uint8Array[]) => { crops.push(c); return { texts: ["出口", "Exit"], model: "Qwen3.5 4B on lunasa" }; };
+    const out = (await s.run({ action: "read", image, as: "picture" })).content as { type: string; text?: string }[];
+    expect(reader.server.readsAs).toEqual(["picture"]);
+    expect(crops).toEqual([[new Uint8Array(png), new Uint8Array(png)]]);
+    expect(out[0]!.text).toContain(`koharu on reader found them and Qwen3.5 4B on lunasa read them: 2 lines in ${image}`);
+    expect(out[0]!.text).toContain('1. box 2,3 20×10: "出口"');
+    expect(out[0]!.text).toContain('2. box 2,20 30×10: "Exit"');
+    // With no model to read them, it stops and says where to set one; nothing else stands in.
+    s.options.readLines = async () => { throw new NoModel("no model is set for Look at images"); };
+    await expect(s.run({ action: "read", image, as: "picture" })).rejects.toThrow(/model with vision on the Look at images list/);
   });
   it("says which model a failed call reached and what it answered", async () => {
     const s = await setup();
