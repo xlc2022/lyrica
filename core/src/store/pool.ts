@@ -279,6 +279,12 @@ export interface SearchOptions {
   minWords?: number;
   /** Only what was said: no tool results, and a message matches on its text, not its tool calls (automatic recall). */
   said?: boolean;
+  /**
+   * Leave out the user's own messages of at most this many characters that aren't questions (automatic recall). A short
+   * one ("Continue", "Your job was accidentally killed.") is a direction about its own thread: recalled into another,
+   * it reads as one there. What lasts in it reaches memory as sleep's notes; a question opens its own topic.
+   */
+  shortUser?: number;
   /** The query's vector from `model`: hits by meaning join the keyword hits by rank fusion (docs/briefs/recall-meaning.md). */
   vector?: { model: string; values: Float32Array };
   /** Each hit carries its whole text (`Hit.text`), for a reranker to read. */
@@ -1205,8 +1211,11 @@ export class PoolReader {
       const [entry] = this.entryWindow(id, 0);
       if (!entry || (opts.said && !ENTRY_ORIGIN[entry.role])) return undefined;
       const text = opts.said ? this.saidText(id) : entry.text;
-      if (!text.trim() || !holdsEnough(text, terms, opts.minWords, common)) return undefined;
-      return { id, kind, score, snippet: snippet(text, words), origin: entry.role === "user" && isMarked(entry.text) ? "lyrica" : ENTRY_ORIGIN[entry.role], at: entry.createdAt, ...(opts.text ? { text } : {}) };
+      const origin = entry.role === "user" && isMarked(entry.text) ? "lyrica" : ENTRY_ORIGIN[entry.role];
+      const said = text.trim();
+      if (!said || (opts.shortUser && origin === "user" && said.length <= opts.shortUser && !/[?？]$/.test(said))) return undefined;
+      if (!holdsEnough(text, terms, opts.minWords, common)) return undefined;
+      return { id, kind, score, snippet: snippet(text, words), origin, at: entry.createdAt, ...(opts.text ? { text } : {}) };
     }
     const item = this.get(id);
     if (!item || (item.archived && !opts.includeArchived) || (item.supersededBy && opts.current)) return undefined;
