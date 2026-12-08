@@ -127,9 +127,10 @@ impl TextFinder {
                 if right <= left || bottom <= top {
                     return None;
                 }
-                let (grown, core) = (
-                    region_of(&labels, &region, true),
-                    region_of(&labels, &region, false),
+                let (grown, text, core) = (
+                    region_of(&labels, &region, 1.0),
+                    region_of(&labels, &region, TEXT),
+                    region_of(&labels, &region, 0.0),
                 );
                 let on_map = |x: u32, y: u32| {
                     (
@@ -145,6 +146,16 @@ impl TextFinder {
                     let (mx, my) = on_map(x, y);
                     core(mx, my)
                 };
+                let lettered = |x: u32, y: u32| {
+                    let (mx, my) = on_map(x, y);
+                    text(mx, my)
+                };
+                // Another line's own pixels on the map.
+                let theirs = |x: u32, y: u32| {
+                    let (mx, my) = on_map(x, y);
+                    let label = labels.get_pixel(mx.min(w - 1), my.min(h - 1))[0];
+                    label != 0 && label != region.label
+                };
                 Some(Lettering {
                     kind: Kind::Text,
                     score: region.score,
@@ -153,7 +164,9 @@ impl TextFinder {
                         page,
                         [left, top, right - left, bottom - top],
                         inside,
+                        lettered,
                         central,
+                        theirs,
                     ),
                     bubble: None,
                     panel: None,
@@ -186,7 +199,9 @@ fn glyphs(
     page: &RgbImage,
     [x, y, width, height]: [u32; 4],
     inside: impl Fn(u32, u32) -> bool,
+    text: impl Fn(u32, u32) -> bool,
     core: impl Fn(u32, u32) -> bool,
+    theirs: impl Fn(u32, u32) -> bool,
 ) -> Mask {
     let gray = image::imageops::grayscale(
         &image::imageops::crop_imm(page, x, y, width, height).to_image(),
@@ -200,9 +215,8 @@ fn glyphs(
     }
     let level = otsu(&histogram);
     // The region's edge: its pixels beside one outside it, or the box's.
-    let mut rim = [0u32; 256];
-    for (px, py, pixel) in gray.enumerate_pixels() {
-        let on_rim = within(px, py)
+    let on_rim = |px: u32, py: u32| {
+        within(px, py)
             && (px == 0
                 || py == 0
                 || px + 1 == width
@@ -210,8 +224,11 @@ fn glyphs(
                 || !within(px - 1, py)
                 || !within(px + 1, py)
                 || !within(px, py - 1)
-                || !within(px, py + 1));
-        if on_rim {
+                || !within(px, py + 1))
+    };
+    let mut rim = [0u32; 256];
+    for (px, py, pixel) in gray.enumerate_pixels() {
+        if on_rim(px, py) {
             rim[pixel[0] as usize] += 1;
         }
     }
@@ -229,19 +246,29 @@ fn glyphs(
             }
         })
         .collect();
-    // Ink that doesn't reach the core is the ground's: a panel's edge, a
-    // branch across the line.
+    // Ink is the parts that reach the core, and the parts the region holds
+    // whole that reach the line's own text and no other line's: a glyph's
+    // stroke apart from the rest of it (the foot of 全 on a manual's title
+    // was left on the page, on Lunasa). The rest is the ground's, a panel's
+    // edge or a branch across the line, or a neighbouring line's.
     let ink = GrayImage::from_raw(width, height, pixels.clone()).expect("a byte a pixel");
     let parts = connected_components(&ink, Connectivity::Eight, Luma([0u8]));
-    let mut touches =
-        vec![false; parts.pixels().map(|part| part[0]).max().unwrap_or(0) as usize + 1];
+    let count = parts.pixels().map(|part| part[0]).max().unwrap_or(0) as usize + 1;
+    let (mut touches, mut near, mut cut) = (vec![false; count], vec![false; count], vec![false; count]);
+    let mut foreign = vec![false; count];
     for (px, py, part) in parts.enumerate_pixels() {
-        if part[0] != 0 && core(x + px, y + py) {
-            touches[part[0] as usize] = true;
+        let part = part[0] as usize;
+        if part == 0 {
+            continue;
         }
+        touches[part] |= core(x + px, y + py);
+        near[part] |= text(x + px, y + py);
+        cut[part] |= on_rim(px, py);
+        foreign[part] |= theirs(x + px, y + py);
     }
     for (pixel, part) in pixels.iter_mut().zip(parts.pixels()) {
-        if !touches[part[0] as usize] {
+        let part = part[0] as usize;
+        if !touches[part] && !(near[part] && !cut[part] && !foreign[part]) {
             *pixel = 0;
         }
     }
@@ -344,12 +371,18 @@ struct Region {
     distance: f32,
 }
 
-/// Whether a pixel of the map is in `region`: its own pixels, and with
-/// `grow` those dilated by its unclip distance, within its grown box.
+/// Of its unclip distance, how far past a region's own pixels its line's
+/// text reaches: DBNet's labels are the text shrunk by (1 − 0.4²) of its
+/// area over its perimeter, and the unclip distance is 1.5 of that over the
+/// smaller label's, so the text's edge lies a little past half of it.
+const TEXT: f32 = 0.6;
+
+/// Whether a pixel of the map is in `region`: its own pixels dilated by
+/// `reach` of its unclip distance, within its grown box.
 fn region_of(
     labels: &ImageBuffer<Luma<u32>, Vec<u32>>,
     region: &Region,
-    grow: bool,
+    reach: f32,
 ) -> impl Fn(u32, u32) -> bool {
     let (w, h) = labels.dimensions();
     let [x0, y0, x1, y1] = region.grown;
@@ -362,9 +395,10 @@ fn region_of(
             0
         }])
     });
-    let grown = match grow {
-        true => dilate(&own, Norm::LInf, region.distance.ceil().min(255.0) as u8),
-        false => own,
+    let by = (reach * region.distance).ceil().min(255.0) as u8;
+    let grown = match by {
+        0 => own,
+        by => dilate(&own, Norm::LInf, by),
     };
     move |x, y| {
         (left..right).contains(&x)
@@ -479,6 +513,30 @@ mod tests {
     }
 
     #[test]
+    fn a_stroke_apart_from_its_glyph_is_ink_but_a_neighbours_is_not() {
+        // White paper; a glyph across the core (rows 8–15), its foot apart
+        // under it (row 18), and a neighbouring line's glyph (rows 24–27).
+        let page = RgbImage::from_fn(40, 32, |x, y| {
+            let ink = ((5..35).contains(&x) && (8..16).contains(&y) && x % 4 == 0)
+                || ((5..35).contains(&x) && y == 18)
+                || ((5..35).contains(&x) && (24..28).contains(&y) && x % 3 == 0);
+            image::Rgb(if ink { [40; 3] } else { [250; 3] })
+        });
+        let mask = glyphs(
+            &page,
+            [0, 0, 40, 32],
+            |_, y| y < 30,
+            |_, y| (6..22).contains(&y),
+            |_, y| (10..14).contains(&y),
+            |_, y| (25..27).contains(&y),
+        );
+        let ink = |x: u32, y: u32| mask.pixels[(y * 40 + x) as usize] != 0;
+        assert!(ink(8, 10), "the glyph");
+        assert!(ink(20, 18), "its foot");
+        assert!(!ink(6, 25), "the neighbour's glyph");
+    }
+
+    #[test]
     fn a_line_on_the_map_is_one_box_grown_by_the_unclip_distance() {
         let (w, h) = (64, 32);
         let mut map = vec![0f32; (w * h) as usize];
@@ -496,7 +554,7 @@ mod tests {
             grown: [x0, y0, x1, y1],
             ..
         } = found[0];
-        let inside = region_of(&labels, &found[0], true);
+        let inside = region_of(&labels, &found[0], 1.0);
         assert!(inside(8, 10) && inside(47, 13) && !inside(60, 30));
         assert!((score - 0.9).abs() < 1e-5);
         let distance = 40.0 * 4.0 * UNCLIP / (2.0 * 44.0);
