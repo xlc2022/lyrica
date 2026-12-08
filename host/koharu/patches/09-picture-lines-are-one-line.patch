@@ -1,27 +1,39 @@
 diff --git a/crates/koharu-ml/src/koharu_layout_highres/measure.rs b/crates/koharu-ml/src/koharu_layout_highres/measure.rs
-index 367ab3b..93726ea 100644
+index 367ab3b..12bb086 100644
 --- a/crates/koharu-ml/src/koharu_layout_highres/measure.rs
 +++ b/crates/koharu-ml/src/koharu_layout_highres/measure.rs
-@@ -58,6 +58,18 @@ impl Lettering {
+@@ -58,6 +58,21 @@ impl Lettering {
      /// The lettering's typography on `page`, or `None` when its block holds
      /// no ink.
      pub fn typography(&self, page: &RgbImage) -> Option<Typography> {
-+        self.measure(page, true)
++        self.measure(page, true, None)
 +    }
 +
 +    /// The typography of a lettering that is one line, as a text detector
-+    /// finds them: its lines run along its longer side, never in columns.
-+    /// The test for columns read a sign's widely spaced 使用说明书 as five
-+    /// columns, at 7 pixels for its 30.
-+    pub fn line_typography(&self, page: &RgbImage) -> Option<Typography> {
-+        self.measure(page, false)
++    /// finds them: its lines run along its longer side, never in columns,
++    /// turned by `tilt` (degrees clockwise, within ±45°) where the detector
++    /// knows it. The test for columns read a sign's widely spaced 使用说明书
++    /// as five columns, at 7 pixels for its 30; the edges' direction read a
++    /// sign's lines turned 20° in perspective as level, which measured them
++    /// across their slant, at twice their size.
++    pub fn line_typography(&self, page: &RgbImage, tilt: Option<f32>) -> Option<Typography> {
++        self.measure(page, false, tilt)
 +    }
 +
-+    fn measure(&self, page: &RgbImage, in_columns: bool) -> Option<Typography> {
++    fn measure(&self, page: &RgbImage, in_columns: bool, known: Option<f32>) -> Option<Typography> {
          let block = block(&self.mask, page.width(), page.height());
          let (crop, ink, [left, top], _) = ink(&block, page, 0, None)?;
          let (width, height) = (block.width, block.height);
-@@ -159,7 +171,7 @@ impl Lettering {
+@@ -134,7 +149,7 @@ impl Lettering {
+                 break;
+             }
+         }
+-        let angle = angle as f32;
++        let angle = known.unwrap_or(angle as f32);
+ 
+         // The lines run along the body's longer extent at that angle, or
+         // down its columns.
+@@ -159,7 +174,7 @@ impl Lettering {
              extent_y > extent_x
          };
          let vertical =
@@ -31,10 +43,10 @@ index 367ab3b..93726ea 100644
          let strokes = |ink: &GrayImage| {
              let stroke_width = find_stroke_width(ink, 0.15);
 diff --git a/crates/koharu-pipeline/src/stages/detect/mod.rs b/crates/koharu-pipeline/src/stages/detect/mod.rs
-index dc61054..babead4 100644
+index dc61054..fa20d41 100644
 --- a/crates/koharu-pipeline/src/stages/detect/mod.rs
 +++ b/crates/koharu-pipeline/src/stages/detect/mod.rs
-@@ -116,18 +116,22 @@ pub(crate) async fn detect(task: &Task, config: &PipelineConfig) -> anyhow::Resu
+@@ -116,18 +116,29 @@ pub(crate) async fn detect(task: &Task, config: &PipelineConfig) -> anyhow::Resu
      let name = config.model.to_string();
      let (layout, typography, masks, crops) = tokio::task::spawn_blocking(move || {
          let pixels = scan.to_rgb8();
@@ -44,8 +56,8 @@ index dc61054..babead4 100644
              match detected {
 -                model::Found::Comic(detected) => detected.layout(&pixels),
 -                model::Found::Picture(layout) => layout,
-+                model::Found::Comic(detected) => (detected.layout(&pixels), false),
-+                model::Found::Picture(layout) => (layout, true),
++                model::Found::Comic(detected) => (detected.layout(&pixels), None),
++                model::Found::Picture((layout, lines)) => (layout, Some(lines)),
              }
          };
          let _span = tracing::info_span!("typography").entered();
@@ -53,11 +65,36 @@ index dc61054..babead4 100644
              .lettering
              .par_iter()
 -            .map(|lettering| lettering.typography(&pixels))
-+            .map(|lettering| match lines {
-+                // A text detector's letterings are a line each.
-+                true => lettering.line_typography(&pixels),
-+                false => lettering.typography(&pixels),
++            .enumerate()
++            .map(|(at, lettering)| match &lines {
++                // A text detector's letterings are a line each, turned as
++                // its box is, in the colour of their own glyphs.
++                Some(lines) => lettering
++                    .line_typography(&pixels, Some(lines[at].tilt))
++                    .map(|mut found| {
++                        found.ink = lines[at].ink.or(found.ink);
++                        found
++                    }),
++                None => lettering.typography(&pixels),
 +            })
              .collect();
          let masks = layers::masks(&layout, &typography, config.dilation);
          let crops = config.style.then(|| layers::crops(&layout, &pixels));
+diff --git a/crates/koharu-pipeline/src/stages/detect/model.rs b/crates/koharu-pipeline/src/stages/detect/model.rs
+index c9aeaa1..91fb0d8 100644
+--- a/crates/koharu-pipeline/src/stages/detect/model.rs
++++ b/crates/koharu-pipeline/src/stages/detect/model.rs
+@@ -28,10 +28,11 @@ pub(super) enum Finder {
+ }
+ 
+ /// What a detector found: a comic's detections, laid out on the page's
+-/// pixels after, or a picture's layout already.
++/// pixels after, or a picture's layout already, with each line's turn and
++/// ink.
+ pub(super) enum Found<D> {
+     Comic(D),
+-    Picture(Layout),
++    Picture((Layout, Vec<koharu_textfind::Line>)),
+ }
+ 
+ /// The detector, and with `style`, the font model that reads the style of

@@ -311,6 +311,9 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
         if !ops.is_empty() {
             held.apply(Edit { label: "Fit".to_owned(), ops })?;
         }
+        if route == Route::Picture {
+            fit_down(&renderer.renderer, &mut held, &request.lines, &lines)?;
+        }
         let project = held.project();
         let reports = request
             .lines
@@ -591,6 +594,41 @@ fn in_own_box(
         "direction": "horizontal",
         "style": {"chars": chars, "align": "center"},
     }))
+}
+
+/// Of the times a picture's line that still runs past its room is set
+/// again at the size it shrank to, the most: each halves it again, so six
+/// take a line to 1/128 of its size, past `SIZES`' floor from any size.
+const FIT_ROUNDS: usize = 6;
+
+/// Each of a picture's lines that shrinks to fit (`fit` not `none`) and
+/// still runs past its room, set again at the size it shrank to, so it
+/// shrinks on from there, until it fits or reaches `SIZES`' floor. Koharu
+/// stops shrinking at half a text's size and lets the rest run past: on a
+/// sign that ran over the lines beside it, and the operator chose
+/// (2026-12-08) that a sign's or document's line always fits its own box.
+/// What still runs past at the floor is reported as overflowing.
+fn fit_down(renderer: &Renderer, session: &mut Session, lettered: &[Lettered], lines: &[LayerId]) -> Result<()> {
+    for _ in 0..FIT_ROUNDS {
+        let project = session.project();
+        let mut ops = Vec::new();
+        for each in lettered.iter().filter(|each| each.fit != Some(Fit::None)) {
+            let id = lines[each.line - 1];
+            let drawn = report(renderer, &project, each.line, id)?;
+            if drawn.overflows && drawn.size > *SIZES.start() {
+                let size = drawn.size.max(*SIZES.start());
+                ops.push(Op::UpdateLayer {
+                    layer: id.into(),
+                    patch: serde_json::json!({"translation": {"style": {"chars": {"size": size}}}}),
+                });
+            }
+        }
+        if ops.is_empty() {
+            break;
+        }
+        session.apply(Edit { label: "Fit".to_owned(), ops })?;
+    }
+    Ok(())
 }
 
 /// What line `line`, block `id`, drew as: its size, its fit and whether it

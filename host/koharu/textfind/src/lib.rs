@@ -3,11 +3,17 @@
 //! a layout Koharu's detection stage places like its own. Koharu's comic
 //! layout model misses that text; this finds each line, tight.
 //!
-//! Pre- and post-processing follow the model's `inference.yml` (DBNet):
-//! the long side resized to 960 in steps of 32, BGR normalised with
-//! ImageNet's mean and deviation; the probability map thresholded at 0.3,
-//! each region kept at a mean score of 0.6, grown by an unclip ratio of 1.5.
+//! Pre- and post-processing follow PaddleOCR's OCR pipeline (DBNet): the
+//! picture at its own size, its short side at least 64 and its long side at
+//! most 4000, in steps of 32, BGR normalised with ImageNet's mean and
+//! deviation; the probability map thresholded at 0.3, each region kept at a
+//! mean score of 0.6 as its smallest turned rectangle, grown by an unclip
+//! ratio of 1.5 of that rectangle's area over its perimeter.
 //! https://huggingface.co/PaddlePaddle/PP-OCRv5_server_det_onnx/blob/dcf248c4dcc064c6d030db241255f9e8fbc6733a/inference.yml
+//! https://github.com/PaddlePaddle/PaddleX/blob/develop/paddlex/configs/pipelines/OCR.yaml
+//! (`limit_side_len: 64`, `limit_type: min`, `max_side_limit: 4000`); the
+//! model's own file says a long side of 960, which merged a sign's tilted
+//! lines into boxes two or three times their height.
 
 use std::sync::{Mutex, OnceLock};
 
@@ -15,6 +21,8 @@ use anyhow::{Context, Result, ensure};
 use image::{GrayImage, ImageBuffer, Luma, RgbImage, imageops::FilterType};
 use imageproc::{
     distance_transform::Norm,
+    geometry::min_area_rect,
+    point::Point,
     morphology::dilate,
     region_labelling::{Connectivity, connected_components},
 };
@@ -36,7 +44,8 @@ fn library() -> std::path::PathBuf {
     )
 }
 
-const LONG: u32 = 960;
+const SHORTEST: f32 = 64.0;
+const LONGEST: f32 = 4000.0;
 const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
 const STD: [f32; 3] = [0.229, 0.224, 0.225];
 const THRESH: f32 = 0.3;
@@ -86,11 +95,13 @@ impl TextFinder {
     }
 
     /// The picture's lines of text in reading order, each a block of text
-    /// whose mask is its glyphs.
-    pub fn layout(&self, page: &RgbImage) -> Result<Layout> {
+    /// whose mask is its glyphs, with what Koharu's own measure misreads on
+    /// a photo (`Line`).
+    pub fn layout(&self, page: &RgbImage) -> Result<(Layout, Vec<Line>)> {
         let (width, height) = page.dimensions();
         ensure!(width > 0 && height > 0, "an empty picture");
-        let scale = LONG as f32 / width.max(height) as f32;
+        let (short, long) = (width.min(height) as f32, width.max(height) as f32);
+        let scale = (SHORTEST / short).max(1.0).min(LONGEST / long);
         let side = |x: u32| (((x as f32 * scale) / 32.0).round() as u32).max(1) * 32;
         let (w, h) = (side(width), side(height));
         let resized = image::imageops::resize(page, w, h, FilterType::Triangle);
@@ -116,7 +127,7 @@ impl TextFinder {
         );
         let (labels, found) = regions(map, w, h);
         let back = (width as f32 / w as f32, height as f32 / h as f32);
-        let mut lettering: Vec<Lettering> = found
+        let mut lettering: Vec<(Lettering, Line)> = found
             .into_iter()
             .filter_map(|region| {
                 let [x0, y0, x1, y1] = region.grown;
@@ -156,32 +167,40 @@ impl TextFinder {
                     let label = labels.get_pixel(mx.min(w - 1), my.min(h - 1))[0];
                     label != 0 && label != region.label
                 };
-                Some(Lettering {
-                    kind: Kind::Text,
-                    score: region.score,
-                    bbox: [x0, y0, x1, y1],
-                    mask: glyphs(
-                        page,
-                        [left, top, right - left, bottom - top],
-                        inside,
-                        lettered,
-                        central,
-                        theirs,
-                    ),
-                    bubble: None,
-                    panel: None,
-                    room: None,
-                })
+                let (mask, ink) = glyphs(
+                    page,
+                    [left, top, right - left, bottom - top],
+                    inside,
+                    lettered,
+                    central,
+                    theirs,
+                );
+                Some((
+                    Lettering {
+                        kind: Kind::Text,
+                        score: region.score,
+                        bbox: [x0, y0, x1, y1],
+                        mask,
+                        bubble: None,
+                        panel: None,
+                        room: None,
+                    },
+                    Line { tilt: region.tilt, ink },
+                ))
             })
             .collect();
         reading_order(&mut lettering);
-        Ok(Layout {
-            width,
-            height,
-            lettering,
-            bubbles: Vec::new(),
-            panels: Vec::new(),
-        })
+        let (lettering, lines) = lettering.into_iter().unzip();
+        Ok((
+            Layout {
+                width,
+                height,
+                lettering,
+                bubbles: Vec::new(),
+                panels: Vec::new(),
+            },
+            lines,
+        ))
     }
 }
 
@@ -190,8 +209,8 @@ impl TextFinder {
 /// takes none of its neighbours'): one Otsu split of the region's core, the
 /// map's own pixels, which hold the glyphs and the ground right around them
 /// (a line beside a panel's edge has a second ground in its grown region),
-/// the ink the side the grown region's edge mostly isn't, light lettering
-/// on dark counting too, in parts that reach the core. The whole region
+/// the ink the side that reaches the grown region's edge less, light
+/// lettering on dark counting too, in parts that reach the core. The whole region
 /// when the split finds no ink. Detection grows the mask past the glyphs as
 /// it does a comic's, so the clean-up covers their edges but not the art
 /// around them.
@@ -202,7 +221,7 @@ fn glyphs(
     text: impl Fn(u32, u32) -> bool,
     core: impl Fn(u32, u32) -> bool,
     theirs: impl Fn(u32, u32) -> bool,
-) -> Mask {
+) -> (Mask, Option<[u8; 3]>) {
     let gray = image::imageops::grayscale(
         &image::imageops::crop_imm(page, x, y, width, height).to_image(),
     );
@@ -232,8 +251,39 @@ fn glyphs(
             rim[pixel[0] as usize] += 1;
         }
     }
-    let (edge, dark_edge) = (rim.iter().sum::<u32>(), rim[..=level as usize].iter().sum::<u32>());
-    let light_ink = 2 * dark_edge > edge;
+    // The ground is the side of the split that reaches the region's edge:
+    // of each side's pixels in the region, the share in parts that touch
+    // its rim, the ground's around every glyph, the glyphs' only where a
+    // neighbour is cut. Light ink when the dark side's share is the larger.
+    // The rim's majority alone read a tilted sign's white lettering, whose
+    // rim reached the sky, and a lit panel's grey lettering, whose rim
+    // reached its black frame, the wrong way round.
+    let reaching = |dark_side: bool| {
+        let side = GrayImage::from_fn(width, height, |px, py| {
+            Luma([u8::from(within(px, py) && (gray.get_pixel(px, py)[0] <= level) == dark_side)])
+        });
+        let parts = connected_components(&side, Connectivity::Eight, Luma([0u8]));
+        let count = parts.pixels().map(|part| part[0]).max().unwrap_or(0) as usize + 1;
+        let mut touches = vec![false; count];
+        for (px, py, part) in parts.enumerate_pixels() {
+            if part[0] != 0 && on_rim(px, py) {
+                touches[part[0] as usize] = true;
+            }
+        }
+        let (all, reach) = parts.pixels().filter(|part| part[0] != 0).fold((0u64, 0u64), |(all, reach), part| {
+            (all + 1, reach + u64::from(touches[part[0] as usize]))
+        });
+        reach as f64 / all.max(1) as f64
+    };
+    // Where the two shares are close, as in a small line whose every part
+    // touches its rim, the rim's majority is the ground.
+    let (dark_reach, light_reach) = (reaching(true), reaching(false));
+    let light_ink = if (dark_reach - light_reach).abs() >= CLEAR {
+        dark_reach > light_reach
+    } else {
+        let (edge, dark_edge) = (rim.iter().sum::<u32>(), rim[..=level as usize].iter().sum::<u32>());
+        2 * dark_edge > edge
+    };
     let level = deepen(&histogram, &rim, level, light_ink);
     let dark = |pixel: &Luma<u8>| pixel[0] <= level;
     let mut pixels: Vec<u8> = gray
@@ -272,6 +322,27 @@ fn glyphs(
             *pixel = 0;
         }
     }
+    // The glyphs' colour: the median, channel by channel, of the inkiest
+    // half of the ink in the core, past the edges a glyph shares with the
+    // ground.
+    let mut inked: Vec<(u8, [u8; 3])> = pixels
+        .iter()
+        .enumerate()
+        .filter(|&(at, &pixel)| pixel != 0 && core(x + at as u32 % width, y + at as u32 / width))
+        .map(|(at, _)| {
+            let (px, py) = (at as u32 % width, at as u32 / width);
+            (gray.get_pixel(px, py)[0], page.get_pixel(x + px, y + py).0)
+        })
+        .collect();
+    inked.sort_by_key(|&(level, _)| if light_ink { 255 - level } else { level });
+    inked.truncate(inked.len().div_ceil(2));
+    let ink = (!inked.is_empty()).then(|| {
+        [0, 1, 2].map(|channel| {
+            let mut values: Vec<u8> = inked.iter().map(|(_, color)| color[channel]).collect();
+            values.sort_unstable();
+            values[values.len() / 2]
+        })
+    });
     if pixels.iter().all(|&pixel| pixel == 0) {
         for (at, pixel) in pixels.iter_mut().enumerate() {
             let at = at as u32;
@@ -282,14 +353,21 @@ fn glyphs(
             };
         }
     }
-    Mask {
-        x,
-        y,
-        width,
-        height,
-        pixels,
-    }
+    (
+        Mask {
+            x,
+            y,
+            width,
+            height,
+            pixels,
+        },
+        ink,
+    )
 }
+
+/// How far apart the shares of the two sides reaching a line's rim must be
+/// for the one reaching it more to be the ground: a tenth of the region.
+const CLEAR: f64 = 0.1;
 
 /// Of the core, how far apart a lighter ink's mean and the ground's must
 /// be for it to count as ink too: well past a ground's own grain.
@@ -362,13 +440,28 @@ fn otsu(histogram: &[u32; 256]) -> u8 {
     level
 }
 
-/// A region DBNet found: its mean score, its box grown by the unclip
-/// distance, in the map's pixels, its label on the map, and that distance.
+/// A region DBNet found: its mean score, its smallest turned rectangle
+/// grown by the unclip distance as a box upright around it, in the map's
+/// pixels, its label on the map, that distance, and its lines' turn.
 struct Region {
     score: f32,
     grown: [f32; 4],
     label: u32,
     distance: f32,
+    tilt: f32,
+}
+
+/// What a line's block in Koharu's layout doesn't say, and its measure of a
+/// photo's lines misreads: how far its lines turn clockwise, in degrees
+/// within ±45° (from horizontal, or from vertical for a vertical line), as
+/// the detector's turned box lies, and the colour of its glyphs, the median
+/// of the inkiest half of them. Koharu's measure read a sign's lines tilted
+/// 20° in perspective as level, and the thin grey glyphs of a notice on a
+/// lit panel as the panel's colour.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Line {
+    pub tilt: f32,
+    pub ink: Option<[u8; 3]>,
 }
 
 /// Of its unclip distance, how far past a region's own pixels its line's
@@ -415,48 +508,68 @@ fn regions(map: &[f32], w: u32, h: u32) -> (ImageBuffer<Luma<u32>, Vec<u32>>, Ve
         Luma([u8::from(map[(y * w + x) as usize] > THRESH)])
     });
     let labels = connected_components(&bitmap, Connectivity::Eight, Luma([0u8]));
-    let mut found: Vec<Option<(f32, u32, [u32; 4])>> = Vec::new();
+    // Each region's score sum, size, and the corners of its edge pixels,
+    // which hold its smallest turned rectangle as all of it would.
+    let mut found: Vec<Option<(f32, u32, Vec<Point<f32>>)>> = Vec::new();
     for (x, y, label) in labels.enumerate_pixels() {
-        let label = label[0] as usize;
+        let label = label[0];
         if label == 0 {
             continue;
         }
-        if found.len() < label {
-            found.resize(label, None);
+        let at = label as usize - 1;
+        if found.len() <= at {
+            found.resize(at + 1, None);
         }
-        let probability = map[(y * w + x) as usize];
-        let entry = found[label - 1].get_or_insert((0.0, 0, [x, y, x, y]));
-        entry.0 += probability;
+        let entry = found[at].get_or_insert_with(|| (0.0, 0, Vec::new()));
+        entry.0 += map[(y * w + x) as usize];
         entry.1 += 1;
-        entry.2 = [
-            entry.2[0].min(x),
-            entry.2[1].min(y),
-            entry.2[2].max(x),
-            entry.2[3].max(y),
-        ];
+        let same = |x: i64, y: i64| {
+            x >= 0 && y >= 0 && x < i64::from(w) && y < i64::from(h) && labels.get_pixel(x as u32, y as u32)[0] == label
+        };
+        let (sx, sy) = (i64::from(x), i64::from(y));
+        if !(same(sx - 1, sy) && same(sx + 1, sy) && same(sx, sy - 1) && same(sx, sy + 1)) {
+            let (fx, fy) = (x as f32, y as f32);
+            entry.2.extend([
+                Point::new(fx, fy),
+                Point::new(fx + 1.0, fy),
+                Point::new(fx, fy + 1.0),
+                Point::new(fx + 1.0, fy + 1.0),
+            ]);
+        }
     }
     let found = found
         .into_iter()
         .enumerate()
         .filter_map(|(at, found)| found.map(|found| (at as u32 + 1, found)))
-        .filter_map(|(label, (sum, count, [x0, y0, x1, y1]))| {
+        .filter_map(|(label, (sum, count, edge))| {
             let score = sum / count as f32;
-            let (bw, bh) = ((x1 - x0 + 1) as f32, (y1 - y0 + 1) as f32);
-            if score < BOX_THRESH || bw.min(bh) < MIN_SIDE {
+            let [p0, p1, p2, _] = min_area_rect(&edge);
+            let (along, across) = ((p1.x - p0.x, p1.y - p0.y), (p2.x - p1.x, p2.y - p1.y));
+            let (a, b) = (along.0.hypot(along.1), across.0.hypot(across.1));
+            if score < BOX_THRESH || a.min(b) < MIN_SIDE {
                 return None;
             }
-            let distance = bw * bh * UNCLIP / (2.0 * (bw + bh));
-            let grown = [
-                x0 as f32 - distance,
-                y0 as f32 - distance,
-                x1 as f32 + 1.0 + distance,
-                y1 as f32 + 1.0 + distance,
-            ];
-            ((grown[2] - grown[0]).min(grown[3] - grown[1]) >= MIN_SIDE + 2.0).then_some(Region {
+            let distance = a * b * UNCLIP / (2.0 * (a + b));
+            // The rectangle grown by the distance each side, and the box
+            // upright around it.
+            let centre = ((p0.x + p2.x) / 2.0, (p0.y + p2.y) / 2.0);
+            let (u, v) = ((along.0 / a, along.1 / a), (across.0 / b, across.1 / b));
+            let (half_a, half_b) = (a / 2.0 + distance, b / 2.0 + distance);
+            let mut grown = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+            for (i, j) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                let x = centre.0 + i * half_a * u.0 + j * half_b * v.0;
+                let y = centre.1 + i * half_a * u.1 + j * half_b * v.1;
+                grown = [grown[0].min(x), grown[1].min(y), grown[2].max(x), grown[3].max(y)];
+            }
+            // Its lines run along its longer side.
+            let long = if a >= b { along } else { across };
+            let tilt = (long.1.atan2(long.0).to_degrees() + 45.0).rem_euclid(90.0) - 45.0;
+            (2.0 * half_a.min(half_b) >= MIN_SIDE + 2.0).then_some(Region {
                 score,
                 grown,
                 label,
                 distance,
+                tilt,
             })
         })
         .collect();
@@ -465,8 +578,8 @@ fn regions(map: &[f32], w: u32, h: u32) -> (ImageBuffer<Luma<u32>, Vec<u32>>, Ve
 
 /// Top to bottom, then left to right among boxes whose tops are within 10
 /// pixels, as PaddleOCR sorts its boxes.
-fn reading_order(lettering: &mut [Lettering]) {
-    lettering.sort_by(|a, b| {
+fn reading_order(lettering: &mut [(Lettering, Line)]) {
+    lettering.sort_by(|(a, _), (b, _)| {
         a.bbox[1]
             .total_cmp(&b.bbox[1])
             .then(a.bbox[0].total_cmp(&b.bbox[0]))
@@ -474,8 +587,8 @@ fn reading_order(lettering: &mut [Lettering]) {
     for i in 1..lettering.len() {
         let mut j = i;
         while j > 0
-            && (lettering[j].bbox[1] - lettering[j - 1].bbox[1]).abs() < 10.0
-            && lettering[j].bbox[0] < lettering[j - 1].bbox[0]
+            && (lettering[j].0.bbox[1] - lettering[j - 1].0.bbox[1]).abs() < 10.0
+            && lettering[j].0.bbox[0] < lettering[j - 1].0.bbox[0]
         {
             lettering.swap(j, j - 1);
             j -= 1;
@@ -524,7 +637,7 @@ mod tests {
                 || ((5..35).contains(&x) && (20..22).contains(&y) && x % 3 == 0);
             image::Rgb(if ink { [40; 3] } else { [250; 3] })
         });
-        let mask = glyphs(
+        let (mask, _) = glyphs(
             &page,
             [0, 0, 40, 32],
             |_, y| y < 30,
@@ -562,5 +675,28 @@ mod tests {
         let distance = 40.0 * 4.0 * UNCLIP / (2.0 * 44.0);
         assert!((x0 - (8.0 - distance)).abs() < 1e-4 && (y0 - (10.0 - distance)).abs() < 1e-4);
         assert!((x1 - (48.0 + distance)).abs() < 1e-4 && (y1 - (14.0 + distance)).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_tilted_line_is_a_turned_box_grown_by_its_own_size() {
+        // A line 60 long and 5 thick, turned 20° clockwise.
+        let (w, h) = (96, 64);
+        let mut map = vec![0f32; (w * h) as usize];
+        let (sin, cos) = 20f32.to_radians().sin_cos();
+        for y in 0..h {
+            for x in 0..w {
+                let (dx, dy) = (x as f32 - 48.0, y as f32 - 32.0);
+                let (along, across) = (dx * cos + dy * sin, dy * cos - dx * sin);
+                if along.abs() <= 30.0 && across.abs() <= 2.5 {
+                    map[(y * w + x) as usize] = 0.9;
+                }
+            }
+        }
+        let (_, found) = regions(&map, w, h);
+        assert_eq!(found.len(), 1);
+        assert!((found[0].tilt - 20.0).abs() < 2.0, "{}", found[0].tilt);
+        // Grown by its own rectangle's area over its perimeter, about 3,
+        // not by its upright box's (60 × 25), about 9.
+        assert!(found[0].distance < 5.0, "{}", found[0].distance);
     }
 }
