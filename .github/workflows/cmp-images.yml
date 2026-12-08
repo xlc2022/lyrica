@@ -1,7 +1,7 @@
 name: CMP images
 # The CMP 100-210's llama.cpp, sd-server and whisper-server images, the Qwen3-TTS speech
-# server's two flavours and Headless Koharu (host/prebuilt.sh). Headless Koharu's first tag was built
-# and pushed by hand, so its job only checks it. A host pulls them instead of compiling for half an
+# server's two flavours and Headless Koharu (host/prebuilt.sh). Headless Koharu's tags are built
+# and pushed by hand, so its job only checks that its tag is published. A host pulls them instead of compiling for half an
 # hour, or downloading gigabytes of PyTorch wheels to build. A tag names
 # its content, so a job whose tag is already published stops in seconds; only a
 # change to an image's own folder (or its CUDA list) compiles. Then a run on main,
@@ -60,6 +60,14 @@ jobs:
         id: have
         run: |
           if docker manifest inspect "${{ steps.tag.outputs.image }}" >/dev/null 2>&1; then echo "yes=1" >>"$GITHUB_OUTPUT"; echo "already published"; fi
+      # Headless Koharu is too slow to compile here: its tags are built on a
+      # machine of the operator's and pushed by hand (host/README.md), so a tag
+      # that isn't published yet fails this job rather than compiling.
+      - name: Built by hand
+        if: steps.have.outputs.yes != '1' && matrix.name == 'koharu'
+        run: |
+          echo "::error::${{ steps.tag.outputs.image }} isn't published. Build it on the operator's machine and push it (host/README.md, Headless Koharu)."
+          exit 1
       # The CUDA devel image unpacks to about 10 GB beside the build.
       - name: Make room
         if: steps.have.outputs.yes != '1'
