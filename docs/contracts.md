@@ -542,7 +542,7 @@ class Models {                                              // new Models(keyrin
   // it; a picture's ("" text) with crop, its box as PNG bytes in memory, which the image tool has the thread's vision model read
   // (extension/src/look.ts readLines). letterImage posts /host/v1/koharu/letter to that offering only (Need.only), LetterLine { line, to,
   // size?, fit? } (1 to MAX_READ_LINES, 500; each line once; to 1 to MAX_LETTER_CHARS, 2000; size LINE_SIZES 4 to 400 pixels; fit "shrink"
-  // | "none"), and answers Lettered { line, size, fit, overflows } per line from the Koharu-Lettered header; a host that let the scan go
+  // | "none"), and answers Lettered { line, size, fit, overflows, small } per line from the Koharu-Lettered header; a host that let the scan go
   // answers not_found.
   imageModels(ctx): { name; actions: ("create" | "edit" | "translate" | "upscale")[]; references?; hosts: string[] }[]   // the models on the Images lists that can do their task, with the local hosts each is on, for the image tool's model and host fields; no call
   modelsOnHost(ctx, tasks: Task[], host: string, named?: string[]): { ids; hosts; known }   // the models on a local host a name asks for: those of `named` there, or the tasks' listed models there, for `first`; no call

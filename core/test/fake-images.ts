@@ -26,8 +26,8 @@ export async function fakeImages() {
     const ep = models.addEndpoint(ada, { name, kind: "local", baseUrl: `https://${name}.example/v1` }, { shared: true });
     // A paired host's persisted endpoint shape; TLS itself is covered by host tests.
     keyring.self().prepare("UPDATE endpoints SET api = 'host', addresses = ?, pin = ? WHERE id = ?").run(JSON.stringify([`${name}.example`]), "fake-pin", ep.id);
-    const reads: string[] = [], readsAs: string[] = [], overflowing = new Set<number>(), letters: { scan: string; lines: { line: number; to: string }[] }[] = [], scans = new Set<string>();
-    const server = { images, videos, upscaled, useFor, reads, readsAs, letters, overflow(line: number) { overflowing.add(line); }, forgetScans() { scans.clear(); }, imagesOff(code: string | false = "unavailable") { down = code; }, replyImage(bytes: Buffer) { output = bytes; }, recipeLoras(l: typeof own) { own = l; } };
+    const reads: string[] = [], readsAs: string[] = [], overflowing = new Set<number>(), shrunk = new Set<number>(), letters: { scan: string; lines: { line: number; to: string }[] }[] = [], scans = new Set<string>();
+    const server = { images, videos, upscaled, useFor, reads, readsAs, letters, overflow(line: number) { overflowing.add(line); }, shrink(line: number) { shrunk.add(line); }, forgetScans() { scans.clear(); }, imagesOff(code: string | false = "unavailable") { down = code; }, replyImage(bytes: Buffer) { output = bytes; }, recipeLoras(l: typeof own) { own = l; } };
     hostFetches.set(ep.id, (async (url: string, opts: RequestInit = {}) => {
       const path = new URL(url).pathname;
       if (path === "/host/v1/status") return Response.json({ state: "running" });
@@ -53,7 +53,7 @@ export async function fakeImages() {
         if (!scans.has(body.scan)) return Response.json({ error: { code: "not_found", message: "that scan is gone; read the picture again" } }, { status: 404 });
         letters.push(body);
         // Each line's size and fit as the host lettered it: a line set at fit none runs past its room.
-        const lettered = body.lines.map((l: { line: number; size?: number; fit?: string }) => ({ line: l.line, size: l.size ?? 20, fit: l.fit ?? (overflowing.has(l.line) ? "none" : "shrink"), overflows: (l.fit ?? (overflowing.has(l.line) ? "none" : "shrink")) === "none" && l.size === undefined }));
+        const lettered = body.lines.map((l: { line: number; size?: number; fit?: string }) => ({ line: l.line, size: l.size ?? 20, fit: l.fit ?? (overflowing.has(l.line) ? "none" : "shrink"), overflows: (l.fit ?? (overflowing.has(l.line) ? "none" : "shrink")) === "none" && l.size === undefined, small: shrunk.has(l.line) }));
         return new Response(output, { headers: { "content-type": "image/png", "koharu-lettered": JSON.stringify(lettered) } });
       }
       if (path === "/host/v1/recipes") return Response.json({ recipes: [

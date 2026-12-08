@@ -32,8 +32,8 @@ export interface ReadLine {
 export type LineFit = "shrink" | "none";
 /** A read line's number and what it becomes; `size` (pixels) and `fit` set it over the host's placement. */
 export interface LetterLine { line: number; to: string; size?: number; fit?: LineFit }
-/** How a line was lettered: the size it drew at, its fit, and whether it runs past its room. */
-export interface Lettered { line: number; size: number; fit: LineFit; overflows: boolean }
+/** How a line was lettered: the size it drew at, its fit, whether it runs past its room, and whether it shrank under half its set size to fit. */
+export interface Lettered { line: number; size: number; fit: LineFit; overflows: boolean; small: boolean }
 
 /** The sizes a line may be set at, in pixels (the host's own limit). */
 export const LINE_SIZES = { min: 4, max: 400 } as const;
@@ -115,10 +115,11 @@ export function checkLettered(header: string | null, lines: readonly LetterLine[
   try { out = JSON.parse(header ?? ""); } catch { throw new HostRefused("invalid", "Headless Koharu's letter didn't say how its lines fit."); }
   if (!Array.isArray(out) || out.length !== lines.length) throw new HostRefused("invalid", "Headless Koharu's letter didn't say how each line fit.");
   return out.map((r: Record<string, unknown>, n): Lettered => {
-    if (r?.line !== lines[n]!.line || typeof r.size !== "number" || !Number.isFinite(r.size) || (r.fit !== "shrink" && r.fit !== "none") || typeof r.overflows !== "boolean") {
+    if (r?.line !== lines[n]!.line || typeof r.size !== "number" || !Number.isFinite(r.size) || (r.fit !== "shrink" && r.fit !== "none") || typeof r.overflows !== "boolean" || (r.small !== undefined && typeof r.small !== "boolean")) {
       throw new HostRefused("invalid", "Headless Koharu's letter had a malformed line report.");
     }
-    return { line: r.line as number, size: r.size, fit: r.fit, overflows: r.overflows };
+    // A host before `small` never shrank a line past half its size, so its lines are never small.
+    return { line: r.line as number, size: r.size, fit: r.fit, overflows: r.overflows, small: r.small === true };
   });
 }
 

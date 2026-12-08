@@ -305,11 +305,24 @@ a quiet switch.
   container, `host/koharu/textfind/`, a `Detector::PpOcrV5` in patch 08;
   the library from the official `onnxruntime` 1.32.0 wheel, pinned by
   hash as libtorch is, with its telemetry off, the operator's rule) and
-  answers them with their boxes and crops (PNG, base64); the scan is made
+  answers them with their boxes and crops (PNG, base64). Pre- and
+  post-processing follow the model's `inference.yml` (long side 960) and
+  PaddleOCR's DBPostProcess: each region as its smallest turned rectangle
+  grown by 1.5 of that rectangle's area over its perimeter. An upright box
+  around a line tilted 20° in perspective came out two to three times its
+  height, overlapping its neighbours. PaddleOCR's OCR pipeline runs the
+  detector at the picture's own size up to 4000 pixels; on the CPU a
+  12-megapixel photo took about 55 s and 9.7 GB that way, and the hutong
+  sign's lines came out the same at 960, so 960 stays. Each line
+  carries its turn and its glyphs' colour (the median of the inkiest half
+  of its ink) into Koharu's layout (patch 09), which Koharu's own measure
+  misread on photos; the scan is made
   in the same read, a block per line. Each block's mask is the line's
   glyphs: its region of the detector's map grown by the unclip distance
   (so a tilted line takes none of its neighbours'), an Otsu split of the
-  region's core, the ink the side the region's rim mostly isn't, in parts
+  region's core, the ink the side whose pixels reach the region's rim
+  less (the ground surrounds the glyphs; where the two are within a tenth,
+  the rim's majority), in parts
   that reach the core, or that the region holds whole, reach the line's
   own text (the core grown by 0.6 of the unclip distance, about where
   DBNet's 0.4 shrink put the text's edge) and touch no other line's
@@ -355,10 +368,17 @@ box of any other line on the page begins, lettered or kept (halfway
 into an overlap, as a detector's loose boxes of stacked lines overlap;
 `clear_of`), turned as its source is, at the size asked or its source's
 measured one, shrinking to fit (`in_own_box` in the server), so its
-report's `overflows` is against that box. A picture's line is measured
-as one line along its box (patch 09, `line_typography`): Koharu's test
-for text standing in columns, meant for a comic balloon, read a widely
-spaced 使用说明书 as five columns, at 7 pixels for its 30. It is lettered in Helvetica Neue LT Pro (55, 65 and 75 from Koharu's
+report's `overflows` is against that box. Koharu stops shrinking at half
+a text's size; a picture's line still running past its room is set again
+at the size it shrank to, up to six times (`fit_down`), so it always fits
+unless it can't at 4 pixels, and its report's `small` says when it drew
+under half its set size: the operator's pick (2026-12-08) after a sign and
+a menu each ran a dozen lines over their neighbours, over leaving the
+overflow for Lyrica to fix line by line. A picture's line is measured
+as one line along its box at the detector's turn (patch 09,
+`line_typography`): Koharu's test for text standing in columns, meant
+for a comic balloon, read a widely spaced 使用说明书 as five columns, at
+7 pixels for its 30. It is lettered in Helvetica Neue LT Pro (55, 65 and 75 from Koharu's
 font dataset, three more host font files), medium or bold as its source
 is heavy, in its source's ink with no outline: the operator's pick
 (2026-12-08) over Noto Sans and over the comic face, whose white outline
@@ -424,7 +444,12 @@ reporting no overflow, a title came out at 7 pixels, and the clean-up
 left stray strokes; the fixes (`clear_of`, patch 09, strokes beside a
 line's text) are on branch `claude/koharu-picture-overlap-*`, to be
 checked on Lunasa on new signs and documents as well as the three it
-found them on, so they aren't fitted to those.
+found them on, so they aren't fitted to those. Lunasa's run on five new
+pictures (Commons: a Beijing hutong road sign, the Universal Beijing
+gantry, a JR Hakata notice, a Hong Kong shop sign, a Dutch-Chinese menu)
+found lines spilling past half size, tilted lines in upright boxes, and
+ink read off the ground; the fixes (`fit_down`, turned boxes, ink from
+the line's own glyphs) are on `claude/koharu-picture-boxes-*`.
 Next: Lunasa again. Follow-ups outside it: the renderer should
 pick the wgpu adapter on the CUDA device's PCI bus; a narrow bubble got
 "Hi" set sideways.
