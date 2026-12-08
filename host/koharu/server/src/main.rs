@@ -312,6 +312,13 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
     config.translator.target = language.parse().map_err(|_| bad(format!("{language} isn't a language tag")))?;
     config.translator.texts = request.lines.iter().map(|each| (lines[each.line - 1], each.to.clone())).collect::<BTreeMap<_, _>>();
     let blocks: Vec<LayerId> = config.translator.texts.keys().copied().collect();
+    // Where the scan stood before this call: a refused call goes back
+    // there, so a line it refused isn't left set in boxes for the next.
+    let before = {
+        let held = session.lock();
+        (held.history().current, held.revision())
+    };
+    let scan = request.scan;
     run(&app, &session, Target::Blocks(blocks), [Stage::Inpaint, Stage::Translate], Some(config)).await?;
     // Laying out and drawing may load a face (fonts/catalog.rs blocks on its
     // own runtime to read the file), which panics on one of this server's
@@ -335,8 +342,7 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
                 .collect::<Result<Vec<_>>>()?
         };
         if route == Route::Picture {
-            let pixels = background(&held, page)?;
-            into_free_space(&renderer.renderer, &mut held, &pixels, &request.lines, &lines)?;
+            into_free_space(&renderer.renderer, &mut held, page, &request.lines, &lines)?;
             fit_down(&renderer.renderer, &mut held, &request.lines, &lines)?;
         }
         let project = held.project();
@@ -350,8 +356,14 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
                 Ok(drawn)
             })
             .collect::<Result<Vec<_>>>()?;
-        if let Some(refused) = uncovered(&reports) {
-            return Ok(Err(refused));
+        if let Some(Failure(status, message)) = uncovered(&reports) {
+            if go_back(&mut held, &before)? {
+                return Ok(Err(Failure(status, message)));
+            }
+            // Its history no longer reaches back to before this call: the
+            // scan can't be trusted, so it goes, and the caller reads again.
+            renderer.scans.lock().remove(&scan);
+            return Ok(Err(Failure(status, format!("{message}; this reading is gone, so read the picture again first"))));
         }
         let frame = renderer.renderer.render(&held, page)?;
         let raster = frame.rasterize()?;
@@ -667,14 +679,22 @@ const FREE_TOLERANCE: f64 = 16.0;
 /// quarter of its size where the panel around it stood empty (on Lunasa).
 /// The operator's pick (2026-12-08): grow into free space, and past that
 /// shrink as before (`fit_down`).
-fn into_free_space(renderer: &Renderer, session: &mut Session, pixels: &image::RgbImage, lettered: &[Lettered], lines: &[LayerId]) -> Result<()> {
+fn into_free_space(renderer: &Renderer, session: &mut Session, page: PageId, lettered: &[Lettered], lines: &[LayerId]) -> Result<()> {
     let project = session.project();
-    let mut ops = Vec::new();
+    let mut overflowing = Vec::new();
     for each in lettered.iter().filter(|each| each.fit != Some(Fit::None)) {
-        let id = lines[each.line - 1];
-        if !report(renderer, &project, each.line, id)?.overflows {
-            continue;
+        if report(renderer, &project, each.line, lines[each.line - 1])?.overflows {
+            overflowing.push(lines[each.line - 1]);
         }
+    }
+    if overflowing.is_empty() {
+        return Ok(());
+    }
+    // Decoded only when a line needs it: a large picture's pixels are
+    // hundreds of megabytes on top of the renderer's own.
+    let pixels = &background(session, page)?;
+    let mut ops = Vec::new();
+    for id in overflowing {
         let block = block(&project, id)?;
         let (Frame::Box { bounds: own, .. }, Some(translation)) = (&block.source.frame, &block.translation) else {
             continue;
@@ -874,6 +894,16 @@ fn uncovered(reports: &[Report]) -> Option<Failure> {
             refused.join(", ")
         ))
     })
+}
+
+/// `session` taken back to `before`, a step of its history and the
+/// revision it had there; false when the history no longer holds it (Koharu
+/// keeps 20 steps, and a letter call takes up to about 10), leaving it as
+/// near as it reaches.
+fn go_back(session: &mut Session, before: &(usize, koharu_scene::Revision)) -> Result<bool> {
+    let (step, revision) = before;
+    session.go_to((*step).min(session.history().current))?;
+    Ok(session.revision() == *revision)
 }
 
 /// Each line named once, in range, with a translation of sane length.
@@ -1089,6 +1119,25 @@ mod tests {
         let Some(Failure(status, message)) = uncovered(&[drawn(1, 0), drawn(96, 3)]) else { panic!("not refused") };
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert!(message.contains("line 96 (3 characters)") && !message.contains("line 1 "), "{message}");
+    }
+
+    #[test]
+    fn a_scan_goes_back_only_while_its_history_reaches() {
+        let mut session = Session::in_memory(Meta::default()).unwrap();
+        // Each step adds a page, as each of a letter call's stages changes the project.
+        let step = |_: u8, session: &mut Session| {
+            let size = serde_json::from_value(serde_json::json!({"width": 8, "height": 8})).unwrap();
+            session.apply(Edit { label: "Step".to_owned(), ops: vec![Op::AddPage { id: None, index: 0, size: Some(size), background: None, region: None }] }).unwrap();
+        };
+        let before = (session.history().current, session.revision());
+        (1..=4).for_each(|at| step(at, &mut session));
+        assert!(go_back(&mut session, &before).unwrap());
+        assert_eq!(session.history().current, 0);
+        // Past Koharu's 20 steps the oldest go, and with them the way back.
+        (31..=49).for_each(|at| step(at, &mut session));
+        let before = (session.history().current, session.revision());
+        (50..=54).for_each(|at| step(at, &mut session));
+        assert!(!go_back(&mut session, &before).unwrap());
     }
 
     #[test]

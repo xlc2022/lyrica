@@ -1754,7 +1754,10 @@ once, the oldest let go first.
 (1 to 500 lines, each `to` 1 to 2,000 characters) answers the lettered
 picture as a PNG: each named line cleaned (LaMa manga for a comic,
 Big-LaMa for a picture) and lettered level, the others untouched, so
-lettering one line again changes nothing else. `size` (4 to 400 pixels)
+lettering one line again changes nothing else. A scan keeps what each
+call lettered: a later call on it letters its own lines over the
+earlier ones, so one line is fixed without sending the rest again; read
+again to start from the bare picture. `size` (4 to 400 pixels)
 and `fit` (`shrink` keeps the text inside its balloon or box, `none` lets
 it run past) set a line over Koharu's placement, which sets a text its
 room holds at under 90% of the page's size to `none`; a `size` given to a
@@ -1776,8 +1779,11 @@ numbers and fixed words only:
 room, `small` whether it drew under half the size it was set at). A line
 whose translation has characters its font has no glyph for (Chinese left
 in a line lettered in Helvetica) is refused as `invalid`, naming the
-line and how many characters, never them, and nothing is lettered: no
-other font stands in. A scan the server no longer holds is `not_found`: read again.
+line and how many characters, never them, and nothing is lettered: the
+scan goes back to where it stood before the call (or, once its history
+no longer reaches that far, is let go, and the refusal says to read
+again), and no other font stands in. Every such line is named in the one refusal, so
+one retry with them rewritten (a name romanised) letters the call. A scan the server no longer holds is `not_found`: read again.
 
 A server that restarted (a crash, or Docker restarting its container) has
 lost its device and its scans: the call it answers is `model_unavailable`
