@@ -12,7 +12,8 @@ export async function fakeImages() {
   const hostFetches = new Map<string, typeof fetch>();
   vi.spyOn(models, "fetchFor").mockImplementation(ep => hostFetches.get(ep.id));
   /** `loras`: the LoRA files its Art and Clip recipes take for one call. `upscalesClips`: Art upscales clips too, as SeedVR2 does. */
-  const host = async (name: string, useFor?: "fast" | "quality" | "both", mask?: boolean, references?: number, loras?: string[], upscalesClips = true) => {
+  /** `koharu`: it runs Headless Koharu too, a translation pipeline whose reads and letters are kept to be checked. */
+  const host = async (name: string, useFor?: "fast" | "quality" | "both", mask?: boolean, references?: number, loras?: string[], upscalesClips = true, koharu = false) => {
     const takes = loras ? { takesLoras: loras } : {};
     const images: { action: string; body: Record<string, unknown> }[] = [];
     const videos: Record<string, unknown>[] = [];
@@ -25,11 +26,28 @@ export async function fakeImages() {
     const ep = models.addEndpoint(ada, { name, kind: "local", baseUrl: `https://${name}.example/v1` }, { shared: true });
     // A paired host's persisted endpoint shape; TLS itself is covered by host tests.
     keyring.self().prepare("UPDATE endpoints SET api = 'host', addresses = ?, pin = ? WHERE id = ?").run(JSON.stringify([`${name}.example`]), "fake-pin", ep.id);
-    const server = { images, videos, upscaled, useFor, imagesOff(code: string | false = "unavailable") { down = code; }, replyImage(bytes: Buffer) { output = bytes; }, recipeLoras(l: typeof own) { own = l; } };
+    const reads: string[] = [], letters: { scan: string; lines: { line: number; to: string }[] }[] = [], scans = new Set<string>();
+    const server = { images, videos, upscaled, useFor, reads, letters, forgetScans() { scans.clear(); }, imagesOff(code: string | false = "unavailable") { down = code; }, replyImage(bytes: Buffer) { output = bytes; }, recipeLoras(l: typeof own) { own = l; } };
     hostFetches.set(ep.id, (async (url: string, opts: RequestInit = {}) => {
       const path = new URL(url).pathname;
       if (path === "/host/v1/status") return Response.json({ state: "running" });
-      if (path === "/host/v1/models") return Response.json({ models: [] });
+      if (path === "/host/v1/models") return Response.json({ models: koharu ? [{ id: "koharu", kind: "translate", server: "koharu", size: 1 }] : [] });
+      if (path === "/host/v1/koharu/read") {
+        const body = JSON.parse(String(opts.body)) as { image: string };
+        reads.push(body.image);
+        const scan = `0000000${scans.size}-0000-4000-8000-000000000000`;
+        scans.add(scan);
+        return Response.json({ scan, width: 64, height: 64, lines: [
+          { line: 1, box: [2, 3, 20, 40], vertical: true, kind: "text", text: "こんにちは", language: "ja" },
+          { line: 2, box: [30, 3, 10, 10], vertical: false, kind: "sfx", text: "ドン", language: "ja" },
+        ] });
+      }
+      if (path === "/host/v1/koharu/letter") {
+        const body = JSON.parse(String(opts.body)) as { scan: string; lines: { line: number; to: string }[] };
+        if (!scans.has(body.scan)) return Response.json({ error: { code: "not_found", message: "that scan is gone; read the picture again" } }, { status: 404 });
+        letters.push(body);
+        return new Response(output, { headers: { "content-type": "image/png" } });
+      }
       if (path === "/host/v1/recipes") return Response.json({ recipes: [
         { id: "art", name: "Art", state: "confirmed", ready: true, useFor: server.useFor, does: ["create", "edit", "upscale", ...upscalesClips ? ["upscale_video"] : []], ...(mask === undefined ? {} : { mask }), ...(references === undefined ? {} : { references }), ...takes },
         { id: "proposal", name: "Proposal", state: "proposed", ready: true, does: ["create"] },
@@ -81,8 +99,10 @@ export async function fakeImages() {
       for (let i = 0; i < count; i++) out.append("images", new Blob([output]), "images");
       return new Response(out);
     }) as typeof fetch);
-    const offerings = await models.discover(ada, ep.id);
+    const found = await models.discover(ada, ep.id), offerings = found.filter(o => o.recipe);
     // Art, Clip, Long, Moves and Restyle: a proposal never resolves.
+    const pipeline = found.find(o => o.translates);
+    expect(!!pipeline).toBe(koharu);
     expect(offerings.map(o => o.recipe)).toEqual(["Art", "Clip", "Long", "Moves", "Restyle"]);
     expect(offerings[1]).toMatchObject({ video: true, animate: true, longestSeconds: 8 });
     expect(offerings[1]).not.toHaveProperty("sound");
@@ -94,7 +114,7 @@ export async function fakeImages() {
     expect(offerings[4]).not.toHaveProperty("video");
     const ref = { offeringId: offerings[0]!.id }, clip = { offeringId: offerings[1]!.id }, long = { offeringId: offerings[2]!.id }, moves = { offeringId: offerings[3]!.id }, restyle = { offeringId: offerings[4]!.id };
     models.reportUp(ada.id, ep.id);
-    return { server, ep, ref, clip, moves, long, restyle };
+    return { server, ep, ref, clip, moves, long, restyle, ...(pipeline ? { koharu: { offeringId: pipeline.id } } : {}) };
   };
   const workstation = await host("workstation"), spare = await host("3090");
   const cloud = models.addEndpoint(ada, { name: "openai", kind: "cloud", baseUrl: "https://images.example/v1", apiKey: "fake-key" });

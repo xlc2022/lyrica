@@ -1,0 +1,198 @@
+diff --git a/crates/koharu-ml/Cargo.toml b/crates/koharu-ml/Cargo.toml
+index ec018d4..50daa56 100644
+--- a/crates/koharu-ml/Cargo.toml
++++ b/crates/koharu-ml/Cargo.toml
+@@ -18,7 +18,6 @@ fs-err = { workspace = true }
+ icu_properties = { workspace = true }
+ image = { workspace = true }
+ imageproc = { workspace = true }
+-koharu-diffusion = { workspace = true }
+ koharu-leptonica = { workspace = true }
+ koharu-runtime = { workspace = true }
+ koharu-torch = { workspace = true }
+diff --git a/crates/koharu-ml/src/lib.rs b/crates/koharu-ml/src/lib.rs
+index ff2d28a..774f16d 100644
+--- a/crates/koharu-ml/src/lib.rs
++++ b/crates/koharu-ml/src/lib.rs
+@@ -3,13 +3,10 @@ mod nn;
+ mod torch;
+ 
+ pub mod baberu_ocr;
+-pub mod flux3_klein;
+ pub mod hayai_ocr;
+ pub mod koharu_layout_highres;
+ pub mod lama;
+ pub mod manga_ocr_ar;
+-pub mod qwen_image;
+ pub mod yuzumarker_font_detection;
+ 
+-pub use koharu_diffusion::Canceller;
+ pub use koharu_runtime::Device;
+diff --git a/crates/koharu-pipeline/src/stages/inpaint/mod.rs b/crates/koharu-pipeline/src/stages/inpaint/mod.rs
+index 07f7db7..c25a08b 100644
+--- a/crates/koharu-pipeline/src/stages/inpaint/mod.rs
++++ b/crates/koharu-pipeline/src/stages/inpaint/mod.rs
+@@ -23,8 +23,6 @@ use image::{GrayImage, RgbImage};
+ use indoc::indoc;
+ use koharu_scene::{LayerId, Rect, Tiles};
+ use serde::{Deserialize, Serialize};
+-use tokio::runtime::Handle;
+-use tokio_util::task::AbortOnDropHandle;
+ 
+ pub use self::model::Inpainter;
+ use self::{
+@@ -55,7 +53,7 @@ impl Default for InpainterConfig {
+             model: Inpainter::default(),
+             // A fill draws what its prompt asks, which LaMa, the clean-up's
+             // default, can't.
+-            fill: Inpainter::Flux3Klein,
++            fill: Inpainter::Lama,
+             // An instruction, which Qwen-Image's edits read best. FLUX.3's
+             // edits removed as much lettering with it as with a caption of the
+             // result on seven page windows, and one sound effect less of seven
+@@ -144,7 +142,7 @@ pub(crate) async fn inpaint(
+     let name = own.clone().unwrap_or_default();
+     let prompt = own.unwrap_or_else(|| config.inpainter.prompt.clone());
+     let asked = prompt.clone();
+-    let (cancel, runtime) = (member.cancel.clone(), Handle::current());
++    let cancel = member.cancel.clone();
+     let work = task
+         .inference(&[member], move |models| {
+             // What the fill tiers rebuilt all of needs no model.
+@@ -152,14 +150,6 @@ pub(crate) async fn inpaint(
+                 return Ok(work);
+             }
+             let inpainter = models.get(&key, |device| model::load(model, device))?;
+-            // Stop ends the redraw under way as well as the windows after it.
+-            let _stop = inpainter.canceller().map(|canceller| {
+-                let cancel = cancel.clone();
+-                AbortOnDropHandle::new(runtime.spawn(async move {
+-                    cancel.cancelled().await;
+-                    canceller.cancel();
+-                }))
+-            });
+             redraw::windows(work, inpainter.as_ref(), &asked, beneath, &cancel)
+         })
+         .await?;
+diff --git a/crates/koharu-pipeline/src/stages/inpaint/model.rs b/crates/koharu-pipeline/src/stages/inpaint/model.rs
+index 8775ba2..5ed8a69 100644
+--- a/crates/koharu-pipeline/src/stages/inpaint/model.rs
++++ b/crates/koharu-pipeline/src/stages/inpaint/model.rs
+@@ -2,14 +2,8 @@
+ //! edit models all of it. Each returns what it drew; the redraw fits it back
+ //! to the window the same way for all of them.
+ 
+-use anyhow::Context as _;
+ use image::{DynamicImage, GrayImage, RgbImage};
+-use koharu_ml::{
+-    Canceller,
+-    flux3_klein::{self, Flux3Klein},
+-    lama::{self, Lama},
+-    qwen_image::{self, QwenImage},
+-};
++use koharu_ml::lama::{self, Lama};
+ use koharu_runtime::Device;
+ use serde::{Deserialize, Serialize};
+ use strum::{Display, VariantArray};
+@@ -24,10 +18,6 @@ pub enum Inpainter {
+     #[default]
+     #[strum(to_string = "LaMa")]
+     Lama,
+-    #[strum(to_string = "FLUX.3 Klein")]
+-    Flux3Klein,
+-    #[strum(to_string = "Qwen-Image 2.1 Turbo")]
+-    QwenImage,
+ }
+ 
+ /// An inpainter, loaded.
+@@ -54,11 +44,6 @@ pub(super) trait Inpaint {
+     fn pass(&self) -> u32 {
+         u32::MAX
+     }
+-
+-    /// What stops a redraw under way, for a model that can be stopped.
+-    fn canceller(&self) -> Option<Canceller> {
+-        None
+-    }
+ }
+ 
+ impl Inpaint for Lama {
+@@ -78,78 +63,8 @@ impl Inpaint for Lama {
+     }
+ }
+ 
+-impl Inpaint for Flux3Klein {
+-    /// An edit of the window, its only reference, as Black Forest Labs and
+-    /// stable-diffusion.cpp publish the model's editing; neither inpaints it.
+-    fn inference(
+-        &self,
+-        image: &RgbImage,
+-        // An edit finds the lettering itself.
+-        _: &GrayImage,
+-        prompt: &str,
+-    ) -> anyhow::Result<RgbImage> {
+-        Flux3Klein::generate(
+-            self,
+-            &[DynamicImage::ImageRgb8(image.clone())],
+-            prompt,
+-            &flux3_klein::GenerateOptions::default(),
+-        )?
+-        .into_iter()
+-        .next()
+-        .context("FLUX.3 Image Klein returned no image")
+-    }
+-
+-    fn generative(&self) -> bool {
+-        true
+-    }
+-
+-    fn canceller(&self) -> Option<Canceller> {
+-        Some(Flux3Klein::canceller(self))
+-    }
+-}
+-
+-impl Inpaint for QwenImage {
+-    /// An edit of the window, its one condition image, on Turbo's 8 sigmas,
+-    /// as Qwen publishes the model's editing; it has no inpainting pipeline.
+-    /// It edits the window at its own size, at most a megapixel, as FLUX.3
+-    /// does and as ComfyUI's Qwen-Image 2.1 edit template keeps a reference.
+-    fn inference(
+-        &self,
+-        image: &RgbImage,
+-        // An edit finds the lettering itself.
+-        _: &GrayImage,
+-        prompt: &str,
+-    ) -> anyhow::Result<RgbImage> {
+-        let side = (f64::from(image.width()) * f64::from(image.height())).sqrt();
+-        let options = qwen_image::Options {
+-            output_resolution: side.min(1024.0).round() as u32,
+-            ..qwen_image::Options::default()
+-        };
+-        let edited = QwenImage::generate(
+-            self,
+-            prompt,
+-            &[DynamicImage::ImageRgb8(image.clone())],
+-            &options,
+-        )?
+-        .into_iter()
+-        .next()
+-        .context("Qwen-Image 2.1 Turbo returned no image")?;
+-        Ok(DynamicImage::ImageRgba8(edited).into_rgb8())
+-    }
+-
+-    fn generative(&self) -> bool {
+-        true
+-    }
+-
+-    fn canceller(&self) -> Option<Canceller> {
+-        Some(QwenImage::canceller(self))
+-    }
+-}
+-
+ pub(super) async fn load(model: Inpainter, device: &'static Device) -> anyhow::Result<Model> {
+     Ok(match model {
+         Inpainter::Lama => Box::new(Lama::load(device).await?),
+-        Inpainter::Flux3Klein => Box::new(Flux3Klein::load(device).await?),
+-        Inpainter::QwenImage => Box::new(QwenImage::load(device).await?),
+     })
+ }

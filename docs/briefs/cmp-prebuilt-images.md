@@ -62,7 +62,7 @@ and any change to what the images contain or how they run.
 
 - The workflow skips a tag that is already published; otherwise it builds
   and pushes it, from `main` or a pull request from a branch of this
-  repository (a fork's pull request only builds; docs/ci.md, "CMP images").
+  repository (a fork's pull request only builds; docs/ci.md, "Prebuilt images").
 - `install.sh` tests (or a script check in CI's host-stack job): a matching
   tag is pulled, not built; a missing tag or an unlisted capability falls
   back to a build with a one-line reason; the hash changes when the
@@ -83,11 +83,11 @@ and any change to what the images contain or how they run.
 ## Handoff
 
 Built in the Agent loop thread's pull request: `host/prebuilt.sh` (the
-registry, the lists, the tag and the pick), `.github/workflows/cmp-images.yml`,
+registry, the lists, the tag and the pick), `.github/workflows/prebuilt-images.yml`,
 `host/compose.cmp.build.yaml` and `host/compose.sdcpp.build.yaml` as the build
 fallback, and `host/test/prebuilt.test.ts`. The first push to `main`
 creates both packages as private; the owner makes them public once
-(docs/ci.md, "CMP images"). Danube was then retested from
+(docs/ci.md, "Prebuilt images"). Danube was then retested from
 the published images (#483). Measured on danube (2026-10-22): its connection downloaded a 5 GB
 model from Hugging Face at about 24 MB/s, so a 3.5 GB image takes about
 2½ minutes, against 18–25 minutes to compile.

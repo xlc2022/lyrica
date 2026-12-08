@@ -751,6 +751,14 @@ per host, and Lyrica's router filters create tiers by it.
     warm-up sentences, about 30 s. On danube's unlocked CMP, CustomVoice
     took 4.9 GB and Base 5.6 GB, started speaking in about 0.45 s and made
     a second of audio in 0.6 s; Kokoro is about ten times as fast.
+  - The letterer draws with wgpu on Vulkan (`WGPU_BACKEND=vulkan`, no
+    GL fallback): the image has the Vulkan loader, NVIDIA's ICD json,
+    libX11, libXext and glvnd's libEGL with NVIDIA's EGL vendor file
+    (the ICD loads the driver's EGL library through it),
+    and asks the container toolkit for the `graphics` capability, which
+    mounts the driver's `libGLX_nvidia.so.0`. It takes wgpu's default
+    adapter, which on a host with several GPUs may not be the one
+    libtorch runs on.
   - It runs as 10001, on the `models` network only, read-only with no
     capabilities, logs nothing and writes only to its `/tmp` tmpfs (which
     allows running files, for Triton's kernels); like Kokoro's, it exits
@@ -764,6 +772,34 @@ per host, and Lyrica's router filters create tiers by it.
     minutes.
     Every package is pinned with its hash (`speech-qwen/requirements.*.txt`;
     `speech-qwen/lock.sh` remakes them).
+- **Headless Koharu** (`koharu/`, our image; docs/briefs/headless-koharu.md),
+  the translation pipeline: Koharu 0.117.0's detection, OCR (Hayai OCR
+  v2.7), LaMa clean-up and lettering crates with our own small server, on
+  NVIDIA hosts only (PyTorch 2.15's CUDA 13.2 libtorch, Turing and newer).
+  It reads the text in a picture and letters a caller's translations back
+  in; it never translates. The library lists one model, `koharu` (kind
+  `translate`), once every pinned file is in the models folder at its
+  size; host-api places it on one GPU that allows **images** and is of
+  compute capability 7.5 or newer (about 2.5 GB; a CMP 100-210 may run
+  images through sd.cpp but never Koharu), and it exits when unloaded or
+  moved (Docker starts it again). On a host with no such card,
+  `install.sh` adds `compose.nokoharu.yaml`: its service is neither
+  pulled nor started, and host-api lists neither the model nor its
+  starter.
+  - Its files are the image starter `headless-koharu` (Download image
+    model, Does: Translate; about 1.5 GB with Koharu's fonts), downloaded at pinned commits
+    and checked against the hub's SHA-256; the server checks each file's
+    SHA-256 again when it loads it.
+  - It runs as 10001, on the `models` network only, read-only with no
+    capabilities, logs only stage names, timings and counts (never a
+    picture's text), reads models read-only and keeps a read's scan in
+    memory for 15 minutes, never on disk. Nothing is downloaded at run
+    time: libtorch comes from PyTorch's official wheel by hash, Koharu's C
+    shim is built from source in the image, and the image holds no fonts:
+    its letters use Koharu's font catalog (`mayocream/fonts`), a starter
+    part, and a font that won't load fails the letter call. CI publishes it (`prebuilt.sh`), and
+    `install.sh` pulls it, building it here (`compose.koharu.build.yaml`)
+    only when it can't.
 - **Starters**, pinned to the revisions that were benchmarked. Download
   them on the dashboard, from Lyrica's Download text model, or with
   `POST /host/v1/text-starters/<id>/download`:
@@ -1000,7 +1036,7 @@ unpairs it here too, when the host can be reached.
     and newer cards. Unlocked, llama.cpp makes its own choices, which read
     prompts about twice as fast again. CI publishes it, sd-server's and
     whisper-server's images, and the Qwen3-TTS speech server's two flavours
-    (`.github/workflows/cmp-images.yml`) under a tag that hashes their build
+    (`.github/workflows/prebuilt-images.yml`) under a tag that hashes their build
     folder and CUDA capabilities, in the registry `prebuilt.sh` names (one
     line, or `LYRICA_HOST_REGISTRY`). `install.sh` pulls the tag that matches
     its own code when the image covers every GPU's compute capability, and

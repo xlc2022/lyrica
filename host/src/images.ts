@@ -1,5 +1,6 @@
 // The image routes in API.md ("Image models"): parts, recipes, starters, and
 // create, edit and upscale through ComfyUI, and videos from video recipes.
+import { KOHARU_FILES, KOHARU_STARTER, koharuFileHere, koharuStarter } from "./koharu.ts";
 import { createHash, randomInt } from "node:crypto";
 import { createReadStream, mkdirSync, readdirSync, readlinkSync, statSync, symlinkSync, unlinkSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -29,7 +30,7 @@ const WORKFLOW_LIMIT = 2 * 1024 * 1024;
 /** An input image's bytes, at most: ComfyUI takes 100 MB, and the pixel limits below are what bound its memory. */
 const IMAGE_LIMIT = 64 * 1024 * 1024;
 /** Its length in base64, as a JSON body carries it. */
-const IMAGE_BASE64 = Math.ceil(IMAGE_LIMIT / 3) * 4;
+export const IMAGE_BASE64 = Math.ceil(IMAGE_LIMIT / 3) * 4;
 /** The answer's `sampling` (API.md, "Making images"): how long the samplers ran and their steps, when ComfyUI reported them. */
 const samplingField = (s: Sampling | undefined) => (s ? { sampling: { seconds: Math.round(s.ms) / 1000, steps: s.steps } } : {});
 /**
@@ -181,8 +182,12 @@ export class Images {
   /** Custom workflows; absent, the host keeps none. */
   private readonly workflows: Workflows | null;
 
-  constructor(o: { book: RecipeBook; workflows?: Workflows | null; runtime: Runtime; comfy: ComfyGpus; sdcpp?: SdCpp | null; downloads: Downloads | null; modelsDir: string; serving: string; log: Logger }) {
+  /** Headless Koharu runs here (NVIDIA hosts): its starter is listed with the image starters. */
+  private readonly koharu: boolean;
+
+  constructor(o: { book: RecipeBook; workflows?: Workflows | null; runtime: Runtime; comfy: ComfyGpus; sdcpp?: SdCpp | null; downloads: Downloads | null; modelsDir: string; serving: string; log: Logger; koharu?: boolean }) {
     this.book = o.book;
+    this.koharu = !!o.koharu;
     this.workflows = o.workflows ?? null;
     this.runtime = o.runtime;
     this.comfy = o.comfy;
@@ -361,11 +366,17 @@ export class Images {
     }
     if (path === "/host/v1/starters" && method === "GET") {
       sendJson(res, 200, {
-        starters: this.starters().map((s) => ({ ...s, does: this.book.templates.get(s.template)?.does ?? [], parts: s.parts.map((p) => ({ ...p, present: this.have(p) !== null })) })),
+        starters: [...this.starters().map((s) => ({ ...s, does: this.book.templates.get(s.template)?.does ?? [], parts: s.parts.map((p) => ({ ...p, present: this.have(p) !== null })) })),
+          ...this.koharu ? [koharuStarter(this.modelsDir)] : []],
       });
       return true;
     }
     const install = path.match(/^\/host\/v1\/starters\/([\w.-]+)\/install$/);
+    if (path === `/host/v1/starters/${KOHARU_STARTER}` && method === "DELETE" && this.koharu) return sendJson(res, 200, await this.removeKoharu()), true;
+    if (install && method === "POST" && this.koharu && install[1] === KOHARU_STARTER) {
+      sendJson(res, 200, { downloads: await this.downloadKoharu(req) });
+      return true;
+    }
     if (install && method === "POST") {
       const starter = this.starters().find((s) => s.id === install[1]);
       if (!starter) throw notFound("No such starter.");
@@ -721,6 +732,28 @@ export class Images {
   }
 
   /** Starts downloads for parts, grouped by repository, after checking each against its known-good checksum. */
+  /**
+   * Headless Koharu's files not here yet, each at its pinned commit and checked against the hub's SHA-256 before it
+   * starts (the server checks every file again when it loads them).
+   */
+  private async downloadKoharu(req: IncomingMessage): Promise<unknown[]> {
+    if (!this.downloads) throw new HostError(503, "unavailable", "The download service isn't running.");
+    const token = typeof req.headers["x-hub-token"] === "string" && req.headers["x-hub-token"] ? req.headers["x-hub-token"] : undefined;
+    const missing = KOHARU_FILES.filter((f) => !koharuFileHere(this.modelsDir, f));
+    const made: unknown[] = [];
+    for (const repo of new Set(missing.map((f) => `${f.repo}@${f.revision}`))) {
+      const group = missing.filter((f) => `${f.repo}@${f.revision}` === repo), { repo: name, revision } = group[0]!;
+      const listing = await this.downloads.list("huggingface", name, revision, token);
+      for (const f of group) {
+        const there = listing.files.find((x: { path: string }) => x.path === f.file) as { sha256?: string } | undefined;
+        if (!there) throw new HostError(404, "not_found", `${f.file} isn't in ${name} at ${revision.slice(0, 7)} any more.`);
+        if (there.sha256 && there.sha256 !== f.sha256) throw new HostError(403, "refused", `${name}/${f.file} on the hub isn't the known-good file.`);
+      }
+      made.push(...(await this.downloads.request({ source: "huggingface", repo: name, revision, files: group.map((f) => f.file) }, token)).downloads);
+    }
+    return made;
+  }
+
   private async download(parts: { source: string; repo: string; path: string; sha256: string }[], req: IncomingMessage): Promise<unknown[]> {
     if (!parts.length) return [];
     if (!this.downloads) throw new HostError(503, "unavailable", "The download service isn't running.");
@@ -861,6 +894,24 @@ export class Images {
     if (!n) return res.end(), true;
     createReadStream(full, { start: offset, end: offset + n - 1 }).on("error", () => res.destroy()).pipe(res);
     return true;
+  }
+
+  /** Headless Koharu's files, those the host downloaded (Lyrica deletes only what she downloaded); the rest are kept, with why. */
+  private async removeKoharu() {
+    const deleted: string[] = [], kept: { file: string; reason: string }[] = [];
+    for (const f of KOHARU_FILES) {
+      const file = `lyrica/huggingface/${f.repo}/${f.file}`;
+      if (!koharuFileHere(this.modelsDir, f)) continue;
+      if (!this.runtime.record.has(file)) { kept.push({ file, reason: "Not downloaded by the host." }); continue; }
+      try {
+        await this.downloads!.remove(file);
+        deleted.push(file);
+      } catch (e) {
+        kept.push({ file, reason: e instanceof HostError ? e.message : "Couldn't delete it." });
+      }
+    }
+    if (deleted.length) this.runtime.scan();
+    return { deleted, kept };
   }
 
   private async remove(id: string) {

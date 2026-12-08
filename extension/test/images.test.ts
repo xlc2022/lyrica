@@ -376,38 +376,38 @@ describe("image tool results (principles 1 and 4)", () => {
     await expect(s.run({ action: "edit", image: "/workspace/uploads/landscape.png" })).rejects.toThrow("edit needs instruction");
     expect(s.heard).toHaveLength(0);
   });
-  it("translates a picture's lines on the Image translation list's host edit model, 8 a pass, each from the last, and nothing else stands in", async () => {
+  it("reads a picture's lines with the Image translation list's pipeline, letters her translations by number there, and nothing else stands in", async () => {
     const s = await setup();
-    const lines = Array.from({ length: 10 }, (_, i) => ({ from: `原文${"字".repeat(i)}`, to: `Line ${i}` }));
-    // With no Image translation list the call stops, saying where to set one; the Image edits list isn't tried.
+    const image = "/workspace/uploads/landscape.png";
+    const text = (r: Awaited<ReturnType<typeof s.run>>) => (r.content as { type: string; text?: string }[]).find(c => c.type === "text")!.text!;
+    const reader = await s.host("reader", undefined, undefined, undefined, undefined, true, true);
+    // With no Image translation list the call stops, saying where to set one; an edit model isn't tried.
     s.models.setColumnTask(s.ada.id, "general", "image.edit", [s.workstation.ref]);
-    await expect(s.run({ action: "translate", image: "/workspace/uploads/landscape.png", lines })).rejects.toThrow(/no model is set for Image translation.*edit model.*Image translation list/);
+    await expect(s.run({ action: "read", image })).rejects.toThrow(/no model is set for Image translation.*translation pipeline.*Image translation list/);
+    // An edit model can't go on the list: only a translation pipeline can.
+    expect(() => s.models.setColumnTask(s.ada.id, "general", "image.translate", [s.workstation.ref])).toThrow();
+    expect(() => s.models.setColumnTask(s.ada.id, "general", "image.translate", [s.ref])).toThrow();
+    s.models.setColumnTask(s.ada.id, "general", "image.translate", [reader.koharu!]);
+    // Translating before reading has no lines to number.
+    await expect(s.run({ action: "translate", image, lines: [{ line: 1, to: "Hello" }] })).rejects.toThrow(/Read \/workspace\/uploads\/landscape\.png first/);
+    const read = text(await s.run({ action: "read", image }));
+    expect(reader.server.reads).toEqual([png.toString("base64")]);
+    expect(read).toContain(`koharu on reader read 2 lines in ${image}`);
+    expect(read).toContain('1. vertical, ja: "こんにちは"');
+    expect(read).toContain('2. sound effect, ja: "ドン"');
+    // A line the read didn't have, and settings translate doesn't take, are refused rather than dropped.
+    await expect(s.run({ action: "translate", image, lines: [{ line: 3, to: "Boom" }] })).rejects.toThrow(/lines 1 to 2; there is no line 3/);
+    await expect(s.run({ action: "translate", image, lines: [{ line: 1, to: "Hello" }], seed: 5 })).rejects.toThrow(/doesn't take seed/);
+    await expect(s.run({ action: "translate", image, lines: [{ line: 1, to: "Hello" }], mask: image })).rejects.toThrow(/doesn't take mask/);
+    reader.server.replyImage(pngOf(3, 2));
+    const out = await s.run({ action: "translate", image, lines: [{ line: 1, to: " Hello " }, { line: 2, to: "Boom" }] });
+    expect(reader.server.letters).toEqual([{ scan: expect.stringMatching(/^[0-9a-f-]{36}$/), lines: [{ line: 1, to: "Hello" }, { line: 2, to: "Boom" }] }]);
+    expect(text(out)).toMatch(/^Lettered 2 lines with koharu on reader\. Saved \/workspace\/images\/.+\. Look at it/);
     expect(s.workstation.server.images).toEqual([]);
-    // A cloud edit model on the list is passed over: a translation goes only to a model host.
-    s.models.setColumnTask(s.ada.id, "general", "image.translate", [s.ref]);
-    await expect(s.run({ action: "translate", image: "/workspace/uploads/landscape.png", lines })).rejects.toThrow(/openai\/gpt-image-1: this endpoint has no image provider for the task/);
-    // A host recipe that doesn't edit can't go on the list.
-    expect(() => s.models.setColumnTask(s.ada.id, "general", "image.translate", [s.workstation.clip])).toThrow();
-    s.models.setColumnTask(s.ada.id, "general", "image.translate", [s.ref, s.workstation.ref]);
-    s.workstation.server.replyImage(pngOf(3, 2));
-    const out = await s.run({ action: "translate", image: "/workspace/uploads/landscape.png", lines, seed: 5 });
-    const jobs = s.workstation.server.images;
-    expect(jobs.map(j => [j.action, j.body.recipe, j.body.seed])).toEqual([["edit", "art", 5], ["edit", "art", 5]]);
-    // Exact replacements, longest line first, so a line inside a longer one isn't replaced first.
-    expect(jobs[0]!.body.prompt).toBe(`Replace the text exactly as follows, keeping each line's font style, colour, size and position: ${lines.slice(2).reverse().map(l => `"${l.from}" -> "${l.to}"`).join("; ")}`);
-    expect(jobs[1]!.body.prompt).toMatch(/: "原文字" -> "Line 1"; "原文" -> "Line 0"$/);
-    // The second pass edits the first pass's picture, not the original.
-    expect(jobs[0]!.body.image).toBe(png.toString("base64"));
-    expect(jobs[1]!.body.image).toBe(pngOf(3, 2).toString("base64"));
-    expect(out.content).toContainEqual({ type: "text", text: expect.stringMatching(/^Translated 10 lines in 2 passes of up to 8 lines, each from the last with Art on workstation\. Seed 42\. Saved \/workspace\/images\/.+\. Read it back/) });
-    // A mask goes with every pass, so only its part of the picture changes.
-    s.workstation.server.images.length = 0;
-    writeFileSync(join(s.folder, "uploads", "mask.png"), png);
-    await s.run({ action: "translate", image: "/workspace/uploads/landscape.png", lines, mask: "/workspace/uploads/mask.png" });
-    expect(s.workstation.server.images.map(j => j.body.mask)).toEqual([png.toString("base64"), png.toString("base64")]);
-    // Edit settings aren't taken and quietly dropped.
-    await expect(s.run({ action: "translate", image: "/workspace/uploads/landscape.png", lines, instruction: "Translate it" })).rejects.toThrow(/not instruction/);
-    await expect(s.run({ action: "translate", image: "/workspace/uploads/landscape.png", lines: [{ from: "a\nb", to: "c" }] })).rejects.toThrow(/no line breaks/);
+    // A host that let the scan go says so, and she reads again rather than lettering a guess.
+    reader.server.forgetScans();
+    await expect(s.run({ action: "translate", image, lines: [{ line: 1, to: "Hello" }] })).rejects.toThrow(/no longer holds the reading.*Read it again/);
+    await expect(s.run({ action: "translate", image, lines: [{ line: 1, to: "Hello" }] })).rejects.toThrow(/Read .* first/);
   });
   it("says which model a failed call reached and what it answered", async () => {
     const s = await setup();

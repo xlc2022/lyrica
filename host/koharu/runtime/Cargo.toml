@@ -1,0 +1,21 @@
+# Headless Koharu's stand-in for Koharu's koharu-runtime, under the same name so the
+# kept Koharu crates build against it unchanged. It downloads nothing: libtorch
+# and the shim are in the image, and models are files the host downloaded and
+# checked, read from a read-only folder and checked again here by SHA-256.
+[package]
+name = "koharu-runtime"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+anyhow = { workspace = true }
+koharu-torch-sys = { workspace = true }
+libloading = { workspace = true }
+parking_lot = { workspace = true }
+serde = { workspace = true }
+sha2 = "0.10.9"
+strum = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }

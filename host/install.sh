@@ -406,6 +406,24 @@ if [[ $VENDOR == nvidia ]]; then
   SPEECH_QWEN_IMAGE=${PREBUILT:-lyrica-host-speech-qwen:$QWEN_FLAVOUR}
   [[ -n $PREBUILT ]] || FILES+=:compose.speech-qwen.build.yaml
 fi
+# Headless Koharu, the picture reader and letterer (compose.nvidia.yaml's koharu),
+# on NVIDIA cards from Turing (7.5) on: the image CI publishes is pulled, or
+# it's built here, which compiles libtorch's shim and Koharu's crates.
+# With no card that new (nvidia-smi names each card's compute capability),
+# it's left out: nothing is pulled or built, and host-api doesn't offer it.
+KOHARU_IMAGE=
+if [[ $VENDOR == nvidia ]]; then
+  KOHARU_ARCHS=$(for c in $CAPS; do a="${c/./}-real"; [[ ";$(prebuilt_archs koharu);" == *";$a;"* ]] && echo "$a"; done | paste -sd';' -)
+  if [[ -z $CAPS ]] || awk -v caps="$CAPS" 'BEGIN { n = split(caps, c, " "); for (i = 1; i <= n; i++) if (c[i] + 0 >= 7.5) exit 0; exit 1 }'; then
+    prebuilt_pick koharu "${KOHARU_ARCHS:-75-real}" "$START"
+    KOHARU_IMAGE=${PREBUILT:-lyrica-host-koharu:local}
+    [[ -n $PREBUILT ]] || FILES+=:compose.koharu.build.yaml
+  else
+    KOHARU_IMAGE=none
+    FILES+=:compose.nokoharu.yaml
+    echo "Headless Koharu left out: it needs an NVIDIA card of compute capability 7.5 or newer."
+  fi
+fi
 # SGLang for GLM 5.3 Flash NVFP4 (docs/briefs/sglang-glm.md), when asked: its image runs on sm_120 cards only.
 if [[ $SGLANG == 1 ]]; then
   if [[ $VENDOR == nvidia ]] && nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | tr -d ' ' | grep -qx '12.0'; then
@@ -466,6 +484,7 @@ SDCPP_IMAGE=$SDCPP_IMAGE
 WHISPER_IMAGE=$WHISPER_IMAGE
 SPEECH_QWEN_IMAGE=$SPEECH_QWEN_IMAGE
 SPEECH_QWEN_FLAVOUR=${QWEN_FLAVOUR:-}
+KOHARU_IMAGE=$KOHARU_IMAGE
 SGLANG=$SGLANG
 NCCL_P2P_DISABLE=$P2P_OFF
 RENDER_GID=${RENDER_GID:-}

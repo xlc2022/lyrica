@@ -92,7 +92,7 @@ interface Job {
 
 export interface SchedulerOptions {
   monitor: GpuMonitor;
-  backends: { llamacpp: Backend; vllm: Backend; sglang?: Backend; comfyui?: Backend; speech?: Backend; whispercpp?: Backend };
+  backends: { llamacpp: Backend; vllm: Backend; sglang?: Backend; comfyui?: Backend; speech?: Backend; whispercpp?: Backend; koharu?: Backend };
   state: StateFile;
   log: Logger;
   now?: () => number;
@@ -136,6 +136,12 @@ type Plan = { option: Option; evict: Loaded[]; replan?: true } | { wait: number[
 
 /** Lyrica calls an embedding model and a reranker on every turn (recall), so a loaded one stays, and other models are sized around it. */
 const recalls = (m: TextModel): boolean => m.kind === "embedding" || m.kind === "rerank";
+
+/**
+ * Models whose own server needs newer GPUs than the setting they share: Headless Koharu counts as images, but its
+ * libtorch is CUDA 13.2, which runs on compute capability 7.5 and up (Turing), while sd.cpp lets images use a CMP's 7.0.
+ */
+export const MODEL_COMPUTE: Record<string, number> = { koharu: 7.5 };
 
 export class Scheduler {
   private readonly o: SchedulerOptions;
@@ -195,6 +201,7 @@ export class Scheduler {
   /** Whether this host has the model's server: whisper.cpp runs only beside a CMP 100-210, SGLang only where install.sh added it. */
   serves(model: TextModel): boolean {
     if (model.engine === "sglang") return !!this.o.backends.sglang;
+    if (model.server === "koharu") return !!this.o.backends.koharu;
     return model.server !== "whispercpp" || !!this.o.backends.whispercpp;
   }
 
@@ -347,6 +354,10 @@ export class Scheduler {
       if (!this.o.backends.speech) throw new HostError(503, "model_unavailable", "This host has no speech server.");
       return this.o.backends.speech;
     }
+    if (model.server === "koharu") {
+      if (!this.o.backends.koharu) throw new HostError(503, "model_unavailable", "This host has no Headless Koharu server.");
+      return this.o.backends.koharu;
+    }
     if (model.server === "whispercpp") {
       if (!this.o.backends.whispercpp) throw new HostError(503, "model_unavailable", "This host has no whisper.cpp server.");
       return this.o.backends.whispercpp;
@@ -383,6 +394,8 @@ export class Scheduler {
     if (!opts.length) {
       const server = serverOf(model);
       if (job.gpu !== undefined) return `GPU ${job.gpu} doesn't allow images.`;
+      const floor = MODEL_COMPUTE[model.server ?? ""];
+      if (floor !== undefined && this.gpus.every((g) => this.below(g.index, floor))) return `${model.server === "koharu" ? "Headless Koharu" : SERVER_NAMES[server]} needs a GPU of compute capability ${floor.toFixed(1)} or newer, and none here is.`;
       const min = this.gpus.map((g) => this.tooOld(g.index, server)).find((n) => n !== null);
       return min ? `${SERVER_NAMES[server]} needs a GPU of compute capability ${min.toFixed(1)} or newer, and no other GPU here allows it.` : `No GPU allows ${SERVER_NAMES[server]} for this model.`;
     }
@@ -398,6 +411,19 @@ export class Scheduler {
   /** The ways this job's model may run. */
   private optionsFor(job: { model: TextModel; gpu?: number }): Option[] {
     if (this.onCpu(job.model)) return [CPU_OPTION];
+    const floor = MODEL_COMPUTE[job.model.server ?? ""];
+    if (floor !== undefined) return this.serverOptions(job).filter((o) => o.gpus.every((i) => !this.below(i, floor)));
+    return this.serverOptions(job);
+  }
+
+  /** Whether GPU `index`'s compute capability is known, or a CMP's, and older than `min`. */
+  private below(index: number, min: number): boolean {
+    const gpu = this.gpus.find((g) => g.index === index);
+    const cc = this.o.computeCap?.(index) ?? (isCmp(gpu?.pciId) ? CMP_COMPUTE : undefined);
+    return cc !== undefined && cc < min;
+  }
+
+  private serverOptions(job: { model: TextModel; gpu?: number }): Option[] {
     const s = this.served(job.model);
     const gpus = this.gpusFor(serverOf(job.model));
     // A spill is sized for the GPUs once the models that can be unloaded are.
@@ -586,6 +612,7 @@ export class Scheduler {
     if (kinds.includes("rerank")) return "a reranker";
     if (kinds.includes("image")) return "image generation";
     if (kinds.includes("transcribe") || kinds.includes("speak")) return "speech";
+    if (kinds.includes("translate")) return "koharu";
     return "other work";
   }
 

@@ -14,10 +14,11 @@ import { amdMonitor, isCmp, noGpus, nvidiaComputeCaps, nvidiaMonitor } from "./g
 import { stdoutLog } from "./log.ts";
 import { Runtime } from "./runtime.ts";
 import { SERVERS } from "./placement.ts";
-import { Scheduler } from "./scheduler.ts";
+import { MODEL_COMPUTE, Scheduler } from "./scheduler.ts";
 import { SdCpp } from "./sdcpp.ts";
 import { WhisperCpp } from "./whispercpp.ts";
 import { Speech } from "./speech.ts";
+import { Koharu } from "./koharu.ts";
 import { Host } from "./server.ts";
 
 /** Docker's gateway on our default route: where the published loopback port arrives from. */
@@ -77,6 +78,9 @@ const computeCaps = vendor === "nvidia" ? await nvidiaComputeCaps() : new Map<nu
 // builds 7.5 and up (torch_cuda_arch_list), as does ComfyUI's CUDA 13.0 PyTorch, CUDA 13 having dropped
 // older cards; stable-diffusion.cpp in its place is built for the CMP (70-real). The speech server's cuDNN 9.27
 // supports 7.5 and up (cuDNN's support matrix); beside a CMP, install.sh builds it with one that has Volta's.
+// Headless Koharu's libtorch (CUDA 13.2) runs on 7.5 and up (MODEL_COMPUTE): with no such card, install.sh
+// leaves its service out (compose.nokoharu.yaml sets KOHARU off) and host-api neither lists it nor its starter.
+const koharuHere = backend === "cuda" && env.KOHARU !== "off" && (!computeCaps.size || [...computeCaps.values()].some((c) => c >= MODEL_COMPUTE.koharu!));
 const minCompute = { llamacpp: 5.0, vllm: 7.5, images: sdcpp ? 7.0 : 7.5, speech: cmpGpus.size ? 7.0 : 7.5 };
 const scheduler = new Scheduler({
   disk: diskReads(modelsDir) ?? undefined,
@@ -101,6 +105,8 @@ const scheduler = new Scheduler({
     // Qwen3-TTS voices: their own server, on NVIDIA GPUs only (compose.nvidia.yaml).
     speech: new Speech({ url: env.SPEECH_URL || "http://speech:8000", ...(backend === "cuda" ? { qwenUrl: env.SPEECH_QWEN_URL || "http://speech-qwen:8000" } : {}), models: modelsDir }),
     ...(whispercpp ? { whispercpp } : {}),
+    // Headless Koharu (host/koharu/): NVIDIA GPUs only, its libtorch being a CUDA build (compose.nvidia.yaml).
+    ...(koharuHere ? { koharu: new Koharu({ url: env.KOHARU_URL || "http://koharu:8090" }) } : {}),
   },
   state: host.state,
   log: stdoutLog,
@@ -116,7 +122,7 @@ const templates = loadTemplates(new URL("../workflows/", import.meta.url).pathna
 const workflows = new Workflows(dataDir, templates);
 for (const c of comfy.byGpu.values()) c.onNodes = (info) => workflows.saveNodes(info);
 const book = new RecipeBook(dataDir, templates, loadStarters(new URL("../recipes/", import.meta.url).pathname));
-host.images = new Images({ book, workflows, runtime: host.runtime, comfy, sdcpp, downloads: host.downloads, modelsDir, serving, log: stdoutLog });
+host.images = new Images({ book, workflows, runtime: host.runtime, comfy, sdcpp, downloads: host.downloads, modelsDir, serving, log: stdoutLog, koharu: koharuHere });
 host.runtime.afterScan = () => host.images!.scan();
 await host.runtime.start();
 // fetch shares a network with host-api (for host-api's calls to it) and may not

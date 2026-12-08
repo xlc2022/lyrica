@@ -1,0 +1,67 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index be2e955..5104110 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -20,22 +20,12 @@ publish = false
+ [workspace.dependencies]
+ koharu-bindgen = { path = "crates/koharu-bindgen" }
+ koharu-config = { path = "crates/koharu-config" }
+-koharu-diffusion = { path = "crates/koharu-diffusion" }
+-koharu-diffusion-sys = { path = "crates/koharu-diffusion-sys" }
+ koharu-leptonica = { path = "crates/koharu-leptonica" }
+-koharu-llama = { path = "crates/koharu-llama", features = ["llguidance", "mtmd"] }
+-koharu-llama-sys = { path = "crates/koharu-llama-sys" }
+-koharu-llm = { path = "crates/koharu-llm" }
+ koharu-ml = { path = "crates/koharu-ml" }
+-koharu-agent = { path = "crates/koharu-agent" }
+-koharu-canvas = { path = "crates/koharu-canvas" }
+-koharu-desktop = { path = "crates/koharu-desktop" }
+ koharu-pipeline = { path = "crates/koharu-pipeline" }
+-koharu-psd = { path = "crates/koharu-psd" }
+ koharu-renderer = { path = "crates/koharu-renderer" }
+ koharu-runtime = { path = "crates/koharu-runtime" }
+ koharu-scene = { path = "crates/koharu-scene" }
+-koharu-sentry = { path = "crates/koharu-sentry" }
+ koharu-torch = { path = "crates/koharu-torch" }
+ koharu-torch-sys = { path = "crates/koharu-torch-sys" }
+ 
+@@ -157,7 +147,7 @@ sentry = { version = "0.49.5", default-features = false, features = [
+ ] }
+ serde = { version = "1.0.229", features = ["derive"] }
+ # Floats must survive a write and a reopen unchanged, so memory and file agree.
+-serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
++serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+ serde_json_canonicalizer = "0.4.1"
+ serde_path_to_error = "0.1.20"
+ serde_rusqlite = "0.44.0"
+@@ -246,18 +236,6 @@ x11rb = { version = "0.14.0", features = ["shape"] }
+ zip = { version = "9.5.0", features = ["deflate"] }
+ 
+ [patch.crates-io]
+-tauri = { git = "https://github.com/mayocream/tauri", rev = "79ee91bce469ef59eb177778353dbed36a53a340" }
+-tauri-plugin = { git = "https://github.com/mayocream/tauri", rev = "79ee91bce469ef59eb177778353dbed36a53a340" }
+-tauri-utils = { git = "https://github.com/mayocream/tauri", rev = "79ee91bce469ef59eb177778353dbed36a53a340" }
+-# The published 0.31.0-beta.3 with tauri-apps/winit-gtk4#5, which scales X11
+-# windows by the font DPI as KDE's fractional scales set it (#1425), and the
+-# fork's gtk4-ime branch, which gives the GTK 4 backend an input method, so
+-# dead keys, Compose, IBus, and Fcitx type into Koharu on Linux.
+-tauri-winit-gtk4 = { git = "https://github.com/mayocream/winit-gtk4", rev = "b5ea265088c92a1e063ac0e1e2bd05a3f705d6d3" }
+-# The published 0.31.0-beta.3 with rust-windowing/winit#4798, on a branch of
+-# the winit-gtk4 fork: on Windows, enabling the input method held the window's
+-# state lock, so a message it caused that took the lock hung the app (#1542).
+-winit-win32 = { git = "https://github.com/mayocream/winit-gtk4", rev = "d22efc82f3774f43c7aaffc8e201fe436a41f5e7" }
+ # The published 30.0.2 with two fixes. gfx-rs/wgpu#9029: on Windows, Vulkan
+ # lost the device when a frame's acquire waited past 1 s, as it does while a
+ # model keeps the GPU busy (#1408). gfx-rs/wgpu#10124, from its open v30
+@@ -269,11 +247,6 @@ wgpu = { git = "https://github.com/mayocream/wgpu", rev = "fc73f40c628a5d8cbd150
+ # panicked when every pixel started a component of its own, as a layout
+ # detection's 1×1 glyph mask does.
+ imageproc = { git = "https://github.com/mayocream/imageproc", rev = "8c64b41c0c715449b250d6c4e06516fe8310a7fa" }
+-# The published 156.6.0+156.0.30 with tauri-apps/cef-rs#522: under Cargo
+-# 1.100's build-dir layout it copied CEF's runtime files into
+-# `target/<profile>/build`, not beside the binary, so a debug run failed with
+-# STATUS_DLL_NOT_FOUND.
+-cef-dll-sys = { git = "https://github.com/mayocream/cef-rs", rev = "da25c86f606796bc2868bb4a43ec364340b2aa56" }
+ 
+ [profile.dev]
+ # Image decoding and the models' pre- and post-processing ran 10 to 40 times

@@ -925,6 +925,19 @@ describe("requests", () => {
     expect(scheduler.served(v).contextLength!).toBeLessThan(32768);
   });
 
+  it("keeps Headless Koharu off a GPU older than 7.5 even where images may run there (a CMP beside sd.cpp)", async () => {
+    // Images allowed on 7.0 (sd.cpp's CMP build); Koharu's libtorch needs 7.5.
+    const minCompute = { llamacpp: 5.0, vllm: 7.5, images: 7.0, speech: 7.5 };
+    const k = textModel("koharu", 2, { server: "koharu", format: "safetensors" });
+    const old = setup([16], { computeCap: () => 7.0, minCompute });
+    await old.scheduler.start([]);
+    expect(old.scheduler.gpuSettings(0).servers).toContain("images");
+    expect(old.scheduler.neverFits({ model: k })).toBe("Headless Koharu needs a GPU of compute capability 7.5 or newer, and none here is.");
+    const mixed = setup([16, 24], { computeCap: (i) => (i === 0 ? 7.0 : 8.6), minCompute });
+    await mixed.scheduler.start([]);
+    expect(mixed.scheduler.neverFits({ model: k })).toBeNull();
+  });
+
   it("on a Vulkan host, offers llama.cpp only", async () => {
     const { scheduler } = setup([24], { servers: ["llamacpp"] });
     await scheduler.start([]);
