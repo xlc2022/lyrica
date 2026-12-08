@@ -56,7 +56,7 @@ ours (principle 3), and adds no model-facing tool (principle 8).
 
 - Settings → Claude Code and Codex (token, Remove, Not installed) and the thread
   drawer's Claude Code switch.
-- `thread_workspaces.claude_code`, user step 4; the token in `settings`.
+- `thread_workspaces.claude_code`, user step 4 (dropped by user step 30, 2026-12-07); the token in `settings`.
 - `Workspace.claudeCodeFor` / `claudeFor`: a run gets Claude Code only in
   a general thread that isn't local-only along its chain, with the switch
   on, a token saved and `api.anthropic.com` reachable.
