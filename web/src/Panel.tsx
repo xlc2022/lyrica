@@ -166,7 +166,7 @@ function ProfileSection({ ctx }: { ctx: ShellContext }) {
           <datalist id="time-zones">{ZONES.map((z) => <option key={z} value={z} />)}</datalist>
         </label>
         <div className="row wrap top">
-          <div className="field narrow swatch">
+          <div className="field narrow">
             <label className="field"><span>Accent colour</span>
               <input type="color" value={accent || "#1f6f78"} onChange={(e) => setAccent(e.target.value)} />
             </label>
