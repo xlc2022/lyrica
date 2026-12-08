@@ -1149,13 +1149,13 @@ second pairing. Then:
   When the ComfyUI image is rebuilt, each custom node's download gives up
   after 2 minutes below 10 KB/s and tries again, 3 tries in all, so a
   stalled one fails the build instead of hanging the Update.
-  The host pauses (running
-  jobs finish first), installs the release into a root-owned tree,
-  `/opt/lyrica-host/<commit>`, and is rolled back if host-api doesn't
-  report the new commit within 5 minutes; a host paused before stays
-  paused. From the first update on, the host runs from that tree, so its
-  settings are in `/opt/lyrica-host/<commit>/host/.env`, carried to each
-  new tree. Your checkout is no longer what runs, and Updates don't touch
+  The host pauses (running jobs finish first), installs the release into a
+  root-owned tree, `/opt/lyrica-host/<commit>`, and is rolled back if
+  host-api doesn't report the new commit within 5 minutes; a host paused
+  before stays paused. From the first update on, the host runs from that
+  tree, so its settings are in `/opt/lyrica-host/<commit>/host/.env`,
+  carried to each new tree. Only the running tree and the one it replaced
+  are kept. Your checkout is no longer what runs, and Updates don't touch
   it, so it stays on the commit you first installed; the running folder is
   the one named in `/var/lib/lyrica-host-update/current`. To change a
   setting, run `sudo ./install.sh` in that folder. Running
