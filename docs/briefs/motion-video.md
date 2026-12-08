@@ -73,8 +73,7 @@ templates and background clips.
   through the Videos task: the first recipe in its list that does
   `motion` answers, otherwise she is told no model can do it. Like
   `animate`, it runs in the background and is local only: the image and
-  the clip never leave the operator's hosts, so the photos-of-you consent
-  never asks.
+  the clip never leave the operator's hosts, so no cloud rule applies.
 - **Her guideline:** use it when the person wants someone to move like a
   given clip, or when a prompt-only clip of a person would move badly
   and she can make a driving clip first (a `video` of a plain figure

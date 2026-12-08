@@ -96,7 +96,7 @@ On disk, under `LYRICA_HOME`:
 ```text
 self.db                 users (login, admin, profile, wrapped key, recovery copy), persona_revisions, workspace_paths,
                         user_links, shared endpoints
-users/<id>/user.db      settings (incl. network defaults), endpoints, model profiles and thread models,
+users/<id>/user.db      settings (incl. network defaults), endpoints, model presets and thread models,
                         thread workspaces, machines (SSH and Proxmox), Git accounts
 users/<id>/general.db   general pool: threads, entries, notes, pages, WAKE, journal, index
 users/<id>/private.db   private pool, same tables
