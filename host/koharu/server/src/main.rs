@@ -335,8 +335,7 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
                 .collect::<Result<Vec<_>>>()?
         };
         if route == Route::Picture {
-            let pixels = background(&held, page)?;
-            into_free_space(&renderer.renderer, &mut held, &pixels, &request.lines, &lines)?;
+            into_free_space(&renderer.renderer, &mut held, page, &request.lines, &lines)?;
             fit_down(&renderer.renderer, &mut held, &request.lines, &lines)?;
         }
         let project = held.project();
@@ -667,14 +666,22 @@ const FREE_TOLERANCE: f64 = 16.0;
 /// quarter of its size where the panel around it stood empty (on Lunasa).
 /// The operator's pick (2026-12-08): grow into free space, and past that
 /// shrink as before (`fit_down`).
-fn into_free_space(renderer: &Renderer, session: &mut Session, pixels: &image::RgbImage, lettered: &[Lettered], lines: &[LayerId]) -> Result<()> {
+fn into_free_space(renderer: &Renderer, session: &mut Session, page: PageId, lettered: &[Lettered], lines: &[LayerId]) -> Result<()> {
     let project = session.project();
-    let mut ops = Vec::new();
+    let mut overflowing = Vec::new();
     for each in lettered.iter().filter(|each| each.fit != Some(Fit::None)) {
-        let id = lines[each.line - 1];
-        if !report(renderer, &project, each.line, id)?.overflows {
-            continue;
+        if report(renderer, &project, each.line, lines[each.line - 1])?.overflows {
+            overflowing.push(lines[each.line - 1]);
         }
+    }
+    if overflowing.is_empty() {
+        return Ok(());
+    }
+    // Decoded only when a line needs it: a large picture's pixels are
+    // hundreds of megabytes on top of the renderer's own.
+    let pixels = &background(session, page)?;
+    let mut ops = Vec::new();
+    for id in overflowing {
         let block = block(&project, id)?;
         let (Frame::Box { bounds: own, .. }, Some(translation)) = (&block.source.frame, &block.translation) else {
             continue;

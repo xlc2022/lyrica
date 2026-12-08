@@ -403,7 +403,8 @@ updates the glossary first, then the pages it touches are lettered again.
 
 **The skill goes.** translate-image's points move into the `image` tool's
 guidelines in a few sentences (check the read against the picture, keep
-lines short, read again when a scan has gone, no edit model instead, the
+lines short, names in the target's own letters (a refused line is
+rewritten and sent again), read again when a scan has gone, no edit model instead, the
 two routes, the glossary, one-line fixes). Scans still last 15 minutes
 (the operator, 2026-12-08).
 
@@ -466,7 +467,9 @@ a menu line keeping Chinese drawn as boxes, and grey letter-shaped smudges
 left on a lit shop sign; the first two are fixed (#1397, 8a941f73), the
 smudges not yet explained (the rim past the mask's 3 pixel grow measured
 as plain ground; Big-LaMa needs Lunasa to test). Growing into free space
-is on `claude/koharu-free-space-*`.
+is merged (#1398, 7b8d1a2c). Lunasa's run on #1397 lettered all eight
+with no overflow; it showed lines 2 and 4 of the HK sign leave the
+smudges when cleaned alone.
 Next: Lunasa again. Follow-ups outside it: the renderer should
 pick the wgpu adapter on the CUDA device's PCI bus; a narrow bubble got
 "Hi" set sideways.
