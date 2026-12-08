@@ -108,6 +108,10 @@ export const KOHARU_FILES: KoharuFile[] = [
   { repo: "datasets/mayocream/fonts", revision: "304901a868bebd5f31f95664a462e5839873d939", file: "華康漆隸體斜W5.ttf", sha256: "945e2f6e46bb626a6a387c6f28f3280964539ad312736673db32595bd7e85892", size: 8223152 },
   { repo: "datasets/mayocream/fonts", revision: "304901a868bebd5f31f95664a462e5839873d939", file: "華康超特楷體斜.ttf", sha256: "197c0d91386cb932bb67c93ffdb8b0160059cd25366c40283ad54def9c78da4b", size: 9554300 },
   { repo: "datasets/mayocream/fonts", revision: "304901a868bebd5f31f95664a462e5839873d939", file: "華康鋼筆體W2.ttf", sha256: "375d1b2a7193b1b4c7d869a1a6b56685e4d831f12c3f49e5153a1aad907e3050", size: 11294924 },
+  // A picture's lines (signs, documents) are lettered in Helvetica Neue, from the same dataset (the operator's pick).
+  { repo: "datasets/mayocream/fonts", revision: "304901a868bebd5f31f95664a462e5839873d939", file: "Helvetica Neue LT Pro 55 Roman.otf", sha256: "df949d31436f31acc236c7ca97c37f9308ac281f94a6553a461ac32a9773f310", size: 35320 },
+  { repo: "datasets/mayocream/fonts", revision: "304901a868bebd5f31f95664a462e5839873d939", file: "Helvetica Neue LT Pro 65 Medium.otf", sha256: "7c8692e9ffe98147a573bfc15e63a6c2fcfb8676711194cd501d358a31a6be8d", size: 42536 },
+  { repo: "datasets/mayocream/fonts", revision: "304901a868bebd5f31f95664a462e5839873d939", file: "Helvetica Neue LT Pro 75 Bold.otf", sha256: "9a5ed335841f575089947e3ee53d064139db6d877ef282a15e1ea20030af583c", size: 36148 },
 ];
 
 /** Manga OCR AR, the other reader `read` can be asked for (Japanese only, CC BY-NC-SA 4.0); not part of the starter. */

@@ -1289,7 +1289,7 @@ function KoharuStyles({ ctx, ep, editable }: { ctx: MCtx; ep: Endpoint; editable
   });
   return (
     <div className="field">
-      <label className="check" title="Reads each line's lettering style and sets its translation in a matching face. Off sets every line in CCWildWords.">
+      <label className="check" title="Reads each comic line's lettering style and sets its translation in a matching face. Off sets every comic line in CCWildWords; signs and documents are always in Helvetica Neue.">
         <input type="checkbox" checked={on} disabled={!editable || busy} onChange={(e) => save(e.target.checked)} /> <span>Style detection</span>
       </label>
       <ErrorText error={error} />
