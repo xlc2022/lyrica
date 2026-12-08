@@ -1881,6 +1881,11 @@ test("Image models: Translation lists Headless Koharu with its parts per host, d
   await expect(page.getByRole("list", { name: "Z-Image models" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Z-Image", exact: true })).toHaveCount(0);
   await expect(head).toHaveAttribute("aria-expanded", "true");
+  // A search that misses it says so, as on every other Role.
+  await page.getByRole("searchbox").first().fill("flux");
+  await expect(page.locator(".arch-groups")).toContainText("No image models match.");
+  await page.getByRole("searchbox").first().fill("");
+  await page.getByRole("list", { name: "Translation models" }).getByRole("button", { name: /^Headless Koharu/ }).click();
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/translate-role-${page.viewportSize()!.width}.png` });
   await block.getByRole("button", { name: /^Download the missing parts/ }).click();
   await expect.poll(() => asked.map((a) => a.path)).toEqual(["starters/headless-koharu/install"]);

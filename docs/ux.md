@@ -185,7 +185,7 @@ Rules:
   repository, MTP, Draft tokens, Off, Download from, Parts, Part, File, Any architecture,
   Checkpoints, Diffusion models, Text encoders, VAEs, LoRAs, Upscalers,
   Unused files, Add part, Change, Download another…, Missing on this host,
-  Translation (the Image models group), Translate (Does), Headless Koharu, Detector, Reader, Clean-up, Font detection,
+  Translation (the Image models group), Translate (Does and Role), Headless Koharu, Detector, Reader, Clean-up, Font detection,
   Use this recipe, Download the missing parts, Ignore, To review, to review,
   to confirm, parts missing, Parts missing, Use, Download parts, Select,
   Details, Strength, Download image model, Scan (tooltip "Reads each host's models folder again."), Scan folder, Scan now, Found,

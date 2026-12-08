@@ -313,7 +313,7 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
               </section>
               );
             })}
-            {!archGroups.length && does !== "translate" && <p className="empty">{rows.length + plain.length ? "No image models match." : "No image models yet."}</p>}
+            {!archGroups.length && (does !== "translate" || where === "cloud" || (!!needle && !"headless koharu translation".includes(needle))) && <p className="empty">{rows.length + plain.length ? "No image models match." : "No image models yet."}</p>}
             {(does === "all" || does === "translate") && where !== "cloud" && (!needle || "headless koharu translation".includes(needle)) && <Translation ctx={ctx} hosts={reads.map((r) => r.ep)} filtered={does === "translate"} />}
           </div>
         ) : (
