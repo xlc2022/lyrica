@@ -756,6 +756,12 @@ For the texture-fix VAE, install the Max Realism starter (it downloads
 only the VAE when the model and encoder are there), then pick that VAE
 in the older model's drawer.
 
+A recipe installed from the Qwen-Image 2.1 Translate starter, which is
+gone, still runs, but its LoRA now loads without the trigger that made it
+translate: delete it (**Delete…** in its ⋯ under the dashboard's Image
+models) and put a Qwen-Image 2.1 edit model in the **Image translation**
+list instead.
+
 The RealVisXL V5.0 starter (one 6.9 GB SDXL checkpoint) is the one to
 pick for SDXL photos: it looks far more like a photograph than base
 SDXL with the same prompt, in about 10 seconds a 1 MP image on a 3090.
