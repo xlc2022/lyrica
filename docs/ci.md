@@ -160,9 +160,10 @@ same as the code hosts update from.
 ## CMP images
 
 `cmp-images.yml` builds the CMP 100-210's llama.cpp, sd-server and
-whisper-server images and the Qwen3-TTS speech server's two CUDA flavours
-(host/README.md) when `host/llamacpp/`, `host/sdcpp/`, `host/whispercpp/`,
-`host/speech-qwen/`, `host/prebuilt.sh` or the workflow itself change. Each job
+whisper-server images, the Qwen3-TTS speech server's two CUDA flavours
+and Headless Koharu (host/README.md; its first tag was built on the
+operator's machine and pushed by hand) when `host/llamacpp/`, `host/sdcpp/`,
+`host/whispercpp/`, `host/speech-qwen/`, `host/koharu/`, `host/prebuilt.sh` or the workflow itself change. Each job
 first works out its image's tag, a hash of the image's own folder and CUDA
 list (`prebuilt.sh`), and asks the registry for it without logging in (the
 packages are public). A tag that is already published is the same image, so
