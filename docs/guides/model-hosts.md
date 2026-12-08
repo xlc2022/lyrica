@@ -776,14 +776,16 @@ model…**. Put it on the **Image translation** list (Tasks): that list
 takes only translation pipelines. Lyrica reads the picture's lines with
 it, translates them herself, and has it letter them back in. **Style
 detection**, a checkbox at the foot of that group (off by default, per
-host), reads each line's lettering style and matches it; off, every line
-is set in one comic face. A sign, document or photo's lines are read by
-the first model on the **Look at images** list, so keep a vision model
-there (Qwen3.5 4B reads them well): without one, the read fails. After a
-host update that adds a part (the picture detector, PP-OCRv5, about 88 MB,
-and the picture clean-up, Big-LaMa, about 204 MB, came after the first
-release), the model is missing until you **Download the missing parts**
-again.
+host), reads each comic line's lettering style and matches it; off, every
+comic line is set in one comic face. Signs, documents and photos are
+always lettered in Helvetica Neue. A sign, document or photo's lines are
+read by the first model on the **Look at images** list, so keep a vision
+model there (Qwen3.5 4B reads them well): without one, the read fails.
+After a host update that adds a part (the picture detector, PP-OCRv5,
+about 88 MB, the picture clean-up, Big-LaMa, about 204 MB, and the three
+Helvetica Neue font files, about 114 KB, came after the first release),
+the model is missing until you **Download the missing parts** again. Until
+then, lettering a picture fails with "couldn't load the font".
 
 The RealVisXL V5.0 starter (one 6.9 GB SDXL checkpoint) is the one to
 pick for SDXL photos: it looks far more like a photograph than base
