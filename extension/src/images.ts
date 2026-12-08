@@ -1,7 +1,7 @@
 // Principles 1, 2 and 8: one image tool, which also makes clips, routed through the thread's own models.
 import type { ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { CloudModelForbidden, HostRefused, ratioSize, isRestricted, NoModel, loraName, MAX_LORAS, modelName, type AppliedLora, type CallContext, type LoraAsk, type ImageRequest, type JobProgress, type Models, type Resolution,
-  type ThreadImages, type VideoRequest, type VideoUpscaleRequest, LONGEST_VIDEO_SECONDS, MAX_INPUT_IMAGE_BYTES, MAX_SEED, MAX_UPSCALE_SEED, COLOR_MATCH, JOB_SETTINGS, type JobSettings, imageTask, type Task, TRANSLATE_LINES, type TranslateLine } from "@lyrica/core";
+  type ThreadImages, type VideoRequest, type VideoUpscaleRequest, LONGEST_VIDEO_SECONDS, MAX_INPUT_IMAGE_BYTES, MAX_IMAGE_COUNT, MAX_SEED, MAX_UPSCALE_SEED, COLOR_MATCH, JOB_SETTINGS, type JobSettings, imageTask, type Task, TRANSLATE_LINES, type TranslateLine } from "@lyrica/core";
 import { Type, type Static } from "typebox";
 import { StringEnum } from "./string-enum.ts";
 import { fitImage } from "./look.ts";
@@ -49,7 +49,7 @@ export const imageParameters = Type.Object({
   mask: path("For edit and translate: a mask image's path, white where it may change."),
   replace: Type.Optional(Type.Boolean({ description: "For a masked edit: true when what's under the mask becomes something new; omit when it changes what's there." })),
   references: Type.Optional(Type.Array(Type.String(), { maxItems: 16, description: "For create and edit: reference images' paths." })),
-  count: Type.Optional(Type.Integer({ minimum: 1, maximum: 4, description: "For create and edit: how many images." })),
+  count: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_IMAGE_COUNT, description: "For create and edit: how many images. An OpenAI-compatible endpoint makes at most 10." })),
   size: Type.Optional(Type.Object({ width: Type.Integer(), height: Type.Integer() }, { description: "For create and video: exact pixels." })),
   aspectRatio: Type.Optional(Type.String({ description: "For create and video: width:height (16:9); omit for recipe defaults." })),
   duration: videoDuration(),
@@ -446,7 +446,9 @@ export async function executeImage(o: ImageTools, id: string, p: ImageArgs, sign
   // Any fallback is said, so she can tell them the model they got isn't the first choice.
   const passed = out.resolution.passedOver ?? [];
   const fellBack = passed.length ? ` Passed over first: ${passed.map(s => `${s.label} (${s.reason.replace(/^it /, "")})`).join("; ")}.` : "";
-  return { content: [{ type: "text" as const, text: `Made with ${modelName(out.resolution.offering)} on ${out.resolution.endpoint.name}${samplingUsed(p, out.unused)}.${unusedSaid(out.unused)}${seedsOf(out.images.map(i => i.seed))}${lorasUsed(out.loras)}${fellBack} Saved ${paths.join(", ")}.` },
+  // A batch that stopped partway says so: how many of the count it made, and why the rest weren't.
+  const cut = out.stopped ? ` Made ${out.images.length} of ${p.count ?? 1}: ${out.stopped}` : "";
+  return { content: [{ type: "text" as const, text: `Made with ${modelName(out.resolution.offering)} on ${out.resolution.endpoint.name}${samplingUsed(p, out.unused)}.${cut}${unusedSaid(out.unused)}${seedsOf(out.images.map(i => i.seed))}${lorasUsed(out.loras)}${fellBack} Saved ${paths.join(", ")}.` },
     ...await Promise.all(out.images.map((i, n) => shown(i.bytes, i.type, paths[n]!)))], details: { image: part } };
 }
 

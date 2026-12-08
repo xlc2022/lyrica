@@ -49,17 +49,17 @@ export function MakingCards({ args, making, label, url }: { args: unknown; makin
     return () => clearInterval(timer);
   }, []);
   const ratio = askedRatio(a) ?? sourceRatio ?? (clip ? 16 / 9 : 1);
-  const count = a.action === "create" || a.action === "edit" ? Math.min(4, Math.max(1, Math.floor(Number(a.count) || 1))) : 1;
+  const count = a.action === "create" || a.action === "edit" ? Math.min(16, Math.max(1, Math.floor(Number(a.count) || 1))) : 1;
   const since = now - Date.parse(making.startedAt);
   const pct = making.progress === undefined ? undefined : Math.round(making.progress * 100);
   // Past sampling, the host may say what runs instead: the percent barely moves while it does.
   const stage = making.stage && STAGE[making.stage];
   const pill = pct !== undefined ? `${pct}%` : making.queued ? "Waiting" : elapsed(since);
   return (
-    <div className="message-images making-cards">
+    <div className={`message-images making-cards${count > 1 ? " image-grid" : ""}`}>
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className="making" data-state={pct !== undefined ? "progress" : making.queued ? "queued" : "running"}
-          style={{ width: count > 1 ? `min(calc(50% - 4px), ${Math.round(Math.min(240, 200 * ratio))}px)` : `min(100%, ${Math.round(Math.min(420, 320 * ratio))}px)`, aspectRatio: ratio, "--p": (making.progress ?? 0.3).toString() } as React.CSSProperties}
+          style={{ ...(count > 1 ? {} : { width: `min(100%, ${Math.round(Math.min(420, 320 * ratio))}px)` }), aspectRatio: ratio, "--p": (making.progress ?? 0.3).toString() } as React.CSSProperties}
           {...(i === 0
             ? { role: "progressbar", "aria-label": label, ...(pct !== undefined ? { "aria-valuenow": pct, "aria-valuemin": 0, "aria-valuemax": 100, ...(stage ? { "aria-valuetext": `${pct}%, ${stage.toLowerCase()}` } : {}) } : { "aria-valuetext": making.queued ? "Waiting" : spoken(since) }) }
             : { "aria-hidden": true })}>

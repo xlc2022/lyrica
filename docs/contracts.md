@@ -492,10 +492,13 @@ class Models {                                              // new Models(keyrin
   textModels(ctx): { id; label; local; vision; paid }[]    // allowed listed chat models, for her to name; paid: a known price that isn't free
   nextImageModel(ctx, action, need, afterEndpoint): Resolution | undefined // current task list; no probes; next eligible endpoint
   // Images (memory only; caller stores and records results)
-  image(ctx, request: ImageRequest, { signal?, beforeSend?: (resolution) => Promise<void> }?): Promise<{ images: GeneratedImage[]; resolution }>
+  image(ctx, request: ImageRequest, { signal?, beforeSend?: (resolution) => Promise<void> }?): Promise<{ images: GeneratedImage[]; resolution; stopped? }>
+  //   stopped: why a batch made one image at a time (Codex) ended short of its count; images holds those it made (ImagesCut)
   // ImageInput { bytes: Uint8Array; type: "image/png" | "image/jpeg" | "image/webp" }
   // ImageRequest: create { prompt, tier: "fast" | "quality", size?: { width, height } | aspectRatio?: "w:h" (a host keeps its recipe's area in that shape; a cloud model gets about 1 MP), count?, references?: ImageInput[], loras?: LoraAsk[], ...JobSettings }
   //   | edit { prompt, image: ImageInput, mask?: ImageInput, replace?: boolean, count?, references?: ImageInput[], loras?: LoraAsk[], ...JobSettings }
+  //     count: 1 to MAX_IMAGE_COUNT (16), else "image count is 1 to 16"; a cloud provider's own `count` (OpenAI-compatible 10,
+  //     ChatGPT 16) refuses more before sending ("this image endpoint makes at most <n> images a call")
   //     JobSettings { steps?: 1-150; cfg?: 0-30; seed?: 0 to MAX_SEED (2^48); sampler?, scheduler?: ComfyUI names; shift?: 0-20; guidance?: 0-30;
   //     negativePrompt?: at most 4096 characters } (JOB_SETTINGS) replace the recipe's for this job only (validateSampling, samplingFields); need.sampling skips a cloud model
   //     ("this image provider does not take steps, CFG, a seed or other sampling settings"; setsJob), so only a model host gets them
@@ -1629,9 +1632,9 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     it stops, naming the list),
     `upscale`, `video`, `animate`, `motion`, `edit_video`, `extend` and `upscale_video` (a workspace clip, optional
     `scale` and `maxSize`, through `Models.upscaleVideo`, in the background as other clips are, recorded as `image.upscale`). Create takes `prompt`, `tier` (`fast` or `quality`), optional
-    `size: { width, height }` or `aspectRatio` (`width:height`), `count` and
-    `references`; edit takes `image`, `instruction`, optional `mask`, `count`
-    and `references`. Create, edit and every clip action but upscale_video take the optional
+    `size: { width, height }` or `aspectRatio` (`width:height`), `count` (1 to
+    `MAX_IMAGE_COUNT`, 16) and `references`; edit takes `image`, `instruction`,
+    optional `mask`, `count` and `references`. Create, edit and every clip action but upscale_video take the optional
     `JobSettings`: `steps` (1 to 150), `cfg` (0 to 30), `sampler`, `scheduler`, `shift` (0 to 20),
     `guidance` (0 to 30) and `negativePrompt`, only when the user asks for them, and `seed` (0 to
     `MAX_SEED`), to remake or vary an earlier result: they replace the

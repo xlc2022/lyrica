@@ -1342,6 +1342,12 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   (a failed load alone, offline say, leaves it as it is), reads "No longer
   in Files", without the facts line. Full images use the thread's authenticated `…/file?path=` route;
   thumbnails use the existing thumbnail route and fall back to that file.
+  An image part with two or more paths (`MessageImages`, `.image-grid`) lays
+  them out as a grid of separate thumbnails whose columns fill the width
+  (`auto-fill`, at least 150 px or half the width), each whole at its own
+  shape with its own ⋯ over its top-right corner, and the facts line once
+  under the grid; placeholders for two or more (`Making.tsx`) take the same
+  grid.
   A video part (a clip she made) shows its poster (`…/files/thumb`) at the
   clip's shape, at most 320 px tall and 420 px wide, with a round Play
   button in its middle ("Play <name>"); Play swaps it for the browser's own
