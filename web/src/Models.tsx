@@ -467,13 +467,13 @@ const TASK_ROWS = (): { group: string; tasks: { task: Task; hint: string }[] }[]
     { task: "sleep.dream", hint: `${her()}'s own time` },
     { task: "sleep.wake", hint: "Writing WAKE" },
   ] },
-  { group: "Images", tasks: [{ task: "vision", hint: `Seeing an image ${her()}'s model can't` }, { task: "image.fast", hint: `New images, unless ${her()} asks for quality` }, { task: "image.create", hint: `New images ${her()} asks quality for` }, { task: "image.edit", hint: "Changing an image" }, { task: "image.upscale", hint: "Sharper, larger images" }, { task: "video", hint: "Short clips, on a model host" }] },
+  { group: "Images", tasks: [{ task: "vision", hint: `Seeing an image ${her()}'s model can't` }, { task: "image.fast", hint: `New images, unless ${her()} asks for quality` }, { task: "image.create", hint: `New images ${her()} asks quality for` }, { task: "image.edit", hint: "Changing an image" }, { task: "image.translate", hint: "Text in an image, in another language" }, { task: "image.upscale", hint: "Sharper, larger images" }, { task: "video", hint: "Short clips, on a model host" }] },
   { group: "Speech", tasks: [{ task: "speech.transcribe", hint: "Speech to text" }, { task: "speech.speak", hint: "Text to speech" }] },
 ];
 const TASK_ORDER = TASK_ROWS().flatMap((g) => g.tasks.map((t) => t.task));
 
 /** What a task needs (core/models): Same as stays within one, and pickers offer only models that have it. */
-const capability = (t: Task) => (t === "embedding" ? "embedding" : t === "rerank" ? "rerank" : t === "vision" ? "vision" : t === "image.create" || t === "image.fast" ? "image" : t === "image.edit" ? "edit" : t === "image.upscale" ? "upscale"
+const capability = (t: Task) => (t === "embedding" ? "embedding" : t === "rerank" ? "rerank" : t === "vision" ? "vision" : t === "image.create" || t === "image.fast" ? "image" : t === "image.edit" ? "edit" : t === "image.translate" ? "translate" : t === "image.upscale" ? "upscale"
   : t === "video" ? "video" : t === "speech.transcribe" ? "transcribe" : t === "speech.speak" ? "speak" : "text");
 const suits = (task: Task, m: OfferingInfo) => {
   if (m.status === "gone") return false;
@@ -483,6 +483,8 @@ const suits = (task: Task, m: OfferingInfo) => {
     case "vision": return !!m.vision && !m.embedding && !m.rerank && !m.image && !m.edit && !m.transcribe && !m.speak && !m.recipe && !companion(m.modelId);
     case "image": return !!m.image;
     case "edit": return !!m.edit;
+    // A model host's edit recipe: a translation stays on the operator's machines.
+    case "translate": return !!m.edit && !!m.recipe;
     case "upscale": return !!m.upscale;
     case "video": return !!(m.video || m.animate || m.motion || m.videoEdit);
     case "transcribe": return !!m.transcribe;

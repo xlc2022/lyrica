@@ -2200,8 +2200,8 @@ when to use it, and steps in Markdown (at most 8,000 characters).
     never adds a machine or takes its key or token herself. `pdf`, reading,
     OCR, tables, forms, pages and making PDFs with the sandbox's own tools,
     and `translate-image`, translating the text in a picture in place (she
-    reads and translates it, the Qwen-Image 2.1 Translate recipe redraws
-    it, and she reads the result back), both also listed in every thread. And
+    reads and translates it, an edit model on the Image translation list
+    redraws it, and she reads the result back), both also listed in every thread. And
     `model-host`, installing a model host on one of the thread's
     SSH machines (root steps on a card, the image pull in the background,
     the pairing code), `secrets`, getting a key, token or sudo password

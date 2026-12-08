@@ -445,12 +445,7 @@ per host, and Lyrica's router filters create tiers by it.
   workflow run it; 2048×2048; tagged `quality`), Max Realism (the same
   model at 25 steps of res_2s on beta at CFG 3 with the negative prompt
   and no APG or FreSca, as the civitaxian Qwen 2.1 workflow samples it;
-  tagged `quality`; about twice the base's time), Translate (the base
-  model with the int8 encoder and ysharma's 0.15 GiB image-translator
-  LoRA in the template's optional `translate` slot at 1, at 40 steps of
-  euler/simple at CFG 1 and 1024 pixels, as the LoRA's card runs it; it
-  redraws a picture's text in another language, for her
-  `translate-image` skill) and Turbo with the bf16
+  tagged `quality`; about twice the base's time) and Turbo with the bf16
   Qwen3-VL 8B encoder, a variant of the Turbo starter with the int8 one.
   Every 2.1 starter decodes with madebyollin's texture-fix VAE, a
   finetune of the stock decoder that ComfyUI's Qwen-Image 2.1 tutorial
