@@ -520,7 +520,7 @@ test("an image or clip being made shows a card at its shape with how far it has 
   await expect(page.locator(".making")).toHaveCount(0);
 });
 
-test("several images from one call make a grid, with the facts line once and a ⋯ under each", async ({ page, baseURL }) => {
+test("several images from one call make a grid, with the facts line once and a ⋯ on each", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   await newThread(page, "General");
   await send(page, "Sixteen gardens");
@@ -548,13 +548,20 @@ test("several images from one call make a grid, with the facts line once and a �
   // The facts line is said once, under the grid; each image keeps its own ⋯.
   await expect(page.getByText("Made with box/Z-Image · fast", { exact: true })).toHaveCount(1);
   await expect(grid.getByRole("button", { name: /^Image actions for garden-\d+\.png$/ })).toHaveCount(16);
-  // Side by side, each at most half the width and 200 px tall, as the placeholders were.
+  // Side by side in columns that fill the message's width, each whole at its own shape, its ⋯ over its top-right corner.
   const first = (await grid.getByRole("button", { name: "garden-1.png", exact: true }).boundingBox())!;
   const second = (await grid.getByRole("button", { name: "garden-2.png", exact: true }).boundingBox())!;
+  const box = (await grid.boundingBox())!;
+  const perRow = Math.round(box.width / (first.width + 8));
+  const last = (await grid.getByRole("button", { name: `garden-${perRow}.png`, exact: true }).boundingBox())!;
   expect(Math.abs(first.y - second.y)).toBeLessThan(1);
-  expect(first.height).toBeLessThanOrEqual(202);
-  expect(first.width).toBeLessThanOrEqual(((await grid.boundingBox())!.width) / 2);
+  expect(perRow).toBeGreaterThanOrEqual(2);
+  expect(first.width).toBeLessThanOrEqual(box.width / 2);
+  expect(Math.abs(last.x + last.width - (box.x + box.width))).toBeLessThan(2);
   expect(Math.abs(first.width / first.height - 9 / 16)).toBeLessThan(0.03);
+  const menu = (await grid.getByRole("button", { name: "Image actions for garden-1.png" }).boundingBox())!;
+  expect(menu.y).toBeLessThan(first.y + 16);
+  expect(menu.x + menu.width).toBeLessThanOrEqual(first.x + first.width);
   await noHorizontalScroll(page);
   if (process.env.SCREENSHOTS) {
     await grid.scrollIntoViewIfNeeded();
