@@ -3,7 +3,7 @@
 # Puts a snapshot's databases and settings back, with lyricad stopped. First
 # it checks the snapshot against its checksums, then moves every file it
 # replaces (with its -wal and -shm) into /var/lib/lyrica-snapshots/<time>-set-aside/,
-# still encrypted, kept until the next restore sets aside newer ones. Then it copies the snapshot in with no stale -wal or -shm beside
+# still encrypted and never deleted. Then it copies the snapshot in with no stale -wal or -shm beside
 # a database, so SQLite never applies an old log to it. See docs/daemon.md, "Updates".
 set -euo pipefail
 . "${LYRICA_UPDATER_LIB:-/usr/local/lib/lyrica-update}/common.sh"
@@ -63,6 +63,5 @@ done
 
 # The databases now hold what the snapshot held: so does what a release must read.
 write_json "$UPDATE/releases.json" --argjson m "$(jq -c '.minReader' "$SRC/meta.json")" '.minReader = $m'
-prune_snapshots
 say "restored $(basename "$SRC"); what it replaced is in $(basename "$ASIDE")"
 echo "$ASIDE"

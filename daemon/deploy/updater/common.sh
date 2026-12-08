@@ -199,14 +199,15 @@ prune_releases() {
 # --- Snapshots ---
 # Each snapshot folder holds meta.json: { at, commit, minReader, kind, files: [{ path, size, sha256 }] }.
 # releases.json lists them. Only the newest snapshot is kept (the one taken before
-# the running release, which is what going back to the previous release can need),
-# and the newest set-aside folder (what the last restore replaced).
+# the running release, which is what going back to the previous release can need).
+# Set-aside folders (what a restore replaced: the only copy of what was written
+# under the release it left) are never pruned.
 prune_snapshots() {
   local keep
   keep=$(releases_json | jq -r '
     (.snapshots // []) as $s
-    | [("snapshot", "set-aside") as $k | [$s[] | select(.kind == $k)] | sort_by(.at) | last | .dir // empty]
-    | .[]')
+    | ([$s[] | select(.kind == "snapshot")] | sort_by(.at) | last | .dir // empty),
+      ($s[] | select(.kind == "set-aside") | .dir)')
   for d in $(releases_json | jq -r '(.snapshots // [])[].dir'); do
     grep -qx "$d" <<<"$keep" && continue
     say "removing snapshot $(basename "$d")"
