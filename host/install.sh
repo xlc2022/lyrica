@@ -406,6 +406,16 @@ if [[ $VENDOR == nvidia ]]; then
   SPEECH_QWEN_IMAGE=${PREBUILT:-lyrica-host-speech-qwen:$QWEN_FLAVOUR}
   [[ -n $PREBUILT ]] || FILES+=:compose.speech-qwen.build.yaml
 fi
+# Lettering, the picture reader and letterer (compose.nvidia.yaml's lettering),
+# on NVIDIA cards from Turing (7.5) on: the image CI publishes is pulled, or
+# it's built here, which compiles libtorch's shim and Koharu's crates.
+LETTERING_IMAGE=
+if [[ $VENDOR == nvidia ]]; then
+  LETTERING_ARCHS=$(for c in $CAPS; do a="${c/./}-real"; [[ ";$(prebuilt_archs lettering);" == *";$a;"* ]] && echo "$a"; done | paste -sd';' -)
+  prebuilt_pick lettering "${LETTERING_ARCHS:-75-real}" "$START"
+  LETTERING_IMAGE=${PREBUILT:-lyrica-host-lettering:local}
+  [[ -n $PREBUILT ]] || FILES+=:compose.lettering.build.yaml
+fi
 # SGLang for GLM 5.3 Flash NVFP4 (docs/briefs/sglang-glm.md), when asked: its image runs on sm_120 cards only.
 if [[ $SGLANG == 1 ]]; then
   if [[ $VENDOR == nvidia ]] && nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | tr -d ' ' | grep -qx '12.0'; then
@@ -466,6 +476,7 @@ SDCPP_IMAGE=$SDCPP_IMAGE
 WHISPER_IMAGE=$WHISPER_IMAGE
 SPEECH_QWEN_IMAGE=$SPEECH_QWEN_IMAGE
 SPEECH_QWEN_FLAVOUR=${QWEN_FLAVOUR:-}
+LETTERING_IMAGE=$LETTERING_IMAGE
 SGLANG=$SGLANG
 NCCL_P2P_DISABLE=$P2P_OFF
 RENDER_GID=${RENDER_GID:-}

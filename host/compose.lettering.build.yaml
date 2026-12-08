@@ -1,0 +1,6 @@
+# compose.nvidia.yaml's Lettering server built here: install.sh adds this
+# when the published image can't be used.
+services:
+  lettering:
+    build:
+      context: lettering

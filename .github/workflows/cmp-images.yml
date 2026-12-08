@@ -1,6 +1,7 @@
 name: CMP images
-# The CMP 100-210's llama.cpp, sd-server and whisper-server images, and the Qwen3-TTS speech
-# server's two flavours (host/prebuilt.sh). A host pulls them instead of compiling for half an
+# The CMP 100-210's llama.cpp, sd-server and whisper-server images, the Qwen3-TTS speech
+# server's two flavours and Lettering (host/prebuilt.sh). Lettering's first tag was built
+# and pushed by hand, so its job only checks it. A host pulls them instead of compiling for half an
 # hour, or downloading gigabytes of PyTorch wheels to build. A tag names
 # its content, so a job whose tag is already published stops in seconds; only a
 # change to an image's own folder (or its CUDA list) compiles. Then a run on main,
@@ -10,10 +11,10 @@ name: CMP images
 on:
   workflow_dispatch:
   pull_request:
-    paths: ["host/llamacpp/**", "host/sdcpp/**", "host/whispercpp/**", "host/speech-qwen/**", "host/prebuilt.sh", ".github/workflows/cmp-images.yml"]
+    paths: ["host/llamacpp/**", "host/sdcpp/**", "host/whispercpp/**", "host/speech-qwen/**", "host/lettering/**", "host/prebuilt.sh", ".github/workflows/cmp-images.yml"]
   push:
     branches: [main]
-    paths: ["host/llamacpp/**", "host/sdcpp/**", "host/whispercpp/**", "host/speech-qwen/**", "host/prebuilt.sh", ".github/workflows/cmp-images.yml"]
+    paths: ["host/llamacpp/**", "host/sdcpp/**", "host/whispercpp/**", "host/speech-qwen/**", "host/lettering/**", "host/prebuilt.sh", ".github/workflows/cmp-images.yml"]
 permissions:
   contents: read
 concurrency:
@@ -32,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [llamacpp, sdcpp, whispercpp, speech-qwen-cu126, speech-qwen-cu130]
+        name: [llamacpp, sdcpp, whispercpp, speech-qwen-cu126, speech-qwen-cu130, lettering]
     env:
       PUBLISH: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     steps:

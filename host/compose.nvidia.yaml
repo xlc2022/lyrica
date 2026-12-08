@@ -112,3 +112,20 @@ services:
     volumes:
       - ${MODELS_DIR}:/models:ro
     tmpfs: ["/tmp:exec"]
+
+  # Lettering (lettering/), the picture reader and letterer, on the GPU
+  # host-api names when it loads it: the image CI publishes (prebuilt.sh), or
+  # one built here (compose.lettering.build.yaml). Like the speech servers, it
+  # is on the models network only, logs nothing, reads models read-only, can
+  # write only to /tmp, a tmpfs, and leaves no core dump. It keeps a picture's
+  # scan in memory only, and exits when unloaded; Docker starts it again.
+  lettering:
+    <<: *server
+    image: ${LETTERING_IMAGE:?run install.sh}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    volumes:
+      - ${MODELS_DIR}:/models:ro
+    tmpfs: ["/tmp"]

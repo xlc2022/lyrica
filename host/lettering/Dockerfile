@@ -16,6 +16,9 @@ COPY requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --require-hashes --no-deps --target /opt/lettering/site -r /tmp/requirements.txt \
     && test -f /opt/lettering/site/torch/lib/libtorch_cuda.so \
     && test -d /opt/lettering/site/torch/include/ATen
+COPY tools.txt /tmp/tools.txt
+RUN pip install --no-cache-dir --require-hashes --no-deps --target /opt/tools -r /tmp/tools.txt \
+    && /opt/tools/cmake/data/bin/cmake --version
 
 FROM ${RUST} AS build
 # Koharu 0.117.0; koharu-rs/torch's shim source; PyTorch v2.15.0, for the
@@ -25,10 +28,12 @@ ARG SHIM_COMMIT=a6db5ed4abf1d24374c4de472c96f9c1f4bd9e0f
 ARG PYTORCH_COMMIT=31a77fc9c0a7c6fff15a1ff58c743f53b1a9d457
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      git ca-certificates clang libclang-dev cmake ninja-build python3 python3-yaml python3-typing-extensions \
+      git ca-certificates clang libclang-dev ninja-build python3 python3-yaml python3-typing-extensions \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=torch /opt/lettering/site /opt/lettering/site
+COPY --from=torch /opt/tools/cmake/data /opt/cmake
+ENV PATH=/opt/cmake/bin:$PATH
 
 # One fetch per repository at an exact commit, as host/comfyui/Dockerfile does.
 RUN set -eux; \

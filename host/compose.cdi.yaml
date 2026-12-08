@@ -16,3 +16,4 @@ services:
   comfyui: *cdi
   speech: *cdi
   speech-qwen: *cdi
+  lettering: *cdi
