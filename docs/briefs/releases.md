@@ -25,7 +25,8 @@ the user notices the first update that goes wrong).
    `/opt/lyrica/current/bin/lyrica serve`. A release has no git checkout,
    so the build writes its commit where `lyricad` reads its build id
    (`LYRICA_BUILD`, for the header's "Lyrica (ver. …, build …)"), for
-   example a drop-in setting `LYRICA_BUILD=<commit>` on each switch. Keep the last 5 plus `previous`.
+   example a drop-in setting `LYRICA_BUILD=<commit>` on each switch. Keep only `current` and `previous` (cut from the last 5 on
+   2026-12-08).
    `install.sh` builds a release from its checkout the same way and moves
    today's flat `/opt/lyrica` into the first release. It also installs what
    it was missing (build-essential, building the web UI).
@@ -63,17 +64,15 @@ the user notices the first update that goes wrong).
    there, and refuses before copying when the disk lacks room for one more
    snapshot,
    plus an update note when given one, and checks each copy against its
-   source (size and SHA-256) before returning; keeps the last 3, plus the
-   newest snapshot taken before a contract until a later contract has
-   passed probation and for at least 30 days.
+   source (size and SHA-256) before returning; keeps only the newest
+   (cut from the last 3 plus pinned pre-contract ones on 2026-12-08).
    `lyrica-restore` first moves the databases it replaces into
-   `/var/lib/lyrica-snapshots/<time>-set-aside/` (encrypted, kept like a
-   pre-contract snapshot, with their `-wal` and `-shm`), never deleting
-   them, then copies the snapshot back with no `-wal` or `-shm` beside it,
+   `/var/lib/lyrica-snapshots/<time>-set-aside/` (encrypted, with their
+   `-wal` and `-shm`, kept until the next restore), then copies the snapshot back with no `-wal` or `-shm` beside it,
    so SQLite never applies a stale log to it. The updater, the rollback and the NixOS module all use these two,
    so there is one snapshot tool.
 5. **`lyrica-rollback`** (`/usr/local/sbin`, also from `install.sh` only):
-   point `current` at `previous` (or a named kept release), run `lyrica-restore`
+   point `current` at `previous` (the only other kept release), run `lyrica-restore`
    on the pre-update snapshot only if the release it goes back to can't
    read the databases (their oldest reader is above its schema); start `lyricad`. Works with `lyricad` dead. Asks on a terminal before
    restoring a snapshot, saying from when data will be lost. Refuses a

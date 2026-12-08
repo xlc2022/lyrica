@@ -377,8 +377,11 @@ describe("lyrica-rollback", () => {
     const c = w.release("c", S(1, 1, 3), S(1, 1, 3)); // contract: b can't read what c writes
     await w.run("lyrica-update", "--tag", "update/c");
     expect(w.json("releases.json").minReader).toEqual(S(1, 1, 3));
-    const pinned = w.json("releases.json").snapshots.filter((s: { pinned: boolean; released?: string }) => s.pinned && !s.released);
-    expect(pinned).toHaveLength(1);
+    // Only the snapshot taken before c stays, and only c and b.
+    const kept = w.json("releases.json");
+    expect(kept.snapshots).toHaveLength(1);
+    expect(kept.releases.map((r: { commit: string }) => r.commit).sort()).toEqual([b, c].sort());
+    expect(existsSync(join(w.prefix, "releases", a))).toBe(false);
     writeFileSync(join(w.state, "self.db"), "written under c");
     writeFileSync(join(w.state, "self.db-wal"), "c's log");
 
@@ -388,17 +391,17 @@ describe("lyrica-rollback", () => {
     expect(readFileSync(join(w.state, "self.db"), "utf8")).toBe("written under b");
     expect(existsSync(join(w.state, "self.db-wal"))).toBe(false);
     const { lastRollback } = w.json("state.json");
-    expect(lastRollback).toMatchObject({ from: c, to: b, restoredFrom: pinned[0].at });
+    expect(lastRollback).toMatchObject({ from: c, to: b, restoredFrom: kept.snapshots[0].at });
     const aside = w.json("releases.json").snapshots.find((s: { kind: string }) => s.kind === "set-aside");
     expect(readFileSync(join(aside.dir, "self.db"), "utf8")).toBe("written under c");
     expect(readFileSync(join(aside.dir, "self.db-wal"), "utf8")).toBe("c's log");
     expect(w.json("releases.json").minReader).toEqual(S(1, 1, 1));
 
-    // A later contract that passes probation releases the set-aside folder like a pinned snapshot: kept 30 days more.
+    // The next update keeps the set-aside folder (the newest) and only its own snapshot.
     w.release("d", S(1, 1, 4), S(1, 1, 4));
     await w.run("lyrica-update", "--tag", "update/d");
-    const later = w.json("releases.json").snapshots.find((s: { dir: string }) => s.dir === aside.dir);
-    expect(later.released).toBeTruthy();
+    const kinds = w.json("releases.json").snapshots.map((s: { kind: string }) => s.kind).sort();
+    expect(kinds).toEqual(["set-aside", "snapshot"]);
     expect(existsSync(aside.dir)).toBe(true);
     void c;
   });
@@ -497,7 +500,7 @@ describe("lyrica-nixos-start", () => {
     expect((await start(a, "aaaaaaa")).code).toBe(0);
     expect(readlinkSync(profile)).toBe(a);
     expect(readFileSync(join(w.update, "build.env"), "utf8")).toBe("LYRICA_BUILD=aaaaaaa\n");
-    const snaps = () => (w.json("releases.json").snapshots ?? []).filter((s: { kind: string }) => s.kind === "snapshot").length;
+    const snaps = () => (w.json("releases.json").snapshots ?? []).filter((s: { kind: string }) => s.kind === "snapshot").map((s: { dir: string }) => s.dir);
     const first = snaps();
 
     // An Update switched the profile; a restart with the same module package keeps it.
@@ -510,7 +513,9 @@ describe("lyrica-nixos-start", () => {
     const b = pkg("b", S(2, 2, 2), S(2, 2, 2));
     expect((await start(b, "bbbbbbb")).code).toBe(0);
     expect(readlinkSync(profile)).toBe(b);
-    expect(snaps()).toBe(first + 1);
+    // Only the newest snapshot stays: the one taken before b.
+    expect(snaps()).toHaveLength(1);
+    expect(first).not.toContain(snaps()[0]);
     expect(w.json("releases.json")).toMatchObject({ current: "bbbbbbb", previous: "aaaaaaa", minReader: S(2, 2, 2) });
 
     // Back to the old flake: it can't read them, so the snapshot taken before b comes back.

@@ -1,5 +1,5 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -102,6 +102,18 @@ fi
 }
 
 describe("lyrica-host-update", () => {
+  it("keeps only the running tree and the one it replaced", async () => {
+    const w = await world();
+    const names = ["two", "three", "four"];
+    const commits: string[] = [];
+    for (const n of names) {
+      commits.push(w.release(n));
+      const r = await w.run("--tag", `update/${n}`);
+      expect(r.code, r.err).toBe(0);
+    }
+    expect(readdirSync(w.releases).sort()).toEqual([commits[1]!, commits[2]!].sort());
+  });
+
   it("takes a request, pauses the host, installs the release and resumes it", async () => {
     const w = await world();
     const two = w.release("two");

@@ -16,9 +16,6 @@ PROFILE=${LYRICA_PROFILE:-/nix/var/nix/profiles/lyrica}
 # Set (even empty, as the tests do) it decides; unset, /etc/NIXOS does.
 if [ -n "${LYRICA_NIX+set}" ]; then NIX=$LYRICA_NIX; elif [ -e /etc/NIXOS ]; then NIX=1; else NIX=; fi
 SOCKET=$STATE/update.sock
-KEEP_RELEASES=5
-KEEP_SNAPSHOTS=3
-PIN_DAYS=30
 
 ME=$(basename "$0")
 say() { printf '%s: %s\n' "$ME" "$*" >&2; }
@@ -184,11 +181,10 @@ raise_min_reader() { # RELEASE.json
     '.minReader = (reduce ("self","user","pool") as $k ((.minReader // {}); .[$k] = ([(.[$k] // 0), ($r.minReader[$k] // 0)] | max)))'
 }
 
-# Keeps the newest KEEP_RELEASES, plus current and previous.
+# Keeps only the running release and the previous one: Roll back goes back one release, no further.
 prune_releases() {
   local keep
-  keep=$(releases_json | jq -r --argjson n "$KEEP_RELEASES" '
-    [.current, .previous] + ([(.releases // [])[]] | sort_by(.builtAt) | reverse | .[:$n] | map(.commit)) | map(select(. != null)) | unique | .[]')
+  keep=$(releases_json | jq -r '[.current, .previous] | map(select(. != null)) | .[]')
   for c in $(releases_json | jq -r '(.releases // [])[].commit'); do
     grep -qx "$c" <<<"$keep" && continue
     say "removing kept release $c"
@@ -196,22 +192,22 @@ prune_releases() {
     if [ -n "$NIX" ]; then rm -rf -- "$UPDATE/releases/$c"; fi
     write_json "$UPDATE/releases.json" --arg c "$c" '.releases = [.releases[] | select(.commit != $c)]'
   done
-  if [ -n "$NIX" ]; then nix-env -p "$PROFILE" --delete-generations "+$((KEEP_RELEASES + 1))" >/dev/null 2>&1 || true; fi
+  # The running generation and the one before it.
+  if [ -n "$NIX" ]; then nix-env -p "$PROFILE" --delete-generations +2 >/dev/null 2>&1 || true; fi
 }
 
 # --- Snapshots ---
 # Each snapshot folder holds meta.json: { at, commit, minReader, kind, files: [{ path, size, sha256 }] }.
-# releases.json lists them; `pinned` ones (taken before a contract, and set-aside
-# folders) outlive the last KEEP_SNAPSHOTS until `released` and PIN_DAYS old.
+# releases.json lists them. Only the newest snapshot is kept (the one taken before
+# the running release, which is what going back to the previous release can need).
+# Of the set-aside folders (what a restore replaced) only the newest is kept too:
+# a second restore drops the first one's (the operator's choice, 2026-12-08).
 prune_snapshots() {
-  local cutoff
-  cutoff=$(date -u -d "-$PIN_DAYS days" +%Y-%m-%dT%H:%M:%SZ)
   local keep
-  keep=$(releases_json | jq -r --argjson n "$KEEP_SNAPSHOTS" --arg cut "$cutoff" '
+  keep=$(releases_json | jq -r '
     (.snapshots // []) as $s
-    | ([$s[] | select(.kind == "snapshot")] | sort_by(.at) | reverse | .[:$n] | map(.dir))
-      + [$s[] | select(.pinned and ((.released | not) or .at > $cut)) | .dir]
-    | unique | .[]')
+    | [("snapshot", "set-aside") as $k | [$s[] | select(.kind == $k)] | sort_by(.at) | last | .dir // empty]
+    | .[]')
   for d in $(releases_json | jq -r '(.snapshots // [])[].dir'); do
     grep -qx "$d" <<<"$keep" && continue
     say "removing snapshot $(basename "$d")"
