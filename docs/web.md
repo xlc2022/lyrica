@@ -907,6 +907,11 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   parts** (the starter's install) and **Delete model…** (a
   `ConfirmDialog`, then `DELETE /host/v1/starters/headless-koharu` through
   the manage route, which deletes only the files the host downloaded).
+  Once every part is present, the block's foot has **Style detection**
+  (`KoharuStyles`), a checkbox that reads the host model's serving
+  settings (`GET …/offerings/<id>/serving`, the host's offering with
+  `translates`) and saves them whole with `styles` changed (`PUT`), at
+  once; it is disabled for a user who can't manage the host.
   The Image translation pickers (Tasks' `translate` row in `Models.tsx`,
   the thread drawer's `fits` in `Settings.tsx`) list only offerings with
   `translates`; `isChatModel` and `isTextModel` (`ModelLabel.tsx`) leave

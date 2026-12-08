@@ -1893,7 +1893,7 @@ test("Image models: Translation lists Headless Koharu with its parts per host, d
   await expect(page.getByRole("dialog")).toBeVisible();
 });
 
-test("Image models: Headless Koharu's Style detection is off by default and saves the host's setting with its placement", async ({ page, baseURL }) => {
+test("Image models: Headless Koharu's Style detection is unchecked by default and saves the host's setting with its placement", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const images = await fakeImages(page);
   const translator = { id: "off-koharu", modelId: "koharu", label: "box/koharu", manual: false, status: "listed", translates: true };
@@ -1916,13 +1916,13 @@ test("Image models: Headless Koharu's Style detection is off by default and save
   await page.getByRole("group", { name: "Role" }).getByRole("button", { name: "Translate" }).click();
   await page.getByRole("list", { name: "Translation models" }).getByRole("button", { name: /^Headless Koharu/ }).click();
   const block = page.getByRole("region", { name: "Headless Koharu on box" });
-  const styles = block.getByRole("group", { name: "Style detection" });
-  await expect(styles.getByRole("button", { name: "Off" })).toHaveAttribute("aria-pressed", "true");
+  const styles = block.getByRole("checkbox", { name: "Style detection" });
+  await expect(styles).not.toBeChecked();
   await noHorizontalScroll(page);
   if (process.env.SCREENSHOTS) await block.screenshot({ path: `${process.env.SCREENSHOTS}/translation-styles-${page.viewportSize()!.width}.png` });
-  await styles.getByRole("button", { name: "On" }).click();
+  await styles.click();
   await expect.poll(() => saved).toEqual([{ settings: { placement: { mode: "gpus", gpus: [0] }, styles: true } }]);
-  await expect(styles.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true");
+  await expect(styles).toBeChecked();
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 

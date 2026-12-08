@@ -1272,8 +1272,8 @@ const KOHARU_STARTER = "headless-koharu";
 const PIPELINE_ROLE: Record<string, string> = { detector: "Detector", reader: "Reader", "clean-up": "Clean-up", "font detection": "Font detection", fonts: "Fonts" };
 
 /**
- * Headless Koharu's Style detection on one host, its `styles` setting (host/API.md): Off, as the desktop app starts,
- * letters every line in CCWildWords; On has the font model pick each line's face. Saved at once, with the placement.
+ * Headless Koharu's Style detection on one host, its `styles` setting (host/API.md): unchecked, as the desktop app
+ * starts, it letters every line in CCWildWords; checked, the font model picks each line's face. Saved at once, with the placement.
  */
 function KoharuStyles({ ctx, ep, editable }: { ctx: MCtx; ep: Endpoint; editable: boolean }) {
   const userId = ctx.user.id;
@@ -1289,11 +1289,9 @@ function KoharuStyles({ ctx, ep, editable }: { ctx: MCtx; ep: Endpoint; editable
   });
   return (
     <div className="field">
-      <span title="Reads each line's lettering style and sets its translation in a matching face. Off sets every line in CCWildWords.">Style detection</span>
-      <div className="seg" role="group" aria-label="Style detection">
-        {([false, true] as const).map((v) => <button key={String(v)} type="button" aria-pressed={on === v}
-          disabled={!editable || busy} onClick={() => { if (v !== on) save(v); }}>{v ? "On" : "Off"}</button>)}
-      </div>
+      <label className="check" title="Reads each line's lettering style and sets its translation in a matching face. Off sets every line in CCWildWords.">
+        <input type="checkbox" checked={on} disabled={!editable || busy} onChange={(e) => save(e.target.checked)} /> <span>Style detection</span>
+      </label>
       <ErrorText error={error} />
     </div>
   );
