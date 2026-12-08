@@ -294,16 +294,18 @@ guesses for her, and a wrong pick shows as a bad read she can see, never
 a quiet switch.
 
 - `comic`: as now (Koharu's detector, Hayai, lama-manga).
-- `picture`: core asks the `vision` task's model for every line of text
-  with its box (Qwen's grounding, `bbox_2d` on 0 to 1000; the test below
-  checks the format), then hands the host the picture with those lines;
-  the host makes a scan from them (blocks from the given boxes, Koharu's
-  segmentation inside each box) instead of running its detector. With no
-  local vision model, `read` fails and says so. If Qwen's boxes prove too
-  loose, a scene-text detector (PaddleOCR PP-OCRv5 server det) finds the
-  boxes and Qwen reads each crop; the test decides.
+- `picture`: the host finds the lines with PaddleOCR's PP-OCRv5 server
+  detector (ONNX, run by ONNX Runtime on the CPU inside the koharu
+  container; the library from the official `onnxruntime` wheel, pinned by
+  hash as libtorch is) and answers them with their boxes and crops; core
+  has the `vision` task's model (Qwen3.5 4B) read each crop, then the host
+  makes a scan from those lines (blocks from the boxes, Koharu's
+  segmentation inside each box). With no local vision model, `read` fails
+  and says so.
 - Clean-up for a picture is a general LaMa (big-lama, Apache-2.0,
-  safetensors), a new starter part; lama-manga smears photos.
+  safetensors), a new starter part; lama-manga smears photos. Only the
+  lines she letters are cleaned, so logos and text already in the target
+  language stay.
 - Letter is the same call for both.
 
 **Fixing one line.** Lettering the same scan again with one line changed
@@ -326,17 +328,26 @@ lines short, read again when a scan has gone, no edit model instead, the
 two routes, the glossary, one-line fixes). Scans still last 15 minutes
 (the operator, 2026-12-08).
 
-**Test on Lunasa first** (the operator's pictures: two street signs, the
-manual cover, a photo with text; and one manga page as a control):
-1. Qwen3.5 4B, asked for every text line with `bbox_2d`: are the boxes
-   tight enough to letter into (each box covers its line, no merges)?
-2. Only if not: PP-OCRv5 server det boxes, Qwen reading each crop.
-3. big-lama against lama-manga on those boxes.
-4. `size` and `grow` on page 2's overflowing line.
+**Lunasa test (2026-12-08):**
+
+| | Qwen3.5 4B boxes | PP-OCRv5 server det |
+| --- | --- | --- |
+| Sign 2 | regions only, missed small English lines, unstable | all 14 lines, tight, stable |
+| Manual | titles only, fine print misplaced, unstable | all 9 lines incl. fine print |
+| Sign 1 (250 px) | mostly wrong places | all 12 lines, tight |
+| Time | 2.5 to 8.4 s | 0.22 to 0.34 s (CPU) |
+
+PP-OCRv5: PaddlePaddle/PP-OCRv5_server_det_onnx @ dcf248c4, Apache-2.0
+(long side 960, DB thresh 0.3, box 0.6, unclip 1.5). Clean-up: big-lama
+(AEmotionStudio/lama-inpainting @ d194c093, `big-lama.safetensors`,
+sha256 12cb5eb5…8e16, 204,348,820 bytes, keys under `model.generator.`)
+kept a sign panel and the manual's logo area clean where lama-manga
+smeared them; both damage an arrow under an overlapping box, which
+Koharu's glyph masks inside the box should avoid.
 
 ## Open questions
 
-- Qwen's boxes or a detector, and big-lama, from the section 4 test.
+- The one-line fix's controls, from the size override test (step 4).
 
 ## Handoff
 
