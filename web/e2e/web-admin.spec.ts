@@ -1849,6 +1849,39 @@ test("Image models: groups by architecture with Role and Where; a recipe opens t
   // Downloads reads the page again as it opens; let that answer go unanswered.
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
+test("Image models: Translation lists Headless Koharu with its parts per host, downloads the missing ones and deletes it after asking", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const images = await fakeImages(page);
+  await fakeHost(page, [], [images.offering]);
+  const GB = 2 ** 30;
+  const part = (role: string, repo: string, path: string, gb: number, present: boolean) => ({ role, source: "huggingface", repo, path, sha256: "0".repeat(64), size: gb * GB, present });
+  const koharu = { id: "headless-koharu", name: "Headless Koharu", template: "", family: "Translation", does: ["translate"], loras: [], defaults: {}, parts: [
+    part("detector", "mayocream/koharu-layout-highres", "model.safetensors", 0.2, true),
+    part("reader", "JustANormalTinkerer/hayai-ocr-v2.7-supernova", "model.safetensors", 0.4, true),
+    part("clean-up", "mayocream/lama-manga", "model.safetensors", 0.2, false),
+    part("font detection", "mayocream/yuzumarker-fontdetection", "model.safetensors", 0.1, true),
+  ] };
+  const asked: { path: string; body: unknown }[] = [];
+  await page.route(/\/api\/u\/[^/]+\/hosts\/ep-box\/starters(\/[^/]+\/install)?$/, (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ starters: [koharu] }) });
+    asked.push({ path: new URL(route.request().url()).pathname.replace(/^.*\/ep-box\//, ""), body: route.request().postDataJSON() });
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ downloads: [] }) });
+  });
+  await page.goto(`/#/u/${userId}/models/images`);
+  const head = page.getByRole("region", { name: "Translation" }).locator(".arch-head button");
+  await expect(head).toContainText("Translation");
+  await head.click();
+  await page.getByRole("list", { name: "Translation models" }).getByRole("button", { name: /^Headless Koharu/ }).click();
+  const block = page.getByRole("region", { name: "Headless Koharu on box" });
+  await expect(block.locator(".partrow")).toHaveCount(4);
+  await expect(block.locator(".partrow.missing")).toContainText("Missing on this host");
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/translation-${page.viewportSize()!.width}.png`, fullPage: true });
+  await block.getByRole("button", { name: /^Download the missing parts/ }).click();
+  await expect.poll(() => asked.map((a) => a.path)).toEqual(["starters/headless-koharu/install"]);
+  await block.getByRole("button", { name: "Delete model…" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
 test("Image models: a setting the model's own workflow gives a fixed value, or its template has no input for, is left out of the caption and the foot", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const images = await fakeImages(page);
