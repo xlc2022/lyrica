@@ -1,0 +1,43 @@
+diff --git a/crates/koharu-scene/src/session.rs b/crates/koharu-scene/src/session.rs
+index 5c93b48..bd56e4c 100644
+--- a/crates/koharu-scene/src/session.rs
++++ b/crates/koharu-scene/src/session.rs
+@@ -48,6 +48,12 @@ impl Session {
+         Ok(Self::assemble(store, path, project))
+     }
+ 
++    /// Lettering: a new project held in memory only, never written to a file.
++    pub fn in_memory(meta: Meta) -> Result<Self> {
++        let (store, project) = Store::in_memory(meta)?;
++        Ok(Self::assemble(store, Path::new(":memory:"), project))
++    }
++
+     /// The project at `path`. A file from before a project held its own
+     /// styles takes `meta`'s, as it drew with Preferences' then, and keeps
+     /// them from its first write.
+diff --git a/crates/koharu-scene/src/store.rs b/crates/koharu-scene/src/store.rs
+index 0754f2b..56697be 100644
+--- a/crates/koharu-scene/src/store.rs
++++ b/crates/koharu-scene/src/store.rs
+@@ -152,8 +152,21 @@ impl Store {
+         Ok(())
+     }
+ 
++    /// Lettering: a project in memory only, which never touches a disk. It
++    /// is gone when its session drops.
++    pub(crate) fn in_memory(meta: Meta) -> Result<(Self, Project)> {
++        let conn = Connection::open_in_memory_with_flags(
++            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
++        )?;
++        Self::initialize_connection(conn, meta)
++    }
++
+     fn initialize(path: &Path, meta: Meta) -> Result<(Self, Project)> {
+         let conn = Connection::open_with_flags(path, flags())?;
++        Self::initialize_connection(conn, meta)
++    }
++
++    fn initialize_connection(conn: Connection, meta: Meta) -> Result<(Self, Project)> {
+         configure(&conn)?;
+         conn.execute_batch(&format!(
+             "PRAGMA page_size={PAGE_SIZE};
