@@ -164,7 +164,14 @@ struct Report {
     size: f64,
     fit: Fit,
     overflows: bool,
+    /// Drawn at under `SMALL` of the size it was set at, as a picture's
+    /// line shrunk past Koharu's floor to fit its box (`fit_down`).
+    small: bool,
 }
+
+/// Of a line's set size, the share it may shrink to before its report
+/// says it is small: Koharu's own floor for shrinking.
+const SMALL: f64 = 0.5;
 
 /// A failure the caller made (400) or one of ours (500), with a message that
 /// never quotes the picture's text.
@@ -311,11 +318,28 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
         if !ops.is_empty() {
             held.apply(Edit { label: "Fit".to_owned(), ops })?;
         }
+        // Each line's set size, before it shrinks past it.
+        let set = {
+            let project = held.project();
+            request
+                .lines
+                .iter()
+                .map(|each| Ok(block(&project, lines[each.line - 1])?.translation.as_ref().and_then(|text| text.style.chars.size)))
+                .collect::<Result<Vec<_>>>()?
+        };
+        if route == Route::Picture {
+            fit_down(&renderer.renderer, &mut held, &request.lines, &lines)?;
+        }
         let project = held.project();
         let reports = request
             .lines
             .iter()
-            .map(|each| report(&renderer.renderer, &project, each.line, lines[each.line - 1]))
+            .zip(set)
+            .map(|(each, set)| {
+                let mut drawn = report(&renderer.renderer, &project, each.line, lines[each.line - 1])?;
+                drawn.small = set.is_some_and(|set| drawn.size < SMALL * f64::from(set));
+                Ok(drawn)
+            })
             .collect::<Result<Vec<_>>>()?;
         let frame = renderer.renderer.render(&held, page)?;
         let raster = frame.rasterize()?;
@@ -593,6 +617,42 @@ fn in_own_box(
     }))
 }
 
+/// Of the times a picture's line that still runs past its room is set
+/// again at the size it shrank to, the most: each halves it again, so six
+/// take a line to 1/128 of its size, past `SIZES`' floor from any size.
+const FIT_ROUNDS: usize = 6;
+
+/// Each of a picture's lines that shrinks to fit (`fit` not `none`) and
+/// still runs past its room, set again at the size it shrank to, so it
+/// shrinks on from there, until it fits or reaches `SIZES`' floor. Koharu
+/// stops shrinking at half a text's size and lets the rest run past, which
+/// on a sign ran over the lines beside it: the operator chose (2026-12-08)
+/// that a sign's or document's line always fits its box, its report saying
+/// when that left it small. What still runs past at the floor is reported
+/// as overflowing.
+fn fit_down(renderer: &Renderer, session: &mut Session, lettered: &[Lettered], lines: &[LayerId]) -> Result<()> {
+    for _ in 0..FIT_ROUNDS {
+        let project = session.project();
+        let mut ops = Vec::new();
+        for each in lettered.iter().filter(|each| each.fit != Some(Fit::None)) {
+            let id = lines[each.line - 1];
+            let drawn = report(renderer, &project, each.line, id)?;
+            if drawn.overflows && drawn.size > *SIZES.start() {
+                let size = drawn.size.max(*SIZES.start());
+                ops.push(Op::UpdateLayer {
+                    layer: id.into(),
+                    patch: serde_json::json!({"translation": {"style": {"chars": {"size": size}}}}),
+                });
+            }
+        }
+        if ops.is_empty() {
+            break;
+        }
+        session.apply(Edit { label: "Fit".to_owned(), ops })?;
+    }
+    Ok(())
+}
+
 /// What line `line`, block `id`, drew as: its size, its fit and whether it
 /// runs past its room, as the renderer lays it out.
 fn report(renderer: &Renderer, project: &Project, line: usize, id: LayerId) -> Result<Report> {
@@ -608,7 +668,7 @@ fn report(renderer: &Renderer, project: &Project, line: usize, id: LayerId) -> R
     let (size, overflows) = laid.map_or((0.0, false), |laid| {
         (laid.runs.iter().map(|run| f64::from(run.size)).fold(0.0, f64::max), laid.overflowed)
     });
-    Ok(Report { line, size: (size * 10.0).round() / 10.0, fit, overflows })
+    Ok(Report { line, size: (size * 10.0).round() / 10.0, fit, overflows, small: false })
 }
 
 /// Each line named once, in range, with a translation of sane length.

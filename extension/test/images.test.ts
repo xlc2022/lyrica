@@ -413,6 +413,10 @@ describe("image tool results (principles 1 and 4)", () => {
     const fixed = await s.run({ action: "translate", image, lines: [{ line: 2, to: "Kaboom", size: 14, fit: "shrink" }] });
     expect(reader.server.letters.at(-1)!.lines).toEqual([{ line: 2, to: "Kaboom", size: 14, fit: "shrink" }]);
     expect(text(fixed)).not.toContain("runs past");
+    // A line the host shrank under half its size to fit is named, for her to check it reads.
+    reader.server.shrink(1);
+    expect(text(await s.run({ action: "translate", image, lines: [{ line: 1, to: "Hello there" }] })))
+      .toContain("Line 1 (20 px) shrank under half its size to fit: check it reads, and translate it again shorter if not.");
     await expect(s.run({ action: "translate", image, lines: [{ line: 2, to: "Kaboom", size: 2 }] })).rejects.toThrow(/size is 4 to 400 pixels/);
     expect(s.workstation.server.images).toEqual([]);
     // A host that let the scan go says so, and she reads again rather than lettering a guess.

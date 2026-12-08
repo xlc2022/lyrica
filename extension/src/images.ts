@@ -404,7 +404,11 @@ async function executeTranslate(o: ImageTools, p: ImageArgs, signal?: AbortSigna
   const fit = over.length
     ? ` Line${over.length === 1 ? "" : "s"} ${over.map((l) => `${l.line} (${l.size} px)`).join(", ")} run${over.length === 1 ? "s" : ""} past ${over.length === 1 ? "its" : "their"} balloon or box: translate ${over.length === 1 ? "it" : "each"} again alone, shorter, with a smaller size, or with fit shrink.`
     : "";
-  return { content: [{ type: "text" as const, text: `Lettered ${lines.length} line${lines.length === 1 ? "" : "s"} with ${modelName(out.resolution.offering)} on ${out.resolution.endpoint.name}. Saved ${paths.join(", ")}.${fit} Look at it against your translation before you show it.` },
+  const small = out.lettered.filter((l) => l.small && !l.overflows);
+  const shrunk = small.length
+    ? ` Line${small.length === 1 ? "" : "s"} ${small.map((l) => `${l.line} (${l.size} px)`).join(", ")} shrank under half ${small.length === 1 ? "its" : "their"} size to fit: check ${small.length === 1 ? "it reads" : "they read"}, and translate ${small.length === 1 ? "it" : "each"} again shorter if not.`
+    : "";
+  return { content: [{ type: "text" as const, text: `Lettered ${lines.length} line${lines.length === 1 ? "" : "s"} with ${modelName(out.resolution.offering)} on ${out.resolution.endpoint.name}. Saved ${paths.join(", ")}.${fit}${shrunk} Look at it against your translation before you show it.` },
     await shown(out.image.bytes, out.image.type, paths[0]!)], details: { image: part } };
 }
 
