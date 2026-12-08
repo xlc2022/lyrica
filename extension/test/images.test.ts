@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -9,7 +9,7 @@ import { ThreadImages, Workspace, type CallContext, type JobProgress } from "@ly
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeImages, mp4, png } from "../../core/test/fake-images.ts";
 import { imageSize } from "../src/look.ts";
-import { ASK_INSTEAD, createImageExtension, imageParameters, PHOTO_OF_USER, ratioSize, type ApprovalRequest, type ClipMade, type ImageTools } from "../src/index.ts";
+import { ASK_INSTEAD, createImageExtension, imageParameters, ratioSize, type ClipMade, type ImageTools } from "../src/index.ts";
 
 const dirs: string[] = [];
 /** A real PNG of this size, in one colour, that Pi's resizer can decode. */
@@ -25,19 +25,17 @@ function pngOf(width: number, height: number): Buffer {
 }
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 const noUI = { hasUI: false } as ExtensionToolContext;
-const create = { action: "create", prompt: "A garden", tier: "quality", references: ["/photos-of-me/portrait.png"] };
-const edit = { action: "edit", instruction: "Add flowers", image: "/photos-of-me/portrait.png" };
+const create = { action: "create", prompt: "A garden", tier: "quality", references: ["/workspace/uploads/landscape.png"] };
+const edit = { action: "edit", instruction: "Add flowers", image: "/workspace/uploads/landscape.png" };
 
 async function setup() {
   const s = await fakeImages();
   // A mounted-home stand-in for these socket/FUSE-free tests; only synthetic bitmap bytes land here.
   const home = mkdtempSync(join(tmpdir(), "lyrica-images-")); dirs.push(home);
   const thread = "web/a", folder = join(home, "threads", encodeURIComponent(thread));
-  mkdirSync(join(home, "photos-of-me")); mkdirSync(join(folder, "uploads"), { recursive: true });
-  writeFileSync(join(home, "photos-of-me", "portrait.png"), png);
+  mkdirSync(join(folder, "uploads"), { recursive: true });
   writeFileSync(join(folder, "uploads", "landscape.png"), png);
   const workspace = new Workspace(s.keyring, s.users, { excludePorts: [] });
-  const settings = workspace.settings(s.ada.id);
   const joins: { path: string; added: Buffer }[] = [];
   const heads: { path: string; seconds: number }[] = [];
   const files = new ThreadImages(() => home, () => ["threads", encodeURIComponent(thread)], async path => {
@@ -45,152 +43,30 @@ async function setup() {
     if (local.includes("..") || local.startsWith("/")) throw new Error("outside the thread");
     const bytes = readFileSync(join(folder, local));
     return { stream: Readable.from([bytes]), size: bytes.length };
-  }, settings, undefined, undefined, undefined, undefined, undefined, () => ({
+  }, undefined, undefined, undefined, undefined, () => ({
     // ffmpeg's stand-ins: the end is the whole (short) clip, and the join keeps what it was given, to be checked.
     clipTail: async (path: string) => readFileSync(join(folder, path.replace(/^\/workspace\//, ""))),
     // The start of a short clip is all of it; the seconds asked for are kept, to be checked.
     clipHead: async (path: string, seconds: number) => { heads.push({ path, seconds }); return readFileSync(join(folder, path.replace(/^\/workspace\//, ""))); },
     joinClips: async (path: string, added: Buffer) => { joins.push({ path, added }); return { bytes: added, poster: png, width: 64, height: 64, frames: 240, fps: 24, audio: true }; },
   }));
-  let date = new Date(2026, 9, 12, 10), context: Partial<CallContext> = {}, enabled = true, allowed = true;
-  const asked: ApprovalRequest[] = [];
-  const options = { models: s.models, threadId: thread, files, call: () => s.ctx(context), settings: () => settings,
-    enabled: () => enabled, now: () => date, approve: async (r: ApprovalRequest) => { asked.push(r); return allowed; } };
+  let context: Partial<CallContext> = {}, enabled = true;
+  const options = { models: s.models, threadId: thread, files, call: () => s.ctx(context), enabled: () => enabled };
   let tool!: ToolDefinition;
   const factory = createImageExtension(options);
   // Each run is a turn of its own: the user wrote again.
   let turn = () => {};
-  let toolResult: (e: unknown) => Promise<unknown> = async () => undefined;
-  factory({ on: (event: string, f: () => void) => { if (event === "agent_start") turn = f; if (event === "tool_result") toolResult = f as never; }, registerTool: (t: ToolDefinition) => { tool = t; } } as unknown as ExtensionAPI);
+  factory({ on: (event: string, f: () => void) => { if (event === "agent_start") turn = f; }, registerTool: (t: ToolDefinition) => { tool = t; } } as unknown as ExtensionAPI);
   const run = (args: unknown, id = "call") => { turn(); return tool.execute(id, args, undefined, undefined, noUI); };
-  /** Pi's read of an image at `path`, as the extension hears it. */
-  const read = (path: string) => toolResult({ toolName: "read", input: { path }, content: [{ type: "image", data: png.toString("base64"), mimeType: "image/png" }], details: undefined, isError: false });
-  return { ...s, files, joins, heads, home, folder, settings, asked, run, read, factory, options, tool,
-    tomorrow: () => { date = new Date(2026, 9, 13, 10); }, context: (c: Partial<CallContext>) => { context = c; },
-    allow: (yes: boolean) => { allowed = yes; }, enable: (yes: boolean) => { enabled = yes; } };
+  return { ...s, files, joins, heads, home, folder, run, factory, options, tool,
+    context: (c: Partial<CallContext>) => { context = c; }, enable: (yes: boolean) => { enabled = yes; } };
 }
 
-describe("image tool: portrait photos (principle 2)", () => {
-  it("Never refuses cloud edits of derived portraits after copying, renaming and another local edit", async () => {
-    const s = await setup(); s.settings.setPhotoCloudPolicy("never"); s.context({ localOnly: true });
-    const first = await s.run(edit);
-    const path = (first.details as { image: { paths: string[] } }).image.paths[0]!;
-    renameSync(join(s.folder, path.slice("/workspace/".length)), join(s.folder, "uploads", "renamed.png"));
-    copyFileSync(join(s.folder, "uploads", "renamed.png"), join(s.folder, "uploads", "copy.png"));
-    const input = "/workspace/uploads/copy.png";
-    expect((await s.files.read(input)).portrait).toBe(true);
-    // Reopening settings demonstrates that provenance persists in encrypted user.db.
-    const reopened = new Workspace(s.keyring, s.users, { excludePorts: [] }).settings(s.ada.id);
-    const reader = new ThreadImages(() => s.home, () => ["threads", "web%2Fa"], async () => {
-      const bytes = readFileSync(join(s.folder, "uploads", "copy.png")); return { stream: Readable.from([bytes]), size: bytes.length };
-    }, reopened);
-    try { expect((await reader.read(input)).portrait).toBe(true); } finally { reopened.close(); }
-    s.context({ localOnly: false });
-    await expect(s.run({ ...edit, image: input })).rejects.toThrow(/aren't allowed/);
-    // A different output proves the next generation gets its own hash marker.
-    const next = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
-    s.workstation.server.replyImage(next);
-    s.context({ localOnly: true });
-    const second = await s.run({ ...edit, image: input });
-    const secondPath = (second.details as { image: { paths: string[] } }).image.paths[0]!;
-    expect((await s.files.read(secondPath)).portrait).toBe(true);
-    s.context({ localOnly: false });
-    await expect(s.run({ ...edit, image: secondPath })).rejects.toThrow(/aren't allowed/);
-    // A copy re-saved in the sandbox has bytes no hash knows; the thread's folder is marked, so it still counts.
-    writeFileSync(join(s.folder, "uploads", "reencoded.png"), next);
-    expect((await s.files.read("/workspace/uploads/reencoded.png")).portrait).toBe(true);
-    expect(s.settings.isPortraitFolder("web/a")).toBe(true);
-    await expect(s.run({ ...edit, image: "/workspace/uploads/reencoded.png" })).rejects.toThrow(/aren't allowed/);
-    expect(s.heard).toEqual([]); expect(s.asked).toEqual([]);
-  });
-  it("marks a result made from their photo, and Pi's read of one, as a photo of them, so a cloud chat model gets it only under their setting", async () => {
-    const s = await setup(); s.context({ localOnly: true });
-    expect(await s.read("/workspace/uploads/landscape.png")).toBeUndefined();
-    const made = await s.run(edit);
-    expect(made.details).toMatchObject({ [PHOTO_OF_USER]: true });
-    // From here the thread's folder is marked: whatever it reads counts.
-    expect(await s.read("uploads/landscape.png")).toEqual({ details: { [PHOTO_OF_USER]: true } });
-    expect((await s.run({ action: "edit", instruction: "x", image: "/workspace/uploads/landscape.png" })).details).toMatchObject({ [PHOTO_OF_USER]: true });
-  });
-  it("Never refuses create references, edit inputs and masks before any bytes reach cloud", async () => {
-    const s = await setup(); s.settings.setPhotoCloudPolicy("never");
-    for (const args of [create, edit, { action: "edit", instruction: "Add flowers", image: "/workspace/uploads/landscape.png", mask: "/photos-of-me/portrait.png" }]) {
-      await expect(s.run(args)).rejects.toThrow(/aren't allowed/);
-    }
-    expect(s.heard).toEqual([]); expect(s.asked).toEqual([]);
-    await s.run({ action: "edit", instruction: "Add flowers", image: "/workspace/uploads/landscape.png" });
-    expect(s.heard).toHaveLength(1);
-  });
-  it("Ask denies without sending, allows once per user per day, and asks again tomorrow", async () => {
-    const s = await setup(); expect(s.settings.photoCloudPolicy()).toBe("ask");
-    s.allow(false);
-    await expect(s.run(create)).rejects.toThrow(/wasn't approved/);
-    expect(s.heard).toEqual([]);
-    s.allow(true); await s.run(create); await s.run(edit);
-    // Another thread of the same user reuses the encrypted daily approval.
-    let second!: ToolDefinition;
-    createImageExtension({ ...s.options, threadId: "web/b" })({ on: () => {}, registerTool: (t: ToolDefinition) => { second = t; } } as unknown as ExtensionAPI);
-    await second.execute("second", edit, undefined, undefined, noUI);
-    expect(s.asked).toHaveLength(2);
-    expect(s.asked[1]).toMatchObject({ tool: "image", input: { question: "Send photos of you to openai?", provider: "openai", model: "openai/gpt-image-1" } });
-    s.tomorrow(); await s.run(edit);
-    expect(s.asked).toHaveLength(3); expect(s.heard).toHaveLength(4);
-  });
-  it("shares one pending daily question across concurrent threads", async () => {
+describe("image tool: inputs (principle 2)", () => {
+  it("sends a create's references and an edit's input to a cloud image model, asking nothing", async () => {
     const s = await setup();
-    let answer!: (yes: boolean) => void;
-    const approve = vi.fn(() => new Promise<boolean>(resolve => { answer = resolve; }));
-    const tools: ToolDefinition[] = [];
-    for (const threadId of ["web/a", "web/b"]) createImageExtension({ ...s.options, threadId, approve })({
-      on: () => {}, registerTool: (t: ToolDefinition) => { tools.push(t); },
-    } as unknown as ExtensionAPI);
-    const runs = tools.map((t, n) => t.execute(`concurrent-${n}`, create, undefined, undefined, noUI));
-    await vi.waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
-    answer(true); await Promise.all(runs);
-    expect(approve).toHaveBeenCalledTimes(1); expect(s.heard).toHaveLength(2);
-  });
-  it("daily approvals belong to one user and changing the policy clears them", async () => {
-    const s = await setup(); await s.run(create);
-    expect(s.settings.photoCloudApproved("2026-10-12")).toBe(true);
-    const sam = await s.users.createUser("sam", "pw", { displayName: "Sam", pronouns: s.ada.profile.pronouns }, { admin: false });
-    await s.users.authenticate("sam", "pw");
-    const workspace = new Workspace(s.keyring, s.users, { excludePorts: [] });
-    expect(workspace.settings(sam.id).photoCloudApproved("2026-10-12")).toBe(false);
-    s.settings.setPhotoCloudPolicy("never");
-    expect(s.settings.photoCloudApproved("2026-10-12")).toBe(false);
-    s.settings.setPhotoCloudPolicy("ask"); await s.run(create);
-    expect(s.asked).toHaveLength(2);
-  });
-  it("Always and local models allow photos without asking, including upscale", async () => {
-    const s = await setup(); s.settings.setPhotoCloudPolicy("always");
     await s.run(create); await s.run(edit);
-    s.settings.setPhotoCloudPolicy("never"); s.context({ localOnly: true });
-    await s.run(create); await s.run(edit); await s.run({ action: "upscale", image: "/photos-of-me/portrait.png", scale: 2 });
-    expect(s.asked).toEqual([]); expect(s.heard).toHaveLength(2);
-    expect(s.workstation.server.images.map(i => i.action)).toEqual(["create", "edit", "upscale"]);
-  });
-  it("checks the actual fallback model, before a local to cloud fallback sends portraits", async () => {
-    const s = await setup();
-    s.models.setColumnTask(s.ada.id, "general", "image.create", [s.workstation.ref, s.ref]);
-    s.context({}); s.workstation.server.imagesOff();
-    s.settings.setPhotoCloudPolicy("never");
-    await expect(s.run(create)).rejects.toThrow(/aren't allowed/);
-    expect(s.heard).toEqual([]); expect(s.asked).toEqual([]);
-    s.settings.setPhotoCloudPolicy("ask"); await s.run(create);
-    expect(s.asked[0]?.input).toMatchObject({ provider: "openai" }); expect(s.heard).toHaveLength(1);
-  });
-  it("has no approval without a viewer and rechecks policy and local-only changes while asking", async () => {
-    const s = await setup();
-    let tool!: ToolDefinition;
-    const capture = { on: () => {}, registerTool: (t: ToolDefinition) => { tool = t; } } as unknown as ExtensionAPI;
-    createImageExtension({ ...s.options, approve: undefined })(capture);
-    await expect(tool.execute("no-viewer", create, undefined, undefined, noUI)).rejects.toThrow(/wasn't approved/);
-    createImageExtension({ ...s.options, approve: async () => { s.settings.setPhotoCloudPolicy("never"); return true; } })(capture);
-    await expect(tool.execute("changed", create, undefined, undefined, noUI)).rejects.toThrow(/wasn't approved/);
-    s.settings.setPhotoCloudPolicy("ask");
-    createImageExtension({ ...s.options, approve: async () => { s.context({ localOnly: true }); return true; } })(capture);
-    await expect(tool.execute("local", create, undefined, undefined, noUI)).rejects.toThrow(/local models only/);
-    expect(s.heard).toEqual([]);
+    expect(s.heard).toHaveLength(2);
   });
 });
 
@@ -255,7 +131,7 @@ describe("image tool results (principles 1 and 4)", () => {
   });
 
   it("sends steps, CFG, a seed and other settings asked for to a model host for this job, passing over a cloud model, which can't take them", async () => {
-    const s = await setup(); s.settings.setPhotoCloudPolicy("always");
+    const s = await setup();
     s.models.setColumnTask(s.ada.id, "general", "image.fast", [s.ref, s.workstation.ref]);
     s.models.setColumnTask(s.ada.id, "general", "image.edit", [s.ref, s.workstation.ref]);
     const made = await s.run({ action: "create", prompt: "A garden", steps: 16, cfg: 1 });
@@ -290,15 +166,12 @@ describe("image tool results (principles 1 and 4)", () => {
     const clip = await s.run({ action: "video", prompt: "A fox", cfg: 3, seed: 7 });
     expect(clip.content).toContainEqual({ type: "text", text: expect.stringContaining("Seed 7.") });
     expect(s.workstation.server.videos).toEqual([{ recipe: "clip", prompt: "A fox", cfg: 3, seed: 7 }]);
-    // A clip from a prompt alone isn't a photo of the user; one animated from their photo is.
-    expect(clip.details).not.toHaveProperty(PHOTO_OF_USER);
-    expect((await s.run({ action: "animate", prompt: "She waves", image: "/photos-of-me/portrait.png" })).details).toMatchObject({ [PHOTO_OF_USER]: true });
     await expect(s.run({ action: "create", prompt: "A garden", cfg: 31 })).rejects.toThrow();
     await expect(s.run({ action: "create", prompt: "A garden", seed: 1.5 })).rejects.toThrow();
   });
 
   it("stores PNGs under the thread's images/ and returns image content and path/model/tier details", async () => {
-    const s = await setup(); s.settings.setPhotoCloudPolicy("always");
+    const s = await setup();
     const out = await s.run({ action: "create", prompt: "A garden", tier: "fast", aspectRatio: "16:9", count: 2 });
     const part = (out.details as { image: { paths: string[]; model: string; tier: string } }).image;
     expect(part).toMatchObject({ type: "image", model: "openai/gpt-image-1", tier: "fast" });
@@ -311,7 +184,7 @@ describe("image tool results (principles 1 and 4)", () => {
     expect(out.content).toContainEqual({ type: "text", text: expect.stringContaining("Made with gpt-image-1 on openai.") });
     expect(out.content).toContainEqual({ type: "image", data: png.toString("base64"), mimeType: "image/png" });
     const image = await s.files.read(part.paths[0]!);
-    expect(image.portrait).toBe(false); expect(image.input.bytes).toEqual(png);
+    expect(image.input.bytes).toEqual(png);
     await s.run({ action: "edit", instruction: "Add flowers", image: part.paths[0] });
     // A create without a tier is a fast one, rather than an error: it goes down Fast images, here Quality images' list.
     const plain = await s.run({ action: "create", prompt: "A pond" });
@@ -320,8 +193,8 @@ describe("image tool results (principles 1 and 4)", () => {
     expect(s.models.recentCalls(s.ada.id)).toHaveLength(3);
     expect(JSON.stringify(s.models.recentCalls(s.ada.id))).not.toMatch(/garden|flowers/);
   });
-  it("makes a clip from a prompt or a portrait's first frame on the host, keeps it in videos/ with its poster, and shows her the poster", async () => {
-    const s = await setup(); s.settings.setPhotoCloudPolicy("never");
+  it("makes a clip from a prompt or an image's first frame on the host, keeps it in videos/ with its poster, and shows her the poster", async () => {
+    const s = await setup();
     s.models.setColumnTask(s.ada.id, "general", "video", [s.workstation.clip]);
     const out = await s.run({ action: "video", prompt: "A fox in the snow", aspectRatio: "16:9", duration: 5, steps: 20 });
     const part = (out.details as { video: { path: string } }).video;
@@ -332,9 +205,7 @@ describe("image tool results (principles 1 and 4)", () => {
     expect(readFileSync(join(s.folder, ".lyrica", "thumbs", "videos", `${name}.png`))).toEqual(png);
     expect(out.content).toContainEqual({ type: "text", text: expect.stringContaining("Made with Clip on workstation: 5.0 s at 1280×704.") });
     expect(out.content).toContainEqual({ type: "image", data: png.toString("base64"), mimeType: "image/png" });
-    // A portrait's first frame goes only to a model host, so even Never lets it through, with no question.
-    await s.run({ action: "animate", prompt: "She waves", image: "/photos-of-me/portrait.png" });
-    expect(s.asked).toEqual([]);
+    await s.run({ action: "animate", prompt: "She waves", image: "/workspace/uploads/landscape.png" });
     expect(s.workstation.server.videos).toEqual([
       { recipe: "clip", prompt: "A fox in the snow", aspectRatio: "16:9", duration: 5, steps: 20 },
       { recipe: "clip", prompt: "She waves", image: png.toString("base64") },
@@ -346,20 +217,19 @@ describe("image tool results (principles 1 and 4)", () => {
     await expect(s.run({ action: "video", prompt: "A fox" })).rejects.toThrow();
     expect(s.heard).toEqual([]);
   });
-  it("moves a portrait as the person in a workspace clip moves, on the host only, with no question", async () => {
-    const s = await setup(); s.settings.setPhotoCloudPolicy("never");
+  it("moves an image's subject as the person in a workspace clip moves, on the host only", async () => {
+    const s = await setup();
     s.models.setColumnTask(s.ada.id, "general", "video", [s.workstation.clip, s.workstation.moves]);
     writeFileSync(join(s.folder, "uploads", "dance.mp4"), mp4);
-    const out = await s.run({ action: "motion", prompt: "A plain studio", image: "/photos-of-me/portrait.png", video: "/workspace/uploads/dance.mp4" });
+    const out = await s.run({ action: "motion", prompt: "A plain studio", image: "/workspace/uploads/landscape.png", video: "/workspace/uploads/dance.mp4" });
     expect((out.details as { video: { model: string } }).video.model).toBe("shared.workstation/Moves");
-    expect(s.asked).toEqual([]);
     expect(s.workstation.server.videos).toEqual([{ recipe: "moves", prompt: "A plain studio", image: png.toString("base64"), drive: mp4.toString("base64") }]);
     // Only the seconds the host reads leave: the model's longest clip, or those asked for, and one more.
     expect(s.heads).toEqual([{ path: "/workspace/uploads/dance.mp4", seconds: 61 }]);
-    await s.run({ action: "motion", prompt: "A plain studio", image: "/photos-of-me/portrait.png", video: "/workspace/uploads/dance.mp4", duration: 4 });
+    await s.run({ action: "motion", prompt: "A plain studio", image: "/workspace/uploads/landscape.png", video: "/workspace/uploads/dance.mp4", duration: 4 });
     expect(s.heads.at(-1)).toEqual({ path: "/workspace/uploads/dance.mp4", seconds: 5 });
-    await expect(s.run({ action: "motion", prompt: "x", image: "/photos-of-me/portrait.png" })).rejects.toThrow("motion needs video");
-    await expect(s.run({ action: "motion", prompt: "x", image: "/photos-of-me/portrait.png", video: "/workspace/uploads/landscape.png" })).rejects.toThrow(/isn't an MP4/);
+    await expect(s.run({ action: "motion", prompt: "x", image: "/workspace/uploads/landscape.png" })).rejects.toThrow("motion needs video");
+    await expect(s.run({ action: "motion", prompt: "x", image: "/workspace/uploads/landscape.png", video: "/workspace/uploads/landscape.png" })).rejects.toThrow(/isn't an MP4/);
     expect(s.heard).toEqual([]);
   });
   it("edits a workspace clip as an instruction says, on a recipe that edits clips, and takes no image or LoRA for it", async () => {
@@ -370,7 +240,7 @@ describe("image tool results (principles 1 and 4)", () => {
     expect((out.details as { video: { model: string } }).video.model).toBe("shared.workstation/Restyle");
     expect(s.workstation.server.videos).toEqual([{ recipe: "restyle", prompt: "Make it snow, keeping his face, coat, motion and framing", source: mp4.toString("base64") }]);
     await expect(s.run({ action: "edit_video", video: "/workspace/uploads/walk.mp4" })).rejects.toThrow("edit_video needs instruction");
-    await expect(s.run({ action: "edit_video", instruction: "x", video: "/workspace/uploads/walk.mp4", image: "/photos-of-me/portrait.png" })).rejects.toThrow(/doesn't take image/);
+    await expect(s.run({ action: "edit_video", instruction: "x", video: "/workspace/uploads/walk.mp4", image: "/workspace/uploads/landscape.png" })).rejects.toThrow(/doesn't take image/);
     await expect(s.run({ action: "edit_video", instruction: "x", video: "/workspace/uploads/walk.mp4", aspectRatio: "1:1" })).rejects.toThrow(/own shape/);
     await expect(s.run({ action: "edit_video", instruction: "x", video: "/workspace/uploads/walk.mp4", loras: [{ name: "a", strength: 1 }] })).rejects.toThrow(/takes no LoRAs/);
     expect(s.heard).toEqual([]);
@@ -395,9 +265,6 @@ describe("image tool results (principles 1 and 4)", () => {
     expect(s.workstation.server.videos).toEqual([{ recipe: "long", prompt: "She keeps walking", extend: mp4.toString("base64"), tail: true, duration: 6 }]);
     expect(s.joins.map((j) => j.path)).toEqual(["/workspace/uploads/walk.mp4"]);
     expect((out.details as { video: { duration: number } }).video.duration).toBe(10);
-    // A clip doesn't record whether it holds the user, so a clip made from one counts, in a folder not marked too.
-    expect(s.settings.isPortraitFolder("web/a")).toBe(false);
-    expect(out.details).toMatchObject({ [PHOTO_OF_USER]: true });
     await expect(s.run({ action: "extend", prompt: "x" })).rejects.toThrow("extend needs video");
     // A clip given to video is refused, not ignored: a new clip isn't the one they meant to go on.
     await expect(s.run({ action: "video", prompt: "x", video: "/workspace/uploads/walk.mp4" })).rejects.toThrow("video doesn't take video: extend makes a clip longer");
@@ -415,8 +282,6 @@ describe("image tool results (principles 1 and 4)", () => {
     expect((out.details as { video: unknown }).video).toMatchObject({ type: "video", model: "shared.workstation/Art", width: 2560, height: 1408, audio: true, path: expect.stringMatching(/^\/workspace\/videos\//) });
     expect(out.content).toContainEqual({ type: "text", text: expect.stringContaining("Upscaled with Art on workstation: 5.0 s at 2560×1408, with sound.") });
     expect(s.workstation.server.upscaled).toEqual([{ recipe: "art", video: mp4.toString("base64"), scale: 2 }]);
-    expect(s.settings.isPortraitFolder("web/a")).toBe(false);
-    expect(out.details).toMatchObject({ [PHOTO_OF_USER]: true });
     expect(s.models.recentCalls(s.ada.id).map(c => c.task)).toEqual(["image.upscale"]);
     await expect(s.run({ action: "upscale_video" })).rejects.toThrow("upscale_video needs video");
     await expect(s.run({ action: "upscale_video", video: "/workspace/uploads/walk.mp4", image: "/workspace/uploads/landscape.png" })).rejects.toThrow("upscale_video doesn't take image");
@@ -501,7 +366,7 @@ describe("image tool results (principles 1 and 4)", () => {
     expect(imageParameters).not.toHaveProperty("anyOf");
     const s = await setup();
     await expect(s.run({ action: "create" })).rejects.toThrow("create needs prompt: prompt is required");
-    await expect(s.run({ action: "edit", image: "/photos-of-me/portrait.png" })).rejects.toThrow("edit needs instruction");
+    await expect(s.run({ action: "edit", image: "/workspace/uploads/landscape.png" })).rejects.toThrow("edit needs instruction");
     expect(s.heard).toHaveLength(0);
   });
   it("says which model a failed call reached and what it answered", async () => {
@@ -574,7 +439,7 @@ it("Try follows named presets and tier rules, and never offers cloud in restrict
   expect(s.models.nextImageModel(s.ctx({ fallback: false }), "create", {}, ep.id)).toBeUndefined();
 });
 
-it("Try skips a maskless plan for masked edits and skips cloud endpoints for forbidden portraits", async () => {
+it("Try skips a maskless plan for masked edits", async () => {
   const s = await setup();
   const plan = s.models.addPlan(s.ada, { name: "plan", plan: "chatgpt", credential: { access: "fake-plan", refresh: "fake-refresh", expires: Date.now() + 3600000 } });
   const planRef = { offeringId: s.models.addModel(s.ada, plan.id, { modelId: "chatgpt-images", image: true, edit: true }).id };
@@ -582,7 +447,6 @@ it("Try skips a maskless plan for masked edits and skips cloud endpoints for for
   const after = s.models.offering(s.ada.id, s.ref.offeringId)!.endpoint.id;
   expect(s.models.nextImageModel(s.ctx(), "edit", {}, after)?.ref).toEqual(planRef);
   expect(s.models.nextImageModel(s.ctx(), "edit", { imageMask: true }, after)?.ref).toEqual(s.workstation.ref);
-  expect(s.models.nextImageModel(s.ctx(), "edit", {}, after, true)?.ref).toEqual(s.workstation.ref);
   expect(s.heard).toEqual([]);
 });
 

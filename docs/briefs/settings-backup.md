@@ -37,9 +37,9 @@ plaintext.
 ## What stays behind
 
 Users, passwords, data keys and the server passphrase; threads, projects
-and memories (their own exports); portrait photos and files; history
+and memories (their own exports); files; history
 (calls, usage, sleep runs); per-thread and per-project settings; consent
-switches that are each server's own (photos to the cloud, Allow bypass).
+switches that are each server's own (Allow bypass).
 
 Three things from the approved design are not in the file, each because of
 where it lives:

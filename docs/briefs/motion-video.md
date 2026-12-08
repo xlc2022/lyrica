@@ -67,7 +67,7 @@ templates and background clips.
 ## Part 2: Lyrica's side
 
 - **The `image` tool gets the action `motion`**, with `image` (who moves:
-  a workspace image or a photo of you) and `video` (how: a workspace
+  a workspace image) and `video` (how: a workspace
   clip, one she made or one the person attached), an optional size or
   ratio, and seconds. There is no new tool (principle 8). It goes
   through the Videos task: the first recipe in its list that does

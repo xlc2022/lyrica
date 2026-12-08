@@ -106,8 +106,8 @@ card).
   build changes need strong wording. A relative made with the person's
   photo came out as the same person, so a relative gets no photo, only the
   shared traits and the differences. This became one tool guideline.
-- Next: a personal LoRA for a closer likeness (DESIGN, photos-of-me,
-  "Later"). ai-toolkit trains Qwen-Image 2.1 LoRAs. No face-ID adapter
+- A personal LoRA for a closer likeness was dropped on 2026-12-07 with the
+  photos-of-me folder; it would start from scratch. No face-ID adapter
   exists for 2.1; its own multi-image encoder does that job.
 - Open: the edit size stays one megapixel; 2.1 can go to 2048 if the owner
   wants larger edits and the time it costs.

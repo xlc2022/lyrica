@@ -3,7 +3,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager, type AgentSession, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import {
   ANSWER, answerMark, callArgs, recentWorkAllowed, WELCOME_LIMITS, alwaysAllowPrefix, CloudModelForbidden, FROM_PARENT, fromParent, HEALTH_MS, isPlan, isPlanLimit, isUnreachable, planLimitReset, NoModel, Offline, PlanWaiting, SANDBOX_ALLOW, suspectKey, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK,
-  sandboxHas, sandboxTools, createTask, photosToCloud, type ChildStatus, type JobProgress, type Memory, type Models, type PersonaStore, type Pool, type PoolView, type Skill, type Users, type Workspace,
+  sandboxHas, sandboxTools, createTask, type ChildStatus, type JobProgress, type Memory, type Models, type PersonaStore, type Pool, type PoolView, type Skill, type Users, type Workspace,
 } from "@lyrica/core";
 import {
   BUILTIN_SKILLS, checkoutsOf, codeRepositories, repoSkills, skillsIndex, type ListedSkill, createChecksExtension, createSyntaxExtension, codeTaskText, formatEntry, repoRules, appendUserMessage, executeImage, ContextMeter, createDelegateExtension, createDownloadsExtension, createImageExtension, createLookExtension, createAttachExtension, attachImages, type AttachTools, createLyricaExtension, createMcpServersExtension, createModelsExtension, createReactExtension, createThreadsExtension, createTopExtension, createWebExtension, createPageReader, type WebTools, createWorkspaceExtension, createWaitForReportsExtension, localOnlyWords, DELEGATE_MESSAGE, EMPTY_REPLY_NOTICE, TURN_TOOL_NOTICE, OPENING, openThreadSession, type ClipMade, piModelFor, syncEntries, timedReply,
@@ -95,8 +95,8 @@ type Outcome = "answered" | "timeout" | "stopped" | "held" | "withdrawn";
 type Ended = Exclude<Outcome, "held">;
 type Done = (allowed: boolean, reason: Ended, mode?: GoAhead) => void;
 
-/** Requests that time out rather than wait: a form or a file for a page, and the day's portrait consent, are for the moment they were asked in. */
-const NOT_HELD = new Set(["browse", "image"]);
+/** Requests that time out rather than wait: a form or a file for a page is for the moment it was asked in. */
+const NOT_HELD = new Set(["browse"]);
 
 /** The threads a request shows in: the one its call runs in, and a subagent's parent. */
 const shownIn = (where: string, r: PermissionRequest): string[] =>
@@ -1251,10 +1251,9 @@ export class HostedThread {
           call: () => { const ctx = models.callContext(this.userId, this.pool, this.threadId); return { ...ctx,
             overrides: { ...ctx.overrides, [args.action === "create" ? createTask(args.tier) : `image.${args.action}`]: [{ offeringId }] }, fallback: false }; },
           files: workspace.imageFiles({ userId: this.userId, pool: this.pool, threadId: this.threadId, coordinates: !!view.own.getThread(this.threadId)?.project }),
-          settings: () => workspace.settings(this.userId), enabled: () => tools.settings().images && tools.settings().mode !== "plan",
-          approve: r => this.approve(r),
+          enabled: () => tools.settings().images && tools.settings().mode !== "plan",
           // The retry's chosen model only: a model named in the first call doesn't go before it.
-        }, id, { ...args, model: undefined }, controller.signal, undefined, (p) => this.makingNow({ ...making, ...progressOf(p) }));
+        }, id, { ...args, model: undefined }, controller.signal, (p) => this.makingNow({ ...making, ...progressOf(p) }));
       } catch (err) { result = { content: [{ type: "text" as const, text: plainError((err as Error).message) }], isError: true, details: undefined }; }
       finally { this.making.delete(id); this.emit({ type: "made", toolCallId: id }); }
       const text = shortResult(result.content);
@@ -1469,8 +1468,6 @@ export class HostedThread {
       const { session, runtime, prepare, dispose, tones: toneNotes } = await openThreadSession({
         ...(own ? { tones } : {}),
         thread: ctx, models, cwd: this.o.cwd, task: () => tools.settings().code ? "code" : "chat",
-        // A photo of the user in a tool result goes to a cloud chat model only under their photo setting.
-        photos: () => photosToCloud(workspace.settings(this.userId)),
         // A reply waiting for a host's GPU (up to 15 minutes, then the next model) has the views say what it waits for.
         onGpuWait: (wait) => { this.gpuWait = wait; this.emit({ type: "gpu_wait", wait }); },
         // The request it waits on, as counts and times, in place of the dots until her words start.
@@ -1547,8 +1544,7 @@ export class HostedThread {
           createImageExtension({ models, threadId: this.threadId,
             call: () => models.callContext(this.userId, this.pool, this.threadId),
             files: workspace.imageFiles({ userId: this.userId, pool: this.pool, threadId: this.threadId, coordinates: !!thread.project }),
-            settings: () => workspace.settings(this.userId), enabled: () => tools.settings().images && tools.settings().mode !== "plan",
-            approve: r => this.approve(r),
+            enabled: () => tools.settings().images && tools.settings().mode !== "plan",
             ...(this.o.clips ? { background: (make: (signal: AbortSignal, onProgress: (p: JobProgress) => void) => Promise<ClipMade>, toolCallId: string) => this.o.clips!(this.userId, this.pool, this.threadId, make, toolCallId) } : {}),
           }),
           // Eyes for a model without vision of its own: the thread's Look at images model answers her questions about images.
@@ -1556,8 +1552,6 @@ export class HostedThread {
             call: () => models.callContext(this.userId, this.pool, this.threadId),
             files: workspace.imageFiles({ userId: this.userId, pool: this.pool, threadId: this.threadId, coordinates: !!thread.project }),
             frames: (path, count, signal) => workspace.files({ userId: this.userId, pool: this.pool, threadId: this.threadId, coordinates: !!thread.project }).frames(path, count, signal),
-            settings: () => workspace.settings(this.userId),
-            approve: r => this.approve(r),
           }),
           // A model with vision gets the images sent with the person's message with it, rather than reading each.
           createAttachExtension({ files: this.attachFiles = workspace.imageFiles({ userId: this.userId, pool: this.pool, threadId: this.threadId, coordinates: !!thread.project }) }),
@@ -1980,10 +1974,10 @@ function conversationLine(entry: unknown): string {
   return text.trim() && text !== OPENING ? `${m.role}: ${text.trim().slice(0, 500)}` : "";
 }
 
-/** A call on a machine: its name and folder; and for a suspect command, wherever it runs, the warning. A portrait question carries its warning only. */
+/** A call on a machine: its name and folder; and for a suspect command, wherever it runs, the warning. A browse question carries its warning only. */
 function onMachine(r: ApprovalRequest): Partial<PermissionRequest> {
   if (r.server) return { server: r.server, ...(r.serverTool ? { serverTool: r.serverTool } : {}) };
-  const suspect = r.warning && r.tool !== "image" && r.tool !== "browse" ? { suspect: true as const, warning: r.warning } : r.warning ? { warning: r.warning } : {};
+  const suspect = r.warning && r.tool !== "browse" ? { suspect: true as const, warning: r.warning } : r.warning ? { warning: r.warning } : {};
   if (!r.machine) return suspect;
   return { machine: r.machine, ...(r.cwd ? { cwd: r.cwd } : {}), ...suspect };
 }

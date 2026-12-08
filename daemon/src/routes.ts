@@ -137,14 +137,6 @@ export function apiRoutes(d: Lyricad): Route[] {
       file.stream.on("error", () => r.res.destroy()); file.stream.pipe(r.res);
       return undefined;
     }),
-    route("GET", `${u}/photos-of-me`, (r): Api.PortraitPhoto[] => imageFile(() => s().workspace.photos(imageUser(r).id).list())),
-    route("GET", `${u}/photos-of-me/:name`, (r) => {
-      const file = imageFile(() => s().workspace.photos(imageUser(r).id).content(r.params.name!));
-      r.res.writeHead(200, { "content-type": file.type, "content-length": String(file.size), "cache-control": "no-store",
-        "content-security-policy": "default-src 'none'; sandbox", "x-content-type-options": "nosniff" });
-      file.stream.on("error", () => r.res.destroy()); file.stream.pipe(r.res);
-      return undefined;
-    }),
     // A picture of the offline copy of Wikipedia, for a message to show: kiwix-serve's alone, so none leaves the server.
     route("GET", `${u}/web/picture`, async (r) => {
       imageUser(r);
@@ -163,23 +155,6 @@ export function apiRoutes(d: Lyricad): Route[] {
       const article = address ? await kiwixArticle(address, r.query.get("url") ?? "") : undefined;
       if (!article) throw new HttpError(404, "not a page of the offline copy");
       return article;
-    }),
-    route("POST", `${u}/photos-of-me`, async (r): Promise<Api.UploadResponse> => {
-      const user = imageUser(r);
-      const bytes = await r.bytes(MAX_IMAGE_BYTES);
-      return { path: s().workspace.photos(user.id).upload(bytes) };
-    }),
-    route("DELETE", `${u}/photos-of-me/:name`, (r): Api.Ok => {
-      imageFile(() => s().workspace.photos(imageUser(r).id).remove(r.params.name!));
-      return { ok: true };
-    }),
-    route("GET", `${u}/photo-cloud`, (r): Api.PhotoCloudSetting => ({ policy: s().workspace.settings(imageUser(r).id).photoCloudPolicy() })),
-    route("PUT", `${u}/photo-cloud`, async (r): Promise<Api.PhotoCloudSetting> => {
-      const user = imageUser(r);
-      const { policy } = await r.json<Api.PhotoCloudSetting>();
-      if (policy !== "never" && policy !== "ask" && policy !== "always") throw new HttpError(400, "photo cloud policy is never, ask or always");
-      const settings = s().workspace.settings(user.id); settings.setPhotoCloudPolicy(policy);
-      return { policy: settings.photoCloudPolicy() };
     }),
     // --- Skills (docs/briefs/skills.md) ---
     ...skillRoutes(d, u),
@@ -1435,9 +1410,8 @@ export function apiRoutes(d: Lyricad): Route[] {
       if (!offeringId) throw new HttpError(409, "no next image model is available");
       // Check the selected model against today's privacy, capability and tier rules before starting.
       const task = imageTask(retry.args.action, retry.need.imageTier);
-      const selected = s().models.resolve(task, { ...retry.routing, fallback: false,
+      s().models.resolve(task, { ...retry.routing, fallback: false,
         overrides: { ...retry.routing.overrides, [task]: [{ offeringId }] } }, { ...retry.need, first: undefined });
-      if (retry.noCloud && selected.endpoint.kind === "cloud") throw new HttpError(400, "Photos of you aren't allowed to go to cloud models.");
       await s().host.get(user.id, pool, thread.id).retryImage(retry.args, offeringId, retry.options.userMessage?.n);
       return { ok: true };
     }),

@@ -100,7 +100,7 @@ self-hosted runners, which no workflow uses at the moment.
   runs the setup page too. A spec's tests run one after another, so the
   longest spec sets the run's time: the chat tests were the longest and
   are three files, `web-chat.spec.ts` (a thread's replies, routines,
-  skills, portraits, images and clips), `web-messages.spec.ts` (a
+  skills, images and clips), `web-messages.spec.ts` (a
   message's menu and actions, tool-call runs, child threads, models and
   modes) and `web-workspace.spec.ts` (the
   composer and header, search, memory, settings, accounts, project

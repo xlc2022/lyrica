@@ -68,7 +68,7 @@ and its users are.
   on the 3090. Only a model host's recipe answers, so it is local only,
   and it is not a thread task.
 - The `image` tool's `video` (from a prompt) and `animate` (from a
-  workspace image or a photo of you) actions, with an optional size or
+  workspace image) actions, with an optional size or
   ratio and seconds: no new tool (principle 8). A first frame never
   leaves the operator's hosts, so the photos-of-you consent never asks.
   She gets the clip's facts and its poster, so she sees its first frame.

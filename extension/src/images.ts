@@ -1,11 +1,9 @@
-// Principles 1, 2 and 8: one image tool, which also makes clips, with portrait consent checked at each resolved provider.
+// Principles 1, 2 and 8: one image tool, which also makes clips, routed through the thread's own models.
 import type { ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { CloudModelForbidden, dayOf, HostRefused, ratioSize, isRestricted, NoModel, loraName, MAX_LORAS, modelName, type AppliedLora, type CallContext, type LoraAsk, type ImageRequest, type JobProgress, type Models, type Resolution,
-  type ThreadImages, type VideoRequest, type VideoUpscaleRequest, type WorkspaceSettings, LONGEST_VIDEO_SECONDS, MAX_INPUT_IMAGE_BYTES, MAX_SEED, MAX_UPSCALE_SEED, COLOR_MATCH, JOB_SETTINGS, type JobSettings, imageTask, type Task } from "@lyrica/core";
+import { CloudModelForbidden, HostRefused, ratioSize, isRestricted, NoModel, loraName, MAX_LORAS, modelName, type AppliedLora, type CallContext, type LoraAsk, type ImageRequest, type JobProgress, type Models, type Resolution,
+  type ThreadImages, type VideoRequest, type VideoUpscaleRequest, LONGEST_VIDEO_SECONDS, MAX_INPUT_IMAGE_BYTES, MAX_SEED, MAX_UPSCALE_SEED, COLOR_MATCH, JOB_SETTINGS, type JobSettings, imageTask, type Task } from "@lyrica/core";
 import { Type, type Static } from "typebox";
 import { StringEnum } from "./string-enum.ts";
-import type { Approval, ApprovalRequest } from "./workspace.ts";
-import { markPhoto } from "./photos.ts";
 import { fitImage } from "./look.ts";
 
 /** `picked`: her pick among attempts made earlier, shown again last; its model is the earlier part's, so empty here. */
@@ -17,11 +15,7 @@ export interface ImageTools {
   call(): CallContext;
   threadId: string;
   files: ThreadImages;
-  settings(): WorkspaceSettings;
   enabled(): boolean;
-  /** As ThreadTools.approve: only true sends them; a timeout is a no for the day like any. */
-  approve?(request: ApprovalRequest): Promise<Approval>;
-  now?: () => Date;
   /**
    * Runs a clip in the background (lyricad's clip jobs), under its call's ID: the call returns at once and the
    * thread hears of the clip when it is made, and of its progress while it is. Without it a clip is made within the call.
@@ -175,38 +169,6 @@ function needs(p: ImageArgs): void {
 /** A cloud model's size for an aspect ratio (core/models); a host keeps its recipe's area instead. */
 export { ratioSize } from "@lyrica/core";
 
-// One pending question per user, even across simultaneous threads in the same process.
-const pending = new WeakMap<WorkspaceSettings, Promise<boolean>>();
-
-/** Asks, once a day under Ask, before a photo of the user goes to a cloud model; the look tool asks the same way. */
-export async function allowPortrait(o: Pick<ImageTools, "settings" | "approve" | "now">, r: Resolution, id: string, ctx: ExtensionContext | undefined, signal?: AbortSignal, tool = "image"): Promise<void> {
-  const s = o.settings();
-  const policy = s.photoCloudPolicy();
-  if (policy === "never") throw new Error("Photos of you aren't allowed to go to cloud models.");
-  if (policy === "always") return;
-  const day = dayOf(o.now?.() ?? new Date());
-  if (s.photoCloudApproved(day)) return;
-  let question = pending.get(s);
-  if (!question) {
-    const text = `Send photos of you to ${r.endpoint.name}?`;
-    const request: ApprovalRequest = { toolCallId: id, tool, input: { question: text, provider: r.endpoint.name, model: r.label }, warning: text };
-    question = (async () => {
-      const allowed = o.approve ? (await o.approve(request)) === true : ctx?.hasUI ? await ctx.ui.confirm(text, "An approval lasts until the end of today.") : false;
-      signal?.throwIfAborted();
-      if (!allowed || day !== dayOf(o.now?.() ?? new Date()) || s.photoCloudPolicy() === "never") return false;
-      if (s.photoCloudPolicy() === "ask") s.approvePhotoCloud(day);
-      return true;
-    })();
-    pending.set(s, question);
-    void question.finally(() => { if (pending.get(s) === question) pending.delete(s); }).catch(() => {});
-  }
-  if (!await question) throw new Error("Sending photos of you wasn't approved.");
-  signal?.throwIfAborted();
-  if (s.photoCloudPolicy() === "never" || (s.photoCloudPolicy() === "ask" && !s.photoCloudApproved(dayOf(o.now?.() ?? new Date())))) {
-    throw new Error("Sending photos of you needs approval again.");
-  }
-}
-
 /** Rejected attempts in one turn after which she asks the person rather than trying again. */
 export const REJECTS_BEFORE_ASKING = 8;
 /** Added to a reject's answer once a turn reaches REJECTS_BEFORE_ASKING; a nudge, not a block. */
@@ -223,16 +185,8 @@ export function createImageExtension(o: ImageTools): ExtensionFactory {
     // Attempts rejected this turn, each once: past a few, retrying is less use than asking (ASK_INSTEAD).
     const rejects = new Set<string>();
     pi.on("agent_start", () => { refused = false; rejects.clear(); });
-    // Pi's read of an image of the user (a result she made from their photo, a copy of one) is marked as their photo,
-    // so a cloud chat model gets it only under their photo setting (photos.ts).
-    pi.on("tool_result", async (event) => {
-      if (event.toolName !== "read" || !event.content.some(c => c.type === "image")) return;
-      const path = (event.input as { path?: unknown }).path;
-      if (typeof path === "string" && !await o.files.isPortrait(path)) return;
-      return { details: markPhoto(event.details) };
-    });
     pi.registerTool({
-      name: "image", label: "Image", description: "Create, edit or upscale images from workspace paths or /photos-of-me/<file>; results go to images/ (shared/images/ in a project chat). Reject sets attempts aside in images/rejected/; pick shows the one you keep last; clear_rejected deletes the rejected ones for good. Video makes a clip from a prompt, animate one from an image, motion one of an image's subject moving as the person in a clip moves, edit_video changes a clip as an instruction says, extend makes a clip longer, and upscale_video makes a clip sharper and larger; clips go to videos/ (shared/videos/), are made in the background, and you are told here when one is ready.",
+      name: "image", label: "Image", description: "Create, edit or upscale images from workspace paths; results go to images/ (shared/images/ in a project chat). Reject sets attempts aside in images/rejected/; pick shows the one you keep last; clear_rejected deletes the rejected ones for good. Video makes a clip from a prompt, animate one from an image, motion one of an image's subject moving as the person in a clip moves, edit_video changes a clip as an instruction says, extend makes a clip longer, and upscale_video makes a clip sharper and larger; clips go to videos/ (shared/videos/), are made in the background, and you are told here when one is ready.",
       promptSnippet: "create, edit or upscale images, and make and upscale short clips",
       promptGuidelines: ["Write prompts from the conversation; inspect results and retry if needed.",
         "Before retrying, reject the attempts that miss; the chat folds them away. If an earlier attempt is best, pick it.",
@@ -254,11 +208,11 @@ export function createImageExtension(o: ImageTools): ExtensionFactory {
         "Use motion when they want someone to move as a given clip shows (a dance, a gesture), or when a clip of a person from a prompt alone would move badly: make a plain clip of someone doing the moves first (video), then motion with it. For motion, the prompt says the scene, light and look; the moves come from the clip. Don't measure the clip first: leave duration out and the host takes its length.",
         "Use edit_video when they want a clip changed but its motion, timing and camera kept (night instead of day, a red coat, snow falling, a different style): pass the clip as video and write the instruction as one English sentence, the change first, then what stays (identity, pose, motion, clothing, framing, light, background), never asking to keep what changes. One change per edit; for two, edit the result again."],
       parameters: videoModelParameters(o),
-      async execute(id, p, signal, update, ctx) {
+      async execute(id, p, signal, update) {
         if (refused) throw new Error(REFUSED_THIS_TURN);
         // How far a model host has got, for the chat's placeholder (docs/ux.md, "An image the agent made").
         const onProgress = update && ((progress: JobProgress) => update({ content: [], details: { progress } } as never));
-        const result = await executeImage(o, id, p, signal, ctx, onProgress);
+        const result = await executeImage(o, id, p, signal, onProgress);
         if ("imageRefusal" in result.details) refused = true;
         if ("rejected" in result.details) for (const path of result.details.rejected ?? []) rejects.add(path);
         if ("rejected" in result.details && rejects.size >= REJECTS_BEFORE_ASKING) {
@@ -368,7 +322,7 @@ async function shown(bytes: Uint8Array, mimeType: string, name: string) {
 }
 
 /** Shared by Pi and explicit refusal retries; no model-facing arguments are added. */
-export async function executeImage(o: ImageTools, id: string, p: ImageArgs, signal?: AbortSignal, ctx?: ExtensionContext, onProgress?: (p: JobProgress) => void) {
+export async function executeImage(o: ImageTools, id: string, p: ImageArgs, signal?: AbortSignal, onProgress?: (p: JobProgress) => void) {
   if (!o.enabled()) throw new Error("Images are off in this thread.");
   needs(p);
   // Sorting her own attempts calls no model: the files move inside the thread's images folder.
@@ -386,11 +340,7 @@ export async function executeImage(o: ImageTools, id: string, p: ImageArgs, sign
     return { content: [{ type: "text" as const, text: `Picked ${path}; the chat shows it last.` }], details: { image: part } };
   }
   if (isVideo(p.action)) return executeVideo(o, id, p, signal, onProgress);
-  let portrait = false;
-  const read = async (path: string) => {
-    const result = await o.files.read(path, MAX_INPUT_IMAGE_BYTES); portrait ||= result.portrait;
-    return result.input;
-  };
+  const read = async (path: string) => (await o.files.read(path, MAX_INPUT_IMAGE_BYTES)).input;
   let request: ImageRequest;
   if (p.action === "upscale") {
     request = { action: p.action, image: await read(p.image!), ...(p.scale === undefined ? {} : { scale: p.scale }), ...(p.maxSize === undefined ? {} : { maxSize: p.maxSize }), ...upscaleSettings(p) };
@@ -420,11 +370,6 @@ export async function executeImage(o: ImageTools, id: string, p: ImageArgs, sign
   try { out = await o.models.image(call, request, { signal, onProgress, ...(first.length ? { first } : {}), beforeSend: async r => {
     attempted = r;
     if (!o.enabled()) throw new Error("Images are off in this thread.");
-    if (r.endpoint.kind === "cloud") {
-      if (isRestricted(o.call())) throw new CloudModelForbidden("This thread uses local models only.");
-      if (portrait) await allowPortrait(o, r, id, ctx, signal);
-    }
-    if (!o.enabled()) throw new Error("Images are off in this thread.");
     if (r.endpoint.kind === "cloud" && isRestricted(o.call())) throw new CloudModelForbidden("This thread uses local models only.");
   } }); } catch (err) {
     // No create model takes references: changing an image is an edit, which she may have meant.
@@ -436,7 +381,7 @@ export async function executeImage(o: ImageTools, id: string, p: ImageArgs, sign
       details: { imageRefusal: { code: "image_refusal" as const, offeringId: attempted.offering.id, endpointId: attempted.endpoint.id } } };
   }
   signal?.throwIfAborted();
-  const paths = o.files.save(out.images, portrait);
+  const paths = o.files.save(out.images);
   const part: ImagePart = { type: "image", paths, model: out.resolution.label, ...(p.action === "create" ? { tier: p.tier ?? "fast" } : {}) };
   const recorded = o.models.recordCall(call.userId, { pool: call.pool, threadId: o.threadId, task: imageTask(p.action, p.tier), resolution: out.resolution, images: out.images.length });
   // What the host measured of the job, for Status's speed: never the prompt or the picture.
@@ -445,12 +390,12 @@ export async function executeImage(o: ImageTools, id: string, p: ImageArgs, sign
   const passed = out.resolution.passedOver ?? [];
   const fellBack = passed.length ? ` Passed over first: ${passed.map(s => `${s.label} (${s.reason.replace(/^it /, "")})`).join("; ")}.` : "";
   return { content: [{ type: "text" as const, text: `Made with ${modelName(out.resolution.offering)} on ${out.resolution.endpoint.name}${samplingUsed(p, out.unused)}.${unusedSaid(out.unused)}${seedsOf(out.images.map(i => i.seed))}${lorasUsed(out.loras)}${fellBack} Saved ${paths.join(", ")}.` },
-    ...await Promise.all(out.images.map((i, n) => shown(i.bytes, i.type, paths[n]!)))], details: portrait ? markPhoto({ image: part }) : { image: part } };
+    ...await Promise.all(out.images.map((i, n) => shown(i.bytes, i.type, paths[n]!)))], details: { image: part } };
 }
 
 /**
- * A clip from the thread's Videos list: only a model host makes one, so nothing here goes to a cloud model and a
- * portrait first frame (or subject, with a driving clip) needs no consent. The poster comes back as an image, so she can see its first frame.
+ * A clip from the thread's Videos list: only a model host makes one, so nothing here goes to a cloud model. The
+ * poster comes back as an image, so she can see its first frame.
  */
 async function executeVideo(o: ImageTools, id: string, p: ImageArgs, signal?: AbortSignal, onProgress?: (p: JobProgress) => void) {
   if (p.action === "upscale_video") return executeUpscaleVideo(o, id, p, signal, onProgress);
@@ -458,9 +403,6 @@ async function executeVideo(o: ImageTools, id: string, p: ImageArgs, signal?: Ab
   // An aspect ratio goes to the host as it is, which keeps the recipe's area and snaps to its size step.
   if (p.action === "edit_video" && (p.size || p.aspectRatio)) throw new Error("edit_video keeps the clip's own shape: leave size and aspectRatio out.");
   const still = p.action === "animate" || p.action === "motion" ? await o.files.read(p.image!, MAX_INPUT_IMAGE_BYTES) : undefined;
-  // Its first frame is a photo of the user when the still was one, or the thread's folder is marked; and always when it
-  // comes from a clip, since no clip records whether it holds the user (one animated from their photo doesn't say so).
-  const portrait = !!still?.portrait || !!p.video || o.files.inPortraitFolder("");
   const request: VideoRequest = { prompt: p.action === "edit_video" ? p.instruction! : p.prompt!, ...(still ? { image: still.input } : {}),
     // A driving clip gives the moves of the clip's first seconds, and an edit is of its first: only those leave.
     ...(p.action === "motion" ? { drive: await o.files.clipStart(p.video!, p.duration ?? LONGEST_VIDEO_SECONDS, signal) } : {}), ...(p.action === "extend" ? { extend: await o.files.clipEnd(p.video!, signal) } : {}),
@@ -496,7 +438,7 @@ async function executeVideo(o: ImageTools, id: string, p: ImageArgs, signal?: Ab
   }
   const { text, video, poster } = await make(signal, onProgress);
   return { content: [{ type: "text" as const, text: `${text} Its first frame:` },
-    await shown(poster.bytes, poster.type, `${video.path}'s first frame`)], details: portrait ? markPhoto({ video }) : { video } };
+    await shown(poster.bytes, poster.type, `${video.path}'s first frame`)], details: { video } };
 }
 
 /**
@@ -534,5 +476,5 @@ async function executeUpscaleVideo(o: ImageTools, id: string, p: ImageArgs, sign
   }
   const { text, video, poster } = await make(signal, onProgress);
   return { content: [{ type: "text" as const, text: `${text} Its first frame:` },
-    await shown(poster.bytes, poster.type, `${video.path}'s first frame`)], details: markPhoto({ video }) };
+    await shown(poster.bytes, poster.type, `${video.path}'s first frame`)], details: { video } };
 }

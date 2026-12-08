@@ -3067,7 +3067,7 @@ export class Models {
   }
 
   /** The next eligible image model on a different endpoint, without probing or sending. */
-  nextImageModel(ctx: CallContext, action: "create" | "edit" | "upscale", need: Need, afterEndpoint: string, noCloud = false): Resolution | undefined {
+  nextImageModel(ctx: CallContext, action: "create" | "edit" | "upscale", need: Need, afterEndpoint: string): Resolution | undefined {
     const task = imageTask(action, need.imageTier);
     const catalog = this.catalog(ctx.userId), listed = this.listFor(task, ctx, catalog);
     if (!listed && !need.first?.length && !need.after?.length) return undefined;
@@ -3081,7 +3081,7 @@ export class Models {
       const endpoint = catalog.endpoints.get(offering.endpointId);
       if (!endpoint) continue;
       if (endpoint.id === afterEndpoint) { passed = true; continue; }
-      if (!passed || (isRestricted(ctx) || noCloud) && endpoint.kind !== "local") continue;
+      if (!passed || isRestricted(ctx) && endpoint.kind !== "local") continue;
       if (this.unfit(task, offering, endpoint, need) || this.away(endpoint, {}, offering)) continue;
       return { ref: { offeringId: offering.id }, endpoint, offering, label: labelOf(endpoint, offering),
         profile: found.profile, source: found.source, skipped: [], remaining: 0 };

@@ -79,7 +79,7 @@ The Lyrica Pi extension. `createLyricaExtension(thread, options)` returns a Pi
   adds a short `workspace` prompt section. `LyricaOptions.folders()` carries
   the thread's folders to Memory.
 - **`images.ts`**: `createImageExtension` adds the one `image` tool (create,
-  edit, upscale), checks portrait consent before each routed attempt, saves
+  edit, upscale, and clips), saves
   results through `Workspace.imageFiles` at full size and returns Pi image
   content fitted to 2,000 x 2,000 pixels (`fitImage`, from `look.ts`), which keeps stored
   threads small enough to load without stalling lyricad. Its
@@ -87,7 +87,7 @@ The Lyrica Pi extension. `createLyricaExtension(thread, options)` returns a Pi
   LM Studio refuses and small models can't read; a failed call names the
   model or recipe it reached. The
   workspace's Images switch and Plan mode gate it. See
-  [docs/workspace.md](../docs/workspace.md#images-and-portrait-photos).
+  [docs/workspace.md](../docs/workspace.md#images).
   Exact layouts and diagrams use HTML/SVG and the sandbox's offline Chromium
   command from that doc. Its image description and guidance stay short:
   principle 8 charges every context token on every turn.
