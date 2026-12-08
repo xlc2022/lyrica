@@ -548,6 +548,8 @@ test("several images from one call make a grid, with the facts line once and a �
   // The facts line is said once, under the grid; each image keeps its own ⋯.
   await expect(page.getByText("Made with box/Z-Image · fast", { exact: true })).toHaveCount(1);
   await expect(grid.getByRole("button", { name: /^Image actions for garden-\d+\.png$/ })).toHaveCount(16);
+  // Measured once the first row's images have loaded (each falls back from the missing thumbnail first).
+  await expect.poll(() => grid.locator("img").evaluateAll((imgs) => imgs.slice(0, 4).every((i) => (i as HTMLImageElement).naturalWidth > 0))).toBe(true);
   // Side by side in columns that fill the message's width, each whole at its own shape, its ⋯ over its top-right corner.
   const first = (await grid.getByRole("button", { name: "garden-1.png", exact: true }).boundingBox())!;
   const second = (await grid.getByRole("button", { name: "garden-2.png", exact: true }).boundingBox())!;
