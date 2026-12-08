@@ -710,6 +710,20 @@ never changes or deletes the person's original unless asked. The tools
 come from nix/sandbox-tools.nix on NixOS and install.sh on Debian
 (docs/daemon.md).
 
+### Translating pictures
+
+Every thread's skills list `translate-image` (`extension/src/translate-image.md`).
+She reads every line of text in the picture herself (with `look` when her
+model can't see), translates each, and has the host's **Qwen-Image 2.1
+Translate** recipe redraw them, naming it with `model`, in the instruction
+form its LoRA was trained on: at most 8 `"source" -> "target"` pairs,
+longest first, another edit from the last result for the next 8. Then she
+reads the result back against her translation, gives the translation as
+text beside the picture, and names any line that came out wrong or
+anything outside the text that changed. With no host holding that recipe
+the image tool's error stands: she tells the person to install it and uses
+no other model.
+
 ### Installing and running Gentoo
 
 While a thread has an SSH machine, its skills also list `gentoo`
