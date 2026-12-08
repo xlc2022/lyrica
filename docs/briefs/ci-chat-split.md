@@ -23,7 +23,7 @@ them setting the runner up; the other two specs took 3:51 and 2:52.
 test on 2026-11-09:
 
 - `web-chat.spec.ts` keeps the first 31 tests: a thread's messages and
-  cards, tool runs, child threads, models and modes, skills, portraits,
+  cards, tool runs, child threads, models and modes, skills,
   uploads.
 - `web-workspace.spec.ts` takes the other 29, in their old order: the
   composer and header, search, memory, settings, accounts, machines and

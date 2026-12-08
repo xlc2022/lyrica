@@ -1,4 +1,4 @@
-// Principles 1 and 2: retry only a stored refusal, with today's routing and portrait rules.
+// Principles 1 and 2: retry only a stored refusal, with today's routing rules.
 import { imageTask, MAX_INPUT_IMAGE_BYTES, type Models, type Need, type PoolView, type Workspace } from "@lyrica/core";
 import type { executeImage } from "@lyrica/extension";
 import type { ImageRetryOptions } from "./api.ts";
@@ -24,12 +24,11 @@ export async function imageRetryOptions(models: Models, workspace: Workspace, vi
   if (!["create", "edit", "upscale"].includes(args.action)) throw new HttpError(404, "no stored image refusal");
   const refusal = part.p.imageRefusal;
   const ctx = models.callContext(userId, pool, threadId);
-  const settings = workspace.settings(userId);
   const files = workspace.imageFiles({ userId, pool, threadId });
   const paths = [...args.references ?? [], ...(args.image ? [args.image] : []), ...(args.mask ? [args.mask] : [])];
-  let portrait = false, readable = true;
+  let readable = true;
   for (const path of paths) {
-    try { const read = await files.read(path, MAX_INPUT_IMAGE_BYTES); portrait ||= read.portrait; }
+    try { await files.read(path, MAX_INPUT_IMAGE_BYTES); }
     catch { readable = false; }
   }
   const asked = args.model?.trim() ? models.namedImageModels(ctx, args.action, args.model).ids : [];
@@ -38,9 +37,8 @@ export async function imageRetryOptions(models: Models, workspace: Workspace, vi
   const need: Need = { ...(args.action === "create" ? { imageTier: args.tier ?? "fast" } : args.action === "edit" ? { imageMask: !!args.mask } : {}),
     ...(args.action !== "upscale" && args.references?.length ? { imageReferences: args.references.length } : {}), ...(named.length ? { first: named } : {}),
     ...(args.action !== "upscale" && args.loras?.length ? { loras: args.loras.map(l => l.name) } : {}) };
-  const noCloud = portrait && settings.photoCloudPolicy() === "never";
   const routing = ctx;
-  const next = readable ? models.nextImageModel(routing, args.action, need, refusal.endpointId, noCloud) : undefined;
+  const next = readable ? models.nextImageModel(routing, args.action, need, refusal.endpointId) : undefined;
   const sourceEntry = entries.find(e => e.n === source.n)?.data as { customType?: string; details?: { userMessageN?: number } } | undefined;
   const user = sourceEntry?.customType === "lyrica-image-retry"
     ? messages.find(m => m.role === "user" && m.n === sourceEntry.details?.userMessageN)
@@ -49,5 +47,5 @@ export async function imageRetryOptions(models: Models, workspace: Workspace, vi
   const options: ImageRetryOptions = { canEdit: !!user && user.n === last?.n,
     ...(user ? { userMessage: { n: user.n, text: user.parts.filter(p => p.type === "text").map(p => p.text).join("") } } : {}),
     ...(next ? { next: { offeringId: next.offering.id, label: next.label } } : {}) };
-  return { options, args, refusal, routing, need, noCloud };
+  return { options, args, refusal, routing, need };
 }
