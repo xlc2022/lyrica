@@ -3002,7 +3002,8 @@ export class Models {
       // Unfit first: a model that couldn't take the call even with its machine up doesn't make the task offline.
       // A model asked for by name answers whatever the tier.
       const unfit = this.unfit(task, o, ep, named ? { ...need, imageTier: undefined } : need);
-      const why = unfit ?? (freeOnly && o.price && !o.price.free ? "it costs money, and Free models only is on" : undefined);
+      const paid = knownPaid(ep, o);
+      const why = unfit ?? (freeOnly && paid ? "it costs money, and Free models only is on" : undefined);
       const reason = why ?? this.away(ep, opts, o);
       if (reason) {
         skipped.push({ label, reason });
@@ -3012,7 +3013,7 @@ export class Models {
         if (!free && (ep.kind === "local" || o.price?.free)) free = { label, reason };
         continue;
       }
-      const paidAfter = free && o.price && !o.price.free ? { paidAfter: free } : {};
+      const paidAfter = free && paid ? { paidAfter: free } : {};
       return { ref: { offeringId: o.id }, endpoint: ep, offering: o, label, profile: found.profile, source: found.source, skipped, passedOver, remaining: unique.length - i - 1, ...paidAfter };
     }
     // Something would answer once its machine is back: offline, not unset.
@@ -3794,7 +3795,7 @@ export class Models {
   textModels(ctx: CallContext): (Named & { local: boolean; vision: boolean; paid: boolean; claudePlan?: true })[] {
     return this.allowed(ctx).flatMap(({ endpoint, offerings }) => offerings
       .filter((o) => o.status === "listed" && o.tools !== false && !o.embedding && !o.rerank && !o.image && !o.transcribe && !o.speak && !o.recipe && !o.translates)
-      .map((o) => ({ id: o.id, label: labelOf(endpoint, o), local: endpoint.kind === "local", vision: !!o.vision, paid: !!o.price && !o.price.free, ...(endpoint.api === "claude" ? { claudePlan: true as const } : {}) })));
+      .map((o) => ({ id: o.id, label: labelOf(endpoint, o), local: endpoint.kind === "local", vision: !!o.vision, paid: knownPaid(endpoint, o), ...(endpoint.api === "claude" ? { claudePlan: true as const } : {}) })));
   }
 
   /** Every endpoint and model a context may use. For a restricted context, local endpoints only. */
@@ -4221,6 +4222,9 @@ const DROPPABLE: [Task, (o: Offering) => boolean][] = [
 ];
 /** What to call a model: an image model (a host recipe, or a plan's image tool) by its name, anything else by its model ID. */
 export const modelName = (o: { modelId: string; recipe?: string }) => o.recipe ?? o.modelId;
+
+/** Console bills the workspace even though its Models API does not list rates. */
+const knownPaid = (ep: Endpoint, o: Offering): boolean => ep.api === "claude-console" || (!!o.price && !o.price.free);
 const labelOf = (ep: Endpoint, o: Offering) => `${ep.shared ? SHARED : ""}${ep.name}/${modelName(o)}`;
 
 function checkName(name: string): void {

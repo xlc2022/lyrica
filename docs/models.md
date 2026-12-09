@@ -365,7 +365,7 @@ when:
 - it can't handle the call: no tools when tools are needed, a context window
   smaller than the conversation, or, for image and speech tasks, not the
   capability the task needs;
-- Free models only is on and its price is known and isn't free (below);
+- Free models only is on and the model is known to cost money (below);
 - outside a general column, it is of the other kind than the list (local in
   a private or local-only thread, cloud in the Cloud preset, else the
   list's first model's), so nothing falls back across the local/cloud line.
@@ -555,14 +555,14 @@ library show the price and the retirement day.
 
 **Free models only** (`freeOnly`, `setFreeOnly`; `settings.free_only` in
 `user.db`, off by default) is one switch per user, in the Tasks tab's
-header. With it on, `resolve` skips every model whose price is known and
-isn't free ("it costs money, and Free models only is on"), in every list
-and context, so a retired `:free` model can't fall through to its paid twin.
-A model with no known price (any endpoint but OpenRouter, or a router) isn't
-skipped.
+header. With it on, `resolve` skips every model known to cost money
+("it costs money, and Free models only is on"), in every list and context,
+so a retired `:free` model can't fall through to its paid twin. Claude
+Console is paid even though its model list does not give rates. A model
+whose billing is unknown isn't skipped.
 
-**Paid fallback.** With it off, when a model whose price is known and isn't
-free answers a turn because a free model earlier in the list (local, or
+**Paid fallback.** With it off, when a model known to cost money
+answers a turn because a free model earlier in the list (local, or
 priced free) was skipped, `resolve` says so in `Resolution.paidAfter` (that
 model's label and why). `prepareTurn` then appends a `lyrica-paid-fallback`
 session entry (`PAID_FALLBACK`: the two labels and the reason, no text), a
@@ -1212,6 +1212,8 @@ never sent with a chat request.
 - Only what the endpoint's API takes is sent: everything for local servers,
   hosts and OpenRouter; OpenAI's set (temperature, top-p, presence and
   frequency penalties, longest reply, seed, stop) for other cloud endpoints.
+  Claude Console takes the longest reply and the stop strings alone, so
+  Anthropic's 2026-10-21 version never sees temperature, top-p or top-k.
   `offeringSettings` lists the saved values that aren't sent (`dropped`).
   The longest reply is capped at a quarter of the context window and the
   model's `maxOutput` (`replyCap` in core, the room Pi leaves, which Pi sends
@@ -1286,6 +1288,8 @@ key, and **Read its models** in the row's menu retries discovery. Caps and
 capabilities come from Anthropic's model list. The encrypted endpoint store
 holds the key. Only the first-party Models and Messages requests carry it,
 never a redirect, another endpoint, Pi's sign-in or Claude Code.
+Do not open a database with a saved Claude Console key in an earlier release
+that predates this feature: it reads this endpoint kind as Custom.
 
 Pi handles the native Messages stream, tool calls and results, and token
 usage. Lyrica sends its own transcript, not Anthropic's beta message threads.
