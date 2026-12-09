@@ -596,7 +596,7 @@ function Tasks({ ctx }: { ctx: MCtx }) {
     <Frame ctx={ctx} tab="tasks" title="Tasks" actions={p && (<div className="row defaults">
       <Switch label="Fallback" hint="New threads start with this. When off, only the first model in each list answers; if it can't, the message waits for it."
         checked={p.presets.fallback} onChange={(fallback) => run(async () => apply(await patch<Presets>(u(userId, "presets"), { fallback })))} />
-      <Switch label="Free models only" hint="Every list skips a model that costs money. A model with no known price, such as one from an API key, isn't skipped."
+      <Switch label="Free models only" hint="Every list skips a model known to cost money, including Claude Console. Unknown billing isn't skipped."
         checked={p.presets.freeOnly} onChange={(freeOnly) => run(async () => apply(await patch<Presets>(u(userId, "presets"), { freeOnly })))} />
     </div>)}>
       <ErrorText error={ctx.models.error || groups.error || error} />

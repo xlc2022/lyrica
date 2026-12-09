@@ -492,7 +492,7 @@ class Models {                                              // new Models(keyrin
   callWithFallback(task, ctx, need, call: (r) => Promise<T>, { probeMs? }?): Promise<T>   // the next model on isUnreachable; Offline when none answers
   resolveModel(task, ctx, need?): { offeringId }             // resolve(…).ref
   allowed(ctx): { endpoint; offerings }[]                   // local endpoints only when restricted
-  textModels(ctx): { id; label; local; vision; paid }[]    // allowed listed chat models, for her to name; paid: a known price that isn't free
+  textModels(ctx): { id; label; local; vision; paid }[]    // allowed listed chat models, for her to name; paid: metered Claude Console or a known nonzero price
   nextImageModel(ctx, action, need, afterEndpoint): Resolution | undefined // current task list; no probes; next eligible endpoint
   // Images (memory only; caller stores and records results)
   image(ctx, request: ImageRequest, { signal?, beforeSend?: (resolution) => Promise<void> }?): Promise<{ images: GeneratedImage[]; resolution; stopped? }>
@@ -668,6 +668,8 @@ class Models {                                              // new Models(keyrin
   fixed Models and Messages requests, with redirects disabled. Endpoint
   merges and settings imports cannot change a Claude Console endpoint to
   or from another API. There is no automatic conversion of a Custom endpoint.
+  Claude Console keys require a reader with Claude Console support: earlier
+  versions read this endpoint API as OpenAI-compatible.
 - **Subscription plans** (ChatGPT, Codex, Grok; the Claude plan, `api: "claude"`, keeps no tokens in core and is described under "The Claude plan" below). `addPlan(actor, { name, plan, credential })` (personal only),
   `planCredential(userId, id)`, `planAccount(userId, id)` (explicit email or
   account ID only; never tokens), `setPlanCredential(userId, id, credential |
