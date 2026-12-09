@@ -118,3 +118,67 @@ it("selects a discovered Claude Console model in chat, streams its reply and ret
     expect(cloud.requests).toHaveLength(0);
   } finally { vi.unstubAllEnvs(); }
 });
+
+it("carries what each Console model takes, keeps its own retry guidance, and refuses a key it cannot send", async () => {
+  const { models, ada, ctx } = await withModels();
+  const bodies: any[] = [];
+  let status = 200;
+  let spendCap = false;
+  vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.pathname === "/v1/models") return Response.json({ data: [
+      { id: "claude-opus-5", max_input_tokens: 200_000, capabilities: { image_input: { supported: true }, thinking: { supported: true, types: { adaptive: { supported: true } } } } },
+      { id: "claude-test-budget", max_input_tokens: 32_000, max_tokens: 256, capabilities: { thinking: { supported: true, types: { adaptive: { supported: false }, enabled: { supported: true } } } } },
+      { id: "claude-test-thinks", max_input_tokens: 32_000, max_tokens: 4096, capabilities: { thinking: { supported: true, types: { adaptive: { supported: false }, enabled: { supported: true } } } } },
+    ] });
+    expect(url.pathname).toBe("/v1/messages");
+    bodies.push(JSON.parse(String(init?.body)));
+    if (status !== 200) {
+      return Response.json({ type: "error", error: { message: `synthetic ${status}`, details: spendCap ? { error_code: "enforced_spend_limit_reached" } : undefined } }, {
+        status, headers: spendCap ? { "x-should-retry": "false" } : { "retry-after": "0", "x-should-retry": "true" },
+      });
+    }
+    const events = [{ type: "message_start", message: { id: "msg_test", type: "message", role: "assistant", model: "claude-test-budget", content: [], stop_reason: null,
+      usage: { input_tokens: 4, output_tokens: 1 } } },
+      { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Thinking about the synthetic reply." } },
+      { type: "content_block_stop", index: 0 },
+      { type: "message_delta", delta: { stop_reason: "model_context_window_exceeded" }, usage: { output_tokens: 6 } },
+    ];
+    return new Response(events.map(e => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
+  });
+  try {
+    const ep = await models.addClaudeConsole(ada, { name: "Claude-Console", apiKey: KEY });
+    const [opus, budget] = models.offerings(ada.id, ep.id);
+    const runtime = await modelRuntimeFor(models, ctx());
+    // What the model itself takes comes from Pi's catalogue; Lyrica still owns the conversation.
+    expect(runtime.getModel(ep.id, "claude-opus-5")?.compat).toMatchObject({ forceAdaptiveThinking: true, supportsMidConvoToolChanges: true, supportsStrictTools: true, supportsMessageThreads: false });
+    const small = runtime.getModel(ep.id, "claude-test-budget")!;
+    // A cap too small to leave room for thinking asks for none, rather than a budget Anthropic would refuse.
+    expect(small).toMatchObject({ maxTokens: 256, reasoning: false });
+    const reply = await runtime.completeSimple(small, { messages: [{ role: "user", content: "hello", timestamp: 1 }] }, { reasoning: "high" });
+    expect(bodies[0]!.thinking?.type ?? "none").not.toBe("enabled");
+    expect(bodies[0]!.max_tokens).toBeLessThanOrEqual(256);
+    expect(reply.errorMessage).toContain("filled Claude's context window");
+
+    // Where the cap does leave room, the budget stays under it.
+    const thinks = runtime.getModel(ep.id, "claude-test-thinks")!;
+    expect(thinks).toMatchObject({ maxTokens: 4096, reasoning: true });
+    await runtime.completeSimple(thinks, { messages: [{ role: "user", content: "hello", timestamp: 1 }] }, { reasoning: "high" });
+    expect(bodies[1]!.thinking).toMatchObject({ type: "enabled" });
+    expect(bodies[1]!.thinking.budget_tokens).toBeLessThanOrEqual(bodies[1]!.max_tokens);
+
+    // Anthropic's own retry guidance carries through: a rate limit is retried, a spend limit is not.
+    const retries = { maxRetries: 2, maxRetryDelayMs: 1000 };
+    status = 429;
+    const before = bodies.length;
+    const capped = await runtime.completeSimple(small, { messages: [{ role: "user", content: "hello", timestamp: 1 }] }, retries);
+    expect(capped.errorMessage).toContain("rate limit");
+    expect(bodies.length).toBeGreaterThan(before);
+    spendCap = true;
+    const beforeSpend = bodies.length;
+    const spent = await runtime.completeSimple(small, { messages: [{ role: "user", content: "hello", timestamp: 1 }] }, retries);
+    expect(spent.errorMessage).toContain("monthly spend limit");
+    expect(bodies.length - beforeSpend).toBe(1);
+  } finally { vi.unstubAllEnvs(); }
+});
