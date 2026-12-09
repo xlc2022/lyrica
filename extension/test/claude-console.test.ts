@@ -182,3 +182,42 @@ it("carries what each Console model takes, keeps its own retry guidance, and ref
     expect(bodies.length - beforeSpend).toBe(1);
   } finally { vi.unstubAllEnvs(); }
 });
+
+it("fits a fixed thinking budget under a copy's own Maximum reply length, or sends no thinking when none fits", async () => {
+  const { models, ada, ctx } = await withModels();
+  const bodies: any[] = [];
+  vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.pathname === "/v1/models") return Response.json({ data: [
+      { id: "claude-test-budget", max_input_tokens: 200_000, max_tokens: 64_000, capabilities: { thinking: { supported: true, types: { adaptive: { supported: false }, enabled: { supported: true } } } } },
+      { id: "claude-test-short", max_input_tokens: 32_000, max_tokens: 1500, capabilities: { thinking: { supported: true, types: { adaptive: { supported: false }, enabled: { supported: true } } } } },
+    ] });
+    bodies.push(JSON.parse(String(init?.body)));
+    return reply({ type: "text", text: "" }, [{ type: "text_delta", text: "ok" }], "end_turn");
+  });
+  const ep = await models.addClaudeConsole(ada, { name: "Claude-Console", apiKey: KEY });
+  const [budget] = models.offerings(ada.id, ep.id);
+  const hello = { messages: [{ role: "user" as const, content: "hello", timestamp: 1 }] };
+  // Anthropic refuses a budget under 1,024 or not under max_tokens, so every request with thinking on must keep both.
+  const valid = (body: any) => body.thinking?.type !== "enabled" || (body.thinking.budget_tokens >= 1024 && body.thinking.budget_tokens < body.max_tokens);
+
+  models.setOfferingSettings(ada, budget!.id, { maxTokens: 4000 });
+  let runtime = await modelRuntimeFor(models, ctx());
+  const model = runtime.getModel(ep.id, "claude-test-budget")!;
+  expect((await runtime.completeSimple(model, hello, { reasoning: "medium" })).errorMessage).toBeUndefined();
+  // Medium's 8,192 is fitted under the copy's 4,000, leaving 1,024 for the answer.
+  expect(bodies.at(-1)).toMatchObject({ max_tokens: 4000, thinking: { type: "enabled", budget_tokens: 2976 } });
+
+  // A cap that leaves room for an answer but not for the smallest budget sends no thinking.
+  models.setOfferingSettings(ada, budget!.id, { maxTokens: 1500 });
+  runtime = await modelRuntimeFor(models, ctx());
+  await runtime.completeSimple(runtime.getModel(ep.id, "claude-test-budget")!, hello, { reasoning: "low" });
+  expect(bodies.at(-1).max_tokens).toBe(1500);
+  expect(bodies.at(-1).thinking?.type ?? "none").not.toBe("enabled");
+
+  // A model whose own cap is that small offers no thinking at all.
+  const short = runtime.getModel(ep.id, "claude-test-short")!;
+  expect(short).toMatchObject({ maxTokens: 1500, reasoning: false });
+  await runtime.completeSimple(short, hello, { reasoning: "low" });
+  expect(valid(bodies.at(-1))).toBe(true);
+});
