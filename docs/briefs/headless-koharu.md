@@ -410,7 +410,8 @@ updates the glossary first, then the pages it touches are lettered again.
 guidelines in a few sentences (check the read against the picture, keep
 lines short, names in the target's own letters (a refused line is
 rewritten and sent again), read again when a scan has gone, no edit model instead, the
-two routes, the glossary, one-line fixes). Scans still last 15 minutes
+two routes (look first at a picture she hasn't seen, since a comic read as a
+picture loses its balloons), the glossary, one-line fixes). Scans still last 15 minutes
 (the operator, 2026-12-08).
 
 **Lunasa test (2026-12-08):**

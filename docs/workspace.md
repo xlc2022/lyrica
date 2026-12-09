@@ -714,7 +714,8 @@ come from nix/sandbox-tools.nix on NixOS and install.sh on Debian
 
 The image tool's own guidelines say how; there is no skill. `read` takes
 the picture and `as`, which she picks: `comic` for a comic or manga page,
-`picture` for anything else (a sign, a document, a photo). It goes to the
+`picture` for anything else (a sign, a document, a photo), looking first
+at a picture she hasn't seen. It goes to the
 first translation pipeline on the Image translation list (docs/models.md),
 a model host's Headless Koharu, which answers its lines in reading order,
 numbered, each with its direction and whether it is a sound effect: a
