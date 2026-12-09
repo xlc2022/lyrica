@@ -75,9 +75,10 @@ const OPENAI: readonly (keyof AnswerSettings)[] = ["temperature", "topP", "prese
 
 /**
  * The settings an endpoint's API accepts: everything for llama.cpp, vLLM,
- * model hosts and OpenRouter; OpenAI's set for any other cloud endpoint.
+ * model hosts and OpenRouter; OpenAI's set for other compatible cloud endpoints.
  */
-export function acceptedSettings(ep: { kind: "cloud" | "local"; baseUrl: string }): readonly (keyof AnswerSettings)[] {
+export function acceptedSettings(ep: { kind: "cloud" | "local"; baseUrl: string; api?: string }): readonly (keyof AnswerSettings)[] {
+  if (ep.api === "claude-console") return ["maxTokens", "stop"];
   if (ep.kind === "local" || /(^|\.)openrouter\.ai$/i.test(new URL(ep.baseUrl).hostname)) return ANSWER_SETTINGS;
   return OPENAI;
 }

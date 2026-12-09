@@ -313,8 +313,10 @@ Lyrica runs on a mix of models: DeepSeek 4.1 Flash, GLM 5.3 Flash, Qwen 3.8
 - **Local:** through LM Studio or KoboldCpp. The Qwen models and a local copy
   of DeepSeek run there.
 
-- **Endpoints.** Every endpoint is declared **cloud** or **local** by the user.
-  Its API type never decides this.
+- **Endpoints.** The user declares a Custom endpoint **cloud** or **local**.
+  Paired model hosts are local. Plans and Claude Console are cloud; Claude
+  Console goes directly to Anthropic with a workspace API key, separate
+  from the Claude plan's Claude Code sign-in.
   - **Every endpoint and every model it offers has a permanent ID.** An
     endpoint's name is a label that can change.
     - Each model an endpoint offers is its own entry with its own ID, so the
@@ -582,8 +584,8 @@ Lyrica runs on a mix of models: DeepSeek 4.1 Flash, GLM 5.3 Flash, Qwen 3.8
   **Downloads**, **Clean up** and **Recent calls**. Downloading a model,
   scanning and pairing are pages; a confirmation is a dialog. It covers:
   - endpoints and model hosts, each with its live status. **Add endpoint**
-    takes any OpenAI-compatible URL, with an optional key, declared cloud or
-    local, for quick testing or a server started by hand. **Add model host**
+    takes any OpenAI-compatible URL with an optional key, declared cloud or
+    local, or a native Claude Console workspace key. **Add model host**
     pairs a managed host. A local endpoint over plain HTTP outside this
     machine or the tailnet is marked **unencrypted**;
   - **Tasks:** a table of tasks against **Private threads** (the Local

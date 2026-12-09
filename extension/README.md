@@ -98,7 +98,9 @@ The Lyrica Pi extension. `createLyricaExtension(thread, options)` returns a Pi
   describe an image it can't see.
 - **`models.ts`**: `modelRuntimeFor(models, call)` builds the Pi
   `ModelRuntime` for a thread from the router, and `piModelFor` resolves a
-  task to a Pi model. See [docs/models.md](../docs/models.md). Local
+  task to a Pi model. See [docs/models.md](../docs/models.md). Claude Console
+  streams through Pi's native Anthropic adapter with core's keyed transport,
+  not through the Claude plan's Claude Code bridge. Local
   servers' and model hosts' streams go through `inline-thinking.ts` and
   `tool-stream.ts`, which sends every tool's parameters as an object and
   stops a reply with more than 32 tool calls.

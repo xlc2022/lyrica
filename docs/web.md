@@ -688,7 +688,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   in-system-RAM segments, each spilled model with its GB, and a foot
   "llama.cpp · Edit" (the legend gains In system
   RAM). A plain endpoint row: name, kind,
-  ChatGPT plan, Codex plan, Grok plan or Claude plan versus API key, and cloud Text, Vision and Image
+  ChatGPT plan, Codex plan, Grok plan, Claude plan, Claude Console or API key, and cloud Text, Vision and Image
   pills (only when a marked image model has a callable provider and the
   required key). Capability pills wrap under the name on a phone. Facts:
   a plan's kind, only you and explicit account label in mono if supplied,
@@ -699,7 +699,10 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   Remove key; a plan's drawer has Name only, under its facts line, and a Claude plan's adds the
   **Plain prompt** switch, saved with Name as `plainPrompt`). Add endpoint suggests ChatGPT
   for that plan and OpenAI for api.openai.com without replacing a name the
-  user typed. Names preserve capitals. A plan whose sign-in lapsed
+  user typed. Kind **Claude Console** suggests `Claude-Console`, takes a
+  workspace API key instead of Base URL or Local and Cloud, and keeps the
+  drawer open with the server's refusal if discovery fails. Edit has Name
+  and the existing key controls, without Base URL. Names preserve capitals. A plan whose sign-in lapsed
   reads **Signed out**; a Claude plan on a server without Claude Code reads **Not installed** (amber). Each row's ⋯: Clear limit (a limited plan), Sign out (a signed-in plan; confirmed in the row,
   `POST …/endpoints/:id/sign-out`, and a refusal shows under the confirm) or Sign in again (a signed-out plan), Read its models, Add a model by hand,
   Remove missing models… (while a model is missing or gone; one confirm,

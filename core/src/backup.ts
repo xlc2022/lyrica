@@ -144,6 +144,7 @@ export function gatherSettings(db: Db, parts: BackupPart[], secrets: boolean): B
 
 /** A file's records don't fit this Lyrica: nothing was saved. */
 export class BackupRefused extends Error {}
+export class BackupEndpointConflict extends BackupRefused {}
 
 export interface BackupCount { imported: number; skipped: number }
 
@@ -203,9 +204,13 @@ export function applySettings(db: Db, parts: BackupPart[], records: BackupRecord
       const cols = Object.keys(row).filter((c) => t.columns.has(c));
       if (cols.some((c) => !plain(row[c])) || t.spec.pk.some((c) => !cols.includes(c))) throw new BackupRefused(`a ${r.table} row can't be read`);
       const where = t.spec.pk.map((c) => `${ident(c)} = ?`).join(" AND "), key = t.spec.pk.map((c) => row[c]!);
-      const exists = !!db.prepare(`SELECT 1 FROM ${ident(r.table)} WHERE ${where}`).get(...key);
+      const current = db.prepare(`SELECT ${r.table === "endpoints" ? "api" : "1"} FROM ${ident(r.table)} WHERE ${where}`).get(...key) as { api?: string } | undefined;
+      if (r.table === "endpoints" && current && current.api !== row.api && (current.api === "claude-console" || row.api === "claude-console")) {
+        // An import without secrets retains the local key. Never pair it with another protocol or URL.
+        throw new BackupEndpointConflict();
+      }
       try {
-        if (exists) {
+        if (current) {
           // What only this server grants stays as it is here.
           const set = cols.filter((c) => !t.spec.pk.includes(c) && !(t.spec.force && c in t.spec.force));
           if (set.length) db.prepare(`UPDATE ${ident(r.table)} SET ${set.map((c) => `${ident(c)} = ?`).join(", ")} WHERE ${where}`).run(...set.map((c) => row[c]!), ...key);
