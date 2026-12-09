@@ -2655,6 +2655,61 @@ test("a plan's limit is cleared from its ⋯", async ({ page, baseURL }) => {
   await page.unroute(`**${base}/models/page`);
 });
 
+test("Claude Console takes a workspace key, reports a refusal and opens its discovered models", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const api = `/api/u/${userId}`;
+  const ep = { id: "fake-console", name: "Claude-Console", api: "claude-console", kind: "cloud", baseUrl: "https://api.anthropic.com/v1",
+    hasApiKey: true, keyLast4: "4321", shared: false, unencrypted: false, stale: false, state: "up", cloudCapabilities: ["Text", "Vision"],
+    models: [{ id: "fake-console-model", modelId: "claude-example", label: "Claude-Console/claude-example", tools: true, vision: true, status: "listed" }] };
+  let saved = false;
+  await page.route(`**${api}/models/page`, async route => {
+    const response = await fetchReal(route);
+    const data = await response.json();
+    if (saved) data.endpoints.push(ep);
+    await route.fulfill({ json: data });
+  });
+  const posted: unknown[] = [];
+  await page.route(`**${api}/endpoints`, async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    const input = route.request().postDataJSON();
+    posted.push(input);
+    if (input.apiKey === "synthetic-4321") { saved = true; await route.fulfill({ json: ep }); }
+    else await route.fulfill({ status: 400, json: { error: "Claude Console rejected the API key. Replace it with a valid workspace API key in Models." } });
+  });
+  await page.goto(`/#/u/${userId}/models/hosts`);
+  await page.getByRole("button", { name: "Add endpoint", exact: true }).click();
+  const drawer = page.getByRole("complementary", { name: "Add endpoint" });
+  const kind = drawer.getByRole("combobox", { name: "Kind", exact: true });
+  await drawer.getByLabel("API key", { exact: true }).fill("synthetic-custom-key");
+  await kind.selectOption({ label: "Claude Console" });
+  await expect(drawer.getByLabel("Name", { exact: true })).toHaveValue("Claude-Console");
+  await expect(drawer.getByLabel("Base URL", { exact: true })).toHaveCount(0);
+  const key = drawer.getByLabel("API key", { exact: true });
+  const save = drawer.getByRole("button", { name: "Save", exact: true });
+  await expect(key).toHaveValue("");
+  await expect(key).toHaveAttribute("type", "password");
+  await expect(save).toBeDisabled();
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/claude-console-${page.viewportSize()!.width < 600 ? "phone" : "desktop"}.png` });
+  await key.fill("synthetic-rejected");
+  await save.click();
+  await expect(drawer.getByRole("alert")).toContainText("valid workspace API key");
+  await key.fill("synthetic-4321");
+  await save.click();
+  await expect(drawer).toHaveCount(0);
+  expect(posted).toEqual(["synthetic-rejected", "synthetic-4321"].map(apiKey => ({ name: "Claude-Console", api: "claude-console", apiKey })));
+  const row = page.locator(`[data-endpoint="${ep.id}"]`);
+  await expect(row).toContainText("Claude Console");
+  await expect(row).toContainText("key ••••4321");
+  await row.getByRole("button", { name: "1 model", exact: true }).click();
+  await expect(row.getByText("claude-example", { exact: true })).toBeVisible();
+  await row.getByRole("button", { name: "Edit", exact: true }).click();
+  const edit = page.getByRole("complementary", { name: "Edit Claude-Console" });
+  await expect(edit.getByLabel("API key", { exact: true })).toHaveValue("");
+  await expect(edit.getByLabel("Base URL", { exact: true })).toHaveCount(0);
+  await expect(edit.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+});
+
 test("a Claude plan signs in with Claude Code's code, signs out and sets Plain prompt", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const base = `/api/u/${userId}`;
@@ -2705,7 +2760,7 @@ test("a Claude plan signs in with Claude Code's code, signs out and sets Plain p
   await page.getByRole("button", { name: "Add endpoint", exact: true }).click();
   const drawer = page.getByRole("complementary", { name: "Add endpoint" });
   const kind = drawer.getByRole("combobox", { name: "Kind", exact: true });
-  await expect(kind.locator("option")).toHaveText(["Custom", "ChatGPT plan", "Codex plan", "Grok plan", "Claude plan", "OpenRouter"]);
+  await expect(kind.locator("option")).toHaveText(["Custom", "ChatGPT plan", "Codex plan", "Grok plan", "Claude plan", "Claude Console", "OpenRouter"]);
   await kind.selectOption("claude");
   await expect(drawer.getByLabel("Name", { exact: true })).toHaveValue("Claude");
   await expect(drawer.locator(".status-word")).toContainText("Not installed");

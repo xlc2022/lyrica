@@ -22,6 +22,8 @@ import { hostError, hostFetch, HostRefused, hostOrigin, listIn, lyricaIdentity, 
 import { baseName } from "./identity.ts";
 import { copyIdentity } from "./library.ts";
 import { acceptedSettings, ANSWER_SETTINGS, checkSettings, DEFAULT_CONTEXT, type AnswerSettings, type SettingSource } from "./settings.ts";
+import { checkClaudeConsoleKey, CLAUDE_CONSOLE_URL, claudeMessagesFetch, discoverClaudeConsole, probeClaudeConsole } from "./claude-console.ts";
+// The endpoint's key is read here, so a key this release cannot send is refused before any request goes out.
 import { collectRefs, isList, mapMembers, moveSettings, refId, rewrite, type Entry, type Use } from "./refs.ts";
 import type { Named } from "./match.ts";
 import { addNotice, NOTICE } from "./schema.ts";
@@ -154,10 +156,12 @@ export interface Endpoint {
   name: string;
   kind: "cloud" | "local";
   /** A plain OpenAI-compatible server, a paired model host, or a subscription plan (ChatGPT, Codex, Grok or Claude) signed in with its provider. */
-  api: "openai-compatible" | "host" | PlanKind;
+  api: "openai-compatible" | "claude-console" | "host" | PlanKind;
   /** For a host, its first address's `/v1`. */
   baseUrl: string;
   apiKey?: string;
+  /** Claude Console's key never leaves its native transport; the catalog carries only display facts. */
+  consoleKey?: { last4?: string };
   shared: boolean;
   /** A host's addresses, tried in order. */
   addresses?: string[];
@@ -294,6 +298,7 @@ export interface Offering extends Capabilities {
   retiresAt?: string;
   /** The longest reply it gives, in tokens, where the server says (OpenRouter). */
   maxOutput?: number;
+  anthropicAdaptive?: true;
 }
 
 /** Offerings from different endpoints declared the same model, in preferred order. */
@@ -593,22 +598,25 @@ interface GroupRow { id: string; name: string; members: string }
 interface PresetRow { id: string; name: string; scope: PresetScope; builtin: "local" | "cloud" | null; entries: string; updated_at: string }
 
 const toEndpoint = (r: EndpointRow, shared: boolean, now = Date.now()): Endpoint => {
-  const url = new URL(r.base_url);
+  const native = r.api === "claude-console";
+  const baseUrl = native ? CLAUDE_CONSOLE_URL : r.base_url;
+  const kind = native ? "cloud" : r.kind;
   const plan = isPlan(r.api);
   return {
-    id: r.id, name: r.name, kind: r.kind, api: plan ? r.api as PlanKind : r.api === "host" ? "host" : "openai-compatible", baseUrl: r.base_url, shared,
-    // A plan's api_key column holds its sign-in, which is read only through planCredential.
-    ...(r.api_key && !plan ? { apiKey: r.api_key } : {}),
+    id: r.id, name: r.name, kind, api: isPlan(r.api) || r.api === "host" || r.api === "claude-console" ? r.api : "openai-compatible", baseUrl, shared,
+    // Plans read sign-in through planCredential; Console keys are read only for native requests.
+    ...(r.api_key && !plan && !native ? { apiKey: r.api_key } : {}),
+    ...(r.api_key && native ? { consoleKey: r.api_key.length > 4 ? { last4: r.api_key.slice(-4) } : {} } : {}),
     ...(plan && !r.api_key ? { signedOut: true } : {}),
     ...(r.api === "host" ? { addresses: JSON.parse(r.addresses ?? "[]") as string[], fingerprint: r.pin ?? "" } : {}),
-    unencrypted: r.kind === "local" && url.protocol === "http:" && !nearby(url.hostname),
+    unencrypted: kind === "local" && new URL(baseUrl).protocol === "http:" && !nearby(new URL(baseUrl).hostname),
     ...(r.down_since ? { downSince: r.down_since } : {}),
     stale: !!r.down_since && now - Date.parse(r.down_since) >= STALE_DAYS * DAY,
     ...(r.paused_at ? { pausedAt: r.paused_at } : {}),
   };
 };
 const toOffering = (r: OfferingRow, now = Date.now()): Offering => {
-  const caps: Capabilities & { digest?: string; identity?: ModelIdentity; downloaded?: boolean; size?: number; recipe?: string; mask?: boolean; references?: number; loras?: string[]; extend?: boolean; upscalesClips?: boolean; longestSeconds?: number; sound?: boolean; useFor?: Offering["useFor"]; chatLoras?: Offering["chatLoras"]; separate?: boolean; servedContext?: number; servedParallel?: number; opensThinking?: boolean; alwaysThinks?: boolean; levelNames?: Offering["levelNames"]; lmStudio?: boolean; llamaServer?: boolean; server?: string; price?: ModelPrice; retiresAt?: string; maxOutput?: number; disabled?: boolean } = { ...JSON.parse(r.found), ...JSON.parse(r.hand) };
+  const caps: Capabilities & { digest?: string; identity?: ModelIdentity; downloaded?: boolean; size?: number; recipe?: string; mask?: boolean; references?: number; loras?: string[]; extend?: boolean; upscalesClips?: boolean; longestSeconds?: number; sound?: boolean; useFor?: Offering["useFor"]; chatLoras?: Offering["chatLoras"]; separate?: boolean; servedContext?: number; servedParallel?: number; opensThinking?: boolean; alwaysThinks?: boolean; levelNames?: Offering["levelNames"]; lmStudio?: boolean; llamaServer?: boolean; server?: string; price?: ModelPrice; retiresAt?: string; maxOutput?: number; anthropicAdaptive?: true; disabled?: boolean } = { ...JSON.parse(r.found), ...JSON.parse(r.hand) };
   // A host's serving settings decide its context window, over one set by hand and one discovered.
   const served = (JSON.parse(r.found) as { servedContext?: number }).servedContext;
   if (served) caps.contextWindow = served;
@@ -643,6 +651,7 @@ const toOffering = (r: OfferingRow, now = Date.now()): Offering => {
     ...(caps.price ? { price: caps.price } : {}),
     ...(caps.retiresAt ? { retiresAt: caps.retiresAt } : {}),
     ...(caps.maxOutput ? { maxOutput: caps.maxOutput } : {}),
+    ...(caps.anthropicAdaptive ? { anthropicAdaptive: true as const } : {}),
   };
 };
 const toGroup = (r: GroupRow, shared: boolean): Group => ({ id: r.id, name: r.name, shared, members: JSON.parse(r.members) });
@@ -708,14 +717,46 @@ export class Models {
   addEndpoint(actor: User, input: { name: string; kind: "cloud" | "local"; baseUrl: string; apiKey?: string }, opts: { shared?: boolean } = {}): Endpoint {
     checkName(input.name);
     if (input.kind !== "cloud" && input.kind !== "local") throw new Error("an endpoint is either cloud or local");
-    const baseUrl = checkUrl(input.baseUrl, input.kind);
+    return this.insertEndpoint(actor, { ...input, baseUrl: checkUrl(input.baseUrl, input.kind), api: "openai-compatible" }, !!opts.shared);
+  }
+
+  /** Refuses an unusable key before saving, leaving the drawer open for a correction. */
+  async addClaudeConsole(actor: User, input: { name: string; apiKey: string }, opts: { shared?: boolean } = {}): Promise<Endpoint> {
+    checkName(input.name);
+    const shared = !!opts.shared;
+    this.place(actor, shared, (db) => this.checkNewEndpoint(db, input.name));
+    const apiKey = checkClaudeConsoleKey(input.apiKey);
+    const found = await discoverClaudeConsole(apiKey);
+    const ep = this.insertEndpoint(actor, { name: input.name, kind: "cloud", api: "claude-console", baseUrl: CLAUDE_CONSOLE_URL, apiKey }, shared);
+    this.saveDiscovery(actor, ep, found, new Set());
+    return ep;
+  }
+
+  private checkNewEndpoint(db: Db, name: string): void {
+    if (db.prepare("SELECT 1 FROM endpoints WHERE name = ?").get(name)) throw new Error(`endpoint ${name} already exists`);
+  }
+
+  private insertEndpoint(actor: User, input: Pick<Endpoint, "name" | "kind" | "api" | "baseUrl" | "apiKey">, shared: boolean): Endpoint {
     const id = randomUUID();
-    this.place(actor, !!opts.shared, (db) => {
-      if (db.prepare("SELECT 1 FROM endpoints WHERE name = ?").get(input.name)) throw new Error(`endpoint ${input.name} already exists`);
-      db.prepare("INSERT INTO endpoints (id, name, kind, api, base_url, api_key, created_at) VALUES (?, ?, ?, 'openai-compatible', ?, ?, ?)")
-        .run(id, input.name, input.kind, baseUrl, input.apiKey || null, new Date().toISOString());
+    this.place(actor, shared, (db) => {
+      this.checkNewEndpoint(db, input.name);
+      db.prepare("INSERT INTO endpoints (id, name, kind, api, base_url, api_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .run(id, input.name, input.kind, input.api, input.baseUrl, input.apiKey || null, new Date().toISOString());
     });
     return this.endpoint(actor.id, id)!;
+  }
+
+  private claudeConsoleKey(userId: string, id: string): string | undefined {
+    const row = this.withUser(userId, (db) => {
+      const sql = "SELECT api, api_key FROM endpoints WHERE id = ?";
+      return (this.self().prepare(sql).get(id) ?? db.prepare(sql).get(id)) as Pick<EndpointRow, "api" | "api_key"> | undefined;
+    });
+    return row?.api === "claude-console" && row.api_key !== null ? checkClaudeConsoleKey(row.api_key) : undefined;
+  }
+
+  claudeConsoleFetch(ctx: CallContext, id: string): typeof fetch {
+    if (isRestricted(ctx)) throw new CloudModelForbidden("Claude Console is a cloud endpoint");
+    return claudeMessagesFetch(() => this.claudeConsoleKey(ctx.userId, id));
   }
 
   /** Renames an endpoint, changes its URL or key, or pauses or resumes it. Its IDs, and its models' IDs, never change. A null key removes it. */
@@ -726,6 +767,8 @@ export class Models {
     if (change.paused !== undefined && api === "host") throw new Error("a model host pauses itself: use its Pause");
     if ((change.baseUrl !== undefined || change.apiKey !== undefined) && api === "host") throw new Error("a model host has addresses and a pinned key, not a URL or an API key");
     if ((change.baseUrl !== undefined || change.apiKey !== undefined) && isPlan(api)) throw new Error(`a ${PLAN_NAMES[api]} plan signs in with ${PLAN_NAMES[api]}; it has no URL or API key to change`);
+    if (api === "claude-console" && change.baseUrl !== undefined) throw new Error("A Claude Console endpoint uses Anthropic's fixed API URL.");
+    const apiKey = api === "claude-console" && change.apiKey != null ? checkClaudeConsoleKey(change.apiKey) : change.apiKey;
     const baseUrl = change.baseUrl === undefined ? undefined : checkUrl(change.baseUrl, ep?.kind ?? "local");
     this.write(actor, id, (db) => {
       const current = db.prepare("SELECT * FROM endpoints WHERE id = ?").get(id) as EndpointRow;
@@ -733,7 +776,7 @@ export class Models {
         throw new Error(`endpoint ${change.name} already exists`);
       }
       db.prepare("UPDATE endpoints SET name = ?, base_url = ?, api_key = ?, paused_at = ? WHERE id = ?").run(
-        change.name ?? current.name, baseUrl ?? current.base_url, change.apiKey === undefined ? current.api_key : change.apiKey || null,
+        change.name ?? current.name, baseUrl ?? current.base_url, apiKey === undefined ? current.api_key : apiKey || null,
         change.paused === undefined ? current.paused_at ?? null : change.paused ? new Date().toISOString() : null, id);
     });
     this.health.delete(id);
@@ -1052,7 +1095,8 @@ export class Models {
     const unasked = new Set<string>();
     try {
       if (ep.signedOut) throw new Error(`${ep.name} is signed out; sign in again`);
-      found = ep.api === "host" ? await this.hostModels(ep) : isPlan(ep.api) ? this.planCatalog(ep.api) : await discoverModels(ep.baseUrl, ep.apiKey);
+      found = ep.api === "host" ? await this.hostModels(ep) : isPlan(ep.api) ? this.planCatalog(ep.api)
+        : ep.api === "claude-console" ? await discoverClaudeConsole(this.claudeConsoleKey(actor.id, ep.id)) : await discoverModels(ep.baseUrl, ep.apiKey);
       // LM Studio says which models are loaded and with what context: plan by that, like a host's.
       // An unloaded one keeps the hand-set or default window: LM Studio loads it on demand at its own default, not its maximum.
       const lm = ep.kind === "local" && ep.api !== "host" && !isPlan(ep.api) ? await lmStudioModels(ep.baseUrl, ep.apiKey) : null;
@@ -1091,13 +1135,18 @@ export class Models {
       }
       found = found.map(({ routerState: _, ...m }) => m);
       // A plain endpoint's transcription models are known by name; a host and a plan say what theirs do.
-      if (ep.api !== "host" && !isPlan(ep.api)) found = found.map((m) => m.transcribe === undefined && namesTranscriber(m.modelId) ? { ...m, transcribe: true } : m);
+      if (ep.api === "openai-compatible") found = found.map((m) => m.transcribe === undefined && namesTranscriber(m.modelId) ? { ...m, transcribe: true } : m);
       // A ChatGPT plan's image tool is one model of its own, not a switch on each chat model.
       if (ep.api === "chatgpt") found = [...found, PLAN_IMAGE];
     } catch (err) {
       this.seen(ep, false, actor.id);
       throw err;
     }
+    return this.saveDiscovery(actor, ep, found, unasked);
+  }
+
+  private saveDiscovery(actor: User, ep: Endpoint, found: DiscoveredModel[], unasked: Set<string>): Offering[] {
+    const endpointId = ep.id;
     this.seen(ep, true, actor.id);
     this.readAt.set(ep.id, Date.now());
     const now = new Date().toISOString();
@@ -1157,7 +1206,7 @@ export class Models {
     const ep = this.endpoint(userId, endpointId);
     if (!ep) throw new Error(`no endpoint ${endpointId}`);
     const [state, warning] = await Promise.all([
-      this.answers(ep, timeoutMs),
+      this.answers(userId, ep, timeoutMs),
       ep.kind === "local" ? localWarning(ep) : undefined,
     ]);
     this.seen(ep, state === "up", userId);
@@ -1933,7 +1982,7 @@ export class Models {
     }
     const warning = ep.kind === "local" ? Promise.race([localWarning(ep), new Promise<undefined>((r) => setTimeout(() => r(undefined), budgetMs).unref())]) : undefined;
     if (ep.api !== "host") {
-      const state = await this.answers(ep, budgetMs);
+      const state = await this.answers(userId, ep, budgetMs);
       this.seen(ep, state === "up", userId);
       const w = await warning;
       return w ? { state, warning: w } : { state };
@@ -2387,6 +2436,7 @@ export class Models {
     if (from.shared !== into.shared) throw new Error("a shared endpoint can only be merged with another shared endpoint");
     if (from.kind !== into.kind) throw new CloudModelForbidden("a cloud endpoint and a local endpoint can't be merged");
     if ((isPlan(from.api) || isPlan(into.api)) && from.api !== into.api) throw new Error("a plan merges only with another plan of the same kind");
+    if ((from.api === "claude-console" || into.api === "claude-console") && from.api !== into.api) throw new Error("A Claude Console endpoint merges only with another Claude Console endpoint.");
     const moved: string[] = [];
     this.retire(actor, from.shared, (db) => {
       const target = new Map((db.prepare("SELECT id, model FROM offerings WHERE endpoint = ?").all(intoId) as { id: string; model: string }[]).map((r) => [r.model, r.id]));
@@ -2953,7 +3003,8 @@ export class Models {
       // Unfit first: a model that couldn't take the call even with its machine up doesn't make the task offline.
       // A model asked for by name answers whatever the tier.
       const unfit = this.unfit(task, o, ep, named ? { ...need, imageTier: undefined } : need);
-      const why = unfit ?? (freeOnly && o.price && !o.price.free ? "it costs money, and Free models only is on" : undefined);
+      const paid = knownPaid(ep, o);
+      const why = unfit ?? (freeOnly && paid ? "it costs money, and Free models only is on" : undefined);
       const reason = why ?? this.away(ep, opts, o);
       if (reason) {
         skipped.push({ label, reason });
@@ -2963,7 +3014,7 @@ export class Models {
         if (!free && (ep.kind === "local" || o.price?.free)) free = { label, reason };
         continue;
       }
-      const paidAfter = free && o.price && !o.price.free ? { paidAfter: free } : {};
+      const paidAfter = free && paid ? { paidAfter: free } : {};
       return { ref: { offeringId: o.id }, endpoint: ep, offering: o, label, profile: found.profile, source: found.source, skipped, passedOver, remaining: unique.length - i - 1, ...paidAfter };
     }
     // Something would answer once its machine is back: offline, not unset.
@@ -2996,7 +3047,7 @@ export class Models {
       const h = this.health.get(r.endpoint.id);
       if ((!r.remaining && !opts.probeLast) || (h && Date.now() - h.at < HEALTH_MS)) return r;
       // Only whether it answers, never the address check: a slow resolver mustn't hold up a turn.
-      const up = (await this.answers(r.endpoint, ms)) === "up";
+      const up = (await this.answers(ctx.userId, r.endpoint, ms)) === "up";
       this.seen(r.endpoint, up, ctx.userId);
       if (up) return r;
     }
@@ -3013,7 +3064,7 @@ export class Models {
         return false;
       }
       except.add(r.endpoint.id);
-      const up = (await this.answers(r.endpoint, ms)) === "up";
+      const up = (await this.answers(ctx.userId, r.endpoint, ms)) === "up";
       this.seen(r.endpoint, up, ctx.userId);
       if (up) return true;
     }
@@ -3024,9 +3075,12 @@ export class Models {
    * up while it is signed in: its token is for the Responses API, so there is
    * nothing to probe; a failed call marks it down like any other.
    */
-  private answers(ep: Endpoint, ms?: number): Promise<"up" | "down"> {
-    if (isPlan(ep.api)) return Promise.resolve(ep.signedOut ? "down" : "up");
-    return (ep.api === "host" ? this.hostUp(ep, ms) : probeUrl(ep.baseUrl, ep.apiKey, ms)).catch(() => "down" as const);
+  private async answers(userId: string, ep: Endpoint, ms?: number): Promise<"up" | "down"> {
+    if (isPlan(ep.api)) return ep.signedOut ? "down" : "up";
+    try {
+      if (ep.api === "claude-console") return await probeClaudeConsole(this.claudeConsoleKey(userId, ep.id), ms);
+      return await (ep.api === "host" ? this.hostUp(ep, ms) : probeUrl(ep.baseUrl, ep.apiKey, ms));
+    } catch { return "down"; }
   }
 
   /**
@@ -3742,7 +3796,7 @@ export class Models {
   textModels(ctx: CallContext): (Named & { local: boolean; vision: boolean; paid: boolean; claudePlan?: true })[] {
     return this.allowed(ctx).flatMap(({ endpoint, offerings }) => offerings
       .filter((o) => o.status === "listed" && o.tools !== false && !o.embedding && !o.rerank && !o.image && !o.transcribe && !o.speak && !o.recipe && !o.translates)
-      .map((o) => ({ id: o.id, label: labelOf(endpoint, o), local: endpoint.kind === "local", vision: !!o.vision, paid: !!o.price && !o.price.free, ...(endpoint.api === "claude" ? { claudePlan: true as const } : {}) })));
+      .map((o) => ({ id: o.id, label: labelOf(endpoint, o), local: endpoint.kind === "local", vision: !!o.vision, paid: knownPaid(endpoint, o), ...(endpoint.api === "claude" ? { claudePlan: true as const } : {}) })));
   }
 
   /** Every endpoint and model a context may use. For a restricted context, local endpoints only. */
@@ -3816,6 +3870,7 @@ export class Models {
   /** Why a model can't take this call now, if it can't. */
   private unfit(task: Task, o: Offering, ep: Endpoint, need: Need): string | undefined {
     if (o.status === "gone") return `it has been missing from ${ep.name} for ${GONE_DAYS} days`;
+    if (ep.api === "claude-console" && (task === "embedding" || task === "rerank" || task.startsWith("speech."))) return "Claude Console only answers with text";
     if (creates(task) && !o.image) return "it doesn't make images";
     // Only a model host makes clips, and only one whose recipe does what the call needs.
     if (task === "video" && ep.api !== "host") return "only a model host makes videos";
@@ -4168,6 +4223,9 @@ const DROPPABLE: [Task, (o: Offering) => boolean][] = [
 ];
 /** What to call a model: an image model (a host recipe, or a plan's image tool) by its name, anything else by its model ID. */
 export const modelName = (o: { modelId: string; recipe?: string }) => o.recipe ?? o.modelId;
+
+/** Console bills the workspace even though its Models API does not list rates. */
+const knownPaid = (ep: Endpoint, o: Offering): boolean => ep.api === "claude-console" || (!!o.price && !o.price.free);
 const labelOf = (ep: Endpoint, o: Offering) => `${ep.shared ? SHARED : ""}${ep.name}/${modelName(o)}`;
 
 function checkName(name: string): void {

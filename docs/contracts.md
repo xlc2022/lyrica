@@ -383,8 +383,9 @@ interface Endpoint {
   id: string;                               // permanent (UUID); the name is a label
   name: string;
   kind: "cloud" | "local";                  // declared by whoever adds it, never inferred
-  api: "openai-compatible" | "host" | "chatgpt" | "codex" | "grok" | "claude";  // (PlanKind) a paired model host: always local; a plan: always cloud, never shared
-  baseUrl: string; apiKey?: string;         // a host: its first address's /v1, and no key; a plan: PLAN_URLS[api], and no key
+  api: "openai-compatible" | "claude-console" | "host" | "chatgpt" | "codex" | "grok" | "claude";  // a model host is local; a plan is cloud and personal; Claude Console is cloud
+  baseUrl: string; apiKey?: string;         // only an OpenAI-compatible endpoint carries its key in the catalog
+  consoleKey?: { last4?: string };          // existence and optional masked-display suffix only
   signedOut?: boolean;                      // a plan whose refresh its provider (OpenAI, xAI or Claude Code) refused; the router skips it
   shared: boolean;
   addresses?: string[]; fingerprint?: string;   // a host's addresses, in order, and its pinned key
@@ -450,7 +451,9 @@ interface CleanupItem { endpoint?; offering?; group?; label; usedIn: Use[]; othe
 class Models {                                              // new Models(keyring, users)
   // Endpoints and IDs
   addEndpoint(actor, { name, kind, baseUrl, apiKey? }, { shared? }): Endpoint   // shared: administrators only; baseUrl: no scheme → http:// (local) or https:// (cloud), no path → /v1, a user name or password refused
-  editEndpoint(actor, id, { name?, baseUrl?, apiKey?: string | null }): Endpoint   // never touches an ID; not a host's URL or key
+  addClaudeConsole(actor, { name, apiKey }, { shared? }): Promise<Endpoint>  // verifies the native list before saving; URL and cloud kind fixed
+  claudeConsoleFetch(ctx, id): typeof fetch  // General only; native Messages transport, reads this user's current endpoint key at send
+  editEndpoint(actor, id, { name?, baseUrl?, apiKey?: string | null }): Endpoint   // keeps IDs and API; no URL changes on a host, plan or Claude Console
   removeEndpoint(actor, id)                                 // each model leaves a tombstone
   releaseHost(ep): Promise<"unpaired" | "in_use" | "failed">   // after removing a host: DELETE /pair/v1 there unless another endpoint (host_pins) pins its key
   endpoints(userId) / endpoint(userId, id) / offerings(userId, endpointId) / offering(userId, offeringId)
@@ -489,7 +492,7 @@ class Models {                                              // new Models(keyrin
   callWithFallback(task, ctx, need, call: (r) => Promise<T>, { probeMs? }?): Promise<T>   // the next model on isUnreachable; Offline when none answers
   resolveModel(task, ctx, need?): { offeringId }             // resolve(…).ref
   allowed(ctx): { endpoint; offerings }[]                   // local endpoints only when restricted
-  textModels(ctx): { id; label; local; vision; paid }[]    // allowed listed chat models, for her to name; paid: a known price that isn't free
+  textModels(ctx): { id; label; local; vision; paid }[]    // allowed listed chat models, for her to name; paid: metered Claude Console or a known nonzero price
   nextImageModel(ctx, action, need, afterEndpoint): Resolution | undefined // current task list; no probes; next eligible endpoint
   // Images (memory only; caller stores and records results)
   image(ctx, request: ImageRequest, { signal?, beforeSend?: (resolution) => Promise<void> }?): Promise<{ images: GeneratedImage[]; resolution; stopped? }>
@@ -658,6 +661,17 @@ class Models {                                              // new Models(keyrin
   declared, `pairHost` makes a host local, `editEndpoint` can't change it,
   and `replace` and `merge` refuse to cross kinds. `probe` only warns when a
   local endpoint resolves outside loopback, private or tailnet ranges.
+  **Claude Console** (`api: "claude-console"`) fixes both Cloud and
+  `https://api.anthropic.com/v1`. Discovery and health use native `/models`,
+  and the allowed Pi runtime uses `anthropic-messages`. The key never
+  enters Pi or Claude Code; core adds it with `anthropic-version` to the
+  fixed Models and Messages requests, with redirects disabled. Endpoint
+  merges and settings imports cannot change a Claude Console endpoint to
+  or from another API. There is no automatic conversion of a Custom endpoint.
+  Claude Console keys require a reader with Claude Console support: earlier
+  versions read this endpoint API as OpenAI-compatible. A stored key that is
+  not a workspace key is refused before any request, and a refusal keeps
+  Anthropic's retry guidance so a spend limit is not retried.
 - **Subscription plans** (ChatGPT, Codex, Grok; the Claude plan, `api: "claude"`, keeps no tokens in core and is described under "The Claude plan" below). `addPlan(actor, { name, plan, credential })` (personal only),
   `planCredential(userId, id)`, `planAccount(userId, id)` (explicit email or
   account ID only; never tokens), `setPlanCredential(userId, id, credential |
@@ -2586,6 +2600,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
       and `disabled?`, switched off in its endpoint's list; `ThreadSettings.allowed`,
       which every model picker reads, leaves those out),
       `EndpointInput`, `EndpointChange`, `ModelInput`, `Probe`, `MergeInput`.
+      `EndpointInput` with `api: "claude-console"` takes `name`, `apiKey` and
+      optional `shared`, but no `kind` or `baseUrl`. A refused key or failed
+      discovery returns an actionable 400 and leaves no new endpoint. Custom
+      input retains its existing `kind` and `baseUrl` fields.
     - **Plans:** `POST plans/sign-in` (`PlanSignInStart`: `plan` and `name`,
       or `endpointId` to sign in again → `PlanSignInStarted` `{ id, url,
       code? }`); `POST plans/sign-in/:id` (`PlanSignInFinish` `{ redirectUrl?, code? }`:

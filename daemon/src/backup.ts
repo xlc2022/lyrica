@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import {
-  applySettings, BACKUP_PASSPHRASE_MIN, BackupRefused, exportSkills, forgetKiwixBooks, gatherSettings, importSkills, mullvadConfig, newSeal, openText, sealText,
+  applySettings, BackupEndpointConflict, BACKUP_PASSPHRASE_MIN, BackupRefused, exportSkills, forgetKiwixBooks, gatherSettings, importSkills, mullvadConfig, newSeal, openText, sealText,
   searxngThroughMullvad, SERVER_PARTS, SETTINGS_FORMAT, USER_PARTS, WrongPassword, zoneOf,
   type BackupPart, type BackupRecord, type ProfileChange, type User,
 } from "@lyrica/core";
@@ -182,6 +182,7 @@ export async function importSettings(d: Lyricad, user: User, scope: Api.Settings
     let counts: ReturnType<typeof applySettings>;
     const apply = (db: Parameters<typeof applySettings>[0]) => {
       try { return applySettings(db, specs, records); } catch (err) {
+        if (err instanceof BackupEndpointConflict) throw refused("A Claude Console endpoint conflicts with another endpoint in this file. Rename the endpoint here before importing.");
         if (err instanceof BackupRefused) throw refused("This file has settings this Lyrica can't read. Nothing was imported.");
         throw err;
       }

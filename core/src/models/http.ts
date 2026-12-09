@@ -1,6 +1,4 @@
-// The only HTTP Lyrica itself does to an endpoint: listing its models, and on
-// LM Studio loading one with a context length. Model calls go through Pi's own
-// OpenAI-compatible client.
+// Discovery for OpenAI-compatible endpoints, and LM Studio's loading and context settings.
 
 import { lookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
@@ -76,8 +74,10 @@ export interface DiscoveredModel {
   price?: ModelPrice;
   /** The day the server stops offering it (OpenRouter's `expiration_date`). */
   retiresAt?: string;
-  /** The longest reply it gives, in tokens (OpenRouter's `top_provider.max_completion_tokens`). */
+  /** The longest reply it gives, in tokens. */
   maxOutput?: number;
+  /** Anthropic's adaptive thinking, rather than a fixed thinking budget. */
+  anthropicAdaptive?: true;
 }
 
 /** US dollars per million tokens. `free` when input and output both cost nothing. */

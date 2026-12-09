@@ -3,6 +3,8 @@ import { estimateTokens, ModelRuntime, type ProviderModelConfig } from "@earendi
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { claudePlanProvider, PlanCredentials, planProvider } from "./plans.ts";
 import { acceptedSettings, DEFAULT_CONTEXT, replyCap, isPlan, planLimitReset, CloudModelForbidden, isRestricted, NoModel, PlanWaiting, payloadFields, withProgress, type CallContext, type Endpoint, type JobProgress, type Models, type Offering, type Pool, type Resolution, type Task } from "@lyrica/core";
+import { streamSimple as streamAnthropic } from "@earendil-works/pi-ai/api/anthropic-messages";
+import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { streamWithInlineThinking } from "./inline-thinking.ts";
 import { capToolCalls, objectTools } from "./tool-stream.ts";
 import { markOverflow, sharedStream, shareModel } from "./model-share.ts";
@@ -33,6 +35,16 @@ const SHARE_REPLY = 32_768;
 function piModel(ep: Endpoint, m: Offering, limit?: number): ProviderModelConfig {
   const contextWindow = windowOf(m, limit);
   const reasoning = !!m.reasoning?.length;
+  // A reply cap too small to leave room for a thinking budget gets none: Anthropic reads a zero budget as none at all.
+  const consoleThinks = ep.api === "claude-console" && !!m.reasoning?.length && replyRoom(ep, m, contextWindow) > MIN_ANSWER;
+  if (ep.api === "claude-console") return {
+    id: m.modelId, name: m.modelId, input: m.vision ? ["text", "image"] : ["text"], cost: FREE, reasoning: consoleThinks,
+    contextWindow, maxTokens: replyRoom(ep, m, contextWindow),
+    // The conversation lives in Lyrica, not in Anthropic's beta message threads. What the model itself takes
+    // comes from Pi's catalogue for that ID: adaptive thinking, native tool changes and strict tools are per model.
+    compat: { ...ANTHROPIC_COMPAT.get(m.modelId), supportsMessageThreads: false, ...(m.anthropicAdaptive ? { forceAdaptiveThinking: true } : {}) },
+    ...(m.alwaysThinks ? { thinkingLevelMap: { off: null } } : {}),
+  };
   const toggle = (ep.api === "host" || !!m.llamaServer) && m.reasoning?.length === 1;
   const compat = ep.api === "host" || toggle ? { ...LOCAL_COMPAT, ...(toggle ? { thinkingFormat: "qwen-chat-template" as const } : { supportsReasoningEffort: reasoning }) }
     : ep.kind === "local" ? { ...LOCAL_COMPAT, supportsReasoningEffort: reasoning } : undefined;
@@ -45,6 +57,12 @@ function piModel(ep: Endpoint, m: Offering, limit?: number): ProviderModelConfig
     ...(compat ? { compat } : {}),
   };
 }
+
+/** Tokens Anthropic leaves for the answer when a thinking budget shares the reply's ceiling. */
+const MIN_ANSWER = 1024;
+
+/** What Pi's own Anthropic catalogue says each of its models takes, for a Console endpoint that serves the same ID. */
+const ANTHROPIC_COMPAT = new Map(anthropicProvider().getModels().map((m) => [m.id, m.compat]));
 
 /** A reply can start inside a thought when the template opens `<think>` itself: always, or when its switch is on. */
 export function startsMidThought(o: Offering | undefined, level: string | undefined): boolean {
@@ -150,7 +168,12 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
         const repetition = found.endpoint.kind === "local" && found.endpoint.api !== "host" ? "repeat_penalty" : "repetition_penalty";
         prepared.options.onPayload = async (payload, m) => {
           const params = ((await before?.(payload, m)) ?? payload) as Record<string, unknown>;
-          return { ...params, ...payloadFields(values, repetition, params, acceptedSettings(found.endpoint)), ...(live ? liveFields(live, params) : {}), ...(loras ? { loras } : {}) };
+          const fields = payloadFields(values, repetition, params, acceptedSettings(found.endpoint));
+          if (found.endpoint.api === "claude-console") {
+            const { stop, ...rest } = fields;
+            return { ...params, ...rest, ...(stop ? { stop_sequences: stop } : {}) };
+          }
+          return { ...params, ...fields, ...(live ? liveFields(live, params) : {}), ...(loras ? { loras } : {}) };
         };
       }
     }
@@ -178,6 +201,30 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
     if (isPlan(endpoint.api)) {
       // A reply on the plan's usage limit, from anything on this runtime, makes the router skip the plan until it resets.
       runtime.registerNativeProvider(planProvider({ ...endpoint, api: endpoint.api }, list.map((m) => m.modelId), (message) => models.reportPlanLimit(endpoint.id, planLimitReset(message))));
+      continue;
+    }
+    if (endpoint.api === "claude-console") {
+      const fetch = models.claudeConsoleFetch(ctx, endpoint.id);
+      // The Anthropic SDK supplies /v1/messages itself, unlike the OpenAI-compatible adapter.
+      const baseUrl = new URL(endpoint.baseUrl).origin;
+      runtime.registerProvider(endpoint.id, {
+        name: `${endpoint.name} (cloud)`, baseUrl, api: "anthropic-messages",
+        models: list.map((m) => piModel(endpoint, m, ctx.contextLimit)),
+        streamSimple: (model, context, options) => {
+          const stop = new AbortController();
+          const signal = options?.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal;
+          // Anthropic needs the thinking budget under the reply's own ceiling and reads a zero budget as none at all.
+          const room = Math.min(model.maxTokens, options?.maxTokens ?? model.maxTokens);
+          const budgets = room > MIN_ANSWER
+            ? { low: Math.min(2048, room - MIN_ANSWER), medium: Math.min(8192, room - MIN_ANSWER), high: Math.min(16_384, room - MIN_ANSWER) }
+            : undefined;
+          return markOverflow(capToolCalls(stopReasons(streamAnthropic({ ...model, baseUrl } as Model<"anthropic-messages">, objectTools(context),
+            { ...options, temperature: undefined, apiKey: "claude-console", fetch, signal,
+              ...(model.reasoning ? {} : { reasoning: undefined }), ...(options?.reasoning && model.reasoning && budgets ? { thinkingBudgets: budgets } : {}) })), () => stop.abort()));
+        },
+      });
+      // Pi needs a runtime key to resolve the provider. The real key is attached in core's native fetch.
+      await runtime.setRuntimeApiKey(endpoint.id, "claude-console");
       continue;
     }
     runtime.registerProvider(endpoint.id, {
@@ -276,6 +323,26 @@ export function markUnservable(modelId: string, source: AssistantMessageEventStr
     } finally {
       out.end();
     }
+  })();
+  return out;
+}
+
+/**
+ * Pi 1.6 throws on a stop reason it doesn't know. Anthropic documents one more, which its newer models return
+ * when the reply filled the window: said in Lyrica's words rather than as Pi's own.
+ */
+export function stopReasons(source: AssistantMessageEventStream): AssistantMessageEventStream {
+  const out = createAssistantMessageEventStream();
+  void (async () => {
+    try {
+      for await (const event of source) {
+        const message = event.type === "error" ? event.error.errorMessage ?? "" : "";
+        const full = /Unhandled stop reason: model_context_window_exceeded/.exec(message);
+        out.push(full && event.type === "error"
+          ? { ...event, error: { ...event.error, errorMessage: "This reply filled Claude's context window. Start a new thread, or ask for a shorter answer." } }
+          : event);
+      }
+    } finally { out.end(); }
   })();
   return out;
 }

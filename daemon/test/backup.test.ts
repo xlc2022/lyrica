@@ -37,6 +37,17 @@ async function setup() {
 }
 
 describe("settings backup", () => {
+  it("won't move a saved Claude Console key to a Custom endpoint during a secrets-free import", async () => {
+    const { rt, ada, sam, u, su, db, seed, send } = await setup();
+    seed(rt.ada.id);
+    const file = (await ada.bytes("POST", `${u}/settings/export`, { parts: ["endpoints"], secrets: false })).bytes;
+    db(rt.sam.id, (x) => x.prepare("INSERT INTO endpoints (id, name, kind, api, base_url, api_key, created_at) VALUES ('44444444-dddd-4ddd-8ddd-444444444444', 'Garden box', 'cloud', 'claude-console', 'https://api.anthropic.com/v1', ?, '2026-01-01T00:00:00Z')").run(KEY));
+    const importing = await send(sam, `${su}/settings/import`, file);
+    expect(importing.status).toBe(400);
+    expect(importing.body.error).toContain("Rename the endpoint here before importing");
+    expect(db(rt.sam.id, (x) => x.prepare("SELECT api, base_url, api_key FROM endpoints").all())).toEqual([{ api: "claude-console", base_url: "https://api.anthropic.com/v1", api_key: KEY }]);
+  });
+
   it("a sealed file hides everything but its facts and brings connections back with their secrets", async () => {
     const { rt, logs, ada, u, db, seed, wipe, text, header, send } = await setup();
     const ids = seed(rt.ada.id);

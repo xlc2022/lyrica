@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { addressesOutside, CloudModelForbidden, Forbidden, NoModel, baseName, type Db } from "../src/index.ts";
 import { deadUrl, fakeOpenAI } from "./fake-openai.ts";
 import { profile, withModels } from "./helpers.ts";
@@ -106,6 +106,26 @@ describe("endpoints", () => {
     expect(models.resolve("chat", ctx()).paidAfter).toEqual({ label: "gpu/qwen3.8-27b", reason: expect.any(String) });
     models.setColumnTask(ada.id, "general", "chat", [localRef, ref(auto)]);
     expect(models.resolve("chat", ctx()).paidAfter).toBeUndefined();
+  });
+
+  it("treats Claude Console as paid without making up rates", async () => {
+    const { models, ada, gpu, localRef, ctx } = await withModels();
+    const listing = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ data: [{ id: "claude-test-console" }] }));
+    let ep;
+    try { ep = await models.addClaudeConsole(ada, { name: "Claude-Console", apiKey: "synthetic-console-key" }); }
+    finally { listing.mockRestore(); }
+    const [o] = models.offerings(ada.id, ep.id);
+    const ref = { offeringId: o!.id };
+    expect(o!.price).toBeUndefined();
+    models.setColumnTask(ada.id, "general", "chat", [ref, localRef]);
+    expect(models.resolve("chat", ctx()).ref).toEqual(ref);
+    models.setFreeOnly(ada.id, true);
+    expect(models.resolve("chat", ctx())).toMatchObject({ ref: localRef, skipped: [{ label: "Claude-Console/claude-test-console", reason: "it costs money, and Free models only is on" }] });
+    models.setFreeOnly(ada.id, false);
+    models.setColumnTask(ada.id, "general", "chat", [localRef, ref]);
+    models.reportDown(gpu.id);
+    expect(models.resolve("chat", ctx())).toMatchObject({ ref, paidAfter: { label: "gpu/qwen3.8-27b" } });
+    expect(models.textModels(ctx()).find(m => m.id === ref.offeringId)?.paid).toBe(true);
   });
 
   it("reads a plain llama-server's /props: the template's thinking switch and tools, vision and slots", async () => {
