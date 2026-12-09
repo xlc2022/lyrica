@@ -3,6 +3,7 @@ import { estimateTokens, ModelRuntime, type ProviderModelConfig } from "@earendi
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { claudePlanProvider, PlanCredentials, planProvider } from "./plans.ts";
 import { acceptedSettings, DEFAULT_CONTEXT, replyCap, isPlan, planLimitReset, CloudModelForbidden, isRestricted, NoModel, PlanWaiting, payloadFields, withProgress, type CallContext, type Endpoint, type JobProgress, type Models, type Offering, type Pool, type Resolution, type Task } from "@lyrica/core";
+import { streamSimple as streamAnthropic } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { streamWithInlineThinking } from "./inline-thinking.ts";
 import { capToolCalls, objectTools } from "./tool-stream.ts";
 import { markOverflow, sharedStream, shareModel } from "./model-share.ts";
@@ -33,6 +34,13 @@ const SHARE_REPLY = 32_768;
 function piModel(ep: Endpoint, m: Offering, limit?: number): ProviderModelConfig {
   const contextWindow = windowOf(m, limit);
   const reasoning = !!m.reasoning?.length;
+  if (ep.api === "claude-console") return {
+    id: m.modelId, name: m.modelId, input: m.vision ? ["text", "image"] : ["text"], cost: FREE, reasoning,
+    contextWindow, maxTokens: replyRoom(ep, m, contextWindow),
+    // The conversation lives in Lyrica, not in Anthropic's beta message threads.
+    compat: { supportsMessageThreads: false, ...(m.anthropicAdaptive ? { forceAdaptiveThinking: true } : {}) },
+    ...(m.alwaysThinks ? { thinkingLevelMap: { off: null } } : {}),
+  };
   const toggle = (ep.api === "host" || !!m.llamaServer) && m.reasoning?.length === 1;
   const compat = ep.api === "host" || toggle ? { ...LOCAL_COMPAT, ...(toggle ? { thinkingFormat: "qwen-chat-template" as const } : { supportsReasoningEffort: reasoning }) }
     : ep.kind === "local" ? { ...LOCAL_COMPAT, supportsReasoningEffort: reasoning } : undefined;
@@ -150,7 +158,12 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
         const repetition = found.endpoint.kind === "local" && found.endpoint.api !== "host" ? "repeat_penalty" : "repetition_penalty";
         prepared.options.onPayload = async (payload, m) => {
           const params = ((await before?.(payload, m)) ?? payload) as Record<string, unknown>;
-          return { ...params, ...payloadFields(values, repetition, params, acceptedSettings(found.endpoint)), ...(live ? liveFields(live, params) : {}), ...(loras ? { loras } : {}) };
+          const fields = payloadFields(values, repetition, params, acceptedSettings(found.endpoint));
+          if (found.endpoint.api === "claude-console") {
+            const { stop, ...rest } = fields;
+            return { ...params, ...rest, ...(stop ? { stop_sequences: stop } : {}) };
+          }
+          return { ...params, ...fields, ...(live ? liveFields(live, params) : {}), ...(loras ? { loras } : {}) };
         };
       }
     }
@@ -178,6 +191,24 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
     if (isPlan(endpoint.api)) {
       // A reply on the plan's usage limit, from anything on this runtime, makes the router skip the plan until it resets.
       runtime.registerNativeProvider(planProvider({ ...endpoint, api: endpoint.api }, list.map((m) => m.modelId), (message) => models.reportPlanLimit(endpoint.id, planLimitReset(message))));
+      continue;
+    }
+    if (endpoint.api === "claude-console") {
+      const fetch = models.claudeConsoleFetch(ctx, endpoint.id);
+      // The Anthropic SDK supplies /v1/messages itself, unlike the OpenAI-compatible adapter.
+      const baseUrl = new URL(endpoint.baseUrl).origin;
+      runtime.registerProvider(endpoint.id, {
+        name: `${endpoint.name} (cloud)`, baseUrl, api: "anthropic-messages",
+        models: list.map((m) => piModel(endpoint, m, ctx.contextLimit)),
+        streamSimple: (model, context, options) => {
+          const stop = new AbortController();
+          const signal = options?.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal;
+          return markOverflow(capToolCalls(streamAnthropic({ ...model, baseUrl } as Model<"anthropic-messages">, objectTools(context),
+            { ...options, temperature: undefined, apiKey: "claude-console", fetch, signal }), () => stop.abort()));
+        },
+      });
+      // Pi needs a runtime key to resolve the provider. The real key is attached in core's native fetch.
+      await runtime.setRuntimeApiKey(endpoint.id, "claude-console");
       continue;
     }
     runtime.registerProvider(endpoint.id, {

@@ -1421,8 +1421,10 @@ server's (`/api/u/:userId/admin/settings/…`, administrators).
   name, is replaced and nothing is deleted. Where the file's endpoint,
   model or preset is one this server has under another ID, the file's ID
   becomes this server's throughout the file, so a Tasks list still points
-  at the model. A secret the file doesn't carry keeps its value here; a
-  machine or Git account that is new here and has no key in the file is
+  at the model. A secret the file doesn't carry keeps its value here. An
+  endpoint that would change to or from the Claude Console API is refused;
+  rename the conflicting endpoint here before importing. A machine or Git
+  account that is new here and has no key in the file is
   left out and counted in `skipped`.
 - **The server's identity** (`host_identity`) is in a sealed server file and
   is written only when the import says `identity: true`; model hosts then

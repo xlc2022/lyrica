@@ -289,6 +289,12 @@ export function apiRoutes(d: Lyricad): Route[] {
     route("POST", `${u}/endpoints`, async (r) => {
       const user = d.userFor(r);
       const input = await r.json<Api.EndpointInput>();
+      if (input.api === "claude-console") {
+        if (input.kind !== undefined || input.baseUrl !== undefined) throw new HttpError(400, "A Claude Console endpoint is cloud and uses Anthropic's fixed API URL.");
+        const ep = await s().models.addClaudeConsole(user, input, { shared: !!input.shared });
+        return endpointInfo(d, user.id, ep.id);
+      }
+      if (input.api !== undefined && input.api !== "openai-compatible") throw new HttpError(400, "Unknown endpoint API.");
       const ep = s().models.addEndpoint(user, { name: input.name, kind: input.kind, baseUrl: input.baseUrl, apiKey: input.apiKey }, { shared: !!input.shared });
       await s().models.discover(user, ep.id).catch(() => {}); // a server that's down now can be discovered later
       return endpointInfo(d, user.id, ep.id);
@@ -410,7 +416,8 @@ export function apiRoutes(d: Lyricad): Route[] {
     route("GET", `${u}/endpoints/:endpointId/probe`, (r) => s().models.probe(d.userFor(r).id, r.params.endpointId!)),
     route("PATCH", `${u}/endpoints/:endpointId`, async (r) => {
       const user = d.userFor(r);
-      const c = await r.json<Api.EndpointChange>();
+      const c = await r.json<Api.EndpointChange & { api?: string; kind?: string }>();
+      if (c.api !== undefined || c.kind !== undefined) throw new HttpError(400, "An endpoint's kind and API cannot be changed.");
       s().models.editEndpoint(user, r.params.endpointId!, {
         ...(c.name !== undefined ? { name: String(c.name) } : {}),
         ...(c.baseUrl !== undefined ? { baseUrl: unredactUrl(String(c.baseUrl), s().models.endpoint(user.id, r.params.endpointId!)?.baseUrl ?? "") } : {}),
@@ -2842,13 +2849,14 @@ function endpointInfo(d: Lyricad, userId: string, id: string): Api.EndpointInfo 
     ...(image ? ["Image" as const] : []),
   ];
   const account = isPlan(ep.api) ? d.services!.models.planAccount(userId, id) : undefined;
+  const keyLast4 = ep.consoleKey?.last4 ?? (ep.apiKey && ep.apiKey.length > 4 ? ep.apiKey.slice(-4) : undefined);
   return {
-    ...(ep.apiKey && ep.apiKey.length > 4 ? { keyLast4: ep.apiKey.slice(-4) } : {}),
+    ...(keyLast4 ? { keyLast4 } : {}),
     ...(account ? { planAccount: account } : {}),
     ...(ep.api === "claude" && d.services!.models.plainPrompt(userId, ep.id) ? { plainPrompt: true as const } : {}),
     ...(ep.api === "claude" && !claudePlanInstalledNow() ? { notInstalled: true as const } : {}),
     ...(ep.kind === "cloud" ? { cloudCapabilities } : {}),
-    id: ep.id, name: ep.name, kind: ep.kind, api: ep.api, baseUrl: editor ? redactUrl(ep.baseUrl) : originOnly(ep.baseUrl), hasApiKey: !!ep.apiKey, shared: ep.shared,
+    id: ep.id, name: ep.name, kind: ep.kind, api: ep.api, baseUrl: editor ? redactUrl(ep.baseUrl) : originOnly(ep.baseUrl), hasApiKey: !!(ep.apiKey || ep.consoleKey), shared: ep.shared,
     ...(ep.addresses ? { addresses: ep.addresses } : {}), ...(ep.fingerprint ? { fingerprint: ep.fingerprint } : {}),
     unencrypted: ep.unencrypted, stale: ep.stale, ...(ep.downSince ? { downSince: ep.downSince } : {}), ...(ep.signedOut ? { signedOut: true } : {}), ...limitOf(d.services!.models.planLimitedUntil(ep.id)), ...(ep.pausedAt ? { pausedAt: ep.pausedAt } : {}),
     models: models.map((o) => toOfferingInfo(ep, o)),

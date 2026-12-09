@@ -54,12 +54,10 @@ and the provider, so this is wiring, not a client of our own (principle 3).
   credentials or session tokens". Pi's Anthropic sign-in works by
   presenting itself as Claude Code (its user agent, betas and system
   prompt line), and Anthropic has blocked such clients since January 2026.
-  So Lyrica doesn't build it. Claude stays on an API key: Anthropic's
-  OpenAI-compatible endpoint (`https://api.anthropic.com/v1/`) already
-  works as a plain cloud endpoint. The one permitted way to use a Claude
-  plan is the unmodified `claude` program signed in through Anthropic's
-  own flow; using it as a tool in her sandbox is a separate design (the
-  owner asked for it on 2026-10-12, after this build).
+  So Lyrica doesn't collect a Claude plan's OAuth token. The supported
+  paths are **Claude Console**, with a workspace API key and the native
+  Anthropic API, and **Claude plan**, with the unmodified `claude` program
+  signed in through Anthropic's own flow. See [Models](../models.md).
 - **Grok plan: allowed.** xAI announced SuperGrok and X Premium sign-in in
   third-party agents itself (x.ai/news/grok-opencode,
   x.ai/news/grok-kilocode). Pi's `xai` provider has it as a device code

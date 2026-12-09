@@ -1461,7 +1461,7 @@ export function GpuBlock({ g }: { g: Gpu }) {
   );
 }
 
-/** A plain OpenAI-compatible endpoint: its URL and ID, its state, its models, Edit and ⋯. */
+/** An endpoint's URL and ID, its state, its models, Edit and ⋯. */
 function EndpointRow({ ctx, ep, others, onEdit, onVoice }: { ctx: MCtx; ep: Endpoint; others: Endpoint[]; onEdit: (signIn?: boolean) => void; onVoice: (m: OfferingInfo) => void }) {
   const [open, setOpen] = useState(false);
   const actions = useEndpointActions(ctx, ep, others, () => onEdit(true));
@@ -1472,7 +1472,7 @@ function EndpointRow({ ctx, ep, others, onEdit, onVoice }: { ctx: MCtx; ep: Endp
       <div className="main-col">
         <span className={ep.kind === "cloud" ? "name endpoint-name" : "name"}>
           {ep.name} <Kind kind={ep.kind} />
-          {plan ? <span className="pill">{PLAN_NAMES[plan]} plan</span> : ep.kind === "cloud" && ep.hasApiKey ? <span className="pill">API key</span> : null}
+          {plan ? <span className="pill">{PLAN_NAMES[plan]} plan</span> : ep.api === "claude-console" ? <span className="pill">Claude Console</span> : ep.kind === "cloud" && ep.hasApiKey ? <span className="pill">API key</span> : null}
           {!!ep.cloudCapabilities?.length && <span className="endpoint-capabilities">{ep.cloudCapabilities.map(cap => cap === "Image"
             // Its image models are set on Image models.
             ? <a className="pill" key={cap} href={href({ page: "models", userId: ctx.user.id, tab: "images" })}>{cap}</a>
@@ -1505,6 +1505,8 @@ function plainHttp(url: string): boolean {
   return !/^fd7a:115c:a1e0:/i.test(host);
 }
 
+type EndpointKind = "custom" | "openrouter" | "claude-console" | PlanKind;
+
 /** Add endpoint, or Edit one: in the drawer, with one Save at its foot. */
 function EndpointDrawer({ ctx, ep, signIn, onClose }: { ctx: MCtx; ep?: EndpointInfo; signIn?: boolean; onClose: () => void }) {
   const userId = ctx.user.id;
@@ -1514,7 +1516,13 @@ function EndpointDrawer({ ctx, ep, signIn, onClose }: { ctx: MCtx; ep?: Endpoint
   const suggestName = (suggested: string) => {
     if (!ep && (!name.trim() || name === defaultName.current)) { setName(suggested); defaultName.current = suggested; }
   };
-  const [kind, setKind] = useState<"custom" | "openrouter" | PlanKind>(ep ? planOf(ep.api) ?? "custom" : "custom");
+  const [kind, setKind] = useState<EndpointKind>(ep?.api === "claude-console" ? ep.api : planOf(ep?.api ?? "") ?? "custom");
+  const console = kind === "claude-console";
+  const selectKind = (next: EndpointKind) => {
+    if (console !== (next === "claude-console")) { setApiKey(""); setShared(false); }
+    setKind(next);
+    suggestName(next === "claude-console" ? "Claude-Console" : next === "chatgpt" || next === "codex" || next === "claude" ? PLAN_NAMES[next] : "");
+  };
   // Local and Cloud are exclusive checkboxes of a custom endpoint: ticking one clears the other.
   const [place, setPlace] = useState<"local" | "cloud" | undefined>(ep?.kind);
   const [baseUrl, setBaseUrl] = useState(ep?.baseUrl ?? "");
@@ -1534,16 +1542,17 @@ function EndpointDrawer({ ctx, ep, signIn, onClose }: { ctx: MCtx; ep?: Endpoint
   }, [onClose]);
   const change: EndpointChange = ep ? {
     ...(name.trim() !== ep.name ? { name: name.trim() } : {}),
-    ...(baseUrl.trim() !== ep.baseUrl ? { baseUrl: baseUrl.trim() } : {}),
+    ...(!console && baseUrl.trim() !== ep.baseUrl ? { baseUrl: baseUrl.trim() } : {}),
     ...(removeKey ? { apiKey: null } : apiKey ? { apiKey } : {}),
     ...(plainPrompt !== !!ep.plainPrompt ? { plainPrompt } : {}),
   } : {};
   const openrouter = !ep && kind === "openrouter";
-  const plan = kind === "custom" || kind === "openrouter" ? undefined : kind;
-  const ready = plan ? !!ep && !!name.trim() && Object.keys(change).length > 0
-    : ep ? Object.keys(change).length > 0 && !!name.trim() && !!baseUrl.trim() : !!name.trim() && !!baseUrl.trim() && !!place;
+  const plan = planOf(kind);
+  const ready = !!name.trim() && (ep ? Object.keys(change).length > 0 && (plan || console || !!baseUrl.trim())
+    : console ? !!apiKey.trim() : kind === "custom" && !!baseUrl.trim() && !!place);
   const save = () => run(async () => {
     if (ep) await patch(u(userId, "endpoints", ep.id), change);
+    else if (console) await post(u(userId, "endpoints"), { name: name.trim(), api: "claude-console", apiKey, ...(shared ? { shared } : {}) });
     else if (!plan) await post(u(userId, "endpoints"), { name: name.trim(), kind: place, baseUrl: baseUrl.trim(), ...(apiKey ? { apiKey } : {}), ...(shared ? { shared } : {}) });
     ctx.models.reload();
     onClose();
@@ -1563,8 +1572,8 @@ function EndpointDrawer({ ctx, ep, signIn, onClose }: { ctx: MCtx; ep?: Endpoint
           <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
           {!ep && (
             <label className="field"><span>Kind</span>
-              <select value={kind} onChange={(e) => { setKind(e.target.value as "custom" | "openrouter" | PlanKind); suggestName(e.target.value === "chatgpt" ? "ChatGPT" : e.target.value === "codex" ? "Codex" : e.target.value === "claude" ? "Claude" : ""); }}>
-                <option value="custom">Custom</option><option value="chatgpt">ChatGPT plan</option><option value="codex" title="Your ChatGPT plan, through the Codex CLI's own sign-in">Codex plan</option><option value="grok">Grok plan</option><option value="claude">Claude plan</option><option value="openrouter">OpenRouter</option>
+              <select value={kind} onChange={(e) => selectKind(e.target.value as EndpointKind)}>
+                <option value="custom">Custom</option><option value="chatgpt">ChatGPT plan</option><option value="codex" title="Your ChatGPT plan, through the Codex CLI's own sign-in">Codex plan</option><option value="grok">Grok plan</option><option value="claude">Claude plan</option><option value="claude-console">Claude Console</option><option value="openrouter">OpenRouter</option>
               </select>
             </label>
           )}
@@ -1572,13 +1581,13 @@ function EndpointDrawer({ ctx, ep, signIn, onClose }: { ctx: MCtx; ep?: Endpoint
           {ep?.api === "claude" && !signIn && <Switch label="Plain prompt" hint={PLAIN_PROMPT_TIP} checked={plainPrompt} onChange={setPlainPrompt} />}
           {openrouter && <OpenRouterSignIn ctx={ctx} name={name.trim()} shared={shared} onShared={setShared} onDone={onClose} />}
           {!plan && !openrouter && <>
-          <label className="field"><span>Base URL</span><input className="mono" inputMode="url" autoCapitalize="none" placeholder="http://192.168.1.50:1234/v1" value={baseUrl} onChange={(e) => { setBaseUrl(e.target.value); try { suggestName(new URL(e.target.value).hostname === "api.openai.com" ? "OpenAI" : ""); } catch { /* An incomplete URL has no suggested name. */ } }} /></label>
-          {place === "local" && plainHttp(baseUrl) && <p className="warn-text" role="note">Plain HTTP: the API key and every message cross the network unencrypted.</p>}
-          <label className="field"><span>API key</span>
+          {!console && <label className="field"><span>Base URL</span><input className="mono" inputMode="url" autoCapitalize="none" placeholder="http://192.168.1.50:1234/v1" value={baseUrl} onChange={(e) => { setBaseUrl(e.target.value); try { suggestName(new URL(e.target.value).hostname === "api.openai.com" ? "OpenAI" : ""); } catch { /* An incomplete URL has no suggested name. */ } }} /></label>}
+          {!console && place === "local" && plainHttp(baseUrl) && <p className="warn-text" role="note">Plain HTTP: the API key and every message cross the network unencrypted.</p>}
+          <label className="field" title={console ? "A workspace API key from Claude Console. Calls use that workspace's billing, not Claude plan sign-in." : undefined}><span>API key</span>
             <input type="password" autoComplete="off" disabled={removeKey} placeholder={ep?.hasApiKey ? "leave blank to keep" : undefined} value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
           </label>
           {ep?.hasApiKey && <label className="check"><input type="checkbox" checked={removeKey} onChange={(e) => setRemoveKey(e.target.checked)} /> Remove key</label>}
-          {!ep && <>
+          {!ep && !console && <>
             <label className="check" title="On your own network: this machine, the LAN or the tailnet."><input type="checkbox" checked={place === "local"} onChange={(e) => setPlace(e.target.checked ? "local" : undefined)} /> Local</label>
             <label className="check"><input type="checkbox" checked={place === "cloud"} onChange={(e) => setPlace(e.target.checked ? "cloud" : undefined)} /> Cloud</label>
           </>}

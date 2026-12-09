@@ -711,7 +711,13 @@ models whose IDs contain `transcribe` or `whisper` are marked for Dictation
 on their own; for another name, use **Add a model by hand** and tick
 **Dictation**. See [docs/models.md](../models.md).
 
-- **A cloud or OpenAI-compatible endpoint:** Models, Hosts and endpoints,
+- **Claude Console:** Models → Hosts and endpoints → **Add endpoint**,
+  Kind **Claude Console**. Enter a workspace API key from
+  [Claude Console](https://platform.claude.com/) and save. Then choose one
+  of its discovered models in a General thread or in Models → Tasks.
+  These calls use the API workspace's billing. For Claude Code's own
+  subscription sign-in instead, choose **Claude plan**.
+- **An OpenAI-compatible endpoint:** Models, Hosts and endpoints,
   **Add endpoint** (Name, Kind Custom, Base URL, API key, then the Local
   or Cloud checkbox). Shared endpoints, which every user can use, need an
   administrator. The same from a terminal:
