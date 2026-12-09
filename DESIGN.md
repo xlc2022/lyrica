@@ -2796,12 +2796,7 @@ from Monika's runbooks.
   green CI cover the same head (docs/workflow.md, "Lyrica's project"). The
   owner doesn't read every change. Claude's project doesn't review or approve them (the owner,
   2026-11-10: she has full control of her work; before that, from
-  2026-10-24, Claude's PR review approved each one). When the owner asks
-  her to confer with Claude on a change, she delegates it to a step whose
-  model names Claude, which runs on the user's Claude plan, and weighs its
-  report as findings; that is a tool of
-  hers, separate from asking Claude's project for work with a `claude`
-  issue. **Boundary code needs
+  2026-10-24, Claude's PR review approved each one). **Boundary code needs
   the owner** (the owner chose a rule over
   a gate, 2026-10-11): keys, the privacy boundary, the model router, the
   sandbox, authentication, deployment, the updater and CI. `CODEOWNERS`
