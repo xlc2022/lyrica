@@ -12,6 +12,12 @@ export function checkClaudeConsoleKey(value: unknown): string {
   return key;
 }
 
+/** The stored key as this release may send: a key saved by anything else (a settings import, an older write) fails closed. */
+function usable(key: string | undefined): string {
+  if (!key) throw new Error("Set a workspace API key for this endpoint in Models.");
+  return checkClaudeConsoleKey(key);
+}
+
 function refusal(status: number): string {
   switch (status) {
     case 401: return "Claude Console rejected the API key. Replace it with a valid workspace API key in Models.";
@@ -25,10 +31,9 @@ function refusal(status: number): string {
 
 /** Never follow a redirect or take credentials from Pi, a URL, or the environment. */
 async function send(path: "/models" | "/messages", key: string | undefined, init: RequestInit, query = ""): Promise<Response> {
-  if (!key) throw new Error("Set a workspace API key for this endpoint in Models.");
   const headers = new Headers(init.headers);
   headers.delete("authorization");
-  headers.set("x-api-key", key);
+  headers.set("x-api-key", usable(key));
   headers.set("anthropic-version", VERSION);
   headers.set("content-type", "application/json");
   const response = await fetch(`${CLAUDE_CONSOLE_URL}${path}${query}`, { ...init, headers, redirect: "manual" });
@@ -37,6 +42,17 @@ async function send(path: "/models" | "/messages", key: string | undefined, init
     throw new Error("Claude Console redirected the request. Lyrica did not forward the API key.");
   }
   return response;
+}
+
+/** A refusal that says what to do, with the response's own retry guidance kept for Pi. */
+function refused(status: number, headers: Headers, body: unknown): Response {
+  const code = (body as { error?: { code?: unknown; details?: { error_code?: unknown } } })?.error;
+  const spend = code?.details?.error_code === "enforced_spend_limit_reached" || code?.code === "enforced_spend_limit_reached";
+  const message = spend
+    ? "This workspace reached its monthly spend limit in Claude Console. API use resumes on the first of next month unless a higher limit is set."
+    : refusal(status);
+  const kept = ["retry-after", "retry-after-ms", "x-should-retry"].flatMap((name) => (headers.get(name) ? [[name, headers.get(name)!]] : []));
+  return Response.json({ type: "error", error: { message } }, { status, headers: kept.length ? Object.fromEntries(kept) : undefined });
 }
 
 /** A fetch for Pi's Anthropic SDK. The real key is added only at this boundary. */
@@ -48,11 +64,9 @@ export function claudeMessagesFetch(key: () => string | undefined): typeof fetch
     }
     const response = await send("/messages", key(), init ?? {}, url.search);
     if (![401, 402, 403, 404, 429].includes(response.status)) return response;
-    await response.body?.cancel();
-    const retryAfter = response.headers.get("retry-after");
-    return Response.json({ type: "error", error: { message: refusal(response.status) } }, {
-      status: response.status, headers: retryAfter ? { "retry-after": retryAfter } : undefined,
-    });
+    // Anthropic's own guidance on whether and when to try again travels with the refusal, so Pi does not retry a spend limit.
+    const body = await response.json().catch(() => null);
+    return refused(response.status, response.headers, body);
   };
 }
 

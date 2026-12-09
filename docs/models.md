@@ -1297,6 +1297,13 @@ Messages use API version `2026-10-21`: reply caps and stop sequences are
 supported; temperature, Top P and Top K are not. Existing Custom endpoints
 and **Claude plan** sign-in stay as they are.
 
+What a model takes comes from Pi's own Anthropic catalogue where it lists the
+same ID: adaptive thinking, native tool changes and strict tools. A reply cap
+that leaves no room for a thinking budget asks for no thinking, and where it
+does, the budget stays under the cap. Anthropic's own retry guidance travels
+with a refusal, so a spend limit is not retried as a rate limit. A stored key
+that is not a workspace key is refused before any request goes out.
+
 ## Subscription plans
 
 A user can add a **ChatGPT plan**, a **Codex plan** (the same ChatGPT plan,

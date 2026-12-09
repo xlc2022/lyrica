@@ -669,7 +669,9 @@ class Models {                                              // new Models(keyrin
   merges and settings imports cannot change a Claude Console endpoint to
   or from another API. There is no automatic conversion of a Custom endpoint.
   Claude Console keys require a reader with Claude Console support: earlier
-  versions read this endpoint API as OpenAI-compatible.
+  versions read this endpoint API as OpenAI-compatible. A stored key that is
+  not a workspace key is refused before any request, and a refusal keeps
+  Anthropic's retry guidance so a spend limit is not retried.
 - **Subscription plans** (ChatGPT, Codex, Grok; the Claude plan, `api: "claude"`, keeps no tokens in core and is described under "The Claude plan" below). `addPlan(actor, { name, plan, credential })` (personal only),
   `planCredential(userId, id)`, `planAccount(userId, id)` (explicit email or
   account ID only; never tokens), `setPlanCredential(userId, id, credential |

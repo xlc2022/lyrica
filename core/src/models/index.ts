@@ -23,6 +23,7 @@ import { baseName } from "./identity.ts";
 import { copyIdentity } from "./library.ts";
 import { acceptedSettings, ANSWER_SETTINGS, checkSettings, DEFAULT_CONTEXT, type AnswerSettings, type SettingSource } from "./settings.ts";
 import { checkClaudeConsoleKey, CLAUDE_CONSOLE_URL, claudeMessagesFetch, discoverClaudeConsole, probeClaudeConsole } from "./claude-console.ts";
+// The endpoint's key is read here, so a key this release cannot send is refused before any request goes out.
 import { collectRefs, isList, mapMembers, moveSettings, refId, rewrite, type Entry, type Use } from "./refs.ts";
 import type { Named } from "./match.ts";
 import { addNotice, NOTICE } from "./schema.ts";
@@ -750,7 +751,7 @@ export class Models {
       const sql = "SELECT api, api_key FROM endpoints WHERE id = ?";
       return (this.self().prepare(sql).get(id) ?? db.prepare(sql).get(id)) as Pick<EndpointRow, "api" | "api_key"> | undefined;
     });
-    return row?.api === "claude-console" ? row.api_key ?? undefined : undefined;
+    return row?.api === "claude-console" && row.api_key !== null ? checkClaudeConsoleKey(row.api_key) : undefined;
   }
 
   claudeConsoleFetch(ctx: CallContext, id: string): typeof fetch {

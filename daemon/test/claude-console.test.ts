@@ -8,7 +8,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 it("verifies a Claude Console key before saving, lists all pages, and shares models without exposing the key", async () => {
   const rt = await runtime();
-  const { base, logs } = await daemon(rt);
+  const { d, base, logs } = await daemon(rt);
   await browser(base).post("/api/unlock", { passphrase: "passphrase" });
   const owner = await login(base, "ada", "pw");
   const other = await login(base, "sam", "pw2");
@@ -55,6 +55,14 @@ it("verifies a Claude Console key before saving, lists all pages, and shares mod
   expect((await owner.get(`${own}/probe`)).body).toMatchObject({ state: "up" });
   expect(reads).toEqual([null, null, "claude-test-a", null]);
 
+  // A key this release cannot send (an import writing the row directly) fails closed, without a request.
+  // This endpoint is shared, so its row is in self.db, as an administrator's import would write it.
+  d.keyring.self().prepare("UPDATE endpoints SET api_key = ? WHERE id = ?").run("sk-ant-oat01-synthetic-plan-token", saved.body.id);
+  const probes = await owner.get<{ state: string }>(`${own}/probe`);
+  expect(probes.body.state).toBe("down");
+  expect(reads.at(-1)).toBe(null);
+
+  expect((await owner.patch(own, { apiKey: KEY })).status).toBe(200);
   status = 403;
   const refused = await owner.post<{ error: string }>(`${own}/discover`);
   expect(refused.status).toBe(400);
