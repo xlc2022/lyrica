@@ -13,14 +13,14 @@ general thread is outside this.
 
 ## Endpoints and offerings
 
-An endpoint is a name, a kind (`cloud` or `local`, declared by whoever adds
-it, never inferred), an OpenAI-compatible base URL and an optional API key.
-A base URL without a scheme gets `http://` (local) or `https://` (cloud),
+An endpoint has a name, a kind (`cloud` or `local`) and an API. A Custom
+endpoint declares its kind and takes an OpenAI-compatible base URL and an
+optional API key. A base URL without a scheme gets `http://` (local) or `https://` (cloud),
 and one without a path gets `/v1`, so `10.0.0.5:1234` saves as
 `http://10.0.0.5:1234/v1`; a given path is kept.
 
 The Hosts and endpoints page distinguishes a plan from a keyed service:
-ChatGPT plan, Codex plan or Grok plan versus API key pills. A cloud row also shows Text,
+ChatGPT plan, Codex plan, Grok plan, Claude plan, API key or Claude Console pills. A cloud row also shows Text,
 Vision and Image when offered; Image requires an adapter that can call a
 marked image model and a key where required. A plan shows its kind and "only
 you", plus an explicit account label from sign-in if supplied, instead of
@@ -365,7 +365,7 @@ when:
 - it can't handle the call: no tools when tools are needed, a context window
   smaller than the conversation, or, for image and speech tasks, not the
   capability the task needs;
-- Free models only is on and its price is known and isn't free (below);
+- Free models only is on and the model is known to cost money (below);
 - outside a general column, it is of the other kind than the list (local in
   a private or local-only thread, cloud in the Cloud preset, else the
   list's first model's), so nothing falls back across the local/cloud line.
@@ -555,14 +555,14 @@ library show the price and the retirement day.
 
 **Free models only** (`freeOnly`, `setFreeOnly`; `settings.free_only` in
 `user.db`, off by default) is one switch per user, in the Tasks tab's
-header. With it on, `resolve` skips every model whose price is known and
-isn't free ("it costs money, and Free models only is on"), in every list
-and context, so a retired `:free` model can't fall through to its paid twin.
-A model with no known price (any endpoint but OpenRouter, or a router) isn't
-skipped.
+header. With it on, `resolve` skips every model known to cost money
+("it costs money, and Free models only is on"), in every list and context,
+so a retired `:free` model can't fall through to its paid twin. Claude
+Console is paid even though its model list does not give rates. A model
+whose billing is unknown isn't skipped.
 
-**Paid fallback.** With it off, when a model whose price is known and isn't
-free answers a turn because a free model earlier in the list (local, or
+**Paid fallback.** With it off, when a model known to cost money
+answers a turn because a free model earlier in the list (local, or
 priced free) was skipped, `resolve` says so in `Resolution.paidAfter` (that
 model's label and why). `prepareTurn` then appends a `lyrica-paid-fallback`
 session entry (`PAID_FALLBACK`: the two labels and the reason, no text), a
@@ -1212,6 +1212,8 @@ never sent with a chat request.
 - Only what the endpoint's API takes is sent: everything for local servers,
   hosts and OpenRouter; OpenAI's set (temperature, top-p, presence and
   frequency penalties, longest reply, seed, stop) for other cloud endpoints.
+  Claude Console takes the longest reply and the stop strings alone, so
+  Anthropic's 2026-10-21 version never sees temperature, top-p or top-k.
   `offeringSettings` lists the saved values that aren't sent (`dropped`).
   The longest reply is capped at a quarter of the context window and the
   model's `maxOutput` (`replyCap` in core, the room Pi leaves, which Pi sends
@@ -1228,13 +1230,14 @@ never sent with a chat request.
 ## The Pi runtime
 
 `modelRuntimeFor(models, ctx)` builds a Pi `ModelRuntime` with exactly the
-endpoints `ctx` may use, each a Pi provider (named by the endpoint's ID) of
-API `openai-completions` holding its offerings; a plan is Pi's OpenAI or
-xAI provider instead (below).
+endpoints `ctx` may use, each a Pi provider named by the endpoint's ID.
+Custom endpoints and model hosts use `openai-completions`; Claude Console
+uses Pi's `anthropic-messages`; subscription plans use their own providers.
 
 - Pi's built-in providers are removed. `auth.json`, `models.json` and
-  environment keys are never read. API keys are set as runtime keys, so they
-  are never read as `$ENV` or `!command`.
+  environment keys are never read. Custom API keys are set as runtime keys,
+  so they are never read as `$ENV` or `!command`. Claude Console's runtime
+  has no key material: core adds the saved key only to the native request.
 - Before returning, it checks every provider against the allowed endpoints,
   and it seals the runtime, so no extension can add one later.
 - Local endpoints are sent `system` rather than `developer`, and `max_tokens`
@@ -1267,6 +1270,39 @@ xAI provider instead (below).
   cache warm), so no model call happens outside a turn.
 
 `openThreadSession` hosts one thread with that runtime and its chat model.
+
+## Claude Console API
+
+In **Models → Hosts and endpoints → Add endpoint**, choose **Claude Console**
+and enter a workspace API key from [Claude Console](https://platform.claude.com/).
+There is no URL or pool to enter: this is a cloud endpoint on
+`https://api.anthropic.com/v1`, never available to Private or local-only
+threads. It is personal unless an administrator chooses **Shared**. Calls
+use the key's workspace billing; Lyrica does not know its credits or balance.
+Choose a discovered model in a General thread or its task list, like any
+other cloud model. It supports text, tools and image input where offered.
+
+Save verifies the key by reading the native Models API (all pages, no
+inference). Errors leave the drawer open; **Edit** replaces or removes the
+key, and **Read its models** in the row's menu retries discovery. Caps and
+capabilities come from Anthropic's model list. The encrypted endpoint store
+holds the key. Only the first-party Models and Messages requests carry it,
+never a redirect, another endpoint, Pi's sign-in or Claude Code.
+Do not open a database with a saved Claude Console key in an earlier release
+that predates this feature: it reads this endpoint kind as Custom.
+
+Pi handles the native Messages stream, tool calls and results, and token
+usage. Lyrica sends its own transcript, not Anthropic's beta message threads.
+Messages use API version `2026-10-21`: reply caps and stop sequences are
+supported; temperature, Top P and Top K are not. Existing Custom endpoints
+and **Claude plan** sign-in stay as they are.
+
+What a model takes comes from Pi's own Anthropic catalogue where it lists the
+same ID: adaptive thinking, native tool changes and strict tools. A reply cap
+that leaves no room for a thinking budget asks for no thinking, and where it
+does, the budget stays under the cap. Anthropic's own retry guidance travels
+with a refusal, so a spend limit is not retried as a rate limit. A stored key
+that is not a workspace key is refused before any request goes out.
 
 ## Subscription plans
 

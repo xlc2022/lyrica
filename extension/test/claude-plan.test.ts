@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { gatherSettings, USER_PARTS, type ClaudePlanDirs } from "@lyrica/core";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withModels } from "../../core/test/helpers.ts";
 import { fakeClaude, recorded } from "./fake-claude.ts";
 import { ccChildEnv } from "../src/claude-plan/cc-child.ts";
@@ -11,7 +11,7 @@ import { claudePlanModel } from "../src/delegate/runs.ts";
 import { claudePlanModels } from "../src/claude-plan/index.ts";
 import { saveSessionState, statePath } from "../src/claude-plan/session-store.ts";
 import { createSession, getSessionPath } from "cc-session-io";
-import { claudePlanProvider, planCatalog, startPlanSignIn, sweepClaudePlanThreads, useClaudePlanHome } from "../src/index.ts";
+import { claudePlanProvider, modelRuntimeFor, planCatalog, startPlanSignIn, sweepClaudePlanThreads, useClaudePlanHome } from "../src/index.ts";
 import { threadSessionId } from "../src/session.ts";
 
 // The Claude plan as a chat model (docs/models.md, "Claude on the user's plan"):
@@ -152,6 +152,31 @@ describe("a Claude plan endpoint's models", () => {
     await m.models.discover(m.ada, plan.id);
     return { ...m, plan };
   }
+
+  it("uses its own Claude Code sign-in even when a Console key is configured in the same runtime", async () => {
+    const m = await withPlan();
+    const d = planDirs(tempDir());
+    const record = join(tempDir(), "record.jsonl");
+    useClaudePlanHome(() => d, fakeClaude(record));
+    const consoleKey = "synthetic-console-key-1234";
+    const requests = vi.fn(async () => Response.json({ data: [{ id: "claude-test-console" }] }));
+    vi.stubGlobal("fetch", requests);
+    try {
+      const ep = await m.models.addClaudeConsole(m.ada, { name: "Claude-Console", apiKey: consoleKey });
+      const runtime = await modelRuntimeFor(m.models, m.ctx());
+      expect(runtime.getModel(ep.id, "claude-test-console")?.api).toBe("anthropic-messages");
+      const plan = runtime.getModel(m.plan.id, claudePlanModels()[0]!.id)!;
+      expect(plan.api).toBe("claude-plan");
+      await runtime.completeSimple(plan, { messages: [{ role: "user", content: "Hello", timestamp: Date.now() }] }, { sessionId: "t-test-console-isolation" });
+      expect(requests).toHaveBeenCalledTimes(1); // the Console list, not a Messages call for the plan
+      const runs = recorded(record).filter(r => r.args);
+      expect(runs.length).toBeGreaterThan(0);
+      for (const r of runs) {
+        expectOwnFolders(r.env, d);
+        expect(JSON.stringify(r)).not.toContain(consoleKey);
+      }
+    } finally { vi.unstubAllGlobals(); }
+  });
 
   it("go to a step that names Claude in words, by the alias it names", async () => {
     const m = await withPlan();

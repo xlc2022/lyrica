@@ -276,7 +276,7 @@ export interface EndpointInfo {
   name: string;
   kind: "cloud" | "local";
   /** A plain OpenAI-compatible server, a paired model host (always local), or a ChatGPT, Codex, Grok or Claude plan (always cloud, never shared). */
-  api: "openai-compatible" | "host" | "chatgpt" | "codex" | "grok" | "claude";
+  api: "openai-compatible" | "claude-console" | "host" | "chatgpt" | "codex" | "grok" | "claude";
   /** Query values named like a credential, and a user name and password, show as •••; sent back unchanged in a PATCH, they keep the stored value. Another user of a shared endpoint gets only its origin. */
   baseUrl: string;
   /** A host's addresses, tried in order. */
@@ -312,7 +312,10 @@ export interface EndpointInfo {
 
 /** GET /api/u/:userId/endpoints → EndpointInfo[] (own, then shared) */
 /** POST /api/u/:userId/endpoints → EndpointInfo. `shared` needs an administrator. */
-export interface EndpointInput { name: string; kind: "cloud" | "local"; baseUrl: string; apiKey?: string; shared?: boolean }
+export type EndpointInput = { name: string; shared?: boolean } & (
+  | { api?: "openai-compatible"; kind: "cloud" | "local"; baseUrl: string; apiKey?: string }
+  | { api: "claude-console"; apiKey: string; kind?: never; baseUrl?: never }
+);
 /** PATCH /api/u/:userId/endpoints/:endpointId → EndpointInfo. Keeps every ID. `apiKey: null` removes the key. */
 /** `paused` pauses or resumes a plain endpoint or plan: fallbacks skip it while paused. A host pauses itself (…/hosts/:endpointId/pause). */
 /** `plainPrompt` turns a Claude plan's plain prompt on or off; other endpoints ignore it. */
