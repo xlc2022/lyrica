@@ -46,10 +46,7 @@ same thread.
   threads the merge affects.
 
 Claude's project doesn't review or approve her pull requests; her reviewers
-act as her own GitHub account. When the owner asks her to confer with
-Claude on a change, she delegates it to a step whose model names Claude,
-which runs on the owner's Claude plan (docs/models.md, "Claude on the user's
-plan"), and weighs its report like a reviewer's findings. See
+act as her own GitHub account. See
 [the project handoff](briefs/lyrica-project.md#claudes-side).
 
 When she runs on more than one deployment, each has its own GitHub account:
