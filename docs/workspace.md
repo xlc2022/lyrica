@@ -2385,11 +2385,15 @@ her account is general.
   SQLite binding needs none: it loads its prebuilt `prebuilds/linux-x64.node`. The tests that need FUSE or a tun device
   (encrypted homes, rewind, uploads, network switches, the SSH helper)
   skip there, since her sandbox has neither; CI runs them with
-  `LYRICA_SANDBOX_TESTS=require`, so they can't skip. The three e2e
-  tests that need a thread's real sandbox (an upload in the composer and
-  on the home page, and the Sources a fetch leaves) skip the same way,
-  through `needsSandbox` in `web/e2e/helpers.ts`; CI's e2e job requires
-  them too. `nix flake check`
+  `LYRICA_SANDBOX_TESTS=require`, so they can't skip. The e2e tests
+  that need a thread's real sandbox (an upload, the Files panel or a
+  project's Files on lyricad's real routes, the file viewer on uploaded
+  files, a Lyrica file export with its Files, a command's output, and
+  the Sources a fetch leaves) skip the same way, through `needsSandbox`
+  in `web/e2e/helpers.ts`, which each such test calls first; there those
+  routes answer 503, "the home workspace is not mounted". A skip, unlike
+  a failure, doesn't stop the later tests of a serial spec. CI's e2e job
+  requires them too. `nix flake check`
   and `nix build` run there too, in her pool's Nix store ([Nix](#nix)), so
   a change to the flake or `nix/` is checked before CI's nix job. The e2e tests use
   Playwright's own Chromium where it is downloaded and can run, and the

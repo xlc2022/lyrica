@@ -908,6 +908,7 @@ test("New project in the sidebar creates a pinned project and opens it", async (
 });
 
 test("Project settings → Files: the project folder one folder at a time, with Upload, New folder, Open, Rename, Move to, Delete and the Images and Videos tabs", async ({ page, baseURL }) => {
+  needsSandbox();
   const userId = await enter(page, baseURL!);
   if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
   const side = page.locator(".side");
@@ -1487,6 +1488,7 @@ test("a project's thread cards: the checklist's count after the state word opens
 });
 
 test("the Files panel: a tree one folder at a time, a file shown, search, the Images and Videos tabs, and the menu's attach, new folder, rename and delete", async ({ page, baseURL }) => {
+  needsSandbox();
   const userId = await enter(page, baseURL!);
   await newThread(page, "General");
   await send(page, "hello files");
@@ -1872,6 +1874,7 @@ test("Auto-name names a batch of 17 even when the page around its drawer renders
 });
 
 test("the Files panel's keys: Ctrl+C and Ctrl+V copy the selection into the folder, a pasted screenshot uploads, and Delete asks first; on a phone the menu's Copy and Paste", async ({ page, baseURL, context }) => {
+  needsSandbox();
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const userId = await enter(page, baseURL!);
   await newThread(page, "General");
@@ -2017,6 +2020,7 @@ test("the Files panel's Expand opens it large in a dialog over the conversation,
 });
 
 test("the file viewer: an image steps to the previous or next image of its list with the buttons and Left and Right", async ({ page, baseURL }) => {
+  needsSandbox();
   const userId = await enter(page, baseURL!);
   await newThread(page, "General");
   await send(page, "hello images");
@@ -2064,6 +2068,7 @@ test("the file viewer: an image steps to the previous or next image of its list 
 });
 
 test("the file viewer: a large image shows fitted to the window, and Actual size or a click shows its own pixels", async ({ page, baseURL }) => {
+  needsSandbox();
   const userId = await enter(page, baseURL!);
   await newThread(page, "General");
   await send(page, "hello large");
@@ -2132,6 +2137,7 @@ test("the file viewer: a large image shows fitted to the window, and Actual size
 });
 
 test("the file viewer: a picture or clip says its resolution, format and length in the facts line, and nothing while unknown", async ({ page, baseURL }) => {
+  needsSandbox();
   const userId = await enter(page, baseURL!);
   await newThread(page, "General");
   await send(page, "hello facts");
@@ -2179,6 +2185,7 @@ test("the file viewer: a picture or clip says its resolution, format and length 
 });
 
 test("the file viewer: an HTML page runs in a sandbox that can't reach Lyrica, its console beneath, the thread beside", async ({ page, baseURL }) => {
+  needsSandbox();
   const userId = await enter(page, baseURL!);
   await newThread(page, "General");
   await send(page, "make a page");
@@ -2544,6 +2551,7 @@ test("Sleep History and Came from: the sidebar link opens it empty, each pool's 
 });
 
 test("a thread exports as Markdown and as a Lyrica file, and the file imports as a second copy", async ({ page, baseURL }) => {
+  needsSandbox();
   await enter(page, baseURL!);
   await newThread(page, "General");
   await send(page, "Tomatoes go in the south bed");

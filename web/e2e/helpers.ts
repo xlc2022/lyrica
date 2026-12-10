@@ -8,8 +8,9 @@ export const PASSPHRASE = "correct horse";
 const has = (cmd: string) => { try { execFileSync("sh", ["-c", `command -v ${cmd}`], { stdio: "ignore" }); return true; } catch { return false; } };
 
 /**
- * For a test that needs a thread's real sandbox: its encrypted home (gocryptfs on FUSE) for an upload, and pasta's
- * network (a tun device) for a fetch. Inside a Lyrica sandbox there is neither (docs/workspace.md, "Her checks"), and
+ * For a test that needs a thread's real sandbox: its encrypted home (gocryptfs on FUSE) for an upload or any route
+ * that reads the thread's files (unmounted, they answer 503), and pasta's network (a tun device) for a fetch. Call it
+ * first in the test: a skip doesn't stop the serial specs' later tests, a failure does. Inside a Lyrica sandbox there is neither (docs/workspace.md, "Her checks"), and
  * pasta won't run as root, so there the test is skipped with the reason; CI sets LYRICA_SANDBOX_TESTS=require, so it
  * can never be skipped there, as with the unit tests' sandbox tests.
  */
