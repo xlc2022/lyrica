@@ -443,3 +443,9 @@ conferring with Claude and on `claude` issues, and the conferring steps
 left this brief, docs/workflow.md, DESIGN.md and her primer. Asking
 Claude's project for work with a `claude` issue stays in
 docs/workflow.md and "Claude's side".
+
+2026-12-09, cleanup after merging (#1436): retained dependencies and caches
+filled the shared disk. A build thread removes its regenerable artifacts
+and clean, merged worktree before it reports. GitHub deletes the remote
+branch; the thread uses `gh pr merge <number> --merge` without a branch
+deletion flag. See [close-out steps](../workflow.md#lyricas-project).

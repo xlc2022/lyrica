@@ -58,6 +58,12 @@ reading them whole.
 7. **Say what it cost.** The pull request description ends with the tokens
    the change took, where your tool reports them (in Lyrica, the thread's
    status line or Tokens popover).
+8. **Clean up after merging.** Once your pull request merges, remove what
+   you downloaded or generated for it: `node_modules`, build and test
+   output, screenshots already attached to the PR, `/tmp` copies, your
+   npm caches and the clean, merged worktree. First check that nothing
+   is left uncommitted or unpushed
+   ([docs/workflow.md](docs/workflow.md) has the steps). The disk is shared.
 
 ## Rules
 
