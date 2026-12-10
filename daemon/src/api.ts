@@ -1063,6 +1063,8 @@ export interface ThreadSummary {
   state?: "working" | "waiting" | "queued" | "held" | "idle" | "resolved";
   /** A project's thread held by the same-file rule (docs/workspace.md), idle until it settles: the other thread and the file. */
   held?: { thread: string; title?: string; path: string };
+  /** A project's idle thread: what will wake it, in words (its running background commands, pull request checks not yet reported, a wake-up). */
+  waitsOn?: string[];
   /** A project's thread is waiting on the user to decide something. */
   needsYou?: true;
   /** A project's thread waiting for an approval: what it is for, in one line (the tool and a gist of the call; daemon/src/approvals.ts). */

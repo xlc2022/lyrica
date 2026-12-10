@@ -642,6 +642,26 @@ taking turns. A stopped turn tells nobody, nor does a turn the user
 started in the child. Which children owe a report is
 held in memory; a restart tells the parent anyway.
 
+A turn that ends without a report only to wait is a progress pause, not a
+report: when the child still has something that will wake it
+(`ChildOptions.waits`: a running background command, a watched pull
+request whose head's checks it hasn't been told of, or one the watcher
+hasn't polled since the turn ended, since a push may have moved its head;
+or a wake-up) and no question card open, its parent isn't told, and the
+child keeps owing the report. The wake starts its next turn, whose end
+decides again: a report, another wait, or its last message as the report
+once nothing is left. Its card says what it waits on ("Waiting on
+background command j1 (e2e), CI on owner/repo#12."; `ThreadSummary.waitsOn`,
+also in `list` and the project chat's thread lines). An error, a
+question, `needsYou` or the tool limit tell the parent as before. So a wait
+can't go silent, lyricad's tick (`watchWaits`) looks at each waiting child:
+idle with nothing left on two looks 15 seconds apart (a command lyricad
+stopped, which wakes nobody, a wake-up the user removed, a CI wake past its
+daily cap), its last message goes as its report; still waiting after an
+hour (`WAIT_REPORT_MS`; checks that never finish, a token that can't poll),
+the parent hears "has waited <n> minutes on <what> without a report", with
+its last message.
+
 A child waiting for its plan's usage limit (docs/models.md, Subscription
 plans) tells its parent once per reset, without a wake: "is waiting for
 <plan>'s usage limit, which resets at HH:MM UTC; it carries on then by
@@ -665,7 +685,8 @@ wake it as above. Commands that do more than sleep are untouched.
 **Idle projects.** lyricad's 20-second tick also watches projects: one
 whose checklist (the chat's or a thread's) has a step not done, where
 nothing runs, is queued, waits for an approval or for the person (an open
-question card or a needs-you thread), and nothing was written for 10
+question card or a needs-you thread) or on something that will wake it (a
+background command, CI or a wake-up, as above), and nothing was written for 10
 minutes, gets a turn of its project chat with the note "Nothing in this
 project is running, and its checklist isn't finished. Carry on, or tell
 the person what you're waiting for." It wakes a project at most twice
