@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "../types.ts";
-import { cleanSteps, type ThreadStep } from "../threads.ts";
+import { cleanSteps, CODE_TASK_LIMITS, type ThreadStep } from "../threads.ts";
 import type { BundledArtifact } from "./artifacts.ts";
 import type { OwnerView } from "./memory.ts";
 import { conversationEntries, projectSlug, type Author, type BundledEntry, type BundledThread, type PoolStore, type Thread } from "./pool.ts";
@@ -135,7 +135,7 @@ export function importBundle(o: OwnerView, pool: Pool, file: BundleContents, opt
       const entries = kept.map((e): BundledEntry => ({ ...e, data: JSON.parse(rename(JSON.stringify(e.data ?? null))) as unknown, text: rename(e.text), ...(e.orig ? { orig: rename(e.orig) } : {}) }));
       made.push(store.importThread({ ...thread, ...(opts.memories ? {} : { cut: 0 }) }, entries));
       if (rec.steps?.length) store.setSteps(thread.id, cleanSteps(rec.steps));
-      if (rec.codeTask) store.setCodeTask(thread.id, String(rec.codeTask.task).slice(0, 300), String(rec.codeTask.done ?? "").slice(0, 1200));
+      if (rec.codeTask) store.setCodeTask(thread.id, String(rec.codeTask.task).slice(0, CODE_TASK_LIMITS.task), String(rec.codeTask.done ?? "").slice(0, CODE_TASK_LIMITS.done));
     }
     for (const a of file.artifacts ?? []) store.artifacts.importArtifact({ ...a, id: artifactIds.get(a.id)!, thread: idOf(a.thread) });
     const arriving = new Set(made.map((t) => t.id));

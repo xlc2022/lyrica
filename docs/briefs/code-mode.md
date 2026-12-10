@@ -97,10 +97,11 @@ without cutting her off from what the user has told her about how to work.
 
 **C. Starting with what she's doing and what's done.**
 
-- `code({ on: true, task, done })` takes two short fields (300 and 1200
-  characters): what she is about to do, and what has been done so far
-  (decisions, branch, open PR). They are thread text, so they live in the
-  pool database, encrypted with it like the checklist: a new table
+- `code({ on: true, task, done })` takes two short fields (600 and 1,200
+  characters): the goal, success condition and any essential constraint,
+  and what has been done so far (decisions, branch, open PR). They are
+  thread text, so they live in the pool database, encrypted with it like
+  the checklist: a new table
   `code_tasks (thread, task, done, at)`, pool.db step 9, or the next free
   one if main takes it first (expand-only). They show as the **Code task**
   section in the stable prompt while code mode is on, and the next `code`

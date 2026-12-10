@@ -192,6 +192,16 @@ const stepsNote = (steps: ThreadStep[]) => {
   return `${done} of ${steps.length} steps done${now ? `, ${now.state === "doing" ? "now" : "next"}: ${JSON.stringify(now.text)}` : ""}`;
 };
 
+/** Bounds for the persisted Code task, not for a child or subagent's full brief. */
+export const CODE_TASK_LIMITS = { task: 600, done: 1200 };
+
+export function checkCodeTaskLengths(task: string, done: string): void {
+  for (const [field, text] of [["task", task], ["done", done]] as const) {
+    const limit = CODE_TASK_LIMITS[field];
+    if (text.length > limit) throw new Error(`Code mode ${field} is ${text.length} characters; the limit is ${limit}. Shorten ${field} and try again.`);
+  }
+}
+
 /** `plan`: the thread starts in Plan mode (Make a plan); only the daemon asks for it. */
 /** `preset` names a model preset (by name or ID) the child follows instead of its parent's preset and model picks. */
 /** `request`: the person's own words for the work, quoted from their messages in the project chat; the thread gets them as its own, apart from the brief (below). */

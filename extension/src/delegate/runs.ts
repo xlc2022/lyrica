@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { posix } from "node:path";
 import type { AgentSession, ExtensionFactory, SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
-  DelegationStore, isRestricted, sandboxHas, sandboxTools, LIVE_STATUSES, claudeAlias, isClaudeModel, matchModel, meansClaude, namedOutright, refId, renderThreadMentions, sameModelName, singledOut, unmatched,
+  CODE_TASK_LIMITS, DelegationStore, isRestricted, sandboxHas, sandboxTools, LIVE_STATUSES, claudeAlias, isClaudeModel, matchModel, meansClaude, namedOutright, refId, renderThreadMentions, sameModelName, singledOut, unmatched,
   type CallContext, type CouncilSpec, type Grant, type LoopSpec, type Memory, type ModelRef, type Models, type Pool, type PoolStore, type Role,
   type ExecutionTarget, type Step, type SubagentRecord, type SubagentStatus, type Tier, type Usage, type User, type Users, type Workflow, type WorkflowSpec, type Workspace,
 } from "@lyrica/core";
@@ -1104,7 +1104,7 @@ export class Delegation {
       if (role.name === "coder") {
         if ("model" in pick) models.setThreadModel(parent.user.id, parent.pool, child.id, "code", pick.model);
         call = models.callContext(parent.user.id, parent.pool, child.id);
-        if (!earlier) view.own.setCodeTask(child.id, task.slice(0, 300), done);
+        if (!earlier) view.own.setCodeTask(child.id, task.slice(0, CODE_TASK_LIMITS.task), done);
       }
       const ctx: ThreadContext = { user: parent.user, pool: parent.pool, interface: parent.interface, threadId: child.id, view, call };
       let sub: Subagent | undefined;
