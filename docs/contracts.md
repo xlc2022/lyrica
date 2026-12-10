@@ -2082,7 +2082,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   - `ThreadTools` is `{ commandRules?(), target(machine?), settings(), network(),
     machines?(), allowedInThread?(machine, command), proxmox?(machine, action, vm?),
     mcpServers?(), toolAllowedInThread?(server, tool), mcpBypass?(server), approve?, browser?(), setMode?,
-    proposePlan?(PlanRequest), recordChange?(NewChange), sameFile?(path, inserts?), madeFiles?(paths), madeSince?(since), fileNotes?(),
+    proposePlan?(PlanRequest), recordChange?(NewChange), sameFile?(path, inserts?), madeFiles?(paths), madeDuring?(since, until), fileNotes?(),
     startJob?(command, machine?, timeoutS?, { name?, call? }), jobs?(), jobOutput?(id), stopJob?(id), keepOutput?(…) }`.
     `sameFile(path, inserts)` runs in `tool_call` for a sandbox `write` or `edit`
     (`inserts` when `insertsOnly`: every replacement of the edit keeps its
@@ -2107,16 +2107,21 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `settings()` is the thread's effective settings. `fileNotes()` returns
     `{ added, removed }` paths the Files panel changed since her last turn,
     which the `workspace` prompt section names in one line. `madeFiles`
-    hears of what a sandbox `write` or `edit` wrote, and `madeSince(since)`
-    of a sandbox `bash` call's start, whether or not the call succeeded,
-    without the call waiting: `Workspace.sweepSince` runs one sweep per
-    thread at a time (a later start waits, the earliest kept), and
-    `madeSince` estimates origins for files in `/workspace` and `/shared`
-    with modification times newer than the exact command start (`find` in
-    a fresh no-network sandbox, at most 2,000 within 10 seconds; `.git`,
-    `node_modules`, `.lyrica` and `/workspace/repos` skipped). It keeps
-    an origin another thread recorded since the command began. This sweep
-    never feeds `SameFile`: a modification time can't identify the writer.
+    hears of what a sandbox `write` or `edit` wrote, and `madeDuring(since, until)`
+    of a foreground sandbox `bash` call's start and finish, whether or not
+    it succeeded. `Workspace.sweepDuring` runs one sweep per thread at a
+    time, queuing up to eight separate windows so it never scans the gaps
+    between commands. `madeDuring` keeps regular files with modification
+    times after the start and at or before the finish (millisecond bounds).
+    It scans `/workspace` and the thread's writable part of `/shared`, not
+    the shared folder's read-only alias in `/workspace`. Read-only project
+    chats don't run it. The `find` runs in a fresh no-network sandbox, at
+    most 2,000 files within 10 seconds; `.git`, `node_modules`, `.lyrica`
+    and `/workspace/repos` are skipped. It keeps an origin another thread
+    recorded since the command began. Its `found` callback hands the
+    candidates to `SameFile.changed` together: at most one notice each way
+    per other thread about possible overlap with its earlier work. A
+    modification time can't identify the writer of a concurrently writable file.
   - `read`, `write`, `edit` and `bash` take an optional `machine`. On a
     machine the call's mode is `stricterMode(settings().mode, limit)`; a
     `bash` that `malformedCommand(command)` refuses (ShellCheck: a parse error, or a listed finding in a delete or move) is
@@ -3052,7 +3057,7 @@ settings(userId).checks(pool, project): string[] / setChecks(pool, project, chec
 settings(userId).setup(pool, project): string | undefined / setSetup(pool, project, command)
 // one line of at most 300 characters, no control characters; blank or null clears it. user step 19 adds project_settings.setup, NULL default.
 settings(userId).skillsAutoApprove() / setSkillsAutoApprove(on)   // her skills active at once; user.db setting skills.auto_approve
-forThread(t)  // { commandRules(), checks() (the project's; none outside one or in its chat), target(machine?), previewTarget(), settings(), machines(), proxmox(machine, action, vm?), allowedInThread(machine, command), setMode(), network(), folders(), recordChange(), fileKey(path), madeFiles(paths), madeSince(since), fileNotes() },
+forThread(t)  // { commandRules(), checks() (the project's; none outside one or in its chat), target(machine?), previewTarget(), settings(), machines(), proxmox(machine, action, vm?), allowedInThread(machine, command), setMode(), network(), folders(), recordChange(), fileKey(path), madeFiles(paths), madeDuring(since, until, found?), fileNotes() },
 fileKey(t, path)  // one file under the same key for every thread that can write it: "<folder thread>:<path>" in a thread's folder or /shared, "grant:<path>" in a writable grant; else undefined
               // each read fresh; settings() is effective; fileNotes() takes (reads and clears) what the Files panel added, removed and renamed ({ added, removed, renamed: { from, to }[] })
 respellings(t, from, to, c): Respelling[]  // how thread c writes the file t renamed from `from` to `to`: { from, to, link? } per spelling; none when c can't reach it
@@ -3408,7 +3413,7 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   folders)`, `sweepOrigins(exists)`. `forgetThreads(threads)` and
   `sweepThreads(threads)` drop a gone thread's `thread_workspaces` and
   `panel_files` rows. `Workspace.madeFiles(t, paths, since?)`
-  and `madeSince(t, since)` record explicit writes and estimate command writes,
+  and `madeDuring(t, since, until, found?)` record explicit writes and estimate command writes,
   respectively. Uploads (`saveUpload`, the panel's) and images have origins too;
   `fileOrigins(t, entries, dir?)` reads them for a listing, and a whole
   listing of `dir` prunes what it no longer holds. `ThreadFiles` takes

@@ -114,6 +114,46 @@ export class SameFile {
     this.o.changed?.(userId, pool, [thread, other]);
   }
 
+  /**
+   * After a command, `files` (Workspace.fileKey and the visible path) are
+   * possible writes found by the sweep of its writable folders during the run.
+   * Tell both threads once per overlap with work recorded before `since`, the
+   * command's start. Keep any write another thread recorded since it started;
+   * otherwise track the possible write for the next hold.
+   */
+  changed(userId: string, pool: Pool, thread: string, files: { key: string | undefined; path: string }[], since: number): void {
+    const now = this.o.now?.() ?? Date.now();
+    this.expire(now);
+    const others = new Map<string, { paths: string[]; at: number }>();
+    for (const { key, path } of files) {
+      if (!key) continue;
+      const k = `${userId}/${pool}/${key}`;
+      const last = this.writes.get(k);
+      if (last && last.thread !== thread && last.at >= since) continue;
+      const mark = last && `${k}/${thread}/${last.thread}`;
+      if (last && last.thread !== thread && !this.told.has(mark!) && this.o.exists(userId, pool, last.thread)) {
+        this.told.add(mark!);
+        this.told.add(`${k}/${last.thread}/${thread}`);
+        const o = others.get(last.thread) ?? { paths: [], at: last.at };
+        o.paths.push(path);
+        o.at = Math.min(o.at, last.at);
+        others.set(last.thread, o);
+      }
+      this.writes.set(k, { thread, at: now });
+    }
+    for (const [other, { paths, at }] of others) {
+      const minutes = Math.max(1, Math.round((since - at) / 60_000));
+      const one = paths.length === 1;
+      const what = one ? paths[0] : `${paths.length} files (${listed(paths)})`;
+      const them = one ? "the file" : "them";
+      this.o.tell(userId, pool, other, thread,
+        `[t:${thread}] may have changed ${what} with a command. You changed ${them} ${minutes} min before. Agree with it who changes what before either of you changes ${them} again.`);
+      this.o.tell(userId, pool, thread, other,
+        `Your command may have changed ${what}, which [t:${other}] changed ${minutes} min before, and it has been told. `
+        + `Agree with it who changes what (in a project, message it with threads) before either of you changes ${them} again.`);
+    }
+  }
+
   private expire(now: number): void {
     for (const [w, v] of this.writes) {
       if (now - v.at < SAME_FILE_MS) continue;
@@ -122,3 +162,6 @@ export class SameFile {
     }
   }
 }
+
+/** At most five paths, then how many more. */
+const listed = (paths: string[]) => paths.length > 5 ? `${paths.slice(0, 5).join(", ")} and ${paths.length - 5} more` : paths.join(", ");

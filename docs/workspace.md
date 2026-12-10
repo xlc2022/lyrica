@@ -979,12 +979,15 @@ fixed actions, the token never shown to her.
   text is held as before. Paths only, in memory: a restart forgets them. A command
   (`bash`) is held the same way for the files it plainly writes
   (`writtenFiles`: its `>` and `>>` redirections and `tee`, by names known
-  before it runs). A command's other writes don't cause same-file notices or
-  holds. The sweep after a foreground sandbox command (`madeSince`) estimates
-  file origins in her folder and /shared from modification times after the
-  command's start. Those times can't identify who wrote the file, so the
-  sweep never tells another thread it was edited. Writable grants are not
-  swept.
+  before it runs). The sweep after a foreground sandbox command (`madeDuring`)
+  looks for files modified during its run in her writable folder and her
+  writable part of `/shared`, never in a sibling's read-only part. When a
+  candidate overlaps another thread's earlier work, both get one notice
+  naming the files (at most five, then how many more). It keeps a write
+  another thread recorded since the command began; otherwise the possible
+  write counts for a later hold. A modification time can't prove who wrote
+  a file both threads could write, so these notices say it *may* have been
+  changed by the command. Writable grants and read-only project chats aren't swept.
 - The lists live in `self.db` (`workspace_paths`, keyed by user ID), and only
   an administrator can change them, so no user can widen their own.
   `lyrica admin grants add|remove --user <u> --pool <pool> <path>` signs in as
@@ -1107,9 +1110,10 @@ fixed actions, the token never shown to her.
   the folder's thread, the path in it, the thread, the time; never content),
   so the file viewer shows that thread beside the file. Her sandbox `write`
   and `edit` calls record their file; after a `bash` call, a background sweep
-  estimates which files it wrote in `/workspace` and `/shared` from their
-  modification times (not `repos/`, `.git` or `node_modules`), keeping an
-  origin another thread recorded while it ran. Uploads and her images record
+  estimates which files it wrote in the writable parts of `/workspace` and
+  `/shared` from modification times inside the command's run (not `repos/`,
+  `.git` or `node_modules`), keeping an origin another thread recorded while
+  it ran. Uploads and her images record
   the thread they came in. Her work on a machine or in a grant isn't
   recorded. Records go with the file: the panel's Rename moves them,
   its Delete drops them, a whole listing of a folder drops what it no longer
