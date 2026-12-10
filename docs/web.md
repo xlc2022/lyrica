@@ -1492,8 +1492,8 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   call carries `from.told` (each thread told, `threadId`, and the line sent,
   `text`), and the count comes from that; her turn after it is her own. Its
   text is `In [t:<id>]: …` lines, then `Told` lines and maybe `Raised: "…"`.
-  It expands to the threads looked at, each thread told with the line sent,
-  and, when the look raised something, one line, "Raised with you: …"; the
+  It expands to the threads looked at, any approval summaries, each thread
+  told with the line sent, and, when it raised something, "Raised with you: …"; the
   `Told` and `Raised` lines are not shown as text. An older look, stored
   before looks were one call, has no `told`: the count is the `threads
   message` calls of her next turn, which fold into the marker instead of

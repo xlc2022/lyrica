@@ -770,9 +770,12 @@ export class Lyricad implements Drainable {
         if (e.type === "error" && host.busy(u, p, t)) erred.set(k, e.message);
         else if (e.type === "message_start" || e.type === "turn_start") { erred.delete(k); aborted.delete(k); }
         else if (e.type === "turn_end" && e.aborted) aborted.add(k);
-        else if (e.type === "permission") {
+        else if (e.type === "permission" || e.type === "permission_end") {
           const project = projectOf(u, p, t);
-          if (project) watcher.waiting(u, p, project, t);
+          if (project && project !== t) {
+            host.changed(u, p, project, t);
+            if (e.type === "permission") watcher.waiting(u, p, project, t);
+          }
         }
       },
       projectThreads: (u, p, project) => children.projectLines(u, p, project),

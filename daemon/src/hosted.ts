@@ -68,6 +68,7 @@ export interface HostOptions {
 /** Her next turn after a plan's usage limit cut one off, on another model now or once the plan resets. */
 export { PLAN_LIMIT_RESUME } from "./wakeups.ts";
 import { PLAN_LIMIT_RESUME } from "./wakeups.ts";
+import { approvalSummary } from "./approvals.ts";
 
 const CHILD_WAKE = "lyrica-child-wake";
 
@@ -831,6 +832,7 @@ export class HostedThread {
 
   /** Shows a held request here (`ThreadHost.hold`), or takes over one already shown, with what settles it now. */
   markHeld(request: PermissionRequest, done: Done): void {
+    request = { ...request, summary: approvalSummary(request) };
     this.pending.set(request.requestId, { request, done, held: true });
     // Open views replace their card with this one, so it stays when the turn ends.
     this.emit({ type: "permission", ...request });
@@ -1396,6 +1398,7 @@ export class HostedThread {
 
   /** Shows a request in this thread's views; `done` settles it, here and wherever else it shows. */
   addPermission(request: PermissionRequest, done: Done): void {
+    request = { ...request, summary: approvalSummary(request) };
     this.pending.set(request.requestId, { request, done });
     this.emit({ type: "permission", ...request });
   }

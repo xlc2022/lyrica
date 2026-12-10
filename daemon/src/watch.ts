@@ -1,6 +1,6 @@
 import { FROM_PARENT, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK, type Memory, type Models, type Pool } from "@lyrica/core";
 import { DELEGATE_MESSAGE, modelRuntimeFor, piModelFor, timedReply } from "@lyrica/extension";
-import type { PermissionRequest } from "./api.ts";
+import { waitingApproval } from "./approvals.ts";
 import type { ThreadHost } from "./hosted.ts";
 import { toldLines } from "./messages.ts";
 
@@ -55,13 +55,6 @@ const WHAT: Record<What, string> = {
 };
 /** A failure a look said, and the approvals a wait it said was for, by request. */
 interface Held { failed?: true; waiting?: Set<string> }
-
-/** An approval as a look names it: the tool, and its action when it has one (`threads resolve`); never its other arguments. */
-export function approvalOf(r: Pick<PermissionRequest, "tool" | "args">): string {
-  const action = (r.args as { action?: unknown } | undefined)?.action;
-  if (r.tool === "propose_plan") return "a plan";
-  return typeof action === "string" && /^[a-z_]{1,32}$/.test(action) ? `${r.tool} ${action}` : r.tool;
-}
 
 /** `errors`: a failed thread's turn error, as the person saw it there, by thread. */
 interface Pending { timer: ReturnType<typeof setTimeout>; threads: Map<string, Set<What>>; errors: Map<string, string> }
@@ -323,8 +316,8 @@ export class Watcher {
           this.saying.set(`${userId}/${pool}/${id}`, false);
         }
         const approvals = what.has("waiting") ? host.approvals(userId, pool, id) : [];
-        const approving = approvals.map(approvalOf).join(", ");
-        if (approvals.length) {
+        const approving = waitingApproval(approvals);
+        if (approving) {
           lines.push(`- It is waiting for the person to approve: ${approving}.`);
           kinds.push("waiting");
           asked.add(id);
@@ -333,7 +326,7 @@ export class Watcher {
         if (!lines.length) continue;
         quoted.push([`In [t:${id}]${t.title ? ` ${JSON.stringify(t.title)}` : ""}:`, ...lines].join("\n"));
         // The error is the provider's or lyricad's words, not the person's, so the kept look says it too.
-        summary.push(`In [t:${id}]: ${kinds.map((w) => (w === "failed" && error ? `${WHAT[w]}: ${quote(error)}` : w === "waiting" ? `${WHAT[w]} of ${approving}` : WHAT[w])).join("; ")}.`);
+        summary.push(`In [t:${id}]: ${kinds.map((w) => (w === "failed" && error ? `${WHAT[w]}: ${quote(error)}` : w === "waiting" ? `${WHAT[w]}: ${approving}` : WHAT[w])).join("; ")}.`);
       }
       if (!quoted.length) return undefined;
       const chat = own.getThread(project);
