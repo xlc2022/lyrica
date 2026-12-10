@@ -4,6 +4,7 @@ import { CloudModelForbidden, HostRefused, ratioSize, isRestricted, NoModel, lor
   type ThreadImages, type VideoRequest, type VideoUpscaleRequest, LONGEST_VIDEO_SECONDS, MAX_INPUT_IMAGE_BYTES, MAX_IMAGE_COUNT, MAX_SEED, MAX_UPSCALE_SEED, MAX_READ_LINES, LINE_SIZES, PICTURE_KINDS, COLOR_MATCH, JOB_SETTINGS, type JobSettings, imageTask, type Task } from "@lyrica/core";
 import { Type, type Static } from "typebox";
 import { StringEnum } from "./string-enum.ts";
+import { ORDERED } from "./workspace.ts";
 import { fitImage, readLines } from "./look.ts";
 
 /** `picked`: her pick among attempts made earlier, shown again last; its model is the earlier part's, so empty here. */
@@ -194,6 +195,7 @@ export function createImageExtension(o: ImageTools): ExtensionFactory {
     const rejects = new Set<string>();
     pi.on("agent_start", () => { refused = false; rejects.clear(); });
     pi.registerTool({
+      ...ORDERED,
       name: "image", label: "Image", description: "Create, edit or upscale images from workspace paths; results go to images/ (shared/images/ in a project chat). Read gives the numbered lines of text in a picture; translate letters your translations of them back in. Reject sets attempts aside in images/rejected/; pick shows the one you keep last; clear_rejected deletes the rejected ones for good. Video makes a clip from a prompt, animate one from an image, motion one of an image's subject moving as the person in a clip moves, edit_video changes a clip as an instruction says, extend makes a clip longer, and upscale_video makes a clip sharper and larger; clips go to videos/ (shared/videos/), are made in the background, and you are told here when one is ready.",
       promptSnippet: "create, edit or upscale images, and make and upscale short clips",
       promptGuidelines: ["Write prompts from the conversation; inspect results and retry if needed.",

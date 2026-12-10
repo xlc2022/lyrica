@@ -987,7 +987,7 @@ Custom roles override built-ins by name.
 - **Child threads** (`createThreadsExtension(thread, host?: ThreadsHost, meter?)`,
   never in a subagent's thread): one model-facing tool, `threads({ action,
   ... })`: `start` (`title`, `task`, optional narrower `folders`,
-  `readOnly`, `internet`, `base: true` for a project’s original checkout, `code: true` to start it in code mode, and `preset` naming a model preset (by name, any case, or ID; `StartRequest.preset`) that the child follows instead of the parent's preset, with the model picks it copied from the parent cleared and New threads › Model not applied; its local-only switch stays as inherited, so a private or local-only child refuses a general preset, and a preset with no model the child can talk on is refused before the child is made; in a project a title matching an open thread's, or naming the same `#number`, is refused, naming it; `ThreadsHost.start` returns the child's `shared`, its `/shared/<id>` from `forThread(child).family().handover`, and the result names it as the one part of `/shared` the child writes), `message` (to a child, by ID or current title
+  `readOnly`, `internet`, `base: true` for a project’s original checkout, `code: true` to start it in code mode, and `preset` naming a model preset (by name, any case, or ID; `StartRequest.preset`) that the child follows instead of the parent's preset, with the model picks it copied from the parent cleared and New threads › Model not applied; its local-only switch stays as inherited, so a private or local-only child refuses a general preset, and a preset with no model the child can talk on is refused before the child is made, as is a `preset` naming none but naming (or looking like, `endpoint/model`) a model, pointed to `model`; and `model` naming a model the person named (`StartRequest.model`), matched as the `model` action matches it and set as the child's `chat` model (and `code` in code mode) in place of New threads › Model, a cloud model refused for a private or local-only child and a preset's name pointed to `preset`, both before the child is made; in a project a title matching an open thread's, or naming the same `#number`, is refused, naming it; `ThreadsHost.start` returns the child's `shared`, its `/shared/<id>` from `forThread(child).family().handover`, and the result names it as the one part of `/shared` the child writes), `message` (to a child, by ID or current title
   (`pickThread`; a title two threads share is refused), or `to: "parent"`
   from a child; a child's message with no `to` and no `id`, or whose `id`
   names its parent, goes to the parent), `list` (`ChildInfo` with `ChildStatus`, and `worktrees` (branch and path) for a project thread's own worktrees), `read` (`id`,
@@ -1971,6 +1971,11 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   account shell's input and prints `ready` first. See
   [workspace.md](workspace.md#secrets-for-one-command).
 - **Workspace extension** (`createWorkspaceExtension(tools: ThreadTools)`):
+  - `write`, `edit`, `bash`, `copy` and `page` (and the images
+    extension's `image`) can change files, so they carry `ORDERED` (Pi's
+    `executionMode: "sequential"`): a reply whose calls include one of
+    them runs all its calls one at a time, in order. A reply of only
+    other calls runs them at once.
   - A `bash` call with no `timeout` gets `BASH_TIMEOUT_S` (600 seconds),
     and the tool's schema says so; she gives a longer one for a long build.
   - With `startJob`, `bash` takes `background: true` and there is a `jobs`
@@ -2994,7 +2999,7 @@ role's prompt.
 its `code` model in code mode) to the one chat model the name fits, as a
 step's `model` resolves, from the next turn, emitting `settings` so the
 header's model picker and Thread settings follow; a name that fits none or
-several is refused with the closest; subagents are refused.
+several is refused with the closest, and a preset's name as not a model, since a thread takes a preset only at `start`; subagents are refused.
 Project settings carry optional `threadsCode`, stored in encrypted user
 settings (`project.code.<pool>/<id>`), removed on forget. New child and
 routine threads apply it beside `threadsModel`; unset inherits the parent.

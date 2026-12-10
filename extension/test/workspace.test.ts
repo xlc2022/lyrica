@@ -46,6 +46,8 @@ function fakeTarget(files: Map<string, string>, commands: string[], machine?: st
       if (command === "long-build") { onRaw?.(Buffer.from("x\n".repeat(5000))); onData(Buffer.from("x\n[… 9998 bytes of output left out …]\nx\n")); return { exitCode: 0 }; }
       // A save before git throws work away is kept apart from her commands, and answers as a save that happened.
       if (command.includes("refs/lyrica/saved")) { saveRuns.push(command); onData(Buffer.from("SAVED:refs/lyrica/saved/20261112T000000Z-abc1234\n")); return { exitCode: 0 }; }
+      // A test run that reads a file: it prints the file as it is when the command runs.
+      if (command.startsWith("cat ")) { commands.push(command); onData(Buffer.from(files.get(`/workspace/${command.slice(4)}`) ?? "")); return { exitCode: 0 }; }
       timeouts.push(timeout); commands.push(machine ? `${machine}: ${command}` : command); onData(Buffer.from("ran\n")); return { exitCode: 0 };
     } },
   };
@@ -286,6 +288,14 @@ describe("workspace tools in a Pi session", () => {
     expect(system).toContain("don't mirror or proxy them");
     // Pi's own cwd line names where her tools run, not lyricad's folder on the host, which the sandbox doesn't have.
     expect(system).toContain("<cwd>\\n/workspace\\n</cwd>");
+  });
+
+  it("runs a reply's calls in order when one can change files, so a test sent with an edit sees the edit", async () => {
+    const { results } = await run("auto", [
+      fauxToolCall("edit", { path: "notes.txt", edits: [{ oldText: "two", newText: "three" }] }, { id: "1" }),
+      fauxToolCall("bash", { command: "cat notes.txt" }, { id: "2" }),
+    ]);
+    expect(results.find((r) => r.startsWith("bash:"))).toContain("one\nthree");
   });
 
   it("starts a background command after the same approval as any command, and lists, reads and stops jobs", async () => {
