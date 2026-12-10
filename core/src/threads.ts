@@ -156,7 +156,8 @@ export type ChildStatus = "working" | "waiting" | "idle";
 
 /** A project's thread, as the project chat sees it: waiting covers an approval and a question for the person (`needsYou`). */
 export type ThreadState = "working" | "waiting" | "queued" | "held" | "idle" | "resolved";
-export interface ChildInfo { id: string; title?: string; status: ChildStatus; worktrees?: { branch: string; path: string }[]; state?: ThreadState; needsYou?: boolean; updatedAt: string; steps?: ThreadStep[];
+/** `approval`: what a waiting thread's approval is for, in one line (the tool and a gist of the call). */
+export interface ChildInfo { id: string; title?: string; status: ChildStatus; approval?: string; worktrees?: { branch: string; path: string }[]; state?: ThreadState; needsYou?: boolean; updatedAt: string; steps?: ThreadStep[];
   /** An idle thread's background commands, pull request checks and wake-ups, in words: what will wake it. */
   waitsOn?: string[] }
 
