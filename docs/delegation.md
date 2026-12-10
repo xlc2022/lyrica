@@ -257,7 +257,7 @@ to it, so to its subagents too, and a task there with no role gets worker. Custo
 Coder receives the project section and recall restricted to project items
 or `working` notes, through its existing thread view. Its Code task section
 uses the full step's task and optional `done` (1,200 characters). Its short
-task summary (300 characters) and progress are retained in encrypted
+task summary (up to 600 characters) and progress are retained in encrypted
 pool.db for continuation; the full task stays in the subagent's conversation. It gets no
 persona. `recall({ everywhere: true })` widens one search in its view.
 Every thread's prompt says that outside a project chat she codes in the
@@ -425,11 +425,12 @@ checks it reaches her, and with a real model which she picks. Code:
   workspace (`inheritSettings`, narrowed by `folders`, `readOnly` and
   `internet: false`; any of those also leaves it no machines and no MCP servers); the workspace refuses anything wider, and a folder the
   parent doesn't have is refused. `code: true` turns on its code mode, with
-  the first 300 characters of the task as its Code task. A project's explicit
-  New threads › Model sets Main conversation, and Coding too if the thread
-  starts in Code mode, including for new threads opened by routines. The
-  choices can be changed independently later; Default keeps the inherited
-  models. An explicit launch `model` or `preset` takes precedence.
+  the first 600 characters of the task as its Code task, without shortening
+  the child's first message. A project's explicit New threads › Model sets
+  Main conversation, and Coding too if the thread starts in Code mode,
+  including for new threads opened by routines. The choices can be changed
+  independently later; Default keeps the inherited models. An explicit
+  launch `model` or `preset` takes precedence.
   `preset`, given only
   when the user names one, is a model preset by name (any case, a trailing
   "preset" ignored) or ID: the child follows it instead of the parent's

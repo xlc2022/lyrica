@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { LIVE_STATUSES, type Role, type SubagentRecord } from "@lyrica/core";
+import { CODE_TASK_LIMITS, LIVE_STATUSES, type Role, type SubagentRecord } from "@lyrica/core";
 import { Type, type Static } from "typebox";
 import { StringEnum } from "../string-enum.ts";
 import { memorySections } from "../memory.ts";
@@ -26,7 +26,7 @@ export const MODEL_CHOICE_TEXT = [CHECK_IN, STEP_MODEL, WORKERS, MODELS_GUIDELIN
 const Step = Type.Object({
   task: Type.String({ description: "What to do, with everything the subagent needs: it sees none of this conversation." }),
   title: Type.Optional(Type.String({ maxLength: 60, description: "Three to six words naming the task, shown to the user after the role." })),
-  done: Type.Optional(Type.String({ maxLength: 1200, description: "Progress and decisions so far, for the coder’s Code task section." })),
+  done: Type.Optional(Type.String({ maxLength: CODE_TASK_LIMITS.done, description: "Progress and decisions so far, for the coder’s Code task section." })),
   role: Type.Optional(Type.String({ description: "A role; coder for writing in a repository, worker otherwise." })),
   tier: Type.Optional(Tier),
   model: Type.Optional(Type.String({ description: STEP_MODEL })),

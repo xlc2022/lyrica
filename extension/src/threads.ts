@@ -3,7 +3,7 @@ import { Type, type Static } from "typebox";
 import { StringEnum } from "./string-enum.ts";
 import {
   ASK_GUIDELINE, CHILD_WAKES, isQuestionCall, ROOT_LIMITS, ROOT_TOOL, rootStep, REQUEST_MAX, REQUEST_REFUSED, REQUEST_SOURCE_REFUSED, personWords, quotesPerson, SECRET_LIMITS, SECRET_TOOL, secretStep, SUDOERS_FILE, SUDOERS_HOW, normalizeThreadArguments, cleanAsk, CHILD_THREAD_GUIDELINES, cleanSteps, MENTION_GUIDELINE, pickThread, PROJECT_CHAT_GUIDELINES, PROJECT_THREAD_GUIDELINES, STEPS_GUIDELINE, STEPS_LIMITS, threadLine, describe, parseSchedule, ROUTINE_GUIDELINE, WAKEUP_GUIDELINE, WAKEUP_LIMITS, WATCH_GUIDELINE,
-  SHARED, type ChildInfo, type StartRequest, type ThreadsLimits,
+  checkCodeTaskLengths, CODE_TASK_LIMITS, SHARED, type ChildInfo, type StartRequest, type ThreadsLimits,
 } from "@lyrica/core";
 import { askCompaction, COMPACT_GUIDELINES, type ContextMeter } from "./context.ts";
 import { CODE_NUDGE } from "./code.ts";
@@ -138,14 +138,14 @@ const Params = Type.Object({
   action: StringEnum(["code", "model", "ask", "start", "message", "list", "read", "stop", "later", "watch", "routine", "steps", "suggest", "fold", "draft", "instructions", "resolve", "reopen", "compact"] as const),
   on: Type.Optional(Type.Boolean()),
   model: Type.Optional(Type.String({ description: MODEL_PARAM })),
-  done: Type.Optional(Type.String({ maxLength: 1200 })),
+  done: Type.Optional(Type.String({ maxLength: CODE_TASK_LIMITS.done })),
   goal: Type.Optional(Type.String({ maxLength: 2000 })),
   instructions: Type.Optional(Type.String({ maxLength: 4000 })),
   askFirst: Type.Optional(Type.Literal(true, { description: "For instructions: turns on Ask first, so your saves become drafts the person saves. Only the person turns it off." })),
   ids: Type.Optional(Type.Array(Type.String(), { maxItems: 10, description: "For fold: existing thread IDs to suggest bringing into this project. The person applies the card." })),
   title: Type.Optional(Type.String({ description: "For start: the child thread's title. For routine add or edit: the routine's short title for the person, one line, at most 80 characters; in edit, an empty string clears it." })),
   description: Type.Optional(Type.String({ description: "For routine add or edit: what the routine is for, in words for the person, at most 300 characters; never its execution note. In edit, an empty string clears it." })),
-  task: Type.Optional(Type.String({ description: "For start: what to work on, with everything it needs. It starts with your persona and memory, but none of this conversation." })),
+  task: Type.Optional(Type.String()),
   request: Type.Optional(Type.String({ description: `For start in a project chat: the person's own words for this work, quoted exactly from their message or messages here (at most ${REQUEST_MAX.toLocaleString("en-US")} characters), with the attachment paths they carried. Lyrica carries them to the thread as its own, separate from your brief.` })),
   base: Type.Optional(Type.Boolean()),
   folders: Type.Optional(Type.Array(Type.String(), { description: "For start: only these of this thread's folders." })),
@@ -200,7 +200,16 @@ const FIELD_ACTIONS: Record<Exclude<Field, "action">, string[]> = {
 function paramsFor(actions: string[], drop: Field[]) {
   const keep = Object.entries(Params.properties).filter(([k]) => k !== "action" && !drop.includes(k as Field)
     && FIELD_ACTIONS[k as Exclude<Field, "action">].some((a) => actions.includes(a)));
-  return Type.Object({ action: StringEnum(actions), ...Object.fromEntries(keep) });
+  const fields = Object.fromEntries(keep);
+  if (fields.task) {
+    // Start needs the full brief, so a shared maxLength would reject valid starts.
+    const description = [
+      actions.includes("code") ? `For code: summarize the goal, what counts as done, and any essential constraint (at most ${CODE_TASK_LIMITS.task} characters). Put progress in done.` : "",
+      actions.includes("start") ? "For start: what to work on, with everything it needs. It starts with your persona and memory, but none of this conversation." : "",
+    ].filter(Boolean).join(" ");
+    fields.task = Type.Optional(Type.String({ description }));
+  }
+  return Type.Object({ action: StringEnum(actions), ...fields });
 }
 
 const text = (t: string, details?: unknown) => ({ content: [{ type: "text" as const, text: t }], details });
@@ -340,7 +349,7 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
         if (p.action === "code") {
           if (!host.code) throw new Error("code mode is unavailable here");
           if (typeof p.on !== "boolean") throw new Error("code needs on: true or false");
-          if ((p.task?.length ?? 0) > 300 || (p.done?.length ?? 0) > 1200) throw new Error("code task is at most 300 characters and done is at most 1200");
+          checkCodeTaskLengths(p.task ?? "", p.done ?? "");
           host.code(thread, p.on);
           if (p.task !== undefined || p.done !== undefined) store.setCodeTask(thread.threadId, p.task ?? "", p.done ?? "");
           return text(`Code mode ${p.on ? "on" : "off"} from the next turn.`);

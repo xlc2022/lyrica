@@ -1,6 +1,6 @@
 import type { BeforeAgentStartEvent, BuildSystemPromptOptions, ExtensionCommandContext, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { isThreadView, type CallContext, type Interface, type Persona, type Pool, type PoolView, type Profile, type User } from "@lyrica/core";
+import { CODE_TASK_LIMITS, isThreadView, type CallContext, type Interface, type Persona, type Pool, type PoolView, type Profile, type User } from "@lyrica/core";
 import { assemble, turnTime, type Budgets, type Section } from "./assemble.ts";
 import { dropNudges, frameMidTurn, contextLines, registerContext, type ContextMeter } from "./context.ts";
 import { setToolsOff } from "./gate.ts";
@@ -180,7 +180,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
       options.sections = { ...(tools ? { tools } : {}), ...options.sections, ...sections };
       if (code) {
         options.sections.code_task = codeTaskText(view.own.codeTask(thread.threadId));
-        report.push({ name: "project", text: options.sections.code_task, budget: 1600, truncated: false, place: "system" });
+        report.push({ name: "project", text: options.sections.code_task, budget: CODE_TASK_LIMITS.task + CODE_TASK_LIMITS.done + 100, truncated: false, place: "system" });
         const rules = await opts.repoRules?.();
         if (rules) {
           options.sections.repo_rules = rules;

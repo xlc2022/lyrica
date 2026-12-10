@@ -408,8 +408,9 @@ keeps that tag when merging notes and may add it to clear preferences, with
 the same wording.
 
 `codeTask(threadId)` and `setCodeTask(threadId, task, done)` read and replace
-the latest task (300 characters) and progress (1,200 characters), with its
-time. These words stay in encrypted pool.db's `code_tasks`, never user.db,
+the latest task (up to 600 characters) and progress (up to 1,200), with its
+time. Thread bundle import keeps these fields up to the same limits.
+These words stay in encrypted pool.db's `code_tasks`, never user.db,
 and disappear when their thread is forgotten. Removing turns in which her
 `threads code` calls set it puts back what the last earlier call set, or
 removes it when none did, so her prompt never carries progress from removed
