@@ -1,5 +1,5 @@
 import { Memory, Models, Users, Workspace, type Pool } from "@lyrica/core";
-import type { Delegation, ThreadContext } from "@lyrica/extension";
+import { appendMessage, appendPiMessage, type Delegation, type ThreadContext } from "@lyrica/extension";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { freshKeyring, profile } from "../../core/test/helpers.ts";
 import { ChildThreads, MAX_WAKE_ROUNDS } from "../src/children.ts";
@@ -44,14 +44,17 @@ async function setup(wakeMs = 0) {
   } as unknown as ThreadHost;
   let paused = false;
   const children = new ChildThreads({ users, memory, models, workspace, host: () => host,
-    delegation: { deliver: (_ref: unknown, text: string, d: { joinRunning: boolean }) => { notices.push(text); joined.push(d.joinRunning); } } as unknown as Delegation,
+    // A notice is stored in the parent, as the real delivery stores one into a stored thread or an idle session.
+    delegation: { deliver: (ref: { threadId: string }, text: string, d: { joinRunning: boolean }) => { notices.push(text); joined.push(d.joinRunning); appendMessage(view.own, ref.threadId, text, d); } } as unknown as Delegation,
     paused: () => paused, limits: { concurrency: 1 }, wakeMs });
   children.adopt(user.id, "general", child.id, parent.id, undefined);
   const from = { user, pool: "general", threadId: child.id, interface: "web", view } as ThreadContext;
   const flush = async () => { await new Promise<void>(r => setImmediate(r)); };
   const end = () => { busy.delete(parent.id); children.turn(user.id, "general", parent.id, false); children.ended(user.id, "general", parent.id, "done"); };
   const parentFrom = { ...from, threadId: parent.id } as ThreadContext;
-  return { children, parentFrom, users, user, parent, child, from, busy, waiting, stops, wakes, notices, joined, replies, sends, host, flush, end, pause: (p: boolean) => { paused = p; } };
+  /** The parent's model answers in its running turn: whatever was delivered before this, it has read. */
+  const answer = (text = "Noted.", stopReason = "stop") => { appendPiMessage(view.own, parent.id, { role: "assistant", content: [{ type: "text", text }], stopReason, timestamp: Date.now() }); };
+  return { children, parentFrom, users, user, parent, child, from, busy, waiting, stops, wakes, answer, notices, joined, replies, sends, host, flush, end, pause: (p: boolean) => { paused = p; } };
 }
 
 describe("child wake guards", () => {
@@ -234,6 +237,34 @@ describe("child wake guards", () => {
     expect(s.wakes).toHaveLength(3);
     await s.children.message(s.from, "parent", "Tulips or roses?", { question: true });
     expect(s.joined.at(-1)).toBe(true);
+  });
+
+  it("never wakes the parent for notices its turn already answered", async () => {
+    const s = await setup(80);
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    // The person is talking in the project chat: a child's report lands in that turn, which answers it.
+    s.busy.add(s.parent.id);
+    await s.children.message(s.from, "parent", "Beds planned.");
+    s.answer();
+    s.children.ended(s.user.id, "general", s.child.id, "done");
+    s.end();
+    await vi.advanceTimersByTimeAsync(80);
+    expect(s.wakes).toEqual([]);
+    // A turn that failed after the notice didn't answer it: that one wakes.
+    s.busy.add(s.parent.id);
+    await s.children.message(s.from, "parent", "Seeds ordered.");
+    s.answer("", "error");
+    s.children.ended(s.user.id, "general", s.child.id, "done");
+    s.end();
+    await vi.advanceTimersByTimeAsync(80);
+    expect(s.wakes).toEqual([s.parent.id]);
+    // A report during that wake's turn lands before its next step, which answers it: no second wake after.
+    await s.children.message(s.from, "parent", "Beds dug.");
+    s.answer();
+    s.children.ended(s.user.id, "general", s.child.id, "done");
+    s.end();
+    await vi.advanceTimersByTimeAsync(80);
+    expect(s.wakes).toHaveLength(1);
   });
 
   it("a bad end wakes once until the user writes in the child", async () => {

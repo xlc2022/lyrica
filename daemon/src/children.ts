@@ -67,6 +67,8 @@ export interface ChildOptions {
  */
 export const CHILD_WAKE_MS = 60_000;
 
+/** How many of the parent's newest replies and notices a wake reads back to find the notices it hasn't answered. */
+const UNREAD_SCAN = 40;
 /** The most of a child's last message that goes to its parent as its report. */
 const IMPLICIT_REPORT_CHARS = 4000;
 /** The most of a child's turn error, as the person saw it, that goes to its parent. */
@@ -166,7 +168,7 @@ export class ChildThreads implements ThreadsHost {
     return { label: match.model.label, goesOn };
   }
 
-  async start(parent: ThreadContext, req: StartRequest): Promise<{ id: string; link: string; queued?: boolean }> {
+  async start(parent: ThreadContext, req: StartRequest): Promise<{ id: string; link: string; queued?: boolean; shared?: string }> {
     const userId = parent.user.id;
     const own = parent.view.own;
     const project = !!own.getThread(parent.threadId)?.project;
@@ -191,7 +193,7 @@ export class ChildThreads implements ThreadsHost {
     }
   }
 
-  private async create(parent: ThreadContext, req: StartRequest, project: boolean, queued: boolean, slot: { pool?: Pool; thread?: string }): Promise<{ id: string; link: string; queued?: boolean }> {
+  private async create(parent: ThreadContext, req: StartRequest, project: boolean, queued: boolean, slot: { pool?: Pool; thread?: string }): Promise<{ id: string; link: string; queued?: boolean; shared?: string }> {
     const userId = parent.user.id;
     const own = parent.view.own;
     // The store refuses a child of a child; the workspace refuses anything wider than the parent.
@@ -275,9 +277,12 @@ export class ChildThreads implements ThreadsHost {
     this.db(userId, (db) => db.prepare("INSERT INTO child_threads (pool, thread, parent, started_at, anchor, queued) VALUES (?, ?, ?, ?, ?, ?)")
       .run(parent.pool, child.id, parent.threadId, new Date().toISOString(), anchor, queued ? 1 : 0));
     const link = `#/u/${encodeURIComponent(userId)}/t/${parent.pool}/${encodeURIComponent(child.id)}`;
+    // The one part of /shared it writes, for her result to name: the rest is read-only to it.
+    const { handover } = this.o.workspace.forThread({ userId, pool: parent.pool, threadId: child.id }).family();
+    const shared = handover ? { shared: handover } : {};
     if (queued) {
       this.queue.set(`${userId}/${parent.pool}/${child.id}`, { task: req.task, parent: parent.threadId });
-      return { id: child.id, link, queued: true };
+      return { id: child.id, link, queued: true, ...shared };
     }
     try {
       this.task(userId, parent.pool, child.id);
@@ -292,7 +297,7 @@ export class ChildThreads implements ThreadsHost {
       this.o.models.forgetThread(userId, parent.pool, child.id);
       throw err;
     }
-    return { id: child.id, link };
+    return { id: child.id, link, ...shared };
   }
 
   /**
@@ -1268,11 +1273,35 @@ export class ChildThreads implements ThreadsHost {
         if (this.o.host().busy(wake.userId, wake.pool, wake.parent)) continue;
         // The parent isn't one of the working children: waiting for a child's slot could leave both waiting on each other.
         if (!this.mayWake(wake.userId, wake.pool, wake.parent)) continue;
+        // A turn that ran meanwhile (the person's, or the wake's own next step) already answered what came: no wake with nothing new.
+        if (!this.unread(wake.userId, wake.pool, wake.parent, wake.children)) { this.parentWakes.delete(key); continue; }
         wake.running = true;
         void this.o.host().get(wake.userId, wake.pool, wake.parent).wakeChild()
           .catch(() => { this.parentWakes.delete(key); });
       } catch { /* locked; the stored notices remain */ }
     }
+  }
+
+  /**
+   * Whether one of `children` delivered a notice to the parent after its model last answered: a notice before an
+   * answer was in that call's context, since a delivery during a turn lands before its next step. A reply that failed
+   * answered nothing. Past `UNREAD_SCAN` entries without an answer, yes, so a wake is never lost to a long batch.
+   */
+  private unread(userId: string, pool: Pool, parent: string, children: Set<string>): boolean {
+    const view = this.o.memory.openThreadView(userId, pool);
+    try {
+      const { entries, hasMore } = view.own.entryPage(parent, { roles: ["assistant", "custom_message"], limit: UNREAD_SCAN });
+      for (const { data } of entries.reverse()) {
+        const e = data as { type?: string; message?: { role?: string; stopReason?: string }; details?: { childDelivery?: unknown; threads?: unknown } };
+        if (e.type === "message") {
+          if (e.message?.role === "assistant" && e.message.stopReason !== "error") return false;
+          continue;
+        }
+        if (!e.details?.childDelivery || !Array.isArray(e.details.threads)) continue;
+        if (e.details.threads.some((t) => typeof t === "string" && children.has(t))) return true;
+      }
+      return hasMore;
+    } finally { view.close(); }
   }
 
   private row(userId: string, pool: Pool, thread: string): Row | undefined {

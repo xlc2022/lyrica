@@ -44,3 +44,75 @@ describe("a person's Stop in a project chat", () => {
     w.close();
   });
 });
+
+// A look says a failure or a wait only while it still holds: a thread working again or an approval answered drops
+// its line, and a raise built on one that changed during the call is kept unsaid (docs/delegation.md, Watching threads).
+describe("a look checks the threads' state before it says anything", () => {
+  function looking() {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const busy = new Set<string>();
+    const approvals = new Map<string, { requestId: string; tool: string; args: unknown }[]>();
+    const sends: string[] = [];
+    const stored: string[] = [];
+    const own = {
+      projectOf: () => "p", getThread: (id: string) => ({ id, title: id === "p" ? "Garden" : "Beds", unlogged: false, subagent: false }),
+      lastEntry: () => ({ text: "Dig." }), entryPage: () => ({ entries: [] }), pageForProject: () => undefined,
+    };
+    const host = {
+      busy: (_u: string, _p: string, t: string) => busy.has(t), draining: false,
+      approvals: (_u: string, _p: string, t: string) => approvals.get(t) ?? [],
+      get: () => ({ send: async (text: string) => { sends.push(text); } }),
+    };
+    const w = new Watcher({
+      memory: { openThreadView: () => ({ own, close: () => {} }) } as never, host: () => host as never, name: () => "Ada",
+      wanted: () => true, restricted: () => false, threads: () => ({ open: ["beds"] }), tell: async () => {},
+      store: (_u: string, _p: string, _project: string, content: string) => { stored.push(content); }, log: () => {}, delayMs: 100,
+    } as never);
+    const ask = vi.spyOn(w as unknown as { ask: (u: string, p: string, project: string, prompt: string) => Promise<string> }, "ask");
+    const done = () => { vi.useRealTimers(); w.close(); };
+    return { w, busy, approvals, sends, stored, ask, done };
+  }
+
+  it("drops a failure once the thread is working again", async () => {
+    const s = looking();
+    s.ask.mockResolvedValue(JSON.stringify({ tell: [], raise: "Beds stopped with an error." }));
+    s.w.failed("u", "general", "p", "beds", "boom");
+    // The project chat messaged it, and it works again: nothing is left to say, so no call at all.
+    s.w.turnStarted("u", "general", "beds");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(s.ask).not.toHaveBeenCalled();
+    expect(s.sends).toEqual([]);
+    s.done();
+  });
+
+  it("names the approval a thread waits for, and says nothing once it is answered", async () => {
+    const s = looking();
+    s.ask.mockResolvedValue(JSON.stringify({ tell: [] }));
+    s.approvals.set("beds", [{ requestId: "r1", tool: "bash", args: { command: "cd /workspace/repos/beds && gh pr merge 7 --merge" } }]);
+    s.w.waiting("u", "general", "p", "beds");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(s.ask.mock.calls[0]![3]).toContain("- It is waiting for the person to approve: bash: gh pr merge 7 --merge.");
+    expect(s.stored).toEqual(["[Watching threads]\n\nIn [t:beds]: it is waiting for an approval: bash: gh pr merge 7 --merge.\n\nTold no thread."]);
+    // A later wait whose card the person answered before the look: no line, no call.
+    s.w.turnStarted("u", "general", "beds");
+    s.w.waiting("u", "general", "p", "beds");
+    s.approvals.delete("beds");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(s.ask).toHaveBeenCalledTimes(1);
+    s.done();
+  });
+
+  it("keeps a raise unsaid when the failure it was built on changed during the call", async () => {
+    const s = looking();
+    s.ask.mockImplementation(async () => {
+      s.w.turnStarted("u", "general", "beds");
+      return JSON.stringify({ tell: [], raise: "Beds stopped with an error and nothing is moving." });
+    });
+    s.w.failed("u", "general", "p", "beds", "boom");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(s.ask).toHaveBeenCalledTimes(1);
+    expect(s.sends).toEqual([]);
+    expect(s.stored).toEqual(['[Watching threads]\n\nIn [t:beds]: it stopped with an error: "boom".\n\nTold no thread.\nNot raised, since [t:beds] is working again: "Beds stopped with an error and nothing is moving."']);
+    s.done();
+  });
+});

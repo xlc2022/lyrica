@@ -1490,7 +1490,9 @@ project page and the web part are built. Recent calls can be filtered by project
   without the user; past it, the user's messages and updates bring no look until the user
   writes in the project again, and a failure or an approval still brings
   one, which tells no thread but may raise, so threads can't keep each
-  other going. Each failure or approval counts once a turn. With the
+  other going. Each failure or approval counts once a turn, and is said
+  only while it still holds (2026-12-09: looks raised a failure after
+  the thread was working again, and an approval already answered). With the
   switch off, nothing is looked at.
 - **Context set once.** Every thread of a project starts with the same
   project context, assembled each turn in its own budget:
