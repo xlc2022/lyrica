@@ -112,7 +112,7 @@ export function isUnreachable(err: unknown): boolean {
  * A refusal that comes as a stream's `error` event loses its code on the way:
  * the OpenAI SDK throws only its message (Pi keeps none of the rest), and Pi
  * puts "Codex error: " before a Codex stream's. So OpenAI's own sentence for
- * the Subscription Sharing limit counts, at the line's start.
+ * the Subscription Sharing limit counts, at the message's start.
  */
 export function isPlanLimit(message: string | undefined): boolean {
   const text = message ?? "";
