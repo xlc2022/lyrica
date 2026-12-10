@@ -216,6 +216,8 @@ describe("child threads", () => {
     const end = toolEnd(events);
     expect(end).toMatchObject({ name: "threads", isError: false, result: expect.stringContaining("Started child thread [t:") });
     const id = end.threads![0]!.id;
+    // It names the one part of /shared the child writes, so a brief or a link can point there.
+    expect(end.result).toContain(`/shared/${encodeURIComponent(id)}/`);
     const nested = (await list()).find((t) => t.id === thread.id)!.children;
     expect(nested).toEqual([expect.objectContaining({ id, child: true, title: "NAS migration", status: "working", unseen: 0 })]);
 

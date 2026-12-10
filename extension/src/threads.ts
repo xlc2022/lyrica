@@ -3,7 +3,7 @@ import { Type, type Static } from "typebox";
 import { StringEnum } from "./string-enum.ts";
 import {
   ASK_GUIDELINE, CHILD_WAKES, isQuestionCall, ROOT_LIMITS, ROOT_TOOL, rootStep, SECRET_LIMITS, SECRET_TOOL, secretStep, SUDOERS_FILE, SUDOERS_HOW, normalizeThreadArguments, cleanAsk, CHILD_THREAD_GUIDELINES, cleanSteps, MENTION_GUIDELINE, pickThread, PROJECT_CHAT_GUIDELINES, PROJECT_THREAD_GUIDELINES, STEPS_GUIDELINE, STEPS_LIMITS, threadLine, describe, parseSchedule, ROUTINE_GUIDELINE, WAKEUP_GUIDELINE, WAKEUP_LIMITS, WATCH_GUIDELINE,
-  type ChildInfo, type StartRequest, type ThreadsLimits,
+  SHARED, type ChildInfo, type StartRequest, type ThreadsLimits,
 } from "@lyrica/core";
 import { askCompaction, COMPACT_GUIDELINES, type ContextMeter } from "./context.ts";
 import { CODE_NUDGE } from "./code.ts";
@@ -65,9 +65,10 @@ export interface ThreadsHost {
   /**
    * Creates a child of `parent`, with its settings or narrower ones, and
    * starts it on the task in the background. In a project, past the at-once
-   * limit it is queued and starts when a slot frees.
+   * limit it is queued and starts when a slot frees. `shared` is the one
+   * part of /shared the child writes (`/shared/<its id>`), when it has /shared.
    */
-  start(parent: ThreadContext, req: StartRequest): Promise<{ id: string; link: string; queued?: boolean }>;
+  start(parent: ThreadContext, req: StartRequest): Promise<{ id: string; link: string; queued?: boolean; shared?: string }>;
   /**
    * A message to one of this thread's children, from a child to its parent
    * (`to: "parent"`, with `needsYou` when the person must decide), or in a
@@ -527,7 +528,7 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
             + "Give the rest to a thread you started (message it once it reports), or tell the person what is left to start.");
         }
         started++;
-        let made: { id: string; link: string; queued?: boolean };
+        let made: { id: string; link: string; queued?: boolean; shared?: string };
         try {
           made = await host.start(thread, { title: p.title.trim(), task: p.task, folders: p.folders, readOnly: p.readOnly, internet: p.internet, code: p.code, base: p.base, ...(p.preset?.trim() ? { preset: p.preset.trim() } : {}), ...(p.model?.trim() ? { model: p.model.trim() } : {}) });
         } catch (err) {
@@ -535,9 +536,11 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
           throw err;
         }
         const left = `${most - started} more may start in this request.`;
+        // A project chat once briefed a thread to save its report in the chat's own part of /shared, which the thread can't write.
+        const writes = made.shared ? ` In ${SHARED} it writes only in ${made.shared}/, and you read it there: point a file you ask of it there.` : "";
         return text(made.queued
-          ? `Queued [t:${made.id}]: it starts when another thread finishes. ${left}`
-          : `Started child thread [t:${made.id}], working in the background. ${left}`, { threads: [made.id] });
+          ? `Queued [t:${made.id}]: it starts when another thread finishes.${writes} ${left}`
+          : `Started child thread [t:${made.id}], working in the background.${writes} ${left}`, { threads: [made.id] });
       },
     });
 

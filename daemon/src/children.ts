@@ -192,7 +192,7 @@ export class ChildThreads implements ThreadsHost {
     return { label: match.model.label, goesOn };
   }
 
-  async start(parent: ThreadContext, req: StartRequest): Promise<{ id: string; link: string; queued?: boolean }> {
+  async start(parent: ThreadContext, req: StartRequest): Promise<{ id: string; link: string; queued?: boolean; shared?: string }> {
     const userId = parent.user.id;
     const own = parent.view.own;
     const project = !!own.getThread(parent.threadId)?.project;
@@ -217,7 +217,7 @@ export class ChildThreads implements ThreadsHost {
     }
   }
 
-  private async create(parent: ThreadContext, req: StartRequest, project: boolean, queued: boolean, slot: { pool?: Pool; thread?: string }): Promise<{ id: string; link: string; queued?: boolean }> {
+  private async create(parent: ThreadContext, req: StartRequest, project: boolean, queued: boolean, slot: { pool?: Pool; thread?: string }): Promise<{ id: string; link: string; queued?: boolean; shared?: string }> {
     const userId = parent.user.id;
     const own = parent.view.own;
     // The store refuses a child of a child; the workspace refuses anything wider than the parent.
@@ -308,9 +308,12 @@ export class ChildThreads implements ThreadsHost {
     this.db(userId, (db) => db.prepare("INSERT INTO child_threads (pool, thread, parent, started_at, anchor, queued) VALUES (?, ?, ?, ?, ?, ?)")
       .run(parent.pool, child.id, parent.threadId, new Date().toISOString(), anchor, queued ? 1 : 0));
     const link = `#/u/${encodeURIComponent(userId)}/t/${parent.pool}/${encodeURIComponent(child.id)}`;
+    // The one part of /shared it writes, for her result to name: the rest is read-only to it.
+    const { handover } = this.o.workspace.forThread({ userId, pool: parent.pool, threadId: child.id }).family();
+    const shared = handover ? { shared: handover } : {};
     if (queued) {
       this.queue.set(`${userId}/${parent.pool}/${child.id}`, { task: req.task, parent: parent.threadId });
-      return { id: child.id, link, queued: true };
+      return { id: child.id, link, queued: true, ...shared };
     }
     try {
       this.task(userId, parent.pool, child.id);
@@ -325,7 +328,7 @@ export class ChildThreads implements ThreadsHost {
       this.o.models.forgetThread(userId, parent.pool, child.id);
       throw err;
     }
-    return { id: child.id, link };
+    return { id: child.id, link, ...shared };
   }
 
   /**
