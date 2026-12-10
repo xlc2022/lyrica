@@ -408,6 +408,30 @@ describe("child threads", () => {
     expect(titles).toEqual(["On Garden"]);
   });
 
+  it("start a child on a model the person names, and point a model given as preset (or a preset given as model) to the right field", async () => {
+    const { rt, d, parent, child, say, list } = await setup();
+    const models = d.services!.models;
+    const ctx = models.callContext(rt.ada.id, "general", (await list())[0]!.id);
+    const label = models.textModels(ctx).find((m) => m.id === models.resolveModel("chat", ctx).offeringId)!.label;
+    parent.push(start("On a model", "Plan the beds.", { model: label }), { text: "Started." });
+    child.push({ text: "Planned." });
+    const made = toolEnd(await say(`start a thread on ${label}`));
+    expect(made).toMatchObject({ isError: false });
+    expect(models.callContext(rt.ada.id, "general", made.threads![0]!.id).overrides?.chat).toEqual([{ offeringId: models.resolveModel("chat", ctx).offeringId }]);
+
+    const refusal = async (field: "preset" | "model", name: string) => {
+      parent.push(start(`On ${name}`, "Plan the beds.", { [field]: name }), { text: "Refused." });
+      return toolEnd(await say(`start a thread on ${name}`));
+    };
+    // The refusal that once read as "a host model can't run a thread" now names the field that takes it.
+    expect(await refusal("preset", label)).toMatchObject({ isError: true, result: expect.stringContaining(`no preset named "${label}"; the presets are "Cloud", "Local". "${label}" is the model ${label}: pass a specific model as model, not preset.`) });
+    expect(await refusal("preset", "Elsewhere/some-model")).toMatchObject({ isError: true, result: expect.stringContaining("looks like a model: pass a specific model as model, not preset.") });
+    expect(await refusal("preset", "Orchard")).toMatchObject({ isError: true, result: expect.not.stringContaining("as model") });
+    expect(await refusal("model", "Cloud")).toMatchObject({ isError: true, result: expect.stringContaining(`"Cloud" is a model preset, not a model: pass it as preset.`) });
+    const titles = (await list()).flatMap((t) => [t, ...(t.children ?? [])]).map((t) => t.title ?? "").filter((t) => t.startsWith("On "));
+    expect(titles).toEqual(["On a model"]);
+  });
+
   it("narrow a child to the folders asked for, read-only, and keep a local-only parent's child off cloud models", async () => {
     const { rt, ada, u, parent, child, path, say, childPath } = await setup();
     const [a, b] = [0, 1].map(() => realpathSync(mkdtempSync(join(tmpdir(), "lyrica-child-"))));

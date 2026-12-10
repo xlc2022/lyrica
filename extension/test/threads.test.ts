@@ -141,15 +141,17 @@ describe("threads definition", () => {
     expect(defs.projectThread!.actions).toEqual(["message", "list", "read", "suggest", "resolve", "ask", ...always]);
     expect(defs.plain!.fields).not.toContain("to");
     expect(defs.plain!.fields).not.toContain("base");
+    // start takes a model the person named, even where the thread can't switch its own.
+    expect(defs.plain!.fields).toEqual(expect.arrayContaining(["preset", "model"]));
     expect(defs.projectChat!.fields).toContain("base");
     expect(defs.child!.fields).toEqual(expect.arrayContaining(["to", "question", "text"]));
     expect(defs.child!.fields).not.toContain("id");
     expect(defs.projectThread!.fields).toEqual(expect.arrayContaining(["needsYou", "id"]));
     for (const field of ["task", "ids", "goal"]) expect(defs.projectThread!.fields).not.toContain(field);
     // Ceilings a little above today's sizes: growing past one is a choice, made here.
-    expect(defs.plain!.size).toBeLessThan(4500);
+    expect(defs.plain!.size).toBeLessThan(4600);
     expect(defs.child!.size).toBeLessThan(3200);
-    expect(defs.projectChat!.size).toBeLessThan(5400);
+    expect(defs.projectChat!.size).toBeLessThan(5500);
     expect(defs.projectThread!.size).toBeLessThan(4500);
   });
 });
