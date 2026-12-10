@@ -3052,7 +3052,7 @@ settings(userId).checks(pool, project): string[] / setChecks(pool, project, chec
 settings(userId).setup(pool, project): string | undefined / setSetup(pool, project, command)
 // one line of at most 300 characters, no control characters; blank or null clears it. user step 19 adds project_settings.setup, NULL default.
 settings(userId).skillsAutoApprove() / setSkillsAutoApprove(on)   // her skills active at once; user.db setting skills.auto_approve
-forThread(t)  // { commandRules(), checks() (the project's; none outside one or in its chat), target(machine?), previewTarget(), settings(), machines(), proxmox(machine, action, vm?), allowedInThread(machine, command), setMode(), network(), folders(), recordChange(), fileKey(path), madeFiles(paths), madeSince(since, found?), fileNotes() },
+forThread(t)  // { commandRules(), checks() (the project's; none outside one or in its chat), target(machine?), previewTarget(), settings(), machines(), proxmox(machine, action, vm?), allowedInThread(machine, command), setMode(), network(), folders(), recordChange(), fileKey(path), madeFiles(paths), madeSince(since), fileNotes() },
 fileKey(t, path)  // one file under the same key for every thread that can write it: "<folder thread>:<path>" in a thread's folder or /shared, "grant:<path>" in a writable grant; else undefined
               // each read fresh; settings() is effective; fileNotes() takes (reads and clears) what the Files panel added, removed and renamed ({ added, removed, renamed: { from, to }[] })
 respellings(t, from, to, c): Respelling[]  // how thread c writes the file t renamed from `from` to `to`: { from, to, link? } per spelling; none when c can't reach it
