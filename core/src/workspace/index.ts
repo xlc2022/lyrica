@@ -254,7 +254,7 @@ export async function resolveHost(host: string): Promise<{ addresses: string[]; 
 export class Workspace {
   private readonly worktreeCleanup = new Map<string, Promise<string>>();
   /** Each thread's running sweep for files her command wrote, and the earliest start asked for while it runs. */
-  private readonly sweeps = new Map<string, { next?: Date; found?: (paths: string[]) => void }>();
+  private readonly sweeps = new Map<string, { next?: Date }>();
   private readonly settingsByUser = new Map<string, WorkspaceSettings>();
   private readonly changesByUser = new Map<string, FileChanges>();
   private readonly sshTargets = new Map<string, SshTarget>();
@@ -739,8 +739,8 @@ export class Workspace {
       fileKey: (path: string) => this.fileKey(t, path),
       /** Her write or edit call wrote this file (as she sees it). */
       madeFiles: (paths: string[]) => { try { this.madeFiles(t, paths); } catch { /* locked: unrecorded */ } },
-      /** Her command ran from `since`: the files it left newer are hers, found in the background (the call doesn't wait), and passed to `found`. */
-      madeSince: (since: Date, found?: (paths: string[]) => void) => { this.sweepSince(t, since, found); },
+      /** In the background, estimate file origins from mtimes newer than the command's start. */
+      madeSince: (since: Date) => { this.sweepSince(t, since); },
       /** A sandbox for page preview: no network or credentials, folders read-only (previewTargetFor). */
       previewTarget: () => this.previewTargetFor(t),
       /** Files the panel added or removed since her last turn, names only; taking them clears them. */
@@ -859,37 +859,33 @@ export class Workspace {
   }
 
   /**
-   * After a command: the files in the thread's folder and /shared changed since `since` (to the second before it),
-   * found by `find` in a fresh no-network sandbox, are recorded as this thread's, keeping a record another thread
-   * made while the command ran. Git's own files, node_modules, the panel's folder and repos/ (a repository's files,
-   * mounted from elsewhere for some threads) are skipped; at most NEW_FILES_LIMIT files, within 10 seconds. `found`
-   * hears of them too.
-   */
-  /**
    * madeSince in the background, one sweep at a time per thread: one asked for while another runs waits and takes
    * the earliest start asked for meanwhile. A failed sweep only leaves its files unrecorded.
    */
-  sweepSince(t: WorkspaceThread, since: Date, found?: (paths: string[]) => void): void {
+  sweepSince(t: WorkspaceThread, since: Date): void {
     const key = `${t.userId}/${t.threadId}`;
     const sweep = this.sweeps.get(key);
-    if (sweep) { if (!sweep.next || since < sweep.next) sweep.next = since; if (found) sweep.found = found; return; }
-    const entry: { next?: Date; found?: (paths: string[]) => void } = { found };
+    if (sweep) { if (!sweep.next || since < sweep.next) sweep.next = since; return; }
+    const entry: { next?: Date } = {};
     this.sweeps.set(key, entry);
     void (async () => {
-      for (let from: Date | undefined = since; from; from = entry.next, entry.next = undefined) await this.madeSince(t, from, entry.found).catch(() => {});
+      for (let from: Date | undefined = since; from; from = entry.next, entry.next = undefined) await this.madeSince(t, from).catch(() => {});
       this.sweeps.delete(key);
     })();
   }
 
-  async madeSince(t: WorkspaceThread, since: Date, found?: (paths: string[]) => void): Promise<void> {
+  /**
+   * Estimate origins from files newer than the command's start, keeping an origin another thread recorded meanwhile.
+   * An mtime cannot identify the writer, so this sweep never feeds same-file holds or notices.
+   */
+  async madeSince(t: WorkspaceThread, since: Date): Promise<void> {
     const shared = this.sharedDir(t);
     const box = new Sandbox({ workdir: this.threadDir(t), workdirAlias: this.workdirAlias(t), shared, grants: [], network: { internet: false, services: false, hosts: [] }, bwrap: this.opts.bwrap });
-    const at = String(Math.floor(since.getTime() / 1000) - 1);
+    const at = (since.getTime() / 1000).toFixed(3);
     const script = `find "$@" -xdev \\( -name .git -o -name node_modules -o -name .lyrica -o -path ${WORKDIR}/repos \\) -prune -o -type f -newermt "@$0" -print0 2>/dev/null | head -z -n ${NEW_FILES_LIMIT}`;
     const r = await box.run(["sh", "-c", script, at, WORKDIR, ...(shared ? [SHARED] : [])], { timeoutMs: 10_000 });
     const paths = r.stdout.toString().split("\0").filter(Boolean);
     if (paths.length) this.madeFiles(t, paths, since);
-    if (paths.length) found?.(paths);
   }
 
   /**
