@@ -30,12 +30,17 @@ export interface ThreadSessionOptions {
   onGpuWait?: (w: GpuWait | null) => void;
   /** The model request a turn waits on, as counts and times, and null once it ends (live-call.ts). */
   onLiveCall?: (c: LiveCall | null) => void;
+  /** A hosted attempt can be discarded until its first provider handoff. */
+  beforeDispatch?: () => void;
+  holdEntries?: () => boolean;
   /**
    * For her own threads: tone tags are lifted out of every reply, and the notes kept while this is true (the
    * Read aloud model takes a tone; docs/briefs/voice-tone.md). Without it replies stream as written.
    */
   tones?: () => boolean;
 }
+
+export type PrepareOptions = { thinking?: boolean; retry?: boolean; deferRecord?: (record: () => void) => void };
 
 /**
  * A Pi session for one thread, in process: the thread's stored entries, the
@@ -51,7 +56,7 @@ export interface ThreadSession {
   /** Her replies' tone notes, in memory until each reply is stored apart (only Read aloud reads them). */
   tones: Tones;
   /** Before each turn: the chat model again, with fallbacks and the thinking level, recorded as a call. */
-  prepare(opts?: { thinking?: boolean; retry?: boolean }): Promise<Resolution>;
+  prepare(opts?: PrepareOptions): Promise<Resolution>;
   dispose(): void;
 }
 
@@ -75,7 +80,7 @@ export function threadSessionId(userId: string, pool: string, threadId: string):
 export async function openThreadSession(o: ThreadSessionOptions): Promise<ThreadSession> {
   const { thread } = o;
   const runtime = await modelRuntimeFor(o.models, thread.call, { ...(o.onGpuWait ? { onGpuWait: o.onGpuWait } : {}), ...(o.onLiveCall ? { live: true } : {}),
-    loras: () => o.models.callContext(thread.user.id, thread.pool, thread.threadId).loras });
+    ...(o.beforeDispatch ? { beforeDispatch: o.beforeDispatch } : {}), loras: () => o.models.callContext(thread.user.id, thread.pool, thread.threadId).loras });
   // Any model will do to open with, even one whose machine is down: each turn picks again (prepare).
   const task = o.task?.() ?? "chat";
   const { ref: chat, model } = piModelFor(runtime, o.models, task, thread.call, o.models.resolve(task, thread.call, {}, { evenIfDown: true }));
@@ -109,11 +114,11 @@ export async function openThreadSession(o: ThreadSessionOptions): Promise<Thread
   // Every request of the session, whatever its provider, streams through here.
   const tones = new Tones(o.tones ?? (() => false));
   if (o.tones) session.agent.streamFunction = tones.wrap(session.agent.streamFunction);
-  const stop = recordEntries(session, thread.view.own, thread.threadId);
+  const stop = recordEntries(session, thread.view.own, thread.threadId, o.holdEntries);
   // A reply that came back means its endpoint answered, so it isn't stale.
   const answered = session.subscribe((e) => {
-    if (e.type === "message_end" && e.message.role === "assistant" && e.message.stopReason !== "error" && session.model) o.models.reportUp(thread.user.id, session.model.provider);
+    if (!o.holdEntries?.() && e.type === "message_end" && e.message.role === "assistant" && e.message.stopReason !== "error" && session.model) o.models.reportUp(thread.user.id, session.model.provider);
   });
-  const prepare = (opts: { thinking?: boolean; retry?: boolean } = {}) => prepareTurn({ session, runtime, models: o.models, call: o.models.callContext(thread.user.id, thread.pool, thread.threadId), pool: thread.pool, threadId: thread.threadId, task: o.task?.() ?? "chat", ...opts });
+  const prepare = (opts: PrepareOptions = {}) => prepareTurn({ session, runtime, models: o.models, call: o.models.callContext(thread.user.id, thread.pool, thread.threadId), pool: thread.pool, threadId: thread.threadId, task: o.task?.() ?? "chat", ...opts });
   return { session, runtime, chat, tones, prepare, dispose: () => { stop(); answered(); session.dispose(); } };
 }
