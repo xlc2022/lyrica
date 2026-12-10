@@ -246,6 +246,8 @@ export async function resolveHost(host: string): Promise<{ addresses: string[]; 
   return { addresses, outside: addresses.some((a) => !inOwnNetwork(a)) };
 }
 
+interface CommandSweep { since: Date; until: Date; found?: (paths: string[]) => void }
+
 /**
  * Where Lyrica's file and command tools run, and what they may touch. One per
  * lyricad. Thread settings come from each user's user.db, so the user must be
@@ -253,8 +255,8 @@ export async function resolveHost(host: string): Promise<{ addresses: string[]; 
  */
 export class Workspace {
   private readonly worktreeCleanup = new Map<string, Promise<string>>();
-  /** Each thread's running sweep for files her command wrote, and the earliest start asked for while it runs. */
-  private readonly sweeps = new Map<string, { next?: Date }>();
+  /** Each thread's running sweep and the command windows queued behind it. */
+  private readonly sweeps = new Map<string, CommandSweep[]>();
   private readonly settingsByUser = new Map<string, WorkspaceSettings>();
   private readonly changesByUser = new Map<string, FileChanges>();
   private readonly sshTargets = new Map<string, SshTarget>();
@@ -739,8 +741,8 @@ export class Workspace {
       fileKey: (path: string) => this.fileKey(t, path),
       /** Her write or edit call wrote this file (as she sees it). */
       madeFiles: (paths: string[]) => { try { this.madeFiles(t, paths); } catch { /* locked: unrecorded */ } },
-      /** In the background, estimate file origins from mtimes newer than the command's start. */
-      madeSince: (since: Date) => { this.sweepSince(t, since); },
+      /** In the background, estimate file origins from mtimes within the command's run. */
+      madeDuring: (since: Date, until: Date, found?: (paths: string[]) => void) => { this.sweepDuring(t, since, until, found); },
       /** A sandbox for page preview: no network or credentials, folders read-only (previewTargetFor). */
       previewTarget: () => this.previewTargetFor(t),
       /** Files the panel added or removed since her last turn, names only; taking them clears them. */
@@ -847,7 +849,7 @@ export class Workspace {
     return out;
   }
 
-  /** Thread `t` wrote these files (as she sees them). With `since`, from a command's sweep for files newer than its start. */
+  /** Thread `t` wrote these files (as she sees them). With `since`, estimated by the sweep over a command's run. */
   madeFiles(t: WorkspaceThread, paths: string[], since?: Date): void {
     const s = this.settings(t.userId);
     const byFolder = new Map<string, string[]>();
@@ -858,34 +860,37 @@ export class Workspace {
     for (const [folder, inFolder] of byFolder) s.recordOrigins(folder, inFolder, t.threadId, since?.toISOString());
   }
 
-  /**
-   * madeSince in the background, one sweep at a time per thread: one asked for while another runs waits and takes
-   * the earliest start asked for meanwhile. A failed sweep only leaves its files unrecorded.
-   */
-  sweepSince(t: WorkspaceThread, since: Date): void {
+  /** One sweep at a time per thread. Keep the windows separate: gaps between commands are not time they ran. */
+  sweepDuring(t: WorkspaceThread, since: Date, until: Date, found?: (paths: string[]) => void): void {
+    if (t.coordinates || since >= until) return;
     const key = `${t.userId}/${t.threadId}`;
-    const sweep = this.sweeps.get(key);
-    if (sweep) { if (!sweep.next || since < sweep.next) sweep.next = since; return; }
-    const entry: { next?: Date } = {};
-    this.sweeps.set(key, entry);
+    const sweep: CommandSweep = { since, until, found };
+    const pending = this.sweeps.get(key);
+    if (pending) { if (pending.length < SWEEP_QUEUE_LIMIT) pending.push(sweep); return; }
+    const queue: CommandSweep[] = [];
+    this.sweeps.set(key, queue);
     void (async () => {
-      for (let from: Date | undefined = since; from; from = entry.next, entry.next = undefined) await this.madeSince(t, from).catch(() => {});
+      for (let next: typeof sweep | undefined = sweep; next; next = queue.shift()) {
+        await this.madeDuring(t, next.since, next.until, next.found).catch(() => {});
+      }
       this.sweeps.delete(key);
     })();
   }
 
-  /**
-   * Estimate origins from files newer than the command's start, keeping an origin another thread recorded meanwhile.
-   * An mtime cannot identify the writer, so this sweep never feeds same-file holds or notices.
-   */
-  async madeSince(t: WorkspaceThread, since: Date): Promise<void> {
-    const shared = this.sharedDir(t);
-    const box = new Sandbox({ workdir: this.threadDir(t), workdirAlias: this.workdirAlias(t), shared, grants: [], network: { internet: false, services: false, hosts: [] }, bwrap: this.opts.bwrap });
-    const at = (since.getTime() / 1000).toFixed(3);
-    const script = `find "$@" -xdev \\( -name .git -o -name node_modules -o -name .lyrica -o -path ${WORKDIR}/repos \\) -prune -o -type f -newermt "@$0" -print0 2>/dev/null | head -z -n ${NEW_FILES_LIMIT}`;
-    const r = await box.run(["sh", "-c", script, at, WORKDIR, ...(shared ? [SHARED] : [])], { timeoutMs: 10_000 });
+  /** Estimates origins and overlap from mtimes within the run, only where its sandbox could write. */
+  async madeDuring(t: WorkspaceThread, since: Date, until: Date, found?: (paths: string[]) => void): Promise<void> {
+    const workdir = this.threadDir(t), shared = this.sharedDir(t);
+    const sharedOwn = shared && this.sharedOwn(t, shared);
+    const box = new Sandbox({ workdir, shared, sharedOwn, readOnly: true, grants: [], network: { internet: false, services: false, hosts: [] }, bwrap: this.opts.bwrap });
+    // When /workspace also holds /shared, this alias is entirely read-only in the command's sandbox.
+    const skipSharedAlias = shared === join(workdir, "shared") ? ` -o -path ${WORKDIR}/shared` : "";
+    const stamp = (at: Date) => (at.getTime() / 1000).toFixed(3);
+    const script = `end=$1; shift; find "$@" -xdev \\( -name .git -o -name node_modules -o -name .lyrica -o -path ${WORKDIR}/repos${skipSharedAlias} \\) -prune -o -type f -newermt "@$0" ! -newermt "@$end" -print0 2>/dev/null | head -z -n ${NEW_FILES_LIMIT}`;
+    const r = await box.run(["sh", "-c", script, stamp(since), stamp(until), WORKDIR, ...(sharedOwn ? [`${SHARED}/${sharedOwn}`] : [])], { timeoutMs: 10_000 });
     const paths = r.stdout.toString().split("\0").filter(Boolean);
-    if (paths.length) this.madeFiles(t, paths, since);
+    if (!paths.length) return;
+    this.madeFiles(t, paths, since);
+    found?.(paths);
   }
 
   /**
@@ -2240,6 +2245,7 @@ const ATTACH_BYTES = 100_000_000;
 
 /** At most this many files are recorded from one command. */
 const NEW_FILES_LIMIT = 2000;
+const SWEEP_QUEUE_LIMIT = 8;
 /** The most files a daughter takes along when it leaves its family (`keepFiles`), and how long the copying may take. */
 const KEEP_FILES_LIMIT = 20_000;
 const KEEP_FILES_TIMEOUT_MS = 30 * 60_000;

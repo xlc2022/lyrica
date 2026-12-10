@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { statSync, writeFileSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_COMMAND_RULES, Sandbox, Workspace, type ExecutionTarget } from "@lyrica/core";
@@ -39,19 +39,36 @@ async function setup(runCommand = (_command: string) => Buffer.from("ran")) {
 const bash = (command: string) => ({ tools: [{ name: "bash", args: { command } }] });
 
 describe("same-file notices through lyricad", () => {
-  it("doesn't tell either thread a read-only command edited a recently written file", async () => {
-    let file: string;
+  it("ignores a sibling's read-only file, but still warns of a possible edit in shared writable work", async () => {
+    let file: string, common: string, replacement: string;
     const s = await setup((command) => {
       if (command.startsWith("cat ")) return execFileSync("cat", [file]);
+      if (command.startsWith("cp ")) return execFileSync("cp", [replacement, common]);
       writeFileSync(file, "synthetic handoff");
+      writeFileSync(common, "old");
       return Buffer.alloc(0);
     });
+    const view = s.d.services!.memory.openThreadView(s.rt.ada.id, "general");
+    const reader = view.own.createThread({ interface: "web", parent: s.project.id, child: true, title: "Reader" });
+    view.close();
+    s.d.services!.workspace.inheritSettings({ userId: s.rt.ada.id, pool: "general", threadId: s.project.id }, reader.id);
+    const readerPath = `${s.path.slice(0, s.path.lastIndexOf("/"))}/${enc(reader.id)}`;
     file = join(s.rt.home, "handoff.md");
+    common = join(s.rt.home, "common.md");
+    replacement = join(s.rt.home, "replacement.md");
+    writeFileSync(replacement, "new");
     const path = `/shared/${enc(s.child.id)}/handoff.md`;
+    const editable = "/workspace/common.md";
     vi.spyOn(Workspace.prototype, "threadDir").mockReturnValue(s.rt.home);
-    // The Files sweep sees a recent mtime; it has no evidence about who wrote the file.
-    vi.spyOn(Sandbox.prototype, "run").mockResolvedValue({ code: 0, signal: null, stdout: Buffer.from(`${path}\0`), stderr: Buffer.alloc(0) });
-    const sweep = vi.spyOn(Workspace.prototype, "madeSince");
+    // Substitute the mounted search, not the hosted callback. Both candidates
+    // are newer during their search; only one falls in the supplied writable roots.
+    vi.spyOn(Sandbox.prototype, "run").mockImplementation(async (argv) => {
+      const command = s.commands.at(-1);
+      const candidate = command?.startsWith("cat ") ? path : command?.startsWith("cp ") ? editable : undefined;
+      const visible = candidate && argv.slice(5).some(root => candidate.startsWith(`${root}/`));
+      return { code: 0, signal: null, stdout: Buffer.from(visible ? `${candidate}\0` : ""), stderr: Buffer.alloc(0) };
+    });
+    const sweep = vi.spyOn(Workspace.prototype, "madeDuring");
     const run = async (thread: string, command: string, n: number) => {
       s.model.reply(bash(command), { text: "Done." });
       const stream = s.ada.events(`${thread}/events`);
@@ -61,17 +78,20 @@ describe("same-file notices through lyricad", () => {
         await vi.waitFor(() => expect(sweep.mock.settledResults[n]?.type).toBe("fulfilled"));
       } finally { stream.close(); }
     };
-    await run(s.childPath, `printf handoff > ${path}`, 0);
+    await run(s.childPath, `printf handoff > ${path}; printf old > ${editable}`, 0);
     const before = statSync(file).mtimeMs;
-    await run(s.path, `cat ${path}`, 1);
-    expect(s.commands).toEqual([`printf handoff > ${path}`, `cat ${path}`]);
+    await run(readerPath, `cat ${path}`, 1);
     expect(statSync(file).mtimeMs).toBe(before);
     expect(JSON.stringify(s.model.requests.at(-1)!.messages)).toContain("synthetic handoff");
-    for (const thread of [s.path, s.childPath]) {
+    const messages = async (thread: string) => {
       const entries = await s.ada.get<MessagePage>(`${thread}/messages`);
       expect(entries.status).toBe(200);
-      expect(JSON.stringify(entries.body.messages)).not.toContain(`changed ${path}`);
-    }
+      return JSON.stringify(entries.body.messages);
+    };
+    for (const thread of [readerPath, s.childPath]) expect(await messages(thread)).not.toContain(`changed ${path}`);
+    await run(readerPath, `cp /workspace/replacement.md ${editable}`, 2);
+    expect(readFileSync(common, "utf8")).toBe("new");
+    for (const thread of [readerPath, s.childPath]) expect(await messages(thread)).toContain(`may have changed ${editable}`);
   });
 });
 

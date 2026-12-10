@@ -1126,50 +1126,49 @@ describe("which thread wrote a file", () => {
 });
 
 describe("the sweep after her command", () => {
-  it("runs in the background, one at a time per thread, the next taking the earliest start asked for meanwhile", async () => {
+  it("sweeps separate command windows one at a time, without sweeping the gaps between them", async () => {
     const { ada, workspace } = await setup();
     const t = { userId: ada.id, pool: "general" as const, threadId: "web/a" };
-    const runs: Date[] = [];
+    const windows = [[1000, 1500], [2000, 2500], [3000, 3500]];
+    const runs: number[][] = [];
     let release!: () => void;
-    workspace.madeSince = async (_t, since) => { runs.push(since); await new Promise<void>((r) => { release = r; }); };
-    const [a, b, c] = [new Date(1000), new Date(3000), new Date(2000)];
-    workspace.sweepSince(t, a);
-    workspace.sweepSince(t, b);
-    workspace.sweepSince(t, c);
-    expect(runs).toEqual([a]);
-    release();
-    await new Promise((r) => setTimeout(r, 0));
-    expect(runs).toEqual([a, c]);
-    release();
-    await new Promise((r) => setTimeout(r, 0));
-    // Done: the next one starts at once.
-    workspace.sweepSince(t, b);
-    expect(runs).toEqual([a, c, b]);
-    release();
+    workspace.madeDuring = async (_t, since, until) => {
+      runs.push([since.getTime(), until.getTime()]);
+      await new Promise<void>((r) => { release = r; });
+    };
+    for (const [start, finish] of windows) workspace.sweepDuring(t, new Date(start!), new Date(finish!));
+    for (let n = 1; n <= windows.length; n++) {
+      await vi.waitFor(() => expect(runs).toEqual(windows.slice(0, n)));
+      release();
+    }
   });
 
-  it("leaves file origins alone for a read of a file written just before the command", async () => {
-    const { ada, host, workspace, settings } = await setup();
+  it("finds only files modified during the command in its writable folders", async () => {
+    const { ada, host, workspace } = await setup();
     const t = { userId: ada.id, pool: "general" as const, threadId: "web/a" };
-    const dir = join(host, "work");
-    mkdirSync(dir);
-    const since = new Date(100_500);
-    for (const [name, at] of [["read.txt", 100.25], ["written.txt", 100.75]] as const) {
+    const dir = join(host, "work"), shared = join(dir, "shared");
+    const own = "web%2Fa", other = "web%2Fb";
+    for (const part of [own, other]) mkdirSync(join(shared, part), { recursive: true });
+    const files = [["before.txt", 100.25], ["during.txt", 100.75], ["after.txt", 101.25],
+      [`shared/${own}/mine.txt`, 100.75], [`shared/${other}/theirs.txt`, 100.75]] as const;
+    for (const [name, at] of files) {
       const file = join(dir, name);
       writeFileSync(file, name);
       utimesSync(file, at, at);
     }
-    expect(execFileSync("cat", [join(dir, "read.txt")], { encoding: "utf8" })).toBe("read.txt");
+    expect(execFileSync("cat", [join(shared, other, "theirs.txt")], { encoding: "utf8" })).toBe(`shared/${other}/theirs.txt`);
     vi.spyOn(workspace, "threadDir").mockReturnValue(dir);
-    vi.spyOn(workspace, "sharedDir").mockReturnValue(undefined);
-    // Run the production find pipeline on the fixture in place of mounting it at /workspace.
-    const run = vi.spyOn(Sandbox.prototype, "run").mockImplementation(async ([sh, flag, script, start]) => {
-      const found = execFileSync(sh!, [flag!, script!, start!, dir], { encoding: "utf8" });
-      return { code: 0, signal: null, stdout: Buffer.from(found.replaceAll(`${dir}/`, "/workspace/")), stderr: Buffer.alloc(0) };
+    vi.spyOn(workspace, "sharedDir").mockReturnValue(shared);
+    // Run the production pipeline against the fixture with both paths to the shared directory.
+    const run = vi.spyOn(Sandbox.prototype, "run").mockImplementation(async ([sh, flag, script, start, finish, ...roots]) => {
+      const local = roots.map(root => root.replace(/^\/workspace/, dir).replace(/^\/shared/, shared));
+      const found = execFileSync(sh!, [flag!, script!.replaceAll("/workspace", dir), start!, finish!, ...local], { encoding: "utf8" });
+      return { code: 0, signal: null, stdout: Buffer.from(found.replaceAll(`${shared}/`, "/shared/").replaceAll(`${dir}/`, "/workspace/")), stderr: Buffer.alloc(0) };
     });
+    const found = vi.fn();
     try {
-      await workspace.madeSince(t, since);
-      expect([...settings.origins(t.threadId, ["read.txt", "written.txt"])]).toEqual([["written.txt", t.threadId]]);
+      await workspace.madeDuring(t, new Date(100_500), new Date(101_000), found);
+      expect(found.mock.calls).toEqual([[["/workspace/during.txt", `/shared/${own}/mine.txt`]]]);
     } finally { run.mockRestore(); }
   });
 });
