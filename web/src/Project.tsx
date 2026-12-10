@@ -250,7 +250,7 @@ export function ThreadCard({ t, userId, env }: { t: ThreadSummary; userId: strin
       {t.steps && t.state !== "resolved" && <StepLine steps={t.steps} />}
       {!t.question && line && <p className="tcard-line">{t.needsYou ? <><span className="muted">Waits on you: </span>{line}</> : line}</p>}
       {!line && t.state === "waiting" && !t.needsYou && <p className="tcard-line muted">Waiting for an approval in the thread.</p>}
-      {waitsLine(t) && <p className="tcard-line muted">{waitsLine(t)}</p>}
+      {waitsLine(t) && <p className="tcard-line muted" title={waitsLine(t)}>{waitsLine(t)}</p>}
       {t.question && <ProjectQuestion key={t.question.n} base={base} n={t.question.n} onChange={env.onChange} />}
       <div className="row"><a className="sm" href={open_} ref={viewRef}>View thread</a></div>
       <ErrorText error={error} />
