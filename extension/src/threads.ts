@@ -2,7 +2,7 @@ import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 import { StringEnum } from "./string-enum.ts";
 import {
-  ASK_GUIDELINE, CHILD_WAKES, isQuestionCall, ROOT_LIMITS, ROOT_TOOL, rootStep, REQUEST_MAX, REQUEST_REFUSED, personWords, quotesPerson, SECRET_LIMITS, SECRET_TOOL, secretStep, SUDOERS_FILE, SUDOERS_HOW, normalizeThreadArguments, cleanAsk, CHILD_THREAD_GUIDELINES, cleanSteps, MENTION_GUIDELINE, pickThread, PROJECT_CHAT_GUIDELINES, PROJECT_THREAD_GUIDELINES, STEPS_GUIDELINE, STEPS_LIMITS, threadLine, describe, parseSchedule, ROUTINE_GUIDELINE, WAKEUP_GUIDELINE, WAKEUP_LIMITS, WATCH_GUIDELINE,
+  ASK_GUIDELINE, CHILD_WAKES, isQuestionCall, ROOT_LIMITS, ROOT_TOOL, rootStep, REQUEST_MAX, REQUEST_REFUSED, REQUEST_SOURCE_REFUSED, personWords, quotesPerson, SECRET_LIMITS, SECRET_TOOL, secretStep, SUDOERS_FILE, SUDOERS_HOW, normalizeThreadArguments, cleanAsk, CHILD_THREAD_GUIDELINES, cleanSteps, MENTION_GUIDELINE, pickThread, PROJECT_CHAT_GUIDELINES, PROJECT_THREAD_GUIDELINES, STEPS_GUIDELINE, STEPS_LIMITS, threadLine, describe, parseSchedule, ROUTINE_GUIDELINE, WAKEUP_GUIDELINE, WAKEUP_LIMITS, WATCH_GUIDELINE,
   SHARED, type ChildInfo, type StartRequest, type ThreadsLimits,
 } from "@lyrica/core";
 import { askCompaction, COMPACT_GUIDELINES, type ContextMeter } from "./context.ts";
@@ -104,8 +104,8 @@ export const READ_MAX = 30;
 /** The longest message one thread sends another: words, not files (docs/workspace.md, "Handing files over"). */
 export const MESSAGE_MAX = 8_000;
 
-/** A start's request, cleaned: the person's words for this work, within the cap and without a file in it. */
-function cleanRequest(request: string): void {
+/** A start's request, cleaned: the person's words for this work, within the cap and without a file in it. Exported so the daemon's entry point applies the same checks. */
+export function cleanRequest(request: string): void {
   if (request.length > REQUEST_MAX) throw new Error(`request is at most ${REQUEST_MAX.toLocaleString("en-US")} characters: quote the person's words for this work, not the conversation`);
   checkWords(request);
 }
@@ -496,7 +496,6 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
           await host.resolve(thread, id, resolved, p.force === true);
           return text(`${resolved ? "Resolved" : "Reopened"} ${id ? `[t:${id}]` : "this thread"}.`, id ? { threads: [id] } : undefined);
         }
-        if (child) throw new Error("a child thread can't start child threads; it can delegate, and message its parent");
         if (p.action === "fold") {
           if (!inProjectChat()) throw new Error("fold is for a project chat");
           if (!p.ids?.length) throw new Error("fold needs thread ids");
@@ -524,7 +523,7 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
           const chat = inProjectChat();
           const list = (p.threads ?? []).map((t) => {
             const request = t.request?.trim();
-            if (request && !chat) throw new Error("request is for a project chat's own suggestions; the task carries what the thread needs");
+            if (request && !chat) throw new Error(REQUEST_SOURCE_REFUSED);
             return { title: t.title.trim(), task: t.task.trim(), ...(request ? { request } : {}) };
           }).filter((t) => t.title && t.task);
           if (!list.length) throw new Error("suggest needs threads, each with a title and a task");
@@ -534,6 +533,8 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
           }
           return text(`Suggested ${list.length === 1 ? "a thread" : `${list.length} threads`}; the person starts them from the card.`, { suggested: list.length });
         }
+        // Starting is what a child thread may not do; the actions above it (a project thread's suggest included) have their own checks.
+        if (child) throw new Error("a child thread can't start child threads; it can delegate, and message its parent");
         if (!p.title?.trim() || !p.task?.trim()) throw new Error("start needs a title and a task");
         checkWords(p.task);
         if (p.request !== undefined) cleanRequest(p.request.trim());

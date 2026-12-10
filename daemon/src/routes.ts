@@ -3242,8 +3242,16 @@ async function resolveThread(d: Lyricad, user: User, r: Request, resolved: boole
   return owner(d, user, (o) => summary(d, user, pool, o[pool], threadOf(o, r), []));
 }
 
-/** The threads a `threads suggest` call proposed, from the project chat's stored entries: a suggestion's request, if the call carried one. */
+/** The threads a `threads suggest` call proposed, from the project chat's stored entries: a suggestion's request, if the call carried one.
+ *  Only a call that ran clean has rows: a refused one (a quote that isn't the person's, a request over the cap or carrying
+ *  a file, a project thread's suggestion carrying a request) stored its arguments and an error result, and however the call
+ *  id reaches the start route, there is nothing here to start. */
 function suggestionsIn(entries: unknown[], callId: string): { title: string; task: string; request?: string }[] | undefined {
+  const ran = entries.some((e) => {
+    const m = (e as { type?: string; message?: { role?: string; toolCallId?: string; isError?: boolean } }).message;
+    return (e as { type?: string }).type === "message" && m?.role === "toolResult" && m.toolCallId === callId && !m.isError;
+  });
+    if (!ran) return undefined;
   for (const e of entries) {
     const m = (e as { type?: string; message?: { role?: string; content?: unknown } }).message;
     if (m?.role !== "assistant" || !Array.isArray(m.content)) continue;

@@ -1746,7 +1746,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   A `threads suggest` call is the **Suggested threads** card, like the plan
   card: each proposed thread with Start, one primary Start all; a suggestion
   that carries the person's request shows it above the brief, quoted as they
-  wrote it; started ones
+  wrote it, and a card shows only once the suggestion's call ran clean; started ones
   show Open (`GET …/overview` says which, by call and index). **Start a
   thread** in a message's menu (project chats only) starts one from that
   message (`POST …/messages/:n/thread`). What a parent sent its child, or

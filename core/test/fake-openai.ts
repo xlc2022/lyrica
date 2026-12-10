@@ -3,6 +3,9 @@ import type { AddressInfo } from "node:net";
 import { afterEach } from "vitest";
 
 /** What the fake answers to one chat request: text, streamed deltas, a tool call, or an HTTP error. */
+// Tool call ids are unique across a thread's turns, as a real server's are: a thread's stored entries pair each
+// tool result with its call by id, and two turns reusing call_1 would pair a refused call's result with an earlier call.
+let callSeq = 0;
 export type Reply = { text: string; slowMs?: number } | { tools: { name: string; args: unknown; id?: string }[]; /** "length": the reply was cut off at the reply limit. */ finish?: "length" } | { status: number; message?: string } | { deltas: { content?: string; reasoning_content?: string }[]; /** Holds the reply open after the deltas until this settles. */ hold?: Promise<unknown> };
 /** Picks the reply from the request, and may take its time. */
 export type Responder = (chat: ChatRequest) => Reply | Promise<Reply>;
@@ -58,7 +61,7 @@ export async function fakeOpenAI(opts: { models?: Record<string, unknown>[]; lab
       const base = { id: "chatcmpl-1", object: "chat.completion.chunk", created: 0, model: chat.model };
       const delta = "text" in reply
         ? { role: "assistant", content: reply.text }
-        : "deltas" in reply ? {} : { role: "assistant", tool_calls: reply.tools.map((t, index) => ({ index, id: t.id ?? `call_${index + 1}`, type: "function", function: { name: t.name, arguments: JSON.stringify(t.args) } })) };
+        : "deltas" in reply ? {} : { role: "assistant", tool_calls: reply.tools.map((t, index) => ({ index, id: t.id ?? `call_${(callSeq += 1)}_${index + 1}`, type: "function", function: { name: t.name, arguments: JSON.stringify(t.args) } })) };
       const finish = "tools" in reply ? reply.finish ?? "tool_calls" : "stop";
       res.writeHead(200, { "content-type": "text/event-stream" });
       const send = (o: unknown) => res.write(`data: ${JSON.stringify(o)}\n\n`);

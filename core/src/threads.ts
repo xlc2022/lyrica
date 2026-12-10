@@ -208,6 +208,9 @@ export const REQUEST_MAX = 8_000;
 /** The refusal of a request that is not the person's words: the thread must be able to tell what they asked from what the chat makes of it. */
 export const REQUEST_REFUSED = "request must quote the person's own words from their recent messages in this chat, exactly as they wrote them (whitespace aside); what you wrote isn't among them. Quote the message or messages this work comes from, attachment paths and all.";
 
+/** The refusal of a request offered where the person's words can't be the source: only a project chat quotes the person for a thread. */
+export const REQUEST_SOURCE_REFUSED = "request is for a project chat's own suggestions; the task carries what the thread needs";
+
 /** Lyrica's marks on a stored message — a sibling's, a look's, a wake-up's, a routine's, a card's answer: not the person's words. */
 const MARKED = /^\[(?:From t:|Answer to q:|Watching threads|Wake-up,|Routine,)/;
 

@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import {
-  makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, DEFAULT_THREADS_LIMITS, handoff, isRestricted, matchModel, personWords, quotesPerson, REQUEST_REFUSED, unmatched, type ChildInfo, type Memory, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace,
+  makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, DEFAULT_THREADS_LIMITS, handoff, isRestricted, matchModel, personWords, quotesPerson, REQUEST_REFUSED, REQUEST_SOURCE_REFUSED, unmatched, type ChildInfo, type Memory, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace,
 } from "@lyrica/core";
-import { appendNotice, CHECK_ROUNDS, INTERRUPTED, INTERRUPTED_NOTICE, type Delegation, type Delivery, type InstructionsResult, type ThreadContext, type ThreadsHost } from "@lyrica/extension";
+import { appendNotice, CHECK_ROUNDS, cleanRequest, INTERRUPTED, INTERRUPTED_NOTICE, type Delegation, type Delivery, type InstructionsResult, type ThreadContext, type ThreadsHost } from "@lyrica/extension";
 import { waitingApproval } from "./approvals.ts";
 import type { ThreadHost } from "./hosted.ts";
 import type { ProjectSettings } from "./projects.ts";
@@ -212,8 +212,14 @@ export class ChildThreads implements ThreadsHost {
     const own = parent.view.own;
     const project = !!own.getThread(parent.threadId)?.project;
     // A request is the person's own words, quoted from their messages here (whitespace aside): the thread can tell
-    // what was asked from what the project chat makes of it only if the quote really is theirs.
-    if (req.request !== undefined && !quotesPerson(req.request, personWords(own, parent.threadId))) throw new Error(REQUEST_REFUSED);
+    // what was asked from what the project chat makes of it only if the quote really is theirs. The entry point enforces
+    // all of it — the cap, no file in it, a project chat's own suggestion, and the quote — so no caller upstream of
+    // here, however it reached this service, can talk a refused request into a thread.
+    if (req.request !== undefined) {
+      cleanRequest(req.request);
+      if (!project) throw new Error(REQUEST_SOURCE_REFUSED);
+      if (!quotesPerson(req.request, personWords(own, parent.threadId))) throw new Error(REQUEST_REFUSED);
+    }
     if (project && this.o.paused?.(userId, parent.pool, parent.threadId)) throw new Error("this project is paused; nothing new starts until the person resumes it");
     if (project) this.checkSameTask(userId, parent, req.title);
     // In a project, past the limit the thread waits its turn; elsewhere the start is refused.

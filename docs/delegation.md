@@ -417,8 +417,10 @@ checks it reaches her, and with a real model which she picks. Code:
   of the request, not the request itself" (`handoff`) — so the thread can tell what was asked from what the chat
   makes of it, and paths the chat names in its own folder are written the thread's way (`/shared/…`), so they
   point at the same files where the thread reads them. A start without a request carries the task alone, as
-  before. The request is checked again at the start (`ChildThreads.start`), and only the person's own messages
-  count: a sibling's, a look's, a wake-up's or a routine's words are not the person's. It gets the parent's model context
+  before. The request is checked again at the start (`ChildThreads.start`), with the cap, the no-file check and this
+  source — the entry point enforces all of it, so no caller upstream of it can talk a refused request into a
+  thread — and only the person's own messages count: a sibling's, a look's, a wake-up's or a routine's words
+  are not the person's. It gets the parent's model context
   (`models.inheritContext`: pool, local-only, preset, thinking, models) and
   workspace (`inheritSettings`, narrowed by `folders`, `readOnly` and
   `internet: false`; any of those also leaves it no machines and no MCP servers); the workspace refuses anything wider, and a folder the
@@ -784,7 +786,8 @@ A project chat's child threads are the project's threads
   user starts them from the card, each once. A suggestion from a project chat
 can carry its `request` — the person's own words, checked as a start's is —
   which the card shows above the brief and the started thread receives apart
-  from it. A project's thread (the Plan
+  from it. The card shows a suggestion only once its call ran clean: a refused one shows as the failed call it
+  is, and the start route has no rows for it. A project's thread (the Plan
   thread) suggests too: the card is in that thread, and its threads start in
   the project; its suggestions carry no request.
 - `fold({ ids })` proposes bringing existing same-pool work into the

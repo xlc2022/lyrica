@@ -988,7 +988,9 @@ Custom roles override built-ins by name.
   never in a subagent's thread): one model-facing tool, `threads({ action,
   ... })`: `start` (`title`, `task`, `request` — a project chat’s only: the person’s own words for the work,
   quoted exactly from their messages here (`quotesPerson`, at most `REQUEST_MAX`), carried to the child’s first
-  message as its own part, apart from the task (`handoff`, docs/delegation.md, "Child threads") — optional narrower `folders`,
+  message as its own part, apart from the task (`handoff`, docs/delegation.md, "Child threads"); the daemon's
+  entry point enforces the cap, the no-file check, this source and the quote, so no caller upstream of it can
+  talk a refused request into a thread — optional narrower `folders`,
   `readOnly`, `internet`, `base: true` for a project’s original checkout, `code: true` to start it in code mode, and `preset` naming a model preset (by name, any case, or ID; `StartRequest.preset`) that the child follows instead of the parent's preset, with the model picks it copied from the parent cleared and New threads › Model not applied; its local-only switch stays as inherited, so a private or local-only child refuses a general preset, and a preset with no model the child can talk on is refused before the child is made, as is a `preset` naming none but naming (or looking like, `endpoint/model`) a model, pointed to `model`; and `model` naming a model the person named (`StartRequest.model`), matched as the `model` action matches it and set as the child's `chat` model (and `code` in code mode) in place of New threads › Model, a cloud model refused for a private or local-only child and a preset's name pointed to `preset`, both before the child is made; in a project a title matching an open thread's, or naming the same `#number`, is refused, naming it; `ThreadsHost.start` returns the child's `shared`, its `/shared/<id>` from `forThread(child).family().handover`, and the result names it as the one part of `/shared` the child writes), `message` (to a child, by ID or current title
   (`pickThread`; a title two threads share is refused), or `to: "parent"`
   from a child; a child's message with no `to` and no `id`, or whose `id`
@@ -2507,8 +2509,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     thread titled Plan in Plan mode with a server-written task carrying the goal, or asking for one
     when none is set, no anchor; 409 while paused or hidden, creating nothing) → `ThreadSummary`; `POST threads/:id/resolve` and `…/reopen`;
     `POST …/suggestions/:callId/start` (on the project chat or the project's thread whose card it
-    is; `index`, or all with none; a suggestion's `request`, if its call carried one, starts with the thread,
-    checked again at the start; `user.db` `started_suggestions`, under the project); `GET threads/:id/overview` (`ProjectOverview`:
+    is; `index`, or all with none; only a suggestion whose call ran clean has rows — the stored tool result,
+    not an error — and a refused one is a 404 however its call id reaches the route; a suggestion's `request`,
+    if its call carried one, starts with the thread, checked again at the start; `user.db` `started_suggestions`,
+    under the project); `GET threads/:id/overview` (`ProjectOverview`:
     its threads, the waiting count, total tokens, started suggestions);
     `models/calls?project=&pool=`. `ThreadSummary` gains `project`, `goal`,
     `projectSettings`, `anchor`, `state`, `needsYou` and `approval`; a `child` event in
