@@ -612,7 +612,9 @@ summaries carry no steps.
 `start`, a queued start that began, or a parent's `message`; not a look's
 line) owes it a report. When its turn ends and it is idle, the parent gets
 a note that wakes the idle parent under the same guards: "stopped with an
-error" if the turn ended with an error. If the child sent no
+error" if the turn ended with an error, followed by "The error:" and the
+error message as the person saw it in the child (the provider's own
+words, up to 1,000 characters), so the parent can say why. If the child sent no
 `message to: "parent"` since the task, its last message goes to the
 parent as its report, marked "ended without a report; its last message,
 as its report" (clipped to 4,000 characters; "finished without a report"
