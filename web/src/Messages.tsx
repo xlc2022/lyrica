@@ -1,7 +1,7 @@
 // The conversation: stored messages, then what's streaming now.
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { get, post, put, threadPath, u, type GoAhead, type ImagePart, type LiveCall, type Making, type VideoPart, type ImageRetryOptions, type MemoryDetail, type Message, type MessagePage, type MessagePart, type PermissionRequest, type Pool, type QuestionState, type Reaction, type SendResponse, type Speech, type ThreadRef, type ThreadSummary } from "./api.ts";
+import { get, post, put, threadPath, u, type GoAhead, type ImagePart, type LiveCall, type Making, type Queued, type VideoPart, type ImageRetryOptions, type MemoryDetail, type Message, type MessagePage, type MessagePart, type PermissionRequest, type Pool, type QuestionState, type Reaction, type SendResponse, type Speech, type ThreadRef, type ThreadSummary } from "./api.ts";
 import { SkillCard } from "./Skills.tsx";
 import { isQuestionPart, QuestionCard, ROOT_TOOL, SECRET_TOOL } from "./Question.tsx";
 import { OutputBox } from "./CommandOutput.tsx";
@@ -131,7 +131,7 @@ export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewi
         </p>
       )}
       {live.queued.map((q, i) => (
-        <QueuedRow key={`q-${i}`} base={base} i={i} q={q} who={ctx.user.displayName} busy={live.busy} onError={onError ?? (() => {})} />
+        <QueuedRow key={q.id} base={base} i={i} q={q} who={ctx.user.displayName} busy={live.busy} onError={onError ?? (() => {})} />
       ))}
       {large && createPortal(<Lightbox path={large.path} url={large.url} bare onClose={() => setLarge(undefined)} />, document.body)}
     </>
@@ -141,16 +141,16 @@ export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewi
 /**
  * A message waiting behind her turn: the faded row (docs/ux.md, "A message waiting behind her turn"). While she works
  * it can be steered into the turn, and it can be edited where it waits: the edit keeps its place in the queue and how
- * it goes, and when delivery took it first lyricad says so and nothing changes.
+ * it goes. Both carry the message's `id`, so a save lands on the message it was opened on — never on an identical text
+ * that took its place — and when delivery took it first lyricad says so and nothing changes.
  */
-function QueuedRow({ base, i, q, who, busy, onError }: { base: string; i: number; q: string; who: string; busy: boolean; onError: (message: string) => void }) {
-  // The text as it was when editing began: a save whose message went or whose queue moved in between is refused.
+function QueuedRow({ base, i, q, who, busy, onError }: { base: string; i: number; q: Queued; who: string; busy: boolean; onError: (message: string) => void }) {
+  // The text as it was when editing began, for the editor to open on.
   const [editing, setEditing] = useState<string | undefined>();
   const save = (text: string) => {
     if (editing === undefined) return;
-    const was = editing;
     setEditing(undefined);
-    put(`${base}/queue/${i}`, { text, was }).catch((err: Error) => onError(err.message));
+    put(`${base}/queue/${i}`, { text, id: q.id }).catch((err: Error) => onError(err.message));
   };
   return (
     <div className="msg user queued">
@@ -158,11 +158,11 @@ function QueuedRow({ base, i, q, who, busy, onError }: { base: string; i: number
         <span>{who} · waiting</span>
         {/* While she works: into her turn after her current step, rather than after the turn. */}
         {busy && <button type="button" className="link sm steer" title={`Sends this into ${her()}'s turn after her current step, instead of when the turn ends.`}
-          onClick={() => post(`${base}/queue/${i}/steer`, { text: q }).catch((err: Error) => onError(err.message))}>Steer now</button>}
+          onClick={() => post(`${base}/queue/${i}/steer`, { id: q.id }).catch((err: Error) => onError(err.message))}>Steer now</button>}
         {editing === undefined && <button type="button" className="link sm edit" title="Changes this message where it waits. It keeps its place in the queue, and goes the same way."
-          onClick={() => setEditing(q)}>Edit</button>}
+          onClick={() => setEditing(q.text)}>Edit</button>}
       </div>
-      {editing === undefined ? <div className="body">{q}</div> : <EditBox text={editing} onCancel={() => setEditing(undefined)} onSend={save} />}
+      {editing === undefined ? <div className="body">{q.text}</div> : <EditBox text={editing} onCancel={() => setEditing(undefined)} onSend={save} />}
     </div>
   );
 }

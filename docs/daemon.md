@@ -246,13 +246,15 @@ Each active thread is one Pi session from `openThreadSession`, with
   follow-up (`POST threads/:id/queue/:i/steer`, `steerQueued`) moves it
   into the running turn the same way, unmarked, and it counts as the
   person's own text; with no turn running, or when the follow-up at that
-  place is no longer the text sent with it, it answers 409 and the queue
+  place is no longer the one its id names, it answers 409 and the queue
   stays as it is. A waiting follow-up can be **edited where it waits**
   (`PUT threads/:id/queue/:i`, `editQueued`): its new text takes its place
   in the queue, and how it goes — as the next message, or into the running
-  turn through Steer now — is untouched; the old text says which message it
-  is, and when the follow-up at that place is no longer it (it went, was
-  steered, or the queue moved) the edit answers 409 and changes nothing.
+  turn through Steer now — is untouched. Each waiting follow-up is `{ id,
+  text }`, its id naming it for as long as it waits, and Steer now and Edit
+  both carry it: when the follow-up at that place is no longer the one the
+  id names (it went, was steered, or an identical text took its place) the
+  steer or the edit answers 409 and changes nothing.
   **Stop** aborts the turn,
   denies waiting permission requests and drops the person's queue. A marked
   or steered message the turn didn't take, because it was stopped or failed, the

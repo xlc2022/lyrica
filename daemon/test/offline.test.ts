@@ -35,7 +35,7 @@ describe("every chat model offline", () => {
     await stream.until(is("offline"), from);
     const after = stream.events.slice(from).map((e) => e.event);
     expect(after.map((e) => e.type)).not.toContain("turn_start");
-    expect(after).toContainEqual({ type: "queue", queued: ["second"] });
+    expect(after.filter((e) => e.type === "queue").map((e) => (e as Extract<ThreadEvent, { type: "queue" }>).queued.map((q) => q.text))).toContainEqual(["second"]);
     expect((await ada.get(`/api/state`)).status).toBe(200);
 
     // The machine comes back: the waiting message goes by itself, and is answered.

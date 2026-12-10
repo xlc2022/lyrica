@@ -1,6 +1,6 @@
 // What a thread's event stream says is happening now, before it is stored.
 // Pure, so it can be tested without a browser.
-import type { ContextInfo, GpuWait, LiveCall, Making, Message, MessagePart, PermissionRequest, ThreadEvent, ThreadRef, ThreadStep, Told, WakeupInfo } from "./api.ts";
+import type { ContextInfo, GpuWait, LiveCall, Making, Message, MessagePart, PermissionRequest, Queued, ThreadEvent, ThreadRef, ThreadStep, Told, WakeupInfo } from "./api.ts";
 
 export type LiveItem =
   | { role: "user"; text: string; afterN?: number }
@@ -11,8 +11,8 @@ export type LiveItem =
 
 export interface Live {
   busy: boolean;
-  /** Follow-ups waiting for the running turn. */
-  queued: string[];
+  /** Follow-ups waiting for the running turn, each named by its id. */
+  queued: Queued[];
   permissions: PermissionRequest[];
   /** Images and clips being made, by image call: their placeholders, until each is made or fails. */
   making: Record<string, Making>;
@@ -171,7 +171,7 @@ export function liveReducer(s: Live, e: LiveAction): Live {
       if (e.steered) return { ...s, queued: e.queued };
       // A follow-up that leaves the queue is now being answered.
       const taken = s.queued.slice(0, Math.max(0, s.queued.length - e.queued.length));
-      return { ...s, queued: e.queued, items: [...s.items, ...taken.map((text) => ({ role: "user" as const, text, ...(e.afterN !== undefined && { afterN: e.afterN }) }))] };
+      return { ...s, queued: e.queued, items: [...s.items, ...taken.map((q) => ({ role: "user" as const, text: q.text, ...(e.afterN !== undefined && { afterN: e.afterN }) }))] };
     }
     case "received":
       // From another thread or a look, where it reached the turn; drawn by its mark.
@@ -185,7 +185,7 @@ export function liveReducer(s: Live, e: LiveAction): Live {
     case "offline":
       // A message she sent that no model took now waits in the queue, so it isn't shown twice.
       // Held messages may have been joined into one, so a message matches the whole text or a blank-line-bounded piece of it.
-      return { ...s, offline: { task: e.task, tried: e.tried }, items: s.items.filter((i, n) => n < s.ended || i.role !== "user" || !s.queued.some((q) => `\n\n${q}\n\n`.includes(`\n\n${i.text}\n\n`))) };
+      return { ...s, offline: { task: e.task, tried: e.tried }, items: s.items.filter((i, n) => n < s.ended || i.role !== "user" || !s.queued.some((q) => `\n\n${q.text}\n\n`.includes(`\n\n${i.text}\n\n`))) };
     case "title":
       return { ...s, title: e.title };
     case "settings":
