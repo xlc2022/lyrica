@@ -961,7 +961,14 @@ export class Delegation {
     let ref = models.find(run.parent.user.id, name);
     if (!ref) {
       const m = matchModel(name, list);
-      if ("closest" in m) throw new Error(unmatched(name, m));
+      if ("closest" in m) {
+        // A preset's name is a set of models, not one: say so, rather than "ask the person which model".
+        const want = name.trim().toLowerCase().replace(/\s+preset$/, "");
+        if (models.presets(run.parent.user.id).some((p) => p.id === name.trim() || p.name.toLowerCase() === want)) {
+          throw new Error(`"${name}" is a model preset, not a model: a subagent runs on one model. Name one, or leave model out and give a tier.`);
+        }
+        throw new Error(unmatched(name, m));
+      }
       ref = { offeringId: m.model.id };
     }
     const picked = list.find((x) => x.id === refId(ref));

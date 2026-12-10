@@ -341,6 +341,10 @@ describe("delegate", () => {
     expect(vague.status).toBe("failed");
     expect(vague.result).toContain("Closest: gpu/qwen3.8-27b");
     expect(vague.result).toContain("Ask the person");
+    // A preset's name is a set of models, not one: she is told so, not sent to ask which model.
+    const preset = await s.run(parent, { task: "d", role: "scout", model: "Local" });
+    expect(preset.status).toBe("failed");
+    expect(preset.result).toContain(`"Local" is a model preset, not a model: a subagent runs on one model. Name one, or leave model out and give a tier.`);
     expect(s.delegation.status(parent)).toHaveLength(3);
     // A local-only thread can't name a cloud model, even by its whole label.
     const local = await s.run(s.thread("general", { localOnly: true }), { task: "e", role: "scout", model: "openrouter/deepseek/deepseek-4.1-flash" });
