@@ -765,14 +765,14 @@ describe("projects", () => {
     const request = stream.events.find((e) => e.event.type === "permission")!.event as { requestId: string };
     await ada.post(`${threadPath(backups)}/permissions/${request.requestId}`, { allow: false });
     await until(async () => asked().length, (n) => n === 5, 15000);
-    expect(JSON.stringify(asked()[4]!.messages)).toContain("It stopped with an error.");
+    expect(JSON.stringify(asked()[4]!.messages)).toContain(`It stopped with an error: \\"scripted failure\\"`);
     const all = await until(looks, (l) => l.length === 5);
     expect(all.map((l) => (l.parts[0] as { text: string }).text)).toEqual([
       `In [t:${dns}]: the person wrote there.\n\nTold [t:${backups}]: "anything new?"`,
       `In [t:${backups}]: it posted an update.\n\nTold [t:${dns}]: "anything new?"`,
       `In [t:${dns}]: it posted an update.\n\nTold [t:${backups}]: "anything new?"`,
       `In [t:${backups}]: it is waiting for an approval.\n\nTold no thread.`,
-      `In [t:${backups}]: it stopped with an error.\n\nTold no thread.\nRaised: "Backups stopped with an error after you said no."`,
+      `In [t:${backups}]: it stopped with an error: "scripted failure".\n\nTold no thread.\nRaised: "Backups stopped with an error after you said no."`,
     ]);
     // The raise is one turn of the project chat; neither line past the run was sent.
     // A child's report now wakes an idle parent for a turn of its own (brief child-wakes), so those turns don't count here.

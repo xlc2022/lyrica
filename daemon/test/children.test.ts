@@ -646,14 +646,21 @@ describe("a child's end, reading and stopping", () => {
     expect(text).toContain("Halfway: the tests still need fixing.");
   });
 
-  it("the parent hears of a child whose model call fails", async () => {
-    const { parent, child, say, path, messages } = await setup();
+  it("the parent hears of a child whose model call fails, with the provider's error, and reads it there", async () => {
+    const { parent, child, say, path, messages, idleParent } = await setup();
+    const refusal = "The workspace has reached its monthly usage limit. Try again after it resets.";
     parent.push(start("Garden", "Plan the beds."), { text: "Started." });
-    child.push({ status: 400 });
+    child.push({ status: 400, message: refusal });
     const id = toolEnd(await say("plan the garden in its own thread"))!.threads![0]!.id;
     const got = await until(() => notices(() => messages(path)), (n) => n.some((t) => t.includes("stopped with an error")));
-    expect(got.join("\n")).toContain(`Child thread [t:${id}] stopped with an error, and is idle`);
+    const notice = got.find((t) => t.includes("stopped with an error"))!;
+    expect(notice).toContain(`Child thread [t:${id}] stopped with an error, and is idle`);
+    expect(notice).toContain(`The error: ${refusal}`);
     expect(got.join("\n")).not.toContain("finished without a report");
+
+    await idleParent();
+    parent.push(call({ action: "read", id, last: 1 }), { text: "Read it." });
+    expect(toolEnd(await say("read what went wrong"))!.result).toContain(refusal);
   });
 
   it("the parent hears that a child waits for its plan's reset, once, not that it stopped with an error", async () => {

@@ -68,6 +68,8 @@ export const CHILD_WAKE_MS = 60_000;
 
 /** The most of a child's last message that goes to its parent as its report. */
 const IMPLICIT_REPORT_CHARS = 4000;
+/** The most of a child's turn error, as the person saw it, that goes to its parent. */
+const ERROR_CHARS = 1000;
 /** A project idle this long with its checklist unfinished wakes its chat, at most this many times until its threads move. */
 export const IDLE_WATCH = { ms: 10 * 60_000, wakes: 2 };
 const IDLE_NOTE = "Nothing in this project is running, and its checklist isn't finished. Carry on, or tell the person what you're waiting for.";
@@ -418,13 +420,14 @@ export class ChildThreads implements ThreadsHost {
    * A child's turn ended and it is idle. On a task from its parent, the
    * parent is told, as an update is delivered, when it ended without a
    * message to the parent since the task began (its last message, as its
-   * report), or with an error: an error once, until the child reports or the
+   * report), or with an error, which the note quotes as the person saw it
+   * (`error`): an error once, until the child reports or the
    * person writes in it (`noticed`). A stopped turn tells nobody: whoever
    * stopped it knows. A turn the tool limits stopped (`limited`) wakes the
    * parent at once, task or none, so it looks and nudges the child on if
    * its work isn't done, instead of waiting on a thread that is idle.
    */
-  ended(userId: string, pool: Pool, thread: string, how: "done" | "error" | "stopped" | "limited"): void {
+  ended(userId: string, pool: Pool, thread: string, how: "done" | "error" | "stopped" | "limited", error?: string): void {
     const key = `${userId}/${pool}/${thread}`;
     // An error from a plan's usage limit: the parent was told the child waits for the reset, so nobody is asked to nudge it.
     const planWait = this.planWaits.get(key);
@@ -445,7 +448,7 @@ export class ChildThreads implements ThreadsHost {
     }
     const checks = this.exhausted.get(key);
     this.exhausted.delete(key);
-    if (checks && how !== "stopped" && this.checksReport(userId, pool, thread, checks, t && !t.reported, how === "error")) {
+    if (checks && how !== "stopped" && this.checksReport(userId, pool, thread, checks, t && !t.reported, how === "error", error)) {
       this.tasked.delete(key);
       if (how === "error") this.noticed.add(key);
       return;
@@ -471,7 +474,7 @@ export class ChildThreads implements ThreadsHost {
     if (how === "done" && this.implicitReport(userId, pool, thread, row.parent)) return;
     if (how === "error") this.noticed.add(key);
     this.deliver(userId, pool, row.parent, how === "error"
-      ? `Child thread [t:${thread}] stopped with an error, and is idle. Read it with threads read, or message it to go on.`
+      ? `Child thread [t:${thread}] stopped with an error, and is idle. Read it with threads read, or message it to go on.${errorLine(error)}`
       : `Child thread [t:${thread}] finished without a report, and is idle. Read it with threads read, or message it.`, thread, "update", how === "error" ? "now" : "batch");
   }
 
@@ -497,15 +500,15 @@ export class ChildThreads implements ThreadsHost {
    * environment, with the child's last reply when it owed a report. Returns
    * whether it was delivered.
    */
-  private checksReport(userId: string, pool: Pool, thread: string, checks: string, owed: boolean | undefined, error: boolean): boolean {
+  private checksReport(userId: string, pool: Pool, thread: string, checks: string, owed: boolean | undefined, failed: boolean, error?: string): boolean {
     let row: Row | undefined;
     try { row = this.row(userId, pool, thread); } catch { return false; /* locked */ }
     if (!row) return false;
     const last = owed ? this.lastReply(userId, pool, thread) : undefined;
-    const text = `Child thread [t:${thread}]'s checks still fail after ${CHECK_ROUNDS} rounds, so they stopped for this turn${error ? ", and it then stopped with an error" : ""}:\n\n${checks}\n\n`
+    const text = `Child thread [t:${thread}]'s checks still fail after ${CHECK_ROUNDS} rounds, so they stopped for this turn${failed ? ", and it then stopped with an error" : ""}:\n\n${checks}\n\n`
       + "Find out whether the failure is the thread's work or its environment: run the failing command here on the base branch. "
       + "If it fails there too, tell the thread to carry on with CI as the judge, save the known failure with remember, and tell the person; otherwise send the thread back to fix it."
-      + (last ? `\n\nIts last message:\n${last}` : "");
+      + (failed ? errorLine(error) : "") + (last ? `\n\nIts last message:\n${last}` : "");
     this.db(userId, (db) => db.prepare("UPDATE child_threads SET unseen = unseen + 1 WHERE pool = ? AND thread = ?").run(pool, thread));
     this.deliver(userId, pool, row.parent, text, thread, "update", "now");
     return true;
@@ -1284,6 +1287,13 @@ export class ChildThreads implements ThreadsHost {
       db.close();
     }
   }
+}
+
+/** A child's turn error for its parent's note, as the person saw it in the child (the provider's own words), clipped; none when it has none. */
+function errorLine(error: string | undefined): string {
+  const text = error?.trim();
+  if (!text) return "";
+  return `\n\nThe error: ${text.length > ERROR_CHARS ? `${text.slice(0, ERROR_CHARS)}…` : text}`;
 }
 
 function stateOf(r: Row, status: ChildInfo["status"]): ThreadState {
