@@ -117,6 +117,41 @@ test("a run of tool calls folds into one marker that opens to a scrolling box, a
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/message-actions-${page.viewportSize()!.width}.png` });
 });
 
+test("conversation pills share the left edge of Show reasoning", async ({ page, baseURL }) => {
+  const wide = !phone(page);
+  if (wide) await page.setViewportSize({ width: 1600, height: 900 });
+  const userId = await enter(page, baseURL!);
+  await newThread(page, "General");
+  const tid = threadIdOf(page.url());
+  const think = { type: "thinking", text: "Check the build first." };
+  const text = (text: string) => ({ type: "text", text });
+  const bash = (toolCallId: string, command: string) => ({ type: "tool", name: "bash", toolCallId, args: { command }, result: "done" });
+  const messages = [
+    { parts: [think, text("The build is ready to check.")] },
+    { role: "user", from: { kind: "watching" }, parts: [text("Checked for build updates.")] },
+    { parts: [bash("status", "git status"), { type: "recall", ids: ["n:build"] }] },
+    { role: "notice", parts: [text("Build update received.")] },
+    { parts: [bash("wait", "sleep 1 && echo done")] },
+    { parts: [text("The build passed.")] },
+  ].map((m, i) => ({ id: `e:${tid}#${i + 1}`, n: i + 1, role: "assistant", createdAt: "2026-10-30T04:00:00Z", ...m }));
+  await page.route(`**/api/u/${userId}/threads/general/${encodeURIComponent(tid)}/messages`, (route) => route.fulfill({ json: { messages, hasMore: false } }));
+  await page.reload();
+  const pills = [/^Show reasoning$/, /^Checked the other threads/, /git status/, /^Recalled 1 memory$/, /^1 tool call$/]
+    .map((name) => page.getByRole("button", { name }));
+  for (const pill of pills) await expect(pill).toBeVisible();
+  // At 150% zoom the two character widths no longer round to the same pixel on desktop Chromium.
+  if (wide) await page.addStyleTag({ content: "body { zoom: 1.5; }" });
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const left = (pill: typeof pills[number]) => pill.evaluate((el) => el.getBoundingClientRect().left);
+  const start = await left(pills[0]!);
+  for (const pill of pills.slice(1)) expect(await left(pill), await pill.innerText()).toBe(start);
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) {
+    await page.locator(".scroll").evaluate((el) => { el.scrollTop = 0; });
+    await page.screenshot({ path: `${process.env.SCREENSHOTS}/aligned-pills-${page.viewportSize()!.width}.png` });
+  }
+});
+
 test("her waiting (sleeps that only echo, reads of a thread, a refused read) folds into one run, and a sleep that printed more stays out", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   await newThread(page, "General");
