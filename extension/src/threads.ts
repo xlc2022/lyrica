@@ -94,7 +94,7 @@ export interface ThreadsHost {
 
 /** Messages `threads read` returns by default, and at most. */
 export const READ_DEFAULT = 10;
-const MODEL_PARAM = "For model: the model the person named, in their words.";
+const MODEL_PARAM = "For model, or start: a specific model the person named, in their words.";
 const MODEL_ACTION = "model: switch this thread to a model the person asked for; a turn on it starts by itself when this one ends.";
 /** The text the model action adds to the tool's definition, for tests that size a window around it. */
 export const THREAD_MODEL_TEXT = [MODEL_PARAM, MODEL_ACTION, "model"];
@@ -144,7 +144,7 @@ const Params = Type.Object({
   readOnly: Type.Optional(Type.Boolean({ description: "For start: it may read the folders but not change them." })),
   internet: Type.Optional(Type.Literal(false, { description: "For start: false cuts it off from the internet." })),
   code: Type.Optional(Type.Boolean({ description: "For start: true starts it in code mode." })),
-  preset: Type.Optional(Type.String({ description: "For start: a model preset the person named, by name. Otherwise it uses yours." })),
+  preset: Type.Optional(Type.String({ description: "For start: a model preset the person named (a saved set, such as Cloud or Local), by name; a specific model goes in model. Otherwise it uses yours." })),
   id: Type.Optional(Type.String({ description: "For message, read, stop, resolve and reopen: the thread's ID ([t:…]) or current title." })),
   minutes: Type.Optional(Type.Number({ description: `For later: how many minutes from now to wake this thread, 1 to ${WAKEUP_LIMITS.maxMinutes}.` })),
   note: Type.Optional(Type.String({ description: "For later or routine add: the note to yourself the wake-up starts with: what to check and what to do then." })),
@@ -179,7 +179,7 @@ type Field = keyof typeof Params.properties;
 
 /** The actions each field serves: a thread is sent only the fields of the actions it has. */
 const FIELD_ACTIONS: Record<Exclude<Field, "action">, string[]> = {
-  on: ["code"], done: ["code"], model: ["model"],
+  on: ["code"], done: ["code"], model: ["model", "start"],
   goal: ["draft"], instructions: ["draft", "instructions"], askFirst: ["instructions"], ids: ["fold"], threads: ["suggest"],
   title: ["start", "routine"], description: ["routine"], task: ["start", "code"], folders: ["start"], readOnly: ["start"], internet: ["start"], code: ["start"], base: ["start"], preset: ["start"],
   id: ["message", "read", "stop", "resolve", "reopen"], text: ["message"], to: ["message"], question: ["message", "ask"], options: ["ask"], recommended: ["ask"], context: ["ask"], needsYou: ["message"], last: ["read"],
@@ -529,7 +529,7 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
         started++;
         let made: { id: string; link: string; queued?: boolean };
         try {
-          made = await host.start(thread, { title: p.title.trim(), task: p.task, folders: p.folders, readOnly: p.readOnly, internet: p.internet, code: p.code, base: p.base, ...(p.preset?.trim() ? { preset: p.preset.trim() } : {}) });
+          made = await host.start(thread, { title: p.title.trim(), task: p.task, folders: p.folders, readOnly: p.readOnly, internet: p.internet, code: p.code, base: p.base, ...(p.preset?.trim() ? { preset: p.preset.trim() } : {}), ...(p.model?.trim() ? { model: p.model.trim() } : {}) });
         } catch (err) {
           started--;
           throw err;
