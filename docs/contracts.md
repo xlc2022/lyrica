@@ -1051,8 +1051,12 @@ Custom roles override built-ins by name.
   (60 s, `LyricadOptions.childWakeMs`) from the first one, so reports close
   together wake it once; a question, `needsYou` or failure note starts it at
   once. `ChildThreads` coalesces pending/running wakes per parent,
-  reserves an at-once slot, waits through project pause/hidden, and invokes
-  `HostedThread.wakeChild`: a hidden custom message with `triggerTurn: true`,
+  reserves an at-once slot, waits through project pause/hidden, drops a
+  wake none of whose children delivered a notice after the parent's last
+  assistant entry (one with `stopReason: "error"` doesn't count; past 40
+  replies and notices it wakes anyway), and invokes
+  `HostedThread.wakeChild`: a hidden custom message with `triggerTurn: true`
+  ("Read the child thread notices since your last reply, …"),
   through the ordinary model preparation, turn events and storage. Pending
   wake metadata is in memory only; stored notices survive a restart.
   `noticed` prevents repeated error wakes until a child reports or the
