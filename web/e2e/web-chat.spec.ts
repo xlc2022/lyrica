@@ -322,8 +322,8 @@ test("a message waiting behind her turn has Steer now while she works, and it se
   let busy = true;
   const steered: string[] = [];
   await page.route(`**${base}/events`, (route) => route.fulfill({ contentType: "text/event-stream",
-    body: `event: hello\ndata: ${JSON.stringify({ type: "hello", busy, queued: ["Use the blue tiles instead"], permissions: [] })}\n\n` }));
-  await page.route(`**${base}/queue/*/steer`, (route) => { steered.push(`${new URL(route.request().url()).pathname} ${route.request().postDataJSON().text}`); return route.fulfill({ json: { ok: true } }); });
+    body: `event: hello\ndata: ${JSON.stringify({ type: "hello", busy, queued: [{ id: "q1", text: "Use the blue tiles instead" }], permissions: [] })}\n\n` }));
+  await page.route(`**${base}/queue/*/steer`, (route) => { steered.push(`${new URL(route.request().url()).pathname} ${route.request().postDataJSON().id}`); return route.fulfill({ json: { ok: true } }); });
   await page.reload();
   const waiting = page.locator(".msg.user.queued");
   await expect(waiting).toContainText("Use the blue tiles instead");
@@ -334,7 +334,7 @@ test("a message waiting behind her turn has Steer now while she works, and it se
   await noHorizontalScroll(page);
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/steer-now-${page.viewportSize()!.width}.png` });
   await steer.click();
-  await expect.poll(() => steered).toEqual([`${base}/queue/0/steer Use the blue tiles instead`]);
+  await expect.poll(() => steered).toEqual([`${base}/queue/0/steer q1`]);
   // With no turn running, the message just waits: nothing to steer.
   busy = false;
   await page.reload();
@@ -350,7 +350,7 @@ test("a message waiting behind her turn can be edited where it waits", async ({ 
   const base = `/api/u/${userId}/threads/general/${encodeURIComponent(threadIdOf(page.url()))}`;
   const edits: string[] = [];
   await page.route(`**${base}/events`, (route) => route.fulfill({ contentType: "text/event-stream",
-    body: `event: hello\ndata: ${JSON.stringify({ type: "hello", busy: true, queued: ["Use the blue tiles instead"], permissions: [] })}\n\n` }));
+    body: `event: hello\ndata: ${JSON.stringify({ type: "hello", busy: true, queued: [{ id: "q1", text: "Use the blue tiles instead" }], permissions: [] })}\n\n` }));
   await page.route(`**${base}/queue/*`, (route) => { edits.push(`${route.request().method()} ${new URL(route.request().url()).pathname} ${JSON.stringify(route.request().postDataJSON())}`); return route.fulfill({ json: { ok: true } }); });
   await page.reload();
   const waiting = page.locator(".msg.user.queued");
@@ -368,7 +368,7 @@ test("a message waiting behind her turn can be edited where it waits", async ({ 
   await box.fill("Use the red tiles instead");
   await waiting.getByRole("button", { name: "Save" }).click();
   // The old text says which message: the save carries it, and the row keeps waiting until the queue event answers.
-  await expect.poll(() => edits).toEqual([`PUT ${base}/queue/0 {"text":"Use the red tiles instead","was":"Use the blue tiles instead"}`]);
+  await expect.poll(() => edits).toEqual([`PUT ${base}/queue/0 {"text":"Use the red tiles instead","id":"q1"}`]);
   await expect(waiting.locator(".edit-box")).toHaveCount(0);
   await expect(waiting).toContainText("Use the blue tiles instead");
 });

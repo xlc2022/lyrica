@@ -11,7 +11,7 @@ import {
   type ToneNote, type Tones,
 } from "@lyrica/extension";
 import type * as Api from "./api.ts";
-import type { PermissionRequest, ThreadEvent } from "./api.ts";
+import type { PermissionRequest, Queued, ThreadEvent } from "./api.ts";
 import { progressOf } from "./clips.ts";
 import type { SameFile } from "./same-file.ts";
 import { artifactPart, delegateThreads, delegationPart, clipCall, imagePart, imageRefusal, rootPart, videoPart, markersFor, plainError, replyError, shortResult, toReactions, turnRecall, type Started } from "./messages.ts";
@@ -421,8 +421,11 @@ export class HostedThread {
   private readonly clients = new Set<Client>();
   /** Requests on this thread's cards: `held` ones outlived their turn and wait for the person (`ThreadHost.hold`). */
   private readonly pending = new Map<string, { request: PermissionRequest; done: Done; held?: true }>();
-  /** The person's follow-ups (and a message held for a model): shown as waiting, and Stop gives them back. */
-  private queued: string[] = [];
+  /** The person's follow-ups (and a message held for a model): shown as waiting, and Stop gives them back. Each is named by an `id` that stays with it while it waits. */
+  private queued: Queued[] = [];
+  private queueSeq = 0;
+  /** A waiting message with its name: the queue's changes move a message, its `id` stays. */
+  private queueItem(text: string): Queued { return { id: `q${++this.queueSeq}`, text }; }
   /** Marked messages no turn has taken yet. Never dropped: what no turn takes is kept in the stored thread. */
   private steering: Steer[] = [];
   /** The latest model reply of the running turn ended in an error. */
@@ -686,7 +689,7 @@ export class HostedThread {
         await this.steerAttached(text);
         return { queued: false };
       }
-      this.queued.push(text);
+      this.queued.push(this.queueItem(text));
       this.emit({ type: "queue", queued: [...this.queued] });
       return { queued: true };
     }
@@ -695,7 +698,7 @@ export class HostedThread {
     // The person's messages held while no model could be reached go first, with this one; marked ones go apart.
     const held = this.queued.splice(0);
     if (held.length) this.emit({ type: "queue", queued: [] });
-    const person = [...held, ...(marked ? [] : [text])];
+    const person = [...held.map((q) => q.text), ...(marked ? [] : [text])];
     try {
       return await this.start(person.length ? person.join("\n\n") : undefined);
     } catch (err) {
@@ -735,13 +738,16 @@ export class HostedThread {
    * The person moves a waiting follow-up into the running turn: Pi takes it
    * after the current tool call, or after the reply being written, as it
    * takes a marked message. False when no turn is running to take it, or
-   * the follow-up at `index` is no longer `text` (sent, or the queue moved).
+   * the follow-up at `index` is no longer the one `id` names (sent, or the
+   * queue moved since the page read it); the text steered is the one the
+   * queue holds there, not the page's.
    */
-  async steerQueued(index: number, text: string): Promise<boolean> {
-    if (this.queued[index] !== text || !this.busy || !this.opened) return false;
+  async steerQueued(index: number, id: string): Promise<boolean> {
+    const item = this.queued[index];
+    if (!item || item.id !== id || !this.busy || !this.opened) return false;
     this.queued.splice(index, 1);
     this.emit({ type: "queue", queued: [...this.queued], steered: true });
-    await this.steerAttached(text, true);
+    await this.steerAttached(item.text, true);
     return true;
   }
 
@@ -749,12 +755,14 @@ export class HostedThread {
    * The person edits a waiting follow-up in place: the new text takes the old
    * one's place in the queue, and how it goes (as the next message when the
    * turn ends, or into the running turn through Steer now) is untouched.
-   * False when the follow-up at `index` is no longer `was` — it went, was
-   * steered, or the queue moved since the page read it — and nothing changes.
+   * False when the follow-up at `index` is no longer the one `id` names — it
+   * went, was steered, or another took its place — and nothing changes: two
+   * identical texts are never confused for one another.
    */
-  editQueued(index: number, was: string, text: string): boolean {
-    if (this.queued[index] !== was) return false;
-    this.queued[index] = text;
+  editQueued(index: number, id: string, text: string): boolean {
+    const item = this.queued[index];
+    if (!item || item.id !== id) return false;
+    this.queued[index] = { ...item, text };
     this.emit({ type: "queue", queued: [...this.queued] });
     return true;
   }
@@ -1046,7 +1054,7 @@ export class HostedThread {
           if (marked) marked.prompt = false;
           // A wake (a child's notices, a job's end, a wake-up) isn't a message: it is kept apart and goes as a wake.
           if (next === CHILD_WAKE) this.heldWake = wake ?? this.heldWake ?? CHILD_WAKE_NOTE;
-          const person = [...(marked || next === CHILD_WAKE ? [] : [next]), ...this.queued.splice(0)];
+          const person = [...(marked || next === CHILD_WAKE ? [] : [next]), ...this.queued.splice(0).map((q) => q.text)];
           this.hold(person.length ? person.join("\n\n") : undefined, err);
           if (err instanceof PlanWaiting) this.planWaiting(err.endpointId, err.until);
           break;
@@ -1115,7 +1123,7 @@ export class HostedThread {
   /** The next turn's message and whether it is the person's own text: their follow-ups together, else the first marked message waiting. */
   private next(): { text?: string; person: boolean } {
     if (this.queued.length) {
-      const text = this.queued.splice(0).join("\n\n");
+      const text = this.queued.splice(0).map((q) => q.text).join("\n\n");
       this.emit({ type: "queue", queued: [] });
       return { text, person: true };
     }
@@ -1133,7 +1141,7 @@ export class HostedThread {
    * for its reset. Stop, or a new message (which goes with it), ends the wait.
    */
   private hold(text: string | undefined, err: Offline | PlanWaiting): void {
-    this.queued = text !== undefined ? [text] : [];
+    this.queued = text !== undefined ? [this.queueItem(text)] : [];
     this.emit({ type: "queue", queued: [...this.queued] });
     if (err instanceof Offline) {
       this.emit({ type: "offline", task: err.task, tried: err.tried });
@@ -1163,7 +1171,7 @@ export class HostedThread {
         const wake = this.heldWake;
         this.heldWake = undefined;
         if (!this.queued.length && !this.steering.length && wake) return void this.wakeChild(wake).catch(() => {});
-        void this.start(this.queued.length ? this.queued.splice(0).join("\n\n") : undefined).catch(() => {});
+        void this.start(this.queued.length ? this.queued.splice(0).map((q) => q.text).join("\n\n") : undefined).catch(() => {});
       };
       // Anything but Offline (the list was changed to one that can't work, say) is said by the turn itself.
       this.o.models.resolveLive(this.chatTask(), this.o.models.callContext(this.userId, this.pool, this.threadId))
@@ -1247,7 +1255,7 @@ export class HostedThread {
     // The person's messages sent meanwhile go now, together, as one turn; else a marked message waiting.
     const waiting = this.queued.splice(0);
     if (waiting.length) this.emit({ type: "queue", queued: [] });
-    await this.start(waiting.length ? waiting.join("\n\n") : undefined).catch(() => {});
+    await this.start(waiting.length ? waiting.map((q) => q.text).join("\n\n") : undefined).catch(() => {});
     if (failed) throw failed;
     return { queued: false };
   }
@@ -1273,24 +1281,25 @@ export class HostedThread {
     // Messages sent while it was held go after what replaces the removed turns, or on their own.
     const waiting = this.queued.splice(0);
     if (waiting.length) this.emit({ type: "queue", queued: [] });
-    const next = [then, ...waiting].filter((t): t is string => t !== undefined);
+    const next: (string | Queued)[] = [then, ...waiting].filter((t): t is string | Queued => t !== undefined);
+    const textOf = (t: string | Queued) => (typeof t === "string" ? t : t.text);
     // Marked messages that came meanwhile start a turn of their own.
     if (!next.length) {
       await this.start(undefined);
       return;
     }
     try {
-      await this.post(next[0]!);
+      await this.post(textOf(next[0]!));
     } catch (err) {
       // The session couldn't open: keep the queued messages for the next one rather than dropping them.
-      const kept = then === undefined ? next : next.slice(1);
+      const kept = (then === undefined ? next : next.slice(1)) as Queued[];
       if (kept.length) {
         this.queued.unshift(...kept);
         this.emit({ type: "queue", queued: [...this.queued] });
       }
       throw err;
     }
-    for (const t of next.slice(1)) await this.post(t);
+    for (const t of next.slice(1)) await this.post(textOf(t));
   }
 
   /**
