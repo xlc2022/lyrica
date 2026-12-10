@@ -3144,7 +3144,7 @@ function summary(d: Lyricad, user: User, pool: Pool, store: PoolStore, th: Threa
       ...(settings.fallback !== undefined ? { threadsFallback: settings.fallback } : {}),
       ...(settings.starts !== undefined ? { threadsStarts: settings.starts } : {}), startsDefault: d.services!.children.defaultPerRequest(user.id, pool, th.id),
     } } : {}),
-    ...(mine ? { state: mine.state, ...(mine.held ? { held: mine.held } : {}), ...(mine.worktreeReason ? { worktreeReason: mine.worktreeReason } : {}), ...(mine.anchor !== undefined ? { anchor: mine.anchor } : {}), ...(mine.needsYou ? { needsYou: true as const } : {}), ...chips(d, user, pool, th.id, look) } : {}),
+    ...(mine ? { state: mine.state, ...(mine.held ? { held: mine.held } : {}), ...(mine.worktreeReason ? { worktreeReason: mine.worktreeReason } : {}), ...(mine.anchor !== undefined ? { anchor: mine.anchor } : {}), ...(mine.needsYou ? { needsYou: true as const } : {}), ...(mine.approval ? { approval: mine.approval } : {}), ...chips(d, user, pool, th.id, look) } : {}),
     ...(question ? { question: { n: question.n, asked: question.asked } } : {}),
     ...wakeAt(d.services!.wakeups.list(user.id, pool, th.id)),
     ...(look.checklists() ? stepsOf(store.steps(th.id)) : {}),

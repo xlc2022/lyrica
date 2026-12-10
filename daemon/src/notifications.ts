@@ -3,6 +3,7 @@
 // here; acting on an item changes its source, and the item goes.
 import { ROOT_TOOL, type Pool, type PoolStore, type User } from "@lyrica/core";
 import type * as Api from "./api.ts";
+import { approvalGist } from "./approvals.ts";
 import { BUILD, type Lyricad } from "./lyricad.ts";
 import { planWaits } from "./plan-waits.ts";
 import { readUpdates } from "./updates.ts";
@@ -80,7 +81,7 @@ function collect(d: Lyricad, user: User, show: Api.Display): Api.Notification[] 
       out.push({
         id: `permission:${request.requestId}`, type: "permission",
         title: request.tool === "propose_plan" ? `${title} has a plan to approve` : `${title} wants to run ${request.tool}${request.machine ? ` on ${request.machine}` : ""}`,
-        ...(detailOf(request.args) ? { detail: detailOf(request.args) } : {}),
+        ...(approvalGist(request) ? { detail: clip(approvalGist(request)!) } : {}),
         scope: pool, decision: true, thread: { pool, id: threadId }, at: request.askedAt,
         actions: [{ label: "Allow", method: "POST", path, body: { allow: true } }, { label: "Deny", method: "POST", path, body: { allow: false }, danger: true }],
       });
@@ -212,11 +213,4 @@ function collect(d: Lyricad, user: User, show: Api.Display): Api.Notification[] 
   return out;
 }
 
-/** The first string in a tool's arguments (a command, a path), shortened. */
-function detailOf(args: unknown): string | undefined {
-  if (!args || typeof args !== "object") return undefined;
-  for (const v of Object.values(args as Record<string, unknown>)) {
-    if (typeof v === "string" && v.trim()) return v.trim().length > DETAIL ? `${v.trim().slice(0, DETAIL - 1)}…` : v.trim();
-  }
-  return undefined;
-}
+const clip = (s: string) => (s.length > DETAIL ? `${s.slice(0, DETAIL - 1)}…` : s);

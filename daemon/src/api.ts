@@ -1065,6 +1065,8 @@ export interface ThreadSummary {
   held?: { thread: string; title?: string; path: string };
   /** A project's thread is waiting on the user to decide something. */
   needsYou?: true;
+  /** A project's thread waiting for an approval: what it is for, in one line (the tool and a gist of the call; daemon/src/approvals.ts). */
+  approval?: string;
   /** Its next wake-up, if one is waiting (her `threads later`). */
   wakeAt?: string;
   /** Her checklist for it (`threads steps`), in order; absent when it has none or Checklists is off. */

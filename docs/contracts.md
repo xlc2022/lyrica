@@ -1248,7 +1248,8 @@ Custom roles override built-ins by name.
   sends files to `/shared` or a shared repository. `read` of a project
   thread's own project chat is refused with the route that works (`message`
   with `to: "parent"`); `list` in a project's thread lists the project's other
-  threads with `ChildInfo.state` (`ThreadState`) and `needsYou`; new actions
+  threads with `ChildInfo.state` (`ThreadState`), `needsYou` and, for one
+  waiting for an approval, `approval` (what it is for, in one line); new actions
   `suggest({ threads: { title, task }[] })` (a card, no thread made; in a project's
   thread the card is in that thread and its threads start in the project),
   `fold({ ids: string[] })` (up to ten existing threads, each the exact ID of
@@ -2485,7 +2486,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     is; `index`, or all with none; `user.db` `started_suggestions`, under the project); `GET threads/:id/overview` (`ProjectOverview`:
     its threads, the waiting count, total tokens, started suggestions);
     `models/calls?project=&pool=`. `ThreadSummary` gains `project`, `goal`,
-    `projectSettings`, `anchor`, `state` and `needsYou`; a `child` event in
+    `projectSettings`, `anchor`, `state`, `needsYou` and `approval`; a `child` event in
     the project chat says a thread's card changed; an update that asks the
     user is a notice with status `waiting`. The nightly tick resolves a
     project's threads idle for 7 days (`AUTO_RESOLVE_DAYS`); Paused and Hide

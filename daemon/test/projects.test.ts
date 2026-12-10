@@ -758,8 +758,11 @@ describe("projects", () => {
     // Three looks: Ada's message, then each thread's update.
     await until(async () => asked().length, (n) => n === 3, 15000);
     await stream.until((e) => e.type === "permission");
+    // Its card and its line among the project's threads say what the approval is for.
+    expect((await until(async () => (await ada.get<ThreadSummary>(threadPath(backups))).body, (t) => !!t.approval)).approval).toBe("bash: true");
     await until(async () => asked().length, (n) => n === 4, 15000);
     expect(JSON.stringify(asked()[3]!.messages)).toContain("It is waiting for an approval.");
+    expect(JSON.stringify(asked()[3]!.messages)).toContain(`"Backups": waiting for an approval: bash: true`.replaceAll('"', '\\"'));
     expect(JSON.stringify(asked()[3]!.messages)).toContain("this look tells no thread");
     await until(looks, (l) => l.length === 4);
     const request = stream.events.find((e) => e.event.type === "permission")!.event as { requestId: string };
