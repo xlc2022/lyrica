@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
-  makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, DEFAULT_THREADS_LIMITS, handoff, isRestricted, matchModel, personWords, quotesPerson, REQUEST_REFUSED, REQUEST_SOURCE_REFUSED, unmatched, type ChildInfo, type Memory, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace,
+  makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, DEFAULT_THREADS_LIMITS, handoff, isRestricted, matchModel, personWords, quotesPerson, REQUEST_REFUSED, REQUEST_SOURCE_REFUSED, unmatched, type ChildInfo, type Memory, type ModelRef, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace,
 } from "@lyrica/core";
 import { appendNotice, CHECK_ROUNDS, cleanRequest, INTERRUPTED, INTERRUPTED_NOTICE, type Delegation, type Delivery, type InstructionsResult, type ThreadContext, type ThreadsHost } from "@lyrica/extension";
 import { waitingApproval } from "./approvals.ts";
@@ -207,6 +207,12 @@ export class ChildThreads implements ThreadsHost {
     return { label: match.model.label, goesOn };
   }
 
+  /** Seed both conversation tasks for a Code launch; later edits to either task are independent. */
+  private seedConversationModel(userId: string, pool: Pool, thread: string, model: ModelRef | ModelRef[]): void {
+    this.o.models.setThreadModel(userId, pool, thread, "chat", model);
+    if (this.o.workspace.settings(userId).effective(thread).code) this.o.models.setThreadModel(userId, pool, thread, "code", model);
+  }
+
   async start(parent: ThreadContext, req: StartRequest): Promise<{ id: string; link: string; queued?: boolean; shared?: string }> {
     const userId = parent.user.id;
     const own = parent.view.own;
@@ -299,8 +305,7 @@ export class ChildThreads implements ThreadsHost {
         ws.setThread(child.id, parent.pool, { code: true });
         own.setCodeTask(child.id, req.task.slice(0, 300));
       }
-      // New threads › Model is the model it talks on: Coding in Code mode, Main conversation otherwise.
-      if (chosen?.model && !req.preset && !req.model) this.o.models.setThreadModel(userId, parent.pool, child.id, ws.effective(child.id).code ? "code" : "chat", chosen.model);
+      if (chosen?.model && !req.preset && !req.model) this.seedConversationModel(userId, parent.pool, child.id, chosen.model);
       if (chosen?.thinking) this.o.models.setThinking(userId, child.id, chosen.thinking);
       if (chosen?.loras && !req.model) this.o.models.setThreadLoras(userId, child.id, chosen.loras);
       if (chosen?.fallback !== undefined) this.o.models.setThreadFallback(userId, child.id, chosen.fallback);
@@ -320,8 +325,7 @@ export class ChildThreads implements ThreadsHost {
       // in code mode). setThreadModel refuses a cloud model for a private or local-only child, before the child is kept.
       if (req.model) {
         const ref = { offeringId: this.modelNamed(userId, parent.pool, child.id, req.model, true).id };
-        this.o.models.setThreadModel(userId, parent.pool, child.id, "chat", ref);
-        if (ws.effective(child.id).code) this.o.models.setThreadModel(userId, parent.pool, child.id, "code", ref);
+        this.seedConversationModel(userId, parent.pool, child.id, ref);
       }
     } catch (err) {
       await this.cleanupWorktrees(userId, parent.pool, child.id, true);
@@ -886,7 +890,7 @@ export class ChildThreads implements ThreadsHost {
         const chosen = project ? this.o.project?.(userId, pool, project) : undefined;
         if (chosen?.code !== undefined) this.o.workspace.settings(userId).setThread(made.id, pool, { code: chosen.code });
         if (chosen?.evidence !== undefined) this.o.workspace.settings(userId).setThread(made.id, pool, { evidence: chosen.evidence });
-        if (chosen?.model) this.o.models.setThreadModel(userId, pool, made.id, this.o.workspace.settings(userId).effective(made.id).code ? "code" : "chat", chosen.model);
+        if (chosen?.model) this.seedConversationModel(userId, pool, made.id, chosen.model);
         if (chosen?.thinking) this.o.models.setThinking(userId, made.id, chosen.thinking);
         if (chosen?.loras) this.o.models.setThreadLoras(userId, made.id, chosen.loras);
         if (chosen?.fallback !== undefined) this.o.models.setThreadFallback(userId, made.id, chosen.fallback);

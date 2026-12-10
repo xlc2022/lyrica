@@ -906,8 +906,9 @@ Custom roles override built-ins by name.
   `HostedThread.send(note, { routine: "[Routine, <describe>]\n\n" })`;
   ordinary messages cannot carry `ROUTINE`. A fresh thread stays in the
   same pool and project or thread list, inheriting source workspace and
-  model privacy plus project new-thread choices. Queued threads, paused
-  routines and paused or hidden projects wait. Routine turns share the
+  model context plus project new-thread choices, including the same
+  Main conversation and Coding seeding as a project child start. Queued
+  threads, paused routines and paused or hidden projects wait. Routine turns share the
   child at-once budget; a working last run or daily cap advances without
   firing. Missed runs otherwise fire once with their due count. Wake-ups
   at the cap wait. Last-run destination tracking is in memory and is cleared on
@@ -1027,7 +1028,10 @@ Custom roles override built-ins by name.
   and guidance mention threads as `[t:<id>]`. A child thread is
   `createThread({ parent, child: true })`, hosted like any thread, with the
   parent's pool, models (`models.inheritContext`) and workspace
-  (`inheritSettings`), which can only narrow. `ThreadsLimits`
+  (`inheritSettings`), which can only narrow. An explicit project New threads
+  › Model pick replaces the inherited `chat` list and, for a Code-mode
+  start, the `code` list too, unless the start names a `model` or `preset`.
+  These are separate saved choices, set only at creation. `ThreadsLimits`
   (`DEFAULT_THREADS_LIMITS`): 3 starts per request, 6 for a thread whose
   model runs in the cloud (`cloudPerRequest`, `ThreadsHost.perRequest(from)`;
   a project chat takes its project's **Thread starts** in place of both),

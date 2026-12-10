@@ -474,7 +474,7 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
         </span>
       </Row>
       <h2 className="eyebrow" title={newThreadsHint}>New threads</h2>
-      <Row label="Model" htmlFor="p-model" hint="The model a new thread talks on: Coding in Code mode, Main conversation otherwise.">
+      <Row label="Model" htmlFor="p-model" hint="A pick sets Main conversation for new threads, and Coding too if they start in Code mode. Default keeps the inherited models.">
         <select id="p-model" value={model} onChange={(e) => setModel(e.target.value)}>
           <option value="">{withDefault(chatModelName)}</option>
           {settings.allowed.filter((ep) => ep.models.some(isChatModel)).map((ep) => (
