@@ -986,7 +986,11 @@ Custom roles override built-ins by name.
   nothing; a forged or replayed hook can at worst cause one extra poll.
 - **Child threads** (`createThreadsExtension(thread, host?: ThreadsHost, meter?)`,
   never in a subagent's thread): one model-facing tool, `threads({ action,
-  ... })`: `start` (`title`, `task`, optional narrower `folders`,
+  ... })`: `start` (`title`, `task`, `request` — a project chat’s only: the person’s own words for the work,
+  quoted exactly from their messages here (`quotesPerson`, at most `REQUEST_MAX`), carried to the child’s first
+  message as its own part, apart from the task (`handoff`, docs/delegation.md, "Child threads"); the daemon's
+  entry point enforces the cap, the no-file check, this source and the quote, so no caller upstream of it can
+  talk a refused request into a thread — optional narrower `folders`,
   `readOnly`, `internet`, `base: true` for a project’s original checkout, `code: true` to start it in code mode, and `preset` naming a model preset (by name, any case, or ID; `StartRequest.preset`) that the child follows instead of the parent's preset, with the model picks it copied from the parent cleared and New threads › Model not applied; its local-only switch stays as inherited, so a private or local-only child refuses a general preset, and a preset with no model the child can talk on is refused before the child is made, as is a `preset` naming none but naming (or looking like, `endpoint/model`) a model, pointed to `model`; and `model` naming a model the person named (`StartRequest.model`), matched as the `model` action matches it and set as the child's `chat` model (and `code` in code mode) in place of New threads › Model, a cloud model refused for a private or local-only child and a preset's name pointed to `preset`, both before the child is made; in a project a title matching an open thread's, or naming the same `#number`, is refused, naming it; `ThreadsHost.start` returns the child's `shared`, its `/shared/<id>` from `forThread(child).family().handover`, and the result names it as the one part of `/shared` the child writes), `message` (to a child, by ID or current title
   (`pickThread`; a title two threads share is refused), or `to: "parent"`
   from a child; a child's message with no `to` and no `id`, or whose `id`
@@ -1256,8 +1260,10 @@ Custom roles override built-ins by name.
   waiting for an approval, `approval` (what it is for, in one line); an idle
   child's `ChildInfo.waitsOn` (and `ThreadSummary.waitsOn`) names what will
   wake it, in words (docs/delegation.md, "Told when a child ends"); new actions
-  `suggest({ threads: { title, task }[] })` (a card, no thread made; in a project's
-  thread the card is in that thread and its threads start in the project),
+  `suggest({ threads: { title, task, request? }[] })` (a card, no thread made; a project chat's
+  suggestions may carry the person's own words as `request`, checked as a start's is and shown on the card
+  above the brief; in a project's
+  thread the card is in that thread and its threads start in the project, with no request),
   `fold({ ids: string[] })` (up to ten existing threads, each the exact ID of
   a top-level thread outside any project, or the call is refused; a card, no move),
   `draft({ goal?, instructions? })` (`ThreadsHost.draft`, unsaved project settings),
@@ -1271,7 +1277,8 @@ Custom roles override built-ins by name.
   `child_threads` gains `anchor`, `resolved_at`, `needs_you` and `queued`
   (no text). Still one tool.
 - The pure parts (`ChildInfo`, `ThreadState`, `StartRequest`,
-  `ThreadsLimits`, `fromParent`, `pickThread`, the guidance, `threadLine`
+  `ThreadsLimits`, `fromParent`, `handoff`, `personWords`, `quotesPerson`,
+  `REQUEST_MAX`, `REQUEST_REFUSED`, `pickThread`, the guidance, `threadLine`
   and `projectSection`) live in `core/src/threads.ts`; the extension keeps
   the tool.
 
@@ -2502,7 +2509,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     thread titled Plan in Plan mode with a server-written task carrying the goal, or asking for one
     when none is set, no anchor; 409 while paused or hidden, creating nothing) → `ThreadSummary`; `POST threads/:id/resolve` and `…/reopen`;
     `POST …/suggestions/:callId/start` (on the project chat or the project's thread whose card it
-    is; `index`, or all with none; `user.db` `started_suggestions`, under the project); `GET threads/:id/overview` (`ProjectOverview`:
+    is; `index`, or all with none; only a suggestion whose call ran clean has rows — the stored tool result,
+    not an error — and a refused one is a 404 however its call id reaches the route; a suggestion's `request`,
+    if its call carried one, starts with the thread, checked again at the start; `user.db` `started_suggestions`,
+    under the project); `GET threads/:id/overview` (`ProjectOverview`:
     its threads, the waiting count, total tokens, started suggestions);
     `models/calls?project=&pool=`. `ThreadSummary` gains `project`, `goal`,
     `projectSettings`, `anchor`, `state`, `needsYou` and `approval`; a `child` event in

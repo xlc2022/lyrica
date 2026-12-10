@@ -994,6 +994,48 @@ describe("projects", () => {
     expect((await ada.post<ThreadSummary[]>(`${path}/suggestions/${end.toolCallId}/start`, {})).body).toEqual([]);
   });
 
+  it("carry the person's request into a thread started from the card, apart from the brief, and refuse a quote that isn't theirs", async () => {
+    const { ada, script, say, path, threadPath, messages } = await setup();
+    script("chat").push(tool({ action: "suggest", threads: [{ title: "Pills", task: "align the pills; leave Show reasoning where it is", request: "the pills are off\n/workspace/shared/uploads/7f3a9c.png" }] }), { text: "Shall I?" });
+    const end = ends((await say("the pills are off\n/workspace/shared/uploads/7f3a9c.png")).events)[0]!;
+    expect(end).toMatchObject({ isError: false, result: expect.stringMatching(/Suggested a thread/) });
+    const made = (await ada.post<ThreadSummary[]>(`${path}/suggestions/${end.toolCallId}/start`, {})).body;
+    expect(made.map((t) => t.title)).toEqual(["Pills"]);
+    // The thread's first message carries the person's words and the brief as two parts, the path written the thread's way.
+    await until(() => messages(threadPath(made[0]!.id)), (m) => m.some((x) => x.role === "assistant"));
+    const text = (await messages(threadPath(made[0]!.id))).find((m) => m.role === "user")!.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
+    expect(text.startsWith("The person's request, in their own words:")).toBe(true);
+    expect(text).toContain("the pills are off\n/shared/uploads/7f3a9c.png");
+    expect(text).toContain("The project chat's brief — its reading of the request, not the request itself:");
+    expect(text.endsWith("align the pills; leave Show reasoning where it is")).toBe(true);
+    // A quote that isn't the person's words never reaches a card, nor starts a thread: the refused call has no rows,
+    // however its id reaches the start route.
+    script("chat").push(tool({ action: "suggest", threads: [{ title: "Rack", task: "mount the rack", request: "change the reasoning pill itself" }] }), { text: "Hmm?" });
+    const refused = ends((await say("also, mount the rack")).events)[0]!;
+    expect(refused).toMatchObject({ isError: true, result: expect.stringContaining("request must quote the person's own words") });
+    expect((await ada.post(`${path}/suggestions/${refused.toolCallId}/start`, {})).status).toBe(404);
+    script("chat").push(tool({ action: "start", title: "Rack", task: "mount the rack", request: "change the reasoning pill itself" }), { text: "Started." });
+    expect(ends((await say("one more")).events)[0]).toMatchObject({ isError: true, result: expect.stringContaining("request must quote the person's own words") });
+  });
+
+  it("enforces a request's cap, its no-file check and its project-chat source at the daemon entry, not only at the tool", async () => {
+    const { d, rt, script, say, project } = await setup();
+    const services = d.services!;
+    const view = services.memory.openThreadView(rt.ada.id, "general");
+    const ctx = (threadId: string) => ({ user: services.users.get(rt.ada.id)!, pool: "general" as const, interface: "web" as const, threadId, view, call: services.models.callContext(rt.ada.id, "general", threadId) });
+    try {
+      script("chat").push({ text: "Hello." });
+      await say("the pills are off");
+      // Over the cap, and a file in it: the entry point refuses them as the tool does, whatever reaches it.
+      await expect(services.children.start(ctx(project.id), { title: "Over", task: "t", request: "x".repeat(8001) })).rejects.toThrow("at most 8,000 characters");
+      await expect(services.children.start(ctx(project.id), { title: "File", task: "t", request: "A".repeat(401) })).rejects.toThrow("encoded file");
+      // A thread of the project's own: the request is a project chat's, however true the quote is in the chat.
+      script("Src").push({ text: "Ok." });
+      const made = await services.children.start(ctx(project.id), { title: "Src", task: "mount the rack" });
+      await expect(services.children.start(ctx(made.id), { title: "Src", task: "mount the rack", request: "the pills are off" })).rejects.toThrow("project chat's own suggestions");
+    } finally { view.close(); }
+  });
+
   it("makes a plan in one call: a Plan thread in Plan mode with the goal, which suggests the threads, and nothing while paused", async () => {
     const { ada, path, script, get, overview, messages, threadPath, requests } = await setup();
     script("Make").push(tool({ action: "suggest", threads: [{ title: "Rack", task: "rack: mount the rack" }] }), { text: "Planning." });

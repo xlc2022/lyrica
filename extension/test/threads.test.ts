@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { CHILD_WAKES, DEFAULT_THREADS_LIMITS, ROUTINE_GUIDELINE } from "@lyrica/core";
+import { CHILD_WAKES, DEFAULT_THREADS_LIMITS, ROUTINE_GUIDELINE, type StartRequest } from "@lyrica/core";
 import { checkWords, createThreadsExtension, MESSAGE_MAX, type ThreadsHost } from "../src/threads.ts";
 import { ContextMeter } from "../src/context.ts";
+import { appendUserMessage } from "../src/record.ts";
 import { withMemory } from "./helpers.ts";
 
 async function setup(child = false) {
@@ -141,6 +142,11 @@ describe("threads definition", () => {
     expect(defs.projectThread!.actions).toEqual(["message", "list", "read", "suggest", "resolve", "ask", ...always]);
     expect(defs.plain!.fields).not.toContain("to");
     expect(defs.plain!.fields).not.toContain("base");
+    // A start's request is the project chat's: the person's own words, carried to the thread apart from the brief.
+    expect(defs.projectChat!.fields).toContain("request");
+    expect(defs.plain!.fields).not.toContain("request");
+    expect(defs.child!.fields).not.toContain("request");
+    expect(defs.projectThread!.fields).not.toContain("request");
     // start takes a model the person named, even where the thread can't switch its own.
     expect(defs.plain!.fields).toEqual(expect.arrayContaining(["preset", "model"]));
     expect(defs.projectChat!.fields).toContain("base");
@@ -148,11 +154,42 @@ describe("threads definition", () => {
     expect(defs.child!.fields).not.toContain("id");
     expect(defs.projectThread!.fields).toEqual(expect.arrayContaining(["needsYou", "id"]));
     for (const field of ["task", "ids", "goal"]) expect(defs.projectThread!.fields).not.toContain(field);
-    // Ceilings a little above today's sizes: growing past one is a choice, made here.
+    // Ceilings a little above today's sizes: growing past one is a choice, made here. The project chat and the
+    // project thread grew with `request` — the person's own words a start carries to its thread apart from the brief.
     expect(defs.plain!.size).toBeLessThan(4600);
     expect(defs.child!.size).toBeLessThan(3200);
-    expect(defs.projectChat!.size).toBeLessThan(5500);
-    expect(defs.projectThread!.size).toBeLessThan(4500);
+    expect(defs.projectChat!.size).toBeLessThan(6100);
+    expect(defs.projectThread!.size).toBeLessThan(4700);
+  });
+});
+
+describe("the person's request", () => {
+  /** A project chat with one message from the person, and a host recording what starts. */
+  async function chat() {
+    const s = await withMemory();
+    const view = s.memory.openThreadView(s.user.id, "general");
+    const chat = view.own.createThread({ interface: "web", project: true });
+    appendUserMessage(view.own, chat.id, "the left edges match and the reasoning pill hasn't moved");
+    const started: StartRequest[] = [];
+    const host: ThreadsHost = { limits: DEFAULT_THREADS_LIMITS, start: async (_parent, req) => { started.push(req); return { id: "made", link: "" }; }, message: async () => "started" as const, list: () => [] };
+    let tool!: Parameters<ExtensionAPI["registerTool"]>[0];
+    createThreadsExtension({ user: s.user, pool: "general", interface: "web", threadId: chat.id, view, call: { userId: s.user.id, pool: "general", localOnly: false } }, host)({ on: () => {}, registerTool: (v: typeof tool) => { tool = v; } } as unknown as ExtensionAPI);
+    return { ...s, view, chatId: chat.id, started, call: (args: object) => tool.execute("call", { action: "routine", ...args }, undefined, undefined, {} as never) };
+  }
+
+  it("suggests a thread carrying the person's words, and refuses a quote that isn't theirs", async () => {
+    const s = await chat();
+    expect(await s.call({ action: "suggest", threads: [{ title: "Pills", task: "align the pills", request: "the left edges match and the reasoning pill hasn't moved" }] })).not.toHaveProperty("isError");
+    await expect(s.call({ action: "suggest", threads: [{ title: "Pills", task: "align the pills", request: "change the reasoning pill itself" }] })).rejects.toThrow("request must quote the person's own words");
+    await expect(s.call({ action: "suggest", threads: [{ title: "Pills", task: "align the pills", request: "a".repeat(8_001) }] })).rejects.toThrow("at most 8,000 characters");
+  });
+
+  it("starts with the request for lyricad to carry, within the cap and without a file in it", async () => {
+    const s = await chat();
+    expect(await s.call({ action: "start", title: "Pills", task: "align the pills", request: " the left edges match and the reasoning pill hasn't moved " })).not.toHaveProperty("isError");
+    expect(s.started).toEqual([{ title: "Pills", task: "align the pills", request: "the left edges match and the reasoning pill hasn't moved" }]);
+    await expect(s.call({ action: "start", title: "Pills", task: "align", request: "A".repeat(401) })).rejects.toThrow("encoded file");
+    expect(s.started).toHaveLength(1);
   });
 });
 
