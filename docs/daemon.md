@@ -995,10 +995,12 @@ documented in `daemon/src/api.ts`, "The Files panel".
 
 - `GET …/threads/:pool/:threadId/files?dir=<path>` lists one folder (the
   thread's `/workspace` without `dir`), folders first, with the roots: the
-  thread's folder, then each granted folder with whether it is writable. A
-  project thread's project folder is one of its grants, so it shows as a
-  root. Listings stop at 2,000 entries (`more: true`); the panel's own
-  `.lyrica` folder is hidden.
+  thread's folder, `/shared` if it has a root of its own, grants, and in a
+  project chat the project threads' read-only member roots. Listings stop
+  at 2,000 entries (`more: true`); the panel's own `.lyrica` folder is hidden.
+  `sizes=1` asks for each listed folder's `contentsSize`, the sum of its regular
+  file sizes, without following symlinks or counting `.lyrica`. An incomplete
+  or over-budget count omits that field, not the listing.
 - `GET …/files/search?root=<path>&q=<text>` finds names under a root (at
   most 200), `q` read by `readSearch`: text a name contains, a wildcard
   (`*`, `?`) the whole name fits (find's `-iname`), or `/…/` a regular

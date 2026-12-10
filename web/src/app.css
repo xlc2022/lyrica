@@ -1148,7 +1148,7 @@ dialog.remove-machine { width: min(560px, calc(100vw - 32px)); }
 .pfiles-bar .spacer { flex: 1; }
 .pfiles-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
 .pfiles-crumbs button.link { font: inherit; }
-.list > li.pfile-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 6px 8px 6px 14px; min-height: 48px; }
+.list > li.pfile-row { grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 8px; align-items: center; padding: 6px 8px 6px 14px; min-height: 48px; }
 .pfile-main { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; min-width: 0; }
 .pfile-name { font-size: 14px; overflow-wrap: anywhere; }
 .pfile-row a.sm { min-height: 30px; padding: 0 9px; font-size: 13px; border-radius: 7px; border: 1px solid var(--edge); background: var(--panel); color: var(--fg); display: inline-flex; align-items: center; }
@@ -2090,6 +2090,8 @@ ul.choices { list-style: none; margin: 0; padding: 0; }
 /* A file row: the row button, then Rename and Delete at its right where the folder is writable, shown on hover or focus and always on a touch screen. */
 .frow { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .frow > button:first-child { flex: 1; }
+.fsize { color: var(--muted); font-size: 11px; text-align: right; white-space: nowrap; flex: none; min-width: 8ch; }
+.frow > .fsize { padding-right: 6px; }
 /* The buttons keep their room while hidden, so a name doesn't jump when they appear. */
 .frow-acts { display: inline-flex; visibility: hidden; gap: 2px; flex: none; }
 .frow:hover .frow-acts, .frow:focus-within .frow-acts { visibility: visible; }

@@ -5,7 +5,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./icons.tsx";
 import type { Element, Root, Text } from "hast";
-import { threadPath, u, type Pool } from "./api.ts";
+import { threadPath, u, type Pool, type ThreadSummary } from "./api.ts";
 import { href } from "./route.ts";
 import { CopyIconButton } from "./CopyButton.tsx";
 
@@ -15,6 +15,13 @@ export const SHARED = "/shared";
 export const FAMILY_ROOT = "/thread-workspaces";
 /** A path as the panel shows it: the thread folder by name, its files without the prefix, a grant's as they are. */
 export const shown = (p: string) => (p === WORKDIR ? "Thread folder" : p === SHARED ? "Shared folder" : p.startsWith(`${WORKDIR}/`) ? p.slice(WORKDIR.length + 1) : p);
+
+export const threadTree = (t: ThreadSummary): ThreadSummary[] => [t, ...t.children.flatMap(threadTree)];
+
+/** A project thread's part of the shared folder, named for display only. */
+export function sharedTitle(name: string, titles: ReadonlyMap<string, string>): string | undefined {
+  try { return titles.get(decodeURIComponent(name)); } catch { return undefined; }
+}
 
 /**
  * A path under the thread's folder, /shared or a family thread's folder (/thread-workspaces/<id>/…), as written in prose: it starts the word (not inside `/home/ada/workspace`,

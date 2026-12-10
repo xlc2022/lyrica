@@ -19,6 +19,8 @@ export interface FileEntry {
   path: string;
   kind: "file" | "folder" | "link" | "other";
   size: number;
+  /** The sum of a folder's regular file sizes, when requested and fully counted. */
+  contentsSize?: number;
   /** ISO time of the last change. */
   modified: string;
 }
@@ -55,6 +57,7 @@ export const MAX_JOINED_BYTES = 1024 * 1024 * 1024;
 /** The start of a script that needs ffmpeg: without it, exit 3. */
 const NEEDS_FFMPEG = "command -v ffprobe >/dev/null && command -v ffmpeg >/dev/null || exit 3;";
 export const LIST_LIMIT = 2000;
+const SIZE_SCAN_LIMIT = 10_000;
 export const SEARCH_LIMIT = 200;
 /** A regular expression search reads at most this many names under a root. */
 export const REGEX_SCAN_LIMIT = 100_000;
@@ -185,13 +188,39 @@ export class ThreadFiles {
   }
 
   /** One folder's entries, folders first, stopping at the cap. */
-  async list(dir: string): Promise<FileListing> {
+  async list(dir: string, sizes = false): Promise<FileListing> {
     const d = this.allow(dir, false);
     // The panel lists the thread's folder again after each of her tool calls: the moment to drop what she deleted.
     if (d === WORKDIR) void this.pruneThumbs().catch(() => {});
     const out = await this.find(["find", d, "-mindepth", "1", "-maxdepth", "1", "!", "-name", PANEL_DIR, "-printf", PRINTF], LIST_LIMIT);
     out.entries.sort((a, b) => Number(b.kind === "folder") - Number(a.kind === "folder") || a.name.localeCompare(b.name));
+    if (sizes) await this.folderSizes(d, out.entries).catch(() => {});
     return out;
+  }
+
+  /** One bounded, no-follow walk of the listed folders. Never show a partial total as a size. */
+  private async folderSizes(dir: string, entries: FileEntry[]): Promise<void> {
+    const folders = entries.filter((e) => e.kind === "folder");
+    if (!folders.length) return;
+    const r = await this.box.run(["bash", "-o", "pipefail", "-c", 'n=$1; shift; "$@" | head -z -n "$n"', "bash", String(SIZE_SCAN_LIMIT + 1),
+      "find", "-P", ...folders.map((e) => e.path), "-name", PANEL_DIR, "-prune", "-o", "-printf", String.raw`%y\t%s\t%p\0`],
+      { timeoutMs: 1_000, maxBytes: 4 * 1024 * 1024 });
+    if (r.code !== 0) return;
+    const records = r.stdout.toString().split("\0").filter(Boolean);
+    if (records.length > SIZE_SCAN_LIMIT) return;
+    const totals = new Map(folders.map((e) => [e.path, 0]));
+    const prefix = dir === "/" ? dir : `${dir}/`;
+    for (const record of records) {
+      if (!record.startsWith("f\t")) continue;
+      const tab = record.indexOf("\t", 2);
+      const path = record.slice(tab + 1);
+      const slash = path.indexOf("/", prefix.length);
+      if (slash === -1) continue;
+      const folder = path.slice(0, slash);
+      const total = totals.get(folder);
+      if (total !== undefined) totals.set(folder, total + Number(record.slice(2, tab)));
+    }
+    for (const folder of folders) folder.contentsSize = totals.get(folder.path);
   }
 
   /**

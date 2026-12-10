@@ -1826,7 +1826,7 @@ export function apiRoutes(d: Lyricad): Route[] {
     route("GET", `${t}/files`, async (r): Promise<Api.FileListing> => {
       const f = files(r);
       const dir = r.query.get("dir") || WORKDIR;
-      const listing = await refused(() => f.list(dir));
+      const listing = await refused(() => f.list(dir, r.query.get("sizes") === "1"));
       return { roots: f.roots(), dir, ...listing, entries: withOrigins(r, listing.entries, listing.more ? undefined : dir) };
     }),
     route("GET", `${t}/files/search`, async (r): Promise<Api.FileSearch> => {
