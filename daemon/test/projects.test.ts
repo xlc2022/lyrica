@@ -759,7 +759,7 @@ describe("projects", () => {
     await until(async () => asked().length, (n) => n === 3, 15000);
     await stream.until((e) => e.type === "permission");
     await until(async () => asked().length, (n) => n === 4, 15000);
-    expect(JSON.stringify(asked()[3]!.messages)).toContain("It is waiting for an approval.");
+    expect(JSON.stringify(asked()[3]!.messages)).toContain("It is waiting for the person to approve: bash.");
     expect(JSON.stringify(asked()[3]!.messages)).toContain("this look tells no thread");
     await until(looks, (l) => l.length === 4);
     const request = stream.events.find((e) => e.event.type === "permission")!.event as { requestId: string };
@@ -771,7 +771,7 @@ describe("projects", () => {
       `In [t:${dns}]: the person wrote there.\n\nTold [t:${backups}]: "anything new?"`,
       `In [t:${backups}]: it posted an update.\n\nTold [t:${dns}]: "anything new?"`,
       `In [t:${dns}]: it posted an update.\n\nTold [t:${backups}]: "anything new?"`,
-      `In [t:${backups}]: it is waiting for an approval.\n\nTold no thread.`,
+      `In [t:${backups}]: it is waiting for an approval of bash.\n\nTold no thread.`,
       `In [t:${backups}]: it stopped with an error: "scripted failure".\n\nTold no thread.\nRaised: "Backups stopped with an error after you said no."`,
     ]);
     // The raise is one turn of the project chat; neither line past the run was sent.

@@ -471,7 +471,9 @@ Lyrica runs on a mix of models: DeepSeek 4.1 Flash, GLM 5.3 Flash, Qwen 3.8
     local-only, permission mode and workspace settings, or narrower ones.
     Its models follow the parent's, unless the user names a preset for it
     ("start a thread with the Local preset"): then it follows that preset,
-    which its local-only switch must allow.
+    which its local-only switch must allow. A model the user names for it
+    ("start a thread on opus") is its conversation model, as if it had
+    switched to it.
   - It and its parent message each other: it posts short updates at
     milestones, or in a project only once when done or blocked (a badge on
     it in the sidebar, a card in the parent), and the
@@ -1490,7 +1492,9 @@ project page and the web part are built. Recent calls can be filtered by project
   without the user; past it, the user's messages and updates bring no look until the user
   writes in the project again, and a failure or an approval still brings
   one, which tells no thread but may raise, so threads can't keep each
-  other going. Each failure or approval counts once a turn. With the
+  other going. Each failure or approval counts once a turn, and is said
+  only while it still holds (2026-12-09: looks raised a failure after
+  the thread was working again, and an approval already answered). With the
   switch off, nothing is looked at.
 - **Context set once.** Every thread of a project starts with the same
   project context, assembled each turn in its own budget:
