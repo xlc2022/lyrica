@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
-  makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, DEFAULT_THREADS_LIMITS, handoff, isRestricted, matchModel, personWords, quotesPerson, REQUEST_REFUSED, REQUEST_SOURCE_REFUSED, unmatched, type ChildInfo, type Memory, type ModelRef, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace,
+  makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, CODE_TASK_LIMITS, DEFAULT_THREADS_LIMITS, handoff, isRestricted, matchModel, personWords, quotesPerson, REQUEST_REFUSED, REQUEST_SOURCE_REFUSED, unmatched, type ChildInfo, type Memory, type ModelRef, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace,
 } from "@lyrica/core";
 import { appendNotice, CHECK_ROUNDS, cleanRequest, INTERRUPTED, INTERRUPTED_NOTICE, type Delegation, type Delivery, type InstructionsResult, type ThreadContext, type ThreadsHost } from "@lyrica/extension";
 import { waitingApproval } from "./approvals.ts";
@@ -303,7 +303,7 @@ export class ChildThreads implements ThreadsHost {
       // Asked for by her start: the child codes from its first turn, with its task as the Code task.
       if (req.code) {
         ws.setThread(child.id, parent.pool, { code: true });
-        own.setCodeTask(child.id, req.task.slice(0, 300));
+        own.setCodeTask(child.id, req.task.slice(0, CODE_TASK_LIMITS.task));
       }
       if (chosen?.model && !req.preset && !req.model) this.seedConversationModel(userId, parent.pool, child.id, chosen.model);
       if (chosen?.thinking) this.o.models.setThinking(userId, child.id, chosen.thinking);

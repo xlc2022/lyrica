@@ -83,15 +83,19 @@ describe("delegate", () => {
     s.models.setColumnTask(s.ada.id, "general", "code", s.localRef);
     s.models.setThreadModel(s.ada.id, "general", parent.threadId, "chat", s.cloudRef);
     s.models.setContextLimit(s.ada.id, parent.threadId, 8192);
+    const summary = "Fix the fixture.".padEnd(600, " Check the examples.");
+    const task = `${summary} The full brief also needs this final detail.`;
     s.local.respond(request => {
-      expect(JSON.stringify(request.messages)).toContain("CODE-PROJECT");
-      expect(JSON.stringify(request.messages)).toContain("Prior decisions");
+      const system = request.messages.filter(m => m.role === "system").map(said).join("\n");
+      expect(system).toContain("CODE-PROJECT");
+      expect(system).toContain(`${task}\n\nDone so far\nPrior decisions`);
       return { text: "verified fixture" };
     });
-    const run = await s.run(parent, { task: "Fix fixture", done: "Prior decisions" });
+    const run = await s.run(parent, { task, done: "Prior decisions" });
     expect(run.status).toBe("finished");
     expect(s.delegation.status(parent)[0]).toMatchObject({ role: "coder", model: "gpu/qwen3.8-27b" });
     const child = parent.view.own.listThreads({ parent: parent.threadId })[0]!;
+    expect(parent.view.own.codeTask(child.id)).toMatchObject({ task: summary, done: "Prior decisions" });
     expect(s.models.callContext(s.ada.id, "general", child.id).contextLimit).toBe(8192);
     expect(s.models.recentCalls(s.ada.id, { threadId: child.id })[0]).toMatchObject({ task: "code" });
     // Its turn is measured on its call record, so its endpoint's speed counts it.

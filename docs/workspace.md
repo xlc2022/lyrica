@@ -1618,8 +1618,10 @@ Core stores a `code` preference in `thread_workspaces` (user step 14), off
 by default. `inheritSettings` copies it at creation; a child can change it
 independently of its ancestors. It never changes Mode or grants.
 Thread settings GET/PATCH carry `code`. The `threads` action `code` takes
-`on`, optional `task` (300 characters) and `done` (1,200 characters); it
-emits `settings` and applies from the next turn. Subagents cannot call it.
+`on`, optional `task` (600 characters) and `done` (1,200 characters). The
+`task` field asks for the goal, success condition and any essential constraint;
+progress goes in `done`. Oversize fields are refused before applying a change.
+The action emits `settings` and applies from the next turn. Subagents cannot call it.
 A project's `threadsCode` API choice applies to child and routine threads;
 unset, they inherit the source's Code mode. A `threadsModel` pick sets
 Main conversation for these new threads, and Coding too when they start in

@@ -11,7 +11,7 @@ import type { Db } from "../db.ts";
 import { render, toStored, type UserId } from "../mentions.ts";
 import type { Profile } from "../profile.ts";
 import type { Interface, Pool } from "../types.ts";
-import { askOfCall, isQuestionCall, type Ask, FROM_PARENT, ROUTINE, WAKEUP, WATCHING, type ThreadStep } from "../threads.ts";
+import { askOfCall, checkCodeTaskLengths, isQuestionCall, type Ask, FROM_PARENT, ROUTINE, WAKEUP, WATCHING, type ThreadStep } from "../threads.ts";
 import { citationsIn, ftsQuery, holdsEnough, indexText, kindOf, queryTerms, queryWords, searchWords, snippet, stripCitations, withoutWords, type Kind } from "./refs.ts";
 
 /** A user-role entry lyricad wrote: a message from another of her threads (a parent's or sibling's), a watch, a wake-up or a routine. Hers, not the person's. */
@@ -1775,7 +1775,7 @@ export class PoolStore extends PoolReader {
   /** Replaces the code task. Forgetting the thread removes it too. */
   setCodeTask(threadId: string, task: string, done = ""): void {
     this.mustThread(threadId);
-    if (task.length > 300 || done.length > 1200) throw new Error("code task exceeds 300 characters or done exceeds 1200 characters");
+    checkCodeTaskLengths(task, done);
     this.db.prepare(`INSERT INTO code_tasks (thread, task, done, at) VALUES (?, ?, ?, ?)
       ON CONFLICT (thread) DO UPDATE SET task = excluded.task, done = excluded.done, at = excluded.at`)
       .run(threadId, removeSecrets(task), removeSecrets(done), now());
