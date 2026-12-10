@@ -491,6 +491,7 @@ class Models {                                              // new Models(keyrin
   resolveLive(task, ctx, need?, { probeMs?, probeLast? }): Promise<Resolution>   // probes first when there is a fallback; asks again before Offline
   callWithFallback(task, ctx, need, call: (r) => Promise<T>, { probeMs? }?): Promise<T>   // the next model on isUnreachable; Offline when none answers
   resolveModel(task, ctx, need?): { offeringId }             // resolve(…).ref
+  conversationRoute(task: "chat" | "code", ctx): string    // stable key for the saved list and routing switches, not endpoint health
   allowed(ctx): { endpoint; offerings }[]                   // local endpoints only when restricted
   textModels(ctx): { id; label; local; vision; paid }[]    // allowed listed chat models, for her to name; paid: metered Claude Console or a known nonzero price
   nextImageModel(ctx, action, need, afterEndpoint): Resolution | undefined // current task list; no probes; next eligible endpoint
@@ -1383,15 +1384,22 @@ modelRuntimeFor(models, ctx, { onGpuWait?, live? }?): Promise<ModelRuntime>   //
 // X-Lyrica-Job, and their job is read every 2 s while queued; onWait hears the latest one waiting and null once none does.
 // Every /v1 request to a host (sleep, subagents and watching too) waits for the GPU up to 15 minutes: hostFetch tags it.
 piModelFor(runtime, models, task, ctx, resolution?): { ref; model; resolution }
-prepareTurn({ session, runtime, models, call, pool, threadId, task?, thinking?, retry? }): Promise<Resolution>
-openThreadSession({ thread, models, cwd, extensions, settings?, task?: () => Task, onGpuWait?, onLiveCall? }): Promise<ThreadSession>
+prepareTurn({ session, runtime, models, call, pool, threadId, task?, thinking?, retry?, deferRecord? }): Promise<Resolution>
+openThreadSession({ thread, models, cwd, extensions, settings?, task?: () => Task, onGpuWait?, onLiveCall?, beforeDispatch?, holdEntries? }): Promise<ThreadSession>
 // onLiveCall(LiveCall | null): the request a turn waits on (LiveCallMeter, live-call.ts), from Pi's before_provider_request, provider_stream_event,
 // deltas and message_end: numbers only, a delta's text measured by its length; sent when what it shows changes and at most every 500 ms
 // otherwise, null when the request ends. Also turns on modelRuntimeFor's `live`.
-interface ThreadSession { session; runtime; chat: { offeringId }; prepare(opts?: { thinking?; retry? }): Promise<Resolution>; dispose() }
+interface ThreadSession { session; runtime; chat: { offeringId }; prepare(opts?: { thinking?; retry?; deferRecord? }): Promise<Resolution>; dispose() }
 interface ContextMeter { report(): ContextInfo | undefined; contextLines(): string; pending?: { summary }; onProgress?(): void; spent?(): number }   // LyricaOptions.meter; onProgress runs after each request that goes on with tools; spent is the thread's tokens so far (Models.usage), shown on her status line
 ```
 
+- A hosted turn compares its saved `conversationRoute` immediately before
+  Pi's prepared request enters `provider.streamSimple`, after asynchronous
+  auth and request setup. If the route changed, it discards that attempt and
+  reopens the same pending turn. `holdEntries` keeps Pi's provisional entries
+  in memory, and `deferRecord` hands the hosted turn its call-record callback;
+  neither an entry nor a call row from a discarded attempt is stored. Once
+  the first request is handed off, later saves do not replay the turn.
 - The factory is `createLyricaExtension(thread: ThreadContext, opts:
   LyricaOptions)`. The options are:
   - `persona()` and `profile()`, read every turn;
