@@ -2496,11 +2496,20 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `delivered`, `HostedThread.waiting`, `send(text, { fromParent })` and
     `settled()`; a `received` thread event (`text`) when a message from
     another thread or a look reaches the running turn, or is kept in the
-    stored thread because no turn took it; `POST threads/:id/queue/:i/steer`
-    `{ text }` (`HostedThread.steerQueued`) moves the person's waiting
-    follow-up at index `i` into the running turn, `409` with no turn running
-    or when the follow-up there is no longer `text`, and the
-    `queue` event's `steered: true` marks the update it causes;
+    stored thread because no turn took it; a waiting follow-up is a `Queued`
+    (`{ id, text }`, the `id` naming it for as long as it waits), and `POST
+    threads/:id/queue/:i/steer` `{ id }` (`HostedThread.steerQueued`) moves
+    the person's waiting follow-up at index `i` into the running turn, `409`
+    with no turn running or when the follow-up there is no longer the one
+    `id` names, and the `queue` event's `steered: true` marks the update it
+    causes;
+    `PUT threads/:id/queue/:i` `{ text, id }` (`HostedThread.editQueued`)
+    replaces the waiting follow-up at index `i` with `text` where it waits,
+    keeping its place and how it goes, and a `queue` event carries the new
+    list; `id` must name the follow-up at that place, and the reply is `409`
+    when it no longer does (it went, was steered, or an identical text took
+    its place — the two are never confused), with nothing changed; empty or
+    marked text is `400`, as on a send;
   - **projects** (`daemon/src/projects.ts`, `children.ts`): thread pins,
     per user: `user.db` `pinned_threads` (pool, thread; no text), `PUT`/`DELETE
     threads/:id/pin`, `ThreadSummary.pinned`, pinned first in the list;

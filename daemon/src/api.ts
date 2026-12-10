@@ -2078,9 +2078,16 @@ export interface CommandOutputInfo {
 /** A command with its kept output. */
 export interface CommandOutputText { job: CommandOutputInfo; output: string }
 
+/**
+ * One message waiting as a follow-up. `id` names it for as long as it waits,
+ * across the queue's changes: Steer now and Edit carry it, so two identical
+ * texts are never confused for one another.
+ */
+export interface Queued { id: string; text: string }
+
 export type ThreadEvent =
   /** On every connection, after any replay or message so far: the thread's state now, with what is being made. */
-  | { type: "hello"; busy: boolean; queued: string[]; permissions: PermissionRequest[]; making: Making[]; gpuWait?: GpuWait; liveCall?: LiveCall }
+  | { type: "hello"; busy: boolean; queued: Queued[]; permissions: PermissionRequest[]; making: Making[]; gpuWait?: GpuWait; liveCall?: LiveCall }
   /** Missed events can't be replayed: reload messages. */
   | { type: "reset" }
   /** A file was renamed and stored messages that named it changed: reload every message shown. */
@@ -2116,7 +2123,7 @@ export type ThreadEvent =
   | { type: "permission_end"; requestId: string; allowed: boolean; reason: "answered" | "timeout" | "stopped" | "withdrawn" }
   | { type: "usage"; input: number; output: number; cacheRead: number; cacheWrite: number; total: number }
   /** Messages waiting as follow-ups. */
-  | { type: "queue"; queued: string[]; /** One left to join the running turn: it shows when Pi takes it (`received`). */ steered?: true }
+  | { type: "queue"; queued: Queued[]; /** One left to join the running turn: it shows when Pi takes it (`received`). */ steered?: true }
   /**
    * A message from another thread (`[From t:…]`) or a look (`[Watching
    * threads]`) that reached the running turn, or was kept in the stored

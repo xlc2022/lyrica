@@ -176,19 +176,19 @@ describe("the live view of a thread's stream", () => {
   it("a steered follow-up leaves the queue but shows only when she takes it", () => {
     const s = run([
       { type: "hello", busy: true, queued: [], permissions: [], making: [] },
-      { type: "queue", queued: ["one", "two"] },
-      { type: "queue", queued: ["two"], steered: true },
+      { type: "queue", queued: [{ id: "q1", text: "one" }, { id: "q2", text: "two" }] },
+      { type: "queue", queued: [{ id: "q2", text: "two" }], steered: true },
     ]);
-    expect([s.queued, s.items]).toEqual([["two"], []]);
+    expect([s.queued, s.items]).toEqual([[{ id: "q2", text: "two" }], []]);
   });
 
   it("shows a follow-up once it leaves the queue", () => {
     const s = run([
       { type: "turn_start" },
-      { type: "queue", queued: ["one", "two"] },
-      { type: "queue", queued: ["two"] },
+      { type: "queue", queued: [{ id: "q1", text: "one" }, { id: "q2", text: "two" }] },
+      { type: "queue", queued: [{ id: "q2", text: "two" }] },
     ]);
-    expect(s.queued).toEqual(["two"]);
+    expect(s.queued).toEqual([{ id: "q2", text: "two" }]);
     expect(s.items).toEqual([{ role: "user", text: "one" }]);
   });
 
@@ -242,16 +242,16 @@ describe("the live view of a thread's stream", () => {
     const s = run([
       { type: "hello", busy: false, queued: [], permissions: [], making: [] },
       { type: "sent", text: "hi" },
-      { type: "queue", queued: ["hi"] },
+      { type: "queue", queued: [{ id: "q1", text: "hi" }] },
       { type: "offline", task: "chat", tried },
     ]);
-    expect([s.items, s.queued, s.offline]).toEqual([[], ["hi"], { task: "chat", tried }]);
+    expect([s.items, s.queued, s.offline]).toEqual([[], [{ id: "q1", text: "hi" }], { task: "chat", tried }]);
     // A message sent while one was held goes with it, joined: neither shows twice.
-    const joined = run([{ type: "sent", text: "there" }, { type: "queue", queued: ["hi\n\nthere"] }, { type: "offline", task: "chat", tried }], s);
-    expect([joined.items, joined.queued]).toEqual([[], ["hi\n\nthere"]]);
+    const joined = run([{ type: "sent", text: "there" }, { type: "queue", queued: [{ id: "q2", text: "hi\n\nthere" }] }, { type: "offline", task: "chat", tried }], s);
+    expect([joined.items, joined.queued]).toEqual([[], [{ id: "q2", text: "hi\n\nthere" }]]);
     // One message with a blank line in it, held on its own, shows once too.
-    const lines = run([{ type: "sent", text: "a\n\nb" }, { type: "queue", queued: ["a\n\nb"] }, { type: "offline", task: "chat", tried }]);
-    expect([lines.items, lines.queued]).toEqual([[], ["a\n\nb"]]);
+    const lines = run([{ type: "sent", text: "a\n\nb" }, { type: "queue", queued: [{ id: "q3", text: "a\n\nb" }] }, { type: "offline", task: "chat", tried }]);
+    expect([lines.items, lines.queued]).toEqual([[], [{ id: "q3", text: "a\n\nb" }]]);
     const back = run([{ type: "queue", queued: [] }, { type: "turn_start" }], s);
     expect([back.items, back.offline]).toEqual([[{ role: "user", text: "hi" }], undefined]);
   });
@@ -364,7 +364,7 @@ describe("stored user messages replacing live copies", () => {
   it("replaces a follow-up taken from the queue once a reload brings its stored copy mid-turn", () => {
     // The last turn's end starts a reload; the follow-up is taken and stored before that reload lands.
     const follow = "Another one, with a more dynamic pose.";
-    const live = run([{ type: "hello", busy: true, queued: [], permissions: [], making: [] }, { type: "queue", queued: [follow] },
+    const live = run([{ type: "hello", busy: true, queued: [], permissions: [], making: [] }, { type: "queue", queued: [{ id: "q1", text: follow }] },
       { type: "turn_end", aborted: false }, { type: "queue", queued: [], afterN: 7 }, { type: "turn_start" }, { type: "stored" },
       { type: "text", delta: "Making it." }]);
     expect(storedUserItems(live.items, [message(7, "first")])).toEqual(new Set());

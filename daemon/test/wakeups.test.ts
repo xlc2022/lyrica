@@ -187,7 +187,7 @@ describe("a plan's usage limit", () => {
       // A message and a wake (a job's end, a child's notice) wait: nothing is sent to the plan, and the person hears nothing new.
       const from = s.stream.events.length;
       expect((await s.ada.post(`${s.path}/messages`, { text: "and the tests" })).status).toBe(200);
-      await s.stream.until((e) => e.type === "queue" && e.queued.includes("and the tests"), from);
+      await s.stream.until((e) => e.type === "queue" && e.queued.some((q) => q.text === "and the tests"), from);
       await s.d.services!.host.get(s.rt.ada.id, "general", s.thread.id).wakeChild("A background command ended.");
       await new Promise((r) => setTimeout(r, 200));
       expect(s.sent.plan).toBe(before);
