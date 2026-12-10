@@ -50,8 +50,30 @@ same thread.
   review thread.
 - A thread reports to the project chat once, when done or truly blocked.
   Only a decision the owner must make reaches the owner, as a card.
-- After merging, she says so in her own project; the project chat tells
-  threads the merge affects.
+- Merge with `gh pr merge <number> --merge`. GitHub deletes merged branches
+  in this repository; don't pass `--delete-branch` or delete the remote
+  branch yourself.
+- After merging, clean up before reporting to the project chat. Resolved
+  threads kept gigabytes of dependencies and caches on the shared disk
+  until it filled (#1436).
+  1. Fetch `origin/main` and check each checkout or worktree you used.
+     `git status --short --untracked-files=all` must be empty and
+     `git merge-base --is-ancestor HEAD origin/main` must succeed in the
+     merged worktree. Leave an active or unverifiable checkout alone.
+  2. Remove only the regenerable artifacts you downloaded or generated
+     for the work: `node_modules`, build and test output (`web/dist`,
+     `test-results`, `playwright-report`), screenshots already attached
+     to the PR, your `/tmp` copies, and your npm and tool caches (for
+     example `~/.npm/_cacache`, `~/.npm/_npx`, `~/.cache/node-gyp`). Check
+     exact paths; don't clear a whole temp directory or a shared cache.
+  3. From the main checkout, run `git worktree remove <path>` for your
+     clean, merged worktree. Don't force it; if Git refuses, report what
+     remains. Keep the main checkout, user files, stashes and all
+     `refs/lyrica/saved/*` refs. Never remove a checkout or worktree with
+     uncommitted or unpushed work. Review removes its own regenerable
+     artifacts and merged worktrees only when no review is open.
+  4. Report the merge, what you removed and anything you couldn't clean
+     up. The project chat tells threads the merge affects.
 
 Claude's project doesn't review or approve her pull requests; her reviewers
 act as her own GitHub account. See

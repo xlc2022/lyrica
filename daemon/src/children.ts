@@ -134,14 +134,45 @@ export class ChildThreads implements ThreadsHost {
     return this.o.workspace.settings(from.user.id).effective(from.threadId).code;
   }
 
-  /** The user's preset with this name (any case) or ID; refused, naming the presets there are, when none matches. */
-  private presetNamed(userId: string, name: string): { id: string; name: string } {
+  /** The user's preset with this name (any case, a trailing "preset" ignored) or ID. */
+  private findPreset(userId: string, name: string): { id: string; name: string } | undefined {
     const all = this.o.models.presets(userId);
     let want = name.trim().toLowerCase();
     if (want.endsWith(" preset")) want = want.slice(0, -" preset".length).trimEnd();
-    const found = all.find((p) => p.id === name.trim()) ?? all.find((p) => p.name.toLowerCase() === want);
-    if (!found) throw new Error(`no preset named "${name}"; the presets are ${all.map((p) => `"${p.name}"`).join(", ")}`);
-    return found;
+    return all.find((p) => p.id === name.trim()) ?? all.find((p) => p.name.toLowerCase() === want);
+  }
+
+  /**
+   * The user's preset with this name or ID; refused, naming the presets there are, when none matches. A name that is
+   * (or looks like, `endpoint/model`) one of the thread's models is pointed to `model`: a bare "no preset" once read
+   * as "a host model can't run a thread".
+   */
+  private presetNamed(userId: string, pool: Pool, threadId: string, name: string): { id: string; name: string } {
+    const found = this.findPreset(userId, name);
+    if (found) return found;
+    const all = this.o.models.presets(userId).map((p) => `"${p.name}"`).join(", ");
+    const list = this.o.models.textModels(this.o.models.callContext(userId, pool, threadId));
+    const ref = this.o.models.find(userId, name);
+    const known = ref && "offeringId" in ref ? list.find((x) => x.id === ref.offeringId) : undefined;
+    const match = known ? { model: known } : matchModel(name, list);
+    const model = "model" in match ? ` "${name}" is the model ${match.model.label}: pass a specific model as model, not preset.`
+      : name.includes("/") ? ` "${name}" looks like a model: pass a specific model as model, not preset.` : "";
+    throw new Error(`no preset named "${name}"; the presets are ${all}.${model}`);
+  }
+
+  /** The one model `name` means among a thread's models, as `threads model` matches it; a preset's name is pointed to `preset`. */
+  private modelNamed(userId: string, pool: Pool, threadId: string, name: string, starting: boolean) {
+    const { models } = this.o;
+    const list = models.textModels(models.callContext(userId, pool, threadId));
+    const found = models.find(userId, name);
+    const m = found && "offeringId" in found ? list.find((x) => x.id === found.offeringId) : undefined;
+    const match = m ? { model: m } : matchModel(name, list);
+    if (!("closest" in match)) return match.model;
+    const preset = this.findPreset(userId, name);
+    if (!preset) throw new Error(unmatched(name, match));
+    throw new Error(starting
+      ? `"${name}" is a model preset, not a model: pass it as preset.`
+      : `"${name}" is a model preset, not a model. A thread takes a preset only when it is started (threads start with preset); here, name one model.`);
   }
 
   model(from: ThreadContext, name: string): { label: string; already?: boolean; goesOn?: boolean } {
@@ -149,11 +180,7 @@ export class ChildThreads implements ThreadsHost {
     const { models, workspace } = this.o;
     const userId = from.user.id;
     const call = models.callContext(userId, from.pool, from.threadId);
-    const list = models.textModels(call);
-    const found = models.find(userId, name);
-    const m = found && "offeringId" in found ? list.find((x) => x.id === found.offeringId) : undefined;
-    const match = m ? { model: m } : matchModel(name, list);
-    if ("closest" in match) throw new Error(unmatched(name, match));
+    const match = { model: this.modelNamed(userId, from.pool, from.threadId, name, false) };
     const ref = { offeringId: match.model.id };
     const code = workspace.settings(userId).effective(from.threadId).code;
     let now: string | undefined;
@@ -251,14 +278,14 @@ export class ChildThreads implements ThreadsHost {
         own.setCodeTask(child.id, req.task.slice(0, 300));
       }
       // New threads › Model is the model it talks on: Coding in Code mode, Main conversation otherwise.
-      if (chosen?.model && !req.preset) this.o.models.setThreadModel(userId, parent.pool, child.id, ws.effective(child.id).code ? "code" : "chat", chosen.model);
+      if (chosen?.model && !req.preset && !req.model) this.o.models.setThreadModel(userId, parent.pool, child.id, ws.effective(child.id).code ? "code" : "chat", chosen.model);
       if (chosen?.thinking) this.o.models.setThinking(userId, child.id, chosen.thinking);
-      if (chosen?.loras) this.o.models.setThreadLoras(userId, child.id, chosen.loras);
+      if (chosen?.loras && !req.model) this.o.models.setThreadLoras(userId, child.id, chosen.loras);
       if (chosen?.fallback !== undefined) this.o.models.setThreadFallback(userId, child.id, chosen.fallback);
       // A preset the person named: the child follows it alone, so the model picks it copied from its parent, which beat a preset, go.
       // Its local-only switch stays as inherited, and setThreadPreset refuses a general preset for a private or local-only child.
       if (req.preset) {
-        const preset = this.presetNamed(userId, req.preset);
+        const preset = this.presetNamed(userId, parent.pool, child.id, req.preset);
         for (const task of Object.keys(this.o.models.callContext(userId, parent.pool, child.id).overrides ?? {})) {
           this.o.models.setThreadModel(userId, parent.pool, child.id, task as import("@lyrica/core").Task);
         }
@@ -266,6 +293,13 @@ export class ChildThreads implements ThreadsHost {
         // Refused here rather than at its first turn, so no child is left that can't talk.
         try { this.o.models.resolveModel(ws.effective(child.id).code ? "code" : "chat", this.o.models.callContext(userId, parent.pool, child.id)); }
         catch (err) { throw new Error(`the ${preset.name} preset has no model this thread can talk on: ${(err as Error).message}`); }
+      }
+      // A model the person named: the child talks on it, as if it had switched with `threads model` (its Coding model too
+      // in code mode). setThreadModel refuses a cloud model for a private or local-only child, before the child is kept.
+      if (req.model) {
+        const ref = { offeringId: this.modelNamed(userId, parent.pool, child.id, req.model, true).id };
+        this.o.models.setThreadModel(userId, parent.pool, child.id, "chat", ref);
+        if (ws.effective(child.id).code) this.o.models.setThreadModel(userId, parent.pool, child.id, "code", ref);
       }
     } catch (err) {
       await this.cleanupWorktrees(userId, parent.pool, child.id, true);
