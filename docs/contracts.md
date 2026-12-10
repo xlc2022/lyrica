@@ -987,7 +987,7 @@ Custom roles override built-ins by name.
 - **Child threads** (`createThreadsExtension(thread, host?: ThreadsHost, meter?)`,
   never in a subagent's thread): one model-facing tool, `threads({ action,
   ... })`: `start` (`title`, `task`, optional narrower `folders`,
-  `readOnly`, `internet`, `base: true` for a project’s original checkout, `code: true` to start it in code mode, and `preset` naming a model preset (by name, any case, or ID; `StartRequest.preset`) that the child follows instead of the parent's preset, with the model picks it copied from the parent cleared and New threads › Model not applied; its local-only switch stays as inherited, so a private or local-only child refuses a general preset, and a preset with no model the child can talk on is refused before the child is made; in a project a title matching an open thread's, or naming the same `#number`, is refused, naming it), `message` (to a child, by ID or current title
+  `readOnly`, `internet`, `base: true` for a project’s original checkout, `code: true` to start it in code mode, and `preset` naming a model preset (by name, any case, or ID; `StartRequest.preset`) that the child follows instead of the parent's preset, with the model picks it copied from the parent cleared and New threads › Model not applied; its local-only switch stays as inherited, so a private or local-only child refuses a general preset, and a preset with no model the child can talk on is refused before the child is made; in a project a title matching an open thread's, or naming the same `#number`, is refused, naming it; `ThreadsHost.start` returns the child's `shared`, its `/shared/<id>` from `forThread(child).family().handover`, and the result names it as the one part of `/shared` the child writes), `message` (to a child, by ID or current title
   (`pickThread`; a title two threads share is refused), or `to: "parent"`
   from a child; a child's message with no `to` and no `id`, or whose `id`
   names its parent, goes to the parent), `list` (`ChildInfo` with `ChildStatus`, and `worktrees` (branch and path) for a project thread's own worktrees), `read` (`id`,
@@ -1051,8 +1051,12 @@ Custom roles override built-ins by name.
   (60 s, `LyricadOptions.childWakeMs`) from the first one, so reports close
   together wake it once; a question, `needsYou` or failure note starts it at
   once. `ChildThreads` coalesces pending/running wakes per parent,
-  reserves an at-once slot, waits through project pause/hidden, and invokes
-  `HostedThread.wakeChild`: a hidden custom message with `triggerTurn: true`,
+  reserves an at-once slot, waits through project pause/hidden, drops a
+  wake none of whose children delivered a notice after the parent's last
+  assistant entry (one with `stopReason: "error"` doesn't count; past 40
+  replies and notices it wakes anyway), and invokes
+  `HostedThread.wakeChild`: a hidden custom message with `triggerTurn: true`
+  ("Read the child thread notices since your last reply, …"),
   through the ordinary model preparation, turn events and storage. Pending
   wake metadata is in memory only; stored notices survive a restart.
   `noticed` prevents repeated error wakes until a child reports or the

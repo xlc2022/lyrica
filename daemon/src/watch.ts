@@ -1,5 +1,7 @@
 import { FROM_PARENT, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK, type Memory, type Models, type Pool } from "@lyrica/core";
 import { DELEGATE_MESSAGE, modelRuntimeFor, piModelFor, timedReply } from "@lyrica/extension";
+import type { PermissionRequest } from "./api.ts";
+import { approvalSummary } from "./approvals.ts";
 import type { ThreadHost } from "./hosted.ts";
 import { toldLines } from "./messages.ts";
 
@@ -11,7 +13,10 @@ import { toldLines } from "./messages.ts";
 // threads and what the last looks told them. Its answer names threads to tell
 // and, rarely, something to raise with the person. The look is stored in the
 // project chat as a short entry with no quotes: which threads it was about,
-// and who was told what. Only a raise starts a project-chat turn.
+// and who was told what. Only a raise starts a project-chat turn. A failure or
+// a wait is said only while it still holds: when the look is built (a thread
+// working again, or an approval answered, drops its line) and again before a
+// raise goes, which is kept unsaid if the state it was built on has changed.
 
 export interface WatchOptions {
   memory: Memory;
@@ -49,6 +54,14 @@ type What = "said" | "update" | "failed" | "waiting";
 const WHAT: Record<What, string> = {
   said: "the person wrote there", update: "it posted an update", failed: "it stopped with an error", waiting: "it is waiting for an approval",
 };
+/** A failure a look said, and the approvals a wait it said was for, by request. */
+interface Held { failed?: true; waiting?: Set<string> }
+
+/** An approval as a look names it (approvals.ts): the tool, where it runs, a masked one-line gist of the call and a suspect command's warning. */
+export function approvalOf(r: Pick<PermissionRequest, "tool" | "args"> & Partial<PermissionRequest>): string {
+  return approvalSummary(r);
+}
+
 /** `errors`: a failed thread's turn error, as the person saw it there, by thread. */
 interface Pending { timer: ReturnType<typeof setTimeout>; threads: Map<string, Set<What>>; errors: Map<string, string> }
 interface Tell { thread: string; text: string }
@@ -59,6 +72,8 @@ export class Watcher {
   private readonly run = new Map<string, number>();
   /** A failure or wait already counted in the thread's current turn, by `user/pool/thread/what`. */
   private readonly fired = new Set<string>();
+  /** Threads whose failure a look in progress says, by `user/pool/thread`: true once a turn starts there, when it no longer holds. */
+  private readonly saying = new Map<string, boolean>();
 
   /** Projects whose chat the person stopped, by `user/pool/project`: no look until they write in the project again. */
   private readonly held = new Set<string>();
@@ -86,9 +101,18 @@ export class Watcher {
     } catch { /* locked */ }
   }
 
-  /** A turn started in a thread: it may trigger a look for a failure or a wait again. */
+  /** A turn started in a thread: it may trigger a look for a failure or a wait again, and a failure it had is no longer news. */
   turnStarted(userId: string, pool: Pool, threadId: string): void {
     for (const w of ["failed", "waiting"]) this.fired.delete(`${userId}/${pool}/${threadId}/${w}`);
+    const t = `${userId}/${pool}/${threadId}`;
+    if (this.saying.has(t)) this.saying.set(t, true);
+    for (const [k, p] of this.pending) {
+      if (!k.startsWith(`${userId}/${pool}/`)) continue;
+      const what = p.threads.get(threadId);
+      if (!what?.delete("failed")) continue;
+      p.errors.delete(threadId);
+      if (!what.size) p.threads.delete(threadId);
+    }
   }
 
   /** A turn ended. In a project's thread, a turn the person started is a trigger; anywhere in the project, it resets the run. */
@@ -135,6 +159,7 @@ export class Watcher {
     for (const k of this.held) if (!userId || k.startsWith(`${userId}/`)) this.held.delete(k);
     for (const [k, p] of this.pending) if (!userId || k.startsWith(`${userId}/`)) { clearTimeout(p.timer); this.pending.delete(k); }
     for (const k of this.fired) if (!userId || k.startsWith(`${userId}/`)) this.fired.delete(k);
+    for (const k of this.saying.keys()) if (!userId || k.startsWith(`${userId}/`)) this.saying.delete(k);
   }
 
   private once(userId: string, pool: Pool, project: string, threadId: string, what: "failed" | "waiting", error?: string): void {
@@ -195,6 +220,13 @@ export class Watcher {
       built = this.build(userId, pool, project, new Map([...p.threads].filter(([id]) => this.mayQuote(userId, pool, project, id))), p.errors, raiseOnly);
     } catch { return; /* locked */ }
     if (!built) return;
+    try { await this.answer(userId, pool, project, p, built, raiseOnly); }
+    finally { for (const [id, h] of built.held) if (h.failed) this.saying.delete(`${userId}/${pool}/${id}`); }
+  }
+
+  /** The look's call, its lines to threads, and the look kept in the project chat or raised. */
+  private async answer(userId: string, pool: Pool, project: string, p: Pending, built: NonNullable<ReturnType<Watcher["build"]>>, raiseOnly: boolean): Promise<void> {
+    const k = key(userId, pool, project);
     this.run.set(k, (this.run.get(k) ?? 0) + 1);
     let answer: { tell: Tell[]; raise?: string } | undefined;
     try {
@@ -217,13 +249,18 @@ export class Watcher {
         } catch (err) { this.o.log(`a look couldn't tell a thread: ${(err as Error).name}`); }
       }
     } catch { return; /* locked */ }
+    // The call took a while: a raise built on a failure or a wait that no longer holds is kept unsaid.
+    let changed: string[] = [];
+    try { changed = answer.raise ? this.changed(userId, pool, built.held) : []; } catch { return; /* locked */ }
+    const raise = changed.length ? undefined : answer.raise;
     const text = [built.summary, [
       ...(told.length ? told.map((t) => `Told [t:${t.thread}]: ${JSON.stringify(t.text)}`) : ["Told no thread."]),
-      ...(answer.raise ? [`Raised: ${JSON.stringify(answer.raise)}`] : []),
+      ...(raise ? [`Raised: ${JSON.stringify(raise)}`] : []),
+      ...(answer.raise && !raise ? [`Not raised, since ${changed.join(" and ")}: ${JSON.stringify(answer.raise)}`] : []),
     ].join("\n")].join("\n\n");
     try {
       // A raise is her turn, on the chat's own model; otherwise the look is only kept, as a delivery is.
-      if (answer.raise) await this.o.host().get(userId, pool, project).send(text, { watching: true });
+      if (raise) await this.o.host().get(userId, pool, project).send(text, { watching: true });
       else {
         // A turn the person started during the call: a delivery to a busy chat would start another, so the look waits for it to end.
         while (this.o.host().busy(userId, pool, project)) await this.o.host().get(userId, pool, project).settled();
@@ -232,12 +269,24 @@ export class Watcher {
     } catch (err) { this.o.log(`a look couldn't be kept in the project chat: ${(err as Error).name}`); }
   }
 
+  /** What changed since a look was built on these failures and waits: a thread working again, an approval answered. */
+  private changed(userId: string, pool: Pool, held: Map<string, Held>): string[] {
+    const out: string[] = [];
+    for (const [id, h] of held) {
+      if (h.failed && (this.o.host().busy(userId, pool, id) || this.saying.get(`${userId}/${pool}/${id}`))) out.push(`[t:${id}] is working again`);
+      if (h.waiting && !this.o.host().approvals(userId, pool, id).some((r) => h.waiting!.has(r.requestId))) out.push(`[t:${id}]'s approval was answered`);
+    }
+    return out;
+  }
+
   /**
-   * The prompt, with the quotes; the short summary kept in the project chat, without them but with a failure's error; and the threads that asked
-   * something (waiting for an approval, or their update was a question for the person). Undefined when nothing is left to say.
+   * The prompt, with the quotes; the short summary kept in the project chat, without them but with a failure's error; the threads that asked
+   * something (waiting for an approval, or their update was a question for the person); and the failures and waits it says, as they stood.
+   * A failure is said only while its thread isn't working again, and a wait only while its approval is still open, named.
+   * Undefined when nothing is left to say.
    */
   private build(userId: string, pool: Pool, project: string, threads: Map<string, Set<What>>, errors: Map<string, string>, raiseOnly: boolean):
-    { prompt: string; summary: string; asked: Set<string> } | undefined {
+    { prompt: string; summary: string; asked: Set<string>; held: Map<string, Held> } | undefined {
     const view = this.o.memory.openThreadView(userId, pool);
     try {
       const own = view.own;
@@ -245,6 +294,8 @@ export class Watcher {
       const quoted: string[] = [];
       const summary: string[] = [];
       const asked = new Set<string>();
+      const held = new Map<string, Held>();
+      const host = this.o.host();
       for (const [id, what] of threads) {
         const t = own.getThread(id);
         if (!t || t.unlogged) continue;
@@ -262,13 +313,26 @@ export class Watcher {
           kinds.push("update");
           if (u?.status === "waiting") asked.add(id);
         }
-        const error = what.has("failed") ? errors.get(id) : undefined;
-        if (what.has("failed")) { lines.push(error ? `- It stopped with an error: ${quote(error)}` : "- It stopped with an error."); kinds.push("failed"); }
-        if (what.has("waiting")) { lines.push("- It is waiting for an approval."); kinds.push("waiting"); asked.add(id); }
+        const failed = what.has("failed") && !host.busy(userId, pool, id);
+        const error = failed ? errors.get(id) : undefined;
+        if (failed) {
+          lines.push(error ? `- It stopped with an error: ${quote(error)}` : "- It stopped with an error.");
+          kinds.push("failed");
+          held.set(id, { failed: true });
+          this.saying.set(`${userId}/${pool}/${id}`, false);
+        }
+        const approvals = what.has("waiting") ? host.approvals(userId, pool, id) : [];
+        const approving = approvals.map(approvalOf).join("; ");
+        if (approvals.length) {
+          lines.push(`- It is waiting for the person to approve: ${approving}.`);
+          kinds.push("waiting");
+          asked.add(id);
+          held.set(id, { ...held.get(id), waiting: new Set(approvals.map((r) => r.requestId)) });
+        }
         if (!lines.length) continue;
         quoted.push([`In [t:${id}]${t.title ? ` ${JSON.stringify(t.title)}` : ""}:`, ...lines].join("\n"));
         // The error is the provider's or lyricad's words, not the person's, so the kept look says it too.
-        summary.push(`In [t:${id}]: ${kinds.map((w) => (w === "failed" && error ? `${WHAT[w]}: ${quote(error)}` : WHAT[w])).join("; ")}.`);
+        summary.push(`In [t:${id}]: ${kinds.map((w) => (w === "failed" && error ? `${WHAT[w]}: ${quote(error)}` : w === "waiting" ? `${WHAT[w]}: ${approving}` : WHAT[w])).join("; ")}.`);
       }
       if (!quoted.length) return undefined;
       const chat = own.getThread(project);
@@ -285,7 +349,7 @@ export class Watcher {
         before.length && `What the last looks told threads:\n${before.join("\n")}`,
         raiseOnly && "The threads have gone on without the person for a while, so this look tells no thread: reply with an empty tell, and raise only what the person must know now.",
       ].filter(Boolean).join("\n\n");
-      return { prompt, summary: summary.join("\n"), asked };
+      return { prompt, summary: summary.join("\n"), asked, held };
     } finally {
       view.close();
     }

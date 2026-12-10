@@ -510,7 +510,9 @@ Each active thread is one Pi session from `openThreadSession`, with
   chat's thread lines (`projectLines`), the digest (for each thread, up to
   500 characters of what the user wrote and its reply, its latest update,
   that it stopped with an error, with up to 500 characters of that error
-  as the person saw it, or that it waits for an approval), and the
+  as the person saw it, or that it waits for the person to approve,
+  naming each open approval by its one-line summary, `approvalOf`
+  (`approvalSummary`, below), from `ThreadHost.approvals`), and the
   `Told` lines of the last three looks. It asks for JSON only,
   `{"tell":[{"thread","text"}],"raise"}`. Each `tell` (at most 3; open
   threads of the project, never the project chat, and never a thread the
@@ -523,7 +525,13 @@ Each active thread is one Pi session from `openThreadSession`, with
   `raise`, as the message of one project-chat turn marked `[Watching
   threads]`. Either way the text is `In [t:<id>]: <what happened>.` lines,
   a blank line, then `Told [t:<id>]: "<line>"` lines (or `Told no
-  thread.`) and, after a raise, `Raised: "<line>"`; the digest's quotes
+  thread.`) and, after a raise, `Raised: "<line>"`. The digest is built
+  from the state at the look: a failure whose thread is working or has
+  started a turn since, and a wait with no approval open, are left out (no
+  call when nothing is left). Before a raise goes, the failures and waits
+  it was built on are checked again; if one no longer holds, the raise is
+  kept as `Not raised, since [t:<id>] is working again: "<line>"` (or
+  `…'s approval was answered`) and starts no turn. The digest's quotes
   are never stored, but a failure's line keeps its error (`it stopped with
   an error: "<error>"`), since those are the provider's or lyricad's words,
   not the user's. Every look counts toward the run of 3 without the

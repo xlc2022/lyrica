@@ -761,7 +761,7 @@ describe("projects", () => {
     // Its card and its line among the project's threads say what the approval is for.
     expect((await until(async () => (await ada.get<ThreadSummary>(threadPath(backups))).body, (t) => !!t.approval)).approval).toBe("bash: true");
     await until(async () => asked().length, (n) => n === 4, 15000);
-    expect(JSON.stringify(asked()[3]!.messages)).toContain("It is waiting for an approval.");
+    expect(JSON.stringify(asked()[3]!.messages)).toContain("It is waiting for the person to approve: bash: true.");
     expect(JSON.stringify(asked()[3]!.messages)).toContain(`"Backups": waiting for an approval: bash: true`.replaceAll('"', '\\"'));
     expect(JSON.stringify(asked()[3]!.messages)).toContain("this look tells no thread");
     await until(looks, (l) => l.length === 4);
@@ -774,7 +774,7 @@ describe("projects", () => {
       `In [t:${dns}]: the person wrote there.\n\nTold [t:${backups}]: "anything new?"`,
       `In [t:${backups}]: it posted an update.\n\nTold [t:${dns}]: "anything new?"`,
       `In [t:${dns}]: it posted an update.\n\nTold [t:${backups}]: "anything new?"`,
-      `In [t:${backups}]: it is waiting for an approval.\n\nTold no thread.`,
+      `In [t:${backups}]: it is waiting for an approval: bash: true.\n\nTold no thread.`,
       `In [t:${backups}]: it stopped with an error: "scripted failure".\n\nTold no thread.\nRaised: "Backups stopped with an error after you said no."`,
     ]);
     // The raise is one turn of the project chat; neither line past the run was sent.

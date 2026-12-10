@@ -1188,7 +1188,12 @@ their subagents, at any depth (`familyRoot`, `WorkspaceSettings.family`).
 - The prompt's workspace section says so in one line (`familyLine`), with
   the path its family reads its folder at and its own part of `/shared`,
   saying the rest of `/shared` is read-only to it, or that it has no
-  `/shared` at all (`ThreadTools.family`).
+  `/shared` at all (`ThreadTools.family`); a project chat's says `/shared`
+  is read-only to it and each thread writes only in its own
+  `/shared/<id>/`. The `threads start` result names the new thread's
+  part (`ThreadsHost.start` returns it), so the parent can point a brief
+  or a link there: a project chat once briefed a thread to save a report
+  in the chat's own part, which the thread can't write (2026-12-09).
 - Another line names where commands start and relative paths resolve:
   `/workspace`, or a subagent's start folder (docs/delegation.md, "Where
   commands start"). Pi's own `<cwd>` section names the same folder: the
@@ -1206,7 +1211,8 @@ their subagents, at any depth (`familyRoot`, `WorkspaceSettings.family`).
   and any message or task holding a long base64 run, pointing at her own
   folder instead (`checkWords`). In a project chat, which writes no files,
   a report for the person goes instead to a thread, with the whole text in its task (a task has no
-  length limit), that saves it in its part of `/shared`; a chat once
+  length limit), that saves it in its part of `/shared`, named by no
+  folder in the task (`PROJECT_CHAT_GUIDELINES`); a chat once
   looped on "your own folder" (2026-11-11).
 
 ## Images
@@ -2381,11 +2387,15 @@ her account is general.
   SQLite binding needs none: it loads its prebuilt `prebuilds/linux-x64.node`. The tests that need FUSE or a tun device
   (encrypted homes, rewind, uploads, network switches, the SSH helper)
   skip there, since her sandbox has neither; CI runs them with
-  `LYRICA_SANDBOX_TESTS=require`, so they can't skip. The three e2e
-  tests that need a thread's real sandbox (an upload in the composer and
-  on the home page, and the Sources a fetch leaves) skip the same way,
-  through `needsSandbox` in `web/e2e/helpers.ts`; CI's e2e job requires
-  them too. `nix flake check`
+  `LYRICA_SANDBOX_TESTS=require`, so they can't skip. The e2e tests
+  that need a thread's real sandbox (an upload, the Files panel or a
+  project's Files on lyricad's real routes, the file viewer on uploaded
+  files, a Lyrica file export with its Files, a command's output, and
+  the Sources a fetch leaves) skip the same way, through `needsSandbox`
+  in `web/e2e/helpers.ts`, which each such test calls first; there those
+  routes answer 503, "the home workspace is not mounted". A skip, unlike
+  a failure, doesn't stop the later tests of a serial spec. CI's e2e job
+  requires them too. `nix flake check`
   and `nix build` run there too, in her pool's Nix store ([Nix](#nix)), so
   a change to the flake or `nix/` is checked before CI's nix job. The e2e tests use
   Playwright's own Chromium where it is downloaded and can run, and the
