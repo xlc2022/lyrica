@@ -191,6 +191,27 @@ describe("the forge watcher", () => {
     expect(s.sent[1]!.text).toBe(`PR #12 (bbbbbbb): checks finished — build: passed, e2e: failed. ${CI_RED}`);
   });
 
+  it("counts a pull request as pending until its head's checks are reported, and until a poll after the turn's end", async () => {
+    const s = await setupForge();
+    const pending = (since?: number) => s.forge.pending(s.user.id, "general", s.thread.id, since).map((w) => w.number);
+    s.watch();
+    expect(pending()).toEqual([12]);
+    routeForgejo(s.fake, { status: statusBody(runningChecks()) });
+    await s.tick(0);
+    expect(pending()).toEqual([12]);
+    routeForgejo(s.fake, { status: statusBody(finishedChecks()) });
+    await s.tick(2);
+    expect(pending()).toEqual([]);
+    // A turn that ended after that poll may have pushed: pending until the next poll looks.
+    expect(pending(at(3).getTime())).toEqual([12]);
+    routeForgejo(s.fake, { pull: pullBody({ head: { sha: HEAD_B } }), status: statusBody(runningChecks()) }, HEAD_B);
+    await s.tick(4);
+    expect(pending(at(3).getTime())).toEqual([12]);
+    routeForgejo(s.fake, { pull: pullBody({ head: { sha: HEAD_B } }), status: statusBody(finishedChecks()) }, HEAD_B);
+    await s.tick(6);
+    expect(pending(at(3).getTime())).toEqual([]);
+  });
+
   it("shares one wake between a finished check and a new review in the same poll, and her own review adds nothing", async () => {
     const s = await setupForge();
     // Her own review beside sam's adds nothing to the note.

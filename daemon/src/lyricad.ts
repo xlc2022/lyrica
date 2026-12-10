@@ -629,7 +629,8 @@ export class Lyricad implements Drainable {
       // Command output (docs/workspace.md, "Command output"): kept in the thread's pool, and streamed to its open views as it comes.
       outputs: (t, fn) => { const v = memory.openThreadView(t.userId, t.pool); try { return fn(v.own.outputs); } finally { v.close(); } },
       onOutput: (t, e) => host.peek(t.userId, t.pool, t.threadId)?.output(e),
-      onJobs: (t) => host.peek(t.userId, t.pool, t.threadId)?.unbuffered({ type: "jobs" }),
+      // Its project chat's card says what an idle thread waits on, its jobs among them.
+      onJobs: (t) => { host.peek(t.userId, t.pool, t.threadId)?.unbuffered({ type: "jobs" }); const parent = children.parentOf(t.userId, t.pool, t.threadId); if (parent) host.changed(t.userId, t.pool, parent, t.threadId); },
       // A background command ended: its thread gets a notice, as a background subagent's result, and an idle thread wakes once.
       onJobEnd: (t, job, output) => {
         // A job she stopped herself: her jobs stop already told her, and a notice would only cost her a turn each.
@@ -715,6 +716,12 @@ export class Lyricad implements Drainable {
       wakeups: (): Wakeups => wakeups,
       watch: (u, p, t, repo, n) => forge.watch(u, p, t, repo, n),
       watchable: (u, t) => forge.watchable(u, t),
+      // What will wake an idle thread (docs/delegation.md, "Told when a child ends"): her running commands, CI not yet reported, wake-ups.
+      waits: (u, p, t, since) => [
+        ...workspace.jobs.list({ userId: u, pool: p, threadId: t }).filter((j) => j.state === "running" && !j.kind).map((j) => `background command ${j.id}${j.name ? ` (${j.name})` : ""}`),
+        ...forge.pending(u, p, t, since).map((w) => `CI on ${w.repo}#${w.number}`),
+        ...(wakeups.list(u, p, t).length ? ["a wake-up"] : []),
+      ],
     });
     const wakeups: Wakeups = new Wakeups({ memory, host: () => host, children, log: this.log });
     forge = new ForgeWatcher({
@@ -1034,6 +1041,7 @@ export class Lyricad implements Drainable {
       this.services.wakeups.tick(now);
       this.services.sleep.resumeWaiting();
       this.services.children.watchIdle(now);
+      this.services.children.watchWaits(now.getTime());
       this.services.routines.tick(now);
       this.services.forge.tick(now);
       void this.services.embedder.tick(now.getTime());
