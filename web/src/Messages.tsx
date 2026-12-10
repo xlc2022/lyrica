@@ -412,6 +412,7 @@ function LookMarker({ text, told, env, n }: { text: string; told: Told[]; env: E
   const [open, setOpen] = useState(false);
   const ids = [...new Set([...text.matchAll(/^In \[t:([^\]\s]+)\]:/gm)].map((m) => m[1]!))];
   const raised = raisedIn(text);
+  const waits = text.split("\n").filter((line) => line.startsWith("In [t:") && line.includes("it is waiting for an approval: "));
   return (
     <div className="marker look" data-type="watching" id={n !== undefined ? `m-${n}` : undefined}>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -420,6 +421,7 @@ function LookMarker({ text, told, env, n }: { text: string; told: Told[]; env: E
       {open && (
         <div className="marker-body">
           {ids.length > 0 && <div className="prose small"><HerProse text={`Looked at ${ids.map((id) => `[t:${id}]`).join(", ")}.`} env={env} /></div>}
+          {waits.map((line) => <div key={line} className="prose small"><HerProse text={line} env={env} /></div>)}
           {told.map((t, i) => (
             <div key={i} className="prose small look-told">
               <HerProse text={`To ${t.threads.map((x) => `[t:${x.pool === env.pool ? "" : `${x.pool}/`}${x.id}]`).join(", ") || "a thread"}: ${t.text}`} env={env} elsewhere />
@@ -1476,7 +1478,7 @@ export function PermissionPrompt({ base, p, env }: { base: string; p: Permission
     // An MCP call its server doesn't mark read-only: the server first, the tool in mono, its arguments in full.
     return (
       <div className="permission" role="group" data-pending="Approval" aria-label={`Allow ${p.server}'s ${p.serverTool ?? p.tool}${sub ? ` for the ${sub.role} subagent` : ""}?`}>
-        <p><b>{p.server}</b> · {who} to use <b className="mono">{p.serverTool ?? p.tool}</b>:</p>
+        <p><b>{p.server}</b> · {who} to use <b className="mono">{p.summary ?? p.serverTool ?? p.tool}</b>:</p>
         {p.args && typeof p.args === "object" && !Array.isArray(p.args) ? <ArgList args={p.args as Record<string, unknown>} source /> : <pre>{JSON.stringify(p.args ?? {}, null, 2)}</pre>}
         <div className="row">
           <button type="button" className="primary" disabled={busy} onClick={() => answer(true)}>Allow</button>
@@ -1491,7 +1493,7 @@ export function PermissionPrompt({ base, p, env }: { base: string; p: Permission
   }
   return (
     <div className="permission" role="group" data-pending="Approval" aria-label={`Allow ${p.tool}${p.machine ? ` on ${p.machine}` : ""}${sub ? ` for the ${sub.role} subagent` : ""}?`}>
-      <p>{p.machine && <><b className="mono">{p.machine}</b> · </>}{who} to use <b>{p.tool}</b>{p.machine && p.cwd ? <> in <span className="mono">{p.cwd}</span></> : null}:</p>
+      <p>{p.machine && <><b className="mono">{p.machine}</b> · </>}{who} to use <b>{p.summary ?? p.tool}</b>{p.machine && p.cwd ? <> in <span className="mono">{p.cwd}</span></> : null}</p>
       {p.warning && <p role="alert">{p.warning}</p>}
       <PermissionArgs tool={p.tool} args={p.args} env={env} />
       <div className="row">

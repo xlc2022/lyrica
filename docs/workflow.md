@@ -20,11 +20,6 @@ Every pull request, from either project:
   the run takes about a minute, so the builder checks it and merges then;
 - merges with a merge commit when pull requests are stacked, each
   retargeted to `main` first;
-- merges with `gh pr merge <number> --merge`, without `--delete-branch`:
-  GitHub deletes a merged branch itself in this repository, so the
-  builder removes only its local worktree and branch (`git branch -d`,
-  which asks nothing). A `git push --delete` or `git branch -D` would ask
-  the owner for an approval for nothing;
 - updates the handoff in
   [docs/briefs/lyrica-project.md](briefs/lyrica-project.md) in the same PR
   when it changes how Lyrica works on her own code (roles, review,

@@ -3,7 +3,7 @@
 // here; acting on an item changes its source, and the item goes.
 import { ROOT_TOOL, type Pool, type PoolStore, type User } from "@lyrica/core";
 import type * as Api from "./api.ts";
-import { approvalGist } from "./approvals.ts";
+import { approvalSummary } from "./approvals.ts";
 import { BUILD, type Lyricad } from "./lyricad.ts";
 import { planWaits } from "./plan-waits.ts";
 import { readUpdates } from "./updates.ts";
@@ -81,7 +81,7 @@ function collect(d: Lyricad, user: User, show: Api.Display): Api.Notification[] 
       out.push({
         id: `permission:${request.requestId}`, type: "permission",
         title: request.tool === "propose_plan" ? `${title} has a plan to approve` : `${title} wants to run ${request.tool}${request.machine ? ` on ${request.machine}` : ""}`,
-        ...(approvalGist(request) ? { detail: clip(approvalGist(request)!) } : {}),
+        ...(request.tool === "propose_plan" ? {} : { detail: approvalSummary(request) }),
         scope: pool, decision: true, thread: { pool, id: threadId }, at: request.askedAt,
         actions: [{ label: "Allow", method: "POST", path, body: { allow: true } }, { label: "Deny", method: "POST", path, body: { allow: false }, danger: true }],
       });
@@ -212,5 +212,3 @@ function collect(d: Lyricad, user: User, show: Api.Display): Api.Notification[] 
   }
   return out;
 }
-
-const clip = (s: string) => (s.length > DETAIL ? `${s.slice(0, DETAIL - 1)}…` : s);

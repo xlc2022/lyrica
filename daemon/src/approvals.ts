@@ -1,103 +1,48 @@
-// What an approval is for, in one line (docs/delegation.md, "Watching
-// threads"): the tool, where it runs, a gist of the call, and the warning
-// that made a suspect command ask. The watcher's look, the project's thread
-// lines and card, and the notification all say it, so nobody has to open the
-// thread to learn whether a wait is a merge, a read or a branch delete. The
-// gist is the call's first line with a leading `cd` dropped, long quoted text
-// (a PR body, a commit message) elided, anything shaped like a key or token
-// hidden, and the whole cut short: never a body, a secret or a file's text.
 import type { PermissionRequest } from "./api.ts";
-import { HIDDEN, redactUrl } from "./redact.ts";
 
-/** The most of a call's gist a summary keeps. */
-export const GIST = 120;
-/** Quoted text longer than this is a body or a message, shown as `"…"`. */
-const QUOTED = 24;
-const SECRET_NAME = /key|token|secret|pass|auth|credential|cookie/i;
-
-type Request = Pick<PermissionRequest, "tool" | "args"> & Partial<Pick<PermissionRequest, "machine" | "warning" | "server" | "serverTool" | "subagent">>;
-
-/** One line naming what a request would do: `bash on nas: du -sh /srv — <warning>`, `read: <path>`, `a plan`. */
-export function approvalSummary(r: Request): string {
-  if (r.tool === "propose_plan") return "a plan";
-  const who = r.server ? `${r.server}'s ${r.serverTool ?? r.tool}` : `${r.tool}${r.machine ? ` on ${r.machine}` : ""}`;
-  const gist = approvalGist(r);
-  return `${who}${gist ? `: ${gist}` : ""}${r.subagent ? ` (for its ${r.subagent.role} subagent)` : ""}`;
+/** A summary may go to the project chat or in a notification. Only the registered tool name and a recognised
+ * call shape go there, never shell operands, arbitrary argument strings, file paths or warning text. */
+export function approvalSummary(r: Pick<PermissionRequest, "tool" | "args" | "machine" | "serverTool" | "suspect" | "warning">): string {
+  if (r.tool === "propose_plan") return "Plan";
+  const name = r.serverTool ?? r.tool;
+  const tool = /^[a-zA-Z0-9_-]{1,48}$/.test(name) ? name : "Tool call";
+  const args = r.args as { command?: unknown; path?: unknown } | null;
+  const gist = r.tool === "bash" && typeof args?.command === "string" ? bashGist(args.command)
+    : r.tool === "read" || r.tool === "write" || r.tool === "edit" ? fileGist(args?.path)
+      : r.tool === "browse" ? "browser action"
+        : r.tool === "models" ? "model settings change"
+          : r.tool === "download_model" ? "model download" : undefined;
+  const reason = r.suspect ? r.warning === "This deletes a branch, or a stash with its changes." ? " (branch or stash deletion)" : " (suspect)" : "";
+  return `${tool}${r.machine ? " on a machine" : ""}${gist ? `: ${gist}` : ""}${reason}`;
 }
 
-/** The call's gist, with the warning that made it ask; undefined for a plan or a call with nothing to show. */
-export function approvalGist(r: Request): string | undefined {
-  if (r.tool === "propose_plan") return undefined;
-  const call = gistOf(r.args);
-  const warning = r.warning?.trim();
-  return [call, warning].filter(Boolean).join(" — ") || undefined;
+function fileGist(path: unknown): string {
+  return typeof path === "string" && (path.startsWith("/thread-workspaces/") || path.startsWith("../thread-workspaces/"))
+    ? "file in another thread’s workspace" : "file";
 }
 
-function gistOf(args: unknown): string | undefined {
-  if (typeof args === "string") return commandGist(args);
-  if (!args || typeof args !== "object") return undefined;
-  const { machine: _, ...a } = args as Record<string, unknown>;
-  if (typeof a.command === "string") return commandGist(a.command);
-  if (typeof a.browse === "string") return commandGist(a.browse);
-  // A file tool names its path, never the text it would write.
-  if (typeof a.path === "string") return commandGist(a.path);
-  if (typeof a.repository === "string") return commandGist(a.repository);
-  if (typeof a.action === "string") return commandGist([a.action, a.vm].filter((x) => typeof x === "string" || typeof x === "number").join(" "));
-  for (const v of Object.values(a)) if (typeof v === "string" && v.trim()) return commandGist(v);
-  return undefined;
-}
-
-/** A command's first line as words, a leading `cd <dir> &&` dropped, long quotes elided and secrets hidden, cut to `GIST`. */
-export function commandGist(command: string): string | undefined {
-  const { words, more } = split(command);
-  while (words[0] === "cd" && words.length > 2 && (words[2] === "&&" || words[1]!.endsWith(";"))) words.splice(0, words[2] === "&&" ? 3 : 2);
-  const shown = words.map((w, i) => hide(w, words[i - 1]));
-  let text = shown.join(" ");
-  if (!text) return undefined;
-  if (text.length > GIST) text = `${text.slice(0, GIST - 1)}…`;
-  else if (more) text += " …";
-  return text;
-}
-
-/**
- * The first line's words, read in one pass: a quote keeps its spaces and newlines in one word, and a quote longer than
- * `QUOTED`, or holding a key, becomes `"…"`. `more`: the command goes on past its first line.
- */
-function split(command: string): { words: string[]; more: boolean } {
-  const words: string[] = [];
-  let word = "", quote = "", quoted = "";
-  const close = () => {
-    const long = quoted.length > QUOTED || quoted.split(/\s/).some(keyLike);
-    word += `${quote}${long ? "…" : quoted}${quote}`;
-    quote = ""; quoted = "";
-  };
-  for (let i = 0; i < command.length; i++) {
-    const ch = command[i]!;
-    if (quote) { if (ch === quote) close(); else quoted += ch; continue; }
-    if (ch === '"' || ch === "'") { quote = ch; continue; }
-    if (ch === "\n") {
-      if (word) words.push(word);
-      return { words, more: !!command.slice(i + 1).trim() };
-    }
-    if (ch === " " || ch === "\t") { if (word) words.push(word); word = ""; continue; }
-    word += ch;
+// Classify only a bounded first line. The leading cd (as used by code threads) is not part of the gist.
+// A failed match stays generic, rather than guessing what part of free text is safe to copy.
+function bashGist(command: string): string {
+  const line = command.slice(0, 1024).split(/[\r\n]/, 1)[0]!.trimStart();
+  const cd = /^cd[ \t]+(?:"[^"\\]*"|'[^']*'|[^ \t&;]+)[ \t]*(?:&&|;)[ \t]*/.exec(line);
+  const words = line.slice(cd?.[0].length ?? 0).split(/[ \t;&|]+/, 5);
+  const [cmd, sub, action, operand] = words;
+  if (cmd === "gh" && sub === "pr" && /^(merge|view|checks|create|list)$/.test(action ?? "")) {
+    // A bare decimal PR number is an identifier here, not a body or an arbitrary option value.
+    return `gh pr ${action}${action !== "list" && action !== "create" && /^[1-9][0-9]{0,8}$/.test(operand ?? "") ? ` #${operand}` : ""}`;
   }
-  if (quote) close();
-  if (word) words.push(word);
-  return { words, more: false };
+  if (cmd === "gh" && sub === "issue" && /^(create|view|list)$/.test(action ?? "")) return `gh issue ${action}`;
+  if (cmd === "git" && /^(branch|diff|fetch|log|merge|pull|push|status|worktree)$/.test(sub ?? "")) {
+    return `git ${sub}${cd && /^cd[ \t]+["']?\/thread-workspaces\//.test(line) ? " in another thread’s workspace" : ""}`;
+  }
+  if (cmd === "du" || cmd === "df") return `${cmd} (disk usage)`;
+  if (cmd === "ls" || cmd === "pwd" || cmd === "stat" || cmd === "find") return `${cmd} (file listing)`;
+  return "shell command";
 }
 
-/** A word long enough, with no slash, and mixing letters and digits, to be a key or a token. */
-function keyLike(w: string): boolean {
-  return w.length >= 24 && !w.includes("/") && /[0-9]/.test(w) && /[A-Za-z]/.test(w) && /^[A-Za-z0-9_+=.:-]+$/.test(w);
-}
-
-/** A word as a summary shows it: a URL's credentials, a secret-named value, a value after a secret flag or `Bearer`, and anything key-like hidden. */
-function hide(word: string, before: string | undefined): string {
-  if (before && (/^bearer$/i.test(before) || (before.startsWith("-") && SECRET_NAME.test(before)))) return HIDDEN;
-  if (word.includes("://")) return redactUrl(word);
-  const eq = word.indexOf("=");
-  if (eq > 0 && SECRET_NAME.test(word.slice(0, eq))) return `${word.slice(0, eq + 1)}${HIDDEN}`;
-  if (keyLike(eq > 0 ? word.slice(eq + 1) : word)) return eq > 0 ? `${word.slice(0, eq + 1)}${HIDDEN}` : HIDDEN;
-  return word;
+/** More than one approval can be waiting in the same thread (for example, from its subagents). */
+export function waitingApproval(requests: PermissionRequest[]): string | undefined {
+  if (!requests.length) return undefined;
+  return `${approvalSummary(requests[0]!)}${requests.length > 1 ? ` (+${requests.length - 1} more)` : ""}`;
 }
