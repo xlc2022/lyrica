@@ -762,7 +762,10 @@ test("Downloads History: the queue shows progress with Cancel and how each ended
   // Both finished entries fit the 20-entry History preview, newest first: the cancelled one, then the done one.
   await expect(page.locator("section[aria-label=History] li.dl")).toHaveCount(2);
   await expect(page.locator("section[aria-label=History] li.dl").first()).toHaveAttribute("data-download", "d1");
-  await page.getByRole("link", { name: "Show all", exact: true }).click();
+  // Nothing more to open, so no Show all; the history page still holds both.
+  await expect(page.getByRole("link", { name: "Show all", exact: true })).toHaveCount(0);
+  await shot("history-2");
+  await page.goto(`/#/u/${userId}/models/downloads/history`);
   await expect(page.getByRole("heading", { level: 1, name: "Download history" })).toBeVisible();
   await expect(page.locator("li.dl")).toHaveCount(2);
   await page.getByLabel("Search", { exact: true }).fill("vae.safetensors");
