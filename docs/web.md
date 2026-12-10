@@ -304,11 +304,13 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   and its folders open (a folder: opened), or says it wasn't found. A path in the thread folder
   that isn't there, as a relative link resolves, is looked for at the same place under `/shared`, then
   under each grant, first. Files lists one folder at a time from
-  `GET …/files?dir=` (docs/daemon.md "Files"), the thread folder open at the
+  `GET …/files?dir=&sizes=1` (docs/daemon.md "Files"), the thread folder open at the
   start, then `/shared` for a thread with a folder of its own, such as a code thread (shown as Shared folder), then each grant. In a
-  project chat the thread folder is shown as **Project folder**, a folder of
-  `shared/` named by a thread's id shows that thread's title (the id in its
-  tooltip), and after the grants **Threads** (open at the start, folded by
+  project, a thread's folder under `/shared` or `shared/` is labelled by its title
+  from the project thread list (the real path in the tooltip, the original name
+  if no thread matches). File sizes and known folder contents sizes are shown at
+  the far right. In a project chat the thread folder is shown as **Project folder**,
+  and after the grants **Threads** (open at the start, folded by
   its own row, never listed itself) holds each `member` root, the folder of
   one of its threads at `/thread-workspaces/<id>`, by that thread's title in
   the thread list's order, read-only; a path in one is named by the title
