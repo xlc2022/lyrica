@@ -495,8 +495,9 @@ Each active thread is one Pi session from `openThreadSession`, with
   `threadsModel`, `threadsThinking` and `threadsFallback` (the model,
   thinking and Fallback its new threads start with, checked as a thread's
   own settings are, so a private project can't name a cloud model; each
-  null follows the project chat; the model is a new thread's `code` model when it starts in
-  code mode, its `chat` model otherwise), `watchThreads` and `checkInOnThreads` (each on unless
+  null keeps inherited settings; a model pick seeds `chat` and also `code`
+  for a Code-mode launch, including new threads made by routines),
+  `watchThreads` and `checkInOnThreads` (each on unless
   turned off; looks go only while both are on, and the web UI sets them
   together as **Check on threads**; see [delegation.md](delegation.md#child-threads)), and
   `threadsStarts` (the child threads the project chat may start in one request, 1 to

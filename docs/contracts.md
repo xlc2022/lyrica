@@ -908,8 +908,8 @@ Custom roles override built-ins by name.
   same pool and project or thread list, inheriting source workspace and
   model context plus project new-thread choices, including the same
   Main conversation and Coding seeding as a project child start. Queued
-  threads, paused routines and paused or hidden projects wait. Routine turns share the
-  child at-once budget; a working last run or daily cap advances without
+  threads, paused routines and paused or hidden projects wait. Routine
+  turns share the child at-once budget; a working last run or daily cap advances without
   firing. Missed runs otherwise fire once with their due count. Wake-ups
   at the cap wait. Last-run destination tracking is in memory and is cleared on
   Lock or restart; interrupted turns do not resume after a restart.
@@ -1031,7 +1031,8 @@ Custom roles override built-ins by name.
   (`inheritSettings`), which can only narrow. An explicit project New threads
   › Model pick replaces the inherited `chat` list and, for a Code-mode
   start, the `code` list too, unless the start names a `model` or `preset`.
-  These are separate saved choices, set only at creation. `ThreadsLimits`
+  The project seeds these choices only at creation; later edits are independent.
+  `ThreadsLimits`
   (`DEFAULT_THREADS_LIMITS`): 3 starts per request, 6 for a thread whose
   model runs in the cloud (`cloudPerRequest`, `ThreadsHost.perRequest(from)`;
   a project chat takes its project's **Thread starts** in place of both),
@@ -3027,8 +3028,9 @@ settings (`project.code.<pool>/<id>`), removed on forget. New child and
 routine threads apply it beside `threadsModel`; unset inherits the parent.
 `threadsEvidence` (`EvidenceSetting`, null clears) is stored and applied
 the same way (`project.evidence.<pool>/<id>`).
-`threadsModel` becomes a new thread's own `code` model when that thread
-starts in code mode, and its own `chat` model otherwise.
+`threadsModel` seeds a new thread's own `chat` model, and also its `code`
+model if it starts in Code mode. An explicit launch `model` or `preset`
+takes precedence; unset keeps the inherited model context.
 The watcher exposes cached open PR checks via `codePulls`, without a new
 network call, and drops that cache on Lock.
 
