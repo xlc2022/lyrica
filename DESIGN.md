@@ -413,7 +413,10 @@ Lyrica runs on a mix of models: DeepSeek 4.1 Flash, GLM 5.3 Flash, Qwen 3.8
   table. Each user chooses which preset the General column follows, and a
   general thread can switch. Each thread can also override which model
   handles which task, including the main conversation and its subagents.
-  That applies to every thread, with or without folders.
+  That applies to every thread, with or without folders. Before a hosted
+  turn hands its first request to a provider, a saved conversation model
+  change makes it prepare the same turn on the new route. A turn that has
+  already sent a request is not replayed.
 - **Delegation.** When Lyrica delegates, she picks a tier, following a
   simple rule (a model only when the person names one, in their own words,
   and she asks which they meant when it fits none or several):

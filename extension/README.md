@@ -106,7 +106,9 @@ The Lyrica Pi extension. `createLyricaExtension(thread, options)` returns a Pi
   stops a reply with more than 32 tool calls.
 - **`session.ts`**: `openThreadSession` hosts one thread in process: its
   stored entries, the given extensions, Pi's built-in tools off, the router's
-  runtime and chat model, and entries recorded as turns end.
+  runtime and chat model, and entries recorded as turns end. A hosted turn
+  keeps its first attempt provisional until the runtime hands the request to
+  the provider, so a superseded model route leaves no stored entries or call.
 - **`delegate/`**: `new Delegation({ users, memory, models, workspace, cwd })`,
   one per process, runs subagents and emits their events.
   `createDelegateExtension(thread, delegation)` registers `delegate` for a

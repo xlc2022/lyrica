@@ -132,7 +132,17 @@ type ImageContent = Awaited<ReturnType<typeof attachImages>>[number];
 
 interface Steer { text: string; handed: boolean; prompt: boolean; /** The person's own follow-up, moved in with Steer now. */ person?: true; /** The images it names, for a model that sees (attach.ts). */ images?: ImageContent[] }
 
-interface Opened { session: AgentSession; view: PoolView; meter: ContextMeter; tones: Tones; dispose(): void; title(): Promise<string | undefined>; prepare(opts?: { retry?: boolean }): Promise<unknown> }
+interface Opened { session: AgentSession; view: PoolView; meter: ContextMeter; tones: Tones; dispose(): void; title(): Promise<string | undefined>; prepare(opts?: { retry?: boolean; deferRecord?: (record: () => void) => void }): Promise<unknown> }
+
+/** A Pi prompt and its entries are provisional until the first request leaves the session. */
+interface PendingDispatch {
+  route: string;
+  events: AgentSessionEvent[];
+  record?: () => void;
+  reactions?: UserReaction[];
+  accepted?: boolean;
+  superseded?: boolean;
+}
 
 /** The threads lyricad hosts, keyed by user, pool and thread. A record is light; its Pi session opens on first use. */
 export class ThreadHost {
@@ -405,6 +415,7 @@ export class HostedThread {
   /** A retry's re-resolution, still running, which the next turn waits for. */
   private retrying: Promise<unknown> | undefined;
   private opening: Promise<Opened> | undefined;
+  private dispatch: PendingDispatch | undefined;
   private readonly buffer: { n: number; event: ThreadEvent }[] = [];
   private n = 0;
   private readonly clients = new Set<Client>();
@@ -802,7 +813,7 @@ export class HostedThread {
       const view = this.o.memory.openThreadView(this.userId, this.pool);
       try {
         if (!view.own.getThread(this.threadId)) return;
-        if (opened) syncEntries(opened.session.sessionManager, view.own, this.threadId);
+        if (opened && !this.holdingDispatch()) syncEntries(opened.session.sessionManager, view.own, this.threadId);
         for (const s of kept) appendUserMessage(view.own, this.threadId, s.text);
       } finally {
         view.close();
@@ -911,6 +922,96 @@ export class HostedThread {
     } finally { view.close(); }
   }
 
+  private savedRoute(): string {
+    const models = this.o.models;
+    return models.conversationRoute(this.chatTask(), models.callContext(this.userId, this.pool, this.threadId));
+  }
+
+  private holdingDispatch(): boolean { return !!this.dispatch && !this.dispatch.accepted; }
+
+  private superseded(d: PendingDispatch): boolean {
+    return d.superseded ||= !d.accepted && !this.aborted && !this.closed && this.savedRoute() !== d.route;
+  }
+
+  /** Publish exactly the attempt that will run (or whose ordinary error ends the turn). */
+  private acceptDispatch(d: PendingDispatch, opened: Opened): void {
+    if (d.accepted) return;
+    d.accepted = true;
+    d.record?.();
+    const reactions = d.reactions;
+    if (reactions) this.unseenReactions = this.unseenReactions.filter(r => !reactions.includes(r));
+    syncEntries(opened.session.sessionManager, opened.view.own, this.threadId);
+    for (const e of d.events.splice(0)) this.forward(e);
+  }
+
+  private beforeDispatch(): void {
+    const d = this.dispatch;
+    if (!d || d.accepted || !this.opened) return;
+    if (this.superseded(d)) {
+      // Stop Pi's internal retry and continuation lifecycle for this attempt. Its entries and events are still private to it.
+      void this.opened.session.abort().catch(() => {});
+      throw new Error("The saved conversation model changed before dispatch");
+    }
+    this.acceptDispatch(d, this.opened);
+  }
+
+  private discardDispatch(): void {
+    // The discarded session may already have drained its steering queue. Nothing took those messages yet.
+    for (const s of this.steering) s.handed = false;
+    this.dispose();
+  }
+
+  /** Retry an unsent turn on a fresh session, including the new model's prompt and tools. */
+  private async promptTurn(next: string, wake: string | undefined): Promise<Opened | undefined> {
+    let started = false;
+    while (!this.closed && !this.aborted) {
+      if (this.stale) this.discardDispatch();
+      const d: PendingDispatch = this.dispatch = { route: this.savedRoute(), events: [] };
+      let prompted = false;
+      try {
+        const opened = await this.open();
+        await this.retrying;
+        if (this.superseded(d)) continue;
+        await opened.prepare({ deferRecord: record => { if (d.accepted) record(); else d.record = record; } });
+        if (this.superseded(d)) continue;
+        if (this.closed || this.aborted) return;
+        // Marked messages that came while no session was open: Pi takes them after this turn's first message.
+        for (const s of this.steering) if (!s.handed && !s.prompt) this.hand(opened, s);
+        if (!started) {
+          this.emit({ type: "turn_start" });
+          this.limitNoticed.clear();
+          this.limitCut = undefined;
+          this.toolLimited = false;
+          started = true;
+        }
+        // A compaction belongs to the turn that asked for it, even one that failed.
+        opened.meter.pending = undefined;
+        this.failed = false;
+        prompted = true;
+        // On restart, Pi may have stored prompt metadata after this still-unanswered opening.
+        const last = next === OPENING ? opened.session.messages.findLast(m => m.role === "user" || m.role === "assistant") : undefined;
+        if (wake) await opened.session.sendCustomMessage({ customType: CHILD_WAKE, content: wake, display: false }, { triggerTurn: true });
+        else if (last?.role === "user" && textOf(last.content) === OPENING) await this.answerOpening(opened.session);
+        else await opened.session.prompt(next);
+        if (this.superseded(d)) continue;
+        if (!this.closed && this.opened === opened) this.acceptDispatch(d, opened);
+        return opened;
+      } catch (err) {
+        if (this.closed || this.aborted) return;
+        if (this.superseded(d)) continue;
+        if (prompted && this.opened) this.acceptDispatch(d, this.opened);
+        throw err;
+      } finally {
+        this.dispatch = undefined;
+        if (!d.superseded && prompted && !wake && next !== OPENING) {
+          this.recentWorkIds = undefined;
+          this.recentWorkSource = undefined;
+        }
+        if (d.superseded) this.discardDispatch();
+      }
+    }
+  }
+
   private async run(text: string, opts: { childWake?: boolean; wake?: string; person?: boolean } = {}): Promise<void> {
     this.stopIdle();
     let aborted = false;
@@ -921,10 +1022,9 @@ export class HostedThread {
     try {
       for (let next: string | undefined = text; next !== undefined && !this.closed;) {
         this.childWakeTurn = childWake;
-        const opened = await this.open();
-        await this.retrying;
+        let opened: Opened | undefined;
         try {
-          await opened.prepare();
+          opened = await this.promptTurn(next, wake);
         } catch (err) {
           if (!(err instanceof Offline) && !(err instanceof PlanWaiting)) throw err;
           // Nothing is stored yet: the messages wait, and go once a model answers again. Marked ones wait apart.
@@ -937,29 +1037,14 @@ export class HostedThread {
           if (err instanceof PlanWaiting) this.planWaiting(err.endpointId, err.until);
           break;
         }
-        // The turn reads the notices a held wake was for.
-        this.heldWake = undefined;
-        // Marked messages that came while no session was open: Pi takes them after this turn's first message.
-        for (const s of this.steering) if (!s.handed && !s.prompt) this.hand(opened, s);
-        this.emit({ type: "turn_start" });
-        this.limitNoticed.clear();
-        this.limitCut = undefined;
-        this.toolLimited = false;
-        // A compaction belongs to the turn that asked for it, even one that failed.
-        opened.meter.pending = undefined;
-        this.failed = false;
-        const entry = (next === OPENING ? opened.view.own.loadEntries(this.threadId).at(-1) : undefined) as { message?: { role?: string; content?: unknown } } | undefined;
-        if (wake) {
-          childWake = false;
-          const content = wake;
-          wake = undefined;
-          await opened.session.sendCustomMessage({ customType: CHILD_WAKE, content, display: false }, { triggerTurn: true });
-        } else if (next === OPENING && entry?.message?.role === "user" && textOf(entry.message.content) === OPENING) {
-          await this.answerOpening(opened.session);
-        } else {
-          try { await opened.session.prompt(next); } finally { this.recentWorkIds = undefined; this.recentWorkSource = undefined; }
-        }
         aborted = this.aborted;
+        if (!opened) {
+          this.keep();
+          this.emit({ type: "turn_end", aborted });
+          break;
+        }
+        this.heldWake = undefined;
+        if (wake) { childWake = false; wake = undefined; }
         // A yes she was told in this turn lasts only for it.
         this.endGrants();
         await this.afterTurn(opened, aborted);
@@ -1491,6 +1576,8 @@ export class HostedThread {
         onGpuWait: (wait) => { this.gpuWait = wait; this.emit({ type: "gpu_wait", wait }); },
         // The request it waits on, as counts and times, in place of the dots until her words start.
         onLiveCall: (call) => this.liveCallChanged(call),
+        beforeDispatch: () => this.beforeDispatch(),
+        holdEntries: () => this.holdingDispatch(),
         extensions: [
           createLyricaExtension(ctx, {
             code: () => tools.settings().code,
@@ -1540,7 +1627,8 @@ export class HostedThread {
             keepOut: () => models.callContext(this.userId, this.pool, this.threadId).localOnly ? undefined : localOnlyWords(view, models.localOnlyThreads(this.userId)),
             recentWork: () => this.recentWork(view),
             tones,
-            reactions: () => this.unseenReactions.splice(0),
+            reactions: () => this.dispatch && !this.dispatch.accepted
+              ? (this.dispatch.reactions = [...this.unseenReactions]) : this.unseenReactions.splice(0),
             ...(this.o.name ? { name: this.o.name } : {}),
             ...(thread.project ? { projectThreads: () => this.o.projectThreads?.(this.userId, this.pool, this.threadId) } : {}),
           }),
@@ -1642,7 +1730,7 @@ export class HostedThread {
         const text = reply.content.filter((p) => p.type === "text").map((p) => (p as { text: string }).text).join("").trim();
         return text.replace(/^["'“]+|["'”.]+$/g, "").split("\n")[0]!.slice(0, 80) || undefined;
       };
-      return { session, view, meter, tones: toneNotes, title, prepare: (opts?: { retry?: boolean }) => { this.turnTask = this.chatTask(); return prepare(opts); }, dispose: () => { unsubscribe(); dispose(); view.close(); } };
+      return { session, view, meter, tones: toneNotes, title, prepare: (opts) => { this.turnTask = this.chatTask(); return prepare(opts); }, dispose: () => { unsubscribe(); dispose(); view.close(); } };
     } catch (err) {
       view.close();
       throw err;
@@ -1651,6 +1739,8 @@ export class HostedThread {
 
   /** Pi's session events, as the stream carries them. */
   private forward(e: AgentSessionEvent): void {
+    const d = this.dispatch;
+    if (d && !d.accepted && e.type !== "auto_retry_start") { d.events.push(e); return; }
     switch (e.type) {
       case "message_start": {
         if (e.message.role === "assistant") { this.limitCut = undefined; this.emit({ type: "message_start", model: e.message.model }); }
@@ -1730,6 +1820,11 @@ export class HostedThread {
         // Pi is about to retry a model whose machine couldn't be reached: send the retry to the next model in the list instead.
         // Pi doesn't wait for listeners, but pauses two seconds before retrying; prepare probes for at most one, so it's done first.
         // A plan out of usage is never retried or passed over: the turn ends, and carries on once it resets.
+        if (d && this.superseded(d)) {
+          const session = this.opened?.session;
+          queueMicrotask(() => { void session?.abort().catch(() => {}); });
+          break;
+        }
         if (this.planLimit(this.opened?.session.model?.provider ?? "", e.errorMessage)) {
           // Pi makes the retry's abort controller just after this event, so the abort waits a microtask for it.
           const session = this.opened?.session;
@@ -1741,7 +1836,8 @@ export class HostedThread {
           this.o.models.reportDown(this.opened.session.model?.provider ?? "");
           // With no model left to try, retrying the one that's away only keeps her waiting: the turn ends, and says so.
           const session = this.opened.session;
-          this.retrying = this.opened.prepare({ retry: true }).catch((err) => { if (err instanceof Offline) session.abortRetry(); });
+          this.retrying = this.opened.prepare({ retry: true, ...(d && !d.accepted ? { deferRecord: (record: () => void) => { d.record = record; } } : {}) })
+            .catch((err) => { if (err instanceof Offline) session.abortRetry(); });
         }
         break;
       }
