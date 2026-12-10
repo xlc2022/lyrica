@@ -988,9 +988,10 @@ export class HostedThread {
         opened.meter.pending = undefined;
         this.failed = false;
         prompted = true;
-        const entry = (next === OPENING ? opened.view.own.loadEntries(this.threadId).at(-1) : undefined) as { message?: { role?: string; content?: unknown } } | undefined;
+        // On restart, Pi may have stored prompt metadata after this still-unanswered opening.
+        const last = next === OPENING ? opened.session.messages.findLast(m => m.role === "user" || m.role === "assistant") : undefined;
         if (wake) await opened.session.sendCustomMessage({ customType: CHILD_WAKE, content: wake, display: false }, { triggerTurn: true });
-        else if (next === OPENING && entry?.message?.role === "user" && textOf(entry.message.content) === OPENING) await this.answerOpening(opened.session);
+        else if (last?.role === "user" && textOf(last.content) === OPENING) await this.answerOpening(opened.session);
         else await opened.session.prompt(next);
         if (this.superseded(d)) continue;
         if (!this.closed && this.opened === opened) this.acceptDispatch(d, opened);
