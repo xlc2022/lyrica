@@ -441,19 +441,19 @@ export class Workspace {
   }
 
   /** The thread's folder in the home workspace, on the host. */
-  threadDir(t: WorkspaceThread): string {
-    return this.folderDir(t.userId, this.settings(t.userId).folderThread(t.threadId));
+  threadDir(t: WorkspaceThread, create = true): string {
+    return this.folderDir(t.userId, this.settings(t.userId).folderThread(t.threadId), create);
   }
 
-  /** The folder `id` has in the home workspace, made if it isn't there yet. */
-  private folderDir(userId: string, id: string): string {
+  /** The folder `id` has in the home workspace, optionally made if it isn't there yet. */
+  private folderDir(userId: string, id: string, create = true): string {
     const home = this.homeDir(userId);
     if (!isMounted(home)) throw new Locked("the home workspace is not mounted");
     // Thread IDs may contain "/"; encoding keeps each one a single path component.
     const name = encodeURIComponent(id);
     if (!name || name === "." || name === "..") throw new Error(`unusable thread id: ${id}`);
     const dir = join(home, "threads", name);
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    if (create) mkdirSync(dir, { recursive: true, mode: 0o700 });
     return dir;
   }
 
@@ -604,13 +604,15 @@ export class Workspace {
    * folder, for a project's chat and threads), so the person sees it there
    * and it goes with that thread. None where sharesFamilyFolder says no.
    */
-  sharedDir(t: WorkspaceThread): string | undefined {
+  sharedDir(t: WorkspaceThread, create = true): string | undefined {
     if (!this.sharesFamilyFolder(t)) return undefined;
     const root = this.settings(t.userId).familyRoot(t.threadId);
-    const dir = join(this.threadDir({ userId: t.userId, pool: t.pool, threadId: root }), "shared");
-    try { mkdirSync(dir, { mode: 0o700 }); } catch (err) { if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err; }
+    const dir = join(this.threadDir({ userId: t.userId, pool: t.pool, threadId: root }, create), "shared");
+    if (create) {
+      try { mkdirSync(dir, { mode: 0o700 }); } catch (err) { if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err; }
+    }
     // A thread can put a file or a link there instead: then the family goes without, rather than every sandbox failing.
-    return lstatSync(dir).isDirectory() ? dir : undefined;
+    return lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() ? dir : undefined;
   }
 
   /**
@@ -879,14 +881,17 @@ export class Workspace {
 
   /** Estimates origins and overlap from mtimes within the run, only where its sandbox could write. */
   async madeDuring(t: WorkspaceThread, since: Date, until: Date, found?: (paths: string[]) => void): Promise<void> {
-    const workdir = this.threadDir(t), shared = this.sharedDir(t);
-    const sharedOwn = shared && this.sharedOwn(t, shared);
-    const box = new Sandbox({ workdir, shared, sharedOwn, readOnly: true, grants: [], network: { internet: false, services: false, hosts: [] }, bwrap: this.opts.bwrap });
+    const dir = this.threadDir(t, false), shared = this.sharedDir(t, false);
+    const workdir = lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() ? dir : undefined;
+    // Look through the read-only bind; a part removed or replaced since the command must stay that way.
+    const roots = [...workdir ? [WORKDIR] : [], ...shared ? [`${SHARED}/${encodeURIComponent(t.sharesAs ?? t.threadId)}`] : []];
+    if (!roots.length) return;
+    const box = new Sandbox({ workdir, shared, readOnly: true, grants: [], network: { internet: false, services: false, hosts: [] }, bwrap: this.opts.bwrap });
     // When /workspace also holds /shared, this alias is entirely read-only in the command's sandbox.
-    const skipSharedAlias = shared === join(workdir, "shared") ? ` -o -path ${WORKDIR}/shared` : "";
+    const skipSharedAlias = shared === join(dir, "shared") ? ` -o -path ${WORKDIR}/shared` : "";
     const stamp = (at: Date) => (at.getTime() / 1000).toFixed(3);
-    const script = `end=$1; shift; find "$@" -xdev \\( -name .git -o -name node_modules -o -name .lyrica -o -path ${WORKDIR}/repos${skipSharedAlias} \\) -prune -o -type f -newermt "@$0" ! -newermt "@$end" -print0 2>/dev/null | head -z -n ${NEW_FILES_LIMIT}`;
-    const r = await box.run(["sh", "-c", script, stamp(since), stamp(until), WORKDIR, ...(sharedOwn ? [`${SHARED}/${sharedOwn}`] : [])], { timeoutMs: 10_000 });
+    const script = `end=$1; shift; find "$@" -mindepth 1 -xdev \\( -name .git -o -name node_modules -o -name .lyrica -o -path ${WORKDIR}/repos${skipSharedAlias} \\) -prune -o -type f -newermt "@$0" ! -newermt "@$end" -print0 2>/dev/null | head -z -n ${NEW_FILES_LIMIT}`;
+    const r = await box.run(["sh", "-c", script, stamp(since), stamp(until), ...roots], { timeoutMs: 10_000 });
     const paths = r.stdout.toString().split("\0").filter(Boolean);
     if (!paths.length) return;
     this.madeFiles(t, paths, since);
