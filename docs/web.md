@@ -1731,7 +1731,10 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   wake-up's time in mono while one waits (`ThreadSummary.wakeAt`);
   beneath, the step under way (or the first to do) with its mark, on one
   line with an ellipsis, left off once all are done or the thread is
-  resolved; then the first line of its last update; **View thread** at its foot
+  resolved; then the first line of its last update; while it is idle with
+  something that will wake it (`ThreadSummary.waitsOn`), a muted "Waiting on
+  <what>." line, the same sentence as the state word's tooltip there and in
+  the sidebar (`stateTitle`); **View thread** at its foot
   (`a.sm`) opens the thread — the panel from 1180 px up, the page below — as does a double-click on the card that lands on none of its links or buttons and, on its text, leaves nothing selected. Open, Stop,
   Pin or Unpin (`…/pin`, as the thread menu's, with its toast; a pinned
   thread sits first among the project's threads in the sidebar, never in

@@ -810,7 +810,12 @@ when it starts and ends, so the sidebar row pulses meanwhile.
 Child-thread notices use the same encrypted delivery path. Questions,
 `needsYou`, a report at the child's idle turn end, and failure/didn't-start
 notes wake an idle parent once (`ChildThreads`, `HostedThread.wakeChild`).
-Progress updates append. Pending wakes coalesce and wait through project
+Progress updates append. A turn that ends without a report while the child
+still waits on a background command, a pull request's checks or a wake-up
+tells nobody; the 20-second tick's `watchWaits` sends its last message once
+nothing is left to wake it, or after an hour (docs/delegation.md, "Told
+when a child ends"). A job starting or ending also refreshes the parent's
+card, which says what an idle child waits on. Pending wakes coalesce and wait through project
 pause or hidden; they take no child slot. A woken parent's reply to the child
 that woke it starts that child's turn for up to `MAX_WAKE_ROUNDS` (3) rounds,
 then is only saved until the person writes in either thread. A message to an

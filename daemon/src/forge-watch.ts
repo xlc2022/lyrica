@@ -142,6 +142,18 @@ export class ForgeWatcher {
 
   constructor(private readonly o: ForgeWatchOptions) {}
 
+  /**
+   * A thread's watched pull requests whose checks it hasn't been told of yet: never polled, a head not reported on,
+   * or not polled since `since` (a turn's end, whose push may have moved the head). What its next CI wake answers.
+   */
+  pending(userId: string, pool: Pool, threadId: string, since = 0): Watch[] {
+    const view = this.o.memory.openThreadView(userId, pool);
+    let watches: Watch[];
+    try { watches = view.own.watches(threadId); } finally { view.close(); }
+    // Notified keys are `<head>:<what was told>` (core/src/forge/decide.ts).
+    return watches.filter((w) => !w.head || !w.notifiedHeads.some((k) => k.startsWith(`${w.head}:`)) || (this.lastPoll.get(`${userId}/${pool}/${w.id}`) ?? 0) < since);
+  }
+
   load(userId: string): void { this.unlocked.add(userId); }
 
   /** At Lock: their watches leave memory; the pool keeps them. */
