@@ -240,7 +240,7 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
   // Stop drops queued follow-ups, so their text goes back into the composer.
   const [restored, setRestored] = useState("");
   const stop = () => {
-    if (t.live.queued.length) setRestored(t.live.queued.join("\n\n"));
+    if (t.live.queued.length) setRestored(t.live.queued.map((q) => q.text).join("\n\n"));
     t.dispatch({ type: "stopping" });
     post(`${base}/stop`).catch((e: Error) => setSendError(e.message));
   };

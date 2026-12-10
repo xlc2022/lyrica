@@ -1562,6 +1562,12 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   now** in its header line, which sends it into her turn after her current
   step; the `queue` event marked `steered` takes it out of the waiting list
   without showing it as sent, until `received` shows where it landed. A
+  waiting one has **Edit** too: the editor a stored message's Edit opens, in
+  the row's place; its save keeps the message where it waits and how it goes
+  (`PUT …/queue/:i`, carrying the message's id, so an identical text that
+  took its place is never edited instead), the `queue` event carries the new
+  list, and a refused save (it already went, or the queue moved) shows its
+  reason in the error line above the message box. A
   message from another thread or a look
   never waits there: it shows where it reached the turn (`received`).
 - `src/live.ts` turns stream events into the in-progress turn. When a turn
