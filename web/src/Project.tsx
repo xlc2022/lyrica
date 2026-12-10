@@ -68,9 +68,16 @@ export function stateWord(t: Pick<ThreadSummary, "state" | "needsYou" | "questio
   }
 }
 
-/** A held thread's tooltip: the file and the thread it is to agree with (the same-file rule, docs/workspace.md). */
-export const heldTitle = (t: Pick<ThreadSummary, "state" | "held">) =>
-  t.state === "held" && t.held ? `Blocked until it agrees with ${t.held.title || "the other thread"} on who changes ${t.held.path}.` : undefined;
+/** What an idle thread waits on that will wake it (its background commands, pull request checks, a wake-up), as a sentence. */
+export const waitsLine = (t: Pick<ThreadSummary, "state" | "waitsOn">) =>
+  t.state === "idle" && t.waitsOn?.length ? `Waiting on ${t.waitsOn.join(", ")}.` : undefined;
+
+/**
+ * A project thread's state tooltip: a held thread's file and the thread it is to agree with (the same-file rule,
+ * docs/workspace.md), or what an idle one waits on.
+ */
+export const stateTitle = (t: Pick<ThreadSummary, "state" | "held" | "waitsOn">) =>
+  t.state === "held" && t.held ? `Blocked until it agrees with ${t.held.title || "the other thread"} on who changes ${t.held.path}.` : waitsLine(t);
 
 /** "312k tokens", "1.2M tokens". */
 export const tokenCount = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
@@ -177,7 +184,7 @@ export function ThreadsPage({ ctx, pool, threadId }: { ctx: ShellContext; pool: 
                     <span className="status" data-state={state} aria-hidden="true" />
                     <span className="title">{t.title || "New thread"}</span>
                     <ThreadChips t={t} />
-                    <span className="tstate" data-state={state} title={heldTitle(t)}>{stateWord(t)}</span>
+                    <span className="tstate" data-state={state} title={stateTitle(t)}>{stateWord(t)}</span>
                     <span className="when">{shortTime(t.updatedAt)}</span>
                   </a>
                 );
@@ -221,7 +228,7 @@ export function ThreadCard({ t, userId, env }: { t: ThreadSummary; userId: strin
       <div className="tcard-head" data-dot={state !== "idle" && state !== "queued" ? "" : undefined}>
         {state !== "idle" && state !== "queued" && <span className="status" data-state={state} aria-hidden="true" />}
         <a className="tcard-title" href={open_}>{t.title || "New thread"}</a>
-        <span className="tstate" data-state={state} title={heldTitle(t)}>{stateWord(t)}</span>
+        <span className="tstate" data-state={state} title={stateTitle(t)}>{stateWord(t)}</span>
         {!!t.steps?.length && <ChecklistButton steps={t.steps} card />}
         <ThreadChips t={t} link />
         {t.wakeAt && <span className="twake">wakes <span className="num">{wakeTime(t.wakeAt)}</span></span>}
@@ -243,6 +250,7 @@ export function ThreadCard({ t, userId, env }: { t: ThreadSummary; userId: strin
       {t.steps && t.state !== "resolved" && <StepLine steps={t.steps} />}
       {!t.question && line && <p className="tcard-line">{t.needsYou ? <><span className="muted">Waits on you: </span>{line}</> : line}</p>}
       {!line && t.state === "waiting" && !t.needsYou && <p className="tcard-line muted">Waiting for an approval in the thread.</p>}
+      {waitsLine(t) && <p className="tcard-line muted" title={waitsLine(t)}>{waitsLine(t)}</p>}
       {t.question && <ProjectQuestion key={t.question.n} base={base} n={t.question.n} onChange={env.onChange} />}
       <div className="row"><a className="sm" href={open_} ref={viewRef}>View thread</a></div>
       <ErrorText error={error} />
