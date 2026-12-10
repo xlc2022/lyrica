@@ -511,8 +511,8 @@ Each active thread is one Pi session from `openThreadSession`, with
   500 characters of what the user wrote and its reply, its latest update,
   that it stopped with an error, with up to 500 characters of that error
   as the person saw it, or that it waits for the person to approve,
-  naming each open approval by tool and action, `approvalOf`, from
-  `ThreadHost.approvals`), and the
+  naming the first open approval and how many more wait (`waitingApproval`,
+  below), from `ThreadHost.approvals`), and the
   `Told` lines of the last three looks. It asks for JSON only,
   `{"tell":[{"thread","text"}],"raise"}`. Each `tell` (at most 3; open
   threads of the project, never the project chat, and never a thread the
@@ -945,6 +945,19 @@ while its turn waits; past `permissionMs` it is held like any other, in the
 subagent's thread, and shown in both. Notifications (and so push) list it once, as
 `permission:<requestId>`, opening the parent thread when it is shown, else
 the subagent's.
+
+**What an approval is for.** `approvalSummary` (`approvals.ts`) uses the
+bounded tool name and a recognised call shape, not free-form arguments.
+For Bash it classifies a bounded prefix after a leading `cd`, such as
+`bash: gh pr merge #7`. Unknown shapes fall back to the tool or a generic
+shell command. It never quotes paths, bodies, URLs, headers or the warning
+text. A permission event carries `summary` for the card, which still shows
+the exact call. A project's thread lines (`projectLines`, `threads list`),
+its card (`approval` on `ThreadSummary`), the watcher's look and permission
+notifications use the same summary. The project chat refreshes its cards
+on `child` events when a permission opens or ends. Unlogged threads' summaries
+stay out of prompts, and restricted threads' summaries stay out of unrestricted
+prompts.
 
 ## Uploads
 

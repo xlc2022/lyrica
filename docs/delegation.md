@@ -483,7 +483,9 @@ checks it reaches her, and with a real model which she picks. Code:
   parent says whether it wakes the parent; a plain update tells the child to
   use `question: true` when it needs an answer before going on.
 - `list`: the children, with status (working, waiting for approval, idle)
-  and last update.
+  and last update. A thread waiting for an approval says what it is for:
+  the tool and a one-line gist of the call, without quoting arbitrary
+  arguments (`daemon/src/approvals.ts`).
 - `read({ id, last? })`: the latest `last` messages (10 by default, at
   most 30) of a thread `list` shows, tool results left out, each cut as
   `read_memory` cuts an entry. Read as from another thread, so entries
@@ -731,7 +733,8 @@ start one `code: true, base: true` scaffold thread and resolve it after it
 reports, start `code: true` parts together in their own worktrees, then start
 one `code: true, base: true` merge thread once the parts report their branches.
 The merge thread merges each branch, tests after each merge, sends conflicts
-or red tests to the owning thread, and deletes merged branches. The project
+or red tests to the owning thread, and deletes merged branches with `git
+branch -d`, which asks nothing. The project
 chat remains read-only and gets no merge tool. A resolved queued thread does not start until reopened. Resolving or forgetting a part calls the shared cleanup: its branch
 stays, and a worktree with uncommitted changes stays with its path reported.
 
@@ -812,7 +815,8 @@ A project chat's child threads are the project's threads
   thread but may raise. A look says a failure or a wait only while it
   still holds: a turn starting in the thread drops its failure, and a
   wait whose approval was answered is left out; a wait names what it
-  waits for (`threads resolve`, `bash`). A raise built on one that
+  waits for in one line (`bash: gh pr merge #7`: the tool and the kind of
+  call, without its free-form arguments). A raise built on one that
   changed during the call isn't sent: the look is kept with `Not raised,
   since …` instead. A look never tells a thread it was about unless
   that thread asked something. Stop pressed in the project chat stops its

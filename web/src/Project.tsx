@@ -248,8 +248,10 @@ export function ThreadCard({ t, userId, env }: { t: ThreadSummary; userId: strin
       </div>
       {t.worktreeReason && <p className="tcard-line muted" title={`No worktree: ${t.worktreeReason}`}>No worktree: {t.worktreeReason}</p>}
       {t.steps && t.state !== "resolved" && <StepLine steps={t.steps} />}
-      {!t.question && line && <p className="tcard-line">{t.needsYou ? <><span className="muted">Waits on you: </span>{line}</> : line}</p>}
-      {!line && t.state === "waiting" && !t.needsYou && <p className="tcard-line muted">Waiting for an approval in the thread.</p>}
+      {/* A wait for an approval says what it is for, ahead of the thread's last update (docs/ux.md §11). */}
+      {!t.question && line && !(t.approval && !t.needsYou) && <p className="tcard-line">{t.needsYou ? <><span className="muted">Waits on you: </span>{line}</> : line}</p>}
+      {t.approval && !t.needsYou && <p className="tcard-line" title={t.approval}><span className="muted">Approval: </span><span className="mono">{t.approval}</span></p>}
+      {!t.approval && !line && t.state === "waiting" && !t.needsYou && <p className="tcard-line muted">Waiting for an approval in the thread.</p>}
       {waitsLine(t) && <p className="tcard-line muted" title={waitsLine(t)}>{waitsLine(t)}</p>}
       {t.question && <ProjectQuestion key={t.question.n} base={base} n={t.question.n} onChange={env.onChange} />}
       <div className="row"><a className="sm" href={open_} ref={viewRef}>View thread</a></div>

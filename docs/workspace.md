@@ -2190,7 +2190,9 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   branch, merge or rebase the base before pushing, a pull request (then
   `lyricad` wakes the thread when its checks finish or someone reviews
   it), read a failing check's log and never merge on red, the merge
-  queue where there is one, delete merged branches, and never discard or
+  queue where there is one, remove the local worktree and branch once
+  merged (`git branch -d`) and leave the forge's copy to a forge that
+  deletes merged branches itself, and never discard or
   overwrite files or changes she didn't make unless asked. It also says to
   propose a reasonable scope (the whole asked problem plus directly related
   bugs, never just its easy part), to find the cause before editing, to run

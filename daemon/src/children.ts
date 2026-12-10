@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
 import {
-  makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, DEFAULT_THREADS_LIMITS, matchModel, unmatched, type ChildInfo, type Memory, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace,
+  makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, DEFAULT_THREADS_LIMITS, isRestricted, matchModel, unmatched, type ChildInfo, type Memory, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace,
 } from "@lyrica/core";
 import { appendNotice, CHECK_ROUNDS, INTERRUPTED, INTERRUPTED_NOTICE, type Delegation, type Delivery, type InstructionsResult, type ThreadContext, type ThreadsHost } from "@lyrica/extension";
+import { waitingApproval } from "./approvals.ts";
 import type { ThreadHost } from "./hosted.ts";
 import type { ProjectSettings } from "./projects.ts";
 import type { Wakeups } from "./wakeups.ts";
@@ -905,16 +906,16 @@ export class ChildThreads implements ThreadsHost {
     const mine = this.row(parent.user.id, parent.pool, parent.threadId);
     // A project's thread sees the project's other threads.
     if (mine && parent.view.own.getThread(mine.parent)?.project) {
-      return this.projectThreads(parent.user.id, parent.pool, mine.parent).filter((c) => c.id !== parent.threadId).map(({ unseen: _u, anchor: _a, resolvedAt: _r, ...c }) => c);
+      return this.projectThreads(parent.user.id, parent.pool, mine.parent, parent.threadId).filter((c) => c.id !== parent.threadId).map(({ unseen: _u, anchor: _a, resolvedAt: _r, ...c }) => c);
     }
     if (parent.view.own.getThread(parent.threadId)?.project) {
-      return this.projectThreads(parent.user.id, parent.pool, parent.threadId).map(({ unseen: _u, anchor: _a, resolvedAt: _r, ...c }) => c);
+      return this.projectThreads(parent.user.id, parent.pool, parent.threadId, parent.threadId).map(({ unseen: _u, anchor: _a, resolvedAt: _r, ...c }) => c);
     }
     return this.children(parent.user.id, parent.pool, parent.threadId).map(({ unseen: _u, ...c }) => c);
   }
 
   /** A project's threads, oldest first, with their state, anchor and unseen updates. */
-  projectThreads(userId: string, pool: Pool, project: string): ProjectThreadInfo[] {
+  projectThreads(userId: string, pool: Pool, project: string, forModel?: string): ProjectThreadInfo[] {
     const view = this.o.memory.openThreadView(userId, pool);
     const on = this.checklists(userId);
     try {
@@ -926,9 +927,13 @@ export class ChildThreads implements ThreadsHost {
         const worktrees = work && !work.cleaned ? work.worktrees.map((w) => ({ branch: w.branch, path: w.path })) : [];
         const state = stateOf(r, status);
         const hold = state === "idle" ? this.o.held?.(userId, pool, r.thread) : undefined;
+        // The UI is the owner's; a model's view must respect the waiting thread's privacy.
+        const approval = state === "waiting" && status === "waiting" && (!forModel || (!t.unlogged && (
+          !isRestricted(this.o.models.callContext(userId, pool, r.thread)) || isRestricted(this.o.models.callContext(userId, pool, forModel))
+        ))) ? waitingApproval(this.o.host().approvals(userId, pool, r.thread)) : undefined;
         return {
           id: r.thread, ...(t.title ? { title: t.title } : {}), status, state: hold ? "held" : state, ...(hold ? { held: { thread: hold.other, ...(view.own.getThread(hold.other)?.title ? { title: view.own.getThread(hold.other)!.title! } : {}), path: hold.path } } : {}), ...(r.needs_you ? { needsYou: true } : {}),
-          ...(reason ? { worktreeReason: reason } : {}), ...(worktrees.length ? { worktrees } : {}), ...(state === "idle" && !hold ? this.waitsOn(userId, pool, r.thread) : {}),
+          ...(approval ? { approval } : {}), ...(reason ? { worktreeReason: reason } : {}), ...(worktrees.length ? { worktrees } : {}), ...(state === "idle" && !hold ? this.waitsOn(userId, pool, r.thread) : {}),
           updatedAt: view.own.lastEntry(r.thread)?.createdAt ?? t.createdAt, unseen: r.unseen, ...(on ? stepsOf(view.own.steps(r.thread)) : {}),
           ...(r.anchor !== null ? { anchor: r.anchor } : {}), ...(r.resolved_at ? { resolvedAt: r.resolved_at } : {}),
         };
@@ -947,10 +952,10 @@ export class ChildThreads implements ThreadsHost {
 
   /** A project's threads for her project section: open ones a line each with what they wait on; resolved ones only counted. */
   projectLines(userId: string, pool: Pool, project: string): string | undefined {
-    const all = this.projectThreads(userId, pool, project);
+    const all = this.projectThreads(userId, pool, project, project);
     const open = all.filter((t) => t.state !== "resolved");
     const resolved = all.length - open.length;
-    const lines = open.map((t) => `- [t:${t.id}] ${t.title ? JSON.stringify(t.title) : "(untitled)"}: ${t.needsYou ? "waiting on the person" : t.status === "waiting" ? "waiting for an approval" : t.waitsOn ? `idle, waiting on ${t.waitsOn.join(", ")}` : t.state}, last active ${t.updatedAt}`);
+    const lines = open.map((t) => `- [t:${t.id}] ${t.title ? JSON.stringify(t.title) : "(untitled)"}: ${t.needsYou ? "waiting on the person" : t.status === "waiting" ? `waiting for an approval${t.approval ? `: ${t.approval}` : ""}` : t.waitsOn ? `idle, waiting on ${t.waitsOn.join(", ")}` : t.state}, last active ${t.updatedAt}`);
     if (resolved) lines.push(`- ${resolved} resolved`);
     return lines.join("\n") || undefined;
   }

@@ -1067,6 +1067,8 @@ export interface ThreadSummary {
   waitsOn?: string[];
   /** A project's thread is waiting on the user to decide something. */
   needsYou?: true;
+  /** A project's thread waiting for an approval: what it is for, in one line (the tool and a gist of the call; daemon/src/approvals.ts). */
+  approval?: string;
   /** Its next wake-up, if one is waiting (her `threads later`). */
   wakeAt?: string;
   /** Her checklist for it (`threads steps`), in order; absent when it has none or Checklists is off. */
@@ -2189,6 +2191,8 @@ export interface PermissionRequest {
   /** "propose_plan" is a plan to approve, with `args` `{ plan }`: the plan card. */
   tool: string;
   args: unknown;
+  /** Short description of the call, without free-form arguments. The card still shows the exact call. */
+  summary?: string;
   /** When it was asked (ISO time). */
   askedAt: string;
   /**

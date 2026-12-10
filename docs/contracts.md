@@ -1252,7 +1252,8 @@ Custom roles override built-ins by name.
   sends files to `/shared` or a shared repository. `read` of a project
   thread's own project chat is refused with the route that works (`message`
   with `to: "parent"`); `list` in a project's thread lists the project's other
-  threads with `ChildInfo.state` (`ThreadState`) and `needsYou`; an idle
+  threads with `ChildInfo.state` (`ThreadState`), `needsYou`, and, for one
+  waiting for an approval, `approval` (what it is for, in one line); an idle
   child's `ChildInfo.waitsOn` (and `ThreadSummary.waitsOn`) names what will
   wake it, in words (docs/delegation.md, "Told when a child ends"); new actions
   `suggest({ threads: { title, task }[] })` (a card, no thread made; in a project's
@@ -2236,7 +2237,9 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   `"timeout"` (a request that can't wait) (`Approval`); `lyricad` supplies it
   and waits for an answer from any open view, so her result says which.
   `ThreadTools.takeGrant?(grantKey(...))` uses the person's later yes to a
-  held request once. `PermissionRequest` carries `askedAt`, `expiresAt` only
+  held request once. `PermissionRequest` carries `summary`, a bounded description
+  without free-form arguments, alongside the exact arguments for the card. It also
+  carries `askedAt`, `expiresAt` only
   on a request that times out, and `held: true` once held; `permission_end`'s
   `reason` is `answered`, `timeout`, `stopped` or `withdrawn`.
   `proposePlan` (answered a mode, undefined or `"held"`)
@@ -2496,7 +2499,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     is; `index`, or all with none; `user.db` `started_suggestions`, under the project); `GET threads/:id/overview` (`ProjectOverview`:
     its threads, the waiting count, total tokens, started suggestions);
     `models/calls?project=&pool=`. `ThreadSummary` gains `project`, `goal`,
-    `projectSettings`, `anchor`, `state` and `needsYou`; a `child` event in
+    `projectSettings`, `anchor`, `state`, `needsYou` and `approval`; a `child` event in
     the project chat says a thread's card changed; an update that asks the
     user is a notice with status `waiting`. The nightly tick resolves a
     project's threads idle for 7 days (`AUTO_RESOLVE_DAYS`); Paused and Hide
