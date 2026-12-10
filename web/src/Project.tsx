@@ -262,7 +262,7 @@ export function ThreadCard({ t, userId, env }: { t: ThreadSummary; userId: strin
 
 /** Threads Lyrica proposed (`threads suggest`): Start per row, Start all at the foot; started ones link to their thread. */
 export function SuggestedCard({ part, userId, pool, projectId, env }: { part: Extract<MessagePart, { type: "tool" }>; userId: string; pool: Pool; projectId: string; env?: ProjectEnv }) {
-  const list = ((part.args as { threads?: { title?: string; task?: string }[] } | null)?.threads ?? []).filter((x) => x && typeof x === "object");
+  const list = ((part.args as { threads?: { title?: string; task?: string; request?: string }[] } | null)?.threads ?? []).filter((x) => x && typeof x === "object");
   const [run, busy, error] = useAction();
   const started = env?.overview.started ?? {};
   const startedId = (i: number) => started[`${part.toolCallId}#${i}`];
@@ -281,6 +281,7 @@ export function SuggestedCard({ part, userId, pool, projectId, env }: { part: Ex
             <li key={i}>
               <div className="suggestion-text">
                 <b>{x.title ?? ""}</b>
+                {x.request && <div className="suggestion-request"><span className="muted">The person's request</span><div>{x.request}</div></div>}
                 {x.task && <div className="prose small"><Prose text={x.task} /></div>}
               </div>
               {id ? <a className="link sm" href={href({ page: "thread", userId, pool, threadId: id })}>Open</a>

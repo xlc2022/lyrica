@@ -407,9 +407,18 @@ checks it reaches her, and with a real model which she picks. Code:
 `extension/src/threads.ts` (the tool) and `daemon/src/children.ts` (hosting).
 
 **The tool**, `threads({ action, ... })`:
-- `start({ title, task, folders?, readOnly?, internet?, code?, preset?, model? })` creates the child
+- `start({ title, task, request?, folders?, readOnly?, internet?, code?, preset?, model? })` creates the child
   (`createThread({ parent, child: true })`) and sends it the task, then
-  returns its ID at once, as `[t:<id>]`, which she mentions it by. It gets the parent's model context
+  returns its ID at once, as `[t:<id>]`, which she mentions it by. `request` — a project chat's only — is the
+  person's own words for the work, quoted exactly from their message or messages in the chat (at most
+  `REQUEST_MAX`, 8,000 characters, attachment paths and all); it must be a substring of their recent messages
+  there, whitespace aside (`quotesPerson`), or the start is refused. Lyrica carries it as the child's first
+  message opens with two parts — the request in the person's words, then the project chat's brief, "its reading
+  of the request, not the request itself" (`handoff`) — so the thread can tell what was asked from what the chat
+  makes of it, and paths the chat names in its own folder are written the thread's way (`/shared/…`), so they
+  point at the same files where the thread reads them. A start without a request carries the task alone, as
+  before. The request is checked again at the start (`ChildThreads.start`), and only the person's own messages
+  count: a sibling's, a look's, a wake-up's or a routine's words are not the person's. It gets the parent's model context
   (`models.inheritContext`: pool, local-only, preset, thinking, models) and
   workspace (`inheritSettings`, narrowed by `folders`, `readOnly` and
   `internet: false`; any of those also leaves it no machines and no MCP servers); the workspace refuses anything wider, and a folder the
@@ -772,9 +781,12 @@ A project chat's child threads are the project's threads
   message reopen it. `child_threads` keeps `anchor`, `resolved_at`,
   `needs_you` and `queued` (no text).
 - `suggest({ threads })` proposes threads on a card and makes none; the
-  user starts them from the card, each once. A project's thread (the Plan
+  user starts them from the card, each once. A suggestion from a project chat
+can carry its `request` — the person's own words, checked as a start's is —
+  which the card shows above the brief and the started thread receives apart
+  from it. A project's thread (the Plan
   thread) suggests too: the card is in that thread, and its threads start in
-  the project.
+  the project; its suggestions carry no request.
 - `fold({ ids })` proposes bringing existing same-pool work into the
   project; the user applies one or all from the call, once each. Local-only
   work needs a local-only project chat. Existing child threads become

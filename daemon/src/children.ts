@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
-  makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, DEFAULT_THREADS_LIMITS, isRestricted, matchModel, unmatched, type ChildInfo, type Memory, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace,
+  makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, DEFAULT_THREADS_LIMITS, handoff, isRestricted, matchModel, personWords, quotesPerson, REQUEST_REFUSED, unmatched, type ChildInfo, type Memory, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace,
 } from "@lyrica/core";
 import { appendNotice, CHECK_ROUNDS, INTERRUPTED, INTERRUPTED_NOTICE, type Delegation, type Delivery, type InstructionsResult, type ThreadContext, type ThreadsHost } from "@lyrica/extension";
 import { waitingApproval } from "./approvals.ts";
@@ -211,6 +211,9 @@ export class ChildThreads implements ThreadsHost {
     const userId = parent.user.id;
     const own = parent.view.own;
     const project = !!own.getThread(parent.threadId)?.project;
+    // A request is the person's own words, quoted from their messages here (whitespace aside): the thread can tell
+    // what was asked from what the project chat makes of it only if the quote really is theirs.
+    if (req.request !== undefined && !quotesPerson(req.request, personWords(own, parent.threadId))) throw new Error(REQUEST_REFUSED);
     if (project && this.o.paused?.(userId, parent.pool, parent.threadId)) throw new Error("this project is paused; nothing new starts until the person resumes it");
     if (project) this.checkSameTask(userId, parent, req.title);
     // In a project, past the limit the thread waits its turn; elsewhere the start is refused.
@@ -319,6 +322,9 @@ export class ChildThreads implements ThreadsHost {
       own.forgetThread(child.id, "lyrica");
       throw err;
     }
+    // The person's request, when the start carries one, opens the child's first message: their words, and the
+    // brief that reads them — two parts, apart, so the thread can tell what was asked from what the chat makes of it.
+    const first = req.request?.trim() ? handoff(req.request.trim(), req.task) : req.task;
     // A project's thread hangs off the first entry the calling turn writes.
     const anchor = project ? own.turnStartN(parent.threadId) : null;
     this.db(userId, (db) => db.prepare("INSERT INTO child_threads (pool, thread, parent, started_at, anchor, queued) VALUES (?, ?, ?, ?, ?, ?)")
@@ -328,12 +334,12 @@ export class ChildThreads implements ThreadsHost {
     const { handover } = this.o.workspace.forThread({ userId, pool: parent.pool, threadId: child.id }).family();
     const shared = handover ? { shared: handover } : {};
     if (queued) {
-      this.queue.set(`${userId}/${parent.pool}/${child.id}`, { task: req.task, parent: parent.threadId });
+      this.queue.set(`${userId}/${parent.pool}/${child.id}`, { task: first, parent: parent.threadId });
       return { id: child.id, link, queued: true, ...shared };
     }
     try {
       this.task(userId, parent.pool, child.id);
-      await this.o.host().get(userId, parent.pool, child.id).send(req.task, { fromParent: parent.threadId });
+      await this.o.host().get(userId, parent.pool, child.id).send(first, { fromParent: parent.threadId });
     } catch (err) {
       this.tasked.delete(`${userId}/${parent.pool}/${child.id}`);
       // It never started: nothing is left of it.
@@ -353,7 +359,7 @@ export class ChildThreads implements ThreadsHost {
    * anchor, hanging under the chat's last message. Queued past the limit, like
    * a start of hers.
    */
-  async startFrom(userId: string, pool: Pool, project: string, anchor: number | undefined, req: { title: string; task: string; plan?: true }): Promise<string> {
+  async startFrom(userId: string, pool: Pool, project: string, anchor: number | undefined, req: { title: string; task: string; request?: string; plan?: true }): Promise<string> {
     return this.asProjectChat(userId, pool, project, async (ctx) => {
       const made = await this.start(ctx, req);
       this.db(userId, (db) => db.prepare("UPDATE child_threads SET anchor = ? WHERE pool = ? AND thread = ?").run(anchor ?? null, pool, made.id));
