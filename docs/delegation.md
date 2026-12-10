@@ -425,7 +425,12 @@ checks it reaches her, and with a real model which she picks. Code:
   workspace (`inheritSettings`, narrowed by `folders`, `readOnly` and
   `internet: false`; any of those also leaves it no machines and no MCP servers); the workspace refuses anything wider, and a folder the
   parent doesn't have is refused. `code: true` turns on its code mode, with
-  the first 300 characters of the task as its Code task. `preset`, given only
+  the first 300 characters of the task as its Code task. A project's explicit
+  New threads › Model sets Main conversation, and Coding too if the thread
+  starts in Code mode, including for new threads opened by routines. The
+  choices can be changed independently later; Default keeps the inherited
+  models. An explicit launch `model` or `preset` takes precedence.
+  `preset`, given only
   when the user names one, is a model preset by name (any case, a trailing
   "preset" ignored) or ID: the child follows it instead of the parent's
   preset, and the model picks it copied from the parent (which would beat the

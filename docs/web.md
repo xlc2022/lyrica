@@ -448,8 +448,9 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   only while that model has some and Model is unchanged; changing Model
   sends `threadsLoras: null`. Each
   select's empty choice is **Default**, with the project chat's own value
-  in brackets; Model becomes a new thread's Coding in Code mode and its
-  Main conversation otherwise. Save patches `threadsModel`,
+  in brackets. A Model pick seeds Main conversation in new project threads
+  (including routines' new threads), and Coding too for a Code-mode start.
+  Default keeps the inherited models. Save patches `threadsModel`,
   `threadsThinking`, `threadsLoras`, `threadsFallback`, `threadsCode`, `threadsEvidence`
   the two watching fields and `threadsStarts`. **Access**: **Folders**, **Machines**,
   **Repositories** and **MCP servers**, the drawer's own controls; Save
