@@ -2,6 +2,7 @@
 // and her guidance about them. Pure, so it lives here rather than in the
 // extension (principle 8's budget).
 import type { PoolView } from "./store/memory.ts";
+import { SHARED, WORKDIR } from "./workspace/sandbox.ts";
 
 /** What a parent's message to its child starts with, so the child's thread can show it as hers. Only lyricad writes it. */
 export const fromParent = (parentThreadId: string) => `[From t:${parentThreadId}]\n\n`;
@@ -193,9 +194,44 @@ const stepsNote = (steps: ThreadStep[]) => {
 
 /** `plan`: the thread starts in Plan mode (Make a plan); only the daemon asks for it. */
 /** `preset` names a model preset (by name or ID) the child follows instead of its parent's preset and model picks. */
-export interface StartRequest { title: string; task: string; folders?: string[]; readOnly?: boolean; internet?: false; code?: boolean; base?: boolean; plan?: true; preset?: string; model?: string }
+/** `request`: the person's own words for the work, quoted from their messages in the project chat; the thread gets them as its own, apart from the brief (below). */
+export interface StartRequest { title: string; task: string; request?: string; folders?: string[]; readOnly?: boolean; internet?: false; code?: boolean; base?: boolean; plan?: true; preset?: string; model?: string }
 
-export interface Suggestion { title: string; task: string }
+export interface Suggestion { title: string; task: string; request?: string }
+
+/**
+ * The most of a start's request: what one message between threads holds, so a request carries the person's words
+ * for this work, not the conversation (docs/delegation.md, "Child threads").
+ */
+export const REQUEST_MAX = 8_000;
+
+/** The refusal of a request that is not the person's words: the thread must be able to tell what they asked from what the chat makes of it. */
+export const REQUEST_REFUSED = "request must quote the person's own words from their recent messages in this chat, exactly as they wrote them (whitespace aside); what you wrote isn't among them. Quote the message or messages this work comes from, attachment paths and all.";
+
+/** Lyrica's marks on a stored message — a sibling's, a look's, a wake-up's, a routine's, a card's answer: not the person's words. */
+const MARKED = /^\[(?:From t:|Answer to q:|Watching threads|Wake-up,|Routine,)/;
+
+/** The person's own recent messages in this thread, oldest first: the words a request may quote. */
+export function personWords(store: { latestEntries(threadId: string, limit: number): { role: string; text: string }[] }, threadId: string): string {
+  return store.latestEntries(threadId, 200).filter((e) => e.role === "user" && !MARKED.test(e.text)).map((e) => e.text).join("\n");
+}
+
+/** Whitespace aside, whether `request` is among the person's words: every character of the quote is in what they wrote. */
+export function quotesPerson(request: string, words: string): boolean {
+  const quote = request.replace(/\s+/g, " ").trim();
+  return quote !== "" && words.replace(/\s+/g, " ").includes(quote);
+}
+
+/**
+ * The first message a start with a request carries: the person's request in their own words, and the brief that
+ * reads it — two parts, so the thread can tell what was asked from what the project chat makes of it. Paths the
+ * chat names in its own folder are written the thread's way (`/shared/…`), so they point at the same files where
+ * the thread reads them; the words are untouched.
+ */
+export function handoff(request: string, task: string): string {
+  const here = (t: string) => t.split(`${WORKDIR}/shared/`).join(`${SHARED}/`);
+  return `The person's request, in their own words:\n\n${here(request)}\n\nThe project chat's brief — its reading of the request, not the request itself:\n\n${here(task)}`;
+}
 
 export interface ThreadsLimits {
   /** Child threads one message to the parent may start. */
@@ -232,7 +268,7 @@ export const PROJECT_CHAT_GUIDELINES = [
   "A report the person asked for is a file, so a thread writes it: start one to write it in its own part of /shared, and link the /shared path it reports. Each thread writes only in /shared/<its id, its / written %2F>/, which the start result names; the rest of /shared, yours included, is read-only to it, so a task never names another folder there. "
     + "It starts without this conversation, so its task carries everything you already know: what you found yourself (sources, figures, quotes, links) and any text you drafted, whole; a task has no length limit, but a message has. "
     + "What you learn later that belongs in it, send to that thread too (threads message): a message holds up to 8,000 characters, so send more as several messages, each saying which part it is.",
-  "A task for a fix or feature carries the person's own words and a short brief: the problem, what done looks like, what is out of bounds. Don't diagnose it first; the thread investigates and proposes its scope.",
+  "A task for a fix or feature carries a short brief — the problem, what done looks like, what is out of bounds — and the person's own words go in `request`, quoted exactly from their message or messages here, attachment paths and all: the thread gets the request as its own, apart from your brief, and can tell what was asked from what you make of it. Don't diagnose it first; the thread investigates and proposes its scope.",
   "A follow-up about work a thread is already on goes to that thread (threads message); say which thread you sent it to.",
   "A coding build with several parts (say physics and its tests, rendering, track and lap logic) splits even when the parts fit together: "
     + "first one code: true, base: true thread sets up the repository and the interfaces the parts share (stubs, conventions) and reports and resolves, then one code: true thread per part starts, together, each in its own worktree. "
@@ -255,6 +291,7 @@ export const CHILD_WAKES = "When it ends, its report (or its last message) reach
 /** Her guidance in a project's thread. */
 export const PROJECT_THREAD_GUIDELINES = [
   "Message the project chat (threads message to: \"parent\") once, when the work is done or you are truly blocked: the result, or what blocked you; after code work, name your branch and what isn't committed or pushed yet. No progress updates in between.",
+  "When your first message carries the person's request in their own words, it is a part of its own, apart from the project chat's brief: the request is what they asked for; the brief is the chat's reading of it. Where they differ, the request is the person's words — build toward it, and tell the project chat of the difference.",
   "Use question: true in a message to the parent when you need an answer; plain progress updates do not wake it.",
   "Ask the project chat (threads message, question: true) what it can decide, such as how work is split or merged, or who puts a decision to the person; `needsYou` is status, not a lock, so its replies still reach you.",
   "Use threads ask only when the person must decide: that card holds your thread until their answer, and a yes from the project chat or another thread never stands in for it.",

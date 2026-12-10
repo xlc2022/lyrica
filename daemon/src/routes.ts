@@ -3242,15 +3242,16 @@ async function resolveThread(d: Lyricad, user: User, r: Request, resolved: boole
   return owner(d, user, (o) => summary(d, user, pool, o[pool], threadOf(o, r), []));
 }
 
-/** The threads a `threads suggest` call proposed, from the project chat's stored entries. */
-function suggestionsIn(entries: unknown[], callId: string): { title: string; task: string }[] | undefined {
+/** The threads a `threads suggest` call proposed, from the project chat's stored entries: a suggestion's request, if the call carried one. */
+function suggestionsIn(entries: unknown[], callId: string): { title: string; task: string; request?: string }[] | undefined {
   for (const e of entries) {
     const m = (e as { type?: string; message?: { role?: string; content?: unknown } }).message;
     if (m?.role !== "assistant" || !Array.isArray(m.content)) continue;
     for (const p of m.content as { type: string; id?: string; name?: string; arguments?: { action?: string; threads?: unknown } }[]) {
       if (p.type !== "toolCall" || p.id !== callId || p.name !== "threads" || p.arguments?.action !== "suggest" || !Array.isArray(p.arguments.threads)) continue;
-      return (p.arguments.threads as { title?: unknown; task?: unknown }[])
-        .map((t) => ({ title: String(t.title ?? "").trim().slice(0, 200), task: String(t.task ?? "").trim() })).filter((t) => t.title && t.task);
+      return (p.arguments.threads as { title?: unknown; task?: unknown; request?: unknown }[])
+        .map((t) => ({ title: String(t.title ?? "").trim().slice(0, 200), task: String(t.task ?? "").trim(), ...(typeof t.request === "string" && t.request.trim() ? { request: t.request.trim() } : {}) }))
+        .filter((t) => t.title && t.task);
     }
   }
   return undefined;

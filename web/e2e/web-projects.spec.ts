@@ -742,6 +742,25 @@ test("a project: New project, suggested threads start into cards, the Threads po
   await noHorizontalScroll(page);
 });
 
+test("a suggested thread carries the person's request on its card, apart from the brief", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
+  await openListMenu(page.locator(".threads"));
+  await page.getByRole("menu", { name: "Thread list menu" }).getByRole("menuitem", { name: "New project" }).click();
+  await page.getByRole("menuitem", { name: "General" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "New project" })).toBeVisible();
+  await send(page, "propose: Alpha | the pills are off");
+  const card = page.getByRole("group", { name: "Suggested threads" });
+  await expect(card).toBeVisible();
+  // The person's words, quoted as they wrote them, and the brief below, as two parts.
+  const request = card.locator(".suggestion-request");
+  await expect(request).toContainText("The person's request");
+  await expect(request).toContainText("the pills are off");
+  await expect(card.locator(".suggestion-text").first()).toContainText("Work on Alpha.");
+  await expect(card.getByRole("button", { name: "Start", exact: true })).toBeVisible();
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/suggested-request-${page.viewportSize()!.width}.png` });
+});
+
 test("a project thread and its permission card name the same approval", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
