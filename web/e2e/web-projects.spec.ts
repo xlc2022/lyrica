@@ -546,35 +546,6 @@ test("the thread header's ⋯ opens the thread's menu: Pin puts the thread under
   await expect(pinnedRows.getByRole("link", { name: /A thread to pin/ })).toHaveCount(0);
 });
 
-test("a project thread and its permission card name the same approval", async ({ page, baseURL }) => {
-  await enter(page, baseURL!);
-  if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
-  await openListMenu(page.locator(".threads"));
-  await page.getByRole("menu", { name: "Thread list menu" }).getByRole("menuitem", { name: "New project" }).click();
-  await page.getByRole("menuitem", { name: "General" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "New project" })).toBeVisible();
-  await send(page, "start: Garden beds");
-  const child = page.locator(".tcard").filter({ hasText: "Garden beds" });
-  const threadUrl = await child.getByRole("link", { name: "View thread" }).getAttribute("href");
-  const thread = await page.context().newPage();
-  await thread.goto(threadUrl!);
-  await expect(thread.getByRole("heading", { level: 1, name: "Garden beds" })).toBeVisible();
-  // The fake model asks to run this command. The test denies it; nothing leaves the sandbox.
-  await send(thread, "run: git push origin --delete lyrica/garden-beds");
-  const permission = thread.getByRole("group", { name: "Allow bash?" });
-  const summary = "bash: git push (branch or stash deletion)";
-  await expect(permission).toContainText(summary);
-  await expect(permission.locator("pre")).toContainText("git push origin --delete lyrica/garden-beds");
-  await expect(child.getByText(summary, { exact: true })).toBeVisible();
-  if (process.env.SCREENSHOTS) {
-    await page.screenshot({ path: `${process.env.SCREENSHOTS}/project-card-approval-${page.viewportSize()!.width}.png` });
-    await thread.screenshot({ path: `${process.env.SCREENSHOTS}/permission-card-approval-${page.viewportSize()!.width}.png` });
-  }
-  await permission.getByRole("button", { name: "Deny" }).click();
-  await expect(child.getByText(summary, { exact: true })).toHaveCount(0);
-  await thread.close();
-});
-
 test("a project: New project, suggested threads start into cards, the Threads popover, Start a thread, Resolve, and its settings page", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
@@ -769,6 +740,35 @@ test("a project: New project, suggested threads start into cards, the Threads po
   await expect(chatDrawer).toBeVisible();
   await chatDrawer.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   await noHorizontalScroll(page);
+});
+
+test("a project thread and its permission card name the same approval", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
+  await openListMenu(page.locator(".threads"));
+  await page.getByRole("menu", { name: "Thread list menu" }).getByRole("menuitem", { name: "New project" }).click();
+  await page.getByRole("menuitem", { name: "General" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "New project" })).toBeVisible();
+  await send(page, "start: Garden beds");
+  const child = page.locator(".tcard").filter({ hasText: "Garden beds" });
+  const threadUrl = await child.getByRole("link", { name: "View thread" }).getAttribute("href");
+  const thread = await page.context().newPage();
+  await thread.goto(threadUrl!);
+  await expect(thread.getByRole("heading", { level: 1, name: "Garden beds" })).toBeVisible();
+  // The fake model asks to run this command. The test denies it; nothing leaves the sandbox.
+  await send(thread, "run: git push origin --delete lyrica/garden-beds");
+  const permission = thread.getByRole("group", { name: "Allow bash?" });
+  const summary = "bash: git push (branch or stash deletion)";
+  await expect(permission).toContainText(summary);
+  await expect(permission.locator("pre")).toContainText("git push origin --delete lyrica/garden-beds");
+  await expect(child.getByText(summary, { exact: true })).toBeVisible();
+  if (process.env.SCREENSHOTS) {
+    await page.screenshot({ path: `${process.env.SCREENSHOTS}/project-card-approval-${page.viewportSize()!.width}.png` });
+    await thread.screenshot({ path: `${process.env.SCREENSHOTS}/permission-card-approval-${page.viewportSize()!.width}.png` });
+  }
+  await permission.getByRole("button", { name: "Deny" }).click();
+  await expect(child.getByText(summary, { exact: true })).toHaveCount(0);
+  await thread.close();
 });
 
 test("hovering New project opens its flyout beside the item, and it flips at the right edge", async ({ page, baseURL }) => {
