@@ -153,6 +153,20 @@ describe("projects", () => {
     expect(s.d.services!.workspace.settings(s.rt.ada.id).thread(next).code).toBe(false);
   });
 
+  it("starts a project's threads with the project's evidence judge, not the chat's own", async () => {
+    const s = await setup();
+    // As reported: the chat's own judge is Automatic, while the project's New threads value is Off.
+    expect((await s.ada.patch<ThreadSettings>(`${s.path}/settings`, { evidence: "auto" })).body.evidence).toBe("auto");
+    expect((await s.ada.patch<ThreadSummary>(s.path, { threadsEvidence: "off" })).body.projectSettings!.threadsEvidence).toBe("off");
+    s.script("chat").push(start(["Fixture", "fixture: check the addition"]), { text: "Started." });
+    const child = ends((await s.say("Check the fixture")).events).flatMap(e => e.threads ?? [])[0]!.id;
+    await until(() => s.messages(s.threadPath(child)), rows => rows.some(m => m.role === "assistant"));
+    // The thread starts with the project's Off, not the Automatic it would inherit from its parent.
+    expect((await s.ada.get<ThreadSettings>(`${s.threadPath(child)}/settings`)).body.evidence).toBe("off");
+    const routine = await s.d.services!.children.routineThread(s.rt.ada.id, "general", s.project.id, "Routine fixture");
+    expect(s.d.services!.workspace.settings(s.rt.ada.id).thread(routine).evidence).toBe("off");
+  });
+
   it("gives a new thread the New threads model as Coding in Code mode and as Main conversation otherwise", async () => {
     const s = await setup();
     const other = await fakeOpenAI({ label: "box", models: [{ id: "gemma-5-12b" }] });
