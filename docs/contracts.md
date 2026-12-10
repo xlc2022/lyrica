@@ -1966,6 +1966,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   account shell's input and prints `ready` first. See
   [workspace.md](workspace.md#secrets-for-one-command).
 - **Workspace extension** (`createWorkspaceExtension(tools: ThreadTools)`):
+  - `write`, `edit`, `bash`, `copy` and `page` can change files, so they
+    carry `ORDERED` (Pi's `executionMode: "sequential"`): a reply whose
+    calls include one of them runs all its calls one at a time, in order.
+    A reply of only other calls runs them at once.
   - A `bash` call with no `timeout` gets `BASH_TIMEOUT_S` (600 seconds),
     and the tool's schema says so; she gives a longer one for a long build.
   - With `startJob`, `bash` takes `background: true` and there is a `jobs`

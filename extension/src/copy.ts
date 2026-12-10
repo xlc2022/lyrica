@@ -6,7 +6,7 @@ import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { WORKDIR } from "@lyrica/core";
 import { posix } from "node:path";
 import { Type, type Static } from "typebox";
-import { recording, type ThreadTools } from "./workspace.ts";
+import { ORDERED, recording, type ThreadTools } from "./workspace.ts";
 
 /** The largest file copied (the user chose 2 GiB, 2026-11-17). */
 export const COPY_LIMIT = 2 * 1024 * 1024 * 1024;
@@ -46,6 +46,7 @@ export function copyTool(tools: ThreadTools, check: (id: string, input: Record<s
   return {
     name: "copy",
     label: "Copy",
+    ...ORDERED,
     description: `Copy a file from one of your machines into ${COPIED}/<machine>/, under the path it has there, without reading it: you get one line back, so it costs no context. `
       + `Any file up to ${COPY_LIMIT / 1024 / 1024 / 1024} GiB: a report, code, an image, a clip, a PDF. Copying again replaces the copy; keep: true adds one beside it instead.`,
     promptSnippet: "copy a file from one of your machines into your folder, to show the person",
