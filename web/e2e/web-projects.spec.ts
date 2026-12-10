@@ -2654,6 +2654,8 @@ test("a project thread's update shows in the project chat, its first lines and S
   const update = page.locator(".subagent.delivered[data-status=update]");
   const check = async () => {
     await expect(update).toHaveCount(1);
+    // As it shows, not just as written: a head reads in sentence case, like the docs write it.
+    await expect(update.locator(".sub-head b")).toHaveText("Child thread", { useInnerText: true });
     await expect(update.getByRole("link", { name: "Soil audit" })).toBeVisible();
     await expect(update.getByText("Report on Soil audit, part 1 of 2.")).toBeVisible();
     await expect(update.getByRole("table")).toBeVisible();
