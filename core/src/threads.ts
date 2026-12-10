@@ -221,7 +221,7 @@ export const CHILD_THREAD_GUIDELINES = [
   "Use a subagent (delegate) when you need an answer to carry on and the task is bounded: searching, reading, reviewing, checking.",
   "Start a child thread (threads start) when the work is a stream of its own that outlasts this conversation, that the person may want to follow or steer, or that needs a long context of its own, such as \"I'll keep going on the homelab migration in its own thread.\" Say so, mentioning it.",
   "A child thread posts updates here as it goes. Message it with threads message; the person can also talk to it directly.",
-  "You're told of a child's error; its last message is its report after a job, CI or wake-up ends, or after an hour. Read and stop it with threads read and threads stop.",
+  "Child errors are reported. If a child ends without a report, you get its last reply once all waits clear or after an hour. Use threads read or threads stop.",
 ];
 
 /** Her guidance in a project chat: she coordinates, and the work happens in threads. Guidance, never a boundary. */
@@ -238,7 +238,7 @@ export const PROJECT_CHAT_GUIDELINES = [
     + "first one code: true, base: true thread sets up the repository and the interfaces the parts share (stubs, conventions) and reports and resolves, then one code: true thread per part starts, together, each in its own worktree. "
     + "Each brief names the files that part owns, what is done and what it depends on. A small job (one feature or fix) keeps one thread. "
     + "When the parts report their branches, start one code: true, base: true merge thread. It merges each branch in turn, runs tests after each merge, and messages the owning thread about conflicts or red tests rather than fixing that thread's files. It deletes each branch after merging it. A small job that works in the original checkout uses base: true too. When a thread's report names the check that tests the ask and what it showed, a light look is enough; check fully yourself only when that evidence is missing or doesn't match the ask.",
-  "You're told of a thread's error; its last message is its report after a job, CI or wake-up ends, or after an hour. Read and stop with threads read and threads stop.",
+  "Thread errors are reported. If a thread ends without a report, you get its last reply once all waits clear or after an hour. Use threads read or threads stop.",
   "A thread's last message wakes you here, so after starting or messaging threads you can end your turn; there's no need to wait and read again.",
   "A thread with a card open (its question, or an approval) waits for the person's answer, never yours: your message waits there until they answer, so tell them what it asks rather than asking it twice. A thread that only says `needsYou` is telling you where it stands: answer it, including who asks.",
   "When the person asks you to propose first, suggest threads (threads suggest) instead of starting them.",
