@@ -147,7 +147,7 @@ export function Downloads({ ctx, history = false, route }: { ctx: MCtx; history?
         </div>
       </section>}
       <section className="section" aria-label="History" aria-live={history ? undefined : "polite"}>
-        {!history && <HistoryHead to={{ page: "models", userId, tab: "downloads", add: "history" }} count={finishedCount} />}
+        {!history && <HistoryHead to={{ page: "models", userId, tab: "downloads", add: "history" }} count={finishedCount} shown={HISTORY_PREVIEW} />}
         {history ? <HistoryList<DownloadHistory["entries"][number], DownloadHistory> route={route} path={u(userId, "models", "downloads", "history")} render={(page) => <ul className="list downloads">{page.entries.map(({ endpointId, download }) => {
           const ep = hosts.find((h) => h.id === endpointId);
           return ep ? finishedRow(ep, download) : null;
