@@ -1188,7 +1188,12 @@ their subagents, at any depth (`familyRoot`, `WorkspaceSettings.family`).
 - The prompt's workspace section says so in one line (`familyLine`), with
   the path its family reads its folder at and its own part of `/shared`,
   saying the rest of `/shared` is read-only to it, or that it has no
-  `/shared` at all (`ThreadTools.family`).
+  `/shared` at all (`ThreadTools.family`); a project chat's says `/shared`
+  is read-only to it and each thread writes only in its own
+  `/shared/<id>/`. The `threads start` result names the new thread's
+  part (`ThreadsHost.start` returns it), so the parent can point a brief
+  or a link there: a project chat once briefed a thread to save a report
+  in the chat's own part, which the thread can't write (2026-12-09).
 - Another line names where commands start and relative paths resolve:
   `/workspace`, or a subagent's start folder (docs/delegation.md, "Where
   commands start"). Pi's own `<cwd>` section names the same folder: the
@@ -1206,7 +1211,8 @@ their subagents, at any depth (`familyRoot`, `WorkspaceSettings.family`).
   and any message or task holding a long base64 run, pointing at her own
   folder instead (`checkWords`). In a project chat, which writes no files,
   a report for the person goes instead to a thread, with the whole text in its task (a task has no
-  length limit), that saves it in its part of `/shared`; a chat once
+  length limit), that saves it in its part of `/shared`, named by no
+  folder in the task (`PROJECT_CHAT_GUIDELINES`); a chat once
   looped on "your own folder" (2026-11-11).
 
 ## Images
