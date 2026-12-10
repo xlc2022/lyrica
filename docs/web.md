@@ -308,13 +308,17 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   start, then `/shared` for a thread with a folder of its own, such as a code thread (shown as Shared folder), then each grant. In a
   project, a thread's folder under `/shared` or `shared/` is labelled by its title
   from the project thread list (the real path in the tooltip, the original name
-  if no thread matches). File sizes and known folder contents sizes are shown at
-  the far right. In a project chat the thread folder is shown as **Project folder**,
+  if no thread matches). File sizes and known folder contents sizes are shown
+  before the Rename and Delete column at the right. In a project chat the
+  thread folder is shown as **Project folder**,
   and after the grants **Threads** (open at the start, folded by
   its own row, never listed itself) holds each `member` root, the folder of
   one of its threads at `/thread-workspaces/<id>`, by that thread's title in
-  the thread list's order, read-only; a path in one is named by the title
-  (`Alpha/report.md`) and its file opens with that thread beside it. A search runs under every root; a file,
+  the thread list's order. The project chat's mount stays read-only. Rename
+  and Delete on entries inside a member folder use that thread's Files routes
+  with `/workspace` paths; the roots themselves are not editable. A path in one
+  is named by the title (`Alpha/report.md`) and its file opens with that thread
+  beside it. A search runs under every root; a file,
   an image from Images (`…/files/images`, filtered by source and ordered by
   **Sort**, `MediaTools.tsx`, kept in `localStorage` as `lyrica.media.sort`), or a clip from
   Videos (`…/files/videos`, the same filter and sort, each tile its poster thumbnail or,
@@ -343,8 +347,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   messages that named the file (docs/workspace.md, "Renaming keeps links"),
   and each open thread's stream then sends `renamed`, on which `useThread`
   (`src/stream.ts`) loads again every message it shows, older pages too, so
-  chips and images follow the new name. A row in a writable folder
-  has **Rename** and **Delete** icon buttons at its right (`.frow-acts`,
+  chips and images follow the new name. An editable row has **Rename** and
+  **Delete** icon buttons after its size (`.frow-acts`,
   shown on hover or focus-within, always where nothing can hover): Rename
   edits the name in place (`InlineRename`), Delete opens the menu straight
   at its confirm (`MenuAt.sub`). The tree follows the thread: the shell
