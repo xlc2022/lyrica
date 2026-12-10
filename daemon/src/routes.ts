@@ -1783,6 +1783,17 @@ export function apiRoutes(d: Lyricad): Route[] {
       if (!await s().host.get(user.id, poolOf(r), thread.id).steerQueued(Number(r.params.i), String(text ?? ""))) throw new HttpError(409, "No turn is running to take it, or it already went, so it goes as the next message.");
       return { ok: true };
     }),
+    // The waiting message edited where it waits: its text takes its place in the queue, and how it goes is untouched.
+    route("PUT", `${t}/queue/:i`, async (r) => {
+      const user = d.userFor(r);
+      const thread = owner(d, user, (o) => threadOf(o, r));
+      // The old text names which one: the queue may have changed since the page showed it.
+      const { text, was } = await r.json<{ text?: string; was?: string }>();
+      const edited = unmarked(String(text ?? ""));
+      if (!edited.trim()) throw new HttpError(400, "the message is empty");
+      if (!s().host.get(user.id, poolOf(r), thread.id).editQueued(Number(r.params.i), String(was ?? ""), edited)) throw new HttpError(409, "That message already went, or the queue moved, so nothing was edited.");
+      return { ok: true };
+    }),
     // The message box's /compact (docs/ux.md, Commands in the message box): Pi's compaction now, or when the running turn ends.
     route("POST", `${t}/compact`, async (r): Promise<Api.CompactResponse> => {
       const user = d.userFor(r);
