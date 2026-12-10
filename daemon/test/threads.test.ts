@@ -211,6 +211,42 @@ describe("a conversation", () => {
     expect(users.map((m) => m.parts[0])).toEqual([{ type: "text", text: "run it" }, { type: "text", text: "and then this" }]);
     stream.close();
   });
+
+  it("edits a queued follow-up where it waits, and says so once it has gone", async () => {
+    const { ada, model, path } = await setup({ permissionMs: 5_000 });
+    await ada.patch(`${path}/settings`, { mode: "acceptEdits" });
+    model.reply({ tools: [{ name: "bash", args: { command: "true" } }] }, { text: "done" }, { text: "second answer" });
+    const stream = ada.events(`${path}/events`);
+    await ada.post(`${path}/messages`, { text: "run it" });
+    await stream.until(is("permission"));
+    expect((await ada.post(`${path}/messages`, { text: "and then this" })).body).toEqual({ queued: true });
+    expect((await ada.post(`${path}/messages`, { text: "and a third" })).body).toEqual({ queued: true });
+
+    // The edit takes the text's place in the queue: its order, and how it goes, are untouched.
+    const edited = await ada.put<{ ok: boolean }>(`${path}/queue/0`, { text: "and then that", was: "and then this" });
+    expect(edited.status).toBe(200);
+    expect(edited.body).toEqual({ ok: true });
+    await stream.until((e) => e.type === "queue" && JSON.stringify(e).includes("and then that"));
+    expect(stream.events.map((e) => e.event)).toContainEqual({ type: "queue", queued: ["and then that", "and a third"] });
+    // The text must still be the one at that place: a stale one edits nothing by mistake.
+    expect((await ada.put(`${path}/queue/0`, { text: "no", was: "and then this" })).status).toBe(409);
+    expect((await ada.put(`${path}/queue/1`, { text: "no", was: "and then that" })).status).toBe(409);
+    // Empty and marked text are refused, as on a send.
+    expect((await ada.put(`${path}/queue/1`, { text: "   ", was: "and a third" })).status).toBe(400);
+    expect((await ada.put(`${path}/queue/1`, { text: "[From t:abc]\n\nhello", was: "and a third" })).status).toBe(400);
+
+    const request = stream.events.find((e) => e.event.type === "permission")!.event as { requestId: string };
+    await ada.post(`${path}/permissions/${request.requestId}`, { allow: false });
+    await stream.until((e) => e.type === "text" && e.delta === "second answer");
+    await stream.until(is("turn_end"), stream.events.findIndex((e) => e.event.type === "text" && (e.event as { delta: string }).delta === "second answer"));
+    // What went is the edited text, in its place, once: the queue's follow-ups go together as the next turn.
+    const users = (await ada.get<MessagePage>(`${path}/messages`)).body.messages.filter((m) => m.role === "user");
+    expect(users.map((m) => m.parts[0])).toEqual([{ type: "text", text: "run it" }, { type: "text", text: "and then that\n\nand a third" }]);
+    // Delivery won the race: a late edit says so, and nothing is sent again or rewritten.
+    expect((await ada.put(`${path}/queue/0`, { text: "late", was: "and then that" })).status).toBe(409);
+    expect((await ada.get<MessagePage>(`${path}/messages`)).body.messages.filter((m) => m.role === "user")).toHaveLength(2);
+    stream.close();
+  });
 });
 
 describe("idle threads", () => {

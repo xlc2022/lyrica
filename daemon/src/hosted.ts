@@ -745,6 +745,20 @@ export class HostedThread {
     return true;
   }
 
+  /**
+   * The person edits a waiting follow-up in place: the new text takes the old
+   * one's place in the queue, and how it goes (as the next message when the
+   * turn ends, or into the running turn through Steer now) is untouched.
+   * False when the follow-up at `index` is no longer `was` — it went, was
+   * steered, or the queue moved since the page read it — and nothing changes.
+   */
+  editQueued(index: number, was: string, text: string): boolean {
+    if (this.queued[index] !== was) return false;
+    this.queued[index] = text;
+    this.emit({ type: "queue", queued: [...this.queued] });
+    return true;
+  }
+
   /** Steers in the order they came, while one waits on its images. */
   private steers: Promise<unknown> = Promise.resolve();
 

@@ -2501,6 +2501,13 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     follow-up at index `i` into the running turn, `409` with no turn running
     or when the follow-up there is no longer `text`, and the
     `queue` event's `steered: true` marks the update it causes;
+    `PUT threads/:id/queue/:i` `{ text, was }` (`HostedThread.editQueued`)
+    replaces the waiting follow-up at index `i` with `text` where it waits,
+    keeping its place and how it goes, and a `queue` event carries the new
+    list; `was` must be the text the page saw at that place, and the reply
+    is `409` when the follow-up there is no longer `was` (it went, was
+    steered, or the queue moved), with nothing changed; empty or marked text
+    is `400`, as on a send;
   - **projects** (`daemon/src/projects.ts`, `children.ts`): thread pins,
     per user: `user.db` `pinned_threads` (pool, thread; no text), `PUT`/`DELETE
     threads/:id/pin`, `ThreadSummary.pinned`, pinned first in the list;
