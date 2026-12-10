@@ -551,6 +551,29 @@ describe.skipIf(!runnable)("the Files panel", () => {
     expect((await f.list("/workspace/sizes")).entries.every((e) => e.contentsSize === undefined)).toBe(true);
   });
 
+  it("shows sizes for a large checkout and its small sibling without guessing an unreadable folder's size", async () => {
+    const workspace = p("work", "size-budget");
+    const shared = p("size-shared");
+    for (const dir of [workspace, shared]) {
+      mkdirSync(join(dir, "notes"), { recursive: true });
+      writeFileSync(join(dir, "notes", "one.txt"), "hello");
+    }
+    mkdirSync(join(workspace, "checkout"));
+    for (let i = 0; i < 30_000; i++) writeFileSync(join(workspace, "checkout", `${i}`), "x");
+    const locked = join(workspace, "locked");
+    mkdirSync(locked);
+    writeFileSync(join(locked, "one.txt"), "not readable now");
+    chmodSync(locked, 0o000);
+    try {
+      const f = new ThreadFiles(new Sandbox({ workdir: p("work"), shared, grants: [], network: OFF }), [], undefined, undefined, undefined, true);
+      expect((await f.list("/workspace/size-budget", true)).entries.map((e) => [e.name, e.contentsSize]))
+        .toEqual([["checkout", 30_000], ["locked", undefined], ["notes", 5]]);
+      expect((await f.list("/shared", true)).entries.map((e) => [e.name, e.contentsSize])).toEqual([["notes", 5]]);
+    } finally {
+      chmodSync(locked, 0o755);
+    }
+  });
+
   it("serves a file by its bytes, and follows no symlink out", async () => {
     const f = files();
     const { stream, size, type } = await f.read(p("ro", "song.txt"));
@@ -787,8 +810,13 @@ describe.skipIf(!homeRunnable)("a project chat's uploads", () => {
       const files = workspace.files(chat);
       expect((await files.list("/shared/c2")).entries.map((e) => e.path)).toEqual(["/shared/c2/report.md"]);
       expect((await files.list("/thread-workspaces/c2")).entries.map((e) => e.path)).toContain("/thread-workspaces/c2/report.md");
-      // The panel reads it there and changes nothing: the folder is the thread's.
-      await expect(files.mkdir("/thread-workspaces/c2/notes")).rejects.toThrow(/another thread's folder/);
+      // The panel still reads the project mount; a user's edit runs in the owning thread.
+      await expect(files.rename("/thread-workspaces/c2/report.md", "/thread-workspaces/c2/draft.md")).rejects.toThrow(/another thread's folder/);
+      const ownFiles = workspace.files({ userId: ada.id, pool: "general", threadId: "c2" });
+      await ownFiles.rename("/workspace/report.md", "/workspace/draft.md");
+      expect((await files.list("/thread-workspaces/c2")).entries.map((e) => e.name)).toContain("draft.md");
+      await ownFiles.remove(["/workspace/draft.md"]);
+      expect((await files.list("/thread-workspaces/c2")).entries.map((e) => e.name)).not.toContain("draft.md");
     } finally {
       await workspace.unmountHome(ada.id);
     }

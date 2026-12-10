@@ -1074,8 +1074,14 @@ fixed actions, the token never shown to her.
   kind `member`, read-only, with its thread's id, so the person finds
   every thread's files from the chat; elsewhere they are no root), with
   `find`, `cat`, `stat`, `mkdir`, `mv`, `cp` and `rm`. When requested, a bounded
-  `find` in the same sandbox totals regular file bytes per listed folder without
-  following symlinks or counting `.lyrica`. The panel can reach exactly what she can and nothing else: a path outside, a symlink
+  scan in the same sandbox totals regular file bytes per listed folder without
+  following symlinks or counting `.lyrica`. Small folders are counted first;
+  larger folders get up to 100,000 entries each, within a 200,000-entry and
+  one-second budget for the scan. Only folders it finished counting get sizes.
+  The project chat's panel sends
+  the user's Rename and Delete inside a member folder through the owning thread's
+  Files routes, not the chat's read-only mount. Each Files route confines its
+  operation to that thread's sandbox: a path outside, a symlink
   out, a root, the panel's own `.lyrica` folder, and any change in a
   read-only grant are refused (`FilesRefused`). Uploads and copies (`copy`, the panel's
   Ctrl+V) land under a free name, as in the message box. A paste from another thread is the browser reading
