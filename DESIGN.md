@@ -223,7 +223,10 @@ Each user has two pools of memory.
       naming the files added or removed since her last turn. Files attached
       in the message box go to `uploads/` and show in the panel too.
     - Rename and Delete work in the thread's folder and in read-write
-      grants, never in read-only ones. A renamed or moved file keeps its
+      grants, never in read-only grants. In a project chat's Files panel the
+      user can also rename and delete entries in a project thread's folder.
+      The panel sends those edits to the owning thread; the project chat's
+      sandbox still mounts that folder read-only. A renamed or moved file keeps its
       links: every stored message, tool call and draft that named its old
       path names the new one (decided 2026-11-01, over a fixed ID with a
       shown name, since her tools work by path). Memories citing those
