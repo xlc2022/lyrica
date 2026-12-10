@@ -2948,6 +2948,12 @@ export class Models {
 
   // --- The router ---
 
+  /** The saved conversation route, without health, capability checks or probes. */
+  conversationRoute(task: "chat" | "code", ctx: CallContext): string {
+    const listed = this.listFor(task, ctx);
+    return JSON.stringify([task, isRestricted(ctx), ctx.fallback, this.freeOnly(ctx.userId), listed?.source, listed?.list]);
+  }
+
   /** The model for a task, as `resolve` chooses it. */
   resolveModel(task: Task, ctx: CallContext, need: Need = {}): { offeringId: string } {
     return this.resolve(task, ctx, need).ref;

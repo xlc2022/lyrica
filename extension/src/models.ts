@@ -136,6 +136,8 @@ export function waitingFetch(f: typeof fetch, origin: string, onWait: (w: GpuWai
 
 export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
   onGpuWait?: (w: GpuWait | null) => void; live?: boolean;
+  /** Hosted Pi session requests only (including compaction), not calls made directly on its runtime. */
+  beforeDispatch?: () => void;
   /** The thread's LoRA strengths as they are now, read at each request (a drawer change applies at the next); `ctx.loras` without it. */
   loras?: () => CallContext["loras"];
 } = {}): Promise<ModelRuntime> {
@@ -158,7 +160,7 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
     return [[endpoint.id, opts.onGpuWait ? waitingFetch(f, new URL(endpoint.baseUrl).origin, opts.onGpuWait) : f] as const];
   }));
   const offerings = new Map(allowed.flatMap(({ endpoint, offerings: list }) => list.map((o) => [`${endpoint.id}\u0000${o.modelId}`, { endpoint, offering: o }] as const)));
-  type Prepared = { provider: object; options: { fetch?: typeof fetch; timeoutMs?: number; onPayload?: (payload: unknown, model: Model<Api>) => unknown } };
+  type Prepared = { provider: { streamSimple: ModelRuntime["streamSimple"] }; options: { sessionId?: string; signal?: AbortSignal; fetch?: typeof fetch; timeoutMs?: number; onPayload?: (payload: unknown, model: Model<Api>) => unknown } };
   const r = runtime as unknown as { prepareRequest(model: Model<Api>, options?: object): Promise<Prepared> };
   const prepare = r.prepareRequest.bind(runtime);
   r.prepareRequest = async (model, options) => {
@@ -193,6 +195,16 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
           return { ...params, ...fields, ...(live ? liveFields(live, params) : {}), ...(loras ? { loras } : {}) };
         };
       }
+    }
+    const beforeDispatch = opts.beforeDispatch;
+    // Pi sets a session ID on its chat and summary streams. Direct title and evidence calls have none.
+    if (beforeDispatch && prepared.options.sessionId) {
+      const { provider } = prepared;
+      return { ...prepared, provider: { ...provider, streamSimple: (...args) => {
+        prepared.options.signal?.throwIfAborted();
+        beforeDispatch();
+        return provider.streamSimple(...args);
+      } } };
     }
     return prepared;
   };
@@ -396,6 +408,8 @@ export async function prepareTurn(o: {
   session: AgentSession; runtime: ModelRuntime; models: Models; call: CallContext; pool: Pool; threadId: string; task?: Task; thinking?: boolean;
   /** Pi is retrying within the turn: probe for at most a second (its pause before the retry is two), and rewrite the turn's call record. */
   retry?: boolean;
+  /** A hosted turn can discard its prepared route before dispatch. Record it only once accepted. */
+  deferRecord?: (record: () => void) => void;
 }): Promise<Resolution> {
   const task = o.task ?? "chat";
   const tokens = o.session.getContextUsage()?.tokens ?? undefined;
@@ -433,7 +447,9 @@ export async function prepareTurn(o: {
     o.session.setThinkingLevel(t.level);
     note = t.note;
   }
-  o.models.recordCall(o.call.userId, { pool: o.pool, threadId: o.threadId, task, resolution: r, ...(note ? { note } : {}) }, { retry: !!o.retry });
+  const record = () => o.models.recordCall(o.call.userId, { pool: o.pool, threadId: o.threadId, task, resolution: r, ...(note ? { note } : {}) }, { retry: !!o.retry && !o.deferRecord });
+  if (o.deferRecord) o.deferRecord(record);
+  else record();
   // A model said to be unable to think may think anyway (its server lists no levels): the first reply with thinking clears the note.
   if (note && !r.offering.reasoning?.length) {
     const offeringId = r.offering.id;

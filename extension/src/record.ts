@@ -34,8 +34,9 @@ export function syncEntries(source: EntrySource, store: PoolStore, threadId: str
 }
 
 /** For lyricad: records a hosted session's entries as they finish. Returns the unsubscribe function. */
-export function recordEntries(session: AgentSession, store: PoolStore, threadId: string): () => void {
+export function recordEntries(session: AgentSession, store: PoolStore, threadId: string, held?: () => boolean): () => void {
   return session.subscribe((event) => {
+    if (held?.()) return;
     if (event.type === "message_end" && event.message.role === "user") {
       queueMicrotask(() => {
         // A failure here (a locked store, a database error) must not take lyricad down: the turn's own sync retries.

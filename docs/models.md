@@ -452,8 +452,13 @@ preset, thinking level, Fallback switch and lists from `user.db`.
 turn (and delegation once for each subagent): it resolves the chat model
 (or `code` in code mode and for coder subagents)
 with `resolveLive`, switches the session to it, sets the thinking level,
-and records the call. A connection error during a turn, including a reply
-cut off mid-stream, marks that endpoint down, and when Pi retries, the chat
+and prepares the call record. If the saved conversation route changes
+before the first provider handoff, a hosted turn discards that preparation
+and prepares the same pending message or wake on the new route. It stores
+no call row or messages for the discarded attempt. A save after handoff
+applies to the next turn; it does not replay the one already sent.
+A connection error during a turn, including a reply cut off mid-stream,
+marks that endpoint down, and when Pi retries, the chat
 model is chosen again first (`prepare({ retry: true })`, probing for at most
 a second, inside Pi's two-second pause), so the retry goes to the next model
 in the list; when none is left, the retry is called off and the turn ends.
