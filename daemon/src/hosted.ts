@@ -71,6 +71,12 @@ import { PLAN_LIMIT_RESUME } from "./wakeups.ts";
 
 const CHILD_WAKE = "lyrica-child-wake";
 
+/**
+ * A child wake's words. It names no thread: a mention would bring that thread's past entries into recall, and the
+ * notices themselves, just above, say who and what. A wake goes only for notices after the last reply (children.ts).
+ */
+const CHILD_WAKE_NOTE = "Read the child thread notices since your last reply, and respond to the result or question.";
+
 /** An image call that makes something, so the chat shows its placeholder while it runs; sorting attempts makes nothing. */
 const makes = (tool: string, args: unknown) => tool === "image" && ["create", "edit", "upscale", "video", "animate", "motion", "edit_video", "extend", "upscale_video"].includes((args as { action?: string } | null)?.action ?? "");
 /** Events kept for reconnecting streams. Older ones reload from stored entries. */
@@ -317,6 +323,16 @@ export class ThreadHost {
   status(userId: string, pool: Pool, threadId: string): ChildStatus {
     const t = this.threads.get(`${userId}/${pool}/${threadId}`);
     return t?.waiting || this.holds(userId, threadId) ? "waiting" : t?.busy ? "working" : "idle";
+  }
+
+  /** The approvals the thread waits for now: its open requests, or the held one kept while its record isn't there. */
+  approvals(userId: string, pool: Pool, threadId: string): PermissionRequest[] {
+    const open = this.threads.get(`${userId}/${pool}/${threadId}`)?.permissions ?? [];
+    if (open.length) return open;
+    try {
+      const h = this.opts.workspace.settings(userId).held(threadId);
+      return h && "request" in h ? [h.request as unknown as PermissionRequest] : [];
+    } catch { return []; }
   }
 
   /** Whether a held request waits in the thread, kept while its record isn't there. */
@@ -861,14 +877,14 @@ export class HostedThread {
 
   /**
    * Child notices are already delivered; wake once without inventing a user message.
-   * With `note`, a child woken for messages saved while no slot was free: not a child-woken turn.
+   * With `note`, a wake of another kind (a job's end, a message saved while no slot was free): not a child-woken turn.
    */
   async wakeChild(note?: string): Promise<void> {
     if (this.busy || this.closed) return;
     this.busy = true;
     try { await this.open(); }
     catch (err) { this.busy = false; throw err; }
-    this.running = this.run(CHILD_WAKE, { childWake: !note, wake: note ?? "Read the child thread notices and respond to the result or question." });
+    this.running = this.run(CHILD_WAKE, { childWake: !note, wake: note ?? CHILD_WAKE_NOTE });
   }
 
   private readonly parentReplies: string[] = [];
@@ -913,7 +929,7 @@ export class HostedThread {
           const marked = this.steering.find((s) => s.prompt);
           if (marked) marked.prompt = false;
           // A wake (a child's notices, a job's end, a wake-up) isn't a message: it is kept apart and goes as a wake.
-          if (next === CHILD_WAKE) this.heldWake = wake ?? this.heldWake ?? "Read the child thread notices and respond to the result or question.";
+          if (next === CHILD_WAKE) this.heldWake = wake ?? this.heldWake ?? CHILD_WAKE_NOTE;
           const person = [...(marked || next === CHILD_WAKE ? [] : [next]), ...this.queued.splice(0)];
           this.hold(person.length ? person.join("\n\n") : undefined, err);
           if (err instanceof PlanWaiting) this.planWaiting(err.endpointId, err.until);
