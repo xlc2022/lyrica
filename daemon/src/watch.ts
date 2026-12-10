@@ -1,7 +1,6 @@
 import { FROM_PARENT, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK, type Memory, type Models, type Pool } from "@lyrica/core";
 import { DELEGATE_MESSAGE, modelRuntimeFor, piModelFor, timedReply } from "@lyrica/extension";
-import type { PermissionRequest } from "./api.ts";
-import { approvalSummary } from "./approvals.ts";
+import { waitingApproval } from "./approvals.ts";
 import type { ThreadHost } from "./hosted.ts";
 import { toldLines } from "./messages.ts";
 
@@ -56,11 +55,6 @@ const WHAT: Record<What, string> = {
 };
 /** A failure a look said, and the approvals a wait it said was for, by request. */
 interface Held { failed?: true; waiting?: Set<string> }
-
-/** An approval as a look names it (approvals.ts): the tool, where it runs, a masked one-line gist of the call and a suspect command's warning. */
-export function approvalOf(r: Pick<PermissionRequest, "tool" | "args"> & Partial<PermissionRequest>): string {
-  return approvalSummary(r);
-}
 
 /** `errors`: a failed thread's turn error, as the person saw it there, by thread. */
 interface Pending { timer: ReturnType<typeof setTimeout>; threads: Map<string, Set<What>>; errors: Map<string, string> }
@@ -322,8 +316,8 @@ export class Watcher {
           this.saying.set(`${userId}/${pool}/${id}`, false);
         }
         const approvals = what.has("waiting") ? host.approvals(userId, pool, id) : [];
-        const approving = approvals.map(approvalOf).join("; ");
-        if (approvals.length) {
+        const approving = waitingApproval(approvals);
+        if (approving) {
           lines.push(`- It is waiting for the person to approve: ${approving}.`);
           kinds.push("waiting");
           asked.add(id);

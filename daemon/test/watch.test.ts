@@ -91,8 +91,8 @@ describe("a look checks the threads' state before it says anything", () => {
     s.approvals.set("beds", [{ requestId: "r1", tool: "bash", args: { command: "cd /workspace/repos/beds && gh pr merge 7 --merge" } }]);
     s.w.waiting("u", "general", "p", "beds");
     await vi.advanceTimersByTimeAsync(100);
-    expect(s.ask.mock.calls[0]![3]).toContain("- It is waiting for the person to approve: bash: gh pr merge 7 --merge.");
-    expect(s.stored).toEqual(["[Watching threads]\n\nIn [t:beds]: it is waiting for an approval: bash: gh pr merge 7 --merge.\n\nTold no thread."]);
+    expect(s.ask.mock.calls[0]![3]).toContain("- It is waiting for the person to approve: bash: gh pr merge #7.");
+    expect(s.stored).toEqual(["[Watching threads]\n\nIn [t:beds]: it is waiting for an approval: bash: gh pr merge #7.\n\nTold no thread."]);
     // A later wait whose card the person answered before the look: no line, no call.
     s.w.turnStarted("u", "general", "beds");
     s.w.waiting("u", "general", "p", "beds");

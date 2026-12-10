@@ -2189,6 +2189,8 @@ export interface PermissionRequest {
   /** "propose_plan" is a plan to approve, with `args` `{ plan }`: the plan card. */
   tool: string;
   args: unknown;
+  /** Short description of the call, without free-form arguments. The card still shows the exact call. */
+  summary?: string;
   /** When it was asked (ISO time). */
   askedAt: string;
   /**

@@ -749,7 +749,7 @@ describe("projects", () => {
     const later = async (): Promise<Reply> => { await new Promise((r) => setTimeout(r, 200)); return tool({ action: "message", to: "parent", text: "Still fine." }); };
     script("dns").push({ text: "Noted." }, later, { text: "Posted." });
     // Told a third time, past the run: its update brings no look, its approval brings one, and after a no it fails.
-    script("backups").push(later, { text: "Posted." }, tool({ action: "message", to: "parent", text: "One more thing." }), { tools: [{ name: "bash", args: { command: "true" } }] }, { status: 400 });
+    script("backups").push(later, { text: "Posted." }, tool({ action: "message", to: "parent", text: "One more thing." }), { tools: [{ name: "bash", args: { command: "du -sh /workspace" } }] }, { status: 400 });
     script("watching").push(tell(backups, "approve it"), { text: JSON.stringify({ tell: [{ thread: dns, text: "Backups failed" }], raise: "Backups stopped with an error after you said no." }) });
     script("chat").push({ text: "Ada, Backups stopped." });
     const stream = ada.events(`${threadPath(backups)}/events`);
@@ -758,11 +758,13 @@ describe("projects", () => {
     // Three looks: Ada's message, then each thread's update.
     await until(async () => asked().length, (n) => n === 3, 15000);
     await stream.until((e) => e.type === "permission");
-    // Its card and its line among the project's threads say what the approval is for.
-    expect((await until(async () => (await ada.get<ThreadSummary>(threadPath(backups))).body, (t) => !!t.approval)).approval).toBe("bash: true");
+    const gist = "bash: du (disk usage)";
+    // The permission card, project thread card and look say the same thing without copying the path.
+    expect(stream.events.find((e) => e.event.type === "permission")!.event).toMatchObject({ summary: gist });
+    expect((await until(async () => (await ada.get<ThreadSummary>(threadPath(backups))).body, (t) => !!t.approval)).approval).toBe(gist);
     await until(async () => asked().length, (n) => n === 4, 15000);
-    expect(JSON.stringify(asked()[3]!.messages)).toContain("It is waiting for the person to approve: bash: true.");
-    expect(JSON.stringify(asked()[3]!.messages)).toContain(`"Backups": waiting for an approval: bash: true`.replaceAll('"', '\\"'));
+    expect(JSON.stringify(asked()[3]!.messages)).toContain(`It is waiting for the person to approve: ${gist}.`);
+    expect(JSON.stringify(asked()[3]!.messages)).toContain(`"Backups": waiting for an approval: ${gist}`.replaceAll('"', '\\"'));
     expect(JSON.stringify(asked()[3]!.messages)).toContain("this look tells no thread");
     await until(looks, (l) => l.length === 4);
     const request = stream.events.find((e) => e.event.type === "permission")!.event as { requestId: string };
@@ -774,7 +776,7 @@ describe("projects", () => {
       `In [t:${dns}]: the person wrote there.\n\nTold [t:${backups}]: "anything new?"`,
       `In [t:${backups}]: it posted an update.\n\nTold [t:${dns}]: "anything new?"`,
       `In [t:${dns}]: it posted an update.\n\nTold [t:${backups}]: "anything new?"`,
-      `In [t:${backups}]: it is waiting for an approval: bash: true.\n\nTold no thread.`,
+      `In [t:${backups}]: it is waiting for an approval: ${gist}.\n\nTold no thread.`,
       `In [t:${backups}]: it stopped with an error: "scripted failure".\n\nTold no thread.\nRaised: "Backups stopped with an error after you said no."`,
     ]);
     // The raise is one turn of the project chat; neither line past the run was sent.

@@ -475,8 +475,8 @@ checks it reaches her, and with a real model which she picks. Code:
   use `question: true` when it needs an answer before going on.
 - `list`: the children, with status (working, waiting for approval, idle)
   and last update. A thread waiting for an approval says what it is for:
-  the tool, where it runs and a one-line gist of the call
-  (`daemon/src/approvals.ts`).
+  the tool and a one-line gist of the call, without quoting arbitrary
+  arguments (`daemon/src/approvals.ts`).
 - `read({ id, last? })`: the latest `last` messages (10 by default, at
   most 30) of a thread `list` shows, tool results left out, each cut as
   `read_memory` cuts an entry. Read as from another thread, so entries
@@ -785,8 +785,8 @@ A project chat's child threads are the project's threads
   thread but may raise. A look says a failure or a wait only while it
   still holds: a turn starting in the thread drops its failure, and a
   wait whose approval was answered is left out; a wait names what it
-  waits for in one line (`bash: gh pr merge 7 --merge`: the tool, where
-  it runs, a masked gist of the call and a suspect command's warning). A raise built on one that
+  waits for in one line (`bash: gh pr merge #7`: the tool and the kind of
+  call, without its free-form arguments). A raise built on one that
   changed during the call isn't sent: the look is kept with `Not raised,
   since …` instead. A look never tells a thread it was about unless
   that thread asked something. Stop pressed in the project chat stops its

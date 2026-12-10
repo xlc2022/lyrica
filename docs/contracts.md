@@ -2230,7 +2230,9 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   `"timeout"` (a request that can't wait) (`Approval`); `lyricad` supplies it
   and waits for an answer from any open view, so her result says which.
   `ThreadTools.takeGrant?(grantKey(...))` uses the person's later yes to a
-  held request once. `PermissionRequest` carries `askedAt`, `expiresAt` only
+  held request once. `PermissionRequest` carries `summary`, a bounded description
+  without free-form arguments, alongside the exact arguments for the card. It also
+  carries `askedAt`, `expiresAt` only
   on a request that times out, and `held: true` once held; `permission_end`'s
   `reason` is `answered`, `timeout`, `stopped` or `withdrawn`.
   `proposePlan` (answered a mode, undefined or `"held"`)
