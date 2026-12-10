@@ -284,6 +284,7 @@ export class ChildThreads implements ThreadsHost {
       this.o.models.setThreadModel(userId, parent.pool, child.id, "speech.transcribe");
       const chosen = project ? this.o.project?.(userId, parent.pool, parent.threadId) : undefined;
       if (chosen?.code !== undefined) ws.setThread(child.id, parent.pool, { code: chosen.code });
+      if (chosen?.evidence !== undefined) ws.setThread(child.id, parent.pool, { evidence: chosen.evidence });
       // Asked for by her start: the child codes from its first turn, with its task as the Code task.
       if (req.code) {
         ws.setThread(child.id, parent.pool, { code: true });
