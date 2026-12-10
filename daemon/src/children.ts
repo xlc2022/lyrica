@@ -66,6 +66,8 @@ export interface ChildOptions {
  */
 export const CHILD_WAKE_MS = 60_000;
 
+/** How many of the parent's newest replies and notices a wake reads back to find the notices it hasn't answered. */
+const UNREAD_SCAN = 40;
 /** The most of a child's last message that goes to its parent as its report. */
 const IMPLICIT_REPORT_CHARS = 4000;
 /** The most of a child's turn error, as the person saw it, that goes to its parent. */
@@ -1262,11 +1264,35 @@ export class ChildThreads implements ThreadsHost {
         if (this.o.host().busy(wake.userId, wake.pool, wake.parent)) continue;
         // The parent isn't one of the working children: waiting for a child's slot could leave both waiting on each other.
         if (!this.mayWake(wake.userId, wake.pool, wake.parent)) continue;
+        // A turn that ran meanwhile (the person's, or the wake's own next step) already answered what came: no wake with nothing new.
+        if (!this.unread(wake.userId, wake.pool, wake.parent, wake.children)) { this.parentWakes.delete(key); continue; }
         wake.running = true;
         void this.o.host().get(wake.userId, wake.pool, wake.parent).wakeChild()
           .catch(() => { this.parentWakes.delete(key); });
       } catch { /* locked; the stored notices remain */ }
     }
+  }
+
+  /**
+   * Whether one of `children` delivered a notice to the parent after its model last answered: a notice before an
+   * answer was in that call's context, since a delivery during a turn lands before its next step. A reply that failed
+   * answered nothing. Past `UNREAD_SCAN` entries without an answer, yes, so a wake is never lost to a long batch.
+   */
+  private unread(userId: string, pool: Pool, parent: string, children: Set<string>): boolean {
+    const view = this.o.memory.openThreadView(userId, pool);
+    try {
+      const { entries, hasMore } = view.own.entryPage(parent, { roles: ["assistant", "custom_message"], limit: UNREAD_SCAN });
+      for (const { data } of entries.reverse()) {
+        const e = data as { type?: string; message?: { role?: string; stopReason?: string }; details?: { childDelivery?: unknown; threads?: unknown } };
+        if (e.type === "message") {
+          if (e.message?.role === "assistant" && e.message.stopReason !== "error") return false;
+          continue;
+        }
+        if (!e.details?.childDelivery || !Array.isArray(e.details.threads)) continue;
+        if (e.details.threads.some((t) => typeof t === "string" && children.has(t))) return true;
+      }
+      return hasMore;
+    } finally { view.close(); }
   }
 
   private row(userId: string, pool: Pool, thread: string): Row | undefined {

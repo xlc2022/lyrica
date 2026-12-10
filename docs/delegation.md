@@ -452,7 +452,11 @@ checks it reaches her, and with a real model which she picks. Code:
   A question, `needsYou` or failure note during that wake joins its running
   turn as a Pi steer; anything else is stored without costing the turn a
   model call, and a report among them wakes the parent again, batched,
-  once that turn ends. Wakes wait
+  once that turn ends. A wake goes only while one of its children's
+  notices came after the parent's last reply: a turn that ran meanwhile
+  (the person's, or the woken turn's next step, which a notice delivered
+  mid-turn reaches) already read it, so the wake is dropped rather than
+  sent with nothing new. A reply that failed read nothing. Wakes wait
   while the project is paused or hidden, and take no child slot: a parent
   waiting for a slot its own children hold would never answer them. A
   parent's reply to a child that woke it starts the child's turn, for up to
@@ -775,7 +779,12 @@ A project chat's child threads are the project's threads
   of any kind with no message from the user anywhere in the project, the
   user's messages and updates wait for one, so threads can't keep each
   other going; a failure or a wait still brings a look, which tells no
-  thread but may raise. A look never tells a thread it was about unless
+  thread but may raise. A look says a failure or a wait only while it
+  still holds: a turn starting in the thread drops its failure, and a
+  wait whose approval was answered is left out; a wait names what it
+  waits for (`threads resolve`, `bash`). A raise built on one that
+  changed during the call isn't sent: the look is kept with `Not raised,
+  since …` instead. A look never tells a thread it was about unless
   that thread asked something. Stop pressed in the project chat stops its
   runs, drops a pending look and holds every look until the user writes in
   the project again.
