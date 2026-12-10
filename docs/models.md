@@ -1298,9 +1298,12 @@ supported; temperature, Top P and Top K are not. Existing Custom endpoints
 and **Claude plan** sign-in stay as they are.
 
 What a model takes comes from Pi's own Anthropic catalogue where it lists the
-same ID: adaptive thinking, native tool changes and strict tools. A reply cap
-that leaves no room for a thinking budget asks for no thinking, and where it
-does, the budget stays under the cap. Anthropic's own retry guidance travels
+same ID: adaptive thinking, native tool changes and strict tools. A model
+with a fixed thinking budget (not adaptive) has it fitted to the request's
+final `max_tokens`, after a copy's Maximum reply length, so 1,024 tokens stay
+for the answer; Anthropic takes no budget under 1,024. A reply cap under
+2,048 tokens therefore sends no thinking, and a model whose own cap is that
+small offers none. Anthropic's own retry guidance travels
 with a refusal, so a spend limit is not retried as a rate limit. A stored key
 that is not a workspace key is refused before any request goes out.
 

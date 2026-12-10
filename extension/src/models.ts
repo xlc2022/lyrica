@@ -35,8 +35,8 @@ const SHARE_REPLY = 32_768;
 function piModel(ep: Endpoint, m: Offering, limit?: number): ProviderModelConfig {
   const contextWindow = windowOf(m, limit);
   const reasoning = !!m.reasoning?.length;
-  // A reply cap too small to leave room for a thinking budget gets none: Anthropic reads a zero budget as none at all.
-  const consoleThinks = ep.api === "claude-console" && !!m.reasoning?.length && replyRoom(ep, m, contextWindow) > MIN_ANSWER;
+  // A reply cap too small for the smallest thinking budget and an answer beside it gets no thinking.
+  const consoleThinks = ep.api === "claude-console" && !!m.reasoning?.length && replyRoom(ep, m, contextWindow) >= MIN_BUDGET + MIN_ANSWER;
   if (ep.api === "claude-console") return {
     id: m.modelId, name: m.modelId, input: m.vision ? ["text", "image"] : ["text"], cost: FREE, reasoning: consoleThinks,
     contextWindow, maxTokens: replyRoom(ep, m, contextWindow),
@@ -60,6 +60,23 @@ function piModel(ep: Endpoint, m: Offering, limit?: number): ProviderModelConfig
 
 /** Tokens Anthropic leaves for the answer when a thinking budget shares the reply's ceiling. */
 const MIN_ANSWER = 1024;
+/** Anthropic's smallest fixed thinking budget (`budget_tokens`), which must also stay under `max_tokens`. */
+const MIN_BUDGET = 1024;
+
+/**
+ * A Console request's fixed thinking budget, fitted to its `max_tokens` as sent: that is the reply's real ceiling,
+ * after Pi's own cap, the context's room and a copy's Maximum reply length. A budget that can't keep 1,024 tokens
+ * and an answer under it goes, and the request asks for no thinking. Adaptive thinking has no budget to fit.
+ */
+function fitThinkingBudget(params: Record<string, unknown>): Record<string, unknown> {
+  const thinking = params.thinking as { type?: string; budget_tokens?: number } | undefined;
+  const ceiling = params.max_tokens;
+  if (thinking?.type !== "enabled" || typeof ceiling !== "number") return params;
+  const budget = Math.min(thinking.budget_tokens ?? MIN_BUDGET, ceiling - MIN_ANSWER);
+  if (budget >= MIN_BUDGET) return budget === thinking.budget_tokens ? params : { ...params, thinking: { ...thinking, budget_tokens: budget } };
+  const { thinking: _none, ...rest } = params;
+  return rest;
+}
 
 /** What Pi's own Anthropic catalogue says each of its models takes, for a Console endpoint that serves the same ID. */
 const ANTHROPIC_COMPAT = new Map(anthropicProvider().getModels().map((m) => [m.id, m.compat]));
@@ -213,14 +230,12 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
         streamSimple: (model, context, options) => {
           const stop = new AbortController();
           const signal = options?.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal;
-          // Anthropic needs the thinking budget under the reply's own ceiling and reads a zero budget as none at all.
-          const room = Math.min(model.maxTokens, options?.maxTokens ?? model.maxTokens);
-          const budgets = room > MIN_ANSWER
-            ? { low: Math.min(2048, room - MIN_ANSWER), medium: Math.min(8192, room - MIN_ANSWER), high: Math.min(16_384, room - MIN_ANSWER) }
-            : undefined;
+          // The budget is fitted last, after every other change to the request (a copy's Maximum reply length among them).
+          const before = options?.onPayload;
+          const onPayload = async (payload: unknown, m: Model<Api>) => fitThinkingBudget(((await before?.(payload, m)) ?? payload) as Record<string, unknown>);
           return markOverflow(capToolCalls(stopReasons(streamAnthropic({ ...model, baseUrl } as Model<"anthropic-messages">, objectTools(context),
-            { ...options, temperature: undefined, apiKey: "claude-console", fetch, signal,
-              ...(model.reasoning ? {} : { reasoning: undefined }), ...(options?.reasoning && model.reasoning && budgets ? { thinkingBudgets: budgets } : {}) })), () => stop.abort()));
+            { ...options, temperature: undefined, apiKey: "claude-console", fetch, signal, onPayload,
+              ...(model.reasoning ? {} : { reasoning: undefined }) })), () => stop.abort()));
         },
       });
       // Pi needs a runtime key to resolve the provider. The real key is attached in core's native fetch.
