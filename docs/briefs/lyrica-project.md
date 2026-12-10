@@ -285,7 +285,9 @@ is done and what it depends on; a small job (one feature or fix) keeps one
 thread. Parts get their own worktrees for host-folder repository roots.
 After their branch reports, start a `code: true, base: true` merge thread:
 merge each branch, test after each merge, message the owning thread about
-conflicts or red tests, then delete merged branches. Two threads that
+conflicts or red tests, then delete merged branches with `git branch -d`
+(it asks nothing; GitHub deletes a merged pull request's branch itself,
+so nobody runs `git push --delete`). Two threads that
 change one file in the same folder are stopped once and told about each
 other, and agree who changes what before going on. Several base threads may be
 open at once; none holds the base checkout. A thread's report names the check that

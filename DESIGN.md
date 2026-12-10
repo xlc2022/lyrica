@@ -1407,8 +1407,8 @@ project page and the web part are built. Recent calls can be filtered by project
   resolves; parallel `code: true` parts each get worktrees of their writable
   host-folder repository roots, then a `code: true, base: true` merge thread
   merges their branches and tests after each merge. Conflicts and red tests
-  go back to the owning thread; merged branches are deleted by the merge
-  thread. The project chat stays read-only. Base threads hold no exclusive
+  go back to the owning thread; the merge thread deletes merged local
+  branches with `git branch -d`, which asks nothing. The project chat stays read-only. Base threads hold no exclusive
   lock on the original checkout (2026-10-25; one hold was enforced from
   2026-10-21 until it pushed her into resolving threads with work in
   them): nothing serialises two base threads' writes, so her guidance runs
@@ -2767,7 +2767,10 @@ from Monika's runbooks.
   memory; fetch and merge or rebase the base before pushing, no force-push
   on a shared branch; a pull request, then wait for CI and never merge on
   red, using the forge's merge queue or auto-merge where there is one;
-  delete merged branches. Project instructions override these defaults,
+  remove the local worktree and branch once merged (`git branch -d`),
+  leaving the forge's copy to the forge where it deletes merged branches
+  itself, since a remote or forced delete asks the person. Project
+  instructions override these defaults,
   and the guide says so. Her self-primer's section is the Lyrica-specific
   part on top of it.
 - **Her own code** is the `xlc2022/lyrica` repository in her "Lyrica"

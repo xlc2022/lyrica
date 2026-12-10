@@ -933,6 +933,18 @@ subagent's thread, and shown in both. Notifications (and so push) list it once, 
 `permission:<requestId>`, opening the parent thread when it is shown, else
 the subagent's.
 
+**What an approval is for.** `approvalSummary` (`approvals.ts`) says a
+request in one line: the tool, where it runs (`bash on nas`, an MCP
+server's tool), a gist of the call and a suspect command's warning, and
+for a subagent's request its role. The gist is the first line of the
+command (or the path, the browse words, the first string argument) with a
+leading `cd <dir> &&` dropped, quoted text over 24 characters shown as
+`"…"`, a URL's credentials, a secret-named value, the word after a secret
+flag or `Bearer`, and any key-shaped word hidden, cut to 120 characters;
+never a file's text. A project's thread lines (`projectLines`, `threads
+list`), its card (`approval` on its `ThreadSummary`) and the watcher's
+look say it, and a permission notification's detail is the same gist.
+
 ## Uploads
 
 `POST …/threads/:pool/:threadId/uploads?name=<file>` with the file's bytes

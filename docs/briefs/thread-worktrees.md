@@ -80,7 +80,7 @@ merge. The project chat doesn't get a merge tool of its own.
 where; deferred to the end of the turn if it resolved itself mid-turn), and
 its branch is kept. Deleting or forgetting a thread removes its worktrees
 even with uncommitted changes, keeping the branches. The merge thread
-deletes a branch after merging it.
+deletes a branch after merging it, with `git branch -d`.
 
 **E. Outside a project** (the owner's rule, 2026-10-19). A plain thread
 codes in place. When the user asks it for `code: true` children, each child

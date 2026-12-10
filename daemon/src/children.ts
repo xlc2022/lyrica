@@ -3,6 +3,7 @@ import {
   makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, DEFAULT_THREADS_LIMITS, matchModel, unmatched, type ChildInfo, type Memory, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace,
 } from "@lyrica/core";
 import { appendNotice, CHECK_ROUNDS, INTERRUPTED, INTERRUPTED_NOTICE, type Delegation, type Delivery, type InstructionsResult, type ThreadContext, type ThreadsHost } from "@lyrica/extension";
+import { approvalSummary } from "./approvals.ts";
 import type { ThreadHost } from "./hosted.ts";
 import type { ProjectSettings } from "./projects.ts";
 import type { Wakeups } from "./wakeups.ts";
@@ -819,9 +820,10 @@ export class ChildThreads implements ThreadsHost {
         const worktrees = work && !work.cleaned ? work.worktrees.map((w) => ({ branch: w.branch, path: w.path })) : [];
         const state = stateOf(r, status);
         const hold = state === "idle" ? this.o.held?.(userId, pool, r.thread) : undefined;
+        const approval = status === "waiting" ? this.approvalOf(userId, pool, r.thread) : undefined;
         return {
           id: r.thread, ...(t.title ? { title: t.title } : {}), status, state: hold ? "held" : state, ...(hold ? { held: { thread: hold.other, ...(view.own.getThread(hold.other)?.title ? { title: view.own.getThread(hold.other)!.title! } : {}), path: hold.path } } : {}), ...(r.needs_you ? { needsYou: true } : {}),
-          ...(reason ? { worktreeReason: reason } : {}), ...(worktrees.length ? { worktrees } : {}),
+          ...(approval ? { approval } : {}), ...(reason ? { worktreeReason: reason } : {}), ...(worktrees.length ? { worktrees } : {}),
           updatedAt: view.own.lastEntry(r.thread)?.createdAt ?? t.createdAt, unseen: r.unseen, ...(on ? stepsOf(view.own.steps(r.thread)) : {}),
           ...(r.anchor !== null ? { anchor: r.anchor } : {}), ...(r.resolved_at ? { resolvedAt: r.resolved_at } : {}),
         };
@@ -831,12 +833,19 @@ export class ChildThreads implements ThreadsHost {
     }
   }
 
+  /** What a waiting thread's approval is for (approvals.ts): the first request, and how many more wait. */
+  private approvalOf(userId: string, pool: Pool, thread: string): string | undefined {
+    const asks = this.o.host().pending(userId).filter((p) => p.pool === pool && p.threadId === thread);
+    if (!asks.length) return undefined;
+    return `${approvalSummary(asks[0]!.request)}${asks.length > 1 ? ` (and ${asks.length - 1} more)` : ""}`;
+  }
+
   /** A project's threads for her project section: open ones a line each with what they wait on; resolved ones only counted. */
   projectLines(userId: string, pool: Pool, project: string): string | undefined {
     const all = this.projectThreads(userId, pool, project);
     const open = all.filter((t) => t.state !== "resolved");
     const resolved = all.length - open.length;
-    const lines = open.map((t) => `- [t:${t.id}] ${t.title ? JSON.stringify(t.title) : "(untitled)"}: ${t.needsYou ? "waiting on the person" : t.status === "waiting" ? "waiting for an approval" : t.state}, last active ${t.updatedAt}`);
+    const lines = open.map((t) => `- [t:${t.id}] ${t.title ? JSON.stringify(t.title) : "(untitled)"}: ${t.needsYou ? "waiting on the person" : t.status === "waiting" ? `waiting for an approval${t.approval ? `: ${t.approval}` : ""}` : t.state}, last active ${t.updatedAt}`);
     if (resolved) lines.push(`- ${resolved} resolved`);
     return lines.join("\n") || undefined;
   }
