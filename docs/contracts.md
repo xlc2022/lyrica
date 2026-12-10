@@ -1252,7 +1252,9 @@ Custom roles override built-ins by name.
   sends files to `/shared` or a shared repository. `read` of a project
   thread's own project chat is refused with the route that works (`message`
   with `to: "parent"`); `list` in a project's thread lists the project's other
-  threads with `ChildInfo.state` (`ThreadState`) and `needsYou`; new actions
+  threads with `ChildInfo.state` (`ThreadState`) and `needsYou`; an idle
+  child's `ChildInfo.waitsOn` (and `ThreadSummary.waitsOn`) names what will
+  wake it, in words (docs/delegation.md, "Told when a child ends"); new actions
   `suggest({ threads: { title, task }[] })` (a card, no thread made; in a project's
   thread the card is in that thread and its threads start in the project),
   `fold({ ids: string[] })` (up to ten existing threads, each the exact ID of
