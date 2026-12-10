@@ -35,7 +35,10 @@ describe("tool calls on the stream", () => {
     replies.push(steps(2), { text: "Done." });
     const events = await say("plan it");
     const at = (type: string, id: string) => events.findIndex((e) => e.type === type && "toolCallId" in e && e.toolCallId === id);
-    for (const id of ["call_1", "call_2"]) {
+    // The stream's own ids, not a scheme the fake promises: two calls in one reply, each shown as it is written.
+    const ids = events.filter((e) => e.type === "tool_call").map((e) => e.toolCallId);
+    expect(ids).toHaveLength(2);
+    for (const id of ids) {
       expect(events.filter((e) => e.type === "tool_call" && e.toolCallId === id)).toEqual([{ type: "tool_call", toolCallId: id, name: "threads" }]);
       expect(at("tool_call", id)).toBeLessThan(at("tool_start", id));
       expect(events[at("tool_start", id)]).toMatchObject({ args: { action: "steps" } });
@@ -45,7 +48,7 @@ describe("tool calls on the stream", () => {
       expect(events[at("tool_args", id)]).toMatchObject({ args: { action: "steps" } });
     }
     // Both are shown before the first one runs.
-    expect(at("tool_call", "call_2")).toBeLessThan(at("tool_start", "call_1"));
+    expect(at("tool_call", ids[1]!)).toBeLessThan(at("tool_start", ids[0]!));
   });
 
   it("show a runaway reply's calls while it streams; the reply then stops and none runs", async () => {

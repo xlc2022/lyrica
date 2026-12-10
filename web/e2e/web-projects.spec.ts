@@ -742,6 +742,40 @@ test("a project: New project, suggested threads start into cards, the Threads po
   await noHorizontalScroll(page);
 });
 
+test("a suggested thread carries the person's request on its card, apart from the brief", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
+  await openListMenu(page.locator(".threads"));
+  await page.getByRole("menu", { name: "Thread list menu" }).getByRole("menuitem", { name: "New project" }).click();
+  await page.getByRole("menuitem", { name: "General" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "New project" })).toBeVisible();
+  await send(page, "propose: Alpha | the pills are off");
+  const card = page.getByRole("group", { name: "Suggested threads" });
+  await expect(card).toBeVisible();
+  // The person's words, quoted as they wrote them, and the brief below, as two parts.
+  const request = card.locator(".suggestion-request");
+  await expect(request).toContainText("The person's request");
+  await expect(request).toContainText("the pills are off");
+  await expect(card.locator(".suggestion-text").first()).toContainText("Work on Alpha.");
+  await expect(card.getByRole("button", { name: "Start", exact: true })).toBeVisible();
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/suggested-request-${page.viewportSize()!.width}.png` });
+});
+
+test("a refused suggestion shows as the failed call it is, never as the person's request", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
+  await openListMenu(page.locator(".threads"));
+  await page.getByRole("menu", { name: "Thread list menu" }).getByRole("menuitem", { name: "New project" }).click();
+  await page.getByRole("menuitem", { name: "General" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "New project" })).toBeVisible();
+  // The request quotes words the person never said: the call is refused, and its card never carries the request or a Start.
+  await send(page, "badpropose: Beta");
+  await expect(page.locator('.state[data-state="failed"]')).toBeVisible();
+  await expect(page.getByText("The person's request")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Start all" })).toHaveCount(0);
+});
+
 test("a project thread and its permission card name the same approval", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();

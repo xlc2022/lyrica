@@ -2,7 +2,7 @@ import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 import { StringEnum } from "./string-enum.ts";
 import {
-  ASK_GUIDELINE, CHILD_WAKES, isQuestionCall, ROOT_LIMITS, ROOT_TOOL, rootStep, SECRET_LIMITS, SECRET_TOOL, secretStep, SUDOERS_FILE, SUDOERS_HOW, normalizeThreadArguments, cleanAsk, CHILD_THREAD_GUIDELINES, cleanSteps, MENTION_GUIDELINE, pickThread, PROJECT_CHAT_GUIDELINES, PROJECT_THREAD_GUIDELINES, STEPS_GUIDELINE, STEPS_LIMITS, threadLine, describe, parseSchedule, ROUTINE_GUIDELINE, WAKEUP_GUIDELINE, WAKEUP_LIMITS, WATCH_GUIDELINE,
+  ASK_GUIDELINE, CHILD_WAKES, isQuestionCall, ROOT_LIMITS, ROOT_TOOL, rootStep, REQUEST_MAX, REQUEST_REFUSED, REQUEST_SOURCE_REFUSED, personWords, quotesPerson, SECRET_LIMITS, SECRET_TOOL, secretStep, SUDOERS_FILE, SUDOERS_HOW, normalizeThreadArguments, cleanAsk, CHILD_THREAD_GUIDELINES, cleanSteps, MENTION_GUIDELINE, pickThread, PROJECT_CHAT_GUIDELINES, PROJECT_THREAD_GUIDELINES, STEPS_GUIDELINE, STEPS_LIMITS, threadLine, describe, parseSchedule, ROUTINE_GUIDELINE, WAKEUP_GUIDELINE, WAKEUP_LIMITS, WATCH_GUIDELINE,
   SHARED, type ChildInfo, type StartRequest, type ThreadsLimits,
 } from "@lyrica/core";
 import { askCompaction, COMPACT_GUIDELINES, type ContextMeter } from "./context.ts";
@@ -103,6 +103,12 @@ export const READ_MAX = 30;
 
 /** The longest message one thread sends another: words, not files (docs/workspace.md, "Handing files over"). */
 export const MESSAGE_MAX = 8_000;
+
+/** A start's request, cleaned: the person's words for this work, within the cap and without a file in it. Exported so the daemon's entry point applies the same checks. */
+export function cleanRequest(request: string): void {
+  if (request.length > REQUEST_MAX) throw new Error(`request is at most ${REQUEST_MAX.toLocaleString("en-US")} characters: quote the person's words for this work, not the conversation`);
+  checkWords(request);
+}
 // A run this long of base64 (or base64url) characters, line breaks aside, is a file, not words.
 const ENCODED = /[A-Za-z0-9+/=_-]{400,}/;
 
@@ -140,6 +146,7 @@ const Params = Type.Object({
   title: Type.Optional(Type.String({ description: "For start: the child thread's title. For routine add or edit: the routine's short title for the person, one line, at most 80 characters; in edit, an empty string clears it." })),
   description: Type.Optional(Type.String({ description: "For routine add or edit: what the routine is for, in words for the person, at most 300 characters; never its execution note. In edit, an empty string clears it." })),
   task: Type.Optional(Type.String({ description: "For start: what to work on, with everything it needs. It starts with your persona and memory, but none of this conversation." })),
+  request: Type.Optional(Type.String({ description: `For start in a project chat: the person's own words for this work, quoted exactly from their message or messages here (at most ${REQUEST_MAX.toLocaleString("en-US")} characters), with the attachment paths they carried. Lyrica carries them to the thread as its own, separate from your brief.` })),
   base: Type.Optional(Type.Boolean()),
   folders: Type.Optional(Type.Array(Type.String(), { description: "For start: only these of this thread's folders." })),
   readOnly: Type.Optional(Type.Boolean({ description: "For start: it may read the folders but not change them." })),
@@ -171,7 +178,7 @@ const Params = Type.Object({
   recommended: Type.Optional(Type.Integer({ description: "For ask: the recommended option's index." })),
   context: Type.Optional(Type.String({ description: "For ask: brief context, if needed." })),
   needsYou: Type.Optional(Type.Boolean({ description: "For message to the parent: the person must decide something before you can go on." })),
-  threads: Type.Optional(Type.Array(Type.Object({ title: Type.String(), task: Type.String() }), { description: "For suggest: the threads you propose, each with a title and its task." })),
+  threads: Type.Optional(Type.Array(Type.Object({ title: Type.String(), task: Type.String(), request: Type.Optional(Type.String({ description: "From a project chat: the person's own words for this work, quoted exactly from their message or messages here, with the attachment paths they carried." })) }), { description: "For suggest: the threads you propose, each with a title and its task, and from a project chat its request." })),
   force: Type.Optional(Type.Literal(true)),
   summary: Type.Optional(Type.String({ description: "For compact: what the next stretch needs: what you're doing, decisions, open questions, paths and names." })),
 });
@@ -182,7 +189,7 @@ type Field = keyof typeof Params.properties;
 const FIELD_ACTIONS: Record<Exclude<Field, "action">, string[]> = {
   on: ["code"], done: ["code"], model: ["model", "start"],
   goal: ["draft"], instructions: ["draft", "instructions"], askFirst: ["instructions"], ids: ["fold"], threads: ["suggest"],
-  title: ["start", "routine"], description: ["routine"], task: ["start", "code"], folders: ["start"], readOnly: ["start"], internet: ["start"], code: ["start"], base: ["start"], preset: ["start"],
+  title: ["start", "routine"], description: ["routine"], task: ["start", "code"], request: ["start"], folders: ["start"], readOnly: ["start"], internet: ["start"], code: ["start"], base: ["start"], preset: ["start"],
   id: ["message", "read", "stop", "resolve", "reopen"], text: ["message"], to: ["message"], question: ["message", "ask"], options: ["ask"], recommended: ["ask"], context: ["ask"], needsYou: ["message"], last: ["read"],
   minutes: ["later"], cancel: ["later"], note: ["later", "routine"], pr: ["watch"],
   routineAction: ["routine"], routineId: ["routine"], schedule: ["routine"], newThread: ["routine"],
@@ -302,7 +309,7 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
       ...(host?.later ? ["later"] : []), ...(watching ? ["watch"] : []), ...(host ? ["routine"] : []), ...(steps ? ["steps"] : []), ...(meter ? ["compact"] : []),
     ];
     // to and question are a child's, needsYou a project thread's; a child outside a project messages only its parent.
-    const drop: Field[] = [...(inProjectChat() ? [] : ["base"] as const), ...(child ? [] : ["to"] as const), ...(projectThread() ? [] : ["needsYou"] as const), ...(child && !projectThread() ? ["id"] as const : [])];
+    const drop: Field[] = [...(inProjectChat() ? [] : ["base", "request"] as const), ...(child ? [] : ["to"] as const), ...(projectThread() ? [] : ["needsYou"] as const), ...(child && !projectThread() ? ["id"] as const : [])];
 
     pi.registerTool({
       name: "threads",
@@ -489,7 +496,6 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
           await host.resolve(thread, id, resolved, p.force === true);
           return text(`${resolved ? "Resolved" : "Reopened"} ${id ? `[t:${id}]` : "this thread"}.`, id ? { threads: [id] } : undefined);
         }
-        if (child) throw new Error("a child thread can't start child threads; it can delegate, and message its parent");
         if (p.action === "fold") {
           if (!inProjectChat()) throw new Error("fold is for a project chat");
           if (!p.ids?.length) throw new Error("fold needs thread ids");
@@ -514,12 +520,24 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
         }
         if (p.action === "suggest") {
           if (!inProjectChat() && !projectThread()) throw new Error("suggest is for a project");
-          const list = (p.threads ?? []).map((t) => ({ title: t.title.trim(), task: t.task.trim() })).filter((t) => t.title && t.task);
+          const chat = inProjectChat();
+          const list = (p.threads ?? []).map((t) => {
+            const request = t.request?.trim();
+            if (request && !chat) throw new Error(REQUEST_SOURCE_REFUSED);
+            return { title: t.title.trim(), task: t.task.trim(), ...(request ? { request } : {}) };
+          }).filter((t) => t.title && t.task);
           if (!list.length) throw new Error("suggest needs threads, each with a title and a task");
+          for (const t of list) {
+            // Checked here, so the card never shows a quote that isn't the person's words; a start checks again.
+            if (t.request !== undefined) { cleanRequest(t.request); if (!quotesPerson(t.request, personWords(store, thread.threadId))) throw new Error(REQUEST_REFUSED); }
+          }
           return text(`Suggested ${list.length === 1 ? "a thread" : `${list.length} threads`}; the person starts them from the card.`, { suggested: list.length });
         }
+        // Starting is what a child thread may not do; the actions above it (a project thread's suggest included) have their own checks.
+        if (child) throw new Error("a child thread can't start child threads; it can delegate, and message its parent");
         if (!p.title?.trim() || !p.task?.trim()) throw new Error("start needs a title and a task");
         checkWords(p.task);
+        if (p.request !== undefined) cleanRequest(p.request.trim());
         // Counted before starting, so calls made at once can't all slip under the limit.
         const most = host.perRequest?.(thread) ?? host.limits.perRequest;
         if (started >= most) {
@@ -530,7 +548,7 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
         started++;
         let made: { id: string; link: string; queued?: boolean; shared?: string };
         try {
-          made = await host.start(thread, { title: p.title.trim(), task: p.task, folders: p.folders, readOnly: p.readOnly, internet: p.internet, code: p.code, base: p.base, ...(p.preset?.trim() ? { preset: p.preset.trim() } : {}), ...(p.model?.trim() ? { model: p.model.trim() } : {}) });
+          made = await host.start(thread, { title: p.title.trim(), task: p.task, ...(p.request?.trim() ? { request: p.request.trim() } : {}), folders: p.folders, readOnly: p.readOnly, internet: p.internet, code: p.code, base: p.base, ...(p.preset?.trim() ? { preset: p.preset.trim() } : {}), ...(p.model?.trim() ? { model: p.model.trim() } : {}) });
         } catch (err) {
           started--;
           throw err;

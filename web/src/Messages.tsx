@@ -855,9 +855,11 @@ function Marker({ part, env }: { part: Exclude<MessagePart, { type: "text" | "im
     if (action === "ask" && !part.isError) return <QuestionCard args={part.args} state={env.questions.get(part.toolCallId)} base={env.base} onChange={env.questionChanged} />;
     if (action === "fold") return <FoldCard part={part} userId={env.userId} pool={env.pool} projectId={env.threadId} env={env.project} asked={env.folding.get(part.toolCallId)} setAsked={(rows) => env.fold(part.toolCallId, rows)} />;
     if (action === "draft") return <a href={href({ page: "project", userId: env.userId, pool: env.pool, threadId: env.threadId })}>Project settings</a>;
-    if (action === "suggest") return <SuggestedCard part={part} userId={env.userId} pool={env.pool} projectId={env.threadId} env={env.project ?? env.parentProject} />;
+    // The card is the suggestion's, and it shows only once the call ran clean: a refused or still-running suggestion shows
+    // as the call it is, never as the person's words with a Start under them.
+    if (action === "suggest" && part.result !== undefined && !part.isError) return <SuggestedCard part={part} userId={env.userId} pool={env.pool} projectId={env.threadId} env={env.project ?? env.parentProject} />;
     // Her checklist shows in the header's facts line; its call is a marker like any tool's.
-    if (action !== "steps") return <ThreadsCard part={part} env={env} />;
+    if (action !== "steps" && action !== "suggest") return <ThreadsCard part={part} env={env} />;
   }
   if (part.type === "delegation") return <Notice text={part.text} status={part.status} threads={part.threads} env={env} />;
   let label: React.ReactNode;
