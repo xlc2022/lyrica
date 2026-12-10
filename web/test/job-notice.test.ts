@@ -24,7 +24,7 @@ describe("parseJobNotice", () => {
   it("reads the name she gave it, which heads the card", () => {
     const parsed = parseJobNotice(jobNotice(job({ name: "Pull the host images", command: "docker compose pull" }), "pulled"));
     expect(parsed).toMatchObject({ id: "j5", name: "Pull the host images", place: "box", command: "docker compose pull", output: "pulled" });
-    expect(renderToStaticMarkup(createElement(JobNotice, { job: parsed!, base: "/api/t" }))).toContain('<b class="as-is">Pull the host images</b>');
+    expect(renderToStaticMarkup(createElement(JobNotice, { job: parsed!, base: "/api/t" }))).toContain("<b>Pull the host images</b>");
   });
 
   it("leaves an MCP server's end to the plain notice", () => {
