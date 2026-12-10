@@ -108,13 +108,18 @@ export function isUnreachable(err: unknown): boolean {
  * on a 429 or a stream's error, never any text that mentions a usage limit:
  * a refusal's body can echo what it was sent, and a false limit holds every
  * thread on the plan until its reset.
+ *
+ * A refusal that comes as a stream's `error` event loses its code on the way:
+ * the OpenAI SDK throws only its message (Pi keeps none of the rest), and Pi
+ * puts "Codex error: " before a Codex stream's. So OpenAI's own sentence for
+ * the Subscription Sharing limit counts, at the line's start.
  */
 export function isPlanLimit(message: string | undefined): boolean {
   const text = message ?? "";
   if (/subscription_sharing_\w*usage_limit_exceeded|\busage_limit_reached\b/i.test(text)) return true;
   const status = /\berror \((\d{3})\)|^(\d{3})\b/i.exec(text);
   if (status && (status[1] ?? status[2]) !== "429") return false;
-  return /\bhit your (\w+ )?usage limit|^(error code \w+: )?(the )?usage limit (has been |was )?(reached|exceeded)/i.test(text);
+  return /\bhit your (\w+ )?usage limit|^(error code \w+: |codex error: )?(the )?(usage limit (has been |was )?(reached|exceeded)|chatgpt user has reached their subscription sharing usage limit\b)/i.test(text);
 }
 /** How long a plan that reached its limit is skipped when it doesn't say when it resets: an hour, doubled each time it's still limited at the guess, up to six. */
 const PLAN_LIMIT_MS = 60 * 60_000;
