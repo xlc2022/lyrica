@@ -1382,8 +1382,11 @@ plans aren't offered (docs/briefs/subscription-logins.md). Code:
   (`isPlanLimit`, heard in `planProvider`: only OpenAI's codes
   `usage_limit_reached` and `subscription_sharing_…usage_limit_exceeded`, or
   a usage-limit line of the provider's own on a 429 or a stream's error,
-  never a refusal with another status that mentions one, since its body can
-  echo what it was sent), Lyrica notes when it resets
+  such as OpenAI's "The ChatGPT user has reached their Subscription
+  Sharing usage limit" at the message's start, which is all that's left of a
+  stream's `error` event once the OpenAI SDK drops its code; never a
+  refusal with another status that mentions one, since its body can echo
+  what it was sent), Lyrica notes when it resets
   (`reportPlanLimit`, with `planLimitReset` reading OpenAI's `resets_at`,
   from the refusal or, for Codex's stream events, the raw event; else a
   guess: an hour, doubled each time the plan is still limited when the

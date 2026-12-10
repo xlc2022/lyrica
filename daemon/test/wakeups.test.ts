@@ -131,8 +131,8 @@ describe("wake-ups", () => {
 });
 
 describe("a plan's usage limit", () => {
-  /** Ada's chat on a ChatGPT plan first, then her local model; the plan answers every request with `error`. */
-  async function planFirst(error: object) {
+  /** Ada's chat on a ChatGPT plan first, then her local model; the plan answers every request with `error` on a 429, or with the reply `error` makes. */
+  async function planFirst(error: object | (() => Response)) {
     const s = await setup();
     const models = s.d.services!.models, actor = s.d.services!.users.get(s.rt.ada.id)!;
     const plan = models.addPlan(actor, { name: "chatgpt", plan: "chatgpt", credential: { access: "fake-access", refresh: "fake-refresh", expires: Date.now() + 3_600_000 } });
@@ -143,7 +143,7 @@ describe("a plan's usage limit", () => {
     const sent = { plan: 0 };
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input instanceof Request ? input.url : input);
-      if (/chatgpt\.com|api\.openai\.com/.test(url)) { sent.plan++; return Response.json({ error }, { status: 429 }); }
+      if (/chatgpt\.com|api\.openai\.com/.test(url)) { sent.plan++; return typeof error === "function" ? error() : Response.json({ error }, { status: 429 }); }
       return realFetch(input, init);
     }) as typeof fetch;
     return { ...s, models, plan, sent, restore: () => { globalThis.fetch = realFetch; } };
@@ -151,7 +151,10 @@ describe("a plan's usage limit", () => {
 
   it("waits for the plan to reset rather than falling back, says when once, and carries the turn on then", async () => {
     const resetsAt = Math.floor(Date.now() / 1000) + 40 * 60;
-    for (const error of [{ code: "usage_limit_reached", resets_at: resetsAt }, { code: "subscription_sharing_usage_limit_exceeded", message: "usage limit" }]) {
+    // The Subscription Sharing limit also comes as a stream's error event, whose code the OpenAI SDK drops.
+    const sharing = { type: "error", code: "subscription_sharing_usage_limit_exceeded", message: "The ChatGPT user has reached their Subscription Sharing usage limit. Ask the user to try again after their usage limit resets or use an API key instead." };
+    const streamed = () => new Response(`event: error\ndata: ${JSON.stringify(sharing)}\n\n`, { status: 200, headers: { "content-type": "text/event-stream" } });
+    for (const error of [{ code: "usage_limit_reached", resets_at: resetsAt }, { code: "subscription_sharing_usage_limit_exceeded", message: "usage limit" }, streamed]) {
       const s = await planFirst(error);
       try {
         s.replies.push({ text: "The local model answered." });
