@@ -2115,8 +2115,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     times after the start and at or before the finish (millisecond bounds).
     It scans `/workspace` and the thread's writable part of `/shared`, not
     the shared folder's read-only alias in `/workspace`. Read-only project
-    chats don't run it. The `find` runs in a fresh no-network sandbox, at
-    most 2,000 files within 10 seconds; `.git`, `node_modules`, `.lyrica`
+    chats don't run it. It doesn't prepare or repair the folders: a missing
+    or replaced shared part yields no candidates. The `find` runs in a
+    fresh read-only no-network sandbox, at most 2,000 files within 10
+    seconds; `.git`, `node_modules`, `.lyrica`
     and `/workspace/repos` are skipped. It keeps an origin another thread
     recorded since the command began. Its `found` callback hands the
     candidates to `SameFile.changed` together: at most one notice each way
@@ -3090,7 +3092,7 @@ claudePlanDirs(userId): ClaudePlanDirs   // { config, sessions, work, tmp } unde
 settings(userId).detach(threadId)          // a kept child, once its parent is forgotten: no longer narrowed by it
 settings(userId).separate(threadId)        // a daughter detached from a living parent: its effective settings become its own, parent cleared
 // Project code threads have their own folder; other child threads share their parent's (folderThread).
-sharedDir(t): string | undefined          // shared/ in the folder of the family's topmost thread (settings.familyRoot; the project chat in a project):
+sharedDir(t, create = true): string | undefined  // shared/ in the folder of the family's topmost thread (settings.familyRoot; the project chat in a project):
   // SandboxSpec.shared, mounted at /shared (SHARED) for the whole family; undefined when a thread made it a file or link,
   // or when sharesFamilyFolder(t) is false: a local-only thread (or ancestor below the top) under a top that isn't restricted
 sharedOwn(t, shared): string              // the thread's own shared/<id>/ (a subagent's run owner's, t.sharesAs; made, replacing a file or link there): SandboxSpec.sharedOwn,

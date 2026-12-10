@@ -1169,6 +1169,20 @@ describe("the sweep after her command", () => {
     try {
       await workspace.madeDuring(t, new Date(100_500), new Date(101_000), found);
       expect(found.mock.calls).toEqual([[["/workspace/during.txt", `/shared/${own}/mine.txt`]]]);
+
+      // Between the command and its sweep, Files can remove the folder or put a file at that name.
+      const leaf = join(shared, own);
+      rmSync(leaf, { recursive: true });
+      found.mockClear();
+      await workspace.madeDuring(t, new Date(100_500), new Date(101_000), found);
+      expect(existsSync(leaf)).toBe(false);
+      expect(found.mock.calls).toEqual([[["/workspace/during.txt"]]]);
+      writeFileSync(leaf, "replacement");
+      utimesSync(leaf, 100.75, 100.75);
+      found.mockClear();
+      await workspace.madeDuring(t, new Date(100_500), new Date(101_000), found);
+      expect(readFileSync(leaf, "utf8")).toBe("replacement");
+      expect(found.mock.calls).toEqual([[["/workspace/during.txt"]]]);
     } finally { run.mockRestore(); }
   });
 });
