@@ -1,4 +1,5 @@
 import type { BeforeAgentStartEvent, BuildSystemPromptOptions, ExtensionCommandContext, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import { isThreadView, type CallContext, type Interface, type Persona, type Pool, type PoolView, type Profile, type User } from "@lyrica/core";
 import { assemble, turnTime, type Budgets, type Section } from "./assemble.ts";
 import { dropNudges, frameMidTurn, contextLines, registerContext, type ContextMeter } from "./context.ts";
@@ -129,6 +130,20 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
     registerExitCodes(pi);
     registerTestOutput(pi);
     if (opts.meter) registerContext(pi, opts.meter);
+    // daemon_version: query the running lyricad's version and build commit
+    pi.registerTool({
+      name: "daemon_version",
+      label: "Daemon version",
+      description: "Get the running lyricad's version and build commit from /api/state.",
+      parameters: Type.Object({}),
+      async execute() {
+        const base = "http://127.0.0.1:7342";
+        const res = await fetch(`${base}/api/state`);
+        if (!res.ok) throw new Error(`state: ${res.status}`);
+        const data = await res.json() as { version: string; build: string };
+        return { content: [{ type: "text" as const, text: `version: ${data.version}, build: ${data.build}` }], details: undefined };
+      },
+    });
     if (opts.sleep) pi.registerCommand("sleep", { description: "Sleep now: consolidate, dream and wake, for this pool", handler: (_args, ctx) => opts.sleep!(ctx) });
     pi.on("context_with_system", (event, ctx) => {
       const messages = frameMidTurn(dropNudges(event.messages));
