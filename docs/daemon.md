@@ -509,7 +509,8 @@ Each active thread is one Pi session from `openThreadSession`, with
   prompt: her name, the project's goal and instructions, the project
   chat's thread lines (`projectLines`), the digest (for each thread, up to
   500 characters of what the user wrote and its reply, its latest update,
-  or that it stopped with an error or waits for an approval), and the
+  that it stopped with an error, with up to 500 characters of that error
+  as the person saw it, or that it waits for an approval), and the
   `Told` lines of the last three looks. It asks for JSON only,
   `{"tell":[{"thread","text"}],"raise"}`. Each `tell` (at most 3; open
   threads of the project, never the project chat, and never a thread the
@@ -523,7 +524,9 @@ Each active thread is one Pi session from `openThreadSession`, with
   threads]`. Either way the text is `In [t:<id>]: <what happened>.` lines,
   a blank line, then `Told [t:<id>]: "<line>"` lines (or `Told no
   thread.`) and, after a raise, `Raised: "<line>"`; the digest's quotes
-  are never stored. Every look counts toward the run of 3 without the
+  are never stored, but a failure's line keeps its error (`it stopped with
+  an error: "<error>"`), since those are the provider's or lyricad's words,
+  not the user's. Every look counts toward the run of 3 without the
   user; past it, the user's messages and updates bring no look, and a
   failure or a wait brings one that sends no `tell` (its prompt says so)
   but may raise. A look with no `raise` that answers while the user's
