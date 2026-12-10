@@ -207,7 +207,7 @@ const TOOLS: Record<keyof ToolOps, Create> = {
 };
 
 /**
- * For a tool that can change files (write, edit, bash, copy, page): Pi runs a
+ * For a tool that can change files (write, edit, bash, copy, page, image): Pi runs a
  * reply whose calls include one of these one call at a time, in order, rather
  * than all at once; a reply of only other calls still runs side by side.
  */
