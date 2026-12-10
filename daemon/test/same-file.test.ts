@@ -61,8 +61,8 @@ describe("a command that changed a file another thread changed", () => {
     later(1000);
     s.changed("u", "general", "b", [{ key: "folder:shared/notes.md", path: "/shared/notes.md" }], since);
     expect(told).toEqual([
-      { to: "a", from: "b", text: expect.stringMatching(/^\[t:b\] changed \/shared\/notes\.md with a command, which you changed 3 min before/) },
-      { to: "b", from: "a", text: expect.stringMatching(/^Your command changed \/shared\/notes\.md, which \[t:a\] changed 3 min before/) },
+      { to: "a", from: "b", text: expect.stringMatching(/^\[t:b\] may have changed \/shared\/notes\.md with a command\. You changed the file 3 min before/) },
+      { to: "b", from: "a", text: expect.stringMatching(/^Your command may have changed \/shared\/notes\.md, which \[t:a\] changed 3 min before/) },
     ]);
     // Both were told: each goes on, and another command tells nobody again.
     expect(s.claim("u", "general", "a", "folder:shared/notes.md", "/shared/notes.md")).toBeUndefined();
@@ -82,8 +82,8 @@ describe("a command that changed a file another thread changed", () => {
     later(1000);
     s.changed("u", "general", "b", Array.from({ length: 7 }, (_, i) => ({ key: `folder:shared/p${i}.png`, path: `/shared/p${i}.png` })), since);
     expect(told).toEqual([
-      { to: "a", from: "b", text: expect.stringMatching(/^\[t:b\] changed 7 files \(\/shared\/p0\.png, .*\/shared\/p4\.png and 2 more\) with a command, which you changed 2 min before\. .*changes them again\.$/) },
-      { to: "b", from: "a", text: expect.stringMatching(/^Your command changed 7 files /) },
+      { to: "a", from: "b", text: expect.stringMatching(/^\[t:b\] may have changed 7 files \(\/shared\/p0\.png, .*\/shared\/p4\.png and 2 more\) with a command\. You changed them 2 min before\. .*changes them again\.$/) },
+      { to: "b", from: "a", text: expect.stringMatching(/^Your command may have changed 7 files /) },
     ]);
   });
 

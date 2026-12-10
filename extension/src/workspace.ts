@@ -88,8 +88,8 @@ export interface ThreadTools {
   };
   /** Records that this thread wrote these files in the sandbox (paths as she sees them), for the file viewer's thread beside a file. */
   madeFiles?(paths: string[]): void;
-  /** The same for a command: the files in her folder and /shared newer than `since`, its start, found in the background. */
-  madeSince?(since: Date): void;
+  /** The same for a command: its start and finish bound the background file sweep. */
+  madeDuring?(since: Date, until: Date): void;
   /** What the person's Files panel added or removed since her last turn, names only; taking them clears them. */
   fileNotes?(): { added: string[]; removed: string[]; renamed?: { from: string; to: string }[] };
   /** Where its parent, children and (in a project) siblings read its folder, whether it has /shared, and its own part of it. Without it, none is said. */
@@ -467,7 +467,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
             return checking(await run());
           } finally {
             // Which thread wrote what, for the file viewer; a failed sweep only leaves it unrecorded.
-            if (name === "bash") tools.madeSince?.(since);
+            if (name === "bash") tools.madeDuring?.(since, new Date());
             else if (typeof rest.path === "string") tools.madeFiles?.([posix.resolve(cwd, rest.path)]);
           }
         },
@@ -636,7 +636,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       const copy = event.toolName === "copy";
       const place = event.toolName in TOOLS ? (input.machine as string | undefined) || "sandbox" : pve || copy ? String(input.machine) : page ? "sandbox" : undefined;
       // A file another thread just changed is held before anyone is asked, so a held change is never one the person approved.
-      // A command is held the same way for the files it plainly writes (its redirections and tee); the sweep after it finds the rest.
+      // A command is held here only for its known write targets (redirections and tee).
       if (place === "sandbox" && tools.sameFile) {
         const paths = event.toolName === "write" || event.toolName === "edit" ? (typeof input.path === "string" ? [input.path] : [])
           : event.toolName === "bash" ? writtenFiles(String(input.command))

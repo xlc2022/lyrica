@@ -115,15 +115,11 @@ export class SameFile {
   }
 
   /**
-   * After `thread`'s command changed `files` (Workspace.fileKey and the path
-   * shown to it), found by the sweep for files newer than the command's start
-   * (`since`): a command can't be held before it runs, so for each other
-   * thread that changed some of them within SAME_FILE_MS, before the command
-   * started, both are told now, once, naming all its files (a build that
-   * rewrote 25 files is one notice each way, not 25). Either way each change
-   * is recorded as this thread's, so the other's next write is held. A
-   * change by another thread while the command ran is nobody's for sure:
-   * left as it is.
+   * After a command, `files` (Workspace.fileKey and the visible path) are
+   * possible writes found by the sweep of its writable folders during the run.
+   * Tell both threads once per overlap with work recorded before `since`, the
+   * command's start. Keep any write another thread recorded since it started;
+   * otherwise track the possible write for the next hold.
    */
   changed(userId: string, pool: Pool, thread: string, files: { key: string | undefined; path: string }[], since: number): void {
     const now = this.o.now?.() ?? Date.now();
@@ -151,9 +147,9 @@ export class SameFile {
       const what = one ? paths[0] : `${paths.length} files (${listed(paths)})`;
       const them = one ? "the file" : "them";
       this.o.tell(userId, pool, other, thread,
-        `[t:${thread}] changed ${what} with a command, which you changed ${minutes} min before. Agree with it who changes what before either of you changes ${them} again.`);
+        `[t:${thread}] may have changed ${what} with a command. You changed ${them} ${minutes} min before. Agree with it who changes what before either of you changes ${them} again.`);
       this.o.tell(userId, pool, thread, other,
-        `Your command changed ${what}, which [t:${other}] changed ${minutes} min before, and it has been told. `
+        `Your command may have changed ${what}, which [t:${other}] changed ${minutes} min before, and it has been told. `
         + `Agree with it who changes what (in a project, message it with threads) before either of you changes ${them} again.`);
     }
   }
