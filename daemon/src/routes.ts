@@ -1281,7 +1281,7 @@ export function apiRoutes(d: Lyricad): Route[] {
             ...(change.threadsStarts !== undefined ? { starts: change.threadsStarts } : {}),
           });
         }
-        return { thread: thread.id, project, made: !!change.project && !thread.project };
+        return { thread: thread.id, project, made: !!change.project && !thread.project, title: store.getThread(thread.id)!.title };
       });
       // Paused or hidden, a project's working threads stop and nothing new starts.
       if (before.project && (change.paused === true || change.hidden === true)) await s().children.stopProject(user.id, pool, before.thread);
@@ -1289,8 +1289,8 @@ export function apiRoutes(d: Lyricad): Route[] {
       if (before.project && (change.paused === false || change.hidden === false)) s().children.resume(user.id);
       // A thread made a project opens its next turn with the project's tools and guidance.
       if (before.made) s().host.reload(user.id, pool, before.thread);
-      // A rename reaches the thread's open views as a title event, so their headers follow without a reload.
-      if (change.title !== undefined) s().host.peek(user.id, pool, before.thread)?.publish({ type: "title", title: String(change.title) });
+      // A rename reaches the thread's open views as a title event, as stored (trimmed), so their headers follow without a reload.
+      if (change.title !== undefined && before.title !== undefined) s().host.peek(user.id, pool, before.thread)?.publish({ type: "title", title: before.title });
       return owner(d, user, (o) => summary(d, user, pool, o[pool], o[pool].getThread(before.thread)!, []));
     }),
     route("DELETE", t, async (r) => {

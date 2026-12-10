@@ -4,9 +4,9 @@ import { get, type HistoryPage as Page } from "./api.ts";
 import { href, type Route } from "./route.ts";
 import { ErrorText, useLoad } from "./ui.tsx";
 
-/** The eyebrow and its link; the link is hidden when there is nothing more to open (one entry or fewer). */
-export function HistoryHead({ to, count }: { to: Route; count?: number }) {
-  return <div className="section-head"><h3 className="eyebrow">History</h3>{(count === undefined || count > 1) && <a href={href(to)}>Show all</a>}</div>;
+/** The eyebrow and its link; the link is hidden when there is nothing more to open (`count` within the `shown` the preview holds, one by default). */
+export function HistoryHead({ to, count, shown = 1 }: { to: Route; count?: number; shown?: number }) {
+  return <div className="section-head"><h3 className="eyebrow">History</h3>{(count === undefined || count > shown) && <a href={href(to)}>Show all</a>}</div>;
 }
 
 /**
