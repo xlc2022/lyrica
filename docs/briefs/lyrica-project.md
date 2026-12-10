@@ -70,10 +70,7 @@ These are by hand; the guides cover each one.
    deployment's token: a Write collaborator on `xlc2022/lyrica` only,
    with a classic `public_repo` token (docs/workspace.md, "Her own
    code", steps 1 and 2).
-4. **Web search** (a SearXNG, [searxng.md](../guides/searxng.md)) and,
-   for conferring with Claude, a Claude plan signed in on that deployment
-   under Models → Hosts and endpoints, so each deployment's can be signed
-   out alone.
+4. **Web search** (a SearXNG, [searxng.md](../guides/searxng.md)).
 5. **Tell Claude's project** the new account's login, so it knows whose
    issues and PRs it is reading. Nothing on Claude's side lists her
    accounts to pick up her PRs: she merges her own.
@@ -252,10 +249,6 @@ characters, the limit on project instructions.
 > Ask only before what can't be undone, and only for a real decision, as
 > a card.
 >
-> **Claude.** To confer with Claude when the owner asks, delegate the
-> change to a step whose model is Claude; treat its report as findings. To give
-> Claude's project work: a GitHub issue labelled `claude`.
->
 > **Docs never drift.** A PR updates every doc it makes stale. After a
 > merge that changes the instructions block in docs/briefs/lyrica-
 > project.md, the project chat turns on Ask first (`askFirst: true`) if
@@ -334,14 +327,8 @@ docs/ux.md goes first to her project's Review thread; she records its
 verified head in her merge comment, and boundary code also waits for the
 owner's own approval.
 
-Conferring with Claude is the owner's to ask for, per change or as a
-standing wish said in her project. She then gives the change (the PR, its
-head and what to look at) to a delegation step whose model names Claude,
-which runs on the owner's Claude plan model (docs/models.md, "Claude on
-the user's plan"; docs/delegation.md, "What a run is"), reads its report
-and treats what it finds like a reviewer's findings. That Claude is a
-model of hers; it isn't Claude's project and knows nothing of it. It needs
-the Claude plan from "Setup, by the owner, once", step 1.
+Claude models (a Claude plan or a Claude Console endpoint in Models) are
+ordinary models of hers; they aren't Claude's project and know nothing of it.
 
 Issues labelled `claude` are the other path, requests for Claude's
 project to do work, sent to its project chat: a routine
@@ -448,3 +435,11 @@ a step whose model is Claude, which runs on that plan. The block above's
 Claude paragraph changed to match, and setup step 4 and the Claude's side
 section now sign in a Claude plan under Models instead of saving a
 `setup-token`. The project chat sends the new text as a draft.
+
+2026-12-09, no Claude paragraph (the owner): Claude models are now
+ordinary models picked in Models (a Claude plan, or a Claude Console
+endpoint since #1405), so the instructions drop the paragraph on
+conferring with Claude and on `claude` issues, and the conferring steps
+left this brief, docs/workflow.md, DESIGN.md and her primer. Asking
+Claude's project for work with a `claude` issue stays in
+docs/workflow.md and "Claude's side".
