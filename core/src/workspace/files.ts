@@ -57,7 +57,37 @@ export const MAX_JOINED_BYTES = 1024 * 1024 * 1024;
 /** The start of a script that needs ffmpeg: without it, exit 3. */
 const NEEDS_FFMPEG = "command -v ffprobe >/dev/null && command -v ffmpeg >/dev/null || exit 3;";
 export const LIST_LIMIT = 2000;
-const SIZE_SCAN_LIMIT = 10_000;
+const SIZE_QUICK_LIMIT = 1_000;
+const SIZE_SCAN_LIMIT = 100_000;
+const SIZE_LIST_LIMIT = 2 * SIZE_SCAN_LIMIT;
+// Finish small folders before spending the remaining budget on large ones. Only completed totals leave the sandbox.
+const SIZE_SCRIPT = `set -o pipefail
+quick=$1; per=$2; left=$3; skip=$4; shift 4
+folders=("$@"); large=()
+scan() {
+  local i=$1 limit=$2 result count bytes valid status
+  if (( limit > left )); then limit=$left; fi
+  result=$(
+    find -P "\${folders[i]}" -name "$skip" -prune -o -printf '%y%s\\0' 2>/dev/null |
+      head -z -n "$((limit+1))" |
+      awk -v RS='\\0' 'NR == 1 && $0 !~ /^d/ { bad=1 } /^f/ { bytes += substr($0, 2) }
+        END { printf "%d %.0f %d", NR, bytes, !bad && bytes <= 9007199254740991 }'
+    printf ' %s' "$?"
+  )
+  read -r count bytes valid status <<< "$result"
+  left=$((left-count))
+  if (( count > limit )); then return 1; fi
+  if (( status == 0 && count > 0 && valid )); then printf '%s\\t%s\\n' "$i" "$bytes"; fi
+}
+for i in "\${!folders[@]}"; do
+  (( left > 0 )) || break
+  scan "$i" "$quick" || large+=("$i")
+done
+for i in "\${large[@]}"; do
+  (( left > 0 )) || break
+  scan "$i" "$per"
+done
+exit 0`;
 export const SEARCH_LIMIT = 200;
 /** A regular expression search reads at most this many names under a root. */
 export const REGEX_SCAN_LIMIT = 100_000;
@@ -194,33 +224,23 @@ export class ThreadFiles {
     if (d === WORKDIR) void this.pruneThumbs().catch(() => {});
     const out = await this.find(["find", d, "-mindepth", "1", "-maxdepth", "1", "!", "-name", PANEL_DIR, "-printf", PRINTF], LIST_LIMIT);
     out.entries.sort((a, b) => Number(b.kind === "folder") - Number(a.kind === "folder") || a.name.localeCompare(b.name));
-    if (sizes) await this.folderSizes(d, out.entries).catch(() => {});
+    if (sizes) await this.folderSizes(out.entries).catch(() => {});
     return out;
   }
 
-  /** One bounded, no-follow walk of the listed folders. Never show a partial total as a size. */
-  private async folderSizes(dir: string, entries: FileEntry[]): Promise<void> {
+  /** One sandbox run, with a complete no-follow count or no size for each folder. */
+  private async folderSizes(entries: FileEntry[]): Promise<void> {
     const folders = entries.filter((e) => e.kind === "folder");
     if (!folders.length) return;
-    const r = await this.box.run(["bash", "-o", "pipefail", "-c", 'n=$1; shift; "$@" | head -z -n "$n"', "bash", String(SIZE_SCAN_LIMIT + 1),
-      "find", "-P", ...folders.map((e) => e.path), "-name", PANEL_DIR, "-prune", "-o", "-printf", String.raw`%y\t%s\t%p\0`],
-      { timeoutMs: 1_000, maxBytes: 4 * 1024 * 1024 });
-    if (r.code !== 0) return;
-    const records = r.stdout.toString().split("\0").filter(Boolean);
-    if (records.length > SIZE_SCAN_LIMIT) return;
-    const totals = new Map(folders.map((e) => [e.path, 0]));
-    const prefix = dir === "/" ? dir : `${dir}/`;
-    for (const record of records) {
-      if (!record.startsWith("f\t")) continue;
-      const tab = record.indexOf("\t", 2);
-      const path = record.slice(tab + 1);
-      const slash = path.indexOf("/", prefix.length);
-      if (slash === -1) continue;
-      const folder = path.slice(0, slash);
-      const total = totals.get(folder);
-      if (total !== undefined) totals.set(folder, total + Number(record.slice(2, tab)));
+    // Let timeout return the completed rows on the scan deadline; the outer guard includes sandbox startup.
+    const r = await this.box.run(["timeout", "1s", "bash", "-c", SIZE_SCRIPT, "bash", String(SIZE_QUICK_LIMIT), String(SIZE_SCAN_LIMIT),
+      String(SIZE_LIST_LIMIT), PANEL_DIR, ...folders.map((e) => e.path)], { timeoutMs: 2_500, maxBytes: 4 * 1024 * 1024 });
+    if (r.code !== 0 && r.code !== 124) return;
+    for (const line of r.stdout.toString().split("\n").slice(0, -1)) {
+      const [index, bytes] = line.split("\t").map(Number);
+      const folder = folders[index!];
+      if (folder && Number.isSafeInteger(bytes)) folder.contentsSize = bytes;
     }
-    for (const folder of folders) folder.contentsSize = totals.get(folder.path);
   }
 
   /**

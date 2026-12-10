@@ -190,6 +190,20 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
     const at = new Map([...byId.keys()].map((id, i) => [id, i]));
     return roots.filter((r) => r.kind === "member").sort((a, b) => (at.get(a.threadId!) ?? Infinity) - (at.get(b.threadId!) ?? Infinity));
   }, [roots, byId]);
+  const memberAt = (p: string) => members.find((r) => under(p, r.path));
+  /** The user edits a member's files through its own Files routes, not the project chat's read-only mount. */
+  const editTarget = (path: string) => {
+    const member = memberAt(path);
+    if (member) return path === member.path || !member.threadId ? undefined : {
+      base: `${threadPath(userId, pool, member.threadId)}/files`, path: `${WORKDIR}${path.slice(member.path.length)}`,
+    };
+    if (writable(path) && !roots.some((r) => r.path === path)) return { base, path };
+  };
+  const deleteTarget = (paths: string[]) => {
+    const targets = paths.map(editTarget);
+    const first = targets[0];
+    if (first && targets.every((t) => t?.base === first.base)) return { base: first.base, paths: targets.map((t) => t!.path) };
+  };
   const threadTitle = useCallback((id: string) => byId.get(id)?.title || "New thread", [byId]);
   const sharedRoot = roots.find((r) => r.kind === "shared")?.path ?? `${WORKDIR}/shared`;
   /** A path as the panel names it: in a project chat its folder is the Project folder, and a thread's folder goes by its title. */
@@ -399,13 +413,18 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
   const mkdir = async (dir: string, name: string) => { await post(`${base}/folder`, { path: `${dir}/${name}` }); setOpen((s) => new Set([...s, dir])); await refresh([`${dir}/${name}`]); };
   const rename = async (from: string, name: string) => {
     const to = `${parent(from)}/${name}`;
-    await post(`${base}/rename`, { from, to });
-    if (current?.path === from) setCurrent(undefined);
+    const target = editTarget(from);
+    if (!target) throw new Error("That file is read-only.");
+    await post(`${target.base}/rename`, { from: target.path, to: `${parent(target.path)}/${name}` });
+    if (current && under(current.path, from)) setCurrent(undefined);
     setSel((s) => (s.has(from) ? new Set([...s].filter((p) => p !== from)) : s));
+    setListings((l) => Object.fromEntries(Object.entries(l).filter(([d]) => !under(d, from))));
     await refresh([from, to]);
   };
   const remove = async (paths: string[]) => {
-    await post(`${base}/delete`, { paths });
+    const target = deleteTarget(paths);
+    if (!target) throw new Error("The selection must be editable in one thread.");
+    await post(`${target.base}/delete`, { paths: target.paths });
     if (current && paths.some((p) => under(current.path, p))) setCurrent(undefined);
     setSel(new Set());
     setListings((l) => Object.fromEntries(Object.entries(l).filter(([d]) => !paths.some((p) => under(d, p)))));
@@ -424,8 +443,8 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
   };
   const askUpload = (dir: string) => { uploadTo.current = dir; picker.current?.click(); };
 
-  // What the tree shows: the search's hits, or the roots with their open folders. A row in a writable folder carries
-  // Rename and Delete at its right (docs/ux.md §6), shown on hover or focus (always on a touch screen); the menu has the rest.
+  // What the tree shows: the search's hits, or the roots with their open folders. An editable row carries Rename
+  // and Delete at its right (docs/ux.md §6), shown on hover or focus (always on a touch screen); the menu has the rest.
   const row = (e: FileEntry, depth: number) => {
     const isDir = e.kind === "folder";
     const selected = sel.has(e.path);
@@ -449,13 +468,13 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
           {isDir && <Icon name="folder" className="dim" />}
           <span className="fname">{name}</span>
         </button>
-        {writable(e.path) && (
-          <span className="frow-acts">
+        <FileSize entry={e} />
+        <span className="frow-acts">
+          {editTarget(e.path) && <>
             <button type="button" className="icon" aria-label={`Rename ${name}`} title="Rename" onClick={() => setRenaming(e.path)}><Icon name="edit" /></button>
             <button type="button" className="icon" aria-label={`Delete ${name}`} title="Delete" onClick={(ev) => { const r = ev.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom, target, sub: "delete" }); }}><Icon name="trash" /></button>
-          </span>
-        )}
-        <FileSize entry={e} />
+          </>}
+        </span>
       </div>
     );
   };
@@ -488,7 +507,7 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
       </div>
     ))}
     {members.length > 0 && (
-      // A project chat's threads, each one's folder read-only under its title (docs/ux.md §6).
+      // A project chat's threads, each one's folder under its title (docs/ux.md §6).
       <div className="fentry">
         <button type="button" className="root" aria-expanded={open.has(FAMILY_ROOT)} onClick={() => setOpen((s) => { const n = new Set(s); if (n.has(FAMILY_ROOT)) n.delete(FAMILY_ROOT); else n.add(FAMILY_ROOT); return n; })}>
           <Icon name={open.has(FAMILY_ROOT) ? "down" : "right"} /><span className="fname">Threads</span>
@@ -516,7 +535,7 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
       const mod = e.ctrlKey || e.metaKey;
       if (!mod && !e.shiftKey && (e.key === "Delete" || e.key === "Backspace") && sel.size) {
         const paths = [...sel];
-        if (!paths.every(writable)) { setError("Something selected is read-only."); return; }
+        if (!deleteTarget(paths)) { setError("The selection must be editable in one thread."); return; }
         e.preventDefault();
         const bar = document.querySelector(".selbar")?.getBoundingClientRect();
         setMenu({ x: bar?.left ?? 0, y: bar?.top ?? 0, target: { kind: "selection", paths }, sub: "delete" });
@@ -553,11 +572,11 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
   const here = { onPointerDownCapture: () => { active.current = true; }, onFocusCapture: () => { active.current = true; } };
   const panelTitle = TAB_LABEL[tab];
   const closeViewer = useCallback(() => setCurrent(undefined), []);
-  /** The thread whose folder holds a path, in a project chat's Threads. */
-  const memberOf = (p: string) => members.find((r) => under(p, r.path))?.threadId;
+  const currentMember = current && memberAt(current.path)?.threadId;
   // Inside the viewer while it shows, since the page under a modal dialog can't be reached.
   const fileMenu = menu && (
-    <FileMenu at={menu} writable={writable} onClose={() => setMenu(undefined)} shownName={named}
+    <FileMenu at={menu} writable={writable} canEdit={(ps) => !!deleteTarget(ps)}
+      inGrant={(p) => !p.startsWith(`${WORKDIR}/`) && !memberAt(p)} onClose={() => setMenu(undefined)} shownName={named}
       onAttach={(ps) => { setMenu(undefined); setCurrent(undefined); attach(ps); }} onDownload={(ps) => { setMenu(undefined); download(ps); }} onCopy={(ps) => { setMenu(undefined); void copy(ps); }}
       onCopyFiles={(ps) => { setMenu(undefined); copyFiles(ps); }} canPaste={!!copied && copied.userId === userId} onPaste={(dir) => act(() => pasteCopied(dir))}
       onSelect={(p) => { setMenu(undefined); setSel((s) => new Set([...s, p])); }} onShow={(p) => { setMenu(undefined); setCurrent(undefined); showInThread(p); }}
@@ -632,7 +651,7 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
         onRenamed={(moves) => { setSel(new Set()); void refresh(moves.flatMap((m) => [m.from, m.to])).catch(fail); }} />}
       {current && (
         // The file large, with this thread beside it when the file is in its own folder (a grant's has no thread of its own).
-        <Viewer ctx={ctx} threads={threads} file={current} base={base} shownPath={named(current.path)} thread={isUnderWorkdir(current.path) ? { pool, threadId } : memberOf(current.path) ? { pool, threadId: memberOf(current.path)! } : undefined}
+        <Viewer ctx={ctx} threads={threads} file={current} base={base} shownPath={named(current.path)} thread={isUnderWorkdir(current.path) ? { pool, threadId } : currentMember ? { pool, threadId: currentMember } : undefined}
           list={among} onStep={(f) => view(f as FileEntry, among)}
           onMenu={(e) => openMenu(e, { kind: "file", entry: current })} onClose={closeViewer}>
           {menu && fileMenu}
@@ -815,9 +834,9 @@ function Item({ label, kbd, danger, onClick }: { label: ReactNode; kbd?: string;
   );
 }
 
-/** The right-click menu: Attach, Select, Show in thread, Download, Copy path; Rename and Delete where the folder is writable; Upload and New folder on a folder. */
-function FileMenu({ at, writable, shownName, onClose, onAttach, onDownload, onCopy, onCopyFiles, canPaste, onPaste, onSelect, onShow, onUpload, onMkdir, onRename, onDelete, onAutoName }: {
-  at: MenuAt; writable: (p: string) => boolean; shownName: (p: string) => string; onClose: () => void;
+/** The right-click menu: viewing and copying, editing where allowed, and Upload and New folder in a writable folder. */
+function FileMenu({ at, writable, canEdit, inGrant, shownName, onClose, onAttach, onDownload, onCopy, onCopyFiles, canPaste, onPaste, onSelect, onShow, onUpload, onMkdir, onRename, onDelete, onAutoName }: {
+  at: MenuAt; writable: (p: string) => boolean; canEdit: (paths: string[]) => boolean; inGrant: (path: string) => boolean; shownName: (p: string) => string; onClose: () => void;
   onAttach: (paths: string[]) => void; onDownload: (paths: string[]) => void; onCopy: (paths: string[]) => void;
   onCopyFiles: (paths: string[]) => void; canPaste: boolean; onPaste: (dir: string) => Promise<unknown>; onSelect: (path: string) => void; onShow: (path: string) => void;
   onUpload: (dir: string) => void; onMkdir: (dir: string, name: string) => Promise<unknown>; onRename: (path: string, name: string) => Promise<unknown>; onDelete: (paths: string[]) => Promise<unknown>;
@@ -831,9 +850,9 @@ function FileMenu({ at, writable, shownName, onClose, onAttach, onDownload, onCo
   const t = at.target;
   const paths = t.kind === "file" ? [t.entry.path] : t.kind === "selection" ? t.paths : t.kind === "folder" ? [t.path] : [];
   const dir = t.kind === "folder" ? t.path : t.kind === "space" ? t.dir : "";
-  const canWrite = paths.length ? paths.every(writable) : writable(dir);
-  const canName = canWrite && (t.kind === "file" || t.kind === "selection")
-    && paths.every((p) => (IMAGE_NAME.test(p) || VIDEO_NAME.test(p)) && p.startsWith(`${WORKDIR}/`));
+  const editable = canEdit(paths);
+  const canName = (t.kind === "file" || t.kind === "selection")
+    && paths.every((p) => writable(p) && (IMAGE_NAME.test(p) || VIDEO_NAME.test(p)) && p.startsWith(`${WORKDIR}/`));
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -862,12 +881,12 @@ function FileMenu({ at, writable, shownName, onClose, onAttach, onDownload, onCo
 
   const run = (p: Promise<unknown>) => p.catch((e: Error) => setError(e.message));
   if (sub === "delete") {
-    const inGrant = paths.some((p) => !p.startsWith(`${WORKDIR}/`));
+    const hasGrant = paths.some(inGrant);
     const one = paths.length === 1 ? shownName(paths[0]!) : undefined;
     const what = one ?? `${paths.length} items`;
     const sentence = one
-      ? inGrant ? `${one} is one of your own files, not a copy. It is deleted for good; this can't be undone.` : `${one} is deleted for good. This can't be undone.`
-      : inGrant ? `These ${paths.length} items are your own files, not copies. They are deleted for good; this can't be undone.` : `These ${paths.length} items are deleted for good. This can't be undone.`;
+      ? hasGrant ? `${one} is one of your own files, not a copy. It is deleted for good; this can't be undone.` : `${one} is deleted for good. This can't be undone.`
+      : hasGrant ? `These ${paths.length} items are your own files, not copies. They are deleted for good; this can't be undone.` : `These ${paths.length} items are deleted for good. This can't be undone.`;
     return (
       <ConfirmDialog title={`Delete ${what}?`} danger confirm="Delete" onCancel={onClose} onConfirm={() => void run(onDelete(paths))} sentence={sentence} />
     );
@@ -888,7 +907,7 @@ function FileMenu({ at, writable, shownName, onClose, onAttach, onDownload, onCo
         <Item label="Download as zip" kbd="S" onClick={() => onDownload(paths)} />
         <Item label="Copy" kbd="C" onClick={() => onCopyFiles(paths)} />
         <Item label="Copy paths" kbd="P" onClick={() => onCopy(paths)} />
-        {canWrite && <><div className="sep" role="separator" />{canName && <Item label={`Auto-name ${paths.length}…`} kbd="N" onClick={() => onAutoName(paths)} />}<Item label={`Delete ${paths.length}…`} kbd="D" danger onClick={() => setSub("delete")} /></>}
+        {editable && <><div className="sep" role="separator" />{canName && <Item label={`Auto-name ${paths.length}…`} kbd="N" onClick={() => onAutoName(paths)} />}<Item label={`Delete ${paths.length}…`} kbd="D" danger onClick={() => setSub("delete")} /></>}
       </>
     );
   } else if (t.kind === "file") {
@@ -901,7 +920,7 @@ function FileMenu({ at, writable, shownName, onClose, onAttach, onDownload, onCo
         <Item label="Download" kbd="S" onClick={() => onDownload(paths)} />
         <Item label="Copy" kbd="C" onClick={() => onCopyFiles(paths)} />
         <Item label="Copy path" kbd="P" onClick={() => onCopy(paths)} />
-        {canWrite && (
+        {editable && (
           <>
             <div className="sep" role="separator" />
             <Item label="Rename…" kbd="R" onClick={() => { setDraft(t.entry.name); setSub("rename"); }} />
@@ -916,17 +935,17 @@ function FileMenu({ at, writable, shownName, onClose, onAttach, onDownload, onCo
     body = (
       <>
         <span className={dir === WORKDIR ? "eyebrow" : "eyebrow name"}>{shownName(dir)}</span>
-        {canWrite ? (
+        {writable(dir) ? (
           <>
             <Item label="Upload…" kbd="U" onClick={() => onUpload(dir)} />
             <Item label="New folder…" kbd="N" onClick={() => { setDraft(""); setSub("newfolder"); }} />
             {canPaste && <Item label="Paste" kbd="V" onClick={() => void run(onPaste(dir))} />}
           </>
-        ) : <p className="empty">Read-only</p>}
+        ) : !editable && <p className="empty">Read-only</p>}
         {t.kind === "folder" && <Item label="Download as zip" kbd="S" onClick={() => onDownload(paths)} />}
         {t.kind === "folder" && !root && <Item label="Copy" kbd="C" onClick={() => onCopyFiles(paths)} />}
         <Item label="Copy path" kbd="P" onClick={() => onCopy([dir])} />
-        {t.kind === "folder" && !root && canWrite && (
+        {t.kind === "folder" && !root && editable && (
           <>
             <div className="sep" role="separator" />
             <Item label="Rename…" kbd="R" onClick={() => { setDraft(basename(t.path)); setSub("rename"); }} />

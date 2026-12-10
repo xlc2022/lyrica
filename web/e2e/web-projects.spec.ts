@@ -1083,7 +1083,7 @@ test("Project settings → Files: the project folder one folder at a time, with 
   await noHorizontalScroll(page);
 });
 
-test("a project chat's Files panel names its folder the Project folder and lists each thread's folder under Threads, read-only, by title", async ({ page, baseURL }) => {
+test("a project chat's Files panel lists thread folders by title and renames and deletes their entries through the owning thread", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
   const side = page.locator(".side");
@@ -1099,16 +1099,29 @@ test("a project chat's Files panel names its folder the Project folder and lists
   // A thread with a folder of its own is a code thread, which this lyricad doesn't make: its folder comes from a stand-in listing.
   const member = `/thread-workspaces/${encodeURIComponent(alpha)}`;
   const shared = "/workspace/shared";
-  const entry = (dir: string, name: string, kind: "file" | "folder") => ({ name, path: `${dir}/${name}`, kind, size: 12, contentsSize: kind === "folder" ? 5 : undefined, modified: "2026-11-11T05:00:00.000Z" });
-  // The listings are stand-ins throughout, so the test doesn't need a sandbox for the chat's own folder either.
+  const entry = (dir: string, name: string, kind: "file" | "folder", contentsSize?: number) => ({ name, path: `${dir}/${name}`, kind, size: 12, contentsSize, modified: "2026-11-11T05:00:00.000Z" });
+  // Stand in for filesystem-backed routes only. Read through the project; write through the member's /workspace.
   const roots = [{ path: "/workspace", writable: true, kind: "thread" }, { path: member, writable: false, kind: "member", threadId: alpha }];
+  let notes = "notes";
+  let deleted = false;
   await page.route(`**/api/u/*/threads/general/${encodeURIComponent(chatId)}/files?*`, (route) => {
     const query = new URL(route.request().url()).searchParams;
     expect(query.get("sizes")).toBe("1");
     const dir = query.get("dir") ?? "/workspace";
-    const entries = dir === member ? [entry(member, "report.md", "file")] : dir === "/workspace" ? [entry(dir, "shared", "folder")]
-      : dir === shared ? [entry(dir, encodeURIComponent(alpha), "folder")] : [];
+    const entries = dir === member ? [entry(member, "checkout", "folder", 480 * 1024 ** 2), ...deleted ? [] : [entry(member, notes, "folder", 5)], entry(member, "offline", "folder"), entry(member, "report.md", "file")]
+      : dir === "/workspace" ? [entry(dir, "shared", "folder", 5)] : dir === shared ? [entry(dir, encodeURIComponent(alpha), "folder", 5)] : [];
     return route.fulfill({ json: { roots, dir, entries, more: false } });
+  });
+  const mutation = (op: string) => `**/api/u/*/threads/general/${encodeURIComponent(alpha)}/files/${op}`;
+  await page.route(mutation("rename"), (route) => {
+    expect(route.request().postDataJSON()).toEqual({ from: "/workspace/notes", to: "/workspace/drafts" });
+    notes = "drafts";
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route(mutation("delete"), (route) => {
+    expect(route.request().postDataJSON()).toEqual({ paths: ["/workspace/drafts"] });
+    deleted = true;
+    return route.fulfill({ json: { ok: true } });
   });
   await page.route(`**/api/u/*/threads/general/${encodeURIComponent(chatId)}/files/content?*`, (route) => route.fulfill({ body: "# Findings\n", contentType: "text/markdown; charset=utf-8" }));
   if (phone(page)) await page.goto(`/#/u/${encodeURIComponent(userId)}/t/general/${encodeURIComponent(chatId)}/files`);
@@ -1119,10 +1132,32 @@ test("a project chat's Files panel names its folder the Project folder and lists
   await expect(threads).toHaveAttribute("aria-expanded", "true");
   const folder = panel.getByRole("button", { name: "Alpha", exact: true });
   await folder.click();
-  await expect(panel.getByRole("button", { name: "report.md", exact: true })).toBeVisible();
-  // Read-only: no Rename or Delete on its rows.
-  await expect(panel.getByRole("button", { name: "Rename report.md" })).toHaveCount(0);
+  const note = panel.getByRole("button", { name: "notes", exact: true });
+  await expect(note).toBeVisible();
+  const memberRow = (name: string) => panel.locator(".frow").filter({ has: page.getByRole("button", { name, exact: true }) });
+  await expect(memberRow("notes").locator(".fsize")).toHaveText("5 B");
+  await expect(memberRow("checkout").locator(".fsize")).toHaveText("480.0 MB");
+  await expect(memberRow("offline").locator(".fsize")).toBeEmpty();
+  await expect(panel.getByRole("button", { name: /^(Rename|Delete) Alpha$/ })).toHaveCount(0);
+  if (!phone(page)) await memberRow("checkout").hover();
+  await expect(panel.getByRole("button", { name: "Rename checkout", exact: true })).toBeVisible();
+  await noHorizontalScroll(page);
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/project-chat-files-${page.viewportSize()!.width}.png` });
+  if (!phone(page)) await note.hover();
+  await panel.getByRole("button", { name: "Rename notes", exact: true }).click();
+  const field = panel.getByRole("textbox", { name: "New name" });
+  await field.fill("drafts");
+  await field.press("Enter");
+  const renamed = panel.getByRole("button", { name: "drafts", exact: true });
+  await expect(renamed).toBeVisible();
+  if (!phone(page)) await renamed.hover();
+  await panel.getByRole("button", { name: "Delete drafts", exact: true }).click();
+  const confirm = page.getByRole("dialog", { name: "Delete Alpha/drafts?" });
+  await expect(confirm).toBeVisible();
+  expect(deleted).toBe(false);
+  await confirm.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(renamed).toHaveCount(0);
+  expect(deleted).toBe(true);
   await panel.getByRole("button", { name: "report.md", exact: true }).click();
   const viewer = page.getByRole("dialog", { name: "report.md" });
   await expect(viewer.locator(".viewer-head .fname")).toHaveText("Alpha/report.md");
@@ -1164,7 +1199,7 @@ test("project shared folders use thread titles and show file and folder sizes at
     const dir = new URL(route.request().url()).searchParams.get("dir") ?? "/workspace";
     const roots = [{ path: "/workspace", kind: "thread", writable: true }, { path: shared, kind: "shared", writable: true }];
     const entries = dir === shared ? [entry(part, "folder", 4096, 2089), entry(`${shared}/${orphan}`, "folder", 4096, 0)]
-      : dir === part ? [entry(`${part}/archive`, "folder", 4096), entry(`${part}/notes.md`, "file", 2089)] : [];
+      : dir === part ? [entry(`${part}/archive`, "folder", 4096), entry(`${part}/assets`, "folder", 4096, 480 * 1024 ** 2), entry(`${part}/notes.md`, "file", 2089)] : [];
     return route.fulfill({ json: { roots, dir, entries, more: false } });
   });
   await page.goto(`/#/u/${encodeURIComponent(userId)}/t/general/${encodeURIComponent(id)}/files`);
@@ -1173,13 +1208,27 @@ test("project shared folders use thread titles and show file and folder sizes at
   const folder = tree.getByRole("button", { name: "Draft the release notes", exact: true });
   await expect(folder).toHaveAttribute("title", part);
   await folder.click();
-  const size = (name: string) => tree.locator(".frow").filter({ has: page.getByRole("button", { name, exact: true }) }).locator(".fsize");
+  const row = (name: string) => tree.locator(".frow").filter({ has: page.getByRole("button", { name, exact: true }) });
+  const size = (name: string) => row(name).locator(".fsize");
   await expect(size("Draft the release notes")).toHaveText("2 KB");
   await expect(size(orphan)).toHaveText("0 B");
   await expect(size("notes.md")).toHaveText("2 KB");
+  await expect(size("assets")).toHaveText("480.0 MB");
   await expect(size("archive")).toBeEmpty();
-  const right = async (name: string) => size(name).evaluate((el) => el.getBoundingClientRect().right);
-  expect(await right("notes.md")).toBeCloseTo(await right(orphan));
+  const sizeRight = (name: string) => size(name).evaluate((el) => el.getBoundingClientRect().right);
+  expect(await sizeRight("notes.md")).toBeCloseTo(await sizeRight("assets"));
+  const actions = (name: string) => row(name).locator(".frow-acts");
+  const actionRight = (name: string) => actions(name).evaluate((el) => el.getBoundingClientRect().right);
+  const unknown = await actionRight("archive");
+  expect(unknown).toBeCloseTo(await actionRight("notes.md"));
+  expect(unknown).toBeCloseTo(await actionRight("assets"));
+  expect(await actions("assets").evaluate((el) => el.getBoundingClientRect().left)).toBeGreaterThan(await sizeRight("assets"));
+  expect(unknown).toBeCloseTo(await row("assets").evaluate((el) => el.getBoundingClientRect().right));
+  if (!phone(page)) {
+    await row("archive").hover();
+    await expect(row("archive").getByRole("button", { name: "Delete archive" })).toBeVisible();
+    expect(await actionRight("archive")).toBeCloseTo(unknown);
+  }
   await noHorizontalScroll(page);
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/shared-folder-${page.viewportSize()!.width}.png` });
 });
