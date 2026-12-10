@@ -200,7 +200,7 @@ export function SkillCard({ args, call, userId }: { args: unknown; call: string;
   return (
     <div className={waiting ? "permission skill-card" : "subagent delivered skill-card"} role="group" aria-label={`Skill ${a.name}`} {...(waiting ? { "data-pending": "Skill" } : {})}>
       <div className="sub-head">
-        <b className="as-is">New skill</b><span className="mono">{a.name}</span>
+        <b>New skill</b><span className="mono">{a.name}</span>
         {outcome && <span className="status-word"><span className={`dot ${skill?.state === "active" ? "up" : "down"}`} aria-hidden="true" />{outcome}</span>}
       </div>
       {a.description && <p>{a.description}</p>}
