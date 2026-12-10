@@ -508,7 +508,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   an ✕; **+ Add server** opens a search of the pool's other servers, "No
   general MCP server yet" when there's none, with an **MCP servers** link at
   its foot; a change applies at once), the mode, the
-  **Code mode** (Behaviour, saved at once), Web search and Images switches, "Do not log thread in memory", and **Hide Thread** under Thread (Unhide Thread while hidden; renaming is in the title or thread menu; deleting is the thread menu's Delete…). `lyricad` validates every
+  **Code mode** (Behaviour, saved at once), Web search and Images switches, "Do not log thread in memory", and **Hide thread** under Thread (Unhide thread while hidden; renaming is in the title or thread menu; deleting is the thread menu's Delete…). `lyricad` validates every
   change and its reason is shown. Code mode selects the Coding model in the
   header and its picker; turning it off restores Chat. Its tooltip says
   "Focus on the code: a coding model, a short persona, and only this
@@ -939,7 +939,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   and, once it is a model, its group or **Add to the group “<g>”** (a group
   holding a copy the strong suggestions pair it with); **Clear finished**
   collects finished IDs in one walk over the pages, then deletes each once. **History** shows the 20
-  newest finished downloads, with **Show all** beside its eyebrow opening
+  newest finished downloads, with **Show all** beside its eyebrow while there
+  are more, opening
   `…/models/downloads/history`: server-side search and numbered pages,
   retaining the existing ending and group actions. The header has **Download text model** and
   **Download image model**. **Download text model**
@@ -1712,8 +1713,9 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   Each opens the panel from 1180 px up and the page below. While the child has a checklist (its
   `ThreadSummary.steps` in the thread list), the start card shows its
   count and current step as a project's card does. A child's update shows
-  in the parent as a card headed "Child thread", linking to it. **In a project chat** there is no
-  card per start or update: each of the project's threads gets one card
+  in the parent as a card headed "Child thread", linking to it, in a project
+  chat too; a long one is clamped to its first lines with **Show more**. **In a
+  project chat** there is no card per start: each of the project's threads gets one card
   under the first displayed message at or after its anchor entry (some
   entries aren't displayed); threads whose anchor was removed sit under
   the last message. Cards stay there as later messages arrive, updated in
@@ -1956,8 +1958,9 @@ the other two join it when the options arrive. Busy calls hide the links. Both r
 `src/History.tsx` supplies the heading link and shared history list for sleep
 runs, journal entries, memory versions (including WAKE and journal versions),
 model calls and finished downloads.
-Only the latest entry appears in each preview. **Show all** is a plain link
-in the History eyebrow's row, at its right edge. The page has a **Search**
+Each preview shows its newest entries, as many as its section names (Downloads
+shows 20). **Show all** is a plain link in the History eyebrow's row, at its
+right edge, hidden once the preview shows every entry. The page has a **Search**
 field and numbered secondary **Page** buttons with “Page n of m” in mono;
 large page counts show the ends and nearby numbers. Search resets to page 1
 and requests after 300 ms; the APIs filter, page and return totals. Rows keep

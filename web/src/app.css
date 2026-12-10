@@ -481,8 +481,6 @@ button.jump-latest { font-size: 13px; min-height: var(--tap); }
 .tool-error { color: var(--danger) !important; }
 .subagent { border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--radius); background: var(--panel); padding: 10px 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; overflow-wrap: anywhere; }
 .sub-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; }
-.sub-head b { text-transform: capitalize; }
-.sub-head b.as-is { text-transform: none; }
 /* A message's head names its thread on one line, cut with an ellipsis; Open stays beside it. Width 0, so a long title never widens the card. */
 .sub-head b.to-thread { flex: 1 1 0; width: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sub-head .open { margin-left: auto; }
@@ -1139,9 +1137,9 @@ dialog.remove-machine { width: min(560px, calc(100vw - 32px)); }
 .compaction > button.sub-head[aria-expanded="true"] .ic, .marker[data-type="compacted"] > button[aria-expanded="true"] .ic { transform: rotate(180deg); }
 .compaction-summary { max-height: 320px; overflow-y: auto; }
 .compaction > .compaction-summary { margin-top: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--tool); padding: 8px 12px; }
-.from-thread .body[data-clamped] { max-height: calc(12 * 1lh + 20px); overflow: hidden; }
-.from-thread .body[data-clamped]:has(+ .show-more) { mask-image: linear-gradient(#000 80%, transparent); }
-.from-thread .show-more { justify-self: start; font-size: 13px; }
+.from-thread .body[data-clamped], .delivered > .prose[data-clamped] { max-height: calc(12 * 1lh + 20px); overflow: hidden; }
+.from-thread .body[data-clamped]:has(+ .show-more), .delivered > .prose[data-clamped]:has(+ .show-more) { mask-image: linear-gradient(#000 80%, transparent); }
+.from-thread .show-more, .delivered > .show-more { justify-self: start; font-size: 13px; }
 .project-form textarea { width: 100%; resize: vertical; }
 /* Project settings → Files (docs/ux.md §6): the project folder's rows, its crumbs and the image grid. */
 .pfiles > .seg { justify-self: start; }

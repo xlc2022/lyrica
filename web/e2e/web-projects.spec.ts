@@ -593,8 +593,8 @@ test("a project: New project, suggested threads start into cards, the Threads po
 
   // Start a thread from a message's menu; the sidebar nests the project's threads with their state.
   // Start a thread is disabled while a notice is being swapped into the chat (live.ts `ended`), and Alpha's and Beta's
-  // first updates land about now, so a tap could do nothing (seen in CI). Their notices don't show in a project chat,
-  // so wait for both updates on their cards and for the item to be enabled, then tap once.
+  // first updates land about now, so a tap could do nothing (seen in CI). Wait for both updates on their cards (each
+  // also shows as its own notice) and for the item to be enabled, then tap once.
   await expect(page.locator(".tcard .tcard-line")).toHaveCount(2);
   await page.locator(".msg.user").first().getByRole("button", { name: "More actions" }).click();
   const startItem = page.getByRole("menuitem", { name: "Start a thread" });
@@ -2637,4 +2637,49 @@ test("a thread exports as Markdown and as a Lyrica file, and the file imports as
   await expect(dialog.getByText("Please note all exported conversations are plaintext.")).toBeVisible();
   const [mine] = await Promise.all([page.waitForEvent("download"), dialog.getByRole("button", { name: "Export" }).click()]);
   expect((await text(mine)).toString("utf8")).toContain("A quiet week");
+});
+
+// #1412: a project thread's update showed only on its card's one line; in the chat it flashed on a reload and went
+// once the project's overview arrived. It shows where it arrived, its first lines and Show more, after a reload too.
+test("a project thread's update shows in the project chat, its first lines and Show more, and stays after a reload", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const project = await page.evaluate(async (userId) => {
+    const r = await fetch(`/api/u/${userId}/threads`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pool: "general", project: true, title: "Soil project" }) });
+    if (!r.ok) throw new Error(`Create project: ${r.status}`);
+    return r.json() as Promise<{ id: string }>;
+  }, userId);
+  // No look at the threads: only the update is under test.
+  await page.evaluate(async (path) => {
+    const r = await fetch(path, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ watchThreads: false }) });
+    if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`);
+  }, `/api/u/${userId}/threads/general/${encodeURIComponent(project.id)}`);
+  await page.goto(`/#/u/${userId}/t/general/${encodeURIComponent(project.id)}`);
+  await send(page, "start report: Soil audit");
+  await expect(page.getByText("Started it.")).toBeVisible();
+  const card = page.locator(".tcard").filter({ has: page.locator(".tcard-title", { hasText: "Soil audit" }) });
+  await expect(card.locator(".tcard-line")).toHaveText("Report on Soil audit, part 1 of 2.");
+
+  const update = page.locator(".subagent.delivered[data-status=update]");
+  const check = async () => {
+    await expect(update).toHaveCount(1);
+    // As it shows, not just as written: a head reads in sentence case, like the docs write it.
+    await expect(update.locator(".sub-head b")).toHaveText("Child thread", { useInnerText: true });
+    await expect(update.getByRole("link", { name: "Soil audit" })).toBeVisible();
+    await expect(update.getByText("Report on Soil audit, part 1 of 2.")).toBeVisible();
+    await expect(update.getByRole("table")).toBeVisible();
+    await expect(update.getByText("End of the report on Soil audit.")).not.toBeInViewport();
+  };
+  await check();
+  // After a reload the card is drawn from the project's overview, and the update stays beside it.
+  await page.reload();
+  await expect(card.locator(".tcard-line")).toHaveText("Report on Soil audit, part 1 of 2.");
+  await check();
+  await update.scrollIntoViewIfNeeded();
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/project-update-${page.viewportSize()!.width}.png` });
+  await update.getByRole("button", { name: "Show more" }).click();
+  const last = update.getByText("End of the report on Soil audit.");
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  await expect(update.getByRole("button", { name: "Show less" })).toBeVisible();
+  await noHorizontalScroll(page);
 });
