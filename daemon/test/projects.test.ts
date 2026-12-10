@@ -153,36 +153,69 @@ describe("projects", () => {
     expect(s.d.services!.workspace.settings(s.rt.ada.id).thread(next).code).toBe(false);
   });
 
-  it("gives a new thread the New threads model as Coding in Code mode and as Main conversation otherwise", async () => {
-    const s = await setup();
-    const other = await fakeOpenAI({ label: "box", models: [{ id: "gemma-5-12b" }] });
-    other.respond(() => ({ text: "From gemma." }));
-    const box = (await s.ada.post<EndpointInfo>(`${s.u}/endpoints`, { name: "box", kind: "local", baseUrl: other.baseUrl })).body;
-    const gemma = box.models[0]!.id;
+  it("keeps the New threads model after a child leaves Code mode", async () => {
+    // Keep the production report delay so a parent check-in doesn't make a separate request here.
+    const s = await setup({ childWakeMs: undefined });
+    const chosen = await fakeOpenAI({ label: "project", models: [{ id: "project-model" }] });
+    const parent = await fakeOpenAI({ label: "parent", models: [{ id: "parent-model" }] });
+    const register = async (name: string, baseUrl: string) => {
+      const endpoint = await s.ada.post<EndpointInfo>(`${s.u}/endpoints`, { name, kind: "local", baseUrl });
+      expect(endpoint.status).toBe(200);
+      return { offeringId: endpoint.body.models[0]!.id };
+    };
+    const projectModel = await register("project", chosen.baseUrl);
+    const parentModel = await register("parent", parent.baseUrl);
+    const { children, host, models: registry } = s.d.services!;
+    const uid = s.rt.ada.id;
+    const settings = async (id: string) => (await s.ada.get<ThreadSettings>(`${s.threadPath(id)}/settings`)).body;
+    const generalModel = (await settings(s.project.id)).models.chat.model!;
+    expect((await s.ada.patch(`${s.path}/settings`, { models: { chat: parentModel } })).status).toBe(200);
     // Checked as a thread's own settings are: a model it has, a thinking level, a boolean.
     expect((await s.ada.patch(s.path, { threadsModel: { offeringId: "nowhere" } })).status).toBe(400);
     expect((await s.ada.patch(s.path, { threadsModel: "gemma" })).status).toBe(400);
     expect((await s.ada.patch(s.path, { threadsThinking: "max" })).status).toBe(400);
     expect((await s.ada.patch(s.path, { threadsFallback: "off" })).status).toBe(400);
-    await s.ada.patch(s.path, { threadsCode: true, threadsModel: { offeringId: gemma } });
-    s.script("chat").push(start(["Fixture", "fixture: fix addition"]), { text: "Started." });
-    const child = ends((await s.say("Fix the fixture")).events).flatMap(e => e.threads ?? [])[0]!.id;
-    await expect.poll(() => other.requests.length).toBeGreaterThan(0);
-    const models = async (id: string) => (await s.ada.get<ThreadSettings>(`${s.threadPath(id)}/settings`)).body.models;
-    expect((await models(child)).code).toMatchObject({ source: "thread", model: { offeringId: gemma } });
-    expect((await models(child)).chat.source).not.toBe("thread");
-    expect(s.d.services!.models.recentCalls(s.rt.ada.id, { threadId: child, limit: 10 }).some(c => c.task === "code")).toBe(true);
-    const routine = await s.d.services!.children.routineThread(s.rt.ada.id, "general", s.project.id, "Routine fixture");
-    expect((await models(routine)).code).toMatchObject({ source: "thread", model: { offeringId: gemma } });
+    expect((await s.ada.patch(s.path, { threadsCode: true, threadsModel: projectModel, watchThreads: false })).status).toBe(200);
+    const child = await children.startFrom(uid, "general", s.project.id, undefined, { title: "Fixture", task: "Fix the addition fixture" });
+    await until(() => s.messages(s.threadPath(child)), rows => rows.some(m => m.role === "assistant"));
+    expect((await settings(child)).code).toBe(true);
+    expect(chosen.requests.some(c => c.model === "project-model" && said(c).includes("Fix the addition fixture"))).toBe(true);
+    expect(registry.recentCalls(uid, { threadId: child, limit: 10 })).toContainEqual(expect.objectContaining({ task: "code", ...projectModel }));
+    await expect.poll(() => host.busy(uid, "general", child)).toBe(false);
+
+    expect((await s.ada.patch(`${s.threadPath(child)}/settings`, { code: false })).status).toBe(200);
+    const childStream = s.ada.events(`${s.threadPath(child)}/events`);
+    await childStream.ready;
+    const followUp = "Explain the addition result without editing";
+    const from = childStream.events.length;
+    await children.tellFromProject(uid, "general", s.project.id, child, followUp);
+    await childStream.until(e => e.type === "turn_end", from);
+    const followUps = (requests: ChatRequest[]) => requests.filter(c => said(c).includes(followUp)).map(c => c.model);
+    expect(followUps(chosen.requests)).toEqual(["project-model"]);
+    expect(parent.requests).toHaveLength(0);
+    expect(followUps(s.model.requests)).toEqual([]);
+
+    const models = async (id: string) => (await settings(id)).models;
+    const picked = { source: "thread", model: projectModel, fallbacks: 0 };
+    const routine = await children.routineThread(uid, "general", s.project.id, "Routine fixture");
+    expect(await models(routine)).toMatchObject({ chat: picked, code: picked });
     await s.ada.patch(s.path, { threadsCode: false });
-    const plain = await s.d.services!.children.routineThread(s.rt.ada.id, "general", s.project.id, "Plain fixture");
-    expect((await models(plain)).chat).toMatchObject({ source: "thread", model: { offeringId: gemma } });
+    const plain = await children.routineThread(uid, "general", s.project.id, "Plain fixture");
+    expect((await models(plain)).chat).toMatchObject(picked);
     expect((await models(plain)).code.source).not.toBe("thread");
+    expect((await s.ada.patch(`${s.threadPath(child)}/settings`, { models: { chat: generalModel } })).status).toBe(200);
+    expect(await models(child)).toMatchObject({ chat: { model: generalModel }, code: picked });
+
+    // Clearing the project pick restores inheritance for future threads only.
+    await s.ada.patch(s.path, { threadsModel: null });
+    const inherited = await children.routineThread(uid, "general", s.project.id, "Inherited fixture");
+    expect((await models(inherited)).chat).toMatchObject({ source: "thread", model: parentModel });
+    expect((await models(plain)).chat).toMatchObject(picked);
+
     // A thread's pick replaces the preset's whole list, so it has no fallback; the column's list keeps its own.
-    const qwen = (await models(s.project.id)).chat.model!.offeringId;
-    await s.ada.put(`${s.u}/columns/general/chat`, { models: [{ offeringId: qwen }, { offeringId: gemma }] });
+    await s.ada.patch(`${s.path}/settings`, { models: { chat: null } });
+    await s.ada.put(`${s.u}/columns/general/chat`, { models: [generalModel, projectModel] });
     expect((await models(s.project.id)).chat).toMatchObject({ source: "column", fallbacks: 1 });
-    expect((await models(plain)).chat).toMatchObject({ source: "thread", fallbacks: 0 });
     await s.ada.patch(`${s.path}/settings`, { fallback: false });
     expect((await models(s.project.id)).chat.fallbacks).toBe(0);
   });

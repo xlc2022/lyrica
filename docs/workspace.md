@@ -1620,10 +1620,10 @@ independently of its ancestors. It never changes Mode or grants.
 Thread settings GET/PATCH carry `code`. The `threads` action `code` takes
 `on`, optional `task` (300 characters) and `done` (1,200 characters); it
 emits `settings` and applies from the next turn. Subagents cannot call it.
-A project's `threadsCode` API choice applies to child and routine threads,
-with `threadsModel`, which sets the thread's Coding model when it starts in
-code mode and its Main conversation otherwise; unset, they inherit their
-parent's code preference.
+A project's `threadsCode` API choice applies to child and routine threads;
+unset, they inherit the source's Code mode. A `threadsModel` pick sets
+Main conversation for these new threads, and Coding too when they start in
+Code mode.
 The choice lives in encrypted user settings as `project.code.<pool>/<id>`,
 and forgetting the project removes it. No additional migration is needed.
 Code turns read branch and at most ten commit subjects since origin's
