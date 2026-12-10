@@ -121,6 +121,16 @@ describe("a conversation", () => {
     stream.close();
   });
 
+  it("shows a rename in open views as it is stored, trimmed", async () => {
+    const { ada, path } = await setup();
+    const stream = ada.events(`${path}/events`);
+    await ada.patch(path, { title: "  Plan " });
+    await stream.until(is("title"));
+    expect(stream.events.find((e) => e.event.type === "title")!.event).toEqual({ type: "title", title: "Plan" });
+    expect((await ada.get<ThreadSummary>(path)).body.title).toBe("Plan");
+    stream.close();
+  });
+
   it("replays missed events to a stream that reconnects with Last-Event-ID", async () => {
     const { ada, model, path } = await setup();
     model.reply({ text: "one" });
