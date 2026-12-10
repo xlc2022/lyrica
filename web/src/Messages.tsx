@@ -1326,8 +1326,17 @@ const CHECK_STATES: Record<string, ReactNode> = {
 
 /** Something a subagent run delivered into the thread: a result, a question, a note, or what someone wrote to one. */
 function Notice({ text, status, threads, env }: { text: string; status?: string; threads?: ThreadRef[]; env: Env }) {
-  // In a project chat, a thread's updates go on its card (no card per update).
-  if (env.project && (status === "update" || status === "waiting")) return null;
+  // A child thread's update or wait, in a project chat too, where its card also holds the first line: a long one shows
+  // its first lines and Show more, so a report doesn't fill the chat.
+  const clamps = status === "update" || status === "waiting";
+  const [more, setMore] = useState(false);
+  const [long, setLong] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!clamps || more) return;
+    const el = body.current;
+    if (el) setLong(el.scrollHeight > el.clientHeight + 1);
+  }, [clamps, more, text]);
   const job = status === "job" ? parseJobNotice(text) : undefined;
   if (job) return <JobNotice job={job} base={env.base} />;
   return (
@@ -1337,7 +1346,8 @@ function Notice({ text, status, threads, env }: { text: string; status?: string;
         {CHECK_STATES[status ?? ""]}
         <ThreadLinks threads={threads} env={env} />
       </div>
-      <div className="prose"><HerProse text={text} env={env} /></div>
+      <div ref={body} className="prose" data-clamped={clamps && !more ? "" : undefined}><HerProse text={text} env={env} /></div>
+      {long && <button type="button" className="link show-more" onClick={() => setMore(!more)}>{more ? "Show less" : "Show more"}</button>}
     </div>
   );
 }

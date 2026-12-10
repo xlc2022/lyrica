@@ -1139,9 +1139,9 @@ dialog.remove-machine { width: min(560px, calc(100vw - 32px)); }
 .compaction > button.sub-head[aria-expanded="true"] .ic, .marker[data-type="compacted"] > button[aria-expanded="true"] .ic { transform: rotate(180deg); }
 .compaction-summary { max-height: 320px; overflow-y: auto; }
 .compaction > .compaction-summary { margin-top: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--tool); padding: 8px 12px; }
-.from-thread .body[data-clamped] { max-height: calc(12 * 1lh + 20px); overflow: hidden; }
-.from-thread .body[data-clamped]:has(+ .show-more) { mask-image: linear-gradient(#000 80%, transparent); }
-.from-thread .show-more { justify-self: start; font-size: 13px; }
+.from-thread .body[data-clamped], .delivered > .prose[data-clamped] { max-height: calc(12 * 1lh + 20px); overflow: hidden; }
+.from-thread .body[data-clamped]:has(+ .show-more), .delivered > .prose[data-clamped]:has(+ .show-more) { mask-image: linear-gradient(#000 80%, transparent); }
+.from-thread .show-more, .delivered > .show-more { justify-self: start; font-size: 13px; }
 .project-form textarea { width: 100%; resize: vertical; }
 /* Project settings → Files (docs/ux.md §6): the project folder's rows, its crumbs and the image grid. */
 .pfiles > .seg { justify-self: start; }

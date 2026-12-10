@@ -1713,8 +1713,9 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   Each opens the panel from 1180 px up and the page below. While the child has a checklist (its
   `ThreadSummary.steps` in the thread list), the start card shows its
   count and current step as a project's card does. A child's update shows
-  in the parent as a card headed "Child thread", linking to it. **In a project chat** there is no
-  card per start or update: each of the project's threads gets one card
+  in the parent as a card headed "Child thread", linking to it, in a project
+  chat too; a long one is clamped to its first lines with **Show more**. **In a
+  project chat** there is no card per start: each of the project's threads gets one card
   under the first displayed message at or after its anchor entry (some
   entries aren't displayed); threads whose anchor was removed sit under
   the last message. Cards stay there as later messages arrive, updated in
