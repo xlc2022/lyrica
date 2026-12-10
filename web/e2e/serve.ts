@@ -6,6 +6,7 @@
 // bash with that command (then says "The command finished."), "start: <title>"
 // starts a child thread with that title (then says "Started it."), "suggest: <a>, <b>"
 // proposes threads with those titles, "propose: <title> | <words>" proposes one with
+// a request quoted from the person's message and "badpropose: <title>" proposes one with a request the person never said,
 // <words> as the person's request it carries (then "Suggested."), "steps: done <a>;
 // doing <b>; todo <c>" sets the thread's checklist (then says "Checklist set."), "plan: <plan>"
 // calls propose_plan with that plan (then says "On it."), "skill: <name> | <description> | <steps>"
@@ -347,6 +348,8 @@ function fakeModel() {
       const suggest = /^suggest: (.+)/.exec(said)?.[1];
       // "propose: <title> | <words>": a suggested thread carrying the person's request, quoted from their message.
       const propose = /^propose: (.+?) \| (.+)/.exec(said);
+      // "badpropose: <title>": a suggestion whose request quotes words the person never said, so the call is refused.
+      const badpropose = /^badpropose: (.+)$/.exec(said);
       const tell = /^tell (.+?): (.+)/.exec(said);
       const read = /^read (.+)/.exec(said)?.[1];
       const rootCard = /^root: (.+)/.exec(said)?.[1];
@@ -375,13 +378,14 @@ function fakeModel() {
       } else if (rootCard && last?.role !== "tool") {
         send({ role: "assistant", tool_calls: [{ index: 0, id: `call_${Date.now()}`, type: "function", function: { name: "run_as_root", arguments: JSON.stringify({ machine: "box", path: "/home/ada/setup.sh", why: rootCard }) } }] });
         send({}, "tool_calls");
-      } else if ((ask || need || report || child || suggest || propose || steps || fold || draft || tell || read || compact) && (last?.role !== "tool" || (said.startsWith("ask twice:") && chat.messages.slice(-sinceUser).filter(m => m.role === "tool").length < 2))) {
+      } else if ((ask || need || report || child || suggest || propose || badpropose || steps || fold || draft || tell || read || compact) && (last?.role !== "tool" || (said.startsWith("ask twice:") && chat.messages.slice(-sinceUser).filter(m => m.role === "tool").length < 2))) {
         const args = compact ? { action: "compact", summary: compact } : ask ? { action: "ask", question: ask, context: "Choose the scope for the garden.", options: [{ label: "Small", consequence: "Plant a small bed first." }, { label: "Large", consequence: "Plant the whole garden." }], recommended: 0 } : need ? { action: "message", to: "parent", text: need, needsYou: true } : report ? { action: "message", to: "parent", text: reportOf(report) } : draft ? { action: "draft", goal: draft[1]!.trim(), instructions: draft[2]!.trim() } : fold ? { action: "fold", ids: fold.split(",").map(t => t.trim()) } : child ? { action: "start", title: child, task } : tell ? { action: "message", id: tell[1], text: tell[2] } : read ? { action: "read", id: read } : steps ? { action: "steps", steps }
           : propose ? { action: "suggest", threads: [{ title: propose[1]!.trim(), task: `Work on ${propose[1]!.trim()}.`, request: propose[2]!.trim() }] }
+          : badpropose ? { action: "suggest", threads: [{ title: badpropose[1]!.trim(), task: `Work on ${badpropose[1]!.trim()}.`, request: "the pills are off" }] }
           : { action: "suggest", threads: suggest!.split(",").map((t) => t.trim()).map((title) => ({ title, task: `Work on ${title}.` })) };
         send({ role: "assistant", tool_calls: [{ index: 0, id: `call_${Date.now()}`, type: "function", function: { name: "threads", arguments: JSON.stringify(args) } }] });
         send({}, "tool_calls");
-      } else if (ask || need || report || child || suggest || propose || steps || fold || draft || tell || read || compact || rootCard) {
+      } else if (ask || need || report || child || suggest || propose || badpropose || steps || fold || draft || tell || read || compact || rootCard) {
         // Her words after a Fold in card come two seconds late, so the card's dialog is open when her reply ends.
         if (fold) await new Promise((r) => setTimeout(r, 2000));
         // "ask: … slowly" writes her words after the card in pieces, so the card can be answered while she still writes.
