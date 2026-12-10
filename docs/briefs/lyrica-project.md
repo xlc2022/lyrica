@@ -144,6 +144,10 @@ release passed probation there.
    resolve themselves: one that hits a blocker reports it to the project
    chat and stays open.
 
+   Threads write reports to their own `/shared/<thread>/` folder, not the
+   project chat's `/shared/web%2Fb22c8c1f/` (read-only). The project chat
+   reads from there.
+
    Then tell the project chat these two exist, naming each, so it routes
    work to them instead of starting its own: a project chat told only the
    roles starts a second Review or Friction log.
