@@ -632,6 +632,78 @@ describe("a child's end, reading and stopping", () => {
     expect(all).not.toContain("stopped with an error");
   });
 
+  it("a child that ends its turn waiting on a background command reports when the wait is over, and its card says what it waits on", async () => {
+    const { parent, child, say, path, messages, ada, rt, d, list, thread, model } = await setup({ jobWakeMs: 200 });
+    await ada.patch(path, { project: true });
+    let finish!: () => void;
+    const target = {
+      name: "sandbox", cwd: async () => "/workspace", folders: () => [],
+      ops: () => ({ bash: { exec: () => new Promise((resolve) => { finish = () => resolve({ exitCode: 0 }); }) } }),
+    } as unknown as ExecutionTarget;
+    parent.push(start("Beds", "Check the beds."), { text: "Started." });
+    // Its first turn starts a background command and ends on a progress note, as a thread does before CI or a long test run.
+    child.push(async () => {
+      const id = (await list()).find((t) => t.id === thread.id)!.children.find((c) => c.title === "Beds")!.id;
+      d.services!.workspace.jobs.start({ userId: rt.ada.id, pool: "general", threadId: id }, "sandbox", target, "check-beds", "/workspace", undefined, { name: "Check the beds" });
+      return { text: "Checking the beds as background job j1; I'll pick it up when j1 ends." };
+    }, { text: "The beds are fine." });
+    const beds = toolEnd(await say("start it"))!.threads![0]!.id;
+    const reportOf = (text: string) => `Child thread [t:${beds}] ended without a report; its last message, as its report:\n${text}`;
+    await expect.poll(() => model.requests.filter(isChild).length, TURN).toBe(1);
+    await expect.poll(() => d.services!.host.busy(rt.ada.id, "general", beds), TURN).toBe(false);
+    await new Promise((r) => setTimeout(r, 300));
+    expect((await notices(() => messages(path))).join("\n")).not.toContain(`[t:${beds}] ended without a report`);
+    expect(d.services!.children.projectThreads(rt.ada.id, "general", thread.id).find((t) => t.id === beds)?.waitsOn).toEqual(["background command j1 (Check the beds)"]);
+    expect((await list()).find((t) => t.id === thread.id)!.children.find((c) => c.id === beds)!.waitsOn).toEqual(["background command j1 (Check the beds)"]);
+
+    // The command ends, the thread wakes and ends with nothing left to wait on: its last words go to the parent, once.
+    finish();
+    await until(() => notices(() => messages(path)), (n) => n.some((t) => t.includes(reportOf("The beds are fine."))), 15_000);
+    const all = (await notices(() => messages(path))).join("\n");
+    expect(all).not.toContain("I'll pick it up when j1 ends");
+    expect(d.services!.children.projectThreads(rt.ada.id, "general", thread.id).find((t) => t.id === beds)?.waitsOn).toBeUndefined();
+  });
+
+  it("a waiting child's parent still hears when its command ends without waking it, or when the wait runs past an hour", async () => {
+    const { parent, child, say, path, messages, ada, rt, d, list, thread } = await setup();
+    await ada.patch(path, { project: true });
+    const target = {
+      name: "sandbox", cwd: async () => "/workspace", folders: () => [],
+      ops: () => ({ bash: { exec: () => new Promise(() => {}) } }),
+    } as unknown as ExecutionTarget;
+    const children = d.services!.children;
+    const progress = (n: number) => async () => {
+      const id = (await list()).find((t) => t.id === thread.id)!.children.find((c) => c.title === "Beds")!.id;
+      d.services!.workspace.jobs.start({ userId: rt.ada.id, pool: "general", threadId: id }, "sandbox", target, "check-beds", "/workspace", undefined, { name: `Check ${n}` });
+      return { text: `Waiting on check ${n}.` };
+    };
+    parent.push(start("Beds", "Check the beds."), { text: "Started." });
+    child.push(progress(1));
+    const beds = toolEnd(await say("start it"))!.threads![0]!.id;
+    const job = { userId: rt.ada.id, pool: "general", threadId: beds };
+    await expect.poll(() => children.projectThreads(rt.ada.id, "general", thread.id).find((t) => t.id === beds)?.waitsOn, TURN).toEqual(["background command j1 (Check 1)"]);
+
+    // Lyricad stops the command (as Lock does), which wakes nobody: once nothing is left to wait on, the kept report goes.
+    d.services!.workspace.jobs.stop(job, "j1", "Lyrica stopped");
+    const now = Date.now();
+    children.watchWaits(now);
+    expect((await notices(() => messages(path))).join("\n")).not.toContain("Waiting on check 1.");
+    children.watchWaits(now + 16_000);
+    await until(() => notices(() => messages(path)), (n) => n.some((t) => t.includes(`[t:${beds}] ended without a report; its last message, as its report:\nWaiting on check 1.`)));
+
+    // A wait that never ends is told after an hour, with where it stands.
+    await expect.poll(() => d.services!.host.busy(rt.ada.id, "general", thread.id), TURN).toBe(false);
+    parent.push({ tools: [{ name: "threads", args: { action: "message", id: beds, text: "Check again." } }] }, { text: "Asked." });
+    child.push(progress(2));
+    await say("ask it again");
+    await expect.poll(() => children.projectThreads(rt.ada.id, "general", thread.id).find((t) => t.id === beds)?.waitsOn, TURN).toEqual(["background command j2 (Check 2)"]);
+    children.watchWaits(Date.now() + 30 * 60_000);
+    expect((await notices(() => messages(path))).join("\n")).not.toContain("Waiting on check 2.");
+    children.watchWaits(Date.now() + 61 * 60_000);
+    await until(() => notices(() => messages(path)), (n) => n.some((t) => t.includes(`[t:${beds}] has waited 61 minutes on background command j2 (Check 2) without a report`) && t.includes("Its last message:\nWaiting on check 2.")));
+    d.services!.workspace.jobs.stop(job, "j2", "Lyrica stopped");
+  });
+
   it("the parent is woken at once, with its last message, when a child's turn stops at the tool limit, even after it reported", async () => {
     const { parent, child, say, path, messages } = await setup();
     parent.push(start("Status", "Record the call facts."), { text: "Started." });
