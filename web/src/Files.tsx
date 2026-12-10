@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from "react-dom";
 import { get, post, threadPath, upload, type FileCopyResponse, type FileEntry, type FileListing, type FileRoot, type FileSearch, type ImageEntry, type Pool, type ThreadSettings, type ThreadSummary } from "./api.ts";
 import { ask, ATTACH_EVENT, ATTACH_KEY, keep, SHOW_EVENT, SHOW_KEY, type AttachRequest, type ShowRequest } from "./links.ts";
-import { clipLength, FAMILY_ROOT, isUnderWorkdir, SHARED, shown, Thumb, useFileLinks, VideoThumb, WORKDIR, type FileLinks } from "./paths.tsx";
+import { clipLength, FAMILY_ROOT, isUnderWorkdir, SHARED, sharedTitle, shown, threadTree, Thumb, useFileLinks, VideoThumb, WORKDIR, type FileLinks } from "./paths.tsx";
 import { ArtifactsTab, importArtifacts } from "./Artifacts.tsx";
 import { AutoNameDrawer, IMAGE_NAME, VIDEO_NAME, SortSelect, sortMedia, useMediaSort, type MediaSort } from "./MediaTools.tsx";
 import { Viewer } from "./Viewer.tsx";
@@ -60,9 +60,14 @@ async function asPng(url: string): Promise<Blob> {
 
 const parent = (p: string) => p.slice(0, p.lastIndexOf("/")) || "/";
 const basename = (p: string) => p.slice(p.lastIndexOf("/") + 1);
-const safeDecode = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
 const under = (p: string, dir: string) => p === dir || p.startsWith(`${dir}/`);
-export const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+export const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${Math.round(n / 1024)} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`);
+
+/** A folder's inode size isn't the size of its contents. */
+export function FileSize({ entry }: { entry: FileEntry }) {
+  const bytes = entry.kind === "folder" ? entry.contentsSize : entry.size;
+  return <span className="fsize num" title={bytes === undefined ? undefined : `${bytes.toLocaleString()} bytes`}>{bytes === undefined ? null : kb(bytes)}</span>;
+}
 
 /**
  * Download as zip (docs/ux.md §6): a dialog while lyricad builds the zip and the browser fetches it, with how far it
@@ -137,10 +142,14 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
   const thread = threadPath(userId, pool, threadId);
   const base = `${thread}/files`;
   const links = useFileLinks(userId, pool, threadId);
-  const title = threads.find((t) => t.pool === pool && t.id === threadId)?.title || "New thread";
-  // Every thread listed, children under their parents, for a project chat's thread folders: their titles and order.
-  const everyThread = useMemo(() => { const flat = (t: ThreadSummary): ThreadSummary[] => [t, ...t.children.flatMap(flat)]; return threads.filter((t) => t.pool === pool).flatMap(flat); }, [threads, pool]);
-  const project = !!everyThread.find((t) => t.id === threadId)?.project;
+  // The thread list also carries project descendants, including threads that share the folder but have no member root.
+  const byId = useMemo(() => new Map(threads.filter((t) => t.pool === pool).flatMap(threadTree).map((t) => [t.id, t])), [threads, pool]);
+  const own = byId.get(threadId);
+  const title = own?.title || "New thread";
+  const project = !!own?.project;
+  let projectChat = own;
+  while (projectChat && !projectChat.project) projectChat = projectChat.parent ? byId.get(projectChat.parent) : undefined;
+  const projectTitles = useMemo(() => new Map(projectChat ? threadTree(projectChat).map((t) => [t.id, t.title || "New thread"]) : []), [projectChat]);
   const [tab, setTab] = useState<Tab>("files");
   const [error, setError] = useState("");
   const [roots, setRoots] = useState<FileRoot[]>([]);
@@ -178,20 +187,28 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
   const writable = useCallback((p: string) => roots.some((r) => under(p, r.path) && r.writable), [roots]);
   // A project chat's thread folders, in the thread list's order, each named by its thread's title (docs/ux.md §6).
   const members = useMemo(() => {
-    const at = new Map(everyThread.map((t, i) => [t.id, i]));
+    const at = new Map([...byId.keys()].map((id, i) => [id, i]));
     return roots.filter((r) => r.kind === "member").sort((a, b) => (at.get(a.threadId!) ?? Infinity) - (at.get(b.threadId!) ?? Infinity));
-  }, [roots, everyThread]);
-  const threadTitle = useCallback((id: string) => everyThread.find((t) => t.id === id)?.title || "New thread", [everyThread]);
+  }, [roots, byId]);
+  const threadTitle = useCallback((id: string) => byId.get(id)?.title || "New thread", [byId]);
+  const sharedRoot = roots.find((r) => r.kind === "shared")?.path ?? `${WORKDIR}/shared`;
   /** A path as the panel names it: in a project chat its folder is the Project folder, and a thread's folder goes by its title. */
   const named = useCallback((p: string) => {
     if (project && p === WORKDIR) return "Project folder";
     const m = members.find((r) => under(p, r.path));
-    return m ? `${threadTitle(m.threadId!)}${p.slice(m.path.length)}` : shown(p);
-  }, [project, members, threadTitle]);
+    if (m) return `${threadTitle(m.threadId!)}${p.slice(m.path.length)}`;
+    if (p.startsWith(`${sharedRoot}/`)) {
+      const relative = p.slice(sharedRoot.length + 1);
+      const slash = relative.indexOf("/");
+      const title = slash === -1 ? undefined : sharedTitle(relative.slice(0, slash), projectTitles);
+      if (title) return `${shown(sharedRoot)}/${title}${relative.slice(slash)}`;
+    }
+    return shown(p);
+  }, [project, members, threadTitle, sharedRoot, projectTitles]);
 
   const fail = (e: unknown) => setError((e as Error).message);
   const load = useCallback(async (dir: string) => {
-    const l = await get<FileListing>(`${base}?dir=${encodeURIComponent(dir)}`);
+    const l = await get<FileListing>(`${base}?dir=${encodeURIComponent(dir)}&sizes=1`);
     setRoots(l.roots);
     setListings((x) => ({ ...x, [dir]: l }));
     return l;
@@ -413,9 +430,8 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
     const isDir = e.kind === "folder";
     const selected = sel.has(e.path);
     const target: Target = isDir ? { kind: "folder", path: e.path, root: false } : { kind: "file", entry: e };
-    // In a project chat each thread's own part of shared/ (named by its id) goes by the thread's title too.
-    const ownShared = project && !hits && parent(e.path) === `${WORKDIR}/shared` && isDir ? everyThread.find((t) => t.id === safeDecode(e.name)) : undefined;
-    const name = hits ? named(e.path) : ownShared ? ownShared.title || "New thread" : e.name;
+    const alias = isDir && parent(e.path) === sharedRoot ? sharedTitle(e.name, projectTitles) : undefined;
+    const name = alias ?? (hits ? named(e.path) : e.name);
     if (renaming === e.path) {
       return (
         <div key={e.path} className="frow" style={{ paddingLeft: 6 + depth * 14 }}>
@@ -425,7 +441,7 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
     }
     return (
       <div key={e.path} className="frow">
-        <button type="button" className={selected ? "sel" : undefined} data-path={e.path} title={ownShared ? e.path : undefined} style={{ paddingLeft: 6 + depth * 14 }}
+        <button type="button" className={selected ? "sel" : undefined} data-path={e.path} title={alias ? e.path : undefined} style={{ paddingLeft: 6 + depth * 14 }}
           aria-current={!isDir && current?.path === e.path ? "true" : undefined} aria-expanded={isDir ? open.has(e.path) : undefined} aria-pressed={selected || undefined}
           onClick={(ev) => { if (pick(ev, e)) return; if (isDir) toggle(e.path); else view(e); }}
           {...press(target)}>
@@ -439,6 +455,7 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
             <button type="button" className="icon" aria-label={`Delete ${name}`} title="Delete" onClick={(ev) => { const r = ev.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom, target, sub: "delete" }); }}><Icon name="trash" /></button>
           </span>
         )}
+        <FileSize entry={e} />
       </div>
     );
   };

@@ -1073,7 +1073,9 @@ fixed actions, the token never shown to her.
   asked for with `coordinates`, each of those folders is also a root,
   kind `member`, read-only, with its thread's id, so the person finds
   every thread's files from the chat; elsewhere they are no root), with
-  `find`, `cat`, `stat`, `mkdir`, `mv`, `cp` and `rm`, so the panel can reach exactly what she can and nothing else: a path outside, a symlink
+  `find`, `cat`, `stat`, `mkdir`, `mv`, `cp` and `rm`. When requested, a bounded
+  `find` in the same sandbox totals regular file bytes per listed folder without
+  following symlinks or counting `.lyrica`. The panel can reach exactly what she can and nothing else: a path outside, a symlink
   out, a root, the panel's own `.lyrica` folder, and any change in a
   read-only grant are refused (`FilesRefused`). Uploads and copies (`copy`, the panel's
   Ctrl+V) land under a free name, as in the message box. A paste from another thread is the browser reading

@@ -538,6 +538,19 @@ describe.skipIf(!runnable)("the Files panel", () => {
     await expect(f.list(p("rw", "..", "outside"))).rejects.toThrow(FilesRefused);
   });
 
+  it("reports folder contents in bytes without counting links or the panel's thumbnails", async () => {
+    mkdirSync(p("work", "sizes", "notes", "nested"), { recursive: true });
+    mkdirSync(p("work", "sizes", "notes", ".lyrica"));
+    mkdirSync(p("work", "sizes", "empty"));
+    writeFileSync(p("work", "sizes", "notes", "one.md"), "abc");
+    writeFileSync(p("work", "sizes", "notes", "nested", "two\tlines\n.txt"), "hello");
+    writeFileSync(p("work", "sizes", "notes", ".lyrica", "cache"), "not shown");
+    symlinkSync("nested", p("work", "sizes", "notes", "alias"));
+    const f = files();
+    expect((await f.list("/workspace/sizes", true)).entries.map((e) => [e.name, e.contentsSize])).toEqual([["empty", 0], ["notes", 8]]);
+    expect((await f.list("/workspace/sizes")).entries.every((e) => e.contentsSize === undefined)).toBe(true);
+  });
+
   it("serves a file by its bytes, and follows no symlink out", async () => {
     const f = files();
     const { stream, size, type } = await f.read(p("ro", "song.txt"));
