@@ -80,7 +80,10 @@ reading them whole.
   docs PR or tells the thread that owns the doc.
 - **Tests protect what the user would notice:** context assembly, memory
   round trips, the privacy and cloud boundaries, and sleep output. Don't add
-  a test for every hypothetical.
+  a test for every hypothetical. A test feeds the changed code what its
+  production caller really passes, and asserts the value as it is after
+  anything that runs later (a hook, a rewrite)
+  ([docs/workflow.md](docs/workflow.md)).
 - **Migrations expand, then contract.** A schema change that removes or
   renames something waits one release, so the previous release can still
   open the database; the contract raises the database's oldest-reader

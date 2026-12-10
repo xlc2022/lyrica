@@ -25,6 +25,14 @@ Every pull request, from either project:
   when it changes how Lyrica works on her own code (roles, review,
   boundaries, updates, the tools she uses for it).
 
+Whoever verifies a change, its builder or a reviewer, checks its tests
+against the real caller before calling it covered: trace the production
+caller into the changed function, check the test passes what that caller
+really passes, and check what runs after the asserted value (a hook, a
+rewrite). #1259's test passed a branch name where its route passed a
+commit SHA, so it did nothing in production; #1405's test asserted a
+value that a later payload hook changed.
+
 ## Lyrica's project
 
 One thread per issue plans, builds, tests and merges its own change on
@@ -34,8 +42,8 @@ same thread.
 - Her **Review** thread looks only at a pull request that touches boundary
   code (CODEOWNERS) or changes PRINCIPLES.md, DESIGN.md, docs/contracts.md
   or docs/ux.md, and keeps those four true to what her project settles.
-  It says **verified**, naming the commit, and she records that in her
-  merge comment.
+  It says **verified**, naming the commit, only after the real-caller
+  check above, and she records that in her merge comment.
 - A pull request touching boundary code also waits for the owner's own
   approval, and says so in its first line.
 - A UI change carries two screenshots, phone and desktop. There is no UI
@@ -89,7 +97,8 @@ Review and merge:
    and CI.
 2. A reviewer sends findings back; the building thread fixes them and sends
    the new commit; the reviewer checks it. A reviewer says **verified**,
-   naming the commit, only when the PR meets its brief and the docs.
+   naming the commit, only when the PR meets its brief and the docs and
+   its tests pass the real-caller check above.
 3. Once every reviewer it needs has verified the head commit and CI is
    green, the building thread merges it, with no further approval. If
    merging `main` in later conflicts in files the review touched, it sends
