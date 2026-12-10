@@ -1064,12 +1064,16 @@ test("a project chat's Files panel names its folder the Project folder and lists
   const alpha = threadIdOf((await link.getAttribute("href"))!);
   // A thread with a folder of its own is a code thread, which this lyricad doesn't make: its folder comes from a stand-in listing.
   const member = `/thread-workspaces/${encodeURIComponent(alpha)}`;
-  const entry = (name: string, kind: "file" | "folder") => ({ name, path: `${member}/${name}`, kind, size: 12, modified: "2026-11-11T05:00:00.000Z" });
+  const shared = "/workspace/shared";
+  const entry = (dir: string, name: string, kind: "file" | "folder") => ({ name, path: `${dir}/${name}`, kind, size: 12, contentsSize: kind === "folder" ? 5 : undefined, modified: "2026-11-11T05:00:00.000Z" });
   // The listings are stand-ins throughout, so the test doesn't need a sandbox for the chat's own folder either.
   const roots = [{ path: "/workspace", writable: true, kind: "thread" }, { path: member, writable: false, kind: "member", threadId: alpha }];
   await page.route(`**/api/u/*/threads/general/${encodeURIComponent(chatId)}/files?*`, (route) => {
-    const dir = new URL(route.request().url()).searchParams.get("dir") ?? "/workspace";
-    const entries = dir === member ? [entry("report.md", "file")] : dir === "/workspace" ? [{ name: "shared", path: "/workspace/shared", kind: "folder", size: 0, modified: "2026-11-11T05:00:00.000Z" }] : [];
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get("sizes")).toBe("1");
+    const dir = query.get("dir") ?? "/workspace";
+    const entries = dir === member ? [entry(member, "report.md", "file")] : dir === "/workspace" ? [entry(dir, "shared", "folder")]
+      : dir === shared ? [entry(dir, encodeURIComponent(alpha), "folder")] : [];
     return route.fulfill({ json: { roots, dir, entries, more: false } });
   });
   await page.route(`**/api/u/*/threads/general/${encodeURIComponent(chatId)}/files/content?*`, (route) => route.fulfill({ body: "# Findings\n", contentType: "text/markdown; charset=utf-8" }));
@@ -1092,6 +1096,58 @@ test("a project chat's Files panel names its folder the Project folder and lists
   // Folding Threads hides the thread folders.
   await threads.click();
   await expect(folder).toHaveCount(0);
+  await panel.getByRole("button", { name: "shared", exact: true }).click();
+  await expect(folder).toHaveAttribute("title", `${shared}/${encodeURIComponent(alpha)}`);
+  // The project settings listing follows the same titles and puts sizes after the actions.
+  await page.goto(`/#/u/${encodeURIComponent(userId)}/p/general/${encodeURIComponent(chatId)}/files`);
+  const files = page.getByRole("region", { name: "Files" });
+  await files.getByRole("button", { name: "Open", exact: true }).click();
+  const row = files.locator(".pfile-row").filter({ hasText: "Alpha" });
+  await expect(row.locator(".fsize")).toHaveText("5 B");
+  await row.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(files.getByRole("navigation", { name: "Folder" })).toContainText("Alpha");
+});
+
+test("project shared folders use thread titles and show file and folder sizes at the right", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
+  const side = page.locator(".side");
+  await side.getByRole("button", { name: "New project" }).click();
+  await side.getByRole("group", { name: "New project in" }).getByRole("button", { name: "General" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "New project" })).toBeVisible();
+  await send(page, "start: Draft the release notes");
+  const child = page.locator(".tcard").getByRole("link", { name: "Draft the release notes", exact: true });
+  await expect(child).toBeVisible();
+  const id = threadIdOf((await child.getAttribute("href"))!);
+  const shared = "/shared";
+  const part = `${shared}/${encodeURIComponent(id)}`;
+  const orphan = "web%2F00000000";
+  const entry = (path: string, kind: "file" | "folder", size: number, contentsSize?: number) => ({
+    name: path.split("/").at(-1), path, kind, size, contentsSize, modified: "2026-11-11T05:00:00.000Z",
+  });
+  // Code threads have a /shared root of their own. Stand in for the sandbox's listing, not the real project thread list.
+  await page.route(`**/api/u/*/threads/general/${encodeURIComponent(id)}/files?*`, (route) => {
+    const dir = new URL(route.request().url()).searchParams.get("dir") ?? "/workspace";
+    const roots = [{ path: "/workspace", kind: "thread", writable: true }, { path: shared, kind: "shared", writable: true }];
+    const entries = dir === shared ? [entry(part, "folder", 4096, 2089), entry(`${shared}/${orphan}`, "folder", 4096, 0)]
+      : dir === part ? [entry(`${part}/archive`, "folder", 4096), entry(`${part}/notes.md`, "file", 2089)] : [];
+    return route.fulfill({ json: { roots, dir, entries, more: false } });
+  });
+  await page.goto(`/#/u/${encodeURIComponent(userId)}/t/general/${encodeURIComponent(id)}/files`);
+  const tree = page.getByRole("tree", { name: "Folders and files" });
+  await tree.getByRole("button", { name: "Shared folder", exact: true }).click();
+  const folder = tree.getByRole("button", { name: "Draft the release notes", exact: true });
+  await expect(folder).toHaveAttribute("title", part);
+  await folder.click();
+  const size = (name: string) => tree.locator(".frow").filter({ has: page.getByRole("button", { name, exact: true }) }).locator(".fsize");
+  await expect(size("Draft the release notes")).toHaveText("2 KB");
+  await expect(size(orphan)).toHaveText("0 B");
+  await expect(size("notes.md")).toHaveText("2 KB");
+  await expect(size("archive")).toBeEmpty();
+  const right = async (name: string) => size(name).evaluate((el) => el.getBoundingClientRect().right);
+  expect(await right("notes.md")).toBeCloseTo(await right(orphan));
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/shared-folder-${page.viewportSize()!.width}.png` });
 });
 
 test("the split view: a thread from its card opens in the panel, links inside it grow the breadcrumb, Open as a page, Open in panel and Close panel; Open beside, View thread and the Threads list open beside at 1180 px up, and below it they navigate", async ({ page, baseURL }) => {

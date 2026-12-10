@@ -1954,17 +1954,19 @@ export interface UploadResponse { path: string }
  * `madeBy`: the thread that last wrote the file, where one is recorded (her write, edit and command calls, the
  * thread's uploads and images; a subagent's as its parent's): the file viewer shows that thread beside it.
  */
-export interface FileEntry { name: string; path: string; kind: "file" | "folder" | "link" | "other"; size: number; modified: string; madeBy?: string }
+export interface FileEntry { name: string; path: string; kind: "file" | "folder" | "link" | "other"; size: number; contentsSize?: number; modified: string; madeBy?: string }
 /**
  * A top of the panel's tree: the thread's folder (`/workspace`), the family's /shared where it is a root of its own,
  * each granted folder, and in a project chat each of its threads' folders (`member`, read-only, with that thread's id).
  */
 export interface FileRoot { path: string; writable: boolean; kind: "thread" | "shared" | "grant" | "member"; threadId?: string }
 /**
- * GET /api/u/:userId/threads/:pool/:threadId/files?dir=<path> → FileListing.
+ * GET /api/u/:userId/threads/:pool/:threadId/files?dir=<path>[&sizes=1] → FileListing.
  * One folder at a time (the thread's folder without `dir`), folders first;
  * `more` when the listing stopped at its cap (2,000). The panel's own
- * `.lyrica` folder is never listed.
+ * `.lyrica` folder is never listed. With `sizes=1`, folder entries can include
+ * `contentsSize`: the sum of regular file bytes below them, without following
+ * symlinks or counting `.lyrica`. Absent if the bounded walk can't finish.
  */
 export interface FileListing { roots: FileRoot[]; dir: string; entries: FileEntry[]; more: boolean }
 /** GET …/files/search?root=<path>&q=<text> → FileSearch: names containing the text under that root, at most 200. */

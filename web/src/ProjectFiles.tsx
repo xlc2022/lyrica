@@ -1,13 +1,13 @@
 // Project settings → Files (DESIGN "Projects", docs/ux.md §6): the project folder, which is the
 // project chat's own folder and a root in every thread of the project, managed one folder at a time through
 // the Files panel's routes on the project chat. Files in the chat's header stays the quick view.
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { get, post, threadPath, upload, type FileEntry, type FileListing, type ImageEntry, type Pool } from "./api.ts";
-import { kb, ZipDialog } from "./Files.tsx";
+import { FileSize, ZipDialog } from "./Files.tsx";
 import { Icon } from "./icons.tsx";
 import { RowMenu } from "./Machines.tsx";
 import { her } from "./name.ts";
-import { clipLength, Thumb, useFileLinks, VideoThumb, WORKDIR } from "./paths.tsx";
+import { clipLength, sharedTitle, threadTree, Thumb, useFileLinks, VideoThumb, WORKDIR } from "./paths.tsx";
 import { Viewer } from "./Viewer.tsx";
 import { AutoNameDrawer, IMAGE_NAME, VIDEO_NAME, SortSelect, sortMedia, useMediaSort } from "./MediaTools.tsx";
 import type { ShellContext } from "./Shell.tsx";
@@ -42,6 +42,11 @@ export function FilesSection({ ctx, pool, threadId }: { ctx: ShellContext; pool:
   const userId = ctx.user.id;
   const base = `${threadPath(userId, pool, threadId)}/files`;
   const links = useFileLinks(userId, pool, threadId);
+  const titles = useMemo(() => {
+    const project = ctx.threads.filter((t) => t.pool === pool).flatMap(threadTree).find((t) => t.id === threadId);
+    return new Map(project ? threadTree(project).map((t) => [t.id, t.title || "New thread"]) : []);
+  }, [ctx.threads, pool, threadId]);
+  const alias = (path: string, name: string) => parent(path) === `${WORKDIR}/shared` ? sharedTitle(name, titles) : undefined;
   const [tab, setTab] = useState<Tab>("files");
   const [dir, setDir] = useState(WORKDIR);
   const [listing, setListing] = useState<FileListing>();
@@ -73,7 +78,7 @@ export function FilesSection({ ctx, pool, threadId }: { ctx: ShellContext; pool:
     const n = ++loads.current;
     const latest = <T,>(then: (x: T) => void) => (x: T) => { if (n === loads.current) { then(x); setLoadError(""); } };
     return (tab === "files"
-      ? get<FileListing>(`${base}?dir=${encodeURIComponent(dir)}`).then(latest(setListing))
+      ? get<FileListing>(`${base}?dir=${encodeURIComponent(dir)}&sizes=1`).then(latest(setListing))
       : get<ImageEntry[]>(`${base}/${tab}`).then(latest((entries: ImageEntry[]) => setMedia({ tab, entries })))
     ).catch((e: Error) => { if (n === loads.current) setLoadError(e.message); });
   }, [base, dir, tab]);
@@ -116,7 +121,7 @@ export function FilesSection({ ctx, pool, threadId }: { ctx: ShellContext; pool:
     ...(e.kind !== "folder" && (IMAGE_NAME.test(e.name) || VIDEO_NAME.test(e.name)) ? [{ label: "Auto-name…", onPick: () => setNaming([e.path]) }] : []),
     { label: "Delete…", danger: true, onPick: () => setDeleting(e) },
   ];
-  const facts = (e: FileEntry) => e.kind === "folder" ? "Folder" : `${shortTime(e.modified)} · ${kb(e.size)}`;
+  const facts = (e: FileEntry) => e.kind === "folder" ? "Folder" : shortTime(e.modified);
   const entries = media?.tab === tab ? media.entries : undefined;
   const shownMedia = entries && sortMedia(entries.filter((i) => filter === "all" || i.source === filter), sort);
 
@@ -139,8 +144,8 @@ export function FilesSection({ ctx, pool, threadId }: { ctx: ShellContext; pool:
           {dir !== WORKDIR && (
             <nav className="pfiles-crumbs mono" aria-label="Folder">
               {crumbs(dir).map((c, i, all) => i === all.length - 1
-                ? <span key={c.path} aria-current="location">{c.name}</span>
-                : <Fragment key={c.path}><button type="button" className="link" onClick={() => setDir(c.path)}>{c.name}</button><span className="muted" aria-hidden="true">/</span></Fragment>)}
+                ? <span key={c.path} aria-current="location">{alias(c.path, c.name) ?? c.name}</span>
+                : <Fragment key={c.path}><button type="button" className="link" onClick={() => setDir(c.path)}>{alias(c.path, c.name) ?? c.name}</button><span className="muted" aria-hidden="true">/</span></Fragment>)}
             </nav>
           )}
           {!listing ? <p className="muted">Loading…</p> : (
@@ -150,21 +155,23 @@ export function FilesSection({ ctx, pool, threadId }: { ctx: ShellContext; pool:
                   <span className="pfile-main"><Icon name="folder" className="dim" /><InlineRename className="mono" value="" label="Folder name" onSave={mkdir} onDone={() => setAdding(false)} /></span>
                 </li>
               )}
-              {listing.entries.map((e) => (
-                <li key={e.path} className="pfile-row">
+              {listing.entries.map((e) => {
+                const title = e.kind === "folder" ? alias(e.path, e.name) : undefined;
+                return <li key={e.path} className="pfile-row">
                   <span className="pfile-main">
                     <Icon name={e.kind === "folder" ? "folder" : IMAGE.test(e.name) ? "image" : "file"} className="dim" />
                     {renaming === e.path
                       ? <InlineRename className="mono" value={e.name} file={e.kind !== "folder"} label="New name" onSave={(n) => rename(e, n)} onDone={() => setRenaming(undefined)} />
-                      : <span className="pfile-name mono">{e.name}</span>}
+                      : <span className="pfile-name mono" title={title ? e.path : undefined}>{title ?? e.name}</span>}
                     <span className="fact">{facts(e)}</span>
                   </span>
                   {e.kind === "folder"
                     ? <button type="button" className="sm" onClick={() => setDir(e.path)}>Open</button>
                     : <button type="button" className="sm" onClick={() => view(e, listing.entries)}>Open</button>}
-                  <RowMenu label={`Actions for ${e.name}`} items={menu(e)} />
-                </li>
-              ))}
+                  <RowMenu label={`Actions for ${title ?? e.name}`} items={menu(e)} />
+                  <FileSize entry={e} />
+                </li>;
+              })}
               {!listing.entries.length && !adding && <li className="muted">{dir === WORKDIR ? "No files yet." : "Empty"}</li>}
               {listing.more && <li className="muted">Only the first 2,000 are shown.</li>}
             </ul>
