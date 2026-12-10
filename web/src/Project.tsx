@@ -270,7 +270,7 @@ export function SuggestedCard({ part, userId, pool, projectId, env }: { part: Ex
           return (
             <li key={i}>
               <div className="suggestion-text">
-                <b className="as-is">{x.title ?? ""}</b>
+                <b>{x.title ?? ""}</b>
                 {x.task && <div className="prose small"><Prose text={x.task} /></div>}
               </div>
               {id ? <a className="link sm" href={href({ page: "thread", userId, pool, threadId: id })}>Open</a>
@@ -664,7 +664,7 @@ export function FoldCard({ part, userId, pool, projectId, env, asked, setAsked }
     <ol className="suggestions fold-rows">{rows.data?.map(({ thread, settings, index: i }) => {
       if (started[`${part.toolCallId}#${i}`]) return null;
       const lost = project.data ? foldLosses(settings, project.data) : [];
-      return <li key={thread.id}><div className="suggestion-text"><b className="as-is">{thread.title || "New thread"}</b>{!!lost.length && <div className="muted small fold-loss" title={lost.join(", ")}>Loses {foldLossNames(lost)}</div>}</div><button type="button" className="sm" disabled={!env || !project.data} onClick={() => setAsked([i])}>Fold in</button></li>;
+      return <li key={thread.id}><div className="suggestion-text"><b>{thread.title || "New thread"}</b>{!!lost.length && <div className="muted small fold-loss" title={lost.join(", ")}>Loses {foldLossNames(lost)}</div>}</div><button type="button" className="sm" disabled={!env || !project.data} onClick={() => setAsked([i])}>Fold in</button></li>;
     })}</ol>
     <div className="row"><button type="button" className="primary" disabled={!env || !rows.data || !project.data || !pending.length} onClick={() => setAsked(pending.map(r => r.index))}>Fold in all <span className="num">{pending.length}</span></button><button type="button" onClick={dismiss}>Cancel</button></div>
     <ErrorText error={rows.error || project.error} />
