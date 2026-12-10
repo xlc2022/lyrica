@@ -1,18 +1,21 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_COMMAND_RULES, Workspace, type ExecutionTarget } from "@lyrica/core";
+import { DEFAULT_COMMAND_RULES, Sandbox, Workspace, type ExecutionTarget } from "@lyrica/core";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
 import type { EndpointInfo, MessagePage, PermissionRequest, ThreadSettings, ThreadSummary } from "../src/api.ts";
 
 afterEach(() => vi.restoreAllMocks());
-async function setup() {
+async function setup(runCommand = (_command: string) => Buffer.from("ran")) {
   const commands: string[] = [];
   const runs: string[][] = [];
   vi.spyOn(Workspace.prototype, "targetFor").mockImplementation(() => ({
     name: "sandbox", cwd: async () => "/workspace", folders: () => [],
     run: async (argv: string[]) => { runs.push(argv); return { code: 0, stdout: Buffer.from("ok"), stderr: Buffer.alloc(0) }; },
     ops: () => ({ bash: { exec: async (command: string, _cwd: string, opts: { onData: (b: Buffer) => void }) => { // A save before a command that throws work away (extension/src/workspace.ts) isn't one of hers.
-      if (!command.includes("refs/lyrica/saved")) commands.push(command); opts.onData(Buffer.from("ran")); return { exitCode: 0 }; } } }),
+      if (!command.includes("refs/lyrica/saved")) commands.push(command); opts.onData(runCommand(command)); return { exitCode: 0 }; } } }),
   } as unknown as ExecutionTarget));
   const rt = await runtime();
   const dm = await daemon(rt, { delegation: { depth: 3 } });
@@ -31,9 +34,66 @@ async function setup() {
   const child = view.own.createThread({ interface: "web", parent: project.id, child: true, title: "Work" });
   view.close();
   dm.d.services!.workspace.inheritSettings({ userId: rt.ada.id, pool: "general", threadId: project.id }, child.id);
-  return { ...dm, rt, ada, model, sub, path, childPath: `${u}/${enc(child.id)}`, commands, runs, project };
+  return { ...dm, rt, ada, model, sub, path, childPath: `${u}/${enc(child.id)}`, commands, runs, project, child };
 }
 const bash = (command: string) => ({ tools: [{ name: "bash", args: { command } }] });
+
+describe("same-file notices through lyricad", () => {
+  it("ignores a sibling's read-only file, but still warns of a possible edit in shared writable work", async () => {
+    let file: string, common: string, replacement: string;
+    const s = await setup((command) => {
+      if (command.startsWith("cat ")) return execFileSync("cat", [file]);
+      if (command.startsWith("cp ")) return execFileSync("cp", [replacement, common]);
+      writeFileSync(file, "synthetic handoff");
+      writeFileSync(common, "old");
+      return Buffer.alloc(0);
+    });
+    const view = s.d.services!.memory.openThreadView(s.rt.ada.id, "general");
+    const reader = view.own.createThread({ interface: "web", parent: s.project.id, child: true, title: "Reader" });
+    view.close();
+    s.d.services!.workspace.inheritSettings({ userId: s.rt.ada.id, pool: "general", threadId: s.project.id }, reader.id);
+    const readerPath = `${s.path.slice(0, s.path.lastIndexOf("/"))}/${enc(reader.id)}`;
+    file = join(s.rt.home, "handoff.md");
+    common = join(s.rt.home, "common.md");
+    replacement = join(s.rt.home, "replacement.md");
+    writeFileSync(replacement, "new");
+    const path = `/shared/${enc(s.child.id)}/handoff.md`;
+    const editable = "/workspace/common.md";
+    vi.spyOn(Workspace.prototype, "threadDir").mockReturnValue(s.rt.home);
+    // Substitute the mounted search, not the hosted callback. Both candidates
+    // are newer during their search; only one falls in the supplied writable roots.
+    vi.spyOn(Sandbox.prototype, "run").mockImplementation(async (argv) => {
+      const command = s.commands.at(-1);
+      const candidate = command?.startsWith("cat ") ? path : command?.startsWith("cp ") ? editable : undefined;
+      const visible = candidate && argv.slice(5).some(root => candidate.startsWith(`${root}/`));
+      return { code: 0, signal: null, stdout: Buffer.from(visible ? `${candidate}\0` : ""), stderr: Buffer.alloc(0) };
+    });
+    const sweep = vi.spyOn(Workspace.prototype, "madeDuring");
+    const run = async (thread: string, command: string, n: number) => {
+      s.model.reply(bash(command), { text: "Done." });
+      const stream = s.ada.events(`${thread}/events`);
+      try {
+        await s.ada.post(`${thread}/messages`, { text: "Run the command" });
+        await stream.until(e => e.type === "turn_end");
+        await vi.waitFor(() => expect(sweep.mock.settledResults[n]?.type).toBe("fulfilled"));
+      } finally { stream.close(); }
+    };
+    await run(s.childPath, `printf handoff > ${path}; printf old > ${editable}`, 0);
+    const before = statSync(file).mtimeMs;
+    await run(readerPath, `cat ${path}`, 1);
+    expect(statSync(file).mtimeMs).toBe(before);
+    expect(JSON.stringify(s.model.requests.at(-1)!.messages)).toContain("synthetic handoff");
+    const messages = async (thread: string) => {
+      const entries = await s.ada.get<MessagePage>(`${thread}/messages`);
+      expect(entries.status).toBe(200);
+      return JSON.stringify(entries.body.messages);
+    };
+    for (const thread of [readerPath, s.childPath]) expect(await messages(thread)).not.toContain(`changed ${path}`);
+    await run(readerPath, `cp /workspace/replacement.md ${editable}`, 2);
+    expect(readFileSync(common, "utf8")).toBe("new");
+    for (const thread of [readerPath, s.childPath]) expect(await messages(thread)).toContain(`may have changed ${editable}`);
+  });
+});
 
 describe("project command rules through lyricad", () => {
   it("forbids in Auto in the project chat and its thread, preserving rules across other settings", async () => {

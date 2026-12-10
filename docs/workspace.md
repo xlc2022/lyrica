@@ -979,15 +979,15 @@ fixed actions, the token never shown to her.
   text is held as before. Paths only, in memory: a restart forgets them. A command
   (`bash`) is held the same way for the files it plainly writes
   (`writtenFiles`: its `>` and `>>` redirections and `tee`, by names known
-  before it runs). What else it changes isn't known until it has run:
-  the sweep after it (`madeSince`) finds the files it changed in
-  her folder and /shared, and for one another thread changed within two
-  hours, before the command started, both threads are told at once, in
-  one notice each way naming all of that thread's files (at most five,
-  then how many more); the change counts as hers, so the other thread's next `write` or `edit` of
-  it is held. A change made while the command ran is left as it is.
-  Commands that change a writable grant, and background commands, get no
-  sweep afterwards.
+  before it runs). The sweep after a foreground sandbox command (`madeDuring`)
+  looks for files modified during its run in her writable folder and her
+  writable part of `/shared`, never in a sibling's read-only part. When a
+  candidate overlaps another thread's earlier work, both get one notice
+  naming the files (at most five, then how many more). It keeps a write
+  another thread recorded since the command began; otherwise the possible
+  write counts for a later hold. A modification time can't prove who wrote
+  a file both threads could write, so these notices say it *may* have been
+  changed by the command. Writable grants and read-only project chats aren't swept.
 - The lists live in `self.db` (`workspace_paths`, keyed by user ID), and only
   an administrator can change them, so no user can widen their own.
   `lyrica admin grants add|remove --user <u> --pool <pool> <path>` signs in as
@@ -1111,12 +1111,13 @@ fixed actions, the token never shown to her.
 - **Which thread wrote each file** is recorded in `user.db` (`file_origins`:
   the folder's thread, the path in it, the thread, the time; never content),
   so the file viewer shows that thread beside the file. Her sandbox `write`
-  and `edit` calls record their file; a `bash` call records, in the background
-  after it returns, the files in `/workspace` and `/shared` newer than its
-  start (not `repos/`, `.git` or `node_modules`), keeping a record another
-  thread made while it ran; uploads and her images record the thread they
-  came in. It is the last writer, and her work on a machine or in a grant
-  isn't recorded. Records go with the file: the panel's Rename moves them,
+  and `edit` calls record their file; after a `bash` call, a background sweep
+  estimates which files it wrote in the writable parts of `/workspace` and
+  `/shared` from modification times inside the command's run (not `repos/`,
+  `.git` or `node_modules`), keeping an origin another thread recorded while
+  it ran. Uploads and her images record
+  the thread they came in. Her work on a machine or in a grant isn't
+  recorded. Records go with the file: the panel's Rename moves them,
   its Delete drops them, a whole listing of a folder drops what it no longer
   holds (her `rm` included), forgetting a thread drops what it wrote and what
   was in its folder, and the nightly sweep drops records naming a thread that

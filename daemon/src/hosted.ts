@@ -1547,8 +1547,8 @@ export class HostedThread {
           createWorkspaceExtension({
             ...tools,
             sameFile: (path, inserts) => this.o.sameFile?.claim(this.userId, this.pool, this.threadId, tools.fileKey(path), path, inserts),
-            // A command's changes can't be held before it runs: the sweep after it tells both threads instead.
-            madeSince: (since) => tools.madeSince(since, (paths) => {
+            // A command's other possible writes cannot be held before it runs.
+            madeDuring: (since, until) => tools.madeDuring(since, until, (paths) => {
               this.o.sameFile?.changed(this.userId, this.pool, this.threadId, paths.map((p) => ({ key: tools.fileKey(p), path: p })), since.getTime());
             }),
             // Her page publish: into this thread's own pool, in her name; an artifact she names must be this thread's or its project's.
