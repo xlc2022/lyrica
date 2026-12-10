@@ -23,6 +23,8 @@
 // "need: <text>" says the thread waits on the person (a bare `needsYou` status, no card).
 // "start ask: <title>" starts a project thread whose task asks on a card;
 // "start need: <title>" one whose task posts that status.
+// "report: <title>" sends the parent a long made-up report (a table and thirty lines) as an update (then says "Reported.");
+// "start report: <title>" starts a project thread whose task does that.
 // "tell <title>: <text>" messages that child thread (then says "Sent it.").
 // "read <title>" reads that child thread (then says "Read it.").
 // "root: <why>" puts a run_as_root card on machine "box" (then says "It's on a card."); its script comes
@@ -66,6 +68,14 @@ const KDF_ITER = 1;
 const [port = 17341, modelPort = 17351] = process.argv.slice(2, 4).map(Number);
 /** `setup`: no self.db, so lyricad starts setting up; its one-time code is copied to setupCodeFile(port) for setup.spec.ts. */
 const settingUp = process.argv[4] === "setup";
+/** A long made-up report from a thread to its parent: a first line, a table and thirty lines, for the update's Show more. */
+const reportOf = (title: string) => [
+  `Report on ${title}, part 1 of 2.`,
+  ["| Bed | Finding |", "| --- | --- |", ...Array.from({ length: 6 }, (_, i) => `| ${i + 1} | Soil sample ${i + 1} is fine. |`)].join("\n"),
+  ...Array.from({ length: 30 }, (_, i) => `- Finding ${i + 1} of the report on ${title}.`),
+  `End of the report on ${title}.`,
+].join("\n\n");
+
 const setupCodeFile = (port: number) => join(tmpdir(), `lyrica-e2e-setup-code-${port}`);
 
 interface Chat { model: string; messages: { role: string; content?: unknown }[] }
@@ -325,11 +335,12 @@ function fakeModel() {
       const ask = /(?:^|\n\n)ask(?: twice)?: (.+)/.exec(said)?.[1];
       // "need: <text>": a project thread tells its chat it waits on the person, with no card behind it.
       const need = /(?:^|\n\n)need: (.+)/.exec(said)?.[1];
+      const report = /(?:^|\n\n)report: (.+)/.exec(said)?.[1];
       const plan = /plan: (.+)/.exec(said)?.[1];
       const skill = /^skill: (.+?)\|(.+?)\|([\s\S]+)/.exec(said);
-      const child = /^start(?: long| ask| need)?: (.+)/.exec(said)?.[1];
+      const child = /^start(?: long| ask| need| report)?: (.+)/.exec(said)?.[1];
       // "start long: <title>" gives the child a task of many lines, for the collapsed message's Show more.
-      const task = said.startsWith("start ask:") ? `ask: Which scope for ${child}?` : said.startsWith("start need:") ? `need: Blocked on the router choice for ${child}.` : said.startsWith("start long:") ? Array.from({ length: 30 }, (_, i) => `Step ${i + 1} of the plan for ${child}.`).join("\n\n") : `Work on ${child}.`;
+      const task = said.startsWith("start ask:") ? `ask: Which scope for ${child}?` : said.startsWith("start need:") ? `need: Blocked on the router choice for ${child}.` : said.startsWith("start report:") ? `report: ${child}` : said.startsWith("start long:") ? Array.from({ length: 30 }, (_, i) => `Step ${i + 1} of the plan for ${child}.`).join("\n\n") : `Work on ${child}.`;
       const draft = /^draft: (.+)\|(.+)/.exec(said);
       const fold = /^fold: (.+)/.exec(said)?.[1];
       const suggest = /^suggest: (.+)/.exec(said)?.[1];
@@ -361,12 +372,12 @@ function fakeModel() {
       } else if (rootCard && last?.role !== "tool") {
         send({ role: "assistant", tool_calls: [{ index: 0, id: `call_${Date.now()}`, type: "function", function: { name: "run_as_root", arguments: JSON.stringify({ machine: "box", path: "/home/ada/setup.sh", why: rootCard }) } }] });
         send({}, "tool_calls");
-      } else if ((ask || need || child || suggest || steps || fold || draft || tell || read || compact) && (last?.role !== "tool" || (said.startsWith("ask twice:") && chat.messages.slice(-sinceUser).filter(m => m.role === "tool").length < 2))) {
-        const args = compact ? { action: "compact", summary: compact } : ask ? { action: "ask", question: ask, context: "Choose the scope for the garden.", options: [{ label: "Small", consequence: "Plant a small bed first." }, { label: "Large", consequence: "Plant the whole garden." }], recommended: 0 } : need ? { action: "message", to: "parent", text: need, needsYou: true } : draft ? { action: "draft", goal: draft[1]!.trim(), instructions: draft[2]!.trim() } : fold ? { action: "fold", ids: fold.split(",").map(t => t.trim()) } : child ? { action: "start", title: child, task } : tell ? { action: "message", id: tell[1], text: tell[2] } : read ? { action: "read", id: read } : steps ? { action: "steps", steps }
+      } else if ((ask || need || report || child || suggest || steps || fold || draft || tell || read || compact) && (last?.role !== "tool" || (said.startsWith("ask twice:") && chat.messages.slice(-sinceUser).filter(m => m.role === "tool").length < 2))) {
+        const args = compact ? { action: "compact", summary: compact } : ask ? { action: "ask", question: ask, context: "Choose the scope for the garden.", options: [{ label: "Small", consequence: "Plant a small bed first." }, { label: "Large", consequence: "Plant the whole garden." }], recommended: 0 } : need ? { action: "message", to: "parent", text: need, needsYou: true } : report ? { action: "message", to: "parent", text: reportOf(report) } : draft ? { action: "draft", goal: draft[1]!.trim(), instructions: draft[2]!.trim() } : fold ? { action: "fold", ids: fold.split(",").map(t => t.trim()) } : child ? { action: "start", title: child, task } : tell ? { action: "message", id: tell[1], text: tell[2] } : read ? { action: "read", id: read } : steps ? { action: "steps", steps }
           : { action: "suggest", threads: suggest!.split(",").map((t) => t.trim()).map((title) => ({ title, task: `Work on ${title}.` })) };
         send({ role: "assistant", tool_calls: [{ index: 0, id: `call_${Date.now()}`, type: "function", function: { name: "threads", arguments: JSON.stringify(args) } }] });
         send({}, "tool_calls");
-      } else if (ask || need || child || suggest || steps || fold || draft || tell || read || compact || rootCard) {
+      } else if (ask || need || report || child || suggest || steps || fold || draft || tell || read || compact || rootCard) {
         // Her words after a Fold in card come two seconds late, so the card's dialog is open when her reply ends.
         if (fold) await new Promise((r) => setTimeout(r, 2000));
         // "ask: … slowly" writes her words after the card in pieces, so the card can be answered while she still writes.
@@ -375,7 +386,7 @@ function fakeModel() {
           send({ role: "assistant", content: piece });
           await new Promise((r) => setTimeout(r, 300));
         }
-        if (!words.length) send({ role: "assistant", content: child ? "Started it." : tell ? "Sent it." : read ? "Read it." : compact ? "Compacting." : steps ? "Checklist set." : need ? "I'll wait for her." : rootCard ? "It's on a card." : "Suggested." });
+        if (!words.length) send({ role: "assistant", content: child ? "Started it." : tell ? "Sent it." : read ? "Read it." : compact ? "Compacting." : steps ? "Checklist set." : need ? "I'll wait for her." : report ? "Reported." : rootCard ? "It's on a card." : "Suggested." });
         send({}, "stop");
       } else if (/^write slowly: \S+/.test(said) && last?.role !== "tool") {
         // A long call written a piece at a time, as a model writes a file: the name first, then its arguments.

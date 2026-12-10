@@ -1068,8 +1068,8 @@ function SubagentCard({ part, env }: { part: Extract<MessagePart, { type: "tool"
   const role = (roles.length ? roles : asked).join(", ");
   const models = new Set(threads.map((t) => t.model));
   const model = models.size === 1 ? threads[0]?.model : undefined;
-  // A role is a lowercase name, capitalised as a head; the other heads are written as they show.
-  const head = action === "run" ? (role || "Subagent")
+  // A role is a lowercase name, so its head starts with a capital; the other heads are written as they show.
+  const head = action === "run" ? (role ? role[0]!.toUpperCase() + role.slice(1) : "Subagent")
     : action === "message" ? (role ? `Message to the ${role}` : "Message to a subagent")
     : DELEGATE_HEADS[action] ?? "Subagent";
   const text = action === "run" ? delegateText(args) : action === "message" ? args.message : undefined;
@@ -1077,7 +1077,7 @@ function SubagentCard({ part, env }: { part: Extract<MessagePart, { type: "tool"
     <div className="subagent">
       <div className="sub-head">
         <span className="status" data-state={state} aria-label={state} />
-        <b className={action === "run" && role ? undefined : "as-is"}>{head}</b>
+        <b>{head}</b>
         {model ? <span className="muted" title={model}>{shortModel(model)}</span> : action === "run" && args.tier && <span className="muted">{args.tier}</span>}
         <ThreadLinks threads={part.threads} env={env} />
       </div>
@@ -1118,8 +1118,7 @@ function ThreadsCard({ part, env }: { part: Extract<MessagePart, { type: "tool" 
     <div className="subagent threads-card">
       <div className="sub-head">
         <span className="status" data-state={state} aria-label={state} />
-        {/* A thread's title is as the user wrote it, so this head isn't capitalised as a role's is. */}
-        <b className={to ? "as-is to-thread" : "as-is"} title={toTitle ? head : undefined}>{head}</b>
+        <b className={to ? "to-thread" : undefined} title={toTitle ? head : undefined}>{head}</b>
         {!!child?.steps?.length && <ChecklistButton steps={child.steps} card />}
         {args.to === "parent" || toTitle === null ? null : <ThreadLinks threads={part.threads} env={env} />}
       </div>
@@ -1141,7 +1140,7 @@ function CompactionCard({ part, summary, env }: { part: Extract<MessagePart, { t
     <div className="subagent threads-card compaction">
       <button type="button" className="sub-head" aria-expanded={open} onClick={() => env.toggleTool(part.toolCallId)}>
         <span className="status" data-state={state} aria-label={state} />
-        <b className="as-is">Compaction</b>
+        <b>Compaction</b>
         <Icon name="down" />
       </button>
       {open && <div className="compaction-summary prose small"><HerProse text={summary} env={env} /></div>}
@@ -1326,8 +1325,17 @@ const CHECK_STATES: Record<string, ReactNode> = {
 
 /** Something a subagent run delivered into the thread: a result, a question, a note, or what someone wrote to one. */
 function Notice({ text, status, threads, env }: { text: string; status?: string; threads?: ThreadRef[]; env: Env }) {
-  // In a project chat, a thread's updates go on its card (no card per update).
-  if (env.project && (status === "update" || status === "waiting")) return null;
+  // A child thread's update or wait, in a project chat too, where its card also holds the first line: a long one shows
+  // its first lines and Show more, so a report doesn't fill the chat.
+  const clamps = status === "update" || status === "waiting";
+  const [more, setMore] = useState(false);
+  const [long, setLong] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!clamps || more) return;
+    const el = body.current;
+    if (el) setLong(el.scrollHeight > el.clientHeight + 1);
+  }, [clamps, more, text]);
   const job = status === "job" ? parseJobNotice(text) : undefined;
   if (job) return <JobNotice job={job} base={env.base} />;
   return (
@@ -1337,7 +1345,8 @@ function Notice({ text, status, threads, env }: { text: string; status?: string;
         {CHECK_STATES[status ?? ""]}
         <ThreadLinks threads={threads} env={env} />
       </div>
-      <div className="prose"><HerProse text={text} env={env} /></div>
+      <div ref={body} className="prose" data-clamped={clamps && !more ? "" : undefined}><HerProse text={text} env={env} /></div>
+      {long && <button type="button" className="link show-more" onClick={() => setMore(!more)}>{more ? "Show less" : "Show more"}</button>}
     </div>
   );
 }

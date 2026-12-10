@@ -11,6 +11,8 @@ import { tonesOf } from "./tone.ts";
 
 /** What a thread started from a sleep item is prompted with, so she speaks first. Never shown or indexed. */
 export const OPENING = "(The conversation is starting. Speak first.)";
+/** The most of a reply's error kept as its searchable text. */
+const ERROR_CHARS = 1000;
 
 interface EntrySource { getEntries(): SessionEntry[] }
 
@@ -78,18 +80,24 @@ export function appendNotice(store: PoolStore, threadId: string, customType: str
 
 /**
  * Searchable text for an entry: what was said, tool calls by name and
- * arguments, and tool output. Lyrica's own per-turn context (recall, time)
+ * arguments, tool output, and the error a reply ended in, so another
+ * thread's `threads read` and `read_memory` show why a turn stopped. Lyrica's own per-turn context (recall, time)
  * and her memory tools' calls and results are stored but not searchable, so
  * recall never finds echoes of memory.
  */
 export function toStoredEntry(entry: SessionEntry): NewEntry {
   if (entry.type !== "message") return { piId: entry.id, role: entry.type, data: entry, text: "" };
-  const m = entry.message as { role: string; content?: unknown; toolName?: string };
+  const m = entry.message as { role: string; content?: unknown; toolName?: string; stopReason?: string; errorMessage?: string };
   const parts = typeof m.content === "string" ? [{ type: "text", text: m.content }] : Array.isArray(m.content) ? m.content : [];
   const text = (parts as { type: string; text?: string; name?: string; arguments?: unknown }[])
     .map((p) => (p.type === "text" ? p.text : p.type === "toolCall" && !MEMORY_TOOLS.has(p.name!) ? `${p.name}(${JSON.stringify(p.arguments)})` : undefined))
     .filter(Boolean)
     .join("\n");
   if (m.role === "toolResult") return { piId: entry.id, role: m.role, data: entry, text: MEMORY_TOOLS.has(m.toolName ?? "") ? "" : `${m.toolName}: ${text}` };
+  if (m.role === "assistant" && m.stopReason === "error" && m.errorMessage?.trim()) {
+    const error = m.errorMessage.trim();
+    const said = `The turn stopped with an error: ${error.length > ERROR_CHARS ? `${error.slice(0, ERROR_CHARS)}…` : error}`;
+    return { piId: entry.id, role: m.role, data: entry, text: text ? `${text}\n${said}` : said };
+  }
   return { piId: entry.id, role: m.role, data: entry, text: m.role === "user" && text === OPENING ? "" : text };
 }

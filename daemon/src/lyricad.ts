@@ -686,8 +686,8 @@ export class Lyricad implements Drainable {
     const projectOf = (u: string, p: Pool, thread: string) => {
       try { const v = memory.openThreadView(u, p); try { return v.own.projectOf(thread); } finally { v.close(); } } catch { return undefined; }
     };
-    /** Threads whose turn's last word so far is an error, by `user/pool/thread`: a retry that answers clears it. */
-    const erred = new Set<string>();
+    /** Threads whose turn's last word so far is an error, by `user/pool/thread`, with that error in plain words: a retry that answers clears it. */
+    const erred = new Map<string, string>();
     /** Threads whose last turn was stopped, by `user/pool/thread`. */
     const aborted = new Set<string>();
     const children = new ChildThreads({
@@ -749,17 +749,18 @@ export class Lyricad implements Drainable {
         if (working) { erred.delete(k); aborted.delete(k); if (byPerson) { watcher.wrote(u, p, t); children.personWrote(u, p, t); } return watcher.turnStarted(u, p, t); }
         // Only a turn the person wrote in resets the run of looks; a child's wake or a marked message isn't one.
         if (byPerson ?? true) watcher.turnEnded(u, p, t);
+        const error = erred.get(k);
         const failed = erred.delete(k);
-        children.ended(u, p, t, failed ? "error" : aborted.delete(k) ? "stopped" : host.get(u, p, t).toolLimited ? "limited" : "done");
+        children.ended(u, p, t, failed ? "error" : aborted.delete(k) ? "stopped" : host.get(u, p, t).toolLimited ? "limited" : "done", error);
         if (!failed) return;
         const project = projectOf(u, p, t);
-        if (project) watcher.failed(u, p, project, t);
+        if (project) watcher.failed(u, p, project, t, error);
       },
       onEvent: (u, p, t, e) => {
         if (["turn_start", "turn_end", "title", "settings", "permission", "permission_end", "child"].includes(e.type)) this.userEvents.changed(u);
         if (e.type === "permission" || e.type === "settings") queueMicrotask(() => this.push.tick());
         const k = `${u}/${p}/${t}`;
-        if (e.type === "error" && host.busy(u, p, t)) erred.add(k);
+        if (e.type === "error" && host.busy(u, p, t)) erred.set(k, e.message);
         else if (e.type === "message_start" || e.type === "turn_start") { erred.delete(k); aborted.delete(k); }
         else if (e.type === "turn_end" && e.aborted) aborted.add(k);
         else if (e.type === "permission") {

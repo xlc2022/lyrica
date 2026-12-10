@@ -7,6 +7,8 @@ const TOKEN_URLS = { chatgpt: "https://auth.openai.com/api/accounts/oauth/token"
 type Kind = keyof typeof TOKEN_URLS;
 /** A made-up access token shaped like OpenAI's, carrying the ChatGPT account ID the Codex login reads from it. */
 const fakeJwt = (n: number) => ["{}", JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "acct-ada" }, n })].map((p) => Buffer.from(p).toString("base64url")).join(".") + ".sig";
+/** OpenAI's own words for the Subscription Sharing limit (`subscription_sharing_usage_limit_exceeded`). */
+const SHARING_LIMIT = "The ChatGPT user has reached their Subscription Sharing usage limit. Ask the user to try again after their usage limit resets or use an API key instead.";
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; vi.restoreAllMocks(); });
 
@@ -139,10 +141,15 @@ describe("a ChatGPT plan", () => {
       "Error Code usage_limit_reached: The usage limit has been reached resets_at=1900000000",
       "You have hit your ChatGPT usage limit (plus plan). Try again in ~95 min.",
       "The usage limit has been reached",
+      // The Subscription Sharing limit as a stream's error event leaves it: the OpenAI SDK keeps only the message, Pi's Codex adds its prefix.
+      SHARING_LIMIT,
+      `Codex error: ${SHARING_LIMIT}`,
     ]) expect(isPlanLimit(real), real).toBe(true);
     for (const other of [
       // A refusal whose body echoes what it was sent, and a short rate limit: neither is the plan's limit.
       'OpenAI API error (400): {"error":{"message":"Invalid input: \'why does it say usage limit reached?\'"}}',
+      `OpenAI API error (400): Invalid input: '${SHARING_LIMIT}'`,
+      `Why does it say "${SHARING_LIMIT}"?`,
       "OpenAI API error (429): Rate limit reached for gpt-5 on tokens per min. Please try again in 2s.",
       "Request was aborted",
     ]) expect(isPlanLimit(other), other).toBe(false);
@@ -157,6 +164,22 @@ describe("a ChatGPT plan", () => {
     const model = runtime.getModel(s.plan.id, "gpt-5")!;
     for await (const _ of runtime.streamSimple(model, { messages: [{ role: "user", content: "Hello.", timestamp: 0 }] }));
     expect(s.models.planLimitedUntil(s.plan.id)).toBe(resetsAt * 1000);
+  });
+
+  it("waits for the Subscription Sharing limit that comes as a stream's error event, on ChatGPT and Codex", async () => {
+    const event = { type: "error", code: "subscription_sharing_usage_limit_exceeded", message: SHARING_LIMIT, param: null, sequence_number: 0 };
+    for (const kind of ["chatgpt", "codex"] as const) {
+      globalThis.fetch = realFetch;
+      const s = await setup(Date.now() + 3_600_000, kind);
+      if (kind === "codex") s.models.setPlanCredential(s.ada.id, s.plan.id, { access: fakeJwt(1), refresh: "rt-1", expires: Date.now() + 3_600_000 });
+      globalThis.fetch = (async () => new Response(`event: error\ndata: ${JSON.stringify(event)}\n\n`, { status: 200, headers: { "content-type": "text/event-stream" } })) as typeof fetch;
+      const runtime = await modelRuntimeFor(s.models, s.ctx());
+      const model = runtime.getModel(s.plan.id, s.offerings[0]!.modelId)!;
+      let error: string | undefined;
+      for await (const e of runtime.streamSimple(model, { messages: [{ role: "user", content: "Hello.", timestamp: 0 }] }, { transport: "sse" } as never)) if (e.type === "error") error = e.error.errorMessage;
+      expect(error, kind).toContain(SHARING_LIMIT);
+      expect(s.models.planLimitedUntil(s.plan.id), kind).toBeDefined();
+    }
   });
 
   it("sends only what Sign in with ChatGPT accepts: no configuration_update item, no fields it rejects", async () => {

@@ -483,7 +483,8 @@ What she does in a workspace is part of her experience, the same as what is
 said:
 - **Tool calls and results are thread entries.** Files read, edits made,
   commands and their output are stored and searchable like the rest of the
-  conversation. Large outputs are indexed in truncated form. The full text
+  conversation, and so is the error a reply ended in (up to 1,000
+  characters), so `threads read` and `read_memory` show why a turn stopped. Large outputs are indexed in truncated form. The full text
   stays in the thread entry, encrypted with everything else.
 - **Notes can be about work.** She notes what matters, for example "Changed
   the node-2 backup job to keep 14 days [e:…]". Each note cites the tool-call

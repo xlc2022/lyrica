@@ -76,7 +76,7 @@ export function JobNotice({ job, base }: { job: EndedJob; base: string }) {
   return (
     <div className="subagent delivered job-notice" data-status="job">
       <div className="sub-head">
-        <b className="as-is">{job.name ?? "Background command"}</b>
+        <b>{job.name ?? "Background command"}</b>
         {ending(job)}
         <span className="muted job-facts"><span className="mono">{job.id}</span> · {job.place} · <span className="mono">{job.took}</span>{job.reason && <> · {job.reason}</>}</span>
       </div>
