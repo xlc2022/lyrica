@@ -38,7 +38,8 @@ subagent:
   `<endpoint>/<model>` label, or the person's own words: `matchModel` takes
   the one chat model the parent may use whose model ID or label holds every
   word of it. A name that fits none, or several, fails the run with the
-  closest few, for her to ask the person which they meant. A cloud model
+  closest few, for her to ask the person which they meant; a preset's name
+  fails as a preset, not a model, so she names one or gives a tier. A cloud model
   that a local endpoint also serves under the same model name (`sameModelName`)
   runs on the local copy, unless the person's latest message singles out the
   cloud one (`singledOut`: its whole label, or its own model name when no
@@ -406,7 +407,7 @@ checks it reaches her, and with a real model which she picks. Code:
 `extension/src/threads.ts` (the tool) and `daemon/src/children.ts` (hosting).
 
 **The tool**, `threads({ action, ... })`:
-- `start({ title, task, folders?, readOnly?, internet?, code?, preset? })` creates the child
+- `start({ title, task, folders?, readOnly?, internet?, code?, preset?, model? })` creates the child
   (`createThread({ parent, child: true })`) and sends it the task, then
   returns its ID at once, as `[t:<id>]`, which she mentions it by. It gets the parent's model context
   (`models.inheritContext`: pool, local-only, preset, thinking, models) and
@@ -421,7 +422,15 @@ checks it reaches her, and with a real model which she picks. Code:
   a private or local-only thread takes only a private preset; naming a preset
   never turns local-only on. A child can't change the switch itself: it
   follows its parent's whenever that changes, since they message each other. An unknown preset, or one with no model the child
-  can talk on, is refused before the child is made. It inherits "Do not log" from the store.
+  can talk on, is refused before the child is made; a `preset` that names no
+  preset but is (or looks like, `endpoint/model`) one of its models is
+  refused with a pointer to `model`. `model`, given only when the user names
+  one, is matched as `threads model` matches it and becomes the child's
+  conversation model (its Coding model too in code mode), in place of
+  New threads › Model; a cloud model is refused for a private or local-only
+  child, and a preset's name is pointed to `preset`, both before the child is
+  made. `threads model` and `delegate`'s `model` likewise refuse a preset's
+  name as not a model. It inherits "Do not log" from the store.
   If the child's first turn can't start, the child is forgotten.
 - `message({ id, text })` to one of the thread's children, named by its ID
   or its current title (`pickThread`; a title two children share is
@@ -452,7 +461,11 @@ checks it reaches her, and with a real model which she picks. Code:
   A question, `needsYou` or failure note during that wake joins its running
   turn as a Pi steer; anything else is stored without costing the turn a
   model call, and a report among them wakes the parent again, batched,
-  once that turn ends. Wakes wait
+  once that turn ends. A wake goes only while one of its children's
+  notices came after the parent's last reply: a turn that ran meanwhile
+  (the person's, or the woken turn's next step, which a notice delivered
+  mid-turn reaches) already read it, so the wake is dropped rather than
+  sent with nothing new. A reply that failed read nothing. Wakes wait
   while the project is paused or hidden, and take no child slot: a parent
   waiting for a slot its own children hold would never answer them. A
   parent's reply to a child that woke it starts the child's turn, for up to
@@ -796,7 +809,12 @@ A project chat's child threads are the project's threads
   of any kind with no message from the user anywhere in the project, the
   user's messages and updates wait for one, so threads can't keep each
   other going; a failure or a wait still brings a look, which tells no
-  thread but may raise. A look never tells a thread it was about unless
+  thread but may raise. A look says a failure or a wait only while it
+  still holds: a turn starting in the thread drops its failure, and a
+  wait whose approval was answered is left out; a wait names what it
+  waits for (`threads resolve`, `bash`). A raise built on one that
+  changed during the call isn't sent: the look is kept with `Not raised,
+  since …` instead. A look never tells a thread it was about unless
   that thread asked something. Stop pressed in the project chat stops its
   runs, drops a pending look and holds every look until the user writes in
   the project again.

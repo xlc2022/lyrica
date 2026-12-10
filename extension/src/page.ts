@@ -4,7 +4,7 @@ import { StringEnum } from "./string-enum.ts";
 import { ARTIFACT_LIMIT, artifactKind, buildReactPage, reactLibraries, bundlePage, checkPage, decodePng, describeCheck, maskSecrets, pixelStats, PREVIEW_SCRIPT, sandboxHas, sandboxTools, type PreviewOutput } from "@lyrica/core";
 import { posix } from "node:path";
 import { Type, type Static } from "typebox";
-import { recording, type ThreadArtifact, type ThreadTools } from "./workspace.ts";
+import { ORDERED, recording, type ThreadArtifact, type ThreadTools } from "./workspace.ts";
 
 export const pageParameters = Type.Object({
   action: StringEnum(["preview", "bundle", "check", "publish", "artifacts"] as const),
@@ -43,6 +43,7 @@ export function pageTool(tools: ThreadTools, check: (id: string, input: Record<s
   return {
     name: "page",
     label: "Page",
+    ...ORDERED,
     description: "Work on an HTML page in your sandbox. preview: open it in headless Chromium, offline with WebGL, and get a screenshot, "
       + "console messages, errors, blocked requests, its canvases and pixel stats. bundle: make one self-contained HTML file of it and its local scripts "
       + "(with their imports and the offline libraries), stylesheets and images, then check that. check: list what it would still load from the network or other files. "
