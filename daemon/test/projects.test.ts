@@ -76,21 +76,35 @@ async function until<T>(fn: () => Promise<T>, ok: (t: T) => boolean, ms = 8000):
 }
 
 describe("projects", () => {
-  it("applies code mode through settings and threads code on the next turn, preserving Mode", async () => {
+  it("accepts a 600-character task through threads code and applies it from the next turn, preserving Mode", async () => {
     const s = await setup();
     const settings = () => s.ada.get<ThreadSettings>(`${s.path}/settings`);
+    const task = "Fix addition in the fixture.".padEnd(600, " Check the examples.");
+    const done = "Read the failure.".padEnd(1_200, " Reviewed another example.");
     expect((await settings()).body.code).toBe(false);
     await s.ada.patch(`${s.path}/settings`, { mode: "ask" });
-    s.script("chat").push(tool({ action: "code", on: true, task: "Fix addition", done: "Read the failure" }), { text: "Enabled." });
-    await s.say("Use code mode");
+    s.script("chat").push(tool({ action: "code", on: true, task, done }), { text: "Enabled." });
+    const enabled = await s.say("Use code mode");
+    expect(ends(enabled.events)).toMatchObject([{ isError: false }]);
     expect((await settings()).body).toMatchObject({ code: true, mode: "ask" });
+    const offered = s.requests.find(c => c.tools?.some(t => t.function.name === "threads"));
+    expect(offered?.tools?.find(t => t.function.name === "threads")?.function).toMatchObject({
+      parameters: { properties: { task: { description: expect.stringContaining("at most 600 characters") } } },
+    });
     s.script("chat").push({ text: "Checked." });
     await s.say("Check the fixture");
     const request = s.requests.filter(c => c.tools?.length).at(-1)!;
-    expect(said(request)).toContain("Code task");
-    expect(said(request)).toContain("Fix addition");
+    const system = JSON.stringify(request.messages.filter(m => m.role === "system"));
+    expect(system).toContain("Code task");
+    expect(system).toContain(task);
+    expect(system).toContain(done);
     expect(request.tools!.map(t => t.function.name)).not.toContain("react");
     expect(s.d.services!.models.recentCalls(s.rt.ada.id, { threadId: s.project.id, limit: 10 }).filter(c => c.task === "code")).toHaveLength(1);
+    s.script("chat").push(tool({ action: "code", on: false, task: task + "." }), { text: "Still enabled." });
+    const tooLong = ends((await s.say("Try an oversized task")).events);
+    expect(tooLong).toMatchObject([{ isError: true }]);
+    expect(JSON.stringify(tooLong)).toContain("task is 601 characters; the limit is 600");
+    expect((await settings()).body.code).toBe(true);
     await s.ada.patch(`${s.path}/settings`, { code: false });
     expect((await settings()).body).toMatchObject({ code: false, mode: "ask" });
     s.script("chat").push({ text: "Restored." });
@@ -238,13 +252,17 @@ describe("projects", () => {
 
   it("starts a child in code mode, with the Coding model and its task as the Code task, when she asks", async () => {
     const s = await setup();
-    s.script("chat").push({ tools: [{ name: "threads", args: { action: "start", title: "Racing sim", task: "Build the racing sim in the repository", code: true } }] }, { text: "Started." });
+    const summary = "Build the racing sim in the repository.".padEnd(600, " Describe the fixture.");
+    const task = `${summary} The child must read this final detail in the full brief.`;
+    s.script("chat").push(tool({ action: "start", title: "Racing sim", task, code: true }), { text: "Started." });
     const { events } = await s.say("Build a racing sim");
     const child = ends(events).flatMap(e => e.threads ?? [])[0]!.id;
     await until(() => s.messages(s.threadPath(child)), rows => rows.some(m => m.role === "assistant"));
     expect((await s.ada.get<ThreadSettings>(`${s.threadPath(child)}/settings`)).body.code).toBe(true);
-    const first = s.requests.find(c => said(c).includes("Build the racing sim in the repository") && said(c).includes("Code task"));
+    const first = s.requests.find(c => who(c) === "Build" && said(c).includes("Code task"));
     expect(first).toBeDefined();
+    expect(JSON.stringify(first!.messages.filter(m => m.role === "system"))).toContain(`${summary}\\n\\nDone so far`);
+    expect(JSON.stringify(first!.messages.filter(m => m.role === "user"))).toContain(task);
     // Its check output stays out of the repository (a project code thread once committed its screenshot).
     expect(said(first!)).toContain("check output in your scratch folder (/workspace, outside worktrees/), never in a repository");
     expect(said(first!)).toContain("run git status in each repository or worktree you changed");

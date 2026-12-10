@@ -118,9 +118,12 @@ describe("a thread or project as a Lyrica file", () => {
     const { memory, ada } = await setup();
     const p = project(memory, ada.id);
     const o = memory.openOwnerView(ada.id);
+    const task = "Restore the fixture.".padEnd(600, " Check the imported thread.");
+    o.general.setCodeTask(p.work, task, "Exported the fixture");
     const file = viaFile(exportBundle(o, "general", p.work, { children: false, memories: true }));
-    importBundle(o, "general", file, { ids: new Map([[p.work, "web/00000004"]]), memories: false, author: `user:${ada.id}` });
-    expect(JSON.stringify(o.general.wholeEntries("web/00000004"))).not.toContain("recall");
+    const { root } = importBundle(o, "general", file, { ids: new Map([[p.work, "web/00000004"]]), memories: false, author: `user:${ada.id}` });
+    expect(o.general.codeTask(root.id)).toMatchObject({ task, done: "Exported the fixture" });
+    expect(JSON.stringify(o.general.wholeEntries(root.id))).not.toContain("recall");
     expect(o.general.listMemories("note", { limit: 10 }).length).toBe(1);
     o.close();
   });
