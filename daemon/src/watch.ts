@@ -49,7 +49,8 @@ type What = "said" | "update" | "failed" | "waiting";
 const WHAT: Record<What, string> = {
   said: "the person wrote there", update: "it posted an update", failed: "it stopped with an error", waiting: "it is waiting for an approval",
 };
-interface Pending { timer: ReturnType<typeof setTimeout>; threads: Map<string, Set<What>> }
+/** `errors`: a failed thread's turn error, as the person saw it there, by thread. */
+interface Pending { timer: ReturnType<typeof setTimeout>; threads: Map<string, Set<What>>; errors: Map<string, string> }
 interface Tell { thread: string; text: string }
 
 export class Watcher {
@@ -119,9 +120,9 @@ export class Watcher {
     if (this.logged(userId, pool, threadId)) this.add(userId, pool, project, threadId, "update");
   }
 
-  /** A project's thread's turn ended with an error. Once a turn; past the run of looks, a look that may only raise. */
-  failed(userId: string, pool: Pool, project: string, threadId: string): void {
-    this.once(userId, pool, project, threadId, "failed");
+  /** A project's thread's turn ended with an error (`error`, as the person saw it). Once a turn; past the run of looks, a look that may only raise. */
+  failed(userId: string, pool: Pool, project: string, threadId: string, error?: string): void {
+    this.once(userId, pool, project, threadId, "failed", error);
   }
 
   /** A project's thread started waiting for a permission answer. Once a turn; past the run of looks, a look that may only raise. */
@@ -136,11 +137,11 @@ export class Watcher {
     for (const k of this.fired) if (!userId || k.startsWith(`${userId}/`)) this.fired.delete(k);
   }
 
-  private once(userId: string, pool: Pool, project: string, threadId: string, what: "failed" | "waiting"): void {
+  private once(userId: string, pool: Pool, project: string, threadId: string, what: "failed" | "waiting", error?: string): void {
     if (threadId === project || !this.logged(userId, pool, threadId)) return;
     const k = `${userId}/${pool}/${threadId}/${what}`;
     if (this.fired.has(k)) return;
-    if (this.add(userId, pool, project, threadId, what)) this.fired.add(k);
+    if (this.add(userId, pool, project, threadId, what, error)) this.fired.add(k);
   }
 
   private logged(userId: string, pool: Pool, threadId: string): boolean {
@@ -150,20 +151,21 @@ export class Watcher {
     } catch { return false; }
   }
 
-  private add(userId: string, pool: Pool, project: string, threadId: string, what: What): boolean {
+  private add(userId: string, pool: Pool, project: string, threadId: string, what: What, error?: string): boolean {
     const k = key(userId, pool, project);
     // Threads can keep each other going with updates; failures and waits they can't cause that way.
     const capped = what === "said" || what === "update";
     if (this.held.has(k) || (capped && (this.run.get(k) ?? 0) >= WATCH_RUN) || !this.o.wanted(userId, pool, project) || !this.mayQuote(userId, pool, project, threadId)) return false;
     let p = this.pending.get(k);
     if (!p) {
-      p = { timer: setTimeout(() => void this.look(userId, pool, project), this.o.delayMs ?? 30_000), threads: new Map() };
+      p = { timer: setTimeout(() => void this.look(userId, pool, project), this.o.delayMs ?? 30_000), threads: new Map(), errors: new Map() };
       p.timer.unref?.();
       this.pending.set(k, p);
     }
     const t = p.threads.get(threadId) ?? new Set();
     t.add(what);
     p.threads.set(threadId, t);
+    if (error?.trim()) p.errors.set(threadId, error);
     return true;
   }
 
@@ -190,7 +192,7 @@ export class Watcher {
     const raiseOnly = (this.run.get(k) ?? 0) >= WATCH_RUN;
     let built: ReturnType<Watcher["build"]>;
     try {
-      built = this.build(userId, pool, project, new Map([...p.threads].filter(([id]) => this.mayQuote(userId, pool, project, id))), raiseOnly);
+      built = this.build(userId, pool, project, new Map([...p.threads].filter(([id]) => this.mayQuote(userId, pool, project, id))), p.errors, raiseOnly);
     } catch { return; /* locked */ }
     if (!built) return;
     this.run.set(k, (this.run.get(k) ?? 0) + 1);
@@ -231,10 +233,10 @@ export class Watcher {
   }
 
   /**
-   * The prompt, with the quotes; the short summary kept in the project chat, without them; and the threads that asked
+   * The prompt, with the quotes; the short summary kept in the project chat, without them but with a failure's error; and the threads that asked
    * something (waiting for an approval, or their update was a question for the person). Undefined when nothing is left to say.
    */
-  private build(userId: string, pool: Pool, project: string, threads: Map<string, Set<What>>, raiseOnly: boolean):
+  private build(userId: string, pool: Pool, project: string, threads: Map<string, Set<What>>, errors: Map<string, string>, raiseOnly: boolean):
     { prompt: string; summary: string; asked: Set<string> } | undefined {
     const view = this.o.memory.openThreadView(userId, pool);
     try {
@@ -260,11 +262,13 @@ export class Watcher {
           kinds.push("update");
           if (u?.status === "waiting") asked.add(id);
         }
-        if (what.has("failed")) { lines.push("- It stopped with an error."); kinds.push("failed"); }
+        const error = what.has("failed") ? errors.get(id) : undefined;
+        if (what.has("failed")) { lines.push(error ? `- It stopped with an error: ${quote(error)}` : "- It stopped with an error."); kinds.push("failed"); }
         if (what.has("waiting")) { lines.push("- It is waiting for an approval."); kinds.push("waiting"); asked.add(id); }
         if (!lines.length) continue;
         quoted.push([`In [t:${id}]${t.title ? ` ${JSON.stringify(t.title)}` : ""}:`, ...lines].join("\n"));
-        summary.push(`In [t:${id}]: ${kinds.map((w) => WHAT[w]).join("; ")}.`);
+        // The error is the provider's or lyricad's words, not the person's, so the kept look says it too.
+        summary.push(`In [t:${id}]: ${kinds.map((w) => (w === "failed" && error ? `${WHAT[w]}: ${quote(error)}` : WHAT[w])).join("; ")}.`);
       }
       if (!quoted.length) return undefined;
       const chat = own.getThread(project);
