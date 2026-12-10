@@ -85,6 +85,17 @@ database files. A command that could see either one could read everything.
   since a nested sandbox can't see what its `/usr` links to. `lyricad`'s
   own ports stay closed even on a sandbox's loopback, so the e2e servers
   use 17341 and up.
+- **A reply's calls run in order when one can change files.** Pi runs the
+  tool calls of one reply at the same time, unless one of them is `write`,
+  `edit`, `bash`, `copy`, `page` or `image` (`ORDERED`, Pi's
+  `executionMode: "sequential"`): then it runs them one at a time, in the
+  order she sent them, so a test sent with an edit sees the edit. The cost
+  is that several commands in one reply run one after another, never side
+  by side. Reads, searches and memory calls on their own still run side by
+  side. `delegate` isn't ordered: a foreground run that outlasts
+  `foregroundMs` carries on in the background, so ordering the reply
+  couldn't promise its changes land first (docs/delegation.md). Her
+  prompt doesn't mention any of this: order is what she assumes anyway.
 - **Writes are atomic for files she owns.** `write` and `edit` write a temp
   file in the same folder, give it the old file's mode and group (or the
   usual mode for a new file), and rename it over the target. A read running

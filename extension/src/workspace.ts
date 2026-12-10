@@ -206,6 +206,13 @@ const TOOLS: Record<keyof ToolOps, Create> = {
   bash: createBashToolDefinition as unknown as Create,
 };
 
+/**
+ * For a tool that can change files (write, edit, bash, copy, page, image): Pi runs a
+ * reply whose calls include one of these one call at a time, in order, rather
+ * than all at once; a reply of only other calls still runs side by side.
+ */
+export const ORDERED = { executionMode: "sequential" } as const;
+
 /** Which tools each permission mode asks about. Plan mode has none of them. */
 const ASKS: Record<PermissionMode, string[]> = {
   bypass: [],
@@ -377,6 +384,8 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       pi.registerTool({
         ...template,
         ...(name === "bash" ? { description: bashDescription(!!(tools.startJob && tools.jobs && tools.jobOutput && tools.stopJob)) } : {}),
+        // A reply with a call that can change files runs its calls in order (ORDERED), so a test sent with an edit sees the edit.
+        ...(name === "read" ? {} : ORDERED),
         // What the markers on a command's output (and an MCP server's answer) mean; Pi says it once however many tools carry it.
         ...(name === "bash" || name === "read" ? { promptGuidelines: [...(template.promptGuidelines ?? []), OUTSIDE_GUIDELINE] } : {}),
         parameters: Type.Object({
