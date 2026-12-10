@@ -2111,13 +2111,12 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     of a sandbox `bash` call's start, whether or not the call succeeded,
     without the call waiting: `Workspace.sweepSince` runs one sweep per
     thread at a time (a later start waits, the earliest kept), and
-    `madeSince` records the files in `/workspace` and `/shared` newer than
-    it (`find` in a fresh no-network sandbox, at most 2,000 within 10
-    seconds; `.git`, `node_modules`, `.lyrica` and `/workspace/repos`
-    skipped). The daemon passes `madeSince` a hook that hands the files
-    found to `SameFile.changed` together, which tells both threads, once
-    per other thread and naming its files, when another thread changed
-    them first.
+    `madeSince` estimates origins for files in `/workspace` and `/shared`
+    with modification times newer than the exact command start (`find` in
+    a fresh no-network sandbox, at most 2,000 within 10 seconds; `.git`,
+    `node_modules`, `.lyrica` and `/workspace/repos` skipped). It keeps
+    an origin another thread recorded since the command began. This sweep
+    never feeds `SameFile`: a modification time can't identify the writer.
   - `read`, `write`, `edit` and `bash` take an optional `machine`. On a
     machine the call's mode is `stricterMode(settings().mode, limit)`; a
     `bash` that `malformedCommand(command)` refuses (ShellCheck: a parse error, or a listed finding in a delete or move) is
@@ -3399,7 +3398,7 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   workspace's `snapshots/`. Target operations' `writeFile` takes `string |
   Buffer`, so a snapshot is put back byte for byte.
 - **File origins** (`ORIGINS_SCHEMA`, user.db step 15): `file_origins`
-  holds `(folder, path) → thread, at`, the thread that last wrote each file,
+  holds `(folder, path) → thread, at`, the recorded origin of each file,
   where `folder` is the id of the thread whose folder holds it and `path`
   is inside that folder (`/shared/x` is `shared/x` in the family's topmost
   folder, `Workspace.originKey`). Paths and ids only. `WorkspaceSettings`
@@ -3409,7 +3408,8 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   folders)`, `sweepOrigins(exists)`. `forgetThreads(threads)` and
   `sweepThreads(threads)` drop a gone thread's `thread_workspaces` and
   `panel_files` rows. `Workspace.madeFiles(t, paths, since?)`
-  and `madeSince(t, since)` record her writes, uploads (`saveUpload`, the panel's) and images;
+  and `madeSince(t, since)` record explicit writes and estimate command writes,
+  respectively. Uploads (`saveUpload`, the panel's) and images have origins too;
   `fileOrigins(t, entries, dir?)` reads them for a listing, and a whole
   listing of `dir` prunes what it no longer holds. `ThreadFiles` takes
   `OriginEvents { added?, moved?, removed? }` for the panel's uploads,

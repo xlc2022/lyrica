@@ -636,7 +636,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       const copy = event.toolName === "copy";
       const place = event.toolName in TOOLS ? (input.machine as string | undefined) || "sandbox" : pve || copy ? String(input.machine) : page ? "sandbox" : undefined;
       // A file another thread just changed is held before anyone is asked, so a held change is never one the person approved.
-      // A command is held the same way for the files it plainly writes (its redirections and tee); the sweep after it finds the rest.
+      // A command is held for its known write targets (redirections and tee), never for what the Files sweep finds afterward.
       if (place === "sandbox" && tools.sameFile) {
         const paths = event.toolName === "write" || event.toolName === "edit" ? (typeof input.path === "string" ? [input.path] : [])
           : event.toolName === "bash" ? writtenFiles(String(input.command))
