@@ -28,8 +28,16 @@ describe("every chat model offline", () => {
     expect(Date.now() - started).toBeLessThan(6_000);
     const offline = stream.events.find((e) => e.event.type === "offline")?.event;
     expect(offline).toEqual({ type: "offline", task: "chat", tried: [{ label: "gpu/qwen3.8-27b", reason: "gpu is down" }] });
+    // Now known to be off: a new message waits. Deleting the last held row frees the update drain at once.
+    const beforeDelete = stream.events.length;
+    await ada.post(`${path}/messages`, { text: "discard this" });
+    await stream.until(is("offline"), beforeDelete);
+    const held = stream.events.map(({ event }) => event).findLast((e) => e.type === "queue")!.queued[0]!;
+    expect(dm.d.busy().map((item) => item.threadId)).toContain(thread.id);
+    expect((await ada.del(`${path}/queue/${enc(held.id)}`)).status).toBe(200);
+    expect(dm.d.busy().map((item) => item.threadId)).not.toContain(thread.id);
 
-    // Now known to be off: the next message isn't sent to it. It waits, and nothing is stored for it.
+    // The next message can still wait for a model, without being sent or stored yet.
     const from = stream.events.length;
     expect((await ada.post(`${path}/messages`, { text: "second" })).status).toBe(200);
     await stream.until(is("offline"), from);
@@ -43,8 +51,50 @@ describe("every chat model offline", () => {
     back.reply({ text: "Back now." });
     await stream.until(is("turn_end"), from);
     expect(back.requests.at(-1)!.messages.some((m) => JSON.stringify(m.content).includes("second"))).toBe(true);
+    expect(JSON.stringify(back.requests.at(-1)!.messages)).not.toContain("discard this");
     const page = (await ada.get<MessagePage>(`${path}/messages`)).body;
     expect(page.messages.at(-1)!.parts.find((p) => p.type === "text")).toEqual({ type: "text", text: "Back now." });
+    stream.close();
+  });
+
+  it("does not let Delete remove a daemon-generated Sleep opening held for a model", async () => {
+    const rt = await runtime();
+    const dm = await daemon(rt, { offlineRetryMs: 60_000 });
+    await browser(dm.base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(dm.base, "ada", "pw");
+    const model = await fakeOpenAI({ label: "gpu", models: [{ id: "qwen3.8-27b" }] });
+    await localModel(ada, rt.ada.id, model.baseUrl);
+    await model.stop();
+    const root = `/api/u/${rt.ada.id}`;
+    const warmup = (await ada.post<ThreadSummary>(`${root}/threads`, { pool: "general", title: "t" })).body;
+    const warmupPath = `${root}/threads/general/${enc(warmup.id)}`;
+    const warmupStream = ada.events(`${warmupPath}/events`);
+    await warmupStream.ready;
+    await ada.post(`${warmupPath}/messages`, { text: "Hello" });
+    await warmupStream.until(is("offline"));
+    warmupStream.close();
+    const owner = dm.d.services!.memory.openOwnerView(rt.ada.id);
+    let item: string;
+    try {
+      const run = owner.general.startSleepRun("manual", new Date().toISOString());
+      item = owner.general.addItem(run, { kind: "thought", text: "Ask about the harbour" });
+    } finally { owner.close(); }
+
+    const opened = await ada.post<ThreadSummary>(`${root}/sleep/general/items/${enc(item)}/chat`);
+    expect(opened.status).toBe(200);
+    const path = `${root}/threads/general/${enc(opened.body.id)}`;
+    const stream = ada.events(`${path}/events`);
+    await stream.until((e) => e.type === "hello" && e.queued.length === 1);
+    const first = stream.events.map(({ event }) => event).find((e) => e.type === "hello")!.queued[0]!;
+    expect((await ada.del(`${path}/queue/${enc(first.id)}`)).status).toBe(409);
+    expect(first.generated).toBe(true);
+
+    const from = stream.events.length;
+    await ada.post(`${path}/messages`, { text: "A follow-up" });
+    await stream.until((e) => e.type === "queue" && e.queued.some((q) => q.text.includes("A follow-up")), from);
+    const bundle = stream.events.map(({ event }) => event).findLast((e) => e.type === "queue")!.queued[0]!;
+    expect((await ada.del(`${path}/queue/${enc(bundle.id)}`)).status).toBe(409);
+    expect(bundle.generated).toBe(true);
     stream.close();
   });
 

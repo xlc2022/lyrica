@@ -1571,9 +1571,13 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   (`PUT …/queue/:i`, carrying the message's id, so an identical text that
   took its place is never edited instead), the `queue` event carries the new
   list, and a refused save (it already went, or the queue moved) shows its
-  reason in the error line above the message box. A
-  message from another thread or a look
-  never waits there: it shows where it reached the turn (`received`).
+  reason in the error line above the message box. **Delete** is only on a
+  waiting row with no daemon-generated text. It removes only that row
+  (`DELETE …/queue/:itemId`); the `queue` event marked
+  `deleted` doesn't show the removed text as sent. If it left the queue
+  first, the error line says that nothing was deleted. A message from
+  another thread or a look never waits there: it shows where it reached the
+  turn (`received`).
 - `src/live.ts` turns stream events into the in-progress turn. When a turn
   ends, the stored messages are reloaded and the live copy is dropped. A sent
   user message already in the stored page is shown only there, even before

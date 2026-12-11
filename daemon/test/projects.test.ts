@@ -450,7 +450,7 @@ describe("projects", () => {
     expect(ws.effective(continued.body.id)).toEqual(ws.effective(source.id));
     expect((await ada.get<ThreadSummary>(threadPath(child.id))).body.parent).toBe(continued.body.id);
     expect((await ada.get<ThreadSummary>(threadPath(source.id))).body).toMatchObject({ child: false, title: "Garden" });
-    expect(send).toHaveBeenCalledWith(expect.stringContaining(`[t:${source.id}]`), { recentThreadIds: [source.id], recentWorkSource: source.id });
+    expect(send).toHaveBeenCalledWith(expect.stringContaining(`[t:${source.id}]`), { recentThreadIds: [source.id], recentWorkSource: source.id, generated: true });
     expect(d.services!.models.callContext(rt.ada.id, "general", continued.body.id).overrides).toEqual(d.services!.models.callContext(rt.ada.id, "general", source.id).overrides);
     const reread = d.services!.memory.openThreadView(rt.ada.id, "general");
     expect(reread.own.latestEntries(source.id, 10)).toHaveLength(1); reread.close();
