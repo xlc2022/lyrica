@@ -251,10 +251,15 @@ Each active thread is one Pi session from `openThreadSession`, with
   (`PUT threads/:id/queue/:i`, `editQueued`): its new text takes its place
   in the queue, and how it goes — as the next message, or into the running
   turn through Steer now — is untouched. Each waiting follow-up is `{ id,
-  text }`, its id naming it for as long as it waits, and Steer now and Edit
-  both carry it: when the follow-up at that place is no longer the one the
+  text, generated? }`, its id naming it for as long as it waits, and Steer
+  now and Edit both carry it: when the follow-up there is no longer the one the
   id names (it went, was steered, or an identical text took its place) the
-  steer or the edit answers 409 and changes nothing.
+  steer or the edit answers 409 and changes nothing. **Delete**
+  (`DELETE threads/:id/queue/:itemId`, `deleteQueued`) removes only the
+  named waiting follow-up, leaving all others in order. The `queue` event
+  has `deleted: true`; nothing is sent or rewritten. A follow-up that left
+  the queue or includes daemon-generated text (such as a Sleep opening held
+  offline) answers 409 and nothing changes.
   **Stop** aborts the turn,
   denies waiting permission requests and drops the person's queue. A marked
   or steered message the turn didn't take, because it was stopped or failed, the

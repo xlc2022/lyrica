@@ -367,10 +367,58 @@ test("a message waiting behind her turn can be edited where it waits", async ({ 
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/edit-queued-open-${page.viewportSize()!.width}.png` });
   await box.fill("Use the red tiles instead");
   await waiting.getByRole("button", { name: "Save" }).click();
-  // The old text says which message: the save carries it, and the row keeps waiting until the queue event answers.
+  // The ID says which message: the save carries it, and the row keeps waiting until the queue event answers.
   await expect.poll(() => edits).toEqual([`PUT ${base}/queue/0 {"text":"Use the red tiles instead","id":"q1"}`]);
   await expect(waiting.locator(".edit-box")).toHaveCount(0);
   await expect(waiting).toContainText("Use the blue tiles instead");
+});
+
+test("Delete on a message waiting behind her turn removes only that row or reports that it went", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  await newThread(page, "General");
+  await send(page, "Plan the garden");
+  await expect(page.getByText("You said: Plan the garden")).toBeVisible();
+  const base = `/api/u/${userId}/threads/general/${encodeURIComponent(threadIdOf(page.url()))}`;
+  const first = { id: "q1", text: "Use the blue tiles" }, second = { id: "q2", text: "Add lavender" };
+  const generated = { id: "q3", text: "Opening the conversation", generated: true };
+  const hello = (queued: (typeof first | typeof generated)[]) => ({ type: "hello", busy: true, queued, permissions: [], making: [] });
+  const requests: string[] = [];
+  let deleted!: () => void;
+  const queueChanged = new Promise<void>((resolve) => { deleted = resolve; });
+  let opened = false;
+  await page.route(`**${base}/events`, async (route) => {
+    // Send the deletion event on the next connection, once the request has been accepted.
+    const firstConnection = !opened;
+    opened = true;
+    if (!firstConnection) await queueChanged;
+    const remaining = [first, generated];
+    const events = firstConnection ? [hello([first, second, generated])] : [{ type: "queue", queued: remaining, deleted: true }, hello(remaining)];
+    await route.fulfill({ contentType: "text/event-stream", body: events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("") });
+  });
+  await page.route(`**${base}/queue/*`, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    requests.push(`${route.request().method()} ${path}`);
+    if (path.endsWith("/q1")) return route.fulfill({ status: 409, json: { error: "That message is no longer waiting, so nothing was deleted." } });
+    await route.fulfill({ json: { ok: true } });
+    deleted();
+  });
+  await page.reload();
+  const waiting = page.locator(".msg.user.queued");
+  const remove = (text: string) => waiting.filter({ hasText: text }).getByRole("button", { name: "Delete", exact: true });
+  await expect(remove(first.text)).toHaveAttribute("title", "Removes this waiting message without sending it.");
+  await expect(waiting).toHaveCount(3);
+  await expect(remove(generated.text)).toHaveCount(0);
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/delete-queued-${page.viewportSize()!.width}.png` });
+  await remove(first.text).click();
+  await expect(page.getByRole("alert").filter({ hasText: "That message is no longer waiting, so nothing was deleted." })).toBeVisible();
+  await expect(waiting).toHaveCount(3);
+  await remove(second.text).click();
+  await expect(waiting).toHaveCount(2);
+  await expect(waiting.filter({ hasText: generated.text })).toHaveCount(1);
+  await expect(page.getByText(first.text, { exact: true })).toHaveCount(1);
+  await expect(page.getByText(second.text, { exact: true })).toHaveCount(0);
+  expect(requests).toEqual([`DELETE ${base}/queue/q1`, `DELETE ${base}/queue/q2`]);
 });
 
 /** A solid square PNG of one colour, so each attempt looks different in a screenshot. */

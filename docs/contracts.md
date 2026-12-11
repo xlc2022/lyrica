@@ -2497,7 +2497,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `settled()`; a `received` thread event (`text`) when a message from
     another thread or a look reaches the running turn, or is kept in the
     stored thread because no turn took it; a waiting follow-up is a `Queued`
-    (`{ id, text }`, the `id` naming it for as long as it waits), and `POST
+    (`{ id, text, generated? }`, the `id` naming it for as long as it
+    waits; `generated: true` if it includes daemon-authored text), and `POST
     threads/:id/queue/:i/steer` `{ id }` (`HostedThread.steerQueued`) moves
     the person's waiting follow-up at index `i` into the running turn, `409`
     with no turn running or when the follow-up there is no longer the one
@@ -2510,6 +2511,12 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     when it no longer does (it went, was steered, or an identical text took
     its place — the two are never confused), with nothing changed; empty or
     marked text is `400`, as on a send;
+    `DELETE threads/:id/queue/:itemId` (`HostedThread.deleteQueued`) removes
+    only the person's waiting follow-up named by `itemId`, regardless of its
+    current index, and answers `{ ok: true }`. A `queue` event carries the
+    remaining items with `deleted: true` so the removed item never shows as
+    sent. A missing or generated item returns `409` without any change.
+    IDs aren't reused when the live thread is recreated.
   - **projects** (`daemon/src/projects.ts`, `children.ts`): thread pins,
     per user: `user.db` `pinned_threads` (pool, thread; no text), `PUT`/`DELETE
     threads/:id/pin`, `ThreadSummary.pinned`, pinned first in the list;

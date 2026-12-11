@@ -130,13 +130,14 @@ describe("messages to a busy thread", () => {
     await view.ready;
     expect((await ada.post<{ queued: boolean }>(`${childPath(id)}/messages`, { text: "and roses" })).body.queued).toBe(true);
     await view.until((e) => e.type === "queue");
+    const item = view.events.map(({ event }) => event).find((e) => e.type === "queue")!.queued[0]!;
     // The id must still name the one at that place: one that went or moved isn't steered by mistake.
     expect((await ada.post(`${childPath(id)}/queue/0/steer`, { id: "no-such-id" })).status).toBe(409);
-    expect((await ada.post(`${childPath(id)}/queue/0/steer`, { id: "q1" })).status).toBe(200);
+    expect((await ada.post(`${childPath(id)}/queue/0/steer`, { id: item.id })).status).toBe(200);
     await view.until((e) => e.type === "queue" && "steered" in e);
     expect(view.events.map((e) => e.event)).toContainEqual({ type: "queue", queued: [], steered: true });
     // Nothing is left to steer, so a second press says so.
-    expect((await ada.post(`${childPath(id)}/queue/0/steer`, { id: "q1" })).status).toBe(409);
+    expect((await ada.post(`${childPath(id)}/queue/0/steer`, { id: item.id })).status).toBe(409);
     turn.release();
 
     // It reached the turn after its tool call: two calls, not a third turn for it.

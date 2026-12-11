@@ -1,7 +1,7 @@
 // The conversation: stored messages, then what's streaming now.
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { get, post, put, threadPath, u, type GoAhead, type ImagePart, type LiveCall, type Making, type Queued, type VideoPart, type ImageRetryOptions, type MemoryDetail, type Message, type MessagePage, type MessagePart, type PermissionRequest, type Pool, type QuestionState, type Reaction, type SendResponse, type Speech, type ThreadRef, type ThreadSummary } from "./api.ts";
+import { del, get, post, put, threadPath, u, type GoAhead, type ImagePart, type LiveCall, type Making, type Queued, type VideoPart, type ImageRetryOptions, type MemoryDetail, type Message, type MessagePage, type MessagePart, type PermissionRequest, type Pool, type QuestionState, type Reaction, type SendResponse, type Speech, type ThreadRef, type ThreadSummary } from "./api.ts";
 import { SkillCard } from "./Skills.tsx";
 import { isQuestionPart, QuestionCard, ROOT_TOOL, SECRET_TOOL } from "./Question.tsx";
 import { OutputBox } from "./CommandOutput.tsx";
@@ -139,10 +139,8 @@ export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewi
 }
 
 /**
- * A message waiting behind her turn: the faded row (docs/ux.md, "A message waiting behind her turn"). While she works
- * it can be steered into the turn, and it can be edited where it waits: the edit keeps its place in the queue and how
- * it goes. Both carry the message's `id`, so a save lands on the message it was opened on — never on an identical text
- * that took its place — and when delivery took it first lyricad says so and nothing changes.
+ * A message waiting behind her turn: the faded row (docs/ux.md, "A message waiting behind her turn").
+ * All three actions name the waiting message by ID and report a refusal above the message box.
  */
 function QueuedRow({ base, i, q, who, busy, onError }: { base: string; i: number; q: Queued; who: string; busy: boolean; onError: (message: string) => void }) {
   // The text as it was when editing began, for the editor to open on.
@@ -161,6 +159,8 @@ function QueuedRow({ base, i, q, who, busy, onError }: { base: string; i: number
           onClick={() => post(`${base}/queue/${i}/steer`, { id: q.id }).catch((err: Error) => onError(err.message))}>Steer now</button>}
         {editing === undefined && <button type="button" className="link sm edit" title="Changes this message where it waits. It keeps its place in the queue, and goes the same way."
           onClick={() => setEditing(q.text)}>Edit</button>}
+        {editing === undefined && !q.generated && <button type="button" className="link sm" title="Removes this waiting message without sending it."
+          onClick={() => del(`${base}/queue/${encodeURIComponent(q.id)}`).catch((err: Error) => onError(err.message))}>Delete</button>}
       </div>
       {editing === undefined ? <div className="body">{q.text}</div> : <EditBox text={editing} onCancel={() => setEditing(undefined)} onSend={save} />}
     </div>

@@ -2079,11 +2079,10 @@ export interface CommandOutputInfo {
 export interface CommandOutputText { job: CommandOutputInfo; output: string }
 
 /**
- * One message waiting as a follow-up. `id` names it for as long as it waits,
- * across the queue's changes: Steer now and Edit carry it, so two identical
- * texts are never confused for one another.
+ * One message waiting as a follow-up. `id` names it for as long as it waits:
+ * Steer now, Edit and Delete carry it so identical texts aren't confused.
  */
-export interface Queued { id: string; text: string }
+export interface Queued { id: string; text: string; /** Includes daemon-generated text, so Delete isn't available. */ generated?: true }
 
 export type ThreadEvent =
   /** On every connection, after any replay or message so far: the thread's state now, with what is being made. */
@@ -2123,7 +2122,7 @@ export type ThreadEvent =
   | { type: "permission_end"; requestId: string; allowed: boolean; reason: "answered" | "timeout" | "stopped" | "withdrawn" }
   | { type: "usage"; input: number; output: number; cacheRead: number; cacheWrite: number; total: number }
   /** Messages waiting as follow-ups. */
-  | { type: "queue"; queued: Queued[]; /** One left to join the running turn: it shows when Pi takes it (`received`). */ steered?: true }
+  | { type: "queue"; queued: Queued[]; /** One left to join the running turn: it shows when Pi takes it (`received`). */ steered?: true; /** One was removed without being sent. */ deleted?: true }
   /**
    * A message from another thread (`[From t:…]`) or a look (`[Watching
    * threads]`) that reached the running turn, or was kept in the stored
