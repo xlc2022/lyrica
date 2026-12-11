@@ -182,6 +182,16 @@ describe("the live view of a thread's stream", () => {
     expect([s.queued, s.items]).toEqual([[{ id: "q2", text: "two" }], []]);
   });
 
+  it("removes a deleted follow-up without showing anything as sent", () => {
+    const first = { id: "q1", text: "one" }, last = { id: "q3", text: "three" };
+    const s = run([
+      { type: "hello", busy: true, queued: [first, { id: "q2", text: "two" }, last], permissions: [], making: [] },
+      { type: "queue", queued: [first, last], deleted: true },
+    ]);
+    expect(s.queued).toEqual([first, last]);
+    expect(s.items).toEqual([]);
+  });
+
   it("shows a follow-up once it leaves the queue", () => {
     const s = run([
       { type: "turn_start" },

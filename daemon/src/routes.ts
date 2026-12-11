@@ -1175,7 +1175,7 @@ export function apiRoutes(d: Lyricad): Route[] {
         ws.seedCommandRules(pool, project.id);
         moveWork(d, user, pool, view.own, project.id, source.id, 1, true);
       } finally { view.close(); }
-      await s().host.get(user.id, pool, project.id).send(`Continue from [t:${r.params.threadId!}].`, { recentThreadIds: [r.params.threadId!], recentWorkSource: r.params.threadId! });
+      await s().host.get(user.id, pool, project.id).send(`Continue from [t:${r.params.threadId!}].`, { recentThreadIds: [r.params.threadId!], recentWorkSource: r.params.threadId!, generated: true });
       const result = s().memory.openThreadView(user.id, pool);
       try { return summary(d, user, pool, result.own, result.own.getThread(project.id)!, []); } finally { result.close(); }
     }),
@@ -1794,6 +1794,12 @@ export function apiRoutes(d: Lyricad): Route[] {
       if (!s().host.get(user.id, poolOf(r), thread.id).editQueued(Number(r.params.i), String(id ?? ""), edited)) throw new HttpError(409, "That message already went, or the queue moved, so nothing was edited.");
       return { ok: true };
     }),
+    route("DELETE", `${t}/queue/:itemId`, (r) => {
+      const user = d.userFor(r);
+      const thread = owner(d, user, (o) => threadOf(o, r));
+      if (!s().host.peek(user.id, poolOf(r), thread.id)?.deleteQueued(r.params.itemId!)) throw new HttpError(409, "That message is no longer waiting, so nothing was deleted.");
+      return { ok: true };
+    }),
     // The message box's /compact (docs/ux.md, Commands in the message box): Pi's compaction now, or when the running turn ends.
     route("POST", `${t}/compact`, async (r): Promise<Api.CompactResponse> => {
       const user = d.userFor(r);
@@ -2189,7 +2195,7 @@ export function apiRoutes(d: Lyricad): Route[] {
       // She has answered when an assistant entry with text is stored (an aborted, empty one doesn't count).
       const replied = owner(d, user, (o) => !!o[pool].lastEntry(thread.id, ["assistant"])?.text?.trim());
       if (!replied && !s().host.busy(user.id, pool, thread.id)) {
-        await s().host.get(user.id, pool, thread.id).send(OPENING);
+        await s().host.get(user.id, pool, thread.id).send(OPENING, { generated: true });
       }
       return owner(d, user, (o) => summary(d, user, pool, o[pool], o[pool].getThread(thread.id)!, []));
     }),

@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager, type AgentSession, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import {
@@ -131,6 +131,12 @@ function heldNote(r: PermissionRequest, allowed: boolean): string {
 type ImageContent = Awaited<ReturnType<typeof attachImages>>[number];
 
 interface Steer { text: string; handed: boolean; prompt: boolean; /** The person's own follow-up, moved in with Steer now. */ person?: true; /** The images it names, for a model that sees (attach.ts). */ images?: ImageContent[] }
+type PendingText = Omit<Queued, "id">;
+
+function joinPending(items: readonly PendingText[]): PendingText | undefined {
+  if (!items.length) return;
+  return { text: items.map((q) => q.text).join("\n\n"), ...(items.some((q) => q.generated) && { generated: true }) };
+}
 
 interface Opened { session: AgentSession; view: PoolView; meter: ContextMeter; tones: Tones; dispose(): void; title(): Promise<string | undefined>; prepare(opts?: { retry?: boolean; deferRecord?: (record: () => void) => void }): Promise<unknown> }
 
@@ -423,9 +429,8 @@ export class HostedThread {
   private readonly pending = new Map<string, { request: PermissionRequest; done: Done; held?: true }>();
   /** The person's follow-ups (and a message held for a model): shown as waiting, and Stop gives them back. Each is named by an `id` that stays with it while it waits. */
   private queued: Queued[] = [];
-  private queueSeq = 0;
-  /** A waiting message with its name: the queue's changes move a message, its `id` stays. */
-  private queueItem(text: string): Queued { return { id: `q${++this.queueSeq}`, text }; }
+  /** An old action must not name a new item after this thread's live record is recreated. */
+  private queueItem(input: PendingText): Queued { return { ...input, id: randomUUID() }; }
   /** Marked messages no turn has taken yet. Never dropped: what no turn takes is kept in the stored thread. */
   private steering: Steer[] = [];
   /** The latest model reply of the running turn ended in an error. */
@@ -640,13 +645,13 @@ export class HostedThread {
    * watcher with `watching`, and only a wake-up with `wakeup` (its mark);
    * anyone else's text can't carry the line that marks it.
    */
-  async send(text: string, opts: { answer?: number; fromParent?: string; fromThread?: string; watching?: boolean; wakeup?: string; routine?: string; recentThreadIds?: string[]; recentWorkSource?: string } = {}): Promise<{ queued: boolean }> {
+  async send(text: string, opts: { answer?: number; fromParent?: string; fromThread?: string; watching?: boolean; wakeup?: string; routine?: string; recentThreadIds?: string[]; recentWorkSource?: string; generated?: true } = {}): Promise<{ queued: boolean }> {
     if (!text.trim()) throw new Error("the message is empty");
     if (opts.answer !== undefined) {
       // A card answered while she still writes joins the running turn, as Steer now does: Pi takes it after the
       // current tool call or reply, and a Stop keeps it in the thread rather than handing it back to the composer.
-      if (!this.busy) return this.post(`${answerMark(opts.answer)}${text}`);
-      await this.steerAttached(`${answerMark(opts.answer)}${text}`, true);
+      if (!this.busy) return this.post({ text: `${answerMark(opts.answer)}${text}`, generated: true });
+      await this.steerAttached(`${answerMark(opts.answer)}${text}`, true, true);
       return { queued: false };
     }
     if (ANSWER.test(text)) throw new MarkedText("a message can’t start with [Answer to q:");
@@ -658,17 +663,18 @@ export class HostedThread {
       const view = this.o.memory.openThreadView(this.userId, this.pool);
       try { if (view.own.closeQuestion(this.threadId, "words")) this.o.threads?.questionsChanged?.(this.userId, this.pool, this.threadId); } finally { view.close(); }
     }
+    const input: PendingText = { text, generated: opts.generated };
     if (opts.recentThreadIds) {
       if (this.working || this.recentWorkIds) throw new Busy("recent work needs an idle project chat");
       this.recentWorkIds = opts.recentThreadIds;
       this.recentWorkSource = opts.recentWorkSource;
-      try { return await this.post(text); } catch (err) { this.recentWorkIds = undefined; this.recentWorkSource = undefined; throw err; }
+      try { return await this.post(input); } catch (err) { this.recentWorkIds = undefined; this.recentWorkSource = undefined; throw err; }
     }
-    if (opts.routine) return this.post(`${opts.routine}${text}`, true);
-    if (opts.watching) return this.post(`${WATCHING_MARK}${text}`, true);
-    if (opts.wakeup) return this.post(`${opts.wakeup}${text}`, true);
+    if (opts.routine) return this.post({ text: `${opts.routine}${text}` }, true);
+    if (opts.watching) return this.post({ text: `${WATCHING_MARK}${text}` }, true);
+    if (opts.wakeup) return this.post({ text: `${opts.wakeup}${text}` }, true);
     const from = opts.fromParent ?? opts.fromThread;
-    return from ? this.post(`${fromParent(from)}${text}`, true) : this.post(text);
+    return from ? this.post({ text: `${fromParent(from)}${text}` }, true) : this.post(input);
   }
 
   /** The card a question tool just opened, as the messages page will show it, so the live card can be answered at once (a root step's with its kept password, as the card route gives it). */
@@ -683,13 +689,14 @@ export class HostedThread {
   }
 
   /** The text as it goes to the session, its marks already checked. `marked`: from another thread or a look. */
-  private async post(text: string, marked = false): Promise<{ queued: boolean }> {
+  private async post(input: PendingText, marked = false): Promise<{ queued: boolean }> {
+    const { text } = input;
     if (this.busy) {
       if (marked) {
         await this.steerAttached(text);
         return { queued: false };
       }
-      this.queued.push(this.queueItem(text));
+      this.queued.push(this.queueItem(input));
       this.emit({ type: "queue", queued: [...this.queued] });
       return { queued: true };
     }
@@ -698,9 +705,8 @@ export class HostedThread {
     // The person's messages held while no model could be reached go first, with this one; marked ones go apart.
     const held = this.queued.splice(0);
     if (held.length) this.emit({ type: "queue", queued: [] });
-    const person = [...held.map((q) => q.text), ...(marked ? [] : [text])];
     try {
-      return await this.start(person.length ? person.join("\n\n") : undefined);
+      return await this.start(joinPending(marked ? held : [...held, input]));
     } catch (err) {
       // The sender is told it failed.
       if (steer) this.steering = this.steering.filter((s) => s !== steer);
@@ -709,9 +715,9 @@ export class HostedThread {
   }
 
   /** Starts a turn with the person's text, or else with the first marked message waiting. */
-  private async start(text: string | undefined): Promise<{ queued: boolean }> {
-    const first = text === undefined ? this.steering[0] : undefined;
-    const prompt = text ?? first?.text;
+  private async start(input: PendingText | undefined): Promise<{ queued: boolean }> {
+    const first = input === undefined ? this.steering[0] : undefined;
+    const prompt = input?.text ?? first?.text;
     if (prompt === undefined) return { queued: false };
     if (first) first.prompt = true;
     this.unhold();
@@ -722,7 +728,7 @@ export class HostedThread {
       this.busy = false;
       if (first) first.prompt = false;
       if (err instanceof Offline) {
-        this.hold(text, err);
+        this.hold(input, err);
         return { queued: true };
       }
       const message = plainError(refusal(err));
@@ -730,7 +736,7 @@ export class HostedThread {
       throw new Error(message);
     }
     // Text given here is the person's (held or unmarked); a turn started from steering isn't.
-    this.running = this.run(prompt, { person: text !== undefined });
+    this.running = this.run(prompt, { person: input !== undefined, generated: input?.generated });
     return { queued: false };
   }
 
@@ -747,7 +753,7 @@ export class HostedThread {
     if (!item || item.id !== id || !this.busy || !this.opened) return false;
     this.queued.splice(index, 1);
     this.emit({ type: "queue", queued: [...this.queued], steered: true });
-    await this.steerAttached(item.text, true);
+    await this.steerAttached(item.text, true, item.generated);
     return true;
   }
 
@@ -767,6 +773,15 @@ export class HostedThread {
     return true;
   }
 
+  /** Only a follow-up still in the person's queue can be deleted. Its index may have changed. */
+  deleteQueued(id: string): boolean {
+    const index = this.queued.findIndex((item) => item.id === id && !item.generated);
+    if (index < 0) return false;
+    this.queued.splice(index, 1);
+    this.emit({ type: "queue", queued: [...this.queued], deleted: true });
+    return true;
+  }
+
   /** Steers in the order they came, while one waits on its images. */
   private steers: Promise<unknown> = Promise.resolve();
 
@@ -775,11 +790,11 @@ export class HostedThread {
    * here, as attach.ts reads a prompt's, through the thread's own files. If the turn ended while they were read, it
    * goes as the next message instead (the person's unmarked), where the attach extension reads them.
    */
-  private steerAttached(text: string, person?: true): Promise<unknown> {
+  private steerAttached(text: string, person?: true, generated?: true): Promise<unknown> {
     const go = async () => {
       const opened = this.opened;
       const images = opened && this.attachFiles ? await attachImages(this.attachFiles, opened.session.model, text) : [];
-      if (opened && (!this.busy || this.opened !== opened)) return this.post(text, !person);
+      if (opened && (!this.busy || this.opened !== opened)) return this.post({ text, generated }, !person);
       this.steer(text, person, images);
     };
     const done = this.steers.then(go, go);
@@ -1034,12 +1049,12 @@ export class HostedThread {
     }
   }
 
-  private async run(text: string, opts: { childWake?: boolean; wake?: string; person?: boolean } = {}): Promise<void> {
+  private async run(text: string, opts: { childWake?: boolean; wake?: string; person?: boolean; generated?: true } = {}): Promise<void> {
     this.stopIdle();
     let aborted = false;
     // Whether the person's own text is part of this turn: a child's wake or a marked message isn't.
     let theirs = !!opts.person;
-    let childWake = !!opts.childWake, wake = opts.wake;
+    let childWake = !!opts.childWake, wake = opts.wake, generated = opts.generated;
     this.o.onTurn?.(this.userId, this.pool, this.threadId, true, theirs);
     try {
       for (let next: string | undefined = text; next !== undefined && !this.closed;) {
@@ -1054,8 +1069,8 @@ export class HostedThread {
           if (marked) marked.prompt = false;
           // A wake (a child's notices, a job's end, a wake-up) isn't a message: it is kept apart and goes as a wake.
           if (next === CHILD_WAKE) this.heldWake = wake ?? this.heldWake ?? CHILD_WAKE_NOTE;
-          const person = [...(marked || next === CHILD_WAKE ? [] : [next]), ...this.queued.splice(0).map((q) => q.text)];
-          this.hold(person.length ? person.join("\n\n") : undefined, err);
+          const held = this.queued.splice(0);
+          this.hold(joinPending(marked || next === CHILD_WAKE ? held : [{ text: next, generated }, ...held]), err);
           if (err instanceof PlanWaiting) this.planWaiting(err.endpointId, err.until);
           break;
         }
@@ -1083,6 +1098,7 @@ export class HostedThread {
         const nxt = this.next();
         if (nxt.person) theirs = true;
         next = nxt.text;
+        generated = nxt.generated;
         this.goingOn = next === undefined && !!this.goOn && !aborted && !this.failed;
         if (this.goingOn) { wake = this.goOn; next = CHILD_WAKE; }
         this.goOn = undefined;
@@ -1121,11 +1137,11 @@ export class HostedThread {
   private aborted = false;
 
   /** The next turn's message and whether it is the person's own text: their follow-ups together, else the first marked message waiting. */
-  private next(): { text?: string; person: boolean } {
+  private next(): Partial<PendingText> & { person: boolean } {
     if (this.queued.length) {
-      const text = this.queued.splice(0).map((q) => q.text).join("\n\n");
+      const input = joinPending(this.queued.splice(0));
       this.emit({ type: "queue", queued: [] });
-      return { text, person: true };
+      return { ...input, person: true };
     }
     const s = this.steering[0];
     if (!s) return { person: false };
@@ -1140,8 +1156,8 @@ export class HostedThread {
    * HEALTH_MS (resolveLive); a plan at its usage limit says so once and waits
    * for its reset. Stop, or a new message (which goes with it), ends the wait.
    */
-  private hold(text: string | undefined, err: Offline | PlanWaiting): void {
-    this.queued = text !== undefined ? [this.queueItem(text)] : [];
+  private hold(input: PendingText | undefined, err: Offline | PlanWaiting): void {
+    this.queued = input !== undefined ? [this.queueItem(input)] : [];
     this.emit({ type: "queue", queued: [...this.queued] });
     if (err instanceof Offline) {
       this.emit({ type: "offline", task: err.task, tried: err.tried });
@@ -1171,7 +1187,7 @@ export class HostedThread {
         const wake = this.heldWake;
         this.heldWake = undefined;
         if (!this.queued.length && !this.steering.length && wake) return void this.wakeChild(wake).catch(() => {});
-        void this.start(this.queued.length ? this.queued.splice(0).map((q) => q.text).join("\n\n") : undefined).catch(() => {});
+        void this.start(joinPending(this.queued.splice(0))).catch(() => {});
       };
       // Anything but Offline (the list was changed to one that can't work, say) is said by the turn itself.
       this.o.models.resolveLive(this.chatTask(), this.o.models.callContext(this.userId, this.pool, this.threadId))
@@ -1255,7 +1271,7 @@ export class HostedThread {
     // The person's messages sent meanwhile go now, together, as one turn; else a marked message waiting.
     const waiting = this.queued.splice(0);
     if (waiting.length) this.emit({ type: "queue", queued: [] });
-    await this.start(waiting.length ? waiting.map((q) => q.text).join("\n\n") : undefined).catch(() => {});
+    await this.start(joinPending(waiting)).catch(() => {});
     if (failed) throw failed;
     return { queued: false };
   }
@@ -1281,15 +1297,14 @@ export class HostedThread {
     // Messages sent while it was held go after what replaces the removed turns, or on their own.
     const waiting = this.queued.splice(0);
     if (waiting.length) this.emit({ type: "queue", queued: [] });
-    const next: (string | Queued)[] = [then, ...waiting].filter((t): t is string | Queued => t !== undefined);
-    const textOf = (t: string | Queued) => (typeof t === "string" ? t : t.text);
+    const next: PendingText[] = then === undefined ? waiting : [{ text: then }, ...waiting];
     // Marked messages that came meanwhile start a turn of their own.
     if (!next.length) {
       await this.start(undefined);
       return;
     }
     try {
-      await this.post(textOf(next[0]!));
+      await this.post(next[0]!);
     } catch (err) {
       // The session couldn't open: keep the queued messages for the next one rather than dropping them.
       const kept = (then === undefined ? next : next.slice(1)) as Queued[];
@@ -1299,7 +1314,7 @@ export class HostedThread {
       }
       throw err;
     }
-    for (const t of next.slice(1)) await this.post(textOf(t));
+    for (const t of next.slice(1)) await this.post(t);
   }
 
   /**
@@ -1395,7 +1410,7 @@ export class HostedThread {
       this.o.onTurn?.(this.userId, this.pool, this.threadId, false);
       this.emit({ type: "turn_end", aborted: controller.signal.aborted }); this.startIdle();
       const waiting = this.queued.splice(0);
-      if (waiting.length) { this.emit({ type: "queue", queued: [] }); await this.start(waiting.join("\n\n")); }
+      if (waiting.length) { this.emit({ type: "queue", queued: [] }); await this.start(joinPending(waiting)); }
     }
   }
 
