@@ -764,11 +764,12 @@ under the dashboard's Image models).
 **Headless Koharu** translates the text in pictures: comics and manga, and
 signs, documents and photos. It is its own container, `koharu`, which
 `install.sh` adds on an NVIDIA host with a card of compute capability 7.5
-(Turing) or newer and leaves out otherwise (a CMP 100-210 alone can't run
-it). An existing host gets it with Update…. It pulls the prebuilt image
-(`KOHARU_IMAGE` in `.env`), or builds it when none is published, which
-takes a long while. Its models come from the **Headless Koharu** starter
-(Download image model, **Does: Translate**, about 1.8 GB with Koharu's
+(Turing) or newer. Without such a card (for example, with a CMP 100-210
+alone), installation or update continues without Koharu. On a supported
+host, Update… installs it, pulling the prebuilt image (`KOHARU_IMAGE` in
+`.env`) or building it if the image is unavailable, which takes a long
+while. Its models come from the **Headless Koharu** starter (Download
+image model, **Does: Translate**, about 1.8 GB with Koharu's
 font catalog, which is for your own use and not yours to pass on): on
 Lyrica's **Models → Image models**, its **Translation** group then shows
 the model with each part, **Download the missing parts** and **Delete

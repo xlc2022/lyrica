@@ -401,7 +401,7 @@ if [[ $VENDOR == nvidia ]]; then
   CAPS=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | tr -d ' ' | sort -u | paste -sd' ' -)
   QWEN_FLAVOUR=$(qwen_flavour "$CAPS")
   # Only the cards this flavour runs on are asked of the published image.
-  QWEN_ARCHS=$(for c in $CAPS; do a="${c/./}-real"; [[ ";$(prebuilt_archs "speech-qwen-$QWEN_FLAVOUR");" == *";$a;"* ]] && echo "$a"; done | paste -sd';' -)
+  QWEN_ARCHS=$(prebuilt_matching_archs "speech-qwen-$QWEN_FLAVOUR" "$CAPS")
   prebuilt_pick "speech-qwen-$QWEN_FLAVOUR" "${QWEN_ARCHS:-75-real}" "$START"
   SPEECH_QWEN_IMAGE=${PREBUILT:-lyrica-host-speech-qwen:$QWEN_FLAVOUR}
   [[ -n $PREBUILT ]] || FILES+=:compose.speech-qwen.build.yaml
@@ -413,7 +413,7 @@ fi
 # it's left out: nothing is pulled or built, and host-api doesn't offer it.
 KOHARU_IMAGE=
 if [[ $VENDOR == nvidia ]]; then
-  KOHARU_ARCHS=$(for c in $CAPS; do a="${c/./}-real"; [[ ";$(prebuilt_archs koharu);" == *";$a;"* ]] && echo "$a"; done | paste -sd';' -)
+  KOHARU_ARCHS=$(prebuilt_matching_archs koharu "$CAPS")
   if [[ -z $CAPS ]] || awk -v caps="$CAPS" 'BEGIN { n = split(caps, c, " "); for (i = 1; i <= n; i++) if (c[i] + 0 >= 7.5) exit 0; exit 1 }'; then
     prebuilt_pick koharu "${KOHARU_ARCHS:-75-real}" "$START"
     KOHARU_IMAGE=${PREBUILT:-lyrica-host-koharu:local}
