@@ -27,6 +27,18 @@ prebuilt_archs() {
   esac
 }
 
+# The architectures in image $1 that match the GPU capabilities in $2
+# (space-separated, like "7.0 8.6"). No matches is a successful empty result.
+prebuilt_matching_archs() {
+  local have cap arch matching=
+  have=$(prebuilt_archs "$1") || return
+  for cap in $2; do
+    arch="${cap/./}-real"
+    if [[ ";$have;" == *";$arch;"* ]]; then matching+="${matching:+;}$arch"; fi
+  done
+  printf '%s\n' "$matching"
+}
+
 # An image's build folder: the Qwen3-TTS flavours share speech-qwen/.
 prebuilt_dir() { echo "${1%-cu1[0-9][0-9]}"; }
 

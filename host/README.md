@@ -787,10 +787,10 @@ per host, and Lyrica's router filters create tiers by it.
   size; host-api places it on one GPU that allows **images** and is of
   compute capability 7.5 or newer (about 2.5 GB; a CMP 100-210 may run
   images through sd.cpp but never Koharu), and it exits when unloaded or
-  moved (Docker starts it again). On a host with no such card,
-  `install.sh` adds `compose.nokoharu.yaml`: its service is neither
-  pulled nor started, and host-api lists neither the model nor its
-  starter.
+  moved (Docker starts it again). On an NVIDIA host with no such card,
+  `install.sh` reports the skip, adds `compose.nokoharu.yaml`, and
+  continues with the rest of the installation. It neither pulls nor
+  starts Koharu, and host-api lists neither the model nor its starter.
   - Its files are the image starter `headless-koharu` (Download image
     model, Does: Translate; about 1.8 GB with Koharu's fonts), downloaded at pinned commits
     and checked against the hub's hashes; the server, with the models
