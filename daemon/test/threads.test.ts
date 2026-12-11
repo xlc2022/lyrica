@@ -6,7 +6,7 @@ import { fakeHost } from "../../core/test/fake-host.ts";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
 import { fakeProxmox, TOKEN as PVE_TOKEN } from "../../core/test/fake-proxmox.ts";
 import type { CallInfo, EndpointInfo, MachineInfo, MachineProbe, MemoryDetail, MessagePage, PermissionRequest, ThreadEvent, ThreadTombstone, ThreadSettings, ThreadSummary, UploadResponse } from "../src/api.ts";
-import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
+import { browser, daemon, enc, localModel, login, runtime, type sse } from "./helpers.ts";
 
 /** An unlocked lyricad, Ada logged in, a local model, and one general thread. */
 async function setup(opts: Parameters<typeof daemon>[1] = {}, title: string | null = "test thread") {
@@ -23,6 +23,11 @@ async function setup(opts: Parameters<typeof daemon>[1] = {}, title: string | nu
 
 const KEY = `SHA256:${"A".repeat(43)}`;
 const is = (type: ThreadEvent["type"]) => (e: ThreadEvent) => e.type === type;
+
+async function waiting(stream: ReturnType<typeof sse>, length: number) {
+  await stream.until((e) => e.type === "queue" && e.queued.length === length);
+  return stream.events.map(({ event }) => event).findLast((e) => e.type === "queue")!.queued;
+}
 
 describe("a conversation", () => {
   it("streams a reply, stores it, and still has it after a restart", async () => {
@@ -222,18 +227,19 @@ describe("a conversation", () => {
     expect((await ada.post(`${path}/messages`, { text: "and then this" })).body).toEqual({ queued: true });
     expect((await ada.post(`${path}/messages`, { text: "and a third" })).body).toEqual({ queued: true });
 
+    const [first, second] = await waiting(stream, 2);
     // The edit takes the text's place in the queue: its order, and how it goes, are untouched.
-    const edited = await ada.put<{ ok: boolean }>(`${path}/queue/0`, { text: "and then that", id: "q1" });
+    const edited = await ada.put<{ ok: boolean }>(`${path}/queue/0`, { text: "and then that", id: first!.id });
     expect(edited.status).toBe(200);
     expect(edited.body).toEqual({ ok: true });
-    await stream.until((e) => e.type === "queue" && JSON.stringify(e).includes("and then that"));
-    expect(stream.events.map((e) => e.event)).toContainEqual({ type: "queue", queued: [{ id: "q1", text: "and then that" }, { id: "q2", text: "and a third" }] });
+    await stream.until((e) => e.type === "queue" && e.queued[0]?.text === "and then that");
+    expect(stream.events.map((e) => e.event)).toContainEqual({ type: "queue", queued: [{ ...first, text: "and then that" }, second] });
     // The id must still name the one at that place: another's id, or one that went, edits nothing by mistake.
-    expect((await ada.put(`${path}/queue/0`, { text: "no", id: "q9" })).status).toBe(409);
-    expect((await ada.put(`${path}/queue/1`, { text: "no", id: "q1" })).status).toBe(409);
+    expect((await ada.put(`${path}/queue/0`, { text: "no", id: "no-such-id" })).status).toBe(409);
+    expect((await ada.put(`${path}/queue/1`, { text: "no", id: first!.id })).status).toBe(409);
     // Empty and marked text are refused, as on a send.
-    expect((await ada.put(`${path}/queue/1`, { text: "   ", id: "q2" })).status).toBe(400);
-    expect((await ada.put(`${path}/queue/1`, { text: "[From t:abc]\n\nhello", id: "q2" })).status).toBe(400);
+    expect((await ada.put(`${path}/queue/1`, { text: "   ", id: second!.id })).status).toBe(400);
+    expect((await ada.put(`${path}/queue/1`, { text: "[From t:abc]\n\nhello", id: second!.id })).status).toBe(400);
 
     const request = stream.events.find((e) => e.event.type === "permission")!.event as { requestId: string };
     await ada.post(`${path}/permissions/${request.requestId}`, { allow: false });
@@ -243,7 +249,7 @@ describe("a conversation", () => {
     const users = (await ada.get<MessagePage>(`${path}/messages`)).body.messages.filter((m) => m.role === "user");
     expect(users.map((m) => m.parts[0])).toEqual([{ type: "text", text: "run it" }, { type: "text", text: "and then that\n\nand a third" }]);
     // Delivery won the race: a late edit says so, and nothing is sent again or rewritten.
-    expect((await ada.put(`${path}/queue/0`, { text: "late", id: "q1" })).status).toBe(409);
+    expect((await ada.put(`${path}/queue/0`, { text: "late", id: first!.id })).status).toBe(409);
     expect((await ada.get<MessagePage>(`${path}/messages`)).body.messages.filter((m) => m.role === "user")).toHaveLength(2);
     stream.close();
   });
@@ -257,17 +263,17 @@ describe("a conversation", () => {
     await stream.until(is("permission"));
     expect((await ada.post(`${path}/messages`, { text: "and then this" })).body).toEqual({ queued: true });
     expect((await ada.post(`${path}/messages`, { text: "and then this" })).body).toEqual({ queued: true });
-    await stream.until((e) => e.type === "queue" && JSON.stringify(e).includes("q2"));
+    const [first, second] = await waiting(stream, 2);
 
     // The first of the two identical texts goes into the running turn: the second takes its place in the queue.
-    expect((await ada.post(`${path}/queue/0/steer`, { id: "q1" })).status).toBe(200);
+    expect((await ada.post(`${path}/queue/0/steer`, { id: first!.id })).status).toBe(200);
     await stream.until((e) => e.type === "queue" && "steered" in e);
     // An edit opened on the first, saved now, finds no message of its own at that place: it says so, and the second is untouched.
-    expect((await ada.put(`${path}/queue/0`, { text: "edited", id: "q1" })).status).toBe(409);
+    expect((await ada.put(`${path}/queue/0`, { text: "edited", id: first!.id })).status).toBe(409);
     // The second, by its id, edits where it now waits.
-    expect((await ada.put(`${path}/queue/0`, { text: "edited", id: "q2" })).status).toBe(200);
-    await stream.until((e) => e.type === "queue" && JSON.stringify(e).includes("edited"));
-    expect(stream.events.map((e) => e.event)).toContainEqual({ type: "queue", queued: [{ id: "q2", text: "edited" }] });
+    expect((await ada.put(`${path}/queue/0`, { text: "edited", id: second!.id })).status).toBe(200);
+    await stream.until((e) => e.type === "queue" && e.queued[0]?.text === "edited");
+    expect(stream.events.map((e) => e.event)).toContainEqual({ type: "queue", queued: [{ ...second, text: "edited" }] });
 
     const request = stream.events.find((e) => e.event.type === "permission")!.event as { requestId: string };
     await ada.post(`${path}/permissions/${request.requestId}`, { allow: false });
@@ -276,6 +282,34 @@ describe("a conversation", () => {
     // The steered first went once; the edited second went where it waited, once.
     const users = (await ada.get<MessagePage>(`${path}/messages`)).body.messages.filter((m) => m.role === "user");
     expect(users.map((m) => m.parts[0])).toEqual([{ type: "text", text: "run it" }, { type: "text", text: "and then this" }, { type: "text", text: "edited" }]);
+    stream.close();
+  });
+
+  it("deletes only the named waiting message, even after a row shifts or identical text goes first", async () => {
+    const { ada, model, path } = await setup({ permissionMs: 5_000 });
+    await ada.patch(`${path}/settings`, { mode: "acceptEdits" });
+    model.reply({ tools: [{ name: "bash", args: { command: "true" } }] }, { text: "done" }, { text: "second answer" });
+    const stream = ada.events(`${path}/events`);
+    await ada.post(`${path}/messages`, { text: "run it" });
+    await stream.until(is("permission"));
+    for (const text of ["same text", "same text", "discard this", "last one"]) {
+      expect((await ada.post(`${path}/messages`, { text })).body).toEqual({ queued: true });
+    }
+    const [first, second, discard, last] = await waiting(stream, 4);
+
+    expect((await ada.post(`${path}/queue/0/steer`, { id: first!.id })).status).toBe(200);
+    expect((await ada.del(`${path}/queue/${enc(first!.id)}`)).status).toBe(409);
+    expect(await ada.del(`${path}/queue/${enc(discard!.id)}`)).toMatchObject({ status: 200, body: { ok: true } });
+    await stream.until((e) => e.type === "queue" && e.deleted === true);
+    expect(stream.events.map(({ event }) => event)).toContainEqual({ type: "queue", queued: [second, last], deleted: true });
+
+    const request = stream.events.find((e) => e.event.type === "permission")!.event as PermissionRequest;
+    await ada.post(`${path}/permissions/${request.requestId}`, { allow: false });
+    await stream.until((e) => e.type === "text" && e.delta === "second answer");
+    await stream.until(is("turn_end"), stream.events.findIndex(({ event }) => event.type === "text" && event.delta === "second answer"));
+    expect((await ada.del(`${path}/queue/${enc(second!.id)}`)).status).toBe(409);
+    const users = (await ada.get<MessagePage>(`${path}/messages`)).body.messages.filter((m) => m.role === "user");
+    expect(users.map((m) => m.parts[0])).toEqual([{ type: "text", text: "run it" }, { type: "text", text: "same text" }, { type: "text", text: "same text\n\nlast one" }]);
     stream.close();
   });
 });
