@@ -28,8 +28,16 @@ describe("every chat model offline", () => {
     expect(Date.now() - started).toBeLessThan(6_000);
     const offline = stream.events.find((e) => e.event.type === "offline")?.event;
     expect(offline).toEqual({ type: "offline", task: "chat", tried: [{ label: "gpu/qwen3.8-27b", reason: "gpu is down" }] });
+    // Now known to be off: a new message waits. Deleting the last held row frees the update drain at once.
+    const beforeDelete = stream.events.length;
+    await ada.post(`${path}/messages`, { text: "discard this" });
+    await stream.until(is("offline"), beforeDelete);
+    const held = stream.events.map(({ event }) => event).findLast((e) => e.type === "queue")!.queued[0]!;
+    expect(dm.d.busy().map((item) => item.threadId)).toContain(thread.id);
+    expect((await ada.del(`${path}/queue/${enc(held.id)}`)).status).toBe(200);
+    expect(dm.d.busy().map((item) => item.threadId)).not.toContain(thread.id);
 
-    // Now known to be off: the next message isn't sent to it. It waits, and nothing is stored for it.
+    // The next message can still wait for a model, without being sent or stored yet.
     const from = stream.events.length;
     expect((await ada.post(`${path}/messages`, { text: "second" })).status).toBe(200);
     await stream.until(is("offline"), from);
@@ -43,6 +51,7 @@ describe("every chat model offline", () => {
     back.reply({ text: "Back now." });
     await stream.until(is("turn_end"), from);
     expect(back.requests.at(-1)!.messages.some((m) => JSON.stringify(m.content).includes("second"))).toBe(true);
+    expect(JSON.stringify(back.requests.at(-1)!.messages)).not.toContain("discard this");
     const page = (await ada.get<MessagePage>(`${path}/messages`)).body;
     expect(page.messages.at(-1)!.parts.find((p) => p.type === "text")).toEqual({ type: "text", text: "Back now." });
     stream.close();

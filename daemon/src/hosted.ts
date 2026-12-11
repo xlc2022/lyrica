@@ -778,6 +778,7 @@ export class HostedThread {
     const index = this.queued.findIndex((item) => item.id === id && !item.generated);
     if (index < 0) return false;
     this.queued.splice(index, 1);
+    if (!this.hasHeldInput()) this.unhold();
     this.emit({ type: "queue", queued: [...this.queued], deleted: true });
     return true;
   }
@@ -1176,14 +1177,18 @@ export class HostedThread {
     return this.o.workspace.settings(this.userId).effective(this.threadId).code ? "code" : "chat";
   }
 
+  private hasHeldInput(): boolean {
+    return this.queued.length > 0 || this.steering.length > 0 || this.heldWake !== undefined;
+  }
+
   private waitForModel(ms = this.o.offlineRetryMs ?? HEALTH_MS): void {
     this.unhold();
     this.held = setTimeout(() => {
       this.held = undefined;
-      const waiting = () => this.queued.length > 0 || this.steering.length > 0 || this.heldWake !== undefined;
-      if (this.closed || this.busy || !waiting()) return;
+      const waiting = () => !this.closed && !this.busy && this.hasHeldInput();
+      if (!waiting()) return;
       const send = () => {
-        if (this.closed || this.busy || !waiting()) return;
+        if (!waiting()) return;
         const wake = this.heldWake;
         this.heldWake = undefined;
         if (!this.queued.length && !this.steering.length && wake) return void this.wakeChild(wake).catch(() => {});
@@ -1191,7 +1196,10 @@ export class HostedThread {
       };
       // Anything but Offline (the list was changed to one that can't work, say) is said by the turn itself.
       this.o.models.resolveLive(this.chatTask(), this.o.models.callContext(this.userId, this.pool, this.threadId))
-        .then(send, (err) => (err instanceof Offline ? this.waitForModel() : send()));
+        .then(send, (err) => {
+          if (!(err instanceof Offline)) return send();
+          if (waiting()) this.waitForModel();
+        });
     }, ms);
     this.held.unref();
   }

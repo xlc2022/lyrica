@@ -259,7 +259,8 @@ Each active thread is one Pi session from `openThreadSession`, with
   named waiting follow-up, leaving all others in order. The `queue` event
   has `deleted: true`; nothing is sent or rewritten. A follow-up that left
   the queue or includes daemon-generated text (such as a Sleep opening held
-  offline) answers 409 and nothing changes.
+  offline) answers 409 and nothing changes. Removing the last held input
+  ends its model wait, unless a marked message or wake is still held.
   **Stop** aborts the turn,
   denies waiting permission requests and drops the person's queue. A marked
   or steered message the turn didn't take, because it was stopped or failed, the
