@@ -2,6 +2,10 @@
 
 <a id="offline-wikipedia-a-copy-she-searches-and-reads-without-the-internet"></a>
 
+Give Lyrica a copy of Wikipedia to search and read without an internet
+connection. Start by [choosing a download](#choose-a-dump) that fits your
+language and disk space.
+
 Kiwix packages Wikipedia as one ZIM file with a full-text index, and
 `kiwix-serve` serves it over HTTP. `lyricad` uses one Kiwix instance for
 all users, just as with SearXNG: a plain
