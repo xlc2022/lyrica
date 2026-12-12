@@ -61,6 +61,7 @@ export function SleepCard({ ctx }: { ctx: ShellContext }) {
   const o = ctx.sleep.overview;
   const items = (o?.items ?? []).filter((i) => i.new && !hidden(ctx.me.display, i.pool));
   const last = o?.runs.find((r) => !hidden(ctx.me.display, r.pool));
+  const lastAt = last?.finishedAt ?? last?.startedAt;
   const users: UserMap = { [userId]: { displayName: ctx.user.displayName, pronouns: ctx.user.pronouns } };
   const [run, busy, error] = useAction();
   const chat = (i: SleepItemInfo) => run(async () => {
@@ -86,7 +87,7 @@ export function SleepCard({ ctx }: { ctx: ShellContext }) {
             <button type="button" className="sm" disabled={busy} onClick={() => void dismiss(i)}>Dismiss</button>
           </div>
         </li>
-      ))}</ul> : <p className="empty">Nothing to raise.{last && <> She slept at <span className="num" title={last.finishedAt ?? last.startedAt}>{clock(last.finishedAt ?? last.startedAt)}</span>.</>}</p>)}
+      ))}</ul> : <p className="empty">{lastAt ? <>Last slept at <span className="num" title={lastAt}>{clock(lastAt)}</span>.</> : "Nothing to raise."}</p>)}
     </section>
   );
 }
