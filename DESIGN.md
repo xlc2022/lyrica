@@ -1,14 +1,13 @@
 # Lyrica: design
 
-This is the current, agreed design. [PRINCIPLES.md](PRINCIPLES.md) explains
-*why*; this document explains *what*. Component details live in `docs/`.
+The Lyrica **harness** runs the agent on one server: it hosts conversations,
+keeps each user's memory separate, gives the agent tools, and serves the web
+interface. A new installation uses Lyrica as its default **agentic persona**.
+The [persona files](persona/) describe the agent's voice and character; see
+[Persona](#persona) for how an installation loads and manages them.
 
-The Lyrica **harness** provides the agent's runtime, tools and interfaces.
-Its design does not depend on the agent's identity, persona or pronouns.
-Lyrica is also the name of the default **agentic persona**, described in
-[the persona files](persona/). For example, an administrator can rename the
-agent in **Administration → Agent name** without changing the persona
-(see [Persona](#persona)).
+This is the current, agreed design. [PRINCIPLES.md](PRINCIPLES.md) explains
+why it works this way. Component details live in `docs/`.
 
 To change anything here, raise it in the design thread and update this document
 in a pull request. Don't reopen a settled point without new evidence. Reversals

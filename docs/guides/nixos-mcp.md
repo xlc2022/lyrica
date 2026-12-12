@@ -1,15 +1,17 @@
 # Nix and NixOS lookups: the mcp-nixos server
 
-[mcp-nixos](https://github.com/utensils/mcp-nixos) is an MCP server that
-answers questions about Nix and NixOS: which packages and options exist and
-what they do (search.nixos.org), Home Manager, nix-darwin and Nixvim
-options, flakes on FlakeHub, Nix function docs (Noogle), the NixOS wiki and
-nix.dev, package version history (NixHub) and binary-cache status. On the
-machine it runs on it also lists a flake's pinned inputs and reads files
-under `/nix/store`. Lyrica reaches it like any MCP server (Settings → **MCP
-servers**), so a thread can ask it how to write an option before editing
-a NixOS configuration, or, given the flake's directory, check what the
-Lyrica server's configuration is pinned to.
+Ask Lyrica to look up an option before editing a NixOS configuration, or
+give the agent a flake directory to see which inputs it pins. To do that,
+run [mcp-nixos](https://github.com/utensils/mcp-nixos)
+[alongside Lyrica](#run-it-alongside-lyrica-nixos) or
+[on another machine](#run-it-on-another-machine), then
+[connect it in Settings → **MCP servers**](#add-it-in-lyrica).
+
+The server looks up packages and options on search.nixos.org; it also
+covers Home Manager, nix-darwin and Nixvim options, flakes on FlakeHub,
+Nix function docs (Noogle), the NixOS wiki and nix.dev, package version
+history (NixHub), and binary-cache status. On the machine it runs on, it
+can list a flake's pinned inputs and read files under `/nix/store`.
 
 It needs no account or key and changes nothing. Its lookups go to the sites
 above over the internet; the two local actions stay on the machine.

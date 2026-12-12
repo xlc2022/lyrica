@@ -1,15 +1,15 @@
 # Getting started: Lyrica on a new machine
 
-How to install the Lyrica harness on a fresh machine and what to do on the
-first day. The harness is designed independently of the agent's identity,
-persona and pronouns. Its daemon, `lyricad`, runs the agent. Lyrica is the
-default agentic persona, seeded from the [persona files](../../persona/).
-You can set the agent's displayed name during setup or change it in
-Administration, without editing those files.
-
-The primary deployment is NixOS, through the repository's flake and its
-`services.lyrica` module. On Debian or Ubuntu, use
+Install Lyrica on a machine you control, connect a model, and start your
+first chat in the browser. Check [what the machine needs](#what-the-machine-needs)
+before following the install steps for [NixOS](#on-nixos) or
+[Debian or Ubuntu](#on-debian-or-ubuntu). NixOS is the primary deployment:
+use the flake's `services.lyrica` module. On Debian or Ubuntu, use
 `daemon/deploy/install.sh` and the systemd units next to it.
+
+Once the server is running, follow [First run](#first-run) to set up the
+first account. You can connect a model during browser setup or
+[add one later](#add-models).
 
 The reference for each piece is
 [docs/daemon.md](../daemon.md) ("Deployment" and "On NixOS")
@@ -510,12 +510,12 @@ fingerprint matches the one printed. The page is **Set up Lyrica**:
    passphrase" below). It is off, with the reason, where saving isn't
    available.
 2. **Lyrica** (the step shows the agent's name): choose the agent name,
-   Lyrica by default.
+   Lyrica by default. Changing the displayed name doesn't change the persona.
 3. **Administrator:** the first administrator's login, password, display
    name and pronouns. On **Create**, `lyricad` makes `self.db`, imports the
-   persona seed from `persona/`, unlocks and signs you in. The page shows
-   an error for a wrong code; too many wrong codes make you wait, longer
-   each time.
+   default agentic persona from the [persona files](../../persona/), unlocks,
+   and signs you in. The page shows an error for a wrong code; too many wrong
+   codes make you wait, longer each time.
 4. **Tailnet** (or Skip): an auth key and hostname to join your
    tailnet, then whether to serve the web UI there too.
 5. **Models** (or Skip): one shared endpoint, whose first chat model
@@ -1353,8 +1353,9 @@ refused. To replace the destination, enter the full URL and token again;
   `"lyrica-clients"` in `users.users.<account>.extraGroups` on NixOS),
   then log out and back in. The commands are in
   [daemon.md](../daemon.md#terminal-clients).
-- **The agent name** is under Administration, Agent name, Name. Memories and threads
-  written so far keep the old one.
+- **The agent name** is under Administration, Agent name, Name. Changing it
+  doesn't edit the persona files. Existing memories and threads keep the old
+  name.
 - **Sleep** runs at `sleep.time` (04:00 by default; Administration,
   Sleep), in each user's own time zone (Settings, Profile, Time zone; the
   server's until their browser sets it), for every user whose key is
