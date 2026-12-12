@@ -1,9 +1,10 @@
 # Working on Lyrica
 
-Lyrica is a personal AI companion: a daemon (`lyricad`) that runs on one
-server, a web interface, and model hosts on GPU machines. This guide is for
+The Lyrica harness includes a daemon (`lyricad`) on one server, a web
+interface, and model hosts on GPU machines. Lyrica is the harness's default
+agentic persona, described separately in [`persona/`](persona/). This guide is for
 every agent and person who changes the code. It covers how to work here;
-how the projects that build Lyrica review and merge is in
+for review and merging, see
 [docs/workflow.md](docs/workflow.md).
 
 ## Where things are
@@ -11,12 +12,12 @@ how the projects that build Lyrica review and merge is in
 | Folder | What it holds | Its doc |
 | --- | --- | --- |
 | `core/` | Keys, users, encrypted stores, migrations, the sandbox | `core/README.md`, [docs/memory.md](docs/memory.md), [docs/workspace.md](docs/workspace.md) |
-| `extension/` | Her Pi extension: context, tools, threads, delegation | `extension/README.md`, [docs/delegation.md](docs/delegation.md) |
+| `extension/` | The Pi extension: context, tools, threads, delegation | `extension/README.md`, [docs/delegation.md](docs/delegation.md) |
 | `daemon/` | `lyricad`: the HTTP API, routes, web access, install scripts | [docs/daemon.md](docs/daemon.md) |
 | `web/` | The web interface and its Playwright tests (`web/e2e/`) | [docs/web.md](docs/web.md), [docs/ux.md](docs/ux.md) |
 | `host/` | The model host stack | `host/README.md`, [docs/models.md](docs/models.md) |
 | `nix/` | The NixOS module | the guides in `docs/guides/` |
-| `persona/` | Her persona files | [docs/sleep.md](docs/sleep.md) for what sleep writes |
+| `persona/` | Lyrica's persona seed files | [docs/sleep.md](docs/sleep.md) for what sleep writes |
 | `evals/` | Continuity scenarios | |
 | `docs/briefs/` | One brief per piece of planned work | |
 

@@ -37,7 +37,7 @@ Options: `host/install.sh --help`.
 
 ### Updates
 
-Lyrica updates a host to what she runs herself: a tagged release, or her
+The harness updates a host to match its own build: a tagged release, or the
 latest merge (a commit on `main` with no tag). On systemd machines,
 `install.sh` installs the updater: a copy of `update.sh` at
 `/usr/local/sbin/lyrica-host-update` (an update never replaces it) and
@@ -733,7 +733,7 @@ per host, and Lyrica's router filters create tiers by it.
   read as Chinese, any other as English. Qwen3-TTS has no speed input, so
   the server stretches its audio to the asked speed without changing the
   pitch. A CustomVoice speaker reads in the tone a request's `instruct`
-  asks for (Read aloud sends her tone note for the paragraph), else in one
+  asks for (Read aloud sends the agent's tone note for the paragraph), else in one
   fixed instruction (a warm, calm, natural tone at an even pace); Base
   copies its clip's delivery and takes none. Both kinds sample a little
   tighter than the model's default (temperature 0.7, top-p 0.9), so the

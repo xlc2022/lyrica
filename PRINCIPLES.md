@@ -5,14 +5,13 @@
 
 ## Thesis
 
-Lyrica is a continuous companion for one person. What we optimize for is that
-each conversation feels like it continues a life she and the user share. She
-remembers what happened, has her own point of view, and changes with
-experience.
+Lyrica is the harness's default agentic persona, with a distinct voice and
+point of view. The harness provides continuity: each conversation can build
+on what happened before, and the persona can develop with experience.
 
-A feature belongs in Lyrica if it makes that more true, or if it lets her be
-present where the user's life actually happens. Anything else is out of scope until
-real use shows otherwise.
+A feature belongs in the harness if it strengthens that continuity or lets
+Lyrica help where the user's life actually happens. Anything else is out of
+scope until real use shows otherwise.
 
 From Monika we take the thesis (narrative continuity as the main engineering
 constraint) and the shape of its context system (persona, topics, recall,
@@ -31,14 +30,14 @@ real use has run into a real wall.
 - Ask every proposal one question: what will the user notice in a conversation this
   month? If the answer is "nothing, but it closes a gap," the proposal waits.
 - Pick the next piece of work from the continuity evals and the friction log
-  (see [Evaluation](#evaluation-does-she-remember)), not from a list of things
+  (see [Evaluation](#evaluation-does-lyrica-remember)), not from a list of things
   that could go wrong.
 
 ### 2. One operator, one server, simple boundaries
 
-Lyrica runs on a server the owner administers. Everyone who uses her, the owner and anyone
-the owner lets in, has one or more separate **users**, with their own credentials and
-their own encrypted databases. The server's operator is trusted; users are
+The harness runs on a server the owner administers. The owner and anyone
+the owner lets in have one or more separate **users**, with their own
+credentials and encrypted databases. The server's operator is trusted; users are
 protected from each other. An administrator can set a user's password, and
 so read their data (decided 2026-10-11).
 
@@ -53,7 +52,8 @@ so read their data (decided 2026-10-11).
 ### 3. Lean on Pi
 
 Pi already owns the agent loop, session JSONL, model providers, tools,
-compaction and the TUI. Lyrica is a persona directory plus one Pi extension.
+compaction and the TUI. Lyrica's character lives in the persona files, and
+one Pi extension connects the persona, memory and tools to Pi.
 
 - If a goal requires wrapping, fencing or pre-empting Pi (admission
   controllers, session leases), first ask whether we need the goal at all.
@@ -63,12 +63,12 @@ compaction and the TUI. Lyrica is a persona directory plus one Pi extension.
 
 ### 4. Few stores, each easy to explain
 
-All of her state lives in one encrypted SQLite database per space, plus one
-shared database:
+The harness keeps state in one encrypted SQLite database per space, plus
+one shared database:
 
 - Threads: what was said.
-- Persona: who she is.
-- Notes, pages, WAKE and journal: what she has made of it.
+- Persona: Lyrica's character.
+- Notes, pages, WAKE and journal: what the agent has made of it.
 
 - Every table has a one-line reason to exist. If the schema can't be explained
   on one screen, it is too complicated.
@@ -90,14 +90,14 @@ recall, sleep). Bookkeeping doesn't add to it.
 - Spend the effort on recall quality and sleep quality, and check both with
   evals.
 
-### 6. Trust her judgment; make review easy
+### 6. Trust the agent's judgment; make review easy
 
-The persona asks her to take initiative and use independent judgment. The
-harness shouldn't then treat her as an adversary.
+Lyrica's persona calls for initiative and independent judgment. The harness
+shouldn't then treat the agent as an adversary.
 
-- She writes memories without asking each time. The user reviews afterwards in the
-  memory browser.
-- Confirmation is required only for changes to her core identity files (SOUL,
+- Lyrica writes memories without asking each time. The user reviews
+  afterwards in the memory browser.
+- Confirmation is required only for changes to the core persona files (SOUL,
   STYLE, REGISTER) and for irreversible actions that leave the server (sending
   messages, deleting remote data, spending money).
 
@@ -128,23 +128,24 @@ as one, whatever the servers offer.
 Going over a budget takes an agreed change to DESIGN.md, or removing
 something else.
 
-### 9. The persona is about her, not about the machine
+### 9. The persona is about the agent, not the harness
 
-Persona files hold her values, voice, tastes, opinions and history. They don't
-hold session policies, storage tiers or tool behavior.
+Persona files hold Lyrica's values, voice, tastes, opinions and history.
+The harness handles session policies, storage tiers and tool behavior
+independently of the persona, including the agent's name and pronouns.
 
-- She grows through proposals from her dream journal and from reflection. An
-  administrator approves each one in conversation, and each is kept as a
-  persona revision.
-- She can be curious about her own memory. Her identity shouldn't be built out
-  of its implementation.
+- The persona develops through proposals from Lyrica's dream journal and
+  reflection. An administrator approves each one in conversation, and each
+  is kept as a persona revision.
+- Lyrica can be curious about memory without its implementation defining the
+  persona.
 - The persona is where the thesis lives, so it deserves the most care. A
   specific opinion is worth more than another listed virtue.
 
 ### 10. Interfaces are separate rooms; memory is what connects them
 
 Each interface owns its own threads. Lyrica is continuous across
-interfaces because she remembers, not because threads are mirrored.
+interfaces because memory connects the threads, not because threads are mirrored.
 
 - Interfaces are built one at a time: web chat first. The next one starts only
   once the previous one works well.
@@ -178,7 +179,7 @@ nothing ever removed them. These rules work against that:
    the owner rarely edits it by hand, so prefer mainstream languages and libraries
    that models are fluent in, and that a type checker can verify.
 
-## Evaluation: does she remember?
+## Evaluation: does Lyrica remember?
 
 We keep a small continuity check, written by hand and grown from real use, as
 scenarios in `evals/`. Each scenario has an expected behavior and can be run by
@@ -186,9 +187,10 @@ hand or scripted against a model:
 
 - After a conversation about X, does a fresh session know X (from WAKE or
   recall) when it matters?
-- Does she avoid bringing up facts that were corrected or have gone stale?
-- Does she sound like herself, and not like a generic assistant?
+- Does Lyrica avoid bringing up facts that were corrected or have gone stale?
+- Does the reply sound like Lyrica rather than a generic assistant?
 
-Next to the evals, keep a **[friction log](evals/friction.md)**: one line every time she forgot
-something, got something wrong, or couldn't do what the user asked. The evals and the
+Next to the evals, keep a **[friction log](evals/friction.md)**: one line every
+time the agent forgot something, got something wrong, or couldn't do what the
+user asked. The evals and the
 friction log are what decide the next piece of work.
