@@ -2,7 +2,7 @@
 
 A model host is a Linux machine with an NVIDIA or AMD GPU running the stack
 in `host/`: llama.cpp and vLLM for text, ComfyUI for images, a small speech
-server for voices, and `host-api`, which Lyrica talks to over mutual TLS
+server for voices, and `host-api`, which `lyricad` talks to over mutual TLS
 after a one-time pairing. This guide follows `host/install.sh`; the
 references are [host/README.md](../../host/README.md) (what the stack is),
 [host/PAIRING.md](../../host/PAIRING.md) and [host/API.md](../../host/API.md),
@@ -29,17 +29,17 @@ the end is for that.
 - Either **shared** (in `self.db`, every user can use it, only an
   administrator pairs or manages it) or **personal** (in one user's
   `user.db`, seen by nobody else).
-- Every model file on it is an **offering** Lyrica can put in a preset's
+- Every model file on it is an **offering** you can put in a preset's
   list, like a model on any other endpoint. Its context length, tool and
   vision support, and voices are read from the host.
 
 A host that is off, paused or busy is skipped for the next model in the
 list, so several hosts (or a host and a cloud model, in a general preset)
-back each other up. Busy takes a while: Lyrica's text requests (chat,
-sleep, subagents) wait for the GPU up to 15 minutes first, since a very
-large model can take minutes to load, and a chat thread says what it waits
-for. Lyrica waits up to 30 minutes in all, the GPU wait included, for an
-answer to start, so a long prompt on a slow model can still be read.
+back each other up. When a host is busy, `lyricad` waits for the GPU up to
+15 minutes on a text request (chat, sleep, subagents), since a very large
+model can take minutes to load. A chat thread says what it waits for.
+The daemon waits up to 30 minutes in all, including the GPU wait, for an
+answer to start, so a slow model still has time to read a long prompt.
 
 ## The machine
 
@@ -48,7 +48,7 @@ answer to start, so a long prompt on a slow model can still be read.
   one NixOS machine with an NVIDIA card. With `gpu = "nvidia"` on a machine
   still running nouveau, the first `nixos-rebuild switch` exits with code 4
   because the CDI generator finds no driver loaded; reboot once and it
-  passes. Lyrica's own units start either way.
+  passes. The harness's units start either way.
 - The GPU driver: NVIDIA's, or `amdgpu` (with ROCm kernel support,
   `/dev/kfd`, for the ROCm backend). An NVIDIA driver from 525 to 569 is
   fine: `install.sh` gives the containers its own CUDA library through CDI,
@@ -225,7 +225,7 @@ to 9.4 seconds, a Qwen-Image edit from 11.1 to 7.0, and a 5-second Wan
   delete `gpu_unlock.targets=all` in the boot menu's editor.
 
 It runs as root before the driver, on the machine that holds Lyrica's
-memory if she runs there too. At the pinned commit it opens no network
+memory if `lyricad` runs there too. At the pinned commit it opens no network
 connection and writes no files; it touches only the cards it supports,
 through their registers and NVIDIA's own signed firmware. A suspend
 resets the unlock and the module redoes it on resume; hibernation isn't
@@ -233,22 +233,21 @@ covered.
 
 ## Install
 
-Lyrica can do this for you on a Debian or Ubuntu machine she reaches over
-SSH: give a thread the machine and ask her to install a model host there.
-She checks the machine, asks before changing anything system-wide, hands
-you the two steps that need root on cards (to run with your sudo password
-on the card, or in your own terminal; with passwordless sudo she runs them
-herself after your yes), pulls the images in the
-background and ends with a pairing code. If the card has no driver yet,
-she offers to install your distribution's own, which adds a root step and
-a reboot; with Secure Boot on, enrolling the driver's key at the machine's
-own screen is yours to do. On a GPU someone else already uses, she leaves
-the host paused. On a CMP 100-210 she also asks whether to install its
-unlock, and has you reboot before the pairing code. On NixOS she stops and
-says the module comes first. If you want the host on your tailnet, she
-asks for a Tailscale auth key on a card: make it one-off and short-lived
-in Tailscale's admin console and type it there, never in chat. It goes
-only to her script's input, which joins the host's own tailnet device and
+Lyrica can do this for you on a Debian or Ubuntu machine over SSH. Give a
+thread access to the machine and ask Lyrica to install a model host there.
+The agent checks the machine, asks before changing anything system-wide,
+and shows the two steps that need root on cards. Run them with your sudo
+password on the card or in your own terminal; with passwordless sudo the
+agent runs them after you approve. Lyrica pulls the images in the background
+and ends with a pairing code. If the GPU has no driver yet, the agent offers
+to install your distribution's driver, which adds a root step and a reboot.
+With Secure Boot on, you enroll the driver's key at the machine's screen.
+If someone else uses the GPU, Lyrica leaves the host paused. For a CMP
+100-210, the agent also asks whether to install its unlock and has you reboot
+before the pairing code. On NixOS, Lyrica stops and says the module comes
+first. If you want the host on your tailnet, Lyrica asks for a Tailscale auth
+key on a card: make it one-off and short-lived in Tailscale's admin console
+and type it there, never in chat. It goes only to the script's input, which joins the host's own tailnet device and
 starts its container again without the key. The steps below are the
 same ones, by hand.
 
@@ -388,14 +387,14 @@ address.
 2. In Lyrica, open Models, Hosts and endpoints, **Add model host**. Give
    the host a name, its addresses one per line in the order to try them
    (LAN address first, tailnet name second, say) and the pairing code.
-   A tailnet address or name works when Lyrica is on that tailnet itself
-   (Administration, Tailnet): she reaches it through her own tailscaled.
+   A tailnet address or name works when the Lyrica server is on that tailnet
+   (Administration, Tailnet): it connects through its own `tailscaled`.
    The tailnet name is the host's own device from `--tailscale NAME`, not
    the machine's: the host doesn't listen on the machine's own Tailscale
    address, so pairing there fails with "nothing there takes connections
    on port 7236".
    On a Debian install from before 2026-10-22, re-run `install.sh` once
-   so her tailscaled gets that proxy; NixOS gets it with the next rebuild.
+   so Lyrica's `tailscaled` gets that proxy; NixOS gets it with the next rebuild.
    Turn on **Shared** for a host every user may use (administrators only);
    leave it off for one of your own. Then **Pair**.
 3. Lyrica shows the host's fingerprint: compare it with the one the install
@@ -605,7 +604,7 @@ fits may need a shorter context. Hosts get both on their next update.
 A chat model can serve more context than it was trained for with a YaRN
 stretch: in the model's **Settings** on the dashboard, or the **Serving**
 tab of its Settings drawer in Lyrica, set **Stretch** to the factor (4, say) and **Context
-length** to what it should serve. You can also ask Lyrica to do it: her
+length** to what it should serve. You can also ask Lyrica to do it: the
 `models` tool asks you on a card before it changes anything. The stretch
 raises the most the model may serve (the trained length times the factor;
 **Original context**, the length YaRN scales from, defaults to the trained
@@ -657,8 +656,8 @@ community fine-tune of Krea 2 from Civitai, sharing one 14.1 GB model file
 with Turbo Uncensored's encoder and Krea 2's VAE: the quality one takes
 about 100 seconds for a 1152×1536 image on a 3090, the fast one about 15.
 Install both, and put the fast one in the **Fast images** task list and
-the quality one in **Quality images**: she makes fast images unless she
-asks for quality. The quality one runs on
+the quality one in **Quality images**: Lyrica makes fast images unless
+it requests quality. The quality one runs on
 ComfyUI only; the fast one is listed for stable-diffusion.cpp hosts too,
 untried there. If Civitai refuses the download, add a Civitai token under
 Downloads → Accounts and try again. The Qwen-Image 2.1 Turbo starter,
@@ -775,7 +774,7 @@ Lyrica's **Models → Image models**, its **Translation** group then shows
 the model with each part, **Download the missing parts** and **Delete
 model…**. Put it on the **Image translation** list (Tasks): that list
 takes only translation pipelines. Lyrica reads the picture's lines with
-it, translates them herself, and has it letter them back in. **Style
+it, translates them, and sends them back for lettering. **Style
 detection**, a checkbox at the foot of that group (off by default, per
 host), reads each comic line's lettering style and matches it; off, every
 comic line is set in one comic face. Signs, documents and photos are
@@ -862,7 +861,7 @@ A night's sleep ran cleanly on this model at 128k in 7.5 minutes.
 Once paired, the host's models are offerings named `<host>/<model id>`
 (with `shared.` in front for a shared host). Put them in a preset's lists,
 from Models, Tasks, or from a terminal on the
-Lyrica machine (`lyrica` runs as her user by itself):
+Lyrica server (`lyrica` runs as the `lyrica` user automatically):
 
 ```sh
 lyrica admin models preset set private chat 'shared.blackwell/lyrica/huggingface/Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf' --user ada
@@ -946,12 +945,12 @@ translation: translation pipelines only, such as Headless Koharu, above) and
 `image.upscale` lists, like any other model (see "Use it from Lyrica").
 Set each host recipe's **Use for** in **Models → Image models** to
 **Fast**, **Quality** or **Both** (default). A create goes down Fast
-images unless she asks for quality; each of the two lists shows and uses
+images unless the call requests quality; each of the two lists shows and uses
 only recipes tagged for its tier or Both, including on fallback, and Fast
 images reads Quality images' list until you give it its own. Edits and
-upscaling use their lists as before. Her `image` tool keeps a recipe's
-defaults unless she gives a size or count, and never picks parts or LoRAs
-itself. A count runs from 1 to 16 (a host refuses more than 4 until its
+upscaling use their lists as before. The `image` tool keeps a recipe's
+defaults unless the agent gives a size or count, and never picks parts or
+LoRAs itself. A count runs from 1 to 16 (a host refuses more than 4 until its
 Update… from 2026-12-08), and 16 large images on a big model can run out
 of GPU memory. Each list is an ordered fallback, and private threads only
 use local models. SeedVR2 recipes upscale images, and whole clips, from
@@ -1000,7 +999,7 @@ graph like any save, so a node that writes files is still refused.
 
 Each save keeps the version before it, under **Revisions**. You can also ask
 Lyrica in a thread to change a workflow's settings ("raise the second pass
-to 0.3 on my Krea workflow"); she saves it as a new revision.
+to 0.3 on my Krea workflow"); the agent saves it as a new revision.
 
 A workflow that needs a custom node the host's ComfyUI doesn't have saves
 but does nothing until a host update brings the node. **Copy request**
@@ -1031,11 +1030,11 @@ stable-diffusion.cpp doesn't list them. Once
 one is confirmed, put it in the **Videos** row of Models, Tasks (the last
 row under Images, whose picker lists only model hosts' video recipes), or
 `lyrica admin models preset set private video '<host>/<recipe>' --user ada`.
-Until a column has one, her `image` tool can't make clips. A clip is 1
+Until a column has one, the `image` tool can't make clips. A clip is 1
 second up to its model's longest (8 for Wan 2.2, 10 for LTX-2.5, 15 for
 H3; up to 60 for H3, which joins clips of up to 15 s into one, and can
-make an existing clip of any length longer: she sends the host only its
-last seconds and joins the new ones on in her sandbox, so run Update… on
+make an existing clip of any length longer: the tool sends the host only
+its last seconds and joins the new ones on in the sandbox, so run Update… on
 each host before extending clips with a `lyricad` from 2026-11-22 or
 later, since an older host refuses the request), from a prompt or, with a
 recipe that animates (Wan 2.2 I2V, for one), from an image as its first
@@ -1052,9 +1051,9 @@ H3 Turbo's 1920×1088, half that at 1344×768, and up to 18 GB for a clip
 SeedVR2 upscales, which the host
 caps there). A recipe is then measured afresh on each GPU, since each GPU's
 copy is its own model (a SeedVR2 recipe is never measured: it frees its
-models after each job, so the host plans it from its file sizes). When she asks for a shape (16:9, say), the host
-keeps the recipe's area and fits the size to its template's step. Ask for
-a number of steps and she passes it on for that clip; a recipe's own steps
+models after each job, so the host plans it from its file sizes). When the call requests a shape (16:9, say), the host keeps the recipe's area
+and fits the size to its template's step. Ask Lyrica for a number of steps
+and the agent passes it on for that clip; a recipe's own steps
 are **Steps** in its block under Models, Image models. A host from before
 that refuses such a clip as invalid, so update the host whenever you
 update `lyricad`.
@@ -1079,7 +1078,7 @@ video-saving node, so the next Update or `host/install.sh` rebuilds it.
 
 ComfyUI hosts also list a **SCAIL-2** starter (about 28 GB of files),
 which moves an image's subject as the person in a driving clip moves.
-Her `image` tool uses it from the **Videos** list like any video recipe:
+Lyrica's `image` tool uses it from the **Videos** list like any video recipe:
 given an image and a driving clip (an MP4 of at most 1 GiB, or 64 MB until
 the host has run Update… since 2026-11-23), the image's subject moves as
 the person in the clip moves. On a 3090 a 5 s clip at 1280×704 took 9 to
@@ -1123,7 +1122,7 @@ ComfyUI hosts also list **MiniMax H3 VFX Edit** (about 42 GB of files; the
 text encoder and VAEs are H3 Turbo's, so with Turbo installed it fetches
 about 24 GB). Put it in the **Videos** list too: given a clip (an MP4 of
 at most 1 GiB, or 64 MB until the host has run Update… since 2026-11-23)
-and an instruction ("make it night"), her `image` tool changes the clip
+and an instruction ("make it night"), the `image` tool changes the clip
 and keeps its motion, timing, camera and sound, for up to 15 s of
 it. It is H3's ref2va checkpoint with a 4-step turbo LoRA and the
 community VFX Edit LoRA, an experimental research release under H3's
@@ -1172,9 +1171,9 @@ second pairing. Then:
   holds the GPU, `nvidia-smi --query-compute-apps=pid,process_name,used_memory
   --format=csv`.
 - **Upgrade:** **Update…** in the host's ⋯ on Models (an administrator, for
-  a shared host) moves it to what Lyrica runs, her tagged release or her
-  latest merge, after a dialog confirms it. It works when Lyrica runs a
-  release from her updater (Administration → Updates), the host has the
+  a shared host) moves it to the tagged release or latest merge that
+  Lyrica runs, after a dialog confirms it. It works when Lyrica runs a
+  release from its updater (Administration → Updates), the host has the
   updater, and the host runs another commit; otherwise it's greyed out and
   its tooltip says which is missing. A latest merge also needs an updater
   from 2026-11-08 or later: on an older one, run `git pull &&
@@ -1245,10 +1244,10 @@ second pairing. Then:
   with git pull and install.sh in the host's folder." as its tooltip. The
   updater itself comes from the Nix store and changes only with a rebuild,
   never with an update. `git pull && host/install.sh` in the checkout
-  still works at any time. A Lyrica that is herself built from the flake
-  (`services.lyrica`) also needs a rebuild to a flake from 2026-11-08 on:
-  before that her NixOS start recorded a shortened commit, and Update… on
-  every host says "Lyrica isn't running a release from her updater".
+  still works at any time. A Lyrica deployment built from the flake
+  (`services.lyrica`) also needs a rebuild to a flake from 2026-11-08 on.
+  Earlier NixOS starts recorded a shortened commit, so Update… on every
+  host reports that Lyrica is not running a release from the updater.
 - **Restarting host-api alone** (a re-run of `install.sh` that leaves
   llama.cpp running): host-api unloads whatever llama.cpp still holds when
   it starts, then loads pinned models again. If llama.cpp wasn't answering

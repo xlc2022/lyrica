@@ -1,38 +1,44 @@
 # Lyrica
 
-A continuous personal companion built on [Pi](https://github.com/badlogic/pi-mono).
+Lyrica is the default agentic persona. The [persona files](persona/) describe
+Lyrica's voice, values, and point of view. The **Lyrica harness** is the software
+that runs the agent. Built on [Pi](https://github.com/badlogic/pi-mono), it
+provides conversations, memory, tools, and delegation.
 
-Lyrica runs on one server that the owner administers. The owner and anyone the owner lets in each
-have one or more separate users, and each user's memory is encrypted with
-that user's own key. Encryption protects data at rest: anyone with root
+The harness is designed to work independently of the agent's name, persona,
+and pronouns. For example, an administrator can use **Agent name** in the
+settings to rename the agent without rewriting the persona files.
+
+The human operator runs the harness on a server they administer. The operator
+and anyone they let in have one or more separate accounts. Each account's
+memory is encrypted with its own key. Encryption protects data at rest: anyone with root
 access while a user is unlocked can read that user's data, an administrator
 who sets a user's password can read that user's data, and anything sent to a
 cloud model is outside our control.
 
-## Running her
+## Running the harness
 
-- [docs/guides/getting-started.md](docs/guides/getting-started.md) installs
-  her on a new server (NixOS through the flake, or Debian or Ubuntu), takes
-  her through the first run,
-  and covers updates, rollback and backups.
+- [docs/guides/getting-started.md](docs/guides/getting-started.md) covers
+  installation (NixOS through the flake, or Debian or Ubuntu), first run,
+  updates, rollback and backups.
 - [docs/guides/model-hosts.md](docs/guides/model-hosts.md) sets up a GPU
-  machine for her models.
+  machine to serve models for Lyrica.
 - [docs/guides/ci-runners.md](docs/guides/ci-runners.md) sets up a machine
   that runs the checks.
-- [docs/guides/searxng.md](docs/guides/searxng.md) sets up the SearXNG her
-  web search uses, or has `install.sh` run it in Docker (the NixOS module
-  runs one by default).
-- [docs/guides/wikipedia.md](docs/guides/wikipedia.md) gives her an offline
-  copy of Wikipedia (a Kiwix ZIM file) that searches and reads work from
-  without the internet.
+- [docs/guides/searxng.md](docs/guides/searxng.md) sets up SearXNG for web
+  search, or has `install.sh` run it in Docker (the NixOS module runs one
+  by default).
+- [docs/guides/wikipedia.md](docs/guides/wikipedia.md) adds an offline
+  copy of Wikipedia (a Kiwix ZIM file) for searching and reading without
+  the internet.
 - [docs/guides/nixos-mcp.md](docs/guides/nixos-mcp.md) runs mcp-nixos on
-  NixOS, so she can look up packages, options and flakes before editing
+  NixOS, so Lyrica can look up packages, options and flakes before editing
   a configuration.
-- [docs/guides/ebay-mcp.md](docs/guides/ebay-mcp.md) gives her eBay's own
-  MCP server, so she can search listings and read item details.
+- [docs/guides/ebay-mcp.md](docs/guides/ebay-mcp.md) connects eBay's MCP
+  server so Lyrica can search listings and read item details.
 
-She runs on the owner's development machine. The first run is the web
-setup page, with `lyrica admin init` on the server as the other way.
+For the first run, open the web setup page or run `lyrica admin init` on
+the server.
 
 ## Contributing
 
@@ -51,7 +57,7 @@ The repository was rebuilt from scratch starting 2026-10-09.
   automatic recall and a memory browser.
 - `lyricad`, which hosts every conversation, and a web UI for threads,
   projects, files, machines, voice, notifications, reactions, message
-  search and settings, with a setup page, her name, the tailnet and updates
+  search and settings, with a setup page, the agent name, the tailnet and updates
   in Administration.
 - Sleep, which writes notes, pages, WAKE and the journal.
 - Delegation and child threads, modes, remote machines over SSH or
@@ -67,9 +73,8 @@ The repository was rebuilt from scratch starting 2026-10-09.
   through the sandbox's Chromium.
 - Releases with automatic rollback, and numbered database migrations.
 
-Not built yet: a calendar and sorting data, which wait until real use asks. Next
-comes living with her for a few weeks while keeping the evals and a friction
-log.
+Not built yet: a calendar and sorting data, which wait until real use asks.
+The continuity evals and friction log track what comes up in use.
 
 ## Layout
 

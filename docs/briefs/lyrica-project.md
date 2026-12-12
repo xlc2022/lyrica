@@ -1,4 +1,4 @@
-# Brief: her own project (the handoff)
+# Brief: Lyrica's project (the handoff)
 
 **For:** the owner, who creates the project, and Lyrica, who runs it. **Model:**
 none to build; the threads it sets up follow the models below.
@@ -10,11 +10,10 @@ each other) and Self-editing merged.
 
 ## Goal
 
-When she edits her own code she works from AGENTS.md like any builder,
-with the lighter review her project uses (docs/workflow.md), instead of
-rediscovering how (principle 6: trust her judgment, make review easy).
-She starts with no memory of this project, so everything she needs is
-written here.
+When Lyrica builds the harness, the agent works from AGENTS.md like any
+builder, with the lighter review described in docs/workflow.md
+(principle 6: trust the agent's judgment; make review easy). This brief
+holds what Lyrica needs to start the project without prior memory of it.
 
 ## Bringing existing work into this project
 
@@ -28,7 +27,7 @@ and carries its children into a new project. The interface is built under
 
 ## More than one deployment
 
-She can run her project on more than one deployment at once, such as a
+Lyrica can run this project on more than one deployment at once, such as a
 development deployment that tries changes first and the one the owner uses
 day to day (the owner, 2026-11-06). Each has its own project, set up with
 the steps below, and its own GitHub account, so GitHub keeps them apart:
@@ -38,22 +37,22 @@ the steps below, and its own GitHub account, so GitHub keeps them apart:
   the other's alone, even when both noticed the same thing; its Friction
   log searches open issues first and comments on a match instead of filing
   a second.
-- **Branches.** Both push `lyrica/*` branches. Before pushing a new one she
-  checks the name isn't on GitHub yet, and she never pushes to a branch
-  another account created (docs/workflow.md).
+- **Branches.** Both push `lyrica/*` branches. Before pushing one, the builder
+  checks the name isn't on GitHub and never pushes to a branch another
+  account created (docs/workflow.md).
 - **Update tags.** Each deployment's update note lists what was merged
   since its own running version. When the `update/<date>` name is taken,
   the second note adds a suffix, such as `update/<date>-2`.
 - **Nothing is shared** between the two: not threads, memory, models'
-  settings or tokens. Everything she needs for her project is in this file.
+  settings or tokens. This file covers project setup for both.
 
-On the deployment the owner uses, no Claude session reads her threads,
-turn records or logs (the owner, 2026-10-24). Everything Claude's side needs
-is on GitHub: her issues, and her PRs for anyone who wants to read them. A guardian that
-watches her threads, as in [self-edit-trial.md](self-edit-trial.md), is
-for a development deployment only.
+On the deployment the owner uses, no Claude session reads Lyrica's threads,
+turn records or logs (the owner, 2026-10-24). Claude's side can read the
+public issues and PRs on GitHub. A guardian that watches Lyrica's threads,
+as in [self-edit-trial.md](self-edit-trial.md), is for a development
+deployment only.
 
-### Before her project, by the owner, on the new deployment
+### Before starting the project on a new deployment
 
 These are by hand; the guides cover each one.
 
@@ -62,18 +61,18 @@ These are by hand; the guides cover each one.
    ("Upgrading from a checkout" there). Run the checklist at the end of
    that guide, and add the updater's deploy key if install.sh printed one
    ("Updates from GitHub").
-2. **Models** for her project chat, build threads and Review, from the model
+2. **Models** for the project chat, build threads and Review, from the model
    hosts it pairs with ([model-hosts.md](../guides/model-hosts.md)). A host
    paired with two deployments moves to whichever asks for **Update**, so
    keep both on the same release, or update the host only from this one.
 3. **A GitHub account for this deployment,** its own, never another
    deployment's token: a Write collaborator on `xlc2022/lyrica` only,
-   with a classic `public_repo` token (docs/workspace.md, "Her own
-   code", steps 1 and 2).
+   with a classic `public_repo` token (docs/workspace.md, steps 1 and 2
+   of the harness repository setup).
 4. **Web search** (a SearXNG, [searxng.md](../guides/searxng.md)).
 5. **Tell Claude's project** the new account's login, so it knows whose
-   issues and PRs it is reading. Nothing on Claude's side lists her
-   accounts to pick up her PRs: she merges her own.
+   issues and PRs it is reading. Claude's project doesn't need a list of
+   those accounts for merging; Lyrica merges those PRs.
 
 Then follow "Setup, by the owner, once".
 
@@ -88,56 +87,55 @@ release passed probation there.
 1. **New project** from the thread list's own menu (right-click or long
    press its empty space), in the general pool, and name it "Lyrica"
    (**Rename…** in its menu). In **Project settings** (**Settings** in the project chat's header):
-   Project → Goal: "Build and improve Lyrica's own code."; under Access, **Repositories** → **+** →
-   `xlc2022/lyrica` from her GitHub account, then **Chat settings**: turn
+   Project → Goal: "Build and improve the Lyrica harness."; under Access, **Repositories** → **+** →
+   `xlc2022/lyrica` from the deployment's GitHub account, then **Chat settings**: turn
    the internet on, which reading CI logs needs (allowing only
    `github.com`, `api.github.com` and `registry.npmjs.org` works for
-   everything else). Her account goes in **Settings → Git accounts**
-   first: kind GitHub, her login, and her token: a classic one with only
-   `public_repo`, since a fine-grained token can't write to a repository
-   another personal account owns, so she can push, claim issues and read
-   why her CI failed (docs/workspace.md, "Her own code"). The
-   token never enters her sandbox: git, `gh` and `tea` hold a placeholder
+   everything else). Add the deployment's GitHub login and token in
+   **Settings → Git accounts** first. A classic token with only `public_repo`
+   lets Lyrica push, claim issues and read CI failures for a repository
+   another personal account owns; a fine-grained token doesn't. The token
+   never enters the sandbox: git, `gh` and `tea` hold a placeholder
    and reach GitHub through the run's relay in `lyricad`, which swaps it in
    for `xlc2022/lyrica` and GitHub's API only. For
    looking things up, set a SearXNG in Administration → Web search
    (docs/guides/searxng.md) and leave each thread's Web search switch on:
    `web_search`, and `web_fetch` for reading a page, which needs the
-   thread's internet or the page's host allowed. To let her reach Claude on
+   thread's internet or the page's host allowed. To offer the agent Claude on
    the owner's Claude plan, add a **Claude plan** in Models → Hosts and
    endpoints and sign in (docs/models.md, "Claude on the user's plan"):
-   its models then join her lists like any cloud model's, and a
+   its models then join the model lists like any cloud model's, and a
    delegation step the person asks Claude for by name runs there, in its
    role (docs/delegation.md, "What a run is").
    Project settings → Code → **Command rules** can save trusted checks as
-   Allow rules, pushes as Ask, and commands she must leave to the user as
+   Allow rules, pushes as Ask, and commands the agent must leave to the user as
    Forbid. These apply to the project chat, its threads and subagents;
    Always allow on a sandbox command card saves its prefix for this project.
    Project settings → Code → **Checks** lists the commands that run
-   when one of her code turns ends: `npm run typecheck` only, since every
+   when a code turn ends: `npm run typecheck` only, since every
    code turn re-runs them and CI runs the full suite on each pull request;
    **Install** stays empty, since each clone already gets `npm ci
    --ignore-scripts` from its lockfile, then each package's install script
    on its own, so re2 has its binary (docs/workspace.md, "Dependencies").
-   Her code threads read the repository's AGENTS.md on their own. Skills she
+   Code threads read the repository's AGENTS.md on their own. Skills the agent
    saves for recurring jobs (a CI fix, a release) wait for approval in
    Settings → Skills unless auto-approve is on (DESIGN.md, "Skills").
 2. Paste the **Project instructions** below into Project settings →
    Project → Instructions (the count shows it is under 4,000), and turn on
-   **Ask first** there, so her changes to them wait as drafts for the
+   **Ask first** there, so the agent's changes wait as drafts for the
    owner to save (only the owner turns it off).
 3. Start two standing threads in the project chat (**Start a thread**
    on a message; they sit under the project row) and pick each one's
    model:
-   - **Review** (the strongest cloud model allowed): checks each PR of
-     hers that touches boundary code (CODEOWNERS) or changes PRINCIPLES,
+   - **Review** (the strongest cloud model allowed): checks each of Lyrica's PRs
+     that touches boundary code (CODEOWNERS) or changes PRINCIPLES,
      DESIGN, the contracts or docs/ux.md (docs/workflow.md, "Lyrica's
      project") against its issue, AGENTS.md and the docs, sends fixes to
      the building thread, says verified, and keeps those four docs true to
-     what her project settles. Other PRs merge on green CI without it.
+     the project's settled decisions. Other PRs merge on green CI without it.
    - **Friction log**: keeps the list of what went wrong in use, one line
-     each, and turns the top items into GitHub issues assigned to her. It
-     never builds them: it tells the project chat, which starts the work.
+     each, and turns the top items into GitHub issues assigned to the
+     deployment's account. It tells the project chat, which starts the work.
 
    There is no UI review thread: a UI change carries two screenshots,
    phone and desktop, and follows docs/ux.md. Standing threads never
@@ -166,31 +164,28 @@ release passed probation there.
    chat's answer starts its source thread's turn for up to three rounds;
    past that it is saved until the user writes. A message to an idle thread
    while the at-once limit is full waits for a slot, and the tool says so.
-   Every thread must end with a message to its parent: the result,
-   or what blocked it; she reads its latest
-   messages with `threads read` (a child still working says its end wakes
-   her, so she ends her turn rather than waiting) and stops a thread that went wrong with
-   `threads stop` (docs/delegation.md, "Child threads"). A second start
-   for an open thread's task tells her to message that thread instead,
-   whose folder and worktree she can read (docs/workspace.md, "Handing
-   files over"), and `resolve` stops at
-   a thread's work no remote has unless she passes `force: true`. CI and reviews
-   wake her without a turn being blocked: a pull request she opens through
-   the run's relay is watched, and `lyricad` gives the thread one turn when
-   its checks finish or someone reviews it (DESIGN.md, "CI wakes"); one she
-   opened another way she watches with `threads watch`. A red
-   run asks her to read the failing log and push at least one fix before
-   calling it blocked. She may call it flaky only after re-running just the
+   Every thread must end with a message to its parent: the result or what
+   blocked it. The parent can read recent messages with `threads read` and
+   stop a thread that went wrong with `threads stop` (docs/delegation.md,
+   "Child threads"). A working child reports that its end will wake the
+   parent, so the parent ends its turn rather than waiting. A second start
+   for an open task says to message the existing thread, whose folder and
+   worktree the parent can read (docs/workspace.md, "Handing files over").
+   `resolve` stops at work no remote has unless the caller passes `force: true`.
+   A pull request opened through the run's relay is watched. `lyricad`
+   wakes the thread when checks finish or someone reviews it (DESIGN.md,
+   "CI wakes"); for a PR opened another way, use `threads watch`. A red
+   run asks the builder to read the failing log and push at least one fix
+   before calling it blocked. Call it flaky only after re-running just the
    failed jobs once and seeing them pass, and unrelated only when a main run's
    log shows the same test failing; a list of main's red conclusions isn't
    enough (#549, 2026-10-25). When a thread's project checks still fail after
    three rounds, `lyricad` tells the project chat at once, which runs the
-   failing command on the base branch to tell real failures from her
-   sandbox's (docs/workspace.md, "Project checks").
-   `threads later` stays for anything else. She never waits with `sleep`:
-   a long sleep in her turn, or a background command that only sleeps, goes
-   back to her naming these ways to wait (docs/workspace.md, "Background
-   commands").
+   failing command on the base branch to distinguish sandbox-only failures
+   (docs/workspace.md, "Project checks"). `threads later` stays for anything
+   else. Don't wait with `sleep`: a long sleep in a turn, or a background
+   command that only sleeps, gets a response naming these ways to wait
+   (docs/workspace.md, "Background commands").
 
 ## Reading a checkout with a scout
 
@@ -201,8 +196,8 @@ This is separate from child-thread repository inheritance.
 
 ## Project instructions (paste as is)
 
-Kept current by every PR that changes how she works on her own code
-(AGENTS.md). Every thread in her project reads these instructions, not
+Kept current by every PR that changes how Lyrica builds the harness
+(AGENTS.md). Every thread in the project reads these instructions, not
 only the project chat, so each line names who it is for. The text between the quote marks must stay under 4,000
 characters, the limit on project instructions.
 
@@ -324,59 +319,59 @@ request. CI watches above are an existing mechanism, not a new timer to set.
 
 ## Claude's side
 
-Claude's project can't see her project, and it doesn't review, approve or
-merge her PRs (the owner, 2026-11-10: she has full control of her work).
-She works from AGENTS.md and merges her own PRs on green CI, with a
-merge commit (docs/workflow.md, "Lyrica's project"). A PR touching
-boundary code (CODEOWNERS) or PRINCIPLES, DESIGN, the contracts or
-docs/ux.md goes first to her project's Review thread; she records its
-verified head in her merge comment, and boundary code also waits for the
-owner's own approval.
+Claude's project can't see Lyrica's project, and it doesn't review, approve
+or merge Lyrica's PRs (the owner, 2026-11-10). Lyrica works from AGENTS.md
+and merges PRs on green CI, with a merge commit (docs/workflow.md, "Lyrica's
+project"). A PR touching boundary code (CODEOWNERS) or PRINCIPLES, DESIGN,
+the contracts or docs/ux.md goes first to the project's Review thread.
+The builder records the verified head in the merge comment. Boundary code
+also waits for the owner's approval.
 
 Claude models (a Claude plan or a Claude Console endpoint in Models) are
-ordinary models of hers; they aren't Claude's project and know nothing of it.
+available like any other model; they aren't Claude's project and know
+nothing of it.
 
 Issues labelled `claude` are the other path, requests for Claude's
 project to do work, sent to its project chat: a routine
 in Claude's PR review thread picks them up. GitHub is the only channel
-between the two projects, both ways. Claude's project answers her on the
-issue, and asks her for anything as an issue assigned to her, never by a
-message into her threads, even on a deployment where an operator session
-could reach them.
+between the two projects, both ways. Claude's project answers on the issue.
+It requests work through an issue assigned to Lyrica's account, never by
+messaging Lyrica's threads, even
+on a deployment where an operator session could reach them.
 
 Debian and Ubuntu Updates report missing or different systemd units in
 Administration → Status; they never rewrite units, since `lyricad.service`
-defines her confinement. The operator runs `install.sh` from a current
+defines the daemon's confinement. The operator runs `install.sh` from a current
 checkout to update them; NixOS units belong to its module.
 
 ## After merging
 
-Tell the Operator docs thread when this file changes what the owner does by hand on a deployment ("Before her project"); the rest is set up in the web UI.
+Tell the Operator docs thread when this file changes what the owner does
+by hand on a deployment. The rest is set up in the web UI.
 
 ## Handoff notes
 
-2026-11-06: her project ran on the development deployment, with its own
-GitHub account, for the guided trial in
+2026-11-06: Lyrica's project ran on the development deployment, with its
+own GitHub account, for the guided trial in
 [self-edit-trial.md](self-edit-trial.md) (#503, #504, #505) and the work
-she picked after it, and keeps it. The deployment the owner uses day to
-day was behind `main` and had no project yet; it gets one of its own
-beside the development one. Next, by the owner: "Before her project"
-above, then "Setup, by the owner, once" on that deployment.
+Lyrica picked afterwards. The development deployment keeps that account.
+The day-to-day deployment was behind `main` and had no project yet; the
+owner sets up a separate project there using the steps above.
 
 2026-11-10: the deployment the owner uses day to day has its GitHub
 account, `lyrica-lilypad`, a Write collaborator on the repository; the
 development deployment's is `lyrica-lunasa`. Nothing in the repository
-lists her accounts: CODEOWNERS names only the owner, and CI runs the same
+lists the deployment accounts: CODEOWNERS names only the owner, and CI runs the same
 for every pusher. The one place that does is Claude's PR review handoff
 ([pr-review-handoff.md](pr-review-handoff.md)); no ruleset on GitHub
-limits her accounts. Each deployment tags its
+limits those accounts. Each deployment tags its
 own update notes ("Update tags" above). Next, by the owner: the rest of
-"Before her project" and "Setup, by the owner, once" on that deployment.
+the setup steps above on that deployment.
 
-2026-11-10, later: the owner gave her full control of her own work.
-Claude's PR review no longer approves her PRs; she merges after her own
-reviewers and green CI, the owner still approves boundary code, and she
-confers with Claude when the owner asks (through the `claude` delegate
+2026-11-10, later: the owner gave Lyrica control of the build project.
+Claude's PR review no longer approves Lyrica's PRs. Lyrica merges after
+project review and green CI, the owner still approves boundary code, and
+Lyrica confers with Claude when the owner asks (through the `claude` delegate
 role then; through the Claude plan model since 2026-12-04). Each
 deployment's saved Project instructions need the new text above pasted in
 by the owner (only the owner can change them). `main` requires no
@@ -384,18 +379,17 @@ approval on GitHub (the owner confirmed), so nothing in the repository's
 settings changes.
 
 2026-11-10, later still: one set of rules for both projects (AGENTS.md,
-"Workflow"). She is the main builder and takes any work, planned features
-included; docs-only, brief-only and small `web/` PRs skip her Review as
-they skip Claude's; her PRs no longer open as drafts; her Review thread
-keeps the design docs true to what her project settles. What still
-differs: boundary code waits for the owner, and her reviewers' verifieds
-are recorded on the PR, since they act as her own account. By the owner:
-paste the new instructions, set the project's Goal as in "Setup, by the
-owner, once", and tell her Review thread its part.
+"Workflow"). Lyrica is the main builder and takes any work, planned
+features included. Docs-only, brief-only and small `web/` PRs skip
+Review as they skip Claude's; Lyrica's PRs no longer open as drafts.
+Review keeps the design docs true to the project's decisions. Boundary
+code still waits for the owner, and the builder records verification on
+the PR because reviewers use the same account. The owner pastes the new
+instructions, sets the project's goal and tells Review its part.
 
 2026-11-10, last: the instructions no longer carry an Updates paragraph
-(the owner). How she writes an update note when asked for one stays in
-docs/workspace.md, "Her own code", and "Update tags" above.
+(the owner). The update-note procedure stays in docs/workspace.md and
+"Update tags" above.
 
 2026-11-10, the limit: project instructions hold 4,000 characters, up
 from 2,000 (the owner), and the project section's budget grew by the same
@@ -405,13 +399,13 @@ handoffs, merge reports, act then report, skills, UX taste and the name
 rule. A deployment needs this release before the longer text can be
 pasted; until then it refuses anything over 2,000.
 
-2026-11-11, instructions: she can keep a project's instructions current
-herself (`threads instructions`). Each project has an **Ask first**
-switch under Instructions; while it is on, her change waits as a draft
+2026-11-11, instructions: the agent can keep a project's instructions
+current with `threads instructions`. Each project has an **Ask first**
+switch under Instructions; while it is on, a change waits as a draft
 for the owner to save. In this project it stays on (the owner), and the
 block above tells the project chat to turn it on if it is off, then send
 the new block after a merge that changes it. By the owner, once per deployment, after rebuilding to
-this release: turn on Ask first in her project, and paste the block
+this release: turn on Ask first in Lyrica's project, and paste the block
 above one last time.
 
 2026-11-11, attention: a thread that only said `needsYou` answers to its
@@ -422,21 +416,21 @@ relays an answer into it. The block above lost "or a wait on them", and
 stays under 4,000 characters; the project chat sends the new text as a
 draft.
 
-2026-11-12, lighter process (the owner): a review of her production work
+2026-11-12, lighter process (the owner): a review of the production project's work
 found four merged PRs for about 327M tokens, almost all of it re-reading
-her own conversation step after step: guess-and-check edits, full test
+the same conversation step after step: guess-and-check edits, full test
 runs after each, work wiped and restarted, status comments, and a project
 chat that investigated before writing long briefs. AGENTS.md is now a
 short working guide (scope, cause before edit, focused tests, never wipe
 unsaved work, write little); review and merge moved to docs/workflow.md.
-Her project drops UI review, sends only boundary and design-doc PRs to
-Review, runs only `npm run typecheck` as a code-turn check, and her
-threads report once. The block above was rewritten to match. The owner
-plans to start her production project again from scratch with this text.
+The project drops UI review, sends only boundary and design-doc PRs to
+Review, runs only `npm run typecheck` as a code-turn check, and threads
+report once. The block above was rewritten to match. The owner plans to
+restart the production project with this text.
 
-2026-12-04, Claude on the plan: Claude Code left her sandbox and the
-`claude` delegate role is gone; a Claude plan is now a chat model of hers
-(docs/briefs/claude-plan-model.md). To confer with Claude she delegates to
+2026-12-04, Claude on the plan: Claude Code left the sandbox and the
+`claude` delegate role is gone; a Claude plan now supplies chat models
+(docs/briefs/claude-plan-model.md). To confer with Claude, Lyrica delegates to
 a step whose model is Claude, which runs on that plan. The block above's
 Claude paragraph changed to match, and setup step 4 and the Claude's side
 section now sign in a Claude plan under Models instead of saving a
@@ -446,7 +440,7 @@ section now sign in a Claude plan under Models instead of saving a
 ordinary models picked in Models (a Claude plan, or a Claude Console
 endpoint since #1405), so the instructions drop the paragraph on
 conferring with Claude and on `claude` issues, and the conferring steps
-left this brief, docs/workflow.md, DESIGN.md and her primer. Asking
+left this brief, docs/workflow.md, DESIGN.md and Lyrica's primer. Asking
 Claude's project for work with a `claude` issue stays in
 docs/workflow.md and "Claude's side".
 

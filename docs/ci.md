@@ -72,7 +72,7 @@ self-hosted runners, which no workflow uses at the moment.
     job per spec file: `e2e (chat)`, `e2e (messages)`, `e2e (workspace)`,
     `e2e (projects)`, `e2e (admin)`),
     side by side: anything but `docs/` and the top-level Markdown files.
-    `persona/` is her seed, so it counts. Together on one runner they took
+    `persona/` seeds Lyrica's persona, so it counts. Together on one runner they took
     about 14.5 minutes, 9 of them Playwright; apart, each sets up its own
     runner (apt, Node, `npm ci`, about a minute) and the run ends when the
     slowest one does. The unit tests are three jobs, `check (1)` to

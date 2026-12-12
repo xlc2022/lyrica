@@ -3,11 +3,11 @@
 How work is reviewed and merged. How to write the code itself is in
 [AGENTS.md](../AGENTS.md), which every builder follows.
 
-Two projects build Lyrica: Lyrica's own, on each deployment that runs it,
+Two projects build the harness: Lyrica's, on each deployment that runs it,
 and Claude's. Neither reviews or directs the other. GitHub is the only
-channel between them, both ways: either asks the other for work with an
-issue (labelled `claude`, or assigned to her account), never with a
-message into its threads. Her branches are named `lyrica/*`; Claude's are
+channel between them: either asks the other for work with an issue
+(labelled `claude`, or assigned to Lyrica's account), never by messaging
+its threads. Lyrica's branches are named `lyrica/*`; Claude's are
 `claude/*` and `feature/*`.
 
 Every pull request, from either project:
@@ -22,8 +22,8 @@ Every pull request, from either project:
   retargeted to `main` first;
 - updates the handoff in
   [docs/briefs/lyrica-project.md](briefs/lyrica-project.md) in the same PR
-  when it changes how Lyrica works on her own code (roles, review,
-  boundaries, updates, the tools she uses for it).
+  when it changes how Lyrica builds the harness (roles, review, boundaries,
+  updates, and tools).
 
 Whoever verifies a change, its builder or a reviewer, checks its tests
 against the real caller before calling it covered: trace the production
@@ -39,11 +39,11 @@ One thread per issue plans, builds, tests and merges its own change on
 green CI, following AGENTS.md. Later work in the same area goes to the
 same thread.
 
-- Her **Review** thread looks only at a pull request that touches boundary
+- The project's **Review** thread looks only at a pull request that touches boundary
   code (CODEOWNERS) or changes PRINCIPLES.md, DESIGN.md, docs/contracts.md
-  or docs/ux.md, and keeps those four true to what her project settles.
+  or docs/ux.md, and keeps those four true to the project's settled decisions.
   It says **verified**, naming the commit, only after the real-caller
-  check above, and she records that in her merge comment.
+  check above. The builder records that in the merge comment.
 - A pull request touching boundary code also waits for the owner's own
   approval, and says so in its first line.
 - A UI change carries two screenshots, phone and desktop. There is no UI
@@ -76,12 +76,12 @@ same thread.
   4. Report the merge, what you removed and anything you couldn't clean
      up. The project chat tells threads the merge affects.
 
-Claude's project doesn't review or approve her pull requests; her reviewers
-act as her own GitHub account. See
+Claude's project doesn't review or approve Lyrica's pull requests. Reviewers
+in Lyrica's project act through the same GitHub account as the builder. See
 [the project handoff](briefs/lyrica-project.md#claudes-side).
 
-When she runs on more than one deployment, each has its own GitHub account:
-she works only on issues assigned to her own account, checks a new
+When Lyrica runs on more than one deployment, each has its own GitHub account.
+On each deployment, the agent works only on issues assigned to that account, checks a new
 `lyrica/*` name isn't on GitHub before pushing it, and never pushes to a
 branch another account created
 ([More than one deployment](briefs/lyrica-project.md#more-than-one-deployment)).

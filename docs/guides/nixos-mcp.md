@@ -8,13 +8,15 @@ nix.dev, package version history (NixHub) and binary-cache status. On the
 machine it runs on it also lists a flake's pinned inputs and reads files
 under `/nix/store`. Lyrica reaches it like any MCP server (Settings → **MCP
 servers**), so a thread can ask it how to write an option before editing
-a NixOS configuration, or, given the flake's directory, check what her
-own machine is pinned to.
+a NixOS configuration, or, given the flake's directory, check what the
+Lyrica server's configuration is pinned to.
 
 It needs no account or key and changes nothing. Its lookups go to the sites
 above over the internet; the two local actions stay on the machine.
 
-## Run it beside her (NixOS)
+<a id="run-it-beside-her-nixos"></a>
+
+## Run it alongside Lyrica (NixOS)
 
 1. **Turn it on in the configuration of the machine Lyrica runs on.** The
    line goes next to your existing `services.lyrica.enable = true;`. If
@@ -36,8 +38,8 @@ above over the internet; the two local actions stay on the machine.
    (your configuration's name after the `#`).
 3. **Add it in Lyrica** under Settings → **MCP servers** at
    `http://127.0.0.1:8001/mcp` ([Add it in Lyrica](#add-it-in-lyrica)).
-   Nothing fills the address in for her, so she can't use it until you
-   do.
+   The address isn't filled in automatically, so Lyrica can't use the
+   server until you add it.
 
 What the rebuild sets up: the module runs `lyrica-mcp-nixos.service`,
 `mcp-nixos` in HTTP mode on `127.0.0.1:8001` (endpoint

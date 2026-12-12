@@ -4,9 +4,9 @@
 
 The requirements:
 
-1. Lyrica saves whatever she wants, without asking.
-2. She retrieves it when it's relevant, without being told to look.
-3. The user can search and edit her memories.
+1. Lyrica decides what to save without asking.
+2. The agent retrieves it when it's relevant, without being told to look.
+3. The user can search and edit the agent's memories.
 4. For any memory, you can see where it came from and what it was consolidated
    into.
 
@@ -20,9 +20,9 @@ source of truth.
 | Layer | What it is | Written by | Cites |
 |---|---|---|---|
 | **Threads** | Pi session entries: what was actually said | Pi, stored by `lyricad` | none |
-| **Notes** | Small, dated observations: one fact, event, preference or decision each | Lyrica in conversation (`remember`), or sleep when she missed something | Thread entries |
-| **Pages** | Her current understanding of one subject (a project, a person, an area of the user's life, herself) | Sleep | Notes |
-| **WAKE** | First-person orientation: what's in motion, what's unresolved, what she wants to bring up | Sleep | Pages and notes |
+| **Notes** | Small, dated observations: one fact, event, preference or decision each | Lyrica in conversation (`remember`), or sleep for anything important not yet saved | Thread entries |
+| **Pages** | The agent's current understanding of one subject (a project, a person, an area of the user's life, or the persona) | Sleep | Notes |
+| **WAKE** | First-person orientation: what's in motion, what's unresolved, what to bring up | Sleep | Pages and notes |
 | **Journal** | Sleep's reflection and dreams, including persona proposals | Sleep | Anything |
 
 Pages replace Monika's single `FACTS.md`. One large file can't show which
@@ -75,10 +75,10 @@ users.
   settings page says so.
 - **Backups** are encrypted (restic or borg). Memory never goes into a git
   repository.
-- **Tone notes are not memory.** When the Read aloud model takes a tone, her
-  replies' tone notes (docs/daemon.md, Speech) are kept in the pool's
+- **Tone notes are not memory.** When the Read aloud model takes a tone,
+  tone notes for agent replies (docs/daemon.md, Speech) are kept in the pool's
   `tones` table by entry, never in the entry. Everything that reads a
-  thread (her context, recall, search, sleep, export, the web) reads
+  thread (the agent's context, recall, search, sleep, export, the web) reads
   entries, so none of them sees a note; Read aloud is the one reader
   (`PoolStore.tones`), and a note goes when its entry does.
 
@@ -122,7 +122,7 @@ IDs: `t:<thread>`, `e:<thread>#<n>`, `n:<date>-<hex>`, `p:<slug>`,
 
 A subagent's thread is created with its parent and `subagent: true`, so the
 UI can nest it: `listThreads({ parent })` returns a thread's subagents, and
-`listThreads({ parent, children: true })` its other daughters. A child thread
+`listThreads({ parent, children: true })` its other child threads. A child thread
 Lyrica starts has `child: true`; the store refuses a child of a child.
 
 Entry numbers are never reused: after a rewind removes the last entries, the
@@ -176,10 +176,10 @@ memory never needs rewriting when they do.
   to change as well. In the subject position, memory text uses the name token
   instead. The other pronoun forms never change the verb, so they can be
   swapped freely.
-- **Writing.** When Lyrica writes about the person she's talking with, she
-  writes `{user}`, `{user:obj}` and so on. Her instructions and the `remember`
-  tool's description say so. The store turns these into `[[u:ID…]]` tokens on
-  write. Anyone else she mentions (people who aren't users) is plain text.
+- **Writing.** Lyrica uses `{user}`, `{user:obj}` and so on for the user in
+  the current conversation, as specified in the agent's instructions and
+  the `remember` tool's description. The store turns these into `[[u:ID…]]`
+  tokens on write. Mentions of people who aren't users are plain text.
   A conversation is mentioned by ID (`[t:THREAD]`, `[e:THREAD#N]`), never by
   its title, so a rename never leaves stale text.
 - **Reading.** Every read path (context assembly, tools, the memory browser)
@@ -187,12 +187,12 @@ memory never needs rewriting when they do.
   natural text. A token for a deleted user renders as "a former user", and
   its pronoun forms as they/them. The stored token form shows only in the browser's "raw" view.
 - **WAKE and journal are plain text.** They are rewritten every sleep, so
-  tokens would only make her narrative voice clunky. After a change they catch
+  tokens would only make the narrative voice clunky. After a change they catch
   up at the next sleep.
 - **Threads are never rewritten.** They are the record of what was said, old
   name included. The context's "who you're talking with" section lists the
   current name and pronouns, plus previous names with dates. When an old
-  transcript uses a previous name, she knows who that is.
+  transcript uses a previous name, Lyrica can tell who that is.
 
 Tokens are rendered from the profile, so a rename takes effect everywhere
 immediately. Nothing is rewritten, re-indexed or re-slept.
@@ -201,14 +201,16 @@ Search works on the stored text. Before searching, any user name in the query
 (current or previous) is turned into that user's token, so searching for "Sam"
 finds notes stored as `[[u:7c1e]]`.
 
-## Retrieval: how she knows to look
+<a id="retrieval-how-she-knows-to-look"></a>
+
+## Retrieval: how the agent knows to look
 
 The cheapest mechanism comes first:
 
 1. **Always in context** for the thread's pool: persona, WAKE, and a **page
-   index** with each page's title and one-line summary. The index tells her
-   what she knows about, which is what lets her think "I have notes on that"
-   without being prompted. The index lists pages newest first and is cut at
+   index** with each page's title and one-line summary. The index lets Lyrica
+   recognize that there are notes on a topic without being prompted to look.
+   The index lists pages newest first and is cut at
    its budget (3,000 characters), so the oldest pages drop off first.
    Also always in context: the **page about the user**, `p:about-user` (who
    they are, what they like and can't stand), so a preference doesn't depend
@@ -237,7 +239,7 @@ The cheapest mechanism comes first:
    short snippets with their IDs and dates (at most 4,000 characters). A
    message hit says who said it (`entry by Ada` or `entry by you`) and a
    journal hit says `your journal` (in the `recall` tool, a tool result says `tool result`), so the model doesn't blend what the user
-   asked with her own replies and dreams. (A thread shared from another user
+   asked with the agent's replies and dreams. (A thread shared from another user
    is the recipient's from then on, so its messages read as theirs.) A
    message hit also names its thread (`thread "Fixing the bike"`), and a
    short one that isn't a question (at most 120 characters) carries the
@@ -251,7 +253,7 @@ The cheapest mechanism comes first:
    and recalled into another it would read as a direction there. What lasts
    in such a message reaches memory as sleep's notes; the `recall` tool and
    the memory browser still find it. The
-   search leaves out her own name, which nearly everything mentions, and the
+   search leaves out the agent's name, which nearly everything mentions, and the
    filler of a question ("some", "should", "try", "something"), which says
    nothing about what it is about. When the message has three words or more
    (after stopwords), a hit must hold at least two of them (each as the same
@@ -265,23 +267,23 @@ The cheapest mechanism comes first:
    ("create another one") recalls nothing. Automatic recall finds only what
    was said: it leaves out tool results and matches a message on its text,
    never its tool calls (the `recall` tool still finds both). One shared word
-   in a longer message doesn't bring up an unrelated conversation. Her instructions say that recall and WAKE are background:
-   what the person asks outranks what memory brings up, she raises other work
-   only when the message is about it, and a topic the person asked to drop is
+   in a longer message doesn't bring up an unrelated conversation. The agent's
+   instructions treat recall and WAKE as background: the user's request takes
+   priority, Lyrica raises other work only when the message is about it, and a topic the person asked to drop is
    left without naming it and stays dropped (and unread) until they bring it back.
    `evals/drop-topic.eval.ts` checks this with a real model.
 3. **Deliberate lookup** through tools. `recall(query)` searches.
    `read_memory(id)` opens a page, a note, or a window of a past thread around an
    entry (four either side); with `page: "back"` or `"on"` it reads the nine
    entries just before or just after it. In a private thread, recall shows
-   general memory as `general/…`; a bare ID her own pool doesn't hold is
-   tried in the pools her view also reads, so dropping the prefix still opens
+   general memory as `general/…`; a bare ID the thread's pool doesn't hold is
+   tried in the other pools the thread can read, so dropping the prefix still opens
    it, and the entries it shows carry the pool. A general thread has no other
    pool to try. The thread's memory marker links to where it was found, and a
    read that found nothing leaves no marker.
-   After a compaction, her own thread's entries before the first one it kept
-   are out of her context, so `recall` searches them too (`keepBefore`), and
-   her prompt gets an `earlier` section naming them
+   After a compaction, entries in the current thread before the first one it
+   kept are out of context, so `recall` searches them too (`keepBefore`), and
+   the prompt gets an `earlier` section naming them
    (`e:<thread>#1` to the last one summarized) until the next compaction.
 
 Search is FTS5 (BM25). A query is its words, minus common stopwords,
@@ -296,7 +298,7 @@ entries written unlogged, copied entries (exports and forks, `copyEntries`),
 the per-turn context message, and
 calls to the memory tools themselves, so recall never finds its own echoes.
 Automatic recall leaves out superseded notes and the current thread; the
-`recall` tool leaves out the current thread's entries still in her context.
+`recall` tool leaves out the current thread's entries still in context.
 
 **Recall by meaning** ([briefs/recall-meaning.md](briefs/recall-meaning.md),
 2026-11-01). Beside the words, each search can carry the query as a vector
@@ -338,7 +340,7 @@ named and the notes citing them, which the embedder uses to keep a
 local-only thread's words from a cloud model), and `vectorCount(model)` how far along it is, which
 Administration → Status shows per pool on its Memory line. Embedding calls
 aren't recorded in Model calls: each turn makes one for its query and the
-embedder one a batch, bookkeeping rather than calls she chose.
+embedder one a batch, bookkeeping rather than calls chosen by the agent.
 Automatic recall and the `recall` tool embed their text through the
 thread's `embed` (lyricad: `models.embed(call, [text], { query: true })`,
 eight seconds at most); an embedding model that is away, slow or unset
@@ -368,9 +370,9 @@ for a reranker's request, host/API.md) or hasn't answered in five seconds, the f
 A private or local-only thread uses the Private column's list, so its
 memory is judged by a local model or not at all. Like embedding, a rerank
 isn't recorded in Model calls. The `recall` tool and the memory browser
-don't rerank: there she or the user asked for those words.
+don't rerank: those are deliberate searches by the agent or the user.
 
-**Pages before notes.** A page is her consolidated understanding of a
+**Pages before notes.** A page is Lyrica's consolidated understanding of a
 subject and cites the notes it was built from, so a note and its page
 often match the same message, and the pieces would crowd out the whole.
 Automatic recall and the `recall` tool search with `pages: true`: a note
@@ -411,12 +413,12 @@ the same wording.
 the latest task (up to 600 characters) and progress (up to 1,200), with its
 time. Thread bundle import keeps these fields up to the same limits.
 These words stay in encrypted pool.db's `code_tasks`, never user.db,
-and disappear when their thread is forgotten. Removing turns in which her
-`threads code` calls set it puts back what the last earlier call set, or
-removes it when none did, so her prompt never carries progress from removed
+and disappear when their thread is forgotten. Removing turns in which
+`threads code` calls set it restores what the last earlier call set, or
+removes it when none did, so the prompt never carries progress from removed
 turns.
 
-**Recall counts** (Status's Memory use card, and the Memory page's Most used order). Each pool keeps how often she
+**Recall counts** (Status's Memory use card, and the Memory page's Most used order). Each pool keeps how often Lyrica
 reached each note and page, per hour, in `recalls`: `recalled` when automatic
 recall brought it into a turn, `searched` when a `recall` search found it,
 `opened` when `read_memory` opened it whole. IDs and numbers only, never the
@@ -451,22 +453,23 @@ checks it against the earlier patterns on random text. A secret-named label foll
   the notes it names are pointed at the existing copy instead, so a repeated
   correction can't pile up current copies. One that only reads much the
   same (`nearCopy`) may change it, so it is saved, and the result names the
-  near match so she can set `supersedes`. Her instructions say progress on work in flight lives with the
-  work, so she notes what it settled. Notes are Markdown, and her instructions say to put paths,
-  commands, settings and their values in backticks, so they read as code rather than run into the words.
+  near match so Lyrica can set `supersedes`. The agent's instructions say to
+  keep progress on work in flight with the work and note what it settled.
+  Notes are Markdown: the instructions say to put paths, commands, settings
+  and their values in backticks, so they read as code.
 - **One fact per note, and plenty of notes.** Small notes keep lineage and
   deletion precise. Small notes must never mean fewer notes, so:
   - one `remember` call can save several notes at once, so splitting a moment
-    into facts costs her nothing extra;
-  - her instructions say to save liberally: when in doubt, note it. Notes are
-    cheap, and sleep consolidates and prunes;
-  - sleep's catch-up writes notes for what she missed, and each sleep run
-    reports how many. A count that stays high means she is noting too little
-    in conversation, which is a signal to adjust her instructions;
+    into facts needs no extra calls;
+  - the agent's instructions say to save liberally: when in doubt, note it.
+    Notes are cheap, and sleep consolidates and prunes;
+  - sleep's catch-up writes notes for what went unsaved and reports how many.
+    A count that stays high means Lyrica is noting too little in conversation,
+    which is a signal to adjust the instructions;
   - the continuity evals include "was it noted at all?" scenarios.
 - **A note that something doesn't work** (a tool, a token, an access)
-  says what failed and why, and before she treats one as still true she
-  tries the thing once, correcting the note if it works now.
+  says what failed and why. Before relying on the note, Lyrica tries the
+  thing once and corrects the note if it works now.
 - In conversation, Lyrica writes only notes. Pages change during sleep, or
   when a user edits them. See [sleep.md](sleep.md) and
   [Editing memories](#editing-memories).
@@ -480,26 +483,25 @@ notes.
 
 ## Workspace activity is memory too
 
-What she does in a workspace is part of her experience, the same as what is
-said:
+Workspace activity is remembered alongside conversation:
 - **Tool calls and results are thread entries.** Files read, edits made,
   commands and their output are stored and searchable like the rest of the
   conversation, and so is the error a reply ended in (up to 1,000
   characters), so `threads read` and `read_memory` show why a turn stopped. Large outputs are indexed in truncated form. The full text
   stays in the thread entry, encrypted with everything else.
-- **Notes can be about work.** She notes what matters, for example "Changed
+- **Notes can be about work.** Lyrica notes what matters, for example "Changed
   the node-2 backup job to keep 14 days [e:…]". Each note cites the tool-call
   entry it came from.
 - **Sleep consolidates work.** It turns what happened in workspaces into pages
   about each project or folder: what it is, its current state, recent changes,
   and what's unfinished. Unfinished work goes into WAKE.
-- **Opening a folder brings back what she knows about it.** When a thread is
+- **Opening a folder brings its page into context.** When a thread is
   granted a folder that a page describes, that page is loaded with the thread's
   context, the same way a relevant page comes up in conversation. A folder on
   an SSH machine is written `<name>:<path>`, so it never matches the same path
   on the host or on another machine.
 - **Copies of files are not memory.** File contents stay in the thread entry
-  where she read them. Notes and pages hold what she concluded, with
+  for the read. Notes and pages hold the agent's conclusions, with
   citations.
 
 ## Projects
@@ -511,7 +513,7 @@ found by where it came from:
   threads (`projectNotes`). Nothing stores them apart.
 - **The project page** is `p:project-<id>` (`pageForProject`). The user's
   instructions are a separate part of it that only they change.
-  Sleep keeps the rest: what she knows about the project, citing its notes
+  Sleep keeps the rest: the agent's understanding of the project, citing its notes
   and threads ([sleep.md](sleep.md#projects)). A project's notes stay notes
   once they are on the page.
 - **Recall from inside a project favours it.** Searching from one of its
@@ -542,16 +544,16 @@ words from the thread where they were said.
 Each thread has a **Do not log thread in memory** checkbox. When it is on:
 - the thread isn't indexed, so no other thread can recall anything from it;
 - sleep skips it, and catch-up never extracts notes from it;
-- she can't write notes in it: `remember` isn't offered, and her prompt tells
-  her the thread isn't being remembered, so she doesn't promise to;
-- she can still *read* her existing memory in it;
+- the agent can't write notes in it: `remember` isn't offered, and the prompt
+  says the thread isn't being remembered so Lyrica doesn't promise to save it;
+- the agent can still *read* existing memory in it;
 - the thread itself is still kept, encrypted, so you can scroll back. You can
   forget it like any other thread.
 
-**Daughter threads inherit the setting.** Subagent threads, forks, and copies
-exported to another interface are created unlogged if their parent is
-unlogged, and their checkbox can't be turned off. The store refuses to create
-a logged daughter of an unlogged thread, so this doesn't depend on the
+**Subagent threads, forks and copies inherit the setting.** When their
+parent is unlogged, so are its subagent threads, forks and copies exported
+to another interface. Their checkbox can't be turned off. The store refuses to create
+a logged descendant of an unlogged thread, so this doesn't depend on the
 interface getting it right.
 
 **Exported copies aren't processed twice.** A thread copied to another
@@ -588,7 +590,7 @@ Turning the switch off lets them reach cloud models from then on.
 
 | Level | Effect |
 |---|---|
-| **Archive** | She stops using the memory. It is kept, and archiving can be undone. |
+| **Archive** | Lyrica stops using the memory. It is kept, and archiving can be undone. |
 | **Delete a memory** | The text and its revisions are removed, and the dreams that read it ("Dreams" below). A tombstone is left. Pages that cited it are flagged, and the next sleep rewrites them (see "A page resting on deleted memory" below). |
 | **Forget a thread** | The thread and its entries are deleted, along with notes whose only sources were in it and the dreams that read it, and its subagents' threads the same way. A note is weighed against everything one delete takes (`forgetThreads`: the threads named, their subagents and, with `children`, their child threads), so a note whose sources were all in that set goes even when they span two of its threads. Each deleted note leaves a tombstone, and pages that cited them, or the thread and its entries directly, are flagged. Its child threads (Lyrica's, branches, copies) go too with `forgetThread(id, author, { children: true })`; otherwise they are kept, with no parent. With `keepMemories` no note goes (nor, with `children`, the project's page and notes), its subagents' and child threads are forgotten the same way, and each forgotten thread leaves a thread tombstone. Its files go too: its folder in the home workspace, and the snapshots kept to undo its changes, and so do its rows in user.db (its settings, model choices, call records, pins). |
 | **Forget a topic** | Search, review the matches, then delete them in bulk. |
@@ -611,8 +613,8 @@ that brings back a version citing deleted memory flags the page 2 too.
 
 Sleep writes such a page again without ever reading it, so nothing that was
 deleted can be carried over. While a page rests on deleted memory, no sleep
-session of either pool is shown its text, title or summary: not in her
-context (the page about the user, the page index, a folder's pages), not
+session of either pool is shown its text, title or summary: not in the
+agent's context (the page about the user, the page index, a folder's pages), not
 through `read_memory` or `recall`, and not as general's page about the user
 in private sleep (`restingOnDeleted`, the phase's `hide`). Consolidation is
 given only what the page still rests on (`standing`: its citations that
@@ -621,8 +623,8 @@ words a user wrote on it (`userWords`), which stay word for word; a user's
 version of a page is theirs whatever it says, and only they can change it.
 A page with nothing left behind it and no words of a user's is deleted by
 plain code before consolidation starts, with a tombstone; a project's page
-with instructions is emptied instead and keeps them. The page is hers to
-read again once she has written it.
+with instructions is emptied instead and keeps them. Lyrica can read the
+page again once sleep has rewritten it.
 
 WAKE cites nothing, so it can't be flagged. It may still say what was
 deleted (`staleWake`) when a note, page or journal entry was deleted after
@@ -701,18 +703,18 @@ both pools.
   adding or removing a citation updates "came from" and "used in". The search
   index is refreshed at the same moment.
 - **Sleep respects edits.** At the next sleep, Lyrica sees which pages and
-  notes a user edited since she last slept. She treats those edits as
-  authoritative:
-  - she builds on them and doesn't revert them;
-  - if newer conversation contradicts an edit, she asks rather than
+  notes a user edited since the previous sleep. The agent treats those
+  edits as authoritative:
+  - Lyrica builds on them and doesn't revert them;
+  - if newer conversation contradicts an edit, Lyrica asks rather than
     overwriting it.
 - **Lyrica's own corrections** go through `remember` with `supersedes`, so the
-  old note stays in history. She doesn't edit pages in conversation; sleep
-  does.
+  old note stays in history. The agent edits pages during sleep, not in
+  conversation.
 
 ## Memories users add themselves
 
-Users can write their own notes and pages, not only edit hers.
+Users can write their own notes and pages, not only edit the agent's.
 
 - **Pick a pool.** A memory a user adds goes into their general or private
   pool, chosen when it's added, so the privacy rules apply as usual.
@@ -722,15 +724,15 @@ Users can write their own notes and pages, not only edit hers.
   - **other memories**, notes (`[n:ID]`) or pages (`[p:SLUG]`);
   - **nothing**, so it's free-floating.
 
-  Links are inline references, like the citations in her notes. "Connected
+  Links are inline references, like the citations in the agent's notes. "Connected
   to" and "used in" therefore work the same way for both.
 - **"User introduced"** is a collection, not a separate privacy pool. Every
   memory a user adds carries that origin, and the browser can filter on it, in
   either pool. Free-floating user memories live there and nowhere else.
 - **Lyrica knows who wrote it.** When a user memory is recalled, it's labelled
   "added by Sam" (with the current name).
-  - She treats it as authoritative, like a user edit. If newer conversation
-    contradicts it, she asks rather than overriding it.
+  - Lyrica treats it as authoritative, like a user edit. If newer conversation
+    contradicts it, the agent asks rather than overriding it.
   - Sleep folds user notes into pages, but never deletes or rewrites a user's
     memory. Only the user can do that.
 - **Pages too.** A user can write a whole page, for example a reference page
@@ -754,8 +756,8 @@ Files panel.
   Recent offers Newest and Oldest), paged with More; the order is kept per
   layer in the browser's own storage, a word with no memory in it. A search
   replaces the list with hits across layers. **Recent** is short-term
-  memory: the logged messages (a person's and hers, never a tool's result,
-  a turn of hers that only calls tools, an unlogged thread's, a watch, a wake-up, a routine's turn or another
+  memory: logged messages from users and from Lyrica (never a tool result,
+  a turn that only calls tools, an unlogged thread's, a watch, a wake-up, a routine's turn or another
   thread's message to this one; a turn with words and calls shows only the
   words) written since sleep last finished consolidating,
   the ones automatic recall can still find before they become notes and
@@ -766,7 +768,7 @@ Files panel.
   `about` words as tags above its list, and a tapped tag filters it. The
   **Show general** and **Show private** display filters apply here too: a
   hidden pool is left out of the lists, the facts and the lineage. The header
-  states how many pages and notes there are and when she last slept, and
+  states how many pages and notes there are and when sleep last ran, and
   holds **Add a memory**.
 - **Journal.** Its browse pane previews only the latest entry; Show all
   beside the History eyebrow opens Journal history, carrying the pool
@@ -792,10 +794,11 @@ Files panel.
   token. No draft is kept in the browser. Edit, Archive and Delete are
   recorded as the user who made the change; Ctrl- or Cmd-click selects
   several list rows and **Forget…** removes them as a topic.
-- **From a conversation.** A recall marker or a citation in her text opens
+- **From a conversation.** A recall marker or a citation in the agent's reply opens
   the memory in the panel beside the thread (the Memory page at that memory
   below the split width). A recall marker's message opens as a Recent
-  memory, so what she recalled reads in place rather than only its thread. **Remember this** in a message's menu opens a
+  memory, so the recalled message reads in place rather than only in its
+  thread. **Remember this** in a message's menu opens a
   labelled field under the message whose **Remember** button writes a
   one-line user-introduced note citing the message.
 - **Privacy.** Titles, snippets and citing sentences come only from pools
@@ -856,7 +859,7 @@ into their own memory or another user's (`core/src/store/transfer.ts`).
 - **With a thread or a project.** A Lyrica file (docs/briefs/thread-export.md)
   carries, in this same format, the notes that cite the exported threads
   and, for a project, its page. Imported with Memories ticked they keep
-  their origin, so sleep still owns what she wrote, and their links to the
+  their origin, so sleep still owns what it wrote, and their links to the
   threads arriving with them stay, following a thread that gets a new ID.
   Sleep doesn't extract from the imported messages again: they keep their
   times, which are behind its watermark. With Memories unticked, at export

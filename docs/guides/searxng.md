@@ -1,21 +1,22 @@
-# SearXNG: a search engine for her web search
+# SearXNG: a search engine for Lyrica
+
+<a id="searxng-a-search-engine-for-her-web-search"></a>
 
 SearXNG is a metasearch engine you host yourself: it sends a query to
 search engines such as DuckDuckGo, Brave and Wikipedia and merges what they
-return. Her `web_search` tool asks one SearXNG for the whole server, so the
-engines see your SearXNG asking, never who in Lyrica asked; they still see
-the query text.
+return. `lyricad` sends `web_search` queries to one SearXNG instance for
+all users, so the engines see the query text but not which user asked.
 
-On NixOS, Lyrica's module runs one by default ("Set up by the NixOS
+On NixOS, the `services.lyrica` module runs one by default ("Set up by the NixOS
 module" below). On Debian or Ubuntu, `install.sh` can run one for you in
 Docker on the same machine ("Set up by install.sh" below). Otherwise you
-host it, then give her its address. SearXNG's own documentation
+host it, then set its address in Administration. SearXNG's own documentation
 (docs.searxng.org) is the reference.
 
 ## Set up by install.sh
 
-`daemon/deploy/install.sh` asks first: "Run SearXNG in Docker on this
-machine for her web search? [Y/n]". Set `LYRICA_SEARXNG=yes` or
+`daemon/deploy/install.sh` asks whether to run SearXNG in Docker on this
+machine (the default is yes). Set `LYRICA_SEARXNG=yes` or
 `LYRICA_SEARXNG=no` to answer ahead; without a terminal and without it, the
 answer is no. It needs Docker already installed (`docker` on the PATH) and
 never installs Docker itself; without it, it says so and goes on. In a
@@ -67,7 +68,7 @@ SearXNG you host yourself as below.
 
 ## Where to run it
 
-Anywhere Lyrica's server can reach over HTTP(S): a container on the same
+Anywhere `lyricad` can reach over HTTP(S): a container on the same
 Proxmox, a machine on your LAN or tailnet, or a small VPS. Every thread
 uses it, private ones included, so pick a place you trust.
 
@@ -127,10 +128,10 @@ use_default_settings: true      # start from SearXNG's defaults; list only chang
 server:
   secret_key: "change-me"       # any long random string: openssl rand -hex 32
   limiter: false                # see "The limiter" below
-  image_proxy: false            # she reads results as text; no images to proxy
+  image_proxy: false            # search results are text; no images to proxy
 
 search:
-  formats: [html, json]         # json is what Lyrica asks for; the default is html only, which answers her with 403
+  formats: [html, json]         # Lyrica requests JSON; the HTML-only default returns 403
   safe_search: 0                # 0 off, 1 moderate, 2 strict
   default_lang: "auto"          # or "en", "de", …
   suspended_times:              # see "Engines that refuse" below
@@ -192,23 +193,23 @@ use_default_settings:
 Bing (and now and then Yahoo) sometimes answers a search with results
 about something else entirely, such as an App Store page for a search
 about car engines, or matches one word of it alone (dinner rolls for a
-Rolls-Royce engine). Lyrica leaves out a result that shares fewer than
-one in three of the search's words and tells her how many it left out
-and from which engine. If
-one engine keeps showing up there, turn it off as above.
+Rolls-Royce engine). The search tool leaves out a result that shares fewer than
+one in three of the search's words. The tool result says how many it left
+out and from which engine. If one engine keeps showing up there, turn it
+off as above.
 
 ### Engines that refuse
 
 When an engine answers with a CAPTCHA, "too many requests" or "access
 denied", SearXNG rests it for `search.suspended_times` seconds, and
 meanwhile reports it as `Suspended`. Its own defaults rest an engine for
-up to a day after one CAPTCHA, which with three engines left her search
-with none. The settings above rest one for 15 minutes after a CAPTCHA,
+up to a day after one CAPTCHA, which with three engines left no engines
+to search. The settings above rest one for 15 minutes after a CAPTCHA,
 10 after "access denied" and 3 after "too many requests" (Brave sets
-its own 3 minutes). Lyrica asks SearXNG no more than once a second, asks
+its own 3 minutes). `lyricad` asks SearXNG no more than once a second, asks
 the same search once a minute, retries only when an engine failed
-passingly (a timeout), and tells her for how long each refusing engine
-has been refusing, so she can wait instead of asking again.
+passingly (a timeout), and reports how long each engine has been refusing
+requests so the agent can wait instead of asking again.
 
 An install made before these settings existed keeps its old
 `settings.yml` (install.sh writes it once): copy the `suspended_times`,
@@ -231,15 +232,15 @@ yours. A SearXNG you host yourself, keep current.
 
 The limiter and its bot detection protect a public instance from scrapers,
 and need a Valkey database (`valkey: url:` in `settings.yml`). It is off by
-default. A private instance that only Lyrica and you can reach doesn't
-need it: keep `server.limiter: false`. If you turn it on, Lyrica's
-searches can be refused with 429 (she says so), so let her address
+default. A private instance that only `lyricad` and you can reach doesn't
+need it: keep `server.limiter: false`. If you turn it on, the search tool
+can get a 429, which it reports in its result. Let the daemon's address
 through in `limiter.toml`, which SearXNG reads from the same folder
 (`/etc/searxng/` in the container):
 
 ```toml
 [botdetection.ip_lists]
-pass_ip = ["100.64.0.0/10", "192.168.1.0/24"]   # her tailnet or LAN address
+pass_ip = ["100.64.0.0/10", "192.168.1.0/24"]   # the Lyrica server's tailnet or LAN address
 ```
 
 ### Applying changes
@@ -269,8 +270,8 @@ password are missing.
 - **Who can reach it:** a firewall that lets in only your own addresses
   (or only the tailnet) is the simplest. On a VPS without that, add basic
   auth in the proxy (Caddy's `basic_auth` with a hash from `caddy
-  hash-password`) and give Lyrica the address with the user and password
-  in it: `https://lyrica:password@search.example.org`. She sends them as
+  hash-password`) and set the address with the user and password in it:
+  `https://lyrica:password@search.example.org`. `lyricad` sends them as
   basic auth, and Administration never shows the password again.
 
 ## Giving Lyrica the address
@@ -283,13 +284,13 @@ tooltip. From then on, every thread with the Web search switch on has
 
 ## Through Mullvad
 
-A SearXNG on Lyrica's own machine (NixOS's module, or install.sh's) sends
+A SearXNG on the same machine as `lyricad` (from the NixOS module or install.sh) sends
 its searches through `lyricad` (`socks5h://127.0.0.1:1058`, the
 `outgoing.proxies` above), which sends them straight on, or through
 Mullvad while **SearXNG through Mullvad** is on under Administration → Web
 search (set Mullvad up there first:
-[getting-started.md](getting-started.md#send-her-browsing-through-mullvad)).
-The switch takes effect at once, with no restart. While Lyrica is locked,
+[getting-started.md](getting-started.md#route-browsing-through-mullvad)).
+The switch takes effect at once, with no restart. While `lyricad` is locked,
 SearXNG's searches go nowhere. A SearXNG elsewhere leaves `proxies` out,
-since it can't reach `127.0.0.1:1058` on Lyrica's machine. Some engines
+since it can't reach the daemon's loopback address `127.0.0.1:1058`. Some engines
 refuse Mullvad's addresses more often than a home address.
