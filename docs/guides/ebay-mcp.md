@@ -9,7 +9,7 @@ endpoint in eBay's API specs, then call it with `GET`; nothing it does
 changes anything on eBay, and it has no completed-sales data, only what
 is listed now.
 
-It is a local server: Lyrica starts the program in the thread's sandbox
+It is a local server: `lyricad` starts the program in the thread's sandbox
 for each session, with the thread's folders and network, and stops it
 with the session (DESIGN.md, "MCP servers"). It keeps no state between
 starts and writes no log unless told to, so nothing about a session is
@@ -33,7 +33,9 @@ it uses for browsing. (Its user-token mode, for private data such as
 orders, takes `EBAY_TOKEN_TYPE=user` and a refresh token in
 `EBAY_REFRESH_TOKEN`; Lyrica passes them on like any other variable.)
 
-## Install it where her sandboxes see it
+<a id="install-it-where-her-sandboxes-see-it"></a>
+
+## Install it for the sandbox
 
 On NixOS:
 
@@ -42,10 +44,9 @@ services.lyrica.ebayMcp = true;
 ```
 
 Then `nixos-rebuild switch`. The module builds the package from its npm
-lock file (`nix/ebay-mcp.nix`) and adds it to her sandbox tools, where
-`ebay-mcp-server` is on the path.
+lock file (`nix/ebay-mcp.nix`) and adds `ebay-mcp-server` to the sandbox path.
 
-On Debian or Ubuntu, install it into her tool prefix, which her
+On Debian or Ubuntu, install it into Lyrica's tool prefix, which the
 sandboxes mount with its `bin` on the PATH and which `uninstall.sh`
 removes whole, so nothing lands in the host's own `/usr`:
 
@@ -76,13 +77,13 @@ Under Settings → **MCP servers**, **Add server**:
   (DESIGN.md, "MCP servers", pools).
 - Calls per day: `4000`, headroom under eBay's 5,000; Calls per minute:
   `20`, so a loop can't hammer eBay and risk your developer account. Once
-  a budget is used up she is told so and stops, instead of retrying; the
+  a budget is used up, Lyrica is told so and stops instead of retrying; the
   day's resets at midnight UTC, which is how eBay counts it. Lyrica counts
   every call to the server, and `query_ebay_api` only reads the API spec
-  locally, so her count runs a little ahead of eBay's: the safe side. The
+  locally, so Lyrica's count runs a little ahead of eBay's: the safe side. The
   row shows today's count.
 
-Lyrica starts it once to check it and saves it only when it answers.
+`lyricad` starts it once to check it and saves the settings only when it answers.
 Then grant it to the threads or projects that should have it: the MCP
 servers row in the thread drawer, or in Project settings → Access. Its
 searches go out through the thread's own network, so the thread needs
@@ -93,7 +94,7 @@ sets a new keyset. The variables eBay's README lists work the same way:
 `EBAY_API_ENV` (`production`, the default), `EBAY_REQUIRED_SCOPES`,
 `EBAY_TOKEN_TYPE`, `EBAY_REFRESH_TOKEN`. The check doesn't reach eBay (it
 runs with no network), so a wrong keyset passes it and shows as a 401 on
-her first search.
+the first search.
 
 ## What to expect
 
@@ -106,5 +107,5 @@ her first search.
   slots: `jobs` lists it as the MCP server `ebay`, and `stop` ends it
   until the next turn.
 - A search or item lookup is one `call_ebay_api` call after a
-  `query_ebay_api` that finds the endpoint; the result reaches her cut
-  to 16 KB, so she asks for a few fields or a few items at a time.
+  `query_ebay_api` that finds the endpoint. Tool results are cut to
+  16 KB, so Lyrica asks for a few fields or a few items at a time.
