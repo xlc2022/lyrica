@@ -142,7 +142,7 @@ priority:
   check there and a second list were dropped, the operator's call,
   2026-12-08).
 
-### 3. Lyrica: she translates, the host letters
+### 3. Lyrica translates, the host letters
 
 `image.translate` lists only translation pipelines (offerings with
 `translates`, a host's Headless Koharu): edit recipes left it, as the
@@ -150,16 +150,16 @@ operator decided with the approved mockup. No new tool (the tool budget)
 and no new task.
 
 - `image` tool, action `read` (`image`): the first pipeline on the list
-  reads the picture, and she gets numbered lines (text, direction, kind,
+  reads the picture and returns numbered lines to the agent (text, direction, kind,
   language). Recorded as `image.translate`. The tool remembers, in memory
   and by image path, which pipeline holds the scan; never the text.
-- `translate` (`image`, `lines: [{ line, to }]`): her translations go back
+- `translate` (`image`, `lines: [{ line, to }]`): the agent's translations go back
   to that same pipeline only (no fallback: no other host holds the scan).
-  Her own model translates, inside her turn, so the thread's local-only
-  switch, the cloud boundary and her memory of a series' names all apply
+  Translation happens in the agent's turn, so the thread's local-only switch,
+  the cloud boundary and memory of a series' names all apply
   with no new path. Seeds, masks and edit settings are refused.
-- The image tool's guidelines say to read, correct misreads from what she
-  sees, translate keeping names, letter by number, and check the result
+- The image tool's guidelines say to read, check the OCR against the picture,
+  correct errors, translate keeping names, letter by number, and check the result
   (a translate-image skill until section 4 folded it in).
 - UI (approved mockup): Tasks and the thread drawer list only pipelines;
   Image models gets a **Translation** group (a row per pipeline, a block
@@ -184,7 +184,7 @@ on quality. Koharu ships three recognisers:
 - Comics: Hayai OCR against Manga OCR AR on the operator's five manga
   pages. Hayai is the likely default (it read the test pages cleanly and
   also reads zh, ko and en).
-- Signs, documents and photos: Qwen3.5 4B (her `vision` model) against
+- Signs, documents and photos: Qwen3.5 4B (the `vision` model) against
   PaddleOCR-VL as the reader. Koharu's comic layout model missed the
   street signs, so detection there needs either a scene-text detector
   (PaddleOCR's detector) or boxes from the vision model; the same test
@@ -245,7 +245,7 @@ project files) found the following; each is answered here.
 | Plaintext SQLite projects | Medium | Patch 5: in memory only. |
 | About 460 `unsafe` FFI sites | Review | Only torch (54, plus hand-written `Send`/`Sync`), runtime (43, most removed by patch 4) and renderer (8) remain. The build PR reviews each remaining site line by line, lists them in the PR, and runs the service's tests under AddressSanitizer once. |
 | MCP server | Info | Not built; the host API replaces it. |
-| OCR text and model output are outside text | Info | `read` results reach her as outside text in the tool result, like a fetched page. |
+| OCR text and model output are outside text | Info | `read` results reach the agent as outside text in the tool result, like a fetched page. |
 | `sentry.op` span fields; implicit HF token | Info | Patch 2; `HF_HUB_DISABLE_IMPLICIT_TOKEN=1` (and no network). |
 
 Confirmed fine by the audit: zip and tar extraction, the `image` crate's
@@ -295,9 +295,8 @@ Koharu's comic layout model, which missed the street signs, stays
 comics-only. Nothing replaces Koharu's own OCR for comics.
 
 **Two routes, one tool.** `image` action `read` takes a required `as`:
-`comic` or `picture`. She picks from the ask and the picture; nothing
-guesses for her, and a wrong pick shows as a bad read she can see, never
-a quiet switch.
+`comic` or `picture`. The agent picks from the request and the picture.
+A wrong pick returns a bad read, not a silent switch.
 
 - `comic`: as now (Koharu's detector, Hayai, lama-manga).
 - `picture`: the host finds the lines with PaddleOCR's PP-OCRv5 server
@@ -342,7 +341,7 @@ a quiet switch.
   and says so.
 - Clean-up for a picture is a general LaMa (big-lama, Apache-2.0,
   safetensors), a new starter part; lama-manga smears photos. Only the
-  lines she letters are cleaned, so logos and text already in the target
+  lines sent for lettering are cleaned, so logos and text already in the target
   language stay.
   big-lama's weights are lama-manga's under a `model.generator.` prefix,
   so Koharu's LaMa loads them as a second inpainter variant.
@@ -358,8 +357,7 @@ a text that its balloon holds at under `NEAR` of the chosen size to
 `translation.style.chars.size`) and `fit` (`shrink` to keep it inside its
 room, `none` to let it run past), applied after placement, and its
 `Koharu-Lettered` header says each line's drawn size, fit and whether it
-overflows (the renderer's own `overflowed`), so she catches a spill
-herself. The tool says when: a line that overflowed, or one the
+overflows (the renderer's own `overflowed`), so the agent can catch a spill. The tool says when: a line that overflowed, or one the
 person says is wrong, is lettered again alone, smaller or with more room.
 
 A size given to a comic line that placement left on best fit (which grows
@@ -400,17 +398,18 @@ read as comic lettering on a sign. A translation with characters the face
 has no glyph for is refused, line by line, rather than drawn as boxes or
 in another face (the operator ruled out fallback fonts).
 
-**Glossary.** The tool tells her to keep one glossary per series in the
-workspace (`glossary/<series>.md`: source spelling, English, a note) and to translate with it;
-how she fills it (her guess, a search, the person) follows what the
-person asks, never a built-in cue to search. A correction from the person
+**Glossary.** The tool tells the agent to keep one glossary per series in
+the workspace (`glossary/<series>.md`: source spelling, English, a note)
+and translate with it. The agent can infer entries, search, or ask the
+person, depending on what the person asks for. There is no built-in cue
+to search. A correction from the person
 updates the glossary first, then the pages it touches are lettered again.
 
 **The skill goes.** translate-image's points move into the `image` tool's
 guidelines in a few sentences (check the read against the picture, keep
 lines short, names in the target's own letters (a refused line is
 rewritten and sent again), read again when a scan has gone, no edit model instead, the
-two routes (look first at a picture she hasn't seen, since a comic read as a
+two routes (look first at an unseen picture, since a comic read as a
 picture loses its balloons), the glossary, one-line fixes). Scans still last 15 minutes
 (the operator, 2026-12-08).
 

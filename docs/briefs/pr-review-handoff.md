@@ -14,21 +14,21 @@ docs/workflow.md is the rule; read it first. In short:
   `nix/`, `extension/`, `persona/`, migrations, CI, security and the cloud
   boundary, and anything touching PRINCIPLES, DESIGN, the contracts or
   docs/ux.md. Docs-only and small `web/`-only pull requests no longer need
-  it. Her pull requests aren't reviewed here (the owner, 2026-11-10): her
-  own project's Review threads verify them and she merges them.
+  it. This thread doesn't review Lyrica's pull requests (the owner,
+  2026-11-10). Lyrica's project verifies and merges those.
 - Say **verified** with the full commit SHA only when the PR meets its
   brief, AGENTS.md and the docs; otherwise send findings. Reply to the
   thread that asked, in the same turn, with send_message.
 - Keep PRINCIPLES.md, DESIGN.md, docs/contracts.md and docs/ux.md true to
-  what Claude's project settles; record settled decisions in docs PRs. Her
-  project's Review thread does the same for hers, so read what she changed
-  there before a drift check calls it drift.
+  what Claude's project settles; record settled decisions in docs PRs.
+  Review does the same for Lyrica's project, so read that project's changes
+  before calling something drift.
 - The routine "Lyrica claude issues pickup" fires into this thread every 2 h at
   :46. It lists open issues labelled `claude`, skips those with a "Picked
   up by Claude's project" comment, sends new ones to the coordinator, and
   comments "Picked up by Claude's project" with the footer. With nothing
-  new it posts nothing. It no longer lists her PRs. Her accounts, one per
-  deployment that runs her project, are `lyrica-lunasa` on the development
+  new it posts nothing. It no longer lists Lyrica's PRs. The accounts, one
+  per deployment that runs Lyrica's project, are `lyrica-lunasa` on the development
   deployment and `lyrica-lilypad` on the one the owner uses day to day
   ([lyrica-project.md](lyrica-project.md), "More than one deployment").
 
