@@ -5,9 +5,10 @@
 
 ## Thesis
 
-Lyrica is the harness's default agentic persona, with a distinct voice and
-point of view. The harness provides continuity: each conversation can build
-on what happened before, and the persona can develop with experience.
+A new conversation should build on what happened before, not start from
+scratch. The harness provides the memory that makes this possible. Lyrica,
+its default agentic persona, has a distinct voice and point of view that
+can develop with experience.
 
 A feature belongs in the harness if it strengthens that continuity or lets
 Lyrica help where the user's life actually happens. Anything else is out of

@@ -1,52 +1,54 @@
 # Lyrica
 
-Lyrica is the default agentic persona. The [persona files](persona/) describe
-Lyrica's voice, values, and point of view. The **Lyrica harness** is the software
-that runs the agent. Built on [Pi](https://github.com/badlogic/pi-mono), it
-provides conversations, memory, tools, and delegation.
+Lyrica lets you run an AI agent on your own server and use it from your
+browser. You can plan a project in one conversation and pick up the next
+step in another without explaining the whole project again. Give the agent
+access to a repository and it can edit code, run checks, and delegate work.
 
-The harness is designed to work independently of the agent's name, persona,
-and pronouns. For example, an administrator can use **Agent name** in the
-settings to rename the agent without rewriting the persona files.
+<a id="running-the-harness"></a>
 
-The human operator runs the harness on a server they administer. The operator
-and anyone they let in have one or more separate accounts. Each account's
-memory is encrypted with its own key. Encryption protects data at rest: anyone with root
-access while a user is unlocked can read that user's data, an administrator
-who sets a user's password can read that user's data, and anything sent to a
-cloud model is outside our control.
+## Get started
 
-## Running the harness
+The [getting-started guide](docs/guides/getting-started.md) walks you through
+installing on NixOS, Debian, or Ubuntu and opening your first chat. After
+installing, open the browser setup page or run `lyrica admin init` on the
+server. Connect a model on your network or use a cloud provider. The guide
+also covers updates, rollback, and backups.
 
-- [docs/guides/getting-started.md](docs/guides/getting-started.md) covers
-  installation (NixOS through the flake, or Debian or Ubuntu), first run,
-  updates, rollback and backups.
-- [docs/guides/model-hosts.md](docs/guides/model-hosts.md) sets up a GPU
-  machine to serve models for Lyrica.
-- [docs/guides/ci-runners.md](docs/guides/ci-runners.md) sets up a machine
-  that runs the checks.
-- [docs/guides/searxng.md](docs/guides/searxng.md) sets up SearXNG for web
-  search, or has `install.sh` run it in Docker (the NixOS module runs one
-  by default).
-- [docs/guides/wikipedia.md](docs/guides/wikipedia.md) adds an offline
-  copy of Wikipedia (a Kiwix ZIM file) for searching and reading without
-  the internet.
-- [docs/guides/nixos-mcp.md](docs/guides/nixos-mcp.md) runs mcp-nixos on
-  NixOS, so Lyrica can look up packages, options and flakes before editing
-  a configuration.
-- [docs/guides/ebay-mcp.md](docs/guides/ebay-mcp.md) connects eBay's MCP
-  server so Lyrica can search listings and read item details.
+The software that runs the agent is the **Lyrica harness**. A fresh install
+comes with Lyrica, the default agentic persona. The [persona files](persona/)
+describe the agent's voice, values, and point of view separately from the
+software.
 
-For the first run, open the web setup page or run `lyrica admin init` on
-the server.
+## Privacy
+
+You decide who has an account on your server. Each account's memory is
+encrypted at rest with its own key. Someone with root access can read an
+unlocked user's data, and an administrator who sets a user's password can
+read that user's data. Anything sent to a cloud model leaves your server
+and is outside your control.
+
+## Optional setup
+
+- [Run models on your own GPU](docs/guides/model-hosts.md) with a model host.
+- [Enable web search](docs/guides/searxng.md) with SearXNG. The NixOS module
+  runs it by default; on Debian and Ubuntu, `install.sh` can run it in Docker.
+- [Search and read Wikipedia offline](docs/guides/wikipedia.md) with a Kiwix
+  ZIM file.
+- [Look up NixOS packages, options, and flakes](docs/guides/nixos-mcp.md)
+  before editing a configuration, using mcp-nixos.
+- [Search eBay listings and read item details](docs/guides/ebay-mcp.md)
+  through eBay's MCP server.
 
 ## Contributing
 
-Contributors (people or models) start with [AGENTS.md](AGENTS.md). The design
-lives in [PRINCIPLES.md](PRINCIPLES.md) and [DESIGN.md](DESIGN.md), the
-interfaces between components in [docs/contracts.md](docs/contracts.md), and
-each component's doc in [docs/](docs/). Work in progress is planned in
-[docs/briefs/](docs/briefs/).
+The harness is built on [Pi](https://github.com/badlogic/pi-mono). If you
+want to contribute, start with [AGENTS.md](AGENTS.md). The design lives in
+[PRINCIPLES.md](PRINCIPLES.md) and [DESIGN.md](DESIGN.md), the interfaces
+between components in [docs/contracts.md](docs/contracts.md), and each
+component's doc in [docs/](docs/). Work in progress is planned in
+[docs/briefs/](docs/briefs/). The [CI runner guide](docs/guides/ci-runners.md)
+covers setting up a machine to run the checks.
 
 ## What exists
 

@@ -2,16 +2,16 @@
 
 <a id="searxng-a-search-engine-for-her-web-search"></a>
 
-SearXNG is a metasearch engine you host yourself: it sends a query to
-search engines such as DuckDuckGo, Brave and Wikipedia and merges what they
-return. `lyricad` sends `web_search` queries to one SearXNG instance for
-all users, so the engines see the query text but not which user asked.
+Lyrica uses SearXNG to search the web. On NixOS, the
+[`services.lyrica` module runs it by default](#set-up-by-the-nixos-module).
+On Debian or Ubuntu, [`install.sh` can run it in Docker](#set-up-by-installsh)
+on the same machine. If you host it yourself, [set its address in
+Administration](#giving-lyrica-the-address).
 
-On NixOS, the `services.lyrica` module runs one by default ("Set up by the NixOS
-module" below). On Debian or Ubuntu, `install.sh` can run one for you in
-Docker on the same machine ("Set up by install.sh" below). Otherwise you
-host it, then set its address in Administration. SearXNG's own documentation
-(docs.searxng.org) is the reference.
+SearXNG sends a query to engines such as DuckDuckGo, Brave and Wikipedia and
+combines their results. `lyricad` uses one SearXNG instance for everyone's
+`web_search` queries, so the engines see the query text but not which user
+asked. SearXNG's own documentation (docs.searxng.org) is the reference.
 
 ## Set up by install.sh
 
