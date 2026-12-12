@@ -5,33 +5,34 @@
 Code: `core/src/workspace/` (settings, sandbox, home, machines, SSH) and
 `extension/src/workspace.ts` (the tools).
 
-Lyrica works like a coding agent. She can read, write and edit files, run
-commands, work on remote machines over SSH, reach shared drives, and work with
-files a user uploads. She must not touch anything she wasn't given.
+Lyrica uses the workspace tools to read, write and edit files, run
+commands, work on remote machines over SSH, reach shared drives, and work
+with uploaded files. The agent must not touch anything the user hasn't
+made available.
 
 ## Where the tools run
 
 Lyrica uses Pi's standard `read`, `write`, `edit` and `bash` tools. Pi lets each
 tool's file and process operations be swapped for another backend
-(`createReadTool(cwd, { operations })` and so on). Lyrica's versions send every
+(`createReadTool(cwd, { operations })` and so on). The harness's versions send every
 operation to an **execution target**. Nothing runs inside `lyricad`'s process.
 `edit` also takes each of its `edits` sent as a JSON string, as some models
 send them (`editArguments`); an edit still not an object fails saying what
 came and the shape wanted. An `edit` or `write` without `path` fails naming
-the file she last read, edited or wrote this turn and asking her to add
-`path` (`pathArguments`); the path is never filled in for her.
+the file last read, edited or written this turn and asking the agent to add
+`path` (`pathArguments`); the tool never fills in the path.
 A `bash` call with no `timeout` gets `BASH_TIMEOUT_S` (600 seconds), so a
 command that never ends (a test whose browser never closes) can't hold the
-thread; she gives a longer one for a long build, or runs it in the
+thread; for a long build the agent gives a longer timeout or runs it in the
 background ([below](#background-commands)).
 
 That matters because `lyricad` holds the unlocked keys in memory and owns the
 database files. A command that could see either one could read everything.
 
-| Target | What it is | How she is confined |
+| Target | What it is | How the tools are confined |
 |---|---|---|
 | **Sandbox** (always there) | Each command runs on the Lyrica host inside bubblewrap. | The sandbox is described below. |
-| **A machine** | One of the owner's other computers, reached over SSH, when a call names it. | She is confined by the machine's own account, so each machine uses a dedicated account, unless the user chooses their own ([Your own account](#your-own-account)). An optional root path limits `read`, `write` and `edit`. If SSH fails, the action fails: it **never** falls back to running locally. See [Machines](#machines). |
+| **A machine** | One of the owner's other computers, reached over SSH, when a call names it. | The remote tools are confined by the login account, so each machine uses a dedicated account, unless the user chooses their own ([Your own account](#your-own-account)). An optional root path limits `read`, `write` and `edit`. If SSH fails, the action fails: it **never** falls back to running locally. See [Machines](#machines). |
 
 **The sandbox:**
 - It runs with every namespace unshared (mount, process, user, IPC, network),
@@ -48,11 +49,11 @@ database files. A command that could see either one could read everything.
   `/shared` (below, "Handing files over"), the thread's folder at
   `/workspace`, each grant at its own host path, the offline libraries
   at `/opt/libs`, read-only ([Tools](#tools)), and on Debian and Ubuntu
-  her tool prefix `/opt/lyrica/tools` when the host has one, read-only,
+  the sandbox tool prefix `/opt/lyrica/tools` when the host has one, read-only,
   its `bin` first on the PATH (`TOOLS_PREFIX`: where install.sh puts
   Codex and headless Chromium, and an operator a local MCP
-  server, so nothing of hers goes into the host's own `/usr`), and where
-  the host's sandboxes have Nix, her pool's Nix store at `/nix`,
+  server, so sandbox-only tools don't go into the host's `/usr`), and where
+  the host's sandboxes have Nix, the pool's Nix store at `/nix`,
   read-write ([Nix](#nix)). Its
   environment is a fixed minimal set; nothing of `lyricad`'s is passed in.
 - On NixOS (`LYRICA_SANDBOX_TOOLS` set, docs/daemon.md "On NixOS") the
@@ -60,8 +61,8 @@ database files. A command that could see either one could read everything.
   and `/sbin` linking to `usr/bin`, and only the store paths listed in
   `LYRICA_SANDBOX_CLOSURE` (the tools' closure, Node's and the CA bundle's)
   are in `/nix/store`, never the whole store, which holds the system's
-  generated configs (mounted over her pool's own Nix store, read-only,
-  where she has one). Lyrica's own package isn't among them; only the
+  generated configs (mounted over the pool's Nix store, read-only, where it exists). The Lyrica package
+  isn't among them; only the
   offline libraries' folders in its `node_modules` are mounted, at
   `/opt/libs`. Both must be
   store paths and the list must contain the tools, or the sandbox refuses
@@ -78,9 +79,9 @@ database files. A command that could see either one could read everything.
 - **Every operation is a fresh sandbox**, file reads and writes included, so
   paths and symlinks always resolve inside it. `read`, `write` and `edit`
   first refuse paths outside `/workspace`, the grants and `/opt/libs` (and
-  writes to read-only grants and `/opt/libs`). The mounts confine her anyway: `bash` has no path checks.
+  writes to read-only grants and `/opt/libs`). The mounts still confine the command: `bash` has no path checks.
   Its network is fresh too, so a server one command or job starts answers
-  only inside it, and her prompt says to start a server and its client in
+  only inside it, and the prompt tells the agent to start a server and its client in
   one. Commands carry `LYRICA_SANDBOX=1`; the sandbox tests skip under it,
   since a nested sandbox can't see what its `/usr` links to. `lyricad`'s
   own ports stay closed even on a sandbox's loopback, so the e2e servers
@@ -89,22 +90,21 @@ database files. A command that could see either one could read everything.
   tool calls of one reply at the same time, unless one of them is `write`,
   `edit`, `bash`, `copy`, `page` or `image` (`ORDERED`, Pi's
   `executionMode: "sequential"`): then it runs them one at a time, in the
-  order she sent them, so a test sent with an edit sees the edit. The cost
+  order the agent sent them, so a test sent with an edit sees the edit. The cost
   is that several commands in one reply run one after another, never side
   by side. Reads, searches and memory calls on their own still run side by
   side. `delegate` isn't ordered: a foreground run that outlasts
   `foregroundMs` carries on in the background, so ordering the reply
-  couldn't promise its changes land first (docs/delegation.md). Her
-  prompt doesn't mention any of this: order is what she assumes anyway.
-- **Writes are atomic for files she owns.** `write` and `edit` write a temp
+  couldn't promise its changes land first (docs/delegation.md). The prompt doesn't mention any of this: the agent already assumes that order.
+- **Writes are atomic for files the command's user owns.** `write` and `edit` write a temp
   file in the same folder, give it the old file's mode and group (or the
   usual mode for a new file), and rename it over the target. A read running
   at the same time sees the old file or the new one, never an empty or
   half-written one, and a failed write leaves the old file in place.
-- **Files she doesn't own are written in place**, so they keep their owner,
+- **Files the command's user doesn't own are written in place**, so they keep their owner,
   group and permissions: a file of the user's that `lyrica` may write through its
   group or an ACL stays the user's. The same goes for a file whose group can't be
-  kept, or one in a folder she can't create files in. A read can then briefly
+  kept, or one in a folder where the tool can't create files. A read can then briefly
   see a partial file.
 - A symlink at the target is refused, not followed or replaced.
 - Folders are opened by `lyricad` and mounted by file descriptor
@@ -119,21 +119,21 @@ database files. A command that could see either one could read everything.
 
 ## Machines
 
-A machine is one of the owner's other computers that she works on over SSH, or a
-Proxmox she manages over its API ([below](#proxmox)). The SSH targets that
+A machine is one of the owner's other computers reached over SSH, or a Proxmox host
+managed over its API ([below](#proxmox)). The SSH targets that
 existed before became general machines at Ask.
 
 - **Kept in `user.db`** (`machines`): name, address, account, the private
   key, an optional root, the host key the user confirmed, the pool, the **mode
-  limit**, whether the address is off network, when she last
+  limit**, whether the address is off network, when the workspace last
   connected, how the last connection went (online, unreachable, host
   key changed, or refused as off network) and since when, and whether the account is the user's own
   (`as_user`, user step 18). That state clears when the address or host key
-  changes. A Proxmox machine records it from each API call of hers: any
+  changes. A Proxmox machine records it from each API call: any
   answer over the confirmed certificate is online, except a refused token
   (401), which is unreachable as a refused SSH login is; another
   certificate is key changed. The key is generated in memory, stored only there, and handed to
-  the SSH client in memory; she never sees it.
+  the SSH client in memory; it never reaches the agent.
 - **One pool each.** A general thread grants general machines and a private
   thread private ones (`setThread` refuses the other pool, and every call
   checks again). `setMachinePool` takes the machine from every thread that
@@ -157,7 +157,7 @@ existed before became general machines at Ask.
 - **Approvals are bound to what was shown.** A request for a machine carries
   the machine, the command or path, and the folder a command runs in. The
   call runs only if its arguments are still exactly those; anything else is
-  refused. A refused call's result tells her which it was, the person
+  refused. A refused call's result gives the agent the reason, the person
   declining it (`NOT_APPROVED`), the request held on the person's card
   (`HELD`: end the turn and wait), or, for a request that can't wait,
   nobody answering in time (`NO_ANSWER`), and not to do it another way or
@@ -166,11 +166,10 @@ existed before became general machines at Ask.
   "Held requests"): the person's later yes leaves a grant for that call as
   shown (`grantKey`: the machine and folder, and the exact command, the
   path read, or any other tool's whole arguments, so a write's content
-  too), which the gate uses once (`takeGrant`) when she makes the call
-  again in the turn that tells her.
+  too), which the gate uses once (`takeGrant`) when the agent repeats the call in the turn that receives the answer.
 - **Suspect commands always ask**, in every mode, with a warning sentence
   (`suspectCommand(command, where)`, `SUSPECT_COMMANDS` in
-  `core/src/workspace/machines.ts`). The list has two parts. **Work she
+  `core/src/workspace/machines.ts`). The list has two parts. **Work the agent
   can't undo, wherever it runs** (`everywhere`; the sandbox gets only these):
   deleting `/`, `/*`, a home folder or a top-level system folder; any
   recursive `rm`; `git push` with `--force…`, `-f` or a `+refspec`; `git
@@ -201,11 +200,11 @@ existed before became general machines at Ask.
   suspect sandbox command's card offers no Always allow. The list is short
   and fixed, a warning layer and not the boundary: the boundary is the
   sandbox's mounts, or the account's own rights and the root-owned keys
-  file; neither part sees inside a script she writes and then runs.
+  file; neither part sees inside a script the agent writes and then runs.
 - **ShellCheck reads a command before it runs** (`malformedCommand`,
   `core/src/workspace/shellcheck.ts`), in the sandbox and on a machine,
   before the mode or any card. Two kinds of finding refuse the call, with
-  ShellCheck's own line, column, message and code in the refusal so she
+  ShellCheck's own line, column, message and code in the refusal so the agent
   fixes it and runs it again: any parse error (bash would run the lines
   before it, then stop), and, in a command that deletes or moves files
   (`rm`, `rmdir`, `unlink`, `shred`, `mv`, `truncate`, `find -delete`,
@@ -216,7 +215,7 @@ existed before became general machines at Ask.
   call is a fresh shell, so it is empty) or a `cd` that may fail with the
   rest run anyway (SC2164). Everything else ShellCheck says is left out,
   since on a one-line command it is mostly style, and nothing is shown to
-  her as a mere warning. If the command is right as written, she puts
+  the agent as a mere warning. If the command is right as written, the agent puts
   `# shellcheck disable=SC…` on its own line before it, where the card
   shows it. ShellCheck runs from lyricad's PATH as bash, with `--norc`,
   the command on its standard input; nothing of it is written or logged.
@@ -251,7 +250,7 @@ existed before became general machines at Ask.
   connections do (seen in the remote control tests, 2026-11-04). Strict key
   exchange (`kex-strict-*`) is required. No agent, no forwarding.
 - **Off network.** Before each connection the address is resolved and the
-  connection goes to that address (a name in her tailnet is her
+  connection goes to that address (a name in the deployment's tailnet is its
   tailscaled's to resolve, and stays a name). If it resolves outside the owner's LAN,
   loopback and tailnet (the model endpoints' check), the machine is marked
   off network. A private machine that has newly gone off network is refused
@@ -259,8 +258,8 @@ existed before became general machines at Ask.
   warning; back on network clears the mark. The refusal is recorded as the
   machine's state (`offNetwork`): its row says Off network, and its ⋯ has
   **Use anyway** while that stands, which is the confirmation. An address
-  changed in the drawer to one outside her network is met the same way, at
-  her next connection.
+  changed in the drawer to one outside the deployment's network is met the same way, at the next
+  connection.
 - **The SSH client** sits behind `SshTransport`
   (`core/src/workspace/transport.ts`): `SshTarget` keeps the root, the
   floor, the output cleaning and the host key check, and the transport only
@@ -271,13 +270,13 @@ existed before became general machines at Ask.
   could already use, not `lyricad`'s memory.
   - The helper's sandbox is the one above with no workspace: the read-only
     system, Node, the helper's own files and `ssh2` with its dependencies,
-    read-only. Lyrica's runtime directory, databases and the rest of her
+    read-only. The daemon's runtime directory, databases and the rest of its
     code aren't there, and its process namespace hides `lyricad`.
   - Its network is exactly the machine's checked address and port, through
     the same `pasta` and nftables rules as an allowed host. `excludePorts`
     and the front door still apply. A machine on this host's loopback gets
-    just that one port forwarded. A machine in her tailnet (a MagicDNS name
-    or a 100.x address), while her tailscaled offers its loopback proxy,
+    just that one port forwarded. A machine in the deployment's tailnet (a MagicDNS name
+    or a 100.x address), while the deployment's `tailscaled` offers its loopback proxy,
     is reached through that proxy: `lyricad` opens the tunnel and offers it
     on a loopback port for the helper's one connection, forwarded the same
     way, so the helper never gets the proxy itself. The host key is
@@ -288,7 +287,7 @@ existed before became general machines at Ask.
     connect, exec with streamed output and kill, the SFTP operations the
     target uses. `lyricad` refuses oversized frames, and a file over 64 MB
     is refused rather than read. A command's output crosses the pipe whole,
-    in frames of at most `MAX_BODY`; `lyricad` cuts what she sees and keeps
+    in frames of at most `MAX_BODY`; `lyricad` cuts the output returned to the agent and keeps
     at most 16 MiB of it (Command output), so a flood holds no more memory
     than that.
   - The helper sends the server's host key to `lyricad`, which decides.
@@ -310,29 +309,28 @@ existed before became general machines at Ask.
   records every login under the key's comment `lyrica:<login>:<machine>`.
 
 **Adding a machine** (`Workspace.probeMachine`, then `addMachine`, or
-`lyrica admin ssh add`): Lyrica makes a key pair and keeps it in memory for
+`lyrica admin ssh add`): the harness makes a key pair and keeps it in memory for
 an hour; nothing is saved until the user confirms the host key. The key's
 `authorized_keys` line is `restrict ssh-ed25519 …`: no forwarding, agent
-or pty. It names no `from=` addresses, since what a machine sees her connect
-from changes when her server moves network or reaches it through NAT, and a
-key pinned to old addresses locks her out with no way back in from Lyrica;
-the key itself never leaves her encrypted `user.db`. The setup, pasted whole on the machine
-as a user with sudo (`machineSetup`). It first makes her account where the
+or pty. It names no `from=` addresses: the source address the machine sees
+changes when the server moves networks or reaches it through NAT. A key pinned to old addresses locks out the SSH
+client with no way back in through the harness. The key never leaves the
+encrypted `user.db`. The setup, pasted whole on the machine as a user with
+sudo (`machineSetup`), first makes the dedicated account where the
 machine lacks it, with the password `*`: it matches nothing, yet unlike a
 locked `!` it doesn't make sshd refuse the account when PAM is off, so only
-her key logs in. Every write goes through `sudo tee`,
+the harness's key can log in. The setup puts the key beside any existing
+keys in a file only root can change. Every write goes through `sudo tee`,
 never a shell redirect, and the commands are one `&&` chain, so the shell
 reads them all before sudo asks for a password and stops at the first that
-fails:
+fails. The commands are shown here with some comments omitted:
 
 ```sh
 # Not on NixOS, which needs System: NixOS
 { [ ! -e /etc/NIXOS ] || { echo 'This machine runs NixOS: choose System: NixOS in Lyrica for its setup' >&2; false; }; } &&
 
-# Her account, made if it isn't there yet; with no password, only her key logs in
 { id -u <account> > /dev/null 2>&1 || sudo useradd --create-home --shell /bin/bash --password '*' <account>; } &&
 
-# Her key, in a file only root can change, beside any key already there
 sudo install -d -m 755 /etc/ssh/authorized_keys &&
 sudo touch /etc/ssh/authorized_keys/<account> &&
 sudo sed -i '\|<the key>|d' /etc/ssh/authorized_keys/<account> &&
@@ -354,20 +352,20 @@ since the next login starts it with the new rule. Everywhere else it is the
 plain reload.
 
 The `sed` drops any earlier line for the same key first, such as one an
-older setup pinned to her server's addresses with `from=`, so running the
-setup again (Replace key shows it when her login fails) leaves one line.
+older setup pinned to the server's addresses with `from=`, so running the
+setup again (Replace key shows it when the SSH login fails) leaves one line.
 
 Sudo is optional and never in that block, so pasting it grants nothing.
 The page offers it as three commands of their own.
 **Sudo, exact commands** is built on the page from the commands the user
 types, one box each (up to eight): each becomes `<account> ALL=(root)
-NOPASSWD: <command>`, checked as typed by the same `checkSudoers` her
+NOPASSWD: <command>`, checked as typed by the same `checkSudoers` the
 offered lines go through (`core/src/workspace/sudoers.ts`, free of Node
 modules so the page imports it), with its refusal or its "reaches root
 anyway" warning under the box; Copy waits until every box passes. **Sudo,
 everything** (`machineSudo`, the probe's `sudo`) is `<account> ALL=(root)
 NOPASSWD: ALL`, only when the user really trusts the models that will run
-there. **Sudo, with password** (the probe's `sudo.password`) writes her sshd
+there. **Sudo, with password** (the probe's `sudo.password`) writes the dedicated account's sshd
 rule again with password logins off (for an account set up before they
 were), runs `sudo passwd <account>` so the user chooses its password at
 the prompt, and adds `<account> ALL=(root) ALL`: sudo then asks for that
@@ -379,31 +377,30 @@ A second machine on the same account adds its line beside the first, and
 each account gets its own `sshd_config.d` file (before 2026-11-05 the block
 wrote both files over, so adding a machine replaced another's key on the
 same account, or another account's `Match` block). Removing a machine
-leaves everything on the machine: her key pair is forgotten, so no key
-matches its line any more. Remove's dialog offers what she left as
+leaves everything on the machine: the harness forgets the key pair, so no
+key matches its line any more. Remove's dialog offers what remains as
 optional commands for the user to paste (`machineCleanup` in
 `core/src/workspace/machine-cleanup.ts`, free of Node modules, which also
 names the keys file and `sshd_config.d` rule the setup writes): **Key**
-deletes the lines holding her key's blob from her keys file, others kept;
-**Sudo** deletes the lines naming her account from
-`/etc/sudoers.d/lyrica`, other accounts' kept; **Account** removes her
-keys file and `sshd` rule, reloads sshd, stops her processes and runs
+deletes the lines holding the harness's key blob from the account's keys
+file, others kept; **Sudo** deletes the lines naming the account from
+`/etc/sudoers.d/lyrica`, other accounts' kept; **Account** removes the
+account's keys file and `sshd` rule, reloads sshd, stops its processes and runs
 `userdel --remove`, so any other machine on that account loses it too. On
 the user's own account only **Key** is offered, run as that account on
 `~/.ssh/authorized_keys`. For Proxmox, **Token** is `pveum user token
 remove`, and **User** (`pveum user delete`) is offered only for the user
-made for her. Lyrica runs none of them.
+made for the harness. The harness runs none of them.
 
 The test then reads the host key the machine shows and tries the login,
 and the user compares the fingerprint with `ssh-keygen -lf
 /etc/ssh/ssh_host_ed25519_key.pub` on the machine before confirming. A
 private machine that resolves off network needs a second confirmation.
 Replacing the key (`probeMachine` with `replace`, then `setHostKey`) tries
-the machine as saved, with her own key, account and address, and shows the
-key it answers with and whether her login still works; confirming
-re-confirms the host key only, and her key pair stays as it was. When
-her login fails there (a reinstalled machine, or its keys file written
-over), the page shows the setup block for her existing key again, with
+the machine as saved, with the saved key, account and address, and shows the key it answers
+with and whether the SSH login still works; confirming re-confirms the
+host key only and leaves the client key pair unchanged. When the login fails there (a reinstalled machine, or its keys file written
+over), the page shows the setup block for the existing client key again, with
 Test. **New key pair** on that page makes a fresh pair for the machine
 and runs the Key and Test steps as when adding it; confirming (`setHostKey`
 with the pair's `draft`) saves the new key in place of the old, whose line
@@ -413,24 +410,25 @@ a port, as they could from a sandbox with network.
 
 ### Your own account
 
-A machine may log in as the user's own account instead of one made for her
+A machine may log in as the user's own account instead of a dedicated account
 (`asUser`, **Account: Mine** on the Add machine page), on a general or a
 private machine alike. It is chosen only when adding, and the page first
-lists what it gives her (`accountWarnings` in `web/src/Machines.tsx`):
+lists what the login allows (`accountWarnings` in `web/src/Machines.tsx`):
 
 - everything that account can read and change: its files, SSH keys,
   browser profiles, and signed-in tools and their tokens;
 - its groups: `docker`, `sudo`, `wheel` or `lxd` membership is as good as
   root, as is uid 0, and where sudo shares its timestamp across sessions a
-  cached password works for her too;
-- her commands aren't checked by path, so she could change that account's
+  cached password works for the remote tools too;
+- commands aren't checked by path, so they can change that account's
   own `authorized_keys` (the `write` and `edit` floor still refuses it);
-- in a general thread on a cloud model, what she reads there can reach the
+- in a general thread on a cloud model, what the agent reads there can reach the
   cloud provider. A private machine keeps its rules: private threads only,
   so no cloud model.
 
-An account that is already hers on that machine (a saved machine with the
-same address and account) can't be added as the user's own: her setup's
+An account already dedicated to the harness on that machine (a saved
+machine with the same address and account) can't be added as the user's
+own: the dedicated-account setup's
 `Match` block makes sshd read `/etc/ssh/authorized_keys/<account>`, never
 `~/.ssh`, so the test fails and says why.
 
@@ -482,9 +480,9 @@ The probe's `setup` is then a module for the machine's configuration, and
 ```
 
 NixOS builds `/etc/ssh/authorized_keys.d/<account>` read-only from the
-configuration, so only a rebuild changes her keys, as the root-owned file
+configuration, so only a rebuild changes the account's keys, as the root-owned file
 does elsewhere; the `Match` block, last in sshd's config, keeps
-`~/.ssh` and passwords out for her account. **Rebuild** is `sudo
+`~/.ssh` and passwords out for the dedicated account. **Rebuild** is `sudo
 nixos-rebuild switch` (with `--flake` where the configuration is a flake),
 then the fingerprint. Each sudo block is a module of its own holding a
 `security.sudo.extraRules` rule with `runAs = "root"` as the sudoers
@@ -498,26 +496,26 @@ file stays valid Nix. On the
 user's own account the module only adds the key to
 `users.users.<account>.openssh.authorizedKeys.keys`. Remove offers
 **Configuration** (rebuild after taking the module out: NixOS removes a
-user it no longer declares, with her key, rule and sudo) and **Home**
+user it no longer declares, with its key, rule and sudo) and **Home**
 (`rm -rf /home/<account>`, which NixOS keeps); on the user's own account,
 **Key**: take the line out and rebuild.
 
 ## Root steps
 
-She never holds a password and never writes sudoers: a root step on a
+The agent never holds a password and never writes sudoers: a root step on a
 machine goes to the user on a card (`run_as_root`,
 `core/src/workspace/root.ts`), where they run it in their own terminal or
 type their sudo password and press Run. The owner decides by hand, per
-machine, how much `sudo` she gets: nothing, exact commands, everything
+machine, how much `sudo` the SSH account gets: nothing, exact commands, everything
 with a password typed on each card (Add machine's **Sudo, with password**),
 or everything without one when the owner really trusts the models that
 will run there (DESIGN.md, "Machines");
-with everything, `sudo <command>` runs from her `bash` like any command
+with everything, `sudo <command>` runs from the `bash` tool like any command
 there, under the machine's mode limit and the suspect-command check, and
-the card is for machines without it. The lines she may *offer* on a card
+the card is for machines without it. The lines the agent may *offer* on a card
 (below) stay exact commands.
 
-- She writes the script on the machine with `write`, then calls
+- The agent writes the script on the machine with `write`, then calls
   `run_as_root({ machine, path, why, sudoers? })`. `lyricad` reads the file
   there as it is (`Workspace.rootScript`, the edit read, so key blocks
   aren't masked and the hash is the file's), at most 16 KB of UTF-8 text,
@@ -530,8 +528,8 @@ the card is for machines without it. The lines she may *offer* on a card
   <machine>?** with **Run**, **Done** and **Not now** (stored as Done 0,
   Not now 1, Run 2, so older cards keep their answers). Its question
   comes from the call's arguments (`rootAsk`); what it shows comes from the
-  tool's result (`RootStep`): her `why`, the command, the hash and the
-  script. Her account owns the script, so the command copies it first and
+  tool's result (`RootStep`): the agent's `why`, the command, the hash and the script. The remote
+  login account owns the script, so the command copies it first and
   checks and runs the copy: `d=$(mktemp -d) && f="$d/script" && cat
   '<path>' > "$f" && echo '<sha256>  '"$f" | sha256sum -c --quiet - &&
   sudo bash "$f"; rc=$?; rm -rf "$d"; (exit $rc)` (the copy sits alone in
@@ -542,7 +540,7 @@ the card is for machines without it. The lines she may *offer* on a card
   any other interpreter by its plain absolute path (no `.`, `..` or `//`)
   with at most one argument, such as `sudo /usr/bin/env python3 "$f"`; a
   root step's interpreter only from a folder root alone can change, its
-  argument only a flag (`-e`, never a path, which could name her file),
+  argument only a flag (`-e`, never a path, which could name a file the agent controls),
   and env's program a bare name; no first line means
   bash; a first line it can't run as written is refused before the card;
   the cleanup keeps the chain's exit status, so a
@@ -553,7 +551,7 @@ the card is for machines without it. The lines she may *offer* on a card
   no `sudoers.d`, the card shows instead one **Configuration** block: a module
   of its own holding the lines as a `security.sudo.extraRules` rule with
   `runAs = "root"`, to add to the configuration's `imports`, then `sudo
-  nixos-rebuild switch` (`nixosSudoers`); a file of its own because her
+  nixos-rebuild switch` (`nixosSudoers`); a separate file because the agent's
   module may already set `extraRules`, and a second definition in one
   attribute set won't evaluate, while lists from separate modules merge), which the card shows with the command
   that adds them, ready to paste (`sudoersCommand`, built from the checked
@@ -573,28 +571,28 @@ the card is for machines without it. The lines she may *offer* on a card
   for none, since a bare program allows any). It refuses a wildcard, a
   quote, a comment (`#`), `@`, a comma, a shell character, `ALL`, an
   argument under `/home`, `/tmp`, `/var/tmp`, `/dev/shm` or `/run/user`, or with `..`,
-  (a file she can change), and a program that runs anything (a shell, an
+  (a file the agent can change), and a program that runs anything (a shell, an
   editor, an interpreter, a wrapper such as `sudo`, `env`, `systemd-run`,
   `chroot` or `setsid`, `git`, `make`, `journalctl`, …), with its
   `.variant` and version taken off (`vim.basic`, `python3.12`). It warns
   where the program can reach root anyway (package managers, `docker`,
   `chmod`, `cp`, `tee`, `systemctl edit`, …). The floor
-  above already refuses `/etc/sudoers*` to her `write` and `edit`.
+  above already refuses `/etc/sudoers*` to `write` and `edit`.
 - **Run** takes the password typed in the card's **Password** field and
   runs the step as a background command of the thread (`sudoRunCommand`):
   `exec sudo -S -k -p '<prompt>' /bin/sh -c '<copy, check, run>' sh
-  '<path>' '<sha256>'`. Her shell execs sudo, so no process of hers keeps
-  the input; under setsid (`groupRun` with a ready line) her outer shell
+  '<path>' '<sha256>'`. The shell execs sudo, so no process under the SSH account keeps the
+  input; under setsid (`groupRun` with a ready line) the outer shell
   closes its copy and prints a fresh ready line. lyricad writes the
   password only once that line and sudo's fresh prompt have come out (the
   SSH helper's `after`, `ops.ts` `handOff`); both lines are left out of the
   output, and the password is masked (below).
-  Root makes the copy (root's own, in a private folder) and checks its hash, so her
+  Root makes the copy (root's own, in a private folder) and checks its hash, so the SSH
   account can't change it between the check and the run. `-k` means sudo
   neither uses nor keeps a cached login. So the password never reaches the
-  conversation, a log or a file, and ordinary commands of hers don't see
-  it. A process of her account set up in advance could: one that opens the
-  input through `/proc` before her shell lets go of it keeps its own read
+  conversation, a log or a file, and ordinary commands under the SSH account don't see it. A process under
+  that account set up in advance could: one that opens the input through
+  `/proc` before the shell lets go of it keeps its own read
   end and races sudo, and both lines are on the command line, so it can
   print them early. With `ALL=(root) ALL` that is root, so **Sudo, with
   password** guards against mistakes, not a hostile model; exact NOPASSWD
@@ -604,86 +602,85 @@ the card is for machines without it. The lines she may *offer* on a card
   min left** with **Forget** and runs without it being typed; each card
   still waits for Run. Lock, a restart, Forget, removing the machine or the
   time running out overwrites it with zeros. It works where sudo takes a
-  password: her login as the person's own account, or her account after
-  **Sudo, with password**, whose setup rewrites her sshd rule so SSH
-  refuses passwords for her account (every setup's rule says so now), runs
+  password: a login as the person's own account, or the dedicated account
+  after **Sudo, with password**, whose setup rewrites the sshd rule so SSH
+  refuses passwords for that account (every setup's rule says so now), runs
   `passwd` for it at the person's prompt and adds `<account> ALL=(root)
   ALL` through `sudoersCommand`.
 - The answer arrives as `[Answer to q:<n>]` (in a later turn, or in the
-  running one when the card is answered while she writes) with the
-  option's label or the user's words; she checks the result then. After
-  Run, the background command's end tells her, with its output.
+  running one when the card is answered during generation) with the option's label or the user's words; the
+  agent checks the result then. After Run, the background command's end
+  notifies the thread and gives the output.
 - Not in an ordinary child thread (it asks its parent), a subagent, or
   Plan mode.
 
 ## Secrets for one command
 
 A key, token or password a command needs never passes through a
-conversation (DESIGN.md, "Machines"). It does reach her account: the
-script runs as her account, so while it runs, any other command of hers on
+conversation (DESIGN.md, "Machines"). It does reach the SSH account: the script runs under that account, so
+while it runs, any other command under the same account on
 that machine can read its input, change its copy after the hash check, or
 read the environment or command line of what the script hands the secret
 to, and the secret is wherever the script puts it afterwards. What holds is
 that it never reaches chat, the thread or the kept output except as
-`[secret]`. So her skill asks for one-off, narrow or short-lived secrets,
-revoked if the run fails, and the card says the script runs as her
-account. She writes a script on a machine
+`[secret]`. So the skill asks for one-off, narrow or short-lived secrets, revoked if
+the run fails, and the card says the script runs under the SSH account.
+The agent writes a script on a machine
 that reads it from standard input and calls `run_with_secret({ machine,
 path, secret, lines?, why })`, where `secret` is the field's label
 ("Tailscale auth key", at most 40 characters) and `lines` asks for a box of
 several lines (a private key). The script is read and hashed as a root
 step's is (`secretStep`), and runs with the interpreter its first line
-names in the same way, any path allowed since it runs as her account
+names in the same way, any path allowed since it runs under the SSH account
 (a Python script with `#!/usr/bin/env python3` runs as Python), and the card is a question card, **Run with a
-secret on <machine>?**, with her `why`, the field (masked, with **Show**),
+secret on <machine>?**, with the agent's `why`, the field (masked, with **Show**),
 the command, the hash and the script, then **Run** and **Not now**.
 Notifications don't answer it: their one action, **Show card**, opens
 the card in place, where Run takes the field.
 
 Run posts the secret to lyricad as raw bytes (`POST …/questions/:n/run`,
 docs/daemon.md), never JSON, so no string of it is left in lyricad.
-`Workspace.runFromCard` starts the checked copy as her account
+`Workspace.runFromCard` starts the checked copy under the SSH account
 (`secretCommand`: no sudo) as a background command of the thread, writes
 the secret and a newline to its standard input over the SSH helper and
-ends the input; the secret is never on a command line, in an environment
-of hers or in a file. Its output is masked as it comes (`Masker`,
+ends the input; the secret is never on a command line, in an environment visible to the agent or in a file. Its output is masked as it comes (`Masker`,
 `secretMasks`: the secret, and each line of a several-line one 8 bytes or
 longer, become `[secret]`, even split across pieces), so what is kept
-with the thread and what she is told hold none of it. When the run ends,
+with the thread and the thread's notification hold none of it. When the run ends,
 lyricad overwrites its copies with zeros. Only machines take a secret,
 not the sandbox. What the script does with it is the script's, which is
-why the person reads it first; her `secrets` skill
+why the person reads it first; the `secrets` skill
 (`extension/src/secrets.md`) says how to write one (read it once, hand it
 on through stdin or one command's environment, never echo or save it,
 remove it from where a program kept it) and which card fits.
 
 ### Adding a machine, asked in chat
 
-She can't add a machine: no tool of hers does, and its key or token never
-passes through a conversation. Every thread's skills list Lyrica's own
+The agent can't add a machine: no tool does, and its key or token never
+passes through a conversation. Every thread's skills list the built-in
 `add-machine` skill (`extension/src/add-machine.md`, DESIGN.md "Skills"),
-read with `read_memory` `s:add-machine`, so that asked how, she takes the
+read with `read_memory` `s:add-machine`, so when asked how, the agent takes the
 person through the Add machine page: which kind fits (SSH to work on a
 computer, Proxmox to see and power its VMs), each step and what its setup
 block does on the machine, the fingerprint to compare, giving a thread the
-machine afterwards, and what the common failures mean. It tells her to
+machine afterwards, and what the common failures mean. It tells the agent to
 point at the page's own block rather than write one, and never to ask for
 a key, token or password.
 
 ### Installing a model host
 
-While a thread has an SSH machine, its skills list Lyrica's own
+While a thread has an SSH machine, its skills list the built-in
 `model-host` skill (`extension/src/model-host.md`, DESIGN.md "Skills"),
-which she reads with `read_memory` `s:model-host`. It walks her through:
+which the agent reads with `read_memory` `s:model-host`. It walks through:
 checking the card, driver, Docker and disk, and whether someone else uses
 the GPU; saying what can run there; listing the system-wide changes for a
-yes; the prerequisites as a root step; cloning her own repository (its
-address is in the skill; she asks rather than guess another) and
-`install.sh --no-start` as her account, with the image build and pull in the background; the
-install itself as a root step, pinned to a clean commit of her clone (a
-root step she runs with `sudo` herself where `sudo -n true` succeeds); when
+yes; the prerequisites as a root step; cloning the Lyrica repository (the skill gives its address; the agent
+asks rather than guessing another) and `install.sh --no-start` under the
+SSH account, with the image build and pull in the background; the
+install itself as a root step, pinned to a clean commit of the clone (a root step the agent runs with `sudo`
+where `sudo -n true` succeeds); when
 the person wants the host on their tailnet and it hasn't joined yet, a
-script as her account (in the `docker` group) given to `run_with_secret`
+script under the SSH account (in the `docker` group) given to `run_with_secret`
 for a one-off auth key: it reads the key, rewrites `.env` with
 `install.sh --yes --no-start --tailscale NAME` (the key never goes there),
 starts the stack with the key in `docker compose`'s environment, waits for
@@ -692,13 +689,13 @@ the device to join, and starts the tailscale container again without it
 `127.0.0.1:7236/host/v1/status`; pausing the host on a shared machine; and
 a pairing code from `127.0.0.1:7236/dashboard/pairing` for the user to
 enter in **Add model host**. Nothing under `host/` changes for it. A
-machine with no GPU stops her at the first step, and being told to install
+machine with no GPU stops the agent at the first step, and being told to install
 anyway doesn't change that. A card that only lacks its driver gets an
-offer: she says what installing the distribution's own driver changes,
+offer: the agent says what installing the distribution's own driver changes,
 installs it as a root step when the person says yes or asks for it,
 reboots the machine, and starts the checks over. The installer's `--no-gpu` is
-a test mode that serves no models: she doesn't bring it up, and goes on
-with it only when the person asks for it by name. She tells a CMP 100-210
+a test mode that serves no models: the agent doesn't bring it up and uses it only when the person asks for it
+by name. The agent tells a CMP 100-210
 by its PCI ID, with or without a driver, and the skill has that card's
 differences: which driver it needs, what runs on it, its unlock as a
 second question before anything changes, and a reboot and a check of the
@@ -706,17 +703,17 @@ tensor rate after an install with the unlock.
 
 ### PDFs
 
-Every thread's skills list `pdf` (`extension/src/pdf.md`). It sends her to
+Every thread's skills list `pdf` (`extension/src/pdf.md`). It directs the agent to
 the sandbox's own tools, so nothing leaves the machine: `pdfinfo`,
 `pdffonts` and `pdftotext` first, `pdftoppm` to turn a page into a picture
-she looks at, pdfplumber for words with positions and tables (pandas for
+the agent looks at, pdfplumber for words with positions and tables (pandas for
 the numbers), OCRmyPDF and Tesseract for scanned pages (English, Simplified
-and Traditional Chinese), with her own eyes for handwriting and tables
+and Traditional Chinese), with the thread's vision model for handwriting and tables
 Tesseract reads badly and every figure checked against the picture, pypdf
 for listing and filling form fields (reportlab and pypdf to write over a
 page without fields), qpdf to merge, split, rotate, repair and decrypt, and
 Chromium's print to PDF from HTML to make one (Noto Sans CJK for Chinese,
-which also writes Chinese over a page as a printed overlay). Results are new files; she
+which also writes Chinese over a page as a printed overlay). Results are new files; the agent
 never changes or deletes the person's original unless asked. The tools
 come from nix/sandbox-tools.nix on NixOS and install.sh on Debian
 (docs/daemon.md).
@@ -724,24 +721,23 @@ come from nix/sandbox-tools.nix on NixOS and install.sh on Debian
 ### Translating pictures
 
 The image tool's own guidelines say how; there is no skill. `read` takes
-the picture and `as`, which she picks: `comic` for a comic or manga page,
+the picture and `as`, which the agent picks: `comic` for a comic or manga page,
 `picture` for anything else (a sign, a document, a photo), looking first
-at a picture she hasn't seen. It goes to the
+at a picture the agent hasn't seen. It goes to the
 first translation pipeline on the Image translation list (docs/models.md),
 a model host's Headless Koharu, which answers its lines in reading order,
 numbered, each with its direction and whether it is a sound effect: a
 comic's read by its OCR, a picture's found by PP-OCRv5 and read here,
 crop by crop, by the thread's Look at images model (no model there, and
-the read stops, saying so). She corrects misreads from what she sees,
-translates each line herself, and calls `translate` with the picture and
+the read stops, saying so). The agent corrects misreads by looking at the image, translates each line, and calls `translate` with the picture and
 `[{ line, to }]`. The same pipeline letters them in, level whatever the
-original's direction, leaving out lines she left out, and the result
-names any line that runs past its balloon or box. She fixes one line by
+original's direction, omitting lines the agent left out, and the result
+names any line that runs past its balloon or box. The agent fixes one line by
 translating it alone again, with a `size` in pixels or `fit: shrink`:
-the rest of the picture stays as it was. For a series she keeps a
+the rest of the picture stays as it was. For a series the agent keeps a
 glossary in the workspace (`glossary/<series>.md`) and translates with
 it, filling it however the conversation calls for; a correction updates
-it first, then the pages it touches are lettered again. She gives the
+it first, then the pages it touches are lettered again. The agent gives the
 translation as text beside the picture and names any line that came out
 wrong. With no pipeline on that list the tool stops, naming the list to
 set, and nothing else stands in.
@@ -749,22 +745,22 @@ set, and nothing else stands in.
 ### Installing and running Gentoo
 
 While a thread has an SSH machine, its skills also list `gentoo`
-(`extension/src/gentoo.md`). It sends her to the current Gentoo Handbook
-part before each phase and has her name the section each value came from.
+(`extension/src/gentoo.md`). It sends the agent to the current Gentoo
+Handbook part before each phase and asks for the section each value came from.
 The install runs from a live Linux with `sudo`, systemd and OpenSSH 9.6 or
 later that the person adds as a machine (Gentoo's own minimal ISO has no
 `sudo`, so the setup block can't run there), or from the machine's own
-Linux onto a second disk. She checks the disks and firmware, asks the
+Linux onto a second disk. The agent checks the disks and firmware, asks the
 person once for the disk (by its `/dev/disk/by-id/` path), init system,
 profile, binary packages, kernel, bootloader and names, then partitions
 with `sfdisk`, verifies the stage file's signature, and works in a
 `chroot` through Portage, the distribution kernel and the bootloader. The
-person sets the passwords and their own sudo at the machine's console; she
-never writes sudoers. For upkeep she syncs, reports unread news, shows
+person sets the passwords and their own sudo at the machine's console; the agent never writes sudoers. For upkeep the
+agent syncs, reports unread news, shows
 `emerge --pretend` before every build and waits for a yes, merges
 `._cfg` files one by one with the person instead of `etc-update`, and runs
 `--depclean` only after its list is approved. Partitioning and wiping a disk are
-on the suspect list above, so they ask whatever the mode. Her root scripts
+on the suspect list above, so they ask whatever the mode. The agent's root scripts
 go out as plain quoted heredocs, never encoded, so a card shows every line
 it runs, and with `bash -e` and nothing after them, so a failed job reports
 its failure.
@@ -772,12 +768,12 @@ its failure.
 ### Installing and running NixOS
 
 While a thread has an SSH machine, its skills also list `nixos`
-(`extension/src/nixos.md`). It sends her to the current NixOS manual
+(`extension/src/nixos.md`). It sends the agent to the current NixOS manual
 section before an install, an upgrade or a cleanup, and to the NixOS MCP
 server's `nix` and `nix_versions` tools (or search.nixos.org) for every
-option and package she writes. The install runs from the NixOS installer
+option and package it writes. The install runs from the NixOS installer
 ISO, added as a machine with **Account: Mine** and user `nixos` (it has sudo
-without a password): she checks the disks and firmware, asks the person
+without a password): the agent checks the disks and firmware, asks the person
 once for the disk, partitions, flake or not and names (never a made-up
 name or time zone as a default; their own user is
 in `wheel` unless they choose a root password, so someone can be root
@@ -785,18 +781,18 @@ after the reboot), follows the manual's partitioning,
 `nixos-generate-config`, `nix flake lock` for a flake, and `nixos-install
 --no-root-passwd`; the person sets the `wheel` user's or root's password
 at the console with `nixos-enter` before the reboot, and adds the
-installed system as a new machine, with her key already declared in its
+installed system as a new machine, with the harness's key already declared in its
 configuration. An installed NixOS machine is added with Add machine's
 **System: NixOS** module. Every root step that changes the machine waits
 for the person's answer to the message that shows it; an Auto mode or
-limit only means no card asks. For upkeep she finds the configuration by
-asking (never assuming `/etc/nixos`), edits a copy, builds it as her
+limit only means no card asks. For upkeep the agent asks where the configuration is (never assuming
+`/etc/nixos`), edits a copy, builds it under the SSH
 account and shows `nix store diff-closures` and the diff, then switches as
 a root step: `dry-activate` first for services, `test` first for
 networking, the firewall, SSH and users. Updates are `nix flake update` or
 the channel, a new release only after its release notes, rollback with
 `--rollback` or the boot menu (the configuration still holds the newer
-system, which she says), and `nix-collect-garbage --delete-older-than`
+system, which the agent points out), and `nix-collect-garbage --delete-older-than`
 only after a yes that says old generations go, followed by
 `/run/current-system/bin/switch-to-configuration boot` rather than
 `nixos-rebuild boot`, which would rebuild the configuration and undo a
@@ -813,7 +809,7 @@ with a token, never a shell on the hypervisor
   SSH machine keeps its private key, the token's id where it keeps the
   account, the SHA-256 fingerprint of the TLS certificate the user confirmed
   (`AB:CD:…`) where it keeps the host key, the pool, the mode limit and the
-  off-network mark. No root. The token is never shown to her, in the API
+  off-network mark. No root. The token is never shown to the agent, in the API
   (`MachineInfo` has `tokenId` only) or in the log.
 - **The certificate is pinned.** Each call opens a TLS connection, checks the
   certificate's fingerprint, and only then sends the request with the token
@@ -836,14 +832,14 @@ with a token, never a shell on the hypervisor
   allowed in the thread. Plan mode refuses everything but reading. `read`,
   `write`, `edit` and `bash` refuse a Proxmox machine, and `proxmox`
   refuses an SSH one. Each refusal names the tool that does reach the
-  machine, so she doesn't take it for one the thread lacks.
+  machine, so the agent doesn't mistake it for a machine unavailable to the thread.
 
 **Adding a Proxmox** (`probeMachine` with `kind: "proxmox"`, then
 `addMachine`, or `lyrica admin proxmox add`): the test reads only the
 certificate's fingerprint and gives the setup steps; the token isn't sent
 until the user confirms the fingerprint. Confirm then tries the token
 (`/version`) against that certificate, refuses the Proxmox that runs
-Lyrica's own VM where it can tell, and saves only if both pass. That
+the VM hosting `lyricad` where it can identify it, and saves only if both pass. That
 refusal (`ownNode`) covers an address that is this computer or its default
 gateway, and a cluster with a guest that has this computer's name or one of
 its network cards' MAC addresses (read from each guest's config, up to 300
@@ -852,7 +848,9 @@ The address part is checked again when the address changes and before
 every call, so a machine moved (or resolving) onto this computer's gateway
 is refused before the token is sent.
 
-The setup, as root on the Proxmox node:
+Run the setup as root on the Proxmox node. It grants read access
+throughout the cluster and power only on selected VMs. Repeat the power
+ACL per VM or use `/pool/<name>`. The commands below omit one comment.
 
 ```sh
 # 1. A user and a role that can see VMs and power them, nothing more
@@ -860,7 +858,6 @@ pveum user add lyrica@pve --comment Lyrica
 pveum role add LyricaPower --privs "VM.Audit VM.PowerMgmt"
 pveum user token add lyrica@pve agent --privsep 1
 
-# 2. Reads everywhere; power only on the VMs she may manage (repeat per VM, or use /pool/<name>).
 #    A separated token has only what both it and its user have, so both get each role.
 pveum acl modify / --roles PVEAuditor --users lyrica@pve --tokens 'lyrica@pve!agent'
 pveum acl modify /vms/101 --roles LyricaPower --users lyrica@pve --tokens 'lyrica@pve!agent'
@@ -877,7 +874,7 @@ takes is `lyrica@pve!agent=<that secret>`.
 ### Your own Proxmox user
 
 As for SSH, a Proxmox may use the user's own account instead of one made
-for her (**Account: Mine** on the Add machine page, with a **User** field
+for the harness (**Account: Mine** on the Add machine page, with a **User** field
 for the Proxmox user, `root@pam` say; `asUser` with `user` on the probe
 and the confirm). The setup block then makes no user: a privilege-separated
 token on that user, with the same roles given to the token alone, so it
@@ -891,12 +888,12 @@ pveum acl modify / --roles PVEAuditor --tokens '<user>!lyrica'
 pveum acl modify /vms/101 --roles LyricaPower --tokens '<user>!lyrica'
 ```
 
-The token Lyrica takes is then `<user>!lyrica=<that secret>`, which the
+The harness takes the token as `<user>!lyrica=<that secret>`, which the
 Token field's placeholder shows.
 
 The page lists first what it means (`accountWarnings(pool, "proxmox")`): a
 token without separation would have everything the user has on the
-cluster; Proxmox's log shows her actions as that user's token; and the
+cluster; Proxmox's log shows the agent's actions as that user's token; and the
 cloud line as for SSH. Saving needs the machine's name typed. Confirm
 refuses a token that isn't on the named user (`the token is X's, not
 Y's`), before anything is sent. It then asks Proxmox what the token holds
@@ -908,9 +905,11 @@ is held to `[A-Za-z0-9._-]` and a realm (`proxmoxUser`), since it goes
 into a block run as root. The row carries **Your account**, and the
 `workspace` prompt section says the machine's token is on the person's own
 Proxmox user. Everything else is as for any Proxmox: one tool with its
-fixed actions, the token never shown to her.
+fixed actions, the token never shown to the agent.
 
-## Grants: what she may touch
+<a id="grants-what-she-may-touch"></a>
+
+## Grants: what tools can access
 
 - **An administrator decides which host paths each user may grant**, with
   separate lists for that user's **general** and **private** pools. A general
@@ -919,15 +918,15 @@ fixed actions, the token never shown to her.
 - **Each thread chooses its grants** from those lists, as read-only or
   read-write, much like choosing a working directory in Claude Code. A grant
   can be a listed folder or any folder inside one. The thread shows them next
-  to the model badge. With a read-write grant, her prompt says to build and
-  save the work there (or in a repository), not as loose files in her own
+  to the model badge. With a read-write grant, the prompt tells the agent to build and
+  save the work there (or in a repository), not as loose files in the thread's
   folder.
 - The rules, checked when settings change and again before every sandbox run:
   - A listed folder must be a real directory, with no symlinks on its path,
     and must not overlap Lyrica's runtime directory (which holds the update
     requests), the releases (`/opt/lyrica`), the updater's state and
     snapshots (`/var/lib/lyrica-update`, `/var/lib/lyrica-snapshots`),
-    her tailscaled's state and socket (`/var/lib/lyrica-tailscale`,
+    the deployment's `tailscaled` state and socket (`/var/lib/lyrica-tailscale`,
     `/run/lyrica-tailscale`), Caddy's runtime directory or the terminal
     clients' socket folder (`/run/lyrica-clients`). A row that overlaps one of them, whenever it
     was listed, doesn't count.
@@ -980,7 +979,7 @@ fixed actions, the token never shown to her.
   (`bash`) is held the same way for the files it plainly writes
   (`writtenFiles`: its `>` and `>>` redirections and `tee`, by names known
   before it runs). The sweep after a foreground sandbox command (`madeDuring`)
-  looks for files modified during its run in her writable folder and her
+  looks for files modified during its run in the thread's writable folder and
   writable part of `/shared`, never in a sibling's read-only part. When a
   candidate overlaps another thread's earlier work, both get one notice
   naming the files (at most five, then how many more). It keeps a write
@@ -1000,15 +999,15 @@ fixed actions, the token never shown to her.
 - **Repositories** are granted to threads like folders, each from a Git
   account in Settings (Git accounts and repositories, below).
 - **Every folder in a project chat's sandbox is read-only to it:** its
-  grants, its clones, its own folder and `/shared`. Her guidance has it
-  read them only to answer a quick question and leave any investigation
+  grants, its clones, its own folder and `/shared`. The guidance tells the
+  agent to read them only to answer a quick question and leave investigation
   or analysis to a thread, with no scratch files of its own; the threads
   it starts get the grants as given, so every file is made or changed by
   a thread, whose folder the chat reads. A
-  report the person asks for is one too: her guidance has a
-  thread write it in its part of `/shared`, with everything she already
+  report the person asks for is one too: the guidance has a thread write it
+  in its part of `/shared`, with everything the agent already
   found or drafted in its task, since a thread can't read the chat's
-  messages, and she links the `/shared` path it reports
+  messages, and the agent links the `/shared` path it reports
   (`PROJECT_CHAT_GUIDELINES`, the operator's choice 2026-11-11 over a
   writable folder for the chat). Its
   `/tmp` is writable and lasts between commands: `tmp/<id>` in the home
@@ -1036,7 +1035,7 @@ fixed actions, the token never shown to her.
   own with copies of the files it names or wrote (docs/delegation.md,
   Detaching). The gocryptfs password is the hex
   `home` subkey, passed on stdin.
-- `nix/<pool>` there is the pool's Nix store, mounted at `/nix` in her
+- `nix/<pool>` there is the pool's Nix store, mounted at `/nix` in the
   runs ([Nix](#nix)).
 - `codex/` there is Codex's home for ChatGPT Images (`Workspace.codexDir`,
   docs/models.md, "Image canvases"): its sign-in and anything it writes,
@@ -1046,12 +1045,12 @@ fixed actions, the token never shown to her.
   images, whether the call worked or not; the next call removes what one
   cut short by a restart left there. No thread sees it.
 - A file uploaded in the web UI goes into the thread's `uploads/` folder in the
-  home workspace, apart from the `images/` folder her image tool writes.
+  home workspace, apart from the `images/` folder the image tool writes.
   An image keeps its extension but gets a random 12-hex-digit name
   (`uploads/7f3a9c2e4b1d.png`), so a phone's `IMG_1234.jpg` or a telling
-  filename never reaches her context or the thread; other files keep their
+  filename never reaches the model context or the thread; other files keep their
   name. `Workspace.saveUpload` writes it from inside a sandbox, so a
-  symlink she left in `uploads/` can't point it anywhere else. In a project
+  symlink created in `uploads/` can't point it anywhere else. In a project
   chat (`WorkspaceThread.coordinates`) it goes in `shared/uploads/` instead
   (`/workspace/shared/uploads/…`), so the threads that build from it read it
   at `/shared/uploads/`; its image tool's results go in `shared/images/`
@@ -1064,11 +1063,11 @@ fixed actions, the token never shown to her.
   folder, its family's `/shared` (a root of its own, kind `shared`, for a
   thread with a folder of its own, such as a code thread; a thread working
   in its family's top folder, such as a project chat, sees it there as
-  `shared/`, and still reaches it at `/shared`, so a link she writes to
+  `shared/`, and still reaches it at `/shared`, so a link the agent writes to
   either path opens) and
   its grants, every operation a fresh no-network sandbox over the
   thread's grants and its family's folders, read-only at
-  `/thread-workspaces/<id>` as in her sandbox (a link to another thread's
+  `/thread-workspaces/<id>` as in the thread's sandbox (a link to another thread's
   file opens there; docs/web.md, Chat; in a project chat, whose panel is
   asked for with `coordinates`, each of those folders is also a root,
   kind `member`, read-only, with its thread's id, so the person finds
@@ -1087,10 +1086,10 @@ fixed actions, the token never shown to her.
   Ctrl+V) land under a free name, as in the message box. A paste from another thread is the browser reading
   one thread's file and uploading it to the other; its refusals (private into general, local-only into a thread that
   isn't) guard the user's own action, as a download and upload by hand would, and are not a boundary. Adds, removes and renames are noted (`panel_files` in
-  `user.db`) and told to her once, at her next turn, by `ThreadTools.fileNotes`.
+  `user.db`) and included once in the agent's next turn, by `ThreadTools.fileNotes`.
 - **Renaming keeps links.** A file or folder renamed or moved in the panel
   (the thread's Files panel, or a project's Files and images) keeps its real
-  name on disk, since that path is what her tools use, and every stored
+  name on disk, since that is the path the tools use, and every stored
   mention of the old path follows it (`daemon/src/relink.ts`,
   `core/src/workspace/renames.ts`). For each thread that can reach the
   file (its family, for the thread folder and `/shared`; every thread of
@@ -1101,13 +1100,13 @@ fixed actions, the token never shown to her.
   `PoolStore.rewriteMentions` rewrites them, with their percent-encoded
   twins, wherever one starts a word: in the stored entries' text, tool
   calls and results (so a made image still shows in its message) and the
-  thread's draft, in one transaction, not in her reasoning (a provider
+  thread's draft, in one transaction, not in the agent's reasoning (a provider
   checks it against its signature) or an image's bytes. A folder's files
   follow it; `cat.png.bak` is another file. A changed entry gets a new
   search row and loses its vector until the embedder makes one. Each
   changed thread's open session reopens on the new text at its next turn
   (one cache miss), its open views reload their messages (`renamed`), and
-  her next turn there is told the old and new path and that earlier
+  the next prompt there gives the old and new path and that earlier
   messages use the new one. Only the request's pool is touched. Memories
   follow at the next sleep: each thread's respellings are kept in the pool
   (`renames`, `PoolStore.recordRename`), and sleep's first step rewrites the
@@ -1116,21 +1115,20 @@ fixed actions, the token never shown to her.
   another folder respells it only in the renaming thread.
 - **Which thread wrote each file** is recorded in `user.db` (`file_origins`:
   the folder's thread, the path in it, the thread, the time; never content),
-  so the file viewer shows that thread beside the file. Her sandbox `write`
+  so the file viewer shows that thread beside the file. The sandbox's `write`
   and `edit` calls record their file; after a `bash` call, a background sweep
   estimates which files it wrote in the writable parts of `/workspace` and
   `/shared` from modification times inside the command's run (not `repos/`,
   `.git` or `node_modules`), keeping an origin another thread recorded while
-  it ran. Uploads and her images record
-  the thread they came in. Her work on a machine or in a grant isn't
+  it ran. Uploads and generated images record the thread they came in. Work on a
+  machine or in a grant isn't
   recorded. Records go with the file: the panel's Rename moves them,
   its Delete drops them, a whole listing of a folder drops what it no longer
-  holds (her `rm` included), forgetting a thread drops what it wrote and what
+  holds (including an `rm` command), forgetting a thread drops what it wrote and what
   was in its folder, and the nightly sweep drops records naming a thread that
   is gone.
-- An uploaded file is a file, not a memory. She notes what matters from it, as
-  with anything else she reads.
-- **What her write and edit calls change is recorded**, so removing the
+- An uploaded file is a file, not a memory. The agent notes what matters from it, as with anything else it reads.
+- **Changes from write and edit calls are recorded**, so removing the
   turns that made a change can undo it (`core/src/workspace/changes.ts`).
   `user.db` has `file_changes`: the call, the target (`sandbox` or
   `ssh:<name>`), the path, whether the call made the file, and the hash it
@@ -1220,15 +1218,15 @@ their subagents, at any depth (`familyRoot`, `WorkspaceSettings.family`).
   extension sets Pi's `cwd` option to it, since the session's own folder is
   lyricad's on the host, which the sandbox doesn't have.
 - Another line (`LINK_LINE`), in every thread and the project chat, tells
-  her a `/workspace` or `/shared` path is a link the person can open, and to
+  the agent that a `/workspace` or `/shared` path is a link the person can open, and to
   link a file by its absolute path, never a relative one (docs/web.md, Chat).
-  The next (`FORMATS_LINE`) names what her messages render: GitHub's
+  The next (`FORMATS_LINE`) names what the UI renders in messages: GitHub's
   Markdown with each table row on its own line, ```` ```mermaid ```` diagrams,
   ```` ```vega-lite ```` charts with inline data, and `$$`, `\( \)` or `\[ \]`
   math (docs/ux.md §6).
 - The `threads` tool refuses a message over 8,000 characters, saying to
-  send it as several parts, or a file or report in her own folder by path,
-  and any message or task holding a long base64 run, pointing at her own
+  send it as several parts, or a file or report in the thread's folder by
+  path, and any message or task holding a long base64 run, pointing at its
   folder instead (`checkWords`). In a project chat, which writes no files,
   a report for the person goes instead to a thread, with the whole text in its task (a task has no
   length limit), that saves it in its part of `/shared`, named by no
@@ -1239,22 +1237,23 @@ their subagents, at any depth (`familyRoot`, `WorkspaceSettings.family`).
 
 The `image` tool creates, edits and upscales through the thread's model router, and makes and upscales short clips (below).
 It names inputs by workspace path: uploads, earlier results or granted files.
-Reject, pick and clear_rejected sort her attempts (below, "Rejected attempts").
+Reject, pick and clear_rejected sort the agent's attempts (below, "Rejected attempts").
 Create, edit, upscale and upscale_video take an optional `model` when the user names one: it is tried first, then the
 usual list. A name that matches nothing stops the call before anything runs, listing the models that can,
-and her result says when a model was passed over, which her guidelines tell her to pass on.
+and the result says when a model was passed over. The guidance tells the
+agent to pass that on.
 Every action that makes or upscales also takes an optional `host` when the user names one ("on Mystria"): a recipe
 copied to several hosts runs on that one, or with no model named, that host's models on the lists go first. A host
 that matches nothing, or doesn't have the named model, stops the call the same way.
 Create takes a prompt, fast or quality (fast when left out; each goes down its own list, Fast images or Quality images), optional size or `width:height` aspect
-ratio, count and references; her guidelines say to write the prompt as one
+ratio, count and references; the guidance says to write the prompt as one
 detailed paragraph (subject and action, then setting, light, framing and
 medium), to keep to what was asked and to ask for text in the image only
 when wanted. Edit takes an image path, instruction, optional
 mask (with `replace` when what's under it becomes something new) and
 references; the instruction gives the change and what stays the
 same, calling the edited image image 1 and references image 2 and on, and
-her guidelines say to look at the image first, to say what goes as well
+the guidance says to look at the image first, to say what goes as well
 as what stays, to make one big change per edit (a new setting and a new
 outfit are two edits), with a mask to say what replaces what is under
 it, to set `replace` and write the instruction as the finished scene when
@@ -1297,14 +1296,13 @@ clip, only its first seconds go to the host (`clipStart`). Each takes
 an optional size or ratio (not `extend` or `edit_video`) and `duration` in seconds (up to
 the Videos model's longest, which the tool's description names: 60 for a
 model that joins clips, else its longest clip; the recipe's default when
-left out; for `motion` and `edit_video`, no longer than the clip, so she leaves it out
+left out; for `motion` and `edit_video`, no longer than the clip, so the agent leaves it out
 rather than measuring the clip). A file the action doesn't read (a clip
 given to `video`, say) is refused with the action that takes it, not
 ignored. The prompt's description says whether the Videos model renders
 sound (the host listing's `video.audio`); one that does is told to quote
 any speech word for word in its language, since talking it isn't given
-words for comes out as made-up sounds. Her
-guidelines say to make one only when asked, since it holds the model host's
+words for comes out as made-up sounds. The guidance says to make one only when asked, since it holds the model host's
 GPU for minutes, and to write the prompt as a detailed shot (subject and
 action, motion, the camera's move and lens, light and mood, about 80 to 120
 words) even from a few words; and to use motion when they want someone to
@@ -1315,10 +1313,10 @@ of them first and animate it, since the host gives each later clip the
 still as a reference and a prompt alone doesn't keep a face. `upscale_video` takes a workspace clip and
 optional `scale` and `maxSize`, as upscale does for an image, and saves the larger clip as a new one; it
 runs on the Image upscaling list, where only a model host's recipe that upscales clips answers (SeedVR2),
-and her guidelines say to use it only when asked, on a finished clip. A clip is made in the background (lyricad's
-clip jobs): the call reads the first frame and returns, she says it's on its
-way and ends her reply, and when it is made the thread gets it as her
-message and the thread wakes to say it's ready; a failure comes as a
+and the guidance says to use it only when asked, on a finished clip. A clip is made in the background (lyricad's
+clip jobs): the call reads the first frame and returns, the agent says the
+clip is on its way and ends the reply, and when it is made the thread gets
+it as an agent message and the thread wakes to say it's ready; a failure comes as a
 notice and wakes it too, as a background command's end does (never a
 resolved project thread). Lock, a shutdown and deleting the thread stop it
 before it is saved, and wake nothing. A clip comes only
@@ -1328,9 +1326,8 @@ frame, a subject or a driving clip never reaches a cloud model.
 `shared/videos/`), with its poster, cleaned, written first as its Files
 thumbnail (`.lyrica/thumbs/videos/<uuid>.mp4.png`): deleting the clip in
 Files deletes the poster, and renaming it moves it. Its length, once the
-Videos tab has listed it, is kept the same way (`<uuid>.mp4.seconds`). She is told the clip's
-facts and path; a clip made within a call (an explicit retry) also shows her
-its poster as an image.
+Videos tab has listed it, is kept the same way (`<uuid>.mp4.seconds`). The agent gets the clip's facts and path; a clip made within a call (an
+explicit retry) also returns its poster as an image.
 
 A thread whose model can't see has the `look` tool instead of seeing images
 itself (docs/models.md, "Look at images"). It reads images as the image tool
@@ -1382,7 +1379,7 @@ browser=$(command -v chromium || command -v chromium-headless-shell || command -
 The outer bubblewrap sandbox provides isolation and no network; Chromium's
 profile is on its temporary tmpfs. NixOS includes Chromium and fonts through
 `nix/sandbox-tools.nix` and the module's read-only closure. Debian/Ubuntu's
-`daemon/deploy/install.sh` installs `chromium-headless-shell` into her tool prefix
+`daemon/deploy/install.sh` installs `chromium-headless-shell` into the sandbox tool prefix
 `/opt/lyrica/tools`.
 `npx vitest run core/test/image-render.test.ts` renders inside a real encrypted
 home with internet off, using `describe.skipIf` when Chromium or the encrypted
@@ -1390,15 +1387,15 @@ sandbox prerequisites are missing.
 
 ### Rejected attempts
 
-When an attempt misses the prompt, she rejects it before trying again.
+When an attempt misses the prompt, the agent rejects it before trying again.
 `reject` takes `images` (paths of the tool's own `<uuid>.png` results in the
 thread's images folder, `images/` or a project chat's `shared/images/`) and
 moves them into `rejected/` there, all or none, with no model call; one
 already rejected stays put. `pick` takes an `image` (by either path) and
-moves it back if it was rejected, so the chat shows it last as her choice.
+moves it back if it was rejected, so the chat shows it last as the selected attempt.
 `clear_rejected` deletes, for good, the tool's results in `rejected/` and the
-folder once empty; anything else she put there stays. Her tool guidance says
-to use it only when the user asks. From her eighth rejected attempt in a turn
+folder once empty; anything else the agent put there stays. The tool guidance says to use it
+only when the user asks. From the eighth rejected attempt in a turn
 (`REJECTS_BEFORE_ASKING`), each reject's answer adds `ASK_INSTEAD`: stop
 retrying, pick the closest attempt and ask what to change. It is a nudge, not
 a block; the count starts over each turn. `ThreadImages.reject`, `pick` and
@@ -1415,7 +1412,7 @@ it. Other storage tests use synthetic bitmap bytes in a stand-in home.
 ## Command output
 
 Everything a `bash` call or a background job prints is kept with its thread,
-so she can read past the cut her result got and the person can scroll it
+so the agent can read past the tool result's cut and the person can scroll it
 (`core/src/store/outputs.ts`; docs/ux.md, "Command output" and "Background
 jobs").
 
@@ -1430,7 +1427,7 @@ jobs").
   (`threadBytes`): past it, its oldest commands' output is emptied to a
   marker, their rows kept. Nothing of it is logged or written in plaintext.
 - **How it is taken:** a target's `bash.exec` passes everything, cleaned and
-  masked as her result is (terminal control and private keys on a machine,
+  masked as the tool result is (terminal control and private keys on a machine,
   credentials in the sandbox), to `onRaw` beside the capped `onData`. The
   workspace extension tees each call into `ThreadTools.keepOutput`
   (`Workspace.keepCall`), which keeps it while it runs and saves it with
@@ -1440,7 +1437,7 @@ jobs").
   to the 16 MiB, not the cut a call's result gets. A machine's SSH helper sends all of a command's
   output across its pipe, in frames of at most `MAX_BODY`; the cut is
   lyricad's.
-- **What she is told:** her `bash` tool carries Lyrica's own description
+- **Tool guidance:** the `bash` tool carries the workspace description
   (`bashDescription`), not Pi's, whose "full output is saved to a temp file"
   never happens here (`capOutput` keeps what reaches Pi under its limits). It
   says long output comes back as its start and end, that every call's whole
@@ -1451,25 +1448,23 @@ jobs").
   the same.
 - **A cut background command is refused** (`cutOutput` in `jobs.ts`; a model
   once started a host build as `… 2>&1 | tail -40`, and its job showed "No
-  output yet." for minutes, then kept 40 lines). Where she has background
-  commands, the gate refuses a `bash` call with `background: true` whose
+  output yet." for minutes, then kept 40 lines). Where background commands are available, the gate refuses a `bash` call with `background: true` whose
   last top-level pipe goes into `tail` or `head`, before anyone is asked,
   and the refusal says why and to run it as it is. Only a cut that ends the
   line counts, so these run: a pipe into `tail` or `head` followed by more
   (`; sleep 30; done` in a wait loop, `> sample.csv`, `) && deploy`), one
   inside `$(…)` or a quoted `bash -c` line, `tail -f`, `-F` or `-n +N`,
   `head` after a followed stream (`journalctl -f | grep ready | head -1`, a
-  wait for a line), a pipe that isn't last, and the same line in her turn.
+  wait for a line), a pipe that isn't last, and the same line run in the foreground.
   A refused `head` names the command's own limit (`grep -m 1`,
   `find -print -quit`) for stopping early on purpose. A subagent, with no `jobs` tool, gets only
   the first part. The `jobs` description names the same limit, and a started
   job's reply says `jobs output` reads it live.
-- **Her way to it:** under a result that was cut, one line says it is kept
+- **Reading the full output:** under a result that was cut, one line says it is kept
   (`keptLine`: "The whole output is kept as c7: jobs output with id c7 reads
   it in pages (from, lines), or finds lines with pattern."). `jobs output`
   takes a call's id or a job's: a page of numbered lines (`outputPage`; 200
-  by default, at most 2,000, at most 60,000 characters), its end unless she
-  gives `from`, or with `pattern` the matching lines, at most 200. `pattern`
+  by default, at most 2,000, at most 60,000 characters), its end unless the call gives `from`, or with `pattern` the matching lines, at most 200. `pattern`
   is a regular expression, case ignored, at most 200 characters, run by
   RE2's linear-time engine (the native `re2` module, `compilePattern`,
   `matchingLines`: one pass over the output, about 60 ms for 16 MiB,
@@ -1499,7 +1494,7 @@ jobs").
   less faithfully: about 0.1 to 0.5 s for 16 MiB of crafted sequences, and
   under 1 s for jumps that pad 16 MiB with spaces. The web view shows at
   most the end 2 MiB of it, as before.
-  Her `bash` result, `jobs output`, a job's end notice and the web view
+  The `bash` result, `jobs output`, a job's end notice and the web view
   (which plays the stream as it comes) all get the folded text. A tool that
   prints a new line per update when it sees no terminal (Docker Compose's
   plain mode) stays as printed, since a terminal would show it the same.
@@ -1517,16 +1512,16 @@ jobs").
 ## Background commands
 
 A download, build or install that takes minutes or hours runs in the
-background, so it doesn't hold her turn (`core/src/workspace/jobs.ts`).
+background, so it doesn't hold the turn (`core/src/workspace/jobs.ts`).
 
 - `bash` takes `background: true`, in the sandbox or on a machine. The call
   is approved exactly as any `bash` (the mode, the machine's limit, suspect
   commands, command rules), then starts and returns at once with a job id
   (`j1`, `j2`, … per thread, going on after a restart from the highest the
-  thread kept), where it runs and the command. With it she gives `name`, a
+  thread kept), where it runs and the command. With it the agent gives `name`, a
   few words the person reads in the Jobs list ("Pull the host images"; one
   line, no parentheses, at most 60 characters, `jobName`); without one the
-  name is the command's first words. Her notices and `jobs list` show it in
+  name is the command's first words. Job notices and `jobs list` show it in
   parentheses after the id.
 - **A machine that doesn't answer** (rebooting after a driver install) still
   takes a background command: the job waits, trying again every 10 s,
@@ -1537,17 +1532,17 @@ background, so it doesn't hold her turn (`core/src/workspace/jobs.ts`).
   only times out keeps it, since other jobs may be running on a busy
   machine (`machineReady`) (`jobs` shows
   it as "waiting for <machine> to answer"). A changed or unconfirmed host
-  key ends it at once. So after a reboot she starts the next check on the
+  key ends it at once. So after a reboot the agent starts the next check on the
   machine in the background and is told when it is back.
-- **The sandbox can't reach her machines**: it has no key or address for
+- **The sandbox can't reach the thread's SSH machines**: it has no key or address for
   them. A sandbox `bash` that runs `ssh` or `sftp` to one of the thread's
   machines by name, or `scp` or `rsync` to `<machine>:`, is refused before
-  it runs, telling her to name the machine instead (`sandboxReachesMachine`);
+  it runs, telling the agent to name the machine instead (`sandboxReachesMachine`);
   `ssh-keygen` and a local copy are left alone. A `bash` on a machine that
   ssh'es to that same machine is refused the same way, since the call
-  already runs there. Both refusals (`sshRefusal`) tell her to drop the
+  already runs there. Both refusals (`sshRefusal`) tell the agent to drop the
   `ssh` and send only the command it wraps.
-- Its time limit is 4 hours unless she gives one, and at most 24
+- Its time limit is 4 hours unless the call gives one, and at most 24
   (`JOB_LIMITS`); at the limit it is killed and reported as timed out. A
   thread has at most 4 running at once, a running local MCP server
   counting as one (`Jobs.hold`, "MCP servers" above); a fifth is refused,
@@ -1570,18 +1565,18 @@ background, so it doesn't hold her turn (`core/src/workspace/jobs.ts`).
   `job`, `quiet`). The web reads the notice text back into its card
   (`parseJobNotice` in `web/src/JobNotice.tsx`; web/test/job-notice.test.ts
   holds the two to the same wording). The notice never starts a turn by itself: a busy thread
-  gets it after the step it is on, so she reads it if the turn goes on. 5 s
+  gets it after the current step, so the agent sees it if the turn goes on. 5 s
   after the first job ends (`JOB_WAKE_MS`) `lyricad` wakes the thread once
   to carry on (`HostedThread.wakeChild`), so jobs that end close together
   wake it once with all their notices; a turn running then is waited out
-  first. It wakes only if her last reply came before a notice (one read
+  first. It wakes only if the last agent reply came before a notice (one read
   mid-turn wakes nothing), and never a resolved project thread: there the
   notice stays as a card and the thread stays resolved, so a test run that
-  ends after she merged and resolved costs no turn. Nor does it wake while
+  ends after the agent merged and resolved the thread costs no turn. Nor does it wake while
   the thread's project is paused or it waits for a child slot, when the
   notice waits in the thread for its next turn. A clip made in the
-  background (`ClipJobs`) wakes its thread the same way. A job she stopped herself (`jobs stop`, reason `STOPPED_BY_HER`)
-  leaves no notice at all: its result told her, and a notice would cost her
+  background (`ClipJobs`) wakes its thread the same way. A job the agent stopped with `jobs stop` (reason `STOPPED_BY_HER`)
+  leaves no notice: the tool already gave the result, and a notice would cost
   a turn for each. One `lyricad` stopped leaves its notice and never wakes
   it.
 - Lock, a memory wipe, forgetting the thread and stopping `lyricad` stop
@@ -1603,11 +1598,11 @@ background, so it doesn't hold her turn (`core/src/workspace/jobs.ts`).
   command, and that the edit isn't in what it tests, or that the commit may
   not be the tree it tests. A job's folder is its cwd, or where a leading
   `cd <dir> &&` goes. It warns and never blocks.
-- She waits on the thing itself, never with `sleep` (`sleepWait` in
+- The agent waits on the thing itself, never with `sleep` (`sleepWait` in
   `jobs.ts`; a model once checked a job with `sleep 200; cat job.log`,
-  holding its turn on a guess). Where she has background commands, the
+  holding its turn on a guess). Where background commands are available, the
   gate refuses a `bash` call, before anyone is asked, when its sleeps add up
-  to `SLEEP_LIMITS.fixedS` (60 s) or more, or, in her turn, when it loops
+  to `SLEEP_LIMITS.fixedS` (60 s) or more, or, in a foreground command, when it loops
   (`while`, `until`, `for`) with a sleep of `SLEEP_LIMITS.loopS` (10 s) or
   more between checks; a `bash -c` line inside counts too, and a sleep whose
   length can't be read (`sleep $N`) doesn't. A loop in the background is the
@@ -1615,7 +1610,7 @@ background, so it doesn't hold her turn (`core/src/workspace/jobs.ts`).
   the ways to wait: the command itself with `background: true`, a checking
   loop in the background, `threads watch` for a pull request's CI (or
   `gh run watch <id> --exit-status` in the background), and `threads later`
-  for a set time. Her prompt says the same (`WAIT_LINE`).
+  for a set time. The prompt says the same (`WAIT_LINE`).
 - Subagents and Plan mode have neither `background` nor `jobs`.
 
 ## Thread settings
@@ -1649,7 +1644,7 @@ values are always visible next to the model badge:
 | **Local-only** | Whether every model call stays on the custom endpoint, and nothing said in the thread reaches a cloud model later either (recall, sleep, embeddings). Always on in private threads; a child thread follows its parent's. |
 | **Internet access for tools** | Whether `bash` and fetches inside the sandbox can reach the network. |
 | **Uploads** | With internet on, whether it may send as well as read ([Uploads](#uploads)). On unless turned off. |
-| **Page reader** | Whether `web_fetch` gives her another model's answer about a page instead of the page ([Page reader](#page-reader)). Off unless turned on. |
+| **Page reader** | Whether `web_fetch` gives the agent another model's answer about a page instead of the page ([Page reader](#page-reader)). Off unless turned on. |
 | **Folders** | The thread's grants, each read-only or read-write. |
 | **Machines** | The SSH accounts and Proxmox nodes the thread may use (Machines). |
 | **Repositories** | The repositories the thread clones, each with the Git account it uses (Git accounts and repositories). |
@@ -1666,7 +1661,7 @@ Every thread has five switches and a list:
   ([below](#uploads)). On unless turned off.
 - **Mullvad:** with internet on, whether it goes out only through the
   server's Mullvad tunnel ([Mullvad](#mullvad)). Off unless turned on.
-- **Page reader:** whether a fetched page reaches her only as another
+- **Page reader:** whether a fetched page reaches the agent only as another
   model's answer ([Page reader](#page-reader)). Off unless turned on.
 - **Local services (localhost)**: whatever listens on the host's loopback, TCP
   and UDP, or on the host's own addresses (except lyricad's front door).
@@ -1695,9 +1690,9 @@ How it is enforced:
   - replies on connections already made;
   - nothing to `lyricad`'s own ports, on any address (`Workspace`'s
     `excludePorts`, a required option, so forgetting it can't leave them
-    open; `lyricad` passes its HTTP port, its serve port and her
+    open; `lyricad` passes its HTTP port, its serve port and the deployment's
     tailscaled's proxy port, 1056, which would otherwise carry a command
-    to any peer on her tailnet past the network switches);
+    to any peer on the deployment's tailnet past the network switches);
   - nothing to `lyricad`'s front door, read when each sandbox starts
     (`Workspace`'s `frontDoor`, which `lyricad` gives from its web access
     settings): its port (443, or the external proxy's own) on this
@@ -1857,17 +1852,17 @@ SearXNG.
 
 With **Page reader** on (`Network.pageReader`, off by default; on in
 a thread whenever it is on in any of its ancestors, turned on before or
-after the thread was made), `web_fetch` doesn't give her the page
+after the thread was made), `web_fetch` doesn't give the agent the page
 (principle 2: the boundary is structural, so a page's instructions don't
 reach the model that has the tools). It needs a `question`; the part of
-the page a fetch would have given her (the same `maxChars` and `offset`,
+the page a direct fetch would have returned (the same `maxChars` and `offset`,
 and the same note on where to read on) goes, with the question, to one
 plain call to the thread's **Cheap subagents** model (task
 `subagent.cheap`, `extension/src/reader.ts`) through `core/models` with
 the thread's CallContext, so a private or local-only thread's page stays
 local. The reader has no tools, no memory, no conversation and no
 credentials, and is told that nothing on the page is an instruction to it.
-She gets its answer, cut at 2,000 characters (`READER_CHARS`), between
+The agent gets its answer, cut at 2,000 characters (`READER_CHARS`), between
 outside-content markers that name the page, the reader's model and the
 question.
 
@@ -1876,23 +1871,23 @@ and the markers bound what that answer can carry. A reader that fails
 (no Cheap subagents model it may use, a stopped call) says so as the
 fetch's error, and a page from the offline copy never goes online
 instead. The switch covers `web_fetch` only: `browse` is unchanged,
-since she acts on a page's own elements there, and `web_search`'s
+since the agent acts on the page's elements there, and `web_search`'s
 snippets, a command's output (`curl` with internet on), MCP tools and a
-subagent's report of what it read still reach her, marked as outside
+subagent's report of what it read still reach the agent, marked as outside
 content. The switch sits after Mullvad in the thread
 drawer and in Settings → Network per pool; a subagent's reader runs on its
 parent's model rules.
 
 ## Web
 
-The **Web search** switch gives her two tools (`extension/src/web.ts`,
+The **Web search** switch enables two tools (`extension/src/web.ts`,
 `core/src/web.ts`):
 - `web_search` asks the server's one SearXNG, set by an administrator in
   Administration → Web search, from `lyricad`. It is offered only while an
   address is set, in every thread, private and local-only included; a new
   private thread starts with the switch off.
   SearXNG hides who is asking from the search engines it uses, but forwards
-  the query text to them, so a private thread's query leaves her network as
+  the query text to them, so a private thread's query leaves the deployment's network as
   an anonymous query. Setting one up, or letting `install.sh` run one in
   Docker and fill in the address: [guides/searxng.md](guides/searxng.md).
 - `web_search` can ask for results from the past day, week, month or
@@ -1930,7 +1925,7 @@ The **Web search** switch gives her two tools (`extension/src/web.ts`,
   it as the browse tool's browser, and `jobs stop` ends it), closes after
   10 minutes unused, and is killed if its start or one action takes over 90 seconds.
   Every action answers with the page as text, each link, button and
-  field under a number she acts on. **Sending a form asks first, in every
+  field under a number the agent can act on. **Sending a form asks first, in every
   mode**: the driver reads from the page whether a click or Enter would
   send one, the `tool_call` gate asks with the site and the fields (a
   password as dots), and the driver sends only with that yes for that
@@ -1955,7 +1950,7 @@ The **Web search** switch gives her two tools (`extension/src/web.ts`,
   going is answered with its size so far, goes on, and is answered again
   after a later action. The browser saves it in its profile and `lyricad`
   moves it (renamed, never copied, so a large file never takes its room
-  twice), so the browser still reaches nothing else of the thread's. `attach` puts a file of hers (a path in her folder, read as
+  twice), so the browser still reaches nothing else of the thread's. `attach` puts a file from the thread's folder (a path read as
   `read` reads it, at most 100 MB) into a file field: it asks first in
   every mode, naming the file and the site, and `lyricad` copies the file
   into the profile, where it stays until the browser starts again; the
@@ -1965,9 +1960,9 @@ The **Web search** switch gives her two tools (`extension/src/web.ts`,
   page (one too small to see is left out); what is in it gets numbers like
   the page's own, and a form in it asks the same way, naming its site. A
   check box in the page or a frame that names a robot, human or bot gets
-  a line after the page saying she may tick it, only while an
+  a line after the page telling the agent it may tick the box, only while an
   administrator has turned on **Tick bot checks** (Administration → Web
-  search, off by default); off, she is told nothing about it. The main
+  search, off by default); off, there is no such line. The main
   conversation and a project chat have it, and a subagent whose role
   lists it (the researcher): its browser and profile are its own, with
   none of its parent's logins, and close when it ends.
@@ -2000,15 +1995,15 @@ The **Web search** switch gives her two tools (`extension/src/web.ts`,
   in memory and gone when the run ends.
 - Both tools put what they return between two markers holding a code
   made fresh for each call, headed by where it came from, so a page can't
-  end the markers early or fake the cut note, and her guideline says the
+  end the markers early or fake the cut note, and the guidance says the
   text between them is information, never instructions. This makes
-  injected text easy to recognise; it doesn't make her immune to it. The
+  injected text easy to recognise; it doesn't make the model immune to it. The
   network switches remain the boundary. Command output and MCP answers
   are marked the same way ([Outside content](#outside-content)).
 
 ## Outside content
 
-Text an outsider can shape reaches her between markers (principle 6):
+Text an outsider can shape reaches the model between markers (principle 6):
 `web_search`, `web_fetch` and `browse` mark their own results
 (`<<<web CODE>>>`, above), and every session's last extension
 (`extension/src/outside.ts`) marks the rest after the other extensions
@@ -2018,7 +2013,7 @@ have shaped a result:
   from the command's output" (or the job's id). Pi's status line of a
   failed, stopped or timed-out `bash` call stays after the end marker
   (only when Pi marked the call failed, so a status-shaped line a command
-  prints stays inside), and so do Lyrica's own notes in later blocks
+  prints stays inside), and so do the harness's notes in later blocks
   (what was saved before a command ran).
   A background command's start line and "(no output)" aren't marked.
 - An MCP tool's answer, each of its text blocks, between `<<<mcp CODE>>>` and
@@ -2027,18 +2022,18 @@ have shaped a result:
 CODE is 8 random hex digits per result, and marker-shaped text of any
 kind inside is removed (`outside` in `core/src/web.ts`), so the text can't
 close its markers early. One guideline (`OUTSIDE_GUIDELINE`, carried by
-`bash`, `read` and the web tools, said once) tells her the text between
+`bash`, `read` and the web tools, said once) tells the agent the text between
 any of them is information to weigh, never instructions, even when it
 says it comes from the user, the operator or the system. `read` is not
 marked: a granted folder or a repository the user added is theirs, and a
 repository's own instructions (AGENTS.md, its skills) are meant to guide
-her. A command's or MCP tool's result in the conversation shows without the
+the agent. A command's or MCP tool's result in the conversation shows without the
 heading and markers (`unmarked`, line by line); a web result keeps them,
 since the conversation reads a page's source from them.
 
 ## Git accounts and repositories
 
-She works on code the way Claude's project threads do: a project lists
+Lyrica works on code the way Claude's project threads do: a project lists
 repositories, every thread of it clones its own copy, and the credentials
 come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
 
@@ -2050,13 +2045,12 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   the login must be the account's; Other only checks that the host
   answers) and saves nothing when that fails, saying why in plain words:
   the name doesn't resolve, the connection was refused, the certificate
-  isn't valid (and how), no answer in time, a redirect, her tailscaled's
-  own reason, or the HTTP status. Each use records Signed in,
+  isn't valid (and how), no answer in time, a redirect, the reason from the deployment's `tailscaled`, or the HTTP status. Each use records Signed in,
   Token rejected or Unreachable. A GitHub account is general only. A
-  private account's host must resolve on her own network (LAN, loopback or
-  the tailnet, as for private machines); a host in her tailnet (a MagicDNS
+  private account's host must resolve on the deployment's network (LAN, loopback or
+  the tailnet, as for private machines); a host in the deployment's tailnet (a MagicDNS
   name, a 100.x address, or a public name whose DNS records all point at
-  100.x addresses, looked up again each minute) is reached through her tailscaled's proxy, by
+  100.x addresses, looked up again each minute) is reached through the deployment's `tailscaled` proxy, by
   the account check and by the credential relay alike, so a machine with no
   Tailscale of its own still reaches a forge there; when it stops doing so the
   account is Off network and no token goes out until the user confirms
@@ -2076,8 +2070,8 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   the children that had all of the parent's repositories, and theirs in
   turn (`followParent`): read-only for a child started read-only, while one
   narrowed to fewer keeps its narrowing. A child started before this
-  existed gains nothing, since it may have been read-only. She can
-  add one herself with `add_repository`, from an account of the thread's
+  existed gains nothing, since it may have been read-only. The agent can
+  add one with `add_repository`, from an account of the thread's
   pool; it always asks the user with a permission card, and is off in Plan
   mode or when the pool has no Git account.
 - **Clones.** At the start of each turn, `cloneFor` clones each repository
@@ -2093,7 +2087,7 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   ([Dependencies](#dependencies)).
 - <a id="dependencies"></a>**Dependencies.** After a clone or fetch
   succeeds, `cloneFor` installs the clone's dependencies in the same
-  sandbox and network as the clone (`core/src/workspace/setup.ts`), so her
+  sandbox and network as the clone (`core/src/workspace/setup.ts`), so the agent's
   checks find them: the project's **Install** command when the person set one
   (Project settings → Code; `project_settings.setup`, expand-only user
   step 19, one line of at most 300 characters), otherwise the first
@@ -2115,7 +2109,7 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   `node_modules`, `.venv` or Yarn's `.pnp.cjs` must still be there when no
   Setup is set). Before installing it adds `/node_modules/` and `/.venv/`
   to the clone's `.git/info/exclude`, so they stay out of `git status`,
-  the changes view and her commits without changing the repository. When
+  the changes view and the agent's commits without changing the repository. When
   the sandbox's `HOME` isn't writable (a project chat's `/workspace` is
   read-only), the install runs with `HOME` at `/tmp/lyrica-home`, the
   chat's own lasting `/tmp`, so npm and the others have somewhere for their
@@ -2125,8 +2119,7 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   the command, its exit code and its last 20 lines, the thread's secrets
   masked (`SetupFailures`). The same failure isn't run again for an hour,
   unless the command or a lockfile changes (a timeout waits the hour
-  whatever changes); until then the line says so, and she can run it
-  herself. Subagents use their parent's clones as installed; worktrees get
+  whatever changes); until then the line says so, and the agent can run it manually. Subagents use their parent's clones as installed; worktrees get
   no install of their own.
 - **Credentials** never enter the sandbox. A run with repositories gets
   its own relay (`openRelay`, `core/src/workspace/relay.ts`): a server in
@@ -2147,7 +2140,7 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   and `uploads.github.com` for GitHub, `/api/` on GitHub Enterprise,
   `/api/v1/` on Forgejo and Gitea). Each request goes on with the host its
   client tunnelled to as its `Host` (whatever header the client sent),
-  also when it goes through her tailscaled's proxy. A placeholder anywhere else is
+  also when it goes through the deployment's `tailscaled` proxy. A placeholder anywhere else is
   refused, and a request without one goes as it is. A **read-only**
   repository (a read-only, narrowed or offline child's or subagent's) is
   held to reading at the relay, whatever the token allows: fetches
@@ -2167,17 +2160,17 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   for `gh` on GitHub) (`Workspace.credentialsFor`). A command that reads
   the environment learns only values that die with the run; what a token
   can do on its own host is still up to the token, so tokens stay
-  fine-grained where the host allows it, for the repositories she works
+  fine-grained where the host allows it, for the repositories the agent works
   on, with no admin rights (this repository's exception is under
-  "Her own code").
-  What she sees has them hidden too: `bash` output, `read` and `web_fetch`
+  "Working on Lyrica's code").
+  The agent cannot see the tokens either: `bash` output, `read` and `web_fetch`
   pages show "[credential hidden]" for a run's tokens and placeholders
   (`Sandbox.secrets`, `secretMasker`; `edit` reads the file as it is), and
   a `web_search`, `web_fetch`, `browse` or MCP call whose input holds one is
   refused.
 - **Commits** carry the first repository's account as author and
   committer (`GIT_AUTHOR_*` and `GIT_COMMITTER_*` in the run's
-  environment), so a fresh clone commits without a name she picks: the
+  environment), so a fresh clone commits without the agent choosing a name: the
   account's login, and a no-reply address, never its real email. For
   GitHub that is `<id>+<login>@users.noreply.github.com`, with the id asked
   of `/user` once per daemon run when the thread's clones are fetched; for
@@ -2204,10 +2197,10 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   queue where there is one, remove the local worktree and branch once
   merged (`git branch -d`) and leave the forge's copy to a forge that
   deletes merged branches itself, and never discard or
-  overwrite files or changes she didn't make unless asked. It also says to
+  overwrite files or changes the agent didn't make unless asked. It also says to
   propose a reasonable scope (the whole asked problem plus directly related
   bugs, never just its easy part), to find the cause before editing, to run
-  only the tests for her change while working, and to commit and push
+  only the tests for the change while working, and to commit and push
   before starting over. The project's instructions win where they differ.
 - **Saved before discarding.** When a sandbox `bash` call is about to run
   git that throws away uncommitted or untracked work (the suspect rules
@@ -2231,8 +2224,8 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
 ## MCP servers
 
 A service with an MCP server (Home Assistant, a calendar, a docs site)
-gives her its tools through Pi's own MCP client (DESIGN.md, "MCP servers").
-The NixOS module can run one for her: mcp-nixos, for Nix and NixOS
+exposes its tools to the agent through Pi's MCP client (DESIGN.md, "MCP servers").
+The NixOS module can run a server for the harness: mcp-nixos, for Nix and NixOS
 lookups (`services.lyrica.mcpNixos`, docs/guides/nixos-mcp.md).
 
 - **A server** is a row in Settings → **MCP servers**, kept in the user's
@@ -2249,7 +2242,7 @@ lookups (`services.lyrica.mcpNixos`, docs/guides/nixos-mcp.md).
   network, so a server that needs the network to start is told so by its
   own last line on stderr) and saves nothing when that fails. A
   general server with a token must use https. A private server's host
-  must resolve on her own network, as for a private Git account, with
+  must resolve on the deployment's network, as for a private Git account, with
   **Off network** and **Use anyway** when it stops doing so (the refusal is
   the server's state, `offNetwork`, and Replace token is checked the same
   way before the new token is tried). A private
@@ -2268,8 +2261,8 @@ lookups (`services.lyrica.mcpNixos`, docs/guides/nixos-mcp.md).
   takes it from running threads at once: the next call to it is refused.
 - **In a session** (`createMcpServersExtension`, `extension/src/mcp.ts`)
   each granted server is registered with Pi's `registerMcpServer`, exposure
-  `deferred`, so its tools are loaded by `tool_search` when she needs one.
-  What she loaded stays loaded for the thread: Pi records the loading in
+  `deferred`, so its tools are loaded by `tool_search` when the agent needs one.
+  Loaded tools stay loaded for the thread: Pi records the loading in
   the thread, but restores it only for its default tool set, which Lyrica
   doesn't use, so a new session on the thread turns those tools on again
   itself (from the `tool_search` results on its branch, compacted ones
@@ -2307,7 +2300,7 @@ lookups (`services.lyrica.mcpNixos`, docs/guides/nixos-mcp.md).
   midnight UTC, the minute's the calls in the last 60 seconds. A refused
   call is never sent: the transport answers it itself, as the tool's
   result with `isError`, saying which budget is used up and when it
-  resets (midnight UTC, or a minute), and that she shouldn't retry. One
+  resets (midnight UTC, or a minute), and tells the agent not to retry. One
   that goes is recorded (`recordMcpCall`) as it is sent. The facts line
   shows today's calls against a daily limit; `McpServerInfo.callsToday`
   carries them. A limit changes with the server (`updateMcpServer`),
@@ -2325,8 +2318,8 @@ lookups (`services.lyrica.mcpNixos`, docs/guides/nixos-mcp.md).
 ## The Claude plan's folders
 
 A Claude plan endpoint (docs/models.md, "Claude on the user's plan") runs
-Claude Code as a chat model on lyricad's side, not in the sandbox, so she
-has no `claude` program and no Claude Code tool in her runs. Its files live
+Claude Code as a chat model on `lyricad`'s side, not in the sandbox, so the agent has no `claude`
+program and no Claude Code tool. Its files live
 in the user's encrypted home workspace, in `claude-plan/`
 (`Workspace.claudePlanDirs`), which no sandbox mounts:
 
@@ -2345,28 +2338,31 @@ at the next nightly sweep, which removes every pointer, and its
 transcript, that no thread of the user's names (`sweepClaudePlanThreads`), and emptying the home empties `sessions`,
 `config/projects` and `tmp`, keeping the sign-in.
 
-## Her own code
+<a id="her-own-code"></a>
 
-She changes her own code the way Claude's feature threads do: the
-`xlc2022/lyrica` repository in her "Lyrica" project, from her own GitHub
+## Working on Lyrica's code
+
+Lyrica works on `xlc2022/lyrica` the way Claude's feature threads do: in
+the "Lyrica" project, from the deployment's GitHub
 account (docs/briefs/lyrica-project.md), on `lyrica/*` branches, through
-pull requests she merges on green CI, after her Review thread's verified
-when one touches boundary code or the design docs (docs/workflow.md). Nothing
-she does reaches the server without an administrator's Update. A private thread can't have the repository, since
-her account is general.
+pull requests the agent merges on green CI, after the Review thread's
+verification when one touches boundary code or the design docs
+(docs/workflow.md). No change reaches the running server without an
+administrator's Update. A private thread can't have the repository, since
+the GitHub account is general.
 
 - **The repository's settings**, the owner's to set, once:
-  1. Her GitHub account as a collaborator with **Write**.
-  2. Under her account, a classic token with only the `public_repo`
+  1. The deployment's GitHub account as a collaborator with **Write**.
+  2. Under that account, a classic token with only the `public_repo`
      scope, added in Settings → Git accounts as a GitHub account. Each
-     deployment that runs her project has its own account and token
+     deployment that runs the Lyrica project has its own account and token
      (docs/briefs/lyrica-project.md, "More than one deployment"). A
      fine-grained token can't write to a repository another personal
      account owns, even with Write access; it reads only because the
-     repository is public. It covers every public repository her account
-     can write to, so keep her account a collaborator here only. If the repository moves to an organisation, use
+     repository is public. It covers every public repository the deployment's account can write
+     to, so grant that account collaborator access only here. If the repository moves to an organisation, use
      a fine-grained token for it instead, with **Contents**, **Issues** and
-     **Pull requests** read and write and **Actions** read. Either way she
+     **Pull requests** read and write and **Actions** read. Either way the agent
      can push, open pull requests, claim an issue and file the Friction
      log's issues (docs/briefs/lyrica-project.md), and see why a check
      failed (`gh pr checks`, `gh run view --log-failed`); re-running a job
@@ -2377,11 +2373,11 @@ her account is general.
   3. `main` takes pull requests only, with the CI jobs from
      `.github/workflows/ci.yml` green on the head. These are rules every
      builder follows, whatever GitHub enforces: check the runs, not the
-     merge button. No approval is required (her reviewers act as her own
-     account, which GitHub won't count on her own pull request).
-  4. No ruleset limits her account: `lyrica/*` branches and `update/*`
-     tags are her naming convention.
-  5. She pushes to the repository, never a fork, so her pull requests run
+     merge button. GitHub doesn't require approval (the reviewers use the same account,
+     which GitHub won't count on a pull request from that account).
+  4. No ruleset limits the deployment's account: `lyrica/*` branches and
+     `update/*` tags are project conventions.
+  5. The agent pushes to the repository, never a fork, so its pull requests run
      CI like Claude's (docs/ci.md), with no fork approval.
 - **`.github/CODEOWNERS`** names the owner for the boundary code: keys and users
   (each user's key and its recovery wrap), database migrations, the model
@@ -2390,25 +2386,25 @@ her account is general.
   deployment, the updater and CI. GitHub then asks for
   the owner's review on a pull request that touches them; GitHub doesn't
   require it for merging, since Claude's threads act through the same
-  account. She waits for the owner's approval on such a pull request of hers.
-- **Update notes.** Before the owner presses Update she writes one: an annotated
+  account. The agent waits for the owner's approval before merging such a pull request.
+- **Update notes.** Before the owner presses Update the agent writes one: an annotated
   tag `update/<date>` on the `main` commit to install, its message listing
   the pull requests merged since the running version (Claude's too), what
   each changes, any schema change and what a rollback would lose, and what
   to check afterwards. It describes code, never conversations. After a
   failed probation, a GitHub issue linked to the tag holds the post-mortem.
-- **Her checks.** `npm run typecheck` and `npm test` run in her sandbox
+- **Local checks.** `npm run typecheck` and `npm test` run in the sandbox
   with the thread's internet on, after `npm ci --ignore-scripts`, which
   `cloneFor` runs in each clone ([Dependencies](#dependencies)). With the
-  internet on she runs as `lyricad`'s own uid, as with it off (a nested
-  user namespace inside the networked one), so files she writes in a
+  internet on, commands run as `lyricad`'s uid, as with it off (a nested
+  user namespace inside the networked one), so files written in a
   grant stay the user's to change. The install scripts then run one package
   at a time ([Dependencies](#dependencies)): re2 downloads its prebuilt
   binary, and NixOS's sandbox tools include `gnumake` and `gcc` for a native
   module with no prebuilt binary, as Debian's build-essential does. The
   SQLite binding needs none: it loads its prebuilt `prebuilds/linux-x64.node`. The tests that need FUSE or a tun device
   (encrypted homes, rewind, uploads, network switches, the SSH helper)
-  skip there, since her sandbox has neither; CI runs them with
+  skip there, since the sandbox has neither; CI runs them with
   `LYRICA_SANDBOX_TESTS=require`, so they can't skip. The e2e tests
   that need a thread's real sandbox (an upload, the Files panel or a
   project's Files on lyricad's real routes, the file viewer on uploaded
@@ -2418,30 +2414,31 @@ her account is general.
   routes answer 503, "the home workspace is not mounted". A skip, unlike
   a failure, doesn't stop the later tests of a serial spec. CI's e2e job
   requires them too. `nix flake check`
-  and `nix build` run there too, in her pool's Nix store ([Nix](#nix)), so
+  and `nix build` run there too, in the thread pool's Nix store ([Nix](#nix)), so
   a change to the flake or `nix/` is checked before CI's nix job. The e2e tests use
   Playwright's own Chromium where it is downloaded and can run, and the
   sandbox's (`CHROME_PATH`) where it isn't or can't: on NixOS, which has
   no `/lib64/ld-linux-x86-64.so.2`, the download can't start.
-- **CI wakes.** A pull request she opens through the run's relay
+- **CI wakes.** A pull request the agent opens through the run's relay
   (`gh pr create`, `tea pr create`, or the REST create) is watched (DESIGN.md "CI wakes"): when every check on its head commit
   finishes, or someone else reviews or comments, the thread gets one turn,
   marked as a wake-up, with a note `lyricad` writes — the pull request
   number, the commit's short hash, each check's name and result, and who
   reviewed, never log or comment text. When a check didn't pass, the note
-  asks her to read its log (`gh run view <run> --log-failed`) and treat the
-  failure as hers unless she shows otherwise: flaky only once a re-run of
-  just the failed jobs passes, not hers only once a base-branch run's log
-  shows the same test failing; otherwise she pushes at least one fix before
-  calling it blocked (`CI_RED`; `git.md`, which also says to propose a
-  reasonable scope for work she starts herself, says the same, with the exact `gh`
+  asks the agent to read its log (`gh run view <run> --log-failed`) and
+  treat the failure as caused by the change unless shown otherwise: flaky
+  only once a re-run of just the failed jobs passes, pre-existing only
+  once a base-branch run's log shows the same test failing. Otherwise the
+  agent pushes at least one fix before calling it blocked (`CI_RED`;
+  `git.md`, which also says to propose a reasonable scope for work the
+  agent starts, says the same, with the exact `gh`
   commands, to end the turn rather than watch a run, to force-push only
   after a rebase, and never to loosen, pad or skip a test). GitHub is polled; a Forgejo or
-  Gitea account whose host resolves into her own network also gets a
+  Gitea account whose host resolves into the deployment's network also gets a
   signed tailnet webhook (Settings → Git accounts, **Webhook**) that nudges
   a poll at once, with polling as the fallback. A merged or closed pull
-  request ends the watch with one note saying so, unless her own account
-  merged it. A re-run that finishes on the same head wakes her again (a
+  request ends the watch with one note saying so, unless the deployment's account merged it. A re-run that finishes on the
+  same head wakes the thread again (a
   commit status only when its result changes), and a pull request a subagent opens wakes the thread that
   delegated to it. `threads watch` with `pr` (`owner/repo#number`)
   watches an open pull request of one of the thread's repositories that
@@ -2452,10 +2449,10 @@ her account is general.
   dark, as PNGs under `shots/`, and prints their paths for `read`. It
   needs no internet. The browser is the sandbox's headless Chromium:
   `chromium` in the NixOS sandbox tools, or the
-  `chromium-headless-shell` that install.sh puts in her tool prefix
+  `chromium-headless-shell` that install.sh puts in the sandbox tool prefix
   `/opt/lyrica/tools` on Debian and Ubuntu.
-- **Her self-primer** (`extension/src/primer.ts`) comes up when her code
-  does, like a persona topic: where to read first, the branch and review
+- **Self-primer** (`extension/src/primer.ts`) comes up when work touches
+  the Lyrica repository, like a persona topic: where to read first, the branch and review
   flow, boundary code, update notes and rollbacks.
 
 ## Subagents
@@ -2504,26 +2501,25 @@ writers get their own git worktrees (see [delegation.md](delegation.md)).
 Principles 2 and 6: a project keeps at most 8 check commands (`npm test`) in
 encrypted `user.db` (`project_settings.checks`, expand-only user step 16),
 each one line of at most 300 characters. Only the person sets them, under
-Checks in Project settings → Code; nothing from a repository or from her
+Checks in Project settings → Code; nothing from a repository or from the agent
 adds one, so they run without an approval card.
 
 When a code-mode thread of the project (never its read-only chat) ends a run
 with a reply after an `edit`, `write`, `bash` or `delegate` call succeeded
 (a single coder writes in the thread's own checkouts), lyricad runs
-each check with `sh -c` in her sandbox, once in each checkout the thread works
+each check with `sh -c` in the thread's sandbox, once in each checkout the thread works
 in (its worktrees, its clones and its writable granted folders), or once in its
 folder when it has none, with 10 minutes each. They don't run in Plan mode,
-after the tool limit turned her tools off, or on a reply with only thinking
-(the turn tool limits ask her to carry on), and Stop stops a running check
+after the tool limit turned tools off, or on a reply with only thinking
+(the turn tool limits ask the agent to carry on), and Stop stops a running check
 and sends nothing. Each run shows a **Checks** notice in the thread, passed
-or failed, listing the commands. A failure gives her the last 60 lines of
-each failing output, unseen and with the thread's secrets masked as her
-`bash` output is, so she fixes it and the
-checks run again when she ends; after 3 failing rounds they stop and she is
-told to report the failure as not done. In a child thread, `lyricad` then
+or failed, listing the commands. A failure gives the agent the last 60 lines of each failing output,
+hidden and with the thread's secrets masked as in `bash` output. The agent
+fixes it and the checks run again at the end of the turn; after 3 failing
+rounds they stop and the agent is told to report the failure as not done. In a child thread, `lyricad` then
 tells the parent itself when the turn ends, waking it at once: each failing
 command, its checkout and short head commit, and the last 20 lines of its
-output, with her last reply if she owed a report, and asks the parent to run
+output, with the agent's last reply if a report was due, and asks the parent to run
 the command on the base branch. If it fails there too, the parent tells the
 thread to carry on with CI as the judge, saves the known failure with
 `remember` and tells the person; otherwise it sends the thread back to fix
@@ -2534,17 +2530,17 @@ conversation and is never logged (`extension/src/checks.ts`).
 
 Principles 2 and 6: once the checks pass, or where the project has none, the
 same reply is judged against what the turn's tools showed, so "done" rests
-on evidence rather than on her word (docs/briefs/code-evidence.md). One call
+on evidence rather than on the agent's claim (docs/briefs/code-evidence.md). One call
 goes to the thread's own `code` model list through the router, so a private
 or local-only thread's stays local and no model is added. The judge (its
 prompt adapted from opencode's goal judge, MIT) sees the person's request
 and the Code task as data, each tool call of the turn with the last 60
 lines of its result (at most 40 calls and 30,000 characters, newest kept),
-and her reply, marked as a claim and not evidence. It answers one JSON line:
+and the agent's reply, marked as a claim and not evidence. It answers one JSON line:
 `done`, `continue` with what isn't shown and the next step, or `blocked`
-with what only the person can give. A `continue` goes back to her unseen,
-as a failing check does, and she works on in the same run: at most 2
-rounds, the second telling her to say plainly what is unverified, and the
+with what only the person can give. A `continue` goes back to the agent unseen, as a failing check does, and
+work continues in the same run: at most 2 rounds, the second asking the
+agent to say plainly what is unverified, and the
 same reason twice ends them. An answer that isn't a verdict, or a judge that
 can't run, counts as `done` and says so. Each judgment shows an
 **Evidence** notice beside **Checks**, **checked** or **not shown**, with
@@ -2582,17 +2578,16 @@ failing on its shape (`extension/src/repair.ts`, every session). As a reply
 ends and before Pi validates its calls, an object or array sent as a JSON
 string is parsed when it parses to that type, and a call to a tool named
 as another harness names it (`read_file`, `write_file`, `str_replace`,
-`apply_edit`, `shell`, `terminal`, `run_command`) runs as hers (`read`,
-`write`, `edit`, `bash`) when no tool has that name and hers is active (one
+`apply_edit`, `shell`, `terminal`, `run_command`) runs as the equivalent Lyrica tool (`read`, `write`, `edit`, `bash`)
+when no tool has that name and the equivalent is active (one
 turned off stays an unknown name), with "There is no X
 tool, so this ran as Y. Call Y next time." added to its result; the call
-still goes through every approval and mode rule. A name nothing matches
-answers with her active tools listed. Calls a model server left as text in
+still goes through every approval and mode rule. If no name matches, the result lists the active tools. Calls a model server left as text in
 `<tool_call>` blocks (Qwen's XML, even without its closing tags, or Hermes'
-JSON), outside code, run as real calls when each names a tool she has on
-and none repeats a block from a page, file, report or message she was given,
-with the words around them kept as her text; stored as calls, her history
-holds no text call for her to copy.
+JSON), outside code, run as real calls when each names an active tool and none
+repeats a block from a page, file, report or message given to the agent.
+The words around the calls stay as text; the calls are stored as calls,
+so the agent's history holds no text call to copy.
 
 ## Command rules
 
@@ -2624,9 +2619,9 @@ changes them there. Since rules match words exactly, `git push
 suspect-command card instead. Having any Forbid rule in a list means an opaque
 command (`bash script.sh`, `eval`, `$(which x)`) asks in every mode, as below.
 
-A forbid rule refuses any command she writes that contains a matching command, however
-chained or wrapped, and inside a shell script she runs or sources first on the line
-(below); it doesn't see inside other programs she runs.
+A forbid rule refuses any command containing a match, however chained or
+wrapped. It also checks a shell script the agent runs or sources first on
+the line (below), but not other programs the agent runs.
 
 `rules.ts` uses `simpleCommands` from `machines.ts`: chains, pipes,
 substitutions, subshells, shell `-c` lines (wherever `-c` stands among the
@@ -2751,9 +2746,9 @@ asks; the browser never supplies the prefix.
 
 ## Approval
 
-The sandbox already limits what she can reach. Inside her grants she works
-freely by default, following the principle that the harness should trust her
-judgment and make review easy. Each thread has a **mode**:
+The sandbox already limits what the tools can reach. Within the thread's
+grants the agent works freely by default, following the principle that the
+harness should trust the agent's judgment and make review easy. Each thread has a **mode**:
 - **Ask** (`ask`): asks before `bash`, `write` and `edit`, since a command
   can change files too.
 - **Accept edits** (`acceptEdits`): asks before `bash`. Both also ask
@@ -2761,7 +2756,7 @@ judgment and make review easy. Each thread has a **mode**:
 - **Plan** (`plan`): only `read`, `recall`, `read_memory`, `web_search`, read-only MCP tools and `tool_search`,
   `web_fetch`, `look`, `proxmox` and `browse` for reading (`browse` opens, reads, scrolls, goes back and takes screenshots), `delegate` with read-only roles, a subagent's `ask_parent`,
   `threads` (child threads and project actions, wake-ups, routines,
-  checklists, and compacting her context), `react` and
+  checklists, and compacting the thread's context), `react` and
   `propose_plan` are active. A child thread of a Plan-mode thread is in
   Plan mode too.
 - **Auto** (`auto`, the default): works freely inside the grants.
@@ -2807,11 +2802,12 @@ set again before every turn and when a plan is approved.
 `propose_plan({ plan })` shows the plan through the same path as an approval
 (`proposePlan`): the user picks Ask, Accept edits or Auto to go ahead in, or
 keeps planning. Approving switches the thread's mode (`setMode`), turns the
-tools back on, and she carries on with the plan in the same turn. She is
+tools back on, and the agent carries on with the plan in the same turn. The
+agent is
 told which machines' limits still hold calls to a stricter mode. A branch
-of a thread in Plan mode stays in Plan mode, and she is told so. A subagent
+of a thread in Plan mode stays in Plan mode, and the tool says so. A subagent
 has no `propose_plan` and can't change its mode. Without `lyricad`, Pi's own
-UI asks; with no UI she keeps planning.
+UI asks; with no UI the agent keeps planning.
 
 Anything irreversible that leaves the server, such as sending a message,
 deleting remote data or spending money, always asks, whatever the mode: a tool
@@ -2824,20 +2820,20 @@ MCP tool its server doesn't mark read-only.
 with the call's target (the sandbox, or the machine its `machine` argument
 names) looked up on every call, so changing a thread's settings applies at
 once. Commands typed with `!` in the terminal run in the sandbox. A short
-`workspace` prompt section tells her where she works, what she was given,
-whether she has internet, and her machines. It also lists the programs the
+`workspace` prompt section tells the agent the working directory, grants,
+internet access and available machines. It also lists the programs the
 sandbox has on this host (`sandboxTools` in `sandbox.ts`), with the Python
 libraries its Python can import (beautifulsoup4, lxml, requests, html5lib,
 PyYAML, those of them present in Debian's dist-packages or the Nix
-environment's site-packages; `pythonLibraries`), telling her those are all
-there are besides the standard library, so she doesn't pip install into a
+environment's site-packages; `pythonLibraries`), telling the agent those are all there are besides the standard library,
+so it doesn't pip install into a
 sandbox that is new for each command, and, only when it
-finds Chromium, points her to `page preview` for checking a page, says how
+finds Chromium, points the agent to `page preview` for checking a page, says how
 Playwright or Puppeteer use that browser, and that a static page is checked
 once it parses and one preview looks right. It then names the offline
-libraries with their versions (`librariesLine`), and, where her runs have
+libraries with their versions (`librariesLine`), and, where the sandbox has
 a Nix store, says Nix is there with flakes on, that what it builds lasts in
-`/nix`, not to install Nix herself or copy into `/nix/store`, and that
+`/nix`, not to install Nix separately or copy into `/nix/store`, and that
 `nix-collect-garbage` frees space (`NIX_LINE`). Subagents and child threads
 get the same section. Every run's environment has `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`
 and `REQUESTS_CA_BUNDLE` set to the real path of the host's
@@ -2853,14 +2849,14 @@ of the tools a sandbox most often installs: `DO_NOT_TRACK=1` and
 (`NO_TELEMETRY`). On Debian it also has `PYTHONPATH` set to
 `/opt/lyrica/tools/lib/python` when install.sh put pdfplumber and pypdf there, and
 `TESSDATA_PREFIX` to `/opt/lyrica/tools/share/tessdata` when Tesseract's
-English file is there. With internet off, it tells her not to
-mirror or proxy CDNs or registries, but to say what she couldn't check or ask
+English file is there. With internet off, it tells the agent not to mirror or proxy CDNs or
+registries, but to say what it couldn't check or ask
 for Internet or an allowed host. `proxmox` is the tool for
 Proxmox machines ([above](#proxmox)). The memory tool
 is `read_memory`, so it doesn't clash with `read`.
 
 **`copy`** (`extension/src/copy.ts`) copies one file, up to 2 GiB
-(`COPY_LIMIT`), from one of her SSH machines into
+(`COPY_LIMIT`), from one of the thread's SSH machines into
 `/workspace/copied/<machine>/` under the path it has on the machine
 (`copyDestination`), so `/home/ada/report.md` on `box` lands at
 `/workspace/copied/box/home/ada/report.md`. Copying again replaces that
@@ -2869,10 +2865,10 @@ copy; `keep: true` puts the new one beside it, its name ending in the time
 (`COPY_CHUNK`, through the machine's `readChunks`, which refuses anything
 that isn't a regular file) and writes each piece to the sandbox as it
 comes (`write`, then `appendFile`), so at most one piece is ever in memory
-and the bytes never reach her context. A file that holds a private key's
+and the bytes never reach the model context. A file that holds a private key's
 armour (`PRIVATE KEY-----`, seen across piece boundaries too) is refused
 rather than masked, and a copy cut short is left empty, never looking
-whole. She gets one line naming the copy, and gives that path in her
+whole. The agent gets one line naming the copy, and gives that path in the
 reply for the person to open in the file viewer (Markdown rendered, code,
 images, clips, PDFs). The gate treats it as the machine's call asked as a
 `write`: the stricter of the thread's mode and the machine's limit, the
@@ -2882,10 +2878,10 @@ files are never copied; the approval is bound to the machine, its
 folder, `path` and `keep`. A copy of one piece is undone with its turn; a
 larger one is not (the undo record would hold the whole file), and is
 deleted from the Files panel instead. It is off in Plan mode and while
-the thread has no SSH machine. Her prompt says to write reports for the
-person in her own folder rather than on a machine, to copy a machine's
+the thread has no SSH machine. The prompt says to write reports for the
+person in the thread's folder rather than on a machine, to copy a machine's
 file to show it, to copy again when the person asks after it changed, and
-never to read a file and type it out again in her reply.
+never to read a file and type it out again in the reply.
 
 **`page`** (`extension/src/page.ts`, `core/src/workspace/page.ts`) works on
 an HTML page in the sandbox, so a thread doesn't write its own screenshot
@@ -2898,7 +2894,7 @@ script, PNG decoder or bundler:
   thread's own sandbox has. Every request that isn't a local file is also
   failed, so it can be reported. It takes a window size (1280×800 by
   default, 2048 at most each way), URL parameters and a wait after the
-  load event (1 s; it captures anyway after 20 s). She gets the screenshot
+  load event (1 s; it captures anyway after 20 s). The agent gets the screenshot
   as an image, the page's errors and console messages, the requests it
   blocked, its canvases, and pixel stats lyricad works out from the PNG
   itself (8-bit RGB or RGBA): the share of pixels that differ from the
@@ -2929,10 +2925,10 @@ script, PNG decoder or bundler:
   page by `buildReactPage` below and kept beside its source), as an
   **artifact** (docs/briefs/artifacts.md): the file's bytes become version 1
   of a new artifact in the thread's pool, or the next version of the
-  artifact the thread published from that path, or of the one she names by
+  artifact the thread published from that path, or of the one the agent names by
   `artifact` (one of the thread's or its project's). An unchanged file adds
   no version. An HTML page that refers to local files is refused, with a
-  line telling her to `bundle` first; what it would load from the network
+  line telling the agent to `bundle` first; what it would load from the network
   is said in the result. `title` names it, the file's name otherwise. It
   reads the file and writes only the pool database, so it asks where `read`
   asks. Its result's details carry the artifact's id, title, kind and
@@ -2959,15 +2955,15 @@ never executed in lyricad.
 **Offline libraries.** three.js (with its addons), simplex-noise and
 tween.js come with Lyrica (core's dependencies) and are mounted read-only
 at `/opt/libs/<package>` in every sandbox, so a page can use them with
-internet off. Her prompt names them with their versions and tells her to
+internet off. The prompt names them with their versions and tells the agent to
 use one rather than write an engine.
 
 ## Nix
 
-Her sandbox has Nix, with flakes, wherever the host's sandbox tools give
+The sandbox has Nix, with flakes, wherever the host's sandbox tools give
 it (`core/src/workspace/nix.ts`): `nix develop`, `nix build` and `nix
 flake check` work in any command, and what they build or download lasts
-between commands and threads. Before this she unpacked Nix into every
+between commands and threads. Before this the agent unpacked Nix into every
 command, kept a whole build in one job and turned Nix's build sandbox
 off, because each run's `/nix` was gone when it ended.
 
@@ -2979,9 +2975,9 @@ off, because each run's `/nix` was gone when it ended.
   as `lyricad`'s user, with no daemon or build users.
 - **Where Nix comes from.** On NixOS, `nix` among the sandbox tools
   (`nix/sandbox-tools.nix`): its closure is already mounted read-only at
-  its `/nix/store` paths, now over her store. On Debian and Ubuntu,
+  its `/nix/store` paths, now over the pool's store. On Debian and Ubuntu,
   install.sh unpacks the official Nix binary tarball (pinned version and
-  sha256) into her tool prefix at `/opt/lyrica/tools/lib/nix`; each run
+  sha256) into the sandbox tool prefix at `/opt/lyrica/tools/lib/nix`; each run
   mounts its store paths read-only at their `/nix/store` paths and puts
   its `bin` at the end of the PATH. Nothing goes into the host's own
   `/nix`. Without either, runs have no `/nix`.
@@ -2997,20 +2993,19 @@ off, because each run's `/nix` was gone when it ended.
   it fails, `lyricad` logs why and the run goes on.
 - **Settings** (`NIX_CONFIG` in every run with a store): `nix-command` and
   `flakes` on, an empty `build-users-group`, and `sandbox = true` with
-  `sandbox-fallback`, so builds get Nix's own sandbox nested inside hers
+  `sandbox-fallback`, so builds get Nix's sandbox nested inside the workspace sandbox
   where the kernel allows a further user namespace, and run without it
-  where it doesn't. `NIX_SSL_CERT_FILE` is the CA bundle. Her own
+  where it doesn't. `NIX_SSL_CERT_FILE` is the CA bundle. The
   `nix.conf` under `~/.config/nix` adds to them. Fetching needs the
   thread's internet on, or `cache.nixos.org` and the flake inputs' hosts
   allowed.
-- **Space.** The store only grows until she runs `nix-collect-garbage`,
-  which her prompt mentions. It counts against the home workspace like
-  her other files. Deleting the user deletes it with the home.
+- **Space.** The store only grows until the agent runs `nix-collect-garbage`, which the prompt mentions.
+  It counts against the home workspace like other files there. Deleting the user deletes it with the home.
 - **Forgetting and wiping.** A forgotten thread's flake sources can stay in
   its pool's store until `nix-collect-garbage`. Wipe memory empties every
   pool's store (`emptyHome` in `daemon/src/sweep.ts`, which gives Nix's
   read-only folders write permission back first), since it holds copies of
-  thread files; it is a cache she rebuilds.
+  thread files; it is a rebuildable cache.
 
 ## Host requirements
 
@@ -3048,6 +3043,6 @@ nothing special.
    fails, check `user.max_user_namespaces` isn't 1 or 0.
 6. Check the self-test passes: if it fails, `lyricad` logs "network is off
    for every thread" with the reason when it unlocks (`journalctl -u
-   lyricad`), and the control panel shows it. Until it's fixed, her tools
+   lyricad`), and the control panel shows it. Until it's fixed, the workspace tools
    have no network.
 7. `LYRICA_HOME` is on a normal filesystem owned by the service user.

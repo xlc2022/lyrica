@@ -73,7 +73,7 @@ Keys, users and the persona store. No dependency on Pi's agent; only
 - **`store/`**: the pool databases and the privacy boundary (`Memory`,
   `openThreadView`, `openOwnerView`, `PoolStore`). See
   [docs/memory.md](../docs/memory.md#in-code).
-- **`workspace/`**: where her file and command tools run. See
+- **`workspace/`**: where the agent's file and command tools run. See
   [docs/workspace.md](../docs/workspace.md).
   - `Workspace` mounts each user's gocryptfs home (`mountHome`,
     `unmountHome`), gives a thread its target (`targetFor`), folders,

@@ -37,7 +37,7 @@ on `/v1`, where OpenAI clients read `error.message`.
 | 409 | `load_cancelled` | The model's load was stopped by an unload while it loaded: the Load itself and every request that was waiting for it. |
 | 409 | `above_recommended` | A stretch above the factor the model's card documents, saved without `anyway`. |
 | 413 | `too_large` | A `/v1` request body over 64 MiB ("The request is larger than the model host takes (64 MiB)."). Pi reads a 413 as a request too big for the model: it compacts the thread and tries again. |
-| 503 | `paused` | The host is paused. Lyrica uses her fallbacks. |
+| 503 | `paused` | The host is paused. The harness uses its fallback routes. |
 | 503 | `busy` | It could fit, but not within the wait limit, because the GPU is busy. The message names what with: "The GPU is busy with a chat model." |
 | 503 | `restarting` | A restart is under way. |
 | 503 | `model_unavailable` | The server for this model (llama.cpp, vLLM, ComfyUI, stable-diffusion.cpp or a speech server) isn't running, didn't answer or couldn't load it (or, for a Qwen3-TTS voice model, the host has no NVIDIA GPU) (a llama.cpp server that died while loading: "llama.cpp's server for this model exited with code 134 while loading."; one that stopped reading: "llama.cpp read 128.0 GB of this model's 200.0 GB, then nothing more for 10 minutes."), or ComfyUI refused or failed the job (the message names the error type and node types, never an input's value; when it ran out of GPU memory mid-job, "ComfyUI ran out of GPU memory making the image (SeedVR2VideoUpscaler). A smaller size, scale or maxSize fits."). The host itself is up: its other models may still work. |
@@ -96,7 +96,7 @@ the model server cuts short is cut short too.
   and `temperature`. Up to 64 MB. The form is passed to the server unchanged;
   host-api reads `model`, checks that `file` is there, and for usage reads a
   WAV file's header. Answers `{ "text": "..." }`.
-- `POST /v1/audio/speech`: her voice, on a `speak` model.
+- `POST /v1/audio/speech`: speech synthesis on a `speak` model.
   `{ "model", "input", "voice", "speed"?, "instruct"?, "response_format"? }`: `input` is
   1 to 4096 characters, `voice` one of the model's voices (an unknown one is
   `invalid`, naming some that exist), `speed` 0.25 to 4 (default 1),
@@ -391,7 +391,7 @@ load (`too_big`) turns API access off again, with the reason as
     `maxContextLength` is the trained length alone, `null` when the host
     couldn't read it. `kvBytes` is the KV cache at the served context, by
     the host's estimate (`null` for voices, and where it can't tell), and
-    `stretch` is the YaRN factor, or `null`. Lyrica plans her context by
+    `stretch` is the YaRN factor, or `null`. The harness plans context by
     `contextLength`. `parallel` is how many requests a chat model serves at
     once (see "Placement and serving settings"), `null` for other models; Lyrica sends it
     no more at once.
@@ -991,7 +991,7 @@ listed with the downloads (`source: "upload"`, no `url` or `repo`).
 ## Image models
 
 Image models are **recipes** of **parts**. Lyrica names a confirmed recipe
-and gives parameters; she never names parts or workflows. The only files a
+and gives parameters; the agent never names parts or workflows. The only files a
 request names are LoRAs the recipe lists in `takesLoras` ("LoRAs for one job").
 
 Every call here is open to any paired client, including installing,

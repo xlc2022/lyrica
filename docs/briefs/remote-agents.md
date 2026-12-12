@@ -12,8 +12,8 @@
 
 Claude Code, Codex and now LM Studio's Bionic each have a "Remote Control":
 an agent runs on one computer and is steered from another. Lyrica works on
-the user's other computers over SSH, one command at a time, each through
-her mode and her approval cards. Should she also be able to hand a whole
+the user's other computers over SSH, one command at a time, each subject to
+the harness's permission mode and approval cards. Should Lyrica hand a whole
 job to an agent already on the machine, and if so, how?
 
 ## What each one is (checked 2026-11-18)
@@ -46,7 +46,7 @@ already has an authenticated, host-key-checked pipe to every machine: SSH.
   (`oss_provider = "lmstudio"` or `"ollama"`) or a `[model_providers.<id>]`
   with its own `base_url`.
 - **Claude Code print mode:** `claude -p --output-format stream-json`,
-  which Lyrica's `claude` role used in her sandbox until 2026-12-04. Permission
+  which the harness's `claude` role used in the sandbox until 2026-12-04. Permission
   prompts go to an Agent SDK host's `canUseTool` or a
   `--permission-prompt-tool` MCP tool; `--permission-prompts none` denies
   them. Channels can relay prompts too, but only in an interactive session
@@ -56,27 +56,27 @@ already has an authenticated, host-key-checked pipe to every machine: SSH.
 ## Recommendation
 
 **Keep SSH as the base layer, and add "an agent on a machine" that runs
-over it.** Lyrica never uses the vendors' relays. She starts the agent's
-programmatic interface as one SSH command on the machine and talks to it on
-that command's stdin and stdout. Vendor Remote Control stays the user's own
+over it.** The harness would not use the vendors' relays. It would start the
+remote agent's programmatic interface as one SSH command on the machine
+and exchange messages on that command's stdin and stdout. Vendor Remote Control stays the user's own
 tool from their phone, and nothing here changes it.
 
 Why this shape:
 
 - **The trust stays where it is.** The same host-key check, `restrict` key,
   helper sandbox and account limits as every machine command. The agent
-  runs as the machine's account, so it can do exactly what her `bash` there
-  can do, no more.
-- **Approvals can stay hers.** Codex sends each command with its folder
-  before it runs, which is exactly what her machine cards are bound to
-  (machine, command, folder). Her suspect-command check can read it too.
+  runs as the machine's account, so it can do exactly what `bash` can do there,
+  no more.
+- **Keep the same approval cards.** Codex sends each command with its folder
+  before it runs, which is exactly what the cards are bound to
+  (machine, command, folder). The harness's suspect-command check can read it too.
 - **The sign-in stays the vendor's.** The user signs in to Claude Code or
   Codex on the machine with the vendor's own flow. Lyrica never holds,
   relays or sees those credentials, which is what Anthropic's terms ask.
 - **No new tool** (principle 8). `delegate` gains a `machine` argument for
   the agent roles; `claude` exists, `codex` would be added. No new
   process in `lyricad`: the SSH helper per connection is already there.
-- **Long jobs leave her context** (principle 6). She sends a brief and gets
+- **Long jobs leave the thread's context** (principle 6). Lyrica sends a brief and gets
   a report, as the `claude` role did, instead of paying for every
   round trip.
 
@@ -96,13 +96,13 @@ Why this shape:
 
    | Machine limit | Codex | Claude Code |
    | --- | --- | --- |
-   | Ask | `approvalPolicy: on-request`, read-only sandbox; every command and file change becomes her card | Plan mode (read-only), as her read-only runs are today |
-   | Accept edits | File changes accepted; every command is her card | `acceptEdits`; commands go to her card if the permission-prompt route works (decision 2) |
+   | Ask | `approvalPolicy: on-request`, read-only sandbox; every command and file change gets an approval card | Plan mode (read-only), as in current read-only runs |
+   | Accept edits | File changes accepted; every command gets an approval card | `acceptEdits`; commands get an approval card if the permission-prompt route works (decision 2) |
    | Auto | `approvalPolicy: never`, workspace-write | Its own `auto` mode |
 
-   In every mode, a Codex command that matches her suspect list still
-   comes to her as a card, and so does the first agent run on a machine in
-   a turn after something ran elsewhere, as for her own commands.
+   In every mode, a Codex command that matches the suspect list still gets
+   a card, as does the first agent run on a machine in a turn after
+   something ran elsewhere. The same rules apply to Lyrica's commands.
 4. **When the connection drops** the run stops, and `message` resumes it
    (`thread/resume` in Codex, `--resume` in Claude Code). Detaching jobs
    that outlive the connection is a later step.
@@ -110,27 +110,27 @@ Why this shape:
 ### The hard rules
 
 - **Local-only thread:** Claude Code is refused, as it is in the sandbox
-  today. Codex is allowed only when Lyrica sets the model provider herself
+  today. Codex is allowed only when the harness sets the model provider
   on the command line (`-c model_provider=…`) to one of the user's own
   model hosts on the LAN or tailnet, never trusting the machine's own
   config. Otherwise it is refused.
 - **Private memory never reaches the cloud:** a cloud agent runs only from a
   general thread on a general machine. A private machine may run only a
-  local-model Codex. The brief she writes is all that leaves the thread,
+  local-model Codex. The brief Lyrica writes is all that leaves the thread,
   as with the `claude` role then.
 - **No plaintext memory:** both agents write their transcripts to the
   machine's disk in plaintext (`~/.claude/projects`, `~/.codex/sessions`),
   where Lyrica can't encrypt them. Lyrica's Claude plan keeps Claude Code's
-  transcripts in her encrypted home workspace. This needs the user's call
+  transcripts in the encrypted home workspace. This needs the user's call
   (decision 3).
-- **Agentless (DESIGN.md "Machines"):** nothing of Lyrica's is installed;
-  she uses an agent the user already installed and signed in to. DESIGN.md
+- **Agentless (DESIGN.md "Machines"):** no part of the harness is installed on the machine;
+  Lyrica uses an agent the user already installed and signed in to. DESIGN.md
   would still say so in the same PR that builds it.
 
 ## Open decisions for the user
 
 1. **Build it, and which agent first?** Recommended: Codex first, because
-   its approvals map onto her cards one to one and it can run local
+   its approvals map onto the harness's cards one to one and it can run local
    models. Claude Code second.
 2. **Claude Code's approvals.** Either Lyrica answers its permission prompts
    through the Agent SDK's `canUseTool`, with the process started over SSH
@@ -144,7 +144,7 @@ Why this shape:
    signing in again per run. Recommended: accept it on general machines;
    refuse private machines anyway.
 4. **Auto means trusting the agent's own fence.** At Auto, Claude Code's
-   commands never reach her suspect check. Recommended: accept, the same
+   commands never reach the harness's suspect check. Recommended: accept, the same
    trade the user made for Claude Code in the sandbox.
 5. **LM Studio Bionic.** Recommended: wait until its headless API and
    remote approvals are documented, then look again. It would suit

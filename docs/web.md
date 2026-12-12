@@ -165,7 +165,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   `context` stream event, so it follows every turn without a reload. After
   a rewind it is hidden until the next turn measures again; a `reset` (the
   stream reconnecting past its replay buffer, as on a long turn) keeps it.
-  Then, while the thread has a checklist (her `threads steps`),
+  Then, while the thread has a checklist (set by `threads steps`),
   **Checklist** and "2 of 5", its numbers in mono (`src/Checklist.tsx`),
   open a popover (full width under the header on a phone) listing the steps
   in order, each a mark in mono (✓ done, ✱ doing, ○ to do; hidden from
@@ -174,7 +174,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   buttons. It reads the stream's `steps` event (`live.steps`) once one
   came, else `ThreadSummary.steps`, so a new list redraws the fact and
   the open popover in place; with Checklists off it shows none, a list
-  already streamed included. Her call itself is a tool marker.
+  already streamed included. The tool call itself is a marker.
   **Tokens** follows Checklist once a counted turn exists (`src/Usage.tsx`,
   `GET …/usage`, reloaded after turns and child updates). Its mono count and
   caret open model rows with muted local/cloud kind, mono **Input**, **Output**
@@ -193,10 +193,10 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   to the listeners in `CommandOutput.tsx` rather than to the turn. A call
   with nothing kept (from before, or failed before printing) shows its
   stored result.
-  Then, while she has wake-ups waiting (`ThreadSettings.wakeups`, soonest
+  Then, while the thread has wake-ups waiting (`ThreadSettings.wakeups`, soonest
   first), **Wake-up** and the soonest time in mono (`wakeTime`: HH:MM today,
   the date before it otherwise) open a popover with each one's time and an
-  ✕ (Remove, `DELETE …/wakeups/:id`), never her note. Each `wakeups` stream
+  ✕ (Remove, `DELETE …/wakeups/:id`), never the wake-up note. Each `wakeups` stream
   event replaces the list, so one set, removed or fired shows at once; the
   fact goes when none is left.
   **Changes** (`src/Changes.tsx`, docs/ux.md §6 "A thread's branch and pull
@@ -329,7 +329,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   (the path goes into this thread's message box through a window event, or
   waits in session storage when the page has no box), selects, shows in the
   thread (the conversation scrolls to the first message naming the path, an
-  upload or her call that wrote it, through the same channel), downloads (one file by its address, several as `…/files/zip`), copies
+  upload or the tool call that wrote it, through the same channel), downloads (one file by its address, several as `…/files/zip`), copies
   the files (**Copy**) or their paths, pastes (**Paste**, on a folder's menu while something is copied), renames and deletes
   (a confirm dialog), uploads and makes folders, and on images and clips names them with
   **Auto-name** (`AutoNameDrawer`, also in Project settings → Files: one
@@ -408,7 +408,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   facts read "Image 2 of 4". Escape closes
   a menu inside first, then the viewer, and so does any navigation.
 - **Artifacts** (`Artifacts.tsx`, docs/ux.md §6, docs/briefs/artifacts.md):
-  an `artifact` part of her message draws as `ArtifactCard`; the live
+  an `artifact` part of the agent's message draws as `ArtifactCard`; the live
   stream's `tool_end.artifact` adds the same part. `openArtifact({ pool, id,
   version? })` dispatches a window event that `ArtifactHost`, mounted once
   in the shell, answers with `ArtifactViewer`: the file viewer given a
@@ -439,7 +439,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   local-only; the chat's model and Mode are not on this page.
   **Project**: Goal; Instructions kept on the project page (4,000
   characters, counted under the box) with a link to that page in the memory
-  browser and the **Ask first** switch (`askFirstInstructions`: her
+  browser and the **Ask first** switch (`askFirstInstructions`: the agent's
   `threads instructions` then fills the box as a draft). Save sends
   only the fields that changed, and a drafted field as edited. **Threads**:
   **Check on threads** (one switch for `watchThreads` and
@@ -568,7 +568,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   is made from the response in the browser and kept nowhere else). The page's
   counts, list (every page More has opened), tags and open memory read again
   after its own changes and on `ShellContext.changed`, so a memory deleted
-  here, in another tab or by her leaves the list at once; an open one deleted
+  here, in another tab or by the agent leaves the list at once; an open one deleted
   elsewhere reads "This memory is gone." The **Recent** layer (`kinds=entry`) lists
   the logged messages written since sleep last consolidated
   (`PoolStore.recentEntries`), newest first and paged by `before`; one
@@ -578,15 +578,15 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   page; `…/t/<pool>/<thread>/panel/memory/<pool>/<id>` is the same memory in
   the panel beside a conversation, where recall markers and citations open
   it (a recall marker's `e:` entry opens the message as a memory,
-  `recalledHref`; a citation of a message in her prose opens its thread,
+  `recalledHref`; a citation of a message in the agent's reply opens its thread,
   `idHref`); the panel is named Memory, and a memory followed from it adds its title
   to the breadcrumbs. The lineage names the memory being read as itself, never
   as gone. Mention tokens show as current names; the editor shows them as
   `[[Name]]` or `[[Name:obj]]` and saves them back as tokens. Nothing of a
   memory's text is kept in the browser's storage.
 - **Sleep** (`src/Sleep.tsx`; [sleep.md](sleep.md) "Sleep in the UI";
-  docs/ux.md §6 "What she did at night"): `#/u/<user>/sleep`, from the
-  sidebar's Sleep link, whose badge counts her new items (`GET …/sleep`,
+  docs/ux.md §6 "Sleep runs and items"): `#/u/<user>/sleep`, from the
+  sidebar's Sleep link, whose badge counts new sleep items (`GET …/sleep`,
   reread on user-stream events, on focus and after each action; while the page is open
   `GET …/sleep/events` reloads it as a run is asked for, starts, changes phase or ends;
   sleep never opens a thread). Items first,
@@ -663,7 +663,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   host card: name (its ID as the tooltip), state (Online, Paused, Pausing,
   Restarting, Unreachable with the duration, Moving, Updating, or Unpaired
   when the host has revoked this server), an "update available" pill while
-  it runs another commit than Lyrica's release, then Pause or Resume
+  it runs a different commit from the daemon, then Pause or Resume
   (administrators on a shared host; disabled with "Nothing is loaded"), or
   **Pair again…** in its place while Unpaired, **Edit** and the ⋯ (Update
   while an update is available, `POST …/update`; Read its models; Pair
@@ -999,20 +999,20 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   (Add to Private 2, Decline 2), and none when they share none. Twenty rows at a time, with
   Show more. The welcome page shows the first four decisions in a card
   with All N.
-- **Set up Lyrica** (`src/Setup.tsx`; docs/ux.md §6 "Setting her up";
+- **Set up Lyrica** (`src/Setup.tsx`; docs/ux.md §6 "Setting up Lyrica";
   [briefs/web-bootstrap.md](briefs/web-bootstrap.md)): while
   `GET /api/state` says `setup`, this page stands where the unlock page
   would. One card, steps as sections with eyebrows: Code and passphrase
   (the code from `lyrica admin setup-code`, the passphrase
   twice, **Start unlocked** when `State.credentials` allows it, else the
-  reason), her name, Administrator (login, password, name, pronouns);
+  reason), the agent's name, Administrator (login, password, name, pronouns);
   **Create** posts `/api/setup` and the page continues signed in as that
   administrator: Tailnet (the state, an Auth key with Hostname and Advanced →
   Control server, **Connect**, then a **Web access over the tailnet** switch
   applied on Continue; or Skip), Models (one endpoint, shared, its first
-  chat model set for the preset; or Skip), Done (the addresses to open her
+  chat model set for the preset; or Skip), Done (the addresses to open the web UI
   at with the fingerprint, the administrator's login, the tailnet, and a
-  sentence when she starts locked), **Start a chat**. The current step's
+  sentence when the daemon starts locked), **Start a chat**. The current step's
   button is the one primary; a done step's turns secondary; the fields of a
   done step stay editable until Create. A wrong code says so at Create and
   counts on the unlock limiter; too many say to wait, longer after each
@@ -1050,7 +1050,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   drawer: address (host and port; the account under it, read-only), folder,
   pool and **Mode limit** as the message box's three-item mode list, with
   one Save. The row's ⋯ has Edit, Replace key, **Use anyway** (only on a private
-  machine she is refused because it went Off network, its state
+  machine that becomes inaccessible because it went Off network, its state
   `offNetwork`: the same dialog as Add machine's, then
   `confirm-off-network`, after which the row still says Off network and
   the item is gone) and Remove, Remove in a dialog with its one
@@ -1058,11 +1058,11 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   (`#/u/<user>/settings/machines/new`): a kind segment (SSH | Proxmox), then
   steps as sections with eyebrows. Name and address (name, address as the
   host and port, account, for SSH user and folder, pool; an address typed
-  as `account@host` moves its account into User); leaving the address or pressing Enter asks `lyricad` for
-  her key and the setup commands; an answer for fields changed since is
-  dropped. Key, or Token for Proxmox (the commands in a code block that
+  as `account@host` moves its account into User); leaving the address or
+  pressing Enter asks `lyricad` for the SSH key and setup commands. An
+  answer for fields changed since is dropped. Key, or Token for Proxmox (the commands in a code block that
   wraps its long lines, with **Copy** in its head, `SetupBlock`, and the
-  token field; for her own SSH account, under them, the optional **Sudo,
+  token field; for the agent's own SSH account, under them, the optional **Sudo,
   exact commands** block, a box per command with **Add command** and each
   box checked as typed, `ExactSudo`, **Sudo, everything** and **Sudo, with
   password**, each with its own Copy, `SudoBlocks`). Test (**Test** probes again
@@ -1111,9 +1111,9 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   **Skills** (`src/Skills.tsx`, `GET …/skills`, the pools the display
   shows), after Routines, its explanation the heading's tooltip
   (`Section`'s `hint`): the
-  **Approve her skills automatically** switch (`PUT …/skills/auto-approve`),
+  **Approve <name>'s skills automatically** switch (`PUT …/skills/auto-approve`),
   then each active or waiting skill with its name in mono, Waiting as a state, Yours
-  or her name, Private when it is, its description and its steps folded under
+  or the agent's name, Private when it is, its description and its steps folded under
   **Steps** (a button with the chevron turning down while open, `--tap` tall
   on touch). A waiting one has plain **Approve** and **Decline**
   (`POST …/skills/:pool/:name/approve|decline`), and a declined one leaves the
@@ -1123,10 +1123,10 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   (`POST …/skills/export`, the file made in the browser from the response)
   and **Import…** (Choose files…, Pool, Import and Cancel, then a status
   line and Done; `POST …/skills/import`). Empty: "No skills yet." In
-  the conversation, her `save_skill` call is a card (`SkillCard`): **New
+  the conversation, the `save_skill` call is a card (`SkillCard`): **New
   skill**, the name in mono, the description and the folded steps, with
   Approve primary and Decline while it waits, and otherwise its outcome as a dot and
-  words (In her skills, Declined, Replaced or removed).
+  words (**In <name>'s skills**, **Declined**, **Replaced or removed**).
 - **Administration**, for administrators: Status (`StatusSection` in
   `Panel.tsx`, four cards: Status, Model hosts, Model calls, Memory use, in two
   `.status-col` columns inside `.status-grid` (side by side once each can be 560 px,
@@ -1182,7 +1182,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   Tooltips explain scope, pace and fallback markers; no errors or retries are
   inferred), **Agent name** (Name, 1–40 characters
   on one line, one Save disabled when invalid or unchanged; `PUT …/admin/name`,
-  then her displayed name updates and the page re-reads `/api/state`), Users with the administrator flag,
+  then the agent's displayed name updates and the page re-reads `/api/state`), Users with the administrator flag,
   **Change password…** (the new password and the administrator's own, in
   the row; the user's data stays, they are logged out and told at their
   next visit), **Delete user…** on every row but your own (`src/DeleteUser.tsx`:
@@ -1222,9 +1222,9 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   enables again. Done, the section says "Memory wiped.". **Updates** comes last. Settings ends with
   its own **Reset**: **Wipe my memory…** opens the same dialog, "Wipe your
   memory?", with **Keep my skills**, on `POST`/`GET …/me/wipe`, which wipes and lists only the user's
-  own; its stopping state is titled **Stopping your work**. Her name (`src/name.ts`, `her()`) is what every label,
-  placeholder and sentence says where this doc says Lyrica, and the tab's
-  title. **Tailnet** (`src/Tailnet.tsx`; docs/ux.md §6 "The tailnet"): a
+  own; its stopping state is titled **Stopping your work**. The web UI uses
+  the configured agent name (`her()` in `src/name.ts`) wherever it names
+  the agent, including in the tab title. **Tailnet** (`src/Tailnet.tsx`; docs/ux.md §6 "The tailnet"): a
   facts line in mono (tailnet, address, MagicDNS name, control server) and
   one state (Connected, Disconnected, Not installed with the reason, Not
   joined); **Connect** and **Disconnect**; Leave and Connect to another
@@ -1259,13 +1259,13 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   Where no updater is installed (a development run) the section says so.
   A failed probation also shows in Notifications as "Update <commit> rolled
   back" for a week. **Web access** has:
-  - the mode: only this machine, **Direct** (her own HTTPS on the
-    machine's LAN and Tailscale addresses, port 7340, her own certificate
-    with its fingerprint shown), **Tailnet** (HTTPS at her tailnet name
-    through `tailscale serve`; needs a joined tailnet), the built-in Caddy,
+  - the mode: only this machine, **Direct** (HTTPS served by `lyricad` on the
+    machine's LAN and Tailscale addresses, port 7340, with the fingerprint of
+    its own certificate shown), **Tailnet** (HTTPS at the deployment's
+    tailnet name through `tailscale serve`; needs a joined tailnet), the built-in Caddy,
     or a proxy elsewhere;
   - the hostname (Caddy and proxy modes), with a hint saying where its DNS
-    record goes: one of the addresses under Serve on, or her tailnet address
+    record goes: one of the addresses under Serve on, or the deployment's tailnet address
     (Caddy), or the proxy (proxy mode);
   - for the built-in Caddy: the Tailscale and LAN addresses to serve on, the
     DNS provider with its credential fields and its token-scoping hint, an
@@ -1275,8 +1275,9 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
     the certificate to pin, and a Caddyfile snippet;
   - the status of Caddy, the certificate with the address it was read at, the
     DNS record the hostname points at and whether that is one of the addresses
-    served, or her tailnet address (reached through loopback), and the last certificate error; for Direct the addresses listening
-    and the fingerprint, for Tailnet the name and whether it answers.
+    served, or the deployment's tailnet address (reached through loopback),
+    and the last certificate error; for Direct the addresses listening and
+    the fingerprint, for Tailnet the name and whether it answers.
 
   Applying waits as long as `lyricad` needs (a new hostname can take about 90 s)
   and shows the time so far.
@@ -1285,7 +1286,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
 
 The header's heading is a greeting by the hour with the user's name ("Good
 evening, Ada."). Beneath it are the date, the time, then the version and build
-in mono, titled "Version 1.2, build abc1234"; her name is not repeated here —
+in mono, titled "Version 1.2, build abc1234"; the agent's name is not repeated here —
 the sidebar's link carries it. Its shared composer row has
 the **+** menu (Attach a file, Web search, Internet for commands and Images),
 the mic, and **General / Private**; no Mode or Thinking controls. On home the
@@ -1310,7 +1311,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
 
 ## Chat
 
-- Her messages are prose, rendered with `react-markdown` and `remark-gfm`
+- Agent messages are prose, rendered with `react-markdown` and `remark-gfm`
   (`Prose` in `ui.tsx`): tables, task lists, strikethrough, footnotes and bare
   links. A table a model wrote on one line is put back on its rows first
   (`unfoldTables` in `markdown.ts`; a code block is left as written). Raw HTML is
@@ -1323,15 +1324,15 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   own chunk, loaded only when a message holds such a block, and the SVG is
   sanitized with DOMPurify before it is shown. The page's theme (`useTheme` in
   `ui.tsx`) colours them, redrawn when it changes. A path under `/workspace`,
-  `/shared` or another thread's folder in the family (`/thread-workspaces/<id>`), in her prose or the person's message, is a link to `…/files/<encoded path>`,
+  `/shared` or another thread's folder in the family (`/thread-workspaces/<id>`), in the agent's or the user's message, is a link to `…/files/<encoded path>`,
   which opens the Files panel with the file in the viewer (`paths.tsx`; a code block is left
   as written). So is a markdown link whose target is a file, not a URL or an
   anchor: an absolute path or `file://` URL as written, a relative one against
   `/workspace`, each name's escapes decoded except one that would make a `/`,
   since a thread's folder name holds `%2F` (`fileTarget`); the panel refuses
-  what she can't reach. In a
+  what the agent can't reach. In a
   project chat, whose `/shared` is its own `shared/`, a `/shared` path opens
-  there. An image she writes from a file she can reach shows in the
+  there. An image the agent writes from a file it can reach shows in the
   message by its thumbnail (`…/files/thumb`, or the image itself where the
   server makes none) and opens large, from `…/files/content`, in the
   shared Lightbox dialog; the conversation holds which image is open, so the
@@ -1345,15 +1346,15 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   components the same across renders (the latest `skipImages` and `onLarge`
   are read through a ref), since new components would remount every image and
   link on each streamed piece or scroll, reloading the pictures and jumping the
-  page. An image her image tool already shows in the same turn (an
-  image part before her text, up to the next user message) is rendered as
+  page. An image the `image` tool already shows in the same turn (an
+  image part before the agent's text, up to the next user message) is rendered as
   its path link, not a second thumbnail (`conversationNodes` tracks the
   paths shown; `Prose skipImages`). A paragraph or list item whose links
-  name images she can reach (a markdown link to a file, or a bare path, which
+  name images the agent can reach (a markdown link to a file, or a bare path, which
   `rehypePaths` marks with `data-path`) keeps the links and ends with those
   images' thumbnails, each once (`linkedImages`, `.linked-images`), so an
-  image a command made and she named by its path shows like one her image
-  tool made; a link already shown this turn, a link wrapping a picture, a
+  image a command made shows like one the image tool made when the agent
+  names it by path; a link already shown this turn, a link wrapping a picture, a
   code block and a nested list's items are left to themselves. In the person's message an image path
   on its own line, as an upload puts it, shows as the same thumbnail
   (`PathText large`, `paths.tsx`). A fenced code block has a strip along its top edge with the
@@ -1380,7 +1381,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   shape with its own ⋯ over its top-right corner, and the facts line once
   under the grid; placeholders for two or more (`Making.tsx`) take the same
   grid.
-  A video part (a clip she made) shows its poster (`…/files/thumb`) at the
+  A video part (a clip the agent made) shows its poster (`…/files/thumb`) at the
   clip's shape, at most 320 px tall and 420 px wide, with a round Play
   button in its middle ("Play <name>"); Play swaps it for the browser's own
   `<video>` player on `…/file?path=`, playing. Without a poster the player
@@ -1395,7 +1396,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   says sampling is past), Waiting, or the time since it started (docs/ux.md).
   A clip's markers read Making a clip, Animating an image, Copying a
   clip's moves, Extending a clip and Upscaling a clip; a clip made in the background marks its call **started**, and the clip
-  shows as her own message when a `notice` event brings its `video` (or the
+  shows as a message from the agent when a `notice` event brings its `video` (or the
   thread reloads), under the call's marker again, done, from the event's `call`; a failed one is a notice headed Clip with a down dot and
   "failed", then the reason.
   The shared Lightbox has a filename header with the image's own pixels and
@@ -1405,7 +1406,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   Download, Copy path and Close as icon buttons. Image tool markers read Making an image with its tier,
   Editing an image, Upscaling an image, Rejecting an image (or <n> images),
   Picking an image or Deleting rejected images, then the word running, done
-  or failed; expanding a failed marker shows the result's reason. Her
+  or failed; expanding a failed marker shows the result's reason. The agent's
   rejected attempts (`src/rejects.ts`, from the tool's successful reject,
   pick and clear_rejected calls, matched by file name) leave their parts and
   fold into one closed "<n> rejected" marker per turn, where the turn's first
@@ -1414,10 +1415,10 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   first showed it, and an image shown twice in a turn shows only the last
   time. After clear_rejected the marker reads "<n> rejected · deleted". The API currently sends no
   image step progress, so there is no step count or progress bar.
-- A thread she mentions (`[t:<id>]`, `[e:<id>#<n>]`) shows as its current
+- A thread Lyrica mentions (`[t:<id>]`, `[e:<id>#<n>]`) shows as its current
   title, linked to the thread in the same tab; "a forgotten thread" once it's
   gone. Titles are fetched per thread and kept for 30 seconds, so a rename
-  shows on the next look. This covers her prose, the notice cards, the task
+  shows on the next look. This covers the agent's prose, the notice cards, the task
   or message on a delegate or threads card, what a parent thread sent its
   child, and a subagent's task. Where a link can't go (the pinned list, a
   failed tool call's message) the title shows as plain text.
@@ -1464,8 +1465,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   several lines or a nested one as a full-width block whose kind `kindOf`
   picks (`highlight.tsx`: the path's extension, else a `#!` line, JSON that
   parses, Markdown's marks, else wrapped text). `machine` is left out, as
-  the marker names it. While she writes the call (`drafting`), the field
-  she is writing (the last one) shows uncoloured and its box follows its
+  the marker names it. While the call is streaming (`drafting`), its current field (the last one) shows uncoloured and its box follows its
   end unless scrolled up; an edit not yet whole shows as plain text. A
   successful write's or edit's result becomes "Wrote <n> bytes" or "Edited
   <n> places" (`resultFacts`). The permission card shows a write's or
@@ -1485,7 +1485,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   `--hl-com`, `--hl-num`, `--hl-fn`, `--hl-attr`) colour the classes, each
   at least 4.5:1 on the code background in both themes. Past 256 KB, or for
   a language with no grammar, text stays uncoloured. A read's code, a tool
-  call's code and her fenced code blocks (`RichCode`) all use it.
+  call's code and fenced code blocks in agent messages (`RichCode`) all use it.
 - An expanded `read` call whose result says it read an image (`readImage`:
   "Read image file …", not on a machine, a path that resolves under the
   thread's folders) shows that image under the result as a thumbnail at
@@ -1498,13 +1498,13 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   "watching"`) is the marker **Checked the other threads**, with "· told 2"
   (the count in mono) when it messaged threads. A look made by one model
   call carries `from.told` (each thread told, `threadId`, and the line sent,
-  `text`), and the count comes from that; her turn after it is her own. Its
+  `text`), and the count comes from that; the following turn is generated by the agent. Its
   text is `In [t:<id>]: …` lines, then `Told` lines and maybe `Raised: "…"`.
   It expands to the threads looked at, any approval summaries, each thread
   told with the line sent, and, when it raised something, "Raised with you: …"; the
   `Told` and `Raised` lines are not shown as text. An older look, stored
   before looks were one call, has no `told`: the count is the `threads
-  message` calls of her next turn, which fold into the marker instead of
+  message` calls of the agent's next turn, which fold into the marker instead of
   showing as cards. Live, a look is a `notice` event with `status:
   "watching"` and `told`, or `received` when it raised something (its
   `Told` lines are read from the text); both draw the same marker until the
@@ -1530,7 +1530,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   subagent.
 - Permission requests appear inline with Allow and Deny and the time left.
   Answers use the existing permission route with `{ allow }`, including for subagents.
-  Her `models` tool's proposal is worded as its question ("Serve
+  The `models` tool's proposal is worded as its question ("Serve
   Qwen3.8-27B on Blackwell with 1,010,000 tokens of context for every thread? It reloads,
   and its KV cache grows to 17 GB."; an LM Studio model's ends "It reloads
   now, and replies in progress on it stop."), the numbers in mono.
@@ -1556,15 +1556,15 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   sent, until a turn starts. The line goes once a model starts answering,
   as a retry that got through does.
 - A stored compaction shows as a one-line marker, **Compacted · 41k → 6k**,
-  that opens to the summary stored with it. Her own `threads` compact call
+  that opens to the summary stored with it. A `threads` compact call by the agent
   is a **Compaction** card whose head opens to the summary in its arguments.
   Both read what the session already holds; nothing else is written.
 - Sends go to `lyricad` one at a time, after any thread setting just
   changed, so two sent in quick succession arrive in the order sent.
 - A message sent during a turn waits as a follow-up and shows as waiting.
   Stop aborts the turn; `lyricad` drops the waiting follow-ups, so their text
-  goes back into the composer. While she works, a waiting one has **Steer
-  now** in its header line, which sends it into her turn after her current
+  goes back into the composer. While a turn runs, a waiting message has **Steer now** in its header.
+  That sends it into the turn after the current
   step; the `queue` event marked `steered` takes it out of the waiting list
   without showing it as sent, until `received` shows where it landed. A
   waiting one has **Edit** too: the editor a stored message's Edit opens, in
@@ -1599,7 +1599,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   a turn may have ended between fetching the messages and opening the stream,
   such as a child thread opened as its first turn ends. A `settings` event
   (a question opening or closing) reloads them only between turns: mid-turn
-  the page would hold her message while its live copy still shows, and the
+  the page would hold the agent's message while its live copy still shows, and the
   turn's end reloads them anyway. A view that opens mid-turn (the first send
   from New thread) can still load a message the stream then shows too, so a
   stored message that shares a tool call with a live one is hidden until the
@@ -1617,9 +1617,9 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   shows under that reply as its stored copy does, so a retry Pi makes goes
   on below it; the turn's other errors show after the live turn until the
   next turn starts.
-- **Sources** (docs/ux.md, The pages she read for a reply): `conversationNodes`
-  collects her parts since the person's last message or her last words, and
-  the next message of hers with words shows the pages its `web_fetch` calls
+- **Sources** (docs/ux.md, Pages read for a reply): `conversationNodes`
+  collects agent parts since the last user message or the agent's last words.
+  The next agent message with words shows the pages its `web_fetch` calls
   read (`sourcesOf`: successful calls, http and https only, once each, with
   the `# ` title line that follows the outside-content marker), and the
   pages its `browse` calls showed (by the address and title each answered
@@ -1638,15 +1638,15 @@ local/cloud chip and preset, then each model host's state as a dot and word.
 - **Each message has an action row** under it (`MessageActions` in
   `src/Rewind.tsx`, after the reaction chips; docs/ux.md §6, A message's
   actions): quiet icon buttons, Copy (the message's text; Copied or Copy
-  failed for two seconds), on her replies Regenerate (`rewind` with
+  failed for two seconds), on agent replies Regenerate (`rewind` with
   `action: "regenerate"`), on the user's Edit, which turns the message into
   a box (Save, Cancel; Enter makes a new line) whose text is sent in its
   place, then Branch, Read
-  aloud (hers), React and the ⋯ (More actions, `MessageMenu`): Pin or
+  aloud (agent replies), React and the ⋯ (More actions, `MessageMenu`): Pin or
   Unpin; Remember this (a labelled field under the message, prefilled with
   its first line, whose Remember button writes a user-introduced note in the
   thread's pool citing the message; `RememberBox` in `src/Messages.tsx`);
-  Start a thread in a project chat; on her replies Regenerate with… (the
+  Start a thread in a project chat; on agent replies Regenerate with… (the
   thread's chat models, `isChatModel` in `ModelLabel.tsx`, the same filter
   lyricad uses, so image, speech, embedding and reranker offerings stay out; the
   model that wrote the reply first, matched by its model ID, then the rest
@@ -1668,7 +1668,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   take pins or subagent threads, a confirmation box (fixed above the
   composer) asks "Remove 2 messages? 1 is pinned." and lists, under Undone,
   Kept and Not undone, the undos with a checkbox each (child threads as
-  "Delete thread <title>" or "Take back what she told <title>"; a rewind
+  "Delete thread <title>" or "Take back what <name> told <title>"; a rewind
   that changed any reloads the thread list and a project's Threads), kept files with a badge saying why, and the
   commands behind "N commands ▾"; Remove goes on with what's ticked, Cancel
   leaves everything. A `rewound`
@@ -1679,7 +1679,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   under "Branched from" its parent, and its settings can be changed within
   its parent's.
 - **A message's header line** (`.who.sent` in `Messages.tsx`) reads the
-  sender's name, for hers the model, then the time it was sent, then the
+  sender's name, the model for agent messages, then the time it was sent, then the
   "pinned" badge; the actions are the row under the message. The name, model
   and time sit together in `.who-head`, without the line's gap, joined by
   dots (`Sep`) with the same air on both sides. The time is a
@@ -1708,13 +1708,13 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   with search and categories (`emoji-picker-element`, loaded only then; its
   data is served with the UI, never from a CDN, and kept by the browser).
   Reactions show as chips under the message, each emoji with its count; the
-  user's own are outlined in the accent and pressing one takes it off. Hers
+  user's own are outlined in the accent and pressing one takes it off. The agent's reactions
   arrive by the `reactions` event, as do the user's from another tab.
 - **Pinned messages** carry a "pinned" badge after the sender's name. The
   header's "N pinned ▾" badge (the number in mono) opens a popover listing
   them by sender and first line; choosing one scrolls to it and outlines it
   for a second. When the pins are over their budget the badge adds "shortened", with
-  a tooltip saying the oldest reach her as their first line only.
+  a tooltip saying only the first line of the oldest pins reaches the agent.
 - A `threads` call is a card headed by what it did: "Child thread: <title>"
   for a start, "Update to the parent thread" or "Message to <title>" for a
   message and "Read <title>" for a read (the thread's current title, on one
@@ -1773,16 +1773,16 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   (Branch, Delete; not Edit), and one taller than twelve lines shows
   **Show more**. Deleting a thread with child threads asks
   whether to delete them too, ticked, in the thread menu's `ConfirmDialog`.
-- When a wake-up fires (her `threads later`), her note arrives as a message
+- When a wake-up fires (from `threads later`), the wake-up note arrives as a message
   with `from.kind === "wakeup"` (live, text starting `[Wake-up, set …]`). It
   is one line, **Woke up · set <time>**, with "· due <time>" when it fired
   late (the user was locked), the times in mono, and a chevron; tapped, the
-  note opens as a tinted block under her name with the message menu, as
+  note opens as a tinted block under the agent's name with the message menu, as
   Message received does.
 - A routine's note is the same expandable marker, **Routine ran** with
   the schedule's `describe()` text. Stored messages carry
   `from.kind === "routine"`; live messages start `[Routine, <schedule>]`.
-  Opening the marker shows her note as the wake-up's tinted block, with
+  Opening the marker shows the wake-up note as a tinted block, with
   its message menu.
 - Files attach from the "+" menu, by dragging onto the composer, or by
   pasting. Each shows its progress, and its path in the thread goes into the
@@ -1794,7 +1794,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   picture, not a telling filename.
 - **The message box** (`src/Composer.tsx`, `src/Modes.tsx`): a bordered box
   holding the text and, at the right of it, Send as a borderless up-arrow
-  icon, accent once there is text, or Stop as a square while she works and
+  icon, accent once there is text, or Stop as a square while the agent works and
   the box is empty. Under the box, a row of borderless controls: at the left
   the "+" icon, whose menu attaches a file and, after a separator, has the
   Web search, Internet for commands and Images switches (Web search's
@@ -1830,7 +1830,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   /images (the thread's settings, as the drawer, the mode menu and "+" set
   them; the switches take on, off or nothing to flip), /rename <title>, and
   /new (a thread in the same pool, opened; not in a project, whose threads
-  she starts). `ModelBadge` and `ContextFact` take an `opener` count that
+  the agent starts). `ModelBadge` and `ContextFact` take an `opener` count that
   opens them. While a compaction runs (`Live.compacting`, from the `compacting`
   event) the conversation ends with a **Compacting** marker, running; one
   between turns reloads the messages so its Compacted marker shows at once.
@@ -1862,17 +1862,17 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   is disabled and its tooltip is lyricad's reason. "Allow the microphone in
   your browser" and lyricad's refusals show in the conversation's error line
   above the box, never as a toast or in the placeholder.
-- **Read aloud** is the speaker icon in her message's action row,
+- **Read aloud** is the speaker icon in the agent message's action row,
   before React and ⋯, that plays lyricad's PCM stream for that message
   (`…/messages/:n/speech`) through Web Audio as it arrives; the AudioContext
   is made in the press, which iPhone requires. While it plays the button is
   **Stop reading**, a square in accent. Only one thing plays at a time: Stop
   reading, the mic, sending, another Read aloud or leaving the thread stops
   it. Disabled with the reason as its tooltip when no Read aloud model can be
-  used here. The message she is still writing has no button unless
+  used here. The streaming reply has no button unless
   **Read aloud while agent writes** is on (`ThreadSettings.speech.readAloudLive`):
   then its actions hold one too, playing `…/messages/live/speech`, which
-  follows her to the end; when her stored copy replaces it, the last
+  follows the reply to the end; when the stored copy replaces it, the last
   message's button owns that reading (Stop reading until it ends). In a
   split view each pane's buttons are its own, and still only one plays.
 - **Fallback** is a switch in the thread settings drawer's Models section,
@@ -1912,7 +1912,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   check with the chosen label, **Answered in words.**, or **Withdrawn.**
   `MessagePage.questions` supplies state, joined by the call's entry number;
   a card still in the running turn takes its state from its tool's
-  `tool_end` (`question` on the live part), so it can be answered while her
+  `tool_end` (`question` on the live part), so it can be answered while the agent's
   words after it still stream. The settings event reloads the page only
   between turns, and an answer given mid-turn doesn't reload the thread (a
   reload would drop the reply being written): the card closes by itself and
@@ -1932,7 +1932,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   consequence as a tooltip. Private questions follow the Private
   filter. A selection containing a question offers no bulk action.
   A root step's and a secret's card (`run_as_root`, `run_with_secret`) show
-  her `why`, then `SecretField`: the label (the secret's name, or
+  the call's `why`, then `SecretField`: the label (the secret's name, or
   **Password** on a root step) with the lock icon carrying the tooltip, a
   masked input (a textarea masked with `-webkit-text-security` for
   `lines`) with **Show**, and on a root step **Keep for**, a text box of
@@ -1941,13 +1941,13 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   **Forget** (`DELETE …/questions/:n/run`). Run comes first and
   recommended, disabled until something is typed or a password is kept; it
   posts the field's text as a `Blob` (raw bytes) to `…/questions/:n/run`
-  with `?keep=`, then clears the field. The consequences name her with
+  with `?keep=`, then clears the field. The consequences name the agent with
   `her()` and use no pronouns.
 - **The plan card:** a `propose_plan` request shows "Plan", its step count
   when it has numbered or bulleted steps, the plan as prose, a primary
   "Go ahead in…" whose menu offers Ask, Accept edits or Auto, Keep planning,
   and the time left. Its tool marker stays hidden until it is answered.
-- **Waiting for an answer:** when the latest card waiting for her answer (a
+- **Waiting for an answer:** when the latest card waiting for the agent's answer (a
   plan, an approval or a question) has scrolled out of view, a thin accent bar across the
   top of the conversation says "Plan waiting for your answer" (or
   "Approval…") and scrolls to it. It follows the cards themselves (a
@@ -2071,7 +2071,7 @@ turns animations off.
   `npm run dev -w @lyrica/web` serves the UI with `/api` passed to it.
 - `npx tsx web/e2e/shot.ts [page]...` (after a build) saves screenshots of
   ada's pages from that same throwaway `lyricad`, at both widths, light and
-  dark (docs/workspace.md, "Her own code"). `--routines` seeds synthetic
+  dark (see docs/workspace.md for the harness repository). `--routines` seeds synthetic
   display labels; `routine-popover`, `routine-purpose`, `routine-settings`
   and `routine-settings-purpose` capture both routine surfaces and their
   open purpose tooltips, including long, paused and legacy rows.
@@ -2088,7 +2088,7 @@ Plan thread (whose Suggested threads card reads the project's overview for what 
 with ten eligible same-pool threads ticked initially. Only the selection is
 sent with the short setup message; lyricad adds the directions to that turn's context. Closing the dialog refocuses its button, and with no recent work it offers only Close. Fold in calls render suggestion rows, each loaded on its own (an unreadable thread drops its row, and once the rows load the heading and Fold in all count only the rows left, with no card when none are); applied
 rows disappear, and access losses appear under their titles. Fold in and Fold in all open a
-confirm dialog (threads and their child threads, the losses with a "Give <project> access to these" checkbox that widens the project through its settings route before folding), which stays open when her reply ends and the stored copy replaces the card (the conversation holds which rows it asks about, by call ID); the card's Cancel dismisses it in this browser, kept in local storage by call ID (the newest 100), so it stays gone after a reload.
+confirm dialog (threads and their child threads, the losses with a "Give <project> access to these" checkbox that widens the project through its settings route before folding), which stays open when the agent's reply ends and the stored copy replaces the card (the conversation holds which rows it asks about, by call ID); the card's Cancel dismisses it in this browser, kept in local storage by call ID (the newest 100), so it stays gone after a reload.
 Continue as project (C), beside Make project… with their distinct tooltips,
 asks in a dialog, then opens the new project's settings. Draft Goal and Instructions populate their
 fields without applying them; Save applies edits and Discard draft clears

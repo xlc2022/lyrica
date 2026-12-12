@@ -4,21 +4,21 @@ The Lyrica Pi extension. `createLyricaExtension(thread, options)` returns a Pi
 `ExtensionFactory` for one thread.
 
 - **`before_agent_start`** routes topics for the user's message and assembles
-  her context. It never replaces the whole system prompt. Instead it does
+  the agent's context. It never replaces the whole system prompt. Instead it does
   three things:
   - It edits Pi's `systemPromptOptions`. The persona core becomes
     `customPrompt`, which also drops Pi's coding preamble. Topics, WAKE, the
     page index and "who you're talking with" become `sections`.
   - Pi's default tool list and rules are dropped along with the preamble, so
     `toolGuidance` rebuilds them into a `tools` section from each tool's own
-    snippet and guidelines. Her own prompt (never a subagent's) also gets
+    snippet and guidelines. Lyrica's prompt (never a subagent's) also gets
     operational continuation rules:
     act before the final reply, which ends the turn; after failed delegation
     use direct tools if available; name a successfully started or queued
     background mechanism and distinguish queued from running. Otherwise
     report the stopping point and idle. Routines require a user request for
     recurring work. This is guidance, not an autonomous continuation loop.
-    Her prompt and every subagent's also get `WORK_GUIDELINES`: independent
+    Lyrica's prompt and every subagent's also get `WORK_GUIDELINES`: independent
     tool calls go together in one reply, and a file already read isn't read
     again unless it changed, since every reply resends the whole context.
   - It returns content that changes every turn (recall and the time) as a
@@ -33,8 +33,7 @@ The Lyrica Pi extension. `createLyricaExtension(thread, options)` returns a Pi
   its count, so it always expires.
 - **`assemble.ts`** builds these pieces:
   - stable: the persona core, topic addenda, WAKE, the page about the user
-    (`p:about-user`), the page index, and who
-    she's talking with (display name, pronouns, previous names with dates);
+    (`p:about-user`), the page index, and Lyrica's current conversation partner (display name, pronouns, previous names with dates);
   - per turn: recall, and the time, with the time since you last talked.
 
   Each has a character budget (`DEFAULT_BUDGETS`) and is cut at a line break
@@ -53,17 +52,17 @@ The Lyrica Pi extension. `createLyricaExtension(thread, options)` returns a Pi
   off). Subagents and sleep get only `recall` and `read_memory` from here
   (sleep registers its own `remember` and writing tools).
 - **`record.ts`** stores Pi's entries in the thread (`recordEntries`).
-- **`tone.ts`**: while the Read aloud model takes a tone, asks her for
+- **`tone.ts`**: while the Read aloud model takes a tone, asks the agent for
   `<tone>…</tone>` notes and lifts them out of every reply as it streams
   (`Tones`, wrapped round the session's stream function); `record.ts` keeps
   them apart from the entry, for Read aloud alone (docs/daemon.md, Speech).
-- **`context.ts`**, **`react.ts`**, **`threads.ts`**: how full her context
-  is and her model's pace, with the lines that tell her to compact, the user's reactions told to her in the turn message, and
+- **`context.ts`**, **`react.ts`**, **`threads.ts`**: context fullness and model
+  pace, the prompt to compact, user reactions in the turn message, and
   the `threads` tool (child threads and project actions, wake-ups, routines,
-  checklists, and compacting with her own summary).
+  checklists, and compaction with the agent's summary).
 - **`sleep.ts`** (`Sleep`) runs consolidate, dream and wake as Pi sessions
   with the memory and persona tools. See [docs/sleep.md](../docs/sleep.md).
-- **`primer.ts`** is her self-primer, routed like a persona topic.
+- **`primer.ts`** is Lyrica's self-primer, routed like a persona topic.
 - The factory throws unless `thread.view` came from `openThreadView` for the
   thread's pool.
 - With `debugPrompt: true`, each turn shows the routed topics, section sizes,
@@ -93,7 +92,7 @@ The Lyrica Pi extension. `createLyricaExtension(thread, options)` returns a Pi
   principle 8 charges every context token on every turn.
 - **`look.ts`**: `createLookExtension` adds the `look` tool, on only while
   the thread's model has no vision: the Look at images model gets the images
-  (or a clip's stills) and her question and answers in words.
+  (or a clip's stills) and the agent's question, then answers in words.
   `vision.ts`'s guard tells a model without vision to call it rather than
   describe an image it can't see.
 - **`models.ts`**: `modelRuntimeFor(models, call)` builds the Pi
@@ -120,7 +119,7 @@ bench does).
 ## Running it: `bin/lyrica`
 
 In a checkout it's `bin/lyrica`. On a machine set up with install.sh it's
-`lyrica`, which runs as the `lyrica` user with her state folder.
+`lyrica`, which runs as the `lyrica` user with the harness's state folder.
 
 ```sh
 bin/lyrica admin setup-code            # first run: the setup page's code, addresses and fingerprint
@@ -163,5 +162,5 @@ bin/lyrica smoke-test <empty dir> [--port <port>]
   - It loads Lyrica's routed tools and `delegate`, mounts the user's home
     workspace and grants every folder the user may grant in that pool,
     read-write.
-- `chat` (a terminal thread) and `mem` (her memories at the prompt) talk to
+- `chat` (a terminal thread) and `mem` (memory at the prompt) talk to
   a running lyricad over its socket and still ask for the user's password.
