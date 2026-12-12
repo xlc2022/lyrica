@@ -45,10 +45,10 @@ and `-`, at most 40 characters.
   ticked by default. Unticked (`setDisabled`, `disabled` in the offering's
   hand-set JSON, so no schema change; `PATCH …/endpoints/:id/models` for
   one model, some or all of them), the model leaves every task list in the
-  user's presets and columns and the catalogue the rest of Lyrica reads:
+  user's presets and columns and the catalogue the harness reads:
   the router skips it ("it is switched off in <endpoint>'s list" when a
   thread's own list or a named model still holds it), no picker, library,
-  group or `textModels` (the models she may name for a subagent) shows it,
+  group or `textModels` (the models the agent may name for a subagent) shows it,
   and `find` doesn't find it. Only `offerings(userId, endpointId)`, the
   endpoint's own list, returns it, marked, so it can be ticked again with its
   ID and settings intact; discovery keeps the mark. A shared endpoint's
@@ -122,11 +122,11 @@ host's pinned key fingerprint. Shared hosts live in `self.db` and only an
 administrator pairs or manages them; a personal host lives in its user's
 `user.db` and no one else sees it. Code: `core/src/models/host.ts`.
 
-- **Lyrica's key.** Each `lyricad` has one ECDSA P-256 key and self-signed
+- **The daemon's key.** Each `lyricad` has one ECDSA P-256 key and self-signed
   certificate, made on first use and kept in `self.db` (`host_identity`).
 - **Pairing** (`pairHost`) follows `host/PAIRING.md`: the code is normalised
   and checked before anything is sent; on one TLS 1.3 connection that
-  presents Lyrica's certificate, the host's fingerprint is read, the proof
+  presents the daemon's certificate, the host's fingerprint is read, the proof
   of the code bound to both fingerprints is sent, and the host's proof is
   checked. Only then is its key pinned. A failure gives a plain reason: no
   code, a wrong code, a host that can't prove it knows the code, or no
@@ -200,9 +200,9 @@ administrator pairs or manages them; a personal host lives in its user's
   pinned models, VRAM, queue) to anyone who can use it; `hostControl`
   pauses, resumes or restarts it and answers the whole status after, since
   the host's own answer is only its state. `hostUpdate` asks a host to
-  update to what Lyrica runs: her `update/…` tag with its commit, or her
-  latest merge, the commit alone (the daemon passes it, and refuses while
-  she runs neither). A host whose updater predates commits
+  update to the daemon's running version: an `update/…` tag with its
+  commit, or the commit alone for the latest merge (the daemon refuses if
+  running neither). A host whose updater predates commits
   (`update.commits` false) gets the tag alone and can't take a latest
   merge. The host's own updater checks it again (host/README.md, "Updates"). A host whose updater is at work counts
   as down, and while it restarts the page keeps its last status, so it reads
@@ -401,7 +401,7 @@ Turbo bf16"); when no copy of a model with that exact name can do the action,
 `unable` says why and the call fails before any model is called, rather than
 another model answering in its place.
 Any of the user's image models can match, not only those in the list (its
-`names`, for the error she reads when a name matches none, are only the
+`names`, for the error when a name matches none, are only the
 lists' models that do the action, from `imageModels`); a
 private or local-only context matches local models only, and Free models
 only still applies. A named model answers whatever the create tier. With
@@ -423,7 +423,7 @@ the host and can do a task, in list order, since a model off the lists answers
 only when named. They become `need.first`, so the usual list still follows and
 a fallback to another host is said in `passedOver`. `hosts` are the endpoints
 it matched; `known`, every local endpoint with a model for the tasks, for the
-error she reads.
+error returned to the agent.
 
 `resolveLive` first probes the chosen endpoint (2 seconds) when its health
 isn't known lately and there is a later model to fall back to (or always,
@@ -516,7 +516,7 @@ input and output tokens down every depth, using the offering's kind when it
 still exists, and a subagent with none has no row; a subagent thread's own call records and folded totals are
 left out, since its run counts them. Every lookup filters both pool and thread.
 
-Totals count her turns, including `code` turns through pruning, and her subagents' work; titles, images, speech and a project chat's looks at its threads carry no counts and aren't included.
+Totals count the agent's turns, including `code` turns through pruning, and subagent work; titles, images, speech and a project chat's looks at its threads carry no counts and aren't included.
 Models Overview shows
 only the latest visible call under History; Show all beside its eyebrow
 opens Call history with server-side search and numbered pages.
@@ -571,7 +571,7 @@ answers a turn because a free model earlier in the list (local, or
 priced free) was skipped, `resolve` says so in `Resolution.paidAfter` (that
 model's label and why). `prepareTurn` then appends a `lyrica-paid-fallback`
 session entry (`PAID_FALLBACK`: the two labels and the reason, no text), a
-custom entry Pi keeps out of her context, and the thread shows it as
+custom entry Pi keeps out of the model's context, and the thread shows it as
 `Message.paid`, one warn line under the turn's last reply, once the turn
 ends. When Pi retries the turn, the retry's choice replaces it, and a retry
 answered by any other model appends `{ cleared: true }`, leaving no line. Calls that aren't turns (titles, sleep, images) aren't marked.
@@ -645,9 +645,9 @@ message names on lines of their own (uploads) with the message, so it
 needn't `read` them (extension/src/attach.ts). A thread's or
 subagent's model without vision gets the `look` tool (extension/src/look.ts):
 it sends the first model up in that list only the images (or a clip's
-stills) and her question, never the conversation, and returns the answer as
-text, so her own model keeps the work. The thread's own context decides the
-column, so a private or local-only one reads the Private column and stays
+stills) and the agent's question, never the conversation, and returns the
+answer as text, so the thread can keep working on its current model. The
+thread context decides the column, so a private or local-only one reads the Private column and stays
 local; a cloud model is in the list only if the person put it there. With
 no list set, only local models are tried. The host's Qwen3.5 4B and 2B
 starters are small vision models for this list (docs/guides/model-hosts.md,
@@ -697,11 +697,11 @@ the first one's `/host/v1/koharu/read` with what it is (`comic` or
 or `sfx`, language) and the scan the host keeps; a picture's lines come
 with their crops and no text, which the image tool has the `vision`
 task's model read, one crop a call. `letterImage(ctx, { offeringId,
-scan, lines: [{ line, to, size?, fit? }] }, opts)` posts her translations
+scan, lines: [{ line, to, size?, fit? }] }, opts)` posts the agent's translations
 to `/host/v1/koharu/letter` on that same offering only (`Need.only`: no
 other host holds the scan) and answers the PNG and how each line was
-lettered (its size, its fit, whether it runs past its room). Her
-own model translates in her turn, so the host never translates. With no
+lettered (its size, its fit, whether it runs past its room). The thread's
+model translates during the turn, so the host never translates. With no
 list set the call is a NoModel, which the image tool turns into the list
 to set.
 
@@ -744,7 +744,7 @@ only when asked for by name.
 Upscale lists that can do their list's task, by name in list order, with
 the actions each does there and how many references it takes (0 for none;
 left out when unknown), and the local hosts it is on. The image tool's `model` field names them in its
-description, so she never guesses a name. `unlistedImageModels(ctx)`
+description so the agent needn't guess a name. `unlistedImageModels(ctx)`
 names the local host recipes that can make, edit or upscale but sit on
 none of those lists; the description adds them as models to use only when
 the user names one, so a name such as "Qwen-Image 2.1 Max Realism" reads
@@ -824,10 +824,10 @@ declares create, edit, mask, references, sizes, count and tier mappings.
   at most one image of the user's plan.
   The journal gets one line a call: the exit code (or "stopped after its image"), how many image files
   Codex saved and its event types, never text. The isolation is structural, not the prompt: Codex runs in
-  Lyrica's sandbox (`Workspace.codexBox`, `codexSandbox`) holding only its
+  the workspace sandbox (`Workspace.codexBox`, `codexSandbox`) holding only its
   home, at `/workspace`, with the internet on and the machine's services
   off, so it never sees another folder, user or the daemon's state. Its own
-  sandbox can't start inside Lyrica's, so it runs as
+  sandbox can't start inside the workspace sandbox, so it runs as
   `--sandbox danger-full-access` there. Codex's home (`CODEX_HOME`, also its
   `HOME`) is `codex/` in the user's encrypted home workspace
   (`Workspace.codexDir`), so its sign-in and every file it writes stay
@@ -849,7 +849,7 @@ declares create, edit, mask, references, sizes, count and tier mappings.
   --device-auth`), from Settings → **Codex** (`/api/u/:userId/codex`). The
   daemon installs the runner with `setCodexImages`. `codex` is among the
   sandbox's tools: nixpkgs' `codex` in `nix/sandbox-tools.nix` on NixOS
-  (whatever version nixpkgs has), a pinned `@openai/codex` in her tool
+  (whatever version nixpkgs has), a pinned `@openai/codex` in the sandbox tool
   prefix `/opt/lyrica/tools` from `install.sh`. The first time discovery finds ChatGPT
   Images, image task lists in the user's presets and columns that named one
   of the plan's chat models name it instead, and an empty Image edits list
@@ -881,11 +881,11 @@ the encrypted thread folder. Its text result says “Made with <model> on
 LoRAs the host applied, the recipe's own included (or, from an older host
 that doesn't name them, those it sent),
 and `Passed over first: <label> (<reason>); …` whenever
-`passedOver` isn't empty, so she can say she fell back. A clip's result says
-the same. Its `loras` field (create, edit, video and animate) lists the
-LoRAs her models take in its description; a call naming one that no model
-takes fails before any model is called, saying `No image model here takes
-"<name>". The LoRAs here: …`. Its `model` field lists the models on her
+`passedOver` isn't empty, so the agent can tell the user about the fallback.
+A clip's result says the same. The `loras` description (create, edit,
+video and animate) lists the LoRAs the available models take; naming one
+that no model takes fails before any model is called, saying `No image model here takes
+"<name>". The LoRAs here: …`. Its `model` field lists the models on the thread's
 image lists (`imageModels`) as `<name> (<actions>; up to <n> references; on <host>, <host>)`, the hosts
 said only for a model on more than one. Its `host` field (every action that makes or upscales) lists those hosts
 and puts the named host's models first (`modelsOnHost`); a host that matches none fails before any model is
@@ -897,7 +897,7 @@ model here is called "<name>"; the ones that can <action>: …. Leave model
 out unless they name one.` A create with references that no model can take
 fails with the router's `NoModel` reasons and `To change an image, use edit
 with it as image.`, since a reference-only create is often a meant edit.
-After a refusal, the tool runs no more image calls for the rest of her turn
+After a refusal, the tool runs no more image calls for the rest of the turn
 (it resets on Pi's `agent_start`), answering each with
 `REFUSED_THIS_TURN`, so a model can't reword the prompt and spend more of
 a plan on what was just declined; the message's Resend and Try still work.
@@ -1103,8 +1103,8 @@ companions? }` starts downloads after the permission card asks, whatever
 the thread's mode. Named files get every shard of a split GGUF and, with a
 GGUF model, its projector and closest MTP file, as the Download text model
 page ticks them. With no host named and more than one, the tool answers
-that she should ask which. lyricad registers both only when
-`downloadHosts` lists a host the user can manage, and never in a private or
+with a request for the agent to clarify which host to use. `lyricad`
+registers both only when `downloadHosts` lists a host the user can manage, and never in a private or
 local-only thread or a subagent: the repository's name leaves the host.
 
 **The `models` tool** (extension/src/models-tool.ts). `offering` is
@@ -1297,7 +1297,7 @@ Do not open a database with a saved Claude Console key in an earlier release
 that predates this feature: it reads this endpoint kind as Custom.
 
 Pi handles the native Messages stream, tool calls and results, and token
-usage. Lyrica sends its own transcript, not Anthropic's beta message threads.
+usage. The harness sends the transcript, not Anthropic's beta message threads.
 Messages use API version `2026-10-21`: reply caps and stop sequences are
 supported; temperature, Top P and Top K are not. Existing Custom endpoints
 and **Claude plan** sign-in stay as they are.
@@ -1414,8 +1414,8 @@ plans aren't offered (docs/briefs/subscription-logins.md). Code:
   refusal is heard afresh. A limit is kept in memory only, so restarting
   lyricad clears it too. Pi doesn't retry the reply, the person gets one
   notice a turn saying when it resets, and the turn carries on by itself
-  a minute after the reset (`PLAN_LIMIT_RESUME`, a wake-up outside her own
-  limits, one per thread: a later cut-off moves it). Only that timer
+  a minute after the reset (`PLAN_LIMIT_RESUME`, a wake-up outside the
+  limits for agent-set wake-ups, one per thread: a later cut-off moves it). Only that timer
   resumes it; another call succeeding doesn't.
 - **Sign out** (`POST …/endpoints/:id/sign-out`) clears any plan's sign-in
   and leaves it, signed out, with its models, until **Sign in again**.
@@ -1426,7 +1426,7 @@ plans aren't offered (docs/briefs/subscription-logins.md). Code:
 
 A Claude plan endpoint (`api: "claude"`, base URL `https://api.anthropic.com`)
 answers through Claude Code itself, so the person's Claude subscription
-serves her chats without lyricad ever holding its credential. Code:
+can serve the agent's chats without `lyricad` ever holding the credential. Code:
 `extension/src/claude-plan/`, a fork of
 [pi-claude-bridge](https://github.com/elidickinson/pi-claude-bridge) 0.13.2
 (MIT; its licence is beside it), and `claudePlanProvider` in `plans.ts`.
@@ -1436,11 +1436,11 @@ The brief is docs/briefs/claude-plan-model.md.
   Agent SDK (`@anthropic-ai/claude-agent-sdk` 0.3.321, pinned with the
   Claude Code it bundles) with none of its own tools (`tools: []`),
   `strictMcpConfig`, no setting sources, no auto memory, no CLAUDE.md or
-  AGENTS.md, and the `claude_code` system prompt preset with hers appended.
-  Her tools reach it through an in-process MCP server; a tool call ends the
-  Pi request like any model's, Pi runs it in her sandbox through her mode
-  and approval cards, and the next request hands the result to the query
-  waiting for it.
+  AGENTS.md, and the `claude_code` system prompt preset with Lyrica's prompt
+  appended. The harness exposes tools through an in-process MCP server; a
+  tool call ends the Pi request like any model's, Pi runs it in the sandbox
+  under the thread's mode and approval cards, and the next request hands
+  the result to the query waiting for it.
 - **The user's own folders.** Claude Code runs as a child of lyricad, in no
   sandbox, with `claude-plan/` in the user's encrypted home workspace
   (`Workspace.claudePlanDirs`), which no thread's sandbox mounts:
@@ -1458,7 +1458,7 @@ The brief is docs/briefs/claude-plan-model.md.
   (`threadSessionId`), so each request resumes Claude Code's own session of
   it while Pi's history has only grown, and imports the history into a
   fresh one when it changed (a compaction, a move in the tree, a model
-  switch, her prompt changing). Cached reads show in the Tokens popover as
+  switch, a change to Lyrica's prompt). Cached reads show in the Tokens popover as
   any model's do. Forgetting a thread deletes its pointer and Claude Code's
   transcript (`forgetClaudePlanThreads`); a memory wipe empties
   `claude-plan/sessions` and Claude Code's `projects`, keeping the sign-in.
@@ -1482,7 +1482,7 @@ The brief is docs/briefs/claude-plan-model.md.
   `node_modules`, unless `LYRICA_CLAUDE_CODE` names another: the NixOS
   module sets it to `claudeCodePackage` (nixpkgs' `claude-code`), since the
   bundled copy is linked for other Linux systems, and leaves the bundled
-  copy out of its package. Her sandboxes have no `claude`.
+  copy out of its package. The sandboxes have no `claude`.
 - **Models** are the Claude models Pi's catalogue lists for Anthropic
   (`claudePlanModels`). A delegate step that names Claude in words
   ("Claude", "Claude Opus", "Sonnet"; `meansClaude`) runs on this plan's
@@ -1493,10 +1493,11 @@ The brief is docs/briefs/claude-plan-model.md.
   waits for the reset as any plan's does.
 - **Plain prompt** (`PATCH …/endpoints/:id` with `plainPrompt`, a setting in
   `user.db`, `claude.plain:<endpoint>`): Claude Code gets its own system
-  prompt and none of hers. The provider drops her system prompt, the top
-  extension sends no top, and `lyrica-turn` carries only the time, so there
-  is no persona, pinned messages, recall or recent work; her tools still
-  work through their MCP descriptions, and she can still call `recall`.
+  prompt and none of Lyrica's. The provider drops the Lyrica system prompt,
+  the top extension sends no top, and `lyrica-turn` carries only the time,
+  so there is no persona, pinned messages, recall or recent work. The tools
+  still work through their MCP descriptions, and the agent can still call
+  `recall`.
 
 ## OpenRouter sign-in
 

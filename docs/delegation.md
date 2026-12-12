@@ -1,8 +1,8 @@
 # Delegation: subagents and child threads
 
 Lyrica hands work to subagents with one tool, `delegate`, and starts child
-threads with another, `threads` ([below](#child-threads)). `delegate` is her own,
-built on Pi's SDK; it borrows the role prompts and feature list of
+threads with another, `threads` ([below](#child-threads)). The `delegate`
+tool is built on Pi's SDK; it borrows the role prompts and feature list of
 `pi-subagents`, not its runtime (see DESIGN.md History). Code:
 `extension/src/delegate/` and `core/src/delegation.ts`.
 
@@ -25,22 +25,23 @@ subagent:
 - has its own thread, created with `createThread({ parent, subagent: true })`,
   so it belongs to its parent and the UI shows it in its `delegate` card. Its entries are
   recorded like any thread's. It is titled `<role>: <title>`: the step's
-  optional `title` (a few words, at most 60 characters, which the tool asks
-  her for so the user can tell subagents apart), else its task's first line
+  optional `title` (the tool asks for a few words, at most 60 characters,
+  so the user can tell subagents apart), else its task's first line
   cut to 80;
 - gets its model from `childContext(parent, child, { tier } | { model })`,
   with the parent's `CallContext` as it is when the subagent starts: the
   parent's `subagent.cheap` or `subagent.strong` model (the coder instead
-  inherits the parent's `code` list and context limit). She picks a tier,
-  and names a model only when the person named one (or a saved workflow,
-  which a user writes, does); a look at an image her model can't see goes
+  inherits the parent's `code` list and context limit). The agent picks a
+  tier, and names a model only when the person or a user-written saved
+  workflow named one; a look at an image the parent model can't see goes
   to a subagent with no model named, which switches as below. A step's `model` is an offering ID, an
   `<endpoint>/<model>` label, or the person's own words: `matchModel` takes
   the one chat model the parent may use whose model ID or label holds every
   word of it. A name that fits none, or several, fails the run with the
-  closest few, for her to ask the person which they meant; a preset's name
-  fails as a preset, not a model, so she names one or gives a tier. A cloud model
-  that a local endpoint also serves under the same model name (`sameModelName`)
+  closest few so the agent can ask the person which they meant; a preset's
+  name fails as a preset, not a model, so the agent names a model or gives
+  a tier. A cloud model that a local endpoint also serves under the same
+  model name (`sameModelName`)
   runs on the local copy, unless the person's latest message singles out the
   cloud one (`singledOut`: its whole label, or its own model name when no
   other model shares it). The person's latest message is the newest user
@@ -53,14 +54,14 @@ subagent:
   Claude plan model the thread may use (`claudePlanModel`: the one that
   name matches, else the one its alias names, else the first), as an
   ordinary Pi session in the role the step asked for, whatever the job: the
-  person asked for Claude, and their plan is how she reaches it
+  person asked for Claude, and their plan is how the agent reaches it
   (docs/models.md, "Claude on the user's plan"). A Claude
   an endpoint serves (Anthropic's API, OpenRouter; `isClaudeModel`) spends
-  the user's money, so named in words it is refused, telling her to check
+  the user's money, so named in words it is refused with a request to check
   with the person first, unless the person's latest message singles it out
-  (`singledOut`); naming it by its whole label is her word that she checked.
+  (`singledOut`); naming it by its whole label signals that the agent checked.
   `delegate({ action: "models" })` lists the chat
-  models she may name (never one switched off in its endpoint's list), local first, each marked local or cloud, and vision
+  models the agent may name (never one switched off in its endpoint's list), local first, each marked local or cloud, and vision
   and paid where they apply, and the Claude plan's models marked as such. A subagent whose model
   has no vision keeps its model and gets the `look` tool, as a thread does:
   the Look at images model (task `vision`) answers its questions about
@@ -153,12 +154,12 @@ The other actions take a run `id`:
 A **foreground** run returns its result, or its first question, as the tool
 result. **Background** runs return an ID at once. When one asks a question or
 ends, a message is delivered into the parent thread:
-- into the live parent session: appended at once if she is idle, so she sees
-  it on her next turn; as a Pi follow-up if she is busy, except a `quiet`
+- into the live parent session: appended at once if the session is idle,
+  for the next turn; as a Pi follow-up if a turn is running, except a `quiet`
   notice (a background command's or clip's, docs/workspace.md) or a child
-  thread's, which lands after her current step and starts no turn;
+  thread's, which lands after the current step and starts no turn;
 - with no live session, straight into the stored thread, after its last
-  entry, so her next session on it loads it with the rest.
+  entry, so the next session loads it with the rest.
 
 ## Talking with subagents
 
@@ -260,23 +261,23 @@ uses the full step's task and optional `done` (1,200 characters). Its short
 task summary (up to 600 characters) and progress are retained in encrypted
 pool.db for continuation; the full task stays in the subagent's conversation. It gets no
 persona. `recall({ everywhere: true })` widens one search in its view.
-Every thread's prompt says that outside a project chat she codes in the
-thread itself: before her first edit, however small, she turns on code mode
-with a task, and turns it off when the coding is done. Outside a project
-chat, her first `edit` or `write` of a session with code mode off carries
-`CODE_NUDGE` (`ThreadsHost.codeOn`), since she once coded a whole change
-without it; a write on a machine (a root step's script, a config file)
-doesn't, since that isn't her coding. She starts a `code: true` child only when the user asks for
-one, and delegates a small side change to coder. A project chat splits a
+Every thread's prompt tells the agent to code in the current thread outside
+project chats: turn on code mode with a task before the first edit, however
+small, and turn it off when the coding is done. Outside a project chat, the
+first `edit` or `write` of a session with code mode off carries `CODE_NUDGE`
+(`ThreadsHost.codeOn`), since a whole change once went ahead without code
+mode; a write on a machine (a root step's script, a config file) doesn't
+count as coding here. The agent starts a `code: true` child only when the
+user asks for one, and delegates a small side change to coder. A project chat splits a
 build with several parts even when they fit together: one `code: true`
 thread first sets up the repository and the shared interfaces, then one
 `code: true` thread per part starts, together, each brief naming the files
 it owns; a small job (one feature or fix) gets one thread.
-She checks the whole herself before saying it's done. A project thread
+The agent checks the whole change before reporting it done. A project thread
 changes and commits only the files its brief gives it. The parent's prompt lists
 the roles and saved workflows, after a line (`SHARED_SANDBOX`) saying that
-subagents and child threads have her sandbox's tools and her network or
-less, so a brief asks for the result rather than a way to verify it.
+subagents and child threads have the parent's sandbox tools and network
+access or less, so a brief asks for the result rather than a way to verify it.
 
 **Custom roles and workflows** are stored in the user's `user.db` through
 `DelegationStore` (`setRole`, `removeRole`, `setWorkflow`,
@@ -291,7 +292,7 @@ code child threads. Code children use their own thread folder, checkout and bran
 In projects, `base: true` keeps the original checkout for scaffold or merge
 work, with no exclusive hold: several base threads may be open. A start whose title matches an open thread of the
 project (ignoring case and spaces at the ends), or names the same `#number`
-as one (a pull request or issue), is refused, telling her to
+as one (a pull request or issue), is refused with a direction to
 message that thread, which has the work so far; `list` names each thread's
 own worktrees, branch and path, which every thread of the family can read
 (docs/workspace.md, "Handing files over"). Other threads and delegate writers retain the rules below.
@@ -350,7 +351,7 @@ runs. `Models.usage` follows their descendants at every depth for thread and
 project token shares, within the requested pool. These shares use
 `subagent_runs` input plus output tokens once; a run with none has no row. A
 subagent's turns are also measured on its own call record (`recordPace`, as
-hers are), so its endpoint's speed counts them, but `Models.usage` takes only
+with the parent), so its endpoint's speed counts them, but `Models.usage` takes only
 a local subagent's GPU time from those records and leaves their tokens out,
 so a project tree that lists one counts it once. Cost is not tracked: every model is declared free to Pi.
 
@@ -398,22 +399,22 @@ type and under `"event"`:
 
 ## Child threads
 
-A subagent gives her a bounded answer she needs to carry on. A **child
-thread** is a stream of work of its own, which the user can open, follow and
-steer: full Lyrica (persona, memory tools, `delegate` and the tools its
-settings allow), hosted by `lyricad` like any thread, working in the
-background. Her tool guidance gives the rule; `evals/subagent-or-child.eval.ts`
-checks it reaches her, and with a real model which she picks. Code:
+A subagent gives the parent a bounded answer needed to carry on. A **child
+thread** is a stream of work the user can open, follow and steer. It uses
+Lyrica's persona, memory tools, `delegate` and the tools its settings allow;
+`lyricad` hosts it like any thread and it works in the background. The tool
+guidance gives the rule; `evals/subagent-or-child.eval.ts` checks that it
+reaches the agent and, with a real model, which tool the agent chooses. Code:
 `extension/src/threads.ts` (the tool) and `daemon/src/children.ts` (hosting).
 
 **The tool**, `threads({ action, ... })`:
 - `start({ title, task, request?, folders?, readOnly?, internet?, code?, preset?, model? })` creates the child
   (`createThread({ parent, child: true })`) and sends it the task, then
-  returns its ID at once, as `[t:<id>]`, which she mentions it by. `request` — a project chat's only — is the
-  person's own words for the work, quoted exactly from their message or messages in the chat (at most
+  returns its ID at once, as `[t:<id>]`, which the agent can use to mention
+  it. `request` — a project chat's only — is the person's own words for the work, quoted exactly from their message or messages in the chat (at most
   `REQUEST_MAX`, 8,000 characters, attachment paths and all); it must be a substring of their recent messages
-  there, whitespace aside (`quotesPerson`), or the start is refused. Lyrica carries it as the child's first
-  message opens with two parts — the request in the person's words, then the project chat's brief, "its reading
+  there, whitespace aside (`quotesPerson`), or the start is refused. The
+  child's first message opens with two parts — the request in the person's words, then the project chat's brief, "its reading
   of the request, not the request itself" (`handoff`) — so the thread can tell what was asked from what the chat
   makes of it, and paths the chat names in its own folder are written the thread's way (`/shared/…`), so they
   point at the same files where the thread reads them. A start without a request carries the task alone, as
@@ -456,7 +457,7 @@ checks it reaches her, and with a real model which she picks. Code:
   "Threads"). It is marked as from the parent with a
   first line `[From t:<parent>]`. Only `ChildThreads` sends that mark
   (`HostedThread.send(text, { fromParent })`); `send` refuses any other text
-  that starts with it, so a user can't type it, and the UI shows it as hers
+  that starts with it, so a user can't type it, and the UI shows it as a message from Lyrica
   only in a child thread. A sibling's message in a project, and a look,
   reach a busy thread the same way. If the turn is stopped or fails before
   taking the message, it is appended to the thread's stored messages, so it
@@ -493,7 +494,7 @@ checks it reaches her, and with a real model which she picks. Code:
   thread, but after a restart its thread isn't woken for it: it sees the
   message on its next turn.
 
-  `message` returns what happened, and the tool tells her: the thread
+  `message` returns what happened to the calling agent: the thread
   started a turn, took the message into its running turn, waits for a slot
   (the at-once limit is full: the message is saved in the thread and it
   wakes when a slot frees), or was only saved. A child's message to its
@@ -516,9 +517,9 @@ checks it reaches her, and with a real model which she picks. Code:
   failed or a message is next. A switch made in such a go-on turn waits for
   the person's next message, and the tool says so, so switches never chain
   unattended. The model it already runs on changes nothing
-  and says so, so she goes on in the same turn. A name that fits no one
-  model is refused with the closest, for her to ask which they meant. Every
-  hosted thread but a subagent's has it.
+  and says so, so the agent goes on in the same turn. A name that fits no
+  model is refused with the closest matches so the agent can ask which the
+  user meant. Every hosted thread but a subagent's has it.
 - `stop({ id })`: stops one of the thread's children (in a project chat,
   one of its threads) as Pause does: the running turn is aborted and the
   child is idle. The project's threads can't stop each other.
@@ -532,19 +533,19 @@ checks it reaches her, and with a real model which she picks. Code:
   changes the goal, a visible output or an irreversible step; ask once on
   the card, recommend the first option, keep working where reversible and
   stop where not. The answer arrives as an ordinary user message: in a
-  later turn, or in the running one when the person answers while she
-  still writes. Replacing an open question, the person's Stop or Resolve
+  later turn, or in the running one when the person answers while the agent
+  is still writing. Replacing an open question, the person's Stop or Resolve
   withdraws it; a parent's Stop, lock and project pause keep it.
-- `compact({ summary })`: compacts the thread she's in with her summary
-  (daemon.md, "Compacting herself"). Child threads have it too.
+- `compact({ summary })`: compacts the calling thread with the agent's summary
+  (daemon.md, "Compacting the current thread"). Child threads have it too.
 
 For `ask` and `steps`, unambiguous slips (an array sent as a JSON string,
 the recommended option named by label, near-synonyms for a step's state)
 are accepted, and any other mistake gets an error saying exactly what to
 fix, so a weaker model can correct the call in the same turn (contracts.md).
 A reply that ends with a question and 2 to 4 listed options, with no card,
-gets one hidden follow-up asking her to put it on a card if the choice
-blocks her. `evals/question-card.eval.ts` and `evals/checklist.eval.ts`
+gets one hidden follow-up asking the agent to put it on a card if the
+choice blocks further work. `evals/question-card.eval.ts` and `evals/checklist.eval.ts`
 show how well a given model uses both, with a fake model by default or a
 real one through `LYRICA_EVAL_*` (`LYRICA_EVAL_KIND=local` for a local
 server).
@@ -559,8 +560,7 @@ nothing it can't call: an ordinary child's tool has no `start`, `list` or
 
 A subagent's thread never gets the tool. An ordinary child can message its
 parent, set wake-ups, manage routines, keep a checklist and compact itself;
-her prompt says it
-is a child thread and to post updates at milestones, not after every step,
+its prompt says it is a child thread and to post updates at milestones, not after every step,
 and always end with a message to the parent: the result, or what blocked it
 (a project's thread posts no progress updates: it messages the project
 chat once, when done or truly blocked, and after code work names its
@@ -570,7 +570,7 @@ delegate. The user talks in a child like any thread, and the parent isn't
 told. Its approvals work as in any thread.
 
 **Wake-ups** (`daemon/src/wakeups.ts`). `later({ minutes, note })` wakes
-the thread she is in, any thread with the tool: the note becomes its next
+the calling thread (any thread with the tool): the note becomes its next
 turn, marked `[Wake-up, set <time>]`, or joins a running turn as a steer.
 `later({ cancel: true })` drops its pending ones. Limits
 (`WAKEUP_LIMITS`): 1 minute to 7 days ahead, clamped; 3 pending; wake-ups
@@ -581,7 +581,7 @@ restart; due times are held in memory while the user is unlocked, and
 lyricad's 20-second tick fires them, not while an update drains. A child
 past the at-once limit, a queued thread and a paused or hidden project's
 thread wait. A CI or review wake reopens a resolved project thread; a
-wake-up she set herself is dropped once the thread is resolved, so
+wake-up set by the agent is dropped once the thread is resolved, so
 finished work isn't reopened by an old reminder. A locked user's wake-ups
 fire at the first tick after unlock, marked with when they were due. The
 views get times and IDs only, never the note; the user removes one from
@@ -630,13 +630,13 @@ or restart. This extends the existing tool, serving principles 1 and 8.
 checklist of its own work: `steps({ steps })` replaces the whole list,
 each step a few words with its state (`todo`, `doing`, `done`), at most
 12 steps (`STEPS_LIMITS`), each cut to 80 characters; an empty list clears
-it. Her guidance says to keep one on work of several steps that runs a
+it. The guidance tells the agent to keep one on work of several steps that runs a
 while and to leave every step at its real end state. It is stored in the
 thread's pool (step 5, `thread_steps`), so it is encrypted; open views get
 a `steps` event, the thread's summary carries it, the project chat's card
 updates, and a parent's `list` shows where each thread stands ("1 of 3
 steps done, now: …"). The person's **Checklists** display switch
-(`Display.checklists`, on by default) turns it off: her sessions reopen
+(`Display.checklists`, on by default) turns it off: sessions reopen
 without the action's description and guidance, a call is refused, and
 summaries carry no steps.
 
@@ -771,7 +771,7 @@ A project chat's child threads are the project's threads
   question card (so does a root step, `run_as_root`, docs/workspace.md) and marks the thread **waiting on the user**, waking the
   project chat once. It replaces `message({ to: "parent", needsYou: true })`
   for asking the user; that older flag still works. A tap or typed answer
-  clears `needs_you` immediately, rather than waiting for her next update.
+  clears `needs_you` immediately, rather than waiting for the thread's next update.
   Only the user clears a card: while one is open (their question, or a
   permission), a message from the project chat or another thread is saved
   in the thread without starting or steering a turn (`held`), and it reads
@@ -781,7 +781,7 @@ A project chat's child threads are the project's threads
   the project chat's message reaches that thread and settles it, so a
   builder can ask who should put the decision on a card.
 - **States:** working, waiting (an approval, or `needsYou`), queued, idle,
-  resolved. `resolve` (her tool; a thread resolves only itself, the project
+  resolved. `resolve` (an agent tool; a thread resolves only itself, the project
   chat any of its threads; it stops at work no remote has, files not
   committed or commits not pushed in the thread's worktrees or the base
   checkout it holds, unless `force: true`), the API, and the nightly tick for a thread idle
@@ -872,6 +872,6 @@ are refused (`409`).
 ## Not here
 
 - Child threads of child threads, moving a child to another pool.
-- External coding CLIs, such as Claude Code or Codex, as subagents: they would send her work outside the router.
+- External coding CLIs, such as Claude Code or Codex, as subagents: they would send agent work outside the router.
 - A watchdog or LSP checks: use the reviewer role or a loop.
 - Durable runs that keep working across a restart, and missions.
