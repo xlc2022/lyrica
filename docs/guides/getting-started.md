@@ -1,15 +1,22 @@
 # Getting started: Lyrica on a new machine
 
-How to bootstrap `lyricad`, the one process that is Lyrica, on a fresh
-machine, and what to do on the first day. Her expected home is NixOS,
-through the repository's flake and its `services.lyrica` module; Debian or
-Ubuntu, through `daemon/deploy/install.sh` and the systemd units next to
-it, is the other way. The reference for each piece is
+How to install the Lyrica harness on a fresh machine and what to do on the
+first day. The harness is designed independently of the agent's identity,
+persona and pronouns. Its daemon, `lyricad`, runs the agent. Lyrica is the
+default agentic persona, seeded from the [persona files](../../persona/).
+You can set the agent's displayed name during setup or change it in
+Administration, without editing those files.
+
+The primary deployment is NixOS, through the repository's flake and its
+`services.lyrica` module. On Debian or Ubuntu, use
+`daemon/deploy/install.sh` and the systemd units next to it.
+
+The reference for each piece is
 [docs/daemon.md](../daemon.md) ("Deployment" and "On NixOS")
 and [docs/workspace.md](../workspace.md) ("Host requirements"). Model hosts
-(the GPU machines that run her models) have their own guide,
+(the GPU machines that serve models) have their own guide,
 [model-hosts.md](model-hosts.md), and the machines that run the project's
-checks have [ci-runners.md](ci-runners.md). Her web search uses a SearXNG,
+checks have [ci-runners.md](ci-runners.md). Web search uses a SearXNG instance,
 which `install.sh` can run for you in Docker: [searxng.md](searxng.md).
 
 **What has and hasn't been exercised.** The NixOS way runs the
@@ -38,11 +45,11 @@ Ubuntu VM or LXC container), running:
   Unix socket. A fresh install also serves HTTPS itself on port 7340 of
   every LAN and Tailscale address, with its own certificate (Web access,
   Direct).
-- Her own `tailscaled` (`lyrica-tailscaled.service`), as the `lyrica` user
-  in userspace networking, so she can be a device of her own on a tailnet.
+- A separate `tailscaled` (`lyrica-tailscaled.service`), as the `lyrica`
+  user in userspace networking, so the deployment has its own tailnet device.
   It runs with `--no-logs-no-support`: it sends Tailscale no client logs,
   so Tailscale support can't read them for this device.
-  It also gives her a proxy on `127.0.0.1:1056` to reach model hosts and
+  It also gives `lyricad` a proxy on `127.0.0.1:1056` to reach model hosts and
   other machines on that tailnet. Updates never replace units, so an
   install made before the proxy was added gets it by running `install.sh`
   once more; until then Administration, Status lists
@@ -55,10 +62,10 @@ Ubuntu VM or LXC container), running:
 - The updater (`lyrica-update`, `lyrica-rollback` and their units), run as
   root. It installs releases from annotated `update/*` tags on `main`, or
   the latest merge on `main` when you ask for it,
-  built by the `lyrica-build` user, with a snapshot of her databases before
+  built by the `lyrica-build` user, with a snapshot of the databases before
   each switch.
 
-Her models run elsewhere: on cloud endpoints, on any OpenAI-compatible
+Models run elsewhere: on cloud endpoints, on any OpenAI-compatible
 server on your network, or on a paired model host.
 
 ## Before you start
@@ -80,10 +87,10 @@ These are estimates. None was measured on a real host.
   needs 1 to 2 GB of memory and a few hundred MB of disk while it runs. On
   NixOS the Nix store holds the system, the package and the sandbox tools
   (inferred: 15 to 20 GB with a few generations). Headless Chromium and
-  its fonts, for her screenshots, add about 1 GB on either system. Her
-  databases, snapshots and users' files grow on top of that, and so does
-  each pool's Nix store in a user's home (inferred: a few GB once she
-  builds with Nix, until she collects garbage).
+  its fonts, for screenshots, add about 1 GB on either system. Databases,
+  snapshots and users' files grow on top of that, and so does each pool's
+  Nix store in a user's home (inferred: a few GB once the agent builds
+  with Nix, until it collects garbage).
 - **One machine for both.** From the model host's sizing: the minimum
   runs Qwen3.8-27B (Q4_K_M) at 128k context with a q8_0 KV cache, not 1M.
   The suggested card memory runs 1M at a q4_0 KV cache with speech
@@ -97,8 +104,8 @@ These are estimates. None was measured on a real host.
 
 ### In a Proxmox LXC container (Debian or Ubuntu)
 
-Her tools run commands in a bubblewrap sandbox and mount each user's home
-workspace with gocryptfs, so the container needs unprivileged user
+The harness runs commands in a bubblewrap sandbox and mounts each user's
+home workspace with gocryptfs, so the container needs unprivileged user
 namespaces, FUSE and a tun device. A VM needs nothing special.
 
 1. In Proxmox, under the container's Options, Features, turn on `nesting`
@@ -122,7 +129,7 @@ The full checklist, with the commands that prove each piece works, is in
 
 The repository is a flake, and its NixOS module sets up what the install
 script does on Debian: the users, `/var/lib/lyrica`, the units with the
-same hardening, her own `tailscaled`, and Caddy with the DNS plugins.
+same hardening, a separate `tailscaled`, and Caddy with the DNS plugins.
 Saving the passphrase needs systemd 256 or later; NixOS 26.05, which the
 flake builds against, has 260. The package brings its own Node. The
 reference is [docs/daemon.md](../daemon.md#on-nixos).
@@ -195,22 +202,22 @@ read it for anything not covered here.
    Leaving `nixpkgs` unfollowed also builds, but then the system's
    nixpkgs can differ from the one the module's Caddy hash and CI use
    (inferred; only the followed form was evaluated).
-   The options of `services.lyrica` are `port` (7340), `tailscale` (on: her
-   own `tailscaled`, from `tailscalePackage`), `openFirewall` (on: opens
+   The options of `services.lyrica` are `port` (7340), `tailscale` (on: a
+   separate `tailscaled`, from `tailscalePackage`), `openFirewall` (on: opens
    port 7340 for Direct, whatever `port` is, so the machine can be set up
-   from another one), `searxng` (on: a SearXNG for her web search on
+   from another one), `searxng` (on: a SearXNG for web search on
    127.0.0.1:8888, whose address fills in under Administration, Web
    search; [searxng.md](searxng.md)), `zimDir` (null: a folder of ZIM
-   files for her offline Wikipedia, served on 127.0.0.1:8889;
+   files for offline Wikipedia, served on 127.0.0.1:8889;
    [wikipedia.md](wikipedia.md)), `mcpNixos` (off: an MCP server for
    NixOS lookups on 127.0.0.1:8001 that you then add under Settings, MCP
    servers; [nixos-mcp.md](nixos-mcp.md)), `ebayMcp` (off: eBay's own MCP
-   server among her sandbox tools, added under Settings, MCP servers as
+   server among the sandbox tools, added under Settings, MCP servers as
    the command `ebay-mcp-server`; [ebay-mcp.md](ebay-mcp.md)), `caddyPackage`, and
-   `sandboxPackages`, the tools her commands see (NixOS has no `/usr` to
-   share, so the module builds one directory from that list, which
-   includes git, gh, tea, Node 24 and Codex by default; add
-   to it to give her more). Codex is the version nixpkgs has, not the one
+   `sandboxPackages`, the tools available to sandboxed commands (NixOS
+   has no `/usr` to share, so the module builds one directory from that
+   list, which includes git, gh, tea, Node 24 and Codex by default; add to
+   it for more tools). Codex is the version nixpkgs has, not the one
    install.sh pins. For the Claude plan, the module points `lyricad` at
    `claudeCodePackage` (nixpkgs' `claude-code`, through
    `LYRICA_CLAUDE_CODE`); it is unfree, but the module allows that one
@@ -242,20 +249,21 @@ read it for anything not covered here.
    sources at once; if the Caddy plugin fetch fails on a DNS timeout
    (`sum.golang.org`), run the same command again.
 8. The first run below is the same. `lyrica` is on the system path and
-   runs as her user with her state folder, as on Debian.
+   runs as the `lyrica` user with `/var/lib/lyrica` as its state folder,
+   as on Debian.
 9. Instead of "Check the deploy", run `nix/check-host.sh` from a checkout
    of the repository, as root, after the first run (the configuration
    above installs no git, so
    `nix shell nixpkgs#git -c git clone https://github.com/xlc2022/lyrica`
    makes one, then `sudo lyrica/nix/check-host.sh`). It checks `lyricad`
-   and Caddy, that her `tailscaled` answers on its socket, `NoNewPrivs`,
+   and Caddy, that Lyrica's `tailscaled` answers on its socket, `NoNewPrivs`,
    the setuid `fusermount3`, Caddy's socket, `lyrica-update.path`, a
    sandbox and `pasta` as the `lyrica` user, the network self-test, the
    port and, when the module runs them, SearXNG, kiwix-serve and
    mcp-nixos, one line each, and ends with "All checks passed." or stops
    at the first failure.
-10. The self-test runs at unlock, so `check-host.sh` misses it when she
-    hasn't been unlocked yet (after `lyrica admin init` she starts
+10. The self-test runs at unlock, so `check-host.sh` misses it when the
+    daemon hasn't been unlocked yet (after `lyrica admin init` it starts
     locked). After the first unlock, run
 
     ```sh
@@ -274,20 +282,20 @@ VM, for the reason given there. Upgrading is `nix flake update lyrica` in
 `/etc/nixos` and `nixos-rebuild switch` (`lyrica` is the input's name in
 step 6's flake; if yours names it differently, `nix flake metadata` lists
 the inputs), which restarts `lyricad` (which logs everyone out). Before
-that start, when the package changed, her databases are snapshotted and
+that start, when the package changed, the databases are snapshotted and
 the profile moves to it; if the new package can't read them, the newest
 snapshot it can read is restored. The package is rebuilt only when the
 code it ships changed; a commit that touched only docs or tests reuses the
 built one, and the restart is quick. The first rebuild from 2026-11-17 on
-also builds OCRmyPDF and fpdf2 for her `pdf` skill, so it takes longer
-once, and her sandbox tools grow by about 670 MiB (730 MiB with Noto Sans
-CJK, her font for Chinese, from 2026-11-17). Updates and rollback
+also builds OCRmyPDF and fpdf2 for the `pdf` skill, so it takes longer
+once, and the sandbox tools grow by about 670 MiB (730 MiB with Noto Sans
+CJK, used for Chinese, from 2026-11-17). Updates and rollback
 from "Upgrading" work on NixOS too. After an Update, run
 `nix flake update lyrica` before your next `nixos-rebuild` for any reason:
 the system flake's lock still names the older commit. lyricad keeps the
 newer release anyway and logs it once ("the module's package (…) is older
 than the running release (…)" in `journalctl -u lyricad`). For the same
-reason, pinning the flake to an older commit doesn't take her back: use
+reason, pinning the flake to an older commit doesn't roll back the deployment: use
 Roll back. The home page header shows the commit that is running, as on
 Debian.
 
@@ -299,7 +307,7 @@ Debian.
    26.04 LTS (inferred: systemd 256 or later; not checked). Saving the
    `self.db` passphrase needs systemd 256 or later
    (`systemd-creds encrypt --user`). Debian 12 and Ubuntu 24.04 work
-   too, but she can't start unlocked: you type the passphrase on the unlock
+   too, but `lyricad` can't start unlocked: you type the passphrase on the unlock
    page after each start, and everything else is the same. Ubuntu 25.04 is
    end of life.
 2. **The machine.** In a Proxmox LXC container, do the features in the
@@ -337,7 +345,7 @@ Debian.
 
    Keep Node on the newest 24 release: 24.22.3 fixes high-severity HTTP/2
    and TLS flaws, so on an older 24 run
-   `apt-get update && apt-get install --only-upgrade nodejs` before her
+   `apt-get update && apt-get install --only-upgrade nodejs` before the
    next update, which restarts `lyricad` on it. NixOS gets it with the
    next flake update and rebuild, and a model host with its next Update….
 
@@ -361,40 +369,40 @@ Debian.
 A release is exactly one commit, so the script refuses a checkout with
 uncommitted changes. It builds the web UI itself.
 
-What `install.sh` does, in order. It first asks "Run SearXNG in Docker on
-this machine for her web search? [Y/n]" (`LYRICA_SEARXNG=yes` or `no`
-answers ahead; without a terminal the answer is no), then:
+What `install.sh` does, in order. It first asks whether to run SearXNG in
+Docker on this machine (default yes; `LYRICA_SEARXNG=yes` or `no` answers
+ahead; without a terminal or a preset answer it chooses no), then:
 
-1. Installs the packages her sandboxes need: bubblewrap, gocryptfs, FUSE,
+1. Installs the packages the sandboxes need: bubblewrap, gocryptfs, FUSE,
    passt, nftables, ImageMagick (the Files panel's thumbnails are made in
-   the sandbox), ffmpeg (with ffprobe, so she can check and cut her
-   clips), openssl, curl, unzip and rsync for itself, and
+   the sandbox), ffmpeg (with ffprobe, for checking and cutting clips),
+   openssl, curl, unzip and rsync for itself, and
    build-essential, python3, git, openssh-client and jq for building
-   releases and fetching updates, shellcheck to check her commands before
-   they run, python3-venv for her clones' Python
+   releases and fetching updates, shellcheck to check sandbox commands before
+   they run, python3-venv for clones' Python
    dependencies, python3-bs4, python3-lxml, python3-requests,
-   python3-html5lib and python3-yaml as her sandbox's Python baseline for
-   scraping and data work (her prompt names the ones present), ripgrep,
+   python3-html5lib and python3-yaml as the sandbox's Python baseline for
+   scraping and data work (the prompt names the ones present), ripgrep,
    file, bc, xxd, bsdextrautils (hexdump), zip, tree, fd-find, sqlite3,
-   yq, poppler-utils (pdftotext), wget, lsof, strace and pandoc for her
+   yq, poppler-utils (pdftotext), wget, lsof, strace and pandoc for
    everyday commands, qpdf, tesseract-ocr, ocrmypdf, python3-pil,
-   python3-reportlab, python3-pandas and python3-numpy for her `pdf`
+   python3-reportlab, python3-pandas and python3-numpy for the `pdf`
    skill (with pdfplumber's and pypdf's pinned wheels and Tesseract's large
-   English, Chinese and orientation files in her tool prefix), and `gh`
+   English, Chinese and orientation files in Lyrica's tool prefix), and `gh`
    and `tea` for threads with repositories (`tea` only where it is
    packaged; without it, Gitea and Forgejo accounts work through git
-   alone). It makes her tool prefix, `/opt/lyrica/tools`: root-owned,
+   alone). It creates Lyrica's tool prefix, `/opt/lyrica/tools`: root-owned,
    mounted read-only into every sandbox with its `bin` first on the PATH,
-   so programs installed only for her never touch the host's own `/usr`
+   so programs installed only for Lyrica never touch the host's own `/usr`
    or `/usr/local`. There it installs Playwright's headless Chromium with
-   the libraries it needs (`/opt/lyrica/tools/lib/chromium`), so her
-   sandboxes can take screenshots, and OpenAI's Codex
+   the libraries it needs (`/opt/lyrica/tools/lib/chromium`), so sandboxes
+   can take screenshots, and OpenAI's Codex
    (`@openai/codex`, pinned) with `npm install -g --prefix
    /opt/lyrica/tools` for ChatGPT Images, and the official
    Nix binary tarball (pinned, in `/opt/lyrica/tools/lib/nix`) for Nix
-   in her sandbox; if Codex or Nix fails it only prints a warning, while a
+   in the sandbox; if Codex or Nix fails it only prints a warning, while a
    failed Chromium install stops the script. IBM
-   Plex, the web UI's and her screenshots' font, comes from apt
+   Plex, the font for the web UI and screenshots, comes from apt
    (`fonts-ibm-plex`), and Noto Sans CJK for Chinese, Japanese and Korean
    (`fonts-noto-cjk`). The Claude plan runs the Claude Code that comes
    with Lyrica. When
@@ -406,7 +414,7 @@ answers ahead; without a terminal the answer is no), then:
    and the `lyrica-clients` group.
    `lyricad` gets the `lyrica-caddy` group from its unit, so it alone can
    reach Caddy's admin socket. `lyrica-build` builds releases with no
-   access to her data.
+   access to Lyrica's data.
 3. Installs the updater, its units, the bare repository
    `/opt/lyrica/repo.git`, and GitHub's pinned host key in
    `/etc/lyrica/known_hosts`. Its remote is the repository over HTTPS when
@@ -416,8 +424,8 @@ answers ahead; without a terminal the answer is no), then:
 4. Builds the checkout's commit, as `lyrica-build`, into
    `/opt/lyrica/releases/<commit>`, makes it root-owned and read-only, and
    points `/opt/lyrica/current` at it (`previous` at the one before). When
-   `lyricad` was running another release, it lets turns finish, stops her
-   and snapshots her databases first. `/var/lib/lyrica` is created for the
+   `lyricad` was running another release, the script lets turns finish, stops the service
+   and snapshots the databases first. `/var/lib/lyrica` is created for the
    `lyrica` user, mode 0700. It also installs the `lyrica` command in
    `/usr/local/bin`.
 5. Builds Caddy with `xcaddy` from pinned versions of Go, xcaddy, Caddy and
@@ -459,7 +467,7 @@ which moves it to HTTPS; the old deploy key can then come off the
 repository.
 
 **Keep a scheduled Proxmox backup of the container.** The updater
-snapshots her databases, but it can't snapshot the container it runs in.
+snapshots the databases, but it can't snapshot the container it runs in.
 
 ## First run
 
@@ -468,7 +476,7 @@ snapshots her databases, but it can't snapshot the container it runs in.
 Without `self.db`, `lyricad` runs **setting up**: it answers nothing but
 the setup call, and serves HTTPS with a certificate of its own on port 7340
 of the machine's LAN and Tailscale addresses. A fresh install ends by
-printing what you need, and this prints it again until she is set up:
+printing what you need, and this prints it again until setup is complete:
 
 ```sh
 lyrica admin setup-code
@@ -482,13 +490,16 @@ Certificate fingerprint (SHA-256), to compare with the browser's warning:
 ```
 
 `lyrica` (in `/usr/local/bin`, or on the system path on NixOS) runs the
-CLI as the `lyrica` user with her state folder, from root or any sudoer,
-so the files it makes are hers. It works from any folder: from one she
-can't enter, such as your home, it runs from `/`. Every `lyrica admin …`
-command in this guide works the same way from any shell. Each restart
-while she is still setting up makes a new code.
+CLI as the `lyrica` user with the Lyrica state folder, from root or any
+sudoer, so the files it makes belong to `lyrica`. It works from any
+folder: if the `lyrica` user can't enter the current folder, such as your
+home, the CLI runs from `/`. Every `lyrica admin …` command in this guide
+works the same way from any shell. Each restart before setup is complete
+makes a new code.
 
-### Set her up in the browser
+<a id="set-her-up-in-the-browser"></a>
+
+### Set up Lyrica in the browser
 
 Open one of the printed addresses from any machine on your network. The
 browser warns about the certificate once; go on only if its SHA-256
@@ -498,42 +509,46 @@ fingerprint matches the one printed. The page is **Set up Lyrica**:
    twice, and **Start unlocked**, which saves the passphrase (see "Save the
    passphrase" below). It is off, with the reason, where saving isn't
    available.
-2. **Lyrica** (the step shows her name): her name, Lyrica by default.
+2. **Lyrica** (the step shows the agent's name): choose the agent name,
+   Lyrica by default.
 3. **Administrator:** the first administrator's login, password, display
-   name and pronouns. **Create** makes `self.db`, imports the persona seed
-   from `persona/`, unlocks her and signs you in. A wrong code says so; too
-   many wrong codes make you wait, longer each time.
-4. **Tailnet** (or Skip): an auth key and hostname to put her on your
+   name and pronouns. On **Create**, `lyricad` makes `self.db`, imports the
+   persona seed from `persona/`, unlocks and signs you in. The page shows
+   an error for a wrong code; too many wrong codes make you wait, longer
+   each time.
+4. **Tailnet** (or Skip): an auth key and hostname to join your
    tailnet, then whether to serve the web UI there too.
 5. **Models** (or Skip): one shared endpoint, whose first chat model
    becomes the default.
-6. **Done:** the addresses to open her at with the fingerprint, your
-   login, the tailnet, and whether she starts locked. **Start a chat**.
+6. **Done:** the web addresses with the certificate fingerprint, your login,
+   the tailnet, and whether the daemon starts locked. **Start a chat**.
 
-`journalctl -u lyricad -f` shows her starting. No restart is needed.
+`journalctl -u lyricad -f` shows the daemon starting. No restart is needed.
 
 The other way is a terminal: `lyrica admin init` asks for the passphrase,
-her name and the first administrator (no code needed; passwords and
+the agent's name and the first administrator (no code needed; passwords and
 passphrases are read at hidden prompts, never passed as arguments, so it
 needs a real terminal: over SSH, `ssh -t`), then
-`systemctl restart lyricad`, and she starts locked. It does not set up the
+`systemctl restart lyricad`, and the daemon starts locked. It does not set up the
 tailnet or models: do those under Administration and Settings.
 
-### Unlock her
+<a id="unlock-her"></a>
 
-After every restart without a saved passphrase she starts **locked**: the
+### Unlock Lyrica
+
+After every restart without a saved passphrase `lyricad` starts **locked**: the
 API answers only the state and unlock calls, and the web UI serves its
 unlock page. Enter the passphrase there, then log in. Three wrong
 passphrases are free; after that each try waits twice as long as the last,
 up to 15 minutes. A script that calls `POST /api/unlock` instead must send
-an `Origin` header matching her address, or it gets `403`, and gets `429`
+an `Origin` header matching the server's address, or it gets `403`, and gets `429`
 with `Retry-After` while a wait runs.
 
 ### Check the deploy
 
-Two things to look at once she is unlocked:
+Two things to look at once the daemon is unlocked:
 
-- **The unit's hardening didn't break her tools.** The sandbox needs the
+- **The unit's hardening didn't break the sandbox.** The sandbox needs the
   setuid `fusermount3` and unprivileged user namespaces, so `lyricad` must
   run without `no_new_privs`:
 
@@ -543,7 +558,7 @@ Two things to look at once she is unlocked:
 
   must print `NoNewPrivs: 0`. The unit keeps only `PrivateTmp` and
   `ProtectControlGroups`, plus `LimitCORE=0` so a crash leaves no core dump
-  of her decrypted memory; the comment in `daemon/deploy/lyricad.service`
+  of decrypted memory; the comment in `daemon/deploy/lyricad.service`
   lists what must stay off and why. The kernel can still write that memory
   to swap, so if the server has swap, encrypt it (on NixOS,
   `randomEncryption.enable = true` on its `swapDevices` entry).
@@ -552,7 +567,7 @@ Two things to look at once she is unlocked:
   and checks that it can't undo its own firewall rules. If that fails, the
   journal says "network is off for every thread" with the reason, and
   Administration, Status shows it to administrators. Until it is
-  fixed, her commands have no network at all; everything else works.
+  fixed, sandboxed commands have no network at all; everything else works.
   After the first unlock,
 
   ```sh
@@ -572,9 +587,9 @@ Under Administration, Start unlocked (administrators only; the user menu at
 the foot of the sidebar opens Administration), enter the passphrase and
 **Save**: it is sealed with `systemd-creds` into
 `/var/lib/lyrica/credentials/`, and lyricad unseals it into memory at each
-start with `systemd-creds decrypt --user`, so she comes up unlocked after a
-reboot. If the saved file can't be decrypted, she starts locked; unlock by
-hand. The button is disabled, with the reason, on a system where
+start with `systemd-creds decrypt --user`, so `lyricad` comes up unlocked
+after a reboot. If the saved file can't be decrypted, it starts locked;
+unlock by hand. The button is disabled, with the reason, on a system where
 `systemd-creds` isn't available. Forget it there to go back to unlocking
 by hand. On Debian or Ubuntu, an install from before lyricad unsealed it
 itself gets the new `lyricad.service` only from an `install.sh` run:
@@ -586,7 +601,7 @@ from starting.
 
 To change the passphrase later, use **Change passphrase…** under
 Administration, Start unlocked: the current passphrase, then the new one
-twice. She keeps running, and from then on only the new one unlocks her.
+twice. The daemon keeps running, and from then on only the new passphrase unlocks it.
 A saved Start unlocked passphrase is re-saved with the new one; if that
 fails, the saved copy is removed and the page says so: save it again.
 With lyricad stopped (`sudo systemctl stop lyricad`), `sudo lyrica admin
@@ -610,11 +625,11 @@ before that copy existed gets it at their next login, or when their saved
 key loads at start; until then, Change password… says they need to log in
 once first.
 
-To start her memory over, use **Wipe memory…** under Administration,
+To start Lyrica's memory over, use **Wipe memory…** under Administration,
 Reset: tick the box and give your password. It deletes every user's
 threads, projects and memories in General and Private, with their thread
 files and Nix stores; users, passwords, endpoints, models, settings and
-her persona stay. Skills stay too while **Keep everyone's skills** is
+the persona stay. Skills stay too while **Keep everyone's skills** is
 ticked; untick it to delete them as well. If anything is running it sends
 each a stop first and lists what it is waiting on, then lets the wipe go
 ahead. With lyricad stopped, `sudo lyrica admin wipe` does the same at
@@ -635,19 +650,21 @@ Skills before they go. With lyricad stopped, `sudo lyrica admin user remove
 and password, then typing the login). Backups and update snapshots still
 hold the user's encrypted data until they age out.
 
-## Reach her from other machines
+<a id="reach-her-from-other-machines"></a>
+
+## Reach Lyrica from other machines
 
 A fresh install starts in **Direct**: `lyricad` serves HTTPS itself on port
 7340 of every LAN and Tailscale address, with its own certificate. When the
 machine's addresses change, the next start makes a new certificate and logs
 its fingerprint. Direct stays on until an administrator picks another mode
 under Administration, **Web access**: Only this machine, Direct, Tailnet,
-Built-in Caddy or A proxy elsewhere. The Tailscale addresses are the
-machine's own, not hers: her own `tailscaled` has no interface, and a
-connection to her tailnet address on port 7340 or 7342 lands on
-`lyricad`'s plain HTTP listeners, so `https://` there never connects. Over
-her tailnet, reach her through the **Tailnet** mode at
-`https://<her MagicDNS name>/`, with no port; a plain `http://` request on
+Built-in Caddy or A proxy elsewhere. Direct uses the host machine's
+Tailscale addresses, not the address of Lyrica's separate tailnet device.
+Lyrica's `tailscaled` has no interface. A connection to its tailnet address
+on port 7340 or 7342 lands on `lyricad`'s plain HTTP listeners, so
+`https://` there never connects. Over the tailnet, reach the web UI in
+**Tailnet** mode at `https://<Lyrica's MagicDNS name>/`, with no port; a plain `http://` request on
 those ports is sent there once that mode is on, and otherwise answered
 with one sentence saying to turn on Tailnet or Direct.
 
@@ -657,14 +674,14 @@ Caddy:
 1. Pick a name under a domain you control, such as `lyrica.example.net`, and
    point its DNS record at one of the addresses the page lists under
    **Serve on**: the machine's Tailscale address, or with split DNS its LAN
-   address. Her own tailnet address works too: her tailscaled hands port
+   address. Lyrica's tailnet address works too: its `tailscaled` hands port
    443 there to Caddy on this machine's loopback, with **Tailnet name** on
    or off. A machine that isn't on a tailnet itself can serve the name on
    its LAN address only.
 2. Make an API token at your DNS provider, limited to that one zone. The
    page lists the providers Caddy was built with (Cloudflare, Porkbun,
    Namecheap, Route 53, DigitalOcean, Hetzner, deSEC, Duck DNS) and how to
-   scope each token. Lyrica keeps the token encrypted, but Caddy's own
+   scope each token. `lyricad` keeps the token encrypted, but Caddy's
    saved config holds it unencrypted in its own state folder (mode
    `0700`), so keep it limited.
 3. In Web access choose **Built-in Caddy**, enter the name, tick the
@@ -673,9 +690,9 @@ Caddy:
    machine needn't be reachable from the internet. A new name can take
    about 90 seconds; the page shows the certificate's state with the address
    it was read at, where the name's DNS record points as this machine resolves
-   it, and Caddy's last error. To keep her ts.net name working too, leave
+   it, and Caddy's last error. To keep Lyrica's ts.net name working too, leave
    **Tailnet name** on: it is on when you switch from Tailnet, and then
-   both names reach her.
+   both names reach the web UI.
 
 A change never locks you out: the old setup keeps serving until the new one
 has a working certificate. The other mode, **A proxy elsewhere**, is for a
@@ -686,20 +703,22 @@ Caddyfile snippet and a certificate to pin. Details are in
 Caddy and Direct keep serving while `lyricad` is locked, so after a reboot
 the unlock page is reachable.
 
-Her own `tailscaled` runs from the install on, but on no tailnet until the
-setup page or Administration, **Tailnet** joins one with an auth key. Then
-the **Tailnet** mode in Web access serves her at her own ts.net name
-through `tailscale serve` on its own, or, with **Tailnet name** on,
-through Built-in Caddy beside its name. Leaving the tailnet turns off only
-the ts.net name; Caddy's name keeps working. Every other port on her
-tailnet address is forwarded to this machine's loopback, so a service you
-add there is reachable from her tailnet too; a Tailscale ACL that allows
-only port 443 to her closes that path. Details are in
+Lyrica's `tailscaled` runs from the install on, but doesn't join a tailnet
+until the setup page or Administration, **Tailnet** joins one with an auth
+key. Then **Tailnet** mode in Web access serves the web UI at Lyrica's ts.net
+name through `tailscale serve` on its own, or, with **Tailnet name** on,
+through Built-in Caddy alongside its configured name. Leaving the tailnet
+turns off only the ts.net name; Caddy's name keeps working. Every other
+port on Lyrica's tailnet address is forwarded to this machine's loopback,
+so a service you add there is reachable from that tailnet too. A Tailscale
+ACL that allows only port 443 to Lyrica's tailnet device closes that path. Details are in
 [docs/daemon.md](../daemon.md#the-tailnet).
 
-## Give her models
+<a id="give-her-models"></a>
 
-She has no model until you add one. Each user has two columns, **Private
+## Add models
+
+Lyrica has no model until you add one. Each user has two columns, **Private
 threads** and **General threads**, each following a preset that maps tasks
 (main conversation, subagents, titles, sleep, dictation, read aloud and so
 on) to ordered lists of models; the first model that answers is used, and
@@ -754,7 +773,7 @@ on their own; for another name, use **Add a model by hand** and tick
 
 ### Image models
 
-Her `image` tool creates and edits pictures through a ChatGPT plan, an
+Lyrica's `image` tool creates and edits pictures through a ChatGPT plan, an
 OpenAI API key or confirmed recipes on a paired model host, and upscales
 through host recipes only. It uses the `image.fast` (Fast images),
 `image.create` (Quality images), `image.edit`, `image.translate` (Image
@@ -762,8 +781,8 @@ translation, translation pipelines on a host only, such as Headless
 Koharu) and `image.upscale` task
 lists; private and local-only threads always use the Private column's.
 Each list is an ordered fallback: create takes the first entry that fits
-and falls back down the list. A create goes down Fast images unless she
-asks for quality, and Fast images reads Quality images' list until it has
+and falls back down the list. A create goes down Fast images unless the call
+requests quality, and Fast images reads Quality images' list until it has
 its own. Results are saved in the
 encrypted thread folder, with no prompt metadata.
 
@@ -801,7 +820,7 @@ key's model after it.
 
 Then put models in the lists, under Models, Tasks, or from a terminal
 (`private` for the Private column, `general` for the General column). An
-**Embeddings** model, from a model host, makes her recall search by
+**Embeddings** model, from a model host, lets recall search by
 meaning as well as by words ("Recall by meaning" in
 [model-hosts.md](model-hosts.md#recall-by-meaning)), and a **Reranking**
 model then keeps only the memories that are about the message
@@ -824,17 +843,19 @@ To use a photo of yourself as a reference or the image to edit, upload it to
 the thread. It goes wherever that thread's models go, like any other image.
 
 Diagrams with exact layouts render offline with the headless Chromium and
-fonts already in her sandbox (`install.sh` installs them; on NixOS they are
+fonts already in the sandbox (`install.sh` installs them; on NixOS they are
 in the default `sandboxPackages`, so keep them if you override it). An
 install from before them gets them on its next `install.sh` run or rebuild.
 No GPU is needed: see
 [docs/workspace.md](../workspace.md#images).
 
-## Give her folders and a network
+<a id="give-her-folders-and-a-network"></a>
 
-Her `read`, `write`, `edit` and `bash` run in a sandbox that sees only the
+## Grant folder and network access
+
+The `read`, `write`, `edit` and `bash` tools run in a sandbox that sees only the
 folders a thread was granted, chosen from lists an administrator sets per
-user and per pool (general or private). Without any, she can work only in
+user and per pool (general or private). Without any, Lyrica can work only in
 each thread's own folder in the user's encrypted home workspace.
 
 ```sh
@@ -843,28 +864,30 @@ lyrica admin grants list --user ada
 ```
 
 The folder must be a real directory with no symlinks on its path, readable
-by the `lyrica` user (through its group or an ACL for anything she should
+by the `lyrica` user (through its group or an ACL for anything the agent should
 write), and may not be in both pools. `/opt/lyrica`, the updater's state,
-the snapshots and her `tailscaled`'s folders (`/var/lib/lyrica-tailscale`,
+the snapshots and Lyrica's `tailscaled` folders (`/var/lib/lyrica-tailscale`,
 `/run/lyrica-tailscale`) can never be granted. The same lists are under
 Administration, Users.
 
 Network defaults are per user and pool: general threads start with internet
 on and local services off, private threads with both off, and uploads on.
-Turning **Uploads** off lets her commands and browser only read from the
-internet, through Lyrica's own relay. Turning **Mullvad** on (off by
-default) sends her commands, fetches and browser out only through Mullvad,
+Turning **Uploads** off lets the agent's commands and browser only read from the
+internet, through the daemon's relay. Turning **Mullvad** on (off by
+default) sends commands, fetches and the browser out only through Mullvad,
 once an administrator has set it up (below). Turning **Page reader** on
-(off by default) has another model read each page she fetches and give her
+(off by default) has another model read each fetched page and give the agent
 only its answer. Change them under Settings, Network (the default mode and
 Allow bypass are under Settings, Permissions, and Fallback's default in
 Models, Tasks), or with `lyrica admin net` (for example
 `lyrica admin net set --user ada --pool general uploads off`). Each thread
 can narrow or widen its own from the thread settings drawer.
 
-## Give her web search
+<a id="give-her-web-search"></a>
 
-Her `web_search` asks one SearXNG. On NixOS the module runs one unless
+## Enable web search
+
+The `web_search` tool asks one SearXNG instance. On NixOS the module runs one unless
 `services.lyrica.searxng = false`. On Debian or Ubuntu, `install.sh` asks
 whether to run one in Docker on the same machine. Either way the address
 fills in under Administration, **Web search** for you. Otherwise host
@@ -873,23 +896,26 @@ works: [searxng.md](searxng.md). Every thread with the Web search switch
 on can then search, private ones included (the engines see the query,
 never who asked). `web_fetch` reads a page with `curl` inside the thread's
 sandbox, so its network switches decide what it reaches. `browse`, behind
-the same switch, lets her click through a page, fill in fields and log
+the same switch, lets Lyrica click through a page, fill in fields and log
 in, in a browser of the thread's own under the same network switches;
 it needs Chromium and node in the sandbox, which the install provides.
-She asks you before she sends a form. **Tick bot checks**, in the same
-section and off by default, lets her tick a simple "I'm not a robot"
-check box on a page she browses; off, she is told nothing about them.
+Lyrica asks you before submitting a form. **Tick bot checks**, in the same
+section and off by default, lets the agent tick a simple "I'm not a robot"
+check box on a browsed page. When it is off, the browser tool doesn't show
+those checks to the agent.
 
 An offline copy of Wikipedia makes both work without the internet:
 download a ZIM file into a folder, point `services.lyrica.zimDir` or
 `LYRICA_ZIM_DIR` at it, and its address fills in as the **Kiwix address**
 of the same section: [wikipedia.md](wikipedia.md).
 
-## Send her browsing through Mullvad
+<a id="send-her-browsing-through-mullvad"></a>
+
+## Route browsing through Mullvad
 
 A thread with the **Mullvad** switch on reaches the internet only through
-Mullvad, so the sites she visits see Mullvad's address, not your server's.
-Lyrica runs one WireGuard tunnel for every such thread with wireproxy, a
+Mullvad, so sites the agent visits see Mullvad's address, not your server's.
+`lyricad` runs one WireGuard tunnel for every such thread with wireproxy, a
 userspace WireGuard client (NixOS: from nixpkgs, on lyricad's PATH;
 Debian: `install.sh` builds it into `/usr/local/bin/wireproxy`). Nothing
 else on the machine goes through it.
@@ -904,7 +930,7 @@ else on the machine goes through it.
    the tunnel.
 3. Turn **Mullvad** on per thread in its settings drawer, or as a default
    under Settings, **Network**. **SearXNG through Mullvad**, under
-   Administration, **Web search**, sends her searches through it too; some engines refuse
+   Administration, **Web search**, sends web searches through it too; some engines refuse
    Mullvad's addresses.
 
 While the tunnel is down, a thread with Mullvad on has no internet: it is
@@ -912,7 +938,9 @@ never sent from your own address instead. **Remove…** deletes the
 configuration (the device stays on your Mullvad account until you remove
 it there).
 
-## Give her Nix and NixOS lookups
+<a id="give-her-nix-and-nixos-lookups"></a>
+
+## Enable Nix and NixOS lookups
 
 On NixOS, mcp-nixos is an MCP server that looks up NixOS packages and
 options, Home Manager options, flakes and Nix function docs, and reads the
@@ -929,34 +957,38 @@ machine's own flake inputs and Nix store. To run it:
 
 Details: [nixos-mcp.md](nixos-mcp.md).
 
-## Give her eBay
+<a id="give-her-ebay"></a>
+
+## Enable eBay lookups
 
 eBay's own MCP server searches listings and reads item details through
 eBay's public APIs, read-only, with a free eBay developer keyset. It runs
 as a command in the thread's sandbox: on NixOS `services.lyrica.ebayMcp =
-true` installs it among her sandbox tools, on Debian `npm install -g
+true` installs it among the sandbox tools, on Debian `npm install -g
 --prefix /opt/lyrica/tools @ebay/npm-public-api-mcp` does. Then add it
 under Settings, **MCP servers** as the command `ebay-mcp-server` with
 the keyset in its Environment field: [ebay-mcp.md](ebay-mcp.md).
 
-## Give her repositories
+<a id="give-her-repositories"></a>
 
-She works on code in Git repositories the way Claude's project threads do.
+## Connect Git repositories
+
+Lyrica works on code in Git repositories the way Claude's project threads do.
 Each user adds their accounts under Settings, **Git accounts** (GitHub,
 Forgejo, Gitea or Other): a host, the account's login and a token, checked
 against the host before it is saved, in one pool. A GitHub account is
 general only; a private account must be on a host on your own network,
 unless you confirm adding it anyway.
-Make each token fine-grained, for the repositories she works on, with no
+Make each token fine-grained, for the repositories Lyrica works on, with no
 admin rights: **Contents** and **Pull requests** read and write for most
-work. For her own repository she also needs **Issues** read and write and
+work. To work on the harness repository, Lyrica also needs **Issues** read and write and
 **Actions** read. A fine-grained token can't write to a repository that
-another personal account owns, such as her own code under your account:
+another personal account owns, such as the harness code under your account:
 for a public one, use a classic token with only `public_repo`
 ([workspace.md](../workspace.md#her-own-code)). That token reaches every
-public repository her account can write to, so keep her account a
+public repository the agent's account can write to, so keep that account a
 collaborator on that one repository only. The token stays in `lyricad`
-and never enters her sandbox, but every command in a thread that has the
+and never enters the sandbox, but every command in a thread that has the
 repository can use it on that host.
 
 A Forgejo or Gitea needs a publicly trusted certificate, such as one
@@ -965,22 +997,21 @@ One whose certificate comes from your own authority can't be added yet:
 `lyricad` checks the account against the host and trusts only Node's own
 list of authorities.
 
-A Forgejo or Gitea account whose host is on her own network shows a
-**Webhook** section in the account's drawer: a URL on her tailnet address
-and a secret, one per account. To have the forge wake her when a pull
+A Forgejo or Gitea account whose host is on the server's network shows a
+**Webhook** section in the account's drawer: a URL on the server's tailnet
+address and a secret, one per account. To have the forge notify `lyricad` when a pull
 request changes, instead of waiting for the next poll (every 2 minutes),
 add that URL and secret as a webhook on the repository:
 
 - Keep the content type `application/json`. A form-encoded body is
   refused.
 - Choose the pull request, pull request reviewed, pull request comment
-  and status events. For a day after a repository's last webhook, she
-  polls it only every 10 minutes, so an event left out can wait that
-  long.
-- The forge machine must be on her tailnet, because the URL is her
+  and status events. For a day after a repository's last webhook, `lyricad`
+  polls it only every 10 minutes, so an event left out can wait that long.
+- The forge machine must be on the same tailnet, because the URL uses Lyrica's
   tailnet name.
 - Forgejo and Gitea refuse to deliver to a private address unless the
-  forge's `app.ini` allows it. Add her tailnet name or `100.64.0.0/10`
+  forge's `app.ini` allows it. Add Lyrica's tailnet name or `100.64.0.0/10`
   to `[webhook] ALLOWED_HOST_LIST`, keeping `external` in the list if
   the forge sends other webhooks to public hosts (for example
   `ALLOWED_HOST_LIST = external,100.64.0.0/10`), then restart the forge.
@@ -999,27 +1030,27 @@ otherwise the lockfile picks npm, pnpm, yarn, uv or a Python `.venv`
 ([docs/workspace.md](../workspace.md#dependencies)). npm and Python's
 venv are already there (`install.sh` installs `python3-venv`; an older
 install gets it on its next `install.sh` run); for the others, put the
-installer where her sandbox sees it. On NixOS, add
+installer where the sandbox can see it. On NixOS, add
 `pnpm`, `yarn` or `uv` to `sandboxPackages`. On Debian or Ubuntu,
-install it into her tool prefix (`npm install -g --prefix
+install it into Lyrica's tool prefix (`npm install -g --prefix
 /opt/lyrica/tools pnpm`, or a binary in `/opt/lyrica/tools/bin`), which
 keeps the host's own `/usr` as it is; anything under `/usr` works too.
-Until then her turn is told "dependencies didn't install", with "a
+Until then the turn is told "dependencies didn't install", with "a
 program it needs isn't installed in the sandbox" when the installer is
 missing.
 
-In code mode she reads each checkout's `AGENTS.md` (or `CLAUDE.md`) and
+In code mode Lyrica reads each checkout's `AGENTS.md` (or `CLAUDE.md`) and
 follows its rules. To make a project's code threads prove their work, list
 its commands under **Checks** in Project settings → Code, for example
 `npm run typecheck` and `npm test` (at most 8). When a code thread ends a
-turn that changed files, each check runs in her sandbox in each checkout,
+turn that changed files, each check runs in the sandbox in each checkout,
 with 10 minutes each, and the thread shows **Checks** passed or failed. A
-failure goes back to her to fix, up to 3 rounds; after that she reports it
+failure goes back to the agent to fix, up to 3 rounds; after that Lyrica reports it
 as not done, and in a project the project chat is told which checks fail. Details are in
 [docs/workspace.md](../workspace.md#project-checks).
 
-After the checks, her code model can also judge her reply against what
-the turn's tools showed, and send her back once or twice when "done"
+After the checks, the code model can judge the agent's reply against what
+the tools showed and send the agent back once or twice when "done"
 isn't shown; the thread then shows an **Evidence** notice, **checked** or
 **not shown**, beside Checks. **Evidence judge**, beside Code mode in the
 thread drawer and in Project settings → Threads, picks when:
@@ -1027,19 +1058,21 @@ thread drawer and in Project settings → Threads, picks when:
 judges only when the code model is local; **On** judges on a cloud model
 too, which spends its tokens ([docs/workspace.md](../workspace.md#the-evidence-judge)).
 
-For her own code, the one-time setup on GitHub (her account as a
-collaborator, its token as a Git account, rules for `main` and her
+For the harness code, the one-time setup on GitHub (the agent's account as
+a collaborator, its token as a Git account, rules for `main` and its
 `lyrica/*` branches, CODEOWNERS) is in
 [docs/workspace.md](../workspace.md#her-own-code). Each deployment that
-works on her own code has a GitHub account of its own; running it on a
+works on the harness code has a GitHub account of its own; running it on a
 development deployment and the one you use side by side is in
 [docs/briefs/lyrica-project.md](../briefs/lyrica-project.md#more-than-one-deployment).
 
-## Give her Claude on your Claude plan
+<a id="give-her-claude-on-your-claude-plan"></a>
 
-She can use Claude as a chat model on your own Claude plan. Lyrica runs
-Anthropic's own Claude Code program on this server for each answer, and
-Claude Code keeps your sign-in itself: Lyrica never sees or stores it.
+## Use Claude on your Claude plan
+
+The agent can use Claude as a chat model on your own Claude plan.
+`lyricad` runs Anthropic's Claude Code program on this server for each
+answer. Claude Code keeps your sign-in; `lyricad` never sees or stores it.
 
 1. Open Models, **Hosts and endpoints**, then **Add endpoint**, and pick
    Kind **Claude plan**.
@@ -1047,27 +1080,29 @@ Claude Code keeps your sign-in itself: Lyrica never sees or stores it.
    open it with the **Sign-in page** link); approve there, copy the code
    it shows, paste it into **Code** and press **Finish**. Your home
    workspace must be mounted. **Not installed** in place of the button
-   means Lyrica finds no Claude Code on this server: on NixOS, check
+   means `lyricad` found no Claude Code on this server: on NixOS, check
    `claudeCodePackage`.
 3. Claude's models join your lists like any cloud model's. A subagent
    step that asks for Claude by name runs on them; a paid Claude model
    from an API key is used only when you say so.
 
 It is a cloud model: private threads and local-only threads never use it.
-**Plain prompt**, under the endpoint's Edit, sends Claude none of her
-prompt, so its answers lose her persona, pinned messages and automatic
-recall but may cache better; her tools still work. **Sign out** in the
+**Plain prompt**, under the endpoint's Edit, omits the agent's prompt
+when calling Claude, so the answers lose the persona, pinned messages and
+automatic recall but may cache better. Agent tools still work. **Sign out** in the
 row's ⋯ signs Claude Code out, and **Sign in again** there signs it back
 in. Details are in
 [docs/models.md](../models.md#claude-on-the-users-plan).
 
-## Give her another computer
+<a id="give-her-another-computer"></a>
 
-A **machine** is one of your other computers that she works on over SSH,
+## Connect another computer over SSH
+
+A **machine** is another computer Lyrica works on over SSH,
 with a dedicated account there, in one pool (general or private) and with
-a **mode limit** she can't exceed on it (Ask, Accept edits or Auto; new
+a **mode limit** the agent can't exceed on it (Ask, Accept edits or Auto; new
 machines start at Ask). The Add machine page in Settings can also log
-her in as your own account (**Account: Mine**), after warnings and typing
+Lyrica in as your own account (**Account: Mine**), after warnings and typing
 the machine's name; the command below always uses a dedicated one. The
 reference is [docs/workspace.md](../workspace.md#machines).
 
@@ -1075,18 +1110,18 @@ reference is [docs/workspace.md](../workspace.md#machines).
 lyrica admin ssh add --user ada office ada-lyrica@office.lan --pool general --limit ask
 ```
 
-(`--root <path>` limits her reads and writes there.) It runs in three
+(`--root <path>` limits the agent's reads and writes there.) It runs in three
 steps:
 
-1. She makes a key pair and prints the setup to paste **on the machine as
+1. The CLI makes a key pair and prints the setup to paste **on the machine as
    a user with sudo** (on a machine without sudo, install it first, or
    paste it as root with each `sudo ` removed): the account, made with
-   `useradd` if the machine doesn't have it yet (password `*`, so only her
+   `useradd` if the machine doesn't have it yet (password `*`, so only the agent's
    key logs in; on NixOS choose **System: NixOS**, which gives a module
    for your configuration and a rebuild instead of this block; pasted on
-NixOS, this block stops before changing anything and says so; and on
+   NixOS, this block stops before changing anything and says so; and on
    Alpine or another system without `useradd` or `/bin/bash`, make the
-   account yourself first), her public key into
+   account yourself first), the public key into
    `/etc/ssh/authorized_keys/<account>`, a file only root can change
    (beside any key already there), with a `Match User` block in
    `/etc/ssh/sshd_config.d/lyrica-<account>.conf`, then `sshd -t &&
@@ -1098,23 +1133,23 @@ NixOS, this block stops before changing anything and says so; and on
    there, `systemctl stop ssh.service && systemctl restart ssh.socket`
    brings logins back. The key
    line is `restrict` (no forwarding, agent or pty) and names no `from=`
-   addresses, so her server can move network without locking her out;
+   addresses, so the Lyrica server can move networks without losing access;
    running the setup again replaces any older line for the same key. If
-   she should run any command as root there, it also prints an optional
+   the agent should run any command as root there, it also prints an optional
    command, only for when you really trust the models you'll run, adding
    `<account> ALL=(root) NOPASSWD: ALL` to `/etc/sudoers.d/lyrica`,
    checked by `visudo -c`. For exact commands only, the Add machine page
    in Settings has a box per command and builds the same kind of command
    from them. A third optional command, **Sudo, with password**, has you
-   choose a password for her account at a `passwd` prompt (SSH logins
+   choose a password for the agent's account at a `passwd` prompt (SSH logins
    can't use it) and adds `<account> ALL=(root) ALL`: you then type that
    password on a root step's card and press Run for each one, optionally
    keeping it in memory for up to an hour. It never reaches the chat, and
-   her ordinary commands don't see it, but a process of her account set up
+   ordinary agent commands don't see it, but a process of the account set up
    to catch it could: it guards against mistakes, not against a model set
    on getting root. Exact commands, or root steps in your own terminal, are
    stronger. A root step
-   she can't run there comes to you on a card, to run with your password
+   the agent can't run there comes to you on a card, to run with your password
    or in your own terminal. When the card offers sudoers lines, it also
    carries one command to paste on the machine: it adds them, keeps the
    file's other lines and installs the result only once `visudo -c`
@@ -1122,8 +1157,8 @@ NixOS, this block stops before changing anything and says so; and on
    module instead (`security.sudo.extraRules`) to add to your
    configuration's imports, then `sudo nixos-rebuild switch`; exact
    commands there name programs under `/run/current-system/sw`.
-2. Press Enter. She connects, prints the machine's host key fingerprint
-   and whether her key was accepted, and asks you to confirm the
+2. Press Enter. The CLI connects, prints the machine's host key fingerprint
+   and whether the SSH key was accepted, and asks you to confirm the
    fingerprint. Compare it with what the machine prints:
 
    ```sh
@@ -1132,12 +1167,12 @@ NixOS, this block stops before changing anything and says so; and on
 
    Nothing is saved until you say yes. A private machine whose address
    resolves outside your network asks for a second confirmation.
-3. Threads grant the machine like a folder, and her tools take it as a
+3. Threads grant the machine like a folder, and the agent's tools take it as a
    target. A command that could wreck the machine (deleting `/` or a home
    folder, `mkfs`, `dd` onto a device, `shutdown` and the like) always
    asks with a warning, whatever the mode. A recursive delete, a force
    push and git commands that throw work away (`reset --hard`, `clean`,
-   deleting a branch or stash) ask too, and in her own sandbox as well,
+   deleting a branch or stash) ask too, and in the local sandbox as well,
    unless a user has turned on **Allow bypass** (Settings, Permissions, New
    threads) and put the thread in **Bypass permissions**. On a machine
    they always ask. While Allow bypass is on, each MCP server's drawer
@@ -1148,38 +1183,38 @@ NixOS, this block stops before changing anything and says so; and on
 
 The same three steps are in the web UI under Settings, Machines, **Add
 machine** (SSH or Proxmox); nothing is saved there before you confirm the
-fingerprint either. Each machine's row shows whether she can reach it, and
-its ⋯ menu has Replace key and Remove, and Use anyway while she is kept
-from a private machine because its address has left your network. You can
-also ask her in any thread how to add a machine: she takes you through
-that page step by step and says what its setup block does. She can't add
-one herself, and she never asks for the key or token in chat; if she does,
+fingerprint either. Each machine's row shows whether Lyrica can reach it. Its ⋯ menu has
+Replace key and Remove, plus Use anyway if a private machine's address
+has left your network and access is blocked. You can also ask Lyrica in
+any thread how to add a machine. The agent walks you through the page and
+explains the setup block. Only you can add the machine. The agent should
+never ask for the key or token in chat; if it does,
 don't give it.
 
 The machine needs OpenSSH 9.6 or later, or a distribution build with the
 Terrapin fix (strict key exchange); adding an older one fails with "the
 server doesn't offer strict key exchange; update its OpenSSH". On Lyrica's
 side, each SSH connection runs in a sandbox of its own, so machines need
-`bwrap`, `pasta`, `nft`, `unshare` and `bash` on her host (the install
+`bwrap`, `pasta`, `nft`, `unshare` and `bash` on the Lyrica server (the install
 script installs them, and NixOS's module brings its own) and a passed
 network self-test: when the journal says "network is off for every
 thread", every machine call fails too, with nothing to fall back to. If a
 machine's host key ever changes, every call fails until you confirm the
-new key (Replace key in its ⋯ menu). When her login fails there, as on a
+new key (Replace key in its ⋯ menu). When the SSH login fails there, as on a
 reinstalled machine, or one added before 2026-11-16 (its key line is
-pinned to her server's old addresses) after her server moves network, the
-page shows her key's setup block again to run and **Test**; **New key
+pinned to the server's old addresses) after the Lyrica server moves networks,
+the page shows the existing key's setup block again to run and **Test**; **New key
 pair** makes a fresh pair instead, and the old key line stays on the
 machine until you remove it by hand. `lyrica admin ssh list --user ada` shows each
 machine's pool, limit and confirmed key, and `ssh remove --user ada <name>`
 takes one away.
 Removing one under Settings, Machines leaves the machine as it is, but its
-dialog offers commands to paste there that take away her key line, her
-sudoers lines or her whole account (on your own account, only the key);
-Lyrica runs none of them. On a machine added as **System: NixOS** the sudo
+dialog offers commands to paste there that remove the SSH key, the
+sudoers lines, or the whole account (on your own account, only the key).
+The daemon runs none of them. On a machine added as **System: NixOS** the sudo
 blocks are `security.sudo.extraRules` in the same module, and removing it
 means taking the module out of your configuration and rebuilding (NixOS
-then removes her account, key and sudo), plus deleting her home folder,
+then removes Lyrica's account, key and sudo), plus deleting the account's home folder,
 which NixOS keeps. SSH targets added before machines existed became
 general machines at Ask; one that had never connected has no confirmed key
 and must be added again (`ssh remove --user ada <name>`, then `add`). The same cure
@@ -1187,22 +1222,24 @@ applies to a machine added before 2026-10-11 that never connects, even
 though its setup was run: about one key in 256 made before #96 was one
 OpenSSH could not load, and saved keys are not checked.
 
-## Give her a Proxmox node
+<a id="give-her-a-proxmox-node"></a>
 
-A **Proxmox machine** is a Proxmox VE node or cluster she reaches over its
-HTTPS API with a token, never a shell: she can list VMs and containers,
+## Connect a Proxmox node
+
+A **Proxmox machine** is a Proxmox VE node or cluster Lyrica reaches over its
+HTTPS API with a token, never a shell: the agent can list VMs and containers,
 read their status and snapshots, and start, shut down, stop or reboot the
 ones the token may. Nothing else (no destroy, create, console or snapshot
-changes), and her file and shell tools refuse it. It lives in the same
+changes), and the file and shell tools refuse it. It lives in the same
 list as SSH machines, with a pool and a mode limit. The reference is
 [docs/workspace.md](../workspace.md#proxmox).
 
-**The Proxmox that runs Lyrica's own VM or container is refused**, on
-purpose, and there is no way to add it yet. She tells which sign gave it
-away (its address is this computer or its gateway, or a guest there has
-this computer's name or MAC address).
+**The daemon refuses the Proxmox node that runs its own VM or container**;
+there is no way to add it yet. The error explains why (its address is this
+computer or its gateway, or a guest there has this computer's name or MAC
+address).
 
-1. On the Proxmox node, as root, make her a user, a role that can only
+1. On the Proxmox node, as root, make a user for Lyrica, a role that can only
    see and power VMs, and a privilege-separated token:
 
    ```sh
@@ -1211,9 +1248,9 @@ this computer's name or MAC address).
    pveum user token add lyrica@pve agent --privsep 1
    ```
 
-   The last command prints the token's secret once. The token she takes
+   The last command prints the token's secret once. The token Lyrica uses
    is `lyrica@pve!agent=<that secret>`.
-2. Grant reads everywhere and power only on the VMs she may manage, one
+2. Grant reads everywhere and power only on the VMs Lyrica may manage, one
    `/vms/<id>` at a time or a `/pool/<name>`. A separated token has only
    what both it and its user have, so both get each role:
 
@@ -1222,14 +1259,14 @@ this computer's name or MAC address).
    pveum acl modify /vms/101 --roles LyricaPower --users lyrica@pve --tokens 'lyrica@pve!agent'
    ```
 
-   Never give her `PVEVMUser` (its console and guest-agent rights run code
+   Never grant Lyrica `PVEVMUser` (its console and guest-agent rights run code
    inside the guests) or `Sys.PowerMgmt`.
 
    To use your own Proxmox user instead of `lyrica@pve`, choose
    **Account: Mine** on the page and name the user (`root@pam`, say): the
    block it prints then makes only a privilege-separated token on that
    user with the same two roles, so the token has those rights and no more,
-   whatever your user may do. The token she takes is then
+   whatever your user may do. The token Lyrica uses is then
    `root@pam!lyrica=<its secret>`. The page lists what that means before
    you can confirm. It refuses a token on any other user, and one that
    can do more than see and power VMs (made without privilege separation,
@@ -1262,12 +1299,12 @@ Machines, which takes a new token too; or `ssh remove --user ada <name>`, then
 `proxmox add` again). Add machine there, with Proxmox as the kind, is the
 same as the command. `lyrica admin ssh list --user ada` shows Proxmox machines with
 the SSH ones, and `ssh remove --user ada <name>` takes one away. Removing one under
-Settings offers the `pveum` commands to delete her token there, and her
-user if it was made for her.
+Settings offers the `pveum` commands to delete Lyrica's token there, and the Proxmox
+user if it was created for Lyrica.
 
 ## Get pushes on your phone
 
-She can push a short note to an [ntfy](https://ntfy.sh) topic when
+`lyricad` can send a push to an [ntfy](https://ntfy.sh) topic when
 something waits on you: a question, a permission, a share, a persona change
 or a thread. Pushes say only that, such as "A question is waiting." or
 "3 things are waiting.", never message text. Each user sets their own.
@@ -1304,11 +1341,11 @@ refused. To replace the destination, enter the full URL and token again;
   into it: `apt upgrade` on Debian, `nix flake update` and
   `nixos-rebuild switch` on NixOS. Caddy's unit turns Multipath TCP off,
   which closes the shown attack path but doesn't fix the kernel.
-- **Restart:** `systemctl restart lyricad`. On stop she ends every turn and
+- **Restart:** `systemctl restart lyricad`. On stop the daemon ends every turn and
   sleep, unmounts home workspaces and drops keys. With no saved passphrase,
-  she comes back locked; browser sessions don't survive a restart, so
+  the daemon comes back locked; browser sessions don't survive a restart, so
   everyone logs in again.
-- **From a terminal:** `lyrica chat` talks to her and `lyrica mem`
+- **From a terminal:** `lyrica chat` opens a conversation with Lyrica and `lyrica mem`
   browses and edits memory, both asking for your Lyrica login and
   password and keeping nothing on disk. Root can run them as they are. To
   let another account run them, add it to the `lyrica-clients` group
@@ -1316,7 +1353,7 @@ refused. To replace the destination, enter the full URL and token again;
   `"lyrica-clients"` in `users.users.<account>.extraGroups` on NixOS),
   then log out and back in. The commands are in
   [daemon.md](../daemon.md#terminal-clients).
-- **Her name** is under Administration, Agent name, Name. Memories and threads
+- **The agent name** is under Administration, Agent name, Name. Memories and threads
   written so far keep the old one.
 - **Sleep** runs at `sleep.time` (04:00 by default; Administration,
   Sleep), in each user's own time zone (Settings, Profile, Time zone; the
@@ -1351,10 +1388,10 @@ refused. To replace the destination, enter the full URL and token again;
 
   It fetches from GitHub, builds the release as `lyrica-build`,
   smoke-tests it in a scratch home, lets running turns finish (up to 10
-  minutes, or it changes nothing), stops `lyricad`, snapshots her
-  databases, switches and starts her. She is then on probation until she
+  minutes, or it changes nothing), stops `lyricad`, snapshots the
+  databases, switches releases and starts the daemon. The release is then on probation until the daemon
   has been unlocked for 10 minutes with every health check passing, so
-  without a saved passphrase someone has to unlock her. A failed check or a
+  without a saved passphrase someone has to unlock the daemon. A failed check or a
   crash loop rolls back by itself, and Notifications says so for a week.
   A reboot during probation starts it over at boot
   (`lyrica-probation.service`), so the 10 minutes count again from the
@@ -1365,18 +1402,18 @@ refused. To replace the destination, enter the full URL and token again;
   the updater's state is in `/var/lib/lyrica-update`. An update installs
   no packages: when a release needs a new one, install it by hand or run
   `install.sh` from a checkout. Node is one: releases since 2026-10-29 need
-  22.12 or later, and on an older Node the update's build fails and she
+  22.12 or later, and on an older Node the update's build fails and the daemon
   stays on the running release; releases from 2026-11-16 need 24.15 or
   later (22.22.2 on 22). So upgrade Node first (NodeSource, as in
   "On Debian or Ubuntu"). shellcheck is another, from 2026-11-10: until
   it is installed (`apt-get install shellcheck` on Debian; on NixOS the
   next flake update and `nixos-rebuild switch`, since the module puts it
-  on lyricad's PATH) her commands aren't checked before they run, and
+  on lyricad's PATH) sandboxed commands aren't checked before they run, and
   nothing else changes. On Debian and
   Ubuntu, Administration → Status reports any installed units that
   differ from the new release or are missing; run `install.sh` from a
   current checkout to update them. Updates never rewrite units, since
-  `lyricad.service` defines her confinement. NixOS units are managed by
+  `lyricad.service` defines the daemon's confinement. NixOS units are managed by
   its module instead. If Check or Update fails with "The
   updater hasn't started", `systemctl status lyrica-update.path` and
   `journalctl -u lyrica-update` say why; a fetch that hangs gives up after
@@ -1387,11 +1424,11 @@ refused. To replace the destination, enter the full URL and token again;
   release, the only other one kept (after a rollback, the newer one you
   left). Each update keeps only the running release and the one before it,
   on NixOS the profile's last two generations. When that
-  release can't read her databases, it restores the newest snapshot it can
+  release can't read the databases, it restores the newest snapshot it can
   read, asking first (`--yes` skips the question), or refuses and names the
   oldest release it could go back to. Going back to a release from before
-  2026-11-12 with Built-in Caddy and **Tailnet name** both on leaves her
-  ts.net name dead until you turn **Tailnet name** off and on again in Web
+  2026-11-12 with Built-in Caddy and **Tailnet name** both on leaves
+  Lyrica's ts.net name unavailable until you turn **Tailnet name** off and on again in Web
   access; Caddy's own name keeps working.
 - **Upgrading from a checkout** (Debian or Ubuntu; on NixOS it is the
   flake update in "On NixOS"): this is the way to bring an older install
@@ -1411,23 +1448,23 @@ refused. To replace the destination, enter the full URL and token again;
   anything older. Check Node first: releases from 2026-11-16 need 24.15 or
   later, or 22.22.2 on 22 (NodeSource, as in "On Debian or Ubuntu").
 
-  Whatever is missing includes headless Chromium and IBM Plex for her
+  Whatever is missing includes headless Chromium and IBM Plex for
   screenshots, Codex, ffmpeg and ffprobe, the Python baseline
   (python3-bs4, python3-lxml, python3-requests, python3-html5lib,
   python3-yaml) and the everyday tools (ripgrep, file, bc, xxd, hexdump,
   zip, tree, fd, sqlite3, yq, pdftotext, wget, lsof, strace, pandoc).
 
   On NixOS the next `nixos-rebuild switch` brings all of these, applies
-  the SearXNG settings, and starts SearXNG for her web search unless
-  `services.lyrica.searxng = false`. Update her model hosts too, so their
-  recipes match her release ("Operating a host" in
+  the SearXNG settings, and starts SearXNG for web search unless
+  `services.lyrica.searxng = false`. Update Lyrica's model hosts too, so their
+  recipes match the daemon's release ("Operating a host" in
   [model-hosts.md](model-hosts.md#operating-a-host)).
   The home page header (the greeting, then the date, the time and
   "0.1.2 · <build>") shows the git commit that is running.
 
 ## Move to a new server
 
-To move Lyrica to another machine, or rebuild the one she is on, carry her
+To move Lyrica to another machine, or rebuild the current host, carry the deployment's
 settings across in backup files. A backup holds settings, not data: users
 and passwords, threads, projects, memories, files and
 history stay behind (threads, projects and memories have their own
@@ -1437,7 +1474,7 @@ exports), and so does the tailnet.
    **Secrets** ticked, type a passphrase of at least 12 characters twice,
    and **Export**. That saves `lyrica-server-<date>.lyrica`: the endpoints
    and model hosts shared with everyone, with their keys, the server's
-   identity, her name and persona, the sleep time, Web search (with the
+   identity, the agent name and persona, the sleep time, Web search (with the
    Mullvad configuration) and Web access's name and DNS settings. With
    Secrets unticked the file is plain text and has no keys, sign-ins or
    identity. Keep the passphrase somewhere other than the file: without
@@ -1458,10 +1495,10 @@ exports), and so does the tailnet.
 
 ## Uninstall
 
-What matters is her data: deleting `/var/lib/lyrica` deletes every
+What matters is Lyrica's data: deleting `/var/lib/lyrica` deletes every
 user's memories and threads for good. Copy it first (with the service
 stopped) if anyone may want them back; the copy opens only with the
-passphrase. Remove her model hosts first ("Uninstall" in
+passphrase. Remove Lyrica's model hosts first ("Uninstall" in
 [model-hosts.md](model-hosts.md)).
 
 On NixOS, remove `services.lyrica` from the configuration and rebuild,
@@ -1470,17 +1507,17 @@ data gone. On Debian
 or Ubuntu, as root, from the checkout or the installed release:
 
 ```sh
-/opt/lyrica/current/daemon/deploy/uninstall.sh           # keeps her data
+/opt/lyrica/current/daemon/deploy/uninstall.sh           # keeps Lyrica's data
 /opt/lyrica/current/daemon/deploy/uninstall.sh --purge   # deletes it too
 ```
 
-Without `--purge` it stops and removes her units, all of `/opt/lyrica`
-(the releases, the bare repository and her tool prefix with everything
-installed there for her sandboxes, an MCP server included), the updater,
+Without `--purge` it stops and removes Lyrica's units, all of `/opt/lyrica`
+(the releases, the bare repository and the tool prefix with everything
+installed there for the sandboxes, an MCP server included), the updater,
 the `lyrica` command, Caddy and the kiwix start script in `/usr/local`,
 `/etc/lyrica`, the caches and the SearXNG container; then it lists what it kept:
 `/var/lib/lyrica`, the update snapshots (`/var/lib/lyrica-snapshots`,
-`/var/lib/lyrica-update`), Caddy's certificates, her Tailscale node, the
+`/var/lib/lyrica-update`), Caddy's certificates, Lyrica's Tailscale node, the
 ZIM files and the three service users. `--purge` deletes those too and
 removes the users.
 
@@ -1489,7 +1526,7 @@ in "On Debian or Ubuntu", `tailscale`, `kiwix-tools`) or the Tailscale
 apt repository install.sh added when Tailscale was missing
 (`/etc/apt/sources.list.d/tailscale.list` and
 `/usr/share/keyrings/tailscale-archive-keyring.gpg`); remove those only
-if nothing else uses them. Remove her node from your tailnet's
+if nothing else uses them. Remove Lyrica's node from your tailnet's
 admin console, and the deploy key from the repository on GitHub if you
 added one.
 
@@ -1500,7 +1537,7 @@ something the code expects but nobody has confirmed on real hardware.
 
 On NixOS, items 1 and 2 are `nixos-rebuild switch` building the module and
 `nix/check-host.sh` passing after the first run (it covers item 4, and
-item 5 once she has been unlocked: see step 10 of "On NixOS"), and item
+item 5 once the daemon has been unlocked: see step 10 of "On NixOS"), and item
 3's code comes from `lyrica admin setup-code`. The rest apply as written.
 
 1. The LXC features and tun device from "In a Proxmox LXC container", then
@@ -1514,7 +1551,7 @@ item 5 once she has been unlocked: see step 10 of "On NixOS"), and item
    of its build log when it fails; a checksum mismatch stops Caddy's).
 3. `install.sh` prints the setup code, an address and a fingerprint; the
    browser's certificate warning shows the same fingerprint at that
-   address. The setup page creates her and signs you in; note any step
+   address. The setup page initializes Lyrica and signs you in; note any step
    that fails. `systemctl status lyrica-tailscaled` shows it running as
    `lyrica`.
 4. `NoNewPrivs: 0` on the running process.
@@ -1524,7 +1561,7 @@ item 5 once she has been unlocked: see step 10 of "On NixOS"), and item
    a command with internet on can reach the internet.
 7. A file uploaded in a thread opens with `read` (this proves the home
    workspace mounted: gocryptfs and FUSE).
-8. Save the passphrase, `systemctl restart lyricad`, and she comes back
+8. Save the passphrase, `systemctl restart lyricad`, and the daemon comes back
    unlocked. If the button is disabled, note the reason it shows.
 9. Web access with the built-in Caddy: the name gets a certificate, and the
    unlock page is reachable at it after a restart.
@@ -1540,7 +1577,7 @@ item 5 once she has been unlocked: see step 10 of "On NixOS"), and item
     Web search yourself: it says Reachable, and `web_search` answers in
     a thread.
 13. Add a Claude plan under Models, Hosts and endpoints, sign in, and
-    pick one of its models in a test thread: she answers from it.
+    pick one of its models in a test thread: Lyrica answers using that model.
 14. With a ChatGPT plan endpoint signed in, sign in under Settings,
     Codex, and ask a thread for an image with
     ChatGPT Images first in its list.

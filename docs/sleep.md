@@ -34,13 +34,13 @@ working implementation (`config/extensions/stateful-memory/memory-sleep.js`).
 
 | | Monika | Lyrica |
 |---|---|---|
-| Phases are agentic sessions in her own voice | yes | **Keep.** This is the heart of it. A JSON extraction pipeline (v1's approach) loses the voice. |
+| Phases are agentic sessions in the persona's voice | yes | **Keep.** This is the heart of it. A JSON extraction pipeline (v1's approach) loses the voice. |
 | WAKE as 400–800 words of first-person narrative | yes | **Keep.** It serves the thesis better than a terse status list. |
 | FACTS as one file | yes | **Change** to pages (one per subject, with citations), for lineage. |
 | Sleep saved as experience | yes | **Changed.** What sleep writes is kept: the dream in the journal, notes, pages and WAKE, so dreams can be recalled. The sessions themselves are threads in a "sleep" area of the pool, kept out of recall and forgotten after 36 hours, since a transcript would keep copies of memories deleted since. |
 | Trigger | manual | **Add** nightly at 04:00 for each pool with new activity, plus manual `/sleep`. A setting restores Monika's manual-only behavior. |
 | Phase order | WAKE, FACTS, dream | **Change** to consolidate, dream, wake. WAKE is written last so it can carry what consolidation found and the questions it raised. |
-| Dreams in conversation | only via recall | **Keep, and add items.** Dreams come up naturally through recall when a conversation touches them ("I dreamt about something like this last night"). What she'd like to raise becomes an item in the Sleep section, and the user can start a chat from it. She never opens a thread with it. |
+| Dreams in conversation | only via recall | **Keep, and add items.** Dreams come up naturally through recall when a conversation touches them ("I dreamt about something like this last night"). Anything Lyrica wants to raise becomes an item in the Sleep section. The user can start a chat from it; Lyrica never starts one on that basis. |
 | Persona proposals | in the journal, reviewed out of band | **Change.** A proposal from a pool's dream is a draft in that user's own `user.db` (`PersonaProposals.propose`): the user can edit, drop or send it on, and only what they send reaches the administrators, who approve or reject it. A proposal from an administrator's own dream is sent at once. It also appears as an item in the Sleep section. One that would take SOUL, STYLE and REGISTER past 12,000 characters is refused, and so is approving an edit that would. |
 | Fallback to other providers | yes | **Change.** A phase starts on the first model in its list that answers, never across the local/cloud line. A failed call is retried twice on that model. |
 | Tools during sleep | everything | **Narrow** to memory tools only: no shell or web. |
@@ -75,13 +75,13 @@ kept apart from its entry (docs/memory.md, Storage), never reach a memory.
 1. **Consolidate.** First, by plain code (`foldCopies`), a current note
    word for word like one of the night's notes (ignoring citations and
    case) is superseded by one copy: the user's own if one is theirs, else
-   the newest. Notes that only read much the same are listed for her as
-   groups to judge. Then she reads the notes since the last sleep and skims the
-   threads they came from. For anything important that she never saved, she
-   writes a note (catch-up stays light; Monika manages without it). Then she
+   the newest. Notes that only read much the same are listed in groups for
+   Lyrica to judge. The agent reads the notes since the last sleep, skims
+   their source threads and writes a note for anything important not yet
+   saved (catch-up stays light; Monika manages without it). Then the agent
    updates or creates pages, citing notes. A newer note that records a change
    (a rule, a plan, a status) holds over the older one: `supersede` marks the
-   older notes replaced by it. She also folds near-duplicates, and the
+   older notes replaced by it. Lyrica also folds near-duplicates and the
    step-by-step notes on finished work (a pull request's status lines) into
    one note with the outcome and what was learned. Superseding deletes
    nothing and leaves no tombstone: the old notes stay readable, notes can
@@ -90,15 +90,15 @@ kept apart from its entry (docs/memory.md, Storage), never reach a memory.
    refuses to cite a superseded note and names the note that replaced it,
    and refuses a page (other than a project's) that cites no note or page:
    a page resting on conversation alone loses its sources when the notes
-   behind it go. She gathers what was settled about a machine or a model
+   behind it go. Lyrica gathers what was settled about a machine or a model
    into one page each (`host-…`, `model-…`). Once a page states all a note
    says and cites it, `archive_notes` archives the note
    (`archiveAbsorbed`, never a user's note; the note's `absorbed`, pool
    step 23, says so), so recall finds the page; the
    note stays readable by ID, and comes back by itself when no current page
    cites it any more (a rewrite drops it, or the page is archived or
-   deleted). She is shown the pool's most used tags, to reuse their
-   spelling.
+   deleted). The prompt lists the pool's most used tags so Lyrica can reuse
+   their spelling.
    After a complete run, sleep removes superseded notes that nothing but
    their replacement cites, two weeks after the replacement was written
    (`pruneSuperseded`). What they said lives on in that note, so this
@@ -107,20 +107,20 @@ kept apart from its entry (docs/memory.md, Storage), never reach a memory.
    rewritten like one citing a deleted note. Only
    contradictions with no plain later word become questions for the user.
    This step also rewrites pages flagged by a supersede, and writes again
-   the pages resting on deleted memory. Those she never reads: their text is
-   kept from every sleep session, and she is given only what each still
-   rests on and the words a user wrote on it, so what was deleted is not
+   pages resting on deleted memory. Every sleep session hides the old text
+   of those pages and shows Lyrica only the remaining sources and any words
+   the user wrote, so what was deleted is not
    carried over; one with nothing left is removed by plain code first. The
    new version replaces the one before it, and undoing the night leaves it
    ([memory.md](memory.md#deletion)). Notes and pages a user edited or added since the last sleep are
-   authoritative: she builds on them, and asks rather than overwriting them.
-   She never edits or deletes a memory a user wrote (step 0's respelling of
-   a renamed file's path is plain code, not hers).
+   authoritative: Lyrica builds on them and asks rather than overwriting
+   them. The agent never edits or deletes a memory a user wrote (step 0
+   respells a renamed file's path in plain code, without a model).
 2. **Dream.** Free reflection, as in Monika, written into the journal. The
    entry keeps the IDs of what the dream was shown of memory, so it is
    deleted when any of that is ([memory.md](memory.md#deletion), "Dreams"). It's
    marked as reflection, so nothing in a dream becomes a fact by itself. The
-   code adds the marker; one she copied from an earlier entry is dropped.
+   code adds the marker; any copy carried over from an earlier entry is dropped.
 3. **Wake.** Write WAKE: where things stand, what's in motion, and what's
    unresolved, including the night's questions. It is orientation only and
    holds no dream content: the wake phase can't see the journal at all. The
@@ -131,14 +131,14 @@ kept apart from its entry (docs/memory.md, Storage), never reach a memory.
    (`staleWake`): it may say what was deleted, so WAKE is written without a
    draft that night.
 
-Along the way she keeps the few things she'd like to raise as **items** for
-the Sleep section: a question from consolidation, a thought or a persona
-suggestion from the dream. She writes an item to the person ("you"), and
+Lyrica records a few things to raise as **items** for the Sleep section:
+a question from consolidation, a thought or a persona suggestion from the
+dream. An item addresses the user as "you", and
 `raise` turns down one that nearly repeats an item still open (`nearCopy`),
 so one subject is one item. In Notifications a persona item doesn't show:
 its suggestion or approval does.
 
-**Focus.** A person can leave one line per pool for her to think about in
+**Focus.** A user can leave one line per pool for Lyrica to consider in
 tonight's dream (`sleep_focus`, pool step 14, at most 300 characters; set on the
 Sleep page). It stays in that pool's own database, so a private line never
 reaches a general context or a cloud model. The dream's instruction carries it
@@ -187,8 +187,9 @@ undone. A note archived as absorbed carries that on the note itself, so it
 still comes back after its run is gone.
 
 **Waking up.** A new thread starts with persona, WAKE, the page index, and how
-long it has been since she last talked in this pool. Items are not in it. A
-thread started from an item also gets that item, and she opens with it.
+long it has been since Lyrica last talked in this pool. Items are not in
+context unless the thread starts from one. In that case, Lyrica gets the
+item and opens with it.
 
 **Watermark.** Sleep processes only entries written before it started. Web chat
 threads never really "end," so an open thread just keeps going, and the next
@@ -197,9 +198,9 @@ sleep picks up after the watermark.
 ## Projects
 
 Consolidation also keeps each project's page, `p:project-<id>`, for every
-project with new conversation since the last sleep. She's told each such
+project with new conversation since the last sleep. Lyrica gets each such
 project's goal, its page and whether it exists yet, its conversations and
-its notes from tonight, and writes what she knows about the project:
+its notes from tonight, then writes what the sources say about the project:
 decisions, requirements, pitfalls, who to ask, what's open, citing them.
 
 - **Instructions** are the user's, kept apart from the page's text
@@ -215,8 +216,8 @@ decisions, requirements, pitfalls, who to ask, what's open, citing them.
 - An unlogged project chat's title and goal never reach sleep, even when
   some of its threads are logged; those threads are slept as ordinary
   threads.
-- Notes she folds into the page stay notes.
-- She names a conversation by citing it (`[t:…]`), never by its title, so
+- Notes consolidated into the page stay notes.
+- Lyrica names a conversation by citing it (`[t:…]`), never by its title, so
   a rename shows everywhere without rewriting the page.
 - Unfinished work in a project goes into WAKE like any other work.
 
@@ -290,19 +291,19 @@ eyebrow, opens all runs with server-side search and numbered pages. Each run
 shows:
 
 - the status (complete, partial, or skipped and why);
-- notes she added;
+- notes Lyrica added;
 - pages created or changed, with a diff;
 - the dream;
 - the new WAKE;
 - on the newest night of a pool, **Undo this night…** (see "Undo"). An undone
   run reads "Undone".
 
-Between her items and History, a **Focus** line per shown pool takes the
+Between the items and History, a **Focus** line per shown pool takes the
 person's line for tonight's dream (see "Focus").
 
-Above the runs are her **items**, with a badge on the section while any are
+Above the runs are the sleep **items**, with a badge on the section while any are
 new. Each item has **Start a chat**, which opens a new thread in that pool
-where she begins with it, and **Dismiss**. Everything links into the memory
+where Lyrica opens with that item, and **Dismiss**. Everything links into the memory
 browser. A pool's **Sleep now** sleeps it at once, or, while another run goes (runs
 go one at a time), after it: the pool's card then reads "Waiting for
 General's sleep" (or "Waiting for another sleep", behind another user's) and
@@ -347,8 +348,7 @@ sleeps then (`Sleep.catchUp`). A pool that has never slept isn't caught up.
   memory, and the general `p:about-user` if it changed since). Pages resting
   on deleted memory come apart from those flagged by a supersede
   (`SleepMaterial.deleted`), and each phase's `hide` keeps them, and a WAKE
-  that may still say what was deleted, out of her context and tools until she has
-  written them again. General sleep
+  that may still say what was deleted, out of the agent's context and tools until sleep rewrites them. General sleep
   leaves out the user's local-only threads and the notes citing them, and its
   tools hide them, whatever its models ([memory.md](memory.md), "Local-only
   threads"); `foldCopies` never folds into one. It probes
@@ -362,7 +362,7 @@ sleeps then (`Sleep.catchUp`). A pool that has never slept isn't caught up.
   leaves a thread tombstone, so an item whose source was one still leads
   somewhere. Each is
   a Pi session through `openThreadSession` with `createLyricaExtension`
-  (persona and her usual context, `memoryTools: "read"`) and the phase's own
+  (persona and the usual agent context, `memoryTools: "read"`) and the phase's own
   tools. Nothing else: no shell, web, `delegate` or `image`.
   - consolidate (its `remember` with `supersedes` and its `supersede` record
     what they replace on the run, for Undo): `recall`, `read_memory`, `remember` (each note must cite an
@@ -377,7 +377,7 @@ sleeps then (`Sleep.catchUp`). A pool that has never slept isn't caught up.
     With notes to build from, pages come first: reading a conversation (an `e:`
     or `t:` ID, or `recall`) is refused until a page is written, except a
     project's threads by their `t:` ID, which its page is written from; at
-    turn 6 with no page, she is told to write pages now. After the first
+    turn 6 with no page, the prompt tells Lyrica to write pages now. After the first
     page, 12 conversation reads (`GAP_READS`), then each is refused with
     "write what you have and finish". With no notes and no page, reads are
     bounded only by the phase's limits;
@@ -400,12 +400,12 @@ sleeps then (`Sleep.catchUp`). A pool that has never slept isn't caught up.
   run is partial, and the run records which limit (`limit` on the phase:
   `turns`, `tokens` or `time`); the log says so, with no text.
 - **User text.** The store refuses a sleep edit to a page that drops the text
-  of its latest user-written version: she can only add around it, or raise a
+  of its latest user-written version: Lyrica can only add around it, or raise a
   question.
 - **Items** live in the pool (`sleep_items`), each with its source. Only a
   thread started from one (`itemForThread`) gets it in its context, as the
   `opening` section, and `lyricad` prompts that thread with a hidden opening
-  line so she speaks first. Retrying an interrupted opening answers the
+  line so Lyrica speaks first. Retrying an interrupted opening answers the
   existing last opening user entry without appending a second one.
 - **`lyricad`** runs each user's pools at each pool's time in their own time zone (a pool in manual mode
   is left out), serves the Sleep section's API and its event stream, and

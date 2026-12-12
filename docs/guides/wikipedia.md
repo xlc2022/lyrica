@@ -1,15 +1,17 @@
-# Offline Wikipedia: a copy she searches and reads without the internet
+# Offline Wikipedia: search and read without the internet
+
+<a id="offline-wikipedia-a-copy-she-searches-and-reads-without-the-internet"></a>
 
 Kiwix packages Wikipedia as one ZIM file with a full-text index, and
-`kiwix-serve` serves it over HTTP. Lyrica asks one kiwix-serve for the
-whole server, from `lyricad`, the way she asks SearXNG: a plain
+`kiwix-serve` serves it over HTTP. `lyricad` uses one Kiwix instance for
+all users, just as with SearXNG: a plain
 `web_search` lists its articles after the web results (and works with it
 alone), a search that names Wikipedia ("V24 engine wikipedia",
 `site:en.wikipedia.org`) asks only the copy and goes to the web only when
 the copy has nothing, and `web_fetch` reads any wikipedia.org page from the copy before
 going online, with its pictures when the copy has them. With kiwix-serve
-on her machine, as both installs set it up, nothing of that leaves it, so
-it works with the internet off, in a local-only thread, and while every
+on the Lyrica server, as both installs set it up, those requests stay on
+that machine, so it works with the internet off, in a local-only thread, and while every
 search engine is resting. A kiwix-serve elsewhere sees the query and the
 article's title, as a SearXNG does.
 
@@ -28,7 +30,7 @@ language and flavour, dated. For English:
 Any other Kiwix ZIM (Wiktionary, Wikibooks, another language's Wikipedia)
 goes in the same folder and is searched too; only a Wikipedia's hits show
 as wikipedia.org links, the rest as pages on kiwix-serve. Each file takes
-its own request per search, so keep the folder to what she needs.
+its own request per search, so keep only the books Lyrica needs.
 
 Download with something resumable (`wget -c` or `curl -C -`) **under
 another name**, such as `….zim.part`, and rename it to `.zim` once it is
@@ -78,13 +80,15 @@ unit and the address file. After swapping in a new dump:
 ## Host it elsewhere
 
 kiwix-serve runs anywhere (the `kiwix-tools` package, or the
-`ghcr.io/kiwix/kiwix-serve` image). Serve the folder on an address her
-server reaches, over the LAN or the tailnet, and type it as the **Kiwix
+`ghcr.io/kiwix/kiwix-serve` image). Serve the folder on an address
+the Lyrica server can reach, over the LAN or the tailnet, and type it as the **Kiwix
 address** in **Administration → Web search**. The state word says
 **Reachable** once its catalog answers, and its tooltip names the books.
 Pictures then travel over that link, so keep it local.
 
-## What she sees
+<a id="what-she-sees"></a>
+
+## Search results and articles
 
 A search answers, after the web results:
 
@@ -97,15 +101,14 @@ Offline copy of Wikipedia 2026-06:
 
 Reading a wikipedia.org link gives the article as Markdown, headed by its
 title and link, and from a copy with pictures a list of them under that,
-each an address on kiwix-serve; reading one of those gives her the
-picture itself (WebP converted to PNG through ImageMagick, which both
-installs have). A picture she puts in her reply shows in the message,
+each an address on kiwix-serve. Fetching one returns the picture itself
+(WebP converted to PNG through ImageMagick, which both installs have).
+A picture Lyrica includes in a reply shows in the message,
 loaded through Lyrica's server, so kiwix-serve can stay on loopback. A page the copy lacks, or any other site, is fetched from
 the thread's sandbox as before.
 
 A search naming Wikipedia that the copy answered is headed as a search
 of the offline copy, and its line in the conversation reads **from
 Offline Wikipedia**. Kiwix finds only articles holding every word of a
-search, so the word "wikipedia" is left out of what it is asked. Ask her
-for the live Wikipedia and she searches and reads it online instead (the
-tools' `online` option).
+search, so the word "wikipedia" is left out of what it is asked. Ask
+Lyrica for the live Wikipedia to use the tools' `online` option instead.
