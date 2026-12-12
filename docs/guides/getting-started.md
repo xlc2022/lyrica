@@ -985,7 +985,7 @@ work. To work on the harness repository, Lyrica also needs **Issues** read and w
 **Actions** read. A fine-grained token can't write to a repository that
 another personal account owns, such as the harness code under your account:
 for a public one, use a classic token with only `public_repo`
-([workspace.md](../workspace.md#her-own-code)). That token reaches every
+([workspace.md](../workspace.md#working-on-lyricas-code)). That token reaches every
 public repository the agent's account can write to, so keep that account a
 collaborator on that one repository only. The token stays in `lyricad`
 and never enters the sandbox, but every command in a thread that has the
@@ -1061,7 +1061,7 @@ too, which spends its tokens ([docs/workspace.md](../workspace.md#the-evidence-j
 For the harness code, the one-time setup on GitHub (the agent's account as
 a collaborator, its token as a Git account, rules for `main` and its
 `lyrica/*` branches, CODEOWNERS) is in
-[docs/workspace.md](../workspace.md#her-own-code). Each deployment that
+[docs/workspace.md](../workspace.md#working-on-lyricas-code). Each deployment that
 works on the harness code has a GitHub account of its own; running it on a
 development deployment and the one you use side by side is in
 [docs/briefs/lyrica-project.md](../briefs/lyrica-project.md#more-than-one-deployment).

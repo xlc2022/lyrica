@@ -1,18 +1,17 @@
 # Lyrica
 
-This repository is home to both the Lyrica harness and its default agentic
-persona, Lyrica. The harness, built on [Pi](https://github.com/badlogic/pi-mono),
-provides conversations, memory, tools, and delegation. The
-[persona files](persona/) separately describe the agent's character: voice,
-values, and point of view.
+Lyrica is the default agentic persona. The [persona files](persona/) describe
+Lyrica's voice, values, and point of view. The **Lyrica harness** is the software
+that runs the agent. Built on [Pi](https://github.com/badlogic/pi-mono), it
+provides conversations, memory, tools, and delegation.
 
 The harness is designed to work independently of the agent's name, persona,
-and pronouns. For example, an administrator can change the deployment's
-agent name without rewriting the persona files.
+and pronouns. For example, an administrator can use **Agent name** in the
+settings to rename the agent without rewriting the persona files.
 
 The human operator runs the harness on a server they administer. The operator
-and anyone they let in use separate accounts; each account's memory is
-encrypted with its own key. Encryption protects data at rest: anyone with root
+and anyone they let in have one or more separate accounts. Each account's
+memory is encrypted with its own key. Encryption protects data at rest: anyone with root
 access while a user is unlocked can read that user's data, an administrator
 who sets a user's password can read that user's data, and anything sent to a
 cloud model is outside our control.
