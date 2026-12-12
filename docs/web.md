@@ -1302,8 +1302,9 @@ stack when they don't fit. Each card has a plain h2 with its link on the right:
 **From sleep** with Sleep and shows new visible-pool items, each clamped to
 three lines with **Show more** under it opening the rest in place (as a
 Notifications row does; `ClampedText` in `src/ui.tsx` is the one place that
-measures), with Start a chat and Dismiss, private locks, or "Nothing to raise." and the latest run's
-time in mono. **Notifications** has All <n> and "Nothing waiting." when
+measures), with Start a chat and Dismiss and private locks. With no new items
+it says "Last slept at <time>." with the time in mono, or "Nothing to raise."
+if no run is visible. **Notifications** has All <n> and "Nothing waiting." when
 empty. **Backend** has Models and lists each pool's first chat model, host,
 local/cloud chip and preset, then each model host's state as a dot and word.
 

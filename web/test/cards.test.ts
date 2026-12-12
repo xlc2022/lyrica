@@ -31,15 +31,15 @@ describe("welcome cards", () => {
     expect(html).toContain('href="#/u/user/notifications">All 0</a>');
   });
 
-  it("shows the last sleep time in mono, or only the empty sentence before any run", () => {
-    expect(renderToStaticMarkup(createElement(SleepCard, { ctx }))).toContain("Nothing to raise.</p>");
-    const startedAt = "2026-10-12T04:00:00Z";
-    const overview = { items: [], runs: [{ pool: "general", status: "complete", startedAt }] } as unknown as SleepOverview;
+  it("says when she last slept, or that there is nothing to raise before any run", () => {
+    expect(renderToStaticMarkup(createElement(SleepCard, { ctx }))).toContain('<p class="empty">Nothing to raise.</p>');
+    const startedAt = "2026-10-12T04:00:00Z", finishedAt = "2026-10-12T04:05:00Z";
+    const overview = { items: [], runs: [{ pool: "general", status: "complete", startedAt, finishedAt }] } as unknown as SleepOverview;
     const html = renderToStaticMarkup(createElement(SleepCard, { ctx: { ...ctx, sleep: { ...ctx.sleep, overview } } }));
+    expect(html).toContain('id="h-home-sleep">From sleep</h2>');
     expect(html).toContain('href="#/u/user/sleep">Sleep</a>');
-    expect(html).toContain('She slept at <span class="num"');
     // 24-hour, as every time in the app (tests run in UTC).
-    expect(html).toContain('title="2026-10-12T04:00:00Z">04:00</span>');
+    expect(html).toContain(`<p class="empty">Last slept at <span class="num" title="${finishedAt}">04:05</span>.</p>`);
   });
 
   it("shows private locks and both actions, leaving out old items and hidden pools", () => {
