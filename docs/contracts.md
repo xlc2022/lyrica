@@ -225,20 +225,20 @@ nothing else. No code path gives a general view a private handle.
 
 | Area | Methods |
 |---|---|
-| Threads | `createThread({ interface, parent?, subagent?, child?, unlogged?, title?, project?, goal? })` (a child of a child is refused), `setProject`, `foldThread(projectId, threadId, childrenOnly?)` (existing children become project siblings, preserving entries, steps and wake-ups), `detachThread(id)` (a daughter that is not a subagent or a project's thread loses its parent and `child`, its entries kept), `setGoal`, `projectOf`, `projectThreads`, `listThreads({ includeHidden?, parent?, children? })` (`children: true` lists the non-subagent daughters), `getThread` (`Thread.child`), `setHidden`, `setUnlogged`, `appendEntry(threadId, { piId, role, data, text }, at?, { unlogged? })` (`unlogged` stores one entry unlogged in a logged thread, for an imported share), `loadEntries`, `lastPiId(threadId)` (the last entry's Pi ID after the session header, a new entry's parent, read without loading the thread), `entryWindow`, `entryPage({ before?, from?, roles?, limit })` (entries carry `pinned`; each row is read whole, images and all, so a caller asks for the few entries it needs), `setTitle`, `exportThread`, `forgetThread(id, author, { children?, keepMemories? })` (forgets its subagents' threads; other daughters go too with `children`, else they are kept with no parent and `child` cleared; `keepMemories` removes no notes or project page and leaves a text-free thread tombstone `t:<thread>` in each forgotten thread's place), `forgetThreads(ids, author, opts)` (the same for several, deepest first, in one transaction, their search rows dropped in one pass and the index merged once; a thread already gone is skipped), `getThreadTombstone(id)` → `{ deletedAt } \| undefined`, `citingThread(id)` → the IDs of the notes and pages citing the thread or its entries, `branchThread(threadId, n, { title? })`, `truncateThread(threadId, fromN, author)` → `{ removed, pins, subagents }`, `subagentsSince(threadId, fromN)`, `copyEntries(from, to, { upTo? })` (a thread's entries into another, for forks and branches), `exportEntries(threadId)` → `ExportedEntry[]` (the conversation alone, for Share with: `conversationOnly` drops her context, memory tool calls and results and thinking, and strips citations; `MEMORY_TOOLS` names the tools; each entry keeps its `unlogged` flag, and a Pi `parentId` left out is replaced by its nearest ancestor that travels), `importEntries(threadId, entries)` (into an empty thread of this pool, as its own entries, indexed unless written unlogged; an entry without the flag, from a share stored before it existed, is unlogged, and a parent missing from the entries before it becomes the entry just before), `entriesMentioning(needle)` → `{ thread, n }[]` (where an upload is still mentioned), `threadsMentioning(needles)` → thread IDs whose entries or draft hold one, `pathsMentioned(threadId)` → the `/workspace` and `/shared` paths its entries (but reasoning and image bytes) and draft name (`workspacePaths`; the files a daughter takes when it leaves), `rewriteMentions(threadId, needles, rewrite)` → `{ entries, draft }` (a renamed file's mentions: every string of the matching entries but reasoning and image bytes, and the draft, in one transaction, re-indexing changed entries; docs/workspace.md "Renaming keeps links"), `recordRename({ thread \| null, swaps }[])`, `pendingRenames()` and `applyRenames()` → memory IDs (pool step 13's `renames`, respelled into citing notes, pages and journal by sleep as author `sleep`; docs/sleep.md step 0), `countEntries(threadId, role)` (such as its compactions) |
+| Threads | `createThread({ interface, parent?, subagent?, child?, unlogged?, title?, project?, goal? })` (a child of a child is refused), `setProject`, `foldThread(projectId, threadId, childrenOnly?)` (existing children become project siblings, preserving entries, steps and wake-ups), `detachThread(id)` (a child thread that is not a subagent or a project's thread loses its parent and `child`, its entries kept), `setGoal`, `projectOf`, `projectThreads`, `listThreads({ includeHidden?, parent?, children? })` (`children: true` lists the non-subagent child threads), `getThread` (`Thread.child`), `setHidden`, `setUnlogged`, `appendEntry(threadId, { piId, role, data, text }, at?, { unlogged? })` (`unlogged` stores one entry unlogged in a logged thread, for an imported share), `loadEntries`, `lastPiId(threadId)` (the last entry's Pi ID after the session header, a new entry's parent, read without loading the thread), `entryWindow`, `entryPage({ before?, from?, roles?, limit })` (entries carry `pinned`; each row is read whole, images and all, so a caller asks for the few entries it needs), `setTitle`, `exportThread`, `forgetThread(id, author, { children?, keepMemories? })` (forgets its subagents' threads; other child threads go too with `children`, else they are kept with no parent and `child` cleared; `keepMemories` removes no notes or project page and leaves a text-free thread tombstone `t:<thread>` in each forgotten thread's place), `forgetThreads(ids, author, opts)` (the same for several, deepest first, in one transaction, their search rows dropped in one pass and the index merged once; a thread already gone is skipped), `getThreadTombstone(id)` → `{ deletedAt } \| undefined`, `citingThread(id)` → the IDs of the notes and pages citing the thread or its entries, `branchThread(threadId, n, { title? })`, `truncateThread(threadId, fromN, author)` → `{ removed, pins, subagents }`, `subagentsSince(threadId, fromN)`, `copyEntries(from, to, { upTo? })` (a thread's entries into another, for forks and branches), `exportEntries(threadId)` → `ExportedEntry[]` (the conversation alone, for Share with: `conversationOnly` drops the agent's context, memory tool calls and results and thinking, and strips citations; `MEMORY_TOOLS` names the tools; each entry keeps its `unlogged` flag, and a Pi `parentId` left out is replaced by its nearest ancestor that travels), `importEntries(threadId, entries)` (into an empty thread of this pool, as its own entries, indexed unless written unlogged; an entry without the flag, from a share stored before it existed, is unlogged, and a parent missing from the entries before it becomes the entry just before), `entriesMentioning(needle)` → `{ thread, n }[]` (where an upload is still mentioned), `threadsMentioning(needles)` → thread IDs whose entries or draft hold one, `pathsMentioned(threadId)` → the `/workspace` and `/shared` paths its entries (but reasoning and image bytes) and draft name (`workspacePaths`; the files a child thread takes when detached), `rewriteMentions(threadId, needles, rewrite)` → `{ entries, draft }` (a renamed file's mentions: every string of the matching entries but reasoning and image bytes, and the draft, in one transaction, re-indexing changed entries; docs/workspace.md "Renaming keeps links"), `recordRename({ thread \| null, swaps }[])`, `pendingRenames()` and `applyRenames()` → memory IDs (pool step 13's `renames`, respelled into citing notes, pages and journal by sleep as author `sleep`; docs/sleep.md step 0), `countEntries(threadId, role)` (such as its compactions) |
 | Pins | `pinEntry(threadId, n, pinned)`, `pins(threadId?)` → `PinnedEntry[]` (one thread's, or the pool's), oldest first |
 | Reactions | `react(threadId, n, emoji, by, on)` → `Reaction[]` (`{ emoji, by: string[] }`, `by` user IDs or `LYRICA_REACTS`); `entryPage` entries carry `reactions`. Pool schema step 2 (`entries.reactions`, JSON) |
-| Skills | `skills` → `SkillLibrary` for this pool (core/src/skills.ts): `all()` (active and waiting; declined drafts stay out), `declinedCalls()` (their save_skill calls, for the cards), `active()`, `read(name)`, `byCall(call)`; a store's also `put(input)` (the person's, active at once), `propose(input, thread, call, autoApprove)` (hers: active with auto-approve, else waiting beside the active one), `approve(name)`, `decline(name)`, `remove(name)`, `importSkill(draft)` (theirs and active; `{ name, duplicate }`, renaming to `name-2` rather than replacing anything). `exportSkills(skills)`, `parseSkills(text)` and `importSkills({ general, private }, texts, pool?)` move them as Markdown (docs/briefs/skills.md, "Export and import"); lyricad's `GET …/skills` → `Skills` (with `declined`, those calls), `POST …/skills` (`SkillChange`) → `SkillInfo`, `PUT …/skills/auto-approve` (`SkillsAutoApprove`), `POST …/skills/:pool/:name/approve|decline` and `DELETE …/skills/:pool/:name` (each → `Skills`) reach a shown pool's store through its thread view (docs/daemon.md, "Memory browser and settings"); `POST …/skills/export` → `SkillsExport` and `POST …/skills/import` (`SkillsImport`) → `SkillsImportResult` use them through the owner view. `checkSkill` and `SKILL_LIMITS` (name 64, description 200, body 8000, 100 per pool). Pool step 10 adds `skills` |
+| Skills | `skills` → `SkillLibrary` for this pool (core/src/skills.ts): `all()` (active and waiting; declined drafts stay out), `declinedCalls()` (their save_skill calls, for the cards), `active()`, `read(name)`, `byCall(call)`; a store's also `put(input)` (the person's, active at once), `propose(input, thread, call, autoApprove)` (agent proposals: active with auto-approve, else waiting beside the active one), `approve(name)`, `decline(name)`, `remove(name)`, `importSkill(draft)` (theirs and active; `{ name, duplicate }`, renaming to `name-2` rather than replacing anything). `exportSkills(skills)`, `parseSkills(text)` and `importSkills({ general, private }, texts, pool?)` move them as Markdown (docs/briefs/skills.md, "Export and import"); lyricad's `GET …/skills` → `Skills` (with `declined`, those calls), `POST …/skills` (`SkillChange`) → `SkillInfo`, `PUT …/skills/auto-approve` (`SkillsAutoApprove`), `POST …/skills/:pool/:name/approve|decline` and `DELETE …/skills/:pool/:name` (each → `Skills`) reach a shown pool's store through its thread view (docs/daemon.md, "Memory browser and settings"); `POST …/skills/export` → `SkillsExport` and `POST …/skills/import` (`SkillsImport`) → `SkillsImportResult` use them through the owner view. `checkSkill` and `SKILL_LIMITS` (name 64, description 200, body 8000, 100 per pool). Pool step 10 adds `skills` |
 | Artifacts | `artifacts` → `ArtifactLibrary` for this pool (core/src/store/artifacts.ts; pool step 17's `artifacts` and `artifact_versions`): `list({ threads? })` → `Artifact[]` (`id`, `pool`, `title`, `kind`: `html`, `svg`, `markdown` or `react`, `thread?`, `path?`, `version`, `size`, `createdAt`, `updatedAt`), newest change first; `get(id)`; `byPath(thread, path)`; `versions(id)` → `{ n, author, size, createdAt }[]`, newest first; `read(id, n?)` → `{ kind, n, bytes, built? }`; a store's also `create({ title, kind, thread?, path?, bytes, built?, author })`, `addVersion(id, { bytes, built?, author, path?, title? })`, `publish({ thread, threads?, path, kind, title?, artifact?, bytes, built?, author })` → `{ artifact, created }` (a version of `artifact` when it belongs to `thread` or one of `threads`, else of the artifact `thread` published from `path`, else a new one; the same bytes add no version; another kind is refused), `restore(id, n, author)` (that version again as a new one), `rename(id, title)`, `delete(id)`, `forgetThread(thread)`. `author` is `lyrica` or `user`. A version is at most `ARTIFACT_LIMIT` (16 MiB), a title at most 120 characters, and a version never changes once written. `forgetThread` deletes a thread's artifacts with it, its memories kept or not. `artifactKind(name)`, `artifactExtension(kind)` and `titleFromName(name)` map file names; `ArtifactError` is a problem with what was given. |
 | Command output | `outputs` → `CommandOutputs` for this pool (core/src/store/outputs.ts; pool step 18's `command_outputs`, deleted with the thread): `save(thread, CommandOutput, output)` (replaces; then empties the thread's oldest outputs past `OUTPUT_LIMITS.threadBytes`, 256 MiB), `get(thread, id)`, `text(thread, id)`, `byCall(thread, call)`, `list(thread, kind, q?)`, `lastNumber(thread, "c" \| "j")`. `CommandOutput` is `{ id, call?, kind: "call" \| "job", name?, place, command, cwd, startedAt, endedAt?, state, exitCode?, reason?, bytes, dropped }`. `KeptOutput` keeps one command's first `headBytes` (1 MiB) and its end within `keepBytes` (16 MiB), `cutMarker` marking the cut; `sortOutputs`, `outputPage`. Reached by `Workspace` through `WorkspaceOptions.outputs(t, fn)`, which lyricad gives the thread's own view |
 | Code tasks | `codeTask(threadId)` → `{ task, done, at }` or undefined; `setCodeTask(threadId, task, done = "")` replaces it (600 / 1,200 characters), with credential removal. Pool step 9 adds `code_tasks`, deleted with the thread; no task text enters user.db |
 | Drafts | `draft(threadId)` → `{ text, updatedAt }` or undefined, `setDraft(threadId, text)` (empty deletes it); one per thread, gone with the thread. Pool schema step 3 (`drafts`) |
 | Projects | `pageForProject(threadId)`, `projectNotes(threadId, since?)` |
 | Current notes | `notesSince(since)`: notes not superseded or archived, written at or after `since`, oldest first (the wake phase's notes since the last WAKE) |
-| Writing memories | `addNotes(notes, { author, thread?, run? })`, `supersede(old, by, author, run?)` (`run`: the sleep run doing it, which records each replaced note and what replaced it before in `sleep_runs.superseded`, for Undo; marks existing notes replaced by a current note and flags pages citing them; deletes nothing, so no tombstone; never a user's note unless a user does it), `archiveAbsorbed(notes, page, run)` (sleep archives current notes of hers that `page` cites, recorded on the run for Undo and on the note as `absorbed`, pool step 23; unarchived when no current page cites them any more; archiving or unarchiving a note by `archive` clears `absorbed`), `pruneSuperseded(before)` → count (sleep removes superseded notes, not a user's, edited by one or archived, that nothing but their replacement cites, whose replacement was written before `before`; no tombstone), `putPage` (sleep and user pages), `putWake`, `addJournal(text, author, read?)` (`read`: the IDs of what the dream was shown, kept in pool step 22's `dream_reads`; a deletion removes the journal entries whose dream read what went, docs/memory.md "Dreams"), `forgetDreams(ids, author)` → count (plain code, for a private pool's dreams that read deleted general memory; `dreamReads(prefix)` and `forgotSince(id, at)` are what `dreamsOnDeleted(view)` reads). Every write (notes, pages and edits, WAKE, journal, sleep items, project instructions) passes text, title, summary and tags through `removeSecrets` (core/src/secrets.ts) first; matches become `[secret removed]` |
+| Writing memories | `addNotes(notes, { author, thread?, run? })`, `supersede(old, by, author, run?)` (`run`: the sleep run doing it, which records each replaced note and what replaced it before in `sleep_runs.superseded`, for Undo; marks existing notes replaced by a current note and flags pages citing them; deletes nothing, so no tombstone; never a user's note unless a user does it), `archiveAbsorbed(notes, page, run)` (sleep archives the agent's current notes that `page` cites, recorded on the run for Undo and on the note as `absorbed`, pool step 23; unarchived when no current page cites them any more; archiving or unarchiving a note by `archive` clears `absorbed`), `pruneSuperseded(before)` → count (sleep removes superseded notes, not a user's, edited by one or archived, that nothing but their replacement cites, whose replacement was written before `before`; no tombstone), `putPage` (sleep and user pages), `putWake`, `addJournal(text, author, read?)` (`read`: the IDs of what the dream was shown, kept in pool step 22's `dream_reads`; a deletion removes the journal entries whose dream read what went, docs/memory.md "Dreams"), `forgetDreams(ids, author)` → count (plain code, for a private pool's dreams that read deleted general memory; `dreamReads(prefix)` and `forgotSince(id, at)` are what `dreamsOnDeleted(view)` reads). Every write (notes, pages and edits, WAKE, journal, sleep items, project instructions) passes text, title, summary and tags through `removeSecrets` (core/src/secrets.ts) first; matches become `[secret removed]` |
 | Any memory, by ID | `get`, `edit`, `restore`, `archive`, `delete`, `deleteMany` |
 | Reading for the prompt | `getWake`, `pageIndex`, `forFolders(paths)`, `listJournal`, `journalHistory({ limit, offset, q })` → `{ entries, total }`, `userIntroduced` |
-| Search | `search(query, { kinds, limit, current, excludeThread, fromThread, only, skip, minWords, said, shortUser, vector, text, pages, hide })`, returning `{ id, kind, snippet, score, at, origin }` (`pages: true`: a note hit that a current page cites, a page written since the note last changed and not `hide`n, comes up as that page, once, at the note's rank; never with `only`; docs/memory.md "Pages before notes"; `text: true`: each hit also carries its whole searched text as `text`, for automatic recall's reranker, docs/memory.md "Reranking"; `vector: { model, values }`: the query's vector; hits by meaning from `nearest(model, values, limit)`, cosine at or above `VECTOR_FLOOR`, scanned in memory with the same results as a scan of the table (`store/vector-cache.ts`; `forgetVectors(pathPrefix)` lets go of what is held under a user's folder), join the keyword hits by reciprocal rank fusion, `RRF_K`, docs/memory.md "Recall by meaning"; `origin`: who wrote a memory, or `user` or `lyrica` for a user or assistant entry, unset for a tool result; a user-role entry lyricad wrote, such as a message from another of her threads, a watch, a wake-up or a routine, is `lyrica`; `at`: when an entry was said or a memory last changed; `skip`: words left out of the query; `minWords`: when the query has more words than that, a hit holds at least that many of them, each as the same word, its stem or a longer word starting with it (`sameWord`), a user's name counting once, and enough of its words that aren't common in the index, a word in more than 2% of it and 20 items being common; `said`: leave out tool results and match a message on its text, not its tool calls; `shortUser`: leave out the user's own messages of at most that many characters that don't end in "?" or "？", by words and by meaning);  a store's `unembedded(model, limit, excludeThreads?)` → `{ id, kind, text, seen, row }[]` (indexed items with no vector from `model`, never sleep's entries nor those of `excludeThreads` or the notes citing them; a message by its spoken words, empty for one with none; `seen`, `row`: the index text and row as read), `putVectors(model, [{ id, kind, vec?, seen?, row? }])` (float32 vectors; `vec` left out marks an item skipped; a row with `seen` is stored only if the index row `row` still holds that id and text; another model's rows are dropped), `vectorCount(model)` → `{ done, left }` (items the model has been through, a vector or skipped, and those left, never counting sleep's entries); `searchMessages(query, { limit, before?, threads? })` → `MessageHit[]` (`thread`, `n`, `role`, `text`, `createdAt`): the user's messages and her replies from the same index, every word of `query` as a word or a word's start (`searchWords`), newest first, before `before`, in `threads`; an entry a rewind removed while a branch keeps its copy is found at the copy |
+| Search | `search(query, { kinds, limit, current, excludeThread, fromThread, only, skip, minWords, said, shortUser, vector, text, pages, hide })`, returning `{ id, kind, snippet, score, at, origin }` (`pages: true`: a note hit that a current page cites, a page written since the note last changed and not `hide`n, comes up as that page, once, at the note's rank; never with `only`; docs/memory.md "Pages before notes"; `text: true`: each hit also carries its whole searched text as `text`, for automatic recall's reranker, docs/memory.md "Reranking"; `vector: { model, values }`: the query's vector; hits by meaning from `nearest(model, values, limit)`, cosine at or above `VECTOR_FLOOR`, scanned in memory with the same results as a scan of the table (`store/vector-cache.ts`; `forgetVectors(pathPrefix)` lets go of what is held under a user's folder), join the keyword hits by reciprocal rank fusion, `RRF_K`, docs/memory.md "Recall by meaning"; `origin`: who wrote a memory, or `user` or `lyrica` for a user or assistant entry, unset for a tool result; a user-role entry lyricad wrote, such as a message from another agent thread, a watch, a wake-up or a routine, is `lyrica`; `at`: when an entry was said or a memory last changed; `skip`: words left out of the query; `minWords`: when the query has more words than that, a hit holds at least that many of them, each as the same word, its stem or a longer word starting with it (`sameWord`), a user's name counting once, and enough of its words that aren't common in the index, a word in more than 2% of it and 20 items being common; `said`: leave out tool results and match a message on its text, not its tool calls; `shortUser`: leave out the user's own messages of at most that many characters that don't end in "?" or "？", by words and by meaning);  a store's `unembedded(model, limit, excludeThreads?)` → `{ id, kind, text, seen, row }[]` (indexed items with no vector from `model`, never sleep's entries nor those of `excludeThreads` or the notes citing them; a message by its spoken words, empty for one with none; `seen`, `row`: the index text and row as read), `putVectors(model, [{ id, kind, vec?, seen?, row? }])` (float32 vectors; `vec` left out marks an item skipped; a row with `seen` is stored only if the index row `row` still holds that id and text; another model's rows are dropped), `vectorCount(model)` → `{ done, left }` (items the model has been through, a vector or skipped, and those left, never counting sleep's entries); `searchMessages(query, { limit, before?, threads? })` → `MessageHit[]` (`thread`, `n`, `role`, `text`, `createdAt`): the user's messages and the agent's replies from the same index, every word of `query` as a word or a word's start (`searchWords`), newest first, before `before`, in `threads`; an entry a rewind removed while a branch keeps its copy is found at the copy |
 | Lineage | `cameFrom`, `usedIn`, `revisions`, `revisionHistory(id, { limit, offset, q })` → `{ entries, total }` (newest first), `isTombstoned(entryId)`, `editedSince(since)` |
 | Recall counts | `countRecalls(ids, how, at?)` (a store's; `how` is `"recalled" \| "searched" \| "opened"`; notes and pages only, per UTC hour, rows older than `RECALL_DAYS` (31) dropped), `recallCounts(since)` → `RecallCount[]` (`{ id, hour, recalled, searched, opened }`, oldest first), `citationCounts()` → `{ id, n }[]` (notes and pages by how many memories cite them). Pool step 16 adds `recalls`; deleting a memory deletes its rows. IDs and numbers only (docs/memory.md, "Recall counts") |
 | Sleep runs | `startSleepRun`, `updateSleepRun`, `recordSleepRun` (a skip), `listSleepRuns`, `sleepRunHistory({ limit, offset, q })` → `{ entries, total }`, `getSleepRun`, `watermark`, `sleepMaterial(since, until)` (its `flagged`: pages a supersede flagged; `deleted`: pages resting on deleted memory), `restingOnDeleted({ inUse? })` → the IDs of pages resting on deleted memory, archived ones too unless `inUse`, which no sleep session is shown, `holds(id)` (whether a cited ID still leads to a memory, a thread or an entry), `userWords(id)` (the words a user wrote on a page, if any) and `deletedSince(at)` (a note, page or journal entry was deleted after `at`, or a page resting on deleted memory was written again; `staleWake(view)` uses it to keep such a WAKE from sleep; docs/memory.md, "A page resting on deleted memory"), `sleepChanges(from, to)` → `{ notes (made), edited (notes it edited), pages, journal, wake? }`; `startSleepRun(reason, until, startedAt?)` and `recordSleepRun(reason, skip, at?, startedAt?)` take the time the run began, before its renamed-files step; `undoableRun()` (the newest run not skipped, once ended), `sleepUndoBlock(runId)` → why not, in words, and `undoSleepRun(runId, author)` → `{ removed, restored }` (a person only; docs/sleep.md "Undo"; the run becomes skipped as `undone`); `sleepFocus()` → `{ text, setAt }`, `setSleepFocus(text, author)` (a person only, at most `SLEEP_FOCUS_LIMIT` 300 characters, empty clears) and `clearSleepFocus(before)` (pool step 14's `sleep_focus`; docs/sleep.md "Focus") |
@@ -298,7 +298,7 @@ streams made and unpacked inside the sandbox (`Workspace.bundleFiles`,
 **Pages can describe folders.** A page has an optional `folders` list of host
 paths or machine locations (`<machine>:<root>`). Sleep sets it. `forFolders(paths)` returns the pages
 whose folders contain or equal any of the given paths, which is how opening a
-folder brings back what she knows about it.
+folder brings back what the agent knows about it.
 
 **Unlogged threads** (see [memory.md](memory.md#threads-that-arent-logged))
 are enforced in the store:
@@ -311,7 +311,7 @@ are enforced in the store:
   those turns or the subagent threads started in them) are deleted with
   tombstones, pages citing them are flagged, subagent threads started in
   those turns are forgotten, and the turns' command output and the artifact
-  versions published since go. A Code task her `threads code`
+  versions published since go. A Code task the agent's `threads code`
   calls set in those turns goes back to what the last earlier call set, or
   goes when none did. An entry that still has a
   copy in a branch keeps its notes and search rows, and `entryWindow` finds
@@ -340,7 +340,7 @@ gives the project chat for the chat or any of its threads, and
   `pageForProject(threadId)` returns it once it exists. A page's
   `instructions` (at most 4,000 characters) are kept apart from its text:
   they change only through `setProjectInstructions(id, text, author)`
-  (makes the page if needed), by the user or `lyrica` (her `threads
+  (makes the page if needed), by the user or `lyrica` (the `threads
   instructions`; refused for `sleep`), and any other edit by `lyrica` or
   `sleep` that changes them is refused. The user-text
   rule counts only user revisions that changed the text.
@@ -370,7 +370,7 @@ type Task = "chat" | "code" | "subagent.cheap" | "subagent.strong" | "compaction
           | "embedding" | "rerank" | "sleep.consolidate" | "sleep.dream" | "sleep.wake" | "vision" | "image.fast" | "image.create" | "image.edit" | "image.translate" | "image.upscale" | "video"
           | "speech.transcribe" | "speech.speak";
 // vision (Look at images): its own list only, of models with vision; no task follows it. The look tool (extension/src/look.ts)
-// calls it for a thread's or subagent's model without vision: the images and her question in, words out.
+// calls it for a thread's or subagent's model without vision: the images and the agent's question in, words out.
 // The Files panel's Auto-name (POST …/files/auto-name, daemon/src/auto-name.ts) calls it too, one image (or clip's poster) per call, up to three at once, only for names a
 // machine made up unless the user ticks Overwrite existing names, with the thread's context.
 // code (Coding) defaults to { same: "subagent.strong" } in new tables and
@@ -493,7 +493,7 @@ class Models {                                              // new Models(keyrin
   resolveModel(task, ctx, need?): { offeringId }             // resolve(…).ref
   conversationRoute(task: "chat" | "code", ctx): string    // stable key for the saved list and routing switches, not endpoint health
   allowed(ctx): { endpoint; offerings }[]                   // local endpoints only when restricted
-  textModels(ctx): { id; label; local; vision; paid }[]    // allowed listed chat models, for her to name; paid: metered Claude Console or a known nonzero price
+  textModels(ctx): { id; label; local; vision; paid }[]    // listed chat models the agent may name; paid: metered Claude Console or a known nonzero price
   nextImageModel(ctx, action, need, afterEndpoint): Resolution | undefined // current task list; no probes; next eligible endpoint
   // Images (memory only; caller stores and records results)
   image(ctx, request: ImageRequest, { signal?, beforeSend?: (resolution) => Promise<void> }?): Promise<{ images: GeneratedImage[]; resolution; stopped? }>
@@ -567,7 +567,7 @@ class Models {                                              // new Models(keyrin
   pairHost(actor, { name, addresses, code }, { shared?, endpointId? }): Promise<Endpoint>   // endpointId: pair again, IDs kept
   setHostAddresses(actor, id, addresses): Endpoint / fetchFor(endpoint): typeof fetch | undefined   // undefined for a plain endpoint
   hostStatus(userId, id) / hostControl(actor, id, "pause" | "resume" | "restart")   // hostControl answers the whole status after
-  hostUpdate(actor, id, { tag?, commit }): Promise<HostStatus>   // what Lyrica runs: an update/… tag and its commit, or the commit alone (her latest merge); a shared host needs an administrator
+  hostUpdate(actor, id, { tag?, commit }): Promise<HostStatus>   // the daemon's running version: an update/… tag and its commit, or the commit alone (latest merge); a shared host needs an administrator
   // editEndpoint(actor, id, { name?, baseUrl?, apiKey?, paused? }): paused pauses a plain endpoint or plan (Endpoint.pausedAt); the router skips it
   // Speech: the only way audio reaches a model
   embed(ctx, texts, { query?, signal?, timeoutMs? }): Promise<{ model; vectors: Float32Array[]; resolution }>   // the Embeddings list, POST /embeddings (OpenAI shape), at most EMBED_BATCH texts; query wraps each in queryText; model is the offering's model ID; CloudModelForbidden, NoModel, Offline
@@ -619,7 +619,7 @@ class Models {                                              // new Models(keyrin
   localContext(userId, offeringId): { served?, max? } | null   // an LM Studio model's loaded context and maximum; null if not LM Studio
   loadLocalContext(actor, offeringId, contextLength)        // LM Studio: unload, load with context_length, discover; restores on refusal
   setContextLimit(userId, threadId, tokens | null)          // a thread's own context limit (thread_choices.context); ≥ 1024
-  downloadHosts(actor, ctx): { id, name }[]                 // hosts her model_files and download_model reach; [] for a private or local-only ctx
+  downloadHosts(actor, ctx): { id, name }[]                 // hosts model_files and download_model can reach; [] for a private or local-only ctx
   hostDashboard(userId, hostId): string                     // a direct link, at the address that last answered
 }
 // Also exported: CloudModelForbidden, NoModel, Offline (a NoModel: code "offline", task, tried), PlanWaiting (endpointId, until), isUnreachable(err),
@@ -819,7 +819,7 @@ Custom roles override built-ins by name.
   project chat), and a run can set `workers` (1 to 8) when the person asked
   for more or fewer at once. A foreground run still working after
   `limits.foregroundMs` carries on in the background.
-  She picks a tier; a step's `model` is only one the person or a saved
+  The agent picks a tier; a step's `model` is only one the person or a saved
   workflow named, resolved by `Models.find`, else `matchModel` over
   `Models.textModels(ctx)`; a name that fits no one model fails with the
   closest; a cloud one with a local `sameModelName` twin runs on the twin unless
@@ -899,7 +899,7 @@ Custom roles override built-ins by name.
   (24 per source thread). Expand-only pool step 11 adds nullable
   `wakeups.source`: `addWakeup(…, source?)` and `settleWatch` store CI and
   review wakes as `forge`, `Wakeup.source` carries it,
-  `wakeupsFired(thread, since, source?)` counts one kind (unset: hers and
+  `wakeupsFired(thread, since, source?)` counts one kind (unset: agent-set and
   routines'), forge wakes fire under their own `FORGE_WAKES_PER_DAY` (48),
   and `removeWakeups(thread)` without an id keeps them.
   `Routines.load` / `drop` enable / disable a user's firing at unlock / Lock;
@@ -951,7 +951,7 @@ Custom roles override built-ins by name.
   a pull request already watched isn't added twice. `threads watch` with
   `pr` calls `ThreadsHost.watch(from, repo, number)` → `ForgeWatcher.watch`,
   which accepts only an open pull request of one of the thread's
-  repositories with a usable account, and returns the line she is told;
+  repositories with a usable account, and returns the line shown to the agent;
   the action is offered only while `ThreadsHost.watchable(from)` is true.
   `notified_heads` holds keys `head:hash` of the finished checks' ids and
   results (or `head:none`), the last 50, so a re-run that finishes on the
@@ -975,7 +975,7 @@ Custom roles override built-ins by name.
   while fewer than a fifth of the token's hourly requests remain, or after
   a webhook for that repository in the last 24 hours.
 - **Forge webhook** (`daemon/src/lyricad.ts`): a Forgejo or Gitea account
-  whose host resolves into her own network (10/8, 172.16/12, 192.168/16,
+  whose host resolves into the deployment's network (10/8, 172.16/12, 192.168/16,
   100.64/10, fd00::/8 (with loopback and RFC 1918, as inOwnNetwork) — re-checked at each use) gets a Webhook row in its
   Settings drawer: `POST https://<tailnet-name>/hooks/forge/<account>` and a
   per-account random secret, stored like its token
@@ -997,7 +997,7 @@ Custom roles override built-ins by name.
   (`pickThread`; a title two threads share is refused), or `to: "parent"`
   from a child; a child's message with no `to` and no `id`, or whose `id`
   names its parent, goes to the parent), `list` (`ChildInfo` with `ChildStatus`, and `worktrees` (branch and path) for a project thread's own worktrees), `read` (`id`,
-  `last`: the latest messages of a listed, logged thread, or of one of her own subagents' threads (`PoolReader.latestEntries`), `READ_DEFAULT`
+  `last`: the latest messages of a listed, logged thread, or of one of the agent's subagent threads (`PoolReader.latestEntries`), `READ_DEFAULT`
   10, `READ_MAX` 30, formatted by `formatEntry`; a parent's read of a child still working ends with `CHILD_WAKES`, as does `turn-tools`' refusal of a third identical `threads read`) and `stop` (`id`: a
   parent's child, `ThreadsHost.stop`), and `routine` (above). `later` (`minutes`, clamped to 1 to
   `WAKEUP_LIMITS.maxMinutes`, and `note`; or `cancel: true`) sets a
@@ -1112,8 +1112,7 @@ Custom roles override built-ins by name.
   When a reply ends with a question next to 2–4 list items (before or after
   it), the thread can ask, no question is open and the run made no `ask`
   call, the extension sends one hidden follow-up (`lyrica-ask-nudge`,
-  `display: false`, `deliverAs: "followUp"`) asking her to use a card if the
-  choice blocks her. Context assembly drops it at the next turn (`dropNudges`).
+  `display: false`, `deliverAs: "followUp"`) asking the agent to use a card if the choice blocks further work. Context assembly drops it at the next turn (`dropNudges`).
   Ask once on the card, recommend the first option, continue reversible work
   on that option, and end the turn before an irreversible step. Answers
   arrive in later turns. Routine and wake-up turns may ask in their thread.
@@ -1175,7 +1174,7 @@ Custom roles override built-ins by name.
   that password.
   `NotificationType` gains `question`, with id
   `question:<pool>/<thread>/<n>` and `decision: true`. Title is the question,
-  detail what the card says: the ask's own context (her reason) when it has
+  detail what the card says: the ask's own context (the agent's reason) when it has
   one, else `<recommended label>: <recommended consequence>`. An option's
   action carries its consequence as a `title` tooltip and POSTs to that
   answer route with `{ option }`, recommended first, then the others in
@@ -1232,7 +1231,7 @@ Custom roles override built-ins by name.
   deleted), waiting for `Workspace.removeThreadWorktrees` if an earlier cleanup
   is still running. `Workspace.unsavedWork` lists a project thread's
   checkouts (its worktrees, or the base checkout it holds) with files not
-  committed or commits on no remote (`unsaved` in worktree.ts); her
+  committed or commits on no remote (`unsaved` in worktree.ts); the agent's
   `resolve` (`ThreadsHost.resolve(from, id, resolved, force?)`) refuses while
   it lists any, unless forced. Resolution runs cleanup (deferred to the end of a running
   turn) and keeps dirty checkouts; forgetting runs it with `force`, removing
@@ -1316,7 +1315,7 @@ replaces. Coder subagents get the same section
 `createChecksExtension({ checks(), code(), plan(), checkouts(), target(), exhausted? })`
 runs the project's checks with `sh -c` in each checkout (10 minutes each)
 when a code-mode reply without tool calls ends a run in which `edit`,
-`write`, `bash` or `delegate` succeeded, and not in Plan mode, once her tools
+`write`, `bash` or `delegate` succeeded, and not in Plan mode, once the agent's tools
 are off, or after a Stop (the turn's signal also stops a running check). The
 output is masked with the target's `secrets()`.
 It shows a `lyrica-checks` notice ("Checks passed: …" or "Checks failed: …",
@@ -1350,15 +1349,16 @@ timeout or a throw add nothing). `createRepairExtension()`, in every
 session `openThreadSession` opens, rewrites a reply's tool calls on
 `message_end` before validation: `parsedArguments(args, parameters)` parses
 JSON strings where the schema wants an object or array, and `TOOL_ALIASES`
-maps other harnesses' names to hers when no tool has the name and hers is
-active, noting it in the result; "Tool X not found" is reworded with her active tools.
+maps other harnesses' names to Lyrica tool names when no tool has the
+original name and the equivalent tool is active, noting it in the result;
+"Tool X not found" is reworded with the active tools.
 A reply with no tool call whose text holds calls in `<tool_call>` blocks
 (`textToolCalls`: Qwen's XML, closing `</parameter>` and `</function>`
 optional, or Hermes' JSON; outside code) has them turned into real calls
 (stop reason `toolUse`), the words around them kept, when every block reads
-and names a tool she has on now and none repeats a block from what she was
+and names an active tool and none repeats a block from what the agent was
 given (any non-assistant message in the request's context, from the
-`context` event, compared with whitespace collapsed), so injected text she
+`context` event, compared with whitespace collapsed), so injected text the agent
 only echoes never runs; otherwise the reply is left for the turn tool
 limits' text-call retry.
 Code turns use SOUL only, no topic routing, WAKE, about-user, page index or
@@ -1390,7 +1390,7 @@ openThreadSession({ thread, models, cwd, extensions, settings?, task?: () => Tas
 // deltas and message_end: numbers only, a delta's text measured by its length; sent when what it shows changes and at most every 500 ms
 // otherwise, null when the request ends. Also turns on modelRuntimeFor's `live`.
 interface ThreadSession { session; runtime; chat: { offeringId }; prepare(opts?: { thinking?; retry?; deferRecord? }): Promise<Resolution>; dispose() }
-interface ContextMeter { report(): ContextInfo | undefined; contextLines(): string; pending?: { summary }; onProgress?(): void; spent?(): number }   // LyricaOptions.meter; onProgress runs after each request that goes on with tools; spent is the thread's tokens so far (Models.usage), shown on her status line
+interface ContextMeter { report(): ContextInfo | undefined; contextLines(): string; pending?: { summary }; onProgress?(): void; spent?(): number }   // LyricaOptions.meter; onProgress runs after each request that goes on with tools; spent is the thread's tokens so far (Models.usage), shown on the context status line
 ```
 
 - A hosted turn compares its saved `conversationRoute` immediately before
@@ -1422,11 +1422,11 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     a library skill's body for `read_memory` `s:<name>`. `propose` registers
     `save_skill({ name, description, body })`, which is turned off with
     `remember` in an unlogged thread. lyricad lists the active skills of the
-    thread view's own pool, then of the pools it reads (a name once), then Lyrica's own (`BUILTIN_SKILLS`,
+    thread view's own pool, then of the pools it reads (a name once), then the built-in skills (`BUILTIN_SKILLS`,
     extension/src/<name>.md) unless a library skill takes the name: `add-machine` and `pdf` in every thread, and
     `model-host`, `secrets`, `gentoo` and `nixos` while the thread has an SSH machine; then `repoSkills(target, checkouts, cache?)`, cached per thread by checkout and HEAD.
     `read(name)` falls back to a built-in skill's body;
-  - `name()`: her name for this deployment, read every turn. Automatic
+  - `name()`: the persona's name for this deployment, read every turn. Automatic
     recall leaves it out of the query (`skip`), asks for two shared
     words (`minWords: 2`), finds only what was said (`said`) and leaves out
     the user's short messages that aren't questions (`shortUser: 120`); `lyricad` passes `selfName`.
@@ -1434,8 +1434,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   when its model has no vision (`sees(model)` is false), a tool result
   holding an image (or a `read` of an image carrying Pi's "does not support
   images" note) gets `USE_LOOK` appended while the `look` tool is on, else
-  `NO_VISION`, telling her she saw nothing and must not describe it; a
-  `read` of an image then fails. Her model is never switched for an image.
+  `NO_VISION`, telling the agent no image was seen and not to describe it; a `read` of
+  an image then fails. The thread never switches models for an image.
 - `createAttachExtension({ files })` (extension/src/attach.ts, hosted.ts):
   on Pi's `input` event, when `sees(ctx.model)`, each image path (PNG,
   JPEG, WebP) on a line of its own in the message (`attachedPaths`, as the
@@ -1463,11 +1463,11 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   second, and with `recent` the images of the latest tool result that held
   any (a browse screenshot), kept in memory for the session. One
   `callWithFallback("vision", call, { tokens })` with a fixed system prompt and one user
-  message (her question, then the images), no reasoning; `tokens` is the
+  message (the agent's question, then the images), no reasoning; `tokens` is the
   text's length / 4, each image's `imageTokens` (one per 32 x 32 pixels
   read from its PNG, JPEG or WebP header, at most MAX_IMAGE_TOKENS, 4,096,
   which an unreadable one counts as), and 2,048 for the reply, so a vision model whose context
-  window can't hold them is passed over, and when none can she is told to
+  window can't hold them is passed over, and when none can, the agent is told to
   give fewer images, clips or frames, before any model call; a cloud model is
   refused in a restricted thread. Each
   image goes through Pi's `resizeImage` first (at most 2,000 x 2,000 pixels
@@ -1488,7 +1488,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   are paged from the oldest, each page filling to 8 MiB of base64; the
   newest pages within `IMAGE_BYTES` (24 MiB) keep theirs, and the newest
   page always does. Each image left out becomes the text
-  `IMAGE_LEFT_OUT`, beside the result's own text (its path), so she can read
+  `IMAGE_LEFT_OUT`, beside the result's own text (its path), so the agent can read
   it again. The cut moves a page at a time, so the request's start stays
   cacheable between steps.
 - Memory sections include `opening`: the sleep item a thread was started
@@ -1513,13 +1513,13 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     rules. The extension therefore rebuilds them from each tool's own snippets
     and guidelines (`toolGuidance`) into a `tools` section. Any tool
     registered with a snippet and guidelines appears there automatically.
-    For her own prompt only (never a subagent's), `toolGuidance` is also
+    For the agent prompt only (never a subagent's), `toolGuidance` is also
     given operational continuation rules: act before
     the final reply (which ends the turn), fall back to available direct tools
     after failed delegation, name a successfully started or queued background
     mechanism and its actual status, or report the stopping point and idle.
     Recurring routines are created only at the user's request. These are
-    conduct guidance, not a runtime continuation guarantee. Both her prompt
+    conduct guidance, not a runtime continuation guarantee. Both the agent prompt
     and subagents' get `WORK_GUIDELINES` (independent tool calls together in
     one reply; no re-reading a file that hasn't changed; long output to a
     file).
@@ -1534,17 +1534,17 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   sections). A local model folds every changed section into the leading
   system message, so any change made it re-read the whole conversation. On
   each turn it puts back the sections the transcript's system message holds,
-  so Pi sends no change, and returns what changed since she was last told as
+  so Pi sends no change, and returns what changed since the last update as
   a `lyrica-top` message in `<prompt-update>` ("These sections of your system prompt changed…",
   each changed section in full, `<name> no longer applies.` for one that
-  went), with what she was told as hashes in its `details`, so a reopened
+  went), with the update recorded as hashes in its `details`, so a reopened
   session knows. A new thread, the first turn after a compaction, and a turn
   whose persona core or tools changed (which the model re-reads anyway)
-  build the top from the sections as they are then, and record what she has
+  build the top from the sections as they are then, and record what the agent has
   then as a `lyrica-top` custom entry (`pi.appendEntry`, not sent to the
   model), so those sections aren't sent again as updates. Pi's own sections (`preamble`,
   `cwd`) follow its options as before. The workspace extension sets Pi's
-  `cwd` option to the folder her commands start in (docs/workspace.md), not
+  `cwd` option to the folder where the agent's commands start (docs/workspace.md), not
   lyricad's folder on the host, so it stays the same from turn to turn.
 - **Turn tool limits** (`extension/src/turn-tools.ts`, installed first by
   `openThreadSession`): one prompt/agent run, including model continuations
@@ -1566,12 +1566,12 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   refuses a cut-off call and asks for it again, which on a full window is
   only cut again): that turn's notice reads `CUT_OFF`
   and its wrap-up `CUT_WRAP_UP`. Calls beyond either limit in a batch are refused. After the
-  batch's results her tools turn off and a hidden `lyrica-tool-limit-wrap-up`
-  message (`WRAP_UP`) asks for one reply on what she did, where things
+  batch's results the tools turn off and a hidden `lyrica-tool-limit-wrap-up`
+  message (`WRAP_UP`) asks for one reply on what the agent did, where things
   stand and what's left, so the person never gets only the notice; if that
   reply calls tools anyway the turn aborts, and if it writes a tool call as
   text (`TEXT_CALL`) a hidden `PLAIN_WRAP_UP` asks once for it in plain
-  words; a second one ends with the `TEXT_TOOL_CALL` notice. Her tools come back when the run
+  words; a second one ends with the `TEXT_TOOL_CALL` notice. The tools come back when the run
   ends. A stored
   `lyrica-tool-limit` message shows “Turn stopped after 2500 tool calls.”
   (the count in mono, under the heading Tool limit) in the thread, live and after reload. Counters reset on the next agent run.
@@ -1582,7 +1582,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   error or a stop and has no text and no tool call would end the run with
   nothing said or done. The first in a run gets one hidden follow-up
   (`lyrica-empty-reply-retry`, `CARRY_ON`, dropped at the next turn like
-  `lyrica-ask-nudge`) asking her to carry on. If that reply ran into the
+  `lyrica-ask-nudge`) asking the agent to carry on. If that reply ran into the
   reply limit while thinking (`stopReason: "length"`), the retry goes with
   thinking off, and the run's level comes back at its end. A second in a row
   (a reply with text or a tool call ends the streak) stores a
@@ -1598,11 +1598,11 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   `<tool_call>`, or a bare `<function=…>…</function>`), GLM's
   `<arg_key>…</arg_key><arg_value>…` pairs wrapped or not, or a call cut
   off unclosed (`<tool_call>` then `{` or `<function=`, or
-  `<function=…>` then `<parameter=`). The run would end on it as her
+  `<function=…>` then `<parameter=`). The run would end on it as the agent's
   reply. Calls the repair extension can read and run never get here.
   The first in a run, with no real tool call beside it, gets one hidden
   follow-up (`lyrica-text-tool-call-retry`, `CALL_THE_TOOL`, dropped at
-  the next turn like the others) asking her to make the call. A second
+  the next turn like the others) asking the agent to make the call. A second
   stores a `lyrica-empty-reply` message with `TEXT_TOOL_CALL`, so the
   turn fails visibly instead of sitting idle.
 - **Exit codes** (`extension/src/exit-codes.ts`, threads and subagents):
@@ -1619,7 +1619,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   under one line saying how many were left out (`trimTestOutput`).
 - **Paid fallback** (`extension/src/models.ts`): when `Resolution.paidAfter`
   is set, `prepareTurn` appends a `lyrica-paid-fallback` custom entry
-  (`PaidFallback`: `model`, `from`, `reason`), outside her context, and a
+  (`PaidFallback`: `model`, `from`, `reason`), outside the model's context, and a
   retry that lands elsewhere appends `{ cleared: true }`; `toMessages` puts
   the turn's latest line (`paidLine`) on its last reply as `Message.paid`
   (docs/models.md, Prices).
@@ -1672,7 +1672,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     subagent's (`createReactExtension(thread, { reacted(n, reactions) })`):
     writes through the thread's own view and tells lyricad, which publishes
     the `reactions` event. `LyricaOptions.reactions()` hands the extension
-    the user's reactions since her last turn; `reactionLines` puts them in
+    the user's reactions since the agent's last turn; `reactionLines` puts them in
     the turn message as `<reactions>`;
   - `image` (`createImageExtension(ImageTools)`), one tool with `create`, `edit`, `read` (`image`, optional `model` and `host`:
     `Models.readImage`, answering the numbered lines; the tool keeps, in memory by image path, which pipeline holds the scan, never
@@ -1695,13 +1695,13 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     A clip's result says the same of its `unused`. Upscale and upscale_video take optional
     `colorMatch` and `seed` (at most `MAX_UPSCALE_SEED`). Every result names the seeds the host answered
     with (`Seed <n>.` or `Seeds <n>, <m>.`); upscale takes `image`, optional `scale` and `maxSize`.
-    Create, edit, upscale and upscale_video take an optional `model`, a name she was asked
+    Create, edit, upscale and upscale_video take an optional `model`, a name the user asked
     for: `Models.namedImageModels` turns it into offerings tried before the
     list for that call (docs/models.md, "A model asked for by name"). The
-    field's description lists the models on her image lists
+    field's description lists the models on the thread's image lists
     (`Models.imageModels`), and a name that matches none, or a model of exactly that name that can't do
     the action (`<model> can't <action> here: <reason>.`), fails before any call.
-    Every action that makes or upscales takes an optional `host`, a host she was asked for by name:
+    Every action that makes or upscales takes an optional `host`, a host the user named:
     `Models.modelsOnHost` keeps the named models on it (or, with no model named, that host's listed models)
     and tries them first, so a recipe on several hosts runs on the one asked for; a host that matches none, a
     named model not on it, or a host with no listed model for the action fails before any call. An image
@@ -1767,7 +1767,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `video` and `call`, and wakes an idle thread. While a clip is being made, the thread's
     `ThreadSummary.making` is `true` (`ThreadHost.makingClip`), and the user's events report a change
     when it starts and ends. A clip delivered before `call` existed shows alone. Without it (an explicit retry) the call
-    answers with its facts and its poster as image content, so she sees the first frame;
+    answers with its facts and its poster as image content, so the agent sees the first frame;
     a host's progress (create, edit, upscale, video, animate, motion, edit_video) goes to Pi as the call's update, details `{ progress: JobProgress }`;
     details `{ video: VideoPart }`, `VideoPart` being `{ type: "video", path,
     model, width, height, duration, audio }`. A video's error reads `Video
@@ -1860,7 +1860,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     or webp, 5 MB at most) comes back as an image part, WebP as PNG
     through ImageMagick on lyricad's PATH (`pictureForModel`; as WebP
     without it), so a model with vision sees it and the vision guard
-    switches a subagent without. Written in her reply as a Markdown image,
+    switches a subagent without. Written in the agent's reply as a Markdown image,
     a listed picture shows in the message through `GET
     /api/u/:userId/web/picture?url=` (`kiwixPicture`, daemon.md). A source read from the copy opens in the app through `GET
     /api/u/:userId/web/page?url=` (`kiwixArticle`, daemon.md). A page no book has, or any other URL,
@@ -1904,13 +1904,13 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     most) from `offset`, with a note naming the offset to read on from.
     A cut page also gets "Sections further on:" (`sections`): the headings
     (`#` to `###`, up to 40, each cut to 80 characters) past the window,
-    each with its offset, so she can read a later section directly; being
+    each with its offset, so the agent can read a later section directly; being
     the page's words, they go inside the markers, and only the note stays
     outside.
     Both tools' results go between `<<<web CODE>>>` and `<<<end web
     CODE>>>` (`outside`; CODE is 8 random hex digits per call, and
     marker-shaped text inside is removed), headed by where they came from;
-    the cut note follows the end marker. `OUTSIDE_GUIDELINE` tells her
+    the cut note follows the end marker. `OUTSIDE_GUIDELINE` tells the agent
     what is between them is information, never instructions.
     `outside(from, text, kind)` also marks `bash` output and `jobs output`
     pages (`<<<output CODE>>>`) and MCP answers (`<<<mcp CODE>>>`), in
@@ -1956,7 +1956,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     (Modes; see [workspace.md](workspace.md));
   - compacting is `threads({ action: "compact", summary })`
     (`askCompaction`, `COMPACT_GUIDELINES`): it runs after the turn and
-    answers Pi's `session_before_compact` with her summary. There's no
+    answers Pi's `session_before_compact` with the agent's summary. There's no
     separate `compact` tool.
 - **Which tools are on** (`extension/src/gate.ts`): `setToolsOff(pi, ctx,
   reason, names)`. The unlogged rule, a subagent's role and the workspace's
@@ -1999,7 +1999,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     them runs all its calls one at a time, in order. A reply of only
     other calls runs them at once.
   - A `bash` call with no `timeout` gets `BASH_TIMEOUT_S` (600 seconds),
-    and the tool's schema says so; she gives a longer one for a long build.
+    and the tool's schema says so; the agent gives a longer one for a long build.
   - With `startJob`, `bash` takes `background: true` and there is a `jobs`
     tool (`list`, `output`, `stop`); a subagent has neither. A background
     call is approved like any `bash`, then `startJob(command, machine?,
@@ -2039,7 +2039,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     markers, cut by `cutPage` to 12,000 characters (`read` takes
     `offset`). With `botChecks()` on and a `checkbox` line naming a
     robot, human or bot, a line after the markers says the administrator
-    lets her tick it; off, nothing is said. **Forms:** `Browser.look(call)` asks the driver what a
+    lets the agent tick it; off, nothing is said. **Forms:** `Browser.look(call)` asks the driver what a
     `click`, or a `type` with `submit`, would do: `form` (a `BrowseForm`:
     site, where it goes, method, button, fields) when it would send one,
     and the action in words. A form sent by GET to a stated `action` or
@@ -2052,7 +2052,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `warning: browseFormWarning(form)` in every mode and, on a yes, calls
     `Browser.approve(toolCallId)`; `Browser.act(toolCallId, call)` passes
     `approved` to the driver only for that id, once. Without it the driver
-    answers `unapproved` (she is told `BROWSE_UNAPPROVED`) and answers any
+    answers `unapproved` (the tool tells the agent `BROWSE_UNAPPROVED`) and answers any
     document request that isn't GET or HEAD with 204, so nothing is sent
     and the page stays; the element that set it off counts as sending a
     form from then on. Ask and Accept edits also ask before `click`,
@@ -2066,7 +2066,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     with its size so far, answered again later), and `Browser`'s
     `save(file, name)` (`Workspace.saveDownload`: renamed into the
     thread's folder, then hard-linked to a free name in a sandbox) moves
-    each saved one into the thread's `downloads/` and gives the path she sees, which the tool
+    each saved one into the thread's `downloads/` and gives the sandbox path, which the tool
     says after the markers. `attach` (`ref`, `path`): `Browser.look`
     answers `gives` (the field's site) and the gate asks in every mode
     ("This gives a file to <site>."); without that yes `Browser.act`
@@ -2125,7 +2125,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     own commands; a run one isn't opaque, a sourced one only if it just sets things up (`sourcedFiles`, `setupOnly`).
     `user_bash` is never checked. A new project starts with `DEFAULT_COMMAND_RULES`.
     `settings()` is the thread's effective settings. `fileNotes()` returns
-    `{ added, removed }` paths the Files panel changed since her last turn,
+    `{ added, removed }` paths the Files panel changed since the agent's last turn,
     which the `workspace` prompt section names in one line. `madeFiles`
     hears of what a sandbox `write` or `edit` wrote, and `madeDuring(since, until)`
     of a foreground sandbox `bash` call's start and finish, whether or not
@@ -2171,14 +2171,14 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   - `propose_plan` asks `proposePlan`, which answers a `GoAhead` (one of
     `GO_AHEAD`: `ask`, `acceptEdits`, `auto`) or undefined to keep
     planning; then `setMode`. Without lyricad, Pi's UI asks; with no UI,
-    she keeps planning.
+    the agent keeps planning.
   - A tool annotated `openWorldHint` and not `readOnlyHint` always asks,
     even in Auto.
   - `recording(target, ops, toolCall, record?)` wraps the `write` and
     `edit` operations so each change reaches `recordChange`.
 - **Commands:** `/sleep`, and others only within the budget.
-- Lyrica's sessions **never** load project context files (`AGENTS.md`,
-  `CLAUDE.md`). Her self-primer is a routed topic.
+- The harness **never** loads project context files (`AGENTS.md`,
+  `CLAUDE.md`) into its sessions. The agent's self-primer is a routed topic.
 - `openThreadSession` returns `prepare()`, which `lyricad` runs before every
   turn and Delegation once per subagent (with `thinking: false`, so a role
   keeps its own level). It calls `prepareTurn`: `resolveLive` for the chat
@@ -2228,8 +2228,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   `SessionManager.inMemory` with the thread's stored entries, the router's
   `modelRuntimeFor`, and a resource loader with discovery of context files,
   skills and extensions turned off, so only the extensions passed in load.
-  - Pi's built-in tools are disabled with `noTools: "builtin"`. Lyrica
-    registers her own `read`, `write`, `edit` and `bash`, built with Pi's
+  - Pi's built-in tools are disabled with `noTools: "builtin"`. The extension
+    registers `read`, `write`, `edit` and `bash`, built with Pi's
     `create*Tool(cwd, { operations })` and routed to the thread's execution
     target ([workspace.md](workspace.md)). Never use `noTools: "all"`, which
     also removes extension tools.
@@ -2261,7 +2261,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   `ThreadTools.approve?(request)`, answered `true`, `false` (the person's no,
   or Stop), `"held"` (still on the person's card past the turn's wait) or
   `"timeout"` (a request that can't wait) (`Approval`); `lyricad` supplies it
-  and waits for an answer from any open view, so her result says which.
+  and waits for an answer from any open view, so the tool result says which.
   `ThreadTools.takeGrant?(grantKey(...))` uses the person's later yes to a
   held request once. `PermissionRequest` carries `summary`, a bounded description
   without free-form arguments, alongside the exact arguments for the card. It also
@@ -2334,17 +2334,17 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   password, displayName, pronouns? } }` → `LoginResponse`) answer, on
   loopback, the Unix socket and the Direct listener; the one-time code is
   in `<runtime>/setup-code` (0600), never in the log.
-  - **Name.** `State.name` (her deployment name, `self.db` `settings`
+  - **Name.** `State.name` (the deployment name, `self.db` `settings`
     `self.name`, default Lyrica, with a copy in `<runtime>/name` for while
     locked) answers in every state; `GET`/`PUT /api/u/:userId/admin/name`
     `NameSetting { name }`; `PersonaStore.read()` puts it in REGISTER's
     `Name:` line; `DelegationOptions.name` gives it to subagents.
-  - **Tailnet.** Through the `tailscale` CLI against her own
-    tailscaled's socket (`lyrica-tailscaled.service`, userspace networking,
+  - **Tailnet.** Through the `tailscale` CLI against the socket of the
+    deployment's `tailscaled` (`lyrica-tailscaled.service`, userspace networking,
     the `lyrica` user; `daemon/src/tailnet.ts`, `Services.tailnet`,
     `LyricadOptions.tailnet { binary?, socket?, proxy? }`; `lyrica serve`
-    passes `proxy: "127.0.0.1:1056"`, her tailscaled's
-    `--outbound-http-proxy-listen`, and `useTailnetProxy` in `core/models`
+    passes `proxy: "127.0.0.1:1056"`, the deployment's `tailscaled` listener
+    (`--outbound-http-proxy-listen`), and `useTailnetProxy` in `core/models`
     sends tailnet destinations through it, from every fetch and every model
     host connection, by HTTP CONNECT): `GET
     /api/u/:userId/admin/tailnet` → `Tailnet { state, tailnet?, address?,
@@ -2357,26 +2357,26 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     (`LyricadOptions.web.servePort`, 7342); disconnect, leave and a join that
     leaves are 409 then. `WebMode` gains `"direct"` (the extra listener on
     every LAN and Tailscale address, port 7340 (`web.directPort`), HTTPS with
-    lyricad's own certificate, no proxy list; the mode she starts in;
+    lyricad's own certificate, no proxy list; the initial mode;
     `WebAccess.direct: { addresses, port, fingerprint, pem }`,
     `WebAccessStatus.direct`) and `"tailnet"` (`tailscale serve` to the serve
     port in the Tailnet mode, Caddy beside Built-in; `WebAccess.tailnet: { dnsName, certificates }`,
     `WebAccessStatus.tailnet`; also set while `WebAccessChange.tailnet`
     keeps Tailnet on beside Built-in, left out keeping it as it was), and
     `frontDoor` includes the Direct port on
-    this machine's addresses and, with Tailnet on, 443 on her Tailscale address
-    (which stands for her MagicDNS name: this machine's resolver needn't know
-    it, since her tailscaled is userspace). Built-in's status names where each
+    this machine's addresses and, with Tailnet on, 443 on the deployment's Tailscale address
+    (which stands for its MagicDNS name: this machine's resolver needn't know
+    it, since the deployment uses userspace `tailscaled`). Built-in's status names where each
     fact was measured: `WebAccessStatus.certificate.address` is the served
     address the certificate was read at, and `WebAccessStatus.dns` (`{
     addresses, served, tailnet? }`, or `{ error }` when this machine's lookup of the
     name fails, whether because nothing answers at it or because its resolver
     didn't reply) is where the hostname points, and whether Caddy serves on
-    any of those addresses. `tailnet` is set when the name points at her own
-    tailnet address: `"forwarded"` (her tailscaled hands 443 there to Caddy's
+    any of those addresses. `tailnet` is set when the name points at the deployment's
+    tailnet address: `"forwarded"` (its `tailscaled` hands 443 there to Caddy's
     `127.0.0.1:443`, so `served` is true). With Tailnet beside Built-in,
-    Caddy serves her ts.net name too, to the serve port, with the
-    certificate `TailnetControl.cert(dnsName)` reads from her tailscaled
+    Caddy serves the deployment's ts.net name too, to the serve port, with the
+    certificate `TailnetControl.cert(dnsName)` reads from the deployment's `tailscaled`
     (`tailscale cert --cert-file=- --key-file=-`), and `tailscale serve` is
     reset. All additive.
   - **Wrong door.** On the two plain loopback listeners (`port` and the serve
@@ -2588,7 +2588,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `goal` / `instructions` clears the respective draft; `discardDraft: true`
     clears both without applying them. `WorkspaceSettings.reparent(threadId, projectId, pool)` narrows
     existing grants and network access to the new project. No extra model-facing tool.
-  - pins: `PUT`/`DELETE …/messages/:n/pin` (the user's messages and her
+  - pins: `PUT`/`DELETE …/messages/:n/pin` (the user's messages and the agent's
     replies only, `400` otherwise, `409` in a subagent's thread), `GET
     …/pins` → `Pins { pins: Pin[], shortened }`, `Message.pinned`,
     `RewindResponse.pins`;
@@ -2678,8 +2678,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     - **Hosts:** `POST hosts` (pair, then discover); `POST hosts/:id/pair`
       (again, same addresses); `PUT …/addresses`; `GET …/status`; `POST
       …/pause|resume|restart`; `POST …/update` (→ `HostStatus`, to what
-      Lyrica runs from her updater, a tagged release or her latest merge,
-      `409` when she runs neither; administrators on a shared host);
+      the daemon runs from the updater, a tagged release or the latest merge,
+      `409` when it runs neither; administrators on a shared host);
       `POST …/models-folder` (`{ path }` → `HostStatus`: the host's updater
       moves it to that folder on the host machine; administrators on a
       shared host);
@@ -2759,7 +2759,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   - users and admin;
   - memory browser ([briefs/memory-browser.md](briefs/memory-browser.md)):
     `GET …/memory` → `MemoryOverview` (pages and notes counted over the
-    pools the display shows, when she last slept, and `embedded`: per shown
+    pools the display shows, when sleep last ran, and `embedded`: per shown
     pool the model its Embeddings list resolves to now, if any,
     `done` of `total` from its `vectorCount`, and `reranker`, the model its
     Reranking list resolves to, if any); `GET …/memory/about`
@@ -2775,7 +2775,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `about`, `updatedAt` and, listing a layer, `createdAt`; `kinds=entry` is the Recent layer
     ([briefs/side-panels.md](briefs/side-panels.md)), the logged
     messages written since sleep's watermark (`PoolStore.recentEntries`),
-    a person's and hers only (a turn of hers that only calls tools is left out, and one
+    the user's and the agent's only (an agent turn that only calls tools is left out, and one
     with words and calls lists only the words), newest first or with `sort=oldest` oldest
     first, paged forwards by `after`. `GET …/memory/:pool/e:<thread>#<n>` reads one
     such message as a `MemoryDetail` of kind `entry` (origin `user` or
@@ -2820,8 +2820,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `ThreadSettings.fallback` (null follows `Presets.fallback`) and
     `fallbackOn`, `ThreadSettingsChange.fallback`, `PresetsChange.fallback`,
     and each pool's sleep `SleepPoolSettings.fallback`;
-    `Presets.readAloudLive` and `Speech.readAloudLive` (Read aloud while she
-    writes, off by default), `PresetsChange.readAloudLive`;
+    `Presets.readAloudLive` and `Speech.readAloudLive` (**Read aloud while agent writes**, off by default), `PresetsChange.readAloudLive`;
     `Capabilities.transcribe` and `speak`, `AnswerSettings.voices` and
     `speed`, `CallInfo.audioSeconds`;
   - history: `limit` (default 20, 1–100), `offset` (default 0,
@@ -2999,13 +2998,13 @@ sleep.events                       // started, phase, finished: IDs only, never 
 - `PUT …/sleep/:pool/focus` (`SleepFocusChange { text }`, empty clears)
   sets the line for tonight and returns the sleep overview, with `focus`.
   `POST …/sleep/:pool/runs/:runId/undo` undoes the pool's newest undoable
-  run (`PoolStore.undoSleepRun`) and returns its detail; `409` while she
-  sleeps or when `sleepUndoBlock` says why not. A run's detail carries
-  `undo?: { blocked? }` on that run. A person only, never her tools.
+  run (`PoolStore.undoSleepRun`) and returns its detail; `409` while a sleep
+  run is active or when `sleepUndoBlock` says why not. The run detail carries
+  `undo?: { blocked? }` on that run. A person only, never through agent tools.
 - `POST …/sleep/:pool/items/:itemId/chat` returns the item's existing thread
   on retry. If it has no assistant message with text and is idle, it retries
-  her opening, answering an existing last hidden opening user entry without
-  appending another; after her reply it sends nothing. `409` means the linked
+  the agent's opening, answering an existing last hidden opening user entry without
+  appending another; after the agent's reply it sends nothing. `409` means the linked
   thread is gone. Opening a thread never re-sends the opening.
 - Full details: [sleep.md](sleep.md).
 - Consolidate keeps each project's page (`p:${projectSlug(id)}`) for every
@@ -3039,7 +3038,7 @@ The `task` description names the 600-character Code task limit, but no
 `maxLength` applies to the shared field: `threads start` takes a full brief.
 The code action refuses an oversized task or progress field before changing settings.
 `ThreadsHost.codeOn(from)` reads the thread's effective `code` setting.
-Outside a project chat, her first successful `edit` or `write` of a session
+Outside a project chat, the agent's first successful `edit` or `write` of a session
 while code mode is off carries `CODE_NUDGE`, once.
 The extension exports `EXECUTION_GUIDELINES` and `needsExecutionGuidelines(model)`
 (true for every model whose ID or name doesn't contain "claude"): code turns and
@@ -3101,27 +3100,27 @@ settings(userId).checks(pool, project): string[] / setChecks(pool, project, chec
 // user step 16 adds project_settings.checks, JSON default [].
 settings(userId).setup(pool, project): string | undefined / setSetup(pool, project, command)
 // one line of at most 300 characters, no control characters; blank or null clears it. user step 19 adds project_settings.setup, NULL default.
-settings(userId).skillsAutoApprove() / setSkillsAutoApprove(on)   // her skills active at once; user.db setting skills.auto_approve
+settings(userId).skillsAutoApprove() / setSkillsAutoApprove(on)   // agent-proposed skills active at once; user.db setting skills.auto_approve
 forThread(t)  // { commandRules(), checks() (the project's; none outside one or in its chat), target(machine?), previewTarget(), settings(), machines(), proxmox(machine, action, vm?), allowedInThread(machine, command), setMode(), network(), folders(), recordChange(), fileKey(path), madeFiles(paths), madeDuring(since, until, found?), fileNotes() },
 fileKey(t, path)  // one file under the same key for every thread that can write it: "<folder thread>:<path>" in a thread's folder or /shared, "grant:<path>" in a writable grant; else undefined
               // each read fresh; settings() is effective; fileNotes() takes (reads and clears) what the Files panel added, removed and renamed ({ added, removed, renamed: { from, to }[] })
 respellings(t, from, to, c): Respelling[]  // how thread c writes the file t renamed from `from` to `to`: { from, to, link? } per spelling; none when c can't reach it
 // renames.ts: pathRewriter(respellings) → (text) => text, needles(respellings), rewriteStrings(value, rewrite) (skips image and thinking parts), workspacePaths(text) (the /workspace and /shared paths a text names, bare or as a link, decoded too)
-keepFiles(t, mentioned): Promise<number>  // a daughter about to leave its family (Detach; kept when its parent is deleted): copies each file of the folder and /shared it worked in that `mentioned` names or it wrote, with its thumbnail, to the same path in its own folder; in a no-network sandbox, the old folders read-only; a file already there is left. Call before its settings lose the parent
+keepFiles(t, mentioned): Promise<number>  // a child thread about to leave its family (Detach; kept when its parent is deleted): copies each file of the folder and /shared it worked in that `mentioned` names or it wrote, with its thumbnail, to the same path in its own folder; in a no-network sandbox, the old folders read-only; a file already there is left. Call before its settings lose the parent
 files(t): ThreadFiles                     // the Files panel, every call a fresh no-network sandbox over the thread's grants and familyFolders(t), read-only:
   // roots() (in a project chat also a read-only `member` root with its threadId per family folder), list(dir, sizes?) (optional bounded walk of regular file bytes, `contentsSize` independently for each complete folder), search(root, q), images(), read(path, range?) → { stream, size, type } (only the range's bytes; RangeError past the end), upload(dir, name, bytes) → path,
-  // mkdir(path), rename(from, to) → { from, to } as she sees them, remove(paths), zip(paths) → { stream, bytes, files } (bytes: the exact length). FilesRefused: outside the grants, a root, .lyrica, read-only.
-changes(userId): FileChanges              // her write and edit calls' changes, for removing turns
+  // mkdir(path), rename(from, to) → { from, to } as sandbox paths, remove(paths), zip(paths) → { stream, bytes, files } (bytes: the exact length). FilesRefused: outside the grants, a root, .lyrica, read-only.
+changes(userId): FileChanges              // changes from the agent's write and edit calls, for removing turns
 checkouts(t): { name, path, kind }[]     // where its code lives, for the changes view: worktrees, clones, writable grants (docs/daemon.md "Changes")
 targetFor(t, machine?): ExecutionTarget  // the sandbox, or an SSH machine the thread may use now (a Proxmox one is refused)
 machinesFor(t): ThreadMachine[]           // { name, kind, limit, root, asUser? }: granted by it and every ancestor, of its pool
 proxmox(t, machine, action, vm?): Promise<string>  // one PROXMOX_ACTIONS call on a thread's Proxmox machine, token sent only to the pinned certificate; each API call records the machine's state (online on any answer but 401, keyChanged on another certificate, else unreachable)
 callMode(t, machine?): PermissionMode     // on a machine, stricterMode(effective(t).mode, its limit)
 probeMachine(userId, login, { kind?, name, address, draft?, asUser?, nixos?, user?, replace? }): Promise<MachineProbe>
-  // SSH: a key pair kept in memory for an hour (by `draft`), its keyLine and setup steps (one `&&` chain to paste as a user with sudo, which on her account and in each sudo command first stops on NixOS, where /etc/NIXOS exists), on her own account `sudo` { everything, password } (each a command adding one line to /etc/sudoers.d/lyrica through sudoersCommand; `password` first rewrites her sshd rule and runs `passwd` for her account), the host key seen,
-  // whether the login worked, offNetwork; asUser gives the own-account setup (no root), and a failed login on an account that is already hers there (a saved machine with the same address and account) says why; account root refused, and an account that isn't a plain user name ([A-Za-z_][A-Za-z0-9_.-]*, at most 32), since it goes unquoted into the pasted block and sudoers lines. Proxmox: the certificate's fingerprint and the pveum setup, no token sent; asUser with `user` (user@realm) gives the setup for a separated token on the user's own Proxmox user.
+  // SSH: a key pair kept in memory for an hour (by `draft`), its keyLine and setup steps (one `&&` chain to paste as a user with sudo, which for a dedicated SSH account and in each sudo command first stops on NixOS, where /etc/NIXOS exists), for that account `sudo` { everything, password } (each a command adding one line to /etc/sudoers.d/lyrica through sudoersCommand; `password` first rewrites the account's sshd rule and runs `passwd` for it), the host key seen,
+  // whether the login worked, offNetwork; asUser gives the own-account setup (no root), and a failed login on an account already dedicated to the harness there (a saved machine with the same address and account) says why; account root refused, and an account that isn't a plain user name ([A-Za-z_][A-Za-z0-9_.-]*, at most 32), since it goes unquoted into the pasted block and sudoers lines. Proxmox: the certificate's fingerprint and the pveum setup, no token sent; asUser with `user` (user@realm) gives the setup for a separated token on the user's own Proxmox user.
   // replace (Replace key): the saved SSH machine `name` tried as saved, its own key, account and address; no pair made, address and draft ignored.
-  // nixos (or a saved NixOS machine on replace): `setup` is a module for its configuration (her account and key in users.users, a Match rule in services.openssh.extraConfig), `rebuild` is nixos-rebuild switch then the fingerprint, and each of `sudo`'s fields is a module of its own for imports holding a security.sudo.extraRules rule (nixosSudo, nixosSudoModule), so they combine, since NixOS reads no sshd_config.d or sudoers.d.
+  // nixos (or a saved NixOS machine on replace): `setup` is a module for its configuration (the dedicated account and key in users.users, a Match rule in services.openssh.extraConfig), `rebuild` is nixos-rebuild switch then the fingerprint, and each of `sudo`'s fields is a module of its own for imports holding a security.sudo.extraRules rule (nixosSudo, nixosSudoModule), so they combine, since NixOS reads no sshd_config.d or sudoers.d.
   // Saves nothing.
 addMachine(userId, { kind?, name, address, root, pool, limit?, draft? | token?, hostKey, offNetworkConfirmed?, asUser?, nixos?, user? }): Promise<MachineConfig>
   // Proxmox: tries the token against the confirmed certificate and refuses the Proxmox running Lyrica (ownNode); asUser: the token must be on `user` and hold nothing beyond the .Audit privileges and VM.PowerMgmt (GET /access/permissions), or it is refused
@@ -3133,7 +3132,7 @@ network(t): Network
 inheritSettings(parent, childThreadId, narrower?)  // subagents and child threads: same or stricter (folders, network, mode, webSearch, images), never wider
 claudePlanDirs(userId): ClaudePlanDirs   // { config, sessions, work, tmp } under claude-plan/ in the encrypted home; throws Locked while it isn't mounted
 settings(userId).detach(threadId)          // a kept child, once its parent is forgotten: no longer narrowed by it
-settings(userId).separate(threadId)        // a daughter detached from a living parent: its effective settings become its own, parent cleared
+settings(userId).separate(threadId)        // a child thread detached from an existing parent: its effective settings become its own, parent cleared
 // Project code threads have their own folder; other child threads share their parent's (folderThread).
 sharedDir(t, create = true): string | undefined  // shared/ in the folder of the family's topmost thread (settings.familyRoot; the project chat in a project):
   // SandboxSpec.shared, mounted at /shared (SHARED) for the whole family; undefined when a thread made it a file or link,
@@ -3155,7 +3154,7 @@ settings(userId): WorkspaceSettings       // per-pool defaults, per-thread overr
 //   root (Proxmox: null), asUser (SSH: the user's own account; Proxmox: a token on the user's own Proxmox user), hostKey (Proxmox: certificate fingerprint AB:CD:…), pool,
 //   limit: "ask" | "acceptEdits" | "auto" (new machines "ask"), offNetwork, lastUsed,
 //   state: { kind: "online" | "unreachable" | "keyChanged" | "offNetwork", since } | null }
-//   offNetwork: she was refused because a private machine's address left the user's network; it stands until confirmOffNetwork or a check that passes
+//   offNetwork: access was refused because a private machine's address left the user's network; it stands until confirmOffNetwork or a check that passes
 // settings(userId).machines() / machine(name) / addMachine(m, confirmedHostKey) / updateMachine / setMachinePool(name, pool)
 //   / setHostKey / setOffNetwork / confirmOffNetwork / machineState(name, kind) / removeMachine / allowInThread(threadId, machine, command) / allowedInThread(threadId)
 // A thread's `machines: string[]` (the sandbox is always there); setThread refuses a machine of the other pool;
@@ -3186,7 +3185,7 @@ settings(userId).effective(threadId): ThreadWorkspace  // strictest mode (below 
 //   (read-only where any ancestor's is), machines and repositories every ancestor grants. Sandbox, Files panel, grantsFor and folders() use it.
 //   setThread on a parent writes the narrowing into its descendants' rows; checkInherited no longer refuses a dropped folder.
 allowedPaths.allow(actor, userId, pool, path) / disallow(...) / list(userId)
-  // NEVER_GRANTED (Caddy's runtime, the terminal clients' socket folder, her tailscaled's state and socket, /opt/lyrica, the updater's state and snapshots) and LYRICA_HOME are refused, and rows
+  // NEVER_GRANTED (Caddy's runtime, the terminal clients' socket folder, the deployment's tailscaled state and socket, /opt/lyrica, the updater's state and snapshots) and LYRICA_HOME are refused, and rows
   //   overlapping them are left out of list()
 credentialsFor(t): Credentials            // the thread's reachable repositories' tokens, for SandboxSpec.credentials, never the env (Git accounts below); targetFor
   // passes it as the sandbox's env, never argv, and `repos` (reposDir(t)) mounted at /workspace/repos
@@ -3278,7 +3277,7 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   { …, offNetworkConfirmed? })`, `updateGitAccount`, `setGitToken`,
   `confirmGitOffNetwork`, `removeGitAccount`; `listRepositories(userId,
   name, q)` is what the account can see (none for Other). It and
-  `setGitToken` check the host against her network first, as `cloneFor`
+  `setGitToken` check the host against the deployment's network first, as `cloneFor`
   does, and throw the refusal.
   `repositoriesFor(t)`; `cloneFor(t)` makes or fetches each clone in the
   sandbox under the thread's folder in the home workspace (`repos/<name>`,
@@ -3389,7 +3388,7 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   endpoints/:id/sign-out` signs any plan out (Claude's with `claude auth
   logout`), and `DELETE` signs it out first. `EndpointChange.plainPrompt`
   sets `claude.plain:<endpoint>` in `settings`: under it the thread's
-  turns send Claude Code no system prompt of hers and only the turn's
+  turns send Claude Code no Lyrica system prompt and only the turn's
   time (`EndpointInfo.plainPrompt`). `EndpointInfo.notInstalled` marks a
   Claude plan whose program isn't there.
 - **Machines API:** `lyricad`'s `/api/u/:userId/machines` (`GET`; `POST
@@ -3402,8 +3401,8 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   `user`, the user's own Proxmox user the token is on), and such a machine
   carries `asUser: true`. A machine carries
   `state` (`online`, `unreachable`, `keyChanged` or `offNetwork`, with `since`) once a
-  connection has been tried (for Proxmox, once she has called it);
-  `offNetwork` is a private machine she is refused because its address
+  connection has been tried (for Proxmox, after the first API call);
+  `offNetwork` is a private machine the harness refuses to access because its address
   left the user's network, which `confirm-off-network` ends, as it does a
   Git account's and an MCP server's. Thread settings carry
   `machines`; permission events carry `machine`, `cwd`, and for a suspect

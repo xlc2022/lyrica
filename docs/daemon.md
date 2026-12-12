@@ -31,7 +31,7 @@ is 404; a missing login is 401.
   user may ask.
 - `GET /api/u/:userId/web/page?url=<address>` returns `OfflinePage`
   (`{ copy, text }`): an article of the offline copy (`kiwixArticle`), for a
-  source under her reply to open in the app. `url` is a wikipedia.org page a
+  source under the agent's reply to open in the app. `url` is a wikipedia.org page a
   book copies or a page on the server's kiwix-serve, read as web_fetch reads
   it (`kiwixPage`), its pictures as Markdown images at the end. A picture, a
   page no book has, any other URL, or no kiwix-serve set is 404; nothing is
@@ -67,9 +67,10 @@ the project. The welcome web interface is a separate build.
 clients; they still log in. With `LYRICA_CLIENT_SOCKET` set (the unit sets
 `/run/lyrica-clients/lyricad.sock`) a second socket, mode `0660`, serves it
 to the `lyrica-clients` group ("Terminal clients" below); if its folder is
-missing, lyricad logs that and starts without it. A second loopback port (7342) is the one only her
-tailscaled's `tailscale serve` targets (Web access, Tailnet); a request on it
-came through her tailnet address. Both ports keep an idle connection for 125 s
+missing, lyricad logs that and starts without it. Only the deployment's
+`tailscale serve` targets the second loopback port (7342; Web access,
+Tailnet); a request on it came through the deployment's tailnet address.
+Both ports keep an idle connection for 125 s
 (`PROXY_KEEP_ALIVE_MS`), past Caddy's two-minute reverse-proxy keepalive: with
 Node's five seconds, a request a proxy sent on a pooled connection while lyricad's
 one thread was busy longer than that was reset, and Caddy answered 502. Both ports speak plain HTTP, so a request
@@ -82,13 +83,13 @@ port in Built-in mode, `tailscale serve` on the serve port in Tailnet mode,
 and each of them on its own port when Tailnet is on beside Built-in.
 Each plain listener believes loopback's forwarded headers (`X-Forwarded-For`,
 `X-Forwarded-Host`, `X-Forwarded-Proto`) only while that mode is on, since
-her userspace tailscaled hands every tailnet peer to loopback too (The
+the deployment's userspace tailscaled hands every tailnet peer to loopback too (The
 tailnet, below). The mode is read from `self.db` once unlocked, and before
 that from `<runtime>/web-front` (`builtin`, `tailnet`, `both` or `none`,
 mode `0600`), which `lyricad` writes at each unlock and at each change of
 mode; a fresh install, without it, believes no proxy until setup. A file
 that says anything else stops `lyricad` from starting. Behind its proxy, the Host header must
-still be loopback's or one of the front's own names (Built-in's name, her
+still be loopback's or one of the front's own names (Built-in's name, the deployment's
 MagicDNS name and address while Tailnet is on, or all three with both on),
 and `X-Forwarded-Host` one
 of those names, or the request is a wrong door: a web page that rebinds its
@@ -111,10 +112,10 @@ name is logged once, up to 64 names.
   bits), writes it to `<runtime>/setup-code` (`0600`) and logs where to
   open the page and where the code is, never the code itself. `lyrica
   admin setup-code` prints it with the Direct addresses and the certificate's SHA-256 fingerprint; on both
-  systems the `lyrica` wrapper runs it as her user, so it works as root.
+  systems the `lyrica` wrapper runs it as the service account, so it works as root.
   `POST /api/setup` (`SetupRequest`) checks the code (wrong: `403`, counted
   on the unlock limiter), runs `bootstrap()` from `core/src/bootstrap.ts`
-  (`self.db`, the persona seed, her name, the first administrator; if
+  (`self.db`, the persona seed, the deployment name, the first administrator; if
   anything fails, `self.db` and `users/` are removed so the next attempt
   starts clean), saves the passphrase when asked (refused up front if saving
   credentials isn't available), unlocks, deletes the code file and logs the
@@ -123,14 +124,14 @@ name is logged once, up to 64 names.
   and calls the same `bootstrap()`; once it has run, the setup page answers
   `409` and lyricad wants a restart (it is then locked, as usual).
 - Otherwise it starts **locked**. Until `self.db` is unlocked, only `GET /api/state`
-  (locked, her `name` and the users; lyricad's `version` from `package.json` and
+  (locked, the deployment `name` and the users; lyricad's `version` from `package.json` and
   `build` from `RELEASE.json`, `LYRICA_BUILD` or the git commit join it once
   unlocked, so the unlock page gives away no commit) and `POST /api/unlock`
   answer, plus the web UI's static files so the unlock page loads; everything
   else is `503`.
 - Run by hand in a terminal, it asks for the passphrase at a hidden prompt.
 - With a saved passphrase (below), it starts unlocked.
-- **Changing the passphrase** (`POST …/admin/passphrase/change` with the current one, administrators; or `lyrica admin passphrase` while lyricad is stopped, which it refuses otherwise) rekeys self.db in place: she keeps running, and from then on only the new passphrase opens her. A wrong current passphrase is refused (`403`) and changes nothing; a saved passphrase is re-saved with the new one; if the re-save fails, the saved copy is removed and the response carries a note to save it again. Old update snapshots of self.db keep the old passphrase, which still opens them.
+- **Changing the passphrase** (`POST …/admin/passphrase/change` with the current one, administrators; or `lyrica admin passphrase` while lyricad is stopped, which it refuses otherwise) rekeys self.db in place: `lyricad` keeps running, and from then on only the new passphrase opens `self.db`. A wrong current passphrase is refused (`403`) and changes nothing; a saved passphrase is re-saved with the new one; if the re-save fails, the saved copy is removed and the response carries a note to save it again. Old update snapshots of self.db keep the old passphrase, which still opens them.
 - When unlocked it builds `Workspace` with its own two ports as `excludePorts`, and
   runs `selfTest()`. If network is refused, the reason is logged and shown to
   administrators (`GET …/admin/status`).
@@ -238,10 +239,10 @@ Each active thread is one Pi session from `openThreadSession`, with
   the running turn instead: Pi takes it as a steer after the current tool
   call, or after the reply being written, and stores it as a user message
   with its mark; the stream gets `received` when it lands. When it lands
-  after a tool result, her request (not the stored entry) adds a line after
-  the mark saying it arrived while she was working and doesn't replace her
-  task unless it says so: hours into a turn it is otherwise the newest
-  user-role message and reads as her whole ask. One that came
+  after a tool result, the model request (not the stored entry) adds a line after
+  the mark saying the message arrived mid-turn and doesn't replace the
+  current task unless it says so: hours into a turn it is otherwise the
+  newest user-role message and reads as the entire task. One that came
   too late for the turn goes as the next one. **Steer now** on a waiting
   follow-up (`POST threads/:id/queue/:i/steer`, `steerQueued`) moves it
   into the running turn the same way, unmarked, and it counts as the
@@ -288,8 +289,8 @@ Each active thread is one Pi session from `openThreadSession`, with
     `readTokens` sums input, cache reads and cache writes across all requests.
   - At the turn's end: the measured total from `getContextUsage()` and an
     estimate of each part, using Pi's `estimateTokens` and the prompt sections
-    `assemble` made. The parts are persona (with topics, who she's talking
-    with and the time), about, memory (WAKE, the page index, folder pages),
+    `assemble` made. The parts are persona (with topics, conversation
+    partner and time), about, memory (WAKE, the page index, folder pages),
     pinned (the thread's pinned messages), recall, tools (definitions and guidance) and
     the conversation. They're scaled to add up to the measured total, then
     Pi's reserve and the free space fill the window.
@@ -298,32 +299,32 @@ Each active thread is one Pi session from `openThreadSession`, with
     session or, with no breakdown, from the last call record: its last prompt
     plus its output. The record keeps the output for the whole turn, so after
     a turn with tool calls this reads a little high.
-- **Her status line.** Each turn's context message carries one line of
+- **Context status line.** Each turn's context message carries one line of
   numbers in `<context>`, such as
   `Context 64% of 32k · 6.6k free · 38 tok/s · 2.1k tok/s prompt`. Free is
-  what's left before Pi's own compaction. A second line tells her to finish
+  what's left before Pi's own compaction. A second line tells the agent to finish
   the step, save what matters and compact with a summary, then to compact
   now. They follow Pi's edge (100% − reserve): "compact now" 2 points before
   it, the first line 15 before that, at most 90% and 75%. From about 64k up that is
   75% and 90%; on 32k, 67.4% and 82.4%; on 8k, 70.5% and 85.5%. The `threads` tool's guidelines say once what the line means.
-- **Compacting herself.** `threads({ action: "compact", summary })` takes her
-  summary. Every hosted thread but a subagent's has the tool, a child thread
-  too.
+- **Compacting the current thread.** `threads({ action: "compact", summary })`
+  takes the agent's summary. Every hosted thread but a subagent's has the
+  tool, including child threads.
   - A summary too long for Pi's reserve is refused with the limit. A short one
     (under 400 characters) becomes the notes for Pi's own summary.
   - The compaction runs when the turn ends, since Pi's `compact()` would stop
     the turn that asked for it. If the turn was stopped, it doesn't run: Stop
-    means stop. `session_before_compact` hands Pi her summary
+    means stop. `session_before_compact` hands Pi the agent's summary
     as the result, and Pi cuts the old entries and keeps the recent ones.
   - The compaction is stored, and the stream gets a `compacted` event with the
-    tokens before and (estimated) after and the summary. Her compaction's
-    after is her prompt and tools, the kept messages and the summary, each
-    estimated, or that estimate's share of the measured total when it is
+    tokens before and (estimated) after and the summary. For agent-requested compaction,
+    the after estimate includes the prompt and tools, the kept messages
+    and the summary, each estimated, or that estimate's share of the measured total when it is
     smaller; the next request measures the real figure. The message list
     shows it as a `notice` with a `compacted` part.
   - If the final reply reaches Pi’s automatic threshold with a compaction
     already requested, it waits for the host’s end-of-turn compaction, so
-    her summary (or notes) wins and Stop still drops the request.
+    the agent's summary (or notes) wins and Stop still drops the request.
   - Pi's automatic compaction at the window's edge stays on as the safety net,
     with Pi's own summary, which keeps the goal, progress and next steps. It
     shows the same marker.
@@ -332,11 +333,12 @@ Each active thread is one Pi session from `openThreadSession`, with
   compaction on the thread's chat model, with `notes` (what the summary must
   keep) as Pi's instructions. Idle, it opens the session and compacts at once,
   holding the turn, then sends any message that came meanwhile; while a turn
-  runs it answers `{ queued: true }` and compacts when the turn ends, as hers
-  does, and Stop drops it. Hers wins when both asked in one turn. A subagent's
+  runs it answers `{ queued: true }` and compacts when the turn ends, as it does for
+  the agent's request, and Stop drops it. The agent's request wins when
+  both arrive in one turn. A subagent's
   thread refuses it (`409`). A short conversation has nothing older than what
   Pi keeps, and the error line says "Nothing to compact yet". Every
-  compaction, hers, this one or Pi's at the edge, sends `compacting`
+  compaction, whether requested by the agent, the user or Pi at the edge, sends `compacting`
   `{ running: true }` when it starts and `{ running: false }` when it ends,
   for the conversation's Compacting marker.
 - `GET /api/u/:userId/thread-defaults?pool=general|private` returns the
@@ -366,7 +368,7 @@ Each active thread is one Pi session from `openThreadSession`, with
   the thread's models, local-only switch and workspace settings, which it
   can then only narrow.
 - **Pins** (`PUT` and `DELETE …/messages/:n/pin`) pin or unpin one of the
-  user's messages or her replies (`400` for any other entry, `409` in a
+  user's messages or the agent's replies (`400` for any other entry, `409` in a
   subagent's thread). `GET …/pins` lists the thread's pins, oldest first,
   and whether they're over the pinned budget (`shortened`). Messages carry
   `pinned`.
@@ -376,7 +378,7 @@ Each active thread is one Pi session from `openThreadSession`, with
   message (`POST …/messages`) clears it; a refused send keeps it. The text
   is never logged.
 - **Search** (`GET …/search?q=&pool=&limit=&before=`, `daemon/src/search.ts`)
-  finds the user's messages and her replies holding every word of `q`
+  finds the user's messages and the agent's replies holding every word of `q`
   (at least 2 characters), each as a word or a word's start, from the
   search index recall keeps (`PoolStore.searchMessages`), through the
   owner view. It covers what the thread list shows: the pools the saved
@@ -384,29 +386,29 @@ Each active thread is one Pi session from `openThreadSession`, with
   no subagent's, and with Only projects or No projects only the threads
   under a project chat or only the rest; `pool` only narrows. Unlogged entries aren't indexed, so
   they are never found. Each hit carries its thread, title, message
-  number, `who` (`you`, or `agent` for hers, including what she sent from
-  another thread and her wake-up or routine notes), the time, and the sentence that
+  number, `who` (`you`, or `agent` for Lyrica's messages, including messages from
+  another thread and wake-up or routine notes), the time, and the sentence that
   matched (at most 160 characters, cut around the match, without
   citations or Markdown marks) with the matches' offsets in it. 50 a
   page, newest first; `before` (a hit's `at`) pages. Nothing is logged.
 - **Reactions** (`PUT` and `DELETE …/messages/:n/reactions/:emoji`, the
-  emoji URL-encoded) put the user's reaction on one of their messages or her
-  replies, or take it off, and answer the message's reactions (`400` for any
+  emoji URL-encoded) put the user's reaction on one of their messages or an
+  agent reply, or take it off, and return the message's reactions (`400` for any
   other entry or a string that isn't an emoji, `409` in a subagent's
-  thread). Messages carry `reactions`, each emoji with `you` and `her`. Hers
-  come from her `react` tool, which writes to the pool directly; either way
+  thread). Messages carry `reactions`, each emoji with `you` and `her`. Agent
+  reactions come from the `react` tool, which writes to the pool directly; either way
   the thread's stream gets a `reactions` event with the message's new set.
   An emoji is one pictograph, flag or keycap with its joiners, variation
   selectors and skin tones (`isEmoji` in `core/src/store/pool.ts`, shared by
-  the route and her tool). The user's reactions since her last turn go into
-  her next turn's message as a `<reactions>` block ("Sam reacted 🎉 to your
+  the route and the tool). The user's reactions since the last turn go into
+  the next turn's message as a `<reactions>` block ("Sam reacted 🎉 to your
   message [e:…]") while the thread stays open; a reaction made after the
   hosted thread is dropped for idleness isn't told. The user's stored
-  message is untouched. In a branched thread her tool takes the copy's id
+  message is untouched. In a branched thread `react` takes the copy's id
   or the original's, since the copy keeps `n`.
 - **Rewinding** (`POST …/messages/:n/rewind`, `RewindRequest`): `delete`
-  removes message `n` and everything after it; `regenerate` removes her
-  reply's turn from its user message and sends that message again;
+  removes message `n` and everything after it; `regenerate` removes the
+  agent reply's turn from its user message and sends that message again;
   `edit` removes from the user's message `n` and sends the new text.
   `Regenerate with…` first checks the chosen model against the thread, so a
   cloud model in a local-only thread is refused before anything is removed,
@@ -415,13 +417,13 @@ Each active thread is one Pi session from `openThreadSession`, with
   model as it was. It holds the thread's turn (`409` while one runs): the session
   closes, subagents started in the removed turns are stopped and forgotten
   (`Delegation.forgetSubagents`), the entries go (`truncateThread`), the
-  Files panel's notes waiting for her next turn are dropped, and
+  Files panel's notes waiting for the next turn are dropped, and
   every view gets `rewound` (the first removed number, and whether a message
   is sent in their place). Messages sent meanwhile wait and go after it. Not
   in a subagent's thread.
 - **What removed turns did** (`daemon/src/removal.ts`). With `preview` the
   rewind changes nothing and answers a `RemovalPlan`: how many messages,
-  pins and subagent threads go; the files her write and edit calls made or
+  pins and subagent threads go; the files the agent's write and edit calls made or
   changed in those turns and their subagents' (delete, restore, or keep
   because something changed them since or the thread works elsewhere now);
   uploads only the removed messages mention (sandbox only; a project chat's
@@ -438,7 +440,7 @@ Each active thread is one Pi session from `openThreadSession`, with
   threads. The store's rewind (`truncateThread`) also drops the command
   output of the removed turns' calls and the versions of the thread's
   artifacts published since the first removed message. Branches are found
-  by a pattern on her commands (`git checkout -b`, `switch -c`, `branch`),
+  by a pattern on the agent's commands (`git checkout -b`, `switch -c`, `branch`),
   best effort. A missing message is `404`; a subagent's thread
   can't be branched (`409`).
 - Forgetting a thread forgets its subagents' threads with it, deepest first,
@@ -446,7 +448,7 @@ Each active thread is one Pi session from `openThreadSession`, with
   `{ children: true }` (`ForgetThread`) its child threads go too; otherwise
   they are kept as threads of their own and detached from its workspace,
   each first taking copies of the files it names or wrote there
-  (`keepDaughterFiles`). `POST …/detach` does the same for one daughter of
+  (`keepDaughterFiles`). `POST …/detach` does the same for one child thread of
   a living parent (`detachThread` in `routes.ts`; docs/delegation.md, Detaching).
   With `{ keepMemories: true }` no note or project page is removed, each
   forgotten thread leaves a text-free tombstone, and `GET …/threads/:pool/:threadId/tombstone`
@@ -471,12 +473,12 @@ Each active thread is one Pi session from `openThreadSession`, with
   error of its cut-off reply (`lyrica-interrupted`), and its parent is told
   and woken to message the ones that should go on.
 - **Wake-ups** (`daemon/src/wakeups.ts`). `threads later` stores a note
-  for the thread she's in, in its pool, so it is as encrypted as the thread
+  for the calling thread, in its pool, so it is as encrypted as the thread
   and survives a restart; a thread has at most 3 waiting, and wake-ups
   and routines share a cap of 24 fires per thread in a rolling day. At the
   cap, pending wake-ups wait and new ones are refused. CI and review wakes
   (`source` `forge`) have their own cap, `FORGE_WAKES_PER_DAY` (48), and
-  her cancel leaves them. At unlock `lyricad`
+  agent cancellation leaves them. At unlock `lyricad`
   loads the due times (never the notes) into
   memory, and Lock drops them. Its 20-second tick fires what is due: the
   note becomes the thread's next turn, or joins the running one, marked
@@ -521,7 +523,7 @@ Each active thread is one Pi session from `openThreadSession`, with
   `callWithFallback` and `completeSimple` in a model runtime built from the
   project chat's `CallContext` (so local models only for a private or
   local-only project), recorded in Recent calls on the project chat. Its
-  prompt: her name, the project's goal and instructions, the project
+  prompt: the deployment name, the project's goal and instructions, the project
   chat's thread lines (`projectLines`), the digest (for each thread, up to
   500 characters of what the user wrote and its reply, its latest update,
   that it stopped with an error, with up to 500 characters of that error
@@ -598,7 +600,7 @@ per thread; `ThreadSummary.question` exposes its entry number and asked time.
 
 `POST …/threads/:pool/:id/questions/:n/answer { option }` posts the chosen
 label with lyricad's `[Answer to q:<n>]` mark and starts a turn, or, while
-one runs (a card answered as she still writes), steers it into that turn as
+one runs (a card answered while the agent is still writing), steers it into that turn as
 the person's own message, so Stop keeps it rather than handing it back. It returns
 204, 404 for a missing question or another thread's, 409 when closed, and
 400 for an invalid option or Run, which only `POST …/questions/:n/run`
@@ -638,10 +640,10 @@ things are".
   names and whether they are a linked persona) copies the conversation into
   `thread_shares` in `self.db`, the one place both users can reach, since
   each user's pools open only with their own key. The copy is the
-  conversation alone (`PoolStore.exportEntries`): the user's messages, her
-  text and her other tools' calls and results. Her per-turn context, her
-  memory tools' calls and results and her thinking stay behind, and
-  citations are stripped from her text, so none of the sender's memory or
+  conversation alone (`PoolStore.exportEntries`): the user's messages, the
+  agent's text and non-memory tool calls and results. Per-turn context,
+  memory tool calls and results, and reasoning stay behind, and citations
+  are stripped from the agent's text, so none of the sender's memory or
   its IDs travels. Each entry keeps whether it was written with Do not log
   on, and what was left out is bridged: each entry's Pi parent becomes the
   nearest one that travels, so the copy's whole conversation is in context
@@ -652,9 +654,9 @@ things are".
   subagent's thread is refused. The share records the pool it came from and
   whether the thread was local-only. The recipient's
   `POST …/shares/:shareId/accept` with a pool creates a thread there with
-  the title, imports the entries (indexed in that pool, so she remembers it
-  there, except those written unlogged, which stay out of the recipient's
-  search and sleep as they did the sender's; a share stored before entries
+  the title, imports the entries (indexed in that pool, so the agent can
+  recall them there, except those written unlogged, which stay out of the
+  recipient's search and sleep as they did the sender's; a share stored before entries
   carried that flag is imported wholly unlogged), and deletes the share: a private thread is added only to Private
   (409 otherwise), and a local-only thread's copy in General is local-only
   too, so text kept off the cloud stays off it. `DELETE …/shares/:shareId`
@@ -664,14 +666,14 @@ things are".
 - **Notifications.** `GET …/notifications?type=&scope=&sort=&offset=&limit=`
   is one list over what waits for the user, built from where each thing
   lives: shares, question cards, permission requests in hosted threads,
-  child thread updates and threads waiting on them, her items from sleep (not a
-  persona item, which its suggestion or approval stands for), her persona
+  child thread updates and threads waiting on them, items from sleep (not a
+  persona item, which its suggestion or approval stands for), persona
   suggestions, and, for administrators, persona changes to approve and an
   update that failed its probation and rolled back (`rollback`, for seven
   days after it, leading to Administration → Updates). Each
   item has its type, pool, time, whether it is a decision, where it leads,
   and its actions as requests the UI sends as they are. A sleep item's title is
-  her whole text, not a shortened copy: the row clamps it and opens it in place; `total` counts the
+  the full item text, not a shortened copy: the row clamps it and opens it in place; `total` counts the
   filtered items, `waiting` the decisions over everything (the sidebar's
   count), `types` the types present. `type=decision` keeps decisions; sorts
   are newest, oldest, type and scope; `limit` goes up to 200. The list
@@ -695,7 +697,7 @@ things are".
 
 - **Markdown.** `POST …/threads/:pool/:threadId/export/markdown` returns the
   conversation alone as Markdown (`ThreadMarkdown`) for the browser to
-  save: who spoke and when, the text, one line for each tool she used
+  save: who spoke and when, the text, one line for each tool the agent used
   (never its arguments or output), no memory lookups, citations or
   thinking.
 - **The Lyrica file.** `GET …/export` says what the Export dialog shows
@@ -823,7 +825,7 @@ and is stored: the message list shows it as a `notice` message. A
 background command's end comes the same way, with status `job`, and wakes
 an idle thread once (docs/workspace.md, Background commands). A clip made in
 the background (`ClipJobs`, clips.ts) comes with status `clip` and its
-`video` part: the message list shows it as her message with the clip, and
+`video` part: the message list shows it as an agent message with the clip, and
 the `notice` event carries `video`; a failed one has status `clip-failed`.
 Either wakes an idle thread once; a clip Lock or a shutdown stopped wakes
 nothing. While a clip is being made, the thread's `ThreadSummary.making` is
@@ -866,8 +868,8 @@ closing it removes its listener.
 `lyricad` builds one `Delegation` (Delegation's default limits). Every hosted
 thread under the depth limit gets the `delegate` tool
 (`createDelegateExtension`), which attaches the live session, so a
-background run's result reaches her at once: appended if she is idle, as a
-follow-up if she is busy. With no live session it goes into the stored
+background run's result reaches the session at once: appended if idle, as
+a follow-up if a turn is running. With no live session it goes into the stored
 thread. `GET …/threads/:pool/:threadId/subagents` lists a thread's runs and
 their total tokens; each run's `title` is its thread's title without the
 `<role>: ` it starts with.
@@ -904,18 +906,18 @@ A view that opens later sees waiting requests in `hello`.
 **Held requests.** Nobody answering within `permissionMs` (5 minutes) holds
 the request (`ThreadHost.hold`): it is stored, with its thread's pool, in
 `user.db` `thread_workspaces.held` (user step 25, expand only) for the thread the call runs in, sent
-again with `held: true`, and her call is refused with `HELD`, so her turn
+again with `held: true`, and the call is refused with `HELD`, so the turn
 ends while the card stays, through turn ends, restarts and dropped records.
 It carries `askedAt` and no `expiresAt`. A later held request in the thread
 replaces it (`permission_end` with `withdrawn`); the person's Stop, Resolve
 or forgetting the thread ends it (`stopped`); a parent's `threads stop`,
 Lock and shutdown keep it. Answering it during an update's drain is `409`
 with `{ updating: true }`. A yes stores a grant for exactly that call
-(`grantKey`), which her workspace gate uses once (`takeGrant`); a plan's yes
-switches the mode instead. Either answer wakes her with a note
+(`grantKey`), which the workspace gate uses once (`takeGrant`); a plan's yes
+switches the mode instead. Either answer wakes the thread with a note
 (`HostedThread.resume`), after the running turn if one runs; a subagent's
 wakes its parent, which continues the subagent. A grant lasts only for the
-turn that tells her (the parent's, for a subagent's): it is cleared when
+turn that receives the answer (the parent's, for a subagent's): it is cleared when
 that turn ends, used or not, and by the person's Stop, Resolve, forgetting
 the thread, or a wake that can't start. A held request keeps its
 thread `waiting` (so wakes wait too) but holds no session and no update's
@@ -942,7 +944,7 @@ A plan from Plan mode is a request with `tool: "propose_plan"` and `args: {
 plan }`. Approving it takes `mode` too (`ask`, `acceptEdits` or `auto`;
 without it the answer is refused); `lyricad` switches the thread to it and
 sends `settings`. Denying it or Stop keeps planning; a held plan's answer
-does the same, and wakes her with it.
+does the same and wakes the thread with the answer.
 
 A call on a machine adds `machine` and `cwd` (a `proxmox` call has no
 `cwd`); the answer covers exactly that command, path or Proxmox action
@@ -978,7 +980,7 @@ prompts.
 
 `POST …/threads/:pool/:threadId/uploads?name=<file>` with the file's bytes
 (up to 50 MB) saves it with `Workspace.saveUpload` into the thread's
-`uploads/`, and answers with the path she sees (`/workspace/uploads/<file>`).
+`uploads/`, and answers with the sandbox path (`/workspace/uploads/<file>`).
 The name is cleaned (no path, no control characters). An image gets a
 random 12-hex-digit name with its extension; any other name already
 taken gets a suffix (`notes-2.txt`) rather than overwriting.
@@ -1005,7 +1007,7 @@ them. Model lists are unchanged.
 The Files panel (DESIGN, "Files and images") reaches a thread's folder and its
 grants only through `Workspace.files(t)`, so every listing, read and change
 runs in the thread's sandbox: no host path is ever handled by `lyricad`, and
-a symlink she left can't point the panel outside. Types and routes are
+a symlink the agent created can't point the panel outside. Types and routes are
 documented in `daemon/src/api.ts`, "The Files panel".
 
 - `GET …/threads/:pool/:threadId/files?dir=<path>` lists one folder (the
@@ -1022,7 +1024,7 @@ documented in `daemon/src/api.ts`, "The Files panel".
   (`*`, `?`) the whole name fits (find's `-iname`), or `/…/` a regular
   expression (RE2, case ignored) matched in lyricad against each of the first
   100,000 names; a pattern it can't read is `400` with the reason. `GET …/files/images` lists every image in the
-  thread's folder, `uploaded` when it is in `uploads/`, otherwise `made` by her;
+  thread's folder, `uploaded` when it is in `uploads/`, otherwise `made`;
   `GET …/files/videos` lists every clip (`.mp4`, `.webm`) the same way, each
   with `seconds`, its length, read by `ffprobe` inside the sandbox and kept
   beside its poster as `.lyrica/thumbs/<its path>.seconds` until the clip is
@@ -1097,9 +1099,9 @@ documented in `daemon/src/api.ts`, "The Files panel".
   kind, 400 otherwise); `POST …/:id/restore` with `{ version }` makes that
   version the newest again as a new one; `PATCH …/:id` with `{ title }`
   renames; `DELETE …/:id` deletes it with every version.
-  Her `page publish` reaches the same store through the thread's own view
+  The `page publish` tool reaches the same store through the thread's own view
   (`hosted.ts`), as author `lyrica`; its result becomes an `artifact` part
-  of her message (`artifactPart`) and rides `tool_end` on the stream.
+  of the agent's message (`artifactPart`) and rides `tool_end` on the stream.
 - `GET …/files/view?path=<path>` serves an HTML, SVG or PDF file as a page
   for the web's file viewer (`file-view.ts`): HTML and SVG at most 16 MiB
   (413 beyond), a PDF of any size; 415 for any other kind, or a `.pdf` whose
@@ -1112,7 +1114,7 @@ documented in `daemon/src/api.ts`, "The Files panel".
   own, so the session cookie (SameSite=Strict) never goes with its requests
   and Lyrica's answers (CORP same-origin, no CORS) can't be read; it may load
   https resources as a file opened in the browser could. With the thread's
-  internet off (`workspace.network`, the switch her tools follow) HTML gets
+  internet off (`workspace.network`, the switch the tools follow) HTML gets
   no bridge and the CSP `sandbox; default-src data: blob: 'unsafe-inline';
   form-action 'none'; frame-ancestors 'self'`: nothing runs and only what
   the page carries inline loads, so it can't send anything out by itself;
@@ -1132,7 +1134,7 @@ documented in `daemon/src/api.ts`, "The Files panel".
   the image is newer; a delete deletes the copies under its path and a
   rename moves them along. A clip (`.mp4`) has no copy made: its thumbnail
   is the poster saved with it (`ThreadImages.saveVideo`), served while the
-  clip is there, and 404 when it has none. An image she deletes or moves with a command takes its copy too:
+  clip is there, and 404 when it has none. Deleting or moving an image by command takes its copy too:
   asking for that copy deletes it, and listing the thread's folder or its
   images sweeps out every copy whose image is gone (`pruneThumbs`), so the
   panel's reload after each tool call keeps them clean. Only a file named `.png`, `.jpg`, `.jpeg`, `.gif` or `.webp`, decoded
@@ -1165,7 +1167,7 @@ documented in `daemon/src/api.ts`, "The Files panel".
   thread that isn't one; a listing that isn't cut short drops the records of
   files no longer in that folder.
 - What the panel adds or removes is noted in `user.db` (`panel_files`), and
-  her next turn's prompt gets one line naming it ("Since your last turn, in the
+  the next turn's prompt gets one line naming it ("Since your last turn, in the
   Files panel, the person added … and removed …"), then the notes are cleared.
   A rewind clears them too: they describe the folder after the removed turns.
 
@@ -1226,9 +1228,8 @@ Dictation and Read aloud (see [models.md](models.md) Speech). Types are in
   answers `Transcription { text, seconds, model }`. `POST
   /api/u/:userId/transcribe?pool=` does the same on the welcome page, with
   the user's defaults for a new thread and without creating one. The clip is held in memory only.
-- `GET …/threads/:pool/:threadId/messages/:n/speech` reads one of her
-  messages aloud. lyricad reads it from the store (the client sends a
-  number, never text), reads each thread she mentions as its current title
+- `GET …/threads/:pool/:threadId/messages/:n/speech` reads an agent message aloud. lyricad reads it from the store (the client sends a
+  number, never text), reads each thread mentioned in the message as its current title
   (`titlesIn`), drops code blocks, tables, images, links' URLs and
   markdown, splits it into sentences (pieces of at most 400 characters), and
   asks for one piece at a time while the one before plays, each in the
@@ -1238,21 +1239,21 @@ Dictation and Read aloud (see [models.md](models.md) Speech). Types are in
   Mandarin (`piece`), since Kokoro sounds flat on short lines and starts its
   intonation afresh with each request. It streams raw PCM
   (`audio/pcm;rate=24000;encoding=s16le;channels=1`). `messages/live/speech`
-  follows the message she is writing now (`HostedThread.following()`) to
-  its end; when she is writing nothing (she finished as it was pressed), it
-  reads her last message. Closing the connection, Logout or Lock stops it and cancels the
+  follows the message being written (`HostedThread.following()`) to its
+  end; if no message is being written (for instance, generation finished
+  just as the button was pressed), it reads the last agent message. Closing the connection, Logout or Lock stops it and cancels the
   model's work. One call record per reading, with the seconds of audio.
 - **Tone notes** (`extension/src/tone.ts`). While the thread's Read aloud
-  model takes a tone (`speak.instruct`, `Models.speaksWithTone`), her
-  system prompt asks her to open a paragraph whose feeling changes with
-  `<tone>gently amused</tone>`. Every request of her own threads streams
+  model takes a tone (`speak.instruct`, `Models.speaksWithTone`), the system
+  prompt asks the agent to open a paragraph whose feeling changes with
+  `<tone>gently amused</tone>`. Every request in an agent thread streams
   through a hand-written scanner that lifts those tags out, whatever the
   model (the ask is set per turn, and the model may change within one) (a note of up
   to 80 characters; a longer one stays as written, one left half-written
   at the end is dropped), so no event, stored entry or later context holds
   one; the notes are kept only while the model takes a tone. A subagent's
   or sleep's thread is never asked and never scanned. The notes, each with
-  the offset in her reply's text blocks where its paragraph starts, are
+  the offset in the reply's text blocks where its paragraph starts, are
   stored apart in the pool's `tones` table when the reply is recorded;
   `following()` hands the live reply's notes to `messages/live/speech`.
   Read aloud gives each piece its paragraph's note, or the last one before
@@ -1260,7 +1261,7 @@ Dictation and Read aloud (see [models.md](models.md) Speech). Types are in
   a reply without notes reads in the model's calm default.
 - Refusals come before any audio, as JSON: `NoModel` and
   `CloudModelForbidden` are 400, `Offline` (every model set is down) is
-  502; a message that isn't hers is 400, a missing one 404.
+  502; a message not from the agent is 400, a missing one 404.
 - `ThreadSettings.speech` (and `GET /api/u/:userId/speech?pool=` before a
   thread exists) says whether each task can be used now, or why not, for
   the mic's and Read aloud's state. Dictation and Read aloud are thread
@@ -1294,8 +1295,8 @@ search, lineage, edit, restore, the four deletion levels, user-introduced
 notes and pages, and export and import (Markdown held in memory and sent to
 the browser, never written to disk or logged). The settings API covers profiles (with accent and monogram),
 display settings (in `user.db`), passwords, endpoints, model hosts (pair,
-pair again, addresses, status, pause, resume, restart, update to her
-running release (409 when she runs none), management,
+pair again, addresses, status, pause, resume, restart, update to the daemon's
+running release (409 when it runs none), management,
 downloads, the image library), the text library, hub tokens (last four
 characters only), the Models page overview (`GET …/models/page`, endpoints
 with live status, at most 3 seconds each, none asked again while it was seen
@@ -1409,13 +1410,14 @@ is recorded as a call and only counts are logged.
   `sleep.time.<pool>` and `sleep.fallback.<pool>` in `user.db`), set with
   `PATCH …/sleep/:pool` (a time
   equal to `sleep.time` is cleared, so the pool follows the server's again),
-  the server's time, open items and recent runs of both pools. `GET …/sleep/:pool/runs/:runId` gives one run: notes she
-  caught up on, pages with their text before and after, questions, the dream,
+  the server's time, open items and recent runs of both pools.
+  `GET …/sleep/:pool/runs/:runId` gives one run: notes it caught up on,
+  pages with their text before and after, questions, the dream,
   WAKE and items. `POST …/sleep/:pool/items/:itemId/chat` starts a web thread
-  from an item and has her speak first. Retrying returns the same thread;
-  if it has no assistant message with text and is idle, it retries her opening.
-  A stored unanswered hidden opening is answered without appending another
-  user entry. After her reply it sends nothing. `409` means the linked thread is
+  from an item and has the agent speak first. Retrying returns the same
+  thread; if it has no assistant message with text and is idle, it retries
+  the opening. A stored unanswered hidden opening is answered without
+  appending another user entry. After the agent's reply it sends nothing. `409` means the linked thread is
   gone. Opening a thread never re-sends the opening. `DELETE` dismisses one.
   `PUT …/sleep/:pool/focus` sets or clears the pool's line for tonight's dream
   (in the overview as `focus`). A run's detail carries `undo` on the pool's
@@ -1448,7 +1450,7 @@ server's (`/api/u/:userId/admin/settings/…`, administrators).
   `USER_PARTS` and `SERVER_PARTS` (core), with each secret column marked: a
   table or key that isn't listed never leaves. The daemon adds what isn't a
   database row: the profile, active skills and Codex's `auth.json` for a
-  user; her name, the persona files and Web access's name and DNS settings
+  user; the deployment name, the persona files and Web access's name and DNS settings
   for the server. State that is one server's own (an endpoint's
   `down_since`, a machine's state) is cleared, the default mode Bypass
   travels as Auto, and an MCP server's Allow bypass never travels.
@@ -1591,38 +1593,40 @@ IDs), status and time. Failures log the error's class and first line. Sleep
 logs the pool, the status or skip reason and the time taken. Message, memory
 and file text never reach the log.
 
-## Her name
+<a id="her-name"></a>
 
-Her name is one setting per deployment, `self.name` in `self.db` `settings`
+## Deployment name
+
+The persona's name is one setting per deployment, `self.name` in `self.db` `settings`
 (default Lyrica), set on the setup page or by `lyrica admin init`, and by
 administrators with `GET`/`PUT …/admin/name` (`{ name }`, 1 to 40
 characters on one line, trimmed). `PersonaStore.read()` puts it in
 REGISTER.md's `Name:` line (the stored file is unchanged); the subagent
-preamble and the `ask_parent` label ("Ask <name>") take it, and so does her
+preamble and the `ask_parent` label ("Ask <name>") take it, and so does the deployment's
 model-host identity when it is first made. A copy in `<runtime>/name`
 (`0600`) lets `GET /api/state` say it while locked. Nothing already written is
 rewritten.
 
 ## The tailnet
 
-She is a device of her own on the tailnet: `lyrica-tailscaled.service` runs
+The deployment joins the tailnet as a distinct device: `lyrica-tailscaled.service` runs
 `tailscaled` in userspace networking as the `lyrica` user, with
 `--no-logs-no-support` (no client logs uploaded to Tailscale), with its state in
 `/var/lib/lyrica-tailscale` (`--state` and `--statedir`: the serve
 certificate lives there too, and tailscaled derives that directory from
 `--state` only when its folder is called `tailscale`) and its socket at
 `/run/lyrica-tailscale/tailscaled.sock`. `daemon/src/tailnet.ts` drives it
-with the `tailscale` CLI (`--socket` hers on every call), run by `lyricad`
+with the `tailscale` CLI (passing that socket with `--socket` on every call), run by `lyricad`
 directly, never in a sandbox and never as a model tool. Every command comes
 from one table: `status --json --peers=false`, `login --auth-key=file:…
 [--login-server=…]`, `up`, `down`, `logout`, `set --hostname=…`, `serve --bg
 --https=443 http://127.0.0.1:<serve port>`, `serve reset`. Never funnel, SSH,
 routes, exit nodes or `--reset`. Administrators only; one change at a time.
 
-Her calls to the tailnet go through her tailscaled too. It listens for an
+The daemon's calls to the tailnet go through that `tailscaled` too. It listens for an
 HTTP proxy on `127.0.0.1:1056` (`--outbound-http-proxy-listen`), and
 `core/src/models/tailnet.ts` sends a destination there by `CONNECT` when it is
-in `100.64.0.0/10` or `fd7a:115c:a1e0::/48`, or a name under her tailnet's
+in `100.64.0.0/10` or `fd7a:115c:a1e0::/48`, or a name under the deployment's tailnet
 MagicDNS suffix (read from `status`, at start and every five minutes), or
 any other name whose DNS records all point into those ranges (a public
 `git.example.net` with a 100.x record; looked up once a minute per name,
@@ -1641,9 +1645,9 @@ through it, and `lyrica serve` opens SearXNG's way out on `127.0.0.1:1058`
 beside it; both ports are kept from every sandbox
 ([workspace.md](workspace.md#mullvad)).
 
-- `GET …/admin/tailnet` → `Tailnet`, read from her tailscaled each time:
+- `GET …/admin/tailnet` → `Tailnet`, read from the deployment's `tailscaled` each time:
   `connected`, `disconnected`, `notJoined`, or `notInstalled` (no binary, or
-  her tailscaled isn't running; `reason` says which), with her tailnet,
+  that `tailscaled` isn't running; `reason` says which), with its tailnet,
   address, DNS name, hostname and version.
 - `PUT …/admin/tailnet` (`TailnetJoin`) joins with an auth key: it is
   written to a `0600` file in the runtime, passed as `--auth-key=file:`, and
@@ -1657,25 +1661,25 @@ beside it; both ports are kept from every sandbox
   Direct if its listener is still open, else off; beside Built-in, only
   Tailnet goes off).
 - Disconnect, leave and a join that leaves are `409` when they come through
-  her tailnet address (the serve port), since they would cut that request
+  the deployment's tailnet address (the serve port), since they would cut that request
   off; over the LAN or on the machine they work.
-- Her outbound traffic to tailnet peers still goes through the host's
+- The deployment's outbound traffic to tailnet peers still goes through the host's
   network; the host's own Tailscale, if any, is never touched.
 - Userspace networking has no interface, so this machine's addresses never
-  include hers, and tailscaled hands every inbound TCP connection to her
-  tailnet address, on any port it doesn't serve itself, to the same port on
-  this machine's loopback. So `http://<her address or name>:7340` and `:7342`
+  include the daemon's tailnet address. For that address, `tailscaled`
+  forwards every inbound TCP connection, on any port it doesn't serve itself, to the same port on
+  this machine's loopback. So `http://<tailnet address or name>:7340` and `:7342`
   reach lyricad's two plain listeners from any peer, and `https://` on those
   ports fails, since the listeners don't speak TLS: lyricad treats them as
   the wrong door (Starting and unlocking, above) and sends the browser to
-  `https://<her DNS name>/` once the Tailnet web mode is on, and believes
+  `https://<tailnet DNS name>/` once the Tailnet web mode is on, and believes
   those connections' forwarded headers only on the listener whose proxy is
   in front (Starting and unlocking). Nothing else
   on loopback is meant to be reached that way; a service an operator adds
-  on loopback is reachable from her tailnet too. A Tailscale ACL that allows
+  on loopback is reachable from the deployment's tailnet too. A Tailscale ACL that allows
   only port 443 to this machine closes the path for everything else.
 - `POST /hooks/forge/:account` answers on the serve port only (anywhere else
-  it is 404), so it arrives through her tailnet address. It is a nudge, not a
+  it is 404), so it arrives through the deployment's tailnet address. It is a nudge, not a
   trusted read: `lyricad` checks the forge's HMAC signature
   (`X-Forgejo-Signature` or `X-Gitea-Signature`) against that Git account's
   one `webhook_secret`, reads only the repository's full name from the body,
@@ -1703,30 +1707,31 @@ HTTP/2's 64 KiB, so an upload isn't held to 64 KiB a round trip.
 Plain-HTTP listeners stay HTTP/1.1.
 
 - **Only this machine** (`off`): only `127.0.0.1` and the Unix socket. While
-  she is joined to a tailnet, its peers still reach those ports at her tailnet
-  address through her tailscaled's forwarding (The tailnet, above), where
+  the deployment is joined to a tailnet, its peers still reach those ports
+  at the tailnet address through userspace forwarding (The tailnet, above), where
   nobody can log in: it is a wrong door, and no forwarded header is believed.
-- **Direct**, the mode she starts in: `lyricad` itself serves HTTPS on port
+- **Direct**, the initial mode: `lyricad` itself serves HTTPS on port
   7340 on every LAN and Tailscale address of this machine, with one
   certificate it makes naming them all (P-256, ten years), whose fingerprint
   and PEM the panel shows. Anyone may connect, and the client's own address
   is its address (no `X-Forwarded-For`). HTTPS on the Tailscale addresses too,
   since the login cookie is `Secure`; those are the host's own tailscaled's
-  interfaces, never her userspace one (The tailnet, above), so over her
-  tailnet only the Tailnet mode serves HTTPS. Its settings are written to
+  interfaces, never the deployment's userspace one (The tailnet, above),
+  so only the Tailnet mode serves HTTPS on that tailnet. Its settings are written to
   `web-external.json` at the first start without `self.db` when that file
   doesn't exist, so a host that already had web access keeps it; with no
   `web.access` in `self.db`, that file is the setting. At each start it
   listens on the addresses the machine has then; when they changed, a new
   certificate names them and its fingerprint is logged. It stays on until an
   administrator turns it off or another mode replaces it.
-- **Tailnet**: `tailscale serve --bg --https=443` on her tailscaled proxies
-  `https://<her DNS name>` to the serve port. Turning it on needs her to be
-  connected, MagicDNS on and her name among the tailnet's certificate
+- **Tailnet**: `tailscale serve --bg --https=443` on the deployment's `tailscaled`
+  proxies `https://<tailnet DNS name>` to the serve port. Turning it on
+  requires an active tailnet connection, MagicDNS on and the tailnet DNS
+  name among the tailnet's certificate
   domains (each named when missing); it then fetches
   `https://<dns name>/api/state` from this machine. If that answers, the
   previous listener closes; if this machine can't check it (it need not be on
-  her tailnet), the mode is saved anyway and Direct, if on, stays on beside
+  the deployment's tailnet), the mode is saved anyway and Direct, if on, stays on beside
   it, so nobody is locked out; turning Tailnet on again once it answers closes
   Direct. The status fetches the name again, and once it answers records
   `certificates` as issued, so the panel stops saying the certificate isn't
@@ -1743,29 +1748,29 @@ Plain-HTTP listeners stay HTTP/1.1.
   admin socket (`POST /load`): HTTPS for the name on those addresses (no
   port 80), a DNS-01 certificate through the provider, and `reverse_proxy` to
   `127.0.0.1:<port>`. Caddy also listens on `127.0.0.1:443` (never a
-  wildcard): her userspace tailscaled hands 443 on her tailnet address to
-  that port, since `tailscale serve` doesn't hold it in this mode, so a name
-  whose DNS record points at her tailnet address reaches Caddy. Those requests reach
+  wildcard): userspace `tailscaled` hands 443 on the tailnet address to that
+  port, since `tailscale serve` doesn't hold it in this mode, so a name
+  whose DNS record points at the tailnet address reaches Caddy. Those requests reach
   `lyricad` with `127.0.0.1` as the client address, so every tailnet peer
   coming that way shares one per-address rate limit (the per-login one is
   unchanged). If something else holds `127.0.0.1:443`, the change is
   refused and says so. The status's DNS record says `tailnet: "forwarded"`
-  for her tailnet address. Caddy saves it (`--resume`), so it keeps serving while
+  for the tailnet address. Caddy saves it (`--resume`), so it keeps serving while
   `lyricad` is locked; after unlock, `lyricad` loads it again only if Caddy's
   differs.
 - **Tailnet beside Built-in.** With **Tailnet name** on (`tailnet: true` in
   the change; on by default when switching from Tailnet, and left out it
-  stays as it was), Caddy serves her ts.net name too, on the same
-  listeners, so both names share 443 on her tailnet address. Its route goes
+  stays as it was), Caddy serves the deployment's ts.net name too, on the
+  same listeners, so both names share 443 on the tailnet address. Its route goes
   to the serve port, as `tailscale serve`'s does in the Tailnet mode, and
-  its certificate is her tailnet's, read from her tailscaled with `tailscale
+  its certificate is the tailnet's, read from the deployment's `tailscaled` with `tailscale
   cert --cert-file=- --key-file=-` and loaded into Caddy's config
   (`load_pem`, with the name under `skip_certificates` so Caddy never asks
   ACME for it). The key goes only to Caddy, whose saved config holds it as
   it holds the DNS token. The same checks as the Tailnet mode apply; no
-  certificate from her tailscaled refuses the change. Once Caddy has both
-  names, `serve reset` frees 443 on her address for it.
-  After unlock and every 12 hours `lyricad` asks her tailscaled for the
+  certificate from the deployment's `tailscaled` refuses the change. Once
+  Caddy has both names, `serve reset` frees 443 on the tailnet address for it.
+  After unlock and every 12 hours `lyricad` asks that `tailscaled` for the
   certificate again, which renews it itself, and reloads Caddy if it
   changed; if none comes, Caddy keeps what it has. Rolled back to a
   release from before this, `lyricad` reloads Caddy without the ts.net
@@ -1828,8 +1833,8 @@ Plain-HTTP listeners stay HTTP/1.1.
 - **Sandboxes never reach the front door.** `Workspace` reads it at every
   sandbox start (`frontDoor`): the front port (443, or the external proxy's
   own port) and Direct's port on this machine's addresses, on every address
-  the name has resolved to (in Tailnet, her Tailscale address as her
-  tailscaled gave it at the switch, standing for her MagicDNS name, which this
+  the name has resolved to (in Tailnet, the Tailscale address reported by the deployment's
+  `tailscaled` at the switch, standing for its MagicDNS name, which this
   machine's resolver needn't know; with Tailnet beside Built-in, both 443 on
   that address and Caddy's port on its name), and on the external proxy's addresses; and the external proxy
   listener's port on every address. If the name has never resolved, the
@@ -1876,24 +1881,24 @@ may use it, else `<runtime>/lyricad.sock`.
 checkout outside `/opt/lyrica`, installs or upgrades everything. Running it
 again installs that checkout's commit as a release, the way an update does
 ("Updates" below). `daemon/deploy/uninstall.sh` takes it all off again
-(docs/guides/getting-started.md, "Uninstall"). On NixOS, her expected
-home, the flake's module does the same ("On NixOS" below).
+(docs/guides/getting-started.md, "Uninstall"). On NixOS, the expected deployment
+platform, the flake's module does the same ("On NixOS" below).
 
 Both lyricad units set `LimitCORE=0`, so a crash leaves no core dump of
 unlocked keys and decrypted memory on disk. Swap is the operator's to
 encrypt.
 
 - It installs the packages (bubblewrap, gocryptfs, FUSE, passt, nftables,
-  openssl, rsync, ImageMagick, ffmpeg (with ffprobe, so she can check her clips),
-  shellcheck (it checks her bash calls), gh and, where packaged, tea, and for the updater build-essential, python3, git,
+  openssl, rsync, ImageMagick, ffmpeg (with ffprobe, so the agent can check clips),
+  shellcheck (for checking bash calls), gh and, where packaged, tea, and for the updater build-essential, python3, git,
   openssh-client and jq, python3-venv for clones' Python dependencies, and
   the sandbox's Python baseline for scraping and data work: python3-bs4,
   python3-lxml, python3-requests, python3-html5lib and python3-yaml, and
-  everyday tools her sandbox would otherwise lack: ripgrep, file, bc, xxd,
-  bsdextrautils for hexdump, zip, tree, fd-find (linked as `fd` in her tool
+  everyday tools the sandbox would otherwise lack: ripgrep, file, bc, xxd,
+  bsdextrautils for hexdump, zip, tree, fd-find (linked as `fd` in the tool
   prefix), sqlite3, yq, poppler-utils for pdftotext, wget, lsof, strace and
-  pandoc, fonts-noto-cjk so what she renders shows Chinese, Japanese and
-  Korean, and for her `pdf` skill qpdf, tesseract-ocr, ocrmypdf,
+  pandoc, fonts-noto-cjk so rendered output shows Chinese, Japanese and
+  Korean, and for the `pdf` skill qpdf, tesseract-ocr, ocrmypdf,
   python3-pil, python3-reportlab, python3-pandas and python3-numpy;
   pdfplumber, pdfminer.six and pypdfium2, which Debian doesn't package,
   and pypdf, whose Debian 12 version is too old, go into
@@ -1905,14 +1910,14 @@ encrypt.
   `tailscaled.service` the package enables, unless it was enabled before, so
   a host keeps its own as it was), checks for Node.js 24.15 or later, or 22.22.2
   or later on 22 (re2, which runs search patterns, declares those; the web UI
-  build needs 22.12, Vite 8), makes her tool prefix `/opt/lyrica/tools`
+  build needs 22.12, Vite 8), makes the sandbox tool prefix `/opt/lyrica/tools`
   (root-owned; every sandbox mounts it read-only with its `bin` first on
   the PATH, `TOOLS_PREFIX` in `core/src/workspace/sandbox.ts`, so programs
-  installed only for her never go into the host's `/usr` or `/usr/local`),
+  installed only for the sandbox never go into the host's `/usr` or `/usr/local`),
   installs IBM Plex and Playwright's headless Chromium there (the version
   `web/package.json` pins, with the libraries it needs, in
   `/opt/lyrica/tools/lib/chromium`, linked as
-  `/opt/lyrica/tools/bin/chromium-headless-shell`, so her sandboxes can take
+  `/opt/lyrica/tools/bin/chromium-headless-shell`, so sandboxed tools can take
   screenshots; reinstalled only when that version changes), Codex there
   with `npm install -g --prefix` (the Claude plan runs the Agent SDK's own
   Claude Code from lyricad's `node_modules`, docs/models.md) and the official
@@ -1920,7 +1925,7 @@ encrypt.
   sha256; docs/workspace.md, "Nix"), and creates
   three system users:
   `lyrica` runs `lyricad`, `lyrica-caddy` runs Caddy, `lyrica-build` builds
-  releases and runs their smoke tests with no access to her data. The `lyrica-caddy`
+  releases and runs their smoke tests with no access to deployment data. The `lyrica-caddy`
   group shares Caddy's admin socket (mode `0660`) and TLS log; lyricad's unit
   joins it (`SupplementaryGroups`), and nobody else can use them. It also
   makes the empty `lyrica-clients` group and installs
@@ -1962,7 +1967,7 @@ encrypt.
   once Mullvad is set up ([workspace.md](workspace.md#mullvad)).
 - It sets `net.ipv4.ip_nonlocal_bind=1` (in `/etc/sysctl.d`), so Caddy binds
   its addresses even before they're up: Tailscale at boot, a DHCP change.
-- It asks first whether to run SearXNG for her web search (`LYRICA_SEARXNG=yes`
+- It asks first whether to run SearXNG for the web search tool (`LYRICA_SEARXNG=yes`
   or `no` answers ahead; no terminal means no; already set up means yes).
   With a yes and Docker on the PATH (it never installs Docker), it writes
   `/etc/lyrica/searxng/settings.yml` once from `daemon/deploy/searxng-settings.yml`,
@@ -1972,7 +1977,7 @@ encrypt.
   `127.0.0.1:1058`, the outgoing proxy its settings name; settings written
   before that get the proxy added under `outgoing:` unless they already
   name proxies of their own) and
-  writes `http://127.0.0.1:8888` to `searxng-address` in her state folder.
+  writes `http://127.0.0.1:8888` to `searxng-address` in the daemon's state folder.
   On unlock, lyricad stores that as the SearXNG address while none is set,
   once per address (`adoptLocalSearxng`). The updater's stale-units check
   leaves this unit out, since not every install has it
@@ -1984,7 +1989,7 @@ encrypt.
   every `.zim` in the folder it can open, so a file still downloading under
   its final name is skipped with a journal line rather than stopping the
   service; `/etc/lyrica/kiwix.env` holds the folder and port), writes
-  `http://127.0.0.1:8889` to `kiwix-address` in her state folder, which
+  `http://127.0.0.1:8889` to `kiwix-address` in the daemon's state folder, which
   lyricad adopts as the Kiwix address the same way (`adoptLocalKiwix`), and
   waits for its catalog. When the files are gone on a later run it removes
   the unit and the address file. The stale-units check leaves this unit
@@ -1993,7 +1998,7 @@ encrypt.
   `lyrica-caddy.service` and starts them. Without `self.db` it ends by
   printing the setup page's addresses, the certificate's fingerprint and the
   code (`lyrica admin setup-code`).
-- **Her tailscaled's unit** runs `/usr/sbin/tailscaled
+- **The deployment's `tailscaled` unit** runs `/usr/sbin/tailscaled
   --no-logs-no-support --tun=userspace-networking` with its own state, cache and runtime
   directories, `--port=0` and `--outbound-http-proxy-listen=127.0.0.1:1056`, as `lyrica`, hardened fully
   (`NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, no
@@ -2033,7 +2038,7 @@ check names and counts, never text.
   `lastRollback`, an update's `steps` (each state it went through, with
   when it started and ended, the failed one marked) and after a failed
   fetch, build or smoke test that output's last 40 lines as `output`
-  (build and check output only, never her data; a check or an asked-for rollback drops
+  (build and check output only, never deployment data; a check or an asked-for rollback drops
   both; an automatic rollback keeps them with probation failed), and `unitsStale` when installed Debian units differ, which install.sh clears when it installs the units), `releases.json` (kept releases, `current`, `previous`,
   the snapshots, and the highest `min_reader` any release has written),
   `notes/<commit>.txt` (the tag message; its first line is the release's summary in the Updates list, so write it as one). Snapshots are in `/var/lib/lyrica-snapshots`
@@ -2082,7 +2087,7 @@ check names and counts, never text.
   `unitsStale` in `state.json`; matching units clear the key. Administration
   → Status carries this list and asks the operator to run `install.sh` from
   a current checkout. The updater never rewrites units: `lyricad.service`
-  defines her confinement. Updating, probation and rollback continue as usual.
+  defines the daemon's confinement. Updating, probation and rollback continue as usual.
   `LYRICA_SYSTEMD_DIR` overrides `/etc/systemd/system` for tests. NixOS does
   no unit comparison; its module owns the units.
 - **Probation** lasts until 10 minutes after lyricad is unlocked with every
@@ -2148,7 +2153,7 @@ system with the module on. Only x86_64-linux.
   as the package's default, since a NixOS release's own is frozen months
   back and search engines refuse an old one), a
   `lyrica-searxng-secret` oneshot that makes its secret once, and
-  `searxng-address` in her state folder (a tmpfiles rule, removed when off; an address lyricad already stored
+  `searxng-address` in the daemon's state folder (a tmpfiles rule, removed when off; an address lyricad already stored
   stays until an administrator clears it). With `zimDir` set it declares
   `lyrica-kiwix.service` (the same `lyrica-kiwix-start` script with
   `pkgs.kiwix-tools` on its path: kiwix-serve on `127.0.0.1:8889`, a
@@ -2215,7 +2220,7 @@ system with the module on. Only x86_64-linux.
   Pillow, reportlab, pandas, NumPy and pypdfium2, Noto Sans CJK (the
   variable font) for Chinese, Japanese and Korean, make and gcc (for native npm
   modules), ImageMagick, ffmpeg (headless, with ffprobe), Chromium with IBM Plex
-  and DejaVu fonts for her screenshots, bubblewrap, passt, nftables) and
+  and DejaVu fonts for sandbox screenshots, bubblewrap, passt, nftables) and
   `LYRICA_SANDBOX_CLOSURE` to the store paths of their closure, Node's and
   the CA bundle's (`closureInfo`). The tools always include
   `nix/sandbox-ld.nix` (nix-ld and its default libraries), whatever
@@ -2247,7 +2252,7 @@ system with the module on. Only x86_64-linux.
   `cfg.package`, so it stays in the system closure until that first start.
 - **Host check:** `nix/check-host.sh`, as root after the setup page:
   lyricad and Caddy run, the `lyrica` profile exists, `lyrica-update.path`
-  is active, her tailscaled answers `lyrica` on its socket, `NoNewPrivs` is `0`, `fusermount3` is setuid, Caddy's
+  is active, the deployment's `tailscaled` answers `lyrica` on its socket, `NoNewPrivs` is `0`, `fusermount3` is setuid, Caddy's
   admin socket exists, a sandbox and `pasta` start as `lyrica`, the
   self-test hasn't refused network, lyricad answers on port 7340, with
   `searxng` on, SearXNG answers `/healthz`, and with `zimDir` set,
