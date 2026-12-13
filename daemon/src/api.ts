@@ -1969,7 +1969,8 @@ export interface FileRoot { path: string; writable: boolean; kind: "thread" | "s
  * `more` when the listing stopped at its cap (2,000). The panel's own
  * `.lyrica` folder is never listed. With `sizes=1`, folder entries can include
  * `contentsSize`: the sum of regular file bytes below them, without following
- * symlinks or counting `.lyrica`. Absent if the bounded walk can't finish.
+ * symlinks or counting `.lyrica`. Absent if the bounded walk can't finish. A count of a folder with 10,000
+ * entries or more can be up to five minutes old.
  */
 export interface FileListing { roots: FileRoot[]; dir: string; entries: FileEntry[]; more: boolean }
 /** GET …/files/search?root=<path>&q=<text> → FileSearch: names containing the text under that root, at most 200. */

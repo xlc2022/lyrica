@@ -361,6 +361,31 @@ describe("the zip the panel streams", () => {
     }
   });
 
+  it("doesn't count a folder again on the next listing after its count reached the deadline", async () => {
+    const { ThreadFiles } = await import("@lyrica/core");
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-sizes-"));
+    try {
+      mkdirSync(join(dir, "checkout"));
+      // A stand-in sandbox: listings run find on the host; the size count ends on its deadline (timeout's 124) with no folder done.
+      let counts = 0;
+      const box = {
+        allow: (p: string) => p,
+        run: async (argv: string[]) => {
+          if (argv[0] === "timeout") { counts++; return { code: 124, signal: null, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) }; }
+          return { code: 0, signal: null, stdout: execFileSync(argv[0]!, argv.slice(1)), stderr: Buffer.alloc(0) };
+        },
+      };
+      // The counts Workspace.files keeps for the thread between the panel's requests.
+      const kept = new Map();
+      const list = () => new ThreadFiles(box as unknown as Sandbox, [], () => {}, dir, {}, false, [], kept).list(dir, true);
+      expect((await list()).entries.map((e) => [e.name, e.contentsSize])).toEqual([["checkout", undefined]]);
+      expect((await list()).entries.map((e) => [e.name, e.contentsSize])).toEqual([["checkout", undefined]]);
+      expect(counts).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("keeps each file to the size it was listed at, and fails on a file gone before it was read", async () => {
     const { ThreadFiles } = await import("@lyrica/core");
     const dir = mkdtempSync(join(tmpdir(), "lyrica-zip-"));

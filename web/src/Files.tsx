@@ -63,6 +63,13 @@ const basename = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 const under = (p: string, dir: string) => p === dir || p.startsWith(`${dir}/`);
 export const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${Math.round(n / 1024)} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`);
 
+/** The listing with each folder's contents size from `from`, where `from` lists that folder too. */
+export function withSizes(listing: FileListing, from: FileListing | undefined): FileListing {
+  if (!from) return listing;
+  const sizes = new Map(from.entries.map((e) => [e.path, e.contentsSize]));
+  return { ...listing, entries: listing.entries.map((e) => (e.kind === "folder" && sizes.has(e.path) ? { ...e, contentsSize: sizes.get(e.path) } : e)) };
+}
+
 /** A folder's inode size isn't the size of its contents. */
 export function FileSize({ entry }: { entry: FileEntry }) {
   const bytes = entry.kind === "folder" ? entry.contentsSize : entry.size;
@@ -221,10 +228,13 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
   }, [project, members, threadTitle, sharedRoot, projectTitles]);
 
   const fail = (e: unknown) => setError((e as Error).message);
+  // The rows show at once; folder sizes follow from a second, slower request, and a reload keeps the last ones until then.
   const load = useCallback(async (dir: string) => {
-    const l = await get<FileListing>(`${base}?dir=${encodeURIComponent(dir)}&sizes=1`);
+    const at = `${base}?dir=${encodeURIComponent(dir)}`;
+    const l = await get<FileListing>(at);
     setRoots(l.roots);
-    setListings((x) => ({ ...x, [dir]: l }));
+    setListings((x) => ({ ...x, [dir]: withSizes(l, x[dir]) }));
+    void get<FileListing>(`${at}&sizes=1`).then((counted) => setListings((x) => (x[dir] ? { ...x, [dir]: withSizes(x[dir], counted) } : x)), () => {});
     return l;
   }, [base]);
   useEffect(() => { load(WORKDIR).catch(fail); }, [load]);

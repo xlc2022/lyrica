@@ -3,7 +3,7 @@
 // the Files panel's routes on the project chat. Files in the chat's header stays the quick view.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { get, post, threadPath, upload, type FileEntry, type FileListing, type ImageEntry, type Pool } from "./api.ts";
-import { FileSize, ZipDialog } from "./Files.tsx";
+import { FileSize, withSizes, ZipDialog } from "./Files.tsx";
 import { Icon } from "./icons.tsx";
 import { RowMenu } from "./Machines.tsx";
 import { her } from "./name.ts";
@@ -77,8 +77,13 @@ export function FilesSection({ ctx, pool, threadId }: { ctx: ShellContext; pool:
   const load = useCallback(() => {
     const n = ++loads.current;
     const latest = <T,>(then: (x: T) => void) => (x: T) => { if (n === loads.current) { then(x); setLoadError(""); } };
+    // The rows show at once; folder sizes follow from a second, slower request, and a reload keeps the last ones until then.
+    const at = `${base}?dir=${encodeURIComponent(dir)}`;
     return (tab === "files"
-      ? get<FileListing>(`${base}?dir=${encodeURIComponent(dir)}&sizes=1`).then(latest(setListing))
+      ? get<FileListing>(at).then(latest((l: FileListing) => {
+        setListing((old) => withSizes(l, old?.dir === dir ? old : undefined));
+        void get<FileListing>(`${at}&sizes=1`).then((counted) => setListing((x) => (x?.dir === dir ? withSizes(x, counted) : x)), () => {});
+      }))
       : get<ImageEntry[]>(`${base}/${tab}`).then(latest((entries: ImageEntry[]) => setMedia({ tab, entries })))
     ).catch((e: Error) => { if (n === loads.current) setLoadError(e.message); });
   }, [base, dir, tab]);

@@ -1079,11 +1079,15 @@ fixed actions, the token never shown to the agent.
   asked for with `coordinates`, each of those folders is also a root,
   kind `member`, read-only, with its thread's id, so the person finds
   every thread's files from the chat; elsewhere they are no root), with
-  `find`, `cat`, `stat`, `mkdir`, `mv`, `cp` and `rm`. When requested, a bounded
+  `find`, `cat`, `stat`, `mkdir`, `mv`, `cp` and `rm`. When requested, a
   scan in the same sandbox totals regular file bytes per listed folder without
-  following symlinks or counting `.lyrica`. Small folders are counted first;
-  larger folders get up to 100,000 entries each, within a 200,000-entry and
-  one-second budget for the scan. Only folders it finished counting get sizes.
+  following symlinks or counting `.lyrica`. The scan reads each folder one
+  time, eight folders at a time. It stops a folder at 2,000,000 entries and
+  stops the scan after 15 seconds. Only folders it finished counting get sizes.
+  The thread keeps the count of a folder with 10,000 entries or more, or of a
+  folder the scan did not finish before its deadline, for five minutes (`FolderCounts`, kept by `Workspace.files` for the 50 threads used
+  last). A listing in that time uses the kept count, and a listing during a
+  count waits for that count. Smaller folders are counted again each time.
   The project chat's panel sends
   the user's Rename and Delete inside a member folder through the owning thread's
   Files routes, not the chat's read-only mount. Each Files route confines its
