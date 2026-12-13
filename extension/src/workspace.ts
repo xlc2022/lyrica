@@ -5,7 +5,7 @@ import {
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import {
-  BROWSE_READS, OUTSIDE_GUIDELINE, browseFormText, foldOutput, browseFormWarning, type Browser, type BrowseCall, decideAll, sourcedFiles, SCRIPT_LIMIT, SCRIPTS_READ, type CommandRule, withoutNoMachine, holdsSecret, librariesLine, JOB_LIMITS, jobLine, OUTPUT_LIMITS, outputPage, sleepWait, cutOutput, type JobInfo, malformedCommand, mcpNamespace, onFloor, sandboxNix, sandboxTools, PROXMOX_READS, PROXMOX_SUSPECT, SANDBOX_ALLOW, stricterMode, suspectCommand, suspectKey, discardingGit, discardsKnown, removedFolders, SHARED, FAMILY_ROOT, WORKDIR, writtenFiles, type ExecutionTarget, type ProxmoxAction, type Network, type NewChange, type PermissionMode, type ThreadGitRepository, type ThreadMachine, type ThreadRepository, type ThreadWorkspace, type ToolOps,
+  BROWSE_READS, OUTSIDE_GUIDELINE, browseFormText, foldOutput, browseFormWarning, type Browser, type BrowseCall, decideAll, sourcedFiles, SCRIPT_LIMIT, SCRIPTS_READ, type CommandRule, type ScriptText, type Verdict, withoutNoMachine, holdsSecret, librariesLine, JOB_LIMITS, jobLine, OUTPUT_LIMITS, outputPage, sleepWait, cutOutput, type JobInfo, malformedCommand, mcpNamespace, onFloor, sandboxNix, sandboxTools, PROXMOX_READS, PROXMOX_SUSPECT, SANDBOX_ALLOW, stricterMode, suspectCommand, suspectKey, discardingGit, discardsKnown, removedFolders, SHARED, FAMILY_ROOT, WORKDIR, writtenFiles, type ExecutionTarget, type ProxmoxAction, type Network, type NewChange, type PermissionMode, type ThreadGitRepository, type ThreadMachine, type ThreadRepository, type ThreadWorkspace, type ToolOps,
 } from "@lyrica/core";
 import { Type } from "typebox";
 import { setToolsOff } from "./gate.ts";
@@ -567,19 +567,32 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
 
     pi.on("session_start", (_event, ctx) => gate(ctx));
 
-    // The files a command runs or sources, read where they will run so `decide` can look inside them; one unread stays opaque.
-    const sourcedTexts = async (command: string, machine: string | undefined): Promise<(string | undefined)[]> => {
-      const found = sourcedFiles(command).slice(0, SCRIPTS_READ);
-      if (!found.length) return [];
+    // The files a command runs or sources, read where they will run so `decide` can look inside them, and the files
+    // those run or source first, at most SCRIPTS_READ in all; one unread stays opaque.
+    const sourcedTexts = async (command: string, machine: string | undefined): Promise<(ScriptText | undefined)[]> => {
+      if (!sourcedFiles(command).length) return [];
       if (machine && !tools.machines?.().some((m) => m.name === machine && m.kind !== "proxmox")) return [];
       const target = tools.target(machine || undefined);
-      return Promise.all(found.map(async (file) => {
-        if (file.text !== undefined) return file.text;
-        try {
-          const bytes = await target.ops().read.readFile(posix.resolve(await target.cwd(), ...file.cds, file.path));
-          return bytes.length > SCRIPT_LIMIT ? undefined : bytes.toString("utf8");
-        } catch { return undefined; }
-      }));
+      let budget = SCRIPTS_READ;
+      const read = async (line: string, folder: string): Promise<(ScriptText | undefined)[]> => {
+        const found = sourcedFiles(line).slice(0, budget);
+        budget -= found.length;
+        const texts = await Promise.all(found.map(async (file) => {
+          if (file.text !== undefined) return file.text;
+          try {
+            const bytes = await target.ops().read.readFile(posix.resolve(folder, ...file.cds, file.path));
+            return bytes.length > SCRIPT_LIMIT ? undefined : bytes.toString("utf8");
+          } catch { return undefined; }
+        }));
+        // In order, so the budget goes to the first scripts; a script runs in the folder its line was in after its `cd`s.
+        const out: (ScriptText | undefined)[] = [];
+        for (const [n, text] of texts.entries()) {
+          const inner = text !== undefined && budget > 0 && sourcedFiles(text).length ? await read(text, posix.resolve(folder, ...found[n]!.cds)) : [];
+          out.push(text !== undefined && inner.length ? { text, sourced: inner } : text);
+        }
+        return out;
+      };
+      return read(command, await target.cwd());
     };
     const sandboxSecrets = (): string[] => { try { return tools.target().secrets?.() ?? []; } catch { return []; } };
     pi.on("tool_call", async (event, ctx) => {
@@ -687,7 +700,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       const removes = place === "sandbox" && event.toolName === "bash" ? removedFolders(String(input.command)) : [];
       // A suspect command asks in every mode, in the sandbox too (only the rules for work she can't undo there), until allowed in the thread.
       const where = machine ? "machine" : "sandbox";
-      const inScripts = event.toolName === "bash" ? scripts.reduce<string | undefined>((found, text) => found ?? (text === undefined ? undefined : suspectCommand(text, where)), undefined) : undefined;
+      const inScripts = event.toolName === "bash" ? allTexts(scripts).reduce<string | undefined>((found, text) => found ?? suspectCommand(text, where), undefined) : undefined;
       let warning = pve ? PROXMOX_SUSPECT[input.action as ProxmoxAction] : event.toolName === "bash" ? suspectCommand(String(input.command), where) ?? inScripts : undefined;
       // Git throwing work away in the sandbox, and nothing else suspect: once its work is saved it can be undone, so it
       // asks only if that save failed (or misses part of it, `git clean -x`'s ignored files).
@@ -705,7 +718,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
         if (saves.length) saved.set(event.toolCallId, saves);
       };
       // An opaque command (rule prefix "") asks because Forbid rules can't see inside it; with no card in Bypass, it's refused.
-      if (bypass && !machine && rule?.decision === "ask" && rule.prefix === "") return { block: true, reason: "The Forbid rules can't see inside this command; run it as plain commands." };
+      if (bypass && !machine && rule?.decision === "ask" && rule.prefix === "") return { block: true, reason: opaqueReason(rule) };
       const skip = bypass && !machine && !irreversible && rule?.decision !== "ask";
       if (skip || (!irreversible && !suspect && !moved && rule?.decision !== "ask" && ((rule?.decision === "allow" && !machine) || !ASKS[mode].includes(as)))) {
         if (place) places.add(place);
@@ -803,6 +816,20 @@ const SNAPSHOT = [
   `r="${SAVED_REF}/$(date -u +%Y%m%dT%H%M%SZ)-$(echo "$c" | cut -c1-7)"`,
   'git update-ref "$r" "$c"',
 ].join(" && ");
+
+/** Every script text read for a line, nested ones too. */
+const allTexts = (scripts: readonly (ScriptText | undefined)[]): string[] =>
+  scripts.flatMap((s) => s === undefined ? [] : typeof s === "string" ? [s] : [s.text, ...allTexts(s.sourced)]);
+
+/** Why Bypass refuses an opaque command: the part the Forbid rules can't read, and the script it is in, so she rewrites only that. */
+export function opaqueReason(rule: Verdict): string {
+  const text = rule.part?.replaceAll("$substitution", "$(…)");
+  const part = text && text.length > 120 ? `${text.slice(0, 119)}…` : text;
+  const where = rule.script ? ` in ${rule.script}` : "";
+  return part
+    ? `The Forbid rules can't see what \`${part}\`${where} runs. Write that part as plain commands (a literal program, a script path with a /), then run it again.`
+    : "The Forbid rules can't see inside this command; run it as plain commands.";
+}
 
 async function runSave(target: ExecutionTarget, script: string): Promise<string> {
   let out = "";

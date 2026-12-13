@@ -2,6 +2,11 @@ import { posix } from "node:path";
 import { LOADER, SHELLS, shellLines, simpleCommands, unwrapped } from "./machines.ts";
 
 export interface CommandRule { prefix: string; decision: "allow" | "ask" | "forbid" }
+/** What `decide` answers: a rule, or an opaque part that asks (prefix ""), with the part and the script it is in. */
+export interface Verdict extends CommandRule { part?: string; script?: string }
+/** A script the gate read: its text, and the scripts it runs or sources first, read the same way (`sourcedFiles`). */
+export type ScriptText = string | { text: string; sourced: readonly (ScriptText | undefined)[] };
+const textOf = (script: ScriptText) => typeof script === "string" ? script : script.text;
 /** What a new project starts with (docs/workspace.md, "Command rules"): the person removes or changes them in Project settings. */
 export const DEFAULT_COMMAND_RULES: readonly CommandRule[] = [
   { prefix: "git push --force", decision: "forbid" },
@@ -252,11 +257,12 @@ const inertScript = (script: string, names: readonly string[]) => script.length 
 
 const definesAlias = (script: string) => simpleCommands(withoutShebang(script)).some(part => programs(part).includes("alias"));
 
-const worst = (results: (CommandRule | undefined)[]) => results.find(r => r?.decision === "forbid") ?? results.find(r => r?.decision === "ask")
+const worst = (results: (Verdict | undefined)[]) => results.find(r => r?.decision === "forbid") ?? results.find(r => r?.decision === "ask")
   ?? (results.length && results.every(r => r?.decision === "allow") ? results[0] : undefined);
 
-/** `sourced` is the text of each script `sourcedFiles` names, in its order, when the gate has it (one text: the first). */
-export function decide(command: string, rules: readonly CommandRule[], sourced?: string | readonly (string | undefined)[]): CommandRule | undefined {
+/** `sourced` is the text of each script `sourcedFiles` names, in its order, when the gate has it (one text: the first).
+ * A script given with its own `sourced` is decided the same way, so a script it runs first is read too. */
+export function decide(command: string, rules: readonly CommandRule[], sourced?: ScriptText | readonly (ScriptText | undefined)[]): Verdict | undefined {
   // A script written on the line and then run: the writing is checked as it is, the run with the script's own text.
   const written = writtenScript(command);
   const known = written && sourcedFile(command)?.text;
@@ -264,7 +270,7 @@ export function decide(command: string, rules: readonly CommandRule[], sourced?:
   const raw = simpleCommands(command);
   const parts = raw.map(programs);
   const rank = { allow: 0, ask: 1, forbid: 2 };
-  const texts = typeof sourced === "string" ? [sourced] : sourced ?? [];
+  const texts = sourced === undefined ? [] : Array.isArray(sourced) ? sourced as readonly (ScriptText | undefined)[] : [sourced as ScriptText];
   const runs = texts.length ? sourcing(raw, BACKGROUND.test(command)) : [];
   // Each script read counts as its own commands. A forbidden command in one is refused whatever else it does. A script
   // a shell runs can't change the rest of the line, so its own commands are the whole of it; one sourced is seen through
@@ -273,18 +279,21 @@ export function decide(command: string, rules: readonly CommandRule[], sourced?:
   // that names a later one on the line (`cp x /w/b.sh`, `> /w/b.sh`) may rewrite it after the gate read it, so the
   // later one stays opaque.
   const names = scriptNames(raw);
-  const inside = new Map<number, CommandRule | undefined>();
+  const inside = new Map<number, Verdict | undefined>();
   const seen = new Set<number>();
   for (const [n, run] of runs.entries()) {
-    const text = texts[n];
-    if (text === undefined) continue;
-    const verdict = decide(withoutShebang(text), rules);
+    const read = texts[n];
+    if (read === undefined) continue;
+    const text = textOf(read);
+    const found = decide(withoutShebang(text), rules, typeof read === "string" ? undefined : read.sourced);
+    // An opaque part names the innermost script it is in.
+    const verdict = found?.prefix === "" && !found.script ? { ...found, script: run.path } : found;
     inside.set(run.at, verdict);
     // Any earlier script that does more than inert work (`cp -r /stash/. /w/`, `git checkout -- .`) may rewrite this one.
-    const rewritten = runs.slice(0, n).some((_, e) => { const t = texts[e]; return t === undefined || !inertScript(t, names); });
+    const rewritten = runs.slice(0, n).some((_, e) => { const t = texts[e]; return t === undefined || !inertScript(textOf(t), names); });
     if (verdict?.decision === "forbid" || (!rewritten && (run.shell ? !definesAlias(text) : setupOnly(text)))) seen.add(run.at);
   }
-  const results = parts.map((words, at) => {
+  const results = parts.map((words, at): Verdict | undefined => {
     // A script seen through counts as its own commands: a rule it breaks is broken here, and otherwise it hides nothing.
     const own = inside.get(at);
     if (seen.has(at) && own && own.decision !== "allow") return own;
@@ -299,7 +308,7 @@ export function decide(command: string, rules: readonly CommandRule[], sourced?:
     }).sort((a, b) => b.prefix.split(" ").length - a.prefix.split(" ").length || rank[b.decision] - rank[a.decision]);
     const hit = matches[0];
     if (hit?.decision === "forbid") return hit;
-    if (!seen.has(at) && opaque(words, rules.filter(r => r.decision !== "allow").map(r => r.prefix.split(" ")[0]!), false) && rules.some(r => r.decision === "forbid")) return { prefix: "", decision: "ask" } as CommandRule;
+    if (!seen.has(at) && opaque(words, rules.filter(r => r.decision !== "allow").map(r => r.prefix.split(" ")[0]!), false) && rules.some(r => r.decision === "forbid")) return { prefix: "", decision: "ask", part: words.join(" ") } as Verdict;
     return hit;
   });
   return worst(results);
@@ -309,7 +318,7 @@ export function decide(command: string, rules: readonly CommandRule[], sourced?:
  * The user's own rules and, in a project, the project's: each list decides on its own, and the strictest answer wins
  * (Forbid, then Ask, then Allow), so a longer Allow in one list never lifts the other's Forbid.
  */
-export function decideAll(command: string, lists: readonly (readonly CommandRule[])[], sourced?: string | readonly (string | undefined)[]): CommandRule | undefined {
+export function decideAll(command: string, lists: readonly (readonly CommandRule[])[], sourced?: ScriptText | readonly (ScriptText | undefined)[]): Verdict | undefined {
   const results = lists.map(rules => decide(command, rules, sourced));
   return results.find(r => r?.decision === "forbid") ?? results.find(r => r?.decision === "ask") ?? results.find(r => r?.decision === "allow");
 }
