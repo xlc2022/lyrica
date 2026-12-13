@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { fakeHost } from "../../core/test/fake-host.ts";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
 import type { CleanupItem, EndpointInfo, HostDownload, HostStatus, HubTokenInfo, ModelsPage, LoginResponse, Me, ModelsNotice, OfferingInfo, Presets, MemoryDetail, MemoryHit, MemoryOverview, MemoryTag, State, ThreadSettings, ThreadSummary } from "../src/api.ts";
+import { BUILD } from "../src/build.ts";
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
 
 describe("lyricad, locked", () => {
@@ -535,7 +536,9 @@ describe("the user's own view of their threads", () => {
     const { base } = await daemon(rt);
     expect((await browser(base).get<{ version?: string }>("/api/state")).body.version).toBeUndefined();
     const state = (await browser(base).post<{ version: string; build: string }>("/api/unlock", { passphrase: "passphrase" })).body;
-    expect(state.version).toMatch(/^\d/);
+    // From git, not a number in package.json: in a checkout, `git describe` over update/* tags.
+    expect(state.version).toBe(BUILD.version);
+    expect(state.version.length).toBeGreaterThan(0);
     expect(state.build.length).toBeGreaterThan(0);
     const ada = await login(base, "ada", "pw");
     const u = `/api/u/${rt.ada.id}`;

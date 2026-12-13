@@ -4452,6 +4452,11 @@ from the runbooks of Monika.
   operator, 2026-12-08: old copies used too much space).
 - `install.sh` builds a release by the same method. Thus a manual install
   and an update are one path.
+- The version of a release comes from git, not from a file. It is the name
+  of its `update/*` tag, or `main-<commit>` for the latest merge. lyricad
+  and the model hosts use the same rule (docs/daemon.md, "Updates"). The
+  operator chose this on 2026-12-13 in place of GitVersion: GitVersion
+  needs .NET and a full clone, and a build has no `.git`.
 
 **The updater runs as root, outside the runtime of the agent.**
 

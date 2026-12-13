@@ -444,7 +444,9 @@ fi
 # The updater installs a tree without .git, and names its commit. Run again
 # by hand in that tree, it keeps the release .env records.
 if git rev-parse HEAD >/dev/null 2>&1; then
-  VERSION=$(git describe --always --dirty 2>/dev/null || echo dev) COMMIT=$(git rev-parse HEAD)
+  # The newest update tag, the commits since and the commit, update/ left out (lyricad's rule: daemon/src/build.ts).
+  VERSION=$(git describe --tags --match 'update/*' --always --dirty 2>/dev/null || echo dev) COMMIT=$(git rev-parse HEAD)
+  VERSION=${VERSION#update/}
 else
   VERSION=$(env_value HOST_VERSION) COMMIT=$(env_value HOST_COMMIT)
 fi

@@ -303,7 +303,8 @@ else
     sh -c 'cd "$1" && npm ci --no-audit --no-fund --loglevel=error && npm run build --silent && npm prune --omit=dev --no-audit --no-fund --loglevel=error' \
     sh "$WORK/src" >"$WORK/build.log" 2>&1 || { tail -20 "$WORK/build.log" >&2; die "building the release failed"; }
   (cd "$WORK/src" && runuser -u lyrica-build -- env -i HOME="$WORK/home" PATH=/usr/local/bin:/usr/bin:/bin node bin/lyrica version --json) \
-    | jq --arg c "$COMMIT" --arg at "$(now)" '{commit: $c, builtAt: $at, version, schema, minReader}' >"$WORK/RELEASE.json"
+    | jq --arg c "$COMMIT" --arg at "$(now)" --arg v "$(git -C "$SRC" describe --tags --match 'update/*' --always 2>/dev/null | sed 's|^update/||')" \
+      '{commit: $c, builtAt: $at, version: (if $v == "" then "dev" else $v end), schema, minReader}' >"$WORK/RELEASE.json"
   mv "$WORK/RELEASE.json" "$WORK/src/RELEASE.json"
   chown -R root:root "$WORK/src"
   chmod -R a+rX,a-w "$WORK/src"

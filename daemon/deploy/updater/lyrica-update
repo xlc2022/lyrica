@@ -235,7 +235,8 @@ build_debian() {
       sh "$work/src" >"$work/build.log" 2>&1
   fi || { OUTPUT=$(tail -40 "$work/build.log"); printf '%s\n' "$OUTPUT" >&2; return 1; }
   (cd "$work/src" && ${LYRICA_NODE:-node} bin/lyrica version --json) \
-    | jq --arg c "$COMMIT" --arg t "$TAG" --arg at "$(now)" '{commit: $c, tag: $t, builtAt: $at, version, schema, minReader}' >"$work/src/RELEASE.json" \
+    | jq --arg c "$COMMIT" --arg t "$TAG" --arg at "$(now)" --arg v "$(release_version "$TAG" "$COMMIT")" \
+      '{commit: $c, tag: $t, builtAt: $at, version: $v, schema, minReader}' >"$work/src/RELEASE.json" \
     || return 1
   mkdir -p "$PREFIX/releases"
   chown -R root:root "$work/src" 2>/dev/null || true
@@ -255,8 +256,8 @@ build_nix() {
   # The package records no commit (so an unchanged one isn't rebuilt): RELEASE.json goes beside it.
   local info="$UPDATE/releases/$COMMIT"
   mkdir -p "$info"
-  "$out/bin/lyrica" version --json | jq --arg c "$COMMIT" --arg t "$TAG" --arg at "$(now)" --arg p "$out" \
-    '{commit: $c, tag: $t, builtAt: $at, version, schema, minReader, path: $p}' >"$info/RELEASE.json"
+  "$out/bin/lyrica" version --json | jq --arg c "$COMMIT" --arg t "$TAG" --arg at "$(now)" --arg p "$out" --arg v "$(release_version "$TAG" "$COMMIT")" \
+    '{commit: $c, tag: $t, builtAt: $at, version: $v, schema, minReader, path: $p}' >"$info/RELEASE.json"
   nix-store --add-root "$info/out" --indirect --realise "$out" >/dev/null
   NIX_OUT=$out
 }
