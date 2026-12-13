@@ -428,8 +428,8 @@ reaches the agent and, with a real model, which tool the agent chooses. Code:
   parent doesn't have is refused. `code: true` turns on its code mode, with
   the first 600 characters of the task as its Code task, without shortening
   the child's first message. A project's explicit New threads › Model sets
-  Main conversation, and Coding too if the thread starts in Code mode,
-  including for new threads opened by routines. The choices can be changed
+  Main conversation and Coding, whatever mode the thread starts in (so
+  turning Code mode on later keeps it), including for new threads opened by routines. The choices can be changed
   independently later; Default keeps the inherited models. An explicit
   launch `model` or `preset` takes precedence.
   `preset`, given only
@@ -444,7 +444,7 @@ reaches the agent and, with a real model, which tool the agent chooses. Code:
   preset but is (or looks like, `endpoint/model`) one of its models is
   refused with a pointer to `model`. `model`, given only when the user names
   one, is matched as `threads model` matches it and becomes the child's
-  conversation model (its Coding model too in code mode), in place of
+  conversation model and its Coding model, in place of
   New threads › Model; a cloud model is refused for a private or local-only
   child, and a preset's name is pointed to `preset`, both before the child is
   made. `threads model` and `delegate`'s `model` likewise refuse a preset's
