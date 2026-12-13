@@ -633,17 +633,24 @@ test("several images from one call make a grid, with the facts line once and a â
   // Measured once the first row's images have loaded (each falls back from the missing thumbnail first).
   await expect.poll(() => grid.locator("img").evaluateAll((imgs) => imgs.slice(0, 4).every((i) => (i as HTMLImageElement).naturalWidth > 0))).toBe(true);
   // Side by side in columns that fill the message's width, each whole at its own shape, its â‹¯ over its top-right corner.
-  const first = (await grid.getByRole("button", { name: "garden-1.png", exact: true }).boundingBox())!;
-  const second = (await grid.getByRole("button", { name: "garden-2.png", exact: true }).boundingBox())!;
-  const box = (await grid.boundingBox())!;
+  // Every box is read in one pass: the chat is still scrolling down to its end, so boxes read one call apart can
+  // come from different scroll positions.
+  const { box, images, menu } = await grid.evaluate((g) => {
+    const rect = (e: Element) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
+    return {
+      box: rect(g),
+      images: [...g.querySelectorAll(".message-image > button.inline-img")].map(rect),
+      menu: rect(g.querySelector('.message-image [aria-label="Image actions for garden-1.png"]')!),
+    };
+  });
+  const [first, second] = [images[0]!, images[1]!];
   const perRow = Math.round(box.width / (first.width + 8));
-  const last = (await grid.getByRole("button", { name: `garden-${perRow}.png`, exact: true }).boundingBox())!;
+  const last = images[perRow - 1]!;
   expect(Math.abs(first.y - second.y)).toBeLessThan(1);
   expect(perRow).toBeGreaterThanOrEqual(2);
   expect(first.width).toBeLessThanOrEqual(box.width / 2);
   expect(Math.abs(last.x + last.width - (box.x + box.width))).toBeLessThan(2);
   expect(Math.abs(first.width / first.height - 9 / 16)).toBeLessThan(0.03);
-  const menu = (await grid.getByRole("button", { name: "Image actions for garden-1.png" }).boundingBox())!;
   expect(menu.y).toBeLessThan(first.y + 16);
   expect(menu.x + menu.width).toBeLessThanOrEqual(first.x + first.width);
   await noHorizontalScroll(page);
