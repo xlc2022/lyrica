@@ -67,6 +67,9 @@ export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewi
   // Expanded tool markers, by call ID, so they stay open when the stored copy replaces the live one.
   const [openTools, setOpenTools] = useState<ReadonlySet<string>>(new Set());
   const toggleTool = (id: string) => setOpenTools((o) => { const n = new Set(o); if (!n.delete(id)) n.add(id); return n; });
+  // Expanded reasoning, by its text when opened: reasoning has no ID, and the stored copy's text starts with the live copy's.
+  const [openThoughts, setOpenThoughts] = useState<readonly string[]>([]);
+  const toggleThought = (text: string) => setOpenThoughts((o) => thoughtOpen(o, text) ? o.filter((t) => !text.startsWith(t)) : [...o, text]);
   // The rows a Fold in card's dialog is open for, by call ID, so the dialog stays open when the stored copy replaces the live one.
   const [folding, setFolding] = useState<ReadonlyMap<string, number[]>>(new Map());
   const fold = useCallback((id: string, rows?: number[]) => setFolding((m) => { const n = new Map(m); if (rows) n.set(id, rows); else n.delete(id); return n; }), []);
@@ -91,7 +94,7 @@ export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewi
     // Mid-turn a reload would drop the reply still being written (its live copy ends with the refresh): the card shows its
     // answer by itself, and the turn's end reloads.
     questions, questionChanged: () => { if (!live.busy) thread.dispatch({ type: "refresh" }); ctx.refreshThreads(); ctx.refreshNotifications(); },
-    busy: live.busy, settingsVersion: live.settings, lastUser: messages.findLast(m => m.role === "user")?.n, userId: ctx.user.id, you: ctx.user.displayName, pool, base, threadId, subagent, openTools, toggleTool, folding, fold,
+    busy: live.busy, settingsVersion: live.settings, lastUser: messages.findLast(m => m.role === "user")?.n, userId: ctx.user.id, you: ctx.user.displayName, pool, base, threadId, subagent, openTools, toggleTool, openThoughts, toggleThought, folding, fold,
     permissions: live.permissions, making: live.making, ticks: live.subagents, show, rewinder, parentTitle, speech, onError: onError ?? (() => {}), project, parentProject,
     lastHers: messages.findLast((m) => m.role === "assistant")?.n, large: openLarge, threads: ctx.threads,
     ...(live.liveCall && !live.gpuWait ? { liveCall: live.liveCall } : {}),
@@ -183,6 +186,9 @@ export interface Env {
   subagent: boolean;
   openTools: ReadonlySet<string>;
   toggleTool: (id: string) => void;
+  /** Expanded reasoning, each by its text when it was opened (thoughtOpen). */
+  openThoughts: readonly string[];
+  toggleThought: (text: string) => void;
   /** Fold in dialogs open, by call ID: the rows each asks about. */
   folding: ReadonlyMap<string, number[]>;
   fold: (id: string, rows?: number[]) => void;
@@ -862,8 +868,9 @@ function RejectedImages({ parts, env, ns, turns, streaming }: { parts: RejectedI
 function Marker({ part, env }: { part: Exclude<MessagePart, { type: "text" | "image" | "video" | "artifact" }>; env: Env }) {
   const [localOpen, setLocalOpen] = useState(false);
   const files = useFileLinks(env.userId, env.pool, env.threadId);
-  const open = part.type === "tool" ? env.openTools.has(part.toolCallId) : localOpen;
-  const toggle = () => (part.type === "tool" ? env.toggleTool(part.toolCallId) : setLocalOpen(!localOpen));
+  // A tool call and reasoning keep their open state in the conversation, so it survives the stored copy replacing the live one.
+  const open = part.type === "tool" ? env.openTools.has(part.toolCallId) : part.type === "thinking" ? thoughtOpen(env.openThoughts, part.text) : localOpen;
+  const toggle = () => (part.type === "tool" ? env.toggleTool(part.toolCallId) : part.type === "thinking" ? env.toggleThought(part.text) : setLocalOpen(!localOpen));
   if (part.type === "tool" && part.name === "delegate") return <SubagentCard part={part} env={env} />;
   if (part.type === "tool" && part.name === "save_skill" && part.result !== undefined && !part.isError) return <SkillCard args={part.args} call={part.toolCallId} userId={env.userId} />;
   // While her plan waits for an answer, its card shows it; the marker would be a second copy.
@@ -939,6 +946,9 @@ function Marker({ part, env }: { part: Exclude<MessagePart, { type: "text" | "im
     </div>
   );
 }
+
+/** Whether reasoning is open: it was opened when its text was this far, or further while it streamed. */
+export const thoughtOpen = (opened: readonly string[], text: string): boolean => opened.some((t) => t === text || (t !== "" && text.startsWith(t)));
 
 /** A path's link into Files, where the thread can reach it: in its own or the shared folder, not on a machine. */
 const fileHref = (files: FileLinks, local: boolean) => (path: string): string | undefined => {

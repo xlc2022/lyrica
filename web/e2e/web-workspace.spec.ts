@@ -238,9 +238,9 @@ test("coming back to a thread while she reasons shows her reasoning from its sta
   await expect(thought).toHaveText(/^Step 1 of my reasoning\. Step 2 of my reasoning\. /);
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/reasoning-back-${page.viewportSize()!.width}.png` });
   expect((await thought.textContent())!.match(/Step 1 of/g)).toHaveLength(1);
-  // The stored reply keeps the whole reasoning too.
+  // The stored reply keeps the whole reasoning too, still open: the stored copy replacing the live one doesn't close it.
   await expect(page.getByText("You said: think slowly")).toBeVisible();
-  await page.getByRole("button", { name: "Show reasoning" }).click();
+  await expect(page.getByRole("button", { name: "Hide reasoning" })).toBeVisible();
   await expect(page.locator(".thought")).toHaveText(/^Step 1 of my reasoning\. [\s\S]*Step 12 of my reasoning\.\s*$/);
 });
 
