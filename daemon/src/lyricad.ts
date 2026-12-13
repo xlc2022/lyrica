@@ -49,7 +49,7 @@ import { TailnetControl } from "./tailnet.ts";
 import { listenUpdateSocket, type Drainable, type UpdatePaths } from "./updates.ts";
 import { DIRECT_PORT, directFor, ExternalListener, FRONT_FILE, FRONT_NAMES_FILE, fronts, hostAddresses, readFront, readFrontNames, WebAccess, type Bind, type Front } from "./web/access.ts";
 import { apiRoutes } from "./routes.ts";
-import { sweepUser, wipeHome, type SweepCounts } from "./sweep.ts";
+import { sweepLine, sweepUser, wipeHome, type SweepCounts } from "./sweep.ts";
 
 /** SearXNG's way out while lyricad is locked: nothing goes out, through Mullvad or direct. */
 const REFUSE: Dialer = () => Promise.reject(new Error("Lyrica is locked"));
@@ -676,7 +676,7 @@ export class Lyricad implements Drainable {
     /** Threads whose last turn was stopped, by `user/pool/thread`. */
     const aborted = new Set<string>();
     const children = new ChildThreads({
-      users, memory, models, workspace, delegation, host: () => host, limits: this.opts.threads, wakeMs: this.opts.childWakeMs,
+      users, memory, models, workspace, delegation, host: () => host, limits: this.opts.threads, wakeMs: this.opts.childWakeMs, log: (line) => this.log(line),
       paused: stopped,
       project: (u, p, project) => projects.settings(u, p, project),
       held: (u, p, t) => sameFile.held(u, p, t),
@@ -1081,7 +1081,7 @@ export class Lyricad implements Drainable {
   sweepUser(userId: string, now = new Date()): Promise<SweepCounts> {
     let running = this.sweeping.get(userId);
     if (!running) {
-      running = sweepUser(this.services!, userId, now).finally(() => this.sweeping.delete(userId));
+      running = sweepUser(this.services!, userId, now, (line) => this.log(line)).finally(() => this.sweeping.delete(userId));
       this.sweeping.set(userId, running);
     }
     return running;
@@ -1091,7 +1091,7 @@ export class Lyricad implements Drainable {
   async sweep(now = new Date()): Promise<void> {
     const s = this.services;
     if (!s) return;
-    const total = { snapshots: 0, records: 0, folders: 0, worktrees: 0 };
+    const total: SweepCounts = { snapshots: 0, records: 0, folders: 0, worktrees: 0, packages: 0, caches: 0, stores: 0, failed: 0 };
     for (const id of [...this.mounted]) {
       try {
         const c = await this.sweepUser(id, now);
@@ -1100,7 +1100,7 @@ export class Lyricad implements Drainable {
         this.log(`sweep failed: ${(err as Error).name}`);
       }
     }
-    this.log(`sweep: ${total.snapshots} snapshots, ${total.records} change records, ${total.folders} thread folders, ${total.worktrees} worktrees removed`);
+    this.log(`sweep: ${sweepLine(total)}`);
   }
 
   /**

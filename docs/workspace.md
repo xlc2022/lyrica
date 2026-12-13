@@ -1043,7 +1043,12 @@ fixed actions, the token never shown to the agent.
   Detaching). The gocryptfs password is the hex
   `home` subkey, passed on stdin.
 - `nix/<pool>` there is the pool's Nix store, mounted at `/nix` in the
-  runs ([Nix](#nix)).
+  runs ([Nix](#nix)). `nix/<pool>.used` and `nix/<pool>.collected` beside
+  it record the store's last run and last garbage collection. No sandbox
+  mounts them.
+- `cache/<pool>` there is the pool's download cache
+  (`Workspace.cacheDir`), mounted at `/run/lyrica/cache` in the runs that
+  can install ([Dependencies](#dependencies)).
 - `codex/` there is Codex's home for ChatGPT Images (`Workspace.codexDir`,
   docs/models.md, "ChatGPT plan"): its sign-in and anything it writes,
   encrypted like the rest. It is the only folder in Codex's own sandbox
@@ -1162,7 +1167,12 @@ fixed actions, the token never shown to the agent.
   only in a folder the user may grant, and only a record that names that
   worktree back. (`git worktree prune` can't do it: the records name the
   sandbox's paths.) A live code thread's own worktrees are left alone; a
-  forgotten thread's go with its folder. It logs counts only. Folders are
+  forgotten thread's go with its folder. The sweep also removes the
+  installed packages of threads whose work ended, empties a download cache
+  that is too large, and collects Nix garbage when it is necessary
+  ([Dependencies](#dependencies), [Nix](#nix)). If one of these removals
+  fails, the sweep logs the reason and counts the failure. The next sweep
+  tries again. It logs counts and reasons only, never a path or a name. Folders are
   removed without holding up `lyricad`. **Sweep orphan data** in Settings →
   Reset runs the same for the user at once (`POST …/clean-up`) and shows
   what it removed.
@@ -2133,6 +2143,50 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   unless the command or a lockfile changes (a timeout waits the hour
   whatever changes); until then the line says so, and the agent can run it manually. Subagents use their parent's clones as installed; worktrees get
   no install of their own.
+- **One download cache per user and pool.** Each run of a thread, and the
+  clone run (also a project chat's), mounts the pool's `cache/<pool>`
+  read-write at `/run/lyrica/cache` (`SandboxSpec.cache`). The private
+  pool and the general pool never share a cache, and users never share
+  one. The cache is in the encrypted home. The run's environment sends two
+  tools there (`CACHE_ENV` in `core/src/workspace/packages.ts`):
+  - npm: `npm_config_cache=/run/lyrica/cache/npm`. npm reads each
+    `npm_config_*` variable as a config. Its cache (cacache) is safe for
+    concurrent writers.
+  - uv: `UV_CACHE_DIR=/run/lyrica/cache/uv`, and `UV_LINK_MODE=copy`
+    because the cache and the clone are on different mounts. uv's cache
+    accepts concurrent readers and writers.
+
+  pnpm, Yarn and pip keep their caches in the thread's `HOME`. pnpm
+  processes wait for each other only when they share a lock folder, which
+  would also share other tools' sockets between sandboxes. Yarn 1 can
+  corrupt a cache that two installs write at the same time. pip makes no
+  promise about concurrent use. A thread's `.npmrc` and registry tokens
+  stay in its own folder. When a cache is larger than 10 GiB
+  (`CACHE_LIMIT_KIB`) and no run uses it, the nightly sweep empties it in a
+  sandbox with no network (`Workspace.trimCache`). The next install fills
+  it again.
+- **Packages leave with the work.** When a project's thread resolves, the
+  harness removes the installed packages from its clones
+  (`Workspace.removePackages`, `CLEAN_SCRIPT` in
+  `core/src/workspace/packages.ts`). If the thread resolves during a turn,
+  this occurs when the turn ends. The removal occurs only in a clone that
+  has the install marker `.git/lyrica-setup`, so only what the harness
+  installed goes. It removes each `node_modules` folder (the top one and
+  those of the workspaces) and the top `.venv`, but not a folder that has
+  a file git tracks. Then it removes the marker. The clone, its branches,
+  its stashes, its uncommitted files and its other ignored files stay.
+  When the thread has its own folder, it also removes the package caches
+  in its `HOME` (`.npm`, `.cache/pnpm`, `.local/share/pnpm/store`,
+  `.cache/yarn`, `.yarn/berry/cache`, `.cache/uv`, `.cache/pip`). It runs
+  in a sandbox with no network that mounts only the thread's folder, and
+  it never goes through a symlink. A thread with a background command
+  that runs is skipped. The nightly sweep does the same for each resolved
+  project thread, and for each thread outside a project (and each thread
+  of a plain thread) whose last entry is older than `AUTO_RESOLVE_DAYS`
+  (7 days), since those threads never resolve (`ChildThreads.idleWork`).
+  A project chat and a subagent are never included. At the next turn of
+  the thread, the clone run installs again, because the marker is gone. A
+  clone run waits until a removal for its thread is complete.
 - **Credentials** never enter the sandbox. A run with repositories gets
   its own relay (`openRelay`, `core/src/workspace/relay.ts`): a server in
   `lyricad` on a random loopback port, forwarded into the run's sandbox
@@ -3046,12 +3100,34 @@ off, because each run's `/nix` was gone when it ended.
   `flakes` on, an empty `build-users-group`, and `sandbox = true` with
   `sandbox-fallback`, so builds get Nix's sandbox nested inside the workspace sandbox
   where the kernel allows a further user namespace, and run without it
-  where it doesn't. `NIX_SSL_CERT_FILE` is the CA bundle. The
+  where it doesn't. `auto-optimise-store = true` keeps one copy of files
+  with the same contents. `min-free` (10 GiB, `NIX_MIN_FREE`) and
+  `max-free` (30 GiB, `NIX_MAX_FREE`) start a garbage collection during a
+  build when free space is less than `min-free`, and stop it when
+  `max-free` is free. Nix's default `min-free` is 0, which is off.
+  `NIX_SSL_CERT_FILE` is the CA bundle. The
   `nix.conf` under `~/.config/nix` adds to them. Fetching needs the
   thread's internet on, or `cache.nixos.org` and the flake inputs' hosts
   allowed.
-- **Space.** The store only grows until the agent runs `nix-collect-garbage`, which the prompt mentions.
-  It counts against the home workspace like other files there. Deleting the user deletes it with the home.
+- **Space.** The agent can run `nix-collect-garbage`, which the prompt
+  mentions. Nix also collects during a build when space is low (`min-free`
+  above). The nightly sweep runs `nix-collect-garbage` in a pool's store
+  (`Workspace.collectNix`) when no run of that pool uses the store and
+  one of these conditions is true:
+  - The home has less free space than `min-free`.
+  - The store had no run for `AUTO_RESOLVE_DAYS` (7 days), and the store
+    had a run after the last collection. A store from before
+    `nix/<pool>.used` existed starts to count its idle days at the first
+    sweep.
+
+  It does not collect every night, because then each working day
+  downloads its `nix develop` shells again. The collection runs in a
+  sandbox with no network that mounts no thread folder. Thus a `result`
+  link or a Nix profile in a thread's folder is not a root for it, and Nix
+  builds or downloads that path again when the thread needs it. The tools'
+  own paths stay rooted under `gcroots/lyrica`. The store counts against
+  the home workspace like other files there. Deleting the user deletes it
+  with the home.
 - **Forgetting and wiping.** A forgotten thread's flake sources can stay in
   its pool's store until `nix-collect-garbage`. Wipe memory empties every
   pool's store (`emptyHome` in `daemon/src/sweep.ts`, which gives Nix's

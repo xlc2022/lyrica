@@ -1,6 +1,6 @@
 # Brief: Disk use of threads that work on code
 
-**Status:** Agreed by the owner, 2026-12-13. Not built.
+**Status:** Agreed by the owner, 2026-12-13. Built on `feature/thread-disk-use`; in review.
 
 **Branch:** `feature/thread-disk-use`. **Area:** the sandbox and the nightly
 sweep, so PR review. No UI.
@@ -159,6 +159,18 @@ tool or control.
 
 ## Handoff note
 
-Done: the measurement and the agreed design above. Next: build A, B and C
-in one pull request on `feature/thread-disk-use`. Open: the Nix sizes
-above, for the owner.
+Done: A, B and C, in one pull request on `feature/thread-disk-use`
+(docs/workspace.md, "Dependencies" and "Nix", describes what exists).
+Differences from the text above:
+
+- Only npm and uv use the shared cache. pnpm's processes wait for each
+  other only when they share a lock folder (`XDG_RUNTIME_DIR`), which
+  would share other tools' sockets between sandboxes. Yarn 1 can corrupt
+  a cache that two installs write at the same time. pip makes no promise
+  about concurrent use. These three keep their caches in the thread's
+  `HOME`, which A removes.
+- The store's last run is the time of `nix/<pool>.used`, beside the store
+  and out of every sandbox's reach. A store from before the update starts
+  to count its idle days at the first sweep.
+
+Open: the Nix sizes above, for the owner. Next: PR review.

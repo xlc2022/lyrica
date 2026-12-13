@@ -1240,7 +1240,8 @@ Custom roles override built-ins by name.
   committed or commits on no remote (`unsaved` in worktree.ts); the agent's
   `resolve` (`ThreadsHost.resolve(from, id, resolved, force?)`) refuses while
   it lists any, unless forced. Resolution runs cleanup (deferred to the end of a running
-  turn) and keeps dirty checkouts; forgetting runs it with `force`, removing
+  turn): `Workspace.removePackages` for the thread (a failure goes to
+  `ChildOptions.log`), and worktree removal, which keeps dirty checkouts; forgetting runs it with `force`, removing
   dirty ones too, silently.
   `ProjectThreadInfo.worktreeReason` and `ThreadSummary.worktreeReason` expose
   fallback reasons in the project chat's card. The coordinator starts a base
@@ -2332,7 +2333,13 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   worktree's git record (a run's, or a code thread's own) only when it is in a folder the user may grant,
   reached with no symlinks, and names that worktree back. Before any of that, mounted or not, it drops the
   `thread_workspaces` and `panel_files` rows of threads that no longer exist
-  (`WorkspaceSettings.sweepThreads`, counted as change records). Logs counts only.
+  (`WorkspaceSettings.sweepThreads`, counted as change records). Then
+  (`sweepPackages`) it calls `Workspace.removePackages` for each thread that
+  `ChildThreads.idleWork(userId, now)` returns, and for each pool
+  `Workspace.trimCache(userId, pool)` and `Workspace.collectNix(userId, pool,
+  AUTO_RESOLVE_DAYS in ms, now)`. `SweepCounts` adds `packages` (threads),
+  `caches`, `stores` and `failed`; each failure is logged with its reason
+  (`sweepUser`'s `log`). Logs counts and reasons only (`sweepLine`).
   `forgetThreadFiles(services, userId, pool, threads)` does the same for
   threads just forgotten, at once and with no age limit, and drops their
   settings and Files panel notes (`WorkspaceSettings.forgetThreads`) and their
@@ -3176,6 +3183,17 @@ familyFolders(t): { path, dest }[]        // SandboxSpec.family: every other fam
   // when settings.narrowed(t.threadId): it or a thread above it was started by inheritSettings with fewer folders or repositories.
   // settings.family(root): root and every thread below it in thread_workspaces. Worked out at every sandbox start.
 tmpDir(t): string                         // a project chat's lasting /tmp, tmp/<id> in the home (SandboxSpec.tmp); the sweep and forgetting remove it
+cacheDir(userId, pool): string            // the pool's download cache, cache/<pool> in the home (SandboxSpec.cache, mounted read-write at
+  // CACHE_DIR /run/lyrica/cache with CACHE_ENV: npm_config_cache, UV_CACHE_DIR, UV_LINK_MODE=copy; packages.ts). In targetFor
+  // for every run but a project chat's, and for the clone run (fetching) of every thread. liveRuns(dir) counts the runs alive that mount it.
+removePackages(t): Promise<number | undefined> // CLEAN_SCRIPT in a no-network sandbox on the thread's own folder (or only its repos/ when
+  // folderThread(t) isn't t): node_modules and the top .venv of each clone with .git/lyrica-setup (not one git tracks a file in),
+  // the marker, and HOME_CACHES when the folder is its own. Folders removed; undefined when a job of the thread runs; 0 with
+  // nothing to remove (no sandbox). One at a time per thread; cloneFor waits for it. Throws the reason (cleanupReason), never a path.
+trimCache(userId, pool): Promise<boolean> // TRIM_SCRIPT: empties cache/<pool> past CACHE_LIMIT_KIB (10 GiB) while liveRuns is 0
+collectNix(userId, pool, idleMs, now?): Promise<boolean> // nix-collect-garbage in a no-network sandbox with only the pool's store, while
+  // liveRuns(nixDir) is 0, when the home's free space is under NIX_MIN_FREE or nix/<pool>.used (each run's mark, usedMark) is idleMs
+  // old and newer than nix/<pool>.collected
 // forThread(t).family() → { folder, shared, handover? }: where its family reads its folder, whether it has /shared, and its own /shared/<id> (ThreadTools.family, familyLine)
 // SandboxSpec.readOnly (t.coordinates, a project chat and its subagents): /workspace, its alias and /shared mount read-only and
 //   a write the tools try throws SandboxDenied naming a code thread; its /tmp is SandboxSpec.tmp, which lasts between commands
@@ -3315,6 +3333,7 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   `reposReadOnly` and for a project chat, though `cloneFor` itself may
   write them), then installs each clone's dependencies (`setup.ts`:
   `SETUP_SCRIPT`, `setupOutcome`, `SetupFailures`; docs/workspace.md, "Dependencies"),
+  after any `removePackages` for the thread is complete,
   and returns the problems, never removing
   one (a clone goes with the thread); `addRepository(t, r)` is the
   `add_repository` tool's change. `credentialsFor(t).forge` holds the
