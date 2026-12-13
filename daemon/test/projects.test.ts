@@ -128,6 +128,17 @@ describe("projects", () => {
     expect(JSON.stringify(switched)).toContain("router/claude-opus-5-5");
   });
 
+  it("switches to a local model with Claude in its name without asking", async () => {
+    const s = await setup();
+    const box = await fakeOpenAI({ label: "box", models: [{ id: "qwen4-claude-opus-distill" }] });
+    box.respond(() => ({ text: "From the distill." }));
+    expect((await s.ada.post(`${s.u}/endpoints`, { name: "box", kind: "local", baseUrl: box.baseUrl })).status).toBe(200);
+    s.script("chat").push(tool({ action: "model", model: "claude opus distill" }), { text: "Switched again." });
+    const [local] = ends((await s.say("Use the Claude Opus distill")).events);
+    expect(local!.isError).toBeFalsy();
+    expect(JSON.stringify(local)).toContain("box/qwen4-claude-opus-distill");
+  });
+
   it("switches her own model when asked, and Thread settings and the model pill follow at once", async () => {
     const s = await setup();
     const other = await fakeOpenAI({ label: "box", models: [{ id: "gemma-5-12b" }] });
