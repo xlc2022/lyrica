@@ -459,6 +459,17 @@ describe("suspect commands", () => {
       expect(suspectCommand(c), c).toBeDefined();
     }
   });
+  it("drop git's discards once the sandbox has saved the work, but for what the save misses", () => {
+    for (const c of ["cd repo && git diff a.ts | head -40 && git checkout -- a.ts README.md && git status --short", "git reset --hard", "git restore src/a.ts", "git switch -f main", "git clean -fd"]) {
+      expect(suspectCommand(c, "saved"), c).toBeUndefined();
+    }
+    // Ignored files aren't saved, and the rest of the list isn't about uncommitted work.
+    expect(suspectCommand("git clean -fdx", "saved")).toBe("This deletes untracked files for good.");
+    expect(suspectCommand("git checkout -- . && rm -rf build", "saved")).toBe("This deletes a folder and everything in it.");
+    expect(suspectCommand("git push --force", "saved")).toBeDefined();
+    expect(suspectCommand("git stash drop", "saved")).toBeDefined();
+    expect(suspectCommand("sudo reboot", "saved")).toBeUndefined();
+  });
 });
 
 describe("output cleaning", () => {

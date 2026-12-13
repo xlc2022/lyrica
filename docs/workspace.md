@@ -176,7 +176,12 @@ existed before became general machines at Ask.
   reset --hard`, `git checkout -- …`, `.` or `-f`, `git switch -f` or
   `--discard-changes`, `git restore` of the working tree; `git clean` (not
   a `-n` dry run); `git branch -D` (or `--delete --force`), `git push
-  --delete`, `git stash drop|clear`. **Commands almost never right on a
+  --delete`, `git stash drop|clear`. In the sandbox the git rules that
+  throw away uncommitted work (`reset --hard`, `checkout`, `switch -f`,
+  `restore`, `clean`; marked `discards`) ask only when the save made before
+  them fails, or for `git clean -x`/`-X`, whose ignored files the save
+  doesn't keep (`suspectCommand(command, "saved")`; Saved before discarding,
+  below). **Commands almost never right on a
   machine** (machines only): `mkfs`; `dd` onto `/dev/…`; a partition
   table rewritten or a disk wiped (`sfdisk` or `fdisk` without a listing
   option, `sgdisk`'s zap, clear, new, delete and other writes, `parted`'s
@@ -2210,7 +2215,9 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   included and ignored ones not, as a commit under
   `refs/lyrica/saved/<time>-<sha>`, using a copy of the index so neither
   the working tree nor the index changes (`discardingGit`,
-  `saveBeforeDiscard`). Before an `rm -r` (`removedFolders`, after any
+  `saveBeforeDiscard`). When that git is the line's only suspect command,
+  the save runs before anyone is asked, and the suspect card shows only
+  if it failed (`failed` in its `SavedWork`). Before an `rm -r` (`removedFolders`, after any
   `cd`), each git checkout in a deleted folder, or up to two levels down,
   with uncommitted work or commits on no remote goes to a bundle in
   `/workspace/.lyrica-saved/<name>-<time>.bundle`, outside it: the saved
@@ -2219,7 +2226,7 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   /workspace`) saves nothing, since the bundles would go too. The
   command's result ends with a note naming each ref or bundle and how to
   bring it back. A folder with nothing to save is left alone, and a
-  failed save never stops the command. A push never sends these refs.
+  failed save never stops the command; the note says it couldn't be saved. A push never sends these refs.
 
 ## MCP servers
 
@@ -2781,7 +2788,8 @@ harness should trust the agent's judgment and make review easy. Each thread has 
 
 Outside Bypass permissions, whatever the mode, a suspect command (a recursive delete, or git throwing
 away commits or changes; [Machines](#machines)) asks with a warning, until
-allowed in the thread.
+allowed in the thread. Git throwing away uncommitted work in the sandbox
+asks only if the save before it failed.
 
 A new thread starts in the user's default mode (`defaultMode`,
 `startThread`). Stored modes from before Plan mode are renamed in place:
