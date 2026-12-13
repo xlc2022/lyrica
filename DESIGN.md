@@ -2798,1378 +2798,2229 @@ person opened, or one whose watch ended (2026-10-24).
 
 ## Machines
 
-Lyrica works on the owner's other computers: a VM, a single-board computer, the
-NAS, and Proxmox nodes. Decided 2026-10-11 from
-`/mnt/project-files/remote/proposal.md`, which surveys what other agents do.
+The agent works on the other computers of the owner: a VM, a single-board
+computer, the NAS, and Proxmox nodes. Decided 2026-10-11 from
+`/mnt/project-files/remote/proposal.md`, which examines what other agents
+do.
 
-- **Agentless.** Nothing of Lyrica's is installed on a machine. An SSH
-  machine is reached with Lyrica's own SSH client and a dedicated account
-  there, or the user's own account when they choose it, after warnings
-  that it gives the agent everything that account can do (its files, keys,
-  signed-in tools and groups), and typing the machine's name; a **Proxmox** machine is reached over its API with a token. No
-  Lyrica agent on the machine, no full-power server as VS Code and Zed
-  install, unless real use hits a wall (a Windows machine, or policy that
-  must be enforced on the machine itself).
-- **A machine belongs to one pool.** A general thread uses general machines,
-  a private thread private ones; a machine is never in both. A private
-  machine whose address resolves outside the owner's LAN, loopback and tailnet is
-  allowed through a dialog that states the consequence (what the agent reads
-  and writes there leaves the network, and so can the thread's private
-  memory) with Add anyway as its one action, and its row shows **Off
-  network** while that holds: the address is checked again on every
-  connection, and a private machine that has newly gone off network is
-  refused until the user confirms the dialog again, from **Use anyway** behind the
-  row's ⋯. Changing a machine's pool
-  removes it from every thread that grants it, and moving one from Private
-  to General gets a dialog saying that what is already on the machine
-  becomes reachable from general threads. The sandbox's
-  internet switch and allowed hosts cover the sandbox only: a machine's
-  network is its own.
-- **Showing a machine's file goes through the thread's folder** (the user
-  asked, 2026-11-17). `copy` brings a file of up to 2 GiB from a machine into
-  `copied/<machine>/` in the thread's folder, under its path there, piece
-  by piece so it never sits whole in memory and never enters the agent's
-  context. Lyrica gives its path, and the file viewer shows the file,
-  whatever it is. A changed original is copied again when the user asks,
-  replacing the copy or beside it. A file holding a private key is not
-  copied. Both ends are the thread's own pool, so nothing crosses a pool. Reports for the user
-  are written in the thread's folder, not on the machine.
-- **Root stays with the user.** Lyrica never holds a password or writes
-  sudoers. For a root step, the agent writes a script on the machine and
-  hands it over on a question card with its hash. The user runs it in their own terminal,
-  or types their sudo password on the card and presses Run: lyricad runs the
-  checked script with `sudo -S -k`, the password on its input, so it opens
-  that one script and sudo caches nothing (the owner, 2026-11-16). The user
-  may keep the password in lyricad's memory up to 60 minutes, so later
-  cards on that machine run without typing it; each still waits for Run.
-  When a root command will recur, Lyrica may offer exact sudoers lines, which
-  the user adds. How much sudo the agent has on a machine is the owner's call,
-  made by hand on that machine: exact commands, sudo with a password the
-  user chooses (typed on each card; SSH refuses it), or, when the owner
-  really trusts the models that will run there, passwordless sudo for
-  everything (the owner said so on 2026-11-01). The machine's mode limit
-  and the suspect-command check still apply to the agent's commands.
-- **Secrets reach one command, never the conversation** (the owner,
-  2026-11-16). A key, token or password a command needs is typed on a
-  question card (`run_with_secret`), sent to lyricad as raw bytes, written
-  to the standard input of the one script the card hashed, masked in its
-  output and overwritten with zeros when it ends. It never reaches a model,
-  the thread's text, a log or a file. The script runs as Lyrica's account,
-  so that account and any other command run under it on that machine can reach
-  the secret while the script runs: the card and the agent's skill say so,
-  and ask for one-off, narrow or short-lived secrets. A sudo password never
-  reaches the conversation, a log or a file, and ordinary agent commands
-  don't see it (the shell execs sudo, lyricad writes it only once sudo
-  prompts, and root copies and checks the script). A process under that
-  account set up in advance to catch it could, and with `ALL=(root) ALL`
-  that is root: **Sudo, with password** guards against mistakes, not a
-  hostile model. Exact NOPASSWD commands, or root steps run in the
-  person's own terminal, are the stronger choices. One pasted into chat is part of
-  the conversation; Lyrica says so and asks for a new one.
-- **A machine has a mode limit**, the loosest mode the agent may use there:
-  Ask, Accept edits or Auto. New machines start at **Ask**; the owner
-  loosens each one as the agent proves reliable there. A call's mode is the strictest of the
-  thread's effective mode (already the strictest of its ancestors) and the
-  machine's limit, read on every call. Plan mode may `read` on a machine and
-  nothing else.
-- **Threads grant machines like folders**, from their pool's machines, in
-  the thread's settings. `read`, `write`, `edit` and `bash` take an optional
-  machine; without one they run in the sandbox. A subagent or child thread
-  gets a subset of its parent's machines, never more, and is narrowed at
-  once when its parent is.
-- **Keys and tokens** are generated or entered once, stored in the user's
-  encrypted `user.db`, handed to the client in memory, and never shown to
-  the agent or to anything it runs. The `authorized_keys` line Lyrica gives
-  carries `restrict` (no forwarding, agent or pty) and no `from=`: the
-  server's addresses change when it moves network, and a key pinned to them
-  would lock the agent out of every machine at once. The machine's setup puts
-  it in a root-owned file (`AuthorizedKeysFile /etc/ssh/authorized_keys/%u`),
-  so no agent command can add a key to stay; on NixOS, which reads no drop-in folders,
-  the setup is a module for its configuration that does the same through
-  `users.users` and `/etc/ssh/authorized_keys.d`. The agent's sudo rights are
-  what the owner writes into sudoers on that machine: exact commands, all of
-  them, or all of them with a password the user types on each root step's
-  card; Lyrica never holds a password.
-- **The host key is confirmed when the machine is added**, never pinned on
-  first use: the Add machine page shows the fingerprint Lyrica sees next to
-  the command that prints it on the machine, and on the tailnet also checks
-  the key Tailscale publishes. A changed key fails every call, with no
-  fallback, until the user re-pairs. Strict key exchange is required.
-- **The SSH client runs outside `lyricad`**, in a sandboxed helper per
-  connection that holds one machine's key and reaches one address, so a
-  hostile server that breaks the SSH library gets one key it could already
-  use, not every user's.
-- **Approvals are bound to what was shown**: the machine, the exact command
-  or path and the working folder on the card. Anything different is denied;
-  with nobody to ask, the call is denied. **An approval waits for the
-  person, not a clock** (decided 2026-11-11): one nobody answers during the
-  turn stays on its card, held, and the turn ends there; only the person's
-  answer, Stop, Resolve or a later held approval in that thread ends it.
-  A yes wakes the thread and lets that one call, exactly as shown (a write's
-  content too), run once without asking in the turn that receives the answer;
-  unused, it ends with that turn or the person's Stop or Resolve. A no wakes
-  the thread too. A browse form or file is for the moment it was
-  asked in, so it still times out.
-  There is no "allow from now on", with one exception below.
-- **Suspect commands always ask**, in every mode: a short fixed list,
-  documented in docs/workspace.md and never grown one scare at a time. One
-  part is work the agent can't undo wherever it runs, in the sandbox too (a
-  recursive `rm`; `git push --force`, `reset --hard`, `clean`, discarding
-  changes, deleting a branch or stash); the other is commands almost never
-  right on a machine (deleting `/`, `/*`, a home folder or a top-level
-  system folder; `mkfs` or `dd` onto a device; rewriting a disk's
-  partition table or wiping it; recursive `chmod` or `chown` on `/`;
-  `userdel`; shutdown and reboot; `qm destroy`). A `cd` earlier on
-  the line counts, so `cd / && rm -rf *` is read as `rm -rf /*` (decided
-  2026-11-09, with the sandbox part, after comparing other coding agents'
-  guards). In the sandbox, git discarding uncommitted work is saved first
-  (docs/workspace.md, "Saved before discarding"), so it can be undone and
-  asks only when that save fails, misses part of it (`git clean -x`'s
-  ignored files), or can't be sure of git's folder. The permission card carries a warning sentence and a third
-  choice, **Allow in this thread**: that exact command no longer asks in
-  that thread, and nowhere else. The list is a warning layer; the boundary
-  is the sandbox's mounts, or the account's rights and the root-owned keys
-  file. A new project also starts with Forbid rules for `git push --force`
-  and `rm -rf /` (docs/workspace.md, "Command rules").
-- **ShellCheck reads every command first**, in the sandbox and on a
-  machine. A parse error, or a delete or move written wrong (an unquoted
-  or unset variable in its path, a path that may expand to `/`, a `cd`
-  that may fail before it), is refused with ShellCheck's words, so the agent
-  fixes it before anything is gone; the rest of what ShellCheck says is
-  left out. Without ShellCheck the check is skipped (decided 2026-11-10;
+### No agent on the machine
+
+**Agentless.** No software of Lyrica is installed on a machine.
+
+- The harness reaches an SSH machine with its own SSH client and a
+  dedicated account on the machine.
+- The user can select their own account. Before that, warnings say that
+  this gives the agent all that the account can do (its files, keys,
+  signed-in tools and groups). The user must also type the name of the
+  machine.
+- The harness reaches a **Proxmox** machine through its API with a token.
+- There is no Lyrica agent on the machine. There is no full-power server of
+  the type that VS Code and Zed install. This changes only if real use
+  finds a limit: a Windows machine, or a policy that must be enforced on
+  the machine.
+
+### Machines and pools
+
+**A machine belongs to one pool.** A general thread uses general machines.
+A private thread uses private machines. A machine is never in the two
+pools.
+
+**A private machine off the network.** Sometimes the address of a private
+machine resolves outside the LAN, the loopback and the tailnet of the
+owner.
+
+- A dialog then gives the result: what the agent reads and writes there
+  leaves the network, and the private memory of the thread can also leave.
+  Its one action is Add anyway.
+- The row of the machine shows **Off network** while this applies.
+- The harness checks the address again at each connection.
+- The harness refuses a private machine that newly went off network until
+  the user confirms the dialog again. The user does this from **Use
+  anyway**, behind the ⋯ of the row.
+
+**A change of pool.**
+
+- A change of the pool of a machine removes the machine from each thread
+  that grants it.
+- A move from Private to General shows a dialog. The dialog says that what
+  is already on the machine becomes reachable from general threads.
+
+**Network.** The internet switch and the allowed hosts of the sandbox apply
+to the sandbox only. The network of a machine is its own.
+
+### Files from a machine
+
+**A file of a machine is shown through the folder of the thread** (the user
+asked, 2026-11-17).
+
+- `copy` brings a file of a maximum of 2 GiB from a machine into
+  `copied/<machine>/` in the folder of the thread, below its path on the
+  machine.
+- The copy goes piece by piece. Thus the file is never fully in memory, and
+  it never enters the context of the agent.
+- The agent gives the path, and the file viewer shows the file, of any
+  type.
+- When the original changed, the harness copies it again when the user
+  asks. The new copy replaces the old copy or is put adjacent to it.
+- The harness does not copy a file that contains a private key.
+- The two ends are in the pool of the thread. Thus nothing crosses a pool.
+- The agent writes reports for the user in the folder of the thread, not on
+  the machine.
+
+### Root and secrets
+
+**Root stays with the user.** The harness never holds a password and never
+writes sudoers.
+
+1. For a root step, the agent writes a script on the machine.
+2. The agent gives the script to the user on a question card, with its
+   hash.
+3. The user runs the script in their own terminal. Alternatively, the user
+   types their sudo password on the card and presses Run.
+
+When the user presses Run, `lyricad` runs the checked script with
+`sudo -S -k`, with the password on its input. Thus the password opens only
+that one script, and sudo caches nothing (the owner, 2026-11-16).
+
+- The user can keep the password in the memory of `lyricad` for a maximum
+  of 60 minutes. Later cards on that machine then run without the password.
+  Each card still waits for Run.
+- When a root command will occur again, the agent can offer exact sudoers
+  lines. The user adds them.
+
+**How much sudo the agent has** on a machine is a decision of the owner,
+made manually on that machine. The options are:
+
+- exact commands
+- sudo with a password that the user selects (typed on each card; SSH
+  refuses it)
+- passwordless sudo for all commands, when the owner fully trusts the
+  models that will run there (the owner said so on 2026-11-01)
+
+The mode limit of the machine and the check for suspect commands still
+apply to the commands of the agent.
+
+**Secrets go to one command, never to the conversation** (the owner,
+2026-11-16).
+
+- The user types a key, a token or a password that a command needs on a
+  question card (`run_with_secret`).
+- The secret goes to `lyricad` as raw bytes. `lyricad` writes it to the
+  standard input of the one script that the card hashed.
+- The secret is masked in the output of the script. It is overwritten with
+  zeros when the script ends.
+- The secret never goes to a model, the text of the thread, a log or a
+  file.
+- The script runs as the account of Lyrica. Thus that account, and any
+  other command that runs with it on that machine, can reach the secret
+  while the script runs. The card and the skill of the agent say so. They
+  ask for secrets that are one-off, narrow or short-lived.
+- A secret that is pasted into the chat is part of the conversation. The
+  agent says so and asks for a new one.
+
+**What protects a sudo password.**
+
+- A sudo password never goes to the conversation, a log or a file.
+- Ordinary commands of the agent do not see it. The shell execs sudo,
+  `lyricad` writes the password only after sudo prompts, and root copies
+  and checks the script.
+- A process of that account that was prepared to catch the password can
+  catch it. With `ALL=(root) ALL`, that is root.
+- Thus **Sudo, with password** protects against errors, not against a
+  hostile model.
+- Exact NOPASSWD commands, or root steps that the person runs in their own
+  terminal, are the stronger options.
+
+### Modes and grants
+
+**A machine has a mode limit.** The limit is the loosest mode that the
+agent can use there: Ask, Accept edits or Auto.
+
+- New machines start at **Ask**. The owner loosens each machine when the
+  agent proves reliable there.
+- The mode of a call is the strictest of two modes: the effective mode of
+  the thread (which is already the strictest of its ancestors) and the
+  limit of the machine. The harness reads them at each call.
+- Plan mode can `read` on a machine and can do nothing else.
+
+**Threads grant machines as they grant folders**, from the machines of
+their pool, in the settings of the thread.
+
+- `read`, `write`, `edit` and `bash` accept an optional machine. Without
+  one, they run in the sandbox.
+- A subagent or a child thread gets a subset of the machines of its parent,
+  never more. It is narrowed immediately when its parent is narrowed.
+
+### Keys
+
+**Keys and tokens** are generated or entered one time. They are stored in
+the encrypted `user.db` of the user and given to the client in memory. The
+agent, and anything that it runs, never sees them.
+
+- The `authorized_keys` line that the harness gives contains `restrict` (no
+  forwarding, no agent, no pty) and no `from=`. The addresses of the server
+  change when it moves to a different network. A key that is pinned to them
+  would lock the agent out of all machines at the same time.
+- The setup of the machine puts the line in a file that root owns
+  (`AuthorizedKeysFile /etc/ssh/authorized_keys/%u`). Thus no command of
+  the agent can add a key to stay.
+- NixOS reads no drop-in folders. There, the setup is a module for the
+  configuration that does the same through `users.users` and
+  `/etc/ssh/authorized_keys.d`.
+- The sudo rights of the agent are what the owner writes into sudoers on
+  that machine: exact commands, all commands, or all commands with a
+  password that the user types on the card of each root step. The harness
+  never holds a password.
+
+**The host key is confirmed when the machine is added.** It is never pinned
+on first use.
+
+- The Add machine page shows the fingerprint that the harness sees,
+  adjacent to the command that prints it on the machine.
+- On the tailnet, the page also checks the key that Tailscale publishes.
+- A changed key fails each call, with no fallback, until the user pairs
+  again.
+- Strict key exchange is necessary.
+
+**The SSH client runs outside `lyricad`.** Each connection has a sandboxed
+helper that holds the key of one machine and reaches one address. Thus a
+hostile server that breaks the SSH library gets one key that it could
+already use, not the keys of all users.
+
+### Approvals
+
+**An approval is bound to what was shown**: the machine, the exact command
+or path, and the working folder on the card. The harness denies anything
+different. With nobody to ask, the harness denies the call.
+
+**An approval waits for the person, not for a clock** (decided 2026-11-11).
+
+- An approval that nobody answers during the turn stays on its card, held.
+  The turn ends there.
+- Only these events end it: the answer of the person, Stop, Resolve, or a
+  later held approval in that thread.
+- A yes wakes the thread. It lets that one call run one time, exactly as
+  shown (the content of a write included), without a question, in the turn
+  that gets the answer.
+- An unused yes ends with that turn, or with the Stop or Resolve of the
+  person.
+- A no also wakes the thread.
+- A browse form or file applies to the moment in which it was asked. Thus
+  it still has a time limit.
+- There is no "allow from now on", with one exception below.
+
+### Suspect commands
+
+**Suspect commands always ask**, in all modes. They are a short fixed list,
+documented in docs/workspace.md. The list never grows from one alarm at a
+time.
+
+The list has two parts:
+
+| Part | Commands |
+|---|---|
+| Work that the agent cannot undo, on a machine and in the sandbox | A recursive `rm`; `git push --force`, `reset --hard`, `clean`, the discard of changes, the deletion of a branch or stash |
+| Commands that are almost never correct on a machine | The deletion of `/`, `/*`, a home folder or a top-level system folder; `mkfs` or `dd` onto a device; a new partition table on a disk or a wipe of it; recursive `chmod` or `chown` on `/`; `userdel`; shutdown and reboot; `qm destroy` |
+
+- A `cd` earlier on the line counts. Thus `cd / && rm -rf *` is read as
+  `rm -rf /*`. This was decided 2026-11-09, with the sandbox part, after a
+  comparison with the guards of other coding agents.
+- In the sandbox, the harness first saves uncommitted work that git will
+  discard (docs/workspace.md, "Saved before discarding"). Thus the discard
+  can be undone. It asks only when that save fails, when the save does not
+  include all of the work (the ignored files of `git clean -x`), or when
+  the folder of git is not sure.
+- The permission card has a warning sentence and a third option, **Allow in
+  this thread**. That exact command then no longer asks in that thread, and
+  it still asks in all other threads.
+- The list is a warning layer. The boundary is the mounts of the sandbox,
+  or the rights of the account and the keys file that root owns.
+- A new project also starts with Forbid rules for `git push --force` and
+  `rm -rf /` (docs/workspace.md, "Command rules").
+
+**ShellCheck reads each command first**, in the sandbox and on a machine.
+
+- The harness refuses a parse error, with the words of ShellCheck.
+- It also refuses a delete or a move that is written incorrectly: an
+  unquoted or unset variable in its path, a path that can expand to `/`, or
+  a `cd` before it that can fail.
+- Thus the agent corrects the command before anything is gone. The harness
+  omits the other output of ShellCheck.
+- Without ShellCheck, the check is skipped (decided 2026-11-10;
   docs/workspace.md, "Machines").
+
+### More guards
+
 - **The first call on a machine in a turn asks** if anything earlier in the
-  turn ran somewhere else (the sandbox or another machine), whatever the
-  modes, so output from one place can't quietly steer the agent onto another.
-- **A floor no mode lifts** for `write` and `edit` on a machine: `~/.ssh/`,
-  `/etc/ssh/` and `/etc/sudoers*` are refused, before any approval card.
-- **Output** is capped as in the sandbox, stripped of terminal control
-  sequences but for the cursor moves a terminal would play, and private-key blocks in it are replaced with a marker before
-  the agent or memory sees them. Secrets live on machines, which is why a machine
-  that holds them belongs in the Private pool.
-- **Proxmox** is a kind of machine reached over its API, never a root shell.
-  The owner makes a privilege-separated token (`pveum user token add lyrica@pve
-  agent -privsep 1`) with a custom role of `VM.Audit` and `VM.PowerMgmt` on
-  the VMs or pool the agent may touch, plus `PVEAuditor` on `/` for reads; never
-  the built-in PVEVMUser, whose console and guest-agent file rights amount
-  to running code in the guest, and never `Sys.PowerMgmt`. The token may
-  instead be on the user's own Proxmox user when they choose it, after
-  warnings, still privilege-separated with only those roles, which is
-  checked with Proxmox before it is saved. One tool,
-  `proxmox`, with named actions: status, list, start, stop, shutdown,
-  reboot, snapshots (list only). No destroy. Shutdown follows the machine's
-  mode limit like a command; stop and reboot are on the suspect list and ask
-  with the warning in every mode until allowed in a thread. The node that
-  runs Lyrica's own VM is not added until
-  the owner finds the agent reliable; the Add machine page refuses it where it can tell.
-- **The record is the thread.** Each remote call is a thread entry,
-  encrypted in its pool; `write` and `edit` changes are recorded with
-  snapshots as in the sandbox, so removing the turns undoes them; commands
-  on a machine can't be undone by Lyrica. The machine's own auth log and
-  journal record every login and command independently, under the key's
-  comment `lyrica:<user>:<machine>`. No command text reaches `lyricad`'s
-  log.
-- **In the interface:** a **Machines** section in Settings (rows that open
-  the drawer; **Add machine** is a page, like pairing a host); machines
-  beside Folders in the thread's settings drawer and header facts; the
-  machine's name leading the permission card's title; markers naming the
-  machine. The mode word in the message box stays the thread's mode; in the
-  mode menu, a mode above a granted machine's limit reads "Asks on
-  <machine>". See docs/ux.md.
-- **Later, only when real use asks:** shared machines offered by an
-  administrator to other users (a remote account per user, since users are
-  protected from each other), short-lived SSH certificates from a Lyrica
-  certificate authority, and an installed Lyrica agent.
+  turn ran in a different location (the sandbox or a different machine).
+  This applies in all modes. Thus output from one location cannot steer the
+  agent to a different location without a notice.
+- **A floor that no mode removes** applies to `write` and `edit` on a
+  machine. The harness refuses `~/.ssh/`, `/etc/ssh/` and `/etc/sudoers*`
+  before any approval card.
+- **Output** has a cap as in the sandbox. The harness removes terminal
+  control sequences, but keeps the cursor moves that a terminal would play.
+  It replaces private-key blocks in the output with a marker before the
+  agent or memory sees them.
+- Secrets are on machines. Thus a machine that holds secrets belongs in the
+  Private pool.
+
+### Proxmox
+
+**Proxmox** is a type of machine that the harness reaches through its API,
+never through a root shell.
+
+**The token.**
+
+- The owner makes a privilege-separated token:
+  `pveum user token add lyrica@pve agent -privsep 1`.
+- The token has a custom role with `VM.Audit` and `VM.PowerMgmt` on the VMs
+  or the pool that the agent can touch, plus `PVEAuditor` on `/` for reads.
+- It never has the built-in PVEVMUser role. The console rights and the
+  guest-agent file rights of that role are equivalent to code execution in
+  the guest.
+- It never has `Sys.PowerMgmt`.
+- The user can select their own Proxmox user for the token, after warnings.
+  The token is still privilege-separated with only those roles. The harness
+  checks this with Proxmox before it saves the token.
+
+**The tool.** There is one tool, `proxmox`, with named actions: status,
+list, start, stop, shutdown, reboot, and snapshots (list only). There is no
+destroy.
+
+- Shutdown follows the mode limit of the machine, as a command does.
+- Stop and reboot are on the suspect list. They ask with the warning in all
+  modes until they are allowed in a thread.
+- The node that runs the VM of Lyrica is not added until the owner finds
+  the agent reliable. The Add machine page refuses that node where it can
+  identify it.
+
+### Records
+
+**The record is the thread.**
+
+- Each remote call is a thread entry, encrypted in its pool.
+- `write` and `edit` changes are recorded with snapshots as in the sandbox.
+  Thus the removal of the turns undoes them.
+- The harness cannot undo commands on a machine.
+- The auth log and the journal of the machine record each login and each
+  command independently, with the key comment `lyrica:<user>:<machine>`.
+- No command text goes to the log of `lyricad`.
+
+### Machines in the interface
+
+- Settings has a **Machines** section. Its rows open the drawer. **Add
+  machine** is a page, as the pairing of a host is.
+- Machines are adjacent to Folders in the settings drawer of the thread and
+  in the header facts.
+- The name of the machine is first in the title of the permission card.
+  Markers name the machine.
+- The mode word in the message box stays the mode of the thread. In the
+  mode menu, a mode above the limit of a granted machine reads "Asks on
+  <machine>".
+
+See docs/ux.md.
+
+### Later
+
+These items come later, only when real use asks for them:
+
+- shared machines that an administrator offers to other users. Each user
+  gets a remote account, because users are protected from each other.
+- short-lived SSH certificates from a Lyrica certificate authority
+- an installed Lyrica agent
 
 ## MCP servers
 
-Lyrica is an MCP client, so a service with an MCP server (Home Assistant,
-a calendar, Gitea, a docs site) gives the agent its tools without code of ours.
-Decided 2026-10-12 (docs/briefs/mcp.md).
+The harness is an MCP client. Thus a service with an MCP server (Home
+Assistant, a calendar, Gitea, a docs site) gives its tools to the agent
+without code of ours. Decided 2026-10-12 (docs/briefs/mcp.md).
 
-- **Pi's own client** (principle 3). Each granted server is registered for
-  the session; nothing about servers is written to disk outside the
-  user's encrypted database.
-- **A URL or a command.** A remote server is a URL (streamable HTTP) and
-  an optional token, sent as a bearer token (over https only, for a
-  general server) and stored like a Git account's. A local server is a
-  command (the program and its arguments) and its own environment (its
-  keys, stored like a token); the owner lifted the rule against stdio
-  servers on 2026-11-01, since a server that only ships stdio shouldn't
-  be out of reach, and it was built for eBay's
-  (docs/briefs/mcp-local.md). It keeps the same guards as everything else
-  the agent runs: the program starts in the thread's sandbox, with the thread's
-  folders, grants and network and the server's environment under the
-  sandbox's own, never inside `lyricad`'s process; its stderr is held in
-  memory only to say why a start failed, and nothing it writes reaches
-  disk; it holds one of the thread's background-command slots while it
-  runs (principle 8), so `jobs` lists and stops it; and it is added,
-  checked, granted and gated exactly as a remote server is. It starts
-  with each session and is gone with it: a server that keeps state only
-  in memory loses it then, which eBay's doesn't mind. OAuth sign-in comes
-  later.
-- **Added like Git accounts, granted like repositories.** Settings → MCP
-  servers holds each user's servers, each in one pool, checked before it
-  is saved. A thread gets a server only when granted: an MCP servers row
-  in the thread drawer and in Project settings → Access, so
-  a project's threads inherit it, narrower or the same. Removing one
-  from a project takes it from running threads at once.
-- **Pools.** Private and local-only threads use only servers marked
-  Private; general threads only General ones. A private server is on the
-  deployment's network (LAN, this machine or the tailnet), checked like a private
-  Git account's host, with **Off network** and the "Use a host outside
-  your network?" dialog when it isn't.
-- **Approval.** A call to a tool its server marks read-only runs freely,
-  and only those run in Plan mode. Every other call leaves the server, so
-  it always asks, whatever the mode, with **Allow in this thread** for that
-  tool. A server's hints are its own claim: a server the user doesn't trust
-  shouldn't be added. A read-only subagent keeps its parent's servers
-  (decided 2026-11-17, so scouts and reviewers can use lookups such as
-  NixOS's), and its calls not marked read-only ask as its parent's do
-  (not in Bypass for a server with its own Allow bypass on, which the owner wants silent;
-  not for a tool allowed in a thread above it); an offline or folder-narrowed subagent, a writer in a
-  worktree and a narrowed child thread get none, since a server is
-  reached outside the sandbox's folders and, for a remote one, its
-  network.
-- **Budget.** MCP tools are deferred, loaded by `tool_search` when the
-  agent needs one, and count as one tool together (principle 8). Tools stay
-  loaded for the thread: a new session on it (after idle, a restart or a
-  settings change, and after a compaction) loads those tools again without
-  another search.
-- **A call budget, when the service has one** (decided 2026-11-09,
-  docs/briefs/mcp-limits.md). A server may carry **Calls per day** and
-  **Calls per minute**, both empty by default, which means no limit: a
-  server the operator runs for the agent (mcp-nixos, one over local data) is
-  never counted or held back. Set, they cover every tool call the agent
-  sends that server across the user's threads: the day's for a service's quota
-  (eBay's 5,000 a day; the day is UTC, as such quotas count it), the
-  minute's so a runaway loop can't get the account banned. A call past
-  either never leaves the machine: the transport answers it as the tool's
-  own error, saying which budget and when it resets, so the agent tells the
-  user instead of retrying. The count is of calls to the server, which
-  may run ahead of what the service sees (a server's local lookups count
-  too): the safe side. The log behind it is the server's name and a
-  time, in the user's database, pruned after two days.
+### The client and the servers
+
+**The client of Pi** (principle 3). Each granted server is registered for
+the session. Nothing about servers is written to disk outside the encrypted
+database of the user.
+
+**A remote server** is a URL (streamable HTTP) and an optional token.
+
+- The token is sent as a bearer token. For a general server, it is sent
+  through https only.
+- The token is stored as the token of a Git account is.
+
+**A local server** is a command (the program and its arguments) and its own
+environment (its keys, stored as a token is).
+
+- The owner removed the rule against stdio servers on 2026-11-01. A server
+  that is supplied only with stdio must not be out of reach. It was built
+  for the eBay server (docs/briefs/mcp-local.md).
+- The program starts in the sandbox of the thread, with the folders, grants
+  and network of the thread. The environment of the server is below that of
+  the sandbox. The program never runs in the process of `lyricad`.
+- Its stderr is held in memory, only to say why a start failed. Nothing
+  that it writes goes to disk.
+- It holds one of the background-command slots of the thread while it runs
+  (principle 8). Thus `jobs` lists it and stops it.
+- It is added, checked, granted and gated exactly as a remote server is.
+- It starts with each session and goes with the session. A server that
+  keeps state only in memory loses the state then. This causes no problem
+  for the eBay server.
+
+OAuth sign-in comes later.
+
+### Adding and granting
+
+**Servers are added as Git accounts are, and granted as repositories are.**
+
+- Settings → MCP servers contains the servers of each user. Each server is
+  in one pool. The harness checks a server before it saves it.
+- A thread gets a server only when the server is granted. There is an MCP
+  servers row in the thread drawer and in Project settings → Access. Thus
+  the threads of a project inherit the server, narrower or the same.
+- When a server is removed from a project, running threads lose it
+  immediately.
+
+**Pools.**
+
+- Private threads and local-only threads use only servers with the Private
+  mark. General threads use only General servers.
+- A private server is on the network of the deployment (the LAN, this
+  machine or the tailnet). The harness checks this as it checks the host of
+  a private Git account.
+- When the server is not on that network, **Off network** and the "Use a
+  host outside your network?" dialog show.
+
+### Approval
+
+- A call to a tool that its server marks as read-only runs without a
+  question. Only those calls run in Plan mode.
+- Each other call leaves the server. Thus it always asks, in all modes,
+  with **Allow in this thread** for that tool.
+- The hints of a server are its own claim. Do not add a server that you do
+  not trust.
+
+**Subagents.**
+
+- A read-only subagent keeps the servers of its parent (decided 2026-11-17,
+  thus scouts and reviewers can use lookups such as those of NixOS).
+- Its calls without the read-only mark ask as those of its parent do. There
+  are two exceptions. In Bypass, a server with its own Allow bypass on does
+  not ask, because the owner wants no cards there. A tool that is allowed
+  in a thread above the subagent does not ask.
+- An offline subagent, a subagent with narrowed folders, a writer in a
+  worktree, and a narrowed child thread get no servers. The cause is that a
+  server is reached outside the folders of the sandbox and, for a remote
+  server, outside its network.
+
+### Budgets
+
+**Tool budget.** MCP tools are deferred. `tool_search` loads a tool when
+the agent needs it. All MCP tools together count as one tool (principle 8).
+Tools stay loaded for the thread. A new session on the thread (after idle
+time, a restart, a settings change, or a compaction) loads those tools
+again without a new search.
+
+**A call budget, when the service has one** (decided 2026-11-09,
+docs/briefs/mcp-limits.md).
+
+- A server can have **Calls per day** and **Calls per minute**. The two are
+  empty by default, which means no limit. Thus a server that the operator
+  runs for the agent (mcp-nixos, a server on local data) is never counted
+  or held back.
+- When they are set, they apply to each tool call that the agent sends to
+  that server, across the threads of the user.
+- The day limit is for the quota of a service (5,000 calls in a day for
+  eBay). The day is UTC, as such quotas count it.
+- The minute limit prevents a loop that does not stop from causing a ban of
+  the account.
+- A call above a limit never leaves the machine. The transport answers it
+  as an error of the tool, and says which budget applies and when it
+  resets. Thus the agent tells the user and does not try again.
+- The count is of calls to the server. It can be larger than what the
+  service sees, because the local lookups of a server count too. This is
+  the safe side.
+- The log for the count is the name of the server and a time, in the
+  database of the user. The harness prunes it after two days.
 
 ## Claude on the user's plan
 
-Anthropic forbids other apps to hold a Claude plan's sign-in, but lets a
-person run the unmodified `claude` program on their own plan. So a Claude
-plan endpoint is a chat model whose every call runs that program, which
-holds its own sign-in. Decided 2026-12-04 (docs/briefs/claude-plan-model.md),
-replacing Claude Code in the sandbox and the `claude` delegate role
+Anthropic does not permit other applications to hold the sign-in of a
+Claude plan. But it lets a person run the unmodified `claude` program on
+their own plan. Thus a Claude plan endpoint is a chat model whose calls
+each run that program, and the program holds its own sign-in.
+
+Decided 2026-12-04 (docs/briefs/claude-plan-model.md). This replaced Claude
+Code in the sandbox and the `claude` delegate role
 (docs/briefs/claude-code.md, claude-delegate.md).
 
-- **A model, not a tool Lyrica runs.** Claude Code only answers, with its own
-  tools off; Lyrica's tools reach it through an in-process MCP server and
-  run through the agent's modes and approvals, as for any model. The
-  agent's bash has no `claude`.
-- **Its own sign-in.** `claude auth login`, run by lyricad with the user's
-  own config folder; Settings shows its address and passes back the code
-  claude.ai shows. Lyrica never reads, stores or relays the credential.
-- **One plan per user, in their encrypted home.** Its config, transcripts
-  and pointers live in `claude-plan/` there, which no sandbox mounts; while
-  the home is locked the model is unavailable. Its child gets no key, base
-  URL or token of lyricad's.
-- **A cloud model.** Private threads and anything local-only along the
-  chain never get it; its usage limit waits like any plan's.
-- **Claude named in words means this model** (from 2026-11-01, when it
-  meant Claude Code). A delegation step whose model names Claude itself
-  ("Claude", "Claude Opus", "Sonnet") rather than one of the thread's
-  models outright runs on the Claude plan model where the thread has one.
-  A paid Claude an endpoint serves, named in words, waits for the person's
-  word (docs/delegation.md, "Subagents").
-- **Plain prompt**, an endpoint setting: the agent's system prompt is left
-  out and each turn carries only the time, for a request that reads as
-  Claude Code with an MCP server and a cache shared across threads, at the
-  cost of Lyrica's persona and automatic recall there.
-- **Installed** with Lyrica (the Agent SDK's bundled copy; on NixOS
-  nixpkgs' `claude-code`, unfree, through `claudeCodePackage`).
+- **A model, not a tool that the agent runs.** Claude Code only answers,
+  with its own tools off. The tools of the harness reach it through an
+  in-process MCP server. They run through the modes and approvals of the
+  agent, as for all models. The bash of the agent has no `claude`.
+- **Its own sign-in.** `lyricad` runs `claude auth login` with the config
+  folder of the user. Settings shows its address and passes back the code
+  that claude.ai shows. The harness never reads, stores or relays the
+  credential.
+- **One plan for each user, in their encrypted home.** The config, the
+  transcripts and the pointers are in `claude-plan/` there. No sandbox
+  mounts that folder. While the home is locked, the model is not available.
+  The child process gets no key, base URL or token of `lyricad`.
+- **A cloud model.** Private threads, and anything local-only along the
+  chain, never get it. Its usage limit waits as that of any plan does.
+- **"Claude" in words refers to this model** (from 2026-11-01, when it
+  referred to Claude Code). Some delegation steps name Claude itself
+  ("Claude", "Claude Opus", "Sonnet") and not one of the models of the
+  thread. Such a step runs on the Claude plan model where the thread has
+  one. A paid Claude that an endpoint serves, named in words, waits for the
+  word of the person (docs/delegation.md, "Subagents").
+- **Plain prompt** is an endpoint setting. It omits the system prompt of
+  the agent, and each turn contains only the time. The request then reads
+  as Claude Code with an MCP server, and its cache is shared across
+  threads. The cost is that the persona and automatic recall are not there.
+- **Installed** with Lyrica. This is the bundled copy of the Agent SDK. On
+  NixOS, it is the `claude-code` package of nixpkgs, which is unfree,
+  through `claudeCodePackage`.
 
 ## Storage, encryption and unlocking
 
-- Each user's memory and threads live in encrypted SQLite (SQLCipher): a
-  general database, a private database, and a `user.db` for settings.
-- A shared `self.db` holds the deployment's persona, global settings, and
-  the user index: logins, administrator flags, profiles, and each user's
-  password-wrapped key. A user's display name and pronouns are therefore
-  readable whenever `lyricad` is unlocked, even while that user is locked.
-  Their memory is not.
-- Each user's data key is wrapped by their password. It becomes available when
-  the user logs in, or at startup if they chose **save credentials**, in which
-  case it's kept with systemd credentials and sealed to the TPM where one
-  exists. It is also kept under a **recovery key** that lives in `self.db`,
-  so an administrator can set a new password without losing the user's data;
-  that copy is readable only while `self.db` is unlocked.
-- `lyricad` needs a passphrase to unlock `self.db`.
-  - As a service, it starts **locked** and the web UI shows an unlock page.
-  - Run by hand with `lyrica serve`, it can prompt in the terminal instead.
-  - A "save credentials" option skips both, so it can start unattended.
-- **Before `self.db` exists, `lyricad` is setting up** (2026-10-11): it
-  starts anyway and serves a **Set up Lyrica** page in the unlock page's
-  place, which creates `self.db`, the persona, the agent's name and the first
-  administrator in one step and signs that administrator in; then it
-  joins the tailnet, turns web access on and adds one model endpoint
-  through the normal API. The page asks for a one-time **setup code**
-  that `lyricad` logs at start and the install script prints. The host is
-  headless, so the page is reached from another machine: `lyricad` starts
-  in the **Direct** web access mode (below), HTTPS on the machine's LAN
-  addresses with its own certificate, whose fingerprint the install script
-  prints beside the code, and on the host's Tailscale addresses if it has
-  any (HTTPS there too: the login cookie is `Secure`, which a browser
-  keeps only over HTTPS or on localhost). The passphrase and the first
-  password cross the network only under TLS; a device on the LAN or the
-  tailnet can't claim the installation without the code. `lyrica admin init` does the
-  same from a terminal; both call one function. At setup no user data exists,
-  so the code and TLS are the whole fence (principle 2).
+### Databases and keys
+
+- The memory and the threads of each user are in encrypted SQLite
+  (SQLCipher): a general database, a private database, and a `user.db` for
+  settings.
+- A shared `self.db` holds the persona of the deployment, the global
+  settings, and the user index. The index contains logins, administrator
+  flags, profiles, and the password-wrapped key of each user.
+- Thus the display name and the pronouns of a user are readable when
+  `lyricad` is unlocked, also while that user is locked. The memory of the
+  user is not readable.
+
+**The data key of a user.**
+
+- The password of the user wraps the data key.
+- The key becomes available when the user logs in. If the user selected
+  **save credentials**, it becomes available at startup. It is then kept
+  with systemd credentials, and sealed to the TPM where one exists.
+- The key is also kept under a **recovery key** that is in `self.db`. Thus
+  an administrator can set a new password without the loss of the data of
+  the user. That copy is readable only while `self.db` is unlocked.
+
+**The passphrase.** `lyricad` needs a passphrase to unlock `self.db`.
+
+- As a service, it starts **locked**, and the web UI shows an unlock page.
+- When a person runs `lyrica serve` manually, it can prompt in the
+  terminal.
+- A "save credentials" option skips the two. Thus `lyricad` can start
+  unattended.
+
+### Setup
+
+**Before `self.db` exists, `lyricad` is in setup** (2026-10-11). It starts
+and serves a **Set up Lyrica** page where the unlock page usually is.
+
+1. The page creates `self.db`, the persona, the name of the agent and the
+   first administrator in one step. It signs that administrator in.
+2. Then it joins the tailnet, sets web access to on, and adds one model
+   endpoint through the normal API.
+
+**The setup code.** The page asks for a one-time **setup code**. `lyricad`
+logs the code at start, and the install script prints it.
+
+**How the page is reached.** The host is headless. Thus the user opens the
+page from a different machine.
+
+- `lyricad` starts in the **Direct** web access mode (below). This is HTTPS
+  on the LAN addresses of the machine with its own certificate. The install
+  script prints the fingerprint of the certificate adjacent to the code.
+- It also listens on the Tailscale addresses of the host, if the host has
+  any. HTTPS applies there too. The cause is that the login cookie is
+  `Secure`, and a browser keeps such a cookie only with HTTPS or on
+  localhost.
+- The passphrase and the first password cross the network only with TLS.
+- A device on the LAN or the tailnet cannot claim the installation without
+  the code.
+
+`lyrica admin init` does the same from a terminal. The two call one
+function. At setup, no user data exists. Thus the code and TLS are the full
+barrier (principle 2).
+
+### Backups and exports
+
 - Memory never goes into a git repository. Backups are encrypted.
-- **Settings leave only by the person's own export** (the owner,
-  2026-12-01): a user backs up their own settings, an administrator the
-  server's, as a Lyrica file sealed under a passphrase typed at export
-  (Argon2id, AES-256-GCM). Keys, tokens and sign-ins travel only in a sealed
-  file; a file without them is plaintext. An import adds and replaces by
-  name and never deletes, and the server identity that model hosts recognise
-  is restored only when the administrator asks for it. Users,
-  passwords, threads and memories aren't in it
+
+**Settings leave only by the export of the person** (the owner,
+2026-12-01).
+
+- A user backs up their own settings. An administrator backs up those of
+  the server.
+- The backup is a Lyrica file, sealed with a passphrase that is typed at
+  export (Argon2id, AES-256-GCM).
+- Keys, tokens and sign-ins go only in a sealed file. A file without them
+  is plaintext.
+- An import adds and replaces by name. It never deletes.
+- The server identity that model hosts recognise is restored only when the
+  administrator asks for it.
+- Users, passwords, threads and memories are not in the file
   ([the brief](docs/briefs/settings-backup.md)).
-- What this protects against: a stolen disk, a leaked backup, or someone
-  reading the files while a user is locked.
-- What it doesn't protect against: root on the running server while `self.db`
-  is unlocked (every user's key is recoverable then, a locked user's too),
-  whoever holds the `self.db` passphrase, or anything already sent to a cloud
-  model.
+
+### What the encryption protects
+
+- It protects against a stolen disk, a leaked backup, or a person who reads
+  the files while a user is locked.
+- It does not protect against root on the running server while `self.db` is
+  unlocked. The key of each user is then recoverable, that of a locked user
+  too.
+- It does not protect against the person who holds the `self.db`
+  passphrase.
+- It does not protect anything that was already sent to a cloud model.
 
 ## Memory
 
-Code mode (principles 1, 2, 6 and 8) keeps SOUL, project context, folder
-pages and pins, omitting STYLE, REGISTER, topic routing, WAKE, about-user
-and the page index. Automatic and deliberate recall keep project items and
-notes tagged `working`; `recall({ everywhere: true })` widens one search
-within the existing pool boundary. Coding and workflow preferences are
-noted with `working`, which consolidation preserves.
+### Code mode
 
-A thread's editable `code` preference selects the `code` model list instead
-of Chat, keeping its context limit, preset, permissions and grants. The
-`threads code` action changes the next turn and, when given a task or
-progress, replaces its encrypted Code task; turning off keeps it, and removing the turns that set it puts back the one before. Projects can choose code mode for new threads,
-and Lyrica can with `threads start` and `code: true`. Outside a project chat, the agent codes in the thread with code mode
-and turns it off when done; a project chat splits a build with several parts into parallel `code: true` threads, one per part, after one base thread sets up the shared interfaces; a separate base thread merges the parts and tests each merge.
-Code turns omit models, downloads, images and reactions, add five coding
-guidelines (plus three execution guidelines on any model but Claude: act or
-finish, read facts with a tool, never invent a result a failure blocked), and read repository branches and up to ten commit subjects
-since the default base, plus cached open pull-request checks, once per turn.
-They and coder subagents also get each checkout's own AGENTS.md (or
-CLAUDE.md) as stable prompt text, capped, with its nested instruction files
-listed, so Lyrica follows each repository's rules as Claude Code and Codex do
-(decided 2026-10-20). A project's checks, the person's commands set in
-Project settings, run in the sandbox when a code turn that changed something
-ends; a failure goes back to the agent to fix, at most three rounds, and
-the thread shows which checks passed or failed (docs/workspace.md, "Project checks").
-When a child thread's rounds run out, `lyricad`, not the model, tells its
-parent at once which checks fail, where and at which commit, so the parent
-can tell the thread's work from its environment (2026-10-24).
-Once the checks pass, or where there are none, the thread's own code model
-judges the reply against the turn's tool results, with the reply counted as
-a claim and not evidence: what isn't shown goes back to the agent unseen,
-at most two rounds, and the thread shows an Evidence notice beside Checks. The
-judge is off by default (decided 2026-12-07); the Evidence judge setting,
-per thread and for a project's new threads, turns it on for a local code
-model only (Automatic) or for any model, since a cloud model's tokens are
-the person's to spend (decided 2026-11-01). If a file the agent writes
-(.js, .json, .py) doesn't parse, the write's own result says so. A small
-model's tool call that is nearly right (an object sent as a JSON string,
-another harness's tool name) runs rather than failing on its shape (docs/workspace.md, "The evidence judge"; decided 2026-11-01).
-Each clone comes with its dependencies: after cloning or fetching it,
-`lyricad` runs the project's setup command, or else the install its
-lockfile names, in the thread's sandbox once and again when the command or
-a lockfile changes. A failure is a plain line in the agent's prompt rather
-than checks dying with "command not found" (docs/workspace.md, "Dependencies";
-decided 2026-10-29).
-Coder subagents use that project's filtered memory through their existing
-thread view, their role prompt without persona, and their step's task and
-optional progress.
+Code mode serves principles 1, 2, 6 and 8.
 
-Core search can restrict recall to project items plus notes tagged `working`,
-using the existing project membership and whole-tag match. This filter runs
-before the candidate cut, including across the pools a thread may read
-(principles 1 and 2). The latest coding task and progress live with their
-thread in encrypted pool.db (`code_tasks`), and are deleted with it.
+**The prompt.** Code mode keeps SOUL, the project context, folder pages and
+pins. It omits STYLE, REGISTER, topic routing, WAKE, about-user and the
+page index.
 
-Details in [docs/memory.md](docs/memory.md).
+**Recall.** Automatic recall and deliberate recall keep project items and
+notes with the `working` tag. `recall({ everywhere: true })` widens one
+search in the existing pool boundary. The agent saves coding preferences
+and workflow preferences with `working`, and consolidation keeps that tag.
 
-- **Layers:** threads → notes (small facts the agent saves as needed) →
-  pages (synthesis by subject) → WAKE (orientation) → journal.
-- **Pages before notes** (the owner, 2026-12-06): automatic recall and
-  `recall` bring up a note that a current page cites as that page, once,
-  so the consolidated page wins over its pieces. Notes are kept for
-  provenance, deletion and sleep's rewrites; the memory browser still
-  shows them.
-- **Reranking** (the owner, 2026-12-01;
-  [briefs/recall-rerank.md](docs/briefs/recall-rerank.md)): measured on a
-  real memory, most of what automatic recall brought up for a new thread's
-  first message was off its subject, and no score cut-off fixed that. With
-  a model in the optional Reranking task's list (a Qwen3-Reranker on a
-  model host), recall asks it which of its ten best hits are about the
-  message and shows only those, at most five, or none. Without one, recall
-  works as before. Private and local-only threads use a local reranker
-  only.
-- **Recall by meaning** (the owner, 2026-11-01;
-  [briefs/recall-meaning.md](docs/briefs/recall-meaning.md)): automatic
-  recall and `recall` search by words (FTS5) and by meaning (vectors from
-  the Embeddings task's model, kept in the pool database), merged by rank
-  fusion. The Embeddings list carries the fallback: a GPU-hosted copy
-  first, a CPU-served copy of the same model after it; with none reachable,
-  recall is by words alone and the embedder catches up later. One model per
-  index: a changed model re-embeds the pool. No index server, no native
-  extension: a scan in the daemon, over vectors held in memory at one byte
-  per number and rescored exactly, all pools together under 2 GiB (the
-  operator's limit is 4 GB), the least recently used let go first.
-- **Lineage:** each layer cites the one below it by ID, inline. "Where did this
-  come from" and "what was it consolidated into" are both answered from those
-  citations.
-- **About you.** Each pool has one page about its user, `p:about-user`: who
-  they are, what they prefer and dislike, and what they care about, citing the
-  notes behind it. It is loaded every turn as its own section next to WAKE,
-  with its own budget, so a stated dislike isn't forgotten in an unrelated
+**The `code` preference.** The editable `code` preference of a thread
+selects the `code` model list in place of Chat. The thread keeps its
+context limit, preset, permissions and grants.
+
+- The `threads code` action changes the next turn. When it gets a task or
+  progress, it replaces the encrypted Code task of the thread.
+- When code mode is set to off, the task stays. When the user removes the
+  turns that set the task, the earlier task comes back.
+- Projects can select code mode for new threads. The agent can do so with
+  `threads start` and `code: true`.
+
+**Where the agent codes.**
+
+- Outside a project chat, the agent codes in the thread with code mode and
+  sets it to off when the work is done.
+- A project chat divides a build with two or more parts into parallel
+  `code: true` threads, one for each part. One base thread first sets up
+  the shared interfaces. A separate base thread merges the parts and tests
+  each merge.
+
+**Code turns.**
+
+- Code turns omit models, downloads, images and reactions.
+- They add five coding guidelines. On all models but Claude, they also add
+  three execution guidelines: act or finish, read facts with a tool, and
+  never invent a result that a failure blocked.
+- One time in each turn, they read the repository branches, a maximum of
+  ten commit subjects since the default base, and the cached checks of open
+  pull requests.
+- Code turns and coder subagents also get the AGENTS.md (or CLAUDE.md) of
+  each checkout as stable prompt text, with a cap, and with a list of its
+  nested instruction files. Thus the agent follows the rules of each
+  repository as Claude Code and Codex do (decided 2026-10-20).
+
+**Project checks.** The checks of a project are the commands that the
+person sets in Project settings.
+
+- They run in the sandbox when a code turn that changed something ends.
+- A failure goes back to the agent for a fix, for a maximum of three
+  rounds.
+- The thread shows which checks passed or failed (docs/workspace.md,
+  "Project checks").
+- When the rounds of a child thread are used up, `lyricad`, not the model,
+  tells the parent immediately which checks fail, where, and at which
+  commit. Thus the parent can separate the work of the thread from its
+  environment (2026-10-24).
+
+**The evidence judge.**
+
+- After the checks pass, or where there are none, the code model of the
+  thread judges the reply against the tool results of the turn. The reply
+  counts as a claim, not as evidence.
+- What is not shown goes back to the agent, and the user does not see it.
+  The maximum is two rounds. The thread shows an Evidence notice adjacent
+  to Checks.
+- The judge is off by default (decided 2026-12-07).
+- The Evidence judge setting, for each thread and for the new threads of a
+  project, sets it to on for a local code model only (Automatic) or for all
+  models. The cause is that the person decides how to use the tokens of a
+  cloud model (decided 2026-11-01).
+
+**Help for small models.**
+
+- If a file that the agent writes (.js, .json, .py) does not parse, the
+  result of the write says so.
+- A tool call of a small model that is almost correct runs, and does not
+  fail on its shape. Examples are an object that is sent as a JSON string,
+  and the tool name of a different harness (docs/workspace.md, "The
+  evidence judge"; decided 2026-11-01).
+
+**Dependencies.**
+
+- Each clone comes with its dependencies. After a clone or a fetch,
+  `lyricad` runs the setup command of the project. If there is none, it
+  runs the install that the lockfile names.
+- This runs in the sandbox of the thread one time, and again when the
+  command or a lockfile changes.
+- A failure is a plain line in the prompt of the agent. Without this,
+  checks stop with "command not found" (docs/workspace.md, "Dependencies";
+  decided 2026-10-29).
+
+**Coder subagents** use the filtered memory of that project through their
+existing thread view. They use their role prompt without the persona, and
+the task and optional progress of their step.
+
+**Search and storage.**
+
+- Core search can restrict recall to project items plus notes with the
+  `working` tag. It uses the existing project membership and a match of the
+  full tag.
+- This filter runs before the candidate cut, also across the pools that a
+  thread can read (principles 1 and 2).
+- The latest coding task and its progress are stored with their thread in
+  the encrypted pool.db (`code_tasks`). The harness deletes them with the
+  thread.
+
+Details are in [docs/memory.md](docs/memory.md).
+
+### Layers and lineage
+
+**Layers:** threads → notes (small facts that the agent saves when
+necessary) → pages (synthesis by subject) → WAKE (orientation) → journal.
+
+**Lineage:** each layer cites the layer below it by ID, inline. These
+citations answer two questions: "where did this come from" and "what was it
+consolidated into".
+
+### Recall
+
+**Pages before notes** (the owner, 2026-12-06). When a current page cites a
+note, automatic recall and `recall` show the note as that page, one time.
+Thus the consolidated page has priority over its pieces. The harness keeps
+notes for provenance, for deletion and for the rewrites of sleep. The
+memory browser still shows them.
+
+**Reranking** (the owner, 2026-12-01;
+[briefs/recall-rerank.md](docs/briefs/recall-rerank.md)).
+
+- A measurement on a real memory showed a problem. Most of what automatic
+  recall showed for the first message of a new thread was not about its
+  subject. No score cut-off corrected that.
+- The optional Reranking task can have a model in its list (a
+  Qwen3-Reranker on a model host). Recall then asks the model which of its
+  ten best hits are about the message. It shows only those, a maximum of
+  five, or none.
+- Without such a model, recall operates as before.
+- Private threads and local-only threads use a local reranker only.
+
+**Recall by meaning** (the owner, 2026-11-01;
+[briefs/recall-meaning.md](docs/briefs/recall-meaning.md)).
+
+- Automatic recall and `recall` search by words (FTS5) and by meaning. The
+  vectors come from the model of the Embeddings task and are kept in the
+  pool database. Rank fusion merges the two results.
+- The Embeddings list contains the fallback: first a copy on a GPU, then a
+  copy of the same model on a CPU.
+- If no copy is reachable, recall is by words only, and the embedder makes
+  the missing vectors later.
+- Each index has one model. A changed model embeds the pool again.
+- There is no index server and no native extension. The daemon scans
+  vectors that it holds in memory at one byte for each number, and scores
+  the results again exactly.
+- All pools together use less than 2 GiB (the limit of the operator is
+  4 GB). The pool that was used least recently is released first.
+
+### About you
+
+Each pool has one page about its user, `p:about-user`. The page says who
+they are, what they prefer, what they do not like, and what is important to
+them. It cites the notes that support it.
+
+- The page is loaded in each turn as its own section adjacent to WAKE, with
+  its own budget. Thus a stated dislike is not forgotten in an unrelated
   conversation.
-  - A private thread loads the private page first, then the general one if
-    there is room. A general thread loads only the general page. The private
-    page holds only what the general one doesn't say: private sleep drops
-    repeats.
-  - Sleep keeps it up to date. Until Sleep exists, the user can write it in the
-    memory browser. User edits are authoritative, as for any memory.
-- **Writes:** Lyrica saves notes without asking, one fact per note, and is
-  told to save liberally. Sleep reports how many notes it had to catch up on,
-  which shows whether the agent is saving too few. Pages change only during
-  sleep. Every edit keeps the previous text as a revision.
-- **Review and editing:** users can search, edit, restore and delete any of
-  their memories (notes, pages, WAKE, journal) in a memory browser in the web
-  UI.
-  - Every edit is a revision. The one exception (agreed 2026-11-08): undoing
-    the newest night removes the revisions sleep wrote that night, since they
-    were its own unreviewed draft (docs/sleep.md, "Undo").
-  - Name tokens survive edits.
-  - Sleep treats user edits as authoritative and asks rather than overwriting
-    them.
-  - **The browser reads like a notebook** (2026-10-11, after Obsidian;
-    [briefs/memory-browser.md](docs/briefs/memory-browser.md)): a browse
-    pane by layer (Pages, Notes, WAKE, Journal) with search above it, so
-    memory can be read without searching; a page link in a memory's text
-    reads as the page's title, a note citation as a small dated source
-    mark, a thread citation as the thread's title, each previewing on hover
-    or focus, while the stored text keeps its IDs; **Came from** and **Used
-    in** show the citing sentence, previewing four cards with Show all to
-    expand longer lists in place with their own scroll and Show less to
-    collapse. Expansion hides History; Came from expansion also hides Used
-    in, while the memory and earlier sections stay visible. History shows the newest earlier version, with
-    Show all beside its eyebrow opening searchable numbered history pages
-    and word differences between versions; a note's `about` words are its tags. Editing is in place,
-    with `[[` offering pages and people. No graph: lineage is layers, so a
-    graph would only redraw Came from and Used in (principle 5). No tags on
-    pages, no live-preview editor, no draft kept in the browser.
-  - A memory opened from a conversation (a recall marker, a citation) shows
-    in the panel beside it, like a thread does.
-- **Users can add their own memories**, notes or pages, in either pool. A
-  memory can link to threads, specific messages or other memories, or float
-  free. Everything a user adds is in the **User introduced** collection.
-  Lyrica treats it as authoritative and never rewrites it.
-- **Workspace activity is memory too.** File reads, edits and commands are
-  thread entries. Sleep turns them into pages about each project or folder,
-  and opening a folder recalls what's known about it.
-- **Do not log thread in memory** is a checkbox on each thread. An unlogged
-  thread isn't indexed, slept or noted from, but the agent can still read
-  existing memory in it. Derived threads (subagents, forks, exports) inherit
-  the setting and can't turn it off.
-- **Deletion has four levels:** archive, delete a memory, forget a thread, and
-  forget a topic. A deleted memory leaves a **tombstone** that holds no text,
-  only IDs, so sleep doesn't extract the same fact again from a thread that
-  still exists. A page that rested on what was deleted stays in use until
-  the next sleep, which writes it again from what it still rests on without
-  reading the old text, so the deleted fact is not carried over; WAKE is
-  written afresh that night too. A dream goes with what it read: each
-  journal entry keeps the IDs of the memories and threads its dream was
-  shown, and deleting one deletes the entry. Forgetting a thread can keep its memories: the notes stay, and
-  the thread leaves a text-free tombstone (its ID and deletion time) that the
-  notes' citations of it lead to. Sleep's own threads are never indexed and
-  are forgotten 36 hours after each run, so a deleted memory doesn't live on
+- A private thread loads the private page first, then the general page if
+  there is room. A general thread loads only the general page.
+- The private page contains only what the general page does not say.
+  Private sleep removes repeats.
+- Sleep keeps the page up to date. Until Sleep exists, the user can write
+  the page in the memory browser. Edits of the user are authoritative, as
+  for all memories.
+
+### Writes
+
+- The agent saves notes without a question, one fact for each note. It is
+  told to save liberally.
+- Sleep reports how many notes it had to add. This shows if the agent saves
+  too few.
+- Pages change only during sleep.
+- Each edit keeps the previous text as a revision.
+
+### Review and editing
+
+Users can search, edit, restore and delete all of their memories (notes,
+pages, WAKE, journal) in a memory browser in the web UI.
+
+- Each edit is a revision. There is one exception (agreed 2026-11-08). An
+  undo of the newest night removes the revisions that sleep wrote that
+  night, because they were its own draft without a review (docs/sleep.md,
+  "Undo").
+- Name tokens stay through edits.
+- Sleep treats the edits of the user as authoritative. It asks, and does
+  not overwrite them.
+- A memory that is opened from a conversation (a recall marker, a citation)
+  shows in the panel adjacent to it, as a thread does.
+
+#### The memory browser
+
+**The browser reads as a notebook** (2026-10-11, after Obsidian;
+[briefs/memory-browser.md](docs/briefs/memory-browser.md)).
+
+- **Browse pane.** A browse pane lists memory by layer (Pages, Notes, WAKE,
+  Journal), with search above it. Thus the user can read memory without a
+  search.
+- **Links.** In the text of a memory, a page link reads as the title of the
+  page. A note citation reads as a small dated source mark. A thread
+  citation reads as the title of the thread. Each shows a preview on hover
+  or focus. The stored text keeps its IDs.
+- **Came from** and **Used in** show the sentence that cites. They show a
+  preview of four cards. Show all expands longer lists where they are, with
+  their own scroll. Show less collapses them.
+- **Expansion.** An expansion hides History. An expansion of Came from also
+  hides Used in. The memory and the earlier sections stay visible.
+- **History.** History shows the newest earlier version. Show all, adjacent
+  to its eyebrow, opens numbered history pages with search and with the
+  word differences between versions.
+- **Tags.** The `about` words of a note are its tags.
+- **Edits.** The user edits text where it is. `[[` offers pages and people.
+- **No graph.** Lineage is layers. Thus a graph would only draw Came from
+  and Used in again (principle 5).
+- There are no tags on pages, no live-preview editor, and no draft kept in
+  the browser.
+
+### Memories that the user adds
+
+**Users can add their own memories**, notes or pages, in each pool.
+
+- A memory can link to threads, to specific messages or to other memories.
+  It can also have no links.
+- All that a user adds is in the **User introduced** collection. The agent
+  treats it as authoritative and never writes it again.
+
+**Workspace activity is also memory.** File reads, edits and commands are
+thread entries. Sleep makes pages about each project or folder from them.
+When the user opens a folder, the harness recalls what is known about it.
+
+### Do not log
+
+**Do not log thread in memory** is a checkbox on each thread.
+
+- An unlogged thread is not indexed, sleep does not read it, and no notes
+  come from it. But the agent can still read existing memory in it.
+- Derived threads (subagents, forks, exports) inherit the setting and
+  cannot set it to off.
+
+### Deletion
+
+**Deletion has four levels:** archive, delete a memory, forget a thread,
+and forget a topic.
+
+- **Tombstones.** A deleted memory leaves a **tombstone** that contains no
+  text, only IDs. Thus sleep does not extract the same fact again from a
+  thread that still exists.
+- **Pages.** A page that used the deleted item stays in use until the next
+  sleep. Sleep then writes the page again from what still supports it,
+  without a read of the old text. Thus the deleted fact does not continue.
+  WAKE is also written new that night.
+- **Dreams.** A dream goes with what it read. Each journal entry keeps the
+  IDs of the memories and threads that its dream was shown. When one of
+  them is deleted, the entry is deleted.
+- **Threads.** When the user forgets a thread, its memories can stay. The
+  notes stay. The thread leaves a tombstone without text (its ID and the
+  deletion time), to which the citations of the notes lead.
+- **Sleep threads.** The threads of sleep are never indexed. The harness
+  forgets them 36 hours after each run. Thus a deleted memory does not stay
   in a sleep transcript.
-- **Wiping memory** (2026-10-20): an administrator can start everyone over
-  from Administration → **Reset** (or `lyrica admin wipe` with lyricad
-  stopped), with an unticked confirm box and their own password. It deletes
-  every user's threads, projects and memories in both pools (WAKE, journal,
-  pages, notes, wake-ups, routines, checklists, questions, skills), what user.db
-  keeps about those threads (models chosen per thread, call records, pins,
-  groups, workspace grants per thread, child threads, persona drafts, which
-  thread wrote each file), threads
-  in transit between users, persona suggestions waiting for administrators,
-  and each thread's folder, Claude plan transcripts, browser profile and file
-  snapshots in the home workspace. Users, passwords and keys, endpoints, models, presets,
-  machines, Git accounts, MCP servers, delegate roles, settings,
-  and Lyrica's persona and name stay, and nobody is logged out.
-  Anything running is sent a stop first and the wipe waits until everything
-  has stopped. A locked user's pools go at once; their user.db rows and
-  thread folders at their next unlock. Backups, update snapshots, branches
-  and anything already sent to a model provider are not covered.
-  Any user can do the same to their own memory alone from Settings →
-  **Reset** (**Wipe my memory…**, their own password and the box): their
-  threads, projects and memories in both pools, those user.db rows and
-  folders, threads they sent or were sent, and persona suggestions they
-  sent. Other users' memory and everything kept above stay, and only their
-  own running work is stopped first.
-  Both dialogs have **Keep skills**, ticked by default (the owner,
-  2026-10-20): each active skill stays in its pool, without links to the
-  threads that made it; drafts still waiting go. A locked user's pools are
-  then set aside, still encrypted, until their next unlock copies the
-  skills out and deletes them.
-- **Deleting a user** (the owner, 2026-10-26): an administrator removes
-  another user from Administration → Users (**Delete user…**, or `lyrica
-  admin user remove` with lyricad stopped), with an unticked confirm box
-  and their own password. Nobody deletes themself, so an administrator
-  always remains. Their running work is stopped first, they are signed out
-  everywhere, and their row in self.db goes with the only copies of their
-  key, so everything in `users/<id>/` (both pools, user.db, the home with
-  thread folders, uploads and images) is unreadable at
-  once and then removed. Every other self.db row naming them goes in the
-  same transaction: links, threads in transit, persona suggestions, folder
-  grants, model-list bookkeeping, and the mark of a password they set for
-  someone (its date stays, so that user is still told). The persona's
-  revision history keeps who wrote each revision. Copies of threads another
-  user already accepted are that user's and stay. There is no administrator export:
-  exporting someone's memory would mean reading it, so a user who wants to
-  keep notes, pages or skills exports them first. Backups, update
-  snapshots, remote accounts on machines and anything already sent to a
-  model provider are not covered.
+
+### Wiping memory
+
+Decided 2026-10-20.
+
+**For all users.** An administrator can start all users again from
+Administration → **Reset**, or with `lyrica admin wipe` while `lyricad` is
+stopped. The administrator must select a confirm box, which is clear by
+default, and give their own password.
+
+The wipe deletes:
+
+- the threads, projects and memories of each user in the two pools (WAKE,
+  journal, pages, notes, wake-ups, routines, checklists, questions, skills)
+- what user.db keeps about those threads (the models selected for each
+  thread, call records, pins, groups, workspace grants for each thread,
+  child threads, persona drafts, which thread wrote each file)
+- threads in transit between users
+- persona suggestions that wait for administrators
+- the folder of each thread, Claude plan transcripts, the browser profile
+  and the file snapshots in the home workspace
+
+These items stay: users, passwords and keys, endpoints, models, presets,
+machines, Git accounts, MCP servers, delegate roles, settings, and the
+persona and name of Lyrica. Nobody is logged out.
+
+- The harness first sends a stop to all work that runs. The wipe waits
+  until all work stopped.
+- The pools of a locked user go immediately. Their user.db rows and thread
+  folders go at their next unlock.
+- The wipe does not include backups, update snapshots, branches, and
+  anything that was already sent to a model provider.
+
+**For one user.** Each user can do the same to their own memory only, from
+Settings → **Reset** (**Wipe my memory…**, with their own password and the
+box).
+
+- It deletes their threads, projects and memories in the two pools, those
+  user.db rows and folders, threads that they sent or received, and persona
+  suggestions that they sent.
+- The memory of other users, and all the items that stay in the wipe for
+  all users, stay.
+- Only the running work of that user is stopped first.
+
+**Keep skills.** The two dialogs have **Keep skills**, selected by default
+(the owner, 2026-10-20).
+
+- Each active skill stays in its pool, without links to the threads that
+  made it. Drafts that still wait are deleted.
+- The pools of a locked user are then set aside, still encrypted. The next
+  unlock of that user copies the skills out and deletes the pools.
+
+### Deleting a user
+
+The owner, 2026-10-26. An administrator removes a different user from
+Administration → Users (**Delete user…**), or with `lyrica admin user
+remove` while `lyricad` is stopped. The administrator must select a confirm
+box, which is clear by default, and give their own password.
+
+- Nobody deletes themself. Thus one administrator always stays.
+- The harness first stops the running work of the user and signs the user
+  out in all locations.
+- The row of the user in self.db goes, with the only copies of their key.
+  Thus all that is in `users/<id>/` (the two pools, user.db, the home with
+  thread folders, uploads and images) is unreadable immediately. The
+  harness then removes it.
+- Each other self.db row that names the user goes in the same transaction:
+  links, threads in transit, persona suggestions, folder grants, model-list
+  records, and the mark of a password that they set for a different user.
+  The date of that mark stays, thus that user is still told.
+- The revision history of the persona keeps who wrote each revision.
+- Copies of threads that a different user already accepted belong to that
+  user and stay.
+- There is no administrator export. An export of the memory of a person
+  would need a read of it. Thus a user who wants to keep notes, pages or
+  skills exports them first.
+- The deletion does not include backups, update snapshots, remote accounts
+  on machines, and anything that was already sent to a model provider.
 
 ### Skills
 
-Principles 3, 6 and 8 (2026-10-20, roadmap item 4). A skill is a named
-procedure for a job that comes up again: a name, a one-line description of
-when to use it, and steps in Markdown (at most 8,000 characters).
+Skills serve principles 3, 6 and 8 (2026-10-20, roadmap item 4). A skill is
+a named procedure for a job that occurs again. It has a name, a one-line
+description of when to use it, and steps in Markdown (a maximum of 8,000
+characters).
 
-- **Where skills come from.**
-  - Granted repositories: `.claude/skills/*/SKILL.md` and
-    `.agents/skills/*/SKILL.md` in each checkout, at most 20 per
-    repository.
-  - The person: written in **Settings → Skills**.
-  - Lyrica: saves one with `save_skill` after a job worked, or when
-    asked to remember how to do something.
-  - Built in: `add-machine`, taking the person through the Add machine
-    page for an SSH machine or a Proxmox (what its setup block does, the
-    fingerprint, giving a thread the machine), listed in every thread; the
-    agent never adds a machine or takes its key or token. `pdf`, reading,
-    OCR, tables, forms, pages and making PDFs with the sandbox's own tools,
-    also listed in every thread (translating the text in a picture is the
-    image tool's own guidance, `read` then `translate`, not a skill). And
-    `model-host`, installing a model host on one of the thread's
-    SSH machines (root steps on a card, the image pull in the background,
-    the pairing code), `secrets`, getting a key, token or sudo password
-    into one script's input on a card (`run_with_secret`, Run on a root
-    step), and `gentoo`, installing Gentoo onto a disk from a live Linux by
-    the Handbook and keeping a Gentoo machine updated (the plan before every
-    `emerge`, a yes that names the disk or package), and `nixos`, installing
-    NixOS from its installer ISO by the manual and changing, updating,
-    rolling back and cleaning a NixOS machine through its configuration
-    (a build and its diff before every switch, option lookups through the
-    NixOS MCP server), all four listed only
-    while the thread has an SSH machine. A library skill of the same name
-    replaces any of them.
-- **Storage.** User and agent skills live in the pool they belong to, in
-  that pool's encrypted database (`skills`, pool step 10), at most 100 per
-  pool, and are reached only through the pool's view. A skill Lyrica saves
-  from a Private thread is in private.db, so only Private threads list it;
-  the person's are General unless they choose Private.
-- **Approval.** Skills the agent saves wait for the person's approval, on
-  a card in the thread, in Notifications and in Settings → Skills, unless
-  the person turns on **Approve `<name>`'s skills automatically**. A new
-  version of a skill waits beside the active one, which
-  stays until the new one is approved. Neither a repository nor the agent
-  can approve a skill or turn auto-approve on.
-- **In every thread.** A stable `skills` section lists each one as its name
-  and description, capped at 40 skills and 4,000 characters. The agent reads the
-  steps on demand: with `read_memory` and `s:<name>` for a library skill,
-  or with `read` at its path for a repository's. Subagents don't get the
-  list.
-- **Export and import.** Settings → Skills exports the active skills as one
-  Markdown file the browser saves, and imports such files into the person's
-  own pools as theirs and active (docs/briefs/skills.md, "Export and
-  import"). Nothing already there is replaced.
-- Skills are memory, so a wipe removes them with the pools unless
-  **Keep skills** stays ticked ("Wiping memory"). The auto-approve switch,
-  a user.db setting, always stays.
+#### Where skills come from
+
+- **Granted repositories:** `.claude/skills/*/SKILL.md` and
+  `.agents/skills/*/SKILL.md` in each checkout, with a maximum of 20 for
+  each repository.
+- **The person:** written in **Settings → Skills**.
+- **The agent:** it saves a skill with `save_skill` after a job was
+  successful, or when it is asked to remember how to do something.
+- **Built in:** the skills in the table below. A library skill with the
+  same name replaces a built-in skill.
+
+| Skill | What it does | Listed |
+|---|---|---|
+| `add-machine` | Guides the person through the Add machine page for an SSH machine or a Proxmox: what its setup block does, the fingerprint, and how to give the machine to a thread. The agent never adds a machine and never takes its key or token. | In each thread |
+| `pdf` | Reads PDFs, does OCR, tables, forms and pages, and makes PDFs with the tools of the sandbox. | In each thread |
+| `model-host` | Installs a model host on one of the SSH machines of the thread: root steps on a card, the image pull in the background, the pairing code. | Only while the thread has an SSH machine |
+| `secrets` | Gets a key, a token or a sudo password into the input of one script on a card (`run_with_secret`, Run on a root step). | Only while the thread has an SSH machine |
+| `gentoo` | Installs Gentoo onto a disk from a live Linux by the Handbook, and keeps a Gentoo machine updated. It shows the plan before each `emerge` and needs a yes that names the disk or the package. | Only while the thread has an SSH machine |
+| `nixos` | Installs NixOS from its installer ISO by the manual. It changes, updates, rolls back and cleans a NixOS machine through its configuration. It does a build and shows its diff before each switch. It looks up options through the NixOS MCP server. | Only while the thread has an SSH machine |
+
+The translation of the text in a picture is not a skill. It is the guidance
+of the image tool: `read`, then `translate`.
+
+#### Storage
+
+- Skills of the user and of the agent are in the pool to which they belong,
+  in the encrypted database of that pool (`skills`, pool step 10).
+- Each pool has a maximum of 100 skills. They are reached only through the
+  view of the pool.
+- A skill that the agent saves from a Private thread is in private.db. Thus
+  only Private threads list it.
+- The skills of the person are General unless they select Private.
+
+#### Approval
+
+- Skills that the agent saves wait for the approval of the person. The
+  approval is on a card in the thread, in Notifications and in Settings →
+  Skills.
+- The exception is when the person sets **Approve `<name>`'s skills
+  automatically** to on.
+- A new version of a skill waits adjacent to the active version. The active
+  version stays until the new one is approved.
+- A repository and the agent cannot approve a skill, and cannot set
+  auto-approve to on.
+
+#### In each thread
+
+- A stable `skills` section lists each skill by its name and description.
+  The cap is 40 skills and 4,000 characters.
+- The agent reads the steps on demand. For a library skill, it uses
+  `read_memory` with `s:<name>`. For a repository skill, it uses `read` at
+  the path of the skill.
+- Subagents do not get the list.
+
+#### Export, import and wipe
+
+- Settings → Skills exports the active skills as one Markdown file that the
+  browser saves.
+- It imports such files into the pools of the person, as their own skills
+  and active (docs/briefs/skills.md, "Export and import"). An import
+  replaces nothing that is already there.
+- Skills are memory. Thus a wipe removes them with the pools, unless **Keep
+  skills** stays selected ("Wiping memory").
+- The auto-approve switch is a user.db setting. It always stays.
 
 ## Sleep
 
-Details in [docs/sleep.md](docs/sleep.md).
+Details are in [docs/sleep.md](docs/sleep.md).
 
-- **Cycle:** consolidate → dream → wake, adapted from Monika. Each phase is an
-  agentic session in the persona's voice, with access only to memory tools.
-- **Schedule:** each pool has its own: nightly at 04:00 by default (or the
-  pool's own time), when it has new activity. `/sleep` runs it by hand. A
-  pool in **manual** mode works like Monika: it sleeps only on `/sleep`.
-  Sleep never creates a thread the user sees.
-- **Pools:** general and private sleep run separately, each with its own model.
-- **Budget:** each phase may use 600k tokens or four of its model's context
-  windows, whichever is more, on any model, paid ones included (the owner's
-  call, 2026-10-21): a large-context model should use its context.
-- **Skipping:** sleep skips a user whose key isn't available, or a pool whose
-  endpoint is offline, and tries again at the next due time. Nothing is lost.
-  The next sleep just covers a longer period. A night missed for want of the
-  key is slept as soon as the key comes back.
-- **Items from sleep** (dream thoughts, consolidation questions, persona
-  suggestions) never open a conversation on their own.
-  - Each appears in the **Sleep** section of the sidebar, with a badge.
-    **Start a chat** opens a new thread in that pool where the agent begins
-    with the item. Items can also be dismissed.
-  - WAKE is orientation only: where things stand and what's in motion. It
-    holds no dream content, so a new thread doesn't open with dreams.
-  - Dreams still come up naturally. When a conversation touches a dream's
-    subject, recall brings the dream back and the agent may mention it
-    ("I dreamt about something like this last night"). The agent never
-    opens a new thread with it.
-- **UI:** the **Sleep** section in the sidebar shows these items and what
-  sleep did each night.
+- **Cycle:** consolidate → dream → wake, adapted from Monika. Each phase is
+  an agentic session in the voice of the persona, with access only to
+  memory tools.
+- **Schedule:** each pool has its own schedule. By default, sleep runs each
+  night at 04:00 (or at the time of the pool), when the pool has new
+  activity. `/sleep` runs it manually. A pool in **manual** mode operates
+  as Monika did: it sleeps only on `/sleep`. Sleep never creates a thread
+  that the user sees.
+- **Pools:** general sleep and private sleep run separately, each with its
+  own model.
+- **Budget:** each phase can use 600k tokens, or four context windows of
+  its model if that is more. This applies to all models, paid models
+  included (the decision of the owner, 2026-10-21): a model with a large
+  context must use its context.
+- **Skips:** sleep skips a user whose key is not available, and a pool
+  whose endpoint is offline. It tries again at the next due time. Nothing
+  is lost. The next sleep includes a longer period. A night that was missed
+  because the key was not available is slept when the key comes back.
+
+### Items from sleep
+
+**Items from sleep** are dream thoughts, consolidation questions and
+persona suggestions. They never open a conversation by themselves.
+
+- Each item shows in the **Sleep** section of the sidebar, with a badge.
+  **Start a chat** opens a new thread in that pool, where the agent starts
+  with the item. The user can also dismiss items.
+- WAKE is orientation only: the current status and the work in progress. It
+  contains no dream content. Thus a new thread does not start with dreams.
+- Dreams still occur naturally. When a conversation touches the subject of
+  a dream, recall brings the dream back, and the agent can mention it ("I
+  dreamt about something like this last night"). The agent never starts a
+  new thread with it.
+
+**UI:** the **Sleep** section in the sidebar shows these items and what
+sleep did each night.
 
 ## Persona
+
+### Seed files and name
 
 - The v1 persona files in `persona/` describe Lyrica, the default agentic
   persona. They seed the persona on a new deployment, separately from the
   code that runs the agent.
-- **The agent's name is a deployment setting** (2026-10-11), one per
-  install, default Lyrica. It is set at setup and changed by administrators
-  in **Administration → Agent name**, stored as `self.name` in `self.db`.
-  The seed's `REGISTER.md` keeps `Name: Lyrica`; reading the persona
-  substitutes the configured name in that line without editing the stored
-  persona. The header, the unlock page, the agent's message labels and
-  the subagent preambles use the configured name. A rename is a harness
-  setting change, not a persona revision, so it needs no persona review
-  (principle 9). What was written under the old name stays as written
-  (principle 7). There is no per-user nickname: one installation uses the
-  same name across users.
-- Lyrica proposes persona changes when asked to reflect on how things have
-  been going, and in the dream journal. Every change keeps a revision.
-- The persona core (SOUL, STYLE and REGISTER) is in every prompt and holds
-  at most 12,000 characters, measured as if the agent's name were 40 characters
-  long. A proposal or edit that would go over is refused, so neither it nor a
-  rename makes the prompt cut it (2026-10-12). Most growth goes in topic
-  files, which have no such limit because they load only when routed.
-- A proposal comes from one user's conversation or dream, so it may carry that
-  user's details. That user sees it first, and can edit it, send it on, or drop
-  it. Only a proposal they send on reaches the administrators, who approve or
-  reject it. A proposal from an administrator's own General conversation or
-  dream goes straight to review. One from Private, an administrator's too,
-  stays their draft marked Private: approved text is in every prompt, cloud
-  ones included, so it leaves Private only when they send it on (2026-12-01).
-- Lyrica has a **self-primer** on the system's design, architecture and goals.
-  It is loaded when the topic comes up, not always, and ships with the code
-  it describes rather than as a persona file. It points the agent to the docs
-  in its clone and requires keeping them current and readable when editing
-  Lyrica's code.
-  Lyrica starts fresh, with no v1 memories imported.
+
+**The name of the agent is a deployment setting** (2026-10-11). Each
+install has one name. The default is Lyrica.
+
+- The name is set at setup. Administrators change it in **Administration →
+  Agent name**. It is stored as `self.name` in `self.db`.
+- The `REGISTER.md` of the seed keeps `Name: Lyrica`. A read of the persona
+  puts the configured name in that line. It does not edit the stored
+  persona.
+- The header, the unlock page, the message labels of the agent and the
+  subagent preambles use the configured name.
+- A rename is a change of a harness setting, not a persona revision. Thus
+  it needs no persona review (principle 9).
+- What was written with the old name stays as written (principle 7).
+- There is no nickname for each user. One installation uses the same name
+  for all users.
+
+### Changes to the persona
+
+- The agent proposes persona changes when it is asked to think about how
+  the work went, and in the dream journal. Each change keeps a revision.
+
+**The size limit.**
+
+- The persona core (SOUL, STYLE and REGISTER) is in each prompt. It
+  contains a maximum of 12,000 characters, measured as if the name of the
+  agent were 40 characters long.
+- The harness refuses a proposal or an edit that would exceed the limit.
+  Thus a proposal, an edit or a rename never causes the prompt to cut the
+  core (2026-10-12).
+- Most growth goes in topic files. They have no such limit, because they
+  load only when they are routed.
+
+**Who sees a proposal.** A proposal comes from the conversation or the
+dream of one user. Thus it can contain details of that user.
+
+- That user sees the proposal first. The user can edit it, send it on, or
+  discard it.
+- Only a proposal that the user sends on goes to the administrators, who
+  approve or reject it.
+- A proposal from the General conversation or dream of an administrator
+  goes directly to review.
+- A proposal from Private, also that of an administrator, stays the draft
+  of that user with the Private mark. Approved text is in each prompt,
+  cloud prompts included. Thus it leaves Private only when the user sends
+  it on (2026-12-01).
+
+### The self-primer
+
+The agent has a **self-primer** on the design, the architecture and the
+goals of the system.
+
+- It is loaded when the topic occurs, not always.
+- It is supplied with the code that it describes, not as a persona file.
+- It points the agent to the docs in its clone. It tells the agent to keep
+  the docs current and readable when the agent edits the code of Lyrica.
+
+Lyrica starts new, with no v1 memories imported.
 
 <a name="what-she-does"></a>
 
 ## What Lyrica does
 
-- **Running work and coding** come first: projects, threads Lyrica starts,
-  its own repositories and the owner's machines.
-- **Later: a calendar and sorting data.** Keeping a calendar (Google
-  Calendar, iCloud, CalDAV) and sorting files, notes, downloads and email
-  were Lyrica's first tasks in the original plan. Nothing is built for them,
-  and they wait until real use asks; a service's MCP server may cover one
-  without code of ours (see [MCP servers](#mcp-servers)).
-- **Machines:** working on the owner's other computers over SSH, and on Proxmox
-  through its API, one machine at a time as the owner finds the agent reliable
-  (see [Machines](#machines)). The Proxmox node that runs Lyrica's VM waits until
-  then.
+- **Work in progress and coding** come first: projects, threads that the
+  agent starts, its own repositories and the machines of the owner.
+- **Later: a calendar and the sorting of data.** In the original plan, the
+  first tasks of Lyrica were to keep a calendar (Google Calendar, iCloud,
+  CalDAV) and to sort files, notes, downloads and email. Nothing is built
+  for them. They wait until real use asks for them. The MCP server of a
+  service can supply one without code of ours (see
+  [MCP servers](#mcp-servers)).
+- **Machines:** the agent works on the other computers of the owner through
+  SSH, and on Proxmox through its API. The owner adds one machine at a
+  time, when the owner finds the agent reliable (see
+  [Machines](#machines)). The Proxmox node that runs the VM of Lyrica waits
+  until then.
 
 ## Runtime
 
+### The harness and `lyricad`
+
 - The harness runs the agent independently of its identity, persona or
-  pronouns. The Pi extension assembles context, including the deployment's
-  persona text in the agent's prompt, and supplies memory tools and sleep.
-- **Truthful continuation** is operational guidance in the agent's prompt
-  (not subagents'), not a controller or persona rule: actionable work runs
-  before the final reply, which ends the turn. A background claim names a
-  successfully started or queued mechanism and distinguishes queued from
-  running; otherwise the agent reports where it stopped and that it is idle.
-  Recurring routines require the user's request.
-- **`lyricad`** is one Node process. It embeds Pi through Pi's SDK: each
-  active thread is a Pi session object inside `lyricad`, not a separate `pi`
-  process. All interfaces go through it, with the same extension, and it is the
-  only process that writes Lyrica's databases.
-- **Coding tools.** Lyrica has Pi's `read`, `write`, `edit` and `bash`, but
-  they never run inside `lyricad`. Details are in
-  [docs/workspace.md](docs/workspace.md).
-  - Each operation goes either to a bubblewrap sandbox, which sees only the
-    folders granted to the thread, or to one of the machines granted to it
-    (see [Machines](#machines)).
-  - A long command runs in the background: approved as any command, it
-    returns a job id at once, and the thread is told (and woken if idle)
-    when it ends. Jobs live in `lyricad`'s memory only.
-  - An administrator decides which folders each user may grant, with separate
-    lists for the general and private pools. The lists live in `self.db`, so
-    the user's password isn't needed and users can't extend their own.
-  - Shared drives (Samba, NFS) are host mounts, granted like any other folder.
-  - Each user has an encrypted home workspace (gocryptfs) for uploads and
-    working files, unlocked with that user's key.
-  - Every thread has two network switches for its tools: **internet** (on by
-    default in general, off in private) and **local services** (off
-    by default in both). There are per-user defaults and per-thread
-    overrides.
-  - Each thread can also have an **allowed hosts** list: IP addresses,
-    address ranges (CIDR), hostnames, or URLs, each optionally limited to a
-    port. Listed hosts are reachable even with internet off, so a private
-    thread can use one service on another machine on your network and
-    nothing else. Each user sets a default list per pool, and subagents get
-    their parent's list or less.
-  - Hostnames are resolved when the sandbox starts and pinned in its
-    `/etc/hosts`. With internet off, the sandbox has no DNS at all, so a
-    lookup can't be used to smuggle data out.
-  - When any of this is on, the sandbox gets its own isolated network
-    (`pasta` plus firewall rules inside the sandbox's namespace), never the
-    host's.
-  - `lyricad`'s own API (on every address) and the host's Unix sockets are
-    never reachable, even if listed.
-  - A workspace is just a thread with folders granted. It has the same
-    settings as any other thread: models for the main conversation and
-    subagents, local-only, internet, folders and permission mode.
-  - Subagents work in their parent's workspace and can only narrow its
-    settings, never widen them.
-- **Modes, in the message box,** as in Claude Code: a picker beside the
-  message box (Shift+Tab cycles), per thread, with a per-user default.
-  - **Ask:** asks before commands and file changes.
-  - **Accept edits:** file changes go through; commands ask.
-  - **Auto** (the default): works freely inside the thread's grants.
-  - **Bypass permissions:** only after the user turns on **Allow bypass** in
-    Settings. Commands and file changes in the sandbox don't ask, not even
-    deletes or force pushes; Forbid rules (which also refuse a command they
-    can't see into), the user's own Ask rules, the cards that ask in every
-    mode and machine limits still hold. Each MCP server has its own
-    **Allow bypass** in its drawer (shown only while Allow bypass is on,
-    off by default, turned on only through a warning), which drops that
-    server's card too, in subagents as well (decided 2026-11-17: the user
-    chooses which servers skip cards, replacing one switch for all); forms,
-    attachments and open-world tools still ask.
-  - **Plan:** the agent can only read, recall and use read-only subagents.
-    Lyrica writes a plan and asks to go ahead; approving it switches the
-    thread to the mode the user picks, and the agent carries on.
-  - **Command rules:** Allow, Ask or Forbid prefixes in two lists. The
-    user's own, edited under Command rules in Settings → Permissions, apply
-    to every thread of theirs and its subagents; a project's, edited in
-    Project settings → Code, apply on top to the project chat, its threads
-    and their subagents. Each list decides and the strictest wins. Forbid
-    refuses `bash` in every mode and place; Ask always asks. Allow skips mode
-    prompts only in the sandbox, never machine limits or irreversible-action
-    prompts. A sandbox command card can save its computed prefix with
-    **Always allow** (into the project's list, or the user's outside a
-    project). Opaque commands ask when a list has a forbid rule.
-  - **Project checks:** up to 8 commands, edited under Checks in Project
-    settings → Code, run without a card when a code turn in the
-    project's threads ends after a change, since the person wrote them.
-  - **Project setup:** one command, edited under Install in Project settings
-    → Code, run without a card in each new clone and when a lockfile
-    changes, since the person wrote it; without one, the lockfile's own
-    install runs (install scripts skipped).
-  - Irreversible actions that leave the server always ask, whatever the
-    mode. Subagents and child threads get the parent's mode or a stricter
-    one, and follow the parent when it is made stricter later, at any
-    depth; a Plan-mode parent's subagents are read-only. One exception: the
-    user may choose any mode for a project's thread, so one thread can run
-    in Bypass permissions while the project chat stays in Auto; that thread
-    then caps its own subagents and branches. The agent cannot set it. The
-    `tool_call` hook and the set of active tools enforce this, not instructions.
-- **Switches in the message box,** as in Open WebUI: a "+" beside the
-  message box turns tools on or off for this thread, without opening its
-  settings: **Web search** (`web_search`, `web_fetch` and `browse`), **Internet for
-  commands** (the sandbox's internet switch) and **Images** (the `image`
-  tool). Search goes to one SearXNG an administrator sets for the server
-  (Administration → Web search; the NixOS module runs one on 127.0.0.1 by
-  default, install.sh on Debian or Ubuntu can run one in Docker, and
-  either fills it in), in every thread, private and local-only
-  included (a new private thread starts with Web search off); without one, the switch gives `web_fetch` alone, which runs in
-  the thread's sandbox under its network switches. SearXNG hides who is
-  asking from the search engines it uses, but forwards the query text to
-  them, so a private thread's query leaves the deployment's network as an
-  anonymous query. An offline copy of Wikipedia (a ZIM file served by kiwix-serve,
-  the Kiwix address in the same section; the NixOS module's `zimDir` and
-  install.sh's ZIM folder run one) joins every plain search, answers alone
-  a search naming Wikipedia (the web only when it has nothing), and answers a
-  fetch of a wikipedia.org page, and its pictures, before the sandbox goes
-  online. With kiwix-serve on this machine, as the install sets it up,
-  that part never leaves it, so it works with the internet off, in a
-  local-only thread, and when every search engine is resting; a copy on
-  another machine is reached by lyricad like SearXNG, outside the thread's
-  switches, and sees the query and the article's title (decided 2026-10-31). Both tools take `online` to skip the copy when the user asks
-  for the live site (2026-11-01).
-  - **The agent can use a page, not only read it** (2026-11-10,
-    [briefs/browse.md](docs/briefs/browse.md)): `browse` drives a
-    Chromium of the thread's own, in a sandbox with the thread's network
-    switches and allowed hosts and nothing else of the thread's (no
-    folders, no credentials). Each action answers with the page as text,
-    every link, button and field under a number the agent can act on, so a model
-    without vision can use it; a screenshot is an image like any other.
-    Its profile is a folder in the user's encrypted home, so a login
-    lasts. Sending a form asks first in every mode, with the site and
-    what would be sent (a password as dots): the browser's driver decides
-    from the page what sends a form and acts only with the gate's yes for
-    that call, and a page load that posts without one is stopped in the
-    browser. A form that only searches doesn't ask, nor does a posted
-    form that is one plain text box, unless it says it deletes or
-    removes (the owner, 2026-11-11). A plain click can
-    still make a page's own script send something, as a command in the
-    sandbox can. A file a page offers is saved in the thread's `downloads/`,
-    and attaching a file from the sandbox asks first; a frame is read where it stands
-    and used under the same rules, a form in it asking the same way. The main
-    conversation and a project chat have it, and a subagent whose role
-    lists it (the researcher): its browser and profile are its own, with
-    none of its parent's logins, and close when it ends.
-  - **Browsing can leave through Mullvad** (the owner, 2026-11-24;
-    docs/workspace.md, "Mullvad"): a thread's **Mullvad** switch sends its
-    commands', fetches' and browser's internet only through the run's relay
-    and one WireGuard tunnel lyricad runs for every such thread (wireproxy,
-    its child, userspace, no root; the configuration an administrator pastes
-    from Mullvad's site), refused rather than sent direct while the tunnel is
-    down. Administration's **SearXNG through Mullvad** does the same for
-    search. Not the Mullvad app, which would tunnel the whole machine, model
-    calls and the deployment's tailnet included.
+  pronouns. The Pi extension assembles the context, which includes the
+  persona text of the deployment in the prompt of the agent. It also
+  supplies the memory tools and sleep.
+- **`lyricad`** is one Node process. It embeds Pi through the SDK of Pi.
+  Each active thread is a Pi session object in `lyricad`, not a separate
+  `pi` process.
+- All interfaces go through `lyricad`, with the same extension. It is the
+  only process that writes the databases of Lyrica.
 
-  A switch that's off removes the tools from the session, so the agent
-  can't use them; a subagent or child thread can't turn back on what its
-  parent turned off, even later. Local-only and the pool are not switches here: they
-  stay in the thread's settings, where changing them is deliberate.
-- **Deployment:** `lyricad` runs as a systemd service, in practice on a
-  NixOS VM on the owner's Proxmox (the expected deployment, decided 2026-10-12), or on Debian
-  or Ubuntu in an LXC container or VM. No Docker. The host needs bubblewrap,
-  gocryptfs, pasta, FUSE and unprivileged user namespaces. In an LXC container, that
-  means turning on the nesting and FUSE features. On Debian or Ubuntu, one install script sets up
-  the service users, `lyricad`'s unit, the built-in Caddy, and a **dedicated
-  tailscaled** (`lyrica-tailscaled.service`: the `tailscale` package's
-  daemon in userspace-networking mode, as the `lyrica` user, with its own
-  state and socket), so the deployment is a separate tailnet device whatever
-  the host does, joins, leaves and serves without root, and the host's own
-  Tailscale, if any, is never touched. On NixOS,
-  the repository's flake gives a package and a module, `services.lyrica`,
-  that declares the same users, units and hardening as the install script,
-  and runs the same second tailscaled from `pkgs.tailscale`. The sandboxes there
-  mount the module's tools as `/usr` and only their closure from `/nix/store`,
-  never the whole store. Each user's pool has its own Nix store in the
-  encrypted home, mounted at `/nix`, so the agent's Nix builds last between
-  commands (docs/workspace.md, "Nix"). Updates on NixOS use the
-  same Update button, through a Lyrica-only Nix profile (Updates and
-  self-editing). A rebuild never installs an older release; going
-  back is Roll back. Details in [docs/daemon.md](docs/daemon.md), "On NixOS".
-- **Reaching the web UI:**
-  - `lyricad` serves plain HTTP on `127.0.0.1` behind an HTTPS proxy. The
-    browser never gets plain HTTP: login cookies are `Secure`. A request
-    on a plain listener addressed to anything but this machine, or with no
-    Host header, is a **wrong door** (2026-10-31): it is sent to the HTTPS
-    front door, or told how to turn one on, and never logged in. Each
-    listener believes loopback's forwarded headers only while its own proxy
-    is in front (the built-in Caddy on the main port, `tailscale serve` on
-    the serve port), read from `<runtime>/web-front` before unlock, and
-    even then only for the front's own names in Host and
-    `X-Forwarded-Host`, so a web page that rebinds its name to 127.0.0.1
-    can't pose as the proxy (2026-11-08). A
-    Tailscale ACL allowing only port 443 to the machine closes the plain
-    ports to peers (docs/daemon.md, "Starting and unlocking", "The tailnet").
-  - The name is a subdomain of the owner's domain (for example
-    `lyrica.example.net`), whose DNS record points at a Tailscale address. On
-    the LAN, local (split) DNS gives the same name a LAN address, so one
-    certificate works for both.
-  - Certificates come from a **DNS-01 challenge** through the DNS provider's
-    API, because a Tailscale address can't be reached for the usual HTTP
-    challenge.
-  - **The deployment is a separate device on the tailnet** (2026-10-11),
-    managed from Administration: Connect with an auth key (a hostname,
-    defaulting to the agent's name; a control server for Headscale),
-    Disconnect, Leave, and Connect to another tailnet, through the
-    `tailscale` CLI against the dedicated tailscaled's socket. The deployment
-    gets its own address and MagicDNS name, `<name>.<tailnet>.ts.net`, next
-    to the host's if the host is on a tailnet too. It cannot change the
-    host's membership, SSH or routes. An auth key is spent on joining and
-    never stored; the dedicated tailscaled keeps the node key in its state,
-    and `lyricad` reads the tailnet, address and name back from it rather
-    than keeping a copy. Tailscale's access rules determine who can reach
-    the deployment on the tailnet; login still goes through `lyricad`. Two
-    limits: `lyricad` runs only a fixed list of subcommands (status, login, up,
-    down, logout, set --hostname, serve on 443 to loopback, serve reset),
-    never funnel, SSH, routes or exit nodes, so the login page can't land
-    on the public internet (AGENTS.md: boundaries are structural); and a
-    Disconnect, Leave or switch requested over the deployment's own tailnet
-    address is refused (409, with the reason), the rule that a change never
-    locks the administrator out. The userspace device carries inbound
-    connections to the deployment and (2026-10-22) its calls to tailnet
-    peers too. Userspace networking gives the machine no route to the
-    tailnet, so the dedicated tailscaled opens an HTTP proxy on loopback
-    (`127.0.0.1:1056`) and `lyricad` sends tailnet addresses and names
-    under the tailnet's MagicDNS suffix through it, for model hosts,
-    endpoints, Git accounts and machines (SSH and Proxmox) alike. TLS runs inside the tunnel, so a model host's
-    pinned key is checked as on a direct connection. Everything else is
-    dialled directly, and so is a tailnet address when nothing listens on
-    the proxy's port (a machine with its own Tailscale). Any process on
-    the machine outside the sandboxes can use that loopback proxy to reach
-    the tailnet as the deployment's node; the sandboxes never get its port,
-    even with Local services on.
-  - An administrator chooses the proxy in the control panel, under **Web
-    access**:
-    - **Direct** (2026-10-11), the initial mode: `lyricad` itself
-      serves HTTPS on the machine's LAN addresses with a certificate it
-      makes for those addresses (the one the external-proxy mode already
-      makes; its fingerprint is shown in Web access and printed by the
-      install script, for the browser's one-time warning), and the same on
-      the host's Tailscale addresses (HTTPS too, since the login cookie is
-      `Secure`). It is what a headless host is
-      set up through, and it stays on until an administrator turns it off
-      or another mode replaces it, so finishing setup without a tailnet
-      never locks anyone out. Its HTTPS and the external proxy's HTTPS speak HTTP/2 with HTTP/1.1 fallback. Plain HTTP still never crosses the LAN.
-    - **Tailnet** (2026-10-11), the default once the setup page has joined
-      one: the dedicated tailscaled's `tailscale serve` terminates HTTPS for
-      `<name>.<tailnet>.ts.net` with a certificate from Tailscale (the
-      tailnet needs MagicDNS and HTTPS certificates on) and proxies to
-      the loopback port, as Caddy does. No domain, DNS record or token;
-      the front door is 443 on the deployment's Tailscale address and that name.
-      Built-in Caddy stays for a name under the owner's domain and for the LAN.
-    - **Built-in Caddy**, for a name under the owner's own domain. Lyrica's install includes a pinned
-      Caddy, built with the DNS plugins for several common providers, running
-      as its own service. `lyricad` writes Caddy's whole configuration through
-      Caddy's admin API, on a Unix socket only `lyricad` can use. The panel
-      sets the name, which addresses to serve on (Tailscale, LAN), the DNS
-      provider and its credentials, and shows the certificate's state. Caddy
-      also listens on `127.0.0.1:443`, where the userspace tailscaled hands
-      off 443 on the deployment's tailnet address, so the name's DNS record
-      may point there too. With the deployment's ts.net name kept beside it,
-      Caddy serves that name as well, with its tailnet certificate, so both
-      share the port.
-    - **External proxy**: a Caddy, or another proxy, elsewhere on the owner's
-      network. `lyricad` also listens on one Tailscale or LAN address and
-      accepts connections only from the proxy addresses listed in the panel.
-      Over Tailscale the hop is plain HTTP inside WireGuard. Over the LAN it is
-      HTTPS, with a certificate `lyricad` makes and the panel shows for
-      pinning in the proxy. Plain HTTP never crosses the LAN. The panel gives
-      a Caddyfile snippet for the proxy.
-    - In external mode, `lyricad` keeps the extra listener's settings and its
-      TLS key in a file only its service user can read, as Caddy does with
-      its own keys. That way the unlock page is reachable while `lyricad` is
-      locked. Until unlock, that listener serves only the unlock page.
-  - A change never locks the administrator out. The old setup keeps serving
-    until the new one has a valid certificate, and it comes back if the new one
-    doesn't get one.
-  - The DNS credentials are stored encrypted in `self.db`. Caddy keeps its own
-    copy with its certificates, readable only by Caddy's service user, so it
-    goes on serving, and the unlock page stays reachable, while `lyricad` is
-    locked. Use a token limited to the one DNS zone.
-  - Sandboxes never reach the front door. On the proxy's ports, they are
-    refused this machine's own addresses, the external proxy's addresses, and
-    whatever Lyrica's name resolves to when the sandbox starts.
-- **Phones:** the web UI works well on a phone from the start.
-- **One command, `lyrica`**, written in TypeScript like the rest of the
-  project:
+**Truthful continuation** is operational guidance in the prompt of the
+agent (not in the prompts of subagents). It is not a controller and not a
+persona rule.
 
-  | Subcommand | What it does |
-  |---|---|
-  | `lyrica serve` | Starts `lyricad`. This is what the systemd unit runs. |
-  | `lyrica admin …` | Set up, manage users and administrators, change passwords and presets. |
-  | `lyrica dev` | The developer bench. See below. |
-  | `lyrica version` | The build, and each database's schema version and oldest reader. |
-  | `lyrica smoke-test` | The updater's check of a release, with test data only. |
-  | `lyrica chat` | Chat threads in a terminal: the `cli` interface, kept apart from the web's. |
-  | `lyrica mem` | Search, read, correct, archive, delete, note, forget and export memories at the prompt. |
+- Work that can be done runs before the final reply, which ends the turn.
+- A claim about background work names a mechanism that started or was
+  queued successfully. It says if the work is queued or running.
+- In other cases, the agent reports where it stopped and that it is idle.
+- Routines that repeat need a request from the user.
 
-  `chat` and `mem` are clients of a running `lyricad` over its Unix socket.
-  The user still logs in with their Lyrica password; root, the service user
-  and accounts in the `lyrica-clients` group reach the prompt. They write
-  no file: no session, history, cache or editor temp file.
+### Coding tools
 
-  Passwords and passphrases are only ever typed at a hidden prompt, never
-  passed as arguments or environment variables.
-- **The developer bench (`lyrica dev`)** runs Pi's own terminal interface with
-  the Lyrica extension loaded, for testing persona, prompt assembly and tools
-  before `lyricad` exists, and for debugging afterwards.
-  - It works only against a separate development runtime with test users,
-    never real data, because Pi's terminal interface writes plaintext session
-    files.
-  - A debug flag prints the assembled prompt for each turn.
-  - The same in-process setup, run headless, drives the continuity evals.
-- Interfaces between components are in [docs/contracts.md](docs/contracts.md).
+The agent has the `read`, `write`, `edit` and `bash` tools of Pi. They
+never run in `lyricad`. Details are in
+[docs/workspace.md](docs/workspace.md).
+
+**Where operations run.**
+
+- Each operation goes to a bubblewrap sandbox or to one of the machines
+  that are granted to the thread (see [Machines](#machines)). The sandbox
+  sees only the folders that are granted to the thread.
+- A long command runs in the background. It is approved as all commands
+  are. It returns a job id immediately. The thread is told when the job
+  ends, and an idle thread is woken. Jobs are only in the memory of
+  `lyricad`.
+
+**Folders.**
+
+- An administrator decides which folders each user can grant, with separate
+  lists for the general pool and the private pool. The lists are in
+  `self.db`. Thus the password of the user is not necessary, and users
+  cannot extend their own lists.
+- Shared drives (Samba, NFS) are host mounts, granted as all other folders
+  are.
+- Each user has an encrypted home workspace (gocryptfs) for uploads and
+  working files. The key of that user unlocks it.
+
+**Network.**
+
+- Each thread has two network switches for its tools: **internet** (on by
+  default in general, off in private) and **local services** (off by
+  default in the two pools). There are defaults for each user and overrides
+  for each thread.
+- Each thread can also have an **allowed hosts** list: IP addresses,
+  address ranges (CIDR), hostnames, or URLs, each with an optional port
+  limit.
+- Listed hosts are reachable also with the internet off. Thus a private
+  thread can use one service on a different machine on your network and
+  nothing else.
+- Each user sets a default list for each pool. Subagents get the list of
+  their parent, or less.
+- Hostnames are resolved when the sandbox starts and pinned in its
+  `/etc/hosts`. With the internet off, the sandbox has no DNS. Thus a
+  lookup cannot be used to send data out.
+- When one of these settings is on, the sandbox gets its own isolated
+  network (`pasta` plus firewall rules in the namespace of the sandbox),
+  never the network of the host.
+- The API of `lyricad` (on all addresses) and the Unix sockets of the host
+  are never reachable, also when they are listed.
+
+**Workspaces.**
+
+- A workspace is a thread with granted folders. It has the same settings as
+  all other threads: models for the main conversation and subagents,
+  local-only, internet, folders and permission mode.
+- Subagents work in the workspace of their parent. They can only narrow its
+  settings, never widen them.
+
+### Modes
+
+**The modes are in the message box,** as in Claude Code. A picker adjacent
+to the message box selects the mode (Shift+Tab cycles). The mode is set for
+each thread, with a default for each user.
+
+| Mode | What it does |
+|---|---|
+| **Ask** | Asks before commands and file changes. |
+| **Accept edits** | File changes go through. Commands ask. |
+| **Auto** (the default) | Works freely in the grants of the thread. |
+| **Bypass permissions** | Commands and file changes in the sandbox do not ask. Available only after the user sets **Allow bypass** to on in Settings. |
+| **Plan** | The agent can only read, recall and use read-only subagents. |
+
+**Bypass permissions.**
+
+- Commands and file changes in the sandbox do not ask, also for deletes and
+  force pushes.
+- These still apply: Forbid rules (which also refuse a command that they
+  cannot see into), the Ask rules of the user, the cards that ask in all
+  modes, and machine limits.
+- Each MCP server has its own **Allow bypass** in its drawer. It shows only
+  while Allow bypass is on. It is off by default, and the user sets it to
+  on only through a warning.
+- That switch also removes the card of that server, in subagents too. This
+  was decided 2026-11-17: the user selects which servers skip cards, and
+  this replaced one switch for all servers.
+- Forms, attachments and open-world tools still ask.
+
+**Plan.** The agent writes a plan and asks to continue. When the user
+approves it, the thread changes to the mode that the user selects, and the
+agent continues.
+
+**Command rules.** The rules are Allow, Ask or Forbid prefixes in two
+lists.
+
+- The list of the user is edited below Command rules in Settings →
+  Permissions. It applies to each thread of the user and its subagents.
+- The list of a project is edited in Project settings → Code. It applies in
+  addition to the project chat, its threads and their subagents.
+- Each list decides, and the strictest decision applies.
+- Forbid refuses `bash` in all modes and locations. Ask always asks.
+- Allow skips mode prompts only in the sandbox. It never skips machine
+  limits or prompts for actions that cannot be undone.
+- A command card of the sandbox can save its computed prefix with **Always
+  allow**. The prefix goes into the list of the project, or into the list
+  of the user outside a project.
+- Opaque commands ask when a list has a forbid rule.
+
+**Project checks.** A project has a maximum of 8 check commands, edited
+below Checks in Project settings → Code. They run without a card when a
+code turn in the threads of the project ends after a change, because the
+person wrote them.
+
+**Project setup.** A project has one setup command, edited below Install in
+Project settings → Code. It runs without a card in each new clone and when
+a lockfile changes, because the person wrote it. Without one, the install
+of the lockfile runs, and install scripts are skipped.
+
+**Rules that apply in all modes.**
+
+- Actions that cannot be undone and that leave the server always ask.
+- Subagents and child threads get the mode of the parent or a stricter
+  mode. They follow the parent when it is made stricter later, at any
+  depth.
+- The subagents of a parent in Plan mode are read-only.
+- There is one exception. The user can select any mode for a thread of a
+  project. Thus one thread can run in Bypass permissions while the project
+  chat stays in Auto. That thread then limits its own subagents and
+  branches. The agent cannot set this.
+- The `tool_call` hook and the set of active tools enforce these rules.
+  Instructions do not.
+
+### Switches in the message box
+
+**The switches are in the message box,** as in Open WebUI. A "+" adjacent
+to the message box sets tools to on or off for this thread, and the user
+does not have to open the settings of the thread.
+
+| Switch | What it controls |
+|---|---|
+| **Web search** | `web_search`, `web_fetch` and `browse` |
+| **Internet for commands** | The internet switch of the sandbox |
+| **Images** | The `image` tool |
+
+- A switch that is off removes the tools from the session. Thus the agent
+  cannot use them.
+- A subagent or a child thread cannot set back to on what its parent set to
+  off, also later.
+- Local-only and the pool are not switches here. They stay in the settings
+  of the thread, where a change is deliberate.
+
+#### Web search
+
+- Search goes to one SearXNG that an administrator sets for the server
+  (Administration → Web search).
+- The NixOS module runs one on 127.0.0.1 by default. `install.sh` on Debian
+  or Ubuntu can run one in Docker. Each of them fills in the setting.
+- Search is available in each thread, private and local-only included. A
+  new private thread starts with Web search off.
+- Without a SearXNG, the switch gives only `web_fetch`, which runs in the
+  sandbox of the thread with its network switches.
+- SearXNG hides who asks from the search engines that it uses. But it sends
+  the query text to them. Thus the query of a private thread leaves the
+  network of the deployment as an anonymous query.
+
+#### Offline Wikipedia
+
+An offline copy of Wikipedia is a ZIM file that kiwix-serve serves. The
+Kiwix address is in the same section of Administration. The `zimDir` option
+of the NixOS module and the ZIM folder of `install.sh` run one.
+
+- The copy joins each plain search.
+- It answers alone a search that names Wikipedia. The web is used only when
+  the copy has nothing.
+- It answers a fetch of a wikipedia.org page, and its pictures, before the
+  sandbox goes online.
+- With kiwix-serve on this machine, as the install sets it up, that part
+  never leaves the machine. Thus it operates with the internet off, in a
+  local-only thread, and when all search engines rest.
+- `lyricad` reaches a copy on a different machine as it reaches SearXNG,
+  outside the switches of the thread. That copy sees the query and the
+  title of the article (decided 2026-10-31).
+- The two tools accept `online` to skip the copy when the user asks for the
+  live site (2026-11-01).
+
+#### The `browse` tool
+
+**The agent can use a page, not only read it** (2026-11-10,
+[briefs/browse.md](docs/briefs/browse.md)).
+
+- `browse` controls a Chromium that belongs to the thread. The Chromium
+  runs in a sandbox with the network switches and the allowed hosts of the
+  thread, and with nothing else of the thread (no folders, no credentials).
+- Each action answers with the page as text. Each link, button and field
+  has a number on which the agent can act. Thus a model without vision can
+  use it. A screenshot is an image as all others are.
+- The profile is a folder in the encrypted home of the user. Thus a login
+  stays.
+
+**Forms.**
+
+- To send a form, the tool asks first in all modes. The card shows the site
+  and what would be sent (a password as dots).
+- The driver of the browser decides from the page what sends a form. It
+  acts only with the yes of the gate for that call. The browser stops a
+  page load that posts without one.
+- A form that only searches does not ask. A posted form that is one plain
+  text box also does not ask, unless it says that it deletes or removes
+  (the owner, 2026-11-11).
+- A plain click can still cause the script of a page to send something, as
+  a command in the sandbox can.
+
+**Files and frames.**
+
+- A file that a page offers is saved in `downloads/` of the thread.
+- To attach a file from the sandbox, the tool asks first.
+- A frame is read where it is and used with the same rules. A form in a
+  frame asks in the same manner.
+
+**Who has it.** The main conversation and a project chat have `browse`. A
+subagent has it when its role lists it (the researcher). The browser and
+the profile of the subagent are its own, with none of the logins of its
+parent. They close when the subagent ends.
+
+#### Mullvad
+
+**Browsing can leave through Mullvad** (the owner, 2026-11-24;
+docs/workspace.md, "Mullvad").
+
+- The **Mullvad** switch of a thread sends the internet traffic of its
+  commands, fetches and browser only through the relay of the run and one
+  WireGuard tunnel.
+- `lyricad` runs that one tunnel for all such threads. The tunnel is
+  wireproxy, a child of `lyricad`, in userspace and without root. An
+  administrator pastes the configuration from the site of Mullvad.
+- While the tunnel is down, the traffic is refused. It is not sent
+  directly.
+- **SearXNG through Mullvad** in Administration does the same for search.
+- This is not the Mullvad application. That application would tunnel the
+  full machine, model calls and the tailnet of the deployment included.
+
+### Deployment
+
+`lyricad` runs as a systemd service. In practice, it runs on a NixOS VM on
+the Proxmox of the owner (the expected deployment, decided 2026-10-12), or
+on Debian or Ubuntu in an LXC container or a VM. There is no Docker.
+
+The host needs bubblewrap, gocryptfs, pasta, FUSE and unprivileged user
+namespaces. In an LXC container, set the nesting feature and the FUSE
+feature to on.
+
+**On Debian or Ubuntu**, one install script sets up:
+
+- the service users
+- the unit of `lyricad`
+- the built-in Caddy
+- a **dedicated tailscaled** (`lyrica-tailscaled.service`). This is the
+  daemon of the `tailscale` package in userspace-networking mode. It runs
+  as the `lyrica` user, with its own state and socket.
+
+With the dedicated tailscaled, the deployment is a separate tailnet device,
+independently of what the host does. It joins, leaves and serves without
+root. It never changes the Tailscale of the host, if there is one.
+
+**On NixOS:**
+
+- The flake of the repository gives a package and a module,
+  `services.lyrica`. The module declares the same users, units and
+  hardening as the install script. It runs the same second tailscaled from
+  `pkgs.tailscale`.
+- The sandboxes there mount the tools of the module as `/usr`. From
+  `/nix/store`, they mount only the closure of those tools, never the full
+  store.
+- The pool of each user has its own Nix store in the encrypted home,
+  mounted at `/nix`. Thus the Nix builds of the agent stay between commands
+  (docs/workspace.md, "Nix").
+- Updates on NixOS use the same Update button, through a Nix profile that
+  only Lyrica uses (Updates and self-editing).
+- A rebuild never installs an older release. To go back, use Roll back.
+
+Details are in [docs/daemon.md](docs/daemon.md), "On NixOS".
+
+### Reaching the web UI
+
+`lyricad` serves plain HTTP on `127.0.0.1` behind an HTTPS proxy. The
+browser never gets plain HTTP, because login cookies are `Secure`.
+
+**The wrong door** (2026-10-31). A request on a plain listener is a
+**wrong door** when it is addressed to anything but this machine, or when
+it has no Host header. The harness sends it to the HTTPS front door, or
+tells it how to set one to on. It never logs such a request in.
+
+**Forwarded headers** (2026-11-08).
+
+- Each listener trusts the forwarded headers of loopback only while its own
+  proxy is in front: the built-in Caddy on the main port, `tailscale serve`
+  on the serve port. Before unlock, it reads this from
+  `<runtime>/web-front`.
+- Also then, it trusts them only for the names of the front in Host and
+  `X-Forwarded-Host`. Thus a web page that rebinds its name to 127.0.0.1
+  cannot act as the proxy.
+- A Tailscale ACL that permits only port 443 to the machine closes the
+  plain ports to peers (docs/daemon.md, "Starting and unlocking", "The
+  tailnet").
+
+**The name.** The name is a subdomain of the domain of the owner (for
+example `lyrica.example.net`). Its DNS record points to a Tailscale
+address. On the LAN, local (split) DNS gives the same name a LAN address.
+Thus one certificate is correct for the two.
+
+**Certificates.** Certificates come from a **DNS-01 challenge** through the
+API of the DNS provider. The usual HTTP challenge cannot reach a Tailscale
+address.
+
+#### The deployment on the tailnet
+
+**The deployment is a separate device on the tailnet** (2026-10-11),
+managed from Administration.
+
+- The actions are Connect with an auth key, Disconnect, Leave, and Connect
+  to another tailnet. Connect accepts a hostname, which defaults to the
+  name of the agent, and a control server for Headscale.
+- The actions use the `tailscale` CLI on the socket of the dedicated
+  tailscaled.
+- The deployment gets its own address and MagicDNS name,
+  `<name>.<tailnet>.ts.net`. If the host is also on a tailnet, the
+  deployment is adjacent to it.
+- The deployment cannot change the membership, the SSH or the routes of the
+  host.
+- An auth key is used for the join and is never stored. The dedicated
+  tailscaled keeps the node key in its state. `lyricad` reads the tailnet,
+  the address and the name back from it, and keeps no copy.
+- The access rules of Tailscale decide who can reach the deployment on the
+  tailnet. Login still goes through `lyricad`.
+
+**Two limits.**
+
+- `lyricad` runs only a fixed list of subcommands: status, login, up, down,
+  logout, set --hostname, serve on 443 to loopback, and serve reset. It
+  never runs funnel, SSH, routes or exit nodes. Thus the login page cannot
+  go to the public internet (AGENTS.md: boundaries are structural).
+- The harness refuses a Disconnect, a Leave or a switch that is requested
+  through the tailnet address of the deployment (409, with the cause). This
+  is the rule that a change never locks the administrator out.
+
+**Outbound calls** (2026-10-22). The userspace device carries inbound
+connections to the deployment, and also the calls of the deployment to
+tailnet peers.
+
+- Userspace networking gives the machine no route to the tailnet. Thus the
+  dedicated tailscaled opens an HTTP proxy on loopback (`127.0.0.1:1056`).
+- `lyricad` sends tailnet addresses, and names with the MagicDNS suffix of
+  the tailnet, through that proxy. This applies to model hosts, endpoints,
+  Git accounts and machines (SSH and Proxmox).
+- TLS runs in the tunnel. Thus the pinned key of a model host is checked as
+  on a direct connection.
+- All other addresses are dialled directly. A tailnet address is also
+  dialled directly when nothing listens on the port of the proxy (a machine
+  with its own Tailscale).
+- Each process on the machine outside the sandboxes can use that loopback
+  proxy to reach the tailnet as the node of the deployment. The sandboxes
+  never get its port, also with Local services on.
+
+#### Web access modes
+
+An administrator selects the proxy in the control panel, below **Web
+access**.
+
+**Direct** (2026-10-11) is the initial mode.
+
+- `lyricad` serves HTTPS on the LAN addresses of the machine, with a
+  certificate that it makes for those addresses. This is the certificate
+  that the external-proxy mode already makes. Web access shows its
+  fingerprint, and the install script prints it, for the one-time warning
+  of the browser.
+- It serves the same on the Tailscale addresses of the host (HTTPS too,
+  because the login cookie is `Secure`).
+- A headless host is set up through this mode.
+- The mode stays on until an administrator sets it to off or a different
+  mode replaces it. Thus a setup that is completed without a tailnet never
+  locks a person out.
+- Its HTTPS and the HTTPS of the external proxy use HTTP/2 with HTTP/1.1 as
+  the fallback.
+- Plain HTTP still never crosses the LAN.
+
+**Tailnet** (2026-10-11) is the default after the setup page joined a
+tailnet.
+
+- The `tailscale serve` of the dedicated tailscaled terminates HTTPS for
+  `<name>.<tailnet>.ts.net` with a certificate from Tailscale. The tailnet
+  needs MagicDNS and HTTPS certificates on.
+- It proxies to the loopback port, as Caddy does.
+- No domain, DNS record or token is necessary. The front door is 443 on the
+  Tailscale address of the deployment and that name.
+- The built-in Caddy stays for a name in the domain of the owner and for
+  the LAN.
+
+**Built-in Caddy** is for a name in the domain of the owner.
+
+- The install of Lyrica includes a pinned Caddy, built with the DNS plugins
+  for a number of common providers. It runs as its own service.
+- `lyricad` writes the full configuration of Caddy through the admin API of
+  Caddy, on a Unix socket that only `lyricad` can use.
+- The panel sets the name, the addresses to serve on (Tailscale, LAN), the
+  DNS provider and its credentials. It shows the state of the certificate.
+- Caddy also listens on `127.0.0.1:443`, where the userspace tailscaled
+  passes on port 443 of the tailnet address of the deployment. Thus the DNS
+  record of the name can also point there.
+- If the ts.net name of the deployment is kept with it, Caddy also serves
+  that name, with its tailnet certificate. Thus the two share the port.
+
+**External proxy** is a Caddy, or a different proxy, in a different
+location on the network of the owner.
+
+- `lyricad` also listens on one Tailscale address or LAN address. It
+  accepts connections only from the proxy addresses that are listed in the
+  panel.
+- Through Tailscale, the hop is plain HTTP in WireGuard.
+- On the LAN, the hop is HTTPS, with a certificate that `lyricad` makes.
+  The panel shows the certificate, to pin it in the proxy. Plain HTTP never
+  crosses the LAN.
+- The panel gives a Caddyfile snippet for the proxy.
+- In external mode, `lyricad` keeps the settings of the extra listener and
+  its TLS key in a file that only its service user can read, as Caddy does
+  with its own keys. Thus the unlock page is reachable while `lyricad` is
+  locked. Until unlock, that listener serves only the unlock page.
+
+#### Rules for all modes
+
+- A change never locks the administrator out. The old setup continues to
+  serve until the new setup has a valid certificate. The old setup comes
+  back if the new setup does not get one.
+- The DNS credentials are stored encrypted in `self.db`. Caddy keeps its
+  own copy with its certificates, which only the service user of Caddy can
+  read. Thus Caddy continues to serve, and the unlock page stays reachable,
+  while `lyricad` is locked. Use a token that is limited to the one DNS
+  zone.
+- Sandboxes never reach the front door. On the ports of the proxy, the
+  sandboxes are refused these addresses: the addresses of this machine, the
+  addresses of the external proxy, and the addresses to which the name of
+  Lyrica resolves when the sandbox starts.
+
+**Phones:** the web UI operates well on a phone from the start.
+
+### The `lyrica` command
+
+There is **one command, `lyrica`**, written in TypeScript as the other
+parts of the project are:
+
+| Subcommand | What it does |
+|---|---|
+| `lyrica serve` | Starts `lyricad`. This is what the systemd unit runs. |
+| `lyrica admin …` | Set up, manage users and administrators, change passwords and presets. |
+| `lyrica dev` | The developer bench. See below. |
+| `lyrica version` | The build, and each database's schema version and oldest reader. |
+| `lyrica smoke-test` | The updater's check of a release, with test data only. |
+| `lyrica chat` | Chat threads in a terminal: the `cli` interface, kept apart from the web's. |
+| `lyrica mem` | Search, read, correct, archive, delete, note, forget and export memories at the prompt. |
+
+- `chat` and `mem` are clients of a running `lyricad` through its Unix
+  socket.
+- The user still logs in with their Lyrica password. Root, the service user
+  and the accounts in the `lyrica-clients` group can reach the prompt.
+- The two write no file: no session, history, cache or temporary editor
+  file.
+- Passwords and passphrases are typed only at a hidden prompt. They are
+  never passed as arguments or environment variables.
+
+### The developer bench
+
+**The developer bench (`lyrica dev`)** runs the terminal interface of Pi
+with the Lyrica extension loaded. It is for tests of the persona, the
+prompt assembly and the tools before `lyricad` exists, and for debugging
+after that.
+
+- It operates only on a separate development runtime with test users, never
+  on real data. The cause is that the terminal interface of Pi writes
+  plaintext session files.
+- A debug flag prints the assembled prompt for each turn.
+- The same in-process setup, run headless, drives the continuity evals.
+
+The interfaces between components are in
+[docs/contracts.md](docs/contracts.md).
 
 ## Updates and self-editing
 
-Every update can be undone without the agent, and Lyrica can change its
-own code only through review. Decided 2026-10-11 from
-`/mnt/project-files/self-edit/proposal.md`, which takes its deploy rules
-from Monika's runbooks.
+Each update can be undone without the agent, and Lyrica can change its own
+code only through review. Decided 2026-10-11 from
+`/mnt/project-files/self-edit/proposal.md`, which gets its deploy rules
+from the runbooks of Monika.
 
-- **Releases.** Each version is built into its own read-only folder,
-  `/opt/lyrica/releases/<commit>`, and `/opt/lyrica/current` points at the
-  running one; only it and the previous one are kept (the operator's
-  choice, 2026-12-08: old copies took too much room). `install.sh` builds a release the same
-  way, so a hand install and an update are one path.
-- **The updater runs as root, outside the agent's runtime.** `lyrica-update` and
-  `lyrica-rollback` are oneshot systemd units, not daemons, installed by
-  `install.sh` only, never by an update, so a broken release can't break
-  what removes it. The updater installs only a commit on `main`: an
-  annotated `update/*` tag's, or, when an administrator ticks Latest merge
-  in Administration, main's newest commit (less tested: merged after
-  review, but no release note vouches for it yet; decided 2026-11-07). It
-  fetches over HTTPS while the repository is public (GitHub authenticated
-  by its certificate), otherwise with a read-only deploy key and GitHub's
-  pinned host key; a commit on `main`, asked for by an administrator, is
-  the line the agent can't cross.
-- On Debian and Ubuntu, stale systemd units are reported, never rewritten,
-  because a root rewrite of `lyricad.service` could loosen the agent's confinement.
-- **An update**, in order: build the release as an unprivileged build
-  user; **smoke test** it on a spare port with a scratch home and a test
-  user, never real data; **drain**: stop taking new turns and wait until no
-  turn, sleep run, subagent or child thread is working (a subagent only waiting for an answer doesn't count; new messages get
-  "Updating", scheduled sleep waits, and what a running turn starts, such as a child thread, finishes first), giving up after 10 minutes with nothing changed, so a restart
-  never cuts a turn in half; **snapshot** Lyrica's databases and settings (copies
-  of encrypted files; homes are left to the operator's backup), keeping only
-  that one; switch `current`; start; **probation**.
-- **Probation.** The release must pass its checks once unlocked (every
-  database opens, migrates and passes its integrity check, the workspace
-  self-test, the model router,
-  the web UI's files) and stay up 10 minutes. With saved credentials that
-  happens at start; without them, at the first unlock. A reboot during
-  probation resumes it at boot, from the start. A crash loop or a
-  failed check rolls back by itself and tells administrators in
-  Notifications which commit failed, which check, and, when the snapshot
-  was restored, from when messages were lost.
-- **Rollback** goes back to the previous release, the only other one kept: automatically in
-  probation, from Administration, or with `sudo lyrica-rollback` on the
-  console when nothing else works. Each database records its schema version and
-  the oldest schema that can still read it: a migration that only adds
-  (expand) leaves that alone, one that removes or renames (contract)
-  raises it, and a release refuses a database it can't read. So only a
-  rollback across a contract restores the pre-update snapshot, and what
-  was written since leaves the app; its dialog says from when. A contract
-  waits one release after its expand, so most rollbacks keep everything.
-  A kept release that can't read the databases and has no snapshot it
-  could read can't be rolled back to; the dialog and the console say so
-  and name the oldest release that can.
-- **Database changes remain reversible.** Each database migrates
-  in one transaction and checks itself (`integrity_check`,
-  `foreign_key_check`) before committing, so a failed migration leaves it
-  as it was and the release fails probation instead. The updater checks
-  each snapshot against its source before switching. Only the newest
-  snapshot is kept: damage found after the next update has no way back
-  but the operator's own backup. A restore first moves the databases it
-  replaces into the snapshots folder, still encrypted and kept until the
-  next restore (the operator's choice, 2026-12-08), so what was written
-  since the update is set aside. A migration that
-  removes or renames ships only after the release that stopped using it
-  has passed probation, and its update note names it. CI migrates
-  databases built at the floor and at every released schema version since
-  (by code, never real data) and checks that nothing was lost and that,
-  after an expand, the release before still opens them.
-- **The floor.** Once every deployment has run a release, its schema
-  becomes the floor (`FLOOR` in `core/src/migrations.ts`): the steps before
-  it are deleted, a new database starts from one baseline step that builds
-  the schema at the floor, and a database older than the floor is refused
-  (`SchemaTooOld`, like `SchemaTooNew`) rather than migrated. The floor is
-  the release of 2026-12-07 (self 4, user 29, pool 23).
-- **Update notes.** Every update installs an update note, never a bare
-  commit: an annotated tag (`update/<date>`) on a `main` commit whose
-  message opens with a one-line summary (at most 80 characters, shown beside
-  the release in Administration → Updates), then lists the merged PRs since the running version, what each
-  changes, any schema change and what a rollback would lose, and what to
-  check afterwards. Lyrica writes it, or the Claude thread that built the
-  change. It lives on GitHub, so no rollback or lost thread can take it; the
-  updater keeps a copy beside the snapshot. It describes code, never
-  conversations. After a failed probation, Lyrica writes the post-mortem as an
-  issue linked to the tag.
-- **Updates are manual.** An administrator presses **Update** in
-  Administration. Lyrica can say an update is ready but can't press the button.
-- **Model hosts follow the daemon's release.** A host's **Update** on the
-  Models page asks it for the version `lyricad` runs, never another: the
-  tagged release with its commit (the tag must still point at it), or the
-  latest merge, the commit alone, which must be on `main`. The host's updater
-  runs as root outside host-api, which keeps no route out, and makes the same tag checks
-  on what it fetches: over HTTPS while the repository is public (GitHub
-  authenticated by its certificate), otherwise with its own read-only
-  deploy key and GitHub's pinned host key; it pauses the host so running jobs
-  finish, installs the release from a root-owned tree of its own (never from
-  a person's checkout), and goes back to the commit before if host-api
-  doesn't come up on the new one within 5 minutes (host/README.md,
-  "Updates"). A NixOS host is updated from its configuration.
-- **Git accounts and repositories** (decided 2026-10-12 from
-  `/mnt/project-files/repositories/proposal.md`; replaces the
-  administrator-named checkout). A **Git account** is a row in Settings
-  like a machine: a kind (GitHub, Forgejo, Gitea or Other), a host, an
-  account name, a token kept encrypted in `user.db` and never shown back,
-  and a pool. Several accounts, two on one host included. A private account
-  is self-hosted on the deployment's network (LAN, loopback or tailnet, the private
-  machines' check, with **Off network** and its dialog when that stops
-  holding), never GitHub. A **repository** (`owner/name` and the account
-  it uses) is granted to a thread like a folder: a Repositories row in the
-  thread drawer and in Project settings → Access, so every
-  thread of the project gets them, narrower or the same; Lyrica may add one
-  to a thread from an account of its pool, with the user's approval,
-  like any change that reaches beyond the thread.
-  Each thread clones its repositories into its own folder in the encrypted
-  home workspace (`repos/<name>`), fetched at the start of a turn, so two
-  threads never share a working tree. A clone goes only with its thread:
-  when a repository leaves a thread (removed, narrowed away, its account
-  removed or moved to the other pool), the credential stops at once and
-  the clone stays, since it may hold the agent's unpushed work and Lyrica
-  deletes only what it downloaded. A
-  sandbox run may use a repository's token only when the thread's pool is
-  the account's, the thread has the repository, and the run can reach the
-  host (internet on, or an allowed host). The token never enters the
-  sandbox (2026-10-12): the run holds a placeholder, bound as a git
-  credential to that repository's URL, and reaches the host through the
-  run's relay in `lyricad`, which ends TLS with a certificate from an
-  authority made for that run and swaps in the token only on that
-  repository's paths and its host's API. Two accounts on one host never
-  mix, and nothing a command reads can carry a token out. The forge
-  clients are thin wrappers in the tools image: `gh` picks its placeholder
-  by the current repository's remote, so two GitHub accounts in one
-  thread stay apart; `tea` reads its logins from a config file, so the
-  wrapper writes one onto the run's tmpfs, gone when the run ends.
-  A repository or account taken away leaves running threads at once, as a
-  folder or machine does. Tokens only, no SSH keys; `gh` for GitHub,
-  `tea` for Gitea and Forgejo, plain git for Other.
-- **Git etiquette** (2026-10-12). A short Git guide ships with the code
-  and is in the prompt of every turn of a thread that has repositories:
-  never commit on the default branch, one branch per piece of work named
-  for it; small commits with clear messages, never a secret or private
-  memory; fetch and merge or rebase the base before pushing, no force-push
-  on a shared branch; a pull request, then wait for CI and never merge on
-  red, using the forge's merge queue or auto-merge where there is one;
-  remove the local worktree and branch once merged (`git branch -d`),
-  leaving the forge's copy to the forge where it deletes merged branches
-  itself, since a remote or forced delete asks the person. Project
-  instructions override these defaults,
-  and the guide says so. The self-primer's section is the Lyrica-specific
-  part on top of it.
-- **Lyrica's own code** is the `xlc2022/lyrica` repository in the "Lyrica"
-  project, accessed with the agent's own account, so every thread there
-  clones it; a private thread can't have it, because that account is general
-  and the code goes to the forge and CI. Lyrica works like a feature thread:
-  one branch and one pull request per piece of work, typecheck and tests in
-  the sandbox.
-- **Lyrica's GitHub account**, a collaborator here and nowhere else, with
-  a classic `public_repo` token (a fine-grained token can't write to
-  another personal account's repository), is one of the agent's Git accounts.
-  That token reaches every public repository the account can write to, so
-  the account stays a collaborator on this repository only. Lyrica pushes
-  branches to the repository itself, never a fork, so its pull requests run
-  the same CI as Claude's (docs/ci.md), with no first-time-contributor
-  approval. Lyrica's work reaches `main` only through pull requests with
-  green CI. The agent checks the runs on the head, regardless of GitHub
-  enforcement, and never takes an enabled merge button as proof. `main`
-  requires no approval on GitHub: Lyrica's reviewers act through the same
-  account, which GitHub won't count on its own PR, so their verifieds are
-  recorded on the PR instead. The owner's own account may bypass the rules as
-  administrator, because Claude's threads work through it.
-- **Lyrica's project reviews its own work.** The thread that builds a PR
-  merges it on green CI; one touching boundary code or the four design docs
-  first goes to the project's Review thread, and merges once its verified
-  and green CI cover the same head (docs/workflow.md, "Lyrica's project").
-  The owner doesn't read every change. Claude's project doesn't review or
-  approve these PRs (the owner, 2026-11-10: Lyrica has full control of its
-  work; before that, from 2026-10-24, Claude's PR review approved each one). **Boundary code needs
-  the owner** (the owner chose a rule over
-  a gate, 2026-10-11): keys, the privacy boundary, the model router, the
-  sandbox, authentication, deployment, the updater and CI. `CODEOWNERS`
-  names the owner for those paths, so GitHub asks for the owner's review on any PR
-  that touches them, and Lyrica waits for the owner's approval on its PRs.
-  Claude's threads act through the owner's account, so GitHub can't tell a
-  review by those threads from the owner's: this is a rule Lyrica follows,
-  not a gate. Lyrica's branches are `lyrica/*` and its tags `update/*` by
-  convention; no ruleset limits the account (the owner, 2026-11-10).
-- **Working alongside Claude.** One repository; AGENTS.md says how
-  everyone codes, and docs/workflow.md each side's own review. Work is claimed as a GitHub issue with one
-  assignee, Lyrica's account or the owner, so two never build the same thing.
-  Lyrica is the main builder (the owner, 2026-11-10): the agent takes any
-  work, from issues noticed in use (the friction log from PRINCIPLES.md's
-  Evaluation) to planned features, and writes its own briefs. Claude's
-  threads build what the owner gives them. Lyrica's branches are `lyrica/*`,
-  Claude's `feature/*` and `claude/*`. Whoever merges second merges `main`
-  in first. GitHub is the only channel between them, both ways: Lyrica
-  can't reach Claude's threads, and Claude doesn't message Lyrica's threads,
-  even on a deployment where an operator session could. Lyrica asks for work
-  in an issue labelled `claude`; Claude answers on the issue and asks for
-  work by assigning an issue to Lyrica's account. Each project's review
-  records the design points its own changes settle in PRINCIPLES, DESIGN,
-  the contracts and docs/ux.md, and the owner decides what is open. An update note covers everything
-  merged since the running version, Claude's PRs included.
-- **Lyrica's own project.** The agent starts with no memory of how this
-  project runs, so the handoff is written down: a project "Lyrica" in
-  Projects, with instructions of its own (one issue and one thread per
-  piece of work, threads that report once, hard rules) and two pinned
-  standing threads: Review, for boundary code and the design docs, and
-  Friction log. Lyrica's other PRs merge on green CI
-  ([briefs/lyrica-project.md](docs/briefs/lyrica-project.md)). A routine
-  in Claude's project picks up `claude` issues from GitHub.
-- **GitHub is replaceable.** Lyrica reaches the forge only through git and
-  its command-line client in the sandbox (`gh` today), with no dedicated
-  agent tool; the updater needs only git and a read-only key; update notes
-  are git tags; CI is Actions-syntax workflows. Moving to Forgejo or
-  Gitea means adding a Git account of that kind, re-creating Lyrica's account
-  and branch protection there, running their Actions runner on the owner's VMs
-  with the same label, plus `CODEOWNERS` and the branch limit in that
-  forge's own rules; the client (`tea`) follows the account's kind. Claude's project threads
-  are the part that is tied to GitHub.
-- **The outer net is the operator's:** a scheduled Proxmox backup of the
-  VM or container. The updater can't snapshot the machine it runs in.
-- **Not covered:** Lyrica's persona, which has its own revisions; model hosts,
-  which keep `host/install.sh` until this has proved itself.
+### Releases and the updater
+
+**Releases.**
+
+- Each version is built into its own read-only folder,
+  `/opt/lyrica/releases/<commit>`. `/opt/lyrica/current` points to the
+  release that runs.
+- Only that release and the previous release are kept (the decision of the
+  operator, 2026-12-08: old copies used too much space).
+- `install.sh` builds a release by the same method. Thus a manual install
+  and an update are one path.
+
+**The updater runs as root, outside the runtime of the agent.**
+
+- `lyrica-update` and `lyrica-rollback` are oneshot systemd units, not
+  daemons. Only `install.sh` installs them, never an update. Thus a broken
+  release cannot break the software that removes it.
+- The updater installs only a commit on `main`. This is the commit of an
+  annotated `update/*` tag. When an administrator selects Latest merge in
+  Administration, it is the newest commit of main.
+- The newest commit has fewer tests: it was merged after review, but no
+  release note supports it yet (decided 2026-11-07).
+- The updater fetches through HTTPS while the repository is public (the
+  certificate of GitHub authenticates it). In other cases, it uses a
+  read-only deploy key and the pinned host key of GitHub.
+- A commit on `main`, requested by an administrator, is the boundary that
+  the agent cannot cross.
+
+On Debian and Ubuntu, the harness reports stale systemd units and never
+writes them again. A root rewrite of `lyricad.service` could loosen the
+confinement of the agent.
+
+### An update
+
+An update has these steps, in sequence:
+
+1. **Build.** An unprivileged build user builds the release.
+2. **Smoke test.** The release is tested on a spare port with a scratch
+   home and a test user, never with real data.
+3. **Drain.** The harness stops accepting new turns. It waits until no
+   turn, sleep run, subagent or child thread works.
+4. **Snapshot.** The updater makes a snapshot of the databases and settings
+   of Lyrica. These are copies of encrypted files. Homes are left to the
+   backup of the operator. The updater keeps only that one snapshot.
+5. **Switch.** The updater switches `current`.
+6. **Start.** The new release starts.
+7. **Probation.** See below.
+
+**Rules for the drain.**
+
+- A subagent that only waits for an answer does not count.
+- New messages get "Updating". Scheduled sleep waits.
+- What a running turn starts, for example a child thread, completes first.
+- The drain stops after 10 minutes, with nothing changed. Thus a restart
+  never cuts a turn in half.
+
+### Probation
+
+The release must pass its checks after unlock and stay up for 10 minutes.
+
+- The checks are: each database opens, migrates and passes its integrity
+  check; the workspace self-test; the model router; the files of the web
+  UI.
+- With saved credentials, the checks run at start. Without them, the checks
+  run at the first unlock.
+- A reboot during probation continues probation at boot, from the start.
+- A crash loop or a failed check rolls back automatically. Notifications
+  tells administrators which commit failed and which check. When the
+  snapshot was restored, it also says from what time messages were lost.
+
+### Rollback
+
+**Rollback** goes back to the previous release, which is the only other
+release that is kept. It occurs:
+
+- automatically in probation
+- from Administration
+- with `sudo lyrica-rollback` on the console, when nothing else operates
+
+**Schema versions.** Each database records its schema version and the
+oldest schema that can still read it.
+
+- A migration that only adds (expand) does not change the oldest reader.
+- A migration that removes or renames (contract) increases it.
+- A release refuses a database that it cannot read.
+
+Thus only a rollback across a contract restores the snapshot from before
+the update. What was written since then leaves the application. The dialog
+says from what time. A contract waits one release after its expand. Thus
+most rollbacks keep all data.
+
+Sometimes a kept release cannot read the databases and has no snapshot that
+it can read. A rollback to that release is not possible. The dialog and the
+console say so and name the oldest release that can read them.
+
+### Database changes
+
+**Database changes stay reversible.**
+
+- Each database migrates in one transaction. It checks itself
+  (`integrity_check`, `foreign_key_check`) before the commit. Thus a failed
+  migration leaves the database as it was, and the release fails probation.
+- The updater checks each snapshot against its source before the switch.
+- Only the newest snapshot is kept. For damage that is found after the next
+  update, the only way back is the backup of the operator.
+- A restore first moves the databases that it replaces into the snapshots
+  folder. They stay encrypted and are kept until the next restore (the
+  decision of the operator, 2026-12-08). Thus what was written since the
+  update is set aside.
+- A migration that removes or renames is supplied only after the release
+  that stopped its use passed probation. The update note of that migration
+  names it.
+- CI migrates databases that are built at the floor and at each released
+  schema version since (by code, never with real data). It checks that
+  nothing was lost. It also checks that, after an expand, the release
+  before still opens the databases.
+
+**The floor.** After all deployments ran a release, its schema becomes the
+floor (`FLOOR` in `core/src/migrations.ts`).
+
+- The steps before the floor are deleted.
+- A new database starts from one baseline step that builds the schema at
+  the floor.
+- A database older than the floor is refused (`SchemaTooOld`, as
+  `SchemaTooNew`). It is not migrated.
+- The floor is the release of 2026-12-07 (self 4, user 29, pool 23).
+
+### Update notes
+
+Each update installs an update note, never a bare commit.
+
+- The note is an annotated tag (`update/<date>`) on a `main` commit.
+- Its message starts with a one-line summary of a maximum of 80 characters.
+  Administration → Updates shows the summary adjacent to the release.
+- Then the message lists the merged PRs since the version that runs, what
+  each PR changes, each schema change and what a rollback would lose, and
+  what to check after the update.
+- The agent writes the note, or the Claude thread that built the change
+  writes it.
+- The note is on GitHub. Thus no rollback and no lost thread can remove it.
+  The updater keeps a copy adjacent to the snapshot.
+- The note describes code, never conversations.
+- After a failed probation, the agent writes the post-mortem as an issue
+  with a link to the tag.
+
+**Updates are manual.** An administrator presses **Update** in
+Administration. The agent can say that an update is ready, but it cannot
+press the button.
+
+### Model host updates
+
+**Model hosts follow the release of the daemon.**
+
+- The **Update** of a host on the Models page asks the host for the version
+  that `lyricad` runs, never a different one.
+- That version is the tagged release with its commit (the tag must still
+  point to it), or the latest merge. The latest merge is the commit alone,
+  which must be on `main`.
+- The updater of the host runs as root outside host-api, and host-api keeps
+  no route out.
+- The updater makes the same tag checks on what it fetches. It fetches
+  through HTTPS while the repository is public (the certificate of GitHub
+  authenticates it). In other cases, it uses its own read-only deploy key
+  and the pinned host key of GitHub.
+- It pauses the host, thus running jobs complete.
+- It installs the release from its own tree that root owns, never from the
+  checkout of a person.
+- It goes back to the commit before if host-api does not start on the new
+  commit in 5 minutes (host/README.md, "Updates").
+- A NixOS host is updated from its configuration.
+
+### Git accounts and repositories
+
+Decided 2026-10-12 from `/mnt/project-files/repositories/proposal.md`. This
+replaces the checkout that an administrator named.
+
+**A Git account** is a row in Settings, as a machine is. It has:
+
+- a type (GitHub, Forgejo, Gitea or Other)
+- a host
+- an account name
+- a token, kept encrypted in `user.db` and never shown again
+- a pool
+
+A user can have two or more accounts, also two on one host. A private
+account is self-hosted on the network of the deployment (the LAN, loopback
+or the tailnet). It is never GitHub. The check is that of private machines,
+with **Off network** and its dialog when the check no longer passes.
+
+**A repository** is `owner/name` and the account that it uses. It is
+granted to a thread as a folder is.
+
+- There is a Repositories row in the thread drawer and in Project
+  settings → Access. Thus each thread of the project gets the repositories,
+  narrower or the same.
+- The agent can add a repository to a thread from an account of its pool,
+  with the approval of the user. This is the same as for each change that
+  reaches outside the thread.
+
+**Clones.**
+
+- Each thread clones its repositories into its own folder in the encrypted
+  home workspace (`repos/<name>`). The harness fetches at the start of a
+  turn. Thus two threads never share a working tree.
+- A clone goes only with its thread. A repository can leave a thread: it is
+  removed or narrowed away, or its account is removed or moved to the other
+  pool. The credential then stops immediately, and the clone stays. The
+  clone can contain work of the agent that is not pushed, and Lyrica
+  deletes only what it downloaded.
+- A repository or an account that is removed leaves running threads
+  immediately, as a folder or a machine does.
+
+**Tokens.** A sandbox run can use the token of a repository only when all
+of these are true:
+
+- the pool of the thread is the pool of the account
+- the thread has the repository
+- the run can reach the host (internet on, or an allowed host)
+
+**The token never enters the sandbox** (2026-10-12).
+
+- The run holds a placeholder, bound as a git credential to the URL of that
+  repository.
+- The run reaches the host through its relay in `lyricad`. The relay ends
+  TLS with a certificate from an authority that was made for that run.
+- The relay puts in the token only on the paths of that repository and the
+  API of its host.
+- Two accounts on one host never mix. Nothing that a command reads can take
+  a token out.
+
+**Forge clients.** The forge clients are thin wrappers in the tools image.
+
+- `gh` selects its placeholder by the remote of the current repository.
+  Thus two GitHub accounts in one thread stay apart.
+- `tea` reads its logins from a config file. Thus the wrapper writes one
+  onto the tmpfs of the run, and the file goes when the run ends.
+- Tokens only are supported, not SSH keys. Use `gh` for GitHub, `tea` for
+  Gitea and Forgejo, and plain git for Other.
+
+### Git etiquette
+
+Decided 2026-10-12. A short Git guide is supplied with the code. It is in
+the prompt of each turn of a thread that has repositories. Its rules are:
+
+- Never commit on the default branch. Use one branch for each piece of
+  work, with a name that describes it.
+- Make small commits with clear messages. Never commit a secret or private
+  memory.
+- Fetch, and merge or rebase the base, before a push. Do not force-push on
+  a shared branch.
+- Open a pull request, then wait for CI. Never merge when CI fails. Use the
+  merge queue or the auto-merge of the forge where there is one.
+- Remove the local worktree and branch after the merge (`git branch -d`).
+  Where the forge deletes merged branches, leave the copy on the forge to
+  the forge. The cause is that a remote delete or a forced delete asks the
+  person.
+
+Project instructions override these defaults, and the guide says so. The
+section of the self-primer is the part specific to Lyrica, in addition to
+the guide.
+
+### The code of Lyrica
+
+**The code of Lyrica** is the `xlc2022/lyrica` repository in the "Lyrica"
+project. The agent reaches it with its own account. Thus each thread there
+clones it.
+
+- A private thread cannot have it. That account is general, and the code
+  goes to the forge and to CI.
+- The agent works as a feature thread does: one branch and one pull request
+  for each piece of work, with typecheck and tests in the sandbox.
+
+**The GitHub account of Lyrica** is one of the Git accounts of the agent.
+It is a collaborator on this repository and on no other.
+
+- It has a classic `public_repo` token. A fine-grained token cannot write
+  to the repository of a different personal account.
+- That token reaches each public repository to which the account can write.
+  Thus the account stays a collaborator on this repository only.
+- The agent pushes branches to the repository, never to a fork. Thus its
+  pull requests run the same CI as those of Claude (docs/ci.md), with no
+  approval for first-time contributors.
+- The work of the agent reaches `main` only through pull requests with
+  green CI.
+- The agent checks the runs on the head, independently of the enforcement
+  of GitHub. It never accepts an enabled merge button as proof.
+- `main` needs no approval on GitHub. The reviewers of Lyrica act through
+  the same account, and GitHub does not count that account on its own PR.
+  Thus their verifieds are recorded on the PR.
+- The account of the owner can bypass the rules as administrator, because
+  the threads of Claude work through it.
+
+### Review of the work of Lyrica
+
+**The project of Lyrica reviews its own work.**
+
+- The thread that builds a PR merges it on green CI.
+- A PR that touches boundary code or the four design docs first goes to the
+  Review thread of the project. It merges after the verified of that thread
+  and green CI apply to the same head (docs/workflow.md, "Lyrica's
+  project").
+- The owner does not read each change.
+- The project of Claude does not review or approve these PRs (the owner,
+  2026-11-10: Lyrica has full control of its work). Before that, from
+  2026-10-24, the PR review of Claude approved each one.
+
+**Boundary code needs the owner** (the owner selected a rule in preference
+to a gate, 2026-10-11). Boundary code is: keys, the privacy boundary, the
+model router, the sandbox, authentication, deployment, the updater and CI.
+
+- `CODEOWNERS` names the owner for those paths. Thus GitHub asks for the
+  review of the owner on each PR that touches them. The agent waits for the
+  approval of the owner on its PRs.
+- The threads of Claude act through the account of the owner. Thus GitHub
+  cannot separate a review by those threads from a review by the owner.
+  This is a rule that the agent follows, not a gate.
+- By convention, the branches of Lyrica are `lyrica/*` and its tags are
+  `update/*`. No ruleset limits the account (the owner, 2026-11-10).
+
+### Work with Claude
+
+There is one repository. AGENTS.md says how all contributors code.
+docs/workflow.md gives the review of each side.
+
+- **Claims.** Work is claimed as a GitHub issue with one assignee: the
+  account of Lyrica, or the owner. Thus two builders never build the same
+  thing.
+- **The main builder.** Lyrica is the main builder (the owner, 2026-11-10).
+  The agent accepts all types of work, from issues that are found in use
+  (the friction log from the Evaluation section of PRINCIPLES.md) to
+  planned features. It writes its own briefs. The threads of Claude build
+  what the owner gives them.
+- **Branches.** The branches of Lyrica are `lyrica/*`. Those of Claude are
+  `feature/*` and `claude/*`. The side that merges second merges `main` in
+  first.
+- **One channel.** GitHub is the only channel between the two, in the two
+  directions. Lyrica cannot reach the threads of Claude. Claude does not
+  send messages to the threads of Lyrica, also on a deployment where an
+  operator session could.
+- **Requests.** Lyrica asks for work in an issue with the `claude` label.
+  Claude answers on the issue. Claude asks for work when it assigns an
+  issue to the account of Lyrica.
+- **Design records.** The review of each project records the design points
+  that its own changes decide, in PRINCIPLES, DESIGN, the contracts and
+  docs/ux.md. The owner decides what is open.
+- **Update notes.** An update note includes all that was merged since the
+  version that runs, the PRs of Claude included.
+
+**The project of Lyrica.** The agent starts with no memory of how this
+project runs. Thus the handoff is written down.
+
+- There is a project "Lyrica" in Projects, with its own instructions: one
+  issue and one thread for each piece of work, threads that report one
+  time, and hard rules.
+- It has two pinned standing threads: Review, for boundary code and the
+  design docs, and Friction log.
+- The other PRs of Lyrica merge on green CI
+  ([briefs/lyrica-project.md](docs/briefs/lyrica-project.md)).
+- A routine in the project of Claude gets `claude` issues from GitHub.
+
+### GitHub is replaceable
+
+- The agent reaches the forge only through git and its command-line client
+  in the sandbox (`gh` at this time). There is no dedicated agent tool.
+- The updater needs only git and a read-only key.
+- Update notes are git tags.
+- CI is workflows in the Actions syntax.
+
+A move to Forgejo or Gitea has these steps:
+
+1. Add a Git account of that type.
+2. Create the account of Lyrica and the branch protection again there.
+3. Run their Actions runner on the VMs of the owner with the same label.
+4. Add `CODEOWNERS` and the branch limit in the rules of that forge.
+
+The client (`tea`) follows the type of the account. The project threads of
+Claude are the part that is bound to GitHub.
+
+### Limits of the update design
+
+- **The outer net belongs to the operator:** a scheduled Proxmox backup of
+  the VM or the container. The updater cannot make a snapshot of the
+  machine in which it runs.
+- **Not included:** the persona of Lyrica, which has its own revisions; and
+  model hosts, which keep `host/install.sh` until this design is proved.
 
 ## How the project runs
 
 - **Claude does most of the rebuild.** Lyrica edits its own code with other
-  models only once the agent is usable again.
-- **The PR review thread** owns PRINCIPLES, this document, the contracts and
-  docs/ux.md, and keeps coding to a minimum. Roles, review and merging are in
-  [docs/workflow.md](docs/workflow.md).
-- **Feature threads** are separate sessions, one per area:
-  Core, Memory, Workspace, Models, Delegation, Daemon, Web UI, Sleep,
-  Model host, Models 2, Images, Delegation 2, Child
-  threads, Modes and Projects.
-  - Each works from a brief in `docs/briefs/` on its own branch and ends with a
-    pull request.
-  - No more than two or three are active at once.
-  - Sessions hand off through the repo (briefs, docs, PR descriptions), never
-    through chat transcripts.
-- **The cheapest model that does the job well.** Before starting a thread or
-  subagent, judge how hard the task is.
-  - Work that builds or reviews a boundary (privacy, cloud, sandbox, keys,
-    authentication) uses the strongest model.
-  - Small, well-specified work uses a cheaper model: copy changes, a UI page
-    from a finished mockup, a mechanical refactor, running checks.
-  - A cheaper model gets a complete prompt: the files to touch, the exact
-    change, how to check it, and what to leave alone.
-  - Checks that need no judgement (test runs, screenshots) are done directly,
-    without a subagent.
-- Contributor rules for everyone, including other models and later Lyrica, are
-  in [AGENTS.md](AGENTS.md).
+  models only after the agent is usable again.
+- **The PR review thread** owns PRINCIPLES, this document, the contracts
+  and docs/ux.md. It keeps its coding to a minimum. Roles, review and
+  merging are in [docs/workflow.md](docs/workflow.md).
+- Contributor rules for all contributors, other models and later Lyrica
+  included, are in [AGENTS.md](AGENTS.md).
+
+**Feature threads** are separate sessions, one for each area: Core, Memory,
+Workspace, Models, Delegation, Daemon, Web UI, Sleep, Model host, Models 2,
+Images, Delegation 2, Child threads, Modes and Projects.
+
+- Each thread works from a brief in `docs/briefs/` on its own branch and
+  ends with a pull request.
+- A maximum of two or three are active at the same time.
+- Sessions hand off through the repository (briefs, docs, PR descriptions),
+  never through chat transcripts.
+
+**Use the cheapest model that does the job well.** Before you start a
+thread or a subagent, estimate how difficult the task is.
+
+- Work that builds or reviews a boundary (privacy, cloud, sandbox, keys,
+  authentication) uses the strongest model.
+- Small work with a clear specification uses a cheaper model. Examples are
+  copy changes, a UI page from a completed mockup, a mechanical refactor,
+  and runs of checks.
+- A cheaper model gets a complete prompt: the files to touch, the exact
+  change, how to check it, and what not to change.
+- Do checks that need no judgement (test runs, screenshots) directly,
+  without a subagent.
 
 ## History
 
-Points where the design reversed an earlier choice. Don't reopen them without
-new evidence.
+These are the points where the design reversed an earlier decision. Do not
+open them again without new evidence.
 
-- **Restart (2026-10-09).** v1 had grown to about 41,000 lines for one user:
-  12 compose services, 37 slash commands, 14 model tools and 48 SQL tables.
-  - Most of it was policy machinery: accounts, session presets, memory tiers,
-    forgetting receipts, leases and a delegation ledger.
-  - Meanwhile the persona cast the agent in a secretarial role, with no
-    calendar or task tools, and `SOUL.md` was 14 lines.
-  - The pieces were careful; there was no single thesis to rank them against,
-    so each review added guards and nothing was removed.
-  - **Kept:** the persona seed, topic routing, and the WAKE/journal shape of
-    sleep.
-  - **Left behind:** v1's session-policy presets, the General/Sensitive tiers,
-    the controller with leases and fences, the delegation ledger, and
-    forgetting receipts.
-- **Plain files in git → encrypted SQLite (2026-10-09).** Readable markdown in
-  a repository wasn't private enough.
-- **No accounts → personas as users (2026-10-09).** The owner's personas need
-  separate credentials and fully separate data.
+### Restart (2026-10-09)
+
+v1 had grown to approximately 41,000 lines for one user: 12 compose
+services, 37 slash commands, 14 model tools and 48 SQL tables.
+
+- Most of it was policy machinery: accounts, session presets, memory tiers,
+  forgetting receipts, leases and a delegation ledger.
+- At the same time, the persona gave the agent a secretarial role, with no
+  calendar tools or task tools. `SOUL.md` was 14 lines.
+- The pieces were careful. But there was no single thesis against which to
+  rank them. Thus each review added guards, and nothing was removed.
+- **Kept:** the persona seed, topic routing, and the WAKE/journal shape of
+  sleep.
+- **Left behind:** the session-policy presets of v1, the General/Sensitive
+  tiers, the controller with leases and fences, the delegation ledger, and
+  forgetting receipts.
+
+### Storage, users and privacy
+
+- **Plain files in git → encrypted SQLite (2026-10-09).** Readable markdown
+  in a repository was not sufficiently private.
+- **No accounts → personas as users (2026-10-09).** The personas of the
+  owner need separate credentials and fully separate data.
 - **"Spaces" → users with general and private pools (2026-10-09).** This is
-  simpler than per-space flags, and private reading general is safe because
-  private runs only on local models.
-- **Local-only means never to the cloud (2026-12-01, replacing 2026-10-09).**
-  The 2026-10-09 decision let a general local-only thread's memory reach cloud
-  models later, through recall and general sleep. Now a local-only thread's
-  words never reach a cloud model, for any purpose, even later; general sleep
-  leaves them out whatever its models, so its pages and WAKE never hold them.
-- **Own `delegate` rather than `pi-subagents` (2026-10-09).**
-  - `pi-subagents` 0.76 is about 15,500 lines of source.
-  - It writes child transcripts, event logs and run receipts to disk in
-    plaintext, and runs background children in a separate process.
-  - It resolves models outside our router.
-  - Monika needed a 4,800-line patch to fit it to her needs.
-  - Our needs (encrypted storage, `lyricad` as the only writer, the
-    local-only router, sandboxed tools, nested threads in the web UI) don't
-    fit it. A feature-complete version of our own is estimated at 1,500 to
-    2,500 lines on Pi's SDK.
-  - We borrow its role prompts and feature list, not its runtime.
-- **Personas → users who may be different people (2026-10-09).** The owner's
-  partner may use Lyrica too. Switching without a password is now limited to
-  linked users, persona proposals need the originating user's consent before
-  an administrator sees them, and staying unlocked after logout is a per-user
-  choice.
+  simpler than flags for each space. It is safe for private to read
+  general, because private runs only on local models.
+- **Personas → users who can be different people (2026-10-09).** The
+  partner of the owner can also use Lyrica. A switch without a password is
+  now limited to linked users. Persona proposals need the consent of the
+  user from whom they come before an administrator sees them. To stay
+  unlocked after logout is a choice of each user.
+- **Local-only means never to the cloud (2026-12-01, replacing
+  2026-10-09).** The 2026-10-09 decision let the memory of a general
+  local-only thread go to cloud models later, through recall and general
+  sleep. Now the words of a local-only thread never go to a cloud model,
+  for any purpose, also later. General sleep omits them, with any models.
+  Thus its pages and WAKE never contain them.
+
+### The `delegate` tool
+
+**Own `delegate` in place of `pi-subagents` (2026-10-09).**
+
+- `pi-subagents` 0.76 is approximately 15,500 lines of source.
+- It writes child transcripts, event logs and run receipts to disk in
+  plaintext. It runs background children in a separate process.
+- It resolves models outside our router.
+- Monika needed a 4,800-line patch to make it applicable.
+- Our needs do not agree with it: encrypted storage, `lyricad` as the only
+  writer, the local-only router, sandboxed tools, and nested threads in the
+  web UI. The estimate for our own version with all functions is 1,500 to
+  2,500 lines on the SDK of Pi.
+- We use its role prompts and its feature list, not its runtime.
+
+### Model hosts and models
+
 - **Model host: native install → containers (2026-10-09).** The Blackwell
-  machine is the owner's personal workstation. A Compose stack keeps the GPU stacks
-  pinned and apart from the rest of the machine, with images per GPU vendor,
-  and is easy to add or remove. Windows isn't a model host. `lyricad` stays
-  native.
+  machine is the personal workstation of the owner. A Compose stack keeps
+  the GPU stacks pinned and apart from the other software on the machine,
+  with images for each GPU vendor. It is easy to add or remove. Windows is
+  not a model host. `lyricad` stays native.
 - **Image models: files → recipes (2026-10-09).** Most image models need
-  several files that work only together, and many share parts. Lyrica can't
-  be asked to choose encoders and VAEs, so the user settles them once in a
-  recipe. The image library is separate from the text one.
+  two or more files that operate only together, and many share parts. The
+  agent cannot be asked to select encoders and VAEs. Thus the user decides
+  them one time in a recipe. The image library is separate from the text
+  library.
 - **Model downloads: one-off container → fetch service (2026-10-09).** The
-  host has no Docker socket, so nothing could start a one-off container.
-  Downloads also became open-ended (Hugging Face, ModelScope, links) instead
-  of a pinned catalogue, so the checks moved into fetch: file formats,
-  checksums and addresses.
-- **Tool budget raised from 6 to 8, then to 30 (2026-10-09).** First to make
-  room for web research, then because Lyrica works like a coding agent (files,
-  commands, SSH). The budget still exists so that every tool has to justify
-  itself. To 50 (the owner, 2026-11-10), when `browse` became the 31st
-  counting the tools only sleep has.
-- **Slash-command budget raised from 6 to 12 (the owner, 2026-11-15).** The
-  message box's "/" commands came to ten with the terminal's /sleep: five
-  that act (compact, model, thinking, mode, new) and five that reach a
-  control already one tap away (context, code, web, images, rename). The
-  owner chose to keep all ten over trimming to five.
-- **Remote machines: "much later" → now (2026-10-11).** Working on the owner's
-  other computers was deferred until the agent had proven reliable. It comes
-  forward as an extension of the SSH targets that already exist, with each
-  machine starting at Ask and loosened one at a time, and Proxmox through a
-  narrow API token rather than a root shell. The node that runs Lyrica's VM
-  still waits.
-- **NixOS (2026-10-11).** The owner asked to deploy to NixOS, as a flake. The flake
-  packages lyricad and exports a NixOS module that declares what the install
-  script does; nixpkgs packaging was left out while Lyrica changes daily.
-  NixOS has no `/usr` to share, so sandboxes get the module's tools as
-  `/usr` with only their closure in `/nix/store`, because the whole store
-  holds generated system configs. The owner chose the same Update button on NixOS
-  (through a Lyrica-only Nix profile) over updating only with
-  `nixos-rebuild`. It is documented in daemon.md, not a page of its own.
-- **Operator guides added to the docs budget (2026-10-11).** The owner asked for
-  human-readable documentation on running Lyrica: bootstrapping on a new
-  system, deploying model hosts, adding CI runners. They live in
-  `docs/guides/`, one page per task, written from the scripts and the
-  component docs. They follow the component docs and never replace them: a
-  behaviour is described once, in its component's page, and a guide says
-  which steps to take and what has not yet been exercised. They are kept
-  current by the Operator docs thread, on notice from threads whose merged
-  PRs change what an operator does by hand, and by a weekly drift check.
-- **Updates: copy over → releases with rollback (2026-10-11).** `install.sh`
-  replaced the code in place, so a bad update could only be fixed by hand.
-  The owner asked for a way for Lyrica to edit its own code without
-  permanently breaking the installation; every update now keeps the
-  previous release and a database snapshot, and rolls back by itself.
-  Lyrica's code changes go through the same review as Claude's.
-- **First run: a CLI step → the setup page (2026-10-11).** `lyrica admin
-  init` at a terminal, then an SSH tunnel, Start unlocked, Web access with
-  a domain and a DNS token, and Endpoints stood between installation and
-  the first reply. The owner asked for the web UI to do it: `lyricad` now starts
-  without `self.db` and serves the setup page, behind a one-time code; the
-  tailnet is joined from that page and managed from Administration instead
-  of by hand, with a dedicated tailscaled so the deployment is a separate
-  device and cannot change the host's membership (the owner's question and PR
-  review, the same evening), a Direct mode serves a headless host's setup
-  page over HTTPS on the LAN, and a Tailnet web access mode through
-  `tailscale serve` replaces the domain and DNS token for the common case.
-  The agent also gets a name per deployment, so two installs can be told apart.
-- **Core extension budget: about 2,500 → about 8,000 lines (2026-10-12).**
-  The extension had grown to about 4,150 lines (delegation, child threads,
-  sleep, MCP, web search and the models tool) against a budget of about
-  2,500. The owner raised the budget to about 8,000 lines rather than move
-  working code out to fit.
-- **Core extension budget: about 8,000 → about 10,000 lines (2026-11-12).**
-  A code audit found `extension/src` at 9,316 lines (6,919 without blank
-  lines and comments), with almost no duplicated or dead code to trim. The
-  owner raised the budget again and fixed the count as every line in
-  `extension/src`.
+  host has no Docker socket. Thus nothing could start a one-off container.
+  Downloads also became open-ended (Hugging Face, ModelScope, links), in
+  place of a pinned catalogue. Thus the checks moved into fetch: file
+  formats, checksums and addresses.
+
+### Budget changes
+
+- **Tool budget: 6 → 8 → 30 (2026-10-09).** The first increase made room
+  for web research. The second came because Lyrica works as a coding agent
+  does (files, commands, SSH). The budget still exists, thus each tool must
+  justify itself.
+- **Tool budget: → 50 (the owner, 2026-11-10).** This came when `browse`
+  became the 31st tool, in a count that includes the tools that only sleep
+  has.
+- **Slash-command budget: 6 → 12 (the owner, 2026-11-15).** The "/"
+  commands of the message box came to ten with the /sleep of the terminal.
+  Five act: compact, model, thinking, mode, new. Five reach a control that
+  is already one tap away: context, code, web, images, rename. The owner
+  decided to keep all ten and not to cut them to five.
+- **Core extension budget: approximately 2,500 → approximately 8,000 lines
+  (2026-10-12).** The extension had grown to approximately 4,150 lines
+  (delegation, child threads, sleep, MCP, web search and the models tool)
+  against a budget of approximately 2,500. The owner increased the budget
+  to approximately 8,000 lines, in preference to a move of working code out
+  of the extension.
+- **Core extension budget: approximately 8,000 → approximately 10,000 lines
+  (2026-11-12).** A code audit found `extension/src` at 9,316 lines (6,919
+  without blank lines and comments), with almost no duplicated or dead code
+  to remove. The owner increased the budget again, and fixed the count as
+  all lines in `extension/src`.
 - **Core extension budget: removed (2026-12-06).** A docs audit found
   `extension/src` at 14,563 lines (10,548 without the Claude plan bridge in
-  `claude-plan/`). The owner dropped the line budget from principle 8
-  rather than raise it a third time; the other budgets stay.
-- **Calendar and sorting: first duties → later (2026-10-12).** The owner's
-  direction is running work and coding now, features for AI companionship
-  later. The calendar and sorting integrations, which had no code, left the
-  contracts and wait until real use asks for them.
+  `claude-plan/`). The owner removed the line budget from principle 8, in
+  preference to a third increase. The other budgets stay.
+- **Operator guides added to the docs budget (2026-10-11).** The owner
+  asked for documentation that people can read on how to run Lyrica: the
+  bootstrap on a new system, the deployment of model hosts, and the
+  addition of CI runners.
+  - The guides are in `docs/guides/`, one page for each task, written from
+    the scripts and the component docs.
+  - They follow the component docs and never replace them. A behaviour is
+    described one time, in the page of its component. A guide says which
+    steps to do and what is not yet tested.
+  - The Operator docs thread keeps them current. It gets a notice from
+    threads whose merged PRs change what an operator does manually. A
+    weekly drift check also applies.
+
+### Machines and deployment
+
+- **Remote machines: "much later" → now (2026-10-11).** Work on the other
+  computers of the owner was deferred until the agent was proved reliable.
+  It now comes earlier, as an extension of the SSH targets that already
+  exist. Each machine starts at Ask and is loosened one at a time. Proxmox
+  goes through a narrow API token, not a root shell. The node that runs the
+  VM of Lyrica still waits.
+- **NixOS (2026-10-11).** The owner asked for a deployment to NixOS, as a
+  flake.
+  - The flake packages `lyricad` and exports a NixOS module that declares
+    what the install script does. Packaging in nixpkgs was omitted while
+    Lyrica changes each day.
+  - NixOS has no `/usr` to share. Thus sandboxes get the tools of the
+    module as `/usr`, with only their closure in `/nix/store`. The cause is
+    that the full store contains generated system configs.
+  - The owner selected the same Update button on NixOS (through a Nix
+    profile that only Lyrica uses), in preference to updates only with
+    `nixos-rebuild`.
+  - It is documented in daemon.md, not on its own page.
+- **Updates: copy over → releases with rollback (2026-10-11).**
+  `install.sh` replaced the code where it was. Thus a bad update could only
+  be corrected manually. The owner asked for a method by which Lyrica can
+  edit its own code without permanent damage to the installation. Each
+  update now keeps the previous release and a database snapshot, and rolls
+  back automatically. The code changes of Lyrica go through the same review
+  as those of Claude.
+- **First run: a CLI step → the setup page (2026-10-11).** These steps were
+  between the installation and the first reply: `lyrica admin init` at a
+  terminal, then an SSH tunnel, Start unlocked, Web access with a domain
+  and a DNS token, and Endpoints. The owner asked for the web UI to do
+  them.
+  - `lyricad` now starts without `self.db` and serves the setup page,
+    behind a one-time code.
+  - The tailnet is joined from that page and managed from Administration,
+    not manually. A dedicated tailscaled makes the deployment a separate
+    device that cannot change the membership of the host (the question of
+    the owner and PR review, the same evening).
+  - A Direct mode serves the setup page of a headless host through HTTPS on
+    the LAN.
+  - A Tailnet web access mode through `tailscale serve` replaces the domain
+    and the DNS token for the common case.
+  - The agent also gets a name for each deployment. Thus two installs are
+    not confused.
+
+### Scope
+
+- **Calendar and sorting: first duties → later (2026-10-12).** The
+  direction of the owner is work in progress and coding now, and functions
+  for AI companionship later. The calendar integration and the sorting
+  integration had no code. They left the contracts and wait until real use
+  asks for them.
