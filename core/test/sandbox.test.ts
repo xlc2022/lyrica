@@ -574,6 +574,22 @@ describe.skipIf(!runnable)("the Files panel", () => {
     }
   });
 
+  it("keeps a large folder's count between listings and counts a small one again", async () => {
+    const work = p("work", "size-keep");
+    mkdirSync(join(work, "big"), { recursive: true });
+    mkdirSync(join(work, "small"));
+    for (let i = 0; i < 10_000; i++) writeFileSync(join(work, "big", `${i}`), "x");
+    writeFileSync(join(work, "small", "a"), "ab");
+    // The counts Workspace.files keeps for the thread between the panel's requests.
+    const counts = new Map();
+    const sizes = async () => (await new ThreadFiles(box(), [], undefined, undefined, undefined, false, [], counts).list("/workspace/size-keep", true))
+      .entries.map((e) => [e.name, e.contentsSize]);
+    expect(await sizes()).toEqual([["big", 10_000], ["small", 2]]);
+    writeFileSync(join(work, "big", "more"), "xyz");
+    writeFileSync(join(work, "small", "b"), "c");
+    expect(await sizes()).toEqual([["big", 10_000], ["small", 3]]);
+  });
+
   it("serves a file by its bytes, and follows no symlink out", async () => {
     const f = files();
     const { stream, size, type } = await f.read(p("ro", "song.txt"));

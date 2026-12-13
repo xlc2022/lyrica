@@ -1022,13 +1022,16 @@ documented in `daemon/src/api.ts`, "The Files panel".
   `sizes=1` asks for each listed folder's `contentsSize`, the sum of its regular
   file sizes, without following symlinks or counting `.lyrica`. Incomplete
   or over-budget folders omit that field without discarding sizes counted
-  for other folders.
+  for other folders. A count can take up to 15 seconds; a folder with
+  10,000 entries or more, or one not finished in time, keeps its count for five minutes
+  (docs/workspace.md, Files panel). The panel first lists without `sizes`,
+  then asks again with `sizes=1` and adds the sizes when they come.
 - `GET …/files/search?root=<path>&q=<text>` finds names under a root (at
   most 200), `q` read by `readSearch`: text a name contains, a wildcard
   (`*`, `?`) the whole name fits (find's `-iname`), or `/…/` a regular
   expression (RE2, case ignored) matched in lyricad against each of the first
   100,000 names; a pattern it can't read is `400` with the reason. `GET …/files/images` lists every image in the
-  thread's folder, `uploaded` when it is in `uploads/`, otherwise `made`;
+  thread's folder, except under `.git` and `node_modules` folders, `uploaded` when it is in `uploads/`, otherwise `made`;
   `GET …/files/videos` lists every clip (`.mp4`, `.webm`) the same way, each
   with `seconds`, its length, read by `ffprobe` inside the sandbox and kept
   beside its poster as `.lyrica/thumbs/<its path>.seconds` until the clip is

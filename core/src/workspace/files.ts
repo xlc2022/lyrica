@@ -19,7 +19,7 @@ export interface FileEntry {
   path: string;
   kind: "file" | "folder" | "link" | "other";
   size: number;
-  /** The sum of a folder's regular file sizes, when requested and fully counted. */
+  /** The sum of a folder's regular file sizes, when requested and fully counted (it can be up to five minutes old). */
   contentsSize?: number;
   /** ISO time of the last change. */
   modified: string;
@@ -57,37 +57,40 @@ export const MAX_JOINED_BYTES = 1024 * 1024 * 1024;
 /** The start of a script that needs ffmpeg: without it, exit 3. */
 const NEEDS_FFMPEG = "command -v ffprobe >/dev/null && command -v ffmpeg >/dev/null || exit 3;";
 export const LIST_LIMIT = 2000;
-const SIZE_QUICK_LIMIT = 1_000;
-const SIZE_SCAN_LIMIT = 100_000;
-const SIZE_LIST_LIMIT = 2 * SIZE_SCAN_LIMIT;
-// Finish small folders before spending the remaining budget on large ones. Only completed totals leave the sandbox.
+/** The most entries one folder's count reads before it gives up on that folder. */
+const SIZE_ENTRY_LIMIT = 2_000_000;
+/** How long one count may run, and how many folders it reads at once. */
+const SIZE_SECONDS = 15;
+const SIZE_PARALLEL = 8;
+/** A folder with at least this many entries keeps its count for SIZE_KEEP_MS, so reloads don't read it again. */
+const SIZE_KEEP_ENTRIES = 10_000;
+const SIZE_KEEP_MS = 5 * 60_000;
+// One pass per folder, up to SIZE_PARALLEL folders at a time. Each folder writes one line when it ends:
+// its index, the entries read, the bytes, whether the total is good, and find's status.
 const SIZE_SCRIPT = `set -o pipefail
-quick=$1; per=$2; left=$3; skip=$4; shift 4
-folders=("$@"); large=()
-scan() {
-  local i=$1 limit=$2 result count bytes valid status
-  if (( limit > left )); then limit=$left; fi
-  result=$(
-    find -P "\${folders[i]}" -name "$skip" -prune -o -printf '%y%s\\0' 2>/dev/null |
+limit=$1; parallel=$2; skip=$3; shift 3
+i=0
+for folder; do
+  while (( $(jobs -rp | wc -l) >= parallel )); do wait -n; done
+  (
+    result=$(find -P "$folder" -name "$skip" -prune -o -printf '%y%s\\0' 2>/dev/null |
       head -z -n "$((limit+1))" |
       awk -v RS='\\0' 'NR == 1 && $0 !~ /^d/ { bad=1 } /^f/ { bytes += substr($0, 2) }
-        END { printf "%d %.0f %d", NR, bytes, !bad && bytes <= 9007199254740991 }'
-    printf ' %s' "$?"
-  )
-  read -r count bytes valid status <<< "$result"
-  left=$((left-count))
-  if (( count > limit )); then return 1; fi
-  if (( status == 0 && count > 0 && valid )); then printf '%s\\t%s\\n' "$i" "$bytes"; fi
-}
-for i in "\${!folders[@]}"; do
-  (( left > 0 )) || break
-  scan "$i" "$quick" || large+=("$i")
+        END { printf "%d\\t%.0f\\t%d", NR, bytes, !bad && bytes <= 9007199254740991 }')
+    printf '%s\\t%s\\t%s\\n' "$i" "$result" "$?"
+  ) &
+  i=$((i+1))
 done
-for i in "\${large[@]}"; do
-  (( left > 0 )) || break
-  scan "$i" "$per"
-done
+wait
 exit 0`;
+
+/**
+ * A folder's last count: `bytes` is absent when the folder couldn't be counted (unreadable, or too many entries).
+ * `unfinished`: the count reached its deadline first; kept like a large count, so a reload doesn't start it again.
+ */
+export interface FolderCount { bytes?: number; entries: number; at: number; unfinished?: true }
+/** One thread's folder counts by path, and the counts still running. */
+export type FolderCounts = Map<string, FolderCount | Promise<FolderCount | undefined>>;
 export const SEARCH_LIMIT = 200;
 /** A regular expression search reads at most this many names under a root. */
 export const REGEX_SCAN_LIMIT = 100_000;
@@ -193,7 +196,7 @@ export class ThreadFiles {
    */
   constructor(private readonly box: Sandbox, private readonly grants: Grant[], private readonly note: (kind: "added" | "removed" | "renamed", names: string[]) => void = () => {},
     private readonly workdir = WORKDIR, private readonly origins: OriginEvents = {}, private readonly shared = false,
-    private readonly members: { threadId: string; dest: string }[] = []) {}
+    private readonly members: { threadId: string; dest: string }[] = [], private readonly counts: FolderCounts = new Map()) {}
 
   roots(): FileRoot[] {
     return [{ path: WORKDIR, writable: true, kind: "thread" }, ...this.shared ? [{ path: SHARED, writable: true, kind: "shared" as const }] : [],
@@ -228,19 +231,51 @@ export class ThreadFiles {
     return out;
   }
 
-  /** One sandbox run, with a complete no-follow count or no size for each folder. */
+  /**
+   * Each listed folder's contents size. A folder with many entries keeps its count for a while (`counts`), and a
+   * count that is still running is shared, so the panel's reloads after each tool call don't read a large tree again.
+   */
   private async folderSizes(entries: FileEntry[]): Promise<void> {
     const folders = entries.filter((e) => e.kind === "folder");
-    if (!folders.length) return;
-    // Let timeout return the completed rows on the scan deadline; the outer guard includes sandbox startup.
-    const r = await this.box.run(["timeout", "1s", "bash", "-c", SIZE_SCRIPT, "bash", String(SIZE_QUICK_LIMIT), String(SIZE_SCAN_LIMIT),
-      String(SIZE_LIST_LIMIT), PANEL_DIR, ...folders.map((e) => e.path)], { timeoutMs: 2_500, maxBytes: 4 * 1024 * 1024 });
-    if (r.code !== 0 && r.code !== 124) return;
-    for (const line of r.stdout.toString().split("\n").slice(0, -1)) {
-      const [index, bytes] = line.split("\t").map(Number);
-      const folder = folders[index!];
-      if (folder && Number.isSafeInteger(bytes)) folder.contentsSize = bytes;
+    const now = Date.now();
+    for (const [path, c] of this.counts) if (!(c instanceof Promise) && now - c.at >= SIZE_KEEP_MS) this.counts.delete(path);
+    const todo = folders.filter((e) => !this.counts.has(e.path)).map((e) => e.path);
+    if (todo.length) {
+      const run = this.count(todo);
+      for (const path of todo) {
+        const one = run.then((m) => m.get(path), () => undefined);
+        this.counts.set(path, one);
+        void one.then((c) => {
+          if (this.counts.get(path) !== one) return;
+          if (c && (c.entries >= SIZE_KEEP_ENTRIES || c.unfinished)) this.counts.set(path, c);
+          else this.counts.delete(path);
+        });
+      }
     }
+    await Promise.all(folders.map(async (e) => {
+      const c = await this.counts.get(e.path);
+      if (c?.bytes !== undefined) e.contentsSize = c.bytes;
+    }));
+  }
+
+  /** One sandbox run that counts these folders without following links; a folder it didn't finish in time is left out. */
+  private async count(paths: string[]): Promise<Map<string, FolderCount>> {
+    // timeout stops every find at the deadline and keeps the lines already written; the outer guard adds sandbox startup.
+    const r = await this.box.run(["timeout", `${SIZE_SECONDS}s`, "bash", "-c", SIZE_SCRIPT, "bash", String(SIZE_ENTRY_LIMIT), String(SIZE_PARALLEL),
+      PANEL_DIR, ...paths], { timeoutMs: (SIZE_SECONDS + 5) * 1000, maxBytes: 4 * 1024 * 1024 });
+    const out = new Map<string, FolderCount>();
+    if (r.code !== 0 && r.code !== 124) return out;
+    const at = Date.now();
+    for (const line of r.stdout.toString().split("\n").slice(0, -1)) {
+      const [index, entries, bytes, valid, status] = line.split("\t").map(Number);
+      const path = paths[index!];
+      if (path === undefined || !Number.isSafeInteger(entries)) continue;
+      const counted = entries! > 0 && entries! <= SIZE_ENTRY_LIMIT && valid === 1 && status === 0 && Number.isSafeInteger(bytes);
+      out.set(path, { ...counted ? { bytes } : {}, entries: entries!, at });
+    }
+    // At the deadline a folder still being read wrote nothing: it is too large to count now.
+    if (r.code === 124) for (const path of paths) if (!out.has(path)) out.set(path, { entries: 0, at, unfinished: true });
+    return out;
   }
 
   /**
@@ -280,7 +315,9 @@ export class ThreadFiles {
   private async media(extensions: string[]): Promise<ImageEntry[]> {
     const names = extensions.flatMap((e, i) => [...(i ? ["-o"] : []), "-iname", `*.${e}`]);
     void this.pruneThumbs().catch(() => {});
-    const { entries } = await this.find(["find", this.workdir, "-name", PANEL_DIR, "-prune", "-o", "-type", "f", "(", ...names, ")", "-printf", PRINTF], LIST_LIMIT);
+    // A checkout's history and installed packages hold no pictures of hers, and can hold hundreds of thousands of entries.
+    const skip = [PANEL_DIR, ".git", "node_modules"].flatMap((n, i) => [...(i ? ["-o"] : []), "-name", n]);
+    const { entries } = await this.find(["find", this.workdir, "(", ...skip, ")", "-prune", "-o", "-type", "f", "(", ...names, ")", "-printf", PRINTF], LIST_LIMIT);
     return entries.map((e) => ({ ...e, source: e.path.startsWith(`${this.workdir}/uploads/`) ? "uploaded" : "made" }));
   }
 

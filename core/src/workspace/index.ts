@@ -15,7 +15,7 @@ import { tailnetName } from "../models/tailnet.ts";
 import type { Pool } from "../types.ts";
 import type { Users } from "../users.ts";
 import { FileChanges, type NewChange } from "./changes.ts";
-import { cleanUploadName, PANEL_DIR, ThreadFiles, type FileEntry } from "./files.ts";
+import { cleanUploadName, PANEL_DIR, ThreadFiles, type FileEntry, type FolderCounts } from "./files.ts";
 import { isMounted, mountGocryptfs, unmountGocryptfs } from "./home.ts";
 import { maskSecrets, type ExecutionTarget } from "./ops.ts";
 import { Browser, browseArgv, type BrowserProcess } from "../browse.ts";
@@ -1007,7 +1007,19 @@ export class Workspace {
         else if (f) s.dropOrigins(f.folder, [f.path]);
       },
       removed: (paths) => { for (const p of paths) { const key = this.originKey(t, p); if (key) s.dropOrigins(key.folder, [key.path]); } },
-    }, !!shared && !own, (t.coordinates ? family : []).map((f) => ({ threadId: decodeURIComponent(f.dest.slice(FAMILY_ROOT.length + 1)), dest: f.dest })));
+    }, !!shared && !own, (t.coordinates ? family : []).map((f) => ({ threadId: decodeURIComponent(f.dest.slice(FAMILY_ROOT.length + 1)), dest: f.dest })),
+    this.folderCounts(t));
+  }
+
+  /** Each thread's folder counts for its Files panel, for the threads opened most recently. */
+  private readonly counts = new Map<string, FolderCounts>();
+  private folderCounts(t: WorkspaceThread): FolderCounts {
+    const key = `${t.userId}/${t.pool}/${t.threadId}`;
+    const counts = this.counts.get(key) ?? new Map();
+    this.counts.delete(key);
+    this.counts.set(key, counts);
+    for (const old of this.counts.keys()) { if (this.counts.size <= COUNTED_THREADS) break; this.counts.delete(old); }
+    return counts;
   }
 
   /** What the thread's tools may reach: its settings, or nothing while the self-test has refused network. */
@@ -2304,6 +2316,8 @@ export class Workspace {
 /** The largest file she can attach to a page's form. */
 const ATTACH_BYTES = 100_000_000;
 
+/** How many threads keep their Files panel's folder counts. */
+const COUNTED_THREADS = 50;
 /** At most this many files are recorded from one command. */
 const NEW_FILES_LIMIT = 2000;
 const SWEEP_QUEUE_LIMIT = 8;
