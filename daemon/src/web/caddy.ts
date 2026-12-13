@@ -97,6 +97,12 @@ export function caddyConfig(site: CaddySite, paths: CaddyPaths, also: CaddySite[
             // on a port it doesn't serve itself, to the same port here, so a name whose DNS record
             // points at her tailnet address reaches Caddy. Never a wildcard: that would be every interface.
             listen: [...new Set(sites.flatMap((s) => [...s.addresses, "127.0.0.1"].map((a) => `${a}:${s.port}`)))],
+            // No HTTP/3. Caddy's QUIC finds its packet size on the loopback leg and grows to about
+            // 1450 bytes, which the deployment's userspace tailscaled splits into IP fragments to fit
+            // the tailnet's 1280. On a relayed path that drops packets, the split ones kept being
+            // lost and the browser's one connection to the name stalled, reloads included. Its TCP
+            // segments already fit 1280, so HTTP/2 doesn't stall.
+            protocols: ["h1", "h2"],
             routes: [...sites.map((s) => proxy(s.name, s.upstream)), ...(tailnet ? [proxy(tailnet.name, tailnet.upstream)] : [])],
             // HTTPS only: no listener on port 80 for redirects. Her ts.net name's certificate comes from her tailscaled, never ACME.
             automatic_https: { disable_redirects: true, ...(tailnet ? { skip_certificates: [tailnet.name] } : {}) },
