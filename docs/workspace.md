@@ -2650,10 +2650,11 @@ substitutions, subshells, shell `-c` lines (wherever `-c` stands among the
 shell's options, and fish's `-C` lines, as `shellLines` reads them) and find's `-exec`, `-execdir`
 and `-ok` commands are checked; quotes and backslashes inside words are
 removed. A comment is skipped: a `#` that starts a word, after a blank,
-`;`, `&`, `|`, `(`, `)` or at the start, to the end of the line. So an
+`;`, `&`, `|`, `(`, `)` or at the start, and outside an open `${`, to the
+end of the line. So an
 apostrophe in a comment (`# it's built`) does not hide the next lines, and
 a command named in a comment is not checked. `a#b`, `''#x` and `$#` are
-words. Unquoted brace expansion inside a word is read as the words bash
+words, and so is `${x:-a #b}`. Unquoted brace expansion inside a word is read as the words bash
 makes (`r{m,} -rf /` is `rm r -rf /`, `rm -r{f,} /` is `rm -rf -r /`); `{`
 and `}` group commands only as words of their own, and a word that would
 expand to more than 256 words adds an opaque part. A here-document's body is checked as commands, unless its

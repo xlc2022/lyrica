@@ -295,6 +295,8 @@ function expand(word: string, out: string[]): boolean {
 function parse(command: string): string[][] {
   const commands: string[][] = [];
   let words: string[] = [], word = "", quote = "";
+  // Unquoted `${…}` left open: a `#` inside one is part of the word, not a comment, even after a blank.
+  let params = 0;
   const heredocs: { word: string; tabs: boolean; quoted: boolean; reader: string[]; piped?: boolean }[] = [];
   const flushWord = () => {
     if (!word) return;
@@ -325,8 +327,8 @@ function parse(command: string): string[][] {
     }
     // A `#` that starts a word starts a comment, which runs nothing, to the end of the line: an apostrophe in it
     // (`# it's built`) would otherwise open a quote that hides the next lines' commands. Only after a blank or an
-    // operator, as bash reads it: `''#x`, `a#b`, `$#` and `${#x}` are words.
-    if (!quote && ch === "#" && !word && (i === 0 || /[\s;&|()]/.test(command[i - 1]!))) {
+    // operator, and outside an open `${`, as bash reads it: `''#x`, `a#b`, `$#`, `${#x}` and `${x:-a #b}` are words.
+    if (!quote && ch === "#" && !word && !params && (i === 0 || /[\s;&|()]/.test(command[i - 1]!))) {
       const nl = command.indexOf("\n", i);
       i = (nl < 0 ? command.length : nl) - 1; continue;
     }
@@ -381,8 +383,8 @@ function parse(command: string): string[][] {
     if (!quote && (ch === "|" || (ch === "(" && /[<>]$/.test(word)))) for (const h of heredocs) h.piped = true;
     // `{` and `}` group commands only as words of their own; inside a word they are brace expansion, as in `r{m,}`
     // (but `${` starts a parameter, not an expansion).
-    if (!quote && ch === "{") { if (!word && (i + 1 >= command.length || /\s/.test(command[i + 1]!))) flush(); else word += word.endsWith("$") ? ch : OPEN; continue; }
-    if (!quote && ch === "}") { if (!word) flush(); else word += CLOSE; continue; }
+    if (!quote && ch === "{") { if (!word && (i + 1 >= command.length || /\s/.test(command[i + 1]!))) flush(); else if (word.endsWith("$")) { word += ch; params++; } else word += OPEN; continue; }
+    if (!quote && ch === "}") { if (params) params--; if (!word) flush(); else word += CLOSE; continue; }
     if (!quote && /[;&|\n()]/.test(ch)) { flush(); continue; }
     if (!quote && /\s/.test(ch)) { flushWord(); continue; }
     word += ch;

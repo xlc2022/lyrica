@@ -101,6 +101,8 @@ describe("project command matching", () => {
     // Only a `#` that starts a word: these run.
     for (const command of ["echo a#b; git push -f", "echo ''#x; git push -f", "echo $#; git push -f"]) expect(decide(command, DEFAULT_COMMAND_RULES)?.decision, command).toBe("forbid");
     expect(decide("echo a;#git push -f\nls", DEFAULT_COMMAND_RULES)).toBeUndefined();
+    // A `#` inside an open `${…}` is part of the word, even after a blank, `;` or a new line.
+    for (const command of ["echo ${x:-a #b}; rm -rf /", "echo ${x:-a ;#b}; rm -rf /", "echo ${x:-a\n#b}; rm -rf /"]) expect(decide(command, DEFAULT_COMMAND_RULES)?.decision, command).toBe("forbid");
   });
   it("reads brace expansion as the words bash makes", () => {
     for (const command of ['r{m,} -rf /', '{rm,ls} -rf /', '/bin/{rm,ls} -rf /', 'rm -r{f,} /', 'rm -{r,f}{r,f} /', 'git push -{f,x}', '{ git push -f; }']) expect(decide(command, DEFAULT_COMMAND_RULES)?.decision, command).toBe('forbid');
