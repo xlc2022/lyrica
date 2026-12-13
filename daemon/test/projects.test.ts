@@ -141,10 +141,15 @@ describe("projects", () => {
     const before = s.requests.length;
     await new Promise((r) => setTimeout(r, 300));
     expect(s.requests).toHaveLength(before);
-    // The model it already runs on: nothing changes, and no turn follows.
+    // The model it already runs on: no turn follows, but a Coding list it inherited takes the model too.
+    await s.ada.patch(`${s.path}/settings`, { code: true });
+    expect((await s.ada.patch(`${s.path}/settings`, { models: { code: null } })).status).toBe(200);
+    await s.ada.patch(`${s.path}/settings`, { code: false });
+    expect((await settings()).models.code.source).not.toBe("thread");
     s.script("chat").push(tool({ action: "model", model: "qwen3.8-27b" }), { text: "Still qwen." });
     const again = ends((await s.say("Use qwen")).events);
     expect(JSON.stringify(again)).toContain("already runs on");
+    expect((await settings()).models.code).toMatchObject({ label: expect.stringContaining("qwen3.8-27b"), source: "thread" });
     const after = s.requests.length;
     await new Promise((r) => setTimeout(r, 300));
     expect(s.requests).toHaveLength(after);
