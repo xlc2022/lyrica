@@ -2215,9 +2215,14 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   included and ignored ones not, as a commit under
   `refs/lyrica/saved/<time>-<sha>`, using a copy of the index so neither
   the working tree nor the index changes (`discardingGit`,
-  `saveBeforeDiscard`). When that git is the line's only suspect command,
+  `saveBeforeDiscard`). When that git is the line's only suspect command
+  and its folder is written out (`discardsKnown`: no `cd` to a variable,
+  home, `-` or nowhere, no `popd`, no `cd` in a subshell, group, pipeline,
+  background job or nested shell, no `GIT_DIR`, `GIT_WORK_TREE`,
+  `--git-dir` or `--work-tree`, no `find -exec`, `xargs` or `parallel`),
   the save runs before anyone is asked, and the suspect card shows only
-  if it failed (`failed` in its `SavedWork`). Before an `rm -r` (`removedFolders`, after any
+  if it failed (`failed` in its `SavedWork`; a folder that isn't there
+  counts as failed). Before an `rm -r` (`removedFolders`, after any
   `cd`), each git checkout in a deleted folder, or up to two levels down,
   with uncommitted work or commits on no remote goes to a bundle in
   `/workspace/.lyrica-saved/<name>-<time>.bundle`, outside it: the saved

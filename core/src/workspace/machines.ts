@@ -454,6 +454,51 @@ export function discardingGit(command: string): string[] {
   return [...dirs];
 }
 
+/** A word that names a folder only once the shell has expanded it: a variable, a substitution, home, a glob. */
+const UNRESOLVED = /[$`~*?[]/;
+
+/**
+ * Whether every folder `discardingGit` names is exactly the one its git
+ * throws work away in, so a save there covers it and the card can go. Not
+ * when a `cd` or `pushd` goes somewhere unwritten (no folder, `-`, a
+ * variable, home) or a `popd` comes back; a `cd` sits in a subshell, group,
+ * pipeline, background job or nested shell, which don't move what follows;
+ * git is told its folder another way (`GIT_DIR`, `GIT_WORK_TREE`,
+ * `--git-dir`, `--work-tree`, a `-C` that isn't written out); or git runs
+ * from `find -exec`, `xargs` or `parallel`, in folders of their choosing.
+ */
+export function discardsKnown(command: string): boolean {
+  if (command.includes("GIT_DIR") || command.includes("GIT_WORK_TREE")) return false;
+  const rules = SUSPECT_COMMANDS.filter((s) => s.discards);
+  const lines = simpleCommands(command);
+  let moves = false, shells = false;
+  for (const parsed of lines) {
+    const raw = parsed.map((w) => posix.basename(w));
+    if (raw.some((w) => w === "xargs" || w === "parallel" || w === "-exec" || w === "-execdir" || w === "-ok" || w === "-okdir")) return false;
+    const words = unwrapped(parsed);
+    if (words[0] === "popd") return false;
+    if (words[0] === "cd" || words[0] === "pushd") {
+      const to = args(words)[0];
+      if (to === undefined || to === "-" || UNRESOLVED.test(to)) return false;
+      moves = true;
+      continue;
+    }
+    if (SHELLS.has(words[0] ?? "")) shells = true;
+    if (!rules.some((s) => s.test(words))) continue;
+    for (let i = 1; i < words.length && words[i]!.startsWith("-"); i += GIT_VALUE_FLAGS.has(words[i]!) ? 2 : 1) {
+      if (words[i]!.startsWith("--git-dir") || words[i]!.startsWith("--work-tree")) return false;
+      if (words[i] === "-C" && (words[i + 1] === undefined || UNRESOLVED.test(words[i + 1]!))) return false;
+    }
+  }
+  if (!moves) return true;
+  if (shells) return false;
+  // Where the line may run part of itself apart: a subshell, group, substitution, background job, here document or pipe.
+  const plain = command.replaceAll("&&", "").replaceAll(">&", "").replaceAll("&>", "");
+  if (/[(){}`&<]/.test(plain)) return false;
+  return !command.split("&&").flatMap((p) => p.split(";")).flatMap((p) => p.split("\n"))
+    .some((part) => part.replaceAll("||", "").includes("|") && /\b(?:cd|pushd)\b/.test(part));
+}
+
 /**
  * The folders a command deletes with `rm -r` (or `-R`, `--recursive`), as
  * written, against where it has `cd`ed or `pushd`ed to (starting at "."), so
