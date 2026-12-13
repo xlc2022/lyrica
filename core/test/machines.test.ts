@@ -471,7 +471,7 @@ describe("suspect commands", () => {
     expect(suspectCommand("sudo reboot", "saved")).toBeUndefined();
   });
   it("know git's folder only when the line writes it out, so a save elsewhere never drops the card", () => {
-    for (const c of ["cd /workspace/repos/lyrica && git diff a.ts | head -40 && git checkout -- a.ts && git status --short", "git reset --hard", "cd repo; git -C sub restore x 2>&1 | tail", "pushd a && git clean -fd"]) {
+    for (const c of ["cd /workspace/repos/lyrica && git diff a.ts | head -40 && git checkout -- a.ts && git status --short", "git reset --hard", "cd repo; git -C sub restore x | tail", "pushd a && git clean -fd"]) {
       expect(discardsKnown(c), c).toBe(true);
     }
     for (const c of [
@@ -479,6 +479,8 @@ describe("suspect commands", () => {
       "GIT_WORK_TREE=/w GIT_DIR=/w/.git git reset --hard", "git --work-tree=/w --git-dir=/w/.git checkout -- .", "git -C $D reset --hard",
       "pushd a && popd && git reset --hard", "find . -name .git -execdir git reset --hard \\;", "ls | xargs git checkout --",
       "(cd a) && git reset --hard", "{ cd a; } ; git reset --hard", "cd a | true && git reset --hard", "bash -c 'cd a'; git reset --hard", "cd a & git reset --hard",
+      "git -c core.worktree=/workspace/other reset --hard", "env -C /workspace/other git reset --hard", "env --chdir=/workspace/other git reset --hard",
+      "sudo --chdir=/workspace/other git checkout -- .", "eval 'cd b' && git reset --hard", "make && git reset --hard",
     ]) expect(discardsKnown(c), c).toBe(false);
   });
 });

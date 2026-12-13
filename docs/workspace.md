@@ -2216,10 +2216,12 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   `refs/lyrica/saved/<time>-<sha>`, using a copy of the index so neither
   the working tree nor the index changes (`discardingGit`,
   `saveBeforeDiscard`). When that git is the line's only suspect command
-  and its folder is written out (`discardsKnown`: no `cd` to a variable,
-  home, `-` or nowhere, no `popd`, no `cd` in a subshell, group, pipeline,
-  background job or nested shell, no `GIT_DIR`, `GIT_WORK_TREE`,
-  `--git-dir` or `--work-tree`, no `find -exec`, `xargs` or `parallel`),
+  and its folder is written out (`discardsKnown`, an allow list: every
+  command on the line is `cd` or `pushd` to a written folder, plain git
+  with at most `-C` to a written folder, or a reading tool such as `ls`,
+  `cat`, `head`, `grep`, with no wrapper or assignment in front, no
+  `GIT_DIR` or `GIT_WORK_TREE`, and once it moves, no subshell, group,
+  background job, here document or `cd` in a pipeline),
   the save runs before anyone is asked, and the suspect card shows only
   if it failed (`failed` in its `SavedWork`; a folder that isn't there
   counts as failed). Before an `rm -r` (`removedFolders`, after any
