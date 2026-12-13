@@ -46,7 +46,7 @@ export interface ChildOptions {
   project?: (userId: string, pool: Pool, project: string) => ProjectSettings;
   /** A project's thread posted to the project chat. */
   updated?: (userId: string, pool: Pool, project: string, thread: string) => void;
-  /** Her `threads watch` (forge-watch.ts), and whether the thread has a repository it can watch. */
+  /** Her `threads watch` (forge-watch.ts), and whether it is offered: the user has an account whose pull requests it can watch. */
   watch?: (userId: string, pool: Pool, thread: string, repo: string, number: number) => Promise<string>;
   watchable?: (userId: string, thread: string) => boolean;
   /** Wake-ups, which her `threads later` sets. */

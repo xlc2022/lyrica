@@ -2460,7 +2460,9 @@ the GitHub account is general.
   commit status only when its result changes), and a pull request a subagent opens wakes the thread that
   delegated to it. `threads watch` with `pr` (`owner/repo#number`)
   watches an open pull request of one of the thread's repositories that
-  wasn't opened through the relay.
+  wasn't opened through the relay. It is offered when the user has a
+  GitHub, Forgejo or Gitea account, whatever the thread's repositories are
+  now.
 - **Screenshots.** After `npm run build`, `npx tsx web/e2e/shot.ts
   [page]...` starts a throwaway `lyricad` with ada signed in (the e2e one,
   web/e2e/serve.ts), saves each page at 390×844 and 1280×800, light and

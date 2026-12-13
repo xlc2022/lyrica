@@ -285,6 +285,11 @@ describe("the forge watcher", () => {
     const p = forgejoPaths(FORGEJO_PREFIX);
     const watch = (repo: string, n: number) => s.forge.watch(s.user.id, "general", s.thread.id, repo, n);
     expect(s.forge.watchable(s.user.id, s.thread.id)).toBe(true);
+    // Offered whatever the thread's repositories are now, so removing one and adding it back leaves her tools alone.
+    s.settings.setThread(s.thread.id, "general", { repositories: [] });
+    expect(s.forge.watchable(s.user.id, s.thread.id)).toBe(true);
+    await expect(watch("ada/lyrica", 12)).rejects.toThrow("isn't one of this thread's repositories");
+    s.settings.setThread(s.thread.id, "general", { repositories: [{ name: "ada/lyrica", account: s.accountName }] });
     s.fake.route("GET", p.pull, { status: 200, body: pullBody() });
     expect(await watch("ada/lyrica", 12)).toContain("Watching #12 (ada/lyrica)");
     expect(await watch("Ada/Lyrica", 12)).toContain("already watched");

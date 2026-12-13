@@ -49,7 +49,7 @@ export interface ThreadsHost {
   questionsChanged?(userId: string, pool: ThreadContext["pool"], thread: string): void;
   /** Her `threads watch`: watch an open pull request on one of the thread's repositories for CI and reviews. Returns what she is told. */
   watch?(from: ThreadContext, repo: string, number: number): Promise<string>;
-  /** Whether the thread has a repository whose pull requests can be watched (a GitHub, Forgejo or Gitea account's). */
+  /** Whether watch is offered: the user has an account whose pull requests can be watched (GitHub, Forgejo or Gitea). */
   watchable?(from: ThreadContext): boolean;
   /** A child's checks still fail after the last round (checks.ts): its parent is told when the turn ends. */
   checksExhausted?(userId: string, pool: ThreadContext["pool"], thread: string, report: string): void;
@@ -245,7 +245,8 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
   /** Whether `ref` names this child's parent, by its ID or its current title. */
   const pickParent = (ref: string) => pickThread(ref, [{ id: self.parent!, title: store.getThread(self.parent!)?.title }]) === self.parent;
   const steps = !!host?.stepsChanged && host.checklistsOn?.(thread) !== false;
-  // Only a thread with a repository on a forge it can watch is offered watch (principle 8).
+  // Only a user with an account on a forge it can watch is offered watch (principle 8), whatever the thread's repositories
+  // are now: adding or removing one then leaves her tools as they were, so a local model's cache stays.
   const watching = !!host?.watch && !!host.watchable?.(thread);
   return (pi) => {
     let asked = false;

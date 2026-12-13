@@ -45,8 +45,14 @@ The prompt of Lyrica and that of each subagent also get `WORK_GUIDELINES`:
 time) as a hidden `lyrica-turn` message.
 
 Because only the turn message changes, the system prompt stays
-byte-identical from turn to turn when nothing in it changed. Pi then sends
-only the deltas. Thus the prompt prefix stays cacheable.
+byte-identical from turn to turn when nothing in it changed. A local model
+does not accept a system message after the conversation starts, so Pi puts
+each change into the top of the prompt, and the model must read the full
+conversation again. `top.ts` prevents this: it keeps the sections and tools
+that the model has, and tells the changes in the turn message. A tool that
+is off now stays in the list, and a call to it is refused. The selected
+recent work goes after the conversation for the same reason. Thus the
+prompt prefix stays cacheable.
 
 ### `routing.ts`
 
