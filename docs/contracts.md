@@ -1030,8 +1030,8 @@ Custom roles override built-ins by name.
   `createThread({ parent, child: true })`, hosted like any thread, with the
   parent's pool, models (`models.inheritContext`) and workspace
   (`inheritSettings`), which can only narrow. An explicit project New threads
-  › Model pick replaces the inherited `chat` list and, for a Code-mode
-  start, the `code` list too, unless the start names a `model` or `preset`.
+  › Model pick replaces the inherited `chat` and `code` lists, whatever mode
+  the thread starts in, unless the start names a `model` or `preset`.
   The project seeds these choices only at creation; later edits are independent.
   `ThreadsLimits`
   (`DEFAULT_THREADS_LIMITS`): 3 starts per request, 6 for a thread whose
@@ -3051,8 +3051,8 @@ The extension exports `EXECUTION_GUIDELINES` and `needsExecutionGuidelines(model
 (true for every model whose ID or name doesn't contain "claude"): code turns and
 the coder role add the guidelines when it's true. `CODER_PROMPT` is the coder
 role's prompt.
-`threads({ action: "model", model })` sets the thread's own Chat model (and
-its `code` model in code mode) to the one chat model the name fits, as a
+`threads({ action: "model", model })` sets the thread's own Chat and `code`
+models (so turning code mode on or off later keeps it) to the one chat model the name fits, as a
 step's `model` resolves, from the next turn, emitting `settings` so the
 header's model picker and Thread settings follow; a name that fits none or
 several is refused with the closest, and a preset's name as not a model, since a thread takes a preset only at `start`; subagents are refused.
