@@ -1625,8 +1625,8 @@ progress goes in `done`. Oversize fields are refused before applying a change.
 The action emits `settings` and applies from the next turn. Subagents cannot call it.
 A project's `threadsCode` API choice applies to child and routine threads;
 unset, they inherit the source's Code mode. A `threadsModel` pick sets
-Main conversation for these new threads, and Coding too when they start in
-Code mode.
+both Main conversation and Coding for these new threads, whatever mode they
+start in, so a thread that turns Code mode on later stays on it.
 The choice lives in encrypted user settings as `project.code.<pool>/<id>`,
 and forgetting the project removes it. No additional migration is needed.
 Code turns read branch and at most ten commit subjects since origin's
