@@ -242,6 +242,13 @@ test("coming back to a thread while she reasons shows her reasoning from its sta
   await expect(page.getByText("You said: think slowly")).toBeVisible();
   await expect(page.getByRole("button", { name: "Hide reasoning" })).toBeVisible();
   await expect(page.locator(".thought")).toHaveText(/^Step 1 of my reasoning\. [\s\S]*Step 12 of my reasoning\.\s*$/);
+
+  // The next reply reasons in the same words, and stays closed: only the reasoning she opened is open, stored too.
+  await send(page, "think slowly: about the tea");
+  const next = page.getByRole("region", { name: /^Lyrica/ }).filter({ hasText: "You said: think slowly: about the tea" });
+  await expect(next.locator(".who time")).toBeVisible({ timeout: 15_000 });
+  await expect(next.getByRole("button", { name: "Show reasoning" })).toBeVisible();
+  await expect(page.locator(".thought")).toHaveCount(1);
 });
 
 test("open reasoning wraps inside its box, long paths and unbroken lines too", async ({ page, baseURL }) => {
