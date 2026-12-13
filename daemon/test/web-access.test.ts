@@ -159,6 +159,7 @@ describe("web access, built-in Caddy", () => {
     expect(routes(cfg)).toEqual(["lyrica.example.net"]);
     expect(server.routes[0].handle[0]).toMatchObject({ handler: "reverse_proxy", upstreams: [{ dial: `127.0.0.1:${d.port}` }] });
     expect(server.automatic_https).toEqual({ disable_redirects: true });
+    expect(server.protocols).toEqual(["h1", "h2"]); // no HTTP/3: it stalls over a relayed tailnet path
     const policy = cfg.apps.tls.automation.policies[0];
     expect(policy.subjects).toEqual(["lyrica.example.net"]);
     expect(policy.issuers[0]).toMatchObject({ module: "acme", challenges: { dns: { provider: { name: "cloudflare", api_token: TOKEN } } } });
