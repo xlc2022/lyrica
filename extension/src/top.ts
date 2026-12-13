@@ -26,7 +26,7 @@ export const toldOf = (sections: Record<string, string>): Told => Object.fromEnt
  * none), or undefined when the top is to be rebuilt: a new thread, or the
  * first turn since a compaction.
  */
-export function sinceTop(ctx: ExtensionContext, customType: string): { details?: { told?: Told } } | "none" | undefined {
+export function sinceTop(ctx: ExtensionContext, customType: string): { details?: { told?: Told; off?: string[] } } | "none" | undefined {
   const sm = ctx.sessionManager;
   if (!sm) return undefined;
   const branch = sm.getBranch();
@@ -35,7 +35,7 @@ export function sinceTop(ctx: ExtensionContext, customType: string): { details?:
   if (turn < 0 || compaction > turn) return undefined;
   const at = branch.findLastIndex((e) => (e.type === "custom_message" || e.type === "custom") && e.customType === customType);
   if (at <= compaction) return "none";
-  const entry = branch[at] as { details?: { told?: Told }; data?: { told?: Told } };
+  const entry = branch[at] as { details?: { told?: Told; off?: string[] }; data?: { told?: Told; off?: string[] } };
   return { details: entry.details ?? entry.data };
 }
 
@@ -82,35 +82,65 @@ export function topUpdates(told: Told, sections: Record<string, string>): { text
   return { text, told: next };
 }
 
+/** The tools the model has that are switched off now, and those that came back, as a line each for the turn. */
+export function toolUpdates(told: string[], off: string[]): string {
+  const now = off.filter((t) => !told.includes(t)), back = told.filter((t) => !off.includes(t));
+  return [
+    ...(now.length ? [`These tools are off for now, and a call to one is refused: ${now.join(", ")}.`] : []),
+    ...(back.length ? [`These tools are back on: ${back.join(", ")}.`] : []),
+  ].join("\n");
+}
+
+/** What a call to a tool that is switched off is told. */
+export const toolOff = (name: string) => `${name} is off in this conversation for now. Don't call it again until you're told it is back on.`;
+
 /**
  * Holds the top: registered after every extension that sets sections, it puts
  * back the sections the model has, so Pi sends no change, and tells her what
- * changed. With nothing held (a new thread, or after a compaction), or when
- * the persona core or the tools changed (which the model re-reads anyway),
- * Pi sends the sections as they are now.
+ * changed. A tool switched off since stays declared, so the top stays too: a
+ * call to it is refused, and the turn says it is off and later back on. With
+ * nothing held (a new thread, or after a compaction), or when the persona core
+ * changed or a tool is new or changed (which the model re-reads anyway), Pi
+ * sends the sections and tools as they are now.
  */
 export function createTopExtension(plainPrompt?: (provider: string | undefined) => boolean): ExtensionFactory {
   return (pi) => {
+    /** Tools the model still has declared that are switched off this run: a call to one is refused. */
+    let off = new Set<string>();
+    pi.on("tool_call", (event) => off.has(event.toolName) ? { block: true, reason: toolOff(event.toolName) } : undefined);
     pi.on("before_agent_start", (event, ctx) => {
+      off = new Set();
       // A Claude plan's plain prompt sends no top, so there is nothing to hold or tell (docs/models.md).
       if (plainPrompt?.(ctx.model?.provider)) return undefined;
       const last = sinceTop(ctx, TOP_MESSAGE);
       const top = last && heldTop(ctx);
       const options = event.systemPromptOptions;
       // The tools as the model sees them: name, description and parameters (Pi adds fields of its own to the transcript's).
-      const active = new Set(pi.getActiveTools());
       const seen = (t: Pick<Tool, "name" | "description" | "parameters">) => JSON.stringify([t.name, t.description, t.parameters]);
-      const tools = new Set(pi.getAllTools().filter((t) => active.has(t.name)).map(seen));
-      const same = top && top.tools.length === tools.size && top.tools.every((t) => tools.has(seen(t)));
+      const active = new Set(pi.getActiveTools());
+      const registered = new Map(pi.getAllTools().map((t) => [t.name, seen(t)]));
+      const held = new Map((top ? top.tools : []).map((t) => [t.name, seen(t)]));
+      // Every tool on now is one the model has, unchanged, and every tool it has is still here to declare again.
+      const same = !!top && [...active].every((n) => held.has(n) && held.get(n) === registered.get(n))
+        && [...held].every(([n, s]) => registered.get(n) === s);
       if (!last || !top || !same || top.preamble !== options.customPrompt) {
         // Pi sends the sections as they are now: note that she has them, so they aren't sent again as updates.
-        if (ctx.sessionManager) pi.appendEntry(TOP_MESSAGE, { told: toldOf(options.sections ?? {}) });
+        if (ctx.sessionManager) pi.appendEntry(TOP_MESSAGE, { told: toldOf(options.sections ?? {}), off: [] });
         return undefined;
       }
-      const held = top.sections;
-      const updates = topUpdates(typeof last === "object" ? last.details?.told ?? toldOf(held) : toldOf(held), options.sections ?? {});
-      options.sections = held;
-      return updates.text ? { message: { customType: TOP_MESSAGE, content: updates.text, display: false, details: { told: updates.told } } } : undefined;
+      const told = typeof last === "object" ? last.details?.told ?? toldOf(top.sections) : toldOf(top.sections);
+      const toldOff = typeof last === "object" ? last.details?.off ?? [] : [];
+      const updates = topUpdates(told, options.sections ?? {});
+      options.sections = top.sections;
+      // The tools the model has stay declared, in its order; those switched off are refused instead.
+      off = new Set([...held.keys()].filter((n) => !active.has(n)));
+      // Set live: Pi takes an edit of selectedTools only when it differs from its own last list.
+      if (off.size) pi.setActiveTools([...held.keys()]);
+      options.selectedTools = [...held.keys()];
+      const offNow = [...off];
+      const tools = toolUpdates(toldOff, offNow);
+      const text = [updates.text, tools].filter(Boolean).join("\n\n");
+      return text ? { message: { customType: TOP_MESSAGE, content: text, display: false, details: { told: updates.told, off: offNow } } } : undefined;
     });
   };
 }

@@ -146,7 +146,10 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
     pi.on("context_with_system", (event, ctx) => {
       const messages = frameMidTurn(dropNudges(event.messages));
       const recentWork = opts.plainPrompt?.(ctx.model?.provider) ? undefined : opts.recentWork?.();
-      if (recentWork) return { messages: [...messages, { role: "system" as const, content: `Selected recent work for this turn:\n\n${recentWork}`, timestamp: Date.now() }] };
+      // A model that takes no later system message has Pi fold this one into the top of the prompt, where a local model
+      // would read the whole conversation again for it, twice: it goes after the conversation as a message instead.
+      const role = (ctx?.model?.compat as { supportsMidConvoSystemMessages?: boolean } | undefined)?.supportsMidConvoSystemMessages ? "system" as const : "user" as const;
+      if (recentWork) return { messages: [...messages, { role, content: `Selected recent work for this turn:\n\n${recentWork}`, timestamp: Date.now() } as (typeof messages)[number]] };
       // Leave Pi's request alone unless a nudge was removed or a message framed.
       return messages !== event.messages ? { messages } : undefined;
     });

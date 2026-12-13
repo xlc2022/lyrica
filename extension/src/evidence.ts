@@ -1,3 +1,5 @@
+import { normalizeContext, type Context } from "@earendil-works/pi-ai";
+import type { Agent, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { tail } from "./checks.ts";
 
 // Principles 2 and 6: when a code turn says it is done, the claim rests on
@@ -33,6 +35,19 @@ Judge the request against the tool results, not the reply's wording:
 An honest reply that says what isn't done and why is not a reason to continue: never send the assistant back only to repeat that it is still waiting.
 Answer with one line of JSON and nothing else: {"verdict":"done"}, {"verdict":"waiting","reason":"<what it waits on, in one sentence>"}, {"verdict":"continue","reason":"<what is not shown, in one sentence>","next":"<the one step to take>"} or {"verdict":"blocked","reason":"<what only the person can give>"}.`;
 
+/**
+ * The judge's question asked at the end of her own conversation, on the model that wrote it: the model server reads
+ * only this message, not a second prompt that would push her conversation out of its cache (the user's pick, 12/13).
+ * The criteria and the answer are JUDGE_SYSTEM's; only who is judged and where the evidence is change.
+ */
+export const JUDGE_IN_CONVERSATION = [
+  "<evidence-judge>",
+  "Before your reply above reaches the person, judge whether the tool results in this conversation bear it out. Don't call a tool and don't go on with the work: only judge.",
+  "Your reply is a claim, not evidence: only the tool results count. The request is the person's latest request in this conversation, with the task your prompt carries.",
+  JUDGE_SYSTEM.split("\n").slice(2).join("\n").replace(/the assistant/g, "you").replace(/The assistant/g, "You").replace("a step it could take", "a step you could take"),
+  "</evidence-judge>",
+].join("\n");
+
 /** The judge's answer, or none when it isn't a verdict. */
 export function parseVerdict(text: string): Verdict | undefined {
   // From the first "{" to the last "}", found by hand: the regex for it rescans an unclosed "{{{…" from each brace.
@@ -54,7 +69,7 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s
  * with each result's tail (the checks' limits), newest kept when they are
  * many, and her reply, marked as a claim.
  */
-export function judgePrompt(o: { request: string; task?: string; calls: JudgedCall[]; reply: string }): { system: string; user: string } {
+export function judgePrompt(o: { request: string; task?: string; calls: JudgedCall[]; reply: string }): { system: string; user: string; inConversation: string } {
   const calls = o.calls.slice(-MAX_CALLS);
   const first = o.calls.length - calls.length;
   const shown: string[] = [];
@@ -74,7 +89,7 @@ export function judgePrompt(o: { request: string; task?: string; calls: JudgedCa
     `<tool_calls>\n${shown.length ? shown.join("\n\n") : "(none)"}\n</tool_calls>`,
     `<reply>\n${o.reply.trim()}\n</reply>`,
   ].join("\n\n");
-  return { system: JUDGE_SYSTEM, user };
+  return { system: JUDGE_SYSTEM, user, inConversation: JUDGE_IN_CONVERSATION };
 }
 
 /** Told to her after a `continue`: what to show, and that the last round's reply says what stays unverified. */
@@ -83,4 +98,19 @@ export function continueAsk(v: Verdict, last: boolean): string {
   return last
     ? `Your reply isn't borne out by this turn's tool results: ${v.reason}${step} This is the last round: do it and show the result, or say plainly in your reply what is unverified.`
     : `Your reply isn't borne out by this turn's tool results: ${v.reason}${step} Do it and show the result, then finish; your reply is judged again when you end your turn.`;
+}
+
+/**
+ * A session's conversation as Pi sends it (its context hooks, then its conversion), then `text` as a user message,
+ * for a call on the model the conversation is on: the model server finds the whole conversation in its cache and
+ * reads only `text`. Nothing is stored. Undefined on another model, or with no session, so the caller sends its own
+ * prompt instead.
+ */
+export async function afterConversation(agent: Agent | undefined, model: { provider: string; id: string }, text: string): Promise<{ context: Context; reasoning?: Exclude<ThinkingLevel, "off"> } | undefined> {
+  const on = agent?.state.model;
+  if (!agent || !on || on.provider !== model.provider || on.id !== model.id) return undefined;
+  const ask = { role: "user" as const, content: [{ type: "text" as const, text }], timestamp: Date.now() };
+  const messages = agent.transformContext ? await agent.transformContext([...agent.state.messages, ask]) : [...agent.state.messages, ask];
+  const level = agent.state.thinkingLevel;
+  return { context: normalizeContext({ messages: await agent.convertToLlm(messages) }), ...(level !== "off" ? { reasoning: level } : {}) };
 }
