@@ -10,6 +10,12 @@ import { fakeOpenAI, type ChatRequest, type Reply } from "../../core/test/fake-o
 import type { EndpointInfo, MachineProbe, MessagePage, ThreadEvent, ThreadSettings, ThreadSummary, ThreadUsage } from "../src/api.ts";
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
 
+// Deleting and detaching a thread go through its home workspace, which can't mount where gocryptfs or /dev/fuse is
+// missing (inside a Lyrica thread's own sandbox): those tests skip there with the reason. CI requires them.
+const has = (cmd: string) => { try { execFileSync("which", [cmd], { stdio: "ignore" }); return true; } catch { return false; } };
+const homeRunnable = process.getuid?.() !== 0 && has("bwrap") && has("gocryptfs") && has("fusermount3") && existsSync("/dev/fuse");
+if (process.env.LYRICA_SANDBOX_TESTS === "require" && !homeRunnable) throw new Error("home workspace tests required but bwrap, gocryptfs, fusermount3 or /dev/fuse is missing, or running as root");
+
 /** Whether a chat request is a child thread's: its conversation holds a message from its parent. */
 const isChild = (c: ChatRequest) => JSON.stringify(c.messages).includes("[From t:");
 const said = (c: ChatRequest) => JSON.stringify(c.messages);
@@ -516,7 +522,7 @@ describe("child threads", () => {
     await until(async () => stream.events.slice(from).filter((e) => e.event.type === "notice").length, (n) => n >= 2);
   });
 
-  it("forgetting a parent forgets its children with the flag, and keeps them without it", async () => {
+  it.skipIf(!homeRunnable)("forgetting a parent forgets its children with the flag, and keeps them without it", async () => {
     const { ada, parent, child, say, list, path, childPath, thread, u } = await setup();
     parent.push(start("One", "a"), { text: "ok" }, start("Two", "b"), { text: "ok" });
     child.push({ text: "a done" }, { text: "b done" });
@@ -555,7 +561,7 @@ describe("child threads", () => {
     expect((await ada.get(childPath(three))).status).toBe(404);
   });
 
-  it("detaching a child makes it a thread of its own, keeping its messages, while the parent lives on", async () => {
+  it.skipIf(!homeRunnable)("detaching a child makes it a thread of its own, keeping its messages, while the parent lives on", async () => {
     const { ada, parent, child, say, list, path, childPath, thread, messages } = await setup();
     parent.push(start("Garden", "Plan the beds."), { text: "ok" });
     child.push({ text: "beds planned" });
@@ -591,8 +597,6 @@ describe("child threads", () => {
   });
 });
 
-const has = (cmd: string) => { try { execFileSync("which", [cmd], { stdio: "ignore" }); return true; } catch { return false; } };
-const homeRunnable = process.getuid?.() !== 0 && has("bwrap") && has("gocryptfs") && has("fusermount3") && existsSync("/dev/fuse");
 
 describe.skipIf(!homeRunnable)("a daughter's files when it leaves its parent", () => {
   it("Detach, and a child kept when its parent is deleted, take copies of the files they name or wrote in the parent's folder", async () => {

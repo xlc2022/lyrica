@@ -2420,7 +2420,8 @@ the GitHub account is general.
   binary, and NixOS's sandbox tools include `gnumake` and `gcc` for a native
   module with no prebuilt binary, as Debian's build-essential does. The
   SQLite binding needs none: it loads its prebuilt `prebuilds/linux-x64.node`. The tests that need FUSE or a tun device
-  (encrypted homes, rewind, uploads, network switches, the SSH helper)
+  (encrypted homes, rewind, uploads, deleting or detaching a parent
+  thread, network switches, the SSH helper)
   skip there, since the sandbox has neither; CI runs them with
   `LYRICA_SANDBOX_TESTS=require`, so they can't skip. The e2e tests
   that need a thread's real sandbox (an upload, the Files panel or a
