@@ -2163,8 +2163,9 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   promise about concurrent use. A thread's `.npmrc` and registry tokens
   stay in its own folder. When a cache is larger than 10 GiB
   (`CACHE_LIMIT_KIB`) and no run uses it, the nightly sweep empties it in a
-  sandbox with no network (`Workspace.trimCache`). The next install fills
-  it again.
+  sandbox with no network (`Workspace.trimCache`). A run that starts while
+  the sweep empties the cache can lose cache entries. Then npm or uv
+  downloads them again. The next install fills the cache again.
 - **Packages leave with the work.** When a project's thread resolves, the
   harness removes the installed packages from its clones
   (`Workspace.removePackages`, `CLEAN_SCRIPT` in
@@ -2184,9 +2185,12 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   project thread, and for each thread outside a project (and each thread
   of a plain thread) whose last entry is older than `AUTO_RESOLVE_DAYS`
   (7 days), since those threads never resolve (`ChildThreads.idleWork`).
+  Just before each removal, the sweep checks the thread again. If a turn
+  started, the sweep skips the thread.
   A project chat and a subagent are never included. At the next turn of
   the thread, the clone run installs again, because the marker is gone. A
-  clone run waits until a removal for its thread is complete.
+  clone run waits until a removal for its thread is complete, also when
+  the thread has no repositories.
 - **Credentials** never enter the sandbox. A run with repositories gets
   its own relay (`openRelay`, `core/src/workspace/relay.ts`): a server in
   `lyricad` on a random loopback port, forwarded into the run's sandbox

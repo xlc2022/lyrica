@@ -1242,7 +1242,8 @@ export class Workspace {
 
   /**
    * Empties the pool's download cache when it holds more than CACHE_LIMIT_KIB,
-   * in a sandbox with no network, while no run uses it. Returns whether it
+   * in a sandbox with no network, when no run uses it as it starts (a run
+   * that starts meanwhile may lose entries, which npm or uv download again). Returns whether it
    * did; throws with the reason when the run failed.
    */
   async trimCache(userId: string, pool: Pool): Promise<boolean> {
@@ -1492,10 +1493,10 @@ export class Workspace {
    */
   async cloneFor(t: WorkspaceThread): Promise<string[]> {
     const s = this.settings(t.userId);
+    // A package removal for the thread finishes before this turn uses or installs its clones.
+    await this.packageCleanup.get(`${t.userId}/${t.threadId}`)?.catch(() => undefined);
     const wanted = s.effective(t.threadId).repositories;
     if (!wanted.length) return [];
-    // A resolve's package removal finishes before this turn installs again.
-    await this.packageCleanup.get(`${t.userId}/${t.threadId}`)?.catch(() => undefined);
     const problems: string[] = [];
     for (const name of new Set(wanted.map((r) => r.account))) {
       const a = s.gitAccount(name);

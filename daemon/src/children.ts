@@ -1062,17 +1062,19 @@ export class ChildThreads implements ThreadsHost {
    * that is resolved, and a thread outside any project (or a thread of a
    * plain thread) whose last entry is older than AUTO_RESOLVE_DAYS, since
    * those never resolve. Never a project chat, a subagent or a thread that
-   * is working.
+   * is working. With `only`, whether that one thread is such a thread now:
+   * the sweep asks again just before each removal, in the same tick.
    */
-  idleWork(userId: string, now = new Date()): { pool: Pool; thread: string }[] {
+  idleWork(userId: string, now = new Date(), only?: { pool: Pool; thread: string }): { pool: Pool; thread: string }[] {
     const cutoff = new Date(now.getTime() - AUTO_RESOLVE_DAYS * 86_400_000).toISOString();
     const rows = this.rows(userId);
     const out: { pool: Pool; thread: string }[] = [];
-    for (const pool of ["general", "private"] as const) {
+    for (const pool of only ? [only.pool] : ["general", "private"] as const) {
       const view = this.o.memory.openThreadView(userId, pool);
       try {
         const byThread = new Map(rows.filter((r) => r.pool === pool).map((r) => [r.thread, r]));
-        for (const t of view.own.listThreads({ includeHidden: true })) {
+        const threads = only ? [view.own.getThread(only.thread)].filter((t) => !!t) : view.own.listThreads({ includeHidden: true });
+        for (const t of threads) {
           if (t.project || t.subagent || this.o.host().status(userId, pool, t.id) !== "idle") continue;
           const r = byThread.get(t.id);
           if (r?.queued) continue;

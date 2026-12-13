@@ -41,22 +41,21 @@ const sq = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 export const CLEAN_SCRIPT = `n=0
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 real() { [ "$(cd "$1" 2>/dev/null && pwd -P)" = "$1" ]; }
-tracked() { [ -n "$(git --literal-pathspecs -C "$1" -c core.fsmonitor= ls-files -- "$2" 2>/dev/null | head -n 1)" ]; }
+# Each folder comes from find as one argument, never as a line of text, so a name with a newline can't name another folder.
+untracked='c=$1; shift
+for d; do
+  [ -n "$(git --literal-pathspecs -C "$c" -c core.fsmonitor= ls-files -- "\${d#"$c"/}" 2>/dev/null | head -n 1)" ] && continue
+  rm -rf -- "$d" || exit 1
+  echo removed
+done'
 if [ -d "$1" ] && real "$1"; then
   for c in "$1"/*/; do
     c=\${c%/}
     [ -f "$c/.git/lyrica-setup" ] && [ ! -L "$c/.git/lyrica-setup" ] && real "$c" && real "$c/.git" || continue
-    list=$(find "$c" -path "$c/.git" -prune -o -name node_modules -type d -prune -print)
-    [ -d "$c/.venv" ] && real "$c/.venv" && list="$list
-$c/.venv"
-    while IFS= read -r d; do
-      [ -n "$d" ] || continue
-      tracked "$c" "\${d#"$c"/}" && continue
-      rm -rf -- "$d" || exit 1
-      n=$((n + 1))
-    done <<EOF
-$list
-EOF
+    out=$(find "$c" -path "$c/.git" -prune -o -name node_modules -type d -prune -exec sh -c "$untracked" sh "$c" {} +) || exit 1
+    if [ -d "$c/.venv" ] && real "$c/.venv"; then out="$out
+$(sh -c "$untracked" sh "$c" "$c/.venv")" || exit 1; fi
+    n=$((n + $(printf '%s\n' "$out" | grep -c '^removed$')))
     rm -f -- "$c/.git/lyrica-setup" || exit 1
   done
 fi

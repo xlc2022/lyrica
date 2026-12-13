@@ -2335,7 +2335,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   `thread_workspaces` and `panel_files` rows of threads that no longer exist
   (`WorkspaceSettings.sweepThreads`, counted as change records). Then
   (`sweepPackages`) it calls `Workspace.removePackages` for each thread that
-  `ChildThreads.idleWork(userId, now)` returns, and for each pool
+  `ChildThreads.idleWork(userId, now)` returns and that
+  `idleWork(userId, now, { pool, thread })` still returns in the same tick, and for each pool
   `Workspace.trimCache(userId, pool)` and `Workspace.collectNix(userId, pool,
   AUTO_RESOLVE_DAYS in ms, now)`. `SweepCounts` adds `packages` (threads),
   `caches`, `stores` and `failed`; each failure is logged with its reason
@@ -3190,7 +3191,7 @@ removePackages(t): Promise<number | undefined> // CLEAN_SCRIPT in a no-network s
   // folderThread(t) isn't t): node_modules and the top .venv of each clone with .git/lyrica-setup (not one git tracks a file in),
   // the marker, and HOME_CACHES when the folder is its own. Folders removed; undefined when a job of the thread runs; 0 with
   // nothing to remove (no sandbox). One at a time per thread; cloneFor waits for it. Throws the reason (cleanupReason), never a path.
-trimCache(userId, pool): Promise<boolean> // TRIM_SCRIPT: empties cache/<pool> past CACHE_LIMIT_KIB (10 GiB) while liveRuns is 0
+trimCache(userId, pool): Promise<boolean> // TRIM_SCRIPT: empties cache/<pool> past CACHE_LIMIT_KIB (10 GiB) when liveRuns is 0 as it starts
 collectNix(userId, pool, idleMs, now?): Promise<boolean> // nix-collect-garbage in a no-network sandbox with only the pool's store, while
   // liveRuns(nixDir) is 0, when the home's free space is under NIX_MIN_FREE or nix/<pool>.used (each run's mark, usedMark) is idleMs
   // old and newer than nix/<pool>.collected
