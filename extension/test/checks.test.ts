@@ -154,6 +154,15 @@ describe("the evidence judge", () => {
     expect(r.round).toBe(EVIDENCE_ROUNDS + 1);
   });
 
+  it("sends nothing back when the reply says plainly that the rest waits on CI, and shows it as checked", async () => {
+    const waiting = '{"verdict":"waiting","reason":"CI on the pull request is still running, as the reply says, so it can\'t be merged yet."}';
+    const r = await scenario({ options: { checks: () => [] }, judge: [waiting] });
+    expect(r.judged).toHaveLength(1);
+    expect(r.asked).toEqual([]);
+    expect(r.evidence).toEqual([{ ok: true, reason: "CI on the pull request is still running, as the reply says, so it can't be merged yet." }]);
+    expect(r.round).toBe(1);
+  });
+
   it("ends the rounds when the same reason comes twice", async () => {
     const r = await scenario({ options: { checks: () => [] }, judge: [notShown] });
     expect(r.asked).toHaveLength(1);
@@ -191,6 +200,7 @@ describe("the evidence judge", () => {
   it("reads a verdict out of an answer, and keeps the newest calls when there are many", () => {
     expect(parseVerdict('Sure: {"verdict":"continue","reason":"x","next":"y"} there')).toEqual({ verdict: "continue", reason: "x", next: "y" });
     expect(parseVerdict('{"verdict":"done"}')).toEqual({ verdict: "done", reason: "" });
+    expect(parseVerdict('{"verdict":"waiting","reason":"CI runs."}')).toEqual({ verdict: "waiting", reason: "CI runs." });
     expect(parseVerdict('{"verdict":"maybe"}')).toBeUndefined();
     expect(parseVerdict("done")).toBeUndefined();
     const calls = Array.from({ length: 100 }, (_, i) => ({ name: "bash", args: { command: `echo ${i}` }, output: "x".repeat(3000), isError: i === 99 }));

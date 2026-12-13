@@ -113,6 +113,8 @@ export function createChecksExtension(o: ChecksOptions): ExtensionFactory {
         note = `The evidence judge couldn't run (${(err as Error).message}), so the reply stands.`;
       }
       if (!v || v.verdict === "done") return notice({ ok: true, reason: note ?? (v?.reason || "The tool results bear the reply out.") });
+      // An honest "not yet": the rest waits on a CI run or a job already under way, so nothing goes back to her.
+      if (v.verdict === "waiting") return notice({ ok: true, reason: v.reason || "The rest waits on work already under way, as the reply says." });
       if (v.verdict === "blocked") return notice({ ok: false, reason: `Waits on you: ${v.reason}` });
       // continue: back to her unseen, at most EVIDENCE_ROUNDS times; the same reason again means she can't show it.
       if (judged >= EVIDENCE_ROUNDS || v.reason === lastReason) {
