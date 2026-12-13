@@ -32,8 +32,9 @@ only catch what a check command tests. Three small parts, in this order:
   credited where it lives): the person's request and the Code task as
   data, then the turn's tool calls with each result's tail (the checks'
   `tail` limits). Her own reply is not evidence. It answers one JSON line:
-  `done`, `continue` with a reason and the next step, or `blocked` with
-  what only the person can give.
+  `done`, `waiting` with what the rest waits on (a CI run or a job
+  already under way, said plainly in the reply), `continue` with a reason
+  and the next step, or `blocked` with what only the person can give.
 - `continue` goes back to her unseen, as `CHECKS_FAILED` does, and she
   works on in the same run. At most 2 rounds; the same reason twice ends
   it. When the rounds run out, her reply must say what is unverified.
@@ -119,5 +120,10 @@ tier).
   unverified result even when told to; the send-back path is covered by the
   scripted tests in `extension/test/checks.test.ts` and
   `daemon/test/command-rules.test.ts`, not yet by a real model.
+- 2026-12-13: the judge sent honest "CI is still running" replies back
+  twice, so the agent repeated itself and the thread showed **not shown**
+  on true replies. The prompt now judges whether the reply is borne out,
+  adds `waiting` (shown as **checked**, nothing sent back), and keeps
+  `continue` for unshown claims or a step the agent could take now.
 - Next: nothing planned. A canned false transcript fed to the real judge
   would show the send-back path live, if wanted.
