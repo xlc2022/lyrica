@@ -488,8 +488,12 @@ describe("the vLLM backend", () => {
     const crashed = await fakeLlamaRouter("crashed");
     const serving = mkdtempSync(join(tmpdir(), "lyrica-serving-"));
     try {
-      const llama = new LlamaCpp({ url: crashed.url, serving, models: "/models", device: (i) => `CUDA${i}`, loadTimeoutMs: 2000 });
-      await expect(llama.load(m, at, { placement: { mode: "auto" } })).rejects.toMatchObject({ code: "model_unavailable", message: "llama.cpp's server for this model exited with code 134 while loading." });
+      const logged: [string, unknown][] = [];
+      const gpus = async () => [{ index: 0, name: "GPU", vendor: "nvidia" as const, total: 96 * 2 ** 30, used: 40 * 2 ** 30 }];
+      const llama = new LlamaCpp({ url: crashed.url, serving, models: "/models", device: (i) => `CUDA${i}`, loadTimeoutMs: 2000, log: (e, f) => logged.push([e, f]), gpus });
+      await expect(llama.load(m, { ...at, need: { 0: 30 * 2 ** 30 } }, { placement: { mode: "auto" } })).rejects.toMatchObject({ code: "model_unavailable", message: "llama.cpp's server for this model exited with code 134 while loading." });
+      // The log says what the GPU still held once the server had gone, beside the plan, so memory something else holds shows.
+      expect(logged).toContainEqual(["load died", { model: (model as { id: string }).id, exit_code: 134, ram_gib: 0, others: "", gpu0: "40 of 96 GiB used, planned 30 GiB" }]);
       // Nothing is left half loaded.
       expect(readFileSync(join(serving, "llamacpp.ini"), "utf8")).not.toContain(`[${(model as { id: string }).id}]`);
     } finally {
