@@ -32,7 +32,8 @@ const spoken = (ms: number) => {
 
 /**
  * One card per image asked for, at the result's shape (two or more side by side, smaller): a field of dots in the accent that lights from its top-right
- * corner as the model host reports progress, over the source image blurred when there is one, and a pill on the first with
+ * corner as the model host reports progress, over the source image blurred when there is one, and a pill on the last (the one in view while the chat
+ * keeps to its end) with
  * the percent (and what runs past sampling: Decoding, Upscaling, Encoding), Waiting while the host's GPU is busy, or the
  * time since it started.
  */
@@ -54,13 +55,15 @@ export function MakingCards({ args, making, label, url }: { args: unknown; makin
   const pct = making.progress === undefined ? undefined : Math.round(making.progress * 100);
   // Past sampling, the host may say what runs instead: the percent barely moves while it does.
   const stage = making.stage && STAGE[making.stage];
+  // The pill and the progressbar go on the last card: with many, the first is rows above the chat's end.
+  const last = count - 1;
   const pill = pct !== undefined ? `${pct}%` : making.queued ? "Waiting" : elapsed(since);
   return (
     <div className={`message-images making-cards${count > 1 ? " image-grid" : ""}`}>
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className="making" data-state={pct !== undefined ? "progress" : making.queued ? "queued" : "running"}
           style={{ ...(count > 1 ? {} : { width: `min(100%, ${Math.round(Math.min(420, 320 * ratio))}px)` }), aspectRatio: ratio, "--p": (making.progress ?? 0.3).toString() } as React.CSSProperties}
-          {...(i === 0
+          {...(i === last
             ? { role: "progressbar", "aria-label": label, ...(pct !== undefined ? { "aria-valuenow": pct, "aria-valuemin": 0, "aria-valuemax": 100, ...(stage ? { "aria-valuetext": `${pct}%, ${stage.toLowerCase()}` } : {}) } : { "aria-valuetext": making.queued ? "Waiting" : spoken(since) }) }
             : { "aria-hidden": true })}>
           {source && !sourceGone && (
@@ -68,7 +71,7 @@ export function MakingCards({ args, making, label, url }: { args: unknown; makin
               onLoad={(e) => { const { naturalWidth: w, naturalHeight: h } = e.currentTarget; if (w && h) setSourceRatio(w / h); }} />
           )}
           <span className="making-dots" />
-          {i === 0 && (stage && pct !== undefined
+          {i === last && (stage && pct !== undefined
             ? <span className="making-pill" title={`Running for ${elapsed(since)}`}><span className="num">{pill}</span> · {stage}</span>
             : <span className={`making-pill${pct !== undefined || !making.queued ? " num" : ""}`} title={making.queued ? "Waiting for the model host's GPU" : `Running for ${elapsed(since)}`}>{pill}</span>)}
         </div>
