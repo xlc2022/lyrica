@@ -1337,7 +1337,9 @@ setting is `off`, or `auto` and the model that answered is not local),
 it then judges the reply once the checks pass or there are none: a
 `lyrica-evidence` notice ("Evidence checked: …" or "Evidence not shown: …",
 `EvidenceResult { ok, reason }` details that the daemon turns into a
-`delegation` part with status `evidence-checked` or `evidence-not-shown`)
+`delegation` part with status `evidence-checked` or `evidence-not-shown`;
+a `waiting` verdict, the rest waiting on a CI run or job already under way,
+is checked with its reason and sends nothing back)
 and, on `continue`, a hidden `lyrica-evidence-continue` follow-up, at most
 `EVIDENCE_ROUNDS` (2) a run, the same reason twice ending them
 (`extension/src/evidence.ts`: `judgePrompt`, `parseVerdict`, `continueAsk`;
