@@ -4355,6 +4355,9 @@ tailnet.
 - Caddy also listens on `127.0.0.1:443`, where the userspace tailscaled
   passes on port 443 of the tailnet address of the deployment. Thus the DNS
   record of the name can also point there.
+- Caddy serves HTTP/1.1 and HTTP/2 only. HTTP/3 packets were too large for
+  the tailnet and were split into fragments, and on a relayed path the
+  browser's connection to the name stalled.
 - If the ts.net name of the deployment is kept with it, Caddy also serves
   that name, with its tailnet certificate. Thus the two share the port.
 
