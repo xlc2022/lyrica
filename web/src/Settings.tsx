@@ -93,13 +93,20 @@ export function ModelBadge({ base, settings, onChange, readOnly, opener }: {
   );
 }
 
+/**
+ * What a pick for `task` saves: the conversation model is one choice, so a pick for Main conversation or Coding sets
+ * both, and turning Code mode on or off later doesn't move the thread to another model (#1451).
+ */
+export const taskModels = (task: ThreadTask, model: ModelRef | null): Partial<Record<ThreadTask, ModelRef | null>> =>
+  task === "chat" || task === "code" ? { chat: model, code: model } : { [task]: model };
+
 function ModelPicker({ base, settings, task, onChange, onEscape }: {
   base: string; settings: ThreadSettings; task: ThreadTask; onChange: (s: ThreadSettings) => void; onEscape: () => void;
 }) {
   const [run, busy, error] = useAction();
   const [q, setQ] = useState("");
   const current = settings.models[task];
-  const choose = (model: ModelRef | null) => run(async () => onChange(await patch<ThreadSettings>(`${base}/settings`, { models: { [task]: model } })));
+  const choose = (model: ModelRef | null) => run(async () => onChange(await patch<ThreadSettings>(`${base}/settings`, { models: taskModels(task, model) })));
   const eps = settings.allowed.map((ep) => ({ ep, models: ep.models.filter((m) => fits(task, m)) }));
   const count = eps.reduce((n, x) => n + x.models.length, 0);
   const shown = q.trim() ? eps.map((x) => ({ ...x, models: x.models.filter((m) => matchesModel(q, m, x.ep)) })).filter((x) => x.models.length) : eps;
@@ -220,7 +227,7 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
             </select>
           </label>
           {/* One select for what she talks on: Coding in Code mode, Main conversation otherwise, as the header's badge. */}
-          <TaskSelect task={talk} label="Conversation" value={settings.models[talk]} allowed={settings.allowed} onChange={(m) => change({ models: { [talk]: m } })} />
+          <TaskSelect task={talk} label="Conversation" value={settings.models[talk]} allowed={settings.allowed} onChange={(m) => change({ models: taskModels(talk, m) })} />
           <label className="field" title="How long the conversation model thinks before it answers.">
             <span>Thinking</span>
             <select value={settings.thinkingSet ? settings.thinking : ""} onChange={(e) => change({ thinking: (e.target.value || null) as ThinkingLevel | null })}>

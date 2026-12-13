@@ -18,7 +18,7 @@ import { JobsFact } from "./CommandOutput.tsx";
 import { projectRoutines, RoutinesFact } from "./Routines.tsx";
 import { ChecklistButton } from "./Checklist.tsx";
 import { ChangesFact } from "./Changes.tsx";
-import { ModelBadge, SettingsDrawer } from "./Settings.tsx";
+import { ModelBadge, SettingsDrawer, taskModels } from "./Settings.tsx";
 import { shortModel } from "./ModelLabel.tsx";
 import { Crumbs, Main, PanelButtons, usePanel, useWide, type ShellContext } from "./Shell.tsx";
 import { ThreadMenu, type MenuAt } from "./ThreadMenu.tsx";
@@ -324,7 +324,7 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
   // The message box's "/" commands (docs/ux.md §6, Commands in the message box): each works a control that has a home here.
   const commands = useMemo((): CommandEnv | undefined => settings.data && s && !s.subagent ? {
     settings: settings.data, title: s.title ?? "", onSettings: changeSettings,
-    setModel: (model) => patch<ThreadSettings>(`${base}/settings`, { models: { [settings.data!.code ? "code" : "chat"]: model } }).then(settings.set),
+    setModel: (model) => patch<ThreadSettings>(`${base}/settings`, { models: taskModels("chat", model) }).then(settings.set),
     openModel: () => setOpenModel((n) => n + 1),
     ...(context ? { openContext: () => setOpenContext((n) => n + 1) } : {}),
     rename: (title) => patch<ThreadSummary>(base, { title }).then((x) => { summary.set(x); refreshThreads(); }),
