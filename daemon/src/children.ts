@@ -198,19 +198,22 @@ export class ChildThreads implements ThreadsHost {
     let now: string | undefined;
     try { now = models.resolveModel(code ? "code" : "chat", call).offeringId; } catch { /* no usable model now: switch */ }
     if (now === ref.offeringId) return { label: match.model.label, already: true };
+    // Both conversation tasks, so turning Code mode on or off later doesn't move the thread off what it switched to (#1451).
     models.setThreadModel(userId, from.pool, from.threadId, "chat", ref);
-    // In code mode the thread runs on its Coding model, so that changes too.
-    if (code) models.setThreadModel(userId, from.pool, from.threadId, "code", ref);
+    models.setThreadModel(userId, from.pool, from.threadId, "code", ref);
     // The turn that asked ends on the old model; the next starts by itself on the new one.
     // Not from a turn that itself went on after a switch: switches never chain unattended.
     const goesOn = this.o.host().reload(userId, from.pool, from.threadId, `You now run on ${match.model.label}. Go on with what you were doing.`);
     return { label: match.model.label, goesOn };
   }
 
-  /** Seed both conversation tasks for a Code launch; later edits to either task are independent. */
+  /**
+   * Seed both conversation tasks, whatever mode the thread starts in: a thread that turns Code mode on later stays on
+   * this model rather than the Coding list it inherited (#1451). Later edits to either task are independent.
+   */
   private seedConversationModel(userId: string, pool: Pool, thread: string, model: ModelRef | ModelRef[]): void {
     this.o.models.setThreadModel(userId, pool, thread, "chat", model);
-    if (this.o.workspace.settings(userId).effective(thread).code) this.o.models.setThreadModel(userId, pool, thread, "code", model);
+    this.o.models.setThreadModel(userId, pool, thread, "code", model);
   }
 
   async start(parent: ThreadContext, req: StartRequest): Promise<{ id: string; link: string; queued?: boolean; shared?: string }> {
@@ -321,8 +324,7 @@ export class ChildThreads implements ThreadsHost {
         try { this.o.models.resolveModel(ws.effective(child.id).code ? "code" : "chat", this.o.models.callContext(userId, parent.pool, child.id)); }
         catch (err) { throw new Error(`the ${preset.name} preset has no model this thread can talk on: ${(err as Error).message}`); }
       }
-      // A model the person named: the child talks on it, as if it had switched with `threads model` (its Coding model too
-      // in code mode). setThreadModel refuses a cloud model for a private or local-only child, before the child is kept.
+      // A model the person named: the child talks on it, in Chat and in Code mode. setThreadModel refuses a cloud model for a private or local-only child, before the child is kept.
       if (req.model) {
         const ref = { offeringId: this.modelNamed(userId, parent.pool, child.id, req.model, true).id };
         this.seedConversationModel(userId, parent.pool, child.id, ref);

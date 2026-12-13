@@ -136,6 +136,8 @@ describe("projects", () => {
     // Its own switch back is saved, but no turn runs it until the person writes, and it is told so.
     expect(said(other.requests[1]!)).toContain("from the person's next message");
     expect((await settings()).models.chat).toMatchObject({ label: expect.stringContaining("qwen3.8-27b"), source: "thread" });
+    // Its Coding model follows, so Code mode turned on later doesn't move it off the model it chose (#1451).
+    expect((await settings()).models.code).toMatchObject({ label: expect.stringContaining("qwen3.8-27b"), source: "thread" });
     const before = s.requests.length;
     await new Promise((r) => setTimeout(r, 300));
     expect(s.requests).toHaveLength(before);
@@ -215,8 +217,7 @@ describe("projects", () => {
     expect(await models(routine)).toMatchObject({ chat: picked, code: picked });
     await s.ada.patch(s.path, { threadsCode: false });
     const plain = await children.routineThread(uid, "general", s.project.id, "Plain fixture");
-    expect((await models(plain)).chat).toMatchObject(picked);
-    expect((await models(plain)).code.source).not.toBe("thread");
+    expect(await models(plain)).toMatchObject({ chat: picked, code: picked });
     expect((await s.ada.patch(`${s.threadPath(child)}/settings`, { models: { chat: generalModel } })).status).toBe(200);
     expect(await models(child)).toMatchObject({ chat: { model: generalModel }, code: picked });
 
@@ -232,6 +233,26 @@ describe("projects", () => {
     expect((await models(s.project.id)).chat).toMatchObject({ source: "column", fallbacks: 1 });
     await s.ada.patch(`${s.path}/settings`, { fallback: false });
     expect((await models(s.project.id)).chat.fallbacks).toBe(0);
+  });
+
+  it("keeps the New threads model when a thread started in Chat turns Code mode on later (#1451)", async () => {
+    const s = await setup();
+    const chosen = await fakeOpenAI({ label: "project", models: [{ id: "project-model" }] });
+    const endpoint = await s.ada.post<EndpointInfo>(`${s.u}/endpoints`, { name: "project", kind: "local", baseUrl: chosen.baseUrl });
+    const projectModel = { offeringId: endpoint.body.models[0]!.id };
+    const { children } = s.d.services!;
+    const uid = s.rt.ada.id;
+    const models = async (id: string) => (await s.ada.get<ThreadSettings>(`${s.threadPath(id)}/settings`)).body.models;
+    expect((await s.ada.patch(s.path, { threadsModel: projectModel, watchThreads: false })).status).toBe(200);
+    const picked = { source: "thread", model: projectModel };
+    const child = await children.startFrom(uid, "general", s.project.id, undefined, { title: "Fixture", task: "Fix the addition fixture" });
+    const routine = await children.routineThread(uid, "general", s.project.id, "Routine fixture");
+    for (const id of [child, routine]) {
+      expect(await models(id)).toMatchObject({ chat: picked, code: picked });
+      // The thread (or its agent, through threads code) turns Code mode on: it stays on the project's model.
+      expect((await s.ada.patch(`${s.threadPath(id)}/settings`, { code: true })).status).toBe(200);
+      expect((await models(id)).code).toMatchObject(picked);
+    }
   });
 
   it("keeps New threads LoRA strengths for that model only, and drops them when the model changes", async () => {
