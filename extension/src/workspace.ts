@@ -679,16 +679,25 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       // Anything that reaches outside and changes things there can't be undone from here: it always asks.
       const a = pi.getAllTools().find((t) => t.name === event.toolName)?.annotations;
       const irreversible = !!a?.openWorldHint && !a.readOnlyHint && !OWN_CARD.has(event.toolName);
-      // A suspect command asks in every mode, in the sandbox too (only the rules for work she can't undo there), until allowed in the thread.
-      const warning = pve ? PROXMOX_SUSPECT[input.action as ProxmoxAction] : event.toolName === "bash" ? suspectCommand(String(input.command), machine ? "machine" : "sandbox") ?? scripts.reduce<string | undefined>((found, text) => found ?? (text === undefined ? undefined : suspectCommand(text, machine ? "machine" : "sandbox")), undefined) : undefined;
-      const suspect = !!warning && !tools.allowedInThread?.(machine?.name ?? SANDBOX_ALLOW, suspectKey(event.toolName, input));
-      // The first call on a machine in a turn asks if anything earlier ran somewhere else, so output from one place can't steer her onto another.
-      const moved = !!machine && !places.has(machine.name) && places.size > 0;
       // Git about to throw away work in the sandbox saves it first, whoever allowed it (Bypass too), so starting over can always be undone.
       const discards = place === "sandbox" && event.toolName === "bash" ? discardingGit(String(input.command)) : [];
       const removes = place === "sandbox" && event.toolName === "bash" ? removedFolders(String(input.command)) : [];
+      // A suspect command asks in every mode, in the sandbox too (only the rules for work she can't undo there), until allowed in the thread.
+      const where = machine ? "machine" : "sandbox";
+      const inScripts = event.toolName === "bash" ? scripts.reduce<string | undefined>((found, text) => found ?? (text === undefined ? undefined : suspectCommand(text, where)), undefined) : undefined;
+      let warning = pve ? PROXMOX_SUSPECT[input.action as ProxmoxAction] : event.toolName === "bash" ? suspectCommand(String(input.command), where) ?? inScripts : undefined;
+      // Git throwing work away in the sandbox, and nothing else suspect: once its work is saved it can be undone, so it
+      // asks only if that save failed (or misses part of it, `git clean -x`'s ignored files).
+      let discarded: SavedWork[] | undefined;
+      if (warning && discards.length && !inScripts && !suspectCommand(String(input.command), "saved")) {
+        discarded = await saveBeforeDiscard(tools.target(), discards);
+        if (!discarded.some((s) => s.failed)) warning = undefined;
+      }
+      const suspect = !!warning && !tools.allowedInThread?.(machine?.name ?? SANDBOX_ALLOW, suspectKey(event.toolName, input));
+      // The first call on a machine in a turn asks if anything earlier ran somewhere else, so output from one place can't steer her onto another.
+      const moved = !!machine && !places.has(machine.name) && places.size > 0;
       const save = async () => {
-        const saves = [...(discards.length ? await saveBeforeDiscard(tools.target(), discards) : []), ...(removes.length ? await saveBeforeRemove(tools.target(), removes) : [])];
+        const saves = [...(discards.length ? discarded ?? await saveBeforeDiscard(tools.target(), discards) : []), ...(removes.length ? await saveBeforeRemove(tools.target(), removes) : [])];
         if (saves.length) saved.set(event.toolCallId, saves);
       };
       // An opaque command (rule prefix "") asks because Forbid rules can't see inside it; with no card in Bypass, it's refused.
@@ -774,8 +783,8 @@ export const SAVED_REF = "refs/lyrica/saved";
 /** Where a checkout's work is kept when the checkout itself is deleted: a git bundle per save, outside it. */
 export const SAVED_BUNDLES = `${WORKDIR}/.lyrica-saved`;
 
-/** One save: the repository, and the ref it was saved as, or the bundle file it went to when the checkout was deleted. */
-export interface SavedWork { dir: string; ref?: string; bundle?: string }
+/** One save: the repository, and the ref it was saved as, or the bundle file it went to when the checkout was deleted; or a save that failed. */
+export interface SavedWork { dir: string; ref?: string; bundle?: string; failed?: true }
 
 // In a repository's folder: saves its uncommitted and untracked work as a commit under SAVED_REF, sets $r to the ref, and says so.
 const SNAPSHOT = [
@@ -802,16 +811,19 @@ async function runSave(target: ExecutionTarget, script: string): Promise<string>
  * keeps out stays out) as a commit under `SAVED_REF`, without touching the
  * working tree or the index, before a command that throws it away runs. A
  * folder that isn't a repository, or has nothing to save, is left alone;
- * a save that fails never stops the command.
+ * a save that fails never stops the command, but is listed as failed, so
+ * the command asks with its warning.
  */
 export async function saveBeforeDiscard(target: ExecutionTarget, dirs: string[]): Promise<SavedWork[]> {
   const cwd = await target.cwd();
   const saves: SavedWork[] = [];
   for (const d of dirs) {
     const dir = posix.resolve(cwd, d);
-    const out = await runSave(target, `snap() { ${SNAPSHOT}; }; cd ${quote(dir)} 2>/dev/null || exit 0; git rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0; snap; [ -z "$r" ] || echo "SAVED:$r"`);
-    const ref = /^SAVED:(\S+)$/m.exec(out)?.[1];
-    if (ref) saves.push({ dir, ref });
+    // "SAVED:" alone: nothing to save (a clean checkout, no repository, a folder the command makes); no line at all: the save failed.
+    const out = await runSave(target, `snap() { ${SNAPSHOT}; }; cd ${quote(dir)} 2>/dev/null || { echo SAVED:; exit 0; }; git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo SAVED:; exit 0; }; snap && echo "SAVED:$r"`);
+    const line = /^SAVED:(\S*)$/m.exec(out);
+    if (!line) saves.push({ dir, failed: true });
+    else if (line[1]) saves.push({ dir, ref: line[1] });
   }
   return saves;
 }
@@ -862,7 +874,9 @@ export function bundleLines(out: string): SavedWork[] {
 
 /** The note a command's result carries when work was saved first: where, and how to bring it back. */
 export function savedNote(saves: SavedWork[]): string {
-  return saves.map((s) => s.ref
+  return saves.map((s) => s.failed
+    ? `[The uncommitted work in ${s.dir} couldn't be saved before this ran.]`
+    : s.ref
     ? `[Before this ran, the uncommitted work in ${s.dir} was saved as ${s.ref}. To get it back: cd there and run \`git checkout ${s.ref} -- .\`; \`git for-each-ref ${SAVED_REF}\` lists every save.]`
     : `[Before this deleted ${s.dir}, its unsaved work and unpushed commits were saved to ${s.bundle}. To get them back: in a fresh clone, \`git fetch ${s.bundle} '+refs/heads/*:refs/lyrica/restored/*' '+${SAVED_REF}/*:${SAVED_REF}/*'\`, then \`git checkout <saved ref> -- .\` for the uncommitted work.]`).join("\n");
 }

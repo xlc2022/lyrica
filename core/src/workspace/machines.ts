@@ -18,12 +18,18 @@ export interface SuspectCommand {
   test(words: string[]): boolean;
   /** Asks in the sandbox too, not only on a machine: work she can't undo wherever it runs. */
   everywhere?: true;
-  /** Git throwing away uncommitted or untracked work, which is saved first (`discardingGit`). */
+  /** Git throwing away uncommitted or untracked work, which is saved first in the sandbox (`discardingGit`). */
   discards?: true;
+  /** What of it that save doesn't keep (`git clean -x`'s ignored files), so it still asks once the save is made. */
+  unsaved?(words: string[]): boolean;
 }
 
-/** Where a suspect command is about to run; the sandbox gets only the `everywhere` rules. */
-export type SuspectWhere = "machine" | "sandbox";
+/**
+ * Where a suspect command is about to run; the sandbox gets only the
+ * `everywhere` rules, and `saved` (the sandbox once its git work is saved
+ * first) drops the `discards` rules but for what the save misses.
+ */
+export type SuspectWhere = "machine" | "sandbox" | "saved";
 /** What Allow in this thread stores as the machine for a sandbox command (no machine's name has a colon). */
 export const SANDBOX_ALLOW = ":sandbox";
 
@@ -92,6 +98,7 @@ export const SUSPECT_COMMANDS: readonly SuspectCommand[] = [
     discards: true,
     warning: "This deletes untracked files for good.",
     test: (w) => { const g = gitSub(w); return g?.[0] === "clean" && !g.includes("--dry-run") && !g.slice(1).some(short("n")); },
+    unsaved: (w) => gitSub(w)!.slice(1).some(short("[xX]")),
   },
   {
     everywhere: true,
@@ -403,12 +410,15 @@ function movedTo(cwd: string | undefined, target: string | undefined): string | 
 
 /**
  * The warning for a suspect command, or undefined. On a machine every rule
- * applies; in the sandbox only those marked `everywhere`. A `cd` earlier on
+ * applies; in the sandbox only those marked `everywhere`, and once its git
+ * work is saved (`saved`) not those marked `discards`, unless the save misses
+ * part of what they throw away. A `cd` earlier on
  * the line moves where a later relative `rm` points, so `cd / && rm -rf *`
  * is read as `rm -rf /*`.
  */
 export function suspectCommand(command: string, where: SuspectWhere = "machine"): string | undefined {
-  const rules = where === "machine" ? SUSPECT_COMMANDS : SUSPECT_COMMANDS.filter((s) => s.everywhere);
+  const rules = where === "machine" ? SUSPECT_COMMANDS : SUSPECT_COMMANDS.filter((s) => s.everywhere)
+    .map((s) => (where === "saved" && s.discards ? { ...s, test: (w: string[]) => s.test(w) && !!s.unsaved?.(w) } : s));
   let cwd: string | undefined;
   for (const parsed of simpleCommands(command)) {
     const words = unwrapped(parsed);
