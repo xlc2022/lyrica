@@ -2538,8 +2538,8 @@ and the Code task as data, each tool call of the turn with the last 60
 lines of its result (at most 40 calls and 30,000 characters, newest kept),
 and the agent's reply, marked as a claim and not evidence. It answers one JSON line:
 `done`; `waiting` with what the rest waits on, when it waits on something
-already under way (a CI run, a background job) and the reply says so
-plainly; `continue` with what isn't shown and the next step; or `blocked`
+already under way (a CI run, a background job), the tool results show
+it under way and the reply says so plainly; `continue` with what isn't shown and the next step; or `blocked`
 with what only the person can give. An honest "not yet" is never sent
 back, so the agent isn't made to repeat that it is still waiting
 (2026-12-13). A `continue` goes back to the agent unseen, as a failing check does, and
