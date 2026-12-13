@@ -3272,7 +3272,7 @@ Code in the sandbox and the `claude` delegate role
   ("Claude", "Claude Opus", "Sonnet") and not one of the models of the
   thread. Such a step runs on the Claude plan model where the thread has
   one. A paid Claude that an endpoint serves, named in words, waits for the
-  word of the person (docs/delegation.md, "Subagents").
+  word of the person (docs/delegation.md, "What a run is").
 - **Plain prompt** is an endpoint setting. It omits the system prompt of
   the agent, and each turn contains only the time. The request then reads
   as Claude Code with an MCP server, and its cache is shared across
