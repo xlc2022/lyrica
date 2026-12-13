@@ -67,9 +67,8 @@ export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewi
   // Expanded tool markers, by call ID, so they stay open when the stored copy replaces the live one.
   const [openTools, setOpenTools] = useState<ReadonlySet<string>>(new Set());
   const toggleTool = (id: string) => setOpenTools((o) => { const n = new Set(o); if (!n.delete(id)) n.add(id); return n; });
-  // Expanded reasoning, by its text when opened: reasoning has no ID, and the stored copy's text starts with the live copy's.
-  const [openThoughts, setOpenThoughts] = useState<readonly string[]>([]);
-  const toggleThought = (text: string) => setOpenThoughts((o) => thoughtOpen(o, text) ? o.filter((t) => !text.startsWith(t)) : [...o, text]);
+  // Reasoning open in the live copy, by its text so far, handed to the stored copy that replaces it (Marker).
+  const openThoughts = useRef(new Set<string>()).current;
   // The rows a Fold in card's dialog is open for, by call ID, so the dialog stays open when the stored copy replaces the live one.
   const [folding, setFolding] = useState<ReadonlyMap<string, number[]>>(new Map());
   const fold = useCallback((id: string, rows?: number[]) => setFolding((m) => { const n = new Map(m); if (rows) n.set(id, rows); else n.delete(id); return n; }), []);
@@ -94,7 +93,7 @@ export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewi
     // Mid-turn a reload would drop the reply still being written (its live copy ends with the refresh): the card shows its
     // answer by itself, and the turn's end reloads.
     questions, questionChanged: () => { if (!live.busy) thread.dispatch({ type: "refresh" }); ctx.refreshThreads(); ctx.refreshNotifications(); },
-    busy: live.busy, settingsVersion: live.settings, lastUser: messages.findLast(m => m.role === "user")?.n, userId: ctx.user.id, you: ctx.user.displayName, pool, base, threadId, subagent, openTools, toggleTool, openThoughts, toggleThought, folding, fold,
+    busy: live.busy, settingsVersion: live.settings, lastUser: messages.findLast(m => m.role === "user")?.n, userId: ctx.user.id, you: ctx.user.displayName, pool, base, threadId, subagent, openTools, toggleTool, openThoughts, folding, fold,
     permissions: live.permissions, making: live.making, ticks: live.subagents, show, rewinder, parentTitle, speech, onError: onError ?? (() => {}), project, parentProject,
     lastHers: messages.findLast((m) => m.role === "assistant")?.n, large: openLarge, threads: ctx.threads,
     ...(live.liveCall && !live.gpuWait ? { liveCall: live.liveCall } : {}),
@@ -186,9 +185,13 @@ export interface Env {
   subagent: boolean;
   openTools: ReadonlySet<string>;
   toggleTool: (id: string) => void;
-  /** Expanded reasoning, each by its text when it was opened (thoughtOpen). */
-  openThoughts: readonly string[];
-  toggleThought: (text: string) => void;
+  /**
+   * Reasoning open in a live reply, by its whole text so far: reasoning has no ID, so the stored copy that replaces the
+   * live one at turn end opens if its text is one of these, and takes it out.
+   */
+  openThoughts: Set<string>;
+  /** Rendering a live reply, not yet stored. */
+  live?: boolean;
   /** Fold in dialogs open, by call ID: the rows each asks about. */
   folding: ReadonlyMap<string, number[]>;
   fold: (id: string, rows?: number[]) => void;
@@ -214,7 +217,7 @@ export interface Env {
 }
 
 /** Her messages that hold only markers, waiting to be drawn together once the run ends. */
-export interface Quiet { key: string; n?: number; parts: MessagePart[]; streaming: boolean }
+export interface Quiet { key: string; n?: number; parts: MessagePart[]; streaming: boolean; live?: boolean }
 
 /** A part that is one of her inner workings: a marker, never text, an image or a card. */
 export function isMarker(p: MessagePart): boolean {
@@ -271,7 +274,8 @@ function conversationNodes(stored: Message[], liveItems: LiveItem[], busy: boole
   let read: MessagePart[] = [];
   // The messages folding under a "<n> rejected" marker, while the fold runs: its group, the key it ends at, and its turns so far.
   let fold: { key: string; ns: number[]; group: RejectedImage[]; until: string; untilParts?: number; turns: ReactNode[]; streaming: boolean } | undefined;
-  const quietNode = (q: Quiet) => <section key={q.key} className="turn quiet" id={q.n !== undefined ? `m-${q.n}` : undefined}><Parts parts={q.parts} env={env} bare streaming={q.streaming} /></section>;
+  const liveEnv: Env = { ...env, live: true };
+  const quietNode = (q: Quiet) => <section key={q.key} className="turn quiet" id={q.n !== undefined ? `m-${q.n}` : undefined}><Parts parts={q.parts} env={q.live ? liveEnv : env} bare streaming={q.streaming} /></section>;
   const flush = () => {
     if (!quiet.length) return;
     const markers = quiet.reduce((a, q) => a + q.parts.length, 0);
@@ -321,7 +325,7 @@ function conversationNodes(stored: Message[], liveItems: LiveItem[], busy: boole
         parts: new Map([...own.parts].filter(([i]) => i >= from && i < to).map(([i, v]) => [i - from, v])),
         groups: new Map([...own.groups].filter(([i]) => i >= from && i < to).map(([i, v]) => [i - from, v])),
       };
-      fold.turns.push(<Parts key={`${e.key}-folded`} parts={before} env={env} model={model} at={m?.createdAt} shown={seenBefore} images={imagesOf(0, at)} />);
+      fold.turns.push(<Parts key={`${e.key}-folded`} parts={before} env={m ? env : liveEnv} model={model} at={m?.createdAt} shown={seenBefore} images={imagesOf(0, at)} />);
       if (m) fold.ns.push(m.n);
       endFold();
       hers = hers.slice(at);
@@ -332,7 +336,7 @@ function conversationNodes(stored: Message[], liveItems: LiveItem[], busy: boole
     // A live reply with nothing in it yet (her next request, its prompt still being read) joins the run of calls before it,
     // so the run keeps the reply's counts under it rather than a name line standing alone until her first marker arrives.
     if (hers && (hers.length ? hers.every(isMarker) : !!e.live && !fold && quiet.length > 0)) {
-      const q = { key: e.key, n: m?.n, parts: hers, streaming: e.streaming };
+      const q = { key: e.key, n: m?.n, parts: hers, streaming: e.streaming, live: !m };
       if (fold) into.push(quietNode(q)); else quiet.push(q);
     } else {
       if (!fold) flush();
@@ -343,7 +347,7 @@ function conversationNodes(stored: Message[], liveItems: LiveItem[], busy: boole
       for (const p of hers ?? []) if (p.type === "image") for (const path of p.paths) shown.add(path);
       const seen = new Set(shown);
       if (m) into.push(<StoredMessage key={m.id} m={m} env={env} you={you} told={looks.told.get(m.id)} folded={looks.folded.has(m.id)} cards={cards.get(m.n)} shown={seen} images={own} sources={sources} />);
-      else if (e.live) into.push(<LiveMessage key={e.key} item={e.live.role === "assistant" && hers ? { ...e.live, parts: hers } : e.live} env={env} you={you} streaming={e.streaming} shown={seen} images={own} sources={sources} />);
+      else if (e.live) into.push(<LiveMessage key={e.key} item={e.live.role === "assistant" && hers ? { ...e.live, parts: hers } : e.live} env={liveEnv} you={you} streaming={e.streaming} shown={seen} images={own} sources={sources} />);
     }
     if (fold) { fold.streaming = e.streaming; if (m) fold.ns.push(m.n); if (e.key === fold.until) endFold(); }
   }
@@ -388,7 +392,7 @@ function ToolRun({ runs, env }: { runs: Quiet[]; env: Env }) {
           while a model request has them; between requests, while her tools run, the marker's "running" says it all. */}
       {open ? (
         <div className="marker-body run-body">
-          {runs.map((r) => r.parts.map((p, i) => (p.type === "text" || p.type === "image" || p.type === "video" || p.type === "artifact" ? null : <Marker key={`${r.key}-${i}`} part={p} env={env} />)))}
+          {runs.map((r) => r.parts.map((p, i) => (p.type === "text" || p.type === "image" || p.type === "video" || p.type === "artifact" ? null : <Marker key={`${r.key}-${i}`} part={p} env={r.live ? { ...env, live: true } : env} />)))}
           {streaming && <CallStats live={env.liveCall} />}
         </div>
       ) : streaming && env.liveCall && callLine(env.liveCall.call, 0) && <div className="run-call"><CallStats live={env.liveCall} /></div>}
@@ -866,11 +870,25 @@ function RejectedImages({ parts, env, ns, turns, streaming }: { parts: RejectedI
 }
 
 function Marker({ part, env }: { part: Exclude<MessagePart, { type: "text" | "image" | "video" | "artifact" }>; env: Env }) {
-  const [localOpen, setLocalOpen] = useState(false);
+  const thought = part.type === "thinking" ? part.text : undefined;
+  // Stored reasoning opens if its live copy was open: the stored copy mounts in place of the live one at turn end.
+  const [handed] = useState(() => !env.live && thought !== undefined && env.openThoughts.has(thought));
+  const [localOpen, setLocalOpen] = useState(handed);
+  // Open live reasoning holds its text so far for its stored copy, which takes it, so no later reasoning that reads the same opens.
+  const held = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (handed && thought !== undefined) env.openThoughts.delete(thought);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const hold = env.live && localOpen ? thought : undefined;
+    if (held.current === hold) return;
+    if (held.current !== undefined) env.openThoughts.delete(held.current);
+    if (hold !== undefined) env.openThoughts.add(hold);
+    held.current = hold;
+  }, [env.live, env.openThoughts, localOpen, thought]);
   const files = useFileLinks(env.userId, env.pool, env.threadId);
-  // A tool call and reasoning keep their open state in the conversation, so it survives the stored copy replacing the live one.
-  const open = part.type === "tool" ? env.openTools.has(part.toolCallId) : part.type === "thinking" ? thoughtOpen(env.openThoughts, part.text) : localOpen;
-  const toggle = () => (part.type === "tool" ? env.toggleTool(part.toolCallId) : part.type === "thinking" ? env.toggleThought(part.text) : setLocalOpen(!localOpen));
+  const open = part.type === "tool" ? env.openTools.has(part.toolCallId) : localOpen;
+  const toggle = () => (part.type === "tool" ? env.toggleTool(part.toolCallId) : setLocalOpen(!localOpen));
   if (part.type === "tool" && part.name === "delegate") return <SubagentCard part={part} env={env} />;
   if (part.type === "tool" && part.name === "save_skill" && part.result !== undefined && !part.isError) return <SkillCard args={part.args} call={part.toolCallId} userId={env.userId} />;
   // While her plan waits for an answer, its card shows it; the marker would be a second copy.
@@ -946,9 +964,6 @@ function Marker({ part, env }: { part: Exclude<MessagePart, { type: "text" | "im
     </div>
   );
 }
-
-/** Whether reasoning is open: it was opened when its text was this far, or further while it streamed. */
-export const thoughtOpen = (opened: readonly string[], text: string): boolean => opened.some((t) => t === text || (t !== "" && text.startsWith(t)));
 
 /** A path's link into Files, where the thread can reach it: in its own or the shared folder, not on a machine. */
 const fileHref = (files: FileLinks, local: boolean) => (path: string): string | undefined => {
