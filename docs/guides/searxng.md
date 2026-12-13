@@ -2,16 +2,24 @@
 
 <a id="searxng-a-search-engine-for-her-web-search"></a>
 
-Lyrica uses SearXNG to search the web. On NixOS, the
-[`services.lyrica` module runs it by default](#set-up-by-the-nixos-module).
-On Debian or Ubuntu, [`install.sh` can run it in Docker](#set-up-by-installsh)
-on the same machine. If you host it yourself, [set its address in
-Administration](#giving-lyrica-the-address).
+The `web_search` tool uses SearXNG. SearXNG is a search engine that you
+host. It sends a query to engines such as DuckDuckGo, Brave and Wikipedia,
+and it combines their results.
 
-SearXNG sends a query to engines such as DuckDuckGo, Brave and Wikipedia and
-combines their results. `lyricad` uses one SearXNG instance for everyone's
-`web_search` queries, so the engines see the query text but not which user
-asked. SearXNG's own documentation (docs.searxng.org) is the reference.
+`lyricad` uses one SearXNG instance for the queries of all users. Thus the
+engines get the query text, but they cannot tell which user sent it.
+
+There are three ways to set up SearXNG:
+
+- **NixOS.** The `services.lyrica` module runs SearXNG by default:
+  [Set up by the NixOS module](#set-up-by-the-nixos-module).
+- **Debian or Ubuntu.** `install.sh` can run SearXNG in Docker on the same
+  machine: [Set up by install.sh](#set-up-by-installsh).
+- **Your own instance.** Host SearXNG yourself
+  ([Where to run it](#where-to-run-it)), then set its address in
+  Administration: [Giving Lyrica the address](#giving-lyrica-the-address).
+
+The SearXNG documentation (docs.searxng.org) is the reference.
 
 ## Set up by install.sh
 

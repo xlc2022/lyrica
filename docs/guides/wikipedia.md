@@ -2,22 +2,34 @@
 
 <a id="offline-wikipedia-a-copy-she-searches-and-reads-without-the-internet"></a>
 
-Give Lyrica a copy of Wikipedia to search and read without an internet
-connection. Start by [choosing a download](#choose-a-dump) that fits your
-language and disk space.
+With this function, the agent searches and reads a copy of Wikipedia that
+is on your server. It does not need the internet. To start,
+[choose a dump](#choose-a-dump) for your language and your disk space.
 
-Kiwix packages Wikipedia as one ZIM file with a full-text index, and
-`kiwix-serve` serves it over HTTP. `lyricad` uses one Kiwix instance for
-all users, just as with SearXNG: a plain
-`web_search` lists its articles after the web results (and works with it
-alone), a search that names Wikipedia ("V24 engine wikipedia",
-`site:en.wikipedia.org`) asks only the copy and goes to the web only when
-the copy has nothing, and `web_fetch` reads any wikipedia.org page from the copy before
-going online, with its pictures when the copy has them. With kiwix-serve
-on the Lyrica server, as both installs set it up, those requests stay on
-that machine, so it works with the internet off, in a local-only thread, and while every
-search engine is resting. A kiwix-serve elsewhere sees the query and the
-article's title, as a SearXNG does.
+Kiwix supplies Wikipedia as one ZIM file with a full-text index.
+`kiwix-serve` serves that file through HTTP. `lyricad` uses one Kiwix
+instance for all users, as it does with SearXNG.
+
+The tools use the copy as follows:
+
+- **`web_search`.** A search lists the articles from the copy after the web
+  results. If no web search engine is set up, it lists only the articles
+  from the copy.
+- **A search that names Wikipedia.** Examples are "V24 engine wikipedia"
+  and `site:en.wikipedia.org`. This search uses only the copy. It goes to
+  the web only if the copy has no result.
+- **`web_fetch`.** A fetch of a wikipedia.org page reads the copy first and
+  the internet second. It includes the pictures if the copy has them.
+
+The two installs put kiwix-serve on the Lyrica server. Then these requests
+stay on that machine, and the function operates in these conditions:
+
+- The internet is off.
+- The thread is local-only.
+- All search engines are resting.
+
+If kiwix-serve is on a different machine, that machine gets the query and
+the article title, as a SearXNG instance does.
 
 ## Choose a dump
 

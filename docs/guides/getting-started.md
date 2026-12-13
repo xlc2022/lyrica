@@ -1,15 +1,20 @@
 # Getting started: Lyrica on a new machine
 
-Install Lyrica on a machine you control, connect a model, and start your
-first chat in the browser. Check [what the machine needs](#what-the-machine-needs)
-before following the install steps for [NixOS](#on-nixos) or
-[Debian or Ubuntu](#on-debian-or-ubuntu). NixOS is the primary deployment:
-use the flake's `services.lyrica` module. On Debian or Ubuntu, use
-`daemon/deploy/install.sh` and the systemd units next to it.
+This guide tells you how to install the Lyrica harness on a machine that
+you control. At the end, you have a server, a model and a first chat in the
+browser.
 
-Once the server is running, follow [First run](#first-run) to set up the
-first account. You can connect a model during browser setup or
-[add one later](#add-models).
+1. Make sure that the machine is sufficient:
+   [What the machine needs](#what-the-machine-needs).
+2. Install the harness on [NixOS](#on-nixos) or on
+   [Debian or Ubuntu](#on-debian-or-ubuntu).
+3. Create the first account: [First run](#first-run).
+4. Connect a model during the browser setup, or
+   [add a model later](#add-models).
+
+NixOS is the primary deployment. It uses the `services.lyrica` module of
+the flake. Debian and Ubuntu use `daemon/deploy/install.sh` and the systemd
+units in the same folder.
 
 The reference for each piece is
 [docs/daemon.md](../daemon.md) ("Deployment" and "On NixOS")

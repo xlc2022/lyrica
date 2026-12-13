@@ -1,77 +1,92 @@
 # Lyrica
 
-Lyrica runs an AI agent on your own server, and you use it from your
-browser. It remembers across conversations: you can plan a project in one
-thread and pick up the next step in another without explaining everything
-again. You can give it a repository and it will edit code, run checks and
-delegate work. It can also work on your other machines, search the web, and
-make images and speech with models on your own GPUs.
+Lyrica is an AI agent with long-term memory. It runs on a server that you
+control, and you use it from a web browser.
 
-The software is the **Lyrica harness**. A fresh install comes with
-**Lyrica, the default agentic persona**. The [persona files](persona/)
-describe the agent's voice, values and point of view, and they are kept
-separate from the code that runs it
+- **Memory.** The agent keeps notes from each conversation. A new thread
+  can continue the work of an old thread.
+- **Code.** The agent edits a Git repository, runs the checks and gives
+  work to subagents.
+- **Machines.** The agent runs commands on your other computers through
+  SSH, and on Proxmox nodes.
+- **Web.** The agent searches the web and reads pages.
+- **Local models.** Text, image, video and speech models run on your own
+  GPUs. Cloud models are optional.
+- **Privacy.** Each user has encrypted databases. Private memory never goes
+  to a cloud model.
+
+This repository uses the name Lyrica for two things:
+
+- The **Lyrica harness** is the software.
+- **Lyrica** is the default agentic persona. The [persona files](persona/)
+  give the agent its voice, its values and its point of view.
+
+The harness does not depend on the persona
 ([principle 9](PRINCIPLES.md#9-the-persona-is-about-the-agent-not-the-harness)).
-An administrator can rename the agent without changing the persona.
+An administrator can change the agent name. The persona stays the same.
 
 <a id="running-the-harness"></a>
 
-## Get started
+## Installation
 
-The [getting-started guide](docs/guides/getting-started.md) covers
-installing on NixOS, Debian or Ubuntu and opening your first chat. After
-installing, open the setup page in a browser, or run `lyrica admin init` on
-the server. Then connect a model: one on your own network or a cloud
-provider. The guide also covers updates, rollback and backups.
+The harness runs on NixOS, Debian and Ubuntu.
 
-Optional setup:
+1. Install the harness. The
+   [getting-started guide](docs/guides/getting-started.md) gives the steps.
+2. Open the setup page in a browser. As an alternative, run
+   `lyrica admin init` on the server.
+3. Connect a model. Use a model on your own network or a cloud provider.
 
-- [Run models on your own GPU](docs/guides/model-hosts.md) with a model host.
-- [Turn on web search](docs/guides/searxng.md) with SearXNG. The NixOS module
-  runs it by default, and on Debian and Ubuntu `install.sh` can run it in
-  Docker.
-- [Search and read Wikipedia offline](docs/guides/wikipedia.md) from a Kiwix
-  ZIM file.
-- [Look up NixOS packages, options and flakes](docs/guides/nixos-mcp.md)
-  with mcp-nixos.
-- [Search eBay listings](docs/guides/ebay-mcp.md) through eBay's MCP server.
+The guide also tells you how to update the harness, go back to the
+previous release and make backups.
+
+These parts are optional:
+
+| Function | Guide |
+| --- | --- |
+| Models on your own GPU | [Model hosts](docs/guides/model-hosts.md) |
+| Web search with SearXNG | [SearXNG](docs/guides/searxng.md) |
+| Wikipedia without the internet | [Offline Wikipedia](docs/guides/wikipedia.md) |
+| NixOS packages, options and flakes | [mcp-nixos](docs/guides/nixos-mcp.md) |
+| eBay listings | [eBay MCP server](docs/guides/ebay-mcp.md) |
 
 ## Architecture
 
-The harness has three parts. **`lyricad`** is one daemon on one server that
-runs every conversation and owns every database. The **web interface** is
-the browser app that `lyricad` serves. **Model hosts** are optional GPU
-machines that serve local models to it.
+The harness has three parts:
+
+| Part | Function |
+| --- | --- |
+| `lyricad` | One daemon on one server. It runs all conversations and owns all databases. |
+| Web interface | The browser application. `lyricad` serves it. |
+| Model host | An optional GPU machine. It supplies local models to `lyricad`. |
 
 ```mermaid
 flowchart LR
-  subgraph clients["Clients"]
-    browser["Web interface<br/>React, in the browser"]
-    term["lyrica chat / mem<br/>terminal, Unix socket"]
-  end
+  browser["Web interface<br/>in the browser"]
+  term["lyrica chat, lyrica mem<br/>in a terminal"]
 
-  subgraph server["The Lyrica server"]
-    subgraph lyricad["lyricad: one Node process"]
+  subgraph server["Lyrica server"]
+    subgraph lyricad["lyricad, one Node process"]
       api["HTTP API and<br/>event streams"]
-      pi["Pi sessions, one per active thread,<br/>with the Lyrica extension"]
+      pi["Pi sessions with the<br/>Lyrica extension"]
       core["core: keys, users, stores,<br/>model router, workspace"]
-      sched["Scheduler: sleep,<br/>routines, wake-ups"]
+      sched["Scheduler"]
     end
-    dbs[("Encrypted SQLite<br/>self.db, user.db,<br/>general.db, private.db")]
-    sandbox["bubblewrap sandbox<br/>per thread"]
-    home[("Encrypted home<br/>workspace, gocryptfs")]
+    dbs[("Encrypted SQLite<br/>databases")]
+    sandbox["Sandbox,<br/>one for each thread"]
+    home[("Encrypted home<br/>workspace")]
   end
 
-  hosts["Model hosts<br/>GPU machines"]
-  cloud["Cloud endpoints<br/>OpenRouter, plans, Claude Console"]
+  hosts["Model hosts"]
+  cloud["Cloud models"]
   machines["Your machines<br/>SSH, Proxmox"]
   services["SearXNG, Kiwix,<br/>MCP servers"]
 
-  browser -- "HTTPS, SSE" --> api
-  term --> api
+  browser -- "HTTPS" --> api
+  term -- "Unix socket" --> api
   api --> pi
-  pi --> core
   sched --> pi
+  pi --> core
   core --> dbs
   core -- "tool calls" --> sandbox
   sandbox --> home
@@ -83,208 +98,231 @@ flowchart LR
 
 ### lyricad
 
-`lyricad` is the only long-running process
-([principle 8](PRINCIPLES.md#8-small-surface-held-to-a-budget)). It embeds
-[Pi](https://github.com/badlogic/pi-mono) through Pi's SDK, so each active
-thread is a Pi session object inside the daemon, not a separate `pi`
-process. Pi provides the agent loop, model providers, tools and compaction.
-The Lyrica Pi extension adds the persona, context assembly, memory tools,
-delegation and sleep ([principle 3](PRINCIPLES.md#3-lean-on-pi)).
+`lyricad` is the only process that runs continuously
+([principle 8](PRINCIPLES.md#8-small-surface-held-to-a-budget)).
+[docs/daemon.md](docs/daemon.md) gives the details.
 
-`lyricad` also serves the web interface, runs the scheduler (nightly sleep,
-routines and wake-ups), and decides how the server can be reached: only this
-machine, directly on the LAN, through its own Tailscale node, or behind
-Caddy. Details are in [docs/daemon.md](docs/daemon.md).
+- **Agent.** `lyricad` includes [Pi](https://github.com/badlogic/pi-mono)
+  through the Pi SDK. Each active thread is a Pi session object in the
+  daemon. It is not a separate `pi` process.
+- **Pi.** Pi supplies the agent loop, the model providers, the tools and
+  compaction ([principle 3](PRINCIPLES.md#3-lean-on-pi)).
+- **Lyrica extension.** The extension adds the persona, context assembly,
+  the memory tools, delegation and sleep.
+- **Scheduler.** The scheduler starts sleep, routines and wake-ups.
+- **Access.** `lyricad` serves the web interface. The operator selects who
+  can connect: this machine only, the LAN, a Tailscale node that `lyricad`
+  runs, or Caddy.
 
 ### One turn
 
-Every user message goes through the same path, whichever model answers it.
+Each user message follows the same sequence. The sequence does not depend
+on the model.
 
 ```mermaid
 sequenceDiagram
   participant U as Web interface
   participant D as lyricad
   participant X as Lyrica extension
-  participant M as core/models router
+  participant M as Model router
   participant L as Model
   participant T as Sandbox or machine
 
-  U->>D: message
-  D->>X: start the turn
-  X->>X: route topics, recall memory
-  X->>D: persona, WAKE, pages, recall, time
-  D->>M: call for this thread's task
-  M->>L: first allowed model in the list
-  L-->>D: reply or tool calls
-  loop until the agent replies
+  U->>D: Message
+  D->>X: Start the turn
+  X->>X: Find topics, recall memory
+  X->>D: Persona, WAKE, pages, recall, time
+  D->>M: Model call for this thread
+  M->>L: First permitted model in the list
+  L-->>D: Reply or tool calls
+  loop Until the model sends a reply
     D->>T: read, write, edit, bash
-    T-->>D: result
-    D->>M: continue
-    M->>L: next step
-    L-->>D: reply or tool calls
+    T-->>D: Result
+    D->>M: Next model call
+    M->>L: Same model
+    L-->>D: Reply or tool calls
   end
-  D-->>U: streamed events
-  D->>D: store entries in the pool's database
+  D-->>U: Event stream
+  D->>D: Save the entries in the database of the pool
 ```
 
-The system prompt stays byte-identical from turn to turn unless something in
-it changes. Recall and the time arrive as a separate per-turn message, so
-the prompt prefix stays cacheable
-([extension/README.md](extension/README.md)). The agent can hand work to
-subagents and start child threads ([docs/delegation.md](docs/delegation.md)).
-A subagent never reaches more than its parent does.
+- The system prompt changes only when its contents change. Recall and the
+  time are in a separate message for each turn. Thus the model provider can
+  cache the start of the prompt ([extension/README.md](extension/README.md)).
+- The agent can give work to subagents and start child threads
+  ([docs/delegation.md](docs/delegation.md)). A subagent cannot get more
+  access than its parent has.
 
-### Memory and sleep
+### Memory
 
-Each memory layer cites the one below it by ID, so you can always trace a
-memory back to what was said
-([principle 5](PRINCIPLES.md#5-memory-is-reconstruction-invest-in-the-curator-not-the-ledger)).
+Memory has five layers ([docs/memory.md](docs/memory.md)):
+
+| Layer | Contents |
+| --- | --- |
+| Thread | The text of one conversation |
+| Note | One fact, event or decision |
+| Page | The current knowledge about one subject |
+| WAKE | A summary of the current situation |
+| Journal | Reflection and dreams |
 
 ```mermaid
 flowchart BT
-  threads["Threads<br/>what was said"]
-  notes["Notes<br/>one fact, event or decision each"]
-  pages["Pages<br/>current understanding of one subject"]
-  wake["WAKE<br/>where things stand"]
-  journal["Journal<br/>reflection and dreams"]
+  threads["Threads"]
+  notes["Notes"]
+  pages["Pages"]
+  wake["WAKE"]
+  journal["Journal"]
 
   threads -- "cited by" --> notes
   notes -- "cited by" --> pages
   pages -- "cited by" --> wake
   notes -- "cited by" --> wake
-  pages -. "anything" .-> journal
+  pages -. "can cite all layers" .-> journal
 ```
 
-The agent writes notes during a conversation. Recall merges full-text
-search with search by meaning, and both indexes live inside the encrypted
-database ([docs/memory.md](docs/memory.md)). Each pool sleeps on its own
-schedule, nightly by default, whenever it has new activity:
+Each layer cites the layer below it by ID. Thus you can trace each memory
+back to the conversation that it came from
+([principle 5](PRINCIPLES.md#5-memory-is-reconstruction-invest-in-the-curator-not-the-ledger)).
 
-```mermaid
-flowchart LR
-  c["Consolidate<br/>notes into pages"] --> d["Dream<br/>journal, questions,<br/>persona proposals"] --> w["Wake<br/>write WAKE"]
-```
+The agent writes notes during a conversation. Recall uses full-text search
+and search by meaning together. The two indexes are in the encrypted
+database.
 
-Sleep never opens a conversation on its own. Its items wait in the sidebar,
-and an administrator approves each persona change
-([docs/sleep.md](docs/sleep.md)).
+### Sleep
+
+Sleep keeps the memory of one pool in order
+([docs/sleep.md](docs/sleep.md)). By default, it runs each night for each
+pool that has new activity. Sleep has three steps:
+
+1. **Consolidate.** Sleep puts the new notes into pages.
+2. **Dream.** Sleep writes the journal, questions for the user and proposals
+   to change the persona.
+3. **Wake.** Sleep writes WAKE again.
+
+Sleep does not start a conversation. Its results stay in the sidebar.
+An administrator must approve each change to the
+persona.
 
 ### Privacy and the cloud boundary
 
-Each user has a **general** pool and a **private** pool of memory, in
-separate databases, each encrypted with that user's own key. Boundaries
-come from the structure of the code, never from instructions to the model
+Each user has a **general** pool and a **private** pool of memory. Each pool
+has its own database, and the key of the user encrypts the two databases.
+The structure of the code makes the boundaries. Instructions to the model
+do not
 ([principle 2](PRINCIPLES.md#2-one-operator-one-server-simple-boundaries)).
 
-```mermaid
-flowchart LR
-  subgraph user["One user"]
-    gen[("general.db")]
-    priv[("private.db")]
-  end
-  gt["General thread"]
-  lo["Local-only general thread"]
-  pt["Private thread"]
-  cloud["Cloud models"]
-  local["Local models<br/>model hosts, custom endpoints"]
+| Thread | Reads | Writes | Models |
+| --- | --- | --- | --- |
+| General | `general.db` | `general.db` | Cloud and local |
+| General, local-only | `general.db` | `general.db` | Local only |
+| Private | `general.db` and `private.db` | `private.db` | Local only |
 
-  gt -- "reads, writes" --> gen
-  lo -- "reads, writes" --> gen
-  pt -- "reads, writes" --> priv
-  pt -- "reads only" --> gen
-  gt --> cloud
-  gt --> local
-  lo --> local
-  pt --> local
-```
-
-- `openThreadView` is the only code that hands out database handles for
-  conversations, so general code never holds a private handle
+- **Databases.** Only `openThreadView` gives database handles to a
+  conversation. Thus general code never has a private handle
   ([docs/contracts.md](docs/contracts.md#corestore-the-privacy-boundary-lives-here)).
-- Every model call goes through one router in `core/models`. A private or
-  local-only thread's Pi session holds no cloud models at all, so no
-  conversation, child thread, compaction or retry from it can reach one
-  ([docs/models.md](docs/models.md)).
-- A local-only thread's memories stay in the general pool, but they are kept
-  out of everything that may call a cloud model.
-- Memory and thread text never reach disk unencrypted.
+- **Models.** All model calls go through one router in `core/models`. The
+  Pi session of a private thread or a local-only thread contains no cloud
+  models. Thus a conversation, a child thread, a compaction or a retry from
+  that thread cannot use a cloud model ([docs/models.md](docs/models.md)).
+- **Local-only threads.** The memory of a local-only thread stays in the
+  general pool. The harness keeps that memory out of all work that can
+  call a cloud model.
+- **Disk.** The harness always encrypts memory text and thread text before
+  it writes them to the disk.
 
-What this does and doesn't protect against: users are protected from each
-other, not from the operator. Root on the running server can read an
-unlocked user's data, and an administrator who sets a user's password can
-read that user's data. Anything sent to a cloud model leaves your server
-([DESIGN.md](DESIGN.md#storage-encryption-and-unlocking)).
+The protection has limits
+([DESIGN.md](DESIGN.md#storage-encryption-and-unlocking)):
+
+- The harness protects each user from the other users. It does not protect
+  a user from the operator.
+- The root account on the server can read the data of a user whose
+  databases are unlocked.
+- An administrator who sets the password of a user can read the data of
+  that user.
+- Data that you send to a cloud model goes out of your server.
 
 ### Tools and the sandbox
 
-The agent uses Pi's `read`, `write`, `edit` and `bash`, but none of them run
-inside `lyricad`, which holds the unlocked keys. Each call goes to an
-execution target ([docs/workspace.md](docs/workspace.md)):
+The agent uses the Pi tools `read`, `write`, `edit` and `bash`. `lyricad`
+has the unlocked keys, thus these tools do not run in `lyricad`. Each tool
+call goes to one of two targets ([docs/workspace.md](docs/workspace.md)):
 
-- **The sandbox:** bubblewrap with every namespace unshared. It sees only the
-  thread's granted folders and a minimal read-only system, and it can't see
-  `lyricad`. A thread's network switches give it an isolated network of its
-  own, and with internet off it has no DNS at all.
-- **A machine:** one of your computers over SSH, or a Proxmox node through
-  its API, when a call names it. If SSH fails, the call fails. It never
-  falls back to running locally.
+- **The sandbox.** The sandbox uses bubblewrap with all namespaces
+  unshared. It contains only the folders that the thread can use and a small
+  read-only system. It cannot find `lyricad`. The network switches of the
+  thread give the sandbox its own isolated network. If the internet switch
+  is off, the sandbox has no DNS.
+- **A machine.** A tool call can name one of your computers. The call then
+  runs there through SSH, or on a Proxmox node through the Proxmox API. If
+  the connection fails, the call fails. It never runs on the server
+  as an alternative.
 
-The thread's mode (Ask, Accept edits, Auto, Bypass permissions or Plan) and
-its command rules decide what asks first.
+The mode of the thread and its command rules control which actions need
+your approval. The modes are Ask, Accept edits, Auto, Bypass permissions
+and Plan.
 
 ### Model hosts
 
-A model host is a Docker Compose stack on a GPU machine that `lyricad`
-pairs with and then reaches over mutual TLS ([host/README.md](host/README.md),
-[host/PAIRING.md](host/PAIRING.md)). It serves text, image, video and speech
-models, and host-api, which sees every prompt, has no route out.
+A model host is a Docker Compose stack on a GPU machine
+([host/README.md](host/README.md)). You pair it with `lyricad` one time
+([host/PAIRING.md](host/PAIRING.md)). After that, `lyricad` connects to it
+with mutual TLS. A host supplies text, image, video and speech models.
 
 ```mermaid
 flowchart LR
   lyricad["lyricad"] -- "mutual TLS" --> api
   subgraph host["Model host"]
-    api["host-api<br/>no route out"]
-    subgraph models["models network, internal"]
+    api["host-api"]
+    subgraph models["Internal network"]
       servers["llama.cpp, vLLM, SGLang,<br/>ComfyUI, sd.cpp, speech,<br/>Whisper, Koharu"]
     end
-    fetch["fetch<br/>model downloads"]
+    fetch["fetch"]
   end
   internet(("Internet"))
 
   api --> servers
   api --> fetch
-  fetch --> internet
+  fetch -- "model downloads" --> internet
 ```
 
-`lyricad` updates each host to match its own build. Which model servers run
-depends on the GPU and the choices made at install
-([docs/models.md](docs/models.md)).
+- `host-api` reads each prompt. Thus it has no route to the internet.
+- Only the `fetch` container can connect to the internet. It downloads
+  model files.
+- `lyricad` updates each host to the same build as its own.
+- The GPU and the options that you select during installation control which
+  model servers run ([docs/models.md](docs/models.md)).
 
 ## Repository layout
 
-```text
-core/          keys, users, encrypted stores, migrations, model router, workspace
-extension/     the Lyrica Pi extension: context, memory tools, delegation, sleep
-daemon/        lyricad: HTTP/SSE and local-socket API, scheduler, web access
-daemon/deploy/ install.sh, systemd units, updater and rollback
-web/           the web interface and its Playwright tests
-host/          the model host stack for GPU machines
-nix/           the NixOS module, package and sandbox tools
-persona/       the default persona's seed, imported on first run
-evals/         continuity scenarios and the friction log
-bin/lyrica     one command: serve, admin, chat, mem, dev, version, smoke-test
-docs/          component docs, operator guides and briefs
-```
+| Path | Contents |
+| --- | --- |
+| `core/` | Keys, users, encrypted stores, migrations, the model router, the workspace |
+| `extension/` | The Lyrica extension for Pi: context, memory tools, delegation, sleep |
+| `daemon/` | `lyricad`: the HTTP API, the local socket, the scheduler, web access |
+| `daemon/deploy/` | `install.sh`, the systemd units, the updater |
+| `web/` | The web interface and its Playwright tests |
+| `host/` | The model host stack |
+| `nix/` | The NixOS module, the package and the sandbox tools |
+| `persona/` | The seed of the default persona. The first run imports it. |
+| `evals/` | Continuity scenarios and the friction log |
+| `bin/lyrica` | The command line: `serve`, `admin`, `chat`, `mem`, `dev`, `version`, `smoke-test` |
+| `docs/` | Component documents, operator guides and briefs |
 
-## Contributing
+## Development
 
-Start with [AGENTS.md](AGENTS.md). [PRINCIPLES.md](PRINCIPLES.md) explains
-why the harness works the way it does, and [DESIGN.md](DESIGN.md) is the
-agreed design. The interfaces between components are in
-[docs/contracts.md](docs/contracts.md), and each component has its own doc
-in [docs/](docs/). Planned work lives in [docs/briefs/](docs/briefs/). The
-[CI runner guide](docs/guides/ci-runners.md) covers setting up a machine to
-run the checks.
+Read [AGENTS.md](AGENTS.md) first. These documents give the rules and the
+design:
+
+| Document | Contents |
+| --- | --- |
+| [PRINCIPLES.md](PRINCIPLES.md) | The reasons for the design |
+| [DESIGN.md](DESIGN.md) | The agreed design |
+| [docs/contracts.md](docs/contracts.md) | The interfaces between components |
+| [docs/](docs/) | One document for each component |
+| [docs/briefs/](docs/briefs/) | Planned work |
+| [docs/guides/ci-runners.md](docs/guides/ci-runners.md) | How to set up a machine that runs the checks |
+
+Run the checks:
 
 ```sh
 npm install
