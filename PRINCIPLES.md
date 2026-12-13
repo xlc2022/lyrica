@@ -11,111 +11,128 @@ the memory that makes continuity possible. Lyrica is the default agentic
 persona of the harness. The persona has its own voice and point of view,
 and these can develop with experience.
 
-A feature belongs in the harness if it strengthens that continuity or lets
-Lyrica help where the user's life actually happens. Anything else is out of
-scope until real use shows otherwise.
+A feature belongs in the harness in two cases: it makes that continuity
+stronger, or it lets Lyrica help where the life of the user occurs. All
+other features are out of scope until real use shows a need.
 
-From Monika we take the thesis (narrative continuity as the main engineering
-constraint) and the shape of its context system (persona, topics, recall,
-sleep). We don't take its service topology, which grew out of a long-running
-multi-interface deployment that Lyrica doesn't have yet.
+From Monika, we use two things: the thesis (narrative continuity as the
+primary engineering constraint) and the shape of its context system
+(persona, topics, recall, sleep). We do not use its service topology. That
+topology came from a long deployment with many interfaces, which Lyrica
+does not have yet.
 
 ## Principles
 
-The order matters. When two principles conflict, the earlier one wins.
+The sequence is important. When two principles conflict, the earlier
+principle has priority.
 
 ### 1. Experience before infrastructure
 
-Build what makes the next conversation better. Build infrastructure only after
-real use has run into a real wall.
+Build what makes the next conversation better. Build infrastructure only
+after real use finds a real limit.
 
-- Ask every proposal one question: what will the user notice in a conversation this
-  month? If the answer is "nothing, but it closes a gap," the proposal waits.
-- Pick the next piece of work from the continuity evals and the friction log
-  (see [Evaluation](#evaluation-does-lyrica-remember)), not from a list of things
-  that could go wrong.
+- Ask one question about each proposal: what will the user see in a
+  conversation this month? If the answer is "nothing, but it closes a gap,"
+  the proposal waits.
+- Select the next piece of work from the continuity evals and the friction
+  log (see [Evaluation](#evaluation-does-lyrica-remember)). Do not select
+  it from a list of possible failures.
 
 ### 2. One operator, one server, simple boundaries
 
-The harness runs on a server the owner administers. The owner and anyone
-the owner lets in have one or more separate **users**, with their own
-credentials and encrypted databases. The server's operator is trusted; users are
-protected from each other. An administrator can set a user's password, and
-so read their data (decided 2026-10-11).
+The harness runs on a server that the owner administers.
 
-- A boundary is enforced by the structure of the system (separate databases,
-  separate keys, no cloud model offered in a private pool), never by
-  instructions to the model.
-- Accounts stay minimal: local users, passwords and a login cookie. No roles,
-  identity providers or sharing ACLs until a real need appears.
-- Sensitive work is handled by where the model runs and which pool the memory
-  lives in, nothing more elaborate.
+- The owner, and each person whom the owner lets in, has one or more
+  separate **users**. Each user has its own credentials and encrypted
+  databases.
+- The operator of the server is trusted. Users are protected from each
+  other.
+- An administrator can set the password of a user, and can thus read the
+  data of that user (decided 2026-10-11).
+
+These rules follow:
+
+- The structure of the system enforces a boundary: separate databases,
+  separate keys, and no cloud model offered in a private pool. Instructions
+  to the model never enforce a boundary.
+- Accounts stay minimal: local users, passwords and a login cookie. There
+  are no roles, identity providers or sharing ACLs until a real need
+  occurs.
+- Two things control sensitive work: where the model runs, and which pool
+  contains the memory. Nothing more complex is used.
 
 ### 3. Lean on Pi
 
-Pi already owns the agent loop, session JSONL, model providers, tools,
-compaction and the TUI. Lyrica's character lives in the persona files, and
-one Pi extension connects the persona, memory and tools to Pi.
+Pi already owns the agent loop, the session JSONL, the model providers, the
+tools, compaction and the TUI. The character of Lyrica is in the persona
+files. One Pi extension connects the persona, the memory and the tools to
+Pi.
 
-- If a goal requires wrapping, fencing or pre-empting Pi (admission
-  controllers, session leases), first ask whether we need the goal at all.
-  Usually we don't.
-- Use an existing Pi package before writing our own (web search, browser,
+- Some goals make it necessary to wrap, fence or pre-empt Pi (admission
+  controllers, session leases). For such a goal, first ask if we need the
+  goal. Usually, we do not.
+- Use an existing Pi package before we write our own (web search, browser,
   subagents).
 
 ### 4. Few stores, each easy to explain
 
-The harness keeps state in one encrypted SQLite database per space, plus
-one shared database:
+The harness keeps state in one encrypted SQLite database for each space,
+plus one shared database:
 
 - Threads: what was said.
-- Persona: Lyrica's character.
-- Notes, pages, WAKE and journal: what the agent has made of it.
+- Persona: the character of Lyrica.
+- Notes, pages, WAKE and journal: what the agent made of it.
 
-- Every table has a one-line reason to exist. If the schema can't be explained
-  on one screen, it is too complicated.
-- Anything derived (search indexes, citation links) can be rebuilt from the
-  text with one command.
-- The answer to "what did sleep change last night?" is always one query away.
+These rules apply:
+
+- Each table has a one-line reason to exist. If one screen cannot explain
+  the schema, the schema is too complex.
+- One command can build all derived data (search indexes, citation links)
+  again from the text.
+- One query always answers the question "what did sleep change last
+  night?".
 
 ### 5. Memory is reconstruction: invest in the curator, not the ledger
 
-Continuity comes from what gets surfaced and how well it is written (WAKE,
-recall, sleep). Bookkeeping doesn't add to it.
+Continuity comes from what the harness shows to the agent and how well that
+text is written (WAKE, recall, sleep). Bookkeeping adds nothing to it.
 
-- Lineage is citations: each layer cites the layer below it by ID, written
-  inline in the text. "Consolidated into" is computed from those citations,
-  never stored separately.
-- A correction is an edit, and the previous text is kept as a revision.
-  Tombstones hold no text and exist only so a deleted fact isn't extracted
-  again. No receipts or relation graphs.
-- Spend the effort on recall quality and sleep quality, and check both with
-  evals.
+- Lineage is citations. Each layer cites the layer below it by ID, written
+  inline in the text. "Consolidated into" is calculated from those
+  citations. It is never stored separately.
+- A correction is an edit. The previous text is kept as a revision.
+- Tombstones contain no text. They exist only to prevent a second
+  extraction of a deleted fact. There are no receipts and no relation
+  graphs.
+- Put the effort into the quality of recall and the quality of sleep. Check
+  the two with evals.
 
 ### 6. Trust the agent's judgment; make review easy
 
-Lyrica's persona calls for initiative and independent judgment. The harness
-shouldn't then treat the agent as an adversary.
+The persona of Lyrica asks for initiative and independent judgment. Thus
+the harness must not treat the agent as an adversary.
 
-- Lyrica writes memories without asking each time. The user reviews
-  afterwards in the memory browser.
-- Confirmation is required only for changes to the core persona files (SOUL,
-  STYLE, REGISTER) and for irreversible actions that leave the server (sending
-  messages, deleting remote data, spending money).
+- The agent writes memories without a question each time. The user reviews
+  them later in the memory browser.
+- Confirmation is necessary only in two cases: changes to the core persona
+  files (SOUL, STYLE, REGISTER), and actions that cannot be undone and that
+  leave the server (messages that are sent, remote data that is deleted,
+  money that is spent).
 
 ### 7. State guarantees in one sentence, not in a subsystem
 
-Say plainly, once, what the system does and doesn't guarantee.
+Say plainly, one time, what the system guarantees and what it does not
+guarantee.
 
 - Example: "Forgetting a session deletes its file, its index rows, and the notes
   that cite it. Git history, backups, and anything already sent to a model
   provider are not covered."
-- Don't build machinery whose only job is to make a disclaimer more precise.
+- Do not build machinery whose only function is to make a disclaimer more
+  precise.
 
 ### 8. Small surface, held to a budget
 
-A project that several models work on needs a brake, and budgets are that
-brake.
+A project on which many models work needs a brake. Budgets are that brake.
 
 | Thing | Budget |
 |---|---|
@@ -124,75 +141,80 @@ brake.
 | Long-running processes | 1 daemon, plus Pi's TUI when in use |
 | Docs | README, AGENTS, PRINCIPLES, DESIGN, the contracts, briefs, at most one page per component, and the operator guides in docs/guides/ |
 
-MCP servers' tools are reached through one `tool_search` tool and count
-as one, whatever the servers offer.
+The tools of MCP servers are reached through one `tool_search` tool. They
+count as one tool, independently of what the servers offer.
 
-Going over a budget takes an agreed change to DESIGN.md, or removing
-something else.
+To exceed a budget, there must be an agreed change to DESIGN.md, or
+something else must be removed.
 
 ### 9. The persona is about the agent, not the harness
 
-Persona files hold Lyrica's values, voice, tastes, opinions and history.
-The harness handles session policies, storage tiers and tool behavior
-independently of the persona, including the agent's name and pronouns.
+Persona files contain the values, voice, tastes, opinions and history of
+Lyrica. The harness controls session policies, storage tiers and tool
+behavior independently of the persona. This includes the name and the
+pronouns of the agent.
 
-- The persona develops through proposals from Lyrica's dream journal and
-  reflection. An administrator approves each one in conversation, and each
-  is kept as a persona revision.
-- Lyrica can be curious about memory without its implementation defining the
-  persona.
-- The persona is where the thesis lives, so it deserves the most care. A
-  specific opinion is worth more than another listed virtue.
+- The persona develops through proposals from the dream journal and the
+  reflection of Lyrica. An administrator approves each proposal in
+  conversation. Each proposal is kept as a persona revision.
+- Lyrica can be curious about memory, but the implementation of memory does
+  not define the persona.
+- The thesis is in the persona. Thus the persona must get the most care. A
+  specific opinion has more value than one more listed virtue.
 
 ### 10. Interfaces are separate rooms; memory is what connects them
 
-Each interface owns its own threads. Lyrica is continuous across
-interfaces because memory connects the threads, not because threads are mirrored.
+Each interface owns its own threads. Lyrica is continuous across interfaces
+because memory connects the threads. The threads are not mirrored.
 
-- Interfaces are built one at a time: web chat first. The next one starts only
-  once the previous one works well.
-- Moving a thread to another interface is an explicit export, never a sync.
+- Interfaces are built one at a time, with web chat first. The next
+  interface starts only after the previous interface operates well.
+- The move of a thread to a different interface is an explicit export,
+  never a sync.
 
 ## How we work (several models, one project)
 
-The previous attempt drifted because every review added guards and caveats and
-nothing ever removed them. These rules work against that:
+The previous attempt drifted. Each review added guards and caveats, and
+nothing removed them. These rules prevent that:
 
-1. **The owner owns decisions.** Models propose and the owner decides. Settled decisions are
-   written into [DESIGN.md](DESIGN.md) as current design, not as a log.
-   Reversals are noted in its History section. A new model session reads
-   PRINCIPLES.md and DESIGN.md first, and doesn't reopen a settled point
-   without new evidence.
+1. **The owner owns decisions.** Models propose and the owner decides.
+   Settled decisions are written into [DESIGN.md](DESIGN.md) as the current
+   design, not as a log. Its History section records reversals. A new model
+   session reads PRINCIPLES.md and DESIGN.md first. It does not open a
+   settled point again without new evidence.
 2. **Every change names the principle it serves.** "Closes a theoretical gap"
-   isn't a principle.
-3. **Ask reviewers the right question.** Don't ask for "all problems", because
-   a model can always find more. Ask what will hurt within a month of real use,
-   and what can be deleted.
+   is not a principle.
+3. **Ask reviewers the right question.** Do not ask for "all problems",
+   because a model can always find more. Ask what will cause damage in one
+   month of real use, and what can be deleted.
 4. **Deleting code counts as progress.** Ask a model for a removal pass
    regularly.
-5. **Docs describe what exists or has been agreed, and never drift.** Every
-   model starts from them, so a change updates every doc it makes stale in
-   the same PR, and drift found anywhere is fixed or reported at once. Work
-   in progress lives in briefs or issues, not in architecture documents that
-   keep growing. No doc should say "staged, not yet validated."
-6. **Tests protect what the user would notice:** context assembly, memory round trips
-   and sleep output. Don't add a test for every hypothetical guard.
-7. **Choose what models know best.** Models write almost all of the code and
-   the owner rarely edits it by hand, so prefer mainstream languages and libraries
-   that models are fluent in, and that a type checker can verify.
+5. **Docs describe what exists or has been agreed, and never drift.** Each
+   model starts from the docs. Thus a change updates each doc that it makes
+   stale, in the same PR. Drift that is found in any location is corrected
+   or reported immediately. Work in progress goes in briefs or issues, not
+   in architecture documents that continue to grow. No doc must say
+   "staged, not yet validated."
+6. **Tests protect what the user would notice:** context assembly, memory
+   round trips and sleep output. Do not add a test for each hypothetical
+   guard.
+7. **Choose what models know best.** Models write almost all of the code,
+   and the owner rarely edits it manually. Thus prefer mainstream languages
+   and libraries that models know well and that a type checker can verify.
 
 ## Evaluation: does Lyrica remember?
 
-We keep a small continuity check, written by hand and grown from real use, as
-scenarios in `evals/`. Each scenario has an expected behavior and can be run by
-hand or scripted against a model:
+We keep a small continuity check as scenarios in `evals/`. The check is
+written manually and grows from real use. Each scenario has an expected
+behavior. A person can run it manually, or a script can run it against a
+model. The scenarios ask these questions:
 
-- After a conversation about X, does a fresh session know X (from WAKE or
-  recall) when it matters?
-- Does Lyrica avoid bringing up facts that were corrected or have gone stale?
-- Does the reply sound like Lyrica rather than a generic assistant?
+- After a conversation about X, does a new session know X (from WAKE or
+  recall) when it is important?
+- Does Lyrica avoid facts that were corrected or became stale?
+- Does the reply sound like Lyrica and not like a generic assistant?
 
-Next to the evals, keep a **[friction log](evals/friction.md)**: one line every
-time the agent forgot something, got something wrong, or couldn't do what the
-user asked. The evals and the
-friction log are what decide the next piece of work.
+Adjacent to the evals, keep a **[friction log](evals/friction.md)**. Add
+one line each time the agent forgot something, made an error, or could not
+do what the user asked. The evals and the friction log decide the next
+piece of work.
