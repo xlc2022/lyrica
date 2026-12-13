@@ -127,5 +127,11 @@ tier).
   on true replies. The prompt now judges whether the reply is borne out,
   adds `waiting` (shown as **checked**, nothing sent back), and keeps
   `continue` for unshown claims or a step the agent could take now.
+- 2026-12-13: on the model the conversation is on, the judge's question
+  now goes after the conversation (`afterConversation`,
+  `JUDGE_IN_CONVERSATION`), so llama.cpp reads only the question. A
+  separate judge prompt moved a long conversation out of the GPU cache
+  into a RAM cache too small for it, and the next turn read all of it
+  again (the user's pick). A fallback model still gets the separate prompt.
 - Next: nothing planned. A canned false transcript fed to the real judge
   would show the send-back path live, if wanted.

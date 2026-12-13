@@ -211,10 +211,13 @@ export class ForgeWatcher {
     return `Watching #${number} (${r.name}): this thread wakes when its checks finish on a head, and on others' reviews and comments.`;
   }
 
-  /** Whether a thread has a repository on an account whose pull requests can be watched. */
-  watchable(userId: string, threadId: string): boolean {
-    const s = this.o.workspace.settings(userId);
-    return s.effective(threadId).repositories.some((r) => !!this.accountFor(userId, { account: r.account } as Watch));
+  /**
+   * Whether `threads watch` is offered: the user has a Git account whose pull requests can be watched. It doesn't
+   * follow the thread's repositories, so adding or removing one leaves her tools, and a local model's prompt cache,
+   * as they were; watch says when a repository isn't the thread's.
+   */
+  watchable(userId: string, _threadId: string): boolean {
+    return this.o.workspace.settings(userId).gitAccounts().some((a) => !!this.accountFor(userId, { account: a.name } as Watch));
   }
 
   /** The thread a watch belongs to: a subagent's run works for the thread that delegated to it. */

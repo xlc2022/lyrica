@@ -954,7 +954,11 @@ Custom roles override built-ins by name.
   `pr` calls `ThreadsHost.watch(from, repo, number)` → `ForgeWatcher.watch`,
   which accepts only an open pull request of one of the thread's
   repositories with a usable account, and returns the line shown to the agent;
-  the action is offered only while `ThreadsHost.watchable(from)` is true.
+  the action is offered only while `ThreadsHost.watchable(from)` is true:
+  the user has a GitHub, Forgejo or Gitea account. It does not follow the
+  thread's repositories, so a repository added or removed does not change
+  the agent's tools (and a local model does not read its whole conversation
+  again).
   `notified_heads` holds keys `head:hash` of the finished checks' ids and
   results (or `head:none`), the last 50, so a re-run that finishes on the
   same head wakes again (a GitHub re-run is a new check-run id; a commit
@@ -1346,6 +1350,10 @@ and, on `continue`, a hidden `lyrica-evidence-continue` follow-up, at most
 `EVIDENCE_ROUNDS` (2) a run, the same reason twice ending them
 (`extension/src/evidence.ts`: `judgePrompt`, `parseVerdict`, `continueAsk`;
 the prompt keeps at most 40 calls and 30,000 characters, newest first).
+When the model that answers is the one the conversation is on,
+`afterConversation(agent, model, inConversation)` gives the conversation as
+the model last read it, with the question as a last user message and the
+same thinking level, so the model server reuses its cache; it stores nothing.
 `createSyntaxExtension({ target(machine?) })` appends "Syntax check
 failed: …" to a successful `write` or `edit` of a .js, .mjs, .cjs, .json or
 .py file whose checker fails on the target, within 10 seconds (exit 127, a
@@ -1546,9 +1554,15 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   a `lyrica-top` message in `<prompt-update>` ("These sections of your system prompt changed…",
   each changed section in full, `<name> no longer applies.` for one that
   went), with the update recorded as hashes in its `details`, so a reopened
-  session knows. A new thread, the first turn after a compaction, and a turn
-  whose persona core or tools changed (which the model re-reads anyway)
-  build the top from the sections as they are then, and record what the agent has
+  session knows. A tool that the model has and that is switched off since
+  (a gate, a setting, a reopened session) stays declared, so the tools stay
+  the same too: the `lyrica-top` message says "These tools are off for now,
+  and a call to one is refused: …" and later "These tools are back on: …"
+  (the names that are off are in its `details.off`), and a call to one is
+  refused with `toolOff`. A new thread, the first turn after a compaction,
+  and a turn whose persona core changed, or that has a tool the model does
+  not have or whose declaration changed (which the model re-reads anyway),
+  build the top from the sections and tools as they are then, and record what the agent has
   then as a `lyrica-top` custom entry (`pi.appendEntry`, not sent to the
   model), so those sections aren't sent again as updates. Pi's own sections (`preamble`,
   `cwd`) follow its options as before. The workspace extension sets Pi's

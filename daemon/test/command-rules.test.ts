@@ -38,6 +38,9 @@ async function setup(runCommand = (_command: string) => Buffer.from("ran")) {
 }
 const bash = (command: string) => ({ tools: [{ name: "bash", args: { command } }] });
 
+/** A request is the evidence judge's: its own prompt (with the turn's calls) or its question after the conversation. */
+const judging = (c: { messages: unknown[] }) => JSON.stringify(c.messages).includes("<tool_calls>") || JSON.stringify(c.messages.at(-1) ?? "").includes("<evidence-judge>");
+
 describe("same-file notices through lyricad", () => {
   it("ignores a sibling's read-only file, but still tells the earlier writer of a possible edit in shared writable work", async () => {
     let file: string, common: string, replacement: string;
@@ -273,7 +276,7 @@ describe("project checks through lyricad", () => {
     // Code mode runs on the Coding model, the workers endpoint here; so does the evidence judge (Automatic, the model being local), which sees the turn's calls.
     let judged = 0;
     s.sub.respond(c => {
-      if (JSON.stringify(c.messages).includes("<tool_calls>")) return { text: ++judged === 1 ? '{"verdict":"continue","reason":"Nothing shows the build ran.","next":"Run it."}' : '{"verdict":"done"}' };
+      if (judging(c)) return { text: ++judged === 1 ? '{"verdict":"continue","reason":"Nothing shows the build ran.","next":"Run it."}' : '{"verdict":"done"}' };
       return c.messages.some(m => m.role === "tool") ? { text: "Done." } : bash("echo built");
     });
     const stream = s.ada.events(`${s.childPath}/events`);
@@ -300,9 +303,9 @@ describe("project checks through lyricad", () => {
     const worker = { offeringId: (await s.ada.get<EndpointInfo[]>(`${u}/endpoints`)).body.find((e) => e.name === "workers")!.models[0]!.id };
     expect((await s.ada.put(`${u}/columns/general/code`, { models: [gpt, worker] })).status).toBe(200);
     expect((await s.ada.put(`${u}/columns/private/code`, { model: worker })).status).toBe(200);
-    const judgeRequests = (m: { requests: { messages: unknown[] }[] }) => m.requests.filter((c) => JSON.stringify(c.messages).includes("<tool_calls>")).length;
+    const judgeRequests = (m: { requests: { messages: unknown[] }[] }) => m.requests.filter((c) => judging(c)).length;
     // Each turn runs a command, then says done; the judge is answered with a done verdict wherever it asks.
-    const answer = (c: { messages: { role: string }[] }) => JSON.stringify(c.messages).includes("<tool_calls>") ? { text: '{"verdict":"done"}' } : c.messages.at(-1)!.role === "tool" ? { text: "Done." } : bash("echo built");
+    const answer = (c: { messages: { role: string }[] }) => judging(c) ? { text: '{"verdict":"done"}' } : c.messages.at(-1)!.role === "tool" ? { text: "Done." } : bash("echo built");
     cloud.respond(answer);
     s.sub.respond(answer);
     // A new thread starts with the judge Off; Automatic is a choice.

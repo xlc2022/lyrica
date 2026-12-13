@@ -40,7 +40,8 @@ describe("extension", () => {
     let selected: string | undefined = "SELECTED-WORK";
     const turn = load((await withMemory()).thread().context, [], undefined, () => selected);
     const messages = [{ role: "user", content: "Set up the project", timestamp: 1 }];
-    expect(turn.request(messages).messages).toEqual([...messages, { role: "system", content: "Selected recent work for this turn:\n\nSELECTED-WORK", timestamp: expect.any(Number) }]);
+    // After the conversation, not in the top a model without later system messages would fold it into.
+    expect(turn.request(messages).messages).toEqual([...messages, { role: "user", content: "Selected recent work for this turn:\n\nSELECTED-WORK", timestamp: expect.any(Number) }]);
     expect(messages).toHaveLength(1);
     expect(JSON.stringify((await turn("Set up the project")).options)).not.toContain("SELECTED-WORK");
     selected = undefined;

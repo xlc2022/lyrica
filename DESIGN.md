@@ -3444,6 +3444,9 @@ person sets in Project settings.
 - What is not shown goes back to the agent, and the user does not see it.
   The maximum is two rounds. The thread shows an Evidence notice adjacent
   to Checks.
+- On the model that the conversation is on, the question goes after the
+  conversation, so that a local model keeps the conversation in its cache
+  (decided 2026-12-13).
 - The judge is off by default (decided 2026-12-07).
 - The Evidence judge setting, for each thread and for the new threads of a
   project, sets it to on for a local code model only (Local only) or for all

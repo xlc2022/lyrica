@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { BUILD } from "./build.ts";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager, type AgentSession, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import { afterConversation } from "@lyrica/extension";
 import {
   ANSWER, answerMark, callArgs, recentWorkAllowed, WELCOME_LIMITS, alwaysAllowPrefix, CloudModelForbidden, FROM_PARENT, fromParent, HEALTH_MS, isPlan, isPlanLimit, isUnreachable, planLimitReset, NoModel, Offline, PlanWaiting, SANDBOX_ALLOW, suspectKey, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK,
   sandboxHas, sandboxTools, createTask, type ChildStatus, type JobProgress, type Memory, type Models, type PersonaStore, type Pool, type PoolView, type Skill, type Users, type Workspace,
@@ -1732,9 +1733,12 @@ export class HostedThread {
                   if (evidence === "auto" && resolution.endpoint.kind !== "local") return undefined;
                   const { model } = piModelFor(runtime, models, "code", call, resolution);
                   models.recordCall(this.userId, { pool: this.pool, threadId: this.threadId, task: "code", resolution });
-                  const { reply: r } = await timedReply(runtime.streamSimple(model, {
+                  // On the model her conversation is on, the question goes after that conversation, at its thinking level,
+                  // so the model server reads only the question and keeps her conversation cached (the user's pick, 12/13).
+                  const after = await afterConversation(this.opened?.session.agent, model, prompt.inConversation);
+                  const { reply: r } = await timedReply(runtime.streamSimple(model, after?.context ?? {
                     systemPrompt: prompt.system, messages: [{ role: "user", content: prompt.user, timestamp: Date.now() }],
-                  }, { signal }), model.contextWindow);
+                  }, { signal, ...(after?.reasoning ? { reasoning: after.reasoning } : {}) }), model.contextWindow);
                   if (r.stopReason === "error") throw new Error(r.errorMessage ?? "the code model failed");
                   if (r.stopReason === "aborted") throw new Error("stopped");
                   return r;
