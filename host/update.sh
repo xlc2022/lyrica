@@ -200,7 +200,7 @@ else
     COMMIT=$(rgit rev-parse "$TAG^{commit}")
     # Lyrica named the commit she runs: the tag must still point at it.
     [ -z "$WANT" ] || [ "$COMMIT" = "$WANT" ] || fail "not the tag's commit"
-    VERSION=$TAG
+    VERSION=${TAG#update/}
   else
     rgit cat-file -e "$WANT^{commit}" 2>/dev/null || fail "not on main"
     COMMIT=$WANT VERSION=main-${WANT:0:12}

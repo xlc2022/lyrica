@@ -2098,7 +2098,9 @@ release of the daemon
 ([Operating a host](model-hosts.md#operating-a-host)).
 
 The header of the home page shows the git commit that runs. The header
-contains the greeting, then the date, the time and "0.1.2 · <build>".
+contains the greeting, then the date, the time and "<version> · <build>".
+The version is the name of the update tag, for example "2026-11-08". For
+the latest merge, the version is "main-<commit>".
 
 ## Move to a new server
 

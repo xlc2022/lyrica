@@ -124,7 +124,7 @@ name is logged once, up to 64 names.
   and calls the same `bootstrap()`; once it has run, the setup page answers
   `409` and lyricad wants a restart (it is then locked, as usual).
 - Otherwise it starts **locked**. Until `self.db` is unlocked, only `GET /api/state`
-  (locked, the deployment `name` and the users; lyricad's `version` from `package.json` and
+  (locked, the deployment `name` and the users; lyricad's `version` ("Updates", Versions) and
   `build` from `RELEASE.json`, `LYRICA_BUILD` or the git commit join it once
   unlocked, so the unlock page gives away no commit) and `POST /api/unlock`
   answer, plus the web UI's static files so the unlock page loads; everything
@@ -2056,6 +2056,18 @@ check names and counts, never text.
   the snapshots, and the highest `min_reader` any release has written),
   `notes/<commit>.txt` (the tag message; its first line is the release's summary in the Updates list, so write it as one). Snapshots are in `/var/lib/lyrica-snapshots`
   (root's, `0700`). Neither is ever granted to a thread.
+- **Versions.** No file in the repository holds a version number. A release
+  gets its version from git (`release_version` in `updater/common.sh`,
+  `releaseVersion` in `daemon/src/build.ts`):
+  - A tag `update/<name>` gives the version `<name>`, for example `2026-11-08`.
+  - The latest merge (the label `main`) gives `main-<first 12 characters of the commit>`.
+  - A release that install.sh builds from a checkout gets `git describe --tags --match 'update/*' --always`, without `update/`, for example `2026-11-08-37-g967e065e1407`.
+  - lyricad that runs from a checkout uses the same `git describe`, with `--dirty`.
+
+  lyricad reads the version from the tag in `RELEASE.json`, then the
+  version in `RELEASE.json`, then `LYRICA_VERSION` (NixOS), then `git
+  describe`. If it finds none, the version is `dev`. Model hosts use the
+  same rule (host/README.md, "Updates").
 - **lyricad's side.** `<home>/update.sock` (`0600`): `GET /health`
   (`{ commit, locked, checks }`: databases, workspace self-test, models,
   web), `POST /drain` (refuses new turns and answers what still works) and
@@ -2215,8 +2227,10 @@ system with the module on. Only x86_64-linux.
   check` prints the new one. npm packages come by their `package-lock.json`
   integrity hashes (`importNpmLock`), so a lockfile change needs nothing here.
 - **Rebuilds.** The package reads only the code it ships (no docs, evals,
-  tests or `nix/`), and the commit reaches lyricad as `LYRICA_BUILD` from
-  `/var/lib/lyrica-update/build.env`, so a commit that changes none of that
+  tests or `nix/`), and the commit reaches lyricad as `LYRICA_BUILD` and its
+  version as `LYRICA_VERSION` from `/var/lib/lyrica-update/build.env`
+  (`lyrica-nixos-start` takes the version from an `update/*` tag on the
+  commit in `repo.git`, else `main-<commit>`), so a commit that changes none of that
   code reuses the built package. The module hands `lyrica-nixos-start` the
   flake's whole commit (`package.build`), which it records as the running
   release, so a model host can be sent it (host/README.md, "Updates": a

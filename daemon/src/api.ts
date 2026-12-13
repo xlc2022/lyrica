@@ -81,7 +81,7 @@ export interface State {
   credentials?: { available: boolean; reason?: string };
   /** Users logged in on this browser session. Empty while locked. */
   users: UserCard[];
-  /** lyricad's version (package.json) and build (the git commit it was built from, or "dev"). Shown in the header; absent while locked. */
+  /** lyricad's version (from git: the update tag's name, main-<commit> or `git describe`; daemon/src/build.ts) and build (the git commit it was built from, or "dev"). Shown in the header; absent while locked. */
   version?: string;
   build?: string;
 }

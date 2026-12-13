@@ -157,7 +157,7 @@ describe("lyrica-update", () => {
     expect(w.current()).toBe(a);
     expect(w.json("state.json")).toMatchObject({ state: "idle", note: { tag: "update/a", commit: a, message: expect.stringContaining("Update a") } });
     expect(existsSync(join(w.prefix, "releases", a, "built"))).toBe(true);
-    expect(w.json("releases.json")).toMatchObject({ current: a, minReader: S(1, 1, 1), releases: [{ commit: a, tag: "update/a", schema: S(1, 1, 1) }] });
+    expect(w.json("releases.json")).toMatchObject({ current: a, minReader: S(1, 1, 1), releases: [{ commit: a, tag: "update/a", version: "a", schema: S(1, 1, 1) }] });
     expect(w.calls()).toEqual(expect.arrayContaining(["stop lyricad", "start lyricad"]));
     expect(w.json("releases.json").snapshots).toHaveLength(1);
     // Administration's step list: each state it went through, in order, all ended.
@@ -245,7 +245,7 @@ describe("lyrica-update", () => {
     expect(w.current()).toBe(head);
     expect(w.json("state.json")).toMatchObject({ state: "idle" });
     expect(w.json("state.json").steps.map((s: { step: string }) => s.step)).toEqual(["fetching", "building", "testing", "draining", "switching", "probation"]);
-    expect(w.json("releases.json").releases).toEqual(expect.arrayContaining([expect.objectContaining({ commit: head, tag: "main" })]));
+    expect(w.json("releases.json").releases).toEqual(expect.arrayContaining([expect.objectContaining({ commit: head, tag: "main", version: `main-${head.slice(0, 12)}` })]));
     expect(readFileSync(join(w.update, "notes", `${head}.txt`), "utf8").trim()).toBe("#900 Updates: install the latest merge");
     expect(w.json("releases.json").snapshots.length).toBeGreaterThan(0);
     // Running past update/a, its note is no update any more; a check doesn't bring it back.
@@ -499,7 +499,7 @@ describe("lyrica-nixos-start", () => {
     const a = pkg("a", S(1, 1, 1), S(1, 1, 1));
     expect((await start(a, "aaaaaaa")).code).toBe(0);
     expect(readlinkSync(profile)).toBe(a);
-    expect(readFileSync(join(w.update, "build.env"), "utf8")).toBe("LYRICA_BUILD=aaaaaaa\n");
+    expect(readFileSync(join(w.update, "build.env"), "utf8")).toBe("LYRICA_BUILD=aaaaaaa\nLYRICA_VERSION=dev\n");
     const snaps = () => (w.json("releases.json").snapshots ?? []).filter((s: { kind: string }) => s.kind === "snapshot").map((s: { dir: string }) => s.dir);
     const first = snaps();
 
@@ -556,7 +556,7 @@ describe("lyrica-nixos-start", () => {
     expect((await start(two, c2)).code).toBe(0);
     expect(readlinkSync(profile)).toBe(two);
     expect(w.json("releases.json").current).toBe(c2);
-    expect(readFileSync(join(w.update, "build.env"), "utf8")).toBe(`LYRICA_BUILD=${c2.slice(0, 12)}\n`);
+    expect(readFileSync(join(w.update, "build.env"), "utf8")).toBe(`LYRICA_BUILD=${c2.slice(0, 12)}\nLYRICA_VERSION=main-${c2.slice(0, 12)}\n`);
     // repo.git has neither commit yet: the script fetches before deciding.
     const r = await start(one, c1);
     expect(r.code).toBe(0);

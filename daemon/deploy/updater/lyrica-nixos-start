@@ -60,7 +60,10 @@ fi
 
 INFO=$("$PKG/bin/lyrica" version --json)
 mkdir -p "$UPDATE/releases/$COMMIT"
-jq --arg c "$COMMIT" --arg at "$(now)" --arg p "$PKG" '{commit: $c, builtAt: $at, version, schema, minReader, path: $p}' <<<"$INFO" \
+# The version from git: the update tag on this commit, if repo.git has one, else main-<commit>.
+TAG=$(git --git-dir="$PREFIX/repo.git" for-each-ref --points-at "$COMMIT" --format='%(refname:short)' 'refs/tags/update/*' 2>/dev/null | head -n 1 || true)
+jq --arg c "$COMMIT" --arg at "$(now)" --arg p "$PKG" --arg v "$(release_version "$TAG" "$COMMIT")" \
+  '{commit: $c, builtAt: $at, version: $v, schema, minReader, path: $p}' <<<"$INFO" \
   >"$UPDATE/releases/$COMMIT/RELEASE.json"
 add_release "$COMMIT" "$UPDATE/releases/$COMMIT"
 NEEDED=$(releases_json | jq -c '.minReader // {}')
