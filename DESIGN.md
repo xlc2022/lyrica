@@ -2792,7 +2792,6 @@ person opened, or one whose watch ended (2026-10-24).
 
 ### Not in projects
 
-- The move of an existing thread into a project.
 - The share of a project. Share with copies one thread. A Lyrica file
   exports and imports a full project.
 
