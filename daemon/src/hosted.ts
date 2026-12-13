@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { BUILD } from "./build.ts";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager, type AgentSession, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import {
@@ -1626,6 +1627,7 @@ export class HostedThread {
         holdEntries: () => this.holdingDispatch(),
         extensions: [
           createLyricaExtension(ctx, {
+            build: { version: BUILD.version ?? "0", build: BUILD.build ?? "dev" },
             code: () => tools.settings().code,
             plainPrompt,
             // Recall by meaning: the message as a vector from the thread's Embeddings list, in a few seconds or not at all.

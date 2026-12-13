@@ -121,11 +121,7 @@ Review and merge:
 2. A reviewer sends findings back; the building thread fixes them and sends
    the new commit; the reviewer checks it. A reviewer says **verified**,
    naming the commit, only when the PR meets its brief and the docs and
-   its tests pass the real-caller check above:
-   - Trace the production caller into the changed function.
-   - Confirm the test passes what that caller really passes.
-   - Confirm what runs after the asserted value (a hook, a rewrite).
-   #1259 and #1405 missed this.
+   its tests pass the real-caller check above.
 3. Once every reviewer it needs has verified the head commit and CI is
    green, the building thread merges it, with no further approval. If
    merging `main` in later conflicts in files the review touched, it sends
