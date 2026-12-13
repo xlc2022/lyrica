@@ -57,6 +57,9 @@ tool or control.
 - The nightly sweep does the same for threads that are already resolved,
   so the first sweep after the update frees the existing ones. It adds a
   count to what the sweep logs.
+- A plain thread (outside a project) never resolves. The sweep does the
+  same for one whose last turn is older than `AUTO_RESOLVE_DAYS` (the
+  owner's choice, 2026-12-13).
 - A reopened thread installs again at its next turn. `SETUP_SCRIPT`
   already installs when the marker or the folder is missing; check this
   with a test, do not add a second path.
@@ -117,9 +120,6 @@ tool or control.
 
 1. The values of `min-free` and `max-free`. Starting point: 10 GiB and 30
    GiB. Read production's free space and store size before fixing them.
-2. A plain thread (outside a project) never resolves. Should the sweep
-   also remove packages from a thread whose last turn is older than
-   `AUTO_RESOLVE_DAYS`? The owner has agreed to resolved threads only.
 
 ## Docs
 
@@ -136,6 +136,8 @@ tool or control.
   clone with an uncommitted file and a stash; a tracked `node_modules`
   stays; a clone without the marker is left alone.
 - A reopened thread's next turn installs again.
+- The sweep removes the packages of a plain thread idle for 7 days and
+  leaves one that had a turn yesterday.
 - Two threads of one pool install from one cache; a private thread's run
   does not have the general pool's cache.
 - A run's `NIX_CONFIG` has the three settings.
@@ -158,5 +160,5 @@ tool or control.
 ## Handoff note
 
 Done: the measurement and the agreed design above. Next: build A, B and C
-in one pull request on `feature/thread-disk-use`. Open: the two questions
-above, both for the owner.
+in one pull request on `feature/thread-disk-use`. Open: the Nix sizes
+above, for the owner.
