@@ -229,6 +229,17 @@ export function personWords(store: { latestEntries(threadId: string, limit: numb
   return store.latestEntries(threadId, 200).filter((e) => e.role === "user" && !MARKED.test(e.text)).map((e) => e.text).join("\n");
 }
 
+/**
+ * The person's latest message in this thread: its text, the answer alone when it answers one of her questions, and
+ * empty when another mark heads it (another thread's message, a wake-up, a routine, a watch note): those are her own words.
+ */
+export function latestPersonWords(store: { lastEntry(threadId: string, roles?: string[]): { text: string } | undefined }, threadId: string): string {
+  const text = store.lastEntry(threadId, ["user"])?.text ?? "";
+  const answer = /^\[Answer to q:\d+\]\n\n/.exec(text);
+  if (answer) return text.slice(answer[0].length);
+  return /^\[[^\]\n]+\]\n\n/.test(text) ? "" : text;
+}
+
 /** Whitespace aside, whether `request` is among the person's words: every character of the quote is in what they wrote. */
 export function quotesPerson(request: string, words: string): boolean {
   const quote = request.replace(/\s+/g, " ").trim();

@@ -5,7 +5,10 @@ import type { Message as PiMessage } from "@earendil-works/pi-ai";
 import type { Message as SessionMessage, ToolResultBlock } from "cc-session-io";
 import { MCP_TOOL_PREFIX } from "./skills.ts";
 
-export const PROVIDER_ID = "claude-bridge";
+/** The Pi API a Claude plan endpoint registers (extension/src/models.ts); its replies carry the endpoint's ID as provider. */
+export const PLAN_API = "claude-plan";
+/** Whether Claude Code on the user's plan wrote this reply, so its signed thinking is Claude Code's own to hand back. */
+export const fromPlan = (message: { api?: string }): boolean => message.api === PLAN_API;
 
 export function sanitizeToolId(id: string, cache: Map<string, string>): string {
 	const existing = cache.get(id);
@@ -137,7 +140,7 @@ export function convertPiMessages(
 					// by any other provider — including pi's own Anthropic provider — is
 					// not ours to hand back, and Anthropic rejects ones it can't verify.
 					const sig = block.thinkingSignature;
-					if (msg.provider === PROVIDER_ID && sig) {
+					if (fromPlan(msg) && sig) {
 						blocks.push({ type: "thinking", thinking: block.thinking ?? "", signature: sig });
 					}
 				} else if (block.type === "toolCall") {

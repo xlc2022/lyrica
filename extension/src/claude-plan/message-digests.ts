@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Message as PiMessage } from "@earendil-works/pi-ai";
-import { messageContentToText, PROVIDER_ID } from "./convert.ts";
+import { fromPlan, messageContentToText } from "./convert.ts";
 
 function writeString(hash: ReturnType<typeof createHash>, value: string): void {
 	hash.update(`s${value.length}:`);
@@ -50,7 +50,7 @@ function isReplayableThinking(
 	message: Extract<PiMessage, { role: "assistant" }>,
 	block: AssistantContent,
 ): block is Extract<AssistantContent, { type: "thinking" }> {
-	return block.type === "thinking" && message.provider === PROVIDER_ID && !!block.thinkingSignature;
+	return block.type === "thinking" && fromPlan(message) && !!block.thinkingSignature;
 }
 
 function writeUser(hash: ReturnType<typeof createHash>, message: Extract<PiMessage, { role: "user" }>): void {

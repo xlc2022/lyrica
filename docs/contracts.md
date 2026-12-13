@@ -825,7 +825,7 @@ Custom roles override built-ins by name.
   closest; a cloud one with a local `sameModelName` twin runs on the twin unless
   `singledOut(the person's latest message, it, all)`. A name that
   `meansClaude` in words and isn't `namedOutright` runs, on a fresh step, on
-  `claudePlanModel(name, models)` (`extension/src/delegate/runs.ts`), a
+  `claudePlanModel(name, models)` (`core/src/models/match.ts`), a
   Claude plan model the thread may use, in the step's role; a cloud
   `isClaudeModel` named in words fails unless the person's latest message
   singles it out. `action: "models"` lists
@@ -3062,7 +3062,7 @@ role's prompt.
 models (so turning code mode on or off later keeps it) to the one chat model the name fits, as a
 step's `model` resolves, from the next turn, emitting `settings` so the
 header's model picker and Thread settings follow; a name that fits none or
-several is refused with the closest, and a preset's name as not a model, since a thread takes a preset only at `start`; subagents are refused.
+several is refused with the closest, and a preset's name as not a model, since a thread takes a preset only at `start`; Claude in words (`meansClaude`, not `namedOutright`) takes `claudePlanModel`, and a cloud `isClaudeModel` in words is refused unless `singledOut(latestPersonWords(the thread), it, all)` (for `start`'s `model`, the parent's latest message), as for a step; subagents are refused.
 Project settings carry optional `threadsCode`, stored in encrypted user
 settings (`project.code.<pool>/<id>`), removed on forget. New child and
 routine threads apply it beside `threadsModel`; unset inherits the parent.

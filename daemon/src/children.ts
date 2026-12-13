@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
-  makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, CODE_TASK_LIMITS, DEFAULT_EVIDENCE, DEFAULT_THREADS_LIMITS, handoff, isRestricted, matchModel, personWords, quotesPerson, REQUEST_REFUSED, REQUEST_SOURCE_REFUSED, unmatched, type ChildInfo, type Memory, type ModelRef, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace,
+  makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, CODE_TASK_LIMITS, DEFAULT_EVIDENCE, DEFAULT_THREADS_LIMITS, claudePlanModel, handoff, isClaudeModel, isRestricted, latestPersonWords, matchModel, namedOutright, personWords, singledOut, quotesPerson, REQUEST_REFUSED, REQUEST_SOURCE_REFUSED, unmatched, type ChildInfo, type Memory, type ModelRef, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace,
 } from "@lyrica/core";
 import { appendNotice, CHECK_ROUNDS, cleanRequest, INTERRUPTED, INTERRUPTED_NOTICE, type Delegation, type Delivery, type InstructionsResult, type ThreadContext, type ThreadsHost } from "@lyrica/extension";
 import { waitingApproval } from "./approvals.ts";
@@ -172,14 +172,27 @@ export class ChildThreads implements ThreadsHost {
     throw new Error(`no preset named "${name}"; the presets are ${all}.${model}`);
   }
 
-  /** The one model `name` means among a thread's models, as `threads model` matches it; a preset's name is pointed to `preset`. */
-  private modelNamed(userId: string, pool: Pool, threadId: string, name: string, starting: boolean) {
+  /**
+   * The one model `name` means among a thread's models, as `threads model` matches it; a preset's name is pointed to `preset`.
+   * Claude in plain words means the user's Claude plan where the thread has it, and a Claude on a paid endpoint named in
+   * words is refused unless `said` (the person's latest message) singles it out, as for a subagent step (docs/delegation.md).
+   */
+  private modelNamed(userId: string, pool: Pool, threadId: string, name: string, starting: boolean, said: string) {
     const { models } = this.o;
     const list = models.textModels(models.callContext(userId, pool, threadId));
     const found = models.find(userId, name);
     const m = found && "offeringId" in found ? list.find((x) => x.id === found.offeringId) : undefined;
+    const outright = !!m || namedOutright(name, list);
+    const plan = outright ? undefined : claudePlanModel(name, list);
+    if (plan) return plan;
     const match = m ? { model: m } : matchModel(name, list);
-    if (!("closest" in match)) return match.model;
+    if (!("closest" in match)) {
+      const picked = list.find((x) => x.id === match.model.id) ?? match.model;
+      if (!outright && !("local" in picked && picked.local) && isClaudeModel(picked.label) && !("claudePlan" in picked && picked.claudePlan) && !singledOut(said, picked, list)) {
+        throw new Error(`"${name}" would be ${picked.label}, a Claude on a paid endpoint, not the Claude plan (which this thread doesn't have). Check with the person that they meant that one before using it; if they do, name it by its whole label.`);
+      }
+      return picked;
+    }
     const preset = this.findPreset(userId, name);
     if (!preset) throw new Error(unmatched(name, match));
     throw new Error(starting
@@ -192,7 +205,7 @@ export class ChildThreads implements ThreadsHost {
     const { models, workspace } = this.o;
     const userId = from.user.id;
     const call = models.callContext(userId, from.pool, from.threadId);
-    const match = { model: this.modelNamed(userId, from.pool, from.threadId, name, false) };
+    const match = { model: this.modelNamed(userId, from.pool, from.threadId, name, false, latestPersonWords(from.view.own, from.threadId)) };
     const ref = { offeringId: match.model.id };
     const code = workspace.settings(userId).effective(from.threadId).code;
     let now: string | undefined;
@@ -341,7 +354,7 @@ export class ChildThreads implements ThreadsHost {
       }
       // A model the person named: the child talks on it, in Chat and in Code mode. setThreadModel refuses a cloud model for a private or local-only child, before the child is kept.
       if (req.model) {
-        const ref = { offeringId: this.modelNamed(userId, parent.pool, child.id, req.model, true).id };
+        const ref = { offeringId: this.modelNamed(userId, parent.pool, child.id, req.model, true, latestPersonWords(own, parent.threadId)).id };
         this.seedConversationModel(userId, parent.pool, child.id, ref);
       }
     } catch (err) {

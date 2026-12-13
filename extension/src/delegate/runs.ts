@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { posix } from "node:path";
 import type { AgentSession, ExtensionFactory, SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
-  CODE_TASK_LIMITS, DelegationStore, isRestricted, sandboxHas, sandboxTools, LIVE_STATUSES, claudeAlias, isClaudeModel, matchModel, meansClaude, namedOutright, refId, renderThreadMentions, sameModelName, singledOut, unmatched,
+  CODE_TASK_LIMITS, DelegationStore, isRestricted, sandboxHas, sandboxTools, LIVE_STATUSES, claudePlanModel, isClaudeModel, latestPersonWords, matchModel, namedOutright, refId, renderThreadMentions, sameModelName, singledOut, unmatched,
   type CallContext, type CouncilSpec, type Grant, type LoopSpec, type Memory, type ModelRef, type Models, type Pool, type PoolStore, type Role,
   type ExecutionTarget, type Step, type SubagentRecord, type SubagentStatus, type Tier, type Usage, type User, type Users, type Workflow, type WorkflowSpec, type Workspace,
 } from "@lyrica/core";
@@ -993,10 +993,7 @@ export class Delegation {
       const own = view.own;
       let owner = run.parent.threadId;
       while (own.getThread(owner)?.subagent && own.getThread(owner)?.parent) owner = own.getThread(owner)!.parent!;
-      const text = own.lastEntry(owner, ["user"])?.text ?? "";
-      const answer = /^\[Answer to q:\d+\]\n\n/.exec(text);
-      if (answer) return text.slice(answer[0].length);
-      return /^\[[^\]\n]+\]\n\n/.test(text) ? "" : text;
+      return latestPersonWords(own, owner);
     } finally {
       view.close();
     }
@@ -1230,21 +1227,6 @@ export class Delegation {
     if (run.abort.signal.aborted) sub.stop("stopped", stopped(run.abort.signal).message);
     return sub;
   }
-}
-
-/**
- * The Claude plan model a name in Claude's words asks for (`meansClaude`): the
- * one it names, else one of the alias it names (Opus, Sonnet, Haiku), else the
- * plan's first. None when the name isn't Claude's or the thread has no plan.
- */
-export function claudePlanModel<T extends { id: string; label: string; claudePlan?: boolean }>(name: string, list: T[]): T | undefined {
-  if (!meansClaude(name)) return undefined;
-  const plan = list.filter((x) => x.claudePlan);
-  if (!plan.length) return undefined;
-  const m = matchModel(name, plan);
-  if ("model" in m) return plan.find((x) => x.id === m.model.id);
-  const alias = claudeAlias(name);
-  return (alias && plan.find((x) => x.label.toLowerCase().includes(alias))) || plan[0];
 }
 
 const usedBefore = (earlier: SubagentRecord | undefined): Usage | undefined => earlier ? { inputTokens: earlier.inputTokens, outputTokens: earlier.outputTokens } : undefined;

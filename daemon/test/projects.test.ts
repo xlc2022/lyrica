@@ -114,6 +114,31 @@ describe("projects", () => {
     expect(restored.tools!.map(t => t.function.name)).toContain("react");
   });
 
+  it("asks before switching to a paid Claude named only in words, and switches once the person names it", async () => {
+    const s = await setup();
+    const router = await fakeOpenAI({ label: "router", models: [{ id: "claude-opus-5-5" }] });
+    router.respond(() => ({ text: "From the paid Claude." }));
+    expect((await s.ada.post(`${s.u}/endpoints`, { name: "router", kind: "cloud", baseUrl: router.baseUrl, apiKey: "made-up" })).status).toBe(200);
+    s.script("chat").push(tool({ action: "model", model: "Claude Opus" }), { text: "Asked." });
+    const [refused] = ends((await s.say("Use Claude Opus from now on")).events);
+    expect(refused!.isError).toBe(true);
+    expect(JSON.stringify(refused)).toContain("a Claude on a paid endpoint");
+    s.script("chat").push(tool({ action: "model", model: "Claude Opus" }), { text: "Switched." });
+    const [switched] = ends((await s.say("Yes, claude-opus-5-5 on router")).events);
+    expect(JSON.stringify(switched)).toContain("router/claude-opus-5-5");
+  });
+
+  it("switches to a local model with Claude in its name without asking", async () => {
+    const s = await setup();
+    const box = await fakeOpenAI({ label: "box", models: [{ id: "qwen4-claude-opus-distill" }] });
+    box.respond(() => ({ text: "From the distill." }));
+    expect((await s.ada.post(`${s.u}/endpoints`, { name: "box", kind: "local", baseUrl: box.baseUrl })).status).toBe(200);
+    s.script("chat").push(tool({ action: "model", model: "claude opus distill" }), { text: "Switched again." });
+    const [local] = ends((await s.say("Use the Claude Opus distill")).events);
+    expect(local!.isError).toBeFalsy();
+    expect(JSON.stringify(local)).toContain("box/qwen4-claude-opus-distill");
+  });
+
   it("switches her own model when asked, and Thread settings and the model pill follow at once", async () => {
     const s = await setup();
     const other = await fakeOpenAI({ label: "box", models: [{ id: "gemma-5-12b" }] });
