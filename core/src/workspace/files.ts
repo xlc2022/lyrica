@@ -84,8 +84,11 @@ done
 wait
 exit 0`;
 
-/** A folder's last count: `bytes` is absent when the folder couldn't be counted (unreadable, or too many entries). */
-export interface FolderCount { bytes?: number; entries: number; at: number }
+/**
+ * A folder's last count: `bytes` is absent when the folder couldn't be counted (unreadable, or too many entries).
+ * `unfinished`: the count reached its deadline first; kept like a large count, so a reload doesn't start it again.
+ */
+export interface FolderCount { bytes?: number; entries: number; at: number; unfinished?: true }
 /** One thread's folder counts by path, and the counts still running. */
 export type FolderCounts = Map<string, FolderCount | Promise<FolderCount | undefined>>;
 export const SEARCH_LIMIT = 200;
@@ -244,7 +247,7 @@ export class ThreadFiles {
         this.counts.set(path, one);
         void one.then((c) => {
           if (this.counts.get(path) !== one) return;
-          if (c && c.entries >= SIZE_KEEP_ENTRIES) this.counts.set(path, c);
+          if (c && (c.entries >= SIZE_KEEP_ENTRIES || c.unfinished)) this.counts.set(path, c);
           else this.counts.delete(path);
         });
       }
@@ -270,6 +273,8 @@ export class ThreadFiles {
       const counted = entries! > 0 && entries! <= SIZE_ENTRY_LIMIT && valid === 1 && status === 0 && Number.isSafeInteger(bytes);
       out.set(path, { ...counted ? { bytes } : {}, entries: entries!, at });
     }
+    // At the deadline a folder still being read wrote nothing: it is too large to count now.
+    if (r.code === 124) for (const path of paths) if (!out.has(path)) out.set(path, { entries: 0, at, unfinished: true });
     return out;
   }
 

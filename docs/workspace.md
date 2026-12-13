@@ -1084,8 +1084,8 @@ fixed actions, the token never shown to the agent.
   following symlinks or counting `.lyrica`. The scan reads each folder one
   time, eight folders at a time. It stops a folder at 2,000,000 entries and
   stops the scan after 15 seconds. Only folders it finished counting get sizes.
-  The thread keeps the count of a folder with 10,000 entries or more for five
-  minutes (`FolderCounts`, kept by `Workspace.files` for the 50 threads used
+  The thread keeps the count of a folder with 10,000 entries or more, or of a
+  folder the scan did not finish before its deadline, for five minutes (`FolderCounts`, kept by `Workspace.files` for the 50 threads used
   last). A listing in that time uses the kept count, and a listing during a
   count waits for that count. Smaller folders are counted again each time.
   The project chat's panel sends

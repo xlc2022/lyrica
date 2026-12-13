@@ -1019,7 +1019,7 @@ documented in `daemon/src/api.ts`, "The Files panel".
   file sizes, without following symlinks or counting `.lyrica`. Incomplete
   or over-budget folders omit that field without discarding sizes counted
   for other folders. A count can take up to 15 seconds; a folder with
-  10,000 entries or more keeps its count for five minutes
+  10,000 entries or more, or one not finished in time, keeps its count for five minutes
   (docs/workspace.md, Files panel). The panel first lists without `sizes`,
   then asks again with `sizes=1` and adds the sizes when they come.
 - `GET …/files/search?root=<path>&q=<text>` finds names under a root (at
