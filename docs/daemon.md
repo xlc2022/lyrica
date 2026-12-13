@@ -412,7 +412,7 @@ Each active thread is one Pi session from `openThreadSession`, with
   `edit` removes from the user's message `n` and sends the new text.
   `Regenerate with…` first checks the chosen model against the thread, so a
   cloud model in a local-only thread is refused before anything is removed,
-  and saves it as the thread's chat model only once the rewind runs: a
+  and saves it as the thread's chat and code model only once the rewind runs: a
   `preview` checks it without saving, so cancelling leaves the thread's
   model as it was. It holds the thread's turn (`409` while one runs): the session
   closes, subagents started in the removed turns are stopped and forgotten

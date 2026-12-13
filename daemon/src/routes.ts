@@ -3662,7 +3662,7 @@ async function rewind(d: Lyricad, user: User, r: Request, req: Api.RewindRequest
     return { from: asked.n, then: userText(asked.data)! };
   });
   // Regenerate with…: the router checks the model before anything is removed, and a preview only checks it. It is
-  // saved as the thread's chat model in the held turn, so a cancelled or refused rewind leaves the thread's model alone.
+  // saved as the thread's conversation model (chat and code) in the held turn, so a cancelled or refused rewind leaves the thread's model alone.
   const m = req.action === "regenerate" && req.model ? req.model as { offeringId?: unknown; groupId?: unknown } : undefined;
   const chosen = m && (m.groupId !== undefined ? { groupId: String(m.groupId) } : { offeringId: String(m.offeringId) });
   if (chosen) models.checkThreadList(models.callContext(user.id, pool, thread.id), "chat", [chosen]);
@@ -3673,7 +3673,8 @@ async function rewind(d: Lyricad, user: User, r: Request, req: Api.RewindRequest
   const hosted = host.get(user.id, pool, thread.id);
   try {
     await hosted.rewind(async () => {
-      if (chosen) models.setThreadModel(user.id, pool, thread.id, "chat", chosen);
+      // Both conversation tasks: the regenerated turn runs on Coding in Code mode, and a later switch keeps it (#1451).
+      if (chosen) for (const task of ["chat", "code"] as const) models.setThreadModel(user.id, pool, thread.id, task, chosen);
       // Read before the subagents go; undo files after they've stopped writing.
       const gathered = gather(d, user, pool, thread.id, from);
       const subagents = gathered.subagents.map((s) => s.thread);

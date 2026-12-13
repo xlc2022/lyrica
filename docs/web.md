@@ -480,7 +480,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   filter, a tile opening the image in the file viewer; Videos is the same for clips. It reloads when any thread finishes a tool call or a turn, and on
   focus.
 - **Thread settings drawer:** Models has the preset, **Conversation** (the
-  `code` task in Code mode, else `chat`, as `ModelBadge`), **Thinking**
+  `code` task in Code mode, else `chat`, as `ModelBadge`; it, the badge's
+  picker and `/model` save both tasks through `taskModels`), **Thinking**
   (`thinking`, Default while `thinkingSet` is false), **LoRAs** (only while
   the chat model has adapters: one typed strength "of 2" per adapter, its
   placeholder the model's own strength, clamped to 0 to 2 and saved as
