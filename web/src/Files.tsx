@@ -424,7 +424,8 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
   const remove = async (paths: string[]) => {
     const target = deleteTarget(paths);
     if (!target) throw new Error("The selection must be editable in one thread.");
-    await post(`${target.base}/delete`, { paths: target.paths });
+    // A delete that fails part way has still removed some of it, so the tree is listed again either way.
+    try { await post(`${target.base}/delete`, { paths: target.paths }); } catch (err) { await refresh(paths).catch(() => {}); throw err; }
     if (current && paths.some((p) => under(current.path, p))) setCurrent(undefined);
     setSel(new Set());
     setListings((l) => Object.fromEntries(Object.entries(l).filter(([d]) => !paths.some((p) => under(d, p)))));
