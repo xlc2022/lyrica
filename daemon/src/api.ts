@@ -1217,6 +1217,7 @@ export interface ForgetThread { children?: boolean; keepMemories?: boolean }
  * stores. A subagent's thread isn't exported on its own (400).
  *
  * GET /api/u/:userId/threads/:pool/:threadId/export → ThreadExportInfo: what the Export dialog shows.
+ * GET …/export/counting → ThreadExportCounting while that count runs (the dialog polls it); 404 otherwise.
  * POST …/export/markdown → ThreadMarkdown: the conversation alone, as a share sends it, for the browser to save.
  * GET …/export/lyrica?memories=<0|1>&files=<0|1>&children=<0|1> (ThreadExportOptions, each on unless 0) → the
  * Lyrica file as a download (application/gzip) the browser saves as it arrives: gzip-compressed JSON Lines, the
@@ -1240,6 +1241,8 @@ export interface ThreadExportInfo {
   /** Its files and artifacts, in bytes. */
   bytes: number;
 }
+/** How far the Export dialog's count is: threads whose files and artifacts are measured, of all it takes. */
+export interface ThreadExportCounting { done: number; of: number }
 export interface ThreadExportOptions { memories: boolean; files: boolean; children: boolean }
 export interface ThreadMarkdown { name: string; markdown: string }
 /** A Lyrica file's first line: what the Import dialog shows, read in the browser before anything is sent. */

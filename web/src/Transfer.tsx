@@ -2,7 +2,7 @@
 // thread or project"): Markdown is saved at once, a Lyrica file after its dialog, and a chosen or dropped Lyrica file
 // is imported after its own. The browser reads only the file's first line; lyricad reads the rest.
 import { useEffect, useState } from "react";
-import { get, HttpError, post, sentence, threadPath, u, type LyricaFileHeader, type Pool, type SettingsFileHeader, type ThreadExportInfo, type ThreadImported, type ThreadImporting, type ThreadMarkdown, type ThreadSettings, type ThreadSummary } from "./api.ts";
+import { get, HttpError, post, sentence, threadPath, u, type LyricaFileHeader, type Pool, type SettingsFileHeader, type ThreadExportCounting, type ThreadExportInfo, type ThreadImported, type ThreadImporting, type ThreadMarkdown, type ThreadSettings, type ThreadSummary } from "./api.ts";
 import { her } from "./name.ts";
 import { settingsHeader } from "./Backup.tsx";
 import { ConfirmDialog, Dialog, ErrorText } from "./ui.tsx";
@@ -72,7 +72,17 @@ export function ExportDialog({ userId, thread, onClose }: { userId: string; thre
   const [memories, setMemories] = useState(true);
   const [files, setFiles] = useState(true);
   const [children, setChildren] = useState(true);
-  useEffect(() => { get<ThreadExportInfo>(`${base}/export`).then((i) => { setInfo(i); if (!i.files) setFiles(false); }, (e: Error) => setError(e.message)); }, [base]);
+  const [count, setCount] = useState<ThreadExportCounting>();
+  useEffect(() => {
+    let active = true;
+    // Export waits for the count: its progress, a thread at a time, until it answers.
+    const timer = setInterval(() => { void get<ThreadExportCounting>(`${base}/export/counting`).then((c) => { if (active) setCount(c); }, () => {}); }, POLL_MS);
+    const stop = () => clearInterval(timer);
+    get<ThreadExportInfo>(`${base}/export`).then((i) => { stop(); if (active) { setInfo(i); if (!i.files) setFiles(false); } }, (e: Error) => { stop(); if (active) setError(e.message); });
+    return () => { active = false; stop(); };
+  }, [base]);
+  const counting = !info && !error;
+  const percent = count?.of ? Math.min(100, Math.floor((count.done / count.of) * 100)) : 0;
   const start = () => {
     const a = document.createElement("a");
     a.href = `${base}/export/lyrica?memories=${+memories}&files=${+files}&children=${+children}`;
@@ -93,6 +103,16 @@ export function ExportDialog({ userId, thread, onClose }: { userId: string; thre
       {info?.kind === "thread" && info.children > 0 && (
         <label className="check"><input type="checkbox" checked={children} onChange={(e) => setChildren(e.target.checked)} /> Child threads</label>
       )}
+      {counting && <>
+        <div className="bar" role="progressbar" aria-label="Counting" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
+          aria-valuetext={count && count.of > 1 ? `${count.done} of ${count.of} threads` : "Counting"}>
+          <span className="seg-loaded" style={{ width: `${percent}%` }} />
+        </div>
+        <p className="meta zip-facts" aria-live="polite">
+          <span className="spinner" role="status" aria-label="Working" />
+          <span>Counting{count && count.of > 1 && <> · <span className="num">{count.done.toLocaleString()}</span> of <span className="num">{count.of.toLocaleString()}</span> threads</>}</span>
+        </p>
+      </>}
       <ErrorText error={error} />
       <div className="dlg-actions">
         <button type="button" onClick={onClose}>Cancel</button>
