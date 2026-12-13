@@ -1106,11 +1106,11 @@ test("a project chat's Files panel lists thread folders by title and renames and
   let deleted = false;
   await page.route(`**/api/u/*/threads/general/${encodeURIComponent(chatId)}/files?*`, (route) => {
     const query = new URL(route.request().url()).searchParams;
-    expect(query.get("sizes")).toBe("1");
     const dir = query.get("dir") ?? "/workspace";
     const entries = dir === member ? [entry(member, "checkout", "folder", 480 * 1024 ** 2), ...deleted ? [] : [entry(member, notes, "folder", 5)], entry(member, "offline", "folder"), entry(member, "report.md", "file")]
       : dir === "/workspace" ? [entry(dir, "shared", "folder", 5)] : dir === shared ? [entry(dir, encodeURIComponent(alpha), "folder", 5)] : [];
-    return route.fulfill({ json: { roots, dir, entries, more: false } });
+    // The rows come first; folder sizes only with sizes=1, the panel's second request.
+    return route.fulfill({ json: { roots, dir, entries: query.get("sizes") === "1" ? entries : entries.map((e) => ({ ...e, contentsSize: undefined })), more: false } });
   });
   const mutation = (op: string) => `**/api/u/*/threads/general/${encodeURIComponent(alpha)}/files/${op}`;
   await page.route(mutation("rename"), (route) => {
@@ -1196,11 +1196,12 @@ test("project shared folders use thread titles and show file and folder sizes at
   });
   // Code threads have a /shared root of their own. Stand in for the sandbox's listing, not the real project thread list.
   await page.route(`**/api/u/*/threads/general/${encodeURIComponent(id)}/files?*`, (route) => {
-    const dir = new URL(route.request().url()).searchParams.get("dir") ?? "/workspace";
+    const query = new URL(route.request().url()).searchParams;
+    const dir = query.get("dir") ?? "/workspace";
     const roots = [{ path: "/workspace", kind: "thread", writable: true }, { path: shared, kind: "shared", writable: true }];
     const entries = dir === shared ? [entry(part, "folder", 4096, 2089), entry(`${shared}/${orphan}`, "folder", 4096, 0)]
       : dir === part ? [entry(`${part}/archive`, "folder", 4096), entry(`${part}/assets`, "folder", 4096, 480 * 1024 ** 2), entry(`${part}/notes.md`, "file", 2089)] : [];
-    return route.fulfill({ json: { roots, dir, entries, more: false } });
+    return route.fulfill({ json: { roots, dir, entries: query.get("sizes") === "1" ? entries : entries.map((e) => ({ ...e, contentsSize: undefined })), more: false } });
   });
   await page.goto(`/#/u/${encodeURIComponent(userId)}/t/general/${encodeURIComponent(id)}/files`);
   const tree = page.getByRole("tree", { name: "Folders and files" });
