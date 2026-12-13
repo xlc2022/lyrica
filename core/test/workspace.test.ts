@@ -1185,4 +1185,39 @@ describe("the sweep after her command", () => {
       expect(found.mock.calls).toEqual([[["/workspace/during.txt"]]]);
     } finally { run.mockRestore(); }
   });
+
+  it("blames nobody for a folder another thread's command could write in meanwhile", async () => {
+    const { ada, host, workspace } = await setup();
+    const a = { userId: ada.id, pool: "general" as const, threadId: "web/a" }, b = { ...a, threadId: "web/b" };
+    // Two threads of a project that share their parent's folder, each with its own part of /shared.
+    const dir = join(host, "common"), shared = join(dir, "shared");
+    for (const part of ["web%2Fa", "web%2Fb"]) mkdirSync(join(shared, part), { recursive: true });
+    for (const [name, at] of [["notes.md", 100.75], ["shared/web%2Fa/mine.txt", 100.75]] as const) {
+      writeFileSync(join(dir, name), name);
+      utimesSync(join(dir, name), at, at);
+    }
+    vi.spyOn(workspace, "threadDir").mockReturnValue(dir);
+    vi.spyOn(workspace, "sharedDir").mockReturnValue(shared);
+    const run = vi.spyOn(Sandbox.prototype, "run").mockImplementation(async ([sh, flag, script, start, finish, ...roots]) => {
+      const local = roots.map(root => root.replace(/^\/workspace/, dir).replace(/^\/shared/, shared));
+      const out = execFileSync(sh!, [flag!, script!.replaceAll("/workspace", dir), start!, finish!, ...local], { encoding: "utf8" });
+      return { code: 0, signal: null, stdout: Buffer.from(out.replaceAll(`${shared}/`, "/shared/").replaceAll(`${dir}/`, "/workspace/")), stderr: Buffer.alloc(0) };
+    });
+    const found = vi.fn();
+    try {
+      // b's command starts during a's and is still running when a's ends: notes.md could be either's.
+      workspace.commandStarted(a, new Date(100_500));
+      workspace.commandStarted(b, new Date(100_600));
+      workspace.sweepDuring(a, new Date(100_500), new Date(101_000), found);
+      await vi.waitFor(() => expect(found).toHaveBeenCalled());
+      // Only a writes its own part of /shared, so that file is still its own.
+      expect(found.mock.calls).toEqual([[["/shared/web%2Fa/mine.txt"]]]);
+
+      // Once b's run has ended before a's next one, the folder is a's alone again.
+      workspace.sweepDuring(b, new Date(100_600), new Date(100_700));
+      found.mockClear();
+      await workspace.madeDuring(a, new Date(100_710), new Date(101_000), found);
+      expect(found.mock.calls).toEqual([[["/workspace/notes.md", "/shared/web%2Fa/mine.txt"]]]);
+    } finally { run.mockRestore(); }
+  });
 });
