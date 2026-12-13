@@ -7,8 +7,9 @@ import { mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFile
 import { join } from "node:path";
 import { totalmem } from "node:os";
 import { HostError } from "./http.ts";
+import type { Gpu } from "./gpus.ts";
 import type { TextModel } from "./library.ts";
-import type { Logger } from "./log.ts";
+import type { LogFields, Logger } from "./log.ts";
 import { batchOf, concurrentOf, contextOf, servedContext, tableInRam, tableOnGpu, usesMtp, usesVision, type ModelSettings, type Option } from "./placement.ts";
 
 /** What the server says a model takes on a GPU with a placement: all of it, and the part that isn't weights (cache and compute buffers). */
@@ -126,6 +127,8 @@ export interface LlamaCppOptions {
   cmp?: (gpu: number) => boolean;
   /** Where to say that a measurement didn't happen, so a load planned from the estimate isn't a mystery. */
   log?: Logger;
+  /** The GPUs' memory as read now, for the log when a server dies while loading. */
+  gpus?: () => Promise<Gpu[]>;
 }
 
 /** llama.cpp's own prompt cache in host memory, per loaded model, in MiB. */
@@ -148,7 +151,7 @@ export class LlamaCpp implements Backend {
   private readonly diedUnmeasured = new Set<string>();
 
   constructor(o: LlamaCppOptions) {
-    this.o = { loadTimeoutMs: 10 * 60_000, measureTimeoutMs: 60_000, memoryBytes: totalmem(), cmp: () => false, log: () => {}, ...o };
+    this.o = { loadTimeoutMs: 10 * 60_000, measureTimeoutMs: 60_000, memoryBytes: totalmem(), cmp: () => false, log: () => {}, gpus: async () => [], ...o };
     this.templates = new Templates(o.serving, "llamacpp");
     this.writePreset();
   }
@@ -304,6 +307,27 @@ export class LlamaCpp implements Backend {
     return measured;
   }
 
+  /**
+   * What was left on the GPUs once a server died while loading, beside what the
+   * plan gave it there, and the router's other models: llama.cpp's own output
+   * is off, so this is what tells memory taken by something else (a server the
+   * router lost track of) from a model that didn't fit its plan.
+   */
+  private async logDied(model: TextModel, at: Option, exitCode: number | undefined): Promise<void> {
+    const gib = (n: number) => +(n / 2 ** 30).toFixed(1);
+    const gpus = await this.o.gpus().catch(() => [] as Gpu[]);
+    const others = await fetch(`${this.o.url}/models`, { signal: AbortSignal.timeout(5_000) })
+      .then(async (res) => ((await res.json()) as { data: { id: string; status: { value: string } }[] }).data)
+      .then((data) => data.filter((m) => m.id !== model.id && m.status.value !== "unloaded").map((m) => `${m.id} ${m.status.value}`))
+      .catch(() => null);
+    const fields: LogFields = { model: model.id, exit_code: exitCode ?? null, ram_gib: gib(at.ram ?? 0), others: others === null ? null : others.join(", ") };
+    for (const i of at.gpus) {
+      const g = gpus.find((x) => x.index === i);
+      fields[`gpu${i}`] = `${g ? `${gib(g.used)} of ${gib(g.total)} GiB used` : "not read"}, planned ${gib(at.need[i] ?? 0)} GiB`;
+    }
+    this.o.log("load died", fields);
+  }
+
   forget(model: TextModel): void {
     if (this.placed.delete(model.id)) this.writePreset();
   }
@@ -352,6 +376,7 @@ export class LlamaCpp implements Backend {
       if (!failed && (await this.status(model.id))?.value !== "loaded") failed = {};
       if (failed) {
         const { exit_code } = failed as { exit_code?: number };
+        await this.logDied(model, at, exit_code);
         throw new HostError(503, "model_unavailable", exit_code ? `llama.cpp's server for this model exited with code ${exit_code} while loading.` : "llama.cpp couldn't load this model.");
       }
       this.unmeasured.delete(placementOf(model, at, settings));
