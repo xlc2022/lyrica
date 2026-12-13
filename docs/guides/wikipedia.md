@@ -33,80 +33,112 @@ the article title, as a SearXNG instance does.
 
 ## Choose a dump
 
-The files are at https://download.kiwix.org/zim/wikipedia/, one per
-language and flavour, dated. For English:
+The files are at https://download.kiwix.org/zim/wikipedia/. There is one
+file for each language and each type, and each file name has a date. These
+are the English files:
 
-| File | Holds | Size, roughly |
+| File | Contents | Approximate size |
 |---|---|---|
-| `wikipedia_en_all_maxi_<date>.zim` | every article with its pictures | 110 GB |
-| `wikipedia_en_all_nopic_<date>.zim` | every article, no pictures | 55 GB |
-| `wikipedia_en_all_mini_<date>.zim` | each article's introduction | 14 GB |
+| `wikipedia_en_all_maxi_<date>.zim` | All articles with their pictures | 110 GB |
+| `wikipedia_en_all_nopic_<date>.zim` | All articles, no pictures | 55 GB |
+| `wikipedia_en_all_mini_<date>.zim` | The introduction of each article | 14 GB |
 | `wikipedia_en_simple_all_maxi_<date>.zim` | Simple English, with pictures | 0.3 GB |
 
-Any other Kiwix ZIM (Wiktionary, Wikibooks, another language's Wikipedia)
-goes in the same folder and is searched too; only a Wikipedia's hits show
-as wikipedia.org links, the rest as pages on kiwix-serve. Each file takes
-its own request per search, so keep only the books Lyrica needs.
+You can put other Kiwix ZIM files in the same folder, such as Wiktionary,
+Wikibooks or the Wikipedia of a different language. The search uses them
+too. Only results from a Wikipedia show as wikipedia.org links. The other
+results show as pages on kiwix-serve. Each file needs its own request for
+each search, thus keep only the books that the agent needs.
 
-Download with something resumable (`wget -c` or `curl -C -`) **under
-another name**, such as `….zim.part`, and rename it to `.zim` once it is
-complete and its `.sha256` (beside the file on the server) checks out:
-the service serves every `.zim` in the folder and skips one it can't open
-yet, with a line in its journal, so a half-downloaded `.zim` is simply
-missing until the next restart. A new dump replaces the old file in the
-folder; restart the service afterwards.
+Download the file as follows:
+
+1. Use a tool that can continue a stopped download, such as `wget -c` or
+   `curl -C -`.
+2. Save the file **with a different name**, such as `….zim.part`.
+3. When the download is complete, check the file against its `.sha256`.
+   This file is adjacent to the ZIM file on the server.
+4. Change the name of the file to `.zim`.
+
+The service serves each `.zim` in the folder. It skips a file that it
+cannot open and writes a line in its journal. Thus an incomplete `.zim` is
+missing until the next restart.
+
+A new dump replaces the old file in the folder. Restart the service after
+you replace the file.
 
 ## Set up by the NixOS module
 
-Put the file in a folder every user can read, outside `/home` (the
-service runs as its own user and cannot see home folders), say `/srv/lyrica/zim`, and set
+1. Put the file in a folder that all users can read, for example
+   `/srv/lyrica/zim`. Do not use a folder in `/home`: the service runs as
+   its own user and cannot read home folders.
+2. Set this option:
 
-```nix
-services.lyrica.zimDir = "/srv/lyrica/zim";
-```
+   ```nix
+   services.lyrica.zimDir = "/srv/lyrica/zim";
+   ```
 
-The module runs `lyrica-kiwix.service`: kiwix-serve from `kiwix-tools` on
-`127.0.0.1:8889`, as a dynamic user, serving every `.zim` in the folder
-that kiwix can open at start, without its search bar. It leaves `http://127.0.0.1:8889` in
-`/var/lib/lyrica/kiwix-address`; when lyricad unlocks with no Kiwix address
-set, it stores that one in **Administration → Web search**, once. If you
-clear or change the address there later, it stays as you left it.
-`nix/check-host.sh` checks that kiwix-serve answers its catalog. Setting
-`zimDir` back to null removes the service and the address file, not the
-address lyricad already stored.
+The module runs `lyrica-kiwix.service`:
+
+- The service runs kiwix-serve from `kiwix-tools` on `127.0.0.1:8889`, as a
+  dynamic user.
+- It serves each `.zim` in the folder that kiwix can open at the start. It
+  does not show the kiwix search bar.
+- It writes `http://127.0.0.1:8889` to `/var/lib/lyrica/kiwix-address`.
+
+When `lyricad` unlocks and no Kiwix address is set, it stores that address
+in **Administration → Web search**. It does this one time. If you clear or
+change the address there, `lyricad` keeps your value.
+
+`nix/check-host.sh` makes sure that kiwix-serve returns its catalog.
+
+If you set `zimDir` back to null, the module removes the service and the
+address file. It does not remove the address that `lyricad` stored.
 
 ## Set up by install.sh
 
-Make the folder `/var/lib/lyrica-kiwix` (`mkdir -p`) and put the file
-there, then run `install.sh` again. To use another folder, set
-`LYRICA_ZIM_DIR` to it on every run of the script: the script doesn't
-remember it, and a run without it finds no `.zim` in
-`/var/lib/lyrica-kiwix` and removes the service. With a
-`.zim` there it installs Debian's `kiwix-tools`, writes
-`/etc/lyrica/kiwix.env` (the folder and the port), installs
-`/usr/local/sbin/lyrica-kiwix-start` and starts
-`lyrica-kiwix.service` (kiwix-serve on `127.0.0.1:8889` only, as a dynamic
-user, the readable `.zim` files gathered into a library by the start
-script), waits for its catalog, and leaves `http://127.0.0.1:8889` in
-`/var/lib/lyrica/kiwix-address`, which fills in under Administration as
-above. When the folder has no `.zim` any more, the next run removes the
-unit and the address file. After swapping in a new dump:
-`systemctl restart lyrica-kiwix`.
+1. Make the folder `/var/lib/lyrica-kiwix` (`mkdir -p`).
+2. Put the file there.
+3. Run `install.sh` again.
+
+To use a different folder, set `LYRICA_ZIM_DIR` on each run of the script.
+The script does not keep this value. A run without it finds no `.zim` in
+`/var/lib/lyrica-kiwix` and removes the service.
+
+If the folder contains a `.zim`, the script does these steps:
+
+1. It installs the Debian package `kiwix-tools`.
+2. It writes `/etc/lyrica/kiwix.env`, which contains the folder and the
+   port.
+3. It installs `/usr/local/sbin/lyrica-kiwix-start`. This start script
+   collects the readable `.zim` files into a library.
+4. It starts `lyrica-kiwix.service`. The service runs kiwix-serve only on
+   `127.0.0.1:8889`, as a dynamic user.
+5. It waits for the catalog.
+6. It writes `http://127.0.0.1:8889` to `/var/lib/lyrica/kiwix-address`.
+   `lyricad` stores this address in Administration as it does on NixOS.
+
+If the folder has no `.zim`, the next run removes the unit and the address
+file. After you replace a dump, run `systemctl restart lyrica-kiwix`.
 
 ## Host it elsewhere
 
-kiwix-serve runs anywhere (the `kiwix-tools` package, or the
-`ghcr.io/kiwix/kiwix-serve` image). Serve the folder on an address
-the Lyrica server can reach, over the LAN or the tailnet, and type it as the **Kiwix
-address** in **Administration → Web search**. The state word says
-**Reachable** once its catalog answers, and its tooltip names the books.
-Pictures then travel over that link, so keep it local.
+kiwix-serve runs on any machine. Use the `kiwix-tools` package or the
+`ghcr.io/kiwix/kiwix-serve` image.
+
+1. Serve the folder on an address that the Lyrica server can connect to,
+   through the LAN or the tailnet.
+2. Enter that address as the **Kiwix address** in **Administration → Web
+   search**.
+
+The state shows **Reachable** after the catalog answers, and its tooltip
+gives the names of the books. In this configuration, the pictures go
+through that connection, thus keep the connection local.
 
 <a id="what-she-sees"></a>
 
 ## Search results and articles
 
-A search answers, after the web results:
+After the web results, a search shows the results from the copy:
 
 ```
 Offline copy of Wikipedia 2026-06:
@@ -115,16 +147,25 @@ Offline copy of Wikipedia 2026-06:
   A lute is any plucked string instrument with a neck and a deep round back …
 ```
 
-Reading a wikipedia.org link gives the article as Markdown, headed by its
-title and link, and from a copy with pictures a list of them under that,
-each an address on kiwix-serve. Fetching one returns the picture itself
-(WebP converted to PNG through ImageMagick, which both installs have).
-A picture Lyrica includes in a reply shows in the message,
-loaded through Lyrica's server, so kiwix-serve can stay on loopback. A page the copy lacks, or any other site, is fetched from
-the thread's sandbox as before.
+**Articles.** When the agent reads a wikipedia.org link, it gets the
+article as Markdown. The title and the link of the article are at the top.
+If the copy has pictures, a list of the pictures follows. Each picture has
+an address on kiwix-serve.
 
-A search naming Wikipedia that the copy answered is headed as a search
-of the offline copy, and its line in the conversation reads **from
-Offline Wikipedia**. Kiwix finds only articles holding every word of a
-search, so the word "wikipedia" is left out of what it is asked. Ask
-Lyrica for the live Wikipedia to use the tools' `online` option instead.
+**Pictures.** A fetch of a picture address returns the picture. The
+harness converts WebP to PNG with ImageMagick, which the two installs
+include. A picture that the agent puts in a reply shows in the message.
+The Lyrica server loads it, thus kiwix-serve can stay on the loopback
+address.
+
+**Other pages.** The sandbox of the thread fetches a page that the copy
+does not have, and each page of a different site, as before.
+
+**Searches that name Wikipedia.** If the copy answered the search, the
+result has a heading for a search of the offline copy. Its line in the
+conversation shows **from Offline Wikipedia**. Kiwix finds only articles
+that contain all words of a search. Thus the harness removes the word
+"wikipedia" from the query that it sends to Kiwix.
+
+**The live Wikipedia.** Ask the agent for the live Wikipedia. The agent
+then uses the `online` option of the tools.
