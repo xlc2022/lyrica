@@ -1762,7 +1762,13 @@ Plain-HTTP listeners stay HTTP/1.1.
   coming that way shares one per-address rate limit (the per-login one is
   unchanged). If something else holds `127.0.0.1:443`, the change is
   refused and says so. The status's DNS record says `tailnet: "forwarded"`
-  for the tailnet address. Caddy saves it (`--resume`), so it keeps serving while
+  for the tailnet address. Caddy speaks HTTP/1.1 and HTTP/2 only
+  (`protocols: ["h1", "h2"]`), with no HTTP/3 listener on UDP and no
+  `Alt-Svc`. Its QUIC sized packets on the loopback leg (up to about 1450
+  bytes), which userspace `tailscaled` split into fragments for the
+  tailnet's 1280-byte MTU; on a relayed (DERP) path that drops packets, the
+  browser's HTTP/3 connection to that name stalled, reloads included, while
+  the other name kept working. Caddy saves it (`--resume`), so it keeps serving while
   `lyricad` is locked; after unlock, `lyricad` loads it again only if Caddy's
   differs.
 - **Tailnet beside Built-in.** With **Tailnet name** on (`tailnet: true` in
