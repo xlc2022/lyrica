@@ -341,6 +341,6 @@ describe("project checks through lyricad", () => {
     expect((await s.ada.patch<ThreadSummary>(s.path, { threadsEvidence: "off" })).body.projectSettings!.threadsEvidence).toBe("off");
     expect((await s.ada.patch<ThreadSummary>(s.path, { threadsThinking: "high" })).body.projectSettings!.threadsEvidence).toBe("off");
     expect((await s.ada.patch(s.path, { threadsEvidence: "always" })).status).toBe(400);
-    expect((await s.ada.patch<ThreadSummary>(s.path, { threadsEvidence: null })).body.projectSettings!.threadsEvidence).toBeUndefined();
+    expect((await s.ada.patch<ThreadSummary>(s.path, { threadsEvidence: null })).body.projectSettings!.threadsEvidence).toBe("off");
   });
 });

@@ -1103,8 +1103,8 @@ export interface ProjectSettingsInfo {
   paused: boolean;
   /** The chat model new threads of the project start with; none: the project chat's. */
   threadsCode?: boolean;
-  /** The evidence judge's setting new threads of the project start with; none: the project chat's. */
-  threadsEvidence?: EvidenceSetting;
+  /** The evidence judge's setting new threads of the project start with: Off unless the project chose another. */
+  threadsEvidence: EvidenceSetting;
   threadsModel?: ModelRef | ModelRef[];
   threadsThinking?: ThinkingLevel;
   /** The LoRAs its New threads model loads, with the strengths its new threads start with; absent when that model loads none. */

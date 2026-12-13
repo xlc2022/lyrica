@@ -2573,12 +2573,14 @@ answer stay in the encrypted conversation and are never logged.
 The **Evidence judge** setting (principle 8) says when it runs: **Off**,
 the default for a new thread (and for one with no saved settings), never
 judges, so the judge spends nothing until someone turns it on (decided
-2026-12-07); **Automatic (local models only)** judges only when the code
-model that answers is local, so a cloud model's tokens are spent only where
-someone chose it; **On** judges on any model. A thread that saved Automatic
+2026-12-07); **On** judges on any model; **Local only** (stored as `auto`)
+judges only when the code model that answers is local, so a cloud model's
+tokens are spent only where someone chose it. A thread that saved Local only
 before Off became the default keeps it. It sits beside Code
 mode in the thread drawer and in Project settings → Threads, where
-a project sets what its new threads start with; each thread keeps its own
+a project sets what its new threads start with. A project that did not
+choose a value starts its new threads Off. It does not copy the project
+chat's own setting (decided 2026-12-13). Each thread keeps its own
 copy and changes it on its own, and a skipped judgment shows no notice.
 
 ### Syntax check after a write

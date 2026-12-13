@@ -9,7 +9,7 @@ import { checkLoras, EVIDENCE_SETTINGS, INSTRUCTIONS_LIMIT, type EvidenceSetting
 export interface ProjectSettings {
   paused: boolean;
   code?: boolean;
-  /** The evidence judge's setting its new threads start with; none: the project chat's. */
+  /** The evidence judge's setting its new threads start with; none: Off (DEFAULT_EVIDENCE), not the project chat's. */
   evidence?: EvidenceSetting;
   draftGoal?: string;
   draftInstructions?: string;

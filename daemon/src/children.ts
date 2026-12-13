@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
-  makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, CODE_TASK_LIMITS, DEFAULT_THREADS_LIMITS, handoff, isRestricted, matchModel, personWords, quotesPerson, REQUEST_REFUSED, REQUEST_SOURCE_REFUSED, unmatched, type ChildInfo, type Memory, type ModelRef, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace,
+  makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, CODE_TASK_LIMITS, DEFAULT_EVIDENCE, DEFAULT_THREADS_LIMITS, handoff, isRestricted, matchModel, personWords, quotesPerson, REQUEST_REFUSED, REQUEST_SOURCE_REFUSED, unmatched, type ChildInfo, type Memory, type ModelRef, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace,
 } from "@lyrica/core";
 import { appendNotice, CHECK_ROUNDS, cleanRequest, INTERRUPTED, INTERRUPTED_NOTICE, type Delegation, type Delivery, type InstructionsResult, type ThreadContext, type ThreadsHost } from "@lyrica/extension";
 import { waitingApproval } from "./approvals.ts";
@@ -221,7 +221,8 @@ export class ChildThreads implements ThreadsHost {
     const code = take.code || chosen?.code;
     if (code !== undefined) ws.setThread(thread, pool, { code });
     if (!chosen) return;
-    if (chosen.evidence !== undefined) ws.setThread(thread, pool, { evidence: chosen.evidence });
+    // The judge starts Off unless the project chose otherwise, whatever the project chat's own setting is.
+    ws.setThread(thread, pool, { evidence: chosen.evidence ?? DEFAULT_EVIDENCE });
     if (chosen.model && take.model !== false) this.seedConversationModel(userId, pool, thread, chosen.model);
     if (chosen.thinking) this.o.models.setThinking(userId, thread, chosen.thinking);
     if (chosen.loras && take.loras !== false) this.o.models.setThreadLoras(userId, thread, chosen.loras);

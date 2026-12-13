@@ -18,9 +18,9 @@ import type { ShellContext } from "./Shell.tsx";
 import { ErrorText, Switch, useAction, useDismiss, useInView, useLoad } from "./ui.tsx";
 
 export const CODE_MODE_HINT = "Focus on the code: a coding model, a short persona, and only this project's memory and your working preferences.";
-export const EVIDENCE_HINT = "When a code turn that changed something ends, the coding model judges the reply against what the tools showed, and sends her back once or twice if it isn't shown. Automatic judges only on a local model; a cloud model's tokens are a choice you make here.";
+export const EVIDENCE_HINT = "When a code turn that changed something ends, the coding model judges the reply against what the tools showed, and sends the agent back once or twice if it isn't shown. Local only judges only on a local model; a cloud model's tokens are a choice you make here.";
 /** The Evidence judge select's choices, in order. */
-export const EVIDENCE_CHOICES: [EvidenceSetting, string][] = [["auto", "Automatic (local models only)"], ["on", "On"], ["off", "Off"]];
+export const EVIDENCE_CHOICES: [EvidenceSetting, string][] = [["off", "Off"], ["on", "On"], ["auto", "Local only"]];
 
 export const TASK_LABELS: Record<ThreadTask, string> = {
   chat: "Main conversation",
