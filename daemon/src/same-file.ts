@@ -116,10 +116,13 @@ export class SameFile {
 
   /**
    * After a command, `files` (Workspace.fileKey and the visible path) are
-   * possible writes found by the sweep of its writable folders during the run.
-   * Tell both threads once per overlap with work recorded before `since`, the
-   * command's start. Keep any write another thread recorded since it started;
-   * otherwise track the possible write for the next hold.
+   * possible writes found by the sweep of its writable folders during the run
+   * (none where another thread's command overlapped it there). A modification
+   * time is all it has, so only the thread that changed them before `since`,
+   * the command's start, is told, once, to check its work; the command's
+   * thread isn't asked to answer for a change it may not have made. Keep any
+   * write another thread recorded since it started; otherwise track the
+   * possible write for the next hold.
    */
   changed(userId: string, pool: Pool, thread: string, files: { key: string | undefined; path: string }[], since: number): void {
     const now = this.o.now?.() ?? Date.now();
@@ -147,10 +150,7 @@ export class SameFile {
       const what = one ? paths[0] : `${paths.length} files (${listed(paths)})`;
       const them = one ? "the file" : "them";
       this.o.tell(userId, pool, other, thread,
-        `[t:${thread}] may have changed ${what} with a command. You changed ${them} ${minutes} min before. Agree with it who changes what before either of you changes ${them} again.`);
-      this.o.tell(userId, pool, thread, other,
-        `Your command may have changed ${what}, which [t:${other}] changed ${minutes} min before, and it has been told. `
-        + `Agree with it who changes what (in a project, message it with threads) before either of you changes ${them} again.`);
+        `While [t:${thread}] ran a command, ${what} changed, ${minutes} min after you changed ${them}. Check ${them} still fit${one ? "s" : ""} your work before you change ${them} again.`);
     }
   }
 

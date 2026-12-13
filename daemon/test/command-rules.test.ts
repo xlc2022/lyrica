@@ -39,7 +39,7 @@ async function setup(runCommand = (_command: string) => Buffer.from("ran")) {
 const bash = (command: string) => ({ tools: [{ name: "bash", args: { command } }] });
 
 describe("same-file notices through lyricad", () => {
-  it("ignores a sibling's read-only file, but still warns of a possible edit in shared writable work", async () => {
+  it("ignores a sibling's read-only file, but still tells the earlier writer of a possible edit in shared writable work", async () => {
     let file: string, common: string, replacement: string;
     const s = await setup((command) => {
       if (command.startsWith("cat ")) return execFileSync("cat", [file]);
@@ -91,7 +91,9 @@ describe("same-file notices through lyricad", () => {
     for (const thread of [readerPath, s.childPath]) expect(await messages(thread)).not.toContain(`changed ${path}`);
     await run(readerPath, `cp /workspace/replacement.md ${editable}`, 2);
     expect(readFileSync(common, "utf8")).toBe("new");
-    for (const thread of [readerPath, s.childPath]) expect(await messages(thread)).toContain(`may have changed ${editable}`);
+    // Only the thread that changed it first hears, and the reader isn't asked to answer for a timestamp.
+    expect(await messages(s.childPath)).toContain(`ran a command, ${editable} changed`);
+    expect(await messages(readerPath)).not.toContain(`${editable} changed`);
   });
 });
 
