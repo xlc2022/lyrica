@@ -197,8 +197,12 @@ export class ChildThreads implements ThreadsHost {
     const code = workspace.settings(userId).effective(from.threadId).code;
     let now: string | undefined;
     try { now = models.resolveModel(code ? "code" : "chat", call).offeringId; } catch { /* no usable model now: switch */ }
-    if (now === ref.offeringId) return { label: match.model.label, already: true };
     // Both conversation tasks, so turning Code mode on or off later doesn't move the thread off what it switched to (#1451).
+    // Already on it: the current mode's list stays as it is (its fallbacks too), but the other mode's may be inherited.
+    if (now === ref.offeringId) {
+      models.setThreadModel(userId, from.pool, from.threadId, code ? "chat" : "code", ref);
+      return { label: match.model.label, already: true };
+    }
     models.setThreadModel(userId, from.pool, from.threadId, "chat", ref);
     models.setThreadModel(userId, from.pool, from.threadId, "code", ref);
     // The turn that asked ends on the old model; the next starts by itself on the new one.
