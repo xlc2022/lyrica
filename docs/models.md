@@ -1,1588 +1,2641 @@
 # Models
 
-Every model call goes through one router, which picks the model for each task
-from the user's presets and columns and the thread's own choices. Code:
-`core/src/models/` (no Pi), `extension/src/models.ts` and `session.ts`.
+Each model call goes through one router. The router selects the model for
+each task from the presets and columns of the user and from the selections
+of the thread. The code is in `core/src/models/` (no Pi),
+`extension/src/models.ts` and `session.ts`.
 
 ## Guarantee
 
-A private or local-only thread's Pi session holds only local endpoints, so
-nothing in it can call a cloud model: not the conversation, not a child
-thread, not Pi's compaction or retries. Anything sent to a cloud endpoint from a
-general thread is outside this.
+The Pi session of a private thread or a local-only thread holds only local
+endpoints. Thus nothing in it can call a cloud model: not the conversation,
+not a child thread, not the compaction or the retries of Pi. Anything that
+a general thread sends to a cloud endpoint is outside this guarantee.
 
 ## Endpoints and offerings
 
-An endpoint has a name, a kind (`cloud` or `local`) and an API. A Custom
-endpoint declares its kind and takes an OpenAI-compatible base URL and an
-optional API key. A base URL without a scheme gets `http://` (local) or `https://` (cloud),
-and one without a path gets `/v1`, so `10.0.0.5:1234` saves as
-`http://10.0.0.5:1234/v1`; a given path is kept.
+An endpoint has a name, a kind (`cloud` or `local`) and an API.
 
-The Hosts and endpoints page distinguishes a plan from a keyed service:
-ChatGPT plan, Codex plan, Grok plan, Claude plan, API key or Claude Console pills. A cloud row also shows Text,
-Vision and Image when offered; Image requires an adapter that can call a
-marked image model and a key where required. A plan shows its kind and "only
-you", plus an explicit account label from sign-in if supplied, instead of
-its placeholder URL. A keyed endpoint shows its URL and a masked key suffix
-(the last four characters, omitted for keys of four or fewer). No token is
-returned. Capability pills wrap under the name on a phone. Model choices
-name the endpoint after the model, muted, with the endpoint truncating first.
-Add endpoint suggests **ChatGPT** for that plan and **OpenAI** for
-api.openai.com; names remain editable. Endpoint names accept letters, digits
-and `-`, at most 40 characters.
+### Custom endpoints
 
-- **Permanent IDs.** Every endpoint has a UUID, and its name is a label that
-  can change. Every model it offers is an **offering** with its own UUID, so
-  the same model on two endpoints is two offerings. Presets, columns and thread
-  choices name offerings (`ModelRef` is `{ offeringId }`). Renaming an
-  endpoint, or changing its URL or key (`editEndpoint`), keeps every ID.
-- **Paused.** `editEndpoint { paused }` pauses or resumes a plain endpoint
-  or plan (`paused_at` on `endpoints`, added by expand-only self step 3 and
-  user step 12 to databases made before it): the router skips it ("is
-  paused") until it resumes. A model host pauses itself instead (`hostControl`).
-- **Enabled.** Each model in an endpoint's list has an Enabled checkbox,
-  ticked by default. Unticked (`setDisabled`, `disabled` in the offering's
-  hand-set JSON, so no schema change; `PATCH …/endpoints/:id/models` for
-  one model, some or all of them), the model leaves every task list in the
-  user's presets and columns and the catalogue the harness reads:
-  the router skips it ("it is switched off in <endpoint>'s list" when a
-  thread's own list or a named model still holds it), no picker, library,
-  group or `textModels` (the models the agent may name for a subagent) shows it,
-  and `find` doesn't find it. Only `offerings(userId, endpointId)`, the
-  endpoint's own list, returns it, marked, so it can be ticked again with its
-  ID and settings intact; discovery keeps the mark. A shared endpoint's
-  models are an administrator's call, as its other settings are. This is how
-  an endpoint with hundreds of models, such as OpenRouter, is cut down to
-  the few that should ever be chosen.
-- **Labels.** People and Lyrica name a model as `<endpoint>/<model>`, with
-  `shared.` before a shared endpoint's name, so the two never collide. A host
-  recipe's `<model>` is its name (`modelName`), never its `recipe/<id>`;
-  every picker, list and "Made with" names it the same way.
-  `find(userId, idOrLabel)` takes either form, and a recipe by name or ID. A saved workflow's models are
-  stored by offering ID (`workflowSpec`), so renaming breaks nothing.
-- **Shared** endpoints live in `self.db`. Only an administrator can add,
-  change or remove them. Every user can use them. A user's **own**
-  endpoints live in their `user.db`.
-- `discover` reads `GET /v1/models`. A new model gets an offering; one the
-  endpoint stops listing keeps its offering, marked `missing`, and gets it
-  back if it returns. Models can be added by hand (`addModel`) and are never
-  marked missing.
-- An endpoint is read when it is added or edited, on Refresh, and after a
-  model reload. Local endpoints (servers and hosts) are also read once per
-  daemon run, in the background, the first time a user's key is unlocked
-  (`rereadLocal`), so an offering stored before discovery learned to read
-  something gets it after the next restart. A shared one is read as an
-  administrator; one that doesn't answer is tried at the next user's unlock.
-- **Read model lists daily** (`readDaily`, `setReadDaily`; `settings.read_daily`
-  in `user.db`, on by default): once an hour `lyricad` calls `rereadDaily`,
-  which discovers again, one at a time, each endpoint whose list hasn't been
-  read for a day, for each unlocked user with it on: their own endpoints,
-  and the shared ones when they are an administrator. Only the list is read,
-  never a model, so a model an endpoint drops goes the usual way: missing,
-  then gone and in Clean up. Paused and signed-out endpoints wait; one that
-  doesn't answer is tried a day later. The day is counted in memory from the
-  last read or try, so a restart reads every list once more.
-- **Capabilities:** context window, tools, vision, embedding, rerank (a
-  Qwen3-Reranker: a host says so, or it is set by hand), image, edit, upscale
-  and thinking levels. OpenRouter reports the context (the lesser of the
-  model's `context_length` and the provider's `top_provider.context_length`,
-  since a free provider often serves less), tools, thinking and
-  modalities; llama-server reports the context
-  (`meta.n_ctx`), and on `/props` its chat template, vision and slots
-  (a router, whose list gives each model's state, is asked one at a time
-  and only about loaded models, since it may load one it's asked about,
-  and one not loaded keeps what `/props` said of it last time; a
-  server listing one model with no state is asked once), read as a model
-  host reads a template: one
-  that reads `enable_thinking` has a thinking switch (one level, medium),
-  one that names `tools` takes them, and the offering is marked
-  `llamaServer`; vLLM reports the context as `max_model_len`; LM Studio reports the context, vision, thinking, embedding models and tool use on its own API
-  (below); KoboldCpp reports neither. Anything can be
-  set by hand (`setCapabilities`), which wins over discovery. Switching off
-  image, edit, upscale or transcribe takes the model out of that task's lists
-  in the user's presets and columns (a group stays), so no list keeps an
-  entry the router would skip.
-- `probe(userId, endpointId)` is `up` when `/v1/models` answers within 5
-  seconds. For a local endpoint it also warns, without blocking, when the
-  host resolves outside the owner's own network: loopback, RFC 1918, `fd00::/8`, or
-  the Tailscale tailnet (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`). `*.ts.net`
-  names resolve through the host's resolver.
-- A local endpoint over plain HTTP whose host isn't loopback or the tailnet
-  is marked `unencrypted`.
-- `sameModel` finds the same model on other endpoints of the same kind by
-  name, ignoring an organisation prefix, a file extension and quantisation
-  words (`baseName`), for a suggested fallback or replacement.
+A Custom endpoint declares its kind. It accepts an OpenAI-compatible base
+URL and an optional API key.
+
+- A base URL without a scheme gets `http://` (local) or `https://` (cloud).
+- A base URL without a path gets `/v1`. Thus `10.0.0.5:1234` is saved as
+  `http://10.0.0.5:1234/v1`.
+- A given path is kept.
+
+### The Hosts and endpoints page
+
+The page shows the difference between a plan and a keyed service with
+pills: ChatGPT plan, Codex plan, Grok plan, Claude plan, API key or Claude
+Console.
+
+- A cloud row also shows Text, Vision and Image when they are offered.
+  Image needs an adapter that can call a marked image model, and a key
+  where one is necessary.
+- A plan shows its kind and "only you", plus an explicit account label from
+  sign-in if one was supplied. It does not show its placeholder URL.
+- A keyed endpoint shows its URL and a masked key suffix (the last four
+  characters, omitted for keys of four characters or fewer). No token is
+  returned.
+- Capability pills wrap below the name on a phone.
+- Model selections name the endpoint after the model, muted. The endpoint
+  is truncated first.
+- Add endpoint suggests **ChatGPT** for that plan and **OpenAI** for
+  api.openai.com. The names can be edited.
+- Endpoint names accept letters, digits and `-`, a maximum of 40
+  characters.
+
+### IDs, labels and where endpoints are stored
+
+**Permanent IDs.** Each endpoint has a UUID, and its name is a label that
+can change. Each model that it offers is an **offering** with its own UUID.
+Thus the same model on two endpoints is two offerings.
+
+- Presets, columns and thread selections name offerings (`ModelRef` is
+  `{ offeringId }`).
+- A new name for an endpoint, or a change of its URL or key
+  (`editEndpoint`), keeps each ID.
+
+**Labels.** People and the agent name a model as `<endpoint>/<model>`, with
+`shared.` before the name of a shared endpoint. Thus the two never collide.
+
+- The `<model>` of a host recipe is its name (`modelName`), never its
+  `recipe/<id>`. Each picker, each list and "Made with" name it in the same
+  manner.
+- `find(userId, idOrLabel)` accepts the two forms, and a recipe by name or
+  by ID.
+- The models of a saved workflow are stored by offering ID
+  (`workflowSpec`). Thus a new name breaks nothing.
+
+**Shared and own.** **Shared** endpoints are in `self.db`. Only an
+administrator can add, change or remove them. Each user can use them. The
+**own** endpoints of a user are in their `user.db`.
+
+### Paused endpoints and disabled models
+
+**Paused.** `editEndpoint { paused }` pauses or resumes a plain endpoint or
+a plan. The column is `paused_at` on `endpoints`. Expand-only self step 3
+and user step 12 add it to databases that were made before it. The router
+skips the endpoint ("is paused") until it resumes. A model host pauses
+itself (`hostControl`).
+
+**Enabled.** Each model in the list of an endpoint has an Enabled checkbox,
+selected by default. This is how an endpoint with hundreds of models, such
+as OpenRouter, is decreased to the small number that must be available.
+
+- The call is `setDisabled`. The value is `disabled` in the hand-set JSON
+  of the offering, thus there is no schema change. The route is
+  `PATCH …/endpoints/:id/models`, for one model, some models or all models.
+- When the checkbox is cleared, the model leaves each task list in the
+  presets and columns of the user, and the catalogue that the harness
+  reads.
+- The router skips the model. When the own list of a thread or a named
+  model still holds it, the reason is "it is switched off in <endpoint>'s
+  list".
+- No picker, library, group or `textModels` (the models that the agent can
+  name for a subagent) shows it. `find` does not find it.
+- Only `offerings(userId, endpointId)`, the own list of the endpoint,
+  returns it, with a mark. Thus the checkbox can be selected again with the
+  ID and the settings of the model intact. Discovery keeps the mark.
+- The models of a shared endpoint are the decision of an administrator, as
+  its other settings are.
+
+### Discovery
+
+`discover` reads `GET /v1/models`.
+
+- A new model gets an offering.
+- A model that the endpoint stops listing keeps its offering, with the mark
+  `missing`. It gets the offering back if it returns.
+- Models can be added by hand (`addModel`). Those never get the mark
+  missing.
+
+**When an endpoint is read.** An endpoint is read when it is added or
+edited, on Refresh, and after a model reload.
+
+- Local endpoints (servers and hosts) are also read one time for each
+  daemon run, in the background, the first time that the key of a user is
+  unlocked (`rereadLocal`). Thus an offering that was stored before
+  discovery learned to read something gets it after the next restart.
+- A shared endpoint is read as an administrator. One that does not answer
+  is tried at the next unlock of a user.
+
+**Read model lists daily** (`readDaily`, `setReadDaily`;
+`settings.read_daily` in `user.db`, on by default).
+
+- One time each hour, `lyricad` calls `rereadDaily`.
+- `rereadDaily` discovers again, one at a time, each endpoint whose list
+  was not read for a day. It does this for each unlocked user with the
+  setting on: their own endpoints, and the shared ones when they are an
+  administrator.
+- Only the list is read, never a model. Thus a model that an endpoint drops
+  goes the usual way: missing, then gone and in Clean up.
+- Paused endpoints and signed-out endpoints wait. One that does not answer
+  is tried a day later.
+- The day is counted in memory from the last read or try. Thus a restart
+  reads each list one more time.
+
+### Capabilities
+
+The capabilities are: context window, tools, vision, embedding, rerank (a
+Qwen3-Reranker: a host says so, or it is set by hand), image, edit, upscale
+and thinking levels.
+
+What each server reports:
+
+| Server | What it reports |
+|---|---|
+| OpenRouter | The context, tools, thinking and modalities. The context is the smaller of the `context_length` of the model and the `top_provider.context_length` of the provider, because a free provider frequently serves less. |
+| llama-server | The context (`meta.n_ctx`). On `/props`: its chat template, vision and slots. |
+| vLLM | The context, as `max_model_len`. |
+| LM Studio | The context, vision, thinking, embedding models and tool use, on its own API (below). |
+| KoboldCpp | Neither the context nor the capabilities. |
+
+**llama-server and `/props`.**
+
+- A router, whose list gives the state of each model, is asked one model at
+  a time and only about loaded models. The cause is that it can load a
+  model that it is asked about. A model that is not loaded keeps what
+  `/props` said of it the last time.
+- A server that lists one model with no state is asked one time.
+- The template is read as a model host reads a template. A template that
+  reads `enable_thinking` has a thinking switch (one level, medium). A
+  template that names `tools` accepts them.
+- The offering gets the mark `llamaServer`.
+
+**Set by hand.** Anything can be set by hand (`setCapabilities`), which
+overrides discovery. When image, edit, upscale or transcribe is set to off,
+the model leaves the lists of that task in the presets and columns of the
+user (a group stays). Thus no list keeps an entry that the router would
+skip.
+
+### Probes
+
+`probe(userId, endpointId)` is `up` when `/v1/models` answers in 5 seconds.
+
+- For a local endpoint it also warns, and does not block, when the host
+  resolves outside the own network of the owner. The own network is
+  loopback, RFC 1918, `fd00::/8`, or the Tailscale tailnet
+  (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`).
+- `*.ts.net` names resolve through the resolver of the host.
+- A local endpoint on plain HTTP whose host is not loopback or the tailnet
+  gets the mark `unencrypted`.
+
+### The same model on other endpoints
+
+`sameModel` finds the same model on other endpoints of the same kind by
+name, for a suggested fallback or replacement. It ignores an organisation
+prefix, a file extension and quantisation words (`baseName`).
 
 ## Model hosts
 
-A paired model host (the Model host thread's `host/`) is an endpoint with
-`api: "host"`: always local, with an ordered list of addresses and the
-host's pinned key fingerprint. Shared hosts live in `self.db` and only an
-administrator pairs or manages them; a personal host lives in its user's
-`user.db` and no one else sees it. Code: `core/src/models/host.ts`.
+A paired model host (the `host/` of the Model host thread) is an endpoint
+with `api: "host"`. It is always local. It has an ordered list of addresses
+and the pinned key fingerprint of the host.
 
-- **The daemon's key.** Each `lyricad` has one ECDSA P-256 key and self-signed
-  certificate, made on first use and kept in `self.db` (`host_identity`).
-- **Pairing** (`pairHost`) follows `host/PAIRING.md`: the code is normalised
-  and checked before anything is sent; on one TLS 1.3 connection that
-  presents the daemon's certificate, the host's fingerprint is read, the proof
-  of the code bound to both fingerprints is sent, and the host's proof is
-  checked. Only then is its key pinned. A failure gives a plain reason: no
-  code, a wrong code, a host that can't prove it knows the code, or no
-  address reachable.
-  `pairHost(…, { endpointId })` pairs a host again after its key changed,
-  keeping every ID.
-- **Addresses** (`setHostAddresses`) can change at any time; trust and IDs
-  stay. Each request tries them in order. A GET or HEAD is sent once more,
-  on a fresh connection, when a kept-alive socket the host already closed
-  resets.
-- **Calls** go through `fetchFor(endpoint)`: undici, with a connector that
-  checks the host's key before handing over the socket, so nothing is sent
-  to a host whose key changed. That ends the call at once with "This host's
-  identity changed. Pair it again." and never tries the next address. No
-  session resumption. `modelRuntimeFor` gives each host's Pi provider this
-  fetch, so chat, tools and streaming go through the host's `/v1`. It does
-  so by wrapping the runtime's `prepareRequest`, an internal of Pi's
-  `ModelRuntime` checked against Pi 1.6.0; re-check it when Pi is upgraded.
-  The same wrapper adds each offering's saved settings.
-- A host that can't be reached, or doesn't answer within 30 seconds, is a
-  plain reason ("blackwell can't be reached."), a 502 through the daemon.
-  Pairing waits at most 10 seconds for the host's answer, and checks that
-  the name is free before using up the code.
-- **Away.** A host that can't be reached, or answers `paused`, `busy`,
-  `restarting`, `unavailable` or `unpaired`, is marked down in the health
-  cache, so the next model in the list answers. The host's undici dispatcher
-  and its connections have an `error` listener, so a reply cut off mid-stream
-  fails its call rather than the process. `probe` reads
-  `/host/v1/status` and counts only `running` as up.
-- **Waiting for the GPU.** Every `/v1` request to a host is tagged with
-  `X-Lyrica-Job` (`hostFetch` adds a random one), so the host keeps it
-  queued up to 15 minutes rather than 120 s before `busy` (Stop ends a
-  turn's sooner), with no undici limit on waiting for its first byte. Pi
-  gives up on a request whose answer hasn't started in 5 minutes; the
-  extension's runtime gives a host's requests 30 (`HOST_ANSWER_MS`), the
-  15 for the GPU and then the prompt's read. That holds for
-  sleep, subagents and watching too. A thread's chat requests go through
-  the extension's `waitingFetch`, which reads the job every 2 s while it is
-  queued; the thread's `gpu_wait` event says what it waits for: other work
-  (`busyWith`) or its model loading.
-- **Live counts.** A thread's own turns ask a llama.cpp model (on a host,
-  or a plain llama-server) for its prompt progress and per-token timings
-  (`return_progress`, `timings_per_token`) and a host's vLLM model for usage
-  on every chunk (`continuous_usage_stats`; a host's SGLang model counts as
-  vLLM here). The host starts vLLM with `--enable-prompt-tokens-details` and
-  SGLang with `--enable-cache-report`, so their usage carries the prompt's
-  cached tokens (`prompt_tokens_details.cached_tokens`), which Pi reads as
-  `cacheRead` (Tokens' Cached, the prompt speed) and the meter as `cached`.
-  Neither streams anything while it reads the prompt, so the line counts its
-  seconds there. The extension's
-  `LiveCallMeter` reads those numbers from Pi's `provider_stream_event`, and
-  for any other server the context's estimate of the prompt and the output
-  counted at four characters a token; the thread's `live_call` event carries
-  them, and the chat shows them in place of its dots (docs/ux.md).
-- **Discovery** reads `/host/v1/models`: context length, tools, vision,
-  embeddings, the file's checksum (`digest`, for strong group suggestions),
-  the server it runs on (`server`: llama.cpp or vLLM) and thinking. A chat template with an `enable_thinking` switch has one level, sent as
-  `chat_template_kwargs.enable_thinking`; a template that always thinks (it opens
-  `<think>` itself, like DeepSeek R1's) gets no switch. A template that writes
-  `<think>` itself is reported as `opensThinking`. A host model that reports levels
-  gets `reasoning_effort` like any OpenAI-compatible endpoint; levels with no
-  `off` (a template that reads `reasoning_effort`, GLM-5.3's) make it
-  `alwaysThinks`, so off thinks at medium with a note, and the host hands the
-  level to the template in its own word (GLM-5.3's high is its max). A host
-  model with levels and an `off` (Qwen 4's template reads both the switch and
-  an effort) is sent `reasoning_effort: "none"` for off, which the host turns
-  into the template's switch. Those
-  words come along as `levelNames`, and the thread drawer's Thinking select
-  shows them, with no Off for a model that can't stop thinking.
-- `hostStatus` returns the host's status (GPUs, placements, loaded and
-  pinned models, VRAM, queue) to anyone who can use it; `hostControl`
-  pauses, resumes or restarts it and answers the whole status after, since
-  the host's own answer is only its state. `hostUpdate` asks a host to
-  update to the daemon's running version: an `update/…` tag with its
-  commit, or the commit alone for the latest merge (the daemon refuses if
-  running neither). A host whose updater predates commits
-  (`update.commits` false) gets the tag alone and can't take a latest
-  merge. The host's own updater checks it again (host/README.md, "Updates"). A host whose updater is at work counts
-  as down, and while it restarts the page keeps its last status, so it reads
-  Updating rather than Unreachable.
-- `pageStatus` is an endpoint's state for the Models page: one seen down in
-  the last 30 seconds isn't asked again, and nothing waits more than 3
-  seconds, so a host that's off doesn't hold the page — which matters because
-  the shell polls `GET …/models/page`, which asks it for every endpoint,
-  app-wide on every open tab: on load, every 30 seconds (10 while a host
-  updates or moves its models folder) and on focus. A host that is updating
-  is asked on every look anyway, since each look marks it down and the cache
-  would hold the page on one step of the update. A cloud
-  endpoint whose provider would take a real probe request is asked at most
-  every 90 seconds — its last answer stands in between; local endpoints stay
-  at 30 seconds. A host that last answered paused, pausing or restarting
-  keeps that status on the page while the router skips it, so the page can
-  offer Resume. A host that answered
-  `unpaired` (it revoked this server) says `unpaired: true` until it answers
-  again or is paired again, so the page can offer Pair again….
-- Unpairing is removing the endpoint. `releaseHost` then asks the host to
-  forget this server (`DELETE /pair/v1`, host/PAIRING.md) unless another
-  endpoint pins the same host key: a shared one, or any user's own, read
-  from `host_pins` in `self.db` (each user's host keys, refreshed whenever
-  their `user.db` is indexed; added by expand-only self step 4). A user
-  with no `host_pins` row hasn't been indexed since, so the host stays
-  paired. A host that can't be reached, or is older than `DELETE /pair/v1`,
-  keeps listing this server until it is revoked there; the removal answers `stillPaired: true` so the page
-  can say so.
-- Every user who can use a shared host sees its addresses, fingerprint and
-  status (including its models folder's path), as they see a plain
-  endpoint's URL. That is deliberate: none of it is a secret.
+- Shared hosts are in `self.db`, and only an administrator pairs or manages
+  them.
+- A personal host is in the `user.db` of its user, and no other person sees
+  it.
+- The code is in `core/src/models/host.ts`.
+
+### Keys and pairing
+
+**The key of the daemon.** Each `lyricad` has one ECDSA P-256 key and a
+self-signed certificate. They are made on first use and kept in `self.db`
+(`host_identity`).
+
+**Pairing** (`pairHost`) follows `host/PAIRING.md`:
+
+1. The code is normalised and checked before anything is sent.
+2. On one TLS 1.3 connection that presents the certificate of the daemon,
+   the fingerprint of the host is read.
+3. The proof of the code, bound to the two fingerprints, is sent.
+4. The proof of the host is checked.
+5. Only then is the key of the host pinned.
+
+A failure gives a plain reason: no code, an incorrect code, a host that
+cannot prove that it knows the code, or no address that can be reached.
+
+- `pairHost(…, { endpointId })` pairs a host again after its key changed,
+  and keeps each ID.
+- Pairing waits a maximum of 10 seconds for the answer of the host. It
+  checks that the name is free before it uses the code.
+
+### Addresses and calls
+
+**Addresses** (`setHostAddresses`) can change at any time. Trust and IDs
+stay. Each request tries the addresses in sequence. A GET or a HEAD is sent
+one more time, on a new connection, when a kept-alive socket that the host
+already closed resets.
+
+**Calls** go through `fetchFor(endpoint)`. This is undici, with a connector
+that checks the key of the host before it gives the socket. Thus nothing is
+sent to a host whose key changed.
+
+- A changed key ends the call immediately with "This host's identity
+  changed. Pair it again." The call never tries the next address.
+- There is no session resumption.
+- `modelRuntimeFor` gives the Pi provider of each host this fetch. Thus
+  chat, tools and streaming go through the `/v1` of the host.
+- To do so, it wraps the `prepareRequest` of the runtime. This is an
+  internal of the `ModelRuntime` of Pi, checked against Pi 1.6.0. Check it
+  again when Pi is upgraded.
+- The same wrapper adds the saved settings of each offering.
+
+**Unreachable.** A host that cannot be reached, or does not answer in 30
+seconds, gives a plain reason ("blackwell can't be reached."), a 502
+through the daemon.
+
+**Away.** A host that cannot be reached, or answers `paused`, `busy`,
+`restarting`, `unavailable` or `unpaired`, gets the mark down in the health
+cache. Thus the next model in the list answers.
+
+- The undici dispatcher of the host and its connections have an `error`
+  listener. Thus a reply that is cut off in mid-stream fails its call, not
+  the process.
+- `probe` reads `/host/v1/status` and counts only `running` as up.
+
+### Waiting for the GPU
+
+Each `/v1` request to a host has the tag `X-Lyrica-Job` (`hostFetch` adds a
+random one). Thus the host keeps the request queued for a maximum of 15
+minutes, not 120 s, before `busy`. Stop ends that of a turn sooner. There
+is no undici limit on the wait for the first byte.
+
+- Pi stops a request whose answer did not start in 5 minutes. The runtime
+  of the extension gives the requests of a host 30 minutes
+  (`HOST_ANSWER_MS`): the 15 for the GPU and then the read of the prompt.
+  This also applies to sleep, subagents and watching.
+- The chat requests of a thread go through the `waitingFetch` of the
+  extension, which reads the job each 2 s while it is queued.
+- The `gpu_wait` event of the thread says what it waits for: other work
+  (`busyWith`) or the load of its model.
+
+### Live counts
+
+The own turns of a thread ask for live numbers:
+
+- From a llama.cpp model (on a host, or a plain llama-server): its prompt
+  progress and its timings for each token (`return_progress`,
+  `timings_per_token`).
+- From the vLLM model of a host: usage on each chunk
+  (`continuous_usage_stats`). The SGLang model of a host counts as vLLM
+  here.
+
+The host starts vLLM with `--enable-prompt-tokens-details` and SGLang with
+`--enable-cache-report`. Thus their usage contains the cached tokens of the
+prompt (`prompt_tokens_details.cached_tokens`). Pi reads them as
+`cacheRead` (the Cached of Tokens, the prompt speed) and the meter reads
+them as `cached`. Neither server streams anything while it reads the
+prompt. Thus the line counts its seconds there.
+
+The `LiveCallMeter` of the extension reads those numbers from the
+`provider_stream_event` of Pi. For all other servers, it uses the estimate
+of the prompt from the context, and the output counted at four characters
+for each token. The `live_call` event of the thread contains the numbers,
+and the chat shows them in place of its dots (docs/ux.md).
+
+### Host discovery
+
+**Discovery** reads `/host/v1/models`: the context length, tools, vision,
+embeddings, the checksum of the file (`digest`, for strong group
+suggestions), the server on which the model runs (`server`: llama.cpp or
+vLLM) and thinking.
+
+How thinking is read:
+
+| The model | Result |
+|---|---|
+| A chat template with an `enable_thinking` switch | One level, sent as `chat_template_kwargs.enable_thinking`. |
+| A template that always thinks (it opens `<think>` itself, as that of DeepSeek R1 does) | No switch. |
+| A template that writes `<think>` itself | Reported as `opensThinking`. |
+| A host model that reports levels | It gets `reasoning_effort`, as each OpenAI-compatible endpoint does. |
+| Levels with no `off` (a template that reads `reasoning_effort`, that of GLM-5.3) | `alwaysThinks`. Off thinks at medium with a note. The host gives the level to the template in the word of the template (the high of GLM-5.3 is its max). |
+| A host model with levels and an `off` (the template of Qwen 4 reads the switch and an effort) | It is sent `reasoning_effort: "none"` for off. The host changes this into the switch of the template. |
+
+Those words come with the model as `levelNames`. The Thinking select of the
+thread drawer shows them, with no Off for a model that cannot stop
+thinking.
+
+### Status, control and updates
+
+- **`hostStatus`** returns the status of the host (GPUs, placements, loaded
+  and pinned models, VRAM, queue) to each person who can use the host.
+- **`hostControl`** pauses, resumes or restarts the host. It answers with
+  the full status after that, because the own answer of the host is only
+  its state.
+- **`hostUpdate`** asks a host to update to the version that the daemon
+  runs: an `update/…` tag with its commit, or only the commit for the
+  latest merge. The daemon refuses if it runs neither.
+- A host whose updater is older than commits (`update.commits` false) gets
+  only the tag and cannot accept a latest merge.
+- The own updater of the host checks the update again (host/README.md,
+  "Updates").
+- A host whose updater works counts as down. While it restarts, the page
+  keeps its last status. Thus the page shows Updating, not Unreachable.
+
+### The status on the Models page
+
+`pageStatus` is the state of an endpoint for the Models page.
+
+- An endpoint that was seen down in the last 30 seconds is not asked again.
+- Nothing waits more than 3 seconds. Thus a host that is off does not hold
+  the page.
+- This is important because the shell polls `GET …/models/page`, which asks
+  for the status of each endpoint, app-wide on each open tab. It polls on
+  load, each 30 seconds (10 while a host updates or moves its models
+  folder) and on focus.
+- A host that updates is asked on each look. The cause is that each look
+  gives it the mark down, and the cache would hold the page on one step of
+  the update.
+- A cloud endpoint whose provider would get a real probe request is asked a
+  maximum of one time each 90 seconds. Its last answer applies between
+  probes. Local endpoints stay at 30 seconds.
+- A host that last answered paused, pausing or restarting keeps that status
+  on the page while the router skips it. Thus the page can offer Resume.
+- A host that answered `unpaired` (it revoked this server) says
+  `unpaired: true` until it answers again or is paired again. Thus the page
+  can offer Pair again….
+
+### Unpairing
+
+To unpair a host is to remove the endpoint. `releaseHost` then asks the
+host to forget this server (`DELETE /pair/v1`, host/PAIRING.md), unless a
+different endpoint pins the same host key.
+
+- Such an endpoint is a shared one, or the own endpoint of a user. It is
+  read from `host_pins` in `self.db`. This table holds the host keys of
+  each user and is refreshed each time their `user.db` is indexed.
+  Expand-only self step 4 added it.
+- A user with no `host_pins` row was not indexed since then. Thus the host
+  stays paired.
+- A host that cannot be reached, or is older than `DELETE /pair/v1`,
+  continues to list this server until it is revoked there. The removal
+  answers `stillPaired: true`, thus the page can say so.
+
+### What users of a shared host see
+
+Each user who can use a shared host sees its addresses, its fingerprint and
+its status (the path of its models folder included), as they see the URL of
+a plain endpoint. That is deliberate: none of it is a secret.
 
 ## Cleaning up
 
-- An endpoint whose probes, discovery and calls have all failed for 14 days
-  is **stale**: any reply that comes back clears it (`reportUp`, from every
-  Pi session); an offering missing for 30 days is **gone**. The router skips
-  both.
-- `prune` runs nightly. It removes gone offerings no list names: a shared one
-  only once every user's lists have been indexed and none names it, a
-  user's own while they are unlocked. A shared offering gone for 7 days
-  goes even while lists name it, leaving a tombstone; a locked user's lists
-  drop it at their next unlock. An administrator's Remove in Clean up does
-  the same sooner.
-- `cleanup(userId)` lists the stale endpoints, gone models and empty groups
-  the user can see, where they are used (the user's presets, columns, threads, saved
-  workflows and groups, and shared groups), how many other users' lists name it, and the same model on
-  another endpoint, if there is one.
-- `replace(actor, from, to)` deletes an offering and leaves a **redirect** to
-  another of the same kind (a shared one for a shared one).
-  `removeOffering` and `removeEndpoint` leave **tombstones**. A new redirect
-  repoints earlier ones at its target, so chains are one hop long. `resetIds`
-  gives an endpoint and its offerings fresh IDs, and `merge` folds one
-  endpoint into another of the same kind and place; both leave redirects.
-- **Shared redirects** live in `self.db` (`offering_redirects`), and the
-  router follows them at once. Each user's lists (presets, columns, thread choices,
-  saved workflows, groups) are rewritten the next time their `user.db` is opened,
-  which is at their next unlock if they are locked now, with a one-time
-  notice (`notice`, `dismissNotice`) naming the old label. A list left
-  empty is cleared. `redirect_pending` records who hasn't rewritten yet; a
-  redirect nobody still needs is deleted.
-- A **personal** endpoint's redirects are applied to its owner's lists at
-  once, so they aren't stored.
-- `shared_refs` in `self.db` records which shared offerings each user's
-  lists name (models and groups), for Clean up and pruning. It holds IDs
-  only.
-- Existing `{ endpoint, model }` choices were migrated to offerings when a
-  `user.db` was first opened, in one transaction with its endpoints; references to models that no longer existed
-  were dropped and named in the notice.
+### Stale and gone
 
-Redirects and tombstones apply to group members too: shared groups change
-at once, a user's own groups when their lists are rewritten. A group left
-empty is listed in Clean up.
+- An endpoint whose probes, discovery and calls all failed for 14 days is
+  **stale**. A reply that comes back clears this (`reportUp`, from each Pi
+  session).
+- An offering that was missing for 30 days is **gone**.
+- The router skips the two.
 
-A forgotten thread's lists, choices and call records go with it (`forgetThread`).
+### The nightly prune
 
-Tables: `endpoints`, `offerings`, `offering_settings` and `model_groups` (in both `self.db` and
-`user.db`); `offering_redirects`, `redirect_pending`, `shared_refs`,
-`shared_refs_indexed` and `host_pins` (in `self.db`); `model_presets`,
-`model_columns`, `thread_models`, `thread_choices`, `local_only_threads`,
-`starred_offerings`, `model_calls` and `call_totals` (in `user.db`). See `core/src/models/schema.ts`.
+`prune` runs each night. It removes gone offerings that no list names:
+
+- A shared offering is removed only after the lists of each user were
+  indexed and none names it.
+- The own offering of a user is removed while they are unlocked.
+- A shared offering that was gone for 7 days is removed also while lists
+  name it. It leaves a tombstone. The lists of a locked user drop it at
+  their next unlock.
+- The Remove of an administrator in Clean up does the same sooner.
+
+### The Clean up list
+
+`cleanup(userId)` lists the stale endpoints, the gone models and the empty
+groups that the user can see. For each, it gives:
+
+- where it is used (the presets, columns, threads, saved workflows and
+  groups of the user, and shared groups)
+- how many lists of other users name it
+- the same model on a different endpoint, if there is one
+
+### Redirects and tombstones
+
+- `replace(actor, from, to)` deletes an offering and leaves a **redirect**
+  to a different offering of the same kind (a shared one for a shared one).
+- `removeOffering` and `removeEndpoint` leave **tombstones**.
+- A new redirect points earlier redirects at its target. Thus chains are
+  one hop long.
+- `resetIds` gives an endpoint and its offerings new IDs. `merge` puts one
+  endpoint into a different one of the same kind and place. The two leave
+  redirects.
+
+**Shared redirects** are in `self.db` (`offering_redirects`), and the
+router follows them immediately.
+
+- The lists of each user (presets, columns, thread selections, saved
+  workflows, groups) are rewritten the next time that their `user.db` is
+  opened. For a user who is locked, this is at their next unlock.
+- The user gets a one-time notice (`notice`, `dismissNotice`) that names
+  the old label.
+- A list that becomes empty is cleared.
+- `redirect_pending` records who did not rewrite yet. A redirect that
+  nobody needs is deleted.
+
+**Personal redirects.** The redirects of a **personal** endpoint are
+applied to the lists of its owner immediately. Thus they are not stored.
+
+**Shared references.** `shared_refs` in `self.db` records which shared
+offerings the lists of each user name (models and groups), for Clean up and
+the prune. It holds only IDs.
+
+**The earlier migration.** Existing `{ endpoint, model }` selections were
+migrated to offerings when a `user.db` was first opened, in one transaction
+with its endpoints. References to models that no longer existed were
+dropped and named in the notice.
+
+**Groups.** Redirects and tombstones also apply to group members. Shared
+groups change immediately. The own groups of a user change when their lists
+are rewritten. A group that becomes empty is listed in Clean up.
+
+**Forgotten threads.** The lists, the selections and the call records of a
+forgotten thread go with it (`forgetThread`).
+
+### Tables
+
+| Database | Tables |
+|---|---|
+| `self.db` and `user.db` | `endpoints`, `offerings`, `offering_settings`, `model_groups` |
+| `self.db` | `offering_redirects`, `redirect_pending`, `shared_refs`, `shared_refs_indexed`, `host_pins` |
+| `user.db` | `model_presets`, `model_columns`, `thread_models`, `thread_choices`, `local_only_threads`, `starred_offerings`, `model_calls`, `call_totals` |
+
+See `core/src/models/schema.ts`.
 
 ## Model groups
 
-A group is offerings from different endpoints that a user declares the same
-model, in their preferred order, with a permanent ID. Administrators make
-shared groups, in `self.db`, from shared models only; any user can make
-their own from their own and shared models.
+A group is a set of offerings from different endpoints that a user declares
+to be the same model, in the sequence that they prefer. It has a permanent
+ID.
 
-- A list can name a group (`ModelRef` is `{ offeringId }` or `{ groupId }`).
-  It expands in place into its members, in order.
-- `groupDetail` shows the members side by side, with warnings where they
-  differ: kind, context window, tools, vision, thinking, or a member that is
-  missing, gone or on a stale endpoint.
-- `groupSuggestions` proposes groups, never makes them: copies of the same
-  kind on different endpoints with the same file checksum (strong, once
-  hosts report one) or the same base name (weak).
+- Administrators make shared groups, in `self.db`, from shared models only.
+- Each user can make their own groups from their own models and shared
+  models.
+- A list can name a group (`ModelRef` is `{ offeringId }` or
+  `{ groupId }`). The group expands in place into its members, in sequence.
+- `groupDetail` shows the members side by side. It warns where they
+  differ: kind, context window, tools, vision, thinking, or a member that
+  is missing, gone or on a stale endpoint.
+- `groupSuggestions` proposes groups and never makes them. It proposes
+  copies of the same kind on different endpoints with the same file
+  checksum (strong, when hosts report one) or the same base name (weak).
 
 ## Presets and lists
 
 The Tasks table has two columns, **Private threads** and **General
-threads**, and each column follows a **preset** — a named map of task to an
-ordered list of models or groups, or to another task's list
-(`{ same: task }`). A preset has a scope:
+threads**. Each column follows a **preset**. A preset is a named map from a
+task to an ordered list of models or groups, or to the list of a different
+task (`{ same: task }`).
 
-- **private:** local models only. Offered in both columns, since a
-  local-only table is valid anywhere.
-- **general:** local and cloud mixed freely; its lists fall back in order
-  across the line, each model marked, as Custom did.
+### Scopes
 
-Two built-ins come with every user: **Local** (private) and **Cloud**
-(general). They can't be renamed or deleted; their lists can be saved over.
-A column follows a preset, or is **Custom** with its own table, remembering
-which preset it came from (for **Save to**). Private and local-only threads
-always resolve from the Private column, which can follow only a private
-preset.
+A preset has a scope:
 
-A group in a private or general list needs a member of that kind; its other
-members are skipped. A general thread's own choice is a preset (or none:
-its column) via `setThreadPreset`; a thread's own lists (`setThreadModel`)
-beat the preset.
+- **private:** local models only. It is offered in the two columns, because
+  a local-only table is valid in all places.
+- **general:** local and cloud models, mixed freely. Its lists fall back in
+  sequence across the line, with a mark on each model, as Custom did.
 
-The Embeddings list is read by recall by meaning (docs/memory.md): its
-first reachable model embeds every memory and each message's query. The
-copies on different hosts should be the same model file, so they carry one
-model ID and share one index; a different model re-embeds the pool.
+### Built-in presets and Custom
 
-The Reranking list is read by automatic recall (docs/memory.md,
-"Reranking"): its first reachable model says which of the hits found are
-about the message. It takes only rerankers (`rerank`), which no other
-list offers; left empty, recall shows its hits as found. `models.rerank`
-sends each memory to the model's `/v1/completions` and reads a yes or no.
+Each user has two built-in presets: **Local** (private) and **Cloud**
+(general).
 
-`same` names a task of the same kind (text, embeddings, reranking, images, speech) that doesn't
-itself follow another, so it is one level deep. A preset's first entry
-brings the defaults: titles, compaction and watching follow cheap
-subagents, and the sleep phases follow strong subagents. Watching came
-later, so a preset stored without an entry for it reads as following
-cheap subagents too, unless cheap subagents themselves follow another task. Only a project chat
-has a `watching` list of its own, since only it makes looks: setting one on
-any other thread is refused. The compaction entry is stored but
-unused, since compaction uses the thread's chat model. A task with no list follows chat,
-except embeddings, reranking, the image tasks and the speech tasks.
+- They cannot get a new name or be deleted. Their lists can be saved over.
+- A column follows a preset, or is **Custom** with its own table. A Custom
+  column remembers from which preset it came (for **Save to**).
+- Private threads and local-only threads always resolve from the Private
+  column, which can follow only a private preset.
 
-Profiles used to be cloud, local and custom. They became the built-in Local
-and Cloud presets, with a non-empty custom profile becoming a general
-preset named Mixed, on migration.
+### Groups and the selections of a thread
+
+- A group in a private list or a general list needs a member of that kind.
+  Its other members are skipped.
+- The own selection of a general thread is a preset, through
+  `setThreadPreset`. With none, the thread uses its column.
+- The own lists of a thread (`setThreadModel`) override the preset.
+
+### The Embeddings list
+
+Recall by meaning reads the Embeddings list (docs/memory.md). Its first
+model that can be reached embeds each memory and the query of each message.
+
+The copies on different hosts must be the same model file. Thus they have
+one model ID and share one index. A different model embeds the pool again.
+
+### The Reranking list
+
+Automatic recall reads the Reranking list (docs/memory.md, "Reranking").
+Its first model that can be reached says which of the found hits are about
+the message.
+
+- The list accepts only rerankers (`rerank`), which no other list offers.
+- When the list is empty, recall shows its hits as they were found.
+- `models.rerank` sends each memory to the `/v1/completions` of the model
+  and reads a yes or a no.
+
+### `same` and the defaults
+
+`same` names a task of the same kind (text, embeddings, reranking, images,
+speech) that does not itself follow a different task. Thus it is one level
+deep.
+
+The first entry of a preset brings the defaults:
+
+- Titles, compaction and watching follow cheap subagents.
+- The sleep phases follow strong subagents.
+
+**Watching.** Watching was added later. Thus a preset that was stored
+without an entry for it is read as one that follows cheap subagents, unless
+cheap subagents themselves follow a different task. Only a project chat has
+a `watching` list of its own, because only it makes looks. A `watching`
+list on all other threads is refused.
+
+**Compaction.** The compaction entry is stored but not used, because
+compaction uses the chat model of the thread.
+
+**No list.** A task with no list follows chat. The exceptions are
+embeddings, reranking, the image tasks and the speech tasks.
+
+### Profiles
+
+Profiles were cloud, local and custom. On migration, they became the
+built-in Local and Cloud presets. A custom profile that was not empty
+became a general preset with the name Mixed.
 
 ## Choosing a model
 
-`resolve(task, ctx, need?)` walks the list that decides the task (the
-thread's, else the thread's preset's, else its column's, after `same`, else
-chat's), expanding groups and following redirects, and returns the first
-model that can answer, with the ones it skipped and why. A model is skipped
-when:
+`resolve(task, ctx, need?)` goes through the list that decides the task.
+That list is the list of the thread. If there is none, it is that of the
+preset of the thread, then that of its column (after `same`), then that of
+chat. `resolve` expands groups and follows redirects. It returns the first
+model that can answer, with the models that it skipped and why.
 
-- it is gone, switched off in its endpoint's list, or its endpoint is stale;
-- its endpoint is known to be down: the health cache holds each probe's
-  result and each failed connection (`reportDown`) for 30 seconds;
-- it can't handle the call: no tools when tools are needed, a context window
-  smaller than the conversation, or, for image and speech tasks, not the
-  capability the task needs;
-- Free models only is on and the model is known to cost money (below);
-- outside a general column, it is of the other kind than the list (local in
-  a private or local-only thread, cloud in the Cloud preset, else the
-  list's first model's), so nothing falls back across the local/cloud line.
+### When a model is skipped
 
-In a private or local-only context, a group's cloud members are skipped and
-a cloud model named directly throws `CloudModelForbidden`, wherever it came
-from. The settings refuse a cloud model where it can't be used, and a
-replacement or merge never changes a model's kind. A private thread is
-always local-only.
+A model is skipped in these cases:
 
-**Fallback off.** A thread, a project's new threads, the user's default
-and sleep each have a Fallback switch, on by default. With it off
-(`ctx.fallback === false`), `resolve` takes only the list's first entry: a
-group there still tries its copies, since the user declared them the same
-model, but nothing after it answers. So a machine that is away makes the
-task `Offline` (the turn waits, a call's fallback stops, Pi's retry is
-called off), and a model that can't take the call is a `NoModel` ending
-"and Fallback is off". `defaultFallback`, `setDefaultFallback`,
-`threadFallback` and `setThreadFallback` (null follows the default) keep it
-in `user.db` (`settings.fallback`, `thread_choices.fallback`).
-`inheritContext` gives a branch or subagent its parent's switch, whatever the
-default becomes.
+- It is gone, or set to off in the list of its endpoint, or its endpoint is
+  stale.
+- Its endpoint is known to be down. The health cache holds the result of
+  each probe and each failed connection (`reportDown`) for 30 seconds.
+- It cannot do the call: no tools when tools are necessary, a context
+  window smaller than the conversation, or, for image tasks and speech
+  tasks, not the capability that the task needs.
+- Free models only is on and the model is known to cost money (below).
+- Outside a general column, it is of the other kind than the list. The kind
+  of the list is local in a private thread or a local-only thread, cloud in
+  the Cloud preset, and in other cases that of the first model of the list.
+  Thus nothing falls back across the local/cloud line.
 
-**A model asked for by name.** `need.first` holds offering IDs tried before
-the list, for that one call (`need.after`, those tried after it); the list itself is unchanged, so its first
-model is the second choice. Image calls fill it from
-`namedImageModels(ctx, action, name)`: the models that can do the action
-whose name is the given one, ignoring case, spaces and punctuation, or when
-no model has that name, those whose name contains it ("Krea2" finds "Krea 2
-Turbo"), those in the list first and in its order. An exact name never widens
-to its variants ("Qwen-Image 2.1" is the base model, not "Qwen-Image 2.1
-Turbo bf16"); when no copy of a model with that exact name can do the action,
-`unable` says why and the call fails before any model is called, rather than
-another model answering in its place.
-Any of the user's image models can match, not only those in the list (its
-`names`, for the error when a name matches none, are only the
-lists' models that do the action, from `imageModels`); a
-private or local-only context matches local models only, and Free models
-only still applies. A named model answers whatever the create tier. With
-Fallback off only the named model is tried. `Resolution.passedOver` lists
-the skipped models that could have answered (their machine was away, a call
-to them failed, Free models only ruled them out, they were named, or they
-lack a LoRA the call names), not those that don't do the call; `callWithFallback` adds the models its calls
-failed on to it and to `skipped`, with the host's own reason when it answered
-but failed the job ("its host said: ComfyUI refused the workflow"), else
-"it couldn't be reached".
+### Private and local-only contexts
 
-**A host asked for by name.** A recipe copied to several hosts keeps its
-name on each, so a name alone can't pick one. `modelsOnHost(ctx, tasks,
-host, named?)` matches the host's name the way a model's is matched (an
-exact match wins over a partial one), local endpoints only. With `named`
-(the IDs `namedImageModels` found) it keeps those on that host, in their
-order; without, the models on the tasks' lists (groups expanded) that are on
-the host and can do a task, in list order, since a model off the lists answers
-only when named. They become `need.first`, so the usual list still follows and
-a fallback to another host is said in `passedOver`. `hosts` are the endpoints
-it matched; `known`, every local endpoint with a model for the tasks, for the
-error returned to the agent.
+In a private context or a local-only context, the cloud members of a group
+are skipped. A cloud model that is named directly throws
+`CloudModelForbidden`, from whichever source it came.
 
-`resolveLive` first probes the chosen endpoint (2 seconds) when its health
-isn't known lately and there is a later model to fall back to (or always,
-with `probeLast`, as sleep asks).
+- The settings refuse a cloud model where it cannot be used.
+- A replacement or a merge never changes the kind of a model.
+- A private thread is always local-only.
 
-**Every model away.** When a task's list is set but every model in it was
-skipped because its machine is down or stale, `resolve` throws `Offline`
-(a `NoModel`, with the task and what was tried); a list where nothing fits
-the call is a plain `NoModel`. Before throwing it, `resolveLive` asks those
-machines again, in order, so one that has just come back answers at once.
-`callWithFallback` runs a call that isn't a Pi turn (a title, a look at a
-project's threads (`watching`, "Watching threads", in the project chat's
-context), speech and images) on each model in turn: a machine that can't be
-reached or is away (`isUnreachable`) is marked down and the next tries (a
-host's `model_unavailable` or `too_big` marks only that model down), any
-other failure is the call's own, and when none answers it throws `Offline`
-with every model tried.
-`resolveModel` returns just the chosen `{ offeringId }`.
+### Fallback off
 
-`callContext(userId, pool, threadId)` reads a thread's local-only switch,
-preset, thinking level, Fallback switch and lists from `user.db`.
+A thread, the new threads of a project, the default of the user, and sleep
+each have a Fallback switch, on by default.
+
+- With the switch off (`ctx.fallback === false`), `resolve` uses only the
+  first entry of the list.
+- A group there still tries its copies, because the user declared them to
+  be the same model. But nothing after it answers.
+- Thus a machine that is away makes the task `Offline`: the turn waits, the
+  fallback of a call stops, and the retry of Pi is cancelled.
+- A model that cannot do the call gives a `NoModel` that ends with "and
+  Fallback is off".
+- `defaultFallback`, `setDefaultFallback`, `threadFallback` and
+  `setThreadFallback` (null follows the default) keep the switch in
+  `user.db` (`settings.fallback`, `thread_choices.fallback`).
+- `inheritContext` gives a branch or a subagent the switch of its parent,
+  whatever the default becomes.
+
+### A model asked for by name
+
+`need.first` holds offering IDs that are tried before the list, for that
+one call. `need.after` holds those that are tried after it. The list itself
+does not change. Thus its first model is the second selection.
+
+Image calls fill `need.first` from `namedImageModels(ctx, action, name)`:
+
+- It gives the models that can do the action whose name is the given one.
+  Case, spaces and punctuation are ignored.
+- When no model has that name, it gives those whose name contains it
+  ("Krea2" finds "Krea 2 Turbo").
+- Those in the list come first, in the sequence of the list.
+- An exact name never widens to its variants ("Qwen-Image 2.1" is the base
+  model, not "Qwen-Image 2.1 Turbo bf16").
+- When no copy of a model with that exact name can do the action, `unable`
+  says why. The call fails before a model is called. A different model does
+  not answer in its place.
+
+Which models can match:
+
+- Each image model of the user can match, not only those in the list. The
+  `names` of the result, for the error when a name matches none, are only
+  the models of the lists that do the action, from `imageModels`.
+- A private context or a local-only context matches only local models.
+- Free models only still applies.
+- A named model answers whatever the create tier is.
+- With Fallback off, only the named model is tried.
+
+**`passedOver`.** `Resolution.passedOver` lists the skipped models that
+were able to answer, not those that do not do the call. The reasons are:
+their machine was away, a call to them failed, Free models only excluded
+them, they were named, or they do not have a LoRA that the call names.
+
+`callWithFallback` adds the models on which its calls failed to
+`passedOver` and to `skipped`. The reason is that of the host when the host
+answered but failed the job ("its host said: ComfyUI refused the
+workflow"). In other cases it is "it couldn't be reached".
+
+### A host asked for by name
+
+A recipe that is copied to two or more hosts keeps its name on each. Thus a
+name alone cannot select one.
+
+`modelsOnHost(ctx, tasks, host, named?)` matches the name of the host as
+the name of a model is matched (an exact match has precedence over a
+partial one), with local endpoints only.
+
+- **With `named`** (the IDs that `namedImageModels` found): it keeps those
+  on that host, in their sequence.
+- **Without `named`:** it gives the models on the lists of the tasks
+  (groups expanded) that are on the host and can do a task, in the sequence
+  of the list. The cause is that a model outside the lists answers only
+  when it is named.
+- The models become `need.first`. Thus the usual list still follows, and a
+  fallback to a different host is reported in `passedOver`.
+- `hosts` are the endpoints that it matched. `known` is each local endpoint
+  with a model for the tasks, for the error that is returned to the agent.
+
+### Probes before a call
+
+`resolveLive` first probes the selected endpoint (2 seconds) when its
+health is not known recently and there is a later model for a fallback.
+With `probeLast`, as sleep asks, it always probes.
+
+### Every model away
+
+- When the list of a task is set but each model in it was skipped because
+  its machine is down or stale, `resolve` throws `Offline`. This is a
+  `NoModel`, with the task and what was tried.
+- A list where nothing is applicable to the call gives a plain `NoModel`.
+- Before `Offline` is thrown, `resolveLive` asks those machines again, in
+  sequence. Thus a machine that came back a moment before answers
+  immediately.
+
+**`callWithFallback`.** `callWithFallback` runs a call that is not a Pi
+turn on each model in sequence. Such calls are a title, a look at the
+threads of a project (`watching`, "Watching threads", in the context of the
+project chat), speech and images.
+
+- A machine that cannot be reached or is away (`isUnreachable`) gets the
+  mark down, and the next model tries.
+- The `model_unavailable` or the `too_big` of a host gives only that model
+  the mark down.
+- All other failures are those of the call itself.
+- When no model answers, it throws `Offline` with each model that was
+  tried.
+
+`resolveModel` returns only the selected `{ offeringId }`.
+
+`callContext(userId, pool, threadId)` reads the local-only switch, the
+preset, the thinking level, the Fallback switch and the lists of a thread
+from `user.db`.
 
 ## Each turn
 
-`openThreadSession` returns `prepare()`, which `lyricad` runs before every
-turn (and delegation once for each subagent): it resolves the chat model
-(or `code` in code mode and for coder subagents)
-with `resolveLive`, switches the session to it, sets the thinking level,
-and prepares the call record. If the saved conversation route changes
-before the first provider handoff, a hosted turn discards that preparation
-and prepares the same pending message or wake on the new route. It stores
-no call row or messages for the discarded attempt. A save after handoff
-applies to the next turn; it does not replay the one already sent.
-A connection error during a turn, including a reply cut off mid-stream,
-marks that endpoint down, and when Pi retries, the chat
-model is chosen again first (`prepare({ retry: true })`, probing for at most
-a second, inside Pi's two-second pause), so the retry goes to the next model
-in the list; when none is left, the retry is called off and the turn ends.
-A session opens on its chat model even when that machine is down
-(`evenIfDown`), since each turn chooses again. The retry rewrites the turn's call record, so a turn is one
-call. `resolveLive`'s probe only asks
-whether the endpoint answers; the address check never holds up a turn.
-OpenRouter's 404 "Provider returned error" (the provider it routed to can't
-run the model) isn't retried: `markUnservable` replaces it with a plain line
-naming the provider and the model, in words Pi doesn't retry, and the turn
-ends with it.
+`openThreadSession` returns `prepare()`. `lyricad` runs it before each
+turn, and delegation runs it one time for each subagent. `prepare()` does
+these steps:
+
+1. It resolves the chat model (or `code` in code mode and for coder
+   subagents) with `resolveLive`.
+2. It changes the session to that model.
+3. It sets the thinking level.
+4. It prepares the call record.
+
+### A route that changes before the handoff
+
+If the saved conversation route changes before the first provider handoff,
+a hosted turn discards that preparation. It prepares the same pending
+message or wake on the new route. It stores no call row and no messages for
+the discarded attempt. A save after the handoff applies to the next turn.
+It does not replay the turn that was already sent.
+
+### Connection errors and retries
+
+A connection error during a turn gives that endpoint the mark down. This
+includes a reply that is cut off in mid-stream.
+
+- When Pi retries, the chat model is selected again first
+  (`prepare({ retry: true })`). The probe takes a maximum of one second, in
+  the two-second pause of Pi. Thus the retry goes to the next model in the
+  list.
+- When no model is left, the retry is cancelled and the turn ends.
+- A session opens on its chat model also when that machine is down
+  (`evenIfDown`), because each turn selects again.
+- The retry rewrites the call record of the turn. Thus a turn is one call.
+- The probe of `resolveLive` only asks if the endpoint answers. The address
+  check never delays a turn.
+
+**OpenRouter 404.** The 404 "Provider returned error" of OpenRouter (the
+provider to which it routed cannot run the model) is not retried.
+`markUnservable` replaces it with a plain line that names the provider and
+the model, in words that Pi does not retry. The turn ends with that line.
+
 Tools are asked of a model only when the thread has tools.
 
-**Recent calls** (`recentCalls`, `model_calls` in `user.db`) hold the time,
-thread, task, the answering model's ID with its label, endpoint and kind,
-the fallback taken and why, and a note such as a model that couldn't think.
-Never prompt text. Nightly `prune` keeps every record of the last 31 days
-(`CALLS_DAYS`), never fewer than the latest 500 nor more than 20,000 per user;
-ids grow with time, so it trims by id. Before pruning, a
-transaction folds counted turns into `call_totals` (pool, thread, label,
-kind, tokens, gpu_ms, calls); forgetting a thread removes its totals too.
-User schema step 10 adds this table and nullable `model_calls.read_tokens`.
-An image or video call made on a model host also keeps what the host measured
-of it (`recordSampling`, by the id `recordCall` returns; user step 23 adds the nullable
-columns `sampling_ms`, `steps`, `images`, `pixels`): how long the workflow's
-samplers ran and their steps (host/API.md, `sampling`), how many images the
-call made and the first one's pixels. Read back as `sampling` on the record;
-Status shows its seconds per image. Every image or video call also records how
-many it made in `images` (`recordCall`'s `images`, read back as `images` on the
-record, measured or not); Status shows the count in its Output cell. An image
-upscale that took a clip also sets `clip` (`recordCall`'s `clip`, user step 24,
-read back as `clip: true`), so Status counts it in clips. Never the prompt or the picture, and no
-`pace`: sampling time is not generation time, so it counts in no tok/s and no
-GPU time.
-`endpointUses(userId, pools)` counts each endpoint's calls over these rows in
-the given pools; the Models page sends them so the sidebar can rank endpoints
-without leaning on the recent-calls preview. Each also carries the endpoint's
-recent speed: output tokens over `gen_ms` (`tokPerSec`) and processed prompt
-tokens over `ttft_ms` (`promptTokPerSec`), summed over its last 10 measured
-turns (`gen_ms` of 50 ms or more) of the past 24 hours, with `speedCalls`
-saying how many; none of these when it had no such turn.
+### Recent calls
+
+**Recent calls** (`recentCalls`, `model_calls` in `user.db`) hold these
+data: the time, the thread, the task, the ID of the model that answered
+with its label, endpoint and kind, the fallback that was used and why, and
+a note (for example, a model that was not able to think). They never hold
+prompt text.
+
+**Retention.** The nightly `prune` keeps each record of the last 31 days
+(`CALLS_DAYS`). It never keeps fewer than the latest 500 records, nor more
+than 20,000 for each user. IDs increase with time, thus it trims by ID.
+
+**Folded totals.** Before the prune, a transaction folds counted turns into
+`call_totals` (pool, thread, label, kind, tokens, gpu_ms, calls). When a
+thread is forgotten, its totals are also removed. User schema step 10 adds
+this table and the nullable `model_calls.read_tokens`.
+
+**What a host measured.** An image call or a video call on a model host
+also keeps what the host measured of it.
+
+- The call is `recordSampling`, by the ID that `recordCall` returns. User
+  step 23 adds the nullable columns `sampling_ms`, `steps`, `images` and
+  `pixels`.
+- The data are: how long the samplers of the workflow ran and their steps
+  (host/API.md, `sampling`), how many images the call made, and the pixels
+  of the first image.
+- The data are read back as `sampling` on the record. Status shows its
+  seconds for each image.
+- Each image call or video call also records how many it made in `images`
+  (the `images` of `recordCall`, read back as `images` on the record,
+  measured or not). Status shows the count in its Output cell.
+- An image upscale that accepted a clip also sets `clip` (the `clip` of
+  `recordCall`, user step 24, read back as `clip: true`). Thus Status
+  counts it in clips.
+- The record never holds the prompt or the picture. It has no `pace`:
+  sampling time is not generation time. Thus it counts in no tok/s and no
+  GPU time.
+
+**Uses and speed of each endpoint.** `endpointUses(userId, pools)` counts
+the calls of each endpoint in these rows, in the given pools. The Models
+page sends the counts. Thus the sidebar can rank endpoints and does not
+need the preview of recent calls.
+
+Each count also contains the recent speed of the endpoint:
+
+- output tokens divided by `gen_ms` (`tokPerSec`)
+- processed prompt tokens divided by `ttft_ms` (`promptTokPerSec`)
+
+The speeds are totals of its last 10 measured turns (`gen_ms` of 50 ms or
+more) of the last 24 hours. `speedCalls` says how many turns. None of these
+are given when the endpoint had no such turn.
+
+### Usage
 
 `usage(userId, pool, threadIds)` returns shares by thread, model label and
-kind, summing retained calls and folded totals, with `input` (reads) and
-`output` beside `tokens`; user step 17 keeps the split in `call_totals`, and
-totals folded before it count in `tokens` alone. Tokens are `read_tokens +
-output_tokens`, falling back to `prompt_tokens + output_tokens` on older
-records. Local GPU time is `ttft_ms + gen_ms`, including queueing and loading;
-cloud calls have none. A local subagent's GPU time comes from its own call
-records and folded totals and counts under its parent, as its tokens do. `cached` of `measured` input tokens came
-from the server's cache (`read_tokens - processed`), over kept call records
-with both: a subagent's own records count under its parent, as its tokens
-do, and folded totals never measured it. Subagents contribute their recorded
-input and output tokens down every depth, using the offering's kind when it
-still exists, and a subagent with none has no row; a subagent thread's own call records and folded totals are
-left out, since its run counts them. Every lookup filters both pool and thread.
+kind. It adds the kept calls and the folded totals. It gives `input`
+(reads) and `output` adjacent to `tokens`. User step 17 keeps the division
+in `call_totals`. Totals that were folded before it count only in `tokens`.
 
-Totals count the agent's turns, including `code` turns through pruning, and subagent work; titles, images, speech and a project chat's looks at its threads carry no counts and aren't included.
-Models Overview shows
-only the latest visible call under History; Show all beside its eyebrow
-opens Call history with server-side search and numbered pages.
+- **Tokens** are `read_tokens + output_tokens`. On older records they are
+  `prompt_tokens + output_tokens`.
+- **Local GPU time** is `ttft_ms + gen_ms`, with the queue time and the
+  load time included. Cloud calls have none.
+- **The GPU time of a local subagent** comes from its own call records and
+  folded totals. It counts with its parent, as its tokens do.
+- **Cached.** `cached` of `measured` input tokens came from the cache of
+  the server (`read_tokens - processed`). This uses the kept call records
+  that have the two values. The own records of a subagent count with its
+  parent, as its tokens do. Folded totals never measured it.
+- **Subagents** contribute their recorded input tokens and output tokens at
+  each depth. They use the kind of the offering when it still exists. A
+  subagent with no tokens has no row.
+- The own call records and folded totals of a subagent thread are omitted,
+  because its run counts them.
+- Each lookup filters the pool and the thread.
 
-After each request that goes on with tools, and once a turn ends, `recordPace` writes the turn's counts and times so far to the record
-within the hosted thread's pool (`pace`), a subagent's turns included: the last request's prompt tokens (the context used), total reads across
-every request including cached reads (`readTokens`), output tokens,
-the window, time to first token and generation time, and the prompt tokens
-the server actually read rather than took from its cache. From those come
-tokens per second and prompt tokens per second (`speeds`; left out when a
-time is under 50 ms). `speedsByOffering` gives each copy's median speeds over
-the user's last twenty measured calls; the text library shows them on each
-copy (`speed`). Counts and times only, so a "Do not log" thread records them
-too. Nothing acts on speed. A thread's title and a project chat's look are
-one-shot requests outside a session: `timedReply` reads each to its end and
-measures it the same way, so their records get a pace too.
+**What totals count.** Totals count the turns of the agent (`code` turns
+through the prune included) and subagent work. Titles, images, speech and
+the looks of a project chat at its threads have no counts and are not
+included.
 
-Administration → Status summarizes all retained records in the authenticated
-user's displayed pools in the inclusive window asked for (the last 24 hours
-by default, at most the last 31 days), grouped by offering
-ID, with call counts, output tokens, median recorded generation and prompt
-tok/s with their sample counts, and recorded fallback counts, and gives each
-record's time, offering, task, output, speed and fallback mark for its charts
-(never its thread, note or text). No last-twenty or preview limit is used here;
-retention reaches the last 31 days, up to 20,000 records per user. Missing
-speed is not measured. A nonempty `fallback` is a recorded resolution skip
-(including eligibility/health skips), not evidence of failed requests, retries
-or errors; notes never establish fallback. Hosted retries replace the call
-row and tool requests update its cumulative pace, so records are not request
-counts. All recorded tasks count. No schema change is added.
+Models Overview shows only the latest visible call below History. Show all,
+adjacent to its eyebrow, opens Call history with server-side search and
+numbered pages.
+
+### Pace
+
+`recordPace` writes the counts and the times of the turn until then to the
+record, in the pool of the hosted thread (`pace`). It runs after each
+request that continues with tools, and one time when a turn ends. The turns
+of a subagent are included.
+
+It writes:
+
+- the prompt tokens of the last request (the context that was used)
+- the total reads across each request, cached reads included
+  (`readTokens`)
+- the output tokens
+- the window
+- the time to the first token, and the generation time
+- the prompt tokens that the server read and did not get from its cache
+
+From those come tokens for each second and prompt tokens for each second
+(`speeds`; omitted when a time is less than 50 ms).
+
+- `speedsByOffering` gives the median speeds of each copy across the last
+  twenty measured calls of the user. The text library shows them on each
+  copy (`speed`).
+- The record holds only counts and times. Thus a "Do not log" thread also
+  records them.
+- Nothing acts on speed.
+- The title of a thread and the look of a project chat are one-shot
+  requests outside a session. `timedReply` reads each to its end and
+  measures it in the same manner. Thus their records also get a pace.
+
+### Status
+
+Administration → Status summarizes all kept records in the displayed pools
+of the authenticated user, in the inclusive window that was asked for. The
+default is the last 24 hours, and the maximum is the last 31 days.
+
+- The summary is grouped by offering ID. It gives call counts, output
+  tokens, the median recorded generation tok/s and prompt tok/s with their
+  sample counts, and recorded fallback counts.
+- For its charts, it gives the time, the offering, the task, the output,
+  the speed and the fallback mark of each record. It never gives the
+  thread, the note or the text.
+- No last-twenty limit or preview limit is used here. Retention goes back
+  to the last 31 days, to a maximum of 20,000 records for each user.
+- A speed that is missing was not measured.
+- A `fallback` that is not empty is a recorded resolution skip (eligibility
+  skips and health skips included). It is not evidence of failed requests,
+  retries or errors. Notes never establish a fallback.
+- Hosted retries replace the call row, and tool requests update its
+  cumulative pace. Thus records are not request counts.
+- All recorded tasks count.
+- No schema change is added.
 
 ## Prices, retirement and reply limits
 
-OpenRouter's model list also gives each model's `pricing` (dollars per token,
-kept as `price` in dollars per million tokens: input, output, and reasoning
-and cache reads and writes when they cost anything; `free` when input and
-output cost nothing; a negative price, a router's, gives none), its
-`expiration_date` (`retiresAt`) and `top_provider.max_completion_tokens`
-(`maxOutput`), which caps the reply cap. The model picker and the text
-library show the price and the retirement day.
+The model list of OpenRouter also gives these data for each model:
+
+- **`pricing`** (dollars for each token). It is kept as `price` in dollars
+  for each million tokens: input, output, and reasoning and cache reads and
+  writes when they cost anything. It is `free` when input and output cost
+  nothing. A negative price, that of a router, gives none.
+- **`expiration_date`** (`retiresAt`).
+- **`top_provider.max_completion_tokens`** (`maxOutput`), which limits the
+  reply limit.
+
+The model picker and the text library show the price and the retirement
+day.
+
+### Free models only
 
 **Free models only** (`freeOnly`, `setFreeOnly`; `settings.free_only` in
-`user.db`, off by default) is one switch per user, in the Tasks tab's
-header. With it on, `resolve` skips every model known to cost money
-("it costs money, and Free models only is on"), in every list and context,
-so a retired `:free` model can't fall through to its paid twin. Claude
-Console is paid even though its model list does not give rates. A model
-whose billing is unknown isn't skipped.
+`user.db`, off by default) is one switch for each user, in the header of
+the Tasks tab.
 
-**Paid fallback.** With it off, when a model known to cost money
-answers a turn because a free model earlier in the list (local, or
-priced free) was skipped, `resolve` says so in `Resolution.paidAfter` (that
-model's label and why). `prepareTurn` then appends a `lyrica-paid-fallback`
-session entry (`PAID_FALLBACK`: the two labels and the reason, no text), a
-custom entry Pi keeps out of the model's context, and the thread shows it as
-`Message.paid`, one warn line under the turn's last reply, once the turn
-ends. When Pi retries the turn, the retry's choice replaces it, and a retry
-answered by any other model appends `{ cleared: true }`, leaving no line. Calls that aren't turns (titles, sleep, images) aren't marked.
+- With the switch on, `resolve` skips each model that is known to cost
+  money ("it costs money, and Free models only is on"), in each list and
+  context. Thus a retired `:free` model cannot fall through to its paid
+  twin.
+- Claude Console is paid, although its model list does not give rates.
+- A model whose billing is unknown is not skipped.
+
+### Paid fallback
+
+This applies with Free models only off. Sometimes a model that is known to
+cost money answers a turn because a free model earlier in the list (local,
+or with a free price) was skipped. `resolve` then says so in
+`Resolution.paidAfter` (the label of that model and why).
+
+- `prepareTurn` then appends a `lyrica-paid-fallback` session entry
+  (`PAID_FALLBACK`: the two labels and the reason, no text). This is a
+  custom entry that Pi keeps out of the context of the model.
+- The thread shows it as `Message.paid`: one warn line below the last reply
+  of the turn, when the turn ends.
+- When Pi retries the turn, the selection of the retry replaces it. A retry
+  that a different model answers appends `{ cleared: true }`, which leaves
+  no line.
+- Calls that are not turns (titles, sleep, images) get no mark.
 
 ## Thinking
 
-Offerings carry `reasoning`, the levels they offer besides off: discovered
-from OpenRouter's `reasoning.supported_efforts` (minimal counts as low, xhigh
-and max as high; `supported_parameters` naming reasoning gives all three when
-a model lists no efforts), LM Studio's `capabilities.reasoning`
-(below) or a llama-server's chat template (above), or set by hand. OpenRouter's `reasoning.mandatory` marks the model
-`alwaysThinks`, so off becomes `mandatoryThinking` before the first request
-rather than after a refusal. Threads have a
-thinking setting (off, low, medium, high, `setThinking`) with a per-user
-default (`setDefaultThinking`, medium unless set: `DEFAULT_THINKING`).
-`thinkingFor` maps it to what the model offers: the nearest level it has,
-with a note, or off when it can't think, with a note unless nobody chose
-the level (`CallContext.thinkingUnset`) or the model is `opensThinking`:
-a template that opens `<think>` with no switch (GLM-5.3-Flash's) thinks on
-every reply. Any other model listed with no levels may
-think anyway (a plain llama-server whose template thinks by default): its
-first reply with thinking clears that note on the call, and `sawThinking`
-remembers it for the daemon's run, so later calls get none. A child thread copies its parent's
-level only when one was chosen. Some providers won't
-run a model with thinking off (OpenRouter: "Reasoning is mandatory"). When
-one refuses a request sent with thinking off, the request is sent again at
-`mandatoryThinking` (medium, or the nearest level the model has), and
-`mustThink` remembers it for the daemon's run, so `thinkingFor` turns off
-into that level, with a note. A model host's, LM Studio's or a llama-server's model with one level (a thinking
-switch in its chat template) simply runs at it, with no note, whatever level
-was asked; on a plain endpoint, a single level is the nearest level, with the
-note. Pi passes it as `reasoning_effort` to OpenAI-compatible
-endpoints. Subagent roles keep their own level. Thinking text is stored with
-the thread but never made searchable.
+Offerings have `reasoning`: the levels that they offer apart from off.
 
-Pi handles provider `reasoning_content` and `reasoning` fields. Lyrica's
-extension wrapper (`extension/src/inline-thinking.ts`) turns inline `<think>`
-tags and split tags into thinking blocks. For an `opensThinking` model that
-always thinks, or has its switch on, it holds the reply's start until the
-first tag, so a reply that opens mid-thought with only `</think>` is
-recognised; every other reply streams live. A server's own reasoning stream
-releases the hold. These reach the reasoning marker both live and in stored
-messages. An ordinary reply that writes a literal `<think>` tag, such as
-code about the tags, is parsed too: an accepted trade-off.
+### Where the levels come from
 
-The same streams pass two tool guards (`extension/src/tool-stream.ts`):
-every tool's parameters go out as `"type": "object"`, which LM Studio
-requires, and a reply streaming more than 32 tool calls ends with an error
-and none of them run. Each call shows in the views as soon as the model
-starts writing it (daemon.md, "The event stream"), so a runaway reply is
-seen while it streams.
+| Source | How it is read |
+|---|---|
+| OpenRouter | `reasoning.supported_efforts`. Minimal counts as low. Xhigh and max count as high. When a model lists no efforts, a `supported_parameters` that names reasoning gives all three. |
+| LM Studio | `capabilities.reasoning` (below). |
+| llama-server | Its chat template (above). |
+| By hand | Set by the user. |
+
+The `reasoning.mandatory` of OpenRouter gives the model the mark
+`alwaysThinks`. Thus off becomes `mandatoryThinking` before the first
+request, not after a refusal.
+
+### The setting of a thread
+
+Threads have a thinking setting (off, low, medium, high, `setThinking`)
+with a default for each user (`setDefaultThinking`, medium unless set:
+`DEFAULT_THINKING`).
+
+`thinkingFor` maps the setting to what the model offers:
+
+- It gives the nearest level that the model has, with a note.
+- It gives off when the model cannot think, with a note. There is no note
+  when nobody selected the level (`CallContext.thinkingUnset`) or when the
+  model is `opensThinking`.
+- An `opensThinking` model has a template that opens `<think>` with no
+  switch (that of GLM-5.3-Flash). It thinks on each reply.
+
+**Models that think although they list no levels.** A model that is listed
+with no levels can think (a plain llama-server whose template thinks by
+default). Its first reply with thinking clears that note on the call.
+`sawThinking` remembers it for the run of the daemon. Thus later calls get
+no note.
+
+A child thread copies the level of its parent only when one was selected.
+
+### Mandatory thinking
+
+Some providers do not run a model with thinking off (OpenRouter: "Reasoning
+is mandatory").
+
+- When a provider refuses a request that was sent with thinking off, the
+  request is sent again at `mandatoryThinking` (medium, or the nearest
+  level that the model has).
+- `mustThink` remembers it for the run of the daemon. Thus `thinkingFor`
+  changes off into that level, with a note.
+
+### One level
+
+A model of a model host, LM Studio or a llama-server with one level (a
+thinking switch in its chat template) runs at that level, with no note,
+whatever level was asked. On a plain endpoint, one level is the nearest
+level, with the note.
+
+### How the level is sent and stored
+
+- Pi passes the level as `reasoning_effort` to OpenAI-compatible endpoints.
+- Subagent roles keep their own level.
+- Thinking text is stored with the thread but is never made searchable.
+
+### Inline thinking tags
+
+Pi processes the provider fields `reasoning_content` and `reasoning`. The
+extension wrapper (`extension/src/inline-thinking.ts`) changes inline
+`<think>` tags and divided tags into thinking blocks.
+
+- For an `opensThinking` model that always thinks, or has its switch on,
+  the wrapper holds the start of the reply until the first tag. Thus a
+  reply that opens in the middle of a thought, with only `</think>`, is
+  recognised.
+- All other replies stream live.
+- The own reasoning stream of a server releases the hold.
+- The blocks reach the reasoning marker live and in stored messages.
+- An ordinary reply that writes a literal `<think>` tag, such as code about
+  the tags, is also parsed. This is an accepted trade-off.
+
+### Tool guards
+
+The same streams go through two tool guards
+(`extension/src/tool-stream.ts`):
+
+- The parameters of each tool go out as `"type": "object"`, which LM Studio
+  requires.
+- A reply that streams more than 32 tool calls ends with an error, and none
+  of them run.
+
+Each call shows in the views when the model starts to write it (daemon.md,
+"The event stream"). Thus a runaway reply is seen while it streams.
 
 ## Image calls
 
-`image(ctx, request, { signal?, beforeSend?, onProgress? })` creates, edits or upscales through the
-thread's `CallContext`, returning `{ images, resolution }`. Each image has
-PNG `bytes`, `type`, `width`, `height` and an optional host `seed`. Everything
-stays in memory; the caller stores results and records the call without prompts.
-`beforeSend(resolution)` runs before each provider attempt, including fallbacks;
-a refusal stops the call. The image tool uses it to refuse a cloud model in a
-local-only or private thread, and when the thread's Images switch is off.
-`onProgress` hears how far a model host's job has got (`JobProgress`: queued,
-a fraction when the host knows it, and its `stage` past sampling: decoding,
-upscaling or encoding): the call is tagged with
-`X-Lyrica-Job` and the host's `GET /host/v1/jobs/<token>` read every 2 s
-(host/API.md, "Job progress"); `video` takes it too. Cloud models report none.
+`image(ctx, request, { signal?, beforeSend?, onProgress? })` creates, edits
+or upscales through the `CallContext` of the thread. It returns
+`{ images, resolution }`.
+
+- Each image has PNG `bytes`, `type`, `width`, `height` and an optional
+  host `seed`.
+- Everything stays in memory. The caller stores the results and records the
+  call without prompts.
+- **`beforeSend(resolution)`** runs before each provider attempt, fallbacks
+  included. A refusal stops the call. The image tool uses it to refuse a
+  cloud model in a local-only thread or a private thread, and when the
+  Images switch of the thread is off.
+- **`onProgress`** is told how far the job of a model host is
+  (`JobProgress`: queued, a fraction when the host knows it, and its
+  `stage` after sampling: decoding, upscaling or encoding). The call has
+  the tag `X-Lyrica-Job`, and the `GET /host/v1/jobs/<token>` of the host
+  is read each 2 s (host/API.md, "Job progress"). `video` also accepts it.
+  Cloud models report no progress.
+
+### Look at images
+
 The task `vision` (Look at images) has its own ordered list of models with
-vision, in each column and preset; nothing follows it and it follows
-nothing. A model with vision of its own looks with it, and gets the images a
-message names on lines of their own (uploads) with the message, so it
-needn't `read` them (extension/src/attach.ts). A thread's or
-subagent's model without vision gets the `look` tool (extension/src/look.ts):
-it sends the first model up in that list only the images (or a clip's
-stills) and the agent's question, never the conversation, and returns the
-answer as text, so the thread can keep working on its current model. The
-thread context decides the column, so a private or local-only one reads the Private column and stays
-local; a cloud model is in the list only if the person put it there. With
-no list set, only local models are tried. The host's Qwen3.5 4B and 2B
-starters are small vision models for this list (docs/guides/model-hosts.md,
-"Eyes for a model without vision").
-The Files panel's **Auto-name** calls the same task with the thread's own
-context, one image or clip poster per call, only for names a machine made
-up unless the user ticks **Overwrite existing names** (docs/daemon.md, Files).
+vision, in each column and preset. Nothing follows it and it follows
+nothing.
+
+- **A model with vision of its own** looks with it. It gets the images that
+  a message names on lines of their own (uploads) with the message. Thus it
+  does not need to `read` them (extension/src/attach.ts).
+- **A model without vision**, of a thread or a subagent, gets the `look`
+  tool (extension/src/look.ts). The tool sends the first available model in
+  that list only the images (or the stills of a clip) and the question of
+  the agent, never the conversation. It returns the answer as text. Thus
+  the thread can continue to work on its current model.
+- **The column.** The thread context decides the column. Thus a private
+  context or a local-only context reads the Private column and stays local.
+  A cloud model is in the list only if the person put it there.
+- **No list.** With no list set, only local models are tried.
+- The Qwen3.5 4B and 2B starters of the host are small vision models for
+  this list (docs/guides/model-hosts.md, "Eyes for a model without
+  vision").
+
+**Auto-name.** The **Auto-name** of the Files panel calls the same task
+with the own context of the thread, one image or clip poster for each call.
+It does this only for names that a machine made, unless the user selects
+**Overwrite existing names** (docs/daemon.md, Files).
+
+### Videos
 
 The task `video` (Videos) has its own ordered list in each column and
-preset, of host recipes that do `video`, `animate`, `motion` or `edit_video`; nothing follows it.
-It is a thread task, so a thread can pick its own. Resolved with no `animate`,
-`motion` or `videoEdit` in the need (the thread drawer naming it), any of the four fits.
-`video(ctx, request, { signal?, beforeSend?, onProgress?, first? })` makes one clip from a prompt,
-or from `image` as its first frame, or with `drive` (an MP4 of at most
-1 GiB) `image`'s subject moved as the person in that clip moves, or
-`source` (an MP4 of at most 1 GiB, with no image, other clip or size)
-changed as the prompt says, keeping its motion ("it doesn't edit clips"
-passes over a recipe that doesn't do `edit_video`), with
-optional `size`, `duration` (seconds, 1 to the model's longest video: 60
-on a recipe that chains clips, else its longest clip) and `steps` (a whole
-number from 1 to 150, in place of the recipe's) and `loras` (as for
-images). Only a model host's recipe answers: a cloud model or
-plain endpoint in the list is passed over ("only a model host makes
-videos"), and with an image a recipe that doesn't `animate` is too, and
-with a driving clip one that doesn't do `motion`. It
-posts `/host/v1/videos/create` with explicit fields only and waits up to
-two hours (a host's fetch leaves out undici's five-minute wait for the
-first byte on image and video jobs, which answer only when done); the answer is checked as an MP4, its poster as a PNG with its
-metadata removed, all in memory. Fallback is as for images. It is not a
-thread task: a thread uses its preset's or column's list.
+preset. The list holds host recipes that do `video`, `animate`, `motion` or
+`edit_video`. Nothing follows it.
+
+- It is a thread task, thus a thread can select its own.
+- When it is resolved with no `animate`, `motion` or `videoEdit` in the
+  need (the thread drawer names it), each of the four is applicable.
+
+`video(ctx, request, { signal?, beforeSend?, onProgress?, first? })` makes
+one clip. The source of the clip is one of these:
+
+| Input | Result |
+|---|---|
+| A prompt | A clip from the prompt. |
+| `image` | A clip with the image as its first frame. |
+| `image` with `drive` (an MP4 of a maximum of 1 GiB) | The subject of the image moves as the person in that clip moves. |
+| `source` (an MP4 of a maximum of 1 GiB, with no image, other clip or size) | The clip is changed as the prompt says, and keeps its motion. |
+
+Optional fields:
+
+- `size`
+- `duration`: seconds, from 1 to the longest video of the model. That is 60
+  on a recipe that chains clips. In other cases it is its longest clip.
+- `steps`: a whole number from 1 to 150, in place of that of the recipe.
+- `loras`, as for images.
+
+**Which models answer.** Only the recipe of a model host answers.
+
+- A cloud model or a plain endpoint in the list is passed over ("only a
+  model host makes videos").
+- With an image, a recipe that does not `animate` is passed over.
+- With a driving clip, a recipe that does not do `motion` is passed over.
+- With a `source`, a recipe that does not do `edit_video` is passed over
+  ("it doesn't edit clips").
+
+**The call.** It posts `/host/v1/videos/create` with explicit fields only
+and waits a maximum of two hours. The fetch of a host omits the five-minute
+wait of undici for the first byte on image jobs and video jobs, which
+answer only when they are done.
+
+- The answer is checked as an MP4. Its poster is checked as a PNG with its
+  metadata removed. All of this is in memory.
+- Fallback is as for images.
+- It is not a thread task: a thread uses the list of its preset or its
+  column.
+
+### Clip upscale
 
 `upscaleVideo(ctx, { video, scale?, maxSize? }, { signal?, beforeSend?, onProgress?, first? })`
-upscales a whole clip (an MP4 of at most 1 GiB, 64 MB on a host not yet updated; `scale` 1 to 4, `maxSize`
-256 to 8192, as for an image) with the `image.upscale` list: only a host
-recipe whose listing does `upscale_video` (the offering's `upscalesClips`)
-answers, so a cloud model or an image-only upscaler is passed over ("it
-doesn't upscale clips"). It posts `/host/v1/videos/upscale` and waits up
-to two hours; the answer is checked as for `video`.
+upscales a full clip with the `image.upscale` list.
 
-The task `image.translate` (Image translation) has its own ordered list,
-of translation pipelines only (`Offering.translates`: a model host's
-Headless Koharu, discovered from a host model of kind `translate`); a
-cloud model or an edit recipe is passed over ("it isn't a translation
-pipeline"). `readImage(ctx, { image, as }, opts)` posts the picture to
-the first one's `/host/v1/koharu/read` with what it is (`comic` or
-`picture`) and answers its numbered lines (text, box, direction, `text`
-or `sfx`, language) and the scan the host keeps; a picture's lines come
-with their crops and no text, which the image tool has the `vision`
-task's model read, one crop a call. `letterImage(ctx, { offeringId,
-scan, lines: [{ line, to, size?, fit? }] }, opts)` posts the agent's translations
-to `/host/v1/koharu/letter` on that same offering only (`Need.only`: no
-other host holds the scan) and answers the PNG and how each line was
-lettered (its size, its fit, whether it runs past its room). The thread's
-model translates during the turn, so the host never translates. With no
-list set the call is a NoModel, which the image tool turns into the list
-to set.
+- The clip is an MP4 of a maximum of 1 GiB (64 MB on a host that is not
+  updated).
+- `scale` is 1 to 4 and `maxSize` is 256 to 8192, as for an image.
+- Only a host recipe whose listing does `upscale_video` (the
+  `upscalesClips` of the offering) answers. Thus a cloud model or an
+  image-only upscaler is passed over ("it doesn't upscale clips").
+- It posts `/host/v1/videos/upscale` and waits a maximum of two hours. The
+  answer is checked as for `video`.
+
+### Image translation
+
+The task `image.translate` (Image translation) has its own ordered list. It
+holds translation pipelines only (`Offering.translates`: the Headless
+Koharu of a model host, discovered from a host model of kind `translate`).
+A cloud model or an edit recipe is passed over ("it isn't a translation
+pipeline").
+
+**Read.** `readImage(ctx, { image, as }, opts)` posts the picture to the
+`/host/v1/koharu/read` of the first pipeline, with what it is (`comic` or
+`picture`).
+
+- It answers with the numbered lines (text, box, direction, `text` or
+  `sfx`, language) and the scan that the host keeps.
+- The lines of a picture come with their crops and no text. The image tool
+  has the model of the `vision` task read them, one crop for each call.
+
+**Letter.** `letterImage(ctx, { offeringId, scan, lines: [{ line, to, size?, fit? }] }, opts)`
+posts the translations of the agent to `/host/v1/koharu/letter`.
+
+- It posts to that same offering only (`Need.only`), because no other host
+  holds the scan.
+- It answers with the PNG and how each line was lettered (its size, its
+  fit, and if it goes past its room).
+
+The model of the thread translates during the turn. Thus the host never
+translates. With no list set, the call is a NoModel, which the image tool
+changes into the list to set.
+
+### The create, edit and upscale lists
 
 The tasks `image.fast` (Fast images), `image.create` (Quality images),
-`image.edit` and `image.upscale` have their own ordered lists and require
-`image` (both create lists), `edit` and `upscale` capabilities respectively.
-A create goes down Fast images unless it asks for quality, which goes down
-Quality images (`createTask`, `imageTask`); Fast images with no list of its
-own goes down the column's Quality images list (never a thread's own Quality
-images pick), and the first write to Quality images gives it a copy of that
-list as it was. Neither create list follows another
-(Same as is refused).
-Local endpoints resolve by these capabilities; the cloud provider table does
-not restrict them.
-Private and local-only threads use local lists only; unavailable endpoints
-fall back in order, including from a workstation to a smaller GPU host.
-For create, resolution takes the first recipe or cloud offering whose
-`useFor` matches the requested tier, skipping models tagged only for the
-other tier on every attempt, so a list read across tiers (Fast images
-reading Quality images') passes the other tier's models by. Absent means
-both. Cloud offerings store
-`useFor`, `image` and `edit` in the existing `offerings.hand` JSON, set
-through `addModel` or `setCapabilities`; shared offerings live in self.db,
-personal ones in user.db. No schema step. Edit and upscale keep their lists.
-A host recipe that edits keeps its listing's `mask` in the offering's
-discovered facts; a masked edit skips one whose `mask` is false (one
-discovered before hosts said so is tried). A host recipe that creates or
-edits likewise keeps its listing's `references`, how many reference images
-its template takes; a create or edit with more references than that skips
-it (Krea 2, Z-Image and FLUX take none, so a call with a reference photo
-goes on to a recipe that takes one, such as Qwen-Image 2.1). A cloud
-provider whose adapter declares no references is skipped the same way.
-A create with references also tries, after its own list (`need.after`,
-not with Fallback off), the local models on the Edit list that create and
-take that many: a recipe that does both often sits only on the Edit list.
-Cloud models there aren't added; one off the Create list makes a create
-only when asked for by name.
+`image.edit` and `image.upscale` have their own ordered lists. They need
+these capabilities: `image` (the two create lists), `edit` and `upscale`.
 
-`imageModels(ctx)` lists the models on the context's Create, Edit and
-Upscale lists that can do their list's task, by name in list order, with
-the actions each does there and how many references it takes (0 for none;
-left out when unknown), and the local hosts it is on. The image tool's `model` field names them in its
-description so the agent needn't guess a name. `unlistedImageModels(ctx)`
-names the local host recipes that can make, edit or upscale but sit on
-none of those lists; the description adds them as models to use only when
-the user names one, so a name such as "Qwen-Image 2.1 Max Realism" reads
-as a model rather than a style. Neither list names a cloud model off the
-lists, and the error for a name that matches none names only the lists'.
+**Fast and Quality.**
 
-A create request has `prompt`, `tier` (`fast` or `quality`), optional
-`size: { width, height }`, `count` and `references`. Edit takes `prompt`,
-`image`, optional `mask`, `references` and `count`; upscale takes `image`,
-optional `scale` and `maxSize`. Inputs are `{ bytes, type }` (PNG, JPEG or WebP).
-The image tool reads each input at up to 64 MB, since a host resizes a
-reference to its working size (Qwen-Image 2.1's encoder to about 1024 pixels
-a side) and bounds memory by pixels, not bytes; a cloud image model refuses
-any input over 20 MB (`CLOUD_IMAGE_BYTES`) before the request is sent.
+- A create goes down Fast images unless it asks for quality. A create that
+  asks for quality goes down Quality images (`createTask`, `imageTask`).
+- Fast images with no list of its own goes down the Quality images list of
+  the column (never the own Quality images selection of a thread).
+- The first write to Quality images gives Fast images a copy of that list
+  as it was.
+- Neither create list follows a different list (Same as is refused).
 
-Hosts are called through their paired fetch at `/host/v1/images/<action>`
-with the confirmed recipe's ID. Size, count and a job's own settings (`JobSettings`: steps,
-CFG, seed, sampler, scheduler, shift, guidance and negative prompt; for an
-upscale, colour matching and seed) are sent only when supplied, and a host
-names in `unused` those its workflow takes no input for (a shift on SDXL), which
-the image tool's result then doesn't claim; a cloud model,
-which can't take them, is passed over for such a call; all other recipe defaults
-remain the host's, including for both create tiers.
-Calls never name parts or workflows. Discovery includes recipes'
-upscale capability. A recipe that isn't confirmed and ready cannot run.
+**Local and cloud.**
 
-**LoRAs for one call.** A create or edit request, and a video request, may
-carry `loras: [{ name, strength }]` (at most 4, strength -4 to 4, 1 is
-full). Discovery keeps each host recipe's `takesLoras` as the offering's
-`loras` (files, in its `found` JSON). A name matches a file as
-`matchLora` does (loras.ts): ignoring case, spaces and punctuation, the
-file whose name is the name, else the shortest whose name contains it,
-and both files of a Wan high and low noise pair. `need.loras` holds the
-names: a model that lacks one is unfit ("it takes no LoRAs", "it has no
-LoRA called …"), and passed over, so the result says it; a cloud model
-takes none. The call sends the host the matched files, each at its name's
-strength (host/API.md, "LoRAs for one job"). The host's answer names the
-LoRAs the job applied, the recipe's own and then the call's, which
-`image()` returns as `loras` and a clip carries as its `loras`; an older
-host's answer names none. `loraModels(ctx, task, asks)`
-gives the local models that take every LoRA asked for, in the task's list
-order and then the rest, as `first` for that call (after any named model),
-so a LoRA in the library finds a model that takes it even when the list's
-first doesn't; and `names`, every LoRA such a model takes, by `loraName`
-(the file name without its extension, separators as spaces).
+- Local endpoints resolve by these capabilities. The cloud provider table
+  does not restrict them.
+- Private threads and local-only threads use local lists only.
+- Endpoints that are not available fall back in sequence, also from a
+  workstation to a smaller GPU host.
+
+**Tiers (`useFor`).** For a create, resolution uses the first recipe or
+cloud offering whose `useFor` matches the requested tier.
+
+- On each attempt, it skips models that have a tag only for the other tier.
+  Thus a list that is read across tiers (Fast images reads that of Quality
+  images) passes over the models of the other tier.
+- No `useFor` means the two tiers.
+- Cloud offerings store `useFor`, `image` and `edit` in the existing
+  `offerings.hand` JSON, set through `addModel` or `setCapabilities`.
+- Shared offerings are in self.db, and personal ones are in user.db. There
+  is no schema step.
+- Edit and upscale keep their lists.
+
+**Masks.** A host recipe that edits keeps the `mask` of its listing in the
+discovered facts of the offering. A masked edit skips a recipe whose `mask`
+is false. A recipe that was discovered before hosts reported this is tried.
+
+**References.** A host recipe that creates or edits also keeps the
+`references` of its listing: how many reference images its template
+accepts.
+
+- A create or an edit with more references than that skips the recipe.
+- Krea 2, Z-Image and FLUX accept none. Thus a call with a reference photo
+  continues to a recipe that accepts one, such as Qwen-Image 2.1.
+- A cloud provider whose adapter declares no references is skipped in the
+  same manner.
+- A create with references also tries, after its own list (`need.after`,
+  not with Fallback off), the local models on the Edit list that create and
+  accept that number of references. The cause is that a recipe that does
+  the two is frequently only on the Edit list.
+- Cloud models there are not added. A cloud model outside the Create list
+  makes a create only when it is asked for by name.
+
+### The lists of image models
+
+`imageModels(ctx)` lists the models on the Create, Edit and Upscale lists
+of the context that can do the task of their list, by name in list
+sequence. For each, it gives:
+
+- the actions that it does there
+- how many references it accepts (0 for none; omitted when not known)
+- the local hosts on which it is
+
+The `model` field of the image tool names them in its description. Thus the
+agent does not need to guess a name.
+
+`unlistedImageModels(ctx)` names the local host recipes that can make, edit
+or upscale but are on none of those lists. The description adds them as
+models to use only when the user names one. Thus a name such as "Qwen-Image
+2.1 Max Realism" is read as a model, not a style.
+
+Neither list names a cloud model outside the lists. The error for a name
+that matches none names only the models of the lists.
+
+### Requests
+
+| Request | Fields |
+|---|---|
+| Create | `prompt`, `tier` (`fast` or `quality`), optional `size: { width, height }`, `count` and `references`. |
+| Edit | `prompt`, `image`, optional `mask`, `references` and `count`. |
+| Upscale | `image`, optional `scale` and `maxSize`. |
+
+Inputs are `{ bytes, type }` (PNG, JPEG or WebP).
+
+- The image tool reads each input to a maximum of 64 MB. The cause is that
+  a host changes the size of a reference to its working size (the encoder
+  of Qwen-Image 2.1 to approximately 1024 pixels on each side) and limits
+  memory by pixels, not bytes.
+- A cloud image model refuses an input larger than 20 MB
+  (`CLOUD_IMAGE_BYTES`) before the request is sent.
+
+### Calls to hosts
+
+Hosts are called through their paired fetch at
+`/host/v1/images/<action>`, with the ID of the confirmed recipe.
+
+- The size, the count and the own settings of a job are sent only when they
+  are supplied. The settings are `JobSettings`: steps, CFG, seed, sampler,
+  scheduler, shift, guidance and negative prompt. For an upscale they are
+  colour matching and seed.
+- A host names in `unused` the settings for which its workflow has no input
+  (a shift on SDXL). The result of the image tool then does not claim them.
+- A cloud model cannot accept the settings, and is passed over for such a
+  call.
+- All other recipe defaults stay those of the host, also for the two create
+  tiers.
+- Calls never name parts or workflows.
+- Discovery includes the upscale capability of recipes.
+- A recipe that is not confirmed and ready cannot run.
+
+### LoRAs for one call
+
+A create request or an edit request, and a video request, can contain
+`loras: [{ name, strength }]` (a maximum of 4, strength -4 to 4, 1 is
+full).
+
+- Discovery keeps the `takesLoras` of each host recipe as the `loras` of
+  the offering (files, in its `found` JSON).
+- A name matches a file as `matchLora` does (loras.ts). Case, spaces and
+  punctuation are ignored. The match is the file whose name is the name. If
+  there is none, it is the shortest file whose name contains it. It also
+  matches the two files of a Wan high noise and low noise pair.
+- `need.loras` holds the names. A model that does not have one is not
+  applicable ("it takes no LoRAs", "it has no LoRA called …") and is passed
+  over, thus the result says it. A cloud model accepts none.
+- The call sends the host the matched files, each at the strength of its
+  name (host/API.md, "LoRAs for one job").
+- The answer of the host names the LoRAs that the job applied: those of the
+  recipe and then those of the call. `image()` returns them as `loras`, and
+  a clip has them as its `loras`. The answer of an older host names none.
+
+`loraModels(ctx, task, asks)` gives two results:
+
+- **`first`:** the local models that accept each LoRA that was asked for,
+  in the list sequence of the task and then the others. They are `first`
+  for that call (after a named model). Thus a LoRA in the library finds a
+  model that accepts it, also when the first model of the list does not.
+- **`names`:** each LoRA that such a model accepts, by `loraName` (the file
+  name without its extension, with separators as spaces).
+
+### Cloud image providers
 
 `CLOUD_IMAGE_PROVIDERS` selects an adapter by endpoint API. Each entry
 declares create, edit, mask, references, sizes, count and tier mappings.
 
-- **OpenAI-compatible with a key:** any offering marked `image` or `edit`,
-  without a model-ID restriction. Creation uses `/images/generations`
-  (or multipart `/images/edits` with references); editing uses multipart
-  `/images/edits`. Fast asks for low quality, quality for high. GPT Image 1
-  models use the nearest supported canvas shape; other models receive the
-  requested dimensions. A call asks for at most 10 images (OpenAI's `n`
-  limit, from its Images API reference); a larger count is refused before
-  anything is sent, as "this image endpoint makes at most 10 images a call".
-- **ChatGPT plan:** its one image model, **ChatGPT Images**
-  (`PLAN_IMAGE_MODEL`, `chatgpt-images`, named by its `recipe` field), which
-  discovery adds to the plan's catalogue; its chat models never make
-  images, whatever an older switch set (the catalogue drops their `image`,
-  `edit`, `upscale` and `useFor`). OpenAI refuses images over the plan's
-  "Sign in with ChatGPT" token, so ChatGPT Images runs the user's own
-  unmodified Codex (`codex.ts`, the owner's choice; docs/briefs/codex-images.md):
-  one `codex exec` per image with `--json --ephemeral --ignore-user-config`,
-  approvals off, analytics off (`-c analytics.enabled=false`), `image_generation` on and every other Codex tool off
+#### OpenAI-compatible with a key
+
+- Each offering with the mark `image` or `edit` can answer, without a
+  model-ID restriction.
+- Creation uses `/images/generations` (or multipart `/images/edits` with
+  references). Editing uses multipart `/images/edits`.
+- Fast asks for low quality, and quality asks for high.
+- GPT Image 1 models use the nearest supported canvas shape. Other models
+  get the requested dimensions.
+- A call asks for a maximum of 10 images (the `n` limit of OpenAI, from its
+  Images API reference). A larger count is refused before anything is sent,
+  as "this image endpoint makes at most 10 images a call".
+
+#### ChatGPT plan
+
+The plan has one image model, **ChatGPT Images** (`PLAN_IMAGE_MODEL`,
+`chatgpt-images`, named by its `recipe` field). Discovery adds it to the
+catalogue of the plan. The chat models of the plan never make images,
+whatever an older switch set: the catalogue drops their `image`, `edit`,
+`upscale` and `useFor`.
+
+OpenAI refuses images on the "Sign in with ChatGPT" token of the plan. Thus
+ChatGPT Images runs the own unmodified Codex of the user (`codex.ts`, the
+decision of the owner; docs/briefs/codex-images.md).
+
+**How Codex is run.** There is one `codex exec` for each image:
+
+- It runs with `--json --ephemeral --ignore-user-config`, approvals off,
+  and analytics off (`-c analytics.enabled=false`).
+- `image_generation` is on, and all other Codex tools are off
   (`CODEX_DISABLED`: its shell, browsers, computer use, apps, plugins,
-  memories, goals and subagents,
-  each passed when the installed Codex's `codex features list` has it, since
-  nixpkgs' version isn't pinned; a Codex that can't list them is refused),
-  the instructions and prompt on stdin (never argv), an edit's image and any
-  references as `--image` files, and the image read from an event's
-  `saved_path` or else the newest image under `generated_images/` (0.146.0
-  reports none, saving `<session>/exec-<id>.png`); a user's calls run one at
-  a time, so that folder is emptied before each call and removed after it.
-  Codex is stopped once a saved image stops growing, so one call spends
-  at most one image of the user's plan.
-  The journal gets one line a call: the exit code (or "stopped after its image"), how many image files
-  Codex saved and its event types, never text. The isolation is structural, not the prompt: Codex runs in
-  the workspace sandbox (`Workspace.codexBox`, `codexSandbox`) holding only its
-  home, at `/workspace`, with the internet on and the machine's services
-  off, so it never sees another folder, user or the daemon's state. Its own
-  sandbox can't start inside the workspace sandbox, so it runs as
-  `--sandbox danger-full-access` there. Codex's home (`CODEX_HOME`, also its
-  `HOME`) is `codex/` in the user's encrypted home workspace
-  (`Workspace.codexDir`), so its sign-in and every file it writes stay
-  encrypted; each call's inputs, saved images and the databases Codex opens
-  (`*.sqlite`, which can hold a prompt; only `auth.json` is kept) are
-  removed after it (and a call a restart cut short leaves its inputs only
-  until the next call starts), and a
-  user's calls run one at a time, since they share one sign-in. Codex
-  picks the image model. Size becomes square, portrait or landscape and the
-  tier a quality word in the instructions. A failed run is a fixed line:
-  signed out (`invalid`, naming Settings → Codex), its usage limit
-  (`unavailable`), a refusal (`image_refusal`), else `unavailable`. A run
-  that finishes with a reply in words and no image is Codex declining: an
-  `image_refusal` that quotes its reply on one line, at most 300
-  characters ("Codex made no image (image_refusal). It said: …"), in the
-  tool result only, never the journal. One with neither is "Codex returned
-  no image." (`unavailable`). Codex's
-  sign-in is its own device sign-in (`codexSignIn`, `codex login
-  --device-auth`), from Settings → **Codex** (`/api/u/:userId/codex`). The
-  daemon installs the runner with `setCodexImages`. `codex` is among the
-  sandbox's tools: nixpkgs' `codex` in `nix/sandbox-tools.nix` on NixOS
-  (whatever version nixpkgs has), a pinned `@openai/codex` in the sandbox tool
-  prefix `/opt/lyrica/tools` from `install.sh`. The first time discovery finds ChatGPT
-  Images, image task lists in the user's presets and columns that named one
-  of the plan's chat models name it instead, and an empty Image edits list
-  in a general preset or the general column gets it (private ones never
-  do). The Models page and every image call discover a signed-in plan that
-  lacks it (`planImages`), which reads no network. Count runs Codex once per
-  image (up to 16). A run after the first that fails (a usage limit, a
-  refusal) keeps the images already made: the call returns them with
-  `stopped`, and the tool result says "Made <n> of <count>: <why>". Maskless edits are supported; masked edits skip it
-  before anything is sent and continue down the list.
+  memories, goals and subagents).
+- Each of these is passed when the `codex features list` of the installed
+  Codex has it, because the version in nixpkgs is not pinned. A Codex that
+  cannot list them is refused.
+- The instructions and the prompt go on stdin (never argv).
+- The image of an edit and its references go as `--image` files.
+- The image is read from the `saved_path` of an event. If there is none, it
+  is the newest image below `generated_images/` (0.146.0 reports none, and
+  saves `<session>/exec-<id>.png`).
+- The calls of a user run one at a time. Thus that folder is emptied before
+  each call and removed after it.
+- Codex is stopped when a saved image stops growing. Thus one call uses a
+  maximum of one image of the plan of the user.
 
-Grok images are unsupported; upscale remains host-only. Returned PNGs lose
-text, EXIF and other metadata. Provider errors use fixed messages and codes,
-never provider prose; the one exception is Codex's reply when it declines,
-since Codex is the user's own agent and its reason is what they need.
-`image_refusal` identifies a content refusal and stops
-fallback; outages and limits still try the next eligible model. The tool
-keeps fixed `imageRefusal` details (code, offering ID and endpoint ID) for
-the message marker. `nextImageModel` reads the current task list without
-probing: after the refused endpoint, it skips that endpoint's other models,
-unfit or unavailable models, and cloud models in restricted threads.
-Resend and Try run the same image executor with a one-call model override;
-saved task lists stay unchanged.
+**The journal.** The journal gets one line for each call: the exit code (or
+"stopped after its image"), how many image files Codex saved, and its event
+types. It never gets text.
 
-The `image` tool reads workspace paths and stores results in
-the encrypted thread folder. Its text result says “Made with <model> on
-<host or endpoint name>” for every provider, alongside the saved paths, then
-`With LoRA <name> (<strength>), …` (`LoRAs` for more than one) for the
-LoRAs the host applied, the recipe's own included (or, from an older host
-that doesn't name them, those it sent),
-and `Passed over first: <label> (<reason>); …` whenever
-`passedOver` isn't empty, so the agent can tell the user about the fallback.
-A clip's result says the same. The `loras` description (create, edit,
-video and animate) lists the LoRAs the available models take; naming one
-that no model takes fails before any model is called, saying `No image model here takes
-"<name>". The LoRAs here: …`. Its `model` field lists the models on the thread's
-image lists (`imageModels`) as `<name> (<actions>; up to <n> references; on <host>, <host>)`, the hosts
-said only for a model on more than one. Its `host` field (every action that makes or upscales) lists those hosts
-and puts the named host's models first (`modelsOnHost`); a host that matches none fails before any model is
-called, saying `No host here is called "<name>"; the ones that can <action>: …. Leave host out unless they name
-one.`, and so does a named model that isn't on it (`<model> isn't on <host>.`) or a host with no listed model
-for the action;
-a name that matches none fails before any model is called, saying `No image
-model here is called "<name>"; the ones that can <action>: …. Leave model
-out unless they name one.` A create with references that no model can take
-fails with the router's `NoModel` reasons and `To change an image, use edit
-with it as image.`, since a reference-only create is often a meant edit.
-After a refusal, the tool runs no more image calls for the rest of the turn
-(it resets on Pi's `agent_start`), answering each with
-`REFUSED_THIS_TURN`, so a model can't reword the prompt and spend more of
-a plan on what was just declined; the message's Resend and Try still work.
-The daemon's owner-checked file API is documented in [daemon.md](daemon.md#images);
-endpoint setup is in [the operator guide](guides/getting-started.md#image-models).
+**Isolation.** The isolation is structural, not the prompt.
+
+- Codex runs in the workspace sandbox (`Workspace.codexBox`,
+  `codexSandbox`). The sandbox holds only its home, at `/workspace`, with
+  the internet on and the services of the machine off. Thus Codex never
+  sees a different folder, a different user or the state of the daemon.
+- Its own sandbox cannot start in the workspace sandbox. Thus it runs as
+  `--sandbox danger-full-access` there.
+- The home of Codex (`CODEX_HOME`, also its `HOME`) is `codex/` in the
+  encrypted home workspace of the user (`Workspace.codexDir`). Thus its
+  sign-in and each file that it writes stay encrypted.
+- After each call, these are removed: the inputs of the call, the saved
+  images and the databases that Codex opens (`*.sqlite`, which can hold a
+  prompt). Only `auth.json` is kept.
+- A call that a restart cut short leaves its inputs only until the next
+  call starts.
+- The calls of a user run one at a time, because they share one sign-in.
+
+**Model, size and tier.** Codex selects the image model. The size becomes
+square, portrait or landscape. The tier becomes a quality word in the
+instructions.
+
+**Failures.** A failed run gives a fixed line:
+
+| What occurred | Result |
+|---|---|
+| Signed out | `invalid`, which names Settings → Codex. |
+| Its usage limit | `unavailable`. |
+| A refusal | `image_refusal`. |
+| Other failures | `unavailable`. |
+| A run that completes with a reply in words and no image | Codex declined: an `image_refusal` that quotes its reply on one line, a maximum of 300 characters ("Codex made no image (image_refusal). It said: …"). The quote is only in the tool result, never in the journal. |
+| A run with neither | "Codex returned no image." (`unavailable`). |
+
+**Sign-in and install.**
+
+- The sign-in of Codex is its own device sign-in (`codexSignIn`,
+  `codex login --device-auth`), from Settings → **Codex**
+  (`/api/u/:userId/codex`).
+- The daemon installs the runner with `setCodexImages`.
+- `codex` is among the tools of the sandbox. On NixOS it is the `codex` of
+  nixpkgs in `nix/sandbox-tools.nix` (whichever version nixpkgs has). From
+  `install.sh` it is a pinned `@openai/codex` in the sandbox tool prefix
+  `/opt/lyrica/tools`.
+
+**First discovery.** The first time that discovery finds ChatGPT Images:
+
+- Image task lists in the presets and columns of the user that named one of
+  the chat models of the plan name ChatGPT Images in its place.
+- An empty Image edits list in a general preset or the general column gets
+  it. Private ones never get it.
+
+The Models page and each image call discover a signed-in plan that does not
+have it (`planImages`). This reads no network.
+
+**Count.** Count runs Codex one time for each image (a maximum of 16). A
+run after the first that fails (a usage limit, a refusal) keeps the images
+that were already made. The call returns them with `stopped`, and the tool
+result says "Made <n> of <count>: <why>".
+
+**Masks.** Edits without a mask are supported. Masked edits skip it before
+anything is sent and continue down the list.
+
+### Limits and refusals
+
+- Grok images are not supported. Upscale stays host-only.
+- Returned PNGs lose text, EXIF and other metadata.
+- Provider errors use fixed messages and codes, never provider prose. The
+  one exception is the reply of Codex when it declines. Codex is the own
+  agent of the user, and its reason is what they need.
+- `image_refusal` identifies a content refusal and stops fallback. Outages
+  and limits still try the next eligible model.
+- The tool keeps fixed `imageRefusal` details (code, offering ID and
+  endpoint ID) for the message marker.
+- `nextImageModel` reads the current task list without a probe. After the
+  refused endpoint, it skips the other models of that endpoint, models that
+  are not applicable or not available, and cloud models in restricted
+  threads.
+- Resend and Try run the same image executor with a model override for one
+  call. Saved task lists do not change.
+
+### The `image` tool
+
+The `image` tool reads workspace paths and stores results in the encrypted
+thread folder.
+
+**Its text result** contains these parts, for each provider:
+
+1. “Made with <model> on <host or endpoint name>”, together with the saved
+   paths.
+2. `With LoRA <name> (<strength>), …` (`LoRAs` for more than one), for the
+   LoRAs that the host applied, those of the recipe included. From an older
+   host that does not name them, these are the LoRAs that the tool sent.
+3. `Passed over first: <label> (<reason>); …` each time that `passedOver`
+   is not empty. Thus the agent can tell the user about the fallback.
+
+The result of a clip says the same.
+
+**The `loras` description** (create, edit, video and animate) lists the
+LoRAs that the available models accept. A name that no model accepts fails
+before a model is called, with `No image model here takes "<name>". The
+LoRAs here: …`.
+
+**The `model` field** lists the models on the image lists of the thread
+(`imageModels`) as
+`<name> (<actions>; up to <n> references; on <host>, <host>)`. The hosts
+are given only for a model on more than one. A name that matches none fails
+before a model is called, with `No image model here is called "<name>"; the
+ones that can <action>: …. Leave model out unless they name one.`
+
+**The `host` field** (each action that makes or upscales) lists those hosts
+and puts the models of the named host first (`modelsOnHost`). These fail
+before a model is called:
+
+- A host that matches none, with `No host here is called "<name>"; the ones
+  that can <action>: …. Leave host out unless they name one.`
+- A named model that is not on the host (`<model> isn't on <host>.`).
+- A host with no listed model for the action.
+
+**References that no model accepts.** A create with references that no
+model can accept fails with the `NoModel` reasons of the router and `To
+change an image, use edit with it as image.` The cause is that a create
+with only a reference is frequently an intended edit.
+
+**After a refusal.** After a refusal, the tool runs no more image calls for
+the remainder of the turn (it resets on the `agent_start` of Pi). It
+answers each with `REFUSED_THIS_TURN`. Thus a model cannot write the prompt
+again and use more of a plan on what was declined a moment before. The
+Resend and Try of the message still operate.
+
+The owner-checked file API of the daemon is documented in
+[daemon.md](daemon.md#images). Endpoint setup is in
+[the operator guide](guides/getting-started.md#image-models).
 
 ## Speech
 
-Two tasks, **Dictation** (`speech.transcribe`) and **Read aloud**
-(`speech.speak`), with lists of their own (they never follow chat). A model
-can do them when it has the capability: `transcribe: true`, or `speak:
-{ voices: [{ id, language }], instruct?: true }` (a language tag such as
-`en` or `zh`; `instruct` when it reads in a tone each request asks for, as
-a Qwen3-TTS CustomVoice model does). A host
-reports both in `/host/v1/models` (`kind` `transcribe` or `speak`). On any
-other endpoint except a plan, a model whose ID contains `transcribe` or
-`whisper` (`namesTranscriber`) is marked `transcribe` when its list is read;
-anything else is set by hand (`addModel` or `setCapabilities`).
+There are two speech tasks, **Dictation** (`speech.transcribe`) and **Read
+aloud** (`speech.speak`). They have lists of their own and never follow
+chat.
 
-- `transcribe(ctx, wav, { language?, signal? })` sends a 16 kHz mono WAV
-  clip (at most 10 minutes) to `/v1/audio/transcriptions` and gives back
-  `{ text, resolution, audioSeconds }`.
-- `speak(ctx, text, { voice?, speed?, language?, instruct?, signal? })` asks
-  `/v1/audio/speech` for one piece of text with `response_format: "pcm"`
-  and gives back `{ audio, resolution, voice }`: a stream of raw PCM,
-  s16le mono at 24 kHz (`SPEECH_FORMAT`). `instruct`, the tone to read in,
-  goes only to a model with `speak.instruct` (a fallback without it reads
-  as always); `speaksWithTone(ctx)` says whether the context's Read aloud
-  model takes one. Cancelling the stream, or `signal`, cancels the request.
-- Both are the only way audio reaches a model, through the router: a
-  private or local-only context uses local models only, and a host is
-  called through `fetchFor`. The caller records the call
-  (`recordCall(…, { audioSeconds })`), never with text.
-- **A cloud model hears a voice only when it was picked.** Dictation
-  resolves like any task: the thread's own list (a branch inherits it),
-  then the column's; a private or local-only context uses local models
-  only. A general context with no Dictation list of its own or in its
-  column runs local-only (`dictationContext`), so the Private column's
-  list answers and a cloud model, a group's cloud copy included, hears
-  nothing unpicked. Picking one is the consent; nothing asks again.
-  (`thread_choices.voice_cloud`, the old switch, is no longer read.)
-- **Fallbacks** go through `callWithFallback`. When a call can't be made
-  (the endpoint can't be reached or doesn't answer in time, a host answers
-  one of its away codes, or another endpoint answers 5xx or 429), the
-  endpoint is marked down and the next model in the list answers, within
-  one kind. A host's `model_unavailable` (its speech server is off) marks
-  only that model, so the host's chat models keep answering. A refusal (4xx) is passed on plainly. When a list is set but
-  nothing in it can answer, `Offline`; with no list, `NoModel`. Neither is
-  ever a crash. For Read aloud, the fallback covers the call up to its
-  first bytes; a model that fails later ends that piece of audio.
-- **Voice and speed** are per-copy settings (Sampling): `voices`, a voice
-  per language tag, and `speed` (0.25 to 4). Yours for one language leaves
-  the shared one for another; `sources.voices` reads `yours` once any
-  language is yours. Without a setting, the model's first voice
-  for the language is used, else its first voice.
-- `speechModel(task, ctx)` says without calling anything whether a task can
-  be used: its model's label and kind, or a reason (`none`,
-  `down`) and a plain sentence.
+### Speech capabilities
 
-Audio is held in memory and passed straight through: no file, no log. Call
+A model can do the tasks when it has the capability:
+
+- `transcribe: true`
+- `speak: { voices: [{ id, language }], instruct?: true }`. The language is
+  a tag such as `en` or `zh`. `instruct` is set when the model reads in a
+  tone that each request asks for, as a Qwen3-TTS CustomVoice model does.
+
+How the capability is found:
+
+- A host reports the two in `/host/v1/models` (`kind` `transcribe` or
+  `speak`).
+- On all other endpoints but not a plan, a model whose ID contains
+  `transcribe` or `whisper` (`namesTranscriber`) gets the mark `transcribe`
+  when its list is read.
+- Everything else is set by hand (`addModel` or `setCapabilities`).
+
+### The calls
+
+**`transcribe(ctx, wav, { language?, signal? })`** sends a 16 kHz mono WAV
+clip (a maximum of 10 minutes) to `/v1/audio/transcriptions`. It returns
+`{ text, resolution, audioSeconds }`.
+
+**`speak(ctx, text, { voice?, speed?, language?, instruct?, signal? })`**
+asks `/v1/audio/speech` for one piece of text with
+`response_format: "pcm"`. It returns `{ audio, resolution, voice }`: a
+stream of raw PCM, s16le mono at 24 kHz (`SPEECH_FORMAT`).
+
+- `instruct`, the tone in which to read, goes only to a model with
+  `speak.instruct`. A fallback without it reads as it always does.
+- `speaksWithTone(ctx)` says if the Read aloud model of the context accepts
+  a tone.
+- A cancel of the stream, or `signal`, cancels the request.
+
+**Through the router only.** The two calls are the only path by which audio
+reaches a model, through the router. A private context or a local-only
+context uses local models only, and a host is called through `fetchFor`.
+The caller records the call (`recordCall(…, { audioSeconds })`), never with
+text.
+
+**`speechModel(task, ctx)`** says, without a call to anything, if a task
+can be used. It gives the label and the kind of its model, or a reason
+(`none`, `down`) and a plain sentence.
+
+### A cloud model hears a voice only when it was selected
+
+Dictation resolves as all tasks do: the own list of the thread (a branch
+inherits it), then that of the column. A private context or a local-only
+context uses local models only.
+
+- A general context with no Dictation list of its own or in its column runs
+  local-only (`dictationContext`). Thus the list of the Private column
+  answers. A cloud model, the cloud copy of a group included, hears nothing
+  that was not selected.
+- To select a cloud model is the consent. Nothing asks again.
+- `thread_choices.voice_cloud`, the old switch, is no longer read.
+
+### Fallbacks
+
+**Fallbacks** go through `callWithFallback`. A call cannot be made in these
+cases:
+
+- the endpoint cannot be reached or does not answer in time
+- a host answers one of its away codes
+- a different endpoint answers 5xx or 429
+
+The endpoint then gets the mark down, and the next model in the list
+answers, in one kind.
+
+- The `model_unavailable` of a host (its speech server is off) gives only
+  that model the mark. Thus the chat models of the host continue to answer.
+- A refusal (4xx) is passed on plainly.
+- When a list is set but nothing in it can answer, the result is `Offline`.
+  With no list, it is `NoModel`. Neither is ever a crash.
+- For Read aloud, the fallback applies to the call until its first bytes. A
+  model that fails later ends that piece of audio.
+
+### Voice and speed
+
+**Voice and speed** are settings for each copy (Sampling): `voices`, one
+voice for each language tag, and `speed` (0.25 to 4).
+
+- Your voice for one language leaves the shared voice for a different
+  language. `sources.voices` reads `yours` when a language is yours.
+- Without a setting, the first voice of the model for the language is used.
+  If there is none, its first voice is used.
+
+### Audio is not stored
+
+Audio is held in memory and passed directly through: no file, no log. Call
 records hold the model and `audioSeconds`.
 
 ## The libraries
 
-**Text models** (`textLibrary`, `core/src/models/library.ts`): one entry per
-model, holding its copies on every endpoint, the groups they're in, and
-whether the user starred it (`star`, per user, starred first).
+### Text models
 
-- A copy shows its raw name: the file under a host's models folder, or the
-  endpoint's model ID; search matches raw names too. Filters: kind,
-  endpoint, capability (tools, vision, embeddings, images), groups only;
-  paged.
-- **What counts as the same model:** base name, size and finetune, from a
-  host's GGUF metadata, the hub's model card, or the model ID. Only a card's
-  `quantized` relation joins a copy to its base; a finetune, merge or
-  adapter is an entry of its own linked to its base, the model its file's
-  `base_model.*` names when it names one. A copy whose file records no
-  finetune but whose name has words its model's name doesn't (versions,
-  `instruct`, `chat` and the like aside; `base` counts, so a base model
-  isn't filed under its instruct model) is kept apart, flagged for a check,
-  and never suggested for its base's group. Weak group suggestions match on
-  this identity.
-- **Not this model** (`notThisModel`) moves a copy to an entry of its own;
-  an administrator decides for a shared endpoint, the owner for a personal
-  one.
+**Text models** (`textLibrary`, `core/src/models/library.ts`) has one entry
+for each model. The entry holds its copies on each endpoint, the groups in
+which they are, and if the user starred it (`star`, for each user, starred
+first).
 
-**Image models** (`imageLibrary`, `recipe`): a host's recipes (with
-proposals and missing parts) and parts by role, as the host reports them.
-Confirm, ignore, download missing parts (with the hub token for the hub
-they come from), change (swap a part within its role
-and slot, LoRAs, defaults, the starter's defaults again, rename, or `useFor`), copy or delete; the host keeps every part
-another recipe uses. **Starter recipes** (`starters`, `installStarter`):
-the host's own, from `GET /host/v1/starters`, each part marked `present`,
-with its `family`, `does` and, for a variant, `variantOf` and `variant`;
-making one posts `…/starters/<id>/install` with the hub token when a part
-is missing, and the host downloads those and confirms the recipe. A shared
-host needs an administrator. **Text starters** (`textStarters`,
-`downloadTextStarter`): the chat, embedding, reranker, voice and dictation starters
-from `GET /host/v1/text-starters`, each with its `state` and where it
-`fits`; downloading one posts
-`…/text-starters/<id>/download` with the Hugging Face token, the same
-administrator rule applying. Only confirmed recipes become offerings (`recipe/<id>`,
-with `image`, `edit`, `upscale`, `video`, `animate`, `motion` or `videoEdit` (`edit_video`) as the recipe does),
-so a proposal never resolves; a recipe that does none of these isn't one; a recipe deleted here
-leaves a tombstone. The tag is `fast`, `quality` or `both`, stored as an
-optional field in the host's `recipes.json`; absent reads as both. The daemon
-recipe action `{ do: "change", change: { op: "useFor", useFor } }` forwards
-it to the host's PATCH, then refreshes discovery. Offerings cache it in their
-existing `found` JSON; there is no database migration. Image models exposes
-it as **Use for**, saved at once per host, and a fact in the recipe row.
-Cloud model rows in Image models expose Generate and Edit checkboxes and
-Use for (Fast | Quality | Both); the Cloud group's "Other cloud models" lists
-a keyed endpoint's other models with Generate and Edit. They save through `PATCH …/offerings/:id` to hand JSON, and only the endpoint's
-owner or a shared endpoint's administrator can change them.
+- A copy shows its raw name: the file below the models folder of a host, or
+  the model ID of the endpoint. Search also matches raw names.
+- The filters are kind, endpoint, capability (tools, vision, embeddings,
+  images) and groups only. The list has pages.
+
+**What counts as the same model.** The identity is the base name, the size
+and the finetune. It comes from the GGUF metadata of a host, the model card
+of the hub, or the model ID.
+
+- Only the `quantized` relation of a card joins a copy to its base.
+- A finetune, a merge or an adapter is an entry of its own, linked to its
+  base. The base is the model that the `base_model.*` of its file names,
+  when it names one.
+- Sometimes the file of a copy records no finetune, but its name has words
+  that the name of its model does not have. Versions, `instruct`, `chat`
+  and such words are ignored. `base` counts, thus a base model is not put
+  below its instruct model.
+- Such a copy is kept apart, flagged for a check, and never suggested for
+  the group of its base.
+- Weak group suggestions match on this identity.
+
+**Not this model** (`notThisModel`) moves a copy to an entry of its own. An
+administrator decides for a shared endpoint, and the owner decides for a
+personal one.
+
+### Image models
+
+**Image models** (`imageLibrary`, `recipe`) holds the recipes of a host
+(with proposals and missing parts) and its parts by role, as the host
+reports them.
+
+The actions on a recipe are:
+
+- confirm
+- ignore
+- download missing parts (with the hub token for the hub from which they
+  come)
+- change: replace a part in its role and slot, LoRAs, defaults, the
+  defaults of the starter again, a new name, or `useFor`
+- copy
+- delete (the host keeps each part that a different recipe uses)
+
+**Starter recipes** (`starters`, `installStarter`) are those of the host,
+from `GET /host/v1/starters`.
+
+- Each part has the mark `present`. Each starter has its `family`, its
+  `does` and, for a variant, `variantOf` and `variant`.
+- To make one, the daemon posts `…/starters/<id>/install`, with the hub
+  token when a part is missing. The host downloads the missing parts and
+  confirms the recipe.
+- A shared host needs an administrator.
+
+**Text starters** (`textStarters`, `downloadTextStarter`) are the chat,
+embedding, reranker, voice and dictation starters from
+`GET /host/v1/text-starters`. Each has its `state` and where it `fits`. To
+download one, the daemon posts `…/text-starters/<id>/download` with the
+Hugging Face token. The same administrator rule applies.
+
+**Offerings.** Only confirmed recipes become offerings (`recipe/<id>`).
+
+- The offering has `image`, `edit`, `upscale`, `video`, `animate`, `motion`
+  or `videoEdit` (`edit_video`), as the recipe does.
+- Thus a proposal never resolves.
+- A recipe that does none of these is not an offering.
+- A recipe that is deleted here leaves a tombstone.
+
+**The Use for tag.** The tag is `fast`, `quality` or `both`. It is stored
+as an optional field in the `recipes.json` of the host. No tag is read as
+both.
+
+- The daemon recipe action
+  `{ do: "change", change: { op: "useFor", useFor } }` sends it to the
+  PATCH of the host, then refreshes discovery.
+- Offerings cache it in their existing `found` JSON. There is no database
+  migration.
+- Image models shows it as **Use for**, saved immediately for each host,
+  and as a fact in the recipe row.
+
+**Cloud model rows.** Cloud model rows in Image models show Generate and
+Edit checkboxes and Use for (Fast | Quality | Both). The "Other cloud
+models" of the Cloud group lists the other models of a keyed endpoint with
+Generate and Edit. They save through `PATCH …/offerings/:id` to the hand
+JSON. Only the owner of the endpoint, or the administrator of a shared
+endpoint, can change them.
 
 ## Downloads, hub tokens and deleting
 
-All through a paired host's management API (host/API.md); a shared host
-needs an administrator.
+All of these go through the management API of a paired host (host/API.md).
+A shared host needs an administrator.
 
-- `hubFiles` lists a repository's files (present, fitting the free space);
-  `startDownload`, `downloads` and `cancelDownload` start, follow and
-  cancel. A download is checked as the host would before it's sent: a
-  source of `huggingface`, `modelscope`, `civitai` or `url`, a repository and files, or
-  a link that is https, at most 1024 characters, with no user name or
-  password. A download that finished since the last look is read as an
-  offering at once, and the group suggestions pick it up.
-- `startUpload` and `uploadPiece` pass an upload from the user's computer
-  to the host (host/API.md, "Uploads"): the name and size, then each piece
-  of at most 64 MiB as the bytes that came, held in memory for that request
-  only. The host's answer, refusals included, goes back as it said it. A
-  finished upload becomes an offering like a download.
-- **Hub tokens** for Hugging Face, ModelScope and Civitai: a user's own in `user.db`,
-  or one an administrator shares in `self.db` (`hub_tokens`). The API shows
-  only the last four characters (`hubTokens`). A token goes to the host in
-  `X-Hub-Token` with each request that needs it, the user's own before the
-  shared one, and never into a response, a log or a call record. A starter
-  or a recipe's missing parts from Civitai and another hub send Civitai's
-  apart, in `X-Civitai-Token`.
-- `deleteCopy` first says where a copy is used; confirmed, it deletes only
-  files in the host's download record (anything else, such as a shared
-  models folder, is refused) and leaves a tombstone, so lists skip it. A
-  split GGUF is offered as its first shard, and every shard goes; if the
-  host refuses one (say, in use), it stops there, the copy still leaves
-  every list, and `left` names the files still there with the reason.
+### Downloads
+
+- `hubFiles` lists the files of a repository (present, and if they fit the
+  free space).
+- `startDownload`, `downloads` and `cancelDownload` start, follow and
+  cancel a download.
+- A download is checked as the host would check it, before it is sent. It
+  needs a source of `huggingface`, `modelscope`, `civitai` or `url`, a
+  repository and files. Or it needs a link that is https, a maximum of 1024
+  characters, with no user name or password.
+- A download that completed since the last look is read as an offering
+  immediately, and the group suggestions include it.
+
+### Uploads
+
+`startUpload` and `uploadPiece` pass an upload from the computer of the
+user to the host (host/API.md, "Uploads").
+
+- First the name and the size go, then each piece of a maximum of 64 MiB as
+  the bytes that came. The bytes are held in memory for that request only.
+- The answer of the host, refusals included, goes back as the host gave it.
+- A completed upload becomes an offering, as a download does.
+
+### Hub tokens
+
+**Hub tokens** are for Hugging Face, ModelScope and Civitai. A token is the
+own token of a user in `user.db`, or one that an administrator shares in
+`self.db` (`hub_tokens`).
+
+- The API shows only the last four characters (`hubTokens`).
+- A token goes to the host in `X-Hub-Token` with each request that needs
+  it. The own token of the user has precedence over the shared one.
+- A token never goes into a response, a log or a call record.
+- A starter, or the missing parts of a recipe, can come from Civitai and a
+  different hub. The token of Civitai then goes apart, in
+  `X-Civitai-Token`.
+
+### Deleting a copy
+
+`deleteCopy` first says where a copy is used. After the confirmation:
+
+- It deletes only files in the download record of the host. Anything else,
+  such as a shared models folder, is refused.
+- It leaves a tombstone, thus lists skip the copy.
+- A split GGUF is offered as its first shard, and each shard is deleted.
+- If the host refuses one (for example, it is in use), the delete stops
+  there. The copy still leaves each list, and `left` names the files that
+  stay, with the reason.
 
 ## Host management
 
-`manageHost` passes on the host's own management calls (loading,
-unloading, pinning and reloading models, GPU settings and placements,
-the System RAM allowance, scanning, usage) as the host defines them; other paths are refused, and a
-shared host needs an administrator. Serving settings go only through
-`setServingSettings`, which reads the model again after saving.
+`manageHost` passes on the own management calls of the host, as the host
+defines them: load, unload, pin and reload models, GPU settings and
+placements, the System RAM allowance, scans and usage.
+
+- Other paths are refused.
+- A shared host needs an administrator.
+- Serving settings go only through `setServingSettings`, which reads the
+  model again after it saves.
+
+### Serving
 
 **Serving** (the Serving tab): `servingSettings`, `setServingSettings` and
-`reloadModel` read and save one host model's placement and serving settings
-and apply them now. The host
-refuses a placement that can't work after accounting for other programs,
-kept-free VRAM and its System RAM allowance, with its reason; `ramBytes`
-says what a model too big for its GPUs would keep in system RAM, and
-`layerTableBytes` what its `layerTable` setting keeps there (a per-layer
-embedding table and the input embeddings). A refused reload keeps the serving
-instance; a failed replacement load reverts the saved settings and attempts
-to restore the previous instance, reporting the original load error even
-if restoration fails. The context a host
-serves a model with is the offering's context window, over one set by hand
-or discovered; compaction and group fitting plan by it.
+`reloadModel` read and save the placement and the serving settings of one
+host model, and apply them immediately.
 
-**Stretch and recommended settings.** A text model's settings may carry
-`stretch` (YaRN: factor and original context), which raises its context
-limit to the trained length times the factor; the host passes the flags to
-llama.cpp or vLLM (host/API.md). `servingSettings` also returns the maximum
-context, the trained length, the host's KV estimate and `recommended`, what
-the model's card says. `lookupRecommended(actor, offeringId, repo?)` asks the
-host to read the card again through its fetch service, from the repository
-the model came from or `repo` (owner/name, modelscope:owner/name or a
-link); the user's hub token goes along, marked with the hub it is for. A
-stretch above the card's factor is saved only with `{ anyway: true }` (Save
-anyway). Lookups and changes need the host's administrator (shared) or
-owner.
+- The host refuses a placement that cannot work after it accounts for other
+  programs, kept-free VRAM and its System RAM allowance. It gives its
+  reason.
+- `ramBytes` says what a model too large for its GPUs would keep in system
+  RAM.
+- `layerTableBytes` says what its `layerTable` setting keeps there (an
+  embedding table for each layer, and the input embeddings).
+- A refused reload keeps the instance that serves.
+- A failed replacement load reverts the saved settings and tries to restore
+  the previous instance. It reports the original load error also if the
+  restoration fails.
+- The context with which a host serves a model is the context window of the
+  offering. It overrides one that was set by hand or discovered. Compaction
+  and group fitting plan by it.
 
-**Companion files.** A GGUF chat model's serving settings carry the
-projector it loads, the one its name matches, every projector on the host
-and the repository it was downloaded from (host/API.md). The drawer's
-**Projector** picks any of them (`mmproj`), for a fine-tune whose name
-doesn't match its base's projector. A model downloaded before the picker
-ticked companions can fetch its missing projector or MTP file from its
-repository with **Missing files**: the file lands beside the model, and the
-host finds it at the next load.
+### Stretch and recommended settings
 
-**LoRAs.** A GGUF LoRA adapter in the models folder is never a model of its
-own; a llama.cpp chat model's serving settings list those made for its
-architecture (`adapters`), and its `loras` setting loads some with it, each
-with a strength 0 to 2. A chat request's `loras` sets other strengths for
-that request (host/API.md). PEFT safetensors adapters and vLLM aren't
-supported.
+The settings of a text model can contain `stretch` (YaRN: factor and
+original context). It increases the context limit to the trained length
+multiplied by the factor. The host passes the flags to llama.cpp or vLLM
+(host/API.md).
 
-**Downloading when asked** (extension/src/downloads-tool.ts):
-`model_files { host?, source?, repo }` lists what a repository offers as
-the host sees it (sizes, present, fits, and which files are a vision
-projector or MTP file), and `download_model { host?, source?, repo, files,
-companions? }` starts downloads after the permission card asks, whatever
-the thread's mode. Named files get every shard of a split GGUF and, with a
-GGUF model, its projector and closest MTP file, as the Download text model
-page ticks them. With no host named and more than one, the tool answers
-with a request for the agent to clarify which host to use. `lyricad`
-registers both only when `downloadHosts` lists a host the user can manage, and never in a private or
-local-only thread or a subagent: the repository's name leaves the host.
+- `servingSettings` also returns the maximum context, the trained length,
+  the KV estimate of the host, and `recommended`, which is what the card of
+  the model says.
+- `lookupRecommended(actor, offeringId, repo?)` asks the host to read the
+  card again through its fetch service. The card comes from the repository
+  from which the model came, or from `repo` (owner/name,
+  modelscope:owner/name or a link). The hub token of the user goes with the
+  request, with a mark for the hub that it is for.
+- A stretch above the factor of the card is saved only with
+  `{ anyway: true }` (Save anyway).
+- Lookups and changes need the administrator of the host (shared) or its
+  owner.
 
-**The `models` tool** (extension/src/models-tool.ts). `offering` is
-optional: left out, it is the model the thread talks to now (the session's
-model, else the router's first pick for chat).
+### Companion files
 
-- `lookup { offering?, repo? }` returns a host model's recommended settings
-  and the KV estimate as numbers.
-- `propose { offering?, contextLength, stretch?, originalContext? }` on the
-  thread's own model, unstretched, at or under the context it is served
-  with, sets the thread's own limit with no card (`setContextLimit`, below),
-  or clears it at the full window.
-- Otherwise `propose` changes the copy for every thread. It refuses a
-  length over the model's maximum, then shows a card ("Serve Qwen3.8-27B
-  on Blackwell with 1,010,000 tokens of context for every thread? It
-  reloads, and its KV cache grows to 17 GB.", with "Qwen documents 4." when the factor is above
-  the card's). An LM Studio model's card says "It reloads now, and replies
-  in progress on it stop.", since LM Studio can't wait for it to be idle.
-  On Allow it saves a host model's settings and reloads it if
-  it is idle, or loads an LM Studio model again with the new context
-  (`loadLocalContext`), and clears the thread's limit. The host's fit check
-  runs on save, and LM Studio's on load. A refusal comes back as the result,
-  with nothing changed.
-- Custom ComfyUI workflows (host/API.md, "Custom workflows") on the hosts
-  `workflowHosts` lists: `workflows` lists them across those hosts;
-  `read_workflow { host, workflow }` gives each node's settings (a link
-  reads "<- node 6", a choice lists its options) and the last ten
-  revisions; `edit_workflow { host, workflow, changes: [{ node, input,
-  value }] }` sets up to 50 settings a node already has (never a link, so
-  no node is added or rewired) and saves through the host's checks as a
-  new revision marked `by: "lyrica"`; `restore_workflow { host, workflow,
-  revision }` brings one back. No card: the user asked, and every
-  revision can be restored.
-- lyricad registers the tool only when `hostCopies`, `localCopies` or
-  `workflowHosts` lists something: chat models on hosts, LM Studio models,
-  or hosts with recipes, on endpoints the user can manage (a shared one
-  only as an administrator). A local server that
-  isn't LM Studio adds nothing, so the tool's definition costs those
-  threads no tokens. It is never in a private or
-  local-only thread, since a lookup is an outside call, and never in a
-  subagent.
-- After a change, the thread reopens with the new window at the end of its
-  turn, and a `settings` event tells the user's tabs (live sync), so the
-  Models page reads the copy again.
+The serving settings of a GGUF chat model contain the projector that it
+loads, the projector that its name matches, each projector on the host, and
+the repository from which it was downloaded (host/API.md).
 
-**A thread's context limit.** `setContextLimit(userId, threadId, tokens |
-null)` saves the most context a thread plans for (`thread_choices.context`,
-user.db step 13). `callContext` returns it as `contextLimit`, and
-`inheritContext` gives it to child threads and branches. The thread's model
-runtime gives each model the smaller of its window and the limit, so
-compaction, the context meter and the reply cap follow it. The window is
-read again before every request, so a copy's new window (set by hand, or
-served after a load) reaches an open thread at once, even mid-turn.
+- The **Projector** of the drawer selects one of them (`mmproj`). This is
+  for a fine-tune whose name does not match the projector of its base.
+- A model that was downloaded before the picker selected companions can get
+  its missing projector or MTP file from its repository with **Missing
+  files**. The file is put adjacent to the model, and the host finds it at
+  the next load.
 
-**LM Studio.** On a local endpoint that isn't a host, discovery also asks
-LM Studio's own API (`GET /api/v1/models` beside `/v1`). When it answers, a
-loaded model's `context_length` becomes its served context, which wins over
-one set by hand. A model that isn't loaded keeps the hand-set or default
-window, since LM Studio loads it on demand at its own default context.
-Its `capabilities.vision` becomes the model's vision, and
-`capabilities.reasoning` its thinking, since `/v1/models` says neither:
-`allowed_options` low, medium and high are those levels, and "on" (a
-thinking switch) is one level, medium. A model without the key doesn't think.
-A model of `type` "embedding" is an embedding model, and one with
-`capabilities.trained_for_tool_use` true has tools; false isn't a no, since
-LM Studio runs tools for any model through its own format.
-One whose options leave out "off" is marked `alwaysThinks`, so `thinkingFor`
-turns off into `mandatoryThinking`, with a note. LM Studio thinks when a
-request doesn't say, so off goes out as `reasoning_effort: "none"`.
-`localContext` reads the loaded context and `max_context_length`, the most
-`propose` allows. `loadLocalContext(actor, offeringId, tokens)`
-unloads the model's instances and loads it with `context_length`. If LM
-Studio refuses, it loads the model again as it was and throws LM Studio's
-message. It then discovers again. A shared endpoint needs an administrator.
+### LoRAs
 
-`hostDashboard` (a shared host's only for an administrator) gives a link to the host's dashboard, at the address
-it last answered on, and the dashboard keeps its own password away from the
-machine.
+A GGUF LoRA adapter in the models folder is never a model of its own.
+
+- The serving settings of a llama.cpp chat model list the adapters that
+  were made for its architecture (`adapters`).
+- Its `loras` setting loads some with it, each with a strength from 0 to 2.
+- The `loras` of a chat request sets other strengths for that request
+  (host/API.md).
+- PEFT safetensors adapters and vLLM are not supported.
+
+### Downloading when asked
+
+The code is in extension/src/downloads-tool.ts.
+
+- `model_files { host?, source?, repo }` lists what a repository offers as
+  the host sees it: sizes, present, fits, and which files are a vision
+  projector or an MTP file.
+- `download_model { host?, source?, repo, files, companions? }` starts
+  downloads after the permission card asks, in each mode of the thread.
+- Named files get each shard of a split GGUF. With a GGUF model, they also
+  get its projector and its nearest MTP file, as the Download text model
+  page selects them.
+- With no host named and more than one host, the tool answers with a
+  request for the agent to say which host to use.
+- `lyricad` registers the two only when `downloadHosts` lists a host that
+  the user can manage. It never registers them in a private thread, a
+  local-only thread or a subagent, because the name of the repository
+  leaves the host.
+
+### The `models` tool
+
+The code is in extension/src/models-tool.ts. `offering` is optional.
+Without it, the tool uses the model to which the thread talks at that time
+(the model of the session, or the first selection of the router for chat).
+
+**`lookup { offering?, repo? }`** returns the recommended settings of a
+host model and the KV estimate as numbers.
+
+**`propose { offering?, contextLength, stretch?, originalContext? }`** has
+two cases.
+
+*The own limit of the thread.* The request is on the own model of the
+thread, not stretched, at or below the context with which the model is
+served. `propose` then sets the own limit of the thread with no card
+(`setContextLimit`, below). At the full window, it clears the limit.
+
+*A change for each thread.* In all other cases, `propose` changes the copy
+for each thread:
+
+1. It refuses a length above the maximum of the model.
+2. It shows a card ("Serve Qwen3.8-27B on Blackwell with 1,010,000 tokens
+   of context for every thread? It reloads, and its KV cache grows to 17
+   GB.", with "Qwen documents 4." when the factor is above that of the
+   card).
+3. The card of an LM Studio model says "It reloads now, and replies in
+   progress on it stop.", because LM Studio cannot wait until the model is
+   idle.
+4. On Allow, it saves the settings of a host model and reloads the model if
+   it is idle. Or it loads an LM Studio model again with the new context
+   (`loadLocalContext`). Then it clears the limit of the thread.
+
+The fit check of the host runs on save, and that of LM Studio runs on load.
+A refusal comes back as the result, with nothing changed.
+
+**Custom ComfyUI workflows** (host/API.md, "Custom workflows"), on the
+hosts that `workflowHosts` lists:
+
+| Action | What it does |
+|---|---|
+| `workflows` | Lists the workflows across those hosts. |
+| `read_workflow { host, workflow }` | Gives the settings of each node (a link reads "<- node 6", a choice lists its options) and the last ten revisions. |
+| `edit_workflow { host, workflow, changes: [{ node, input, value }] }` | Sets a maximum of 50 settings that a node already has (never a link, thus no node is added or connected again). It saves through the checks of the host as a new revision with the mark `by: "lyrica"`. |
+| `restore_workflow { host, workflow, revision }` | Brings one revision back. |
+
+There is no card: the user asked, and each revision can be restored.
+
+**When the tool is registered.** lyricad registers the tool only when
+`hostCopies`, `localCopies` or `workflowHosts` lists something: chat models
+on hosts, LM Studio models, or hosts with recipes, on endpoints that the
+user can manage (a shared one only as an administrator).
+
+- A local server that is not LM Studio adds nothing. Thus the definition of
+  the tool costs those threads no tokens.
+- The tool is never in a private thread or a local-only thread, because a
+  lookup is an outside call. It is never in a subagent.
+
+**After a change.** The thread opens again with the new window at the end
+of its turn. A `settings` event tells the tabs of the user (live sync).
+Thus the Models page reads the copy again.
+
+### The context limit of a thread
+
+`setContextLimit(userId, threadId, tokens | null)` saves the maximum
+context for which a thread plans (`thread_choices.context`, user.db step
+13).
+
+- `callContext` returns it as `contextLimit`. `inheritContext` gives it to
+  child threads and branches.
+- The model runtime of the thread gives each model the smaller of its
+  window and the limit. Thus compaction, the context meter and the reply
+  limit follow it.
+- The window is read again before each request. Thus the new window of a
+  copy (set by hand, or served after a load) reaches an open thread
+  immediately, also in the middle of a turn.
+
+### LM Studio
+
+On a local endpoint that is not a host, discovery also asks the own API of
+LM Studio (`GET /api/v1/models` adjacent to `/v1`). When it answers:
+
+- **Context.** The `context_length` of a loaded model becomes its served
+  context, which overrides one that was set by hand. A model that is not
+  loaded keeps the hand-set window or the default window, because LM Studio
+  loads it on demand at its own default context.
+- **Vision and thinking.** Its `capabilities.vision` becomes the vision of
+  the model, and `capabilities.reasoning` becomes its thinking, because
+  `/v1/models` says neither.
+- **Levels.** The `allowed_options` low, medium and high are those levels.
+  "on" (a thinking switch) is one level, medium. A model without the key
+  does not think.
+- **Embedding.** A model of `type` "embedding" is an embedding model.
+- **Tools.** A model with `capabilities.trained_for_tool_use` true has
+  tools. False is not a no, because LM Studio runs tools for each model
+  through its own format.
+- **Always thinks.** A model whose options omit "off" gets the mark
+  `alwaysThinks`. Thus `thinkingFor` changes off into `mandatoryThinking`,
+  with a note.
+- **Off.** LM Studio thinks when a request does not say. Thus off goes out
+  as `reasoning_effort: "none"`.
+
+`localContext` reads the loaded context and `max_context_length`, which is
+the maximum that `propose` permits.
+
+`loadLocalContext(actor, offeringId, tokens)` unloads the instances of the
+model and loads it with `context_length`. If LM Studio refuses, it loads
+the model again as it was and throws the message of LM Studio. Then it
+discovers again. A shared endpoint needs an administrator.
+
+### The host dashboard
+
+`hostDashboard` gives a link to the dashboard of the host, at the address
+on which it last answered. For a shared host, only an administrator gets
+it. The dashboard keeps its own password away from the machine.
 
 ## Sampling
 
-Each offering can have saved sampling settings (the Sampling tab): temperature, top-p, top-k, min-p,
-repeat, presence and frequency penalties, the longest reply, a seed and up
-to four stop strings (`core/src/models/settings.ts`). A speech model's
-voice per language and speed are kept the same way (see Speech) and are
-never sent with a chat request.
+Each offering can have saved sampling settings (the Sampling tab):
+temperature, top-p, top-k, min-p, repeat, presence and frequency penalties,
+the longest reply, a seed and a maximum of four stop strings
+(`core/src/models/settings.ts`). The voice for each language and the speed
+of a speech model are kept in the same manner (see Speech). They are never
+sent with a chat request.
 
-- A shared offering's values live in `self.db` and only an administrator
-  sets them (`setOfferingSettings(…, "shared")`). A user's own values live in
-  their `user.db` (`offering_settings`): for their own offerings, or over a
-  shared one's, for them alone.
-- `offeringSettings(userId, offeringId)` gives the values that apply to that
-  user, each with its source (shared or yours; anything absent is the
-  server's default), the sampling the model reports as its own
-  (`defaults`: a host model's file, `general.sampling.*` in a GGUF or
-  generation_config.json beside safetensors, and OpenRouter's
-  `default_parameters`), which its server uses where nothing is set, and the
-  context window with its source: what the server serves it with (a host,
-  or the context LM Studio has it loaded with), else by hand, else
-  discovered, else assumed (`DEFAULT_CONTEXT`, 131,072, which current models
-  offer at least). Compaction and group fitting use that context window.
-- LM Studio's loaded context, parallel slots, vision and thinking are read again before each turn on
-  that model and when its Settings open (`refreshServed`), so a load made in
-  LM Studio itself applies from the next request; an unloaded model keeps
-  the last context it was loaded with.
-- Every request to the offering carries the values that are set, added to
-  Pi's request payload; unset values are never sent. The repeat penalty is
-  `repeat_penalty` for plain local servers (llama.cpp) and
-  `repetition_penalty` for model hosts and cloud endpoints.
-- Only what the endpoint's API takes is sent: everything for local servers,
-  hosts and OpenRouter; OpenAI's set (temperature, top-p, presence and
-  frequency penalties, longest reply, seed, stop) for other cloud endpoints.
-  Claude Console takes the longest reply and the stop strings alone, so
-  Anthropic's 2026-10-21 version never sees temperature, top-p or top-k.
-  `offeringSettings` lists the saved values that aren't sent (`dropped`).
-  The longest reply is capped at a quarter of the context window and the
-  model's `maxOutput` (`replyCap` in core, the room Pi leaves, which Pi sends
-  as `max_tokens` on every request): at most 131,072 tokens on a local
-  endpoint or with a `maxOutput`, else 32,768, since a cloud provider may
-  refuse a longer ask or check the key's credit against it. A saved
-  maximum above the cap is clamped to it.
-- Settings follow redirects: a replacement, merge or Reset IDs moves them to
-  the new ID (shared values at once, each user's when their lists are
-  rewritten); a removed model's go.
+### Shared values and own values
+
+- The values of a shared offering are in `self.db`. Only an administrator
+  sets them (`setOfferingSettings(…, "shared")`).
+- The own values of a user are in their `user.db` (`offering_settings`).
+  They are for their own offerings, or override those of a shared offering
+  for that user only.
+
+### What `offeringSettings` gives
+
+`offeringSettings(userId, offeringId)` gives:
+
+- **The values that apply to that user**, each with its source (shared or
+  yours). A value that is absent is the default of the server.
+- **`defaults`:** the sampling that the model reports as its own. For a
+  host model this is from its file: `general.sampling.*` in a GGUF, or
+  generation_config.json adjacent to safetensors. For OpenRouter it is
+  `default_parameters`. The server of the model uses these where nothing is
+  set.
+- **The context window with its source.** The sources, in sequence, are:
+  what the server serves it with (a host, or the context with which LM
+  Studio has it loaded), by hand, discovered, and assumed
+  (`DEFAULT_CONTEXT`, 131,072, which current models offer as a minimum).
+  Compaction and group fitting use that context window.
+
+**LM Studio.** The loaded context, the parallel slots, the vision and the
+thinking of LM Studio are read again before each turn on that model, and
+when its Settings open (`refreshServed`). Thus a load that was made in LM
+Studio itself applies from the next request. A model that is not loaded
+keeps the last context with which it was loaded.
+
+### What is sent
+
+- Each request to the offering contains the values that are set, added to
+  the request payload of Pi. Values that are not set are never sent.
+- The repeat penalty is `repeat_penalty` for plain local servers
+  (llama.cpp) and `repetition_penalty` for model hosts and cloud endpoints.
+- Only what the API of the endpoint accepts is sent:
+
+| Endpoint | What is sent |
+|---|---|
+| Local servers, hosts and OpenRouter | Everything. |
+| Other cloud endpoints | The set of OpenAI: temperature, top-p, presence and frequency penalties, longest reply, seed, stop. |
+| Claude Console | Only the longest reply and the stop strings. Thus the 2026-10-21 version of Anthropic never sees temperature, top-p or top-k. |
+
+- `offeringSettings` lists the saved values that are not sent (`dropped`).
+
+**The longest reply.** The longest reply is limited to a quarter of the
+context window and to the `maxOutput` of the model. This is `replyCap` in
+core: the room that Pi leaves, which Pi sends as `max_tokens` on each
+request.
+
+- The limit is a maximum of 131,072 tokens on a local endpoint or with a
+  `maxOutput`.
+- In other cases it is 32,768. The cause is that a cloud provider can
+  refuse a longer request, or check the credit of the key against it.
+- A saved maximum above the limit is clamped to it.
+
+### Redirects and checks
+
+- Settings follow redirects. A replacement, a merge or Reset IDs moves them
+  to the new ID: shared values immediately, and those of each user when
+  their lists are rewritten. The settings of a removed model are removed.
 - Values are checked (ranges, whole numbers; no stop strings clears them).
-  Settings of offerings that no longer exist are pruned nightly.
+- Settings of offerings that no longer exist are pruned each night.
 
 ## The Pi runtime
 
 `modelRuntimeFor(models, ctx)` builds a Pi `ModelRuntime` with exactly the
-endpoints `ctx` may use, each a Pi provider named by the endpoint's ID.
-Custom endpoints and model hosts use `openai-completions`; Claude Console
-uses Pi's `anthropic-messages`; subscription plans use their own providers.
+endpoints that `ctx` can use. Each endpoint is a Pi provider that has the
+ID of the endpoint as its name.
 
-- Pi's built-in providers are removed. `auth.json`, `models.json` and
-  environment keys are never read. Custom API keys are set as runtime keys,
-  so they are never read as `$ENV` or `!command`. Claude Console's runtime
-  has no key material: core adds the saved key only to the native request.
-- Before returning, it checks every provider against the allowed endpoints,
-  and it seals the runtime, so no extension can add one later.
-- Local endpoints are sent `system` rather than `developer`, and `max_tokens`
-  rather than `max_completion_tokens`. LM Studio, KoboldCpp and llama-server
-  don't all accept the newer fields.
-- Compaction uses the thread's chat model: Pi summarises with the session's
-  own model. A stored preset may still name a `compaction` list; it's
-  accepted and unused, and the pickers don't offer it.
-- `openThreadSession` sets Pi's compaction per model: a reserve of 8% of the
-  window (1,024 to 16,384 tokens, and at least 5,120 on a window of 20,480 or
-  more, since pi-ai keeps 4,096 spare when it sizes a reply and a reply must
-  get at least 1,024), so Pi compacts on its own once used plus
-  reserve reaches the window, and Lyrica's two lines start 17 and 2 points
-  before that edge (at most 75% and 90%); and a kept tail of a quarter of the window (at
-  most 20,000). A caller's own compaction settings win.
-- Before each turn (`prepareTurn`), a conversation over the turn's model's
-  compaction edge compacts before it is sent: Pi checks only after a reply,
-  and a reply on a full window has no room left to ask for it. That happens
-  after a switch to a model with a smaller window, or when a copy is loaded
-  at a smaller context. On a switch it summarises first on the model the
-  conversation came from, which holds it whole, when that one costs
-  nothing (local or free); otherwise, or failing that, on the new one. A model the conversation has outgrown is passed over for one it
-  fits; when none fits, the first takes it compacted.
-- `openThreadSession` turns Pi's install telemetry off
-  (`enableInstallTelemetry: false`). Pi ties its provider attribution to that setting,
-  so no request carries Pi's `HTTP-Referer: https://pi.dev`,
-  `X-OpenRouter-Title` or `X-OpenRouter-Categories` headers to OpenRouter.
-  It also turns Pi's cache warming off (`cacheWarming: "off"`; Pi 1.6's
-  default replays the last request between turns to keep a provider's
-  cache warm), so no model call happens outside a turn.
+- Custom endpoints and model hosts use `openai-completions`.
+- Claude Console uses the `anthropic-messages` of Pi.
+- Subscription plans use their own providers.
+
+### Keys and providers
+
+- The built-in providers of Pi are removed. `auth.json`, `models.json` and
+  environment keys are never read.
+- Custom API keys are set as runtime keys. Thus they are never read as
+  `$ENV` or `!command`.
+- The runtime of Claude Console has no key material. Core adds the saved
+  key only to the native request.
+- Before it returns, `modelRuntimeFor` checks each provider against the
+  permitted endpoints. It seals the runtime, thus no extension can add a
+  provider later.
+
+### Fields for local endpoints
+
+Local endpoints are sent `system`, not `developer`, and `max_tokens`, not
+`max_completion_tokens`. LM Studio, KoboldCpp and llama-server do not all
+accept the newer fields.
+
+### Compaction
+
+Compaction uses the chat model of the thread: Pi summarises with the own
+model of the session. A stored preset can still name a `compaction` list.
+It is accepted and not used, and the pickers do not offer it.
+
+**Settings for each model.** `openThreadSession` sets the compaction of Pi
+for each model:
+
+- **A reserve of 8% of the window** (1,024 to 16,384 tokens, and a minimum
+  of 5,120 on a window of 20,480 or more). The cause of the minimum is that
+  pi-ai keeps 4,096 spare when it sizes a reply, and a reply must get a
+  minimum of 1,024.
+- Thus Pi compacts by itself when used plus reserve reaches the window. The
+  two lines of Lyrica start 17 and 2 points before that edge (a maximum of
+  75% and 90%).
+- **A kept tail of a quarter of the window** (a maximum of 20,000).
+- The own compaction settings of a caller have precedence.
+
+**Before each turn** (`prepareTurn`), a conversation above the compaction
+edge of the model of the turn compacts before it is sent. The cause is that
+Pi checks only after a reply, and a reply on a full window has no room left
+to ask for it.
+
+- This occurs after a change to a model with a smaller window, or when a
+  copy is loaded at a smaller context.
+- On a change of model, it summarises first on the model from which the
+  conversation came, which holds the full conversation, when that model
+  costs nothing (local or free). In other cases, or if that fails, it
+  summarises on the new model.
+- A model that the conversation outgrew is passed over for one that the
+  conversation fits. When none fits, the first model gets the compacted
+  conversation.
+
+### Telemetry and cache warming
+
+- `openThreadSession` sets the install telemetry of Pi to off
+  (`enableInstallTelemetry: false`). Pi ties its provider attribution to
+  that setting. Thus no request contains the `HTTP-Referer: https://pi.dev`,
+  `X-OpenRouter-Title` or `X-OpenRouter-Categories` headers of Pi to
+  OpenRouter.
+- It also sets the cache warming of Pi to off (`cacheWarming: "off"`). The
+  default of Pi 1.6 replays the last request between turns to keep the
+  cache of a provider warm. Thus no model call occurs outside a turn.
 
 `openThreadSession` hosts one thread with that runtime and its chat model.
 
 ## Claude Console API
 
-In **Models → Hosts and endpoints → Add endpoint**, choose **Claude Console**
-and enter a workspace API key from [Claude Console](https://platform.claude.com/).
-There is no URL or pool to enter: this is a cloud endpoint on
-`https://api.anthropic.com/v1`, never available to Private or local-only
-threads. It is personal unless an administrator chooses **Shared**. Calls
-use the key's workspace billing; Lyrica does not know its credits or balance.
-Choose a discovered model in a General thread or its task list, like any
-other cloud model. It supports text, tools and image input where offered.
+### Add the endpoint
 
-Save verifies the key by reading the native Models API (all pages, no
-inference). Errors leave the drawer open; **Edit** replaces or removes the
-key, and **Read its models** in the row's menu retries discovery. Caps and
-capabilities come from Anthropic's model list. The encrypted endpoint store
-holds the key. Only the first-party Models and Messages requests carry it,
-never a redirect, another endpoint, Pi's sign-in or Claude Code.
-Do not open a database with a saved Claude Console key in an earlier release
-that predates this feature: it reads this endpoint kind as Custom.
+1. In **Models → Hosts and endpoints → Add endpoint**, select **Claude
+   Console**.
+2. Enter a workspace API key from
+   [Claude Console](https://platform.claude.com/).
 
-Pi handles the native Messages stream, tool calls and results, and token
-usage. The harness sends the transcript, not Anthropic's beta message threads.
-Messages use API version `2026-10-21`: reply caps and stop sequences are
-supported; temperature, Top P and Top K are not. Existing Custom endpoints
-and **Claude plan** sign-in stay as they are.
+There is no URL or pool to enter. This is a cloud endpoint on
+`https://api.anthropic.com/v1`. It is never available to Private threads or
+local-only threads.
 
-What a model takes comes from Pi's own Anthropic catalogue where it lists the
-same ID: adaptive thinking, native tool changes and strict tools. A model
-with a fixed thinking budget (not adaptive) has it fitted to the request's
-final `max_tokens`, after a copy's Maximum reply length, so 1,024 tokens stay
-for the answer; Anthropic takes no budget under 1,024. A reply cap under
-2,048 tokens therefore sends no thinking, and a model whose own cap is that
-small offers none. Anthropic's own retry guidance travels
-with a refusal, so a spend limit is not retried as a rate limit. A stored key
-that is not a workspace key is refused before any request goes out.
+- It is personal unless an administrator selects **Shared**.
+- Calls use the workspace billing of the key. The harness does not know its
+  credits or balance.
+- Select a discovered model in a General thread or its task list, as for
+  all other cloud models.
+- It supports text, tools and image input where they are offered.
+
+### The key
+
+- Save verifies the key: it reads the native Models API (all pages, no
+  inference).
+- Errors leave the drawer open. **Edit** replaces or removes the key.
+  **Read its models** in the menu of the row tries discovery again.
+- Limits and capabilities come from the model list of Anthropic.
+- The encrypted endpoint store holds the key.
+- Only the first-party Models requests and Messages requests contain the
+  key. It never goes to a redirect, a different endpoint, the sign-in of Pi
+  or Claude Code.
+- A stored key that is not a workspace key is refused before a request goes
+  out.
+
+Do not open a database with a saved Claude Console key in an earlier
+release that is older than this feature. Such a release reads this endpoint
+kind as Custom.
+
+### Messages
+
+Pi processes the native Messages stream, tool calls and results, and token
+usage. The harness sends the transcript, not the beta message threads of
+Anthropic.
+
+- Messages use API version `2026-10-21`. Reply limits and stop sequences
+  are supported. Temperature, Top P and Top K are not.
+- Existing Custom endpoints and the **Claude plan** sign-in stay as they
+  are.
+- The retry guidance of Anthropic comes with a refusal. Thus a spend limit
+  is not retried as a rate limit.
+
+### Thinking budgets
+
+What a model accepts comes from the own Anthropic catalogue of Pi where it
+lists the same ID: adaptive thinking, native tool changes and strict tools.
+
+- A model with a fixed thinking budget (not adaptive) has the budget fitted
+  to the final `max_tokens` of the request, after the Maximum reply length
+  of a copy. Thus 1,024 tokens stay for the answer.
+- Anthropic accepts no budget below 1,024. Thus a reply limit below 2,048
+  tokens sends no thinking, and a model whose own limit is that small
+  offers none.
 
 ## Subscription plans
 
-A user can add a **ChatGPT plan**, a **Codex plan** (the same ChatGPT plan,
-signed in the way the Codex CLI signs in), a **Grok plan** (SuperGrok or X
-Premium) or a **Claude plan** instead of an API key, so general threads
-answer from their plan's included usage. OpenAI and xAI permit other apps to
-use their sign-in; Anthropic doesn't, so a Claude plan runs the unmodified
-Claude Code with its own sign-in ("Claude on the user's plan", below). Gemini
-plans aren't offered (docs/briefs/subscription-logins.md). Code:
-`extension/src/plans.ts`, and `addPlan` and its neighbours in
-`core/src/models/`.
+A user can add a plan in place of an API key. General threads then answer
+from the included usage of the plan. The plans are:
 
-- **An endpoint of `api: "chatgpt"`, `"codex"`, `"grok"` or `"claude"`** (`isPlan`): always cloud,
-  always the user's own (no shared plans), base URL from `PLAN_URLS`
-  (`https://api.openai.com/v1`, `https://chatgpt.com/backend-api`,
-  `https://api.x.ai/v1`). Its sign-in (Pi's
-  credential: `access`, `refresh`, `expires`, for ChatGPT `clientId`
-  and `scopes`, for Codex `accountId`) is kept as JSON in the endpoint's `api_key` column in their
-  `user.db`, read through `planCredential` for calls and `planAccount` for
-  an explicit account label; `Endpoint.apiKey` is never set for a plan, and it has no URL or key to edit. It merges only with a
-  plan of the same kind. No schema change: after a rollback, an older release
-  sends the stored JSON (refresh token included) as its bearer key to the
-  provider that issued it, whose refusal marks the endpoint down (a Codex
-  plan reads there as a plain cloud endpoint at `chatgpt.com`, also OpenAI's).
-- **Signing in** (`startPlanSignIn`, `POST …/plans/sign-in`), with Pi's own
-  flows and the agent name "Lyrica":
-  - **ChatGPT:** Sign in with ChatGPT, with this installation's ID
-    (`installationId`, in `self.db`). Pi listens on `127.0.0.1:1455` for
-    OpenAI's redirect, which only a browser on the server reaches, so the
-    person pastes the address their browser was sent to; Pi checks its
-    state and exchanges the code.
-  - **Codex:** the Codex CLI's own login (Pi's `openai-codex` provider,
-    which Pi labels legacy): the same paste, with OpenAI's redirect to
-    `http://localhost:1455/auth/callback` and the Codex CLI's client ID.
-    Lyrica picks its browser login, the Codex CLI's default; its device
-    code works only once the user turns it on in ChatGPT's settings. It
-    serves an account or install that Sign in with ChatGPT doesn't accept.
-  - **Grok:** xAI's device code: the person opens xAI's page, enters the
-    code shown if asked, and approves; Finish waits for xAI to confirm.
-  A new plan's name is checked (letters, digits and `-`) before the
-  sign-in starts, so a bad name never costs a sign-in.
-  A sign-in under way is held in `lyricad`'s memory for 10 minutes, one per
-  user, and belongs to the user who started it. When it ends (finished,
-  cancelled, started again or timed out) the listener on port 1455 is
-  closed, since ChatGPT allows one sign-in at a time on a server. Neither the address nor
-  any token is logged. A provider's HTTP refusal reaches the interface as
-  one fixed line naming the provider and its status (`planError`), never
-  the provider's own text, which may echo what it was sent.
-- **Calls.** In the runtime a plan is Pi's `openai`, `openai-codex` or `xai` provider
-  (Responses API; Codex's at `chatgpt.com/backend-api/codex`, with the
-  account ID from its token) under the endpoint's ID, offering only its listed models
-  and signing in only with the plan. Under that ID Pi no longer sees a
-  Sign in with ChatGPT token, so a ChatGPT plan's models carry compat that
-  keeps out what the sign-in refuses (OpenAI's
-  `subscription_sharing_unsupported_capability`): the thinking level goes
-  in `reasoning.effort`, never a `configuration_update` input item, and
-  there is no `max_output_tokens` or prompt cache retention. The runtime's credential store
-  (`PlanCredentials`) reads the sign-in from `user.db` and writes Pi's
-  refresh back, one refresh at a time per plan across the process. A
-  refresh the provider refuses (400 or 401) signs the plan out:
-  `signedOut`, which the router skips ("is signed out") until **Sign in
-  again**; a refresh that fails any other way changes nothing. Either
-  reaches the thread as `planError`'s fixed line.
-- **Models** come from Pi's catalogue for that provider (`planCatalog`,
-  given to core with `setPlanCatalog`), not `/v1/models`, with their
-  context windows, vision and thinking; a ChatGPT plan adds ChatGPT Images
-  (a Codex plan doesn't: ChatGPT Images needs a ChatGPT plan).
-  A context window set by hand on a plan model replaces the catalogue's
-  from its next request (some plans allow more than they list, at a
-  higher rate).
-- A plan is up while signed in; nothing is probed. When any reply on it
-  (a thread's, a subagent's, a job's) ends on its usage limit
-  (`isPlanLimit`, heard in `planProvider`: only OpenAI's codes
-  `usage_limit_reached` and `subscription_sharing_…usage_limit_exceeded`, or
-  a usage-limit line of the provider's own on a 429 or a stream's error,
-  such as OpenAI's "The ChatGPT user has reached their Subscription
-  Sharing usage limit" at the message's start, which is all that's left of a
-  stream's `error` event once the OpenAI SDK drops its code; never a
-  refusal with another status that mentions one, since its body can echo
-  what it was sent), Lyrica notes when it resets
-  (`reportPlanLimit`, with `planLimitReset` reading OpenAI's `resets_at`,
-  from the refusal or, for Codex's stream events, the raw event; else a
-  guess: an hour, doubled each time the plan is still limited when the
-  guess runs out, up to six), and the Models page shows "Limit reached until" with the
-  reset time. The router still picks the plan for every task, so nothing
-  falls back (the owner's call: a model set to a plan is set so for a
-  reason). While a plan is limited, a turn that would run on it sends
-  nothing (`prepareTurn` throws `PlanWaiting` before any request or call
-  record): the thread holds what came (messages, a wake from a job, a child
-  or a wake-up) and runs one turn with it a minute after the reset, saying
-  once that it waits. A child's parent hears once that it waits for the
-  plan and when it resets, rather than that it stopped with an error.
-  A subagent's or background job's call fails until the reset,
-  and the job runs again when it next would; sleep waits and runs again
-  at the reset. The user can fall back instead, until the reset, from the
-  thread's card or the notification (`POST …/endpoints/:id/fall-back`,
-  docs/contracts.md), or clear a limit that isn't true with **Clear limit**
-  in the plan's ⋯ on the Models page (`POST …/endpoints/:id/clear-limit`):
-  the waiting turns and sleep carry on at once on the plan, and a later
-  refusal is heard afresh. A limit is kept in memory only, so restarting
-  lyricad clears it too. Pi doesn't retry the reply, the person gets one
-  notice a turn saying when it resets, and the turn carries on by itself
-  a minute after the reset (`PLAN_LIMIT_RESUME`, a wake-up outside the
-  limits for agent-set wake-ups, one per thread: a later cut-off moves it). Only that timer
-  resumes it; another call succeeding doesn't.
-- **Sign out** (`POST …/endpoints/:id/sign-out`) clears any plan's sign-in
-  and leaves it, signed out, with its models, until **Sign in again**.
-- Removing a plan deletes its sign-in; Lyrica stays connected in the
-  provider's account settings until it is disconnected there.
+- a **ChatGPT plan**
+- a **Codex plan** (the same ChatGPT plan, signed in as the Codex CLI signs
+  in)
+- a **Grok plan** (SuperGrok or X Premium)
+- a **Claude plan**
+
+OpenAI and xAI permit other apps to use their sign-in. Anthropic does not.
+Thus a Claude plan runs the unmodified Claude Code with its own sign-in
+("Claude on the user's plan", below). Gemini plans are not offered
+(docs/briefs/subscription-logins.md).
+
+The code is in `extension/src/plans.ts`, and in `addPlan` and the functions
+near it in `core/src/models/`.
+
+### The endpoint of a plan
+
+A plan is an endpoint of `api: "chatgpt"`, `"codex"`, `"grok"` or
+`"claude"` (`isPlan`).
+
+- It is always cloud and always the own endpoint of the user (no shared
+  plans).
+- Its base URL comes from `PLAN_URLS` (`https://api.openai.com/v1`,
+  `https://chatgpt.com/backend-api`, `https://api.x.ai/v1`).
+- Its sign-in is the credential of Pi: `access`, `refresh`, `expires`, for
+  ChatGPT `clientId` and `scopes`, for Codex `accountId`. It is kept as
+  JSON in the `api_key` column of the endpoint in the `user.db` of the
+  user.
+- The sign-in is read through `planCredential` for calls and through
+  `planAccount` for an explicit account label.
+- `Endpoint.apiKey` is never set for a plan. A plan has no URL or key to
+  edit.
+- A plan merges only with a plan of the same kind.
+
+**No schema change.** After a rollback, an older release sends the stored
+JSON (refresh token included) as its bearer key to the provider that issued
+it. The refusal of the provider gives the endpoint the mark down. A Codex
+plan is read there as a plain cloud endpoint at `chatgpt.com`, which is
+also of OpenAI.
+
+### Signing in
+
+Sign-in (`startPlanSignIn`, `POST …/plans/sign-in`) uses the own flows of
+Pi and the agent name "Lyrica".
+
+**ChatGPT.** This is Sign in with ChatGPT, with the ID of this installation
+(`installationId`, in `self.db`). Pi listens on `127.0.0.1:1455` for the
+redirect of OpenAI, which only a browser on the server reaches. Thus the
+person pastes the address to which their browser was sent. Pi checks its
+state and exchanges the code.
+
+**Codex.** This is the own login of the Codex CLI (the `openai-codex`
+provider of Pi, which Pi labels legacy).
+
+- It uses the same paste, with the redirect of OpenAI to
+  `http://localhost:1455/auth/callback` and the client ID of the Codex CLI.
+- The harness selects its browser login, which is the default of the Codex
+  CLI. Its device code operates only after the user sets it to on in the
+  settings of ChatGPT.
+- It serves an account or an install that Sign in with ChatGPT does not
+  accept.
+
+**Grok.** This is the device code of xAI. The person opens the page of xAI,
+enters the shown code if asked, and approves. Finish waits until xAI
+confirms.
+
+**Rules for each sign-in.**
+
+- The name of a new plan is checked (letters, digits and `-`) before the
+  sign-in starts. Thus an incorrect name never costs a sign-in.
+- A sign-in in progress is held in the memory of `lyricad` for 10 minutes,
+  one for each user. It belongs to the user who started it.
+- When it ends (completed, cancelled, started again or timed out), the
+  listener on port 1455 is closed. The cause is that ChatGPT permits one
+  sign-in at a time on a server.
+- Neither the address nor a token is logged.
+- The HTTP refusal of a provider reaches the interface as one fixed line
+  that names the provider and its status (`planError`). The own text of the
+  provider, which can repeat what it was sent, never reaches it.
+
+### Calls
+
+In the runtime, a plan is the `openai`, `openai-codex` or `xai` provider of
+Pi (Responses API; that of Codex at `chatgpt.com/backend-api/codex`, with
+the account ID from its token). The provider has the ID of the endpoint. It
+offers only its listed models and signs in only with the plan.
+
+**ChatGPT compat.** With that ID, Pi no longer sees a Sign in with ChatGPT
+token. Thus the models of a ChatGPT plan have compat that keeps out what
+the sign-in refuses (the `subscription_sharing_unsupported_capability` of
+OpenAI):
+
+- The thinking level goes in `reasoning.effort`, never in a
+  `configuration_update` input item.
+- There is no `max_output_tokens` and no prompt cache retention.
+
+**Credentials.** The credential store of the runtime (`PlanCredentials`)
+reads the sign-in from `user.db` and writes the refresh of Pi back, one
+refresh at a time for each plan across the process.
+
+- A refresh that the provider refuses (400 or 401) signs the plan out:
+  `signedOut`. The router skips it ("is signed out") until **Sign in
+  again**.
+- A refresh that fails in a different manner changes nothing.
+- The two reach the thread as the fixed line of `planError`.
+
+### Plan models
+
+**Models** come from the catalogue of Pi for that provider (`planCatalog`,
+given to core with `setPlanCatalog`), not from `/v1/models`. They come with
+their context windows, vision and thinking.
+
+- A ChatGPT plan adds ChatGPT Images. A Codex plan does not: ChatGPT Images
+  needs a ChatGPT plan.
+- A context window that is set by hand on a plan model replaces that of the
+  catalogue from its next request. Some plans permit more than they list,
+  at a higher rate.
+
+### Usage limits
+
+A plan is up while it is signed in. Nothing is probed.
+
+**How a limit is detected.** A limit is detected when a reply on the plan
+(of a thread, a subagent or a job) ends on its usage limit (`isPlanLimit`,
+detected in `planProvider`). Only these count:
+
+- the OpenAI codes `usage_limit_reached` and
+  `subscription_sharing_…usage_limit_exceeded`
+- a usage-limit line of the provider itself on a 429 or on the error of a
+  stream. An example is "The ChatGPT user has reached their Subscription
+  Sharing usage limit" of OpenAI at the start of the message. That line is
+  all that stays of the `error` event of a stream after the OpenAI SDK
+  drops its code.
+
+A refusal with a different status that refers to a limit never counts,
+because its body can repeat what it was sent.
+
+**The reset time.** The harness records when the limit resets
+(`reportPlanLimit`).
+
+- `planLimitReset` reads the `resets_at` of OpenAI, from the refusal or,
+  for the stream events of Codex, from the raw event.
+- If there is none, it makes a guess: one hour, doubled each time that the
+  plan is still limited when the guess ends, to a maximum of six.
+- The Models page shows "Limit reached until" with the reset time.
+
+**No fallback.** The router still selects the plan for each task. Thus
+nothing falls back. This is the decision of the owner: a model that is set
+to a plan is set so for a reason.
+
+**While a plan is limited.**
+
+- A turn that would run on the plan sends nothing. `prepareTurn` throws
+  `PlanWaiting` before a request or a call record.
+- The thread holds what came (messages, a wake from a job, a child or a
+  wake-up). It runs one turn with it one minute after the reset, and says
+  one time that it waits.
+- The parent of a child is told one time that the child waits for the plan
+  and when the plan resets. It is not told that the child stopped with an
+  error.
+- The call of a subagent or a background job fails until the reset. The job
+  runs again when it would next run.
+- Sleep waits and runs again at the reset.
+
+**What the user can do.**
+
+- The user can fall back until the reset, from the card of the thread or
+  from the notification (`POST …/endpoints/:id/fall-back`,
+  docs/contracts.md).
+- The user can clear a limit that is not true with **Clear limit** in the ⋯
+  of the plan on the Models page (`POST …/endpoints/:id/clear-limit`). The
+  turns that wait, and sleep, continue immediately on the plan. A later
+  refusal is detected as a new one.
+- A limit is kept only in memory. Thus a restart of lyricad also clears it.
+
+**Resume.**
+
+- Pi does not retry the reply.
+- The person gets one notice for each turn that says when the limit resets.
+- The turn continues by itself one minute after the reset
+  (`PLAN_LIMIT_RESUME`). This is a wake-up outside the limits for wake-ups
+  that the agent sets, one for each thread. A later cut-off moves it.
+- Only that timer resumes the turn. The success of a different call does
+  not.
+
+### Sign out and removal
+
+- **Sign out** (`POST …/endpoints/:id/sign-out`) clears the sign-in of a
+  plan. The plan stays, signed out, with its models, until **Sign in
+  again**.
+- The removal of a plan deletes its sign-in. Lyrica stays connected in the
+  account settings of the provider until it is disconnected there.
 
 ### Claude on the user's plan
 
-A Claude plan endpoint (`api: "claude"`, base URL `https://api.anthropic.com`)
-answers through Claude Code itself, so the person's Claude subscription
-can serve the agent's chats without `lyricad` ever holding the credential. Code:
-`extension/src/claude-plan/`, a fork of
-[pi-claude-bridge](https://github.com/elidickinson/pi-claude-bridge) 0.13.2
-(MIT; its licence is beside it), and `claudePlanProvider` in `plans.ts`.
-The brief is docs/briefs/claude-plan-model.md.
+A Claude plan endpoint (`api: "claude"`, base URL
+`https://api.anthropic.com`) answers through Claude Code itself. Thus the
+Claude subscription of the person can serve the chats of the agent, and
+`lyricad` never holds the credential.
 
-- **Claude Code only answers.** Each request runs Claude Code through the
-  Agent SDK (`@anthropic-ai/claude-agent-sdk` 0.3.321, pinned with the
-  Claude Code it bundles) with none of its own tools (`tools: []`),
-  `strictMcpConfig`, no setting sources, no auto memory, no CLAUDE.md or
-  AGENTS.md, and the `claude_code` system prompt preset with Lyrica's prompt
-  appended. The harness exposes tools through an in-process MCP server; a
-  tool call ends the Pi request like any model's, Pi runs it in the sandbox
-  under the thread's mode and approval cards, and the next request hands
-  the result to the query waiting for it.
-- **The user's own folders.** Claude Code runs as a child of lyricad, in no
-  sandbox, with `claude-plan/` in the user's encrypted home workspace
-  (`Workspace.claudePlanDirs`), which no thread's sandbox mounts:
-  `config` is its `CLAUDE_CONFIG_DIR` and `HOME` (its sign-in and session
-  transcripts), `sessions` the pointers from each thread's session to
-  Claude Code's, `work` the empty folder every thread runs in (so threads
-  share a prefix), and `tmp` its `TMPDIR`. Its environment passes only
-  `PATH`, the locale, the zone, proxy settings and CA files from lyricad's
-  (`ccChildEnv`): no Anthropic key, base URL or token. While the home isn't
-  mounted the model answers "Claude isn't available while the home
-  workspace is locked." Nothing is logged: the fork's debug log, diag log,
-  cache trace and stream recorder were removed, and its notices
-  (`onClaudePlanNotice`, into lyricad's log) carry no message text.
-- **Keeping the cache.** A thread's Pi session has a stable ID
-  (`threadSessionId`), so each request resumes Claude Code's own session of
-  it while Pi's history has only grown, and imports the history into a
-  fresh one when it changed (a compaction, a move in the tree, a model
-  switch, a change to Lyrica's prompt). Cached reads show in the Tokens popover as
-  any model's do. Forgetting a thread deletes its pointer and Claude Code's
-  transcript (`forgetClaudePlanThreads`); a memory wipe empties
-  `claude-plan/sessions` and Claude Code's `projects`, keeping the sign-in.
-- **Signing in** (`POST …/plans/sign-in` with `plan: "claude"`) runs
-  `claude auth login --claudeai` in the user's folders. Claude Code prints
-  claude.ai's address, which the interface opens, and reads the code that
-  page shows from its standard input: `POST …/plans/sign-in/:id` with
-  `code` writes it there, and once Claude Code exits and
-  `claude auth status` says it is signed in, the endpoint is made. The
-  endpoint's `api_key` holds only `{"claude": true, "email": …}`
-  (`ClaudeSignedIn`); the credential stays in Claude Code's own file,
-  which lyricad never reads. A refused code is Claude Code's own first line,
-  with anything shaped like a token or code left out. **Sign out** and
-  removing the plan run `claude auth logout` there too. A settings file
-  carries a Claude plan signed out. `GET …/plans/claude` says whether Claude
-  Code runs on this server (`installed`); a plan where it doesn't shows
-  `notInstalled`.
-- **A cloud model.** A private thread, or one local-only along its chain,
-  never gets it (`isRestricted`), as with every cloud endpoint.
-- **The program.** The Agent SDK's bundled Claude Code, from lyricad's
-  `node_modules`, unless `LYRICA_CLAUDE_CODE` names another: the NixOS
-  module sets it to `claudeCodePackage` (nixpkgs' `claude-code`), since the
-  bundled copy is linked for other Linux systems, and leaves the bundled
-  copy out of its package. The sandboxes have no `claude`.
-- **Models** are the Claude models Pi's catalogue lists for Anthropic
-  (`claudePlanModels`). A delegate step that names Claude in words
-  ("Claude", "Claude Opus", "Sonnet"; `meansClaude`) runs on this plan's
-  model of that name where the thread has the plan (`claudePlanModel`,
-  docs/delegation.md).
-- **Usage limit.** A reply that ends on the plan's limit ("Usage limit
-  reached on the Claude plan", with `resets_at` when Claude Code said)
-  waits for the reset as any plan's does.
-- **Plain prompt** (`PATCH …/endpoints/:id` with `plainPrompt`, a setting in
-  `user.db`, `claude.plain:<endpoint>`): Claude Code gets its own system
-  prompt and none of Lyrica's. The provider drops the Lyrica system prompt,
-  the top extension sends no top, and `lyrica-turn` carries only the time,
-  so there is no persona, pinned messages, recall or recent work. The tools
-  still work through their MCP descriptions, and the agent can still call
-  `recall`.
+The code is in `extension/src/claude-plan/`, a fork of
+[pi-claude-bridge](https://github.com/elidickinson/pi-claude-bridge) 0.13.2
+(MIT; its licence is adjacent to it), and in `claudePlanProvider` in
+`plans.ts`. The brief is docs/briefs/claude-plan-model.md.
+
+#### Claude Code only answers
+
+Each request runs Claude Code through the Agent SDK
+(`@anthropic-ai/claude-agent-sdk` 0.3.321, pinned with the Claude Code that
+it bundles). Claude Code runs with:
+
+- none of its own tools (`tools: []`)
+- `strictMcpConfig`
+- no setting sources
+- no auto memory
+- no CLAUDE.md or AGENTS.md
+- the `claude_code` system prompt preset, with the prompt of Lyrica
+  appended
+
+The harness gives tools through an in-process MCP server. A tool call ends
+the Pi request as that of each model does. Pi runs the tool in the sandbox
+with the mode and the approval cards of the thread. The next request gives
+the result to the query that waits for it.
+
+#### The own folders of the user
+
+Claude Code runs as a child of lyricad, in no sandbox. It uses
+`claude-plan/` in the encrypted home workspace of the user
+(`Workspace.claudePlanDirs`), which the sandbox of no thread mounts:
+
+| Folder | Use |
+|---|---|
+| `config` | Its `CLAUDE_CONFIG_DIR` and `HOME` (its sign-in and session transcripts). |
+| `sessions` | The pointers from the session of each thread to that of Claude Code. |
+| `work` | The empty folder in which each thread runs (thus threads share a prefix). |
+| `tmp` | Its `TMPDIR`. |
+
+- Its environment passes only `PATH`, the locale, the zone, proxy settings
+  and CA files from that of lyricad (`ccChildEnv`). It passes no Anthropic
+  key, base URL or token.
+- While the home is not mounted, the model answers "Claude isn't available
+  while the home workspace is locked."
+- Nothing is logged. The debug log, the diag log, the cache trace and the
+  stream recorder of the fork were removed. Its notices
+  (`onClaudePlanNotice`, into the log of lyricad) contain no message text.
+
+#### Keeping the cache
+
+The Pi session of a thread has a stable ID (`threadSessionId`).
+
+- Each request resumes the own session of Claude Code for the thread while
+  the history of Pi only became longer.
+- When the history changed (a compaction, a move in the tree, a change of
+  model, a change to the prompt of Lyrica), the request imports the history
+  into a new session.
+- Cached reads show in the Tokens popover as those of each model do.
+- When a thread is forgotten, its pointer and the transcript of Claude Code
+  are deleted (`forgetClaudePlanThreads`).
+- A memory wipe empties `claude-plan/sessions` and the `projects` of Claude
+  Code. It keeps the sign-in.
+
+#### Claude sign-in
+
+Sign-in (`POST …/plans/sign-in` with `plan: "claude"`) runs
+`claude auth login --claudeai` in the folders of the user.
+
+1. Claude Code prints the address of claude.ai, which the interface opens.
+2. Claude Code reads the code that the page shows from its standard input.
+   `POST …/plans/sign-in/:id` with `code` writes it there.
+3. When Claude Code exits and `claude auth status` says that it is signed
+   in, the endpoint is made.
+
+- The `api_key` of the endpoint holds only `{"claude": true, "email": …}`
+  (`ClaudeSignedIn`). The credential stays in the own file of Claude Code,
+  which lyricad never reads.
+- A refused code gives the first line of Claude Code itself, with anything
+  that has the shape of a token or a code omitted.
+- **Sign out** and the removal of the plan also run `claude auth logout`
+  there.
+- A settings file contains a Claude plan as signed out.
+- `GET …/plans/claude` says if Claude Code runs on this server
+  (`installed`). A plan where it does not shows `notInstalled`.
+
+#### Other rules
+
+- **A cloud model.** A private thread, or a thread that is local-only along
+  its chain, never gets it (`isRestricted`), as with each cloud endpoint.
+- **The program.** The program is the Claude Code that the Agent SDK
+  bundles, from the `node_modules` of lyricad, unless `LYRICA_CLAUDE_CODE`
+  names a different one. The NixOS module sets it to `claudeCodePackage`
+  (the `claude-code` of nixpkgs), because the bundled copy is linked for
+  other Linux systems. The module omits the bundled copy from its package.
+  The sandboxes have no `claude`.
+- **Models.** The models are the Claude models that the catalogue of Pi
+  lists for Anthropic (`claudePlanModels`). A delegate step that names
+  Claude in words ("Claude", "Claude Opus", "Sonnet"; `meansClaude`) runs
+  on the model of this plan with that name, where the thread has the plan
+  (`claudePlanModel`, docs/delegation.md).
+- **Usage limit.** A reply that ends on the limit of the plan ("Usage limit
+  reached on the Claude plan", with `resets_at` when Claude Code gave it)
+  waits for the reset as that of each plan does.
+
+#### Plain prompt
+
+**Plain prompt** (`PATCH …/endpoints/:id` with `plainPrompt`, a setting in
+`user.db`, `claude.plain:<endpoint>`) gives Claude Code its own system
+prompt and none of that of Lyrica.
+
+- The provider drops the Lyrica system prompt, the top extension sends no
+  top, and `lyrica-turn` contains only the time.
+- Thus there is no persona, no pinned messages, no recall and no recent
+  work.
+- The tools still operate through their MCP descriptions, and the agent can
+  still call `recall`.
 
 ## OpenRouter sign-in
 
-Add endpoint's Kind **OpenRouter** gets the user an OpenRouter API key
-without copying one by hand. Code: `extension/src/openrouter.ts`. It is
-OpenRouter's PKCE flow in its headless mode, so it needs no callback address
-and no registration: `startOpenRouterSignIn` makes a verifier and sends its
-S256 challenge to `openrouter.ai/auth`; the person approves there and pastes
-the one-time code the page shows; `finish` posts the code and verifier to
-`https://openrouter.ai/api/v1/auth/keys`, which returns an ordinary key that
-belongs to them. The route (`POST …/openrouter/sign-in`, then
-`…/:signInId`) stores that key on a plain cloud endpoint at
-`https://openrouter.ai/api/v1` (`api: "openai-compatible"`), exactly as if it had been
-typed, so nothing else differs from the plain-endpoint flow: no refresh, no
-signed-out state, no schema change. A sign-in under way is held in
-`lyricad`'s memory for 10 minutes, one per user. OpenRouter's refusal reaches
-the interface as one fixed line with its status, never its text. The user caps
-what the key can spend on OpenRouter's own site; Lyrica sets no limit.
+The Kind **OpenRouter** of Add endpoint gets the user an OpenRouter API key
+without a copy by hand. The code is in `extension/src/openrouter.ts`.
+
+It is the PKCE flow of OpenRouter in its headless mode. Thus it needs no
+callback address and no registration:
+
+1. `startOpenRouterSignIn` makes a verifier and sends its S256 challenge to
+   `openrouter.ai/auth`.
+2. The person approves there and pastes the one-time code that the page
+   shows.
+3. `finish` posts the code and the verifier to
+   `https://openrouter.ai/api/v1/auth/keys`, which returns an ordinary key
+   that belongs to the person.
+
+The route (`POST …/openrouter/sign-in`, then `…/:signInId`) stores that key
+on a plain cloud endpoint at `https://openrouter.ai/api/v1`
+(`api: "openai-compatible"`), exactly as if it was typed. Thus nothing else
+is different from the plain-endpoint flow: no refresh, no signed-out state,
+no schema change.
+
+- A sign-in in progress is held in the memory of `lyricad` for 10 minutes,
+  one for each user.
+- The refusal of OpenRouter reaches the interface as one fixed line with
+  its status, never its text.
+- The user limits what the key can spend on the own site of OpenRouter. The
+  harness sets no limit.
 
 ## Local servers
 
-For native tool calling, start KoboldCpp with `--jinja --jinja_tools` and
-llama-server with `--jinja`. Without them, KoboldCpp picks tools in extra
-grammar-constrained passes and llama-server falls back to a generic format.
-LM Studio uses a model's own tool format when its template has one. None of
-the three reports the context window through `/v1/models` except
-llama-server; LM Studio reports a loaded model's on its own API. Where none
-does, a window is assumed (131,072); enter the right one with
-`endpoints model … --context`.
+### Tool calling and context
 
-**A local model is shared** (`extension/src/model-share.ts`). A local
-server or host serves its requests from one context cache (LM Studio's is
-unified), so threads that each fit can overflow it together. Every request
-to a local model, from any thread, subagent or project chat in the daemon,
-first takes a share of that model, keyed by the endpoint's address and the
-model: its estimated transcript plus its reply cap (at most 32,768, the
-reply a request usually gives, so a 131,072 cap doesn't halve how much runs
-at once), against the window the
-model is served with. It waits while the running requests plus its own
-wouldn't fit, or while the model already serves as many requests as the
-server says it has slots for (LM Studio's `parallel`, read with the loaded
-context; llama-server's slots from `/props`; or a model host's `parallel`
-from its model list; all into the offering's `parallel`). A server that
-reports no slots has no limit but the cache. A model host picks a chat
-model's slots by its context unless set by hand, with one shared cache
-(host/API.md, "Placement and serving settings"). A request alone always
-runs, and requests start in the order they asked. With fewer slots than
-busy threads, the server keeps only a few prompts cached, so after each
-call a thread's slot stays kept for it for 15 s: its next call (once its
-tools have run) finds its prompt still cached instead of reading its whole
-context again at prefill speed. The keep ends early when that call comes,
-and no slot is kept while a waiting request has already waited 2 minutes,
-so threads switch per burst of calls and nobody waits for ever. A llama.cpp
-server is also told which slot each request uses (`id_slot`): the thread's
-own when it is free, else one no thread has used, else the free one used
-longest ago, never one kept for another thread. Left to choose, llama.cpp
-gives an idle slot to any prompt that starts the same as a tenth of it, and
-every thread's prompt starts with the same persona, so a thread with a short
-prompt took the slot of a project chat with a long one, which then read its
-whole context again. Another daemon sharing the same host isn't seen, so its
-requests may wait for a slot one of this daemon's took. A wait the turn aborts
-ends as an aborted reply. LM Studio's "Context size has been exceeded" is
-marked as an overflow, so Pi compacts and retries instead of failing. Image
-jobs on a host take turns with its chat models in the host's own queue for
-GPU memory, which counts each chat model's whole cache.
+For native tool calling, start KoboldCpp with `--jinja --jinja_tools` and
+llama-server with `--jinja`.
+
+- Without them, KoboldCpp selects tools in extra grammar-constrained
+  passes, and llama-server falls back to a generic format.
+- LM Studio uses the own tool format of a model when its template has one.
+- Of the three, only llama-server reports the context window through
+  `/v1/models`. LM Studio reports that of a loaded model on its own API.
+- Where no server reports it, a window is assumed (131,072). Enter the
+  correct one with `endpoints model … --context`.
+
+### A local model is shared
+
+The code is in `extension/src/model-share.ts`. A local server or a host
+serves its requests from one context cache (that of LM Studio is unified).
+Thus threads that each fit can overflow the cache together.
+
+**Shares.** Each request to a local model, from each thread, subagent or
+project chat in the daemon, first gets a share of that model. The key of
+the share is the address of the endpoint and the model.
+
+- The share is the estimated transcript of the request plus its reply
+  limit, against the window with which the model is served.
+- The reply limit counts to a maximum of 32,768, which is the reply that a
+  request usually gives. Thus a limit of 131,072 does not halve how much
+  runs at the same time.
+
+**When a request waits.** A request waits in two cases:
+
+- The requests in progress plus its own would not fit.
+- The model already serves as many requests as the server says it has slots
+  for.
+
+The slots come from the `parallel` of LM Studio (read with the loaded
+context), from the slots of llama-server in `/props`, or from the
+`parallel` of a model host in its model list. All go into the `parallel` of
+the offering.
+
+- A server that reports no slots has no limit but the cache.
+- A model host selects the slots of a chat model by its context unless they
+  are set by hand, with one shared cache (host/API.md, "Placement and
+  serving settings").
+- A request that is alone always runs. Requests start in the sequence in
+  which they asked.
+
+**A kept slot.** With fewer slots than busy threads, the server keeps only
+a small number of prompts cached. Thus, after each call, the slot of a
+thread stays kept for it for 15 s.
+
+- Its next call (after its tools ran) finds its prompt still cached. It
+  does not read its full context again at prefill speed.
+- The keep ends early when that call comes.
+- No slot is kept while a request that waits already waited 2 minutes.
+  Thus threads change for each burst of calls, and nobody waits without
+  end.
+
+**Slots of llama.cpp.** A llama.cpp server is also told which slot each
+request uses (`id_slot`):
+
+1. the own slot of the thread, when it is free
+2. if not, a slot that no thread used
+3. if not, the free slot that was used longest ago
+
+It is never a slot that is kept for a different thread.
+
+The cause: when llama.cpp selects, it gives an idle slot to each prompt
+that starts the same as a tenth of it. The prompt of each thread starts
+with the same persona. Thus a thread with a short prompt took the slot of a
+project chat with a long prompt, and the project chat then read its full
+context again.
+
+**Limits of this.**
+
+- A different daemon that shares the same host is not seen. Thus its
+  requests can wait for a slot that a request of this daemon took.
+- A wait that the turn aborts ends as an aborted reply.
+- The "Context size has been exceeded" of LM Studio gets the mark of an
+  overflow. Thus Pi compacts and tries again, and does not fail.
+- Image jobs on a host take turns with its chat models in the own queue of
+  the host for GPU memory, which counts the full cache of each chat model.
 
 ## Child threads
 
 `childContext(parent, childThreadId, { tier } | { model })` gives a child
-thread, such as a subagent's, its `CallContext`:
-- the parent's local-only switch, preset, thinking level and model choices;
-- as its chat list, the parent's `subagent.cheap` or `subagent.strong`
-  list, or a named model or group the parent's context allows.
+thread, such as that of a subagent, its `CallContext`:
+
+- the local-only switch, the preset, the thinking level and the model
+  selections of the parent
+- as its chat list, the `subagent.cheap` list or the `subagent.strong` list
+  of the parent, or a named model or group that the context of the parent
+  permits
 
 `inheritContext(parent, childThreadId)` gives a branch the same, chat list
-included: a branch talks with the model its parent does.
+included. A branch talks with the model with which its parent talks.
 
-A private or local-only parent can only give its child a local model. A
-refusal throws before anything is written. `delegate` itself belongs to the
-Delegation thread ([delegation.md](delegation.md)).
+A private parent or a local-only parent can give its child only a local
+model. A refusal throws before anything is written. `delegate` itself
+belongs to the Delegation thread ([delegation.md](delegation.md)).
 
-Finished downloads use the same History preview and Show all page: active
-work stays in Queue, while the 20 latest finished entries sit under History.
-The history page searches and pages on lyricad, keeping group actions.
-Clear finished clears the full history, including entries outside the preview.
+### Download history
+
+Completed downloads use the same History preview and Show all page.
+
+- Active work stays in Queue. The 20 latest completed entries are below
+  History.
+- The history page searches and makes pages on lyricad, and keeps group
+  actions.
+- Clear finished clears the full history, entries outside the preview
+  included.
 
 ## Commands
 
@@ -1602,7 +2655,9 @@ lyrica admin models preset remove <name> --user <login>
 
 Endpoints are named by their label (`<name>`, or `<name>` with `--shared`).
 
-API keys are typed at a hidden prompt. `add` and `probe` re-read the
-endpoint's model list and print any address warning. `lyrica dev --private` or `--local-only` starts a bench
-thread with local-only enforced, and prints the model and endpoint chosen for
-each task.
+- API keys are typed at a hidden prompt.
+- `add` and `probe` read the model list of the endpoint again and print an
+  address warning, if there is one.
+- `lyrica dev --private` or `--local-only` starts a bench thread with
+  local-only enforced. It prints the model and the endpoint that were
+  selected for each task.
