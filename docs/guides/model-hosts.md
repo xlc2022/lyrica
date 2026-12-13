@@ -1177,8 +1177,8 @@ second pairing. Then:
   code 1"), host-api logs `load died` with each of its GPUs' memory in use
   once it had gone beside what the plan gave it there: memory in use that
   none of the host's loaded models (Models, the dashboard) accounts for is
-  held by something else, such as a server the llama.cpp router lost track of, and `docker restart lyrica-host-llamacpp-1`
-  clears it.
+  held by something else, such as a server the llama.cpp router lost track
+  of, and `docker restart lyrica-host-llamacpp-1` clears it.
 - **Upgrade:** **Update…** in the host's ⋯ on Models (an administrator, for
   a shared host) moves it to the tagged release or latest merge that
   Lyrica runs, after a dialog confirms it. It works when Lyrica runs a
