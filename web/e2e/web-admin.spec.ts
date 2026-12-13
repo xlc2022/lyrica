@@ -3617,6 +3617,9 @@ test("Code mode: thread switch, Coding model and project defaults", async ({ pag
   await expect(drawer.getByRole("checkbox", { name: "Code mode", exact: true })).toBeChecked();
   await drawer.getByRole("checkbox", { name: "Code mode", exact: true }).click();
   await expect.poll(async () => (await api("GET", `${path}/settings`)).code).toBe(false);
+  // The Conversation select is one choice: picked with Code mode off, Coding takes it too, so turning Code mode on later keeps it.
+  await drawer.getByRole("combobox", { name: "Conversation", exact: true }).selectOption(cloud);
+  await expect.poll(async () => (await api("GET", `${path}/settings`)).models.code.model).toEqual({ offeringId: cloud });
   await drawer.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.getByRole("button", { name: /^Model:/ })).toContainText("cloud-model");
 
