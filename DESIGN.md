@@ -17,62 +17,84 @@ This document is the current, agreed design. [PRINCIPLES.md](PRINCIPLES.md)
 gives the reasons for the design. The documents in `docs/` give the details
 of each component.
 
-To change anything here, raise it in the design thread and update this document
-in a pull request. Don't reopen a settled point without new evidence. Reversals
-of earlier choices are listed under [History](#history) so they aren't relitigated.
+To change this design, start a discussion in the design thread and update
+this document in a pull request. Do not open a settled point again without
+new evidence. [History](#history) lists the earlier decisions that were
+reversed. Thus nobody needs to discuss them again.
 
 ## Who Lyrica is for
 
-The harness runs on a server administered by the human operator. Each
-person who uses the system has one or more **users**. The owner keeps
-several for themselves (for example a public-facing one and a private one),
-and someone else, such as the owner's partner, can have their own. Each
-user has its own password, its own encrypted databases, its own endpoint
-and model settings, and its own memory. The agent uses the same persona
-across users, but keeps its interactions with each user separate.
+The harness runs on a server that the human operator administers.
 
-- Users are either **administrators** or **normal users**. Administrators can:
-  - change any account's administrator status from the control panel (the last
-    administrator can't be demoted);
-  - delete another user (below, "Deleting a user");
-  - approve changes to Lyrica's persona;
-  - edit global settings such as the sleep time and the endpoint list.
+- Each person who uses the system has one or more **users**. The owner has
+  two or more users (for example, a public one and a private one). A
+  different person, such as the partner of the owner, can have their own.
+- Each user has its own password, its own encrypted databases, its own
+  endpoint and model settings, and its own memory.
+- The agent uses the same persona for all users. But it keeps its
+  interactions with each user separate.
 
-  They can also **set any user's password** from Administration → Users
-  (decided 2026-10-11): the server keeps a recovery copy of each
-  user's key in `self.db`, so nothing is lost. The administrator gives their
-  own password again; the user is logged out everywhere and told who set
-  it, until they change it themselves. So each user's data is encrypted with
-  that user's own key and private from other users, but an administrator who
-  sets a password can log in as that user: users are protected from each
-  other, not from administrators or the operator (below).
-- **One browser, one person.** A browser holds several users at once only if
-  they are **linked**: users that belong to the same person, linked by entering
-  both passwords. Switching between linked users needs no password. Logging in
-  as a user who isn't linked to the ones already there first ends their session
-  in that browser. The menu says **Switch user**.
-- **Words in the UI.** A person's own linked users are their **personas**
-  ("Link separate persona"). **Lyrica's persona** is the agent's, not the
-  operator's or a linked user's. Administrators review changes to it in
-  **Administration → Persona**.
-- **Logging out** keeps the user's key in memory, so sleep can run, unless that
-  user turns this off in settings. **Lock** always drops it.
-- **Not protected from the operator.** Users are protected from each other in
-  Lyrica, not from whoever runs the machines. Root on the running server can
-  read an unlocked user's data. Shared endpoints run on accounts and model
-  hosts the administrator controls, which may log prompts. A user who needs
-  privacy from the operator should use only their own endpoints, or not use
-  this server.
-- Accounts stay minimal: local users, Argon2id password hashes and a web login
-  cookie. No identity providers or roles beyond administrator.
+### Administrators
+
+A user is an **administrator** or a **normal user**. An administrator can
+do these things:
+
+- Change the administrator status of an account from the control panel. The
+  last administrator cannot lose the status.
+- Delete a different user (below, "Deleting a user").
+- Approve changes to the persona of Lyrica.
+- Edit global settings, such as the sleep time and the endpoint list.
+- **Set the password of any user** from Administration → Users (decided
+  2026-10-11).
+
+**Password set by an administrator.** The server keeps a recovery copy of
+the key of each user in `self.db`, thus no data is lost. The administrator
+gives their own password again. The harness logs the user out on all
+devices. It tells the user who set the password, until the user changes it.
+
+Thus the data of each user is encrypted with the key of that user and is
+private from other users. But an administrator who sets a password can log
+in as that user. Users are protected from other users. They are not
+protected from administrators or from the operator (below).
+
+### Users and browsers
+
+- **One browser, one person.** A browser holds two or more users at the
+  same time only if they are **linked**. Linked users belong to the same
+  person, and the person links them with the two passwords. A switch
+  between linked users needs no password. A login as a user who is not
+  linked to the users in the browser first stops their session in that
+  browser. The menu item is **Switch user**.
+- **Words in the UI.** The linked users of one person are the **personas**
+  of that person ("Link separate persona"). **Lyrica's persona** is the
+  persona of the agent. It is not the persona of the operator or of a
+  linked user. Administrators review changes to it in **Administration →
+  Persona**.
+- **Logout and lock.** A logout keeps the key of the user in memory, thus
+  sleep can run. The user can turn this off in the settings. **Lock**
+  always discards the key.
+- **Accounts stay minimal.** The harness has local users, Argon2id password
+  hashes and a web login cookie. It has no identity providers and no roles
+  other than administrator.
 - **Names and pronouns.** Each user has a login name, a display name and
-  pronouns. Users can change their display name and pronouns at any time in
-  settings, and previous names are kept with dates. The first user is the owner.
-  Memory refers to users by token rather than by name, so a change never
-  requires rewriting memories (see
+  pronouns. A user can change the display name and the pronouns at all
+  times in the settings. The harness keeps the previous names with dates.
+  The first user is the owner. Memory refers to users by token, not by
+  name. Thus a change never makes it necessary to write memories again (see
   [docs/memory.md](docs/memory.md#names-and-pronouns)).
-- No memory crosses between users. A one-way "may read" link between users can
-  be added later if it's missed.
+- **No memory goes between users.** A one-way "may read" link between users
+  is a possible later addition, if users miss it.
+
+### Not protected from the operator
+
+Lyrica protects users from other users. It does not protect them from the
+person who runs the machines.
+
+- The root account on the server can read the data of an unlocked user.
+- Shared endpoints run on accounts and model hosts that the administrator
+  controls. These can log prompts.
+- A user who needs privacy from the operator must use only their own
+  endpoints, or must not use this server.
 
 ## Memory pools: general and private
 
@@ -85,1586 +107,2694 @@ Each user has two pools of memory.
 | Writes | General | Private |
 | Sleep | Its own, on the general sleep model | Its own, on a custom endpoint |
 
-- **Private never reaches a general context or a cloud model.** This is
-  enforced structurally, not by instructions to the model:
-  - the pools are separate databases;
-  - general code never holds a handle to a private database;
-  - a private conversation's Pi runtime contains no cloud models at all.
-- A **general** thread can also be switched to **local-only**. Nothing said
-  in it reaches a cloud model, for any purpose, then or later. Its memories
-  belong to the general pool, but lyricad keeps them out of everything that
-  may call a cloud model: recall and `read_memory` in a thread that isn't
-  local-only (subagents too), general sleep whatever its models, and a cloud
-  Embeddings model. Its words are its entries and the notes citing them.
-  Local-only is set on a top thread or project chat and covers the threads
-  started from it, so no thread that messages it, or reads it, can call a cloud model.
-  Turning it off lets its words reach cloud models from then on.
+**Private memory never goes to a general context or to a cloud model.** The
+structure of the system makes sure of this. Instructions to the model do
+not:
+
+- The pools are separate databases.
+- General code never has a handle to a private database.
+- The Pi runtime of a private conversation contains no cloud models.
+
+**Local-only threads.** You can also switch a **general** thread to
+**local-only**.
+
+- No text of a local-only thread goes to a cloud model, for any purpose, at
+  that time or later.
+- The memories of the thread belong to the general pool. But `lyricad`
+  keeps them out of all work that can call a cloud model. This work is
+  recall and `read_memory` in a thread that is not local-only (subagents
+  included), general sleep with any models, and a cloud Embeddings model.
+- The words of the thread are its entries and the notes that cite them.
+- You set local-only on a top thread or a project chat. The setting applies
+  to the threads that start from it. Thus no thread that sends messages to
+  it, or reads it, can call a cloud model.
+- If you turn local-only off, the words of the thread can go to cloud
+  models from that time.
 
 ## Interfaces and threads
 
-- Web chat is the main interface. The CLI, Matrix and a forum come later, in
-  that order, each built only once the previous one works well.
-- **The web UI is React with TypeScript, built with Vite.** Models will write
-  and maintain almost all of it, and React is what they know best; `tsc`
-  checks its components like the rest of the code.
-- **How the web UI looks** is set out in [docs/ux.md](docs/ux.md), the
-  rulebook every interface change follows. In short: the conversation comes
-  first and everything else is quiet, familiar and in its one place. IBM
-  Plex, five type sizes, one icon set; three button looks; labels are nouns
-  and explanations are tooltips; badges carry state only; numbers are typed
-  with their maximum shown; editing in context happens in the drawer; a thread's header is its title, one line of facts
-  and two actions; everything works at phone width.
-- **Where things are:**
-  - **Sidebar:** New thread, Search (with a Pinned messages view),
-    **Notifications** with its count (in orange), Memory and Sleep (with a
-    count) at the top; then the items from last night's sleep; then
-    threads, with child threads nested under their parent and a project's
-    threads under the project (see [Projects](#projects)); then a line of
-    host status; then the user's button.
-  - **Threads can be sorted** by date (grouped Today, Yesterday, Previous 7
-    days, Previous 30 days, the default), by last activity, by start date or
-    by title. **The user's own groups** show under every sort, at the top of
-    the list (under Pinned) as sections that fold shut, each in the chosen
-    order; threads in no group follow in the sort's own sections. They make,
-    name and move threads into groups from a thread's header, the thread
-    menu, the Sort menu or by right-clicking empty space in the thread list
-    (**New group**). The sort, the folded groups and the groups are saved
-    per user, in `user.db`. A group can hold
-    general and private threads; hiding a pool still hides its threads.
-    Pinned threads (Pin in the thread menu) sit at the top of the list,
-    whatever the sort. A thread's pin is the user's own setting, in
-    `user.db` like its group, never in the pool.
-  - **One Sort menu** above the threads holds the sort choices; below a
-    line, the General, Private and Hidden checkboxes; and below another,
-    **All threads**, **Only projects** or **No projects** (one of three,
-    All threads by default). Nothing on screen says that hidden content
-    exists.
-  - **The thread menu** opens by right-clicking a thread (a long press on a
-    phone), with a letter shortcut for each item: Pin (P), Mark as unread
-    (U), Rename (R), **Share with ›** (S), **Export ›** (X), **Move to group ›** (M), Hide (H)
-    and Delete (D); **Make project** (K), **Continue as project** (C) and
-    **Move to project** (J) on a top-level thread, **Open beside** (B) on a
-    child thread,
-    **Detach** (T) on a child thread, branch or copy outside a project, and
-    **Resolve** or **Reopen** (E) on a project's thread. Detach confirms,
-    then makes it a thread of its own (see Child threads in
-    docs/delegation.md). Delete confirms,
-    says that what Lyrica learned from the thread is forgotten, and offers
-    to delete its child threads too.
-  - **Export** takes a thread or a project out as a file the browser
-    saves: **Markdown** (the conversation alone, to read) or a **Lyrica
-    file** (everything: its messages as stored, its child threads or a
-    project's threads, what the agent learned from it, its files and artifacts),
-    which **Import…** in the thread list's own menu brings back, here or on
-    another Lyrica. Neither file is encrypted, and neither is written or
-    logged on the server. A private file is imported only into Private, a
-    local-only thread stays local-only, and each message's Do not log
-    survives (docs/briefs/thread-export.md).
-  - **Share with** sends another user a copy of the thread as it is now.
-    They add it to their General or Private threads, or decline. The
-    sender's later messages aren't shared, and none of the sender's
-    memories go with it (the copy is the conversation alone: the agent's
-    memory reads, writes and thinking stay behind, and citations are
-    stripped); the copy is the recipient's thread from then on, and
-    Lyrica remembers it in the recipient's pool, except what was said
-    with Do not log on, which stays unlogged in the copy. A private thread can be
-    added only to Private, and a thread kept off the cloud keeps that in its
-    copy, so the hard rules hold across users. Sharing a private thread
-    asks first. Only users on the same server appear in the list.
-  - **The user's button** opens a menu: Models, Settings, Administration
-    (shown only to administrators), Switch user, Lock and Log out.
-  - **Settings** (the user's own) and **Administration** (administrators) are pages
-    with a list of sections on the left. Profile is the first section of
-    Settings.
-  - **Push**, after Appearance in Settings, sends fixed phrases or counts for
-    visible Notifications decisions, excluding sleep items (principles 6 and 2).
-    URL and optional token stay in encrypted user settings; the saved view
-    shows only the host, masked path and whether a token is set. Include a
-    link is off by default; when enabled it reveals the saved browser origin
-    and opens `/notifications`, through sign-in if needed. Send a test shows
-    its result inline; the last failure stays until success, and Turn off
-    clears the destination. lyricad batches for 30 seconds,
-    sends at most once a minute, and remembers delivered IDs across restarts.
-  - **Notifications:** one page for everything waiting for the user: sleep
-    items, persona suggestions and approvals, permission requests, child
-    thread updates, threads shared with them, image models to review,
-    clean-up items, finished downloads, host problems. It sorts by newest, oldest, type, or host and
-    pool, filters by type and place, has actions on each row and bulk
-    actions, and pages through large numbers. Counts elsewhere link to it.
-  - **Header:** the agent's name at the sidebar's top; the welcome page's facts
-    line gives the date, the time, and the version and build the daemon
-    reports.
-  - **Welcome:** a greeting, the message box with General or Private, items
-    from last night's sleep, Notifications, and Backend (what answers now).
-  - **Files and images, in every thread.** **Files** in the thread header
-    opens a side panel (full screen on a phone) with four tabs (Artifacts,
-    the fourth, is under Artifacts below):
-    - **Files:** a searchable tree of the thread's folder (uploads, generated
-      images, notes and scratch files) and each granted folder.
-      Clicking a file opens it in the file viewer.
-    - **Images:** thumbnails of the images in the thread's folder, with All,
-      Uploaded and Made by Lyrica. Clicking one opens it in the file viewer.
-    - **Videos:** the same for clips, each shown by its poster with its
-      length; one opens in the file viewer to play.
-    - **The file viewer** (decided 2026-10-20, as in Claude's own app): the
-      file large, with the thread that wrote it beside it (recorded for the
-      agent's writes, commands, uploads and images, and dropped with the file;
-      otherwise the thread whose library it is, the project chat for a
-      project's file; none for a granted folder's).
-      HTML runs as a page in a sandbox with an opaque origin, so it can't
-      reach Lyrica's cookies, storage or API, with its console beneath.
-      With the thread's internet off it runs no scripts and loads only what
-      it carries inline, so opening it can't carry anything out; only a
-      link the user clicks still leaves;
-      Markdown and SVG show rendered with their source a switch away; PDFs,
-      images, audio and video in the browser's own viewers. An image steps
-      to the previous or next image of the list it was opened from
-      (decided 2026-10-22).
-    - Actions are in a right-click menu (a long press on a phone, or ⋯):
-      Attach to message, Show in thread, Download, Copy, Copy path, Rename and
-      Delete on a file; Upload, New folder and Paste on a folder or empty space.
-    - Keys as in a file manager (decided 2026-11-13): Ctrl or Cmd+C copies
-      the selected files, Ctrl or Cmd+V pastes copies into the folder last
-      opened (in this thread or another of the user's, never from a private
-      thread into a general one, nor local-only into cloud-using; a screenshot from outside uploads), and
-      Delete asks to delete the selection.
-    - Ctrl- or Cmd-click and Shift-click select several (Select in the menu
-      on a phone); a mouse drag across the tree or the Images and Videos
-      grid also draws a box that selects what it touches. The menu then
-      acts on all of them: Attach, Download as zip, Copy, Copy paths, Delete.
-    - Uploading from the panel, or dropping files on it, adds them to the
-      thread's folder without sending a message. The next turn gets one line
-      naming the files added or removed since the last turn. Files attached
-      in the message box go to `uploads/` and show in the panel too.
-    - Rename and Delete work in the thread's folder and in read-write
-      grants, never in read-only grants. In a project chat's Files panel the
-      user can also rename and delete entries in a project thread's folder.
-      The panel sends those edits to the owning thread; the project chat's
-      sandbox still mounts that folder read-only. A renamed or moved file keeps its
-      links: every stored message, tool call and draft that named its old
-      path names the new one (decided 2026-11-01, over a fixed ID with a
-      shown name, since the tools work by path). Memories citing those
-      threads follow at the next sleep, as sleep's own edit, never as the
-      user's, the user's own notes and words included; files' contents are
-      left alone. Deleting is permanent, and deleting
-      in a grant says it deletes on the server.
-    - A panel upload belongs to the thread, not to a message, so removing
-      turns never deletes it.
-  - **Artifacts** (decided 2026-11-11, as in Claude's own app): a page,
-    drawing or document Lyrica publishes with `page publish`, or one the user
-    imports, kept with a title and every version it has had. Versions live
-    in the pool's own encrypted database, not in the thread's folder, so a
-    version never changes when the file it came from does, and a Private
-    artifact is never listed or served under General. A version is at most
-    16 MiB and is one self-contained file. An artifact opens as a file
-    does, in the same sandbox under its thread's internet rule, and only for the signed-in user: there
-    are no public links. Only the user can delete an artifact. Every
-    artifact belongs to a thread, and deleting the thread deletes its
-    artifacts, as its files.
-    A publish shows as a card in the agent's reply. It opens that version
-    in the file viewer with its thread beside it; there the user picks any
-    version, restores one as a new version, adds a version from a file,
-    renames, downloads or deletes. The Files panel's **Artifacts** tab lists
-    the thread's (a project chat's lists its threads' too) and imports
-    `.html`, `.svg` and `.md` files into it, each as a new artifact at
-    version 1; there is no page of every artifact (the owner, 2026-11-11:
-    they sit with the thread's other files). A React component (`.jsx` or `.tsx`, as
-    Claude's React artifacts are) is an artifact too: its source is kept as
-    written and built, when the version is made, into one page with React,
-    lucide-react, recharts and Tailwind inside, so it loads nothing from
-    outside. Unlike a hand-written page it runs with its thread's
-    internet off too (the owner, 2026-11-12), **sealed**: in the viewer's
-    frame its scripts run, but it can load and connect to nothing, open no
-    window and send no form, and the frame can't navigate away, not even
-    to another of Lyrica's pages (a page is served only to Lyrica's own
-    interface or the user, never to a request another page started);
-    opened on its own in a tab, where nothing would stop it leaving, it
-    runs nothing. One gap is accepted: a browser lets a page open WebRTC
-    whatever its rules say. WebRTC is removed from a sealed page's window,
-    which stops a library but not a page written on purpose to send out
-    what it holds, in a Private thread too. A smaller one may exist: a
-    browser may look up a host named in a `dns-prefetch` or `preconnect`
-    link, which could carry a few bytes; it is switched off by header, and
-    the test browser looked none up, so it is unproven either way. It may import only
-    those packages by `import` statements (no `import()` or `require()`),
-    which the build enforces, and it is never run in `lyricad`.
-  - **Changes** (decided 2026-10-22, as in Claude's own app): a thread with a
-    checkout shows its branch, its open pull request and "+n −m" as a badge
-    in its header, which opens the changes view: the files and commits at
-    the left, each file's differences at the right, unified or side by side,
-    with the unchanged stretches folded. Git runs where the tools run, and
-    the texts go to the user's browser and nowhere else.
-  - **Voice**, as in Claude: a mic in the message box for dictation, and
-    **Read aloud** on agent messages; later, voice conversation. See
-    [Voice](#voice).
-- **Each interface keeps its own threads.** Memory provides continuity
-  across interfaces without mirroring threads. Moving a thread to another
-  interface is an explicit export that copies it. Nothing syncs.
-- A thread belongs to one user, one pool and one interface, all chosen when it
-  is created.
-- **Threads are mentioned by ID.** Every thread has a permanent ID; its title
-  is only a label. Lyrica writes a thread as `[t:<id>]` and a message as
-  `[e:<id>#<n>]` (from a private thread, a general one as
-  `[general/t:<id>]`), the form memory already cites them by. The web shows
-  each mention as the thread's current title, linked to it, so a rename shows in every past mention without rewriting
-  anything. A thread that's gone, or that this pool can't see, shows as "a
-  forgotten thread". Where there is no link (Read aloud), the mention reads
-  as the current title. Anyone can still name a thread by its title: the
-  `threads` tool finds it by title or ID. This holds for every thread,
-  subagent and session, not only projects.
-- **Visibility:**
-  - Two checkboxes in the Sort menu, **General** and **Private**,
-    show or hide all content from a pool.
-  - Any thread can be hidden, and **Hidden** reveals them.
-  - **Only projects** shows just projects, with their threads nested under
-    them; **No projects** leaves projects and their threads out.
-  - These settings are saved per user. They only affect what's displayed:
-    hiding doesn't change what Lyrica remembers.
+### Interfaces
+
+- **Web chat is the primary interface.** The CLI, Matrix and a forum come
+  later, in that sequence. Each is built only after the previous one
+  operates well.
+- **The web UI is React with TypeScript, built with Vite.** Models write
+  and maintain almost all of it, and they know React best. `tsc` checks its
+  components as it checks the other code.
+- **Each interface keeps its own threads.** Memory supplies continuity
+  between interfaces, and the harness does not mirror threads. To move a
+  thread to a different interface, the user does an explicit export that
+  copies it. Nothing synchronises.
+- **A thread belongs to one user, one pool and one interface.** The user
+  selects all three when the thread is created.
+
+### How the web UI looks
+
+[docs/ux.md](docs/ux.md) is the rule book for each interface change. This
+is a summary:
+
+- The conversation comes first. All other items are quiet, familiar and in
+  their one location.
+- IBM Plex, five type sizes and one icon set.
+- Three button styles.
+- Labels are nouns, and explanations are tooltips.
+- Badges show state only.
+- Numbers are typed, with their maximum shown.
+- An edit in context occurs in the drawer.
+- The header of a thread is its title, one line of facts and two actions.
+- All functions operate at phone width.
+
+### Where things are
+
+#### Sidebar
+
+The sidebar has these items, from the top:
+
+1. New thread, Search (with a Pinned messages view), **Notifications** with
+   its count (in orange), Memory and Sleep (with a count).
+2. The items from the sleep of last night.
+3. The threads. Child threads are below their parent, and the threads of a
+   project are below the project (see [Projects](#projects)).
+4. A line of host status.
+5. The button of the user.
+
+#### Thread list
+
+**Sort.** The user can sort threads in four ways: by date (the default), by
+last activity, by start date or by title. The date sort has the groups
+Today, Yesterday, Previous 7 days and Previous 30 days.
+
+**Groups of the user.**
+
+- The groups of the user show in all sorts, at the top of the list (below
+  Pinned). They are sections that the user can fold. Each section uses the
+  selected sort.
+- Threads in no group follow, in the sections of the sort.
+- The user makes groups, gives them names and moves threads into them. The
+  controls are the header of a thread, the thread menu, the Sort menu and a
+  right-click on empty space in the thread list (**New group**).
+- The sort, the folded groups and the groups are saved for each user, in
+  `user.db`.
+- A group can contain general and private threads. If the user hides a
+  pool, its threads are still hidden.
+
+**Pins.** Pinned threads (Pin in the thread menu) are at the top of the
+list in all sorts. The pin of a thread is a setting of the user. It is in
+`user.db`, as the group is, and never in the pool.
+
+**The Sort menu.** One Sort menu above the threads contains these items:
+
+1. The sort selections.
+2. Below a line, the General, Private and Hidden checkboxes.
+3. Below a second line, **All threads**, **Only projects** or **No
+   projects**. The user selects one of the three, and All threads is the
+   default.
+
+Nothing on the screen says that hidden content exists.
+
+#### The thread menu
+
+The thread menu opens with a right-click on a thread, or a long press on a
+phone. Each item has a letter shortcut:
+
+| Item | Key | Where |
+|---|---|---|
+| Pin | P | All threads |
+| Mark as unread | U | All threads |
+| Rename | R | All threads |
+| **Share with ›** | S | All threads |
+| **Export ›** | X | All threads |
+| **Move to group ›** | M | All threads |
+| Hide | H | All threads |
+| Delete | D | All threads |
+| **Make project** | K | A top-level thread |
+| **Continue as project** | C | A top-level thread |
+| **Move to project** | J | A top-level thread |
+| **Open beside** | B | A child thread |
+| **Detach** | T | A child thread, a branch or a copy that is not in a project |
+| **Resolve** or **Reopen** | E | A thread of a project |
+
+- **Detach** asks for a confirmation, then makes the thread an independent
+  thread (see Child threads in docs/delegation.md).
+- **Delete** asks for a confirmation. It says that the agent forgets what
+  it learned from the thread. It offers to delete the child threads too.
+
+#### Export
+
+**Export** gives a thread or a project as a file that the browser saves
+(docs/briefs/thread-export.md).
+
+- **Markdown** contains only the conversation, to read.
+- A **Lyrica file** contains all data: the messages as stored, the child
+  threads or the threads of a project, what the agent learned from them,
+  the files and the artifacts.
+- **Import…** in the menu of the thread list brings a Lyrica file back, on
+  this server or on a different Lyrica server.
+- The two file types are not encrypted. The server does not write them to
+  its disk and does not log them.
+- The user can import a private file only into Private. A local-only thread
+  stays local-only. The Do not log setting of each message stays.
+
+#### Share with
+
+**Share with** sends a copy of the thread, as it is at that time, to a
+different user.
+
+- The other user adds it to their General or Private threads, or declines.
+- Later messages of the sender are not shared.
+- No memories of the sender go with the copy. The copy is only the
+  conversation. The memory reads, the memory writes and the thinking of the
+  agent stay, and the harness removes citations.
+- From that time, the copy is a thread of the recipient. The agent
+  remembers it in the pool of the recipient. Text that was said with Do not
+  log on stays unlogged in the copy.
+- The recipient can add a private thread only to Private. A thread that is
+  kept off the cloud keeps that setting in its copy. Thus the hard rules
+  apply between users.
+- The harness asks before it shares a private thread.
+- Only users on the same server are in the list.
+
+#### The user button, Settings and Administration
+
+- **The button of the user** opens a menu: Models, Settings, Administration
+  (only for administrators), Switch user, Lock and Log out.
+- **Settings** (for the user) and **Administration** (for administrators)
+  are pages with a list of sections on the left. Profile is the first
+  section of Settings.
+
+#### Push
+
+**Push** is after Appearance in Settings. It sends fixed phrases or counts
+for visible Notifications decisions. It does not include sleep items
+(principles 6 and 2).
+
+- The URL and the optional token stay in the encrypted user settings. The
+  saved view shows only the host, a masked path and if a token is set.
+- Include a link is off by default. When it is on, the push shows the saved
+  browser origin and opens `/notifications`, through the sign-in if
+  necessary.
+- Send a test shows its result in the same location. The last failure stays
+  until a push is successful. Turn off removes the destination.
+- `lyricad` collects pushes for 30 seconds and sends a maximum of one push
+  each minute. It remembers the delivered IDs after a restart.
+
+#### Notifications
+
+Notifications is one page for all items that wait for the user:
+
+- sleep items
+- persona suggestions and approvals
+- permission requests
+- child thread updates
+- threads that other users shared
+- image models to review
+- clean-up items
+- completed downloads
+- host problems
+
+The page sorts by newest, oldest, type, or host and pool. It filters by
+type and by location. Each row has actions, and there are bulk actions. The
+page divides large numbers of items into pages. Counts in other locations
+link to it.
+
+#### Header and Welcome
+
+- **Header.** The agent name is at the top of the sidebar. The facts line
+  of the welcome page gives the date, the time, and the version and the
+  build that the daemon reports.
+- **Welcome.** The page has a greeting, the message box with General or
+  Private, the items from the sleep of last night, Notifications and
+  Backend (the model that answers at this time).
+
+#### Files and images
+
+**Files** in the thread header opens a side panel in each thread. On a
+phone, the panel uses the full screen. The panel has four tabs. The fourth
+tab, Artifacts, is described in [Artifacts](#artifacts).
+
+- **Files.** A tree of the folder of the thread (uploads, generated images,
+  notes and scratch files) and of each granted folder. The user can search
+  the tree. A click on a file opens it in the file viewer.
+- **Images.** Thumbnails of the images in the folder of the thread, with
+  the filters All, Uploaded and Made by Lyrica. A click on an image opens
+  it in the file viewer.
+- **Videos.** The same for clips. Each clip shows its poster and its
+  length. A clip opens in the file viewer to play.
+
+**The file viewer** (decided 2026-10-20, as in the Claude app). The viewer
+shows the file large, with the thread that wrote it adjacent to it.
+
+- The harness records the thread for the writes of the agent, commands,
+  uploads and images. It discards the record with the file.
+- For other files, the viewer shows the thread whose library contains the
+  file. For a file of a project, this is the project chat. A file in a
+  granted folder shows no thread.
+- HTML runs as a page in a sandbox with an opaque origin. Thus it cannot
+  get the cookies, the storage or the API of Lyrica. Its console is below
+  it.
+- If the internet of the thread is off, the HTML page runs no scripts and
+  loads only its inline content. Thus the page cannot send data out when it
+  opens. Only a link that the user clicks still goes out.
+- Markdown and SVG show rendered, and one switch shows their source.
+- PDFs, images, audio and video show in the viewers of the browser.
+- From an image, the user can go to the previous or the next image of the
+  list from which it was opened (decided 2026-10-22).
+
+**Actions.** The actions are in a right-click menu (a long press on a
+phone, or ⋯).
+
+- On a file: Attach to message, Show in thread, Download, Copy, Copy path,
+  Rename and Delete.
+- On a folder or on empty space: Upload, New folder and Paste.
+
+**Keys** (decided 2026-11-13). The keys are the same as in a file manager.
+
+- Ctrl or Cmd+C copies the selected files.
+- Ctrl or Cmd+V pastes copies into the folder that was opened last, in this
+  thread or in a different thread of the user. It never pastes from a
+  private thread into a general thread, or from a local-only thread into a
+  thread that uses the cloud. A screenshot from a different program is
+  uploaded.
+- Delete asks to delete the selection.
+
+**Selection.**
+
+- Ctrl-click or Cmd-click and Shift-click select two or more files. On a
+  phone, use Select in the menu.
+- A mouse drag across the tree, or across the Images and Videos grid, draws
+  a box that selects the items that it touches.
+- The menu then applies to all selected items: Attach, Download as zip,
+  Copy, Copy paths and Delete.
+
+**Uploads.**
+
+- An upload from the panel, or a drop of files on it, adds the files to the
+  folder of the thread and sends no message.
+- The next turn gets one line with the names of the files that were added
+  or removed since the last turn.
+- Files that the user attaches in the message box go to `uploads/` and also
+  show in the panel.
+- A panel upload belongs to the thread, not to a message. Thus the removal
+  of turns never deletes it.
+
+**Rename and Delete.**
+
+- Rename and Delete operate in the folder of the thread and in read-write
+  grants. They never operate in read-only grants.
+- In the Files panel of a project chat, the user can also rename and delete
+  entries in the folder of a project thread. The panel sends those edits to
+  the thread that owns the folder. The sandbox of the project chat still
+  mounts that folder read-only.
+- A deletion is permanent. A deletion in a grant says that it deletes on
+  the server.
+
+**Links after a rename.** A file that the user renames or moves keeps its
+links (decided 2026-11-01). Each stored message, tool call and draft that
+contained the old path then contains the new path. The alternative was a
+fixed ID with a displayed name. It was rejected because the tools operate
+by path.
+
+- Memories that cite those threads follow at the next sleep. This is an
+  edit by sleep and never an edit by the user. It includes the notes and
+  the words of the user.
+- The contents of files do not change.
+
+#### Artifacts
+
+An artifact (decided 2026-11-11, as in the Claude app) is a page, a drawing
+or a document. The agent publishes it with `page publish`, or the user
+imports it. The harness keeps it with a title and all its versions.
+
+**Storage and access.**
+
+- Versions are in the encrypted database of the pool, not in the folder of
+  the thread. Thus a version never changes when its source file changes.
+  General never lists or serves a Private artifact.
+- A version has a maximum of 16 MiB and is one self-contained file.
+- An artifact opens as a file does, in the same sandbox, with the internet
+  rule of its thread. It opens only for the signed-in user. There are no
+  public links.
+- Only the user can delete an artifact.
+- Each artifact belongs to a thread. The deletion of the thread deletes its
+  artifacts, as it deletes its files.
+
+**Publish and versions.** A publish shows as a card in the reply of the
+agent. The card opens that version in the file viewer, with its thread
+adjacent to it. There the user can do these things:
+
+- select any version
+- restore a version as a new version
+- add a version from a file
+- rename, download or delete the artifact
+
+**The Artifacts tab.** The **Artifacts** tab of the Files panel lists the
+artifacts of the thread. The tab of a project chat also lists the artifacts
+of its threads. The tab imports `.html`, `.svg` and `.md` files, each as a
+new artifact at version 1. There is no page of all artifacts (the owner,
+2026-11-11: they stay with the other files of the thread).
+
+**React components.** A React component (`.jsx` or `.tsx`, as the React
+artifacts of Claude are) is also an artifact.
+
+- The harness keeps its source as written. When the version is made, the
+  harness builds the source into one page that contains React,
+  lucide-react, recharts and Tailwind. Thus the page loads nothing from
+  other servers.
+- The component can import only those packages, with `import` statements.
+  `import()` and `require()` are not permitted. The build makes sure of
+  this.
+- The component never runs in `lyricad`.
+
+**Sealed pages.** A React artifact also runs when the internet of its
+thread is off (the owner, 2026-11-12). This is different from a
+hand-written page. The page is then **sealed**:
+
+- In the frame of the viewer, its scripts run. But it can load nothing,
+  connect to nothing, open no window and send no form.
+- The frame cannot go to a different address, also not to a different page
+  of Lyrica. The harness serves a page only to its own interface or to the
+  user, never to a request that a different page started.
+- If the user opens the page alone in a tab, where nothing prevents an exit,
+  it runs nothing.
+
+**Accepted gaps.**
+
+- A browser lets a page open WebRTC, whatever the rules of the page say.
+  The harness removes WebRTC from the window of a sealed page. This stops a
+  library. It does not stop a page that is written with the purpose to send
+  out its data, also in a Private thread. This gap is accepted.
+- A smaller gap is possible. A browser can look up a host that is named in
+  a `dns-prefetch` or `preconnect` link, and the lookup can contain some
+  bytes. A header turns this off, and the test browser did no lookup. Thus
+  this gap is not proved and not disproved.
+
+#### Changes
+
+**Changes** (decided 2026-10-22, as in the Claude app). A thread with a
+checkout shows a badge in its header with its branch, its open pull request
+and "+n −m". The badge opens the changes view.
+
+- The files and the commits are on the left.
+- The differences of each file are on the right, unified or side by side,
+  with the unchanged parts folded.
+- Git runs where the tools run. The texts go only to the browser of the
+  user.
+
+#### Voice
+
+Voice is as in Claude: a microphone in the message box for dictation, and
+**Read aloud** on agent messages. Voice conversation comes later. See
+[Voice](#voice).
+
+### Thread mentions
+
+**The harness mentions threads by ID.** Each thread has a permanent ID. Its
+title is only a label.
+
+- The agent writes a thread as `[t:<id>]` and a message as `[e:<id>#<n>]`.
+  From a private thread, it writes a general thread as `[general/t:<id>]`.
+  Memory already cites them in this form.
+- The web shows each mention as the current title of the thread, with a
+  link to it. Thus a new name shows in all earlier mentions, and the
+  harness writes nothing again.
+- A thread that is gone, or that this pool cannot see, shows as "a
+  forgotten thread".
+- Where there is no link (Read aloud), the mention reads as the current
+  title.
+- A person can still refer to a thread by its title. The `threads` tool
+  finds a thread by title or by ID.
+- This applies to each thread, subagent and session, not only to projects.
+
+### Visibility
+
+- Two checkboxes in the Sort menu, **General** and **Private**, show or
+  hide all content of a pool.
+- The user can hide any thread. **Hidden** shows the hidden threads.
+- **Only projects** shows only projects, with their threads below them.
+  **No projects** omits projects and their threads.
+- These settings are saved for each user. They change only the display. A
+  hidden thread does not change what the agent remembers.
 
 ## Models and endpoints
 
-Lyrica runs on a mix of models: DeepSeek 4.1 Flash, GLM 5.3 Flash, Qwen 3.8
-27B and Qwen 3.8 Flash Next.
+Lyrica runs on a mixture of models: DeepSeek 4.1 Flash, GLM 5.3 Flash, Qwen
+3.8 27B and Qwen 3.8 Flash Next.
+
 - **Cloud:** through OpenRouter.
-- **Local:** through LM Studio or KoboldCpp. The Qwen models and a local copy
-  of DeepSeek run there.
+- **Local:** through LM Studio or KoboldCpp. The Qwen models and a local
+  copy of DeepSeek run there.
 
-- **Endpoints.** The user declares a Custom endpoint **cloud** or **local**.
-  Paired model hosts are local. Plans and Claude Console are cloud; Claude
-  Console goes directly to Anthropic with a workspace API key, separate
-  from the Claude plan's Claude Code sign-in.
-  - **Every endpoint and every model it offers has a permanent ID.** An
-    endpoint's name is a label that can change.
-    - Each model an endpoint offers is its own entry with its own ID, so the
-      same model on two endpoints is two entries. "DeepSeek" in a private
-      thread can only ever mean a local copy.
-    - Presets, thread overrides and recent calls refer to these IDs, so
-      renaming an endpoint breaks nothing, and the same model on two
-      endpoints can sit in one fallback list.
-    - A model an endpoint no longer lists keeps its entry, marked
-      **missing**, so a preset never changes silently.
-    - The UI recognises the same model on different endpoints and can offer
-      it as a fallback.
-  - **Model groups.** A user can group entries from different endpoints as
-    one model, for example "Qwen 3.8 27B" served by the Blackwell machine,
-    the 3090 and a laptop, in their preferred order. A group has its own
-    permanent ID.
-    - Presets and overrides can name a group or a single entry. A group in a
-      fallback list expands in place into its members, in order.
-    - The usual rules filter members: a private or local-only thread skips
-      cloud members, and a group that mixes kinds is usable as a whole only
-      in a general preset or a Custom General column.
-    - The router skips a member that can't handle the call, such as one
-      without tool support when tools are needed, or one whose context
-      window is smaller than the conversation, and moves on to the next.
-    - Groups live in the model library, not on a page of their own: each
-      model's row opens to its copies, and the grouped ones show how they
-      differ (quantisation, context window, tools, vision), with warnings.
-    - Lyrica suggests groups but never creates them. A strong suggestion is
-      the same file on two hosts, matched by checksum; a weak one is a
-      matching name. The user confirms.
-    - Administrators make shared groups from shared endpoints. Each user can
-      make personal groups from their own and shared entries.
-    - When an entry is replaced or removed, the change applies inside groups
-      too, and a group left empty is flagged in Clean up.
-  - **Editing an endpoint never changes its IDs.** A new URL, address or key,
-    or re-pairing a host, keeps them all, so moving a server means editing
-    its address.
-  - **Cleaning up** never deletes silently, because presets, overrides and
-    saved workflows refer to these IDs, including other users' presets,
-    which stay encrypted while those users are locked:
-    - An endpoint unreachable for 14 days is marked **stale**, and a model
-      missing for 30 days is marked **gone**. Fallbacks skip both.
-    - A gone model that nothing refers to is removed after 30 days. A gone
-      **shared** model is removed 7 days after it went, even while lists
-      still name it: its tombstone keeps routing right, and a locked user's
-      lists catch up at their next unlock. An administrator can remove it
-      sooner from Clean up.
-    - Everything else goes through a **Clean up** view. It shows where each
-      stale endpoint or gone model is still used, and offers **Replace
-      with…** (pre-filled with the same model on another endpoint, where
-      there is one) or **Remove**.
-  - **Redirects and tombstones.**
-    - A replacement leaves a **redirect** from the old ID to the new one,
-      and a removal leaves a **tombstone**. They are stored where the
-      endpoint lives: `self.db` for shared endpoints, the user's `user.db`
-      for personal ones. Routing follows them at once, for every user.
-    - Each user's own lists are rewritten the next time they unlock, with a
-      one-time notice on their Models page.
-    - A redirect or tombstone is deleted once no user's lists still refer to
-      it.
-  - **History never breaks.** Recent calls and messages keep the model's name
-    and endpoint label with its ID, so old entries read correctly after the
-    ID is gone.
-  - **Reset IDs** gives an endpoint and its models fresh IDs, for a server you
-    want treated as new. It leaves redirects from the old IDs, so nothing
-    breaks. The same mechanism **merges** two endpoints that turned out to be
-    the same server.
-- **Subscription plans** (docs/models.md, "Subscription plans").
-  A user can add a **ChatGPT plan**, a **Codex plan** (the same ChatGPT
-  plan through the Codex CLI's own login), a **Grok plan** or a **Claude
-  plan** (through Claude Code, below) by signing in with
-  the provider instead of giving an API key, so general threads answer
-  from that plan. It is always cloud and always their own, never shared.
-  Its sign-in is kept in their `user.db` and refreshed by Pi (a Claude
-  plan's stays Claude Code's own); when the
-  plan's limit runs out the thread waits and carries on once the plan
-  resets, rather than falling back to another model; so do subagents and
-  background jobs. Gemini plans aren't offered: Google doesn't permit
-  other apps to use its sign-in, so it stays on API keys.
-- **Tasks.** Different tasks use different models: chat, cheap and strong
-  subagents, titles, embeddings, each sleep phase, creating and editing
-  images, and speech (dictation and Read aloud). Compaction always uses the thread's chat model (Pi has no
-  separate setting for it), so it isn't a task to pick.
-- **Presets.** A **control panel** sets default models per task in two
-  columns, each following a **preset** — a named map of task to an ordered
-  list of models or groups, or to another task's list:
-  - **Private threads** follows a **private** preset: local models only.
-    Private and local-only threads always resolve from it.
-  - **General threads** follows a private preset or a **general** preset:
-    local and cloud mixed freely, as Custom did.
+### Endpoints
 
-  Two built-ins come with every user: **Local** (private) and **Cloud**
-  (general). A column follows a preset, or is **Custom** with its own
-  table. Each user chooses which preset the General column follows, and a
-  general thread can switch. Each thread can also override which model
-  handles which task, including the main conversation and its subagents.
-  That applies to every thread, with or without folders. Before a hosted
-  turn hands its first request to a provider, a saved conversation model
-  change makes it prepare the same turn on the new route. A turn that has
-  already sent a request is not replayed.
-- **Delegation.** Lyrica picks a tier when delegating, following a simple
-  rule: use a specific model only when the person names one in their own
-  words, and ask which they meant if the name fits none or several.
-  - **cheap** for searching, reading, summarizing and checking;
-  - **strong** for writing, judgment, and changing code or files.
+The user declares a Custom endpoint as **cloud** or **local**. Paired model
+hosts are local. Plans and Claude Console are cloud. Claude Console goes
+directly to Anthropic with a workspace API key. It is separate from the
+Claude Code sign-in of the Claude plan.
 
-  The thread's `subagent.cheap` and `subagent.strong` models decide which
-  model that is. The coder role uses the `code` task instead, defaulting to
-  strong subagents. A write step with no role in a repository thread uses
-  coder; otherwise it uses worker.
-- **`delegate` is Lyrica's own tool, built on Pi's SDK,** and covers the
-  `pi-subagents` features relevant to Lyrica. See
-  [docs/delegation.md](docs/delegation.md) and History.
-  - Roles (coder, scout, researcher, reviewer, worker, oracle) and custom roles.
-  - Parallel runs, chains, review loops, councils and saved workflows.
-  - Background runs with status, wait and stop.
-  - **Conversation both ways.** Lyrica sends a subagent a message at any
-    point: it joins the work in progress, answers an open question, or
-    continues a finished subagent in its own thread with everything it
-    knew, even after a restart. A subagent asks Lyrica a question and waits,
-    or sends Lyrica a note and keeps working.
-  - **The user can talk to a subagent** from its card in Lyrica's chat. The
-    message reaches the subagent as the user's, and Lyrica is notified in the
-    parent thread. The subagent keeps the folders, permissions and model its
-    parent gave it.
-  - **Fork:** a subagent can start from a copy of Lyrica's conversation
-    instead of a blank slate (off by default, since it costs more). It stays
-    in the same pool under the same rules.
-  - **Approvals from subagents.** Where the thread's permission mode asks
-    before commands or changes, a subagent's request shows in its own thread
-    and in its parent's, and any open view can answer it. Writers run in
-    such threads instead of being refused.
-  - Parallel writers get separate git worktrees.
-  - Limits, cost tracking, and a live view in the web UI.
-  - Everything runs inside `lyricad`. A background run interrupted by a
-    restart is marked interrupted, never silently lost.
-- **Subagents** work like Claude's: Lyrica hands one a bounded task and gets
-  its result back. Underneath each is a stored thread, so it is encrypted in
-  its parent's pool, inherits "Do not log" and the parent's workspace
-  settings (or narrower), and is forgotten with its parent.
-  - In the UI a subagent lives inline, as a card in the parent's chat that
-    expands to its work and can be messaged. It is not listed in the sidebar.
-  - **Child threads** are different: conversations of their own (forks and
-    copies of a thread, and threads Lyrica starts), listed collapsibly under
-    their parent in the sidebar, which the user opens and talks in like any
-    thread.
-- **Lyrica chooses between them the way Claude does.** A subagent when
-  the agent needs an answer to carry on and the task is bounded (search, read,
-  review, check). A child thread when the work is a stream of its own that
-  outlasts the conversation, that the user may want to follow or steer, or
-  that needs a long context of its own, such as "I'll keep going on the
-  homelab migration in its own thread."
-  - A child thread uses the full agent: the deployment's persona, memory
-    tools and the tools its settings allow. It inherits the parent's pool, "Do not log",
-    local-only, permission mode and workspace settings, or narrower ones.
-    Its models follow the parent's, unless the user names a preset for it
-    ("start a thread with the Local preset"): then it follows that preset,
-    which its local-only switch must allow. A model the user names for it
-    ("start a thread on opus") is its conversation model, as if it had
-    switched to it.
-  - It and its parent message each other: it posts short updates at
-    milestones, or in a project only once when done or blocked (a badge on
-    it in the sidebar, a card in the parent), and the
-    parent or the user can message it at any time. Its approvals appear in
-    the child thread, and in Notifications. The parent is told when it
-    stops with an error or finishes a task without an update, and can read
-    its latest messages and stop its turn. A child's question, `needsYou`,
-    final report when its turn ends idle, or a daemon failure/didn't-start
-    note wakes an idle parent for one turn. Progress updates only append.
-    Pending and running wakes coalesce and wait while the project is paused
-    or hidden; a parent's wake takes no child slot, so a parent and a child
-    can't wait on each other. A parent woken by a child answers it with a
-    turn in that child for up to three rounds; past that, until the person
-    writes in either, the reply is only saved, so two threads can't keep
-    each other going. A message to an idle child while the at-once limit is
-    full is saved, and the child wakes when a slot frees. The tool says which
-    of these happened. Every child is told always to end with a
-    message to the parent: the result, or what blocked it.
-  - It keeps going in the background and stays until it is forgotten.
-    Forgetting a parent asks whether to forget its child threads too, ticked
-    by default.
-- **A turn stops after 2,500 attempted tool calls,** enough for long coding
-  work while a runaway loop still ends. The third identical call to a tool is refused with an error
-  asking the agent to answer or try something different, unless a plain sleep
-  came between, as when polling. Identical calls in one batch count as
-  one result, except `bash` calls starting a background command, each its
-  own job; such a call's result repeated (the running-jobs cap's refusal)
-  is still refused. A `remember` result is compared without the note IDs
-  it names, so saving the same notes a third time is refused, though each
-  save makes a new note. Invalid arguments are
-  rejected before execution. Each subagent turn counts separately. A
-  stopped turn shows a plain notice with the number of calls; the runtime
-  ends the loop, rather than relying on a prompt instruction.
-- **The user can rewind, retry and branch at any turn,** because weak local
-  models often need a few tries:
-  - **Regenerate** on any of Lyrica's replies removes it and everything after
-    it, then asks again. **Regenerate with…** does the same with another model
-    the thread may use (local only in a private or local-only thread), and
-    the thread keeps that model from then on.
-  - **Delete** removes the last turn, as in LM Studio, again and again until
-    the one to retry; **Delete from here** removes a message and everything
-    after it.
-  - **Edit** on one of the user's messages replaces it in place, as in
-    ChatGPT: the edited text is sent and what followed is replaced.
-  - **Branch from here** makes a child thread holding the conversation up to
-    that message, and leaves the original as it was.
-  - There are no versions to flip between inside a thread: a thread is one
-    line, and branches keep alternatives.
-- **What a removed turn takes with it.** Its entries are deleted like
-  forgotten ones: notes written in those turns go too, sleep and search never
-  see them, and pages that already rest on them are flagged for rewriting.
-  Subagents started in them are stopped and forgotten. Child threads they
-  started are deleted, and child threads they only messaged stop and lose
-  those messages and what followed, so what they were told never comes
-  back to the agent in a report; each is listed, ticked, and can be kept. A short
-  Undo follows, then it is final.
-- **Pinned messages.** Any message, the user's or Lyrica's, can be pinned.
-  - A pinned message is easy to find again: each thread's header lists its
-    pins, and the sidebar's search has a Pinned view across threads.
-  - It stays in Lyrica's context word for word, in a `pinned` section of
-    the prompt read from the thread itself, so compaction can't summarise
-    it away. The section has a budget of 2,000 tokens: when over, the
-    oldest pins are cut to their first line, then left out, and the
-    thread's header says so.
-  - Sleep treats a pin as a sign the message matters when it consolidates.
-  - Pins live with the thread, in its pool. A branch keeps the pins in the
-    turns it copies. Removing turns that hold a pin says so in the
-    confirmation.
-- **Reactions.** An emoji on a message, the way chat apps have them. The
-  user reacts to any message, their own or the agent's, from a quick row of
-  favourites or the full picker; Lyrica uses the `react` tool, by default
-  on the message being answered. Both show as one set of chips under the
-  message, counting both sources, in every open tab at once. User reactions
-  reach the agent in a `<reactions>` block of the next turn message, never
-  as a mark in the stored message. A reaction lives with its message in the
-  pool (a branch keeps it; a share
-  doesn't carry it, since it names who reacted); sleep ignores it. The owner asked
-  for it as in Claude's interface (2026-10-12), and chose that Lyrica
-  reacts too.
-- **Orphans are cleaned up.**
-  - Lyrica's own leftovers go automatically: subagent runs and threads,
-    images and other outputs in the thread's folder, uploads attached only to
-    removed messages, and the thread's scratch files.
-  - Files in the user's folders are restored, as Claude Code's rewind does.
-    Before `write` or `edit` changes a file, Lyrica keeps a snapshot
-    of it, encrypted in the user's home. Removing turns deletes files those
-    turns created and puts back files they changed, but only files nothing has
-    touched since; anything changed later is kept and listed. The
-    confirmation lists each, ticked by default.
-  - Changes made by shell commands can't be tracked reliably: files touched
-    only by commands are listed as not tracked. Git branches left by
-    subagents in removed turns are listed, ticked when they have no commits.
-  - A nightly sweep removes what slipped through (thread folders of forgotten
-    threads, worktrees with no live run) and snapshots older than 30 days.
-  - A branch copies the earlier entries the way an export does, keeping
-    their original IDs, so memories and citations that point at them still
-    resolve, and sleep and recall don't count them twice.
-  - It is a child thread like any other: the same pool, "Do not log",
-    local-only and settings as its parent, nested under it in the sidebar.
-    Subagents aren't branched with it; their results are already in the
-    copied turns.
-  - In version one, subagents can't start subagents of their own.
-- **Local-only.** In a private or local-only thread, any attempt to use a cloud
-  model, for any purpose, fails with an error. Nothing ever falls back across
-  the local/cloud line.
-- **Models page.** One area covers everything about models, with its own
-  list of pages: **Overview** (one alert, three tiles: endpoints up, what's
-  Backend, Clean up; compact hosts; the last calls),
-  **Tasks**, **Text models**, **Image models**, **Hosts and endpoints**,
-  **Downloads**, **Clean up** and **Recent calls**. Downloading a model,
-  scanning and pairing are pages; a confirmation is a dialog. It covers:
-  - endpoints and model hosts, each with its live status. **Add endpoint**
-    takes any OpenAI-compatible URL with an optional key, declared cloud or
-    local, or a native Claude Console workspace key. **Add model host**
-    pairs a managed host. A local endpoint over plain HTTP outside this
-    machine or the tailnet is marked **unencrypted**;
-  - **Tasks:** a table of tasks against **Private threads** (the Local
-    preset) and **General threads** (the user's default preset, with a menu
-    to switch to another and save or edit presets). Each cell shows
-    what answers that task right now and opens a side panel with its ordered
-    list of models. A task can instead
-    use another task's list (**Same as**), one level deep: by default titles
-    follow cheap subagents, and sleep follows strong subagents. A task with no list of its own follows Chat, as before;
-  - two libraries, **Text models** and **Image models**, because the two
-    are managed differently. The image library is described under Images.
-  - a **Downloads** page, with a count while anything is downloading: the
-    queue with Cancel, finished downloads and deletions until cleared, both
-    Download buttons, and **Accounts**. The libraries list no downloads;
-  - the **text model library** stays usable with hundreds of models (an
-    OpenRouter account, a large shared models folder):
-    - one row per model, which opens to its copies on every endpoint. That
-      is where groups are made, ordered and undone, and where Lyrica's
-      suggestions to group copies appear. Each copy shows its **raw name**:
-      the file under the models folder, or the endpoint's model ID. Search
-      matches raw names too;
-    - **what counts as the same model:** copies are the same weights in
-      another quantisation or format. A model's identity is its base name,
-      size and finetune, read from GGUF metadata (`general.basename`,
-      `size_label`, `finetune`, `base_model.*`), from the hub's model card
-      (`base_model` with `base_model_relation`, where only `quantized`
-      makes a copy), or from the endpoint's model ID. A finetune, merge or
-      adapter is a model of its own with a link to its base: never listed
-      under it, never suggested for its group. A copy whose file records no
-      finetune but whose name has words the model's name doesn't is flagged
-      for a check, and **Not this model** moves any copy to a row of its
-      own;
-    - search, and filters by kind, endpoint and what a model can do (chat
-      with tools, vision, embeddings, images), or groups only;
-    - **starred** models, which pickers show first;
-    - each picker offers only models suited to its task, so the embeddings
-      task lists only embedding models and the reranking task only rerankers;
-    - **Download model**, in each library's header: ask a paired host to
-      download one, from Hugging Face, ModelScope, Civitai (image models) or a link (see Downloads
-      under the model host);
-    - **Delete** a copy Lyrica downloaded, after a confirmation that
-      says where it's used. Nothing else can be deleted from the library. Lists that named it skip it, and its ID is
-      kept as removed so other users' lists are tidied when they next
-      unlock;
-    - **Accounts:** saved tokens for gated repositories on Hugging Face and
-      ModelScope, and for Civitai. Like endpoint keys, a user's own token is encrypted in
-      their `user.db`, and an administrator can share one for every user in
-      `self.db`. A read-only token is enough;
-  - each model host's GPUs, roles, pinned and loaded models, VRAM and queue,
-    with pause, through the host's dashboard;
-  - recent calls: which model answered, and when a fallback was used.
+#### Permanent IDs
 
-  Each user manages their own endpoints and presets. Administrators manage
-  shared endpoints and model hosts.
-- **Fallbacks.** A preset can list several models for a task, in order. If
-  the first one's endpoint is down, the next is used, and the thread shows
-  which model actually answered.
-  - In a private preset a fallback never crosses the local/cloud line.
-  - In a general one it may, because the user chose that mix. Each model is
-    marked cloud or local, and a call that fell back to cloud says so.
-  - Private and local-only threads never see a general preset, so this can
-    never reach them.
-  - When every model in a list is away, nothing crashes or hangs: chat,
-    images and speech all report the same **offline** state, naming what
-    was tried. A message no model took waits and is sent when a machine
-    answers again.
-  - A thread, a project's new threads, the user's default and sleep can
-    turn **Fallback** off: only the first model in a list answers (a group
-    there keeps its copies), so a smaller model never writes in that thread
-    or touches its files. When that model is away the message waits; a
-    plain switch, not a quality floor, since models carry no quality data.
-- **Context and pace.** Lyrica and the user both see how full the agent's
-  context is and how fast the model answers.
-  - After every turn, and after each request in a turn that goes on with
-    tools, lyricad records prompt, total read and output tokens, the window,
-    time to first token and generation time, in the call record. Counts and
-    times only.
-  - The top of the prompt (persona core and sections) stays as the model has
-    it until a compaction rebuilds it; what changes meanwhile (topics, the
-    page index, pins, project state) comes in the turn's messages. A local
-    model would otherwise re-read the whole conversation on every change.
-    Something deleted meanwhile (an unpinned message, a forgotten note) is
-    left out of the updated section in the turn but stays in the held top
-    until that compaction.
-  - lyricad assembles the prompt, so it can break the total down: persona,
-    the page about the user, pinned messages, memories recalled this turn,
-    tool definitions, the conversation, Pi's compaction reserve, free space.
-    The thread's facts line shows **Context 21%**, opening a popover with
-    one bar, the parts, used of window, and the last turn's speed.
-  - The turn context carries one line of numbers: context used and free,
-    tokens per second, prompt tokens per second, and the tokens the thread
-    has used so far, as its Tokens popover counts them, so the agent can
-    say what a change cost. Two points before Pi's own edge, and never
-    later than 90%, lyricad tells the agent to compact now. Fifteen points
-    before that, and never later than 75%, it tells the agent to finish the
-    step, save what matters to memory and compact with a summary. From 32k up
-    that is exactly 90% and 75%.
-  - Lyrica supplies a summary to the `threads` tool's `compact` action to
-    compact the thread. lyricad hands it to Pi's compaction, which cuts
-    the old entries and keeps the recent ones; pinned messages stay. It
-    shows as a marker, **Compacted · 41k → 6k**, expanding to the summary.
-    Pi's automatic compaction stays on at the window's edge as the safety
-    net. The person compacts with **/compact** in the message box: Pi's
-    summary on the chat model, with what they typed after it as its notes,
-    at once, or when the agent's turn ends. It doesn't depend on the agent
-    answering, so it works even when the model is struggling. While any
-    compaction runs, the conversation shows a **Compacting** marker.
-  - **Tokens** follows Checklist once a thread has a counted turn. Its
-    popover sums every request's reads (cached reads included) as input and
-    its outputs as output, each with their total, by model, with the share
-    of input read from the server's cache (**Cached**) and **GPU time** for local calls (first-token plus generation
-    time, including queueing and loading). Pruned call counts are retained.
-    On a phone Tokens opens rows at the foot of Context.
-  - Recent calls and the text library show measured speed; nothing acts on
-    it automatically.
-- **Reasoning level.** For models that support it, the message box has a
-  thinking control (Off, Low, Medium, High, showing only the levels the
-  current model offers), as in Claude and ChatGPT.
-  - It is a per-thread setting, with a per-user default (Medium unless the
-    user sets another, so models aren't run below their ability), and goes to the
-    model through Pi's thinking level (`reasoning_effort` for
-    OpenAI-compatible endpoints, the chat template's thinking switch for
-    llama.cpp and vLLM models that use one).
-  - Offerings carry a `reasoning` capability with their levels, from
-    discovery or set by hand in the library.
-  - When a fallback model can't think at a level someone chose, the thread
-    says so beside the model badge rather than failing; at the default
-    nobody chose, it just answers. A model whose provider won't turn
-    thinking off thinks at Medium, or the nearest level it has, when asked
-    for Off. Subagent roles keep their own level.
-  - Thinking text stays in the thread, encrypted like the rest, shown as a
-    collapsed marker. It isn't indexed for recall.
-- **Model settings, saved per copy.** Each copy of a model has settings
-  that last between uses, edited from its row in the library:
-  - **Sampling**, for any endpoint: temperature, top-p, top-k, min-p,
-    repeat, presence and frequency penalties, maximum reply length, seed and
-    stop strings. A reply is capped at a quarter of the context window and
-    the model's own limit where its endpoint gives one, and at most 131,072
-    tokens on a local endpoint or with that limit, else 32,768 (a cloud
-    provider may refuse a longer ask or check credit against it); a saved maximum above the cap is
-    clamped to it. They go with every call to that copy; an empty one means
-    the endpoint's default. An administrator sets them for shared
-    endpoints, and each user can override them for themselves, in
-    `user.db`. The library shows each value and where it comes from.
-  - **Serving**, for models on a model host: context length,
-    KV-cache type, flash attention, GPU layers, parallel requests and batch
-    size, plus for vLLM its memory share, maximum sequences and dtype, and a
-    chat-template override; for llama.cpp also **Vision** (its projector)
-    and **MTP** (multi-token prediction from an MTP file or the model's own
-    layers, with its draft tokens), on when the model has them. A vision
-    projector and an MTP file go with a model and are never models of their
-    own. They are saved on the host with the model's
-    placement (administrators for shared hosts) and apply at its next load,
-    with **Reload now** when it's idle.
-  - **Stretch**, for text models on a host: YaRN with a factor and the
-    original context, which raises the context length's limit from the
-    trained length to that length times the factor, and gives llama.cpp
-    and vLLM the flags their publisher documents. It is off unless set,
-    since static YaRN costs a little on short prompts; a model whose
-    trained length the host couldn't read needs the original context. A factor above the
-    publisher's needs **Save anyway**, or Allow on the permission card, which names
-    the documented factor. The host counts KV cache for the
-    layers that hold one, so a hybrid model (Qwen3.5 and later) is placed
-    by its real need.
-  - **Recommended settings** come from the model's card. The host's fetch
-    service reads the repository's `config.json` and `README.md` on
-    Hugging Face or ModelScope (saved nowhere), takes the native length and
-    the YaRN recipe, follows `base_model` one hop for a quantization, and
-    keeps the result with the model, filled at download or by **Look up**
-    in the library. Recommended values show as placeholders. The lookup
-    carries a repository name and revision, never thread text.
-  - Lyrica has a `models` tool in general threads. `lookup` returns a
-    model's recommended settings and the host's fit estimate. `propose`
-    sets a context length, on the thread's own model when none is named.
-    At or under what that model is served with, it limits this thread and
-    its children, with no card. Above it, or for another model, it asks the
-    copy's administrator or owner on a card, since one loaded copy serves
-    every thread, and applies on Allow: on a host it saves and reloads, and
-    on LM Studio it loads the model again with the new context. The Models
-    page shows the change at once (live sync). The same tool lists, reads
-    and changes the settings of custom workflows on hosts the user manages,
-    and restores their revisions (above, "Custom workflows"). Private and
-    local-only threads have no `models` tool. See
-    [docs/briefs/model-settings-by-asking.md](docs/briefs/model-settings-by-asking.md).
-    In those threads, the agent also has `model_files` and `download_model`
-    for users who manage a host. The agent downloads a model when asked,
-    asks which host to use if there are several, and shows a permission
-    card before downloading.
-    See
-    [docs/briefs/context-stretch.md](docs/briefs/context-stretch.md).
-  - The context length is the window Lyrica plans for, used by compaction
-    and when a group skips a member too small for the conversation. For
-    other endpoints it is discovered where the endpoint reports it (on LM
-    Studio, a loaded model's context), or set by hand. A thread's own
-    context limit, when set, narrows it for that thread.
-- **Visibility.** The current model and endpoint, with a clear cloud or local
-  badge, are always visible in a thread. Choosing an endpoint, public or
-  custom, is easy.
-- **Shared endpoints.** An administrator can set up endpoints once for every
-  user, such as OpenRouter or the GPU machine. These live in `self.db`. Users
-  can also add their own in their `user.db`.
-- **Hardware.**
-  - Lyrica runs in a VM with an RTX 3090 (24 GB).
-  - Lyrica's larger models run on the owner's workstation, on the LAN, with two RTX 6000
-    Pro Blackwell GPUs. It is also the owner's gaming machine and dual-boots
-    Windows, so it is **not always available**. The 3090 VM is the
-    always-on base.
-  - Both count as **local**: the data stays on the owner's network.
-- **"Local" means on the owner's own network:** the LAN, or the owner's Tailscale tailnet.
-  - A model host, SSH target or allowed host reached over Tailscale
-    (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`, or a `*.ts.net` name) counts as
-    local, like one on the LAN.
-  - Endpoints are still declared local by the user. As a guard against
-    mistakes, Lyrica warns when a local endpoint resolves to an address
-    outside private, loopback or tailnet ranges.
-- **Model hosts: Lyrica manages the models it uses.** A small **model host** runs on
-  each GPU machine: the 3090 VM and the Blackwell workstation. It serves text
-  models through vLLM or llama.cpp (`llama-server`), and images through
-  ComfyUI (see [Images](#images)).
-  - **Containers.**
-    - The model host ships as a Docker Compose file with pinned images, run
-      with Docker on Linux (Podman isn't supported: the egress rules need
-      Docker's own firewall chain).
-    - Containers keep the GPU stacks (CUDA, ROCm or Vulkan, vLLM) pinned and apart
-      from the rest of the machine, which matters on a personal workstation.
-    - Windows isn't a model host: when the workstation is booted into
-      Windows, it is simply away.
-    - `lyricad` itself stays a native service (see Deployment).
-  - **NVIDIA and AMD**, through a compose profile per vendor (CUDA or ROCm
-    images; Vulkan for llama.cpp on AMD GPUs ROCm's images don't cover, and
-    integrated GPUs count their shared memory). The machine needs only the
-    GPU driver and the container runtime's GPU support.
-  - **API access.** The operator can let their own programs use one model
-    on a host through the OpenAI API, with a key the host makes and shows
-    once, on a listener of its own that exists only while it is on (LAN
-    port 7237, or `/v1/` on the tailnet name). That model is kept loaded
-    like a pin. Unless the operator shares the prompt cache, its requests
-    can't reuse or see what Lyrica's chats left in the model server's
-    cache. Set only on the host's dashboard; Lyrica shows it on the host
-    card (host/API.md, "API access").
-  - **Optional gpu-unlock.** On GeForce RTX 20/30/40 cards, a kernel module
-    can lift the half-rate FP16/BF16 tensor math at boot, before the driver
-    loads. It is off unless the operator turns it on (`host/gpu-unlock.sh`,
-    or `services.lyrica-host.gpuUnlock` on NixOS); install and updates never
-    touch the kernel (host/README.md, "gpu-unlock").
-  - **Optional CMP unlock.** A CMP 100-210's throttled tensor cores and
-    PCIe link can be unlocked at each boot, before Docker, by an upstream
-    unit (`host/cmp-unlock.sh`, or `services.lyrica-host.cmpUnlock` on
-    NixOS), which install.sh offers on such a host and updates never run.
-    The unlock doesn't survive a reboot, so the CMP's images measure the
-    tensor cores at each start and pick their kernels to suit; every CMP
-    behaviour is keyed on the card's PCI IDs, never its name
-    (host/README.md, "CMP 100-210 unlock").
-  - **Optional SGLang, a trial.** On RTX PRO 6000 cards, `install.sh
-    --glm5.3f-sglang` adds one third-party SGLang image, pinned by digest and run
-    like vLLM (models network, no logs), for GLM 5.3 Flash NVFP4 alone
-    (host/README.md, "SGLang"; docs/briefs/sglang-glm.md).
-  - **Our images, pinned by digest.** The host API and ComfyUI images are ours,
-    built in CI from pinned versions. vLLM and llama.cpp use their official
-    images, also pinned by digest. Nothing is pulled as `latest`.
-  - **One way in.** Only the host API container can be reached from outside.
-    Lyrica connects to it over mutual TLS with pinned keys (see Pairing), and
-    it passes requests on to the model servers (vLLM, llama.cpp, ComfyUI).
-    - The model servers sit on an internal Docker network. The host API can
-      reach them, but they can't reach the internet or anything else, and
-      nothing outside can reach them directly.
-    - **Over Tailscale**, the stack runs its own Tailscale container. The model
-      host is then a device of its own on the tailnet (for example
-      `lyrica-blackwell`), and Tailscale's access rules can allow only
-      Lyrica's VM.
-    - **On the LAN**, the published port is bound to the machine's LAN
-      address, never to every interface, because Docker's published ports
-      bypass the machine's firewall. The host API also accepts only the
-      addresses of the Lyrica servers it is paired with.
-  - **Models folder.** Models live in a folder chosen when the host is installed (run `install.sh --models` again to change it, or Change on the host's card in Lyrica, which asks the host's root updater; the dashboard shows the folder and that command). That can
-    be a shared folder on another drive that LM Studio also uses, for example.
-    - It is mounted read-only into the model servers. Downloads go into a
-      `lyrica` subfolder of it.
-    - llama.cpp loads GGUF files from it directly, and ComfyUI finds
-      checkpoints and LoRAs through its extra model paths.
-  - **Downloads,** from Lyrica's model library or the host's dashboard: from
-    Hugging Face, ModelScope, Civitai or an https link. A shared host takes requests
-    from administrators only, and a personal host from its owner.
-    - A small **fetch** service is the only container with internet access.
-      It can write only to the `lyrica` subfolder, and has no GPU and no way
-      to the other containers. `host-api` asks it to list a repository's
-      files and to download one, so nothing needs the Docker socket.
-    - Only GGUF, safetensors and ONNX files are accepted, with the small
-      files a model folder needs, a voice model's raw `voices/*.bin` arrays
-      and whisper.cpp's `ggml-*.bin` files, each checked for its format on
-      arrival. Pickle formats (`.bin`, `.pt`, `.ckpt`) can run code when
-      they load, so they are refused. A
-      model that needs `trust_remote_code` is never run.
-    - Each file is checked against the checksum its hub publishes, or one
-      given with a link. A link without one is marked **unverified**. A file
-      downloads under a temporary name and appears only once it is checked.
-    - Links are https only. Fetch checks every address it connects to,
-      redirects included, and refuses this machine, the LAN and the tailnet.
-    - An access token for a gated repository comes from Lyrica's saved
-      tokens (see Accounts) and travels with each request. The host never
-      stores it.
-    - **Deleting** works only on files fetch downloaded. Fetch keeps a
-      record of each download, with its path, size and checksum, and deletes
-      only a file in that record that hasn't changed since. A file put in
-      the `lyrica` subfolder by hand, and everything elsewhere in the shared
-      folder, such as LM Studio's, is never deleted. A loaded model is
-      unloaded first.
-    - Free space is checked first. A paused host still downloads. A finished
-      model gets its offering ID at once, and Lyrica suggests adding it to a
-      group of the same model.
-  - **No prompt logs.** Docker keeps container output on disk by default, so
-    the serving containers log nothing. ComfyUI's folders are in memory
-    (`tmpfs`).
-  - **No Docker socket.** The host API manages VRAM through each server's own
-    API: vLLM's sleep and wake, llama.cpp's model loading, and ComfyUI's
-    `/free`. It never touches the Docker socket, which would amount to root.
-    A process that has used a GPU keeps a CUDA context there until it exits,
-    so ComfyUI runs only while a recipe is loaded (a small gate in its
-    container starts and stops it as host-api asks), and the speech servers
-    (Kokoro's and Qwen3-TTS's) exit once nothing is loaded, for Docker to
-    start them again.
-  - **Dashboard**, served by the host API on port 7236. It shows:
-    - GPUs and VRAM, loaded and pinned models, and the queue;
-    - usage statistics: requests, tokens, images and time per model. Never
-      prompts, results or who asked, and nothing leaves the machine;
-    - pause, resume and restart;
-    - the models folder, downloads, each GPU's allowed servers and free
-      margin, and each model's placement and pin.
+**Each endpoint, and each model that it offers, has a permanent ID.** The
+name of an endpoint is a label that can change.
 
-    It can be opened three ways:
-    - **At the machine:** `http://127.0.0.1:7236`, with no login.
-    - **From elsewhere,** for a headless host: the same dashboard over
-      Tailscale or the LAN, behind a password set at first start and
-      rate-limited. Over Tailscale it uses HTTPS with a real certificate for
-      the host's tailnet name, from Tailscale. On the LAN it uses HTTPS with
-      a certificate the host makes.
-    - **From Lyrica's control panel,** which reaches it through the paired
-      connection.
+- Each model that an endpoint offers is its own entry with its own ID. Thus
+  the same model on two endpoints is two entries. "DeepSeek" in a private
+  thread can only refer to a local copy.
+- Presets, thread overrides and recent calls refer to these IDs. Thus a new
+  name for an endpoint breaks nothing, and the same model on two endpoints
+  can be in one fallback list.
+- A model that an endpoint no longer lists keeps its entry, with the mark
+  **missing**. Thus a preset never changes without a notice.
+- The UI recognises the same model on different endpoints and can offer it
+  as a fallback.
+- **An edit of an endpoint never changes its IDs.** A new URL, a new
+  address, a new key or a new pairing of a host keeps all IDs. Thus, to
+  move a server, the user edits its address.
 
-    It checks the Host and Origin headers, so a web page open in a browser
-    can't drive it.
-  - **Pairing.** A host's identity is a key it holds, not its address, so
-    hosts can move.
-    - On first start the host makes a key and certificate, kept in its data
-      folder. `lyricad` has its own key in `self.db`.
-    - On the Models page, **Add model host** takes a name and one or more
-      addresses (a LAN address, a tailnet name). Lyrica tries them in order.
-    - The host's dashboard shows a one-time **pairing code** (never logged),
-      about 16 characters long, which expires after 10 minutes. It is pasted
-      into Lyrica. Each side proves it knows the code, tied to both
-      certificates as it sees them, so a machine in the middle, or someone on
-      the LAN without the code, can't pair.
-    - Both sides then pin each other's certificate. Every connection is
-      mutual TLS with those keys: no tokens. Over Tailscale it also runs
-      inside WireGuard, and Tailscale's access rules remain an outer fence.
-    - **Addresses** can be edited at any time, and trust stays with the key.
-      A host whose key changed must be paired again, and Lyrica says so
-      plainly.
-    - **Unpairing** works from either side: remove the host in Lyrica, or
-      revoke a Lyrica server on the host's dashboard. Removing it in Lyrica
-      also unpairs this server on the host, unless another endpoint (shared
-      or any user's own) still uses that host; a host that can't be reached
-      is removed anyway, and Lyrica says to revoke it there. A host can be
-      paired with several Lyrica servers, such as a test instance.
-    - A host that has revoked this server says **Unpaired** on the Models
-      page, not down, with **Pair again…** on its card, since pairing again
-      is the fix.
-    - Administrators pair **shared** hosts, in `self.db`, for every user. Any
-      user can pair a **personal** host, in their `user.db`, that only they
-      can use. Hosts are always local endpoints, with the usual warning if an
-      address resolves outside the owner's network.
-  - **Management API.** Each host serves an OpenAI-compatible endpoint plus a
-    small, authenticated management API: list, load, unload, status, and
-    download models. Lyrica can start, stop and switch models on it.
-  - **Placement.** The same host runs on every GPU machine, and an
-    administrator decides what runs where.
-    - The **3090 VM** is the always-on base. It holds the small text models
-      (titles, embeddings, cheap subagents), a capable fallback chat model,
-      and a small image model.
-    - The **Blackwell workstation** runs the large models and the best image
-      models when it is up. Profiles list it first and the 3090 second, so
-      Lyrica keeps working when it's off, paused or booted into Windows.
-  - **Pause**, for games for example, is on the dashboard and in Lyrica's
-    control panel. It finishes the current job, unloads every model, and
-    declines new work until it is resumed. Lyrica then uses its fallbacks.
-  - **Sleep** runs on the 3090's models when the workstation is away at the
-    scheduled time. A pool whose sleep model is set to the workstation only
-    waits until it is back, as with any endpoint that's offline.
-  - **The host manages each GPU's VRAM.** No program can grab a GPU behind its
-    back:
-    - **Each model has a placement**, set on the dashboard or in Lyrica's
-      control panel:
-      - **Auto** (the default): one GPU that fits, else split across the
-        GPUs it may use;
-      - **chosen GPUs**: one, or several for a model too big for one GPU,
-        with how it splits (llama.cpp's split by ratio; vLLM's tensor
-        parallel across matching GPUs, else pipeline parallel);
-      - its own **context length** (by default the largest that fits its
-        GPUs, up to what the model supports; system RAM counts only for a
-        model that can't fit its GPUs at all), and for vLLM its
-        **memory share**, so one large GPU holds several vLLM models side
-        by side.
-    - **Each GPU says what it may run** (llama.cpp, vLLM, images, speech) and how
-      much memory to **keep free**, or it is left out entirely, such as a
-      GPU kept for the display. A GPU older than a server's image has
-      kernels for (by compute capability) never runs that server.
-    - One GPU can hold several models of any mix; vLLM's share is reserved
-      while that model is loaded.
-    - A model split over several GPUs loads only when each has room, counts
-      against each, and unloads from all at once. Unless a split is set,
-      each GPU takes a share by what it has free.
-    - Models can be **pinned** (always loaded, such as the embedding and
-      title models). Every other model is loaded on demand.
-    - A placement that can't work is refused when it's saved, with the
-      reason: GPUs that don't allow that server, too little memory even
-      when empty, or vLLM tensor parallel over GPUs that don't match.
-    - **System RAM**, off until the operator gives the host an allowance,
-      lets a llama.cpp model too big for its GPUs keep the part they lack
-      in system RAM, slower but working: a mixture of experts' expert
-      weights first, else whole layers. Each model opts in with its own limit; then its automatic context is
-      the longest its GPUs and that limit hold, and a context set by hand
-      fills its GPUs first. Spilled models share the
-      allowance as models share a GPU. A model's
-      per-layer embedding table, which llama.cpp never puts on the GPUs,
-      can be kept in RAM from the same allowance instead of being read
-      from the file as needed.
-    - When a model needs room, the host unloads idle models, least recently
-      used first. It never unloads a pinned model or one in use, and stops
-      ComfyUI after it has been idle a while. ComfyUI takes a recipe's
-      memory during each job and frees much of it after, so a GPU holding
-      a recipe counts at least the recipe's measurement: another model
-      can't load into the room its next job needs.
-    - Requests wait in a queue per GPU (a split model waits for all of its
-      GPUs). The host serves chat first, then
-      images, then background work. Lyrica doesn't yet mark sleep or cheap
-      subagents as background, so they run as chat (docs/contracts.md,
-      Planned). If a request
-      can't fit, it fails with a plain reason, such as "the GPU is busy with a
-      chat model", rather than running out of memory. Lyrica's text, voice,
-      embedding, image and video requests wait up to 15 minutes first, so a
-      very large model can load or another recipe's images finish, and a
-      chat thread says what it waits for; then the next model in the list
-      is tried.
-    - A llama.cpp model's placement is measured by llama.cpp itself before
-      it loads (the router reads the file and the preset and reports each
-      GPU's weights, cache and compute buffers, allocating nothing), and a
-      GPU found short moves more of the model to system RAM; the estimate
-      decides only when there is no measurement. Each model's VRAM use is
-      then measured per GPU at load with each
-      placement, keeping the larger saved value. After its first attributable completed request,
-      the host keeps the larger measurement, including buffers grown on first
-      use, so eviction counts the memory they free. A measurement larger
-      than a GPU's room is set aside for the estimate. The
-      control panel shows each GPU's use, what is loaded, and the queue.
+#### Model groups
+
+A user can group entries from different endpoints as one model. An example
+is "Qwen 3.8 27B" on the Blackwell machine, the 3090 and a laptop, in the
+sequence that the user prefers. A group has its own permanent ID.
+
+- Presets and overrides can refer to a group or to one entry. A group in a
+  fallback list expands at its position into its members, in sequence.
+- The usual rules filter the members. A private thread or a local-only
+  thread skips cloud members. A group with the two types is usable as a
+  full group only in a general preset or in a Custom General column.
+- The router skips a member that cannot do the call and goes to the next
+  member. Examples are a member without tool support when tools are
+  necessary, and a member whose context window is smaller than the
+  conversation.
+- Groups are in the model library, not on their own page. The row of each
+  model opens to show its copies. The grouped copies show their differences
+  (quantisation, context window, tools, vision), with warnings.
+- The harness suggests groups, but it never creates them. A strong
+  suggestion is the same file on two hosts, found by its checksum. A weak
+  suggestion is a name that agrees. The user confirms.
+- Administrators make shared groups from shared endpoints. Each user can
+  make personal groups from their own entries and from shared entries.
+- When an entry is replaced or removed, the change also applies in groups.
+  Clean up shows a group that becomes empty.
+
+#### Clean up
+
+**The clean-up never deletes without a notice.** Presets, overrides and
+saved workflows refer to these IDs. This includes the presets of other
+users, which stay encrypted while those users are locked.
+
+- An endpoint that is unavailable for 14 days gets the mark **stale**. A
+  model that is missing for 30 days gets the mark **gone**. Fallbacks skip
+  the two.
+- The harness removes a gone model after 30 days if nothing refers to it.
+- The harness removes a gone **shared** model 7 days after it went, also
+  while lists still refer to it. Its tombstone keeps the routing correct.
+  The lists of a locked user are corrected at the next unlock of that user.
+  An administrator can remove the model earlier from Clean up.
+- All other items go through the **Clean up** view. The view shows where
+  each stale endpoint or gone model is still used. It offers **Replace
+  with…** or **Remove**. Replace with… already contains the same model on a
+  different endpoint, if there is one.
+
+#### Redirects and tombstones
+
+- A replacement leaves a **redirect** from the old ID to the new ID. A
+  removal leaves a **tombstone**.
+- The harness stores them in the database of the endpoint: `self.db` for
+  shared endpoints, and the `user.db` of the user for personal endpoints.
+- Routing follows them immediately, for all users.
+- The harness writes the lists of each user again at the next unlock of
+  that user. The Models page of the user shows a one-time notice.
+- The harness deletes a redirect or a tombstone when no list of any user
+  refers to it.
+
+**History never breaks.** Recent calls and messages keep the name of the
+model and the label of the endpoint with the ID. Thus old entries read
+correctly after the ID is gone.
+
+**Reset IDs** gives new IDs to an endpoint and its models, for a server
+that you want the harness to see as new. It leaves redirects from the old
+IDs, thus nothing breaks. The same mechanism **merges** two endpoints that
+are in fact the same server.
+
+### Subscription plans
+
+A user can add a subscription plan (docs/models.md, "Subscription plans").
+The user signs in with the provider and gives no API key. General threads
+then get answers from that plan. These plans are available:
+
+- a **ChatGPT plan**
+- a **Codex plan**, which is the same ChatGPT plan through the login of the
+  Codex CLI
+- a **Grok plan**
+- a **Claude plan**, through Claude Code (below)
+
+These rules apply:
+
+- A plan is always cloud and always belongs to one user. It is never
+  shared.
+- The sign-in is kept in the `user.db` of the user, and Pi refreshes it.
+  The sign-in of a Claude plan stays with Claude Code.
+- When the limit of the plan is used up, the thread waits. It continues
+  when the plan resets. It does not fall back to a different model.
+  Subagents and background jobs do the same.
+- Gemini plans are not offered. Google does not permit other applications
+  to use its sign-in. Thus Gemini stays on API keys.
+
+### Tasks and presets
+
+**Tasks.** Different tasks use different models: chat, cheap and strong
+subagents, titles, embeddings, each sleep phase, image creation and image
+edits, and speech (dictation and Read aloud). Compaction always uses the
+chat model of the thread, because Pi has no separate setting for it. Thus
+compaction is not a task that the user selects.
+
+**Presets.** A **control panel** sets the default models for each task in
+two columns. Each column follows a **preset**. A preset is a named map.
+For each task, it gives an ordered list of models or groups, or it refers
+to the list of a different task.
+
+- **Private threads** follows a **private** preset, which contains local
+  models only. Private threads and local-only threads always get their
+  models from it.
+- **General threads** follows a private preset or a **general** preset. A
+  general preset can contain local and cloud models together, as Custom
+  did.
+
+Each user has two built-in presets: **Local** (private) and **Cloud**
+(general). A column follows a preset, or it is **Custom** with its own
+table. Each user selects the preset that the General column follows, and a
+general thread can change to a different preset.
+
+**Thread overrides.** Each thread can also override the model for each
+task. This includes the main conversation and its subagents. It applies to
+all threads, with or without folders.
+
+**A model change during a turn.** A hosted turn can get a saved change of
+the conversation model before it gives its first request to a provider. The
+turn then prepares the same turn on the new route. The harness does not
+replay a turn that already sent a request.
+
+### Delegation
+
+**Tiers.** The agent selects a tier when it delegates:
+
+- **cheap** for searches, reads, summaries and checks
+- **strong** for writing, judgment, and changes to code or files
+
+The agent uses a specific model only when the person names one in their own
+words. If the name agrees with no model, or with two or more, the agent
+asks which model the person refers to.
+
+The `subagent.cheap` and `subagent.strong` models of the thread give the
+model for each tier. The coder role uses the `code` task, whose default is
+the strong subagents. A write step with no role uses coder in a repository
+thread, and worker in other threads.
+
+**The `delegate` tool.** `delegate` is a tool of the harness, built on the
+Pi SDK. It includes the `pi-subagents` functions that are applicable to
+Lyrica. See [docs/delegation.md](docs/delegation.md) and History.
+
+- Roles (coder, scout, researcher, reviewer, worker, oracle) and custom
+  roles.
+- Parallel runs, chains, review loops, councils and saved workflows.
+- Background runs with status, wait and stop.
+- Parallel writers get separate git worktrees.
+- Limits, cost records and a live view in the web UI.
+- All work runs in `lyricad`. A restart marks an interrupted background run
+  as interrupted. The run is never lost without a notice.
+
+**Conversation in the two directions.**
+
+- The agent can send a message to a subagent at all times. The message
+  joins the work in progress, answers an open question, or continues a
+  completed subagent in its own thread with all that it knew. This also
+  operates after a restart.
+- A subagent can ask the agent a question and wait. It can also send the
+  agent a note and continue to work.
+- **The user can speak to a subagent** from its card in the chat of the
+  agent. The subagent gets the message as a message of the user, and the
+  harness tells the agent in the parent thread. The subagent keeps the
+  folders, the permissions and the model that its parent gave it.
+
+**Fork.** A subagent can start from a copy of the conversation of the
+agent, and not from an empty context. This is off by default, because it
+costs more. The fork stays in the same pool with the same rules.
+
+**Approvals from subagents.** In some permission modes, the thread asks
+before commands or changes. The request of a subagent then shows in its own
+thread and in the thread of its parent. Any open view can answer it.
+Writers run in such threads. The harness does not refuse them.
+
+### Subagents and child threads
+
+**Subagents** operate as those of Claude do. The agent gives a bounded task
+to a subagent and gets its result back.
+
+- Each subagent is a stored thread. Thus it is encrypted in the pool of its
+  parent. It inherits "Do not log" and the workspace settings of the
+  parent, or narrower settings. The harness forgets it with its parent.
+- In the UI, a subagent is in the chat of the parent, as a card. The card
+  expands to show the work, and the user can send it a message. The sidebar
+  does not list a subagent.
+- In version one, a subagent cannot start its own subagents.
+
+**Child threads** are different. They are independent conversations: forks
+and copies of a thread, and threads that the agent starts. The sidebar
+lists them below their parent, and the user can fold them. The user opens a
+child thread and speaks in it as in any thread.
+
+**The selection between the two.** The agent selects as Claude does.
+
+- It uses a subagent when it needs an answer to continue and the task is
+  bounded (search, read, review, check).
+- It uses a child thread when the work is its own stream. Such work
+  continues after the conversation, or the user wants to follow or steer
+  it, or it needs its own long context. An example is "I'll keep going on
+  the homelab migration in its own thread."
+
+#### Rules for child threads
+
+**Agent and settings.**
+
+- A child thread uses the full agent: the persona of the deployment, the
+  memory tools and the tools that its settings permit.
+- It inherits the pool, "Do not log", local-only, the permission mode and
+  the workspace settings of the parent, or narrower settings.
+- Its models follow those of the parent. If the user names a preset for it
+  ("start a thread with the Local preset"), it follows that preset. Its
+  local-only switch must permit the preset.
+- If the user names a model for it ("start a thread on opus"), that model
+  is its conversation model, as after a switch to it.
+
+**Messages between parent and child.**
+
+- A child posts short updates at milestones. In a project, it posts only
+  one time, when it is done or blocked. The update shows as a badge on the
+  child in the sidebar and as a card in the parent.
+- The parent or the user can send a message to the child at all times.
+- The approvals of the child show in the child thread and in Notifications.
+- The harness tells the parent when the child stops with an error, or
+  completes a task without an update. The parent can read the latest
+  messages of the child and stop its turn.
+- Each child is told to always end with a message to the parent: the
+  result, or the cause of the block.
+
+**Wakes.**
+
+- These events wake an idle parent for one turn: a question from a child,
+  `needsYou`, the final report when the turn of the child ends idle, and a
+  note from the daemon about a failure or a child that did not start.
+- Progress updates only add text. They wake nobody.
+- Pending wakes and wakes that run are combined. They wait while the
+  project is paused or hidden.
+- The wake of a parent uses no child slot. Thus a parent and a child cannot
+  wait for each other.
+- A parent that a child woke answers with a turn in that child, for a
+  maximum of three rounds. After that, the harness only saves the reply,
+  until the person writes in one of the two threads. Thus two threads
+  cannot keep each other in operation.
+- If the limit of concurrent children is full, the harness saves a message
+  to an idle child. The child wakes when a slot becomes free.
+- The tool tells the agent which of these cases occurred.
+
+**Life.** A child thread continues in the background and stays until it is
+forgotten. When the user forgets a parent, the harness asks if it must
+forget the child threads too. The checkbox is selected by default.
+
+### Limits of a turn
+
+**A turn stops after 2,500 attempted tool calls.** This is sufficient for
+long coding work, and a loop that does not stop still ends.
+
+- The harness refuses the third identical call to a tool. The error asks
+  the agent to answer or to try a different approach. There is one
+  exception: a plain sleep between the calls, as in polling.
+- Identical calls in one batch count as one result. `bash` calls that start
+  a background command are an exception, because each is its own job. But
+  the harness still refuses the repeated result of such a call (the refusal
+  from the limit of jobs that run).
+- The harness compares a `remember` result without the note IDs in it. Thus
+  it refuses a third save of the same notes, although each save makes a new
+  note.
+- The harness rejects invalid arguments before execution.
+- The turn of each subagent counts separately.
+- A stopped turn shows a plain notice with the number of calls. The runtime
+  stops the loop. The harness does not rely on a prompt instruction.
+
+### Rewind, retry and branch
+
+**The user can rewind, retry and branch at each turn.** Weak local models
+frequently need two or more tries.
+
+- **Regenerate** on a reply of the agent removes the reply and all that
+  follows it, then asks again.
+- **Regenerate with…** does the same with a different model that the thread
+  can use (local only in a private thread or a local-only thread). The
+  thread keeps that model from then.
+- **Delete** removes the last turn, as in LM Studio. The user can repeat it
+  until the turn that they want to try again.
+- **Delete from here** removes a message and all that follows it.
+- **Edit** on a message of the user replaces it at its position, as in
+  ChatGPT. The harness sends the edited text and replaces what followed.
+- **Branch from here** makes a child thread that contains the conversation
+  to that message. The original stays as it was.
+- A thread has no versions between which the user can switch. A thread is
+  one line, and branches keep the alternatives.
+
+**What a removed turn removes.** The harness deletes the entries of the
+turn as it deletes forgotten entries.
+
+- Notes that were written in those turns go too. Sleep and search never get
+  them. Pages that already use them are marked for a rewrite.
+- The harness stops and forgets subagents that started in those turns.
+- The harness deletes child threads that those turns started.
+- Child threads that those turns only sent messages to stop. They lose
+  those messages and what followed. Thus the agent never gets back, in a
+  report, what those threads were told.
+- The confirmation lists each child thread, selected by default. The user
+  can keep each one.
+- A short Undo follows. After that, the removal is final.
+
+**Branches.**
+
+- A branch copies the earlier entries as an export does, and keeps their
+  original IDs. Thus memories and citations that point to them are still
+  valid, and sleep and recall do not count them two times.
+- A branch is a child thread as all others are. It has the same pool, "Do
+  not log", local-only and settings as its parent, and it is below the
+  parent in the sidebar.
+- The harness does not branch subagents with it. Their results are already
+  in the copied turns.
+
+### Pinned messages and reactions
+
+**Pinned messages.** The user can pin any message, from the user or from
+the agent.
+
+- A pinned message is easy to find again. The header of each thread lists
+  its pins, and the search of the sidebar has a Pinned view for all
+  threads.
+- The message stays in the context of the agent word for word, in a
+  `pinned` section of the prompt that is read from the thread. Thus
+  compaction cannot summarise it.
+- The section has a budget of 2,000 tokens. Above the budget, the harness
+  cuts the oldest pins to their first line, then omits them. The header of
+  the thread says so.
+- Sleep reads a pin as a sign that the message is important when it
+  consolidates.
+- Pins are stored with the thread, in its pool. A branch keeps the pins in
+  the turns that it copies. If the user removes turns that contain a pin,
+  the confirmation says so.
+
+**Reactions.** A reaction is an emoji on a message, as in chat
+applications. The owner asked for it as in the interface of Claude
+(2026-10-12), and decided that the agent reacts too.
+
+- The user reacts to any message, their own or one of the agent, from a
+  quick row of favourites or from the full picker.
+- The agent uses the `react` tool. By default, it reacts to the message
+  that it answers.
+- The two sources show as one set of chips below the message, with one
+  count, in all open tabs at the same time.
+- The agent gets the reactions of the user in a `<reactions>` block of the
+  next turn message. They are never a mark in the stored message.
+- A reaction is stored with its message in the pool. A branch keeps it. A
+  share does not include it, because it names the person who reacted. Sleep
+  ignores it.
+
+### Orphans
+
+**The harness removes orphans.**
+
+- **Leftovers of the agent** go automatically: subagent runs and threads,
+  images and other outputs in the folder of the thread, uploads that are
+  attached only to removed messages, and the scratch files of the thread.
+- **Files in the folders of the user** are restored, as the rewind of
+  Claude Code does. Before `write` or `edit` changes a file, the harness
+  keeps a snapshot of it, encrypted in the home of the user.
+- When the user removes turns, the harness deletes the files that those
+  turns created and restores the files that they changed. It does this only
+  for files that nothing changed since. It keeps and lists a file that was
+  changed later. The confirmation lists each file, selected by default.
+- **Shell commands.** The harness cannot reliably record changes that shell
+  commands make. It lists files that only commands changed as not tracked.
+- **Git branches.** The harness lists git branches that subagents in
+  removed turns left. A branch with no commits is selected.
+- **Sweep.** A sweep each night removes the remaining items (folders of
+  forgotten threads, worktrees with no live run) and snapshots older than
+  30 days.
+
+### Local-only
+
+In a private thread or a local-only thread, each attempt to use a cloud
+model, for any purpose, fails with an error. No fallback ever crosses the
+boundary between local and cloud.
+
+### Models page
+
+One area contains all functions for models, with its own list of pages:
+
+| Page | Contents |
+|---|---|
+| **Overview** | One alert, three tiles (endpoints up, Backend, Clean up), compact hosts and the last calls |
+| **Tasks** | The table of tasks |
+| **Text models** | The text model library |
+| **Image models** | The image model library (see [Images](#images)) |
+| **Hosts and endpoints** | Endpoints and model hosts, each with its live status |
+| **Downloads** | The queue and the accounts |
+| **Clean up** | Stale endpoints and gone models |
+| **Recent calls** | The last model calls |
+
+A model download, a scan and a pairing are pages. A confirmation is a
+dialog.
+
+**Hosts and endpoints.**
+
+- **Add endpoint** accepts an OpenAI-compatible URL with an optional key,
+  declared as cloud or local. It also accepts a native Claude Console
+  workspace key.
+- **Add model host** pairs a managed host.
+- A local endpoint that uses plain HTTP, and is not on this machine or the
+  tailnet, gets the mark **unencrypted**.
+
+**Tasks.** The page is a table of tasks against two columns: **Private
+threads** (the Local preset) and **General threads** (the default preset of
+the user). The General column has a menu to change to a different preset
+and to save or edit presets.
+
+- Each cell shows the model that answers that task at this time. It opens a
+  side panel with the ordered list of models.
+- A task can use the list of a different task (**Same as**), one level
+  deep. By default, titles follow cheap subagents, and sleep follows strong
+  subagents.
+- A task with no list follows Chat, as before.
+
+**Two libraries.** **Text models** and **Image models** are separate
+libraries, because the two are managed differently.
+
+**Downloads.** The **Downloads** page shows a count while a download runs.
+It contains the queue with Cancel, the completed downloads and deletions
+until the user clears them, the two Download buttons, and **Accounts**. The
+libraries list no downloads.
+
+#### The text model library
+
+The **text model library** stays usable with hundreds of models, for
+example with an OpenRouter account or a large shared models folder.
+
+- **Rows.** Each model has one row. The row opens to show the copies of the
+  model on each endpoint. Here the user makes, orders and removes groups,
+  and here the suggestions to group copies show.
+- **Raw names.** Each copy shows its **raw name**: the file below the
+  models folder, or the model ID of the endpoint. Search also finds raw
+  names.
+- **Search and filters.** The user can search, and can filter by type, by
+  endpoint and by function (chat with tools, vision, embeddings, images),
+  or show groups only.
+- **Starred** models show first in pickers.
+- **Pickers.** Each picker offers only the models that are applicable to
+  its task. Thus the embeddings task lists only embedding models, and the
+  reranking task lists only rerankers.
+- **Download model** is in the header of each library. It asks a paired
+  host to download a model from Hugging Face, ModelScope, Civitai (image
+  models) or a link. See Downloads in the section on the model host.
+- **Delete** removes a copy that the harness downloaded, after a
+  confirmation that says where the copy is used. The user can delete
+  nothing else from the library. Lists that referred to the copy skip it.
+  The harness keeps its ID as removed, thus it corrects the lists of other
+  users at their next unlock.
+- **Accounts** contains saved tokens for gated repositories on Hugging Face
+  and ModelScope, and for Civitai. As with endpoint keys, the token of a
+  user is encrypted in their `user.db`. An administrator can share a token
+  for all users in `self.db`. A read-only token is sufficient.
+
+**What counts as the same model.** Copies are the same weights in a
+different quantisation or format.
+
+- The identity of a model is its base name, its size and its finetune. The
+  harness reads them from one of these sources:
+  - GGUF metadata (`general.basename`, `size_label`, `finetune`,
+    `base_model.*`)
+  - the model card of the hub (`base_model` with `base_model_relation`,
+    where only `quantized` makes a copy)
+  - the model ID of the endpoint
+- A finetune, a merge or an adapter is its own model, with a link to its
+  base. The library never lists it below the base and never suggests it for
+  the group of the base.
+- Some copies have a file that records no finetune, but a name with words
+  that the name of the model does not have. The library marks such a copy
+  for a check.
+- **Not this model** moves a copy to its own row.
+
+#### Other contents of the Models page
+
+- The dashboard of each model host shows its GPUs, roles, pinned models,
+  loaded models, VRAM and queue, with pause.
+- Recent calls show which model answered, and when a fallback was used.
+
+Each user manages their own endpoints and presets. Administrators manage
+shared endpoints and model hosts.
+
+### Fallbacks
+
+A preset can list two or more models for a task, in sequence. If the
+endpoint of the first model is down, the harness uses the next model. The
+thread shows which model answered.
+
+- In a private preset, a fallback never crosses the boundary between local
+  and cloud.
+- In a general preset, a fallback can cross it, because the user selected
+  that mixture. Each model has the mark cloud or local, and a call that
+  fell back to cloud says so.
+- Private threads and local-only threads never get a general preset. Thus
+  this never applies to them.
+- When all models in a list are away, nothing crashes and nothing hangs.
+  Chat, images and speech report the same **offline** state and name what
+  was tried. A message that no model accepted waits. The harness sends it
+  when a machine answers again.
+
+**Fallback off.** A thread, the new threads of a project, the default of
+the user, and sleep can set **Fallback** to off.
+
+- Only the first model in a list then answers. A group in that position
+  keeps its copies.
+- Thus a smaller model never writes in that thread and never changes its
+  files.
+- When that model is away, the message waits.
+- This is a plain switch. It is not a quality floor, because models have no
+  quality data.
+
+### Context and pace
+
+The agent and the user see how full the context of the agent is and how
+fast the model answers.
+
+**What is recorded.** `lyricad` writes these values to the call record
+after each turn, and after each request in a turn that continues with
+tools:
+
+- prompt tokens, total read tokens and output tokens
+- the window
+- the time to the first token and the generation time
+
+The record contains counts and times only.
+
+**The top of the prompt.** The top of the prompt (the persona core and the
+sections) stays as the model has it until a compaction builds it again.
+
+- The parts that change in the interval (topics, the page index, pins,
+  project state) come in the messages of the turn. Without this, a local
+  model reads the full conversation again at each change.
+- An item that is deleted in the interval (an unpinned message, a forgotten
+  note) is not in the updated section in the turn. But it stays in the held
+  top until that compaction.
+
+**The breakdown.** `lyricad` assembles the prompt. Thus it can divide the
+total into parts:
+
+- the persona
+- the page about the user
+- pinned messages
+- memories recalled in this turn
+- tool definitions
+- the conversation
+- the compaction reserve of Pi
+- free space
+
+The facts line of the thread shows **Context 21%**. It opens a popover with
+one bar, the parts, the used part of the window, and the speed of the last
+turn.
+
+**What the agent gets.** The turn context contains one line of numbers:
+
+- context used and context free
+- tokens for each second, and prompt tokens for each second
+- the tokens that the thread used until now, as its Tokens popover counts
+  them
+
+Thus the agent can say what a change cost.
+
+**When the agent is told to compact.**
+
+- Two points before the edge of Pi, and not later than 90%, `lyricad` tells
+  the agent to compact now.
+- Fifteen points before that, and not later than 75%, `lyricad` tells the
+  agent to complete the step, save the important items to memory, and
+  compact with a summary.
+- For windows of 32k and larger, these values are exactly 90% and 75%.
+
+**Compaction.**
+
+- The agent gives a summary to the `compact` action of the `threads` tool
+  to compact the thread. `lyricad` gives the summary to the compaction of
+  Pi. Pi cuts the old entries and keeps the recent entries. Pinned messages
+  stay.
+- The compaction shows as a marker, **Compacted · 41k → 6k**, which expands
+  to show the summary.
+- The automatic compaction of Pi stays on at the edge of the window, as the
+  safety net.
+- The person compacts with **/compact** in the message box. This uses the
+  summary of Pi on the chat model, with the text that the person typed
+  after the command as its notes. It runs immediately, or when the turn of
+  the agent ends. It does not need an answer from the agent. Thus it also
+  operates when the model has difficulty.
+- While a compaction runs, the conversation shows a **Compacting** marker.
+
+**Tokens.** **Tokens** follows Checklist after a thread has a counted turn.
+
+- Its popover adds the reads of all requests (cached reads included) as
+  input, and their outputs as output. It shows each with its total, for
+  each model.
+- It shows the part of the input that was read from the cache of the server
+  (**Cached**).
+- It shows **GPU time** for local calls: the time to the first token plus
+  the generation time, which includes the time in the queue and the load
+  time.
+- The harness keeps the counts of pruned calls.
+- On a phone, Tokens opens rows at the bottom of Context.
+
+Recent calls and the text library show the measured speed. Nothing uses it
+automatically.
+
+### Reasoning level
+
+For models that support it, the message box has a thinking control: Off,
+Low, Medium, High. It shows only the levels that the current model offers,
+as in Claude and ChatGPT.
+
+- The level is a setting of the thread, with a default for each user. The
+  default is Medium unless the user sets a different one. Thus models do
+  not run below their ability.
+- The level goes to the model through the thinking level of Pi. This is
+  `reasoning_effort` for OpenAI-compatible endpoints. For llama.cpp models
+  and vLLM models that use one, it is the thinking switch of the chat
+  template.
+- Offerings have a `reasoning` capability with their levels. The levels
+  come from discovery, or the user sets them manually in the library.
+- Sometimes a fallback model cannot think at a level that a person
+  selected. The thread then says so adjacent to the model badge, and it
+  does not fail. At the default level, which nobody selected, the model
+  only answers.
+- Some providers do not let a model set thinking to off. When such a model
+  is asked for Off, it thinks at Medium, or at the nearest level that it
+  has.
+- Subagent roles keep their own level.
+- Thinking text stays in the thread, encrypted as all other text is. It
+  shows as a collapsed marker. It is not indexed for recall.
+
+### Model settings, saved for each copy
+
+Each copy of a model has settings that stay between uses. The user edits
+them from the row of the copy in the library.
+
+#### Sampling
+
+Sampling applies to all endpoints. The settings are: temperature, top-p,
+top-k, min-p, the repeat, presence and frequency penalties, maximum reply
+length, seed and stop strings.
+
+- A reply has a cap of a quarter of the context window. Where the endpoint
+  gives a limit for the model, that limit is also a cap.
+- The reply has a maximum of 131,072 tokens on a local endpoint or with
+  that limit. In other cases the maximum is 32,768 tokens. A cloud provider
+  can refuse a longer request, or can check credit against it.
+- The harness clamps a saved maximum above the cap to the cap.
+- The settings go with each call to that copy. An empty setting uses the
+  default of the endpoint.
+- An administrator sets them for shared endpoints. Each user can override
+  them for their own use, in `user.db`.
+- The library shows each value and its source.
+
+#### Serving
+
+Serving applies to models on a model host.
+
+| Server | Settings |
+|---|---|
+| All | Context length, KV-cache type, flash attention, GPU layers, parallel requests, batch size |
+| vLLM | Also its memory share, maximum sequences, dtype, and a chat-template override |
+| llama.cpp | Also **Vision** (its projector) and **MTP**, which are on when the model has them |
+
+- MTP is multi-token prediction from an MTP file or from the layers of the
+  model, with its draft tokens.
+- A vision projector and an MTP file go with a model. They are never their
+  own models.
+- The host saves these settings with the placement of the model.
+  Administrators set them for shared hosts.
+- The settings apply at the next load of the model. **Reload now** is
+  available when the model is idle.
+
+#### Stretch
+
+Stretch applies to text models on a host. It is YaRN with a factor and the
+original context.
+
+- It increases the limit of the context length from the trained length to
+  that length multiplied by the factor.
+- It gives llama.cpp and vLLM the flags that the publisher of the model
+  documents.
+- It is off unless the user sets it, because static YaRN has a small cost
+  on short prompts.
+- If the host cannot read the trained length of a model, the model needs
+  the original context.
+- A factor above that of the publisher needs **Save anyway**, or Allow on
+  the permission card. The card names the documented factor.
+- The host counts the KV cache for the layers that have one. Thus it places
+  a hybrid model (Qwen3.5 and later) by its real need.
+
+#### Recommended settings
+
+**Recommended settings** come from the card of the model.
+
+1. The fetch service of the host reads `config.json` and `README.md` of the
+   repository on Hugging Face or ModelScope. It saves them nowhere.
+2. It gets the native length and the YaRN recipe.
+3. For a quantization, it follows `base_model` one hop.
+4. It keeps the result with the model.
+
+The result is filled at download, or by **Look up** in the library.
+Recommended values show as placeholders. The lookup sends a repository name
+and a revision. It never sends thread text.
+
+#### The `models` tool
+
+The agent has a `models` tool in general threads.
+
+- `lookup` gives the recommended settings of a model and the fit estimate
+  of the host.
+- `propose` sets a context length. If no model is named, it applies to the
+  model of the thread.
+  - If the value is not larger than the context that the model is served
+    with, it limits this thread and its children. No card shows.
+  - If the value is larger, or for a different model, it asks the
+    administrator or the owner of the copy on a card. The cause is that one
+    loaded copy serves all threads.
+  - It applies on Allow. On a host, it saves and reloads. On LM Studio, it
+    loads the model again with the new context.
+- The Models page shows the change immediately (live sync).
+- The same tool lists, reads and changes the settings of custom workflows
+  on hosts that the user manages. It also restores their revisions (see
+  "Custom workflows").
+- Private threads and local-only threads have no `models` tool. See
+  [docs/briefs/model-settings-by-asking.md](docs/briefs/model-settings-by-asking.md).
+- In those threads, the agent also has `model_files` and `download_model`
+  for users who manage a host. The agent downloads a model when it is
+  asked. If there are two or more hosts, it asks which host to use. It
+  shows a permission card before the download.
+
+See also
+[docs/briefs/context-stretch.md](docs/briefs/context-stretch.md).
+
+#### Context length
+
+The context length is the window that the harness plans for. Compaction
+uses it. A group also uses it when it skips a member that is too small for
+the conversation.
+
+- For other endpoints, the harness discovers it where the endpoint reports
+  it. On LM Studio, this is the context of a loaded model. The user can
+  also set it manually.
+- When a thread has its own context limit, that limit makes the window
+  smaller for that thread.
+
+### Visibility of the model
+
+The current model and the endpoint are always visible in a thread, with a
+clear cloud badge or local badge. It is easy to select an endpoint, public
+or custom.
+
+### Shared endpoints
+
+An administrator can set up endpoints one time for all users, for example
+OpenRouter or the GPU machine. These endpoints are in `self.db`. Users can
+also add their own endpoints in their `user.db`.
+
+### Hardware
+
+- Lyrica runs in a VM with an RTX 3090 (24 GB).
+- The larger models run on the workstation of the owner, on the LAN, with
+  two RTX 6000 Pro Blackwell GPUs.
+- The workstation is also the gaming machine of the owner and dual-boots
+  Windows. Thus it is **not always available**. The 3090 VM is the base
+  that is always on.
+- The two machines count as **local**: the data stays on the network of the
+  owner.
+
+### What "local" means
+
+**"Local" means on the network of the owner:** the LAN, or the Tailscale
+tailnet of the owner.
+
+- A model host, an SSH target or an allowed host that is reached through
+  Tailscale counts as local, as one on the LAN does. Tailscale addresses
+  are `100.64.0.0/10`, `fd7a:115c:a1e0::/48`, or a `*.ts.net` name.
+- The user still declares an endpoint as local. As a guard against errors,
+  the harness gives a warning when a local endpoint resolves to an address
+  that is not in the private, loopback or tailnet ranges.
+
+### Model hosts
+
+**The harness manages the models that it uses.** A small **model host**
+runs on each GPU machine: the 3090 VM and the Blackwell workstation. It
+serves text models through vLLM or llama.cpp (`llama-server`). It serves
+images through ComfyUI (see [Images](#images)).
+
+#### Containers
+
+- The model host is supplied as a Docker Compose file with pinned images.
+  It runs with Docker on Linux. Podman is not supported, because the egress
+  rules need the firewall chain of Docker.
+- Containers keep the GPU stacks (CUDA, ROCm or Vulkan, vLLM) pinned and
+  apart from the other software on the machine. This is important on a
+  personal workstation.
+- Windows is not a model host. When the workstation starts in Windows, it
+  is away.
+- `lyricad` stays a native service (see Deployment).
+
+**NVIDIA and AMD.** A compose profile for each vendor supports the two.
+
+- The images use CUDA or ROCm.
+- llama.cpp uses Vulkan on AMD GPUs that the ROCm images do not support.
+- Integrated GPUs count their shared memory.
+- The machine needs only the GPU driver and the GPU support of the
+  container runtime.
+
+**Images pinned by digest.** The host API image and the ComfyUI image are
+our images, built in CI from pinned versions. vLLM and llama.cpp use their
+official images, also pinned by digest. Nothing is pulled as `latest`.
+
+#### Optional parts
+
+**API access.** The operator can let their own programs use one model on a
+host through the OpenAI API.
+
+- The host makes a key and shows it one time.
+- The API has its own listener, which exists only while API access is on:
+  LAN port 7237, or `/v1/` on the tailnet name.
+- The host keeps that model loaded, as it keeps a pin.
+- Unless the operator shares the prompt cache, the requests cannot use or
+  see what the chats of Lyrica left in the cache of the model server.
+- The operator sets API access only on the dashboard of the host. Lyrica
+  shows it on the host card (host/API.md, "API access").
+
+**gpu-unlock.** On GeForce RTX 20/30/40 cards, a kernel module can remove
+the half-rate limit on FP16/BF16 tensor math at boot, before the driver
+loads.
+
+- It is off unless the operator sets it to on (`host/gpu-unlock.sh`, or
+  `services.lyrica-host.gpuUnlock` on NixOS).
+- The install and the updates never change the kernel (host/README.md,
+  "gpu-unlock").
+
+**CMP unlock.** An upstream unit can unlock the throttled tensor cores and
+the PCIe link of a CMP 100-210 at each boot, before Docker starts.
+
+- The unit is `host/cmp-unlock.sh`, or `services.lyrica-host.cmpUnlock` on
+  NixOS. `install.sh` offers it on such a host. Updates never run it.
+- The unlock does not stay after a reboot. Thus the images for the CMP
+  measure the tensor cores at each start and select their kernels to agree.
+- All CMP behaviour depends on the PCI IDs of the card, never on its name
+  (host/README.md, "CMP 100-210 unlock").
+
+**SGLang, a trial.** On RTX PRO 6000 cards, `install.sh --glm5.3f-sglang`
+adds one third-party SGLang image. The image is pinned by digest and runs
+as vLLM does (models network, no logs). It is for GLM 5.3 Flash NVFP4 only
+(host/README.md, "SGLang"; docs/briefs/sglang-glm.md).
+
+#### One way in
+
+Only the host API container is reachable from outside. The harness
+connects to it with mutual TLS and pinned keys (see Pairing). The host API
+passes requests to the model servers (vLLM, llama.cpp, ComfyUI).
+
+- The model servers are on an internal Docker network. The host API can
+  reach them. They cannot reach the internet or anything else, and nothing
+  outside can reach them directly.
+- **Through Tailscale**, the stack runs its own Tailscale container. The
+  model host is then its own device on the tailnet (for example
+  `lyrica-blackwell`). The access rules of Tailscale can permit only the VM
+  of Lyrica.
+- **On the LAN**, the published port is bound to the LAN address of the
+  machine, never to all interfaces. The cause is that the published ports
+  of Docker bypass the firewall of the machine. The host API also accepts
+  only the addresses of the Lyrica servers that it is paired with.
+
+#### Models folder
+
+The operator selects the models folder when the host is installed. It can
+be, for example, a shared folder on a different drive that LM Studio also
+uses.
+
+- To change it, run `install.sh --models` again. Alternatively, use Change
+  on the card of the host in Lyrica, which asks the root updater of the
+  host. The dashboard shows the folder and that command.
+- The folder is mounted read-only into the model servers. Downloads go into
+  a `lyrica` subfolder of it.
+- llama.cpp loads GGUF files from it directly. ComfyUI finds checkpoints
+  and LoRAs through its extra model paths.
+
+#### Downloads
+
+A download starts from the model library of Lyrica or from the dashboard of
+the host. The source is Hugging Face, ModelScope, Civitai or an https link.
+A shared host accepts requests from administrators only. A personal host
+accepts requests from its owner.
+
+- **The fetch service.** A small **fetch** service is the only container
+  with internet access. It can write only to the `lyrica` subfolder. It has
+  no GPU and no path to the other containers. `host-api` asks it to list
+  the files of a repository and to download one. Thus nothing needs the
+  Docker socket.
+- **Accepted files.** The host accepts only GGUF, safetensors and ONNX
+  files, with the small files that a model folder needs, the raw
+  `voices/*.bin` arrays of a voice model, and the `ggml-*.bin` files of
+  whisper.cpp. It checks the format of each file on arrival.
+- **Refused files.** Pickle formats (`.bin`, `.pt`, `.ckpt`) can run code
+  when they load. Thus the host refuses them. The host never runs a model
+  that needs `trust_remote_code`.
+- **Checksums.** The host checks each file against the checksum that its
+  hub publishes, or against one that is given with a link. A link without a
+  checksum gets the mark **unverified**. A file downloads with a temporary
+  name and shows only after the check.
+- **Links.** Links are https only. Fetch checks each address that it
+  connects to, redirects included. It refuses this machine, the LAN and the
+  tailnet.
+- **Tokens.** An access token for a gated repository comes from the saved
+  tokens of Lyrica (see Accounts) and goes with each request. The host
+  never stores it.
+- **Deletion.** The host deletes only files that fetch downloaded. Fetch
+  keeps a record of each download, with its path, size and checksum. It
+  deletes only a file in that record that did not change since. It never
+  deletes a file that a person put in the `lyrica` subfolder, or anything
+  in other parts of the shared folder, for example the files of LM Studio.
+  It unloads a loaded model first.
+- **Other rules.** The host checks the free space first. A paused host
+  still downloads. A completed model gets its offering ID immediately, and
+  the harness suggests that the user adds it to a group of the same model.
+
+#### No prompt logs and no Docker socket
+
+**No prompt logs.** By default, Docker keeps container output on disk. Thus
+the serving containers log nothing. The folders of ComfyUI are in memory
+(`tmpfs`).
+
+**No Docker socket.** The host API manages VRAM through the API of each
+server: sleep and wake for vLLM, model loading for llama.cpp, and `/free`
+for ComfyUI. It never uses the Docker socket, which is equivalent to root.
+
+A process that used a GPU keeps a CUDA context there until it exits. Thus:
+
+- ComfyUI runs only while a recipe is loaded. A small gate in its container
+  starts and stops it when `host-api` asks.
+- The speech servers (Kokoro and Qwen3-TTS) exit when nothing is loaded,
+  and Docker starts them again.
+
+#### Dashboard
+
+The host API serves the dashboard on port 7236. It shows:
+
+- GPUs and VRAM, loaded models, pinned models, and the queue
+- usage statistics: requests, tokens, images and time for each model. It
+  never shows prompts, results or who asked, and nothing leaves the machine
+- pause, resume and restart
+- the models folder, the downloads, the permitted servers and the free
+  margin of each GPU, and the placement and the pin of each model
+
+There are three methods to open it:
+
+- **At the machine:** `http://127.0.0.1:7236`, with no login.
+- **From a different machine,** for a headless host: the same dashboard
+  through Tailscale or the LAN. A password, set at the first start,
+  protects it, and attempts are rate-limited. Through Tailscale, it uses
+  HTTPS with a real certificate from Tailscale for the tailnet name of the
+  host. On the LAN, it uses HTTPS with a certificate that the host makes.
+- **From the control panel of Lyrica,** which reaches it through the paired
+  connection.
+
+The dashboard checks the Host and Origin headers. Thus a web page that is
+open in a browser cannot control it.
+
+#### Pairing
+
+The identity of a host is a key that it holds, not its address. Thus hosts
+can move.
+
+**How pairing operates.**
+
+1. At the first start, the host makes a key and a certificate, which it
+   keeps in its data folder. `lyricad` has its own key in `self.db`.
+2. On the Models page, **Add model host** accepts a name and one or more
+   addresses (a LAN address, a tailnet name). The harness tries them in
+   sequence.
+3. The dashboard of the host shows a one-time **pairing code**, which is
+   never logged. The code is approximately 16 characters long and expires
+   after 10 minutes. The user pastes it into Lyrica.
+4. Each side proves that it knows the code, bound to the two certificates
+   as it sees them. Thus a machine in the middle, or a person on the LAN
+   without the code, cannot pair.
+5. Each side then pins the certificate of the other side.
+
+Each connection is mutual TLS with those keys. There are no tokens. Through
+Tailscale, the connection also runs in WireGuard, and the access rules of
+Tailscale stay as an outer barrier.
+
+**Addresses.** The user can edit the addresses at all times, and trust
+stays with the key. A host whose key changed must be paired again, and the
+harness says so plainly.
+
+**Unpairing.**
+
+- Unpairing operates from each side: remove the host in Lyrica, or revoke a
+  Lyrica server on the dashboard of the host.
+- A removal in Lyrica also unpairs this server on the host. The exception
+  is when a different endpoint (shared, or of any user) still uses that
+  host.
+- The harness also removes a host that it cannot reach. It then says to
+  revoke the server on the host.
+- A host can be paired with two or more Lyrica servers, for example a test
+  instance.
+- A host that revoked this server shows **Unpaired** on the Models page,
+  not down. Its card has **Pair again…**, because a new pairing is the
+  correction.
+
+**Shared and personal hosts.**
+
+- Administrators pair **shared** hosts, in `self.db`, for all users.
+- Each user can pair a **personal** host, in their `user.db`, that only
+  they can use.
+- Hosts are always local endpoints. The usual warning shows if an address
+  resolves outside the network of the owner.
+
+#### Management API
+
+Each host serves an OpenAI-compatible endpoint and a small, authenticated
+management API: list, load, unload, status, and download models. The
+harness can start, stop and change models on the host.
+
+#### Placement of models on machines
+
+The same host software runs on each GPU machine. An administrator decides
+what runs on which machine.
+
+- The **3090 VM** is the base that is always on. It holds the small text
+  models (titles, embeddings, cheap subagents), a capable fallback chat
+  model, and a small image model.
+- The **Blackwell workstation** runs the large models and the best image
+  models when it is up. Profiles list it first and the 3090 second. Thus
+  Lyrica continues to operate when the workstation is off, paused or
+  started in Windows.
+
+**Pause**, for example for games, is on the dashboard and in the control
+panel of Lyrica. The host completes the current job, unloads all models,
+and declines new work until it is resumed. The harness then uses its
+fallbacks.
+
+**Sleep** runs on the models of the 3090 when the workstation is away at
+the scheduled time. If the sleep model of a pool is set to the workstation
+only, the pool waits until the workstation is back. This is the same as for
+any endpoint that is offline.
+
+#### VRAM management
+
+**The host manages the VRAM of each GPU.** No program can take a GPU
+without the host.
+
+**Each model has a placement**, set on the dashboard or in the control
+panel of Lyrica:
+
+| Setting | Meaning |
+|---|---|
+| **Auto** (the default) | One GPU that has sufficient room. If there is none, the model is split across the GPUs that it can use. |
+| **Chosen GPUs** | One GPU, or two or more for a model too large for one GPU, with the split method. llama.cpp splits by ratio. vLLM uses tensor parallel across GPUs that are the same, and pipeline parallel in other cases. |
+| **Context length** | By default, the largest that fits the GPUs of the model, up to the limit of the model. System RAM counts only for a model that cannot fit its GPUs at all. |
+| **Memory share** (vLLM) | Lets one large GPU hold two or more vLLM models at the same time. |
+
+**Each GPU says what it can run** (llama.cpp, vLLM, images, speech) and how
+much memory to **keep free**. The operator can also exclude a GPU fully,
+for example a GPU that is kept for the display. If the image of a server
+has no kernels for an old GPU (by compute capability), that GPU never runs
+that server.
+
+**Rules for loads.**
+
+- One GPU can hold two or more models in any mixture. The share of a vLLM
+  model is reserved while that model is loaded.
+- A model that is split across GPUs loads only when each GPU has room. It
+  counts against each GPU, and it unloads from all of them at the same
+  time. Unless a split is set, each GPU takes a share in proportion to its
+  free memory.
+- Models can be **pinned** (always loaded, for example the embedding model
+  and the title model). All other models load on demand.
+- The host refuses a placement that cannot operate when the placement is
+  saved, and gives the cause. The causes are: GPUs that do not permit that
+  server, too little memory with the GPU empty, or vLLM tensor parallel
+  across GPUs that are not the same.
+
+**System RAM.** This is off until the operator gives the host an allowance.
+
+- It lets a llama.cpp model that is too large for its GPUs keep the missing
+  part in system RAM. This is slower, but the model operates.
+- The expert weights of a mixture of experts go to RAM first. In other
+  cases, full layers go.
+- Each model opts in with its own limit. Its automatic context is then the
+  longest that its GPUs and that limit hold. A context that is set manually
+  fills the GPUs first.
+- Spilled models share the allowance as models share a GPU.
+- llama.cpp never puts the per-layer embedding table of a model on the
+  GPUs. The host can keep that table in RAM from the same allowance, and
+  then does not read it from the file when necessary.
+
+**Eviction.**
+
+- When a model needs room, the host unloads idle models. It starts with the
+  model that was used least recently.
+- It never unloads a pinned model or a model in use.
+- It stops ComfyUI after ComfyUI is idle for some time.
+- ComfyUI takes the memory of a recipe during each job and releases much of
+  it after the job. Thus a GPU that holds a recipe counts the measurement
+  of the recipe as a minimum. A different model cannot load into the room
+  that the next job needs.
+
+**The queue.**
+
+- Requests wait in a queue for each GPU. A split model waits for all of its
+  GPUs.
+- The host serves chat first, then images, then background work. The
+  harness does not yet mark sleep or cheap subagents as background. Thus
+  they run as chat (docs/contracts.md, Planned).
+- A request that cannot fit fails with a plain cause, for example "the GPU
+  is busy with a chat model". It does not run out of memory.
+- The text, voice, embedding, image and video requests of Lyrica first wait
+  for a maximum of 15 minutes. Thus a very large model can load, or the
+  images of a different recipe can complete. A chat thread says what it
+  waits for. Then the harness tries the next model in the list.
+
+**Measurement.**
+
+- llama.cpp measures the placement of a llama.cpp model before the model
+  loads. The router reads the file and the preset. It reports the weights,
+  the cache and the compute buffers for each GPU, and allocates nothing.
+- If a GPU has too little room, more of the model moves to system RAM. The
+  estimate decides only when there is no measurement.
+- The host then measures the VRAM use of each model for each GPU at load,
+  with each placement. It keeps the larger saved value.
+- After the first completed request that it can attribute to the model, the
+  host keeps the larger measurement. This includes buffers that grew on
+  first use. Thus eviction counts the memory that these buffers release.
+- If a measurement is larger than the room of a GPU, the host does not use
+  it, and uses the estimate.
+- The control panel shows the use of each GPU, what is loaded, and the
+  queue.
 
 ## Images
 
-Lyrica can create and edit images, the way ChatGPT does: the agent writes
-an image prompt from the conversation, checks the result, and tries again
-if it's off.
+Lyrica can create and edit images, as ChatGPT does. The agent writes an
+image prompt from the conversation and checks the result. If the result is
+not correct, the agent tries again.
 
-- **One `image` tool**, with `create`, `edit` and `upscale`, and `reject`,
-  `pick` and `clear_rejected` to sort the agent's attempts (2026-10-26).
-  - The agent picks **fast** or **quality**, never a model; leaving it out is
-    fast (2026-11-13).
-  - The presets' **Fast images** (`image.fast`), **Quality images**
-    (`image.create`) and `image.edit` tasks decide what those
-    mean, so the router's rules apply as for text. Private and local-only
-    threads use local image models only.
-  - Each recipe or cloud image offering is tagged **fast**, **quality** or
-    both (2026-10-12). Each tier has its own list (2026-11-13) holding only
-    models tagged for it or both; a tier takes the first model in its list
-    whose tag matches, and falls back down the same list. Fast images with
-    no list yet goes down Quality images'. Cloud adapters map the tiers to
-    low and high quality. **Use for** in each host's
-    recipe block on Image models saves the tag at once; cloud model blocks
-    there and in Hosts and endpoints save Use for and the Image generation
-    and Image editing switches at once. It is an optional
-    `useFor` field in the host's `recipes.json`; cloud tags and image/edit
-    flags live in the offering's existing hand JSON. Absent means both.
-  - Results go to `images/` in the thread's encrypted folder, with prompt
-    metadata removed, and return to the agent as image content with text naming
-    the model and host or endpoint that made them. Messages and
-    `tool_end` carry image paths, model and create tier; the prompts stay in
-    encrypted tool calls. The authenticated file API serves the thread's
-    folder only. The web shows inline thumbnails, model and tier facts,
-    a lightbox and image actions.
-  - The agent **rejects** an attempt that misses the prompt before trying
-    again: it moves to the images folder's `rejected/` and stays the user's.
-    The chat folds a turn's rejects into one closed group and shows the chosen
-    or latest attempt on its own after it. **Pick** brings back an earlier
-    attempt the agent prefers. From the eighth reject in a turn, the tool
-    tells the agent to stop, pick the closest and ask the user. **Clear
-    rejected** deletes the thread's rejects for good, only when the user asks; the files, thumbnails and records go
-    with them, and with the thread.
-  - A content refusal stops fallback and shows `image_refusal`, with small
-    text links Edit message, Resend and Try <model>. Edit message copies the
-    source into the composer only while it is the last user message; Try
-    offers the next eligible model on another endpoint in the current task
-    list. Each retry checks privacy again, saves its
-    result in the thread, and leaves the saved task lists in place.
-  - Exact layouts and diagrams are HTML or SVG rendered to PNG by the
-    sandbox's headless Chromium with internet off, not image-model calls.
-- **Local images** run on **ComfyUI**, inside the model host on a GPU machine
-  (on a CMP 100-210, stable-diffusion.cpp in its place: host/README.md).
-  ComfyUI supports new open models (Krea 2, Z-Image, Qwen-Image, SDXL, and
-  editing models such as Qwen-Image-Edit) as they appear. It is contained,
-  because as it ships it has no login, runs every plugin with full rights, and
-  saves prompts into images and history:
-  - it listens only on the GPU machine, runs as its own user, and has no
-    internet access;
-  - there is no plugin manager, only a few custom nodes pinned to reviewed
-    commits;
-  - its input, output and temp folders are in RAM, image metadata is off,
-    results come back over its websocket, and its history is cleared after
-    every job;
-  - Lyrica reaches it only through the model host's paired API (mutual
-    TLS), which fills workflow templates: those kept in Lyrica's
-    repository, and **custom workflows** a host's manager added (decided
-    2026-11-07). A job names a recipe and gives values; it never carries
-    nodes.
-  - **Custom workflows** live in the host's data folder, per host. A
-    manager imports ComfyUI's Export (API) file or edits a built-in
-    template's workflow for one model (the model gets its own revision of
-    it on first save; the built-in stays as shipped for the other models
-    on it and for updates, and the model can go back to it), and edits it
-    on Image models' Edit workflow page as a form,
-    as a node graph like ComfyUI's (adding, linking and deleting nodes
-    from the host's node list) or as JSON. Lyrica may change an existing one's settings when the user
-    asks (`models` tool), never add nodes. The host checks every save: only
-    blanks it fills, its own websocket outputs and no other node that
-    writes files, input files only through blanks, and node types
-    ComfyUI reported; a workflow needing a node ComfyUI lacks saves but
-    does nothing, and every job checks the workflow again against the
-    nodes ComfyUI reported on that start. Each save keeps the version it replaced (50 at most), and
-    any revision can be restored. A missing custom node joins the ComfyUI
-    image only through a reviewed pull request that pins it; there is still
-    no plugin manager. See
-    [docs/briefs/custom-workflows.md](docs/briefs/custom-workflows.md).
-  - **Copying a model to another host** takes the whole model: recipe,
-    custom workflow and files. A file the target has is used where it is,
-    one from a hub downloads there again, and any other is carried by
-    lyricad from the source's models folder into the target's uploads,
-    a piece at a time, so hosts never call each other and fetch stays the
-    only writer of `lyrica/`. See
-    [docs/briefs/copy-recipe.md](docs/briefs/copy-recipe.md).
-- **Image models are recipes.** An image model isn't one file: most need a
-  diffusion model, one or two text encoders and a VAE, unless a checkpoint
-  holds them all. A recipe names each part by its role (and an encoder by its
-  slot, such as T5 or CLIP-L), any LoRAs built in with their strength, the
-  workflow template for its architecture (one per architecture, not per
-  model), and default settings (steps, CFG, sampler, size). Lyrica calls
-  recipes, never individual files, except for a LoRA the user asks for by
-  name (below).
-  - **Parts are shared.** One T5 encoder or VAE serves several recipes. Each
-    part shows its raw file name, size, precision and which recipes use it.
-    The host measures VRAM per recipe after its first job.
-  - **Identity** follows the text rule. A recipe is its diffusion model plus
-    its built-in LoRAs: a lower-precision encoder makes a copy that differs,
-    and a built-in LoRA that changes the results (a Lightning LoRA, a style)
-    makes a model of its own, linked to its base.
-  - **Where recipes come from,** borrowing from Invoke's model manager:
-    - **Starter recipes** shipped with the host for each supported
-      architecture, with each part's known-good file and checksum. Download
-      model fetches only the parts the host doesn't have.
-    - **Scan folder:** the host reads each safetensors header (tensor names
-      only, never loading the file) to tell a checkpoint, diffusion model,
-      text encoder, VAE or LoRA and its architecture. Files are used in
-      place, never copied or deleted. Lyrica proposes recipes from matching
-      parts, and offers to download missing ones. A proposed recipe does
-      nothing until the user confirms it (an administrator on a shared
-      host). Proposals wait on a **To review** page of their own, with a
-      count on the Image models tab: grouped by host, filtered by ready or
-      parts missing, with **Use**, **Download parts** and **Ignore** for one
-      or many at once, so a scan that finds dozens of files stays easy. A
-      file with no template for its architecture is kept as a file.
-    - Hugging Face, ModelScope and links, as for text models, and Civitai.
-    - Unlike Invoke, parts are fixed in the recipe rather than chosen for
-      each image, because the agent makes the call. LoRAs are
-      the exception, and only when the user asks for one.
-  - **LoRAs for one call** (2026-10-30): when the user asks for a LoRA by
-    name, at a strength or at 1, the `image` tool (create, edit and
-    clips) adds it for that one call. The library is every LoRA file on
-    the user's model hosts; each recipe lists those whose architecture
-    fits it, and the host refuses any other. A name matches loosely, and
-    a model that takes every LoRA asked for goes first; any model passed
-    over for lacking one is said, and a name no model takes fails with
-    the list of LoRAs there are. The recipe itself doesn't change.
-  - **Editing a recipe.**
-    - **Change** on a text encoder or VAE lists every file on that host with
-      the same role, slot and architecture, from Lyrica's downloads or the
-      shared folder, plus **Download another**. A custom VAE or encoder is
-      chosen this way.
-    - **Add a part** adds a LoRA with its strength, or a VAE or text encoder
-      used instead of a checkpoint's own. A VAE or encoder keeps the model
-      the same. A LoRA changes the results, so by default it saves a new
-      model linked to the original, which stays as it was.
-    - LoRAs and added parts can be removed again.
-  - **The image library** lists recipes, and by type (checkpoints, diffusion
-    models, text encoders, VAEs, LoRAs, unused files), filtered by
-    architecture. Deleting a recipe deletes only the parts Lyrica downloaded
-    that no other recipe uses, and says which it keeps and why.
-  - Quantized GGUF diffusion models run through one more pinned custom node
-    (ComfyUI-GGUF), so smaller GPUs can use them. Masked edits on
-    Qwen-Image 2.1 run through another (LanPaint).
-- **Upscaling** uses **SeedVR2**, through its pinned ComfyUI node
-  (ComfyUI-SeedVR2_VideoUpscaler). It's an image model like the others: a
-  recipe of its DiT (3B or 7B, at FP16, FP8 or GGUF) and its VAE, with
-  defaults such as the scale and the largest size. The task
-  `image.upscale` has its own list in each preset (7B on the Blackwell,
-  3B on the 3090), and the `image` tool offers `upscale`. The same recipe upscales whole clips
-  (`upscale_video`, 2026-10-31): the host runs a clip's frames through
-  SeedVR2 in batches and keeps its frame rate and sound, from the same
-  list, so no clip reaches a cloud model.
-- **Videos** (2026-10-28): video models are recipes too, on the same
-  ComfyUI: Wan 2.2 (TI2V 5B for a 24 GB card; T2V and I2V 14B, whose two
-  experts and their speed LoRAs are one recipe, in fp8 or as Q5 GGUF
-  quants for a 24 GB card; RIFE frame interpolation takes their 16 fps to
-  32), LTX-2.5 and MiniMax H3
-  (both with sound, for a 96 GB card). A recipe makes a clip from a prompt
-  (`video`) or from a first frame (`animate`); its template sets the frame
-  rate, frame grid, size step and longest clip, and the host answers with
-  an MP4 and a poster, sent back over ComfyUI's websocket so nothing
-  reaches disk. One clip runs on one GPU; a host with several image GPUs
-  runs a ComfyUI on each, so clips and images run side by side. The task **Videos** (`video`)
-  lists those recipes in each preset; the `image` tool's `video` and
-  `animate` actions make a clip (no new tool, principle 8) in the
-  background: the call returns at once, so the turn ends and the chat goes
-  on. When ready, the clip shows as an agent message in the thread and wakes
-  an idle thread to say so (a failure is a notice that wakes it too; Lock,
-  a shutdown or deleting the thread stops it). It is stored
-  in the thread's `videos/` with its poster as its thumbnail, so deleting
-  it deletes the poster. The chat shows the poster with a play button and
-  plays the clip in the browser's own player. Only model hosts make clips,
-  so a first frame never reaches a cloud model. A SCAIL-2 recipe (2026-10-29)
-  does `motion`: an image's subject moves as the person in a driving clip
-  moves, frame for frame, with SAM 3.1 finding the person in both, and
-  the `image` tool's `motion` action uses it (an image and a workspace
-  clip), through the same Videos list. A recipe whose template has a
-  continuation (MiniMax H3, 2026-10-30) makes videos past its longest
-  clip, up to 60 s, as near-equal clips no longer than its longest clip
-  (15 s for H3; a video that fits one clip is never split) chained on the
-  host, each starting from the last 22 frames and sound of the clip so
-  far, joined into one MP4; the `image` tool's `extend` action makes an
-  existing clip longer the same way. Each recipe's longest video is
-  listed, and a longer request skips models that can't make it. A MiniMax
-  H3 VFX Edit recipe (2026-11-08) does `edit_video`: a clip changed as an
-  instruction says (night for day, a red coat), keeping its motion, timing,
-  camera and sound, up to its longest clip; the `image` tool's
-  `edit_video` action uses it through the same Videos list.
-- **Looking at images** (2026-10-25): the task `vision`, **Look at
-  images**, has its own list of models with vision in each preset, chosen
-  by the person (a plan's model, a local one, or a paid one they add).
-  A model with vision of its own always looks with it. A thread's or
-  subagent's model without vision gets the `look` tool (2026-11-15, the
-  owner: "its only job will be to read images and act as a set of eyes"):
-  the Look at images model gets only the images, or a clip's stills, and
-  the agent's question, and answers in words, so the chat model keeps the work and
-  the conversation never reaches the vision model. With no list, a local
-  model with vision looks. This replaced switching a subagent to the
-  vision model for the rest of its work.
-- **Cloud image services** are cloud endpoints like any other. The provider
-  table selects by endpoint kind: OpenAI-compatible image generation and
-  editing with a key (any marked image model), and the ChatGPT plan's own
-  Responses endpoint and built-in image tool with the plan token. The plan
-  supports create and maskless edits; masked edits skip it. Grok images are
-  unsupported. They're used only where cloud is allowed. Host recipes retain
-  their defaults; cloud adapters map fast and quality to low and high.
-  Hosts and endpoints distinguishes plans from keyed services with their
-  plan or API key pill; cloud rows also show Text, Vision and callable Image
-  capabilities. A plan's facts show its kind, "only you" and an explicit
-  signed-in account when supplied, rather than a placeholder URL; keyed
-  services show a masked key suffix beside their URL. Every model choice
-  names its endpoint, so copies of the same model remain distinguishable.
-  Add endpoint suggests ChatGPT for the plan and OpenAI for api.openai.com;
-  names remain editable and accept capital letters.
-  Outages and limits fall down the list; content refusal stops with the fixed
-  `image_refusal` code, without provider text, except that a Codex that
-  declines is quoted, since it is the user's own agent. No more image calls
-  run in that turn.
-- **Photos of the user** get no rule of their own (decided 2026-12-07): a
-  photo the user uploads, or an image made from one, goes wherever the
-  thread's models go, under the thread's privacy and local-only rules like
-  any other image. There is no reference-photo folder; the user uploads
-  photos into the thread that uses them.
-- **Wireframes and diagrams** are drawn as code (HTML, SVG or Mermaid) and
-  rendered to an image by a headless browser in the sandbox. Image models are
-  poor at exact layouts and text. Storyboards suit the image models, with
-  reference images keeping characters consistent.
+### The `image` tool
+
+There is **one `image` tool**. It has the actions `create`, `edit` and
+`upscale`. It also has `reject`, `pick` and `clear_rejected` to sort the
+attempts of the agent (2026-10-26).
+
+**Tiers.**
+
+- The agent selects **fast** or **quality**, never a model. If it selects
+  nothing, the tier is fast (2026-11-13).
+- The tasks **Fast images** (`image.fast`), **Quality images**
+  (`image.create`) and `image.edit` of the presets give the tiers their
+  models. Thus the rules of the router apply as for text.
+- Private threads and local-only threads use local image models only.
+- Each recipe or cloud image offering has the tag **fast**, **quality** or
+  the two tags (2026-10-12).
+- Each tier has its own list (2026-11-13). The list contains only models
+  with the tag of the tier or with the two tags. A tier uses the first
+  model in its list whose tag agrees, and falls back down the same list.
+- If Fast images has no list yet, it uses the list of Quality images.
+- Cloud adapters map the tiers to low quality and high quality.
+
+**Where the tag is set.**
+
+- **Use for** in the recipe block of each host on Image models saves the
+  tag immediately.
+- Cloud model blocks there and in Hosts and endpoints save Use for
+  immediately. They also save the Image generation switch and the Image
+  editing switch immediately.
+- The tag is an optional `useFor` field in the `recipes.json` of the host.
+  Cloud tags and the image and edit flags are in the existing hand JSON of
+  the offering. If the field is absent, the two tiers apply.
+
+**Results.**
+
+- Results go to `images/` in the encrypted folder of the thread, with the
+  prompt metadata removed.
+- They return to the agent as image content, with text that names the model
+  and the host or endpoint that made them.
+- Messages and `tool_end` contain the image paths, the model and the create
+  tier. The prompts stay in encrypted tool calls.
+- The authenticated file API serves only the folder of the thread.
+- The web UI shows inline thumbnails, model and tier facts, a lightbox and
+  image actions.
+
+**Rejected attempts.**
+
+- The agent **rejects** an attempt that does not agree with the prompt
+  before it tries again. The attempt moves to `rejected/` in the images
+  folder and still belongs to the user.
+- The chat folds the rejects of a turn into one closed group. It shows the
+  picked attempt, or the latest attempt, separately after the group.
+- **Pick** brings back an earlier attempt that the agent prefers.
+- From the eighth reject in a turn, the tool tells the agent to stop, pick
+  the nearest attempt and ask the user.
+- **Clear rejected** deletes the rejects of the thread permanently, only
+  when the user asks. The files, thumbnails and records go with them, and
+  with the thread.
+
+**Content refusals.**
+
+- A content refusal stops the fallback and shows `image_refusal`, with the
+  small text links Edit message, Resend and Try <model>.
+- Edit message copies the source into the composer only while it is the
+  last message of the user.
+- Try offers the next eligible model on a different endpoint in the current
+  task list.
+- Each retry checks privacy again and saves its result in the thread. It
+  does not change the saved task lists.
+
+**Exact layouts.** Exact layouts and diagrams are HTML or SVG. The headless
+Chromium of the sandbox renders them to PNG with the internet off. They are
+not calls to an image model.
+
+### Local images on ComfyUI
+
+**Local images** run on **ComfyUI**, in the model host on a GPU machine. On
+a CMP 100-210, stable-diffusion.cpp replaces it (host/README.md). ComfyUI
+supports new open models when they become available: Krea 2, Z-Image,
+Qwen-Image, SDXL, and edit models such as Qwen-Image-Edit.
+
+As supplied, ComfyUI has no login, runs each plugin with full rights, and
+saves prompts into images and history. Thus the host contains it:
+
+- It listens only on the GPU machine, runs as its own user, and has no
+  internet access.
+- It has no plugin manager. It has only a small number of custom nodes,
+  pinned to reviewed commits.
+- Its input, output and temp folders are in RAM. Image metadata is off.
+  Results come back through its websocket. The host clears its history
+  after each job.
+- The harness reaches it only through the paired API of the model host
+  (mutual TLS). That API fills workflow templates: those in the repository
+  of Lyrica, and **custom workflows** that a manager of a host added
+  (decided 2026-11-07). A job names a recipe and gives values. It never
+  contains nodes.
+
+#### Custom workflows
+
+**Custom workflows** are in the data folder of the host, for each host.
+
+- A manager imports the Export (API) file of ComfyUI, or edits the workflow
+  of a built-in template for one model.
+- In the second case, the model gets its own revision of the workflow at
+  the first save. The built-in template stays as supplied for the other
+  models that use it and for updates. The model can go back to it.
+- The manager edits a workflow on the Edit workflow page of Image models in
+  three views: as a form, as a node graph, or as JSON. The node graph is
+  equivalent to that of ComfyUI. The manager adds, links and deletes nodes
+  from the node list of the host.
+- The agent can change the settings of an existing workflow when the user
+  asks (`models` tool). It never adds nodes.
+
+The host checks each save. A workflow can have only:
+
+- blanks that the host fills
+- the websocket outputs of the host, and no other node that writes files
+- input files only through blanks
+- node types that ComfyUI reported
+
+More rules:
+
+- A workflow that needs a node that ComfyUI does not have is saved, but it
+  does nothing.
+- Each job checks the workflow again against the nodes that ComfyUI
+  reported at that start.
+- Each save keeps the version that it replaced, to a maximum of 50. The
+  manager can restore each revision.
+- A missing custom node joins the ComfyUI image only through a reviewed
+  pull request that pins it. There is still no plugin manager.
+
+See [docs/briefs/custom-workflows.md](docs/briefs/custom-workflows.md).
+
+#### Copy of a model to a different host
+
+A copy moves the full model: the recipe, the custom workflow and the files.
+
+- A file that the target has is used where it is.
+- A file from a hub downloads again on the target.
+- `lyricad` moves each other file from the models folder of the source into
+  the uploads of the target, one piece at a time.
+
+Thus hosts never call each other, and fetch stays the only writer of
+`lyrica/`. See [docs/briefs/copy-recipe.md](docs/briefs/copy-recipe.md).
+
+### Recipes
+
+**Image models are recipes.** An image model is not one file. Most models
+need a diffusion model, one or two text encoders and a VAE, unless one
+checkpoint contains them all.
+
+A recipe names:
+
+- each part by its role, and an encoder by its slot (for example T5 or
+  CLIP-L)
+- the built-in LoRAs with their strength
+- the workflow template for its architecture (one for each architecture,
+  not for each model)
+- the default settings (steps, CFG, sampler, size)
+
+The harness calls recipes, never individual files. The exception is a LoRA
+that the user asks for by name (below).
+
+**Parts are shared.** One T5 encoder or one VAE serves two or more recipes.
+Each part shows its raw file name, its size, its precision and the recipes
+that use it. The host measures the VRAM of each recipe after its first job.
+
+**Identity** follows the rule for text models. A recipe is its diffusion
+model plus its built-in LoRAs.
+
+- An encoder with lower precision makes a copy that is different.
+- A built-in LoRA that changes the results (a Lightning LoRA, a style)
+  makes its own model, with a link to its base.
+
+#### Where recipes come from
+
+The sources follow the model manager of Invoke.
+
+**Starter recipes.** The host is supplied with starter recipes for each
+supported architecture. Each part has a known-good file and a checksum.
+Download model gets only the parts that the host does not have.
+
+**Scan folder.**
+
+- The host reads the header of each safetensors file (tensor names only; it
+  never loads the file). From the header, it identifies a checkpoint, a
+  diffusion model, a text encoder, a VAE or a LoRA, and its architecture.
+- The host uses files where they are. It never copies or deletes them.
+- The harness proposes recipes from parts that agree, and offers to
+  download the missing parts.
+- A proposed recipe does nothing until the user confirms it. On a shared
+  host, an administrator confirms.
+- Proposals wait on their own **To review** page, with a count on the Image
+  models tab. The page groups them by host and filters them by ready or
+  parts missing. It has **Use**, **Download parts** and **Ignore** for one
+  proposal or for many at one time. Thus a scan that finds dozens of files
+  stays easy.
+- A file with no template for its architecture stays as a file.
+
+**Hubs and links.** Hugging Face, ModelScope and links are sources as for
+text models. Civitai is also a source.
+
+**Fixed parts.** Invoke lets the user select parts for each image. Here,
+the parts are fixed in the recipe, because the agent makes the call. LoRAs
+are the exception, and only when the user asks for one.
+
+#### LoRAs for one call
+
+Decided 2026-10-30. When the user asks for a LoRA by name, at a strength or
+at 1, the `image` tool (create, edit and clips) adds it for that one call.
+
+- The library is all LoRA files on the model hosts of the user.
+- Each recipe lists the LoRAs whose architecture agrees with it. The host
+  refuses all others.
+- A name matches loosely.
+- A model that accepts all the requested LoRAs goes first. The tool says
+  which models it skipped because they did not have a LoRA.
+- A name that no model accepts fails with the list of available LoRAs.
+- The recipe does not change.
+
+#### Edit a recipe
+
+- **Change** on a text encoder or a VAE lists each file on that host with
+  the same role, slot and architecture. The files come from the downloads
+  of Lyrica or from the shared folder. **Download another** is also there.
+  This is how the user selects a custom VAE or encoder.
+- **Add a part** adds a LoRA with its strength. It can also add a VAE or a
+  text encoder that replaces the one in a checkpoint.
+- A VAE or an encoder keeps the model the same. A LoRA changes the results.
+  Thus, by default, a LoRA saves a new model with a link to the original,
+  and the original stays as it was.
+- The user can remove LoRAs and added parts again.
+
+#### The image library
+
+**The image library** lists recipes. It also lists files by type
+(checkpoints, diffusion models, text encoders, VAEs, LoRAs, unused files),
+with a filter by architecture.
+
+When the user deletes a recipe, the harness deletes only the parts that it
+downloaded and that no other recipe uses. It says which parts it keeps, and
+why.
+
+#### More custom nodes
+
+- Quantized GGUF diffusion models run through one more pinned custom node
+  (ComfyUI-GGUF). Thus smaller GPUs can use them.
+- Masked edits on Qwen-Image 2.1 run through one more (LanPaint).
+
+### Upscaling
+
+**Upscaling** uses **SeedVR2**, through its pinned ComfyUI node
+(ComfyUI-SeedVR2_VideoUpscaler).
+
+- SeedVR2 is an image model as the others are. Its recipe contains its DiT
+  (3B or 7B, at FP16, FP8 or GGUF) and its VAE, with defaults such as the
+  scale and the largest size.
+- The task `image.upscale` has its own list in each preset: 7B on the
+  Blackwell machine, 3B on the 3090. The `image` tool offers `upscale`.
+- The same recipe upscales full clips (`upscale_video`, 2026-10-31). The
+  host runs the frames of a clip through SeedVR2 in batches. It keeps the
+  frame rate and the sound of the clip. It uses the same list. Thus no clip
+  goes to a cloud model.
+
+### Videos
+
+Decided 2026-10-28. Video models are also recipes, on the same ComfyUI.
+
+| Model | Notes |
+|---|---|
+| Wan 2.2 TI2V 5B | For a 24 GB card |
+| Wan 2.2 T2V 14B and I2V 14B | The two experts and their speed LoRAs are one recipe, in fp8 or as Q5 GGUF quants for a 24 GB card. RIFE frame interpolation changes their 16 fps to 32. |
+| LTX-2.5 | With sound, for a 96 GB card |
+| MiniMax H3 | With sound, for a 96 GB card |
+
+**How a clip is made.**
+
+- A recipe makes a clip from a prompt (`video`) or from a first frame
+  (`animate`).
+- The template of the recipe sets the frame rate, the frame grid, the size
+  step and the longest clip.
+- The host answers with an MP4 and a poster. It sends them back through the
+  websocket of ComfyUI. Thus nothing is written to disk.
+- One clip runs on one GPU. A host with two or more image GPUs runs one
+  ComfyUI on each. Thus clips and images run at the same time.
+- Only model hosts make clips. Thus a first frame never goes to a cloud
+  model.
+
+**The task and the tool.**
+
+- The task **Videos** (`video`) lists those recipes in each preset.
+- The `video` and `animate` actions of the `image` tool make a clip. There
+  is no new tool (principle 8).
+- The clip is made in the background. The call returns immediately, thus
+  the turn ends and the chat continues.
+- When the clip is ready, it shows as an agent message in the thread. It
+  wakes an idle thread to say so.
+- A failure is a notice, which also wakes the thread. Lock, a shutdown or
+  the deletion of the thread stops the job.
+- The clip is stored in `videos/` of the thread, with its poster as its
+  thumbnail. Thus the deletion of the clip deletes the poster.
+- The chat shows the poster with a play button. It plays the clip in the
+  player of the browser.
+
+**Motion** (2026-10-29). A SCAIL-2 recipe does `motion`. The subject of an
+image moves as the person in a driving clip moves, frame for frame. SAM 3.1
+finds the person in the two. The `motion` action of the `image` tool uses
+the recipe (an image and a workspace clip), through the same Videos list.
+
+**Long videos** (MiniMax H3, 2026-10-30). A recipe whose template has a
+continuation makes videos longer than its longest clip, to a maximum of
+60 s.
+
+- The host makes the video as a chain of clips of almost equal length. No
+  clip is longer than the longest clip of the recipe (15 s for H3). A video
+  that fits in one clip is never split.
+- Each clip starts from the last 22 frames and the sound of the video until
+  then. The host joins the clips into one MP4.
+- The `extend` action of the `image` tool makes an existing clip longer by
+  the same method.
+- The longest video of each recipe is listed. A request for a longer video
+  skips the models that cannot make it.
+
+**Video edits** (2026-11-08). A MiniMax H3 VFX Edit recipe does
+`edit_video`. It changes a clip as an instruction says (night for day, a
+red coat). It keeps the motion, the timing, the camera and the sound, to
+the length of its longest clip. The `edit_video` action of the `image` tool
+uses it through the same Videos list.
+
+### Looking at images
+
+Decided 2026-10-25. The task `vision`, **Look at images**, has its own list
+of models with vision in each preset. The person selects the models: a
+model of a plan, a local model, or a paid model that they add.
+
+- A model that has vision always looks with its own vision.
+- A model of a thread or of a subagent that has no vision gets the `look`
+  tool (2026-11-15, the owner: "its only job will be to read images and act
+  as a set of eyes").
+- The Look at images model gets only the images, or the stills of a clip,
+  and the question of the agent. It answers in words.
+- Thus the chat model keeps the work, and the conversation never goes to
+  the vision model.
+- With no list, a local model with vision looks.
+- This replaced the earlier method, which changed a subagent to the vision
+  model for the remaining part of its work.
+
+### Cloud image services
+
+**Cloud image services** are cloud endpoints as all others are. The harness
+uses them only where cloud is permitted.
+
+**Providers.** The provider table selects by the type of the endpoint:
+
+- OpenAI-compatible image generation and image edits with a key (any model
+  with the image mark)
+- the Responses endpoint of the ChatGPT plan and its built-in image tool,
+  with the plan token
+
+The plan supports create and edits without a mask. Masked edits skip it.
+Grok images are not supported. Host recipes keep their defaults. Cloud
+adapters map fast and quality to low and high.
+
+**How they show.**
+
+- Hosts and endpoints shows a plan pill or an API key pill, thus plans and
+  keyed services are different. Cloud rows also show the Text, Vision and
+  callable Image capabilities.
+- The facts of a plan show its type, "only you", and an explicit signed-in
+  account when one is supplied. They do not show a placeholder URL.
+- Keyed services show a masked key suffix adjacent to their URL.
+- Each model choice names its endpoint. Thus copies of the same model stay
+  different.
+- Add endpoint suggests ChatGPT for the plan and OpenAI for api.openai.com.
+  The user can still edit the names, and they accept capital letters.
+
+**Failures.**
+
+- Outages and limits fall down the list.
+- A content refusal stops with the fixed `image_refusal` code, without the
+  text of the provider. There is one exception: the harness quotes a Codex
+  that declines, because Codex is the agent of the user.
+- No more image calls run in that turn.
+
+### Photos of the user
+
+**Photos of the user** have no special rule (decided 2026-12-07). A photo
+that the user uploads, or an image made from one, goes where the models of
+the thread go. The privacy rules and the local-only rules of the thread
+apply to it as to all other images. There is no folder for reference
+photos. The user uploads photos into the thread that uses them.
+
+### Wireframes and diagrams
+
+**Wireframes and diagrams** are drawn as code (HTML, SVG or Mermaid). A
+headless browser in the sandbox renders them to an image, because image
+models are not good at exact layouts and text. Storyboards are applicable
+to the image models, with reference images that keep the characters
+consistent.
 
 ## Voice
 
-The user can speak to the agent and hear its answer in English and Mandarin.
-Speech is two model tasks, **Dictation** (`speech.transcribe`) and **Read aloud**
-(`speech.speak`), resolved by the router like any other task, so private and
-local-only threads use local speech models only.
+The user can speak to the agent and hear its answer in English and
+Mandarin. Speech is two model tasks: **Dictation** (`speech.transcribe`)
+and **Read aloud** (`speech.speak`). The router resolves them as it
+resolves all other tasks. Thus private threads and local-only threads use
+local speech models only.
 
-- **Where it runs.** `lyricad` routes each call and holds the audio only in
-  memory; it runs no models. Locally, dictation runs Whisper
-  (large-v3-turbo) on the model host's vLLM, and speech synthesis runs in a
-  **speech** container on the host, contained like ComfyUI: our image,
-  pinned by digest, no internet, `tmpfs`, no logs. Both are pinned on the
-  always-on 3090. Cloud speech is a cloud endpoint like any other (OpenAI
-  first). The browser's own speech features are never used: Chrome sends
-  dictation to Google, which can't keep the local/cloud line.
-- **Picking a cloud Dictation model is the consent.** A general thread's
-  audio goes to a cloud model only when the user put one in the General
-  column's **Dictation** list or the thread's Dictation select; no dialog
-  asks again (the owner, 2026-11-16, replacing the 2026-10-11 per-thread
-  warning). With no General list, Dictation uses the Private column's
-  list, so nothing reaches the cloud unpicked. A plain endpoint's
-  transcription models are known by name (an ID containing `transcribe`
-  or `whisper`, such as OpenAI's `gpt-transcribe` and `whisper-1`), or
-  marked by hand when added. Read aloud uses the agent's message text and
-  follows the router's rules alone.
-- **Nothing is kept but text.** Audio is never written to disk or logged,
-  in `lyricad`, on the host or in the browser. What the user says becomes
-  their message's text; call records hold the model and the seconds of
-  audio, never text.
-- **Dictation.** The mic records until it is pressed again; the clip is
-  transcribed and the text goes into the box at the caret, to edit and send.
-  Escape throws the clip away. A clip is at most 10 minutes.
-- **Read aloud** on an agent message reads it as the audio arrives, the
-  first sentence alone and then a paragraph at a time, skipping code, tables and links. Stop reading, the mic,
-  sending, another Read aloud or leaving the thread stops it; only one thing
-  plays at a time. A message with no agent text (only cards and markers)
-  has no Read aloud.
-- **Read aloud while agent writes** is a per-user setting, off by default:
-  speech may not keep up with the model on every host. With it on, Read aloud
-  also appears on the streaming reply and follows it to the end; the finished
-  message then owns that reading. Nothing is read unasked:
-  reading every reply belongs to voice conversation.
-- **Voice settings.** Each speech model's copy offers voices; the voice for each
-  language and the speed are per-copy settings. An administrator sets the
-  shared voice and each user can choose their own. Cloning a voice from a
-  recording is out of scope.
-- **Later: voice conversation.** A state of the message box in any thread,
-  never a kind of thread and never saved. The wave button in the empty box
-  turns it on; End or Escape turns it off, and so do switching threads,
-  leaving the page or locking a phone. Mute stops the mic and stays in it.
-  - The box keeps its shape: placeholder "Listening…", and Mute, End and
-    the elapsed time in the row beneath, in place of "+" and the mode word.
-  - Typing pauses listening; a typed message is a normal turn, and the
-    reply is still spoken. A spoken message is stored as its text with a
-    `spoken` flag.
-  - While it is on, the turn context says the user is listening, so the
-    agent answers in speakable sentences. Speaking over the reply stops
-    the turn as Stop does, and what was said becomes the next turn.
-  - Reading every reply aloud happens only here, never as a setting.
+### Where speech runs
+
+- `lyricad` routes each call and holds the audio only in memory. It runs no
+  models.
+- Locally, dictation runs Whisper (large-v3-turbo) on the vLLM of the model
+  host.
+- Speech synthesis runs in a **speech** container on the host. The host
+  contains it as it contains ComfyUI: our image, pinned by digest, no
+  internet, `tmpfs`, no logs.
+- The two are pinned on the 3090, which is always on.
+- Cloud speech is a cloud endpoint as all others are (OpenAI first).
+- The harness never uses the speech functions of the browser. Chrome sends
+  dictation to Google, which cannot keep the boundary between local and
+  cloud.
+
+### Consent for cloud dictation
+
+**The selection of a cloud Dictation model is the consent.**
+
+- The audio of a general thread goes to a cloud model only when the user
+  put one in the **Dictation** list of the General column, or in the
+  Dictation select of the thread. No dialog asks again (the owner,
+  2026-11-16; this replaced the warning for each thread of 2026-10-11).
+- With no General list, Dictation uses the list of the Private column. Thus
+  nothing goes to the cloud unless the user selected it.
+- The harness knows the transcription models of a plain endpoint by name.
+  The ID contains `transcribe` or `whisper`, for example `gpt-transcribe`
+  and `whisper-1` of OpenAI. The user can also mark a model manually when
+  they add it.
+- Read aloud uses the message text of the agent and follows only the rules
+  of the router.
+
+### Only text is kept
+
+The harness never writes audio to disk and never logs it, in `lyricad`, on
+the host or in the browser. The speech of the user becomes the text of
+their message. Call records contain the model and the seconds of audio,
+never text.
+
+### Dictation
+
+The microphone records until the user presses it again. The harness
+transcribes the clip, and the text goes into the box at the caret. The user
+can then edit and send it. Escape discards the clip. A clip has a maximum
+length of 10 minutes.
+
+### Read aloud
+
+**Read aloud** on an agent message reads the message while the audio
+arrives.
+
+- It reads the first sentence alone, and then one paragraph at a time. It
+  skips code, tables and links.
+- These actions stop it: Stop reading, the microphone, a send, a different
+  Read aloud, or a move away from the thread. Only one item plays at a
+  time.
+- A message with no agent text (only cards and markers) has no Read aloud.
+
+**Read aloud while agent writes** is a setting for each user. It is off by
+default, because speech cannot keep the pace of the model on all hosts.
+
+- When it is on, Read aloud also shows on the streaming reply and follows
+  the reply to the end. The completed message then owns that reading.
+- The harness reads nothing that was not asked for. To read each reply
+  aloud is part of voice conversation.
+
+### Voice settings
+
+Each copy of a speech model offers voices. The voice for each language and
+the speed are settings of the copy. An administrator sets the shared voice,
+and each user can select their own. Voice cloning from a recording is out
+of scope.
+
+### Later: voice conversation
+
+Voice conversation is a state of the message box in any thread. It is never
+a type of thread, and it is never saved.
+
+- The wave button in the empty box sets it to on.
+- End or Escape sets it to off. A change of thread, a move away from the
+  page, or the lock of a phone also sets it to off.
+- Mute stops the microphone, and the state stays on.
+- The box keeps its shape. The placeholder is "Listening…". Mute, End and
+  the elapsed time are in the row below, where "+" and the mode word
+  usually are.
+- Typing pauses listening. A typed message is a normal turn, and the reply
+  is still spoken.
+- A spoken message is stored as its text with a `spoken` flag.
+- While the state is on, the turn context says that the user listens. Thus
+  the agent answers in sentences that can be spoken.
+- If the user speaks during the reply, the turn stops as with Stop. What
+  the user said becomes the next turn.
+- Only this state reads each reply aloud. It is never a setting.
 
 ## Projects
 
-A **project** is one place for a stream of related work, as in Claude's
-Projects: a running conversation, the **project chat**, where the user drops tasks,
-updates and questions as they come, and **threads** that Lyrica starts for
-the work and keeps track of. Agreed 2026-10-10. The back end, sleep's
-project page and the web part are built. Recent calls can be filtered by project. The briefs are
+A **project** is one location for a stream of related work, as in the
+Projects of Claude. It has two parts:
+
+- the **project chat**, a continuous conversation where the user puts
+  tasks, updates and questions when they occur
+- the **threads** that the agent starts for the work and monitors
+
+Agreed 2026-10-10. The back end, the project page of sleep, and the web
+part are built. Recent calls can be filtered by project. The briefs are
 `docs/briefs/projects.md`, `projects-web.md` and `projects-sleep.md`.
 
-- **A project is a top-level thread marked as a project**, and its threads
-  are its child threads (see [Models and endpoints](#models-and-endpoints)).
-  So everything a child thread inherits holds: the project's pool,
-  local-only, "Do not log", mode and workspace settings, narrower or the
-  same, never wider. A project is in one pool; a private project is private
-  all the way down. Depth stays 1: a project's thread delegates to
-  subagents but starts no threads, and a project can't hold a project. A
-  thread belongs to its project for good.
-- **Bringing recent work into a project** (principle 1): the back end lists
-  up to ten recent logged top-level non-project threads of the same pool.
-  Selected threads supply a bounded read for that project-chat turn only,
-  through `openThreadView`; a local-only thread is listed or read only for
-  a local-only project chat. `threads draft` keeps unsaved Goal and
-  Instructions in encrypted user.db, separate from the saved settings;
-  only the user's Save applies them, and discard removes them.
-  `threads fold` suggests existing thread IDs; the user applies one or all
-  from the call. Folding moves the thread and its child threads under the
-  project, retaining their state, checklists and wake-ups, with cards;
-  child threads become siblings so depth stays one. Cross-pool moves,
-  projects, subagents, already attached work and local-only work into a
-  cloud-capable project chat are refused.
-- **Continue as project** creates a new pinned project in the source
-  thread's pool, copying its workspace grants, model preset and overrides,
-  and local-only switch. The first message links to the source and asks for
-  editable Goal and Instructions drafts, using the source's own model.
-  Its child threads move under the project with their state intact. The
-  source conversation stays in its original thread; that turn asks for drafts
-  without directions to suggest folding the source. These back-end
-  operations are in `daemon/src/routes.ts`. Empty project chats show three
-  secondary starters: Set up from recent work (the existing dialog with
-  recent threads checked initially), Add repository (the existing popover),
-  and Make a plan (a separate Plan thread in Plan mode, which proposes
-  the plan and then suggests the project's threads on its own card). Move to project in a top-level
-  thread menu lists pinned and recent projects of its own pool, keeping
-  local-only work in local-only projects. It shares the Fold in card confirmation,
-  listing children and losses before anything moves. The unticked access
-  checkbox widens project grants before folding; losing cloud models when
-  the project is local-only is listed and cannot be restored by that checkbox.
-  Project settings opens drafts unsaved, with Save and Discard draft.
-- **Lyrica coordinates in the project chat.** The persona stays the same;
-  only the guidance and context differ. Lyrica answers a quick question in
-  place, starts a thread for each piece of work (several tasks in one
-  message become several threads), sends a follow-up to the thread already
-  on it and says which, and posts only what needs the user. When the user
-  asks for proposals first, Lyrica suggests threads instead of starting them.
-  The agent saves how the user wants the project run ("two at a time", "only
-  post when something is done") as a project note and follows it as guidance,
-  not a hard limit. Every folder in the project chat is read-only, including
-  its own folder and `/shared`: the project chat reads them and runs checks,
-  but the threads it starts make every file, which the chat reads in their
-  folders (grants and clones decided 2026-10-19, after a run built a whole
-  game in the project chat despite the guidance; the project chat's own
-  folder 2026-10-20, after three runs built in it instead). The project chat's
-  `/tmp` lasts between commands, for drafts such as an issue body
-  (2026-10-25). A requested report is a file too: a thread writes it, with
-  its task including everything the agent has already found or drafted. The
-  project chat links the report (2026-11-11, chosen over a writable folder
-  for the chat after one looped with nowhere to put a report).
-- **Code builds run scaffold, parts, merge** (principles 1, 6 and 8).
-  A `code: true, base: true` thread scaffolds the original checkout and
-  resolves; parallel `code: true` parts each get worktrees of their writable
-  host-folder repository roots, then a `code: true, base: true` merge thread
-  merges their branches and tests after each merge. Conflicts and red tests
-  go back to the owning thread; the merge thread deletes merged local
-  branches with `git branch -d`, which asks nothing. The project chat stays read-only. Base threads hold no exclusive
-  lock on the original checkout (2026-10-25; one hold was enforced from
-  2026-10-21 until the restriction led the agent to resolve threads with work
-  in them): nothing serialises two base threads' writes, so the guidance runs
-  them one after the other and each can read the other's checkout first. Part grants keep the original
-  checkout read-only and `.git` writable; their own folder holds the writable
-  worktree. Resolving removes clean worktrees, keeping branches; dirty
-  worktrees stay with a note of their path. Deleting a thread removes its
-  worktrees, dirty or not, keeping branches. Failures to make a worktree
-  leave that folder as granted, with a reason in the prompt and card. Forge
-  clones keep their existing behavior. Outside projects, the plain thread
-  codes in place and keeps the base; requested `code: true` children get
-  worktrees and branches too. The plain thread merges them itself, starting
-  a merge thread only if the user asks. The
-  shared delegate helpers serve threads too; no process, tool or setting added.
-- **Threads hang off messages.** Each thread is anchored to the message in
-  the project chat that started it: the agent's reply, or a message the user picks with
-  **Start a thread**. A branch of the project chat is a thread of the
-  project, anchored where it branched. A branch of one of the project's
-  threads is also a thread of the project, beside its source rather than
-  under it (its parent is the project chat, its anchor the source's), so
-  depth stays 1.
-- **Threads talk to each other.** Besides parent and child, any thread of a
-  project can message any other thread of the same project. The message is
-  that thread's next turn, marked as from the sender (a mark only `lyricad`
-  writes), and shows there, so every exchange can be read where it landed.
-  At most 3 such messages per turn to any one thread, and waking an idle thread counts against
-  the at-once limit. Such a message follows the same rule as a child's
-  update to its parent: a project's threads share its chat's local-only
-  switch, so a local-only thread's message only ever reaches local-only
-  threads. A thread can also read another's latest messages
-  (logged threads only), and the project chat can stop a thread's turn.
-  When a thread working on a task stops with an error or finishes without
-  posting an update, the project chat is told, as for any child thread.
-- **Question cards** (principles 1 and 6). Hosted plain chats, project chats
-  and project threads ask the user with `threads ask`: one question, two to
-  four options with consequences and one recommendation, plus optional
-  context. Ordinary children ask their parent instead; subagents keep
-  `ask_parent`. A card can be answered in the conversation, on its project
-  thread card or in Notifications. A tap sends the chosen label as an
-  ordinary user message with lyricad's answer mark; typing closes the card
-  as answered in words. Replacement, the user's Stop and Resolve withdraw
-  it. Each thread has one open question; closing it clears Waiting on you
-  at once. Only the user ends a wait on a card (their question, or an
-  approval): another thread's message is held until they answer, and no
-  thread can resolve the wait away, so no thread's yes stands in for
-  theirs. Saying `needsYou` in a message to the project chat is status, not
-  a card: the chat's reply reaches that thread and settles it, so a builder
-  can ask who should put a decision on a card.
-  Only pointers and closing state live in pool.db's `questions`; all words
-  stay in the encrypted thread log. Lyrica asks once, recommends first, keeps
-  working on reversible steps and stops before an irreversible one.
-- **States:** Working; **Waiting on you** (an approval, an update that asks
-  the user something, or a failed turn); Queued (started past the at-once limit,
-  32 per user; it waits its turn instead of being refused); Idle;
-  **Resolved**. A thread is resolved by the user, by Lyrica when its work is
-  delivered and nothing is owed, or after 7 days with no activity; a message
-  in it reopens it.
-- **Lyrica watches project threads** (2026-10-11; a project setting, on by
-  default; since 2026-11-12 one switch, **Check on threads**, with waiting
-  on threads in a turn, after the user turned off the waiting and still saw looks). When the user writes in one of the project's threads,
-  a thread posts an update, a thread's turn ends with an error, or a thread
-  starts waiting for an approval, a **look** follows a little later,
-  batched across threads (2026-10-12: a look costs one small call, not
-  a turn). It is one call to the **Watching threads** model (a task that
-  follows Cheap subagents unless set), through the project chat's own
-  model settings, so a private or local-only project's look stays local. It
-  sees the agent's name, the project's goal and instructions, its threads' lines,
-  what was said, and what the last three looks told threads, and answers
-  which threads to tell (at most 3, open ones of this project, one or two
-  lines each, never a thread it was about unless that thread asked
-  something, which `lyricad` checks) and, rarely, one line to raise with the user. Each line goes to its
-  thread as a message from the project chat. The look is kept in the
-  project chat as a short entry, without a turn: which threads it was about
-  and why, and who was told what, never the quoted words. Only a raise
-  starts a project-chat turn, on the chat's own model, with that entry and
-  the raised line. A thread that isn't logged is left out, and so is a
-  local-only thread unless the project chat is local-only too, since the
-  call quotes the user's words. Every look counts toward a run of 3 in a row
-  without the user; past it, the user's messages and updates bring no look until the user
-  writes in the project again, and a failure or an approval still brings
-  one, which tells no thread but may raise, so threads can't keep each
-  other going. Each failure or approval counts once a turn, and is said
-  only while it still holds (2026-12-09: looks raised a failure after
-  the thread was working again, and an approval already answered). With the
-  switch off, nothing is looked at.
-- **Context set once.** Every thread of a project starts with the same
-  project context, assembled each turn in its own budget:
-  - **Goal**: one line the user writes.
-  - **Instructions**: Text on the project's page in memory, User
-    introduced, so authoritative and never rewritten by sleep. The user
-    writes them, and the project chat may save them too (`threads
-    instructions`); while the project's **Ask first** is on, the agent's
-    change waits as a draft the user saves or discards. Lyrica may enable
-    **Ask first** at the user's request; only the user turns it off.
-  - **Project knowledge**: the rest of the project page, kept by sleep from the
-    project's notes and threads, citing them.
-  - **Project notes**: notes Lyrica wrote in any of the project's threads since
-    the last sleep (found by their citations, not stored apart), so a
-    decision remembered at noon reaches a thread started at one.
-  - In the project chat, the list of its threads with their state, what
-    each waits on and the first line of its last update.
+### Structure
 
-  All of it is in the project's pool, so a private project's memory never
-  reaches a general context or a cloud model. An unlogged project keeps no
-  notes and no page from sleep; its instructions still apply.
-- **Files.** The project chat's folder is the project folder, granted to
-  each of its threads (read-only to a read-only thread), shown in each
-  thread's Files panel as a root named after the project. A folder,
-  machine or repository taken off the project chat leaves its running threads at once
-  (decided 2026-10-11; folders in
-  [briefs/folder-narrowing.md](docs/briefs/folder-narrowing.md)). Two threads may
-  write one file; the guidance calls for a subfolder per thread for its outputs.
-  **A thread family reads each other's folders** (2026-10-25): every
-  thread of a project, or a thread and its children outside one, mounts
-  each other member's folder read-only at `/thread-workspaces/<id>`,
-  worktrees and git state included, so work is handed over by path and
-  the project chat sees what its threads have on disk before starting
-  another. The family also shares the topmost thread's `shared/` at
-  `/shared`, where each thread writes only in its own `/shared/<id>/`. A
-  local-only member's folder never reaches a member that may call the
-  cloud, nothing crosses pools, and a member started with fewer folders
-  gets none of the others'. Messages carry words, not files: the threads tool refuses long or
-  encoded ones (docs/workspace.md, "Handing files over").
-- **What the user sees:**
-  - In the sidebar a project is a thread row with a project icon, its
-    threads nested under it with their state and unseen count, resolved ones
-    folded under one **Resolved** row, and an amber dot on the project when a
-    thread waits on the user. Projects sit in the thread list, sorted and grouped
-    like any thread, and a project is **pinned** when it is made (New project
-    or Make project), so it stays at the top; Unpin works as for any thread.
-    **New project** is on the context menu of the thread list's empty space;
-    it opens an empty project chat, like New thread. The Sort menu can show
-    only projects or leave them out.
-  - The project chat's facts line adds **Threads** with a count, opening the
-    threads panel from the split width and a popover grouped by state below
-    it, and **Tokens** for the whole
-    project. Tokens opens model shares, Total, **By thread** (This chat
-    first, then threads by tokens), and a project-filtered **Recent calls**
-    link. On a phone Tokens is at the foot of the Threads popover.
-    Its actions are **Project**, **Files** and
-    **Settings**, which here opens the project's settings.
-  - **Thread cards:** one per thread, under the message that started it,
-    updated in place: title, state, what it waits on, the first line of its
-    last update, and the files it made. A card waiting on the user is covered by
-    the chat's pending bar. **Suggested threads** is a card like the plan
-    card, with **Start** per thread and **Start all**.
-  - **Project settings** is the page the chat's **Settings** opens,
-    with **Pause** in its header and five sections, each with its own
-    Save: Project (Goal; Instructions with the **Ask first** switch and a
-    link to the project page in the memory browser; Group), Threads
-    (**Check on threads**; the model, thinking, fallback and Code mode new
-    threads start with), Access (the **Folders**, **Machines**,
-    **Repositories** and **MCP servers** every thread of the project
-    inherits, narrower or the same), Code (Install, Checks, Command
-    rules) and Files (Files | Images | Videos), where the project folder
-    is managed. A **Chat settings** link under the sections opens the
-    project chat's own models, network and local-only in its drawer.
-    Files in the chat's header stays the quick view.
-  - **Paused** stops the project's working threads and starts nothing new.
-    **Hide** stops it too. **Delete** forgets the project chat, its threads,
-    its page, the notes that came only from it, and its folder.
-  - **Waiting on you** is a type in Notifications.
-- **Checklists** (2026-10-12). Any thread with the `threads` tool keeps a
-  short checklist of its own work (`threads steps`: up to 12 steps, each
-  todo, doing or done), stored in its pool. The person follows a thread's
-  progress on its card and header instead of reading it, and its parent or
-  project chat sees where each thread stands in `threads list`. A display
-  switch, **Checklists**, turns it off for the person who prefers the
-  messages alone; then the agent isn't offered checklists.
-- **Wake-ups** (2026-10-12). Any thread with the `threads` tool can set
-  a one-shot wake-up for itself, `threads later` with minutes
-  (1 minute to 7 days) and a note to itself; at that time the note starts a turn there, marked
-  as a wake-up (a mark only `lyricad` writes), or joins the running turn.
-  It wakes only the thread that set it. At most 3 wait per thread; wake-ups
-  and routines together fire at most 24 times per thread in a rolling day;
-  at the cap, wake-ups wait and new wake-ups are refused. It counts against the
-  at-once limit, waits while its project is paused, and a locked user's
-  fire at unlock, saying when they were due. Stored in the thread's pool,
-  so it survives a restart. The user sees **Wake-up** and the next time in the
-  thread's facts line, with Remove on each, and the time on a project
-  thread's card.
-- **Routines** (2026-10-12). A routine is a recurring wake-up, for
-  project work and for life routines alike, set up by the user through Lyrica
-  (`threads routine`). It belongs to one thread and has a schedule: daily,
-  weekdays or weekly at a time, yearly on a date, or every N hours (at
-  least 1, at most 168). Each time it fires a turn there, marked as a routine,
-  with the note Lyrica wrote when it was set. The agent may open a new thread
-  when the routine calls for it; the Sleep rule that items never open a thread
-  is about unasked dream content and doesn't apply to a routine the user
-  asked for. At most 10 routines belong to a thread, including paused ones.
-  Paused routines, queued threads and paused or hidden projects wait;
-  routine turns share the child at-once limit, including in standalone chats.
-  A working last run or the shared cap of 24 fires per thread in a rolling
-  day skips the run and advances the next time. Missed runs otherwise fire
-  once after unlock, saying how many were due. Stored in the thread's pool,
-  so privacy follows the pool. The user sees **Routine** and the next time in the thread's
-  facts line, and every routine in **Settings → Routines**, with its title
-  and purpose tooltip, **Pause**, **Resume** and **Remove**. Optional display
-  labels are separate from execution notes and can be edited without
-  rescheduling or cleared; untitled routines show "Routine" and their ID, and
-  an honest destination fallback for their purpose.
-  One-shot reminders stay wake-ups; a calendar is Later.
-- **CI wakes** (2026-10-13). A pull request a run opens through its relay
-  is watched by `lyricad`, so its thread doesn't schedule its own wake for
-  CI: when every check on the head commit finishes, or someone else reviews
-  or comments, the thread gets one turn, marked as a wake-up, with a
-  metadata-only note `lyricad` writes (the pull request number, the commit's
-  short hash, check names and results, review authors and kinds — never
-  log or comment text). GitHub is polled every 2 minutes; a Forgejo or
-  Gitea account whose host resolves into the deployment's network also gets a signed
-  tailnet webhook that nudges a poll at once, and polling stays as its
-  fallback. A merged or closed pull request ends the watch with one more
-  turn saying so (2026-10-23), unless Lyrica's own account merged it. A note
-  whose checks didn't all pass asks the agent to read the failing log and
-  push at least one fix before calling it blocked (2026-10-24). The agent
-  may call a failure flaky only once re-running just the failed jobs passes,
-  and unrelated to its changes only once a base-branch run's log shows the
-  same test failing (2026-10-25).
-  A re-run that finishes on the same head wakes the thread again (a GitHub
-  re-run is a new check run; a commit status counts only when its result
-  changes); an unfinished check suite counts as a pending check, so a
-  workflow between its jobs doesn't read as finished. A pull request a
-  subagent opens wakes the thread that delegated to it. `threads watch`
-  with `pr` (`owner/repo#number`) watches an open pull request in one of
-  the thread's repositories that the agent's sandbox didn't open, such as one
-  opened by hand or whose watch ended (2026-10-24).
-  Watches are stored in the thread's pool like wake-ups, at most 10 per
-  thread, and share the at-once limit and paused projects with wake-ups,
-  but have their own cap of 48 wakes a day per thread, so a busy pull
-  request neither spends nor waits on the ordinary cap of 24 wakes (2026-10-24).
-  `threads later` stays for everything else.
-- **Not in projects:** moving an existing thread into a project, and
-  sharing a project (Share with copies one thread; a Lyrica file exports
-  and imports a whole project).
+**A project is a top-level thread with the project mark.** Its threads are
+its child threads (see [Models and endpoints](#models-and-endpoints)).
+
+- All that a child thread inherits applies: the pool, local-only, "Do not
+  log", the mode and the workspace settings of the project. The settings of
+  a thread are narrower or the same, never wider.
+- A project is in one pool. A private project is private at all levels.
+- The depth stays 1. A thread of a project delegates to subagents, but it
+  starts no threads. A project cannot contain a project.
+- A thread belongs to its project permanently.
+
+### Recent work in a project
+
+This serves principle 1.
+
+**Read.**
+
+- The back end lists a maximum of ten recent, logged, top-level threads of
+  the same pool that are not projects.
+- The selected threads supply a bounded read for that turn of the project
+  chat only, through `openThreadView`.
+- A local-only thread is listed or read only for a local-only project chat.
+
+**Drafts.** `threads draft` keeps the unsaved Goal and Instructions in the
+encrypted user.db, separate from the saved settings. Only the Save of the
+user applies them. A discard removes them.
+
+**Fold.**
+
+- `threads fold` suggests IDs of existing threads. The user applies one or
+  all from the call.
+- A fold moves the thread and its child threads below the project. They
+  keep their state, checklists and wake-ups, with cards.
+- Child threads become siblings. Thus the depth stays one.
+- The harness refuses these moves: moves across pools, projects, subagents,
+  work that is already attached, and local-only work into a project chat
+  that can use the cloud.
+
+### Continue as project
+
+**Continue as project** creates a new pinned project in the pool of the
+source thread.
+
+- It copies the workspace grants, the model preset and overrides, and the
+  local-only switch of the source.
+- The first message links to the source and asks for editable drafts of
+  Goal and Instructions. It uses the model of the source.
+- The child threads of the source move below the project with their state
+  intact.
+- The source conversation stays in its original thread. That turn asks for
+  drafts, and has no directions to suggest a fold of the source.
+- These back-end operations are in `daemon/src/routes.ts`.
+
+**Starters.** An empty project chat shows three secondary starters:
+
+| Starter | What it opens |
+|---|---|
+| Set up from recent work | The existing dialog, with the recent threads selected initially |
+| Add repository | The existing popover |
+| Make a plan | A separate Plan thread in Plan mode. It proposes the plan and then suggests the threads of the project on its own card. |
+
+**Move to project.**
+
+- Move to project, in the menu of a top-level thread, lists the pinned and
+  recent projects of the pool of the thread. It keeps local-only work in
+  local-only projects.
+- It uses the same confirmation as the Fold in card. The confirmation lists
+  the children and the losses before anything moves.
+- The access checkbox, which is clear by default, widens the grants of the
+  project before the fold.
+- If the project is local-only, the loss of cloud models is listed. That
+  checkbox cannot restore them.
+
+Project settings opens drafts unsaved, with Save and Discard draft.
+
+### The agent coordinates in the project chat
+
+The persona stays the same. Only the guidance and the context are
+different.
+
+**What the agent does.**
+
+- It answers a quick question in the chat.
+- It starts a thread for each piece of work. Two or more tasks in one
+  message become two or more threads.
+- It sends a follow-up to the thread that already does that work, and says
+  which thread.
+- It posts only what needs the user.
+- When the user asks for proposals first, the agent suggests threads and
+  does not start them.
+- The agent saves how the user wants the project to run ("two at a time",
+  "only post when something is done") as a project note. It follows the
+  note as guidance, not as a hard limit.
+
+**Read-only folders.**
+
+- Each folder in the project chat is read-only. This includes its own
+  folder and `/shared`.
+- The project chat reads the folders and runs checks. The threads that it
+  starts make all files, and the chat reads the files in their folders.
+- Grants and clones were decided 2026-10-19, after a run built a full game
+  in the project chat against the guidance. The folder of the project chat
+  was decided 2026-10-20, after three runs built in it.
+- The `/tmp` of the project chat stays between commands, for drafts such as
+  an issue body (2026-10-25).
+
+**Reports.** A requested report is also a file. A thread writes it, and its
+task includes all that the agent already found or drafted. The project chat
+links the report. This was selected 2026-11-11 in preference to a writable
+folder for the chat, after a chat looped with no location for a report.
+
+### Code builds: scaffold, parts, merge
+
+This serves principles 1, 6 and 8.
+
+**The sequence.**
+
+1. A `code: true, base: true` thread scaffolds the original checkout and
+   resolves.
+2. Parallel `code: true` parts each get worktrees of the repository roots
+   of their writable host folders.
+3. A `code: true, base: true` merge thread merges their branches. It runs
+   the tests after each merge.
+
+**Rules.**
+
+- Conflicts and failed tests go back to the thread that owns them.
+- The merge thread deletes merged local branches with `git branch -d`,
+  which asks nothing.
+- The project chat stays read-only.
+- Base threads hold no exclusive lock on the original checkout
+  (2026-10-25). One hold was enforced from 2026-10-21, until the
+  restriction caused the agent to resolve threads that contained work.
+- Nothing puts the writes of two base threads in sequence. Thus the
+  guidance runs them one after the other, and each can read the checkout of
+  the other first.
+- The grants of a part keep the original checkout read-only and `.git`
+  writable. The folder of the part holds the writable worktree.
+
+**Worktrees at the end.**
+
+- A resolve removes clean worktrees and keeps the branches. Worktrees with
+  changes stay, with a note of their path.
+- The deletion of a thread removes its worktrees, with or without changes,
+  and keeps the branches.
+- If a worktree cannot be made, that folder stays as granted. The prompt
+  and the card give the cause.
+- Forge clones keep their existing behavior.
+
+**Outside projects.** The plain thread codes in the checkout and keeps the
+base. Requested `code: true` children also get worktrees and branches. The
+plain thread merges them itself. It starts a merge thread only if the user
+asks.
+
+The shared delegate helpers also serve threads. No process, tool or setting
+was added.
+
+### Threads and messages
+
+**Each thread has an anchor.** The anchor is the message in the project
+chat that started the thread: the reply of the agent, or a message that the
+user selects with **Start a thread**.
+
+- A branch of the project chat is a thread of the project. Its anchor is
+  the point of the branch.
+- A branch of a thread of the project is also a thread of the project. It
+  is adjacent to its source, not below it. Its parent is the project chat,
+  and its anchor is that of the source. Thus the depth stays 1.
+
+**Threads send messages to each other.** Parents and children can do this,
+and each thread of a project can also send a message to each other thread
+of the same project.
+
+- The message is the next turn of that thread. It has a mark that it comes
+  from the sender. Only `lyricad` writes this mark. The message shows
+  there, thus each exchange is readable where it arrived.
+- A thread can send a maximum of 3 such messages to one thread in each
+  turn. The wake of an idle thread counts against the limit of concurrent
+  threads.
+- Such a message follows the same rule as the update of a child to its
+  parent. The threads of a project share the local-only switch of its chat.
+  Thus the message of a local-only thread only goes to local-only threads.
+- A thread can also read the latest messages of a different thread (logged
+  threads only). The project chat can stop the turn of a thread.
+- The harness tells the project chat when a thread with a task stops with
+  an error, or completes without an update. This is the same as for all
+  child threads.
+
+### Question cards
+
+This serves principles 1 and 6.
+
+**Who asks.**
+
+- Hosted plain chats, project chats and project threads ask the user with
+  `threads ask`. The card has one question, two to four options with their
+  results, one recommendation, and optional context.
+- Ordinary children ask their parent. Subagents keep `ask_parent`.
+
+**How the user answers.**
+
+- The user can answer a card in the conversation, on its project thread
+  card or in Notifications.
+- A tap sends the label of the option as an ordinary message of the user,
+  with the answer mark of `lyricad`.
+- If the user types an answer, the card closes as answered in words.
+- A replacement, the Stop of the user, and Resolve withdraw the card.
+- Each thread has one open question. When it closes, Waiting on you clears
+  immediately.
+
+**Only the user ends a wait on a card.** This applies to a question of the
+user and to an approval.
+
+- The message of a different thread is held until the user answers.
+- No thread can resolve the wait. Thus the yes of a thread never replaces
+  the yes of the user.
+- `needsYou` in a message to the project chat is a status, not a card. The
+  reply of the chat goes to that thread and ends that status. Thus a
+  builder can ask who must put a decision on a card.
+
+**Storage.** Only pointers and the closing state are in the `questions`
+table of pool.db. All words stay in the encrypted thread log.
+
+**Conduct.** The agent asks one time and gives its recommendation first. It
+continues with steps that can be undone. It stops before a step that cannot
+be undone.
+
+### States
+
+| State | Meaning |
+|---|---|
+| Working | The thread runs a turn. |
+| **Waiting on you** | An approval, an update that asks the user something, or a failed turn. |
+| Queued | The thread started above the limit of concurrent threads (32 for each user). It waits for its turn and is not refused. |
+| Idle | The thread does nothing. |
+| **Resolved** | The work has ended. |
+
+A thread is resolved by the user, by the agent when the work is delivered
+and nothing is owed, or after 7 days with no activity. A message in the
+thread opens it again.
+
+### Looks at project threads
+
+**The agent monitors project threads** (2026-10-11). This is a project
+setting, on by default. Since 2026-11-12 it is one switch, **Check on
+threads**, together with the wait on threads in a turn. Before that, the
+user set the wait to off and still saw looks.
+
+**What starts a look.** A **look** follows a short time after one of these
+events, batched across threads:
+
+- the user writes in one of the threads of the project
+- a thread posts an update
+- the turn of a thread ends with an error
+- a thread starts to wait for an approval
+
+**What a look is.**
+
+- A look costs one small call, not a turn (2026-10-12).
+- It is one call to the **Watching threads** model. This task follows Cheap
+  subagents unless it is set.
+- The call uses the model settings of the project chat. Thus the look of a
+  private or local-only project stays local.
+- The model gets the name of the agent, the goal and instructions of the
+  project, the lines of its threads, what was said, and what the last three
+  looks told threads.
+
+**What a look answers.**
+
+- It says which threads to tell. The maximum is 3 threads, open threads of
+  this project, with one or two lines each.
+- It never tells a thread that the look was about, unless that thread asked
+  something. `lyricad` checks this.
+- Rarely, it gives one line to raise with the user.
+- Each line goes to its thread as a message from the project chat.
+
+**What is kept.**
+
+- The look is kept in the project chat as a short entry, without a turn.
+  The entry says which threads the look was about and why, and who was told
+  what. It never contains the quoted words.
+- Only a raise starts a turn of the project chat, on the model of the chat,
+  with that entry and the raised line.
+
+**What is excluded.** A thread that is not logged is excluded. A local-only
+thread is also excluded unless the project chat is local-only too, because
+the call quotes the words of the user.
+
+**Limits.**
+
+- Each look counts in a run of 3 in sequence without the user.
+- After that, the messages of the user and updates cause no look until the
+  user writes in the project again.
+- A failure or an approval still causes a look. That look tells no thread,
+  but it can raise. Thus threads cannot keep each other in operation.
+- Each failure or approval counts one time in a turn. The look mentions it
+  only while it still applies (2026-12-09: looks raised a failure after the
+  thread operated again, and an approval that was already answered).
+- With the switch off, there are no looks.
+
+### Project context
+
+**The context is set one time.** Each thread of a project starts with the
+same project context. The harness assembles it in each turn, in its own
+budget.
+
+| Part | Contents |
+|---|---|
+| **Goal** | One line that the user writes |
+| **Instructions** | Text on the page of the project in memory |
+| **Project knowledge** | The other parts of the project page. Sleep keeps them from the notes and threads of the project, and cites them. |
+| **Project notes** | Notes that the agent wrote in any thread of the project since the last sleep |
+| Thread list (project chat only) | The threads with their state, what each waits for, and the first line of its last update |
+
+**Instructions.**
+
+- Instructions are User introduced. Thus they are authoritative, and sleep
+  never writes them again.
+- The user writes them. The project chat can also save them (`threads
+  instructions`).
+- While **Ask first** of the project is on, the change of the agent waits
+  as a draft. The user saves or discards it.
+- The agent can set **Ask first** to on when the user asks. Only the user
+  sets it to off.
+
+**Project notes.** The harness finds the notes by their citations. It does
+not store them separately. Thus a decision that is remembered at noon is
+available to a thread that starts at one.
+
+**Privacy.** All of this context is in the pool of the project. Thus the
+memory of a private project never goes to a general context or to a cloud
+model. A project that is not logged keeps no notes and no page from sleep.
+Its instructions still apply.
+
+### Files of a project
+
+- The folder of the project chat is the project folder. Each thread of the
+  project gets it (read-only for a read-only thread).
+- The Files panel of each thread shows it as a root with the name of the
+  project.
+- When a folder, a machine or a repository is removed from the project
+  chat, it leaves the running threads immediately (decided 2026-10-11;
+  folders in
+  [briefs/folder-narrowing.md](docs/briefs/folder-narrowing.md)).
+- Two threads can write one file. The guidance asks for a subfolder for the
+  outputs of each thread.
+
+**A thread family reads the folders of its members** (2026-10-25). A family
+is all threads of a project, or a thread and its children outside a
+project.
+
+- Each member mounts the folder of each other member read-only at
+  `/thread-workspaces/<id>`, worktrees and git state included.
+- Thus work is handed over by path. The project chat sees what its threads
+  have on disk before it starts a new thread.
+- The family also shares the `shared/` folder of the top thread at
+  `/shared`. Each thread writes only in its own `/shared/<id>/`.
+- The folder of a local-only member never goes to a member that can call
+  the cloud.
+- Nothing crosses pools.
+- A member that started with fewer folders gets none of the folders of the
+  others.
+- Messages contain words, not files. The threads tool refuses long messages
+  and encoded messages (docs/workspace.md, "Handing files over").
+
+### What the user sees
+
+**Sidebar.**
+
+- A project is a thread row with a project icon. Its threads are below it,
+  with their state and their count of unseen items.
+- Resolved threads are folded below one **Resolved** row.
+- The project shows an amber dot when a thread waits for the user.
+- Projects are in the thread list, sorted and grouped as all threads are.
+- A project is **pinned** when it is made (New project or Make project).
+  Thus it stays at the top. Unpin operates as for all threads.
+- **New project** is on the context menu of the empty space of the thread
+  list. It opens an empty project chat, as New thread does.
+- The Sort menu can show only projects or exclude them.
+
+**Facts line of the project chat.**
+
+- The line adds **Threads** with a count. It opens the threads panel from
+  the split width. Below that width, it opens a popover that is grouped by
+  state.
+- The line adds **Tokens** for the full project. Tokens opens the model
+  shares, Total, **By thread** (This chat first, then the threads by
+  tokens), and a **Recent calls** link with the project filter.
+- On a phone, Tokens is at the bottom of the Threads popover.
+- The actions are **Project**, **Files** and **Settings**. Settings here
+  opens the settings of the project.
+
+**Thread cards.**
+
+- Each thread has one card, below the message that started it. The card is
+  updated where it is.
+- The card shows the title, the state, what the thread waits for, the first
+  line of its last update, and the files that it made.
+- The pending bar of the chat also shows a card that waits for the user.
+- **Suggested threads** is a card as the plan card is, with **Start** for
+  each thread and **Start all**.
+
+**Project settings.** The **Settings** of the chat opens this page. It has
+**Pause** in its header and five sections, each with its own Save:
+
+| Section | Contents |
+|---|---|
+| Project | Goal; Instructions with the **Ask first** switch and a link to the project page in the memory browser; Group |
+| Threads | **Check on threads**; the model, thinking, fallback and Code mode with which new threads start |
+| Access | The **Folders**, **Machines**, **Repositories** and **MCP servers** that each thread of the project inherits, narrower or the same |
+| Code | Install, Checks, Command rules |
+| Files | Files \| Images \| Videos, where the user manages the project folder |
+
+A **Chat settings** link below the sections opens the models, the network
+and local-only of the project chat in its drawer. Files in the header of
+the chat stays the quick view.
+
+**Pause, Hide and Delete.**
+
+- **Paused** stops the working threads of the project and starts nothing
+  new.
+- **Hide** also stops it.
+- **Delete** forgets the project chat, its threads, its page, the notes
+  that came only from it, and its folder.
+
+**Waiting on you** is a type in Notifications.
+
+### Checklists
+
+Decided 2026-10-12. Each thread with the `threads` tool keeps a short
+checklist of its own work (`threads steps`). The checklist has a maximum of
+12 steps. Each step is todo, doing or done. It is stored in the pool of the
+thread.
+
+- The person follows the progress of a thread on its card and header, and
+  does not have to read the thread.
+- The parent or the project chat sees the status of each thread in
+  `threads list`.
+- A display switch, **Checklists**, sets it to off for a person who prefers
+  only the messages. The agent is then not offered checklists.
+
+### Wake-ups
+
+Decided 2026-10-12. Each thread with the `threads` tool can set a one-shot
+wake-up for itself: `threads later`, with minutes (1 minute to 7 days) and
+a note to itself.
+
+- At that time, the note starts a turn in the thread, or joins the turn
+  that runs. The turn has the wake-up mark, which only `lyricad` writes.
+- A wake-up wakes only the thread that set it.
+- A maximum of 3 wake-ups wait for each thread.
+- Wake-ups and routines together fire a maximum of 24 times for each thread
+  in a rolling day. At the cap, wake-ups wait, and new wake-ups are
+  refused.
+- A wake-up counts against the limit of concurrent threads. It waits while
+  its project is paused.
+- The wake-ups of a locked user fire at unlock, and say when they were due.
+- A wake-up is stored in the pool of the thread. Thus it stays after a
+  restart.
+- The user sees **Wake-up** and the next time in the facts line of the
+  thread, with Remove on each. The card of a project thread shows the time.
+
+### Routines
+
+Decided 2026-10-12. A routine is a wake-up that repeats, for project work
+and for life routines. The user sets it up through the agent
+(`threads routine`). A routine belongs to one thread.
+
+**Schedules.** A routine has one of these schedules:
+
+- daily, weekdays or weekly at a time
+- yearly on a date
+- each N hours (minimum 1, maximum 168)
+
+**Runs.**
+
+- Each time, the routine starts a turn in its thread, with the routine mark
+  and the note that the agent wrote when the routine was set.
+- The agent can open a new thread when the routine needs it. The Sleep rule
+  that items never open a thread is about dream content that was not asked
+  for. It does not apply to a routine that the user asked for.
+- A thread has a maximum of 10 routines, paused routines included.
+- Paused routines, queued threads and paused or hidden projects wait.
+- Routine turns share the limit of concurrent children, also in standalone
+  chats.
+- A run is skipped, and the next time advances, in two cases: the last run
+  still operates, or the shared cap of 24 fires for each thread in a
+  rolling day is reached.
+- In other cases, missed runs fire one time after unlock, and say how many
+  were due.
+- A routine is stored in the pool of the thread. Thus its privacy follows
+  the pool.
+
+**What the user sees.**
+
+- The facts line of the thread shows **Routine** and the next time.
+- **Settings → Routines** shows each routine, with its title and a tooltip
+  for its purpose, and **Pause**, **Resume** and **Remove**.
+- Optional display labels are separate from execution notes. The user can
+  edit them without a new schedule, or clear them.
+- A routine without a title shows "Routine" and its ID, and an honest
+  fallback to its destination for its purpose.
+
+One-shot reminders stay wake-ups. A calendar is Later.
+
+### CI wakes
+
+Decided 2026-10-13. `lyricad` monitors a pull request that a run opens
+through its relay. Thus the thread does not schedule its own wake for CI.
+
+**When the thread wakes.**
+
+- The thread gets one turn when all checks on the head commit are complete,
+  or when a different person reviews or comments. The turn has the wake-up
+  mark.
+- The turn has a note that `lyricad` writes, with metadata only: the pull
+  request number, the short hash of the commit, the names and results of
+  the checks, and the authors and types of the reviews. It never contains
+  log text or comment text.
+- A pull request that is merged or closed ends the watch with one more turn
+  that says so (2026-10-23). The exception is a merge by the account of
+  Lyrica.
+- A re-run that completes on the same head wakes the thread again. A GitHub
+  re-run is a new check run. A commit status counts only when its result
+  changes.
+- A check suite that is not complete counts as a pending check. Thus a
+  workflow between its jobs does not look complete.
+- A pull request that a subagent opens wakes the thread that delegated to
+  the subagent.
+
+**Polling.** `lyricad` polls GitHub each 2 minutes. A Forgejo or Gitea
+account whose host resolves into the network of the deployment also gets a
+signed tailnet webhook. The webhook causes a poll immediately, and polling
+stays as its fallback.
+
+**Failed checks.**
+
+- If not all checks passed, the note asks the agent to read the log of the
+  failure and push a minimum of one fix before it reports a block
+  (2026-10-24).
+- The agent can call a failure flaky only after a re-run of only the failed
+  jobs passes.
+- The agent can call a failure unrelated to its changes only after the log
+  of a run on the base branch shows the same test failure (2026-10-25).
+
+**Manual watches.** `threads watch` with `pr` (`owner/repo#number`)
+monitors an open pull request in one of the repositories of the thread that
+the sandbox of the agent did not open. Examples are a pull request that a
+person opened, or one whose watch ended (2026-10-24).
+
+**Limits.**
+
+- Watches are stored in the pool of the thread, as wake-ups are, with a
+  maximum of 10 for each thread.
+- They share the limit of concurrent threads and the paused projects with
+  wake-ups.
+- They have their own cap of 48 wakes in a day for each thread. Thus a busy
+  pull request does not use the ordinary cap of 24 wakes and does not wait
+  for it (2026-10-24).
+- `threads later` stays for all other uses.
+
+### Not in projects
+
+- The move of an existing thread into a project.
+- The share of a project. Share with copies one thread. A Lyrica file
+  exports and imports a full project.
 
 ## Machines
 
