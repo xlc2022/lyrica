@@ -1786,8 +1786,8 @@ NAS, and Proxmox nodes. Decided 2026-10-11 from
   2026-11-09, with the sandbox part, after comparing other coding agents'
   guards). In the sandbox, git discarding uncommitted work is saved first
   (docs/workspace.md, "Saved before discarding"), so it can be undone and
-  asks only when that save fails or misses part of it (`git clean -x`'s
-  ignored files). The permission card carries a warning sentence and a third
+  asks only when that save fails, misses part of it (`git clean -x`'s
+  ignored files), or can't be sure of git's folder. The permission card carries a warning sentence and a third
   choice, **Allow in this thread**: that exact command no longer asks in
   that thread, and nowhere else. The list is a warning layer; the boundary
   is the sandbox's mounts, or the account's rights and the root-owned keys

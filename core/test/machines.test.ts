@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  callArgs, cleanOutput, discardingGit, machineSetup, machineSudo, removedFolders, generateSshKey, maskKeys, RemoteMissing, suspectCommand, Users, writtenFiles, Workspace,
+  callArgs, cleanOutput, discardingGit, discardsKnown, machineSetup, machineSudo, removedFolders, generateSshKey, maskKeys, RemoteMissing, suspectCommand, Users, writtenFiles, Workspace,
   type NewMachine, type SshSession, type SshTransport,
 } from "../src/index.ts";
 import { freshKeyring, profile } from "./helpers.ts";
@@ -469,6 +469,17 @@ describe("suspect commands", () => {
     expect(suspectCommand("git push --force", "saved")).toBeDefined();
     expect(suspectCommand("git stash drop", "saved")).toBeDefined();
     expect(suspectCommand("sudo reboot", "saved")).toBeUndefined();
+  });
+  it("know git's folder only when the line writes it out, so a save elsewhere never drops the card", () => {
+    for (const c of ["cd /workspace/repos/lyrica && git diff a.ts | head -40 && git checkout -- a.ts && git status --short", "git reset --hard", "cd repo; git -C sub restore x 2>&1 | tail", "pushd a && git clean -fd"]) {
+      expect(discardsKnown(c), c).toBe(true);
+    }
+    for (const c of [
+      "cd $REPO && git reset --hard", "cd && git reset --hard", "cd - && git checkout -- .", "cd ~/repo && git reset --hard",
+      "GIT_WORK_TREE=/w GIT_DIR=/w/.git git reset --hard", "git --work-tree=/w --git-dir=/w/.git checkout -- .", "git -C $D reset --hard",
+      "pushd a && popd && git reset --hard", "find . -name .git -execdir git reset --hard \\;", "ls | xargs git checkout --",
+      "(cd a) && git reset --hard", "{ cd a; } ; git reset --hard", "cd a | true && git reset --hard", "bash -c 'cd a'; git reset --hard", "cd a & git reset --hard",
+    ]) expect(discardsKnown(c), c).toBe(false);
   });
 });
 

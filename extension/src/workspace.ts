@@ -5,7 +5,7 @@ import {
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import {
-  BROWSE_READS, OUTSIDE_GUIDELINE, browseFormText, foldOutput, browseFormWarning, type Browser, type BrowseCall, decideAll, sourcedFiles, SCRIPT_LIMIT, SCRIPTS_READ, type CommandRule, withoutNoMachine, holdsSecret, librariesLine, JOB_LIMITS, jobLine, OUTPUT_LIMITS, outputPage, sleepWait, cutOutput, type JobInfo, malformedCommand, mcpNamespace, onFloor, sandboxNix, sandboxTools, PROXMOX_READS, PROXMOX_SUSPECT, SANDBOX_ALLOW, stricterMode, suspectCommand, suspectKey, discardingGit, removedFolders, SHARED, FAMILY_ROOT, WORKDIR, writtenFiles, type ExecutionTarget, type ProxmoxAction, type Network, type NewChange, type PermissionMode, type ThreadGitRepository, type ThreadMachine, type ThreadRepository, type ThreadWorkspace, type ToolOps,
+  BROWSE_READS, OUTSIDE_GUIDELINE, browseFormText, foldOutput, browseFormWarning, type Browser, type BrowseCall, decideAll, sourcedFiles, SCRIPT_LIMIT, SCRIPTS_READ, type CommandRule, withoutNoMachine, holdsSecret, librariesLine, JOB_LIMITS, jobLine, OUTPUT_LIMITS, outputPage, sleepWait, cutOutput, type JobInfo, malformedCommand, mcpNamespace, onFloor, sandboxNix, sandboxTools, PROXMOX_READS, PROXMOX_SUSPECT, SANDBOX_ALLOW, stricterMode, suspectCommand, suspectKey, discardingGit, discardsKnown, removedFolders, SHARED, FAMILY_ROOT, WORKDIR, writtenFiles, type ExecutionTarget, type ProxmoxAction, type Network, type NewChange, type PermissionMode, type ThreadGitRepository, type ThreadMachine, type ThreadRepository, type ThreadWorkspace, type ToolOps,
 } from "@lyrica/core";
 import { Type } from "typebox";
 import { setToolsOff } from "./gate.ts";
@@ -689,7 +689,8 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       // Git throwing work away in the sandbox, and nothing else suspect: once its work is saved it can be undone, so it
       // asks only if that save failed (or misses part of it, `git clean -x`'s ignored files).
       let discarded: SavedWork[] | undefined;
-      if (warning && discards.length && !inScripts && !suspectCommand(String(input.command), "saved")) {
+      // Only when each save is in the very folder git acts on (`discardsKnown`); a guessed folder keeps the card.
+      if (warning && discards.length && !inScripts && !suspectCommand(String(input.command), "saved") && discardsKnown(String(input.command))) {
         discarded = await saveBeforeDiscard(tools.target(), discards);
         if (!discarded.some((s) => s.failed)) warning = undefined;
       }
@@ -819,8 +820,9 @@ export async function saveBeforeDiscard(target: ExecutionTarget, dirs: string[])
   const saves: SavedWork[] = [];
   for (const d of dirs) {
     const dir = posix.resolve(cwd, d);
-    // "SAVED:" alone: nothing to save (a clean checkout, no repository, a folder the command makes); no line at all: the save failed.
-    const out = await runSave(target, `snap() { ${SNAPSHOT}; }; cd ${quote(dir)} 2>/dev/null || { echo SAVED:; exit 0; }; git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo SAVED:; exit 0; }; snap && echo "SAVED:$r"`);
+    // "SAVED:" alone: nothing to save (a clean checkout, a folder that isn't a repository); no line at all: the save failed,
+    // a folder that isn't there yet included, since then the save can't be the one git's work needed.
+    const out = await runSave(target, `snap() { ${SNAPSHOT}; }; cd ${quote(dir)} 2>/dev/null || exit 0; git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo SAVED:; exit 0; }; snap && echo "SAVED:$r"`);
     const line = /^SAVED:(\S*)$/m.exec(out);
     if (!line) saves.push({ dir, failed: true });
     else if (line[1]) saves.push({ dir, ref: line[1] });
