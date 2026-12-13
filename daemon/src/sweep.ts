@@ -99,6 +99,10 @@ export async function sweepPackages(s: Services, userId: string, now: Date, coun
   let idle: { pool: Pool; thread: string }[] = [];
   try { idle = s.children.idleWork(userId, now); } catch (err) { failed("listing idle threads")(err as Error); }
   for (const { pool, thread } of idle) {
+    // Asked again with the removal in the same tick: a turn that started since is skipped, and one that starts later waits in its clone run.
+    let still: boolean;
+    try { still = s.children.idleWork(userId, now, { pool, thread }).length > 0; } catch (err) { failed("checking an idle thread")(err as Error); continue; }
+    if (!still) continue;
     await s.workspace.removePackages({ userId, pool, threadId: thread }).then((n) => { if (n) counts.packages++; }, failed("removing a thread's packages"));
   }
   for (const pool of ["general", "private"] as const) {

@@ -101,6 +101,19 @@ describe("removing a thread's packages", () => {
     expect(existsSync(join(dir, "cache", "uv"))).toBe(true);
   });
 
+  it("never reads a folder whose name holds a newline as two folders", () => {
+    const c = installed("lyrica");
+    // `data\nx/node_modules` would read, line by line, as `data` and `x/node_modules`.
+    mkdirSync(join(c, "data", "precious"), { recursive: true });
+    writeFileSync(join(c, "data", "precious", "work.txt"), "untracked work\n");
+    mkdirSync(join(c, "data\nx", "node_modules"), { recursive: true });
+    mkdirSync(join(home, "x", "node_modules"), { recursive: true });
+    expect(clean(false)).toMatchObject({ code: 0, out: "lyrica-clean 3\n" });
+    expect(readFileSync(join(c, "data", "precious", "work.txt"), "utf8")).toBe("untracked work\n");
+    expect(existsSync(join(c, "data\nx", "node_modules"))).toBe(false);
+    expect(existsSync(join(home, "x", "node_modules"))).toBe(true);
+  });
+
   it("leaves HOME alone when the thread works in its parent's folder", () => {
     installed("lyrica");
     expect(clean(false)).toMatchObject({ code: 0, out: "lyrica-clean 2\n" });

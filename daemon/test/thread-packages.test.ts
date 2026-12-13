@@ -44,5 +44,11 @@ describe("a plain thread's packages", () => {
     expect(counts).toMatchObject({ packages: 1, caches: 0, stores: 0, failed: 2 });
     // A failure is logged with its reason, never a path or a name.
     expect(lines).toEqual(["sweep: collecting a Nix store's garbage failed: No space left on device", "sweep: collecting a Nix store's garbage failed: No space left on device"]);
+    // A thread that started a turn after the list was made is asked again just before its removal, and skipped.
+    removed.mockClear();
+    const real = children.idleWork.bind(children);
+    vi.spyOn(children, "idleWork").mockImplementation((user, at, only) => (only ? [] : real(user, at)));
+    await sweepPackages(d.services!, rt.ada.id, later, { ...counts, packages: 0, failed: 0 }, () => {});
+    expect(removed).not.toHaveBeenCalled();
   });
 });
