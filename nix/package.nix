@@ -4,7 +4,9 @@
 
 buildNpmPackage {
   pname = "lyrica";
-  version = (lib.importJSON (src + "/package.json")).version;
+  # Not the version lyricad shows: that comes from git, as LYRICA_VERSION (the
+  # module), so a new commit or tag that leaves src alone rebuilds nothing.
+  version = "0";
   inherit src;
   nodejs = nodejs_24;
 

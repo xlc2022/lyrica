@@ -80,7 +80,11 @@ tags into its own repository there.
    `main`, a tag that does not point at the commit that Lyrica named with
    it, and a commit that is not on `main`. A commit alone (the latest
    merge) gets the label `main` and is installed as version
-   `main-<commit>`.
+   `main-<commit>`. A tag `update/<name>` is installed as version
+   `<name>`. A host that install.sh installs from a checkout gets the
+   version from `git describe --tags --match 'update/*'`, without
+   `update/`. This is the same rule as lyricad (docs/daemon.md,
+   "Updates").
 2. It pauses the host. Jobs in progress complete, in a maximum of 10
    minutes. If they do not, nothing changes.
 3. It unpacks the release from its own repository into a root-owned tree,

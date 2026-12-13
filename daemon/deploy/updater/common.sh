@@ -125,6 +125,14 @@ drain() {
 # Debian: $PREFIX/releases/<commit> with RELEASE.json, and the current and previous symlinks.
 # NixOS: generations of $PROFILE, each with lib/lyrica/RELEASE.json.
 release_dir() { echo "$PREFIX/releases/$1"; }
+# The version a release shows, from git and not from a file (daemon/src/build.ts, releaseVersion): an update
+# tag's name without update/, main-<commit> for the latest merge (or a build no tag names), else dev.
+release_version() { # tag commit
+  case $1 in
+    update/?*) printf '%s\n' "${1#update/}" ;;
+    *) if [[ $2 =~ ^[0-9a-f]{12,40}$ ]]; then printf 'main-%s\n' "${2:0:12}"; else echo dev; fi ;;
+  esac
+}
 release_info() { # commit → its RELEASE.json, as releases.json keeps it
   releases_json | jq -ce --arg c "$1" '[(.releases // [])[] | select(.commit == $c)][0] // empty'
 }
@@ -145,7 +153,12 @@ switch_to() { # commit
     path=$(jq -r --arg c "$commit" '.releases[] | select(.commit == $c) | .path' "$UPDATE/releases.json" | head -1)
     [ -n "$path" ] || die "no kept release $commit"
     nix-env -p "$PROFILE" --set "$path" >/dev/null
-    printf 'LYRICA_BUILD=%s\n' "${commit:0:12}" >"$UPDATE/build.env"
+    # The version as build.ts finds it: from the tag, else as RELEASE.json has it.
+    local version
+    version=$(release_info "$commit" | jq -r '.tag // empty' 2>/dev/null || true)
+    if [ -n "$version" ]; then version=$(release_version "$version" "$commit")
+    else version=$(release_info "$commit" | jq -r '.version // empty' 2>/dev/null || true); fi
+    printf 'LYRICA_BUILD=%s\nLYRICA_VERSION=%s\n' "${commit:0:12}" "${version:-dev}" >"$UPDATE/build.env"
   else
     [ -d "$(release_dir "$commit")" ] || die "no kept release $commit"
     ln -sfn "releases/$commit" "$PREFIX/.current.new" && mv -Tf "$PREFIX/.current.new" "$PREFIX/current"
