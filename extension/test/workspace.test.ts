@@ -1170,16 +1170,18 @@ describe("suspect commands in the sandbox", () => {
     await run("auto", [fauxToolCall("bash", { command: "rm -rf build" })], { approve: yes, allowed: [":sandbox: rm -rf dist"] });
     expect(asked).toHaveLength(1);
   });
-  it("save the work git is about to throw away before it runs, and nothing when it's declined", async () => {
+  it("save the work git is about to throw away before it runs, without asking once it's saved", async () => {
     saveRuns.length = 0;
     const ran = await run("auto", [fauxToolCall("bash", { command: "cd repo && git reset --hard" })], { approve: yes });
+    expect(asked).toEqual([]);
     expect(saveRuns).toHaveLength(1);
     expect(saveRuns[0]).toContain("cd '/workspace/repo'");
     expect(ran.commands).toEqual(["cd repo && git reset --hard"]);
     // Her result says what was saved and how to get it back.
     expect(ran.results[0]).toContain("saved as refs/lyrica/saved/20261112T000000Z-abc1234. To get it back");
+    // What the save misses still asks, and a declined one saves nothing.
     saveRuns.length = 0;
-    const declined = await run("auto", [fauxToolCall("bash", { command: "git clean -fd" })], { approve: async () => false });
+    const declined = await run("auto", [fauxToolCall("bash", { command: "git clean -fdx && rm -rf repo" })], { approve: async () => false });
     expect(declined.commands).toEqual([]);
     expect(saveRuns).toEqual([]);
     const removed = await run("auto", [fauxToolCall("bash", { command: "rm -rf repo" })], { approve: yes });
@@ -1202,6 +1204,23 @@ describe("suspect commands in the sandbox", () => {
     expect(git(d, "show", `${ref}:a.txt`)).toBe("changed");
     expect(git(d, "show", `${ref}:new.txt`)).toBe("new");
     expect(ran.results[0]).toContain(`saved as ${ref}`);
+  });
+  it("ask with the warning when the save fails, against a real repository", async () => {
+    const d = repo();
+    writeFileSync(join(d, "a.txt"), "changed\n");
+    // A file where the saved refs go: git can't write the ref, so nothing is kept, and the checkout asks rather than losing the change unasked.
+    writeFileSync(join(d, ".git", "refs", "lyrica"), "");
+    const ran = await run("auto", [fauxToolCall("bash", { command: "git checkout -- a.txt" })], { sandbox: localTarget(d), approve: async (r) => { asked.push({ warning: r.warning }); return false; } });
+    expect(asked).toEqual([{ warning: "This throws away uncommitted changes." }]);
+    expect(ran.results[0]).toContain("declined");
+    expect(readFileSync(join(d, "a.txt"), "utf8")).toBe("changed\n");
+    rmSync(join(d, ".git", "refs", "lyrica"));
+    // Saved, it runs in Auto with no card, and the change is in the saved ref.
+    asked.length = 0;
+    await run("auto", [fauxToolCall("bash", { command: "git checkout -- a.txt" })], { sandbox: localTarget(d), approve: yes });
+    expect(asked).toEqual([]);
+    expect(readFileSync(join(d, "a.txt"), "utf8")).toBe("one\n");
+    expect(git(d, "show", `${saved(d)[0]}:a.txt`)).toBe("changed");
   });
   it("leave the machine-only rules to machines, and refuse a denied one", async () => {
     const quiet = await run("auto", [fauxToolCall("bash", { command: "sudo reboot" })], { approve: yes });

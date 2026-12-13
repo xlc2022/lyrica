@@ -43,7 +43,9 @@ describe("saved before discarding", () => {
     expect(saved(d)).toEqual([]);
     const plain = mkdtempSync(join(tmpdir(), "plain-"));
     dirs.push(plain);
-    await expect(saveBeforeDiscard(localTarget(plain), [".", "missing"])).resolves.toEqual([]);
+    await expect(saveBeforeDiscard(localTarget(plain), ["."])).resolves.toEqual([]);
+    // A folder that isn't there can't hold the work git acts on: that save failed, so the command still asks.
+    await expect(saveBeforeDiscard(localTarget(plain), ["missing"])).resolves.toEqual([{ dir: join(plain, "missing"), failed: true }]);
   });
 
   it("keep a deleted checkout's unsaved work and unpushed commits in a bundle outside it, which a fresh clone fetches back", async () => {

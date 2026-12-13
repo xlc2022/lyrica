@@ -18,12 +18,18 @@ export interface SuspectCommand {
   test(words: string[]): boolean;
   /** Asks in the sandbox too, not only on a machine: work she can't undo wherever it runs. */
   everywhere?: true;
-  /** Git throwing away uncommitted or untracked work, which is saved first (`discardingGit`). */
+  /** Git throwing away uncommitted or untracked work, which is saved first in the sandbox (`discardingGit`). */
   discards?: true;
+  /** What of it that save doesn't keep (`git clean -x`'s ignored files), so it still asks once the save is made. */
+  unsaved?(words: string[]): boolean;
 }
 
-/** Where a suspect command is about to run; the sandbox gets only the `everywhere` rules. */
-export type SuspectWhere = "machine" | "sandbox";
+/**
+ * Where a suspect command is about to run; the sandbox gets only the
+ * `everywhere` rules, and `saved` (the sandbox once its git work is saved
+ * first) drops the `discards` rules but for what the save misses.
+ */
+export type SuspectWhere = "machine" | "sandbox" | "saved";
 /** What Allow in this thread stores as the machine for a sandbox command (no machine's name has a colon). */
 export const SANDBOX_ALLOW = ":sandbox";
 
@@ -92,6 +98,7 @@ export const SUSPECT_COMMANDS: readonly SuspectCommand[] = [
     discards: true,
     warning: "This deletes untracked files for good.",
     test: (w) => { const g = gitSub(w); return g?.[0] === "clean" && !g.includes("--dry-run") && !g.slice(1).some(short("n")); },
+    unsaved: (w) => gitSub(w)!.slice(1).some(short("[xX]")),
   },
   {
     everywhere: true,
@@ -403,12 +410,15 @@ function movedTo(cwd: string | undefined, target: string | undefined): string | 
 
 /**
  * The warning for a suspect command, or undefined. On a machine every rule
- * applies; in the sandbox only those marked `everywhere`. A `cd` earlier on
+ * applies; in the sandbox only those marked `everywhere`, and once its git
+ * work is saved (`saved`) not those marked `discards`, unless the save misses
+ * part of what they throw away. A `cd` earlier on
  * the line moves where a later relative `rm` points, so `cd / && rm -rf *`
  * is read as `rm -rf /*`.
  */
 export function suspectCommand(command: string, where: SuspectWhere = "machine"): string | undefined {
-  const rules = where === "machine" ? SUSPECT_COMMANDS : SUSPECT_COMMANDS.filter((s) => s.everywhere);
+  const rules = where === "machine" ? SUSPECT_COMMANDS : SUSPECT_COMMANDS.filter((s) => s.everywhere)
+    .map((s) => (where === "saved" && s.discards ? { ...s, test: (w: string[]) => s.test(w) && !!s.unsaved?.(w) } : s));
   let cwd: string | undefined;
   for (const parsed of simpleCommands(command)) {
     const words = unwrapped(parsed);
@@ -442,6 +452,48 @@ export function discardingGit(command: string): string[] {
     dirs.add(dir);
   }
   return [...dirs];
+}
+
+/** A word that names a folder only once the shell has expanded it: a variable, a substitution, home, a glob. */
+const UNRESOLVED = /[$`~*?[]/;
+
+/** What may stand beside git on a line whose discards are saved first: they read, and can't move where git runs. */
+const BESIDE_GIT = new Set(["cd", "pushd", "git", "ls", "cat", "head", "tail", "grep", "wc", "echo", "printf", "true"]);
+
+/**
+ * Whether every folder `discardingGit` names is exactly the one its git
+ * throws work away in, so a save there covers it and the card can go. An
+ * allow list, since the ways to move git are open-ended: every simple
+ * command on the line is `cd` or `pushd` to a written folder, plain git
+ * (its only own options `-C` to a written folder, `--no-pager`, `-P`), or a
+ * tool that only reads (`BESIDE_GIT`), with no wrapper (`env`, `sudo`,
+ * `eval`, …) or variable assignment in front; no `GIT_DIR` or
+ * `GIT_WORK_TREE` anywhere; and once the line moves, no subshell, group,
+ * substitution, background job, here document, or `cd` in a pipeline.
+ */
+export function discardsKnown(command: string): boolean {
+  if (command.includes("GIT_DIR") || command.includes("GIT_WORK_TREE")) return false;
+  let moves = false;
+  for (const words of simpleCommands(command)) {
+    if (!words.length) continue;
+    if (!BESIDE_GIT.has(words[0]!)) return false;
+    if (words[0] === "cd" || words[0] === "pushd") {
+      const to = args(words)[0];
+      if (to === undefined || to === "-" || UNRESOLVED.test(to)) return false;
+      moves = true;
+    } else if (words[0] === "git") {
+      for (let i = 1; i < words.length && words[i]!.startsWith("-"); i++) {
+        if (words[i] === "-C") { const to = words[++i]; if (to === undefined || UNRESOLVED.test(to)) return false; }
+        else if (words[i] !== "--no-pager" && words[i] !== "-P") return false;
+      }
+    }
+  }
+  if (!moves) return true;
+  // Where the line may run part of itself apart: a subshell, group, substitution, background job, here document or pipe.
+  const plain = command.replaceAll("&&", "").replaceAll(">&", "").replaceAll("&>", "");
+  if (/[(){}`&<]/.test(plain)) return false;
+  return !command.split("&&").flatMap((p) => p.split(";")).flatMap((p) => p.split("\n"))
+    .some((part) => part.replaceAll("||", "").includes("|") && /\b(?:cd|pushd)\b/.test(part));
 }
 
 /**
