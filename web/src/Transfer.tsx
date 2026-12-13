@@ -75,10 +75,11 @@ export function ExportDialog({ userId, thread, onClose }: { userId: string; thre
   const [count, setCount] = useState<ThreadExportCounting>();
   useEffect(() => {
     let active = true;
-    get<ThreadExportInfo>(`${base}/export`).then((i) => { if (active) { setInfo(i); if (!i.files) setFiles(false); } }, (e: Error) => { if (active) setError(e.message); });
-    // Export waits for the count: its progress, a thread at a time.
+    // Export waits for the count: its progress, a thread at a time, until it answers.
     const timer = setInterval(() => { void get<ThreadExportCounting>(`${base}/export/counting`).then((c) => { if (active) setCount(c); }, () => {}); }, POLL_MS);
-    return () => { active = false; clearInterval(timer); };
+    const stop = () => clearInterval(timer);
+    get<ThreadExportInfo>(`${base}/export`).then((i) => { stop(); if (active) { setInfo(i); if (!i.files) setFiles(false); } }, (e: Error) => { stop(); if (active) setError(e.message); });
+    return () => { active = false; stop(); };
   }, [base]);
   const counting = !info && !error;
   const percent = count?.of ? Math.min(100, Math.floor((count.done / count.of) * 100)) : 0;

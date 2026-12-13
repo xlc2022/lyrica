@@ -111,7 +111,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   not on a project chat or a subagent's thread; a private thread's
   notification offers Add to Private only), **Export** (X: Markdown, saved
   from `POST …/export/markdown`, asking first for a private or local-only
-  thread; Lyrica file…, the Export dialog, then a plain download of
+  thread; Lyrica file…, the Export dialog, which shows `GET …/export` and
+  polls `GET …/export/counting` until that answers, then a plain download of
   `GET …/export/lyrica`; not on a subagent's thread), Move to group (M: the groups, Not in a group, New group… N; with a mouse, dragging a top-level row onto a group or out of one does the same),
   **Pin** or **Unpin** (P, top-level threads; a toast says "Pinned to the
   top" or "Unpinned", the shell's one, gone after 4 s), **Make project…** (K, a
