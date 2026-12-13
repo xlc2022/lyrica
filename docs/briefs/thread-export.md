@@ -61,9 +61,11 @@ Done: `core/src/store/bundle.ts` (`exportBundle`, `importBundle`),
 `PoolStore.importThread` / `wholeEntries` / `notesFrom`,
 `ArtifactLibrary.bundled` / `importArtifact`, `Workspace.bundleFiles` /
 `unbundleFiles`, `daemon/src/transfer.ts` (the file, the routes' work,
-Markdown), `web/src/Transfer.tsx` (the dialogs). Tests:
+Markdown, the Export dialog's count and its progress), `web/src/Transfer.tsx`
+(the dialogs). Tests:
 `core/test/bundle.test.ts`, `daemon/test/transfer.test.ts`, and "a thread
-exports as Markdown…" in `web/e2e/web-projects.spec.ts`.
+exports as Markdown…" and "the Export dialog shows how far its count is…" in
+`web/e2e/web-projects.spec.ts`.
 
 Next: nothing planned.
 

@@ -287,7 +287,9 @@ author })` move notes and pages in and out as Markdown, only through it;
 thread view and a taken ID. `exportBundle(owner, pool, threadId, { children,
 memories })` and `importBundle(owner, pool, file, { ids, memories, author,
 attachTo? })` (`core/src/store/bundle.ts`) move a thread or project with its
-child threads, entries as stored (`wholeEntries`, `importThread`), the notes
+child threads (`bundleThreads` lists them, `bundledMemories` gives the
+memories a file of them carries, `ArtifactLibrary.bundledBytes` the size of
+a thread's artifacts), entries as stored (`wholeEntries`, `importThread`), the notes
 that cite them (`notesFrom`) and its artifacts, the import in one
 transaction; with `memories` off the entries are `conversationEntries`. Only
 the owner view does either. The caller sets local-only before it calls

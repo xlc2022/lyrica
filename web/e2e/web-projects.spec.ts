@@ -2718,6 +2718,30 @@ test("Sleep History and Came from: the sidebar link opens it empty, each pool's 
   await expect(page.getByLabel("Sleep time")).toHaveValue(next);
 });
 
+test("the Export dialog shows how far its count is, and Export waits for it", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  await newThread(page, "General");
+  await send(page, "Tomatoes go in the south bed");
+  await expect(page.getByText("You said: Tomatoes go in the south bed")).toBeVisible();
+  // Hold the count part way, as a large project's is.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(/\/export$/, async (route) => { await held; await route.continue(); });
+  await page.route(/\/export\/counting$/, (route) => route.fulfill({ json: { done: 3, of: 14 } }));
+  await page.getByRole("button", { name: "Thread actions" }).click();
+  await page.getByRole("menuitem", { name: "Export" }).click();
+  await page.getByRole("menuitem", { name: "Lyrica file…" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("3 of 14 threads")).toBeVisible();
+  await expect(dialog.getByRole("progressbar", { name: "Counting" })).toHaveAttribute("aria-valuenow", "21");
+  await expect(dialog.getByRole("button", { name: "Export" })).toBeDisabled();
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/export-counting-${page.viewportSize()!.width}.png` });
+  release();
+  await expect(dialog.getByRole("button", { name: "Export" })).toBeEnabled();
+  await expect(dialog.getByRole("progressbar")).toHaveCount(0);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/export-counted-${page.viewportSize()!.width}.png` });
+});
+
 test("a thread exports as Markdown and as a Lyrica file, and the file imports as a second copy", async ({ page, baseURL }) => {
   needsSandbox();
   await enter(page, baseURL!);

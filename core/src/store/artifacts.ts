@@ -201,6 +201,11 @@ export class ArtifactLibrary {
   }
 
   /** A thread's artifacts with every version, oldest first: what a Lyrica file carries. */
+  /** The bytes of every version of the thread's artifacts, as a Lyrica file counts them. */
+  bundledBytes(thread: string): number {
+    return (this.db.prepare("SELECT COALESCE(SUM(LENGTH(v.bytes)), 0) AS n FROM artifact_versions v JOIN artifacts a ON a.id = v.artifact WHERE a.thread = ?").get(thread) as { n: number }).n;
+  }
+
   bundled(thread: string): BundledArtifact[] {
     const rows = this.db.prepare("SELECT id, title, kind, path, created_at, updated_at FROM artifacts WHERE thread = ? ORDER BY created_at, id").all(thread) as
       { id: string; title: string; kind: ArtifactKind; path: string | null; created_at: string; updated_at: string }[];
