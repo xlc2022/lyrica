@@ -585,11 +585,14 @@ test("an image or clip being made shows a card at its shape with how far it has 
   const pond = page.locator(".making-cards").nth(2);
   await expect(pond.locator(".making")).toHaveCount(16);
   await expect(pond.getByRole("progressbar")).toHaveText(/^1:2\d$/);
+  // With many cards, the pill sits on the last, which stays in view at the chat's end.
+  await expect(pond.locator(".making").last()).toHaveAttribute("role", "progressbar");
+  await expect(pond.locator(".making").first()).not.toHaveAttribute("role", "progressbar");
   await noHorizontalScroll(page);
   if (process.env.SCREENSHOTS) {
     await garden.scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${process.env.SCREENSHOTS}/making-top-${page.viewportSize()!.width}.png` });
-    await pond.scrollIntoViewIfNeeded();
+    await pond.locator(".making").last().scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${process.env.SCREENSHOTS}/making-${page.viewportSize()!.width}.png` });
   }
   // Once nothing is being made, the cards go.

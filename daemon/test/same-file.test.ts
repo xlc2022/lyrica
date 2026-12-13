@@ -53,7 +53,7 @@ describe("two threads changing one file", () => {
 });
 
 describe("a command that changed a file another thread changed", () => {
-  it("tells both threads after the fact, once, and holds the other thread's next write", () => {
+  it("tells only the thread that changed it first, once, and holds that thread's next write", () => {
     const { s, told, later } = setup();
     s.claim("u", "general", "a", "folder:shared/notes.md", "/shared/notes.md");
     later(3 * 60_000);
@@ -61,13 +61,12 @@ describe("a command that changed a file another thread changed", () => {
     later(1000);
     s.changed("u", "general", "b", [{ key: "folder:shared/notes.md", path: "/shared/notes.md" }], since);
     expect(told).toEqual([
-      { to: "a", from: "b", text: expect.stringMatching(/^\[t:b\] may have changed \/shared\/notes\.md with a command\. You changed the file 3 min before/) },
-      { to: "b", from: "a", text: expect.stringMatching(/^Your command may have changed \/shared\/notes\.md, which \[t:a\] changed 3 min before/) },
+      { to: "a", from: "b", text: "While [t:b] ran a command, /shared/notes.md changed, 3 min after you changed the file. Check the file still fits your work before you change the file again." },
     ]);
-    // Both were told: each goes on, and another command tells nobody again.
+    // The command's thread isn't asked to answer for a change a timestamp can't pin on it. Each goes on, and another command tells nobody again.
     expect(s.claim("u", "general", "a", "folder:shared/notes.md", "/shared/notes.md")).toBeUndefined();
     s.changed("u", "general", "b", [{ key: "folder:shared/notes.md", path: "/shared/notes.md" }], since + 60_000);
-    expect(told).toHaveLength(2);
+    expect(told).toHaveLength(1);
 
     // A third thread's command is recorded as its own, so the first thread's next write is held.
     s.changed("u", "general", "c", [{ key: "folder:shared/plan.md", path: "/shared/plan.md" }], since);
@@ -82,8 +81,7 @@ describe("a command that changed a file another thread changed", () => {
     later(1000);
     s.changed("u", "general", "b", Array.from({ length: 7 }, (_, i) => ({ key: `folder:shared/p${i}.png`, path: `/shared/p${i}.png` })), since);
     expect(told).toEqual([
-      { to: "a", from: "b", text: expect.stringMatching(/^\[t:b\] may have changed 7 files \(\/shared\/p0\.png, .*\/shared\/p4\.png and 2 more\) with a command\. You changed them 2 min before\. .*changes them again\.$/) },
-      { to: "b", from: "a", text: expect.stringMatching(/^Your command may have changed 7 files /) },
+      { to: "a", from: "b", text: expect.stringMatching(/^While \[t:b\] ran a command, 7 files \(\/shared\/p0\.png, .*\/shared\/p4\.png and 2 more\) changed, 2 min after you changed them\. Check them still fit your work before you change them again\.$/) },
     ]);
   });
 
