@@ -57,17 +57,17 @@ describe("project command matching", () => {
     expect(decide(run, DEFAULT_COMMAND_RULES, '"$@"')?.decision).toBe('ask');
     // Unread, a relative path behind a wrapper, chroot, a shell option that reads elsewhere, or fish: still opaque.
     for (const line of ['bash /w/run.sh', 'sudo -D /w bash run.sh', 'chroot /r bash /w/run.sh', 'bash -s /w/run.sh', 'bash -i /w/run.sh', 'bash --rcfile /x /w/run.sh', 'fish /w/run.fish', 'bash run.sh']) {
-      expect(decide(line, DEFAULT_COMMAND_RULES, line === 'bash /w/run.sh' ? undefined : 'ls'), line).toEqual({ prefix: '', decision: 'ask' });
+      expect(decide(line, DEFAULT_COMMAND_RULES, line === 'bash /w/run.sh' ? undefined : 'ls'), line).toMatchObject({ prefix: '', decision: 'ask' });
     }
     // A variable set for the shell runs code the script doesn't show; zsh, ksh and mksh have syntax that runs code
     // `parse` can't see; an alias the script defines may be expanded. Each stays opaque.
     const plain = 'ls -la\n';
     for (const line of ['BASH_ENV=/w/evil.sh bash /w/run.sh', 'env BASH_ENV=/w/evil.sh bash /w/run.sh', "PS4='$(rm -rf /tmp/a)' bash -x /w/run.sh", 'zsh /w/run.sh', 'ksh /w/run.sh', 'mksh /w/run.sh']) {
       expect(sourcedFile(line), line).toBeUndefined();
-      expect(decide(line, DEFAULT_COMMAND_RULES, plain), line).toEqual({ prefix: '', decision: 'ask' });
+      expect(decide(line, DEFAULT_COMMAND_RULES, plain), line).toMatchObject({ prefix: '', decision: 'ask' });
     }
-    expect(decide('sh /w/run.sh', DEFAULT_COMMAND_RULES, 'alias r=rm\nr -rf /\n')).toEqual({ prefix: '', decision: 'ask' });
-    expect(decide('bash /w/run.sh', DEFAULT_COMMAND_RULES, 'shopt -s expand_aliases\nalias r=rm\nr -rf /\n')).toEqual({ prefix: '', decision: 'ask' });
+    expect(decide('sh /w/run.sh', DEFAULT_COMMAND_RULES, 'alias r=rm\nr -rf /\n')).toMatchObject({ prefix: '', decision: 'ask' });
+    expect(decide('bash /w/run.sh', DEFAULT_COMMAND_RULES, 'shopt -s expand_aliases\nalias r=rm\nr -rf /\n')).toMatchObject({ prefix: '', decision: 'ask' });
     // Written on the same line with a quoted here-document, then run: the body is the script.
     const written = (body: string, then = 'bash /w/s/abcs.sh') => `cd /w/repo && cat > /w/s/abcs.sh <<'EOF'\n${body}EOF\n${then}`;
     expect(sourcedFile(written(script))).toEqual({ cds: [], path: '/w/s/abcs.sh', text: script });
@@ -80,6 +80,27 @@ describe("project command matching", () => {
       expect(sourcedFile(line), line).toBeUndefined();
       expect(decide(line, DEFAULT_COMMAND_RULES)?.decision, line).toBe('ask');
     }
+  });
+  it("reads a script that a script runs or sources first, and names the part it can't read", () => {
+    const finish = "#!/usr/bin/env bash\n# Upload what's built, then check it\nset -euo pipefail\ncd /w/app\nbash /w/upload.sh\ngh release view v1\n";
+    expect(sourcedFiles(finish)).toEqual([{ cds: ["/w/app"], path: "/w/upload.sh" }]);
+    const line = "bash /w/finish.sh";
+    expect(decide(line, DEFAULT_COMMAND_RULES, [{ text: finish, sourced: ["gh release upload v1 dist/*\n"] }])).toBeUndefined();
+    expect(decide(line, DEFAULT_COMMAND_RULES, [{ text: finish, sourced: ["git push -f origin v1\n"] }])?.decision).toBe("forbid");
+    // Unread, the inner run is the part named, in the script that holds it; an opaque part deeper down names its own script.
+    expect(decide(line, DEFAULT_COMMAND_RULES, [finish])).toEqual({ prefix: "", decision: "ask", part: "bash /w/upload.sh", script: "/w/finish.sh" });
+    expect(decide(line, DEFAULT_COMMAND_RULES, [{ text: finish, sourced: ['eval "$(ssh-agent)"\n'] }])).toEqual({ prefix: "", decision: "ask", part: "eval $substitution", script: "/w/upload.sh" });
+    // A sourced file that only sets things up, first in the script, is seen through.
+    const sourcing = "set -e\nsource /w/.env\ngh release upload v1 x\n";
+    expect(decide(line, DEFAULT_COMMAND_RULES, [{ text: sourcing, sourced: ["export GH_TOKEN=x\n"] }])).toBeUndefined();
+  });
+  it("skips comments, so an apostrophe in one hides nothing and a command named in one isn't run", () => {
+    expect(decide("bash /w/f.sh", DEFAULT_COMMAND_RULES, ["# don't\nrm -rf /\n# '\n"])?.decision).toBe("forbid");
+    expect(decide("echo hi # it's done\ngit push -f", DEFAULT_COMMAND_RULES)?.decision).toBe("forbid");
+    expect(decide("bash /w/f.sh", DEFAULT_COMMAND_RULES, ["# never rm -rf / here\necho hi\n"])).toBeUndefined();
+    // Only a `#` that starts a word: these run.
+    for (const command of ["echo a#b; git push -f", "echo ''#x; git push -f", "echo $#; git push -f"]) expect(decide(command, DEFAULT_COMMAND_RULES)?.decision, command).toBe("forbid");
+    expect(decide("echo a;#git push -f\nls", DEFAULT_COMMAND_RULES)).toBeUndefined();
   });
   it("reads brace expansion as the words bash makes", () => {
     for (const command of ['r{m,} -rf /', '{rm,ls} -rf /', '/bin/{rm,ls} -rf /', 'rm -r{f,} /', 'rm -{r,f}{r,f} /', 'git push -{f,x}', '{ git push -f; }']) expect(decide(command, DEFAULT_COMMAND_RULES)?.decision, command).toBe('forbid');

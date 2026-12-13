@@ -323,6 +323,13 @@ function parse(command: string): string[][] {
       if (!quote) { quote = ch; continue; }
       if (quote === ch) { quote = ""; continue; }
     }
+    // A `#` that starts a word starts a comment, which runs nothing, to the end of the line: an apostrophe in it
+    // (`# it's built`) would otherwise open a quote that hides the next lines' commands. Only after a blank or an
+    // operator, as bash reads it: `''#x`, `a#b`, `$#` and `${#x}` are words.
+    if (!quote && ch === "#" && !word && (i === 0 || /[\s;&|()]/.test(command[i - 1]!))) {
+      const nl = command.indexOf("\n", i);
+      i = (nl < 0 ? command.length : nl) - 1; continue;
+    }
     // Substitutions execute even inside double quotes. Keep their commands separately.
     if (quote !== "'" && (ch === "`" || (ch === "$" && command[i + 1] === "("))) {
       const start = i + (ch === "`" ? 1 : 2);

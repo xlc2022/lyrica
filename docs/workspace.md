@@ -2649,7 +2649,11 @@ the line (below), but not other programs the agent runs.
 substitutions, subshells, shell `-c` lines (wherever `-c` stands among the
 shell's options, and fish's `-C` lines, as `shellLines` reads them) and find's `-exec`, `-execdir`
 and `-ok` commands are checked; quotes and backslashes inside words are
-removed. Unquoted brace expansion inside a word is read as the words bash
+removed. A comment is skipped: a `#` that starts a word, after a blank,
+`;`, `&`, `|`, `(`, `)` or at the start, to the end of the line. So an
+apostrophe in a comment (`# it's built`) does not hide the next lines, and
+a command named in a comment is not checked. `a#b`, `''#x` and `$#` are
+words. Unquoted brace expansion inside a word is read as the words bash
 makes (`r{m,} -rf /` is `rm r -rf /`, `rm -r{f,} /` is `rm -rf -r /`); `{`
 and `}` group commands only as words of their own, and a word that would
 expand to more than 256 words adds an opaque part. A here-document's body is checked as commands, unless its
@@ -2676,7 +2680,9 @@ leading words after assignments. Ask and Forbid match
 the program anywhere, then the other prefix words in order with intervening
 words allowed. The longest prefix wins; ties prefer Forbid, then Ask, then
 Allow. Across parts Forbid wins, then Ask, and Allow needs every part allowed.
-Opaque programs (a command's output as the program, `$(…)` or a backquote, `"$@"`,
+An opaque part asks as `{ prefix: "", decision: "ask" }` and also gives
+`part` (its words) and `script` (the innermost script that holds it, when
+it is in one). Opaque programs (a command's output as the program, `$(…)` or a backquote, `"$@"`,
 a shell handed an expansion such as `bash -c "$cmd"`, eval, source, dot, or a shell
 without a `-c` line it is sure of: only fish's `-C` line, or a `-c` found only
 past a word an unknown option may have taken; for a wrapper, any of its words, but a glob only in the
@@ -2717,7 +2723,11 @@ When the line writes the file first, after only `cd`s, with
 `cat > /abs/path <<'EOF'` (or `cat <<'EOF' > /abs/path`), quoted so the body
 is taken as it stands, and then runs that same path, the body is the script
 and nothing is read. The text goes to `decide`, and to `suspectCommand`, so a
-destructive command inside the script warns as it would on the line.
+destructive command inside the script warns as it would on the line. The
+hook reads the scripts that a script runs or sources first by the same
+rule, from the folder of the script's line after its `cd`s. It reads at most
+eight scripts (`SCRIPTS_READ`) for one call in all. A script read this way
+is a `ScriptText` with its own `sourced` list.
 
 A rule the script's own commands meet counts for the line, so a forbidden
 command inside it is refused and an opaque one asks. A script a shell runs
@@ -2794,7 +2804,9 @@ harness should trust the agent's judgment and make review easy. Each thread has 
   server's switch but ignores it. The credential check on what a call
   sends still holds. Forbid rules still refuse, and so does a command they
   can't see into (the card it would get elsewhere), so wrapping a command
-  in `eval` or `bash -c "$(…)"` doesn't get round them. The user's own Ask
+  in `eval` or `bash -c "$(…)"` doesn't get round them. The refusal names
+  the part that the rules can't read and the script that holds it
+  (`opaqueReason`), so the agent changes only that part. The user's own Ask
   rules still ask, and on a machine the stricter of Auto and its limit
   applies as before, with its suspect and
   moved-machine cards. Turning the switch off moves every thread in Bypass
