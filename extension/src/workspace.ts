@@ -88,6 +88,8 @@ export interface ThreadTools {
   };
   /** Records that this thread wrote these files in the sandbox (paths as she sees them), for the file viewer's thread beside a file. */
   madeFiles?(paths: string[]): void;
+  /** A sandbox command starts at `since`, so another thread's sweep of the same folders knows it ran. */
+  commandStarted?(since: Date): void;
   /** The same for a command: its start and finish bound the background file sweep. */
   madeDuring?(since: Date, until: Date): void;
   /** What the person's Files panel added or removed since her last turn, names only; taking them clears them. */
@@ -463,6 +465,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
           };
           if (machine || (name !== "write" && name !== "edit" && name !== "bash")) return checking(await run());
           const since = new Date();
+          if (name === "bash") tools.commandStarted?.(since);
           try {
             return checking(await run());
           } finally {
