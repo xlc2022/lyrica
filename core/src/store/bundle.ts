@@ -4,7 +4,7 @@ import { cleanSteps, CODE_TASK_LIMITS, type ThreadStep } from "../threads.ts";
 import type { BundledArtifact } from "./artifacts.ts";
 import type { OwnerView } from "./memory.ts";
 import { conversationEntries, projectSlug, type Author, type BundledEntry, type BundledThread, type PoolStore, type Thread } from "./pool.ts";
-import { exportMemories, importMemories, type ImportResult } from "./transfer.ts";
+import { exportMemories, importMemories, type Exported, type ImportResult } from "./transfer.ts";
 
 // A thread or a project as a Lyrica file carries it (docs/daemon.md, "Export
 // and import"; docs/briefs/thread-export.md): the store's half. It reads the
@@ -87,9 +87,16 @@ export function exportBundle(o: OwnerView, pool: Pool, rootId: string, opts: { c
   const artifacts = opts.artifacts ? ids.flatMap((id) => store.artifacts.bundled(id)) : [];
   const made = artifacts.length ? { artifacts } : {};
   if (!opts.memories) return { threads: records, entries, ...made };
-  const page = threads[0]!.project ? store.pageForProject(rootId) : undefined;
-  const exported = exportMemories(o, [...store.notesFrom(ids), ...(page?.text.trim() ? [page.id] : [])].map((id) => ({ pool, id })));
+  const exported = bundledMemories(o, pool, threads);
   return { threads: records, entries, ...(exported.count ? { memories: { markdown: exported.markdown, count: exported.count } } : {}), ...made };
+}
+
+/** The memories a file of `threads` (the root first, as `bundleThreads` lists them) carries: the notes citing them and a project's page. */
+export function bundledMemories(o: OwnerView, pool: Pool, threads: Thread[]): Exported {
+  const store = o[pool];
+  const root = threads[0]!;
+  const page = root.project ? store.pageForProject(root.id) : undefined;
+  return exportMemories(o, [...store.notesFrom(threads.map((t) => t.id)), ...(page?.text.trim() ? [page.id] : [])].map((id) => ({ pool, id })));
 }
 
 /** Rewrites every thread ID that changed, wherever it is written: in links, entry IDs and a project page's name. */

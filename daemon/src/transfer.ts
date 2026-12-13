@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { Readable, type Writable } from "node:stream";
 import { createGunzip, createGzip } from "node:zlib";
 import {
-  BUNDLE_FORMAT, BUNDLE_THREADS, conversationEntries, DEFAULT_EVIDENCE, EVIDENCE_SETTINGS, exportBundle, importBundle, PERMISSION_MODES,
+  BUNDLE_FORMAT, BUNDLE_THREADS, bundledMemories, bundleThreads, conversationEntries, DEFAULT_EVIDENCE, EVIDENCE_SETTINGS, exportBundle, importBundle, PERMISSION_MODES,
   type BundleContents, type BundledArtifact, type BundledEntry, type BundledFiles, type BundledThread, type BundleImport, type CommandRule, type EvidenceSetting, type OwnerView, type PermissionMode, type Pool, type Thread,
   type ThreadRecord, type User,
 } from "@lyrica/core";
@@ -159,13 +159,54 @@ async function gather(d: Lyricad, user: User, pool: Pool, threadId: string, opts
   return { header, contents: g.contents, more: g.more, files };
 }
 
-/** GET …/export: what the Export dialog shows before anything is sent. */
+/** The counts Export dialogs wait on, by user, pool and thread: what GET …/export/counting answers while one runs. */
+const counting = new Map<string, Api.ThreadExportCounting>();
+const countKey = (user: User, pool: Pool, threadId: string) => `${user.id}\0${pool}\0${threadId}`;
+
+/** GET …/export/counting: how far the Export dialog's count is, while it runs. */
+export function exportCounting(user: User, pool: Pool, threadId: string): Api.ThreadExportCounting {
+  const now = counting.get(countKey(user, pool, threadId));
+  if (!now) throw new HttpError(404, "nothing is being counted");
+  return { ...now };
+}
+
+/**
+ * GET …/export: what the Export dialog shows before anything is sent. It reads no messages: the threads, the
+ * memories, then each thread's artifacts and files in turn, giving the event loop back between threads so the
+ * dialog's GET …/export/counting is answered.
+ */
 export async function exportInfo(d: Lyricad, user: User, pool: Pool, threadId: string): Promise<Api.ThreadExportInfo> {
+  const s = services(d);
   // With the home workspace not mounted (a failed mount) the rest still exports: its folders are left uncounted.
-  const files = services(d).workspace.homeMounted(user.id);
-  const all = await gather(d, user, pool, threadId, { memories: true, files: true, children: true }, files);
-  const children = owner(d, user, (o) => o[pool].listThreads({ includeHidden: true, parent: threadId, children: true }).length);
-  return { kind: all.header.kind, private: pool === "private", localOnly: all.header.localOnly, children, memories: all.header.memories, files, bytes: all.header.bytes };
+  const files = s.workspace.homeMounted(user.id);
+  const first = owner(d, user, (o) => {
+    const root = o[pool].getThread(threadId);
+    if (!root) throw new HttpError(404, "no such thread");
+    let threads: Thread[];
+    try { threads = bundleThreads(o[pool], threadId, { children: true }); } catch (err) { throw new HttpError(400, (err as Error).message); }
+    return {
+      kind: (root.project ? "project" : "thread") as Api.ThreadExportInfo["kind"], ids: threads.map((t) => t.id), memories: bundledMemories(o, pool, threads).count,
+      children: o[pool].listThreads({ includeHidden: true, parent: threadId, children: true }).length,
+    };
+  });
+  const key = countKey(user, pool, threadId);
+  const progress: Api.ThreadExportCounting = { done: 0, of: first.ids.length };
+  counting.set(key, progress);
+  try {
+    const covered = new Set(first.ids);
+    let bytes = 0;
+    for (const id of first.ids) {
+      await new Promise((resolve) => setImmediate(resolve));
+      const { artifacts, mentioned } = owner(d, user, (o) => ({ artifacts: o[pool].artifacts.bundledBytes(id), mentioned: files ? o[pool].pathsMentioned(id) : [] }));
+      bytes += artifacts;
+      if (files) for (const part of s.workspace.bundleFiles({ userId: user.id, pool, threadId: id }, mentioned, (x) => covered.has(x))) bytes += await part.size();
+      progress.done++;
+    }
+    const localOnly = s.models.callContext(user.id, pool, threadId).localOnly;
+    return { kind: first.kind, private: pool === "private", localOnly, children: first.children, memories: first.memories, files, bytes };
+  } finally {
+    if (counting.get(key) === progress) counting.delete(key);
+  }
 }
 
 async function* lines(g: Gathered): AsyncGenerator<Line> {

@@ -27,7 +27,7 @@ import { messageText, readAloud, readClip, speechState, storedSource, transcribe
 import { notifications } from "./notifications.ts";
 import { SEARCH_PAGE, searchMessages } from "./search.ts";
 import { forgetThreadFiles } from "./sweep.ts";
-import { exportInfo, importingOf, importLyricaFile, lyricaFile, threadMarkdown } from "./transfer.ts";
+import { exportCounting, exportInfo, importingOf, importLyricaFile, lyricaFile, threadMarkdown } from "./transfer.ts";
 import { importSettings, saveProfile, SETTINGS_FILE_LIMIT, settingsFile, settingsInfo } from "./backup.ts";
 import { applyRemoval, entriesFrom, removalPlan, threadsReached, uploadsIn, type RemovalContext } from "./removal.ts";
 import { historyQuery } from "./history.ts";
@@ -1007,6 +1007,7 @@ export function apiRoutes(d: Lyricad): Route[] {
     }),
     // --- Export and import (daemon/src/transfer.ts): built in memory and streamed; nothing is written or logged here ---
     route("GET", `${t}/export`, (r): Promise<Api.ThreadExportInfo> => exportInfo(d, d.userFor(r), poolOf(r), r.params.threadId!)),
+    route("GET", `${t}/export/counting`, (r): Api.ThreadExportCounting => exportCounting(d.userFor(r), poolOf(r), r.params.threadId!)),
     route("POST", `${t}/export/markdown`, (r): Api.ThreadMarkdown => threadMarkdown(d, d.userFor(r), poolOf(r), r.params.threadId!)),
     // A GET, so the browser saves it as it arrives: a file with a thread's clips in it is too large to hold in a page.
     route("GET", `${t}/export/lyrica`, async (r) => {

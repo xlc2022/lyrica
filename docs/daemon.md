@@ -701,7 +701,11 @@ things are".
   (never its arguments or output), no memory lookups, citations or
   thinking.
 - **The Lyrica file.** `GET …/export` says what the Export dialog shows
-  (`ThreadExportInfo`). `GET …/export/lyrica?memories=&files=&children=`
+  (`ThreadExportInfo`). It reads no messages. It counts the memories, then
+  measures the artifacts and files of each thread in turn, and gives the
+  event loop back between threads. While it runs, `GET …/export/counting`
+  gives how many threads it measured (`ThreadExportCounting`, `done` of
+  `of`); 404 otherwise. The dialog polls it. `GET …/export/lyrica?memories=&files=&children=`
   streams the file as a download: gzip-compressed JSON Lines. The first
   line is the header (`LyricaFileHeader`); then a `thread` line per thread
   with its settings, an `entry` line per entry, one `memories` line (the
