@@ -2130,6 +2130,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     inert parts (`read`, `printf`, plain assignments…) before it (or writes just before
     with a quoted here-document) is read where it runs and meets the rules and the suspect checks by its
     own commands; a run one isn't opaque, a sourced one only if it just sets things up (`sourcedFiles`, `setupOnly`).
+    The scripts such a script runs or sources first are read the same way (`ScriptText`, at most `SCRIPTS_READ` in all).
+    Comments are skipped. An opaque verdict gives the `part` and the `script` it is in; Bypass's refusal names them.
     `user_bash` is never checked. A new project starts with `DEFAULT_COMMAND_RULES`.
     `settings()` is the thread's effective settings. `fileNotes()` returns
     `{ added, removed }` paths the Files panel changed since the agent's last turn,

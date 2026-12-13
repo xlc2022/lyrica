@@ -1131,6 +1131,16 @@ describe("project command rules in the hook", () => {
     await run2("auto", written, { "/workspace/s.sh": "ls\n" }, approve);
     expect(asked).toBe(2);
   });
+  it("reads a script that a script runs first, and Bypass names the part it can't read", async () => {
+    const finish = "#!/bin/bash\n# Upload what's built\nset -euo pipefail\ncd /workspace/app\nbash ./upload.sh\ngh release view v1\n";
+    const ran = await run("bypass", [fauxToolCall("bash", { command: "bash /workspace/finish.sh" })], { rules: [...DEFAULT_COMMAND_RULES], files: { "/workspace/finish.sh": finish, "/workspace/app/upload.sh": "gh release upload v1 dist/*\n" } });
+    expect(ran.commands).toEqual(["bash /workspace/finish.sh"]);
+    const forbidden = await run("bypass", [fauxToolCall("bash", { command: "bash /workspace/finish.sh" })], { rules: [...DEFAULT_COMMAND_RULES], files: { "/workspace/finish.sh": finish, "/workspace/app/upload.sh": "git push -f origin v1\n" } });
+    expect(forbidden.commands).toEqual([]);
+    const opaque = await run("bypass", [fauxToolCall("bash", { command: "bash /workspace/finish.sh" })], { rules: [...DEFAULT_COMMAND_RULES], files: { "/workspace/finish.sh": finish, "/workspace/app/upload.sh": "source ~/.tokens\n" } });
+    expect(opaque.commands).toEqual([]);
+    expect(opaque.results.join()).toContain("The Forbid rules can't see what `source ~/.tokens` in ./upload.sh runs.");
+  });
   it("Bypass permissions asks nothing in the sandbox, but Forbid and the user's own Ask rules hold, and a machine keeps its limit", async () => {
     let asked = 0;
     const approve: ThreadTools["approve"] = async () => { asked++; return true; };
@@ -1140,7 +1150,7 @@ describe("project command rules in the hook", () => {
     expect(asked).toBe(0);
     // Forbid refuses, and a command Forbid rules can't see into is refused rather than asked about.
     expect(result.commands).toEqual(["rm -rf dist", "bash /workspace/run.sh"]);
-    expect(result.results.some((t) => t.includes("can't see inside this command"))).toBe(true);
+    expect(result.results.some((t) => t.includes("The Forbid rules can't see what `bash -c $(…)` runs."))).toBe(true);
     await run("bypass", [fauxToolCall("bash", { command: "npm publish" })], { rules, approve });
     expect(asked).toBe(1);
     await run("bypass", [fauxToolCall("bash", { command: "ls", machine: "nas" })], { machines: [{ name: "nas", kind: "ssh", limit: "ask", root: null }], approve });
