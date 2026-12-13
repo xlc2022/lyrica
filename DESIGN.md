@@ -3446,8 +3446,9 @@ person sets in Project settings.
   to Checks.
 - The judge is off by default (decided 2026-12-07).
 - The Evidence judge setting, for each thread and for the new threads of a
-  project, sets it to on for a local code model only (Automatic) or for all
-  models. The cause is that the person decides how to use the tokens of a
+  project, sets it to on for a local code model only (Local only) or for all
+  models. A project's new threads start Off unless the project chose a
+  value (decided 2026-12-13). The cause is that the person decides how to use the tokens of a
   cloud model (decided 2026-11-01).
 
 **Help for small models.**

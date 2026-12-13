@@ -1725,7 +1725,7 @@ export class HostedThread {
             ...(!thread.subagent && !thread.project ? {
               codeTask: () => codeTaskText(view.own.codeTask(this.threadId)),
               judge: async (prompt, signal) => {
-                // The Evidence judge setting: Off judges nothing; Automatic judges only on a local code model, so cloud tokens are a choice someone made.
+                // The Evidence judge setting: Off judges nothing; Local only (auto) judges only on a local code model, so cloud tokens are a choice someone made.
                 const evidence = tools.settings().evidence;
                 if (evidence === "off") return undefined;
                 const reply = await models.callWithFallback("code", call, {}, async (resolution) => {

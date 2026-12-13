@@ -3643,7 +3643,9 @@ test("Code mode: thread switch, Coding model and project defaults", async ({ pag
   await page.reload();
   await expect(page.getByRole("combobox", { name: "Mode", exact: true })).toHaveCount(0);
   await page.getByRole("checkbox", { name: "Code mode", exact: true }).click();
-  await expect(page.getByRole("combobox", { name: "Evidence judge", exact: true }).locator("option").first()).toHaveText("Default (Automatic)"); // the chat's own, set in its drawer above
+  // No Default: Off, though the chat's own judge is Local only (set in its drawer above).
+  await expect(page.getByRole("combobox", { name: "Evidence judge", exact: true }).locator("option")).toHaveText(["Off", "On", "Local only"]);
+  await expect(page.getByRole("combobox", { name: "Evidence judge", exact: true })).toHaveValue("off");
   await page.getByRole("combobox", { name: "Evidence judge", exact: true }).selectOption("on");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(async () => (await api("GET", path)).projectSettings.threadsCode).toBe(true);
