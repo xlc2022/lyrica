@@ -316,7 +316,7 @@ export class LlamaCpp implements Backend {
   private async logDied(model: TextModel, at: Option, exitCode: number | undefined): Promise<void> {
     const gib = (n: number) => +(n / 2 ** 30).toFixed(1);
     const gpus = await this.o.gpus().catch(() => [] as Gpu[]);
-    const others = await fetch(`${this.o.url}/models`)
+    const others = await fetch(`${this.o.url}/models`, { signal: AbortSignal.timeout(5_000) })
       .then(async (res) => ((await res.json()) as { data: { id: string; status: { value: string } }[] }).data)
       .then((data) => data.filter((m) => m.id !== model.id && m.status.value !== "unloaded").map((m) => `${m.id} ${m.status.value}`))
       .catch(() => null);
