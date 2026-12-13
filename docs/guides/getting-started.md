@@ -1466,8 +1466,10 @@ Project settings → Threads. It has three values
 | Value | Effect |
 |---|---|
 | **Off** (default) | The model never judges. |
-| **Automatic (local models only)** | The model judges only if the code model is local. |
 | **On** | The model also judges on a cloud model, which uses tokens of that model. |
+| **Local only** | The model judges only if the code model is local. |
+
+A project that did not set a value starts its new threads with Off.
 
 ### The harness code
 

@@ -431,7 +431,7 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
   const [checkIn, setCheckIn] = useState(checkingNow);
   const [model, setModel] = useState(refOf(ps?.threadsModel));
   const [code, setCode] = useState(ps?.threadsCode ?? settings.code);
-  const [evidence, setEvidence] = useState<EvidenceSetting | "">(ps?.threadsEvidence ?? "");
+  const [evidence, setEvidence] = useState<EvidenceSetting>(ps?.threadsEvidence ?? "off");
   const [thinking, setThinking] = useState<ThinkingLevel | "">(ps?.threadsThinking ?? "");
   const [loras, setLoras] = useState(ps?.threadsLoras);
   // Strengths are for the model they were set on: a new model drops them.
@@ -448,7 +448,7 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
       ...(checkIn !== checkingNow ? { watchThreads: checkIn, checkInOnThreads: checkIn } : {}),
       threadsModel: model ? { offeringId: model } : null,
       ...(code !== (ps?.threadsCode ?? settings.code) ? { threadsCode: code } : {}),
-      threadsEvidence: evidence || null,
+      threadsEvidence: evidence,
       threadsThinking: thinking || null,
       ...(modelChanged ? { threadsLoras: null } : loras ? { threadsLoras: loras.flatMap((l) => (l.strength === null ? [] : [{ file: l.file, strength: l.strength }])) } : {}),
       threadsFallback: fallback ? fallback === "on" : null,
@@ -509,8 +509,8 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
         {code && (
           <label className="field" title={EVIDENCE_HINT}>
             <span>Evidence judge</span>
-            <select value={evidence} onChange={(e) => setEvidence(e.target.value as EvidenceSetting | "")}>
-              <option value="">{withDefault(EVIDENCE_CHOICES.find(([v]) => v === settings.evidence)?.[1].replace(/ \(.*/, ""))}</option>
+            {/* No Default: new threads start Off unless the project picks another, whatever the chat's own judge is. */}
+            <select value={evidence} onChange={(e) => setEvidence(e.target.value as EvidenceSetting)}>
               {EVIDENCE_CHOICES.map(([v, name]) => <option key={v} value={v}>{name}</option>)}
             </select>
           </label>

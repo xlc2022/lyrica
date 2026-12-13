@@ -1,4 +1,4 @@
-import { ARTIFACT_LIMIT, ArtifactError, artifactExtension, artifactKind, buildReactPage, checkLoras, EVIDENCE_SETTINGS, type ThreadLoras, DEFAULT_THINKING, PushStore, titleFromName, type Artifact, type ArtifactKind, type OutputSort, type PushSettings, type SkillLibrary } from "@lyrica/core";
+import { ARTIFACT_LIMIT, ArtifactError, artifactExtension, artifactKind, buildReactPage, checkLoras, DEFAULT_EVIDENCE, EVIDENCE_SETTINGS, type ThreadLoras, DEFAULT_THINKING, PushStore, titleFromName, type Artifact, type ArtifactKind, type OutputSort, type PushSettings, type SkillLibrary } from "@lyrica/core";
 import { pushTarget } from "./push.ts";
 import { imageRetryOptions } from "./image-retry.ts";
 import { autoNames } from "./auto-name.ts";
@@ -3157,7 +3157,7 @@ function summary(d: Lyricad, user: User, pool: Pool, store: PoolStore, th: Threa
     ...(settings ? { projectSettings: {
       ...(settings.draftGoal !== undefined ? { draftGoal: settings.draftGoal } : {}),
       ...(settings.draftInstructions !== undefined ? { draftInstructions: settings.draftInstructions } : {}),
-      commandRules: d.services!.workspace.settings(user.id).commandRules(pool, th.id), checks: d.services!.workspace.settings(user.id).checks(pool, th.id), setup: d.services!.workspace.settings(user.id).setup(pool, th.id), pageId: `p:${projectSlug(th.id)}`, paused: settings.paused, threadsCode: settings.code, ...(settings.evidence ? { threadsEvidence: settings.evidence } : {}), watchThreads: settings.watch, checkInOnThreads: settings.checkIn, askFirstInstructions: settings.askFirst, ...(settings.model ? { threadsModel: settings.model } : {}), ...(settings.thinking ? { threadsThinking: settings.thinking } : {}), ...newThreadsLoras(d, user, pool, th.id, settings),
+      commandRules: d.services!.workspace.settings(user.id).commandRules(pool, th.id), checks: d.services!.workspace.settings(user.id).checks(pool, th.id), setup: d.services!.workspace.settings(user.id).setup(pool, th.id), pageId: `p:${projectSlug(th.id)}`, paused: settings.paused, threadsCode: settings.code, threadsEvidence: settings.evidence ?? DEFAULT_EVIDENCE, watchThreads: settings.watch, checkInOnThreads: settings.checkIn, askFirstInstructions: settings.askFirst, ...(settings.model ? { threadsModel: settings.model } : {}), ...(settings.thinking ? { threadsThinking: settings.thinking } : {}), ...newThreadsLoras(d, user, pool, th.id, settings),
       ...(settings.fallback !== undefined ? { threadsFallback: settings.fallback } : {}),
       ...(settings.starts !== undefined ? { threadsStarts: settings.starts } : {}), startsDefault: d.services!.children.defaultPerRequest(user.id, pool, th.id),
     } } : {}),

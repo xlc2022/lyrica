@@ -174,6 +174,22 @@ describe("projects", () => {
     expect(s.d.services!.workspace.settings(s.rt.ada.id).thread(next).code).toBe(false);
   });
 
+  it("starts a project's threads with the judge Off unless the project picks another, whatever the chat's own judge is", async () => {
+    const s = await setup();
+    // As reported: a project chat made before Off became the default keeps its own Local only (auto).
+    expect((await s.ada.patch<ThreadSettings>(`${s.path}/settings`, { evidence: "auto" })).body.evidence).toBe("auto");
+    expect((await s.get(s.project.id)).projectSettings?.threadsEvidence).toBe("off");
+    s.script("chat").push(start(["Fixture", "fixture: check the addition"]), { text: "Started." });
+    const child = ends((await s.say("Check the fixture")).events).flatMap(e => e.threads ?? [])[0]!.id;
+    await until(() => s.messages(s.threadPath(child)), rows => rows.some(m => m.role === "assistant"));
+    expect((await s.ada.get<ThreadSettings>(`${s.threadPath(child)}/settings`)).body.evidence).toBe("off");
+    const ws = () => s.d.services!.workspace.settings(s.rt.ada.id);
+    expect(ws().thread(await s.d.services!.children.routineThread(s.rt.ada.id, "general", s.project.id, "Routine fixture")).evidence).toBe("off");
+    // A project's own pick still wins.
+    await s.ada.patch(s.path, { threadsEvidence: "on" });
+    expect(ws().thread(await s.d.services!.children.routineThread(s.rt.ada.id, "general", s.project.id, "Next fixture")).evidence).toBe("on");
+  });
+
   it("keeps the New threads model after a child leaves Code mode", async () => {
     // Keep the production report delay so a parent check-in doesn't make a separate request here.
     const s = await setup({ childWakeMs: undefined });
