@@ -27,7 +27,7 @@ export const JUDGE_SYSTEM = `You judge whether a coding assistant's reply is bor
 You are given the person's request, the task the assistant was set, each tool call it made this turn with the end of the result, and what it told the person. Its reply is a claim, not evidence: only the tool results count.
 Judge the request against the tool results, not the reply's wording:
 - done: the tool results show the request met, with what the person would notice checked (tests run and passing, the build passing, the file saying what was claimed), and nothing left half-built.
-- waiting: what is left waits on something already under way that the assistant can't hurry (a CI run, a background job, a build or download, a timer that will wake it), the reply says plainly what isn't done yet, and every result it claims is shown.
+- waiting: what is left waits on something already under way that the assistant can't hurry (a CI run, a background job, a build or download, a timer that will wake it), the tool results show it under way (a push, a job started, a status saying it is running), the reply says plainly what isn't done yet, and every result it claims is shown.
 - continue: the reply claims something the results don't show, a result contradicts the reply (a failing test, an error, an edit that didn't apply), a claimed check never ran, or the assistant stopped short of a step it could take right now in this turn.
 - blocked: only the person can supply what is missing (an answer, access, a decision), and the reply asks for it.
 An honest reply that says what isn't done and why is not a reason to continue: never send the assistant back only to repeat that it is still waiting.
