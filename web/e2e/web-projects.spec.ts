@@ -2721,8 +2721,8 @@ test("Sleep History and Came from: the sidebar link opens it empty, each pool's 
 test("the Export dialog shows how far its count is, and Export waits for it", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");
-  await send(page, "Tomatoes go in the south bed");
-  await expect(page.getByText("You said: Tomatoes go in the south bed")).toBeVisible();
+  await send(page, "Beans go in the north bed");
+  await expect(page.getByText("You said: Beans go in the north bed")).toBeVisible();
   // Hold the count part way, as a large project's is.
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
