@@ -34,10 +34,12 @@ export interface ChecksOptions {
   /** The checks still fail after the last round: lyricad tells the thread's parent, if it has one (docs/delegation.md). */
   exhausted?(report: string): void;
   /**
-   * The evidence judge: one call to the thread's own `code` model list, answering the judge prompt. None in a
-   * project chat or a subagent. A throw, or an answer that isn't a verdict, counts as done and is said in the notice.
+   * The evidence judge: one call to the thread's own `code` model list, answering the judge prompt. On the model
+   * her conversation is on, `inConversation` goes after that conversation, so the model server reuses its cache;
+   * on another (a fallback), `system` and `user` go alone. None in a project chat or a subagent. A throw, or an
+   * answer that isn't a verdict, counts as done and is said in the notice.
    */
-  judge?(prompt: { system: string; user: string }, signal?: AbortSignal): Promise<string | undefined>;
+  judge?(prompt: { system: string; user: string; inConversation: string }, signal?: AbortSignal): Promise<string | undefined>;
   /** The thread's Code task, as her prompt carries it, for the judge. */
   codeTask?(): string | undefined;
 }

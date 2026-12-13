@@ -1348,6 +1348,10 @@ and, on `continue`, a hidden `lyrica-evidence-continue` follow-up, at most
 `EVIDENCE_ROUNDS` (2) a run, the same reason twice ending them
 (`extension/src/evidence.ts`: `judgePrompt`, `parseVerdict`, `continueAsk`;
 the prompt keeps at most 40 calls and 30,000 characters, newest first).
+When the model that answers is the one the conversation is on,
+`afterConversation(agent, model, inConversation)` gives the conversation as
+the model last read it, with the question as a last user message and the
+same thinking level, so the model server reuses its cache; it stores nothing.
 `createSyntaxExtension({ target(machine?) })` appends "Syntax check
 failed: …" to a successful `write` or `edit` of a .js, .mjs, .cjs, .json or
 .py file whose checker fails on the target, within 10 seconds (exit 127, a

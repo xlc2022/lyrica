@@ -2552,11 +2552,18 @@ Principles 2 and 6: once the checks pass, or where the project has none, the
 same reply is judged against what the turn's tools showed, so "done" rests
 on evidence rather than on the agent's claim (docs/briefs/code-evidence.md). One call
 goes to the thread's own `code` model list through the router, so a private
-or local-only thread's stays local and no model is added. The judge (its
-prompt adapted from opencode's goal judge, MIT) sees the person's request
+or local-only thread's stays local and no model is added. When that model
+is the one the conversation is on, the question (`JUDGE_IN_CONVERSATION`)
+goes as a user message after the conversation, as the model last read it,
+at the same thinking level (`afterConversation`; nothing is stored). The
+model server then reads only the question, and a local model keeps the
+conversation in its cache: a separate prompt pushed a long conversation
+out of llama.cpp's cache, and the next turn read all of it again (decided
+2026-12-13). On another model (a fallback), the judge gets a prompt of its
+own (adapted from opencode's goal judge, MIT): the person's request
 and the Code task as data, each tool call of the turn with the last 60
 lines of its result (at most 40 calls and 30,000 characters, newest kept),
-and the agent's reply, marked as a claim and not evidence. It answers one JSON line:
+and the agent's reply. Both mark the reply as a claim and not evidence. It answers one JSON line:
 `done`; `waiting` with what the rest waits on, when it waits on something
 already under way (a CI run, a background job), the tool results show
 it under way and the reply says so plainly; `continue` with what isn't shown and the next step; or `blocked`

@@ -6,7 +6,7 @@ import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsMana
 import { DEFAULT_THREADS_LIMITS, PRONOUN_PRESETS, type Persona, type Profile } from "@lyrica/core";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";
-import { createLyricaExtension, createThreadsExtension, createTopExtension, ASK_NUDGE, recordEntries, type ThreadContext } from "../src/index.ts";
+import { afterConversation, createLyricaExtension, createThreadsExtension, createTopExtension, ASK_NUDGE, recordEntries, type ThreadContext } from "../src/index.ts";
 import { setToolsOff } from "../src/gate.ts";
 import { withMemory } from "./helpers.ts";
 
@@ -241,6 +241,32 @@ describe("in a Pi session", () => {
     expect(ran).toBe(0);
     expect(refused!.turn).toContain("probe is off in this conversation for now");
     expect(back!.turn).toContain("These tools are back on: probe.");
+  });
+
+  it("asks the evidence judge's question after the conversation exactly as the model last read it", async () => {
+    const thread = (await withMemory()).thread().context;
+    const requests: unknown[][] = [];
+    const { session: s } = await session(thread, [
+      (ctx) => { requests.push(ctx.messages); return fauxAssistantMessage([fauxToolCall("recall", { query: "login" })]); },
+      (ctx) => { requests.push(ctx.messages); return fauxAssistantMessage("Fixed."); },
+    ]);
+    try {
+      await s.prompt("Fix the login bug.");
+      const model = s.agent.state.model;
+      const after = await afterConversation(s.agent, model, "JUDGE-QUESTION");
+      const last = requests.at(-1)!;
+      // Every message the model last read, in the same form (timestamps aren't sent), then its reply, then only the question.
+      const sent = (m: unknown[]) => JSON.stringify(m, (k, v) => (k === "timestamp" ? undefined : v));
+      expect(sent(after!.context.messages.slice(0, last.length))).toBe(sent(last));
+      expect(after!.context.messages.at(-2)).toMatchObject({ role: "assistant" });
+      expect(JSON.stringify(after!.context.messages.at(-1))).toContain("JUDGE-QUESTION");
+      expect(after!.context.messages).toHaveLength(last.length + 2);
+      // Nothing is stored, and another model gets no conversation.
+      expect(JSON.stringify(s.messages)).not.toContain("JUDGE-QUESTION");
+      expect(await afterConversation(s.agent, { provider: model.provider, id: "other" }, "Q")).toBeUndefined();
+    } finally {
+      s.dispose();
+    }
   });
 
   it("keeps the top when the user's time zone changes; the time line in the turn follows it", async () => {
