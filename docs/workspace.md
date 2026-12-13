@@ -1045,7 +1045,7 @@ fixed actions, the token never shown to the agent.
 - `nix/<pool>` there is the pool's Nix store, mounted at `/nix` in the
   runs ([Nix](#nix)).
 - `codex/` there is Codex's home for ChatGPT Images (`Workspace.codexDir`,
-  docs/models.md, "Image canvases"): its sign-in and anything it writes,
+  docs/models.md, "ChatGPT plan"): its sign-in and anything it writes,
   encrypted like the rest. It is the only folder in Codex's own sandbox
   (`Workspace.codexBox`). Each image call's inputs go in `calls/<id>` there,
   removed after the call with `generated_images/`, where Codex saves
