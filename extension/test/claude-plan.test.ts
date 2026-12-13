@@ -1,13 +1,12 @@
 import { chmodSync, existsSync, utimesSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { gatherSettings, USER_PARTS, type ClaudePlanDirs } from "@lyrica/core";
+import { claudePlanModel, gatherSettings, USER_PARTS, type ClaudePlanDirs } from "@lyrica/core";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withModels } from "../../core/test/helpers.ts";
 import { fakeClaude, recorded } from "./fake-claude.ts";
 import { ccChildEnv } from "../src/claude-plan/cc-child.ts";
-import { claudePlanModel } from "../src/delegate/runs.ts";
 import { claudePlanModels } from "../src/claude-plan/index.ts";
 import { saveSessionState, statePath } from "../src/claude-plan/session-store.ts";
 import { createSession, getSessionPath } from "cc-session-io";

@@ -777,6 +777,10 @@ code mode).
   says so. Thus the agent continues in the same turn.
 - A name that agrees with no model is refused with the nearest matches.
   Thus the agent can ask which one the user referred to.
+- Claude in words goes to the Claude plan, and a paid Claude in words is
+  refused, as for a step ("Claude", above). The person's latest message in
+  the thread is the one that can single out the paid copy. The same holds
+  for the `model` of `start`, with the latest message in the parent.
 - Each hosted thread has this action, but not the thread of a subagent.
 
 #### `stop`
