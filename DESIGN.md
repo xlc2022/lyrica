@@ -1,13 +1,21 @@
 # Lyrica: design
 
-The Lyrica **harness** runs the agent on one server: it hosts conversations,
-keeps each user's memory separate, gives the agent tools, and serves the web
-interface. A new installation uses Lyrica as its default **agentic persona**.
-The [persona files](persona/) describe the agent's voice and character; see
-[Persona](#persona) for how an installation loads and manages them.
+The Lyrica **harness** runs an AI agent on one server. It has four
+functions:
 
-This is the current, agreed design. [PRINCIPLES.md](PRINCIPLES.md) explains
-why it works this way. Component details live in `docs/`.
+- It runs the conversations.
+- It keeps the memory of each user separate.
+- It gives tools to the agent.
+- It serves the web interface.
+
+A new installation uses Lyrica as its default **agentic persona**. The
+[persona files](persona/) describe the voice and the character of the
+agent. [Persona](#persona) tells you how an installation loads and manages
+these files.
+
+This document is the current, agreed design. [PRINCIPLES.md](PRINCIPLES.md)
+gives the reasons for the design. The documents in `docs/` give the details
+of each component.
 
 To change anything here, raise it in the design thread and update this document
 in a pull request. Don't reopen a settled point without new evidence. Reversals

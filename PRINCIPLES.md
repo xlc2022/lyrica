@@ -5,10 +5,11 @@
 
 ## Thesis
 
-A new conversation should build on what happened before, not start from
-scratch. The harness provides the memory that makes this possible. Lyrica,
-its default agentic persona, has a distinct voice and point of view that
-can develop with experience.
+The purpose of the harness is continuity: a new conversation continues from
+earlier conversations and does not start with nothing. The harness supplies
+the memory that makes continuity possible. Lyrica is the default agentic
+persona of the harness. The persona has its own voice and point of view,
+and these can develop with experience.
 
 A feature belongs in the harness if it strengthens that continuity or lets
 Lyrica help where the user's life actually happens. Anything else is out of

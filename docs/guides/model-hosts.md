@@ -1,16 +1,28 @@
 # Model hosts: deploying a GPU machine for Lyrica
 
-A model host lets you run text, image, and speech models for Lyrica on a
-Linux GPU machine you control. Check [the machine requirements](#the-machine),
-then [install the host software](#install) and
-[pair it with Lyrica](#pair-it-with-lyrica).
+A model host is a Linux machine with a GPU that you control. It runs text,
+image, video and speech models for Lyrica.
 
-The stack in `host/` runs on NVIDIA or AMD GPUs: llama.cpp and vLLM for text,
-ComfyUI for images, a small speech server for voices, and `host-api`, which
-`lyricad` talks to over mutual TLS after a one-time pairing. This guide
-follows `host/install.sh`. For reference, see [host/README.md](../../host/README.md)
-(what the stack is), [host/PAIRING.md](../../host/PAIRING.md),
-[host/API.md](../../host/API.md), and [docs/models.md](../models.md) ("Model hosts").
+1. Make sure that the machine is sufficient: [The machine](#the-machine).
+2. Install the host software: [Install](#install).
+3. Pair the host with Lyrica: [Pair it with Lyrica](#pair-it-with-lyrica).
+
+The host software is the stack in `host/`. It runs on NVIDIA and AMD GPUs.
+The stack has these parts:
+
+- llama.cpp and vLLM for text.
+- ComfyUI for images and video.
+- A small speech server for voices.
+- `host-api`. After you pair the host one time, `lyricad` connects to
+  `host-api` with mutual TLS.
+
+This guide follows `host/install.sh`. These documents are the reference:
+
+- [host/README.md](../../host/README.md) describes the stack.
+- [host/PAIRING.md](../../host/PAIRING.md) describes the pairing.
+- [host/API.md](../../host/API.md) describes the API.
+- [docs/models.md](../models.md) ("Model hosts") describes how Lyrica uses
+  a host.
 
 **What has and hasn't been exercised.** CI installs the stack with
 `install.sh --no-gpu` on pull requests that touch `host/`, and checks its
