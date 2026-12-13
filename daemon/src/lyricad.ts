@@ -1,6 +1,7 @@
 import { UserEvents } from "./user-events.ts";
+import { BUILD } from "./build.ts";
+export { BUILD };
 import { Push } from "./push.ts";
-import { execFileSync } from "node:child_process";
 import { createHmac, randomBytes, timingSafeEqual, X509Certificate } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -182,23 +183,6 @@ const DEFAULT_SEED = fileURLToPath(new URL("../../persona", import.meta.url));
 const CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const SERVE_PORT = 7342;
 
-/**
- * The version from the repository's package.json, and the build: the commit in
- * RELEASE.json (written when a release is built), else LYRICA_BUILD (the NixOS
- * module), else the git commit, else "dev".
- */
-export const BUILD: Pick<State, "version" | "build"> = (() => {
-  const root = fileURLToPath(new URL("../..", import.meta.url));
-  let version = "0";
-  try { version = String((JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version?: string }).version ?? "0"); } catch { /* no package.json beside us */ }
-  let build = "";
-  try { build = String((JSON.parse(readFileSync(join(root, "RELEASE.json"), "utf8")) as { commit?: string }).commit ?? "").slice(0, 12); } catch { /* not a built release */ }
-  build ||= process.env.LYRICA_BUILD?.trim() || "";
-  if (!build) {
-    try { build = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: root, stdio: ["ignore", "pipe", "ignore"], timeout: 2000 }).toString().trim(); } catch { /* not a checkout */ }
-  }
-  return { version, build: build || "dev" };
-})();
 
 /**
  * A listener behind a proxy (Caddy, or her tailscaled's serve), which keeps idle connections to it: Caddy keeps them
