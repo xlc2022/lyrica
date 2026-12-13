@@ -106,3 +106,18 @@ export function namedOutright(name: string, models: Named[]): boolean {
   const q = name.trim().toLowerCase();
   return models.some((m) => m.id === name || m.label.toLowerCase() === q);
 }
+
+/**
+ * The Claude plan model a name in Claude's words asks for (`meansClaude`): the
+ * one it names, else one of the alias it names (Opus, Sonnet, Haiku), else the
+ * plan's first. None when the name isn't Claude's or the thread has no plan.
+ */
+export function claudePlanModel<T extends Named & { claudePlan?: boolean }>(name: string, list: T[]): T | undefined {
+  if (!meansClaude(name)) return undefined;
+  const plan = list.filter((x) => x.claudePlan);
+  if (!plan.length) return undefined;
+  const m = matchModel(name, plan);
+  if ("model" in m) return plan.find((x) => x.id === m.model.id);
+  const alias = claudeAlias(name);
+  return (alias && plan.find((x) => x.label.toLowerCase().includes(alias))) || plan[0];
+}

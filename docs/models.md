@@ -2434,6 +2434,9 @@ The Pi session of a thread has a stable ID (`threadSessionId`).
 - When the history changed (a compaction, a move in the tree, a change of
   model, a change to the prompt of Lyrica), the request imports the history
   into a new session.
+- An import gives back the signed thinking of the replies of the plan
+  (`api: "claude-plan"`, `fromPlan`). Other models' replies go in as text
+  and tool calls only, without their thinking.
 - Cached reads show in the Tokens popover as those of each model do.
 - When a thread is forgotten, its pointer and the transcript of Claude Code
   are deleted (`forgetClaudePlanThreads`).
