@@ -457,41 +457,38 @@ export function discardingGit(command: string): string[] {
 /** A word that names a folder only once the shell has expanded it: a variable, a substitution, home, a glob. */
 const UNRESOLVED = /[$`~*?[]/;
 
+/** What may stand beside git on a line whose discards are saved first: they read, and can't move where git runs. */
+const BESIDE_GIT = new Set(["cd", "pushd", "git", "ls", "cat", "head", "tail", "grep", "wc", "echo", "printf", "true"]);
+
 /**
  * Whether every folder `discardingGit` names is exactly the one its git
- * throws work away in, so a save there covers it and the card can go. Not
- * when a `cd` or `pushd` goes somewhere unwritten (no folder, `-`, a
- * variable, home) or a `popd` comes back; a `cd` sits in a subshell, group,
- * pipeline, background job or nested shell, which don't move what follows;
- * git is told its folder another way (`GIT_DIR`, `GIT_WORK_TREE`,
- * `--git-dir`, `--work-tree`, a `-C` that isn't written out); or git runs
- * from `find -exec`, `xargs` or `parallel`, in folders of their choosing.
+ * throws work away in, so a save there covers it and the card can go. An
+ * allow list, since the ways to move git are open-ended: every simple
+ * command on the line is `cd` or `pushd` to a written folder, plain git
+ * (its only own options `-C` to a written folder, `--no-pager`, `-P`), or a
+ * tool that only reads (`BESIDE_GIT`), with no wrapper (`env`, `sudo`,
+ * `eval`, …) or variable assignment in front; no `GIT_DIR` or
+ * `GIT_WORK_TREE` anywhere; and once the line moves, no subshell, group,
+ * substitution, background job, here document, or `cd` in a pipeline.
  */
 export function discardsKnown(command: string): boolean {
   if (command.includes("GIT_DIR") || command.includes("GIT_WORK_TREE")) return false;
-  const rules = SUSPECT_COMMANDS.filter((s) => s.discards);
-  const lines = simpleCommands(command);
-  let moves = false, shells = false;
-  for (const parsed of lines) {
-    const raw = parsed.map((w) => posix.basename(w));
-    if (raw.some((w) => w === "xargs" || w === "parallel" || w === "-exec" || w === "-execdir" || w === "-ok" || w === "-okdir")) return false;
-    const words = unwrapped(parsed);
-    if (words[0] === "popd") return false;
+  let moves = false;
+  for (const words of simpleCommands(command)) {
+    if (!words.length) continue;
+    if (!BESIDE_GIT.has(words[0]!)) return false;
     if (words[0] === "cd" || words[0] === "pushd") {
       const to = args(words)[0];
       if (to === undefined || to === "-" || UNRESOLVED.test(to)) return false;
       moves = true;
-      continue;
-    }
-    if (SHELLS.has(words[0] ?? "")) shells = true;
-    if (!rules.some((s) => s.test(words))) continue;
-    for (let i = 1; i < words.length && words[i]!.startsWith("-"); i += GIT_VALUE_FLAGS.has(words[i]!) ? 2 : 1) {
-      if (words[i]!.startsWith("--git-dir") || words[i]!.startsWith("--work-tree")) return false;
-      if (words[i] === "-C" && (words[i + 1] === undefined || UNRESOLVED.test(words[i + 1]!))) return false;
+    } else if (words[0] === "git") {
+      for (let i = 1; i < words.length && words[i]!.startsWith("-"); i++) {
+        if (words[i] === "-C") { const to = words[++i]; if (to === undefined || UNRESOLVED.test(to)) return false; }
+        else if (words[i] !== "--no-pager" && words[i] !== "-P") return false;
+      }
     }
   }
   if (!moves) return true;
-  if (shells) return false;
   // Where the line may run part of itself apart: a subshell, group, substitution, background job, here document or pipe.
   const plain = command.replaceAll("&&", "").replaceAll(">&", "").replaceAll("&>", "");
   if (/[(){}`&<]/.test(plain)) return false;
