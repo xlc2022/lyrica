@@ -82,9 +82,10 @@ const computeCaps = vendor === "nvidia" ? await nvidiaComputeCaps() : new Map<nu
 // leaves its service out (compose.nokoharu.yaml sets KOHARU off) and host-api neither lists it nor its starter.
 const koharuHere = backend === "cuda" && env.KOHARU !== "off" && (!computeCaps.size || [...computeCaps.values()].some((c) => c >= MODEL_COMPUTE.koharu!));
 const minCompute = { llamacpp: 5.0, vllm: 7.5, images: sdcpp ? 7.0 : 7.5, speech: cmpGpus.size ? 7.0 : 7.5 };
+const gpuMonitor = vendor === "nvidia" ? nvidiaMonitor : vendor === "amd" ? amdMonitor("/sys", { order: backend === "vulkan" ? "pci" : "kfd" }) : noGpus;
 const scheduler = new Scheduler({
   disk: diskReads(modelsDir) ?? undefined,
-  monitor: vendor === "nvidia" ? nvidiaMonitor : vendor === "amd" ? amdMonitor("/sys", { order: backend === "vulkan" ? "pci" : "kfd" }) : noGpus,
+  monitor: gpuMonitor,
   gpuBackend: backend,
   ...(vendor === "nvidia" ? { computeCap: (i: number) => computeCaps.get(i), minCompute } : {}),
   // Only CMP 100-210s here: install.sh leaves vLLM's service out (compose.novllm.yaml).
@@ -96,7 +97,7 @@ const scheduler = new Scheduler({
   // when install.sh turned on unified memory (an APU without a discrete GPU).
   sharedMemory: backend === "vulkan" || (backend === "rocm" && env.LLAMA_UNIFIED_MEMORY === "1") ? ["llamacpp"] : [],
   backends: {
-    llamacpp: new LlamaCpp({ url: env.LLAMACPP_URL || "http://llamacpp:8080", serving, models: modelsDir, device: (i) => `${backend === "vulkan" ? "Vulkan" : backend === "rocm" ? "ROCm" : "CUDA"}${i}`, cmp: (i) => cmpGpus.has(i), log: stdoutLog }),
+    llamacpp: new LlamaCpp({ url: env.LLAMACPP_URL || "http://llamacpp:8080", serving, models: modelsDir, device: (i) => `${backend === "vulkan" ? "Vulkan" : backend === "rocm" ? "ROCm" : "CUDA"}${i}`, cmp: (i) => cmpGpus.has(i), log: stdoutLog, gpus: () => gpuMonitor.read() }),
     vllm: new Vllm({ url: env.VLLM_URL || "http://vllm:{port}", serving, models: modelsDir }),
     // GLM 5.3 Flash in ModelOpt's mixed format, on the SGLang install.sh --glm5.3f-sglang adds (compose.sglang.yaml). Its first
     // start compiles kernels for 10 to 20 minutes besides reading 178 GB, so it gets an hour.
