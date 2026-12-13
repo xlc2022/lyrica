@@ -75,27 +75,34 @@ const SUMMARY = (`SUMMARY-MARK. We are writing the migration guide for the offer
   `Open: whether Clean up should suggest groups. Paths: docs/models.md, core/src/models/schema.ts. Names: Ada, the blackwell host. `.repeat(3)).trim();
 const sent = (r: { messages: { content?: unknown }[] }) => JSON.stringify(r.messages);
 
+/**
+ * The window the first test measures her prompt in. It was 16,384 until CI's sandbox prompt (every tool, browse
+ * included) reached 16,422 tokens; the owner chose to raise it by 1,024 (2026-12-13) rather than cut tool text. Raise
+ * it again only by the same kind of agreed decision: the test fails when her prompt leaves Pi no reserve.
+ */
+const MEASURED = 17_408;
+
 describe("her context", () => {
   it("is measured each turn, carried in her status line, and recorded on the call with speeds and no text", async () => {
-    const { rt, ada, model, path, stream, turn } = await setup();
+    const { rt, ada, model, path, stream, turn } = await setup("general", MEASURED);
     model.reply({ text: "Here is a careful answer about Miso.", slowMs: 120 });
     await turn("tell me about Miso the cat");
     const context = stream.events.find((e) => e.event.type === "context")?.event as Extract<ThreadEvent, { type: "context" }>;
-    expect(context.context).toMatchObject({ window: 16_384, parts: expect.arrayContaining([{ name: "conversation", tokens: expect.any(Number) }]) });
+    expect(context.context).toMatchObject({ window: MEASURED, parts: expect.arrayContaining([{ name: "conversation", tokens: expect.any(Number) }]) });
     const settings = (await ada.get<ThreadSettings>(`${path}/settings`)).body;
     // Pi's reserve, 8% of the window, or what her prompt leaves of it where the sandbox's tools (browse) make it longer.
     // Some must be left: a prompt that fills the window is the growth this test is here to catch (principle 8).
-    expect(settings.context).toMatchObject({ window: 16_384, reserve: Math.min(1311, 16_384 - settings.context!.tokens) });
+    expect(settings.context).toMatchObject({ window: MEASURED, reserve: Math.min(Math.ceil(MEASURED * 0.08), MEASURED - settings.context!.tokens) });
     expect(settings.context!.reserve).toBeGreaterThan(0);
     const used = settings.context!.parts.filter((p) => p.name !== "reserve" && p.name !== "free").reduce((a, p) => a + p.tokens, 0);
     expect(used).toBe(settings.context!.tokens);
 
     // The next turn's context carries the numbers, and only the numbers.
     await turn("and her sister?");
-    expect(sent(model.requests[1]!)).toMatch(/<context>\\nContext \d+% of 16k · [\d.]+k? free/);
+    expect(sent(model.requests[1]!)).toMatch(/<context>\\nContext \d+% of 17k · [\d.]+k? free/);
 
     const calls = (await ada.get<CallInfo[]>(`/api/u/${rt.ada.id}/models/calls`)).body.filter((c) => c.task === "chat");
-    expect(calls[1]!.pace).toMatchObject({ window: 16_384, outputTokens: 5, promptTokens: expect.any(Number), tokPerSec: expect.any(Number) });
+    expect(calls[1]!.pace).toMatchObject({ window: MEASURED, outputTokens: 5, promptTokens: expect.any(Number), tokPerSec: expect.any(Number) });
     expect(calls[1]!.pace!.genMs).toBeGreaterThanOrEqual(100);
     expect(JSON.stringify(calls)).not.toMatch(/Miso|sister/);
     // The text library shows each copy's median speed.
