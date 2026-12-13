@@ -82,8 +82,8 @@ describe("extension", () => {
     expect(() => load({ ...context, view: owner as never })).toThrow(/openThreadView/);
     expect(() => load({ ...context, view: { ...context.view } })).toThrow(/openThreadView/);
     expect(() => load({ ...context, pool: "private" })).toThrow(/openThreadView/);
-    // The list is exact: the memory tools, plus the daemon_version tool #1446 registered on main.
-    expect(load(context).tools).toEqual(["remember", "recall", "read_memory", "daemon_version"]);
+    // The list is exact: the memory tools (daemon_version only where lyricad passes its build).
+    expect(load(context).tools).toEqual(["remember", "recall", "read_memory"]);
   });
 
   it("puts WAKE, the page index and folder pages in the prompt, and recall in the turn", async () => {

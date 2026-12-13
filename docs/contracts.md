@@ -1417,6 +1417,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `read_memory` alike. The wake phase hides the journal and sleep's own
     threads;
   - `sleep`: the `/sleep` command, where the host offers it (the bench);
+  - `build`: lyricad's `{ version, build }` (`BUILD`, daemon/src/build.ts).
+    With it the extension registers `daemon_version`, which returns them, so
+    the agent reads the running version when it needs it rather than from
+    its prompt. lyricad passes it to hosted threads; sleep doesn't;
   - `skills`: `{ index(), read(name), propose?(input, toolCallId) }`.
     `index()` gives the stable `skills` section for the turn
     (`skillsIndex(ListedSkill[])`, at most 40 skills and `SKILLS_IN_ALL`,
@@ -1664,6 +1668,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   - `read`, `write`, `edit` and `bash` (Workspace thread; see
     [workspace.md](workspace.md));
   - `remember`, `recall` and `read_memory` (Memory thread);
+  - `daemon_version` (see `LyricaOptions.build`);
   - `save_skill` (Skills; see `LyricaOptions.skills`);
   - `delegate`, and `ask_parent` in subagents (Delegation thread; see
     [delegate](#delegate));

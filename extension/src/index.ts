@@ -61,6 +61,8 @@ export interface ThreadContext {
 }
 
 export interface LyricaOptions {
+  /** lyricad's version and build commit, for the `daemon_version` tool; without them the tool isn't offered. */
+  build?: { version: string; build: string };
   /** Current persona; called every turn so approved changes apply at once. */
   persona: () => Persona;
   code?: () => boolean;
@@ -130,20 +132,16 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
     registerExitCodes(pi);
     registerTestOutput(pi);
     if (opts.meter) registerContext(pi, opts.meter);
-    // daemon_version: query the running lyricad's version and build commit
-    pi.registerTool({
-      name: "daemon_version",
-      label: "Daemon version",
-      description: "Get the running lyricad's version and build commit from /api/state.",
-      parameters: Type.Object({}),
-      async execute() {
-        const base = "http://127.0.0.1:7342";
-        const res = await fetch(`${base}/api/state`);
-        if (!res.ok) throw new Error(`state: ${res.status}`);
-        const data = await res.json() as { version: string; build: string };
-        return { content: [{ type: "text" as const, text: `version: ${data.version}, build: ${data.build}` }], details: undefined };
-      },
-    });
+    // The running lyricad's version and build, read where lyricad passes them (not over HTTP), and only asked for:
+    // nothing about the version sits in her prompt to go stale.
+    if (opts.build) {
+      const { version, build } = opts.build;
+      pi.registerTool({
+        name: "daemon_version", label: "Daemon version", description: "The running lyricad's version and build commit.",
+        parameters: Type.Object({}),
+        execute: async () => ({ content: [{ type: "text" as const, text: `version: ${version}, build: ${build}` }], details: undefined }),
+      });
+    }
     if (opts.sleep) pi.registerCommand("sleep", { description: "Sleep now: consolidate, dream and wake, for this pool", handler: (_args, ctx) => opts.sleep!(ctx) });
     pi.on("context_with_system", (event, ctx) => {
       const messages = frameMidTurn(dropNudges(event.messages));
