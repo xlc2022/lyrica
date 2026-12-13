@@ -961,7 +961,9 @@ unpairs it here too, when the host can be reached.
   own room, the host learns of it at that model's next request, which
   fails once ("try again") and loads it afresh. A llama.cpp server that
   dies while loading fails the load within a second, and the error names
-  its exit code. A load is given 10 minutes from the last time the server
+  its exit code; the log says `load died` with, for each of its GPUs, the
+  memory in use once it had gone and what the plan gave it there, and the
+  router's other models, since llama.cpp's own output is off. A load is given 10 minutes from the last time the server
   read more of the model from disk (`/proc/diskstats` for the models
   folder's device), and 10 more once it has read all of it, so a 200 GB
   model on a slow disk loads while a stuck one fails, saying how much was
