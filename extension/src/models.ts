@@ -10,6 +10,7 @@ import { capToolCalls, objectTools } from "./tool-stream.ts";
 import { markOverflow, sharedStream, shareModel } from "./model-share.ts";
 import { reserveFor } from "./context.ts";
 import { liveFields } from "./live-call.ts";
+import { PLAN_API } from "./claude-plan/convert.ts";
 import { claudePlanModels } from "./claude-plan/index.ts";
 
 const FREE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -214,7 +215,7 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
       // Claude on the user's plan: each request runs Claude Code in the user's own folders (claude-plan/), its sign-in its own.
       const catalog = new Map(claudePlanModels().map((m) => [m.id, m]));
       runtime.registerProvider(endpoint.id, {
-        name: `${endpoint.name} (cloud)`, baseUrl: endpoint.baseUrl, api: "claude-plan",
+        name: `${endpoint.name} (cloud)`, baseUrl: endpoint.baseUrl, api: PLAN_API,
         models: list.flatMap((o) => {
           const m = catalog.get(o.modelId);
           if (!m) return [];

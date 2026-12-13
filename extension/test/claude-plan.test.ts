@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withModels } from "../../core/test/helpers.ts";
 import { fakeClaude, recorded } from "./fake-claude.ts";
 import { ccChildEnv } from "../src/claude-plan/cc-child.ts";
+import { convertPiMessages } from "../src/claude-plan/convert.ts";
 import { claudePlanModels } from "../src/claude-plan/index.ts";
 import { saveSessionState, statePath } from "../src/claude-plan/session-store.ts";
 import { createSession, getSessionPath } from "cc-session-io";
@@ -222,5 +223,22 @@ describe("forgetting a thread's Claude plan session", () => {
     expect([existsSync(live.pointer), existsSync(live.transcript)]).toEqual([true, true]);
     // One younger than a minute may be a thread made since the list was read.
     expect(existsSync(fresh.pointer)).toBe(true);
+  });
+});
+
+// The Claude plan's own signed thinking goes back to Claude Code when a session is rebuilt (docs/models.md,
+// "Claude on the user's plan"); another provider's is never handed over.
+describe("thinking on a rebuilt Claude plan session", () => {
+  const turn = (api: string, provider: string) => ({
+    role: "assistant", api, provider, model: "claude-opus-5-5", stopReason: "stop", timestamp: 1,
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+    content: [{ type: "thinking", thinking: "Weighing it.", thinkingSignature: "sig-made-up" }, { type: "text", text: "Done." }],
+  });
+  const user = { role: "user", content: "Go on", timestamp: 0 };
+  const thinking = (m: unknown) => JSON.stringify(convertPiMessages([user, m] as never).anthropicMessages).includes("sig-made-up");
+
+  it("keeps the plan's own thinking, under the endpoint's ID as Lyrica registers it, and drops another provider's", () => {
+    expect(thinking(turn("claude-plan", "3f1c0e7a-0000-4000-8000-000000000001"))).toBe(true);
+    expect(thinking(turn("anthropic-messages", "3f1c0e7a-0000-4000-8000-000000000002"))).toBe(false);
   });
 });
