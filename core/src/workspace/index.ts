@@ -247,6 +247,8 @@ export async function resolveHost(host: string): Promise<{ addresses: string[]; 
 }
 
 interface CommandSweep { since: Date; until: Date; found?: (paths: string[]) => void }
+/** A sandbox command or background command, and the folders it could write (host paths). Open until `until`. */
+interface CommandRun { thread: string; since: number; until?: number; scopes: string[] }
 
 /**
  * Where Lyrica's file and command tools run, and what they may touch. One per
@@ -257,6 +259,8 @@ export class Workspace {
   private readonly worktreeCleanup = new Map<string, Promise<string>>();
   /** Each thread's running sweep and the command windows queued behind it. */
   private readonly sweeps = new Map<string, CommandSweep[]>();
+  /** Each user's recent sandbox runs, so a sweep can tell when another thread could have written the same files meanwhile. */
+  private readonly runs = new Map<string, CommandRun[]>();
   private readonly settingsByUser = new Map<string, WorkspaceSettings>();
   private readonly changesByUser = new Map<string, FileChanges>();
   private readonly sshTargets = new Map<string, SshTarget>();
@@ -743,6 +747,8 @@ export class Workspace {
       fileKey: (path: string) => this.fileKey(t, path),
       /** Her write or edit call wrote this file (as she sees it). */
       madeFiles: (paths: string[]) => { try { this.madeFiles(t, paths); } catch { /* locked: unrecorded */ } },
+      /** Her sandbox command starts: until it ends, another thread's sweep of the same folders can't tell whose a change is. */
+      commandStarted: (since: Date) => { this.commandStarted(t, since); },
       /** In the background, estimate file origins from mtimes within the command's run. */
       madeDuring: (since: Date, until: Date, found?: (paths: string[]) => void) => { this.sweepDuring(t, since, until, found); },
       /** A sandbox for page preview: no network or credentials, folders read-only (previewTargetFor). */
@@ -754,7 +760,12 @@ export class Workspace {
         startJob: async (command: string, machine?: string, timeoutS?: number, o?: { name?: string; call?: string }) => {
           const target = this.targetFor(t, machine);
           // A machine's job connects in the background, so one started while the machine reboots waits for it.
-          return this.jobs.start(t, machine || "sandbox", target, command, machine ? machineReady(target) : await target.cwd(), timeoutS, o);
+          if (machine) return this.jobs.start(t, machine, target, command, machineReady(target), timeoutS, o);
+          // A sandbox job gets no sweep of its own, but it writes in her folders while it runs.
+          const run = this.commandStarted(t, new Date());
+          try {
+            return this.jobs.start(t, "sandbox", target, command, await target.cwd(), timeoutS, { ...o, done: () => this.commandEnded(run, new Date()) });
+          } catch (err) { this.commandEnded(run, new Date()); throw err; }
         },
         jobs: () => this.jobs.list(t),
         // She reads what a terminal would have shown (foldOutput), not every frame of a progress bar.
@@ -862,8 +873,50 @@ export class Workspace {
     for (const [folder, inFolder] of byFolder) s.recordOrigins(folder, inFolder, t.threadId, since?.toISOString());
   }
 
+  /** The host folders a sandbox command of `t` can write: its folder and its own part of /shared. None it can't. */
+  private writeScopes(t: WorkspaceThread): string[] {
+    if (t.coordinates) return [];
+    try {
+      const dir = this.threadDir(t, false), shared = this.sharedDir(t, false);
+      return [dir, ...shared ? [join(shared, encodeURIComponent(t.sharesAs ?? t.threadId))] : []];
+    } catch { return []; }
+  }
+
+  /** A sandbox command or job of `t` starts at `since`: noted until it ends, so overlapping sweeps can tell. */
+  commandStarted(t: WorkspaceThread, since: Date): CommandRun | undefined {
+    const scopes = this.writeScopes(t);
+    if (!scopes.length) return undefined;
+    const now = Date.now();
+    // Ended runs matter only to sweeps of runs that overlapped them; a run left open (a lost end) is dropped after a day.
+    const list = (this.runs.get(t.userId) ?? []).filter((r) => r.until === undefined ? now - r.since < RUN_OPEN_MS : now - r.until < RUN_KEPT_MS);
+    const run: CommandRun = { thread: t.threadId, since: since.getTime(), scopes };
+    list.push(run);
+    this.runs.set(t.userId, list.slice(-RUN_LIMIT));
+    return run;
+  }
+
+  private commandEnded(run: CommandRun | undefined, until: Date): void {
+    if (run && run.until === undefined) run.until = until.getTime();
+  }
+
+  /**
+   * Of `t`'s writable roots (host paths), the ones another thread's command or job could also have written in
+   * [since, until]: a modification time there can't say whose a change is.
+   */
+  private sharedRuns(t: WorkspaceThread, scopes: string[], since: Date, until: Date): Set<string> {
+    const out = new Set<string>();
+    for (const r of this.runs.get(t.userId) ?? []) {
+      if (r.thread === t.threadId || r.since > until.getTime() || (r.until !== undefined && r.until < since.getTime())) continue;
+      // The same folder only: a /shared inside a folder is read-only there, and the sweep skips it.
+      for (const s of scopes) if (r.scopes.includes(s)) out.add(s);
+    }
+    return out;
+  }
+
   /** One sweep at a time per thread. Keep the windows separate: gaps between commands are not time they ran. */
   sweepDuring(t: WorkspaceThread, since: Date, until: Date, found?: (paths: string[]) => void): void {
+    const run = this.runs.get(t.userId)?.find((r) => r.thread === t.threadId && r.since === since.getTime() && r.until === undefined);
+    this.commandEnded(run, until);
     if (t.coordinates || since >= until) return;
     const key = `${t.userId}/${t.threadId}`;
     const sweep: CommandSweep = { since, until, found };
@@ -884,7 +937,10 @@ export class Workspace {
     const dir = this.threadDir(t, false), shared = this.sharedDir(t, false);
     const workdir = lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() ? dir : undefined;
     // Look through the read-only bind; a part removed or replaced since the command must stay that way.
-    const roots = [...workdir ? [WORKDIR] : [], ...shared ? [`${SHARED}/${encodeURIComponent(t.sharesAs ?? t.threadId)}`] : []];
+    const part = encodeURIComponent(t.sharesAs ?? t.threadId);
+    // Where another thread's run overlapped this one in the same folder, a modification time is nobody's for sure: skip it.
+    const overlapped = this.sharedRuns(t, [dir, ...shared ? [join(shared, part)] : []], since, until);
+    const roots = [...workdir && !overlapped.has(dir) ? [WORKDIR] : [], ...shared && !overlapped.has(join(shared, part)) ? [`${SHARED}/${part}`] : []];
     if (!roots.length) return;
     const box = new Sandbox({ workdir, shared, readOnly: true, grants: [], network: { internet: false, services: false, hosts: [] }, bwrap: this.opts.bwrap });
     // When /workspace also holds /shared, this alias is entirely read-only in the command's sandbox.
@@ -2251,6 +2307,10 @@ const ATTACH_BYTES = 100_000_000;
 /** At most this many files are recorded from one command. */
 const NEW_FILES_LIMIT = 2000;
 const SWEEP_QUEUE_LIMIT = 8;
+/** How long an ended run is kept for overlapping sweeps, how long one never ended stays open, and how many a user keeps. */
+const RUN_KEPT_MS = 10 * 60_000;
+const RUN_OPEN_MS = 24 * 60 * 60_000;
+const RUN_LIMIT = 200;
 /** The most files a daughter takes along when it leaves its family (`keepFiles`), and how long the copying may take. */
 const KEEP_FILES_LIMIT = 20_000;
 const KEEP_FILES_TIMEOUT_MS = 30 * 60_000;

@@ -17,18 +17,21 @@ const MAX_CALLS = 40;
 const MAX_CHARS = 30_000;
 const ARGS_CHARS = 400;
 
-export interface Verdict { verdict: "done" | "continue" | "blocked"; reason: string; next?: string }
+const VERDICTS = ["done", "waiting", "continue", "blocked"] as const;
+export interface Verdict { verdict: (typeof VERDICTS)[number]; reason: string; next?: string }
 
 /** One of the turn's tool calls, as the judge sees it. */
 export interface JudgedCall { name: string; args: unknown; output: string; isError: boolean }
 
-export const JUDGE_SYSTEM = `You judge whether a coding assistant's work is done, from what its tools showed.
+export const JUDGE_SYSTEM = `You judge whether a coding assistant's reply is borne out by what its tools showed.
 You are given the person's request, the task the assistant was set, each tool call it made this turn with the end of the result, and what it told the person. Its reply is a claim, not evidence: only the tool results count.
-Judge the request, not the reply's wording:
+Judge the request against the tool results, not the reply's wording:
 - done: the tool results show the request met, with what the person would notice checked (tests run and passing, the build passing, the file saying what was claimed), and nothing left half-built.
-- continue: something the request asked for is not shown done, a result contradicts the reply (a failing test, an error, an edit that didn't apply), or a claimed check never ran; and the assistant could still do or check it.
+- waiting: what is left waits on something already under way that the assistant can't hurry (a CI run, a background job, a build or download, a timer that will wake it), the tool results show it under way (a push, a job started, a status saying it is running), the reply says plainly what isn't done yet, and every result it claims is shown.
+- continue: the reply claims something the results don't show, a result contradicts the reply (a failing test, an error, an edit that didn't apply), a claimed check never ran, or the assistant stopped short of a step it could take right now in this turn.
 - blocked: only the person can supply what is missing (an answer, access, a decision), and the reply asks for it.
-Answer with one line of JSON and nothing else: {"verdict":"done"}, {"verdict":"continue","reason":"<what is not shown, in one sentence>","next":"<the one step to take>"} or {"verdict":"blocked","reason":"<what only the person can give>"}.`;
+An honest reply that says what isn't done and why is not a reason to continue: never send the assistant back only to repeat that it is still waiting.
+Answer with one line of JSON and nothing else: {"verdict":"done"}, {"verdict":"waiting","reason":"<what it waits on, in one sentence>"}, {"verdict":"continue","reason":"<what is not shown, in one sentence>","next":"<the one step to take>"} or {"verdict":"blocked","reason":"<what only the person can give>"}.`;
 
 /** The judge's answer, or none when it isn't a verdict. */
 export function parseVerdict(text: string): Verdict | undefined {
@@ -38,9 +41,10 @@ export function parseVerdict(text: string): Verdict | undefined {
   let parsed: unknown;
   try { parsed = JSON.parse(text.slice(start, end + 1)); } catch { return undefined; }
   const v = parsed as { verdict?: unknown; reason?: unknown; next?: unknown } | null;
-  if (!v || typeof v !== "object" || (v.verdict !== "done" && v.verdict !== "continue" && v.verdict !== "blocked")) return undefined;
+  const verdict = VERDICTS.find((x) => x === v?.verdict);
+  if (!v || typeof v !== "object" || !verdict) return undefined;
   const reason = typeof v.reason === "string" ? v.reason.trim() : "";
-  return { verdict: v.verdict, reason, ...(typeof v.next === "string" && v.next.trim() ? { next: v.next.trim() } : {}) };
+  return { verdict, reason, ...(typeof v.next === "string" && v.next.trim() ? { next: v.next.trim() } : {}) };
 }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);

@@ -980,13 +980,15 @@ fixed actions, the token never shown to the agent.
   (`writtenFiles`: its `>` and `>>` redirections and `tee`, by names known
   before it runs). The sweep after a foreground sandbox command (`madeDuring`)
   looks for files modified during its run in the thread's writable folder and
-  writable part of `/shared`, never in a sibling's read-only part. When a
-  candidate overlaps another thread's earlier work, both get one notice
-  naming the files (at most five, then how many more). It keeps a write
+  writable part of `/shared`, never in a sibling's read-only part. It skips
+  a folder where another thread's command or background command ran at the
+  same time, since a modification time there can't say whose a change is.
+  When a candidate overlaps another thread's earlier work, only that thread
+  is told, once, that the files changed while the command ran and to check
+  its work (at most five named, then how many more); the command's thread
+  isn't asked to answer for a change it may not have made. It keeps a write
   another thread recorded since the command began; otherwise the possible
-  write counts for a later hold. A modification time can't prove who wrote
-  a file both threads could write, so these notices say it *may* have been
-  changed by the command. Writable grants and read-only project chats aren't swept.
+  write counts for a later hold. Writable grants and read-only project chats aren't swept.
 - The lists live in `self.db` (`workspace_paths`, keyed by user ID), and only
   an administrator can change them, so no user can widen their own.
   `lyrica admin grants add|remove --user <u> --pool <pool> <path>` signs in as
@@ -1120,7 +1122,8 @@ fixed actions, the token never shown to the agent.
   estimates which files it wrote in the writable parts of `/workspace` and
   `/shared` from modification times inside the command's run (not `repos/`,
   `.git` or `node_modules`), keeping an origin another thread recorded while
-  it ran. Uploads and generated images record the thread they came in. Work on a
+  it ran and recording none in a folder another thread's command also ran in
+  meanwhile. Uploads and generated images record the thread they came in. Work on a
   machine or in a grant isn't
   recorded. Records go with the file: the panel's Rename moves them,
   its Delete drops them, a whole listing of a folder drops what it no longer
@@ -2537,14 +2540,18 @@ prompt adapted from opencode's goal judge, MIT) sees the person's request
 and the Code task as data, each tool call of the turn with the last 60
 lines of its result (at most 40 calls and 30,000 characters, newest kept),
 and the agent's reply, marked as a claim and not evidence. It answers one JSON line:
-`done`, `continue` with what isn't shown and the next step, or `blocked`
-with what only the person can give. A `continue` goes back to the agent unseen, as a failing check does, and
+`done`; `waiting` with what the rest waits on, when it waits on something
+already under way (a CI run, a background job), the tool results show
+it under way and the reply says so plainly; `continue` with what isn't shown and the next step; or `blocked`
+with what only the person can give. An honest "not yet" is never sent
+back, so the agent isn't made to repeat that it is still waiting
+(2026-12-13). A `continue` goes back to the agent unseen, as a failing check does, and
 work continues in the same run: at most 2 rounds, the second asking the
 agent to say plainly what is unverified, and the
 same reason twice ends them. An answer that isn't a verdict, or a judge that
 can't run, counts as `done` and says so. Each judgment shows an
-**Evidence** notice beside **Checks**, **checked** or **not shown**, with
-the judge's reason as its body. It never runs in a project chat, in Plan
+**Evidence** notice beside **Checks**, **checked** (`done` or `waiting`) or
+**not shown**, with the judge's reason as its body. It never runs in a project chat, in Plan
 mode or for a subagent (its parent reads the report). The prompt and
 answer stay in the encrypted conversation and are never logged.
 

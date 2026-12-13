@@ -212,6 +212,23 @@ export class ChildThreads implements ThreadsHost {
   }
 
   /**
+   * A project's New threads settings, applied to a thread it starts: the one place for them, so a started thread and a
+   * routine's thread can't drift apart (#1444). Unset fields leave what the thread inherited from the project chat.
+   */
+  private applyNewThreadSettings(userId: string, pool: Pool, thread: string, chosen: ProjectSettings | undefined, take: { code?: boolean; model?: boolean; loras?: boolean } = {}): void {
+    const ws = this.o.workspace.settings(userId);
+    // A start that asks for Code mode beats the project's off.
+    const code = take.code || chosen?.code;
+    if (code !== undefined) ws.setThread(thread, pool, { code });
+    if (!chosen) return;
+    if (chosen.evidence !== undefined) ws.setThread(thread, pool, { evidence: chosen.evidence });
+    if (chosen.model && take.model !== false) this.seedConversationModel(userId, pool, thread, chosen.model);
+    if (chosen.thinking) this.o.models.setThinking(userId, thread, chosen.thinking);
+    if (chosen.loras && take.loras !== false) this.o.models.setThreadLoras(userId, thread, chosen.loras);
+    if (chosen.fallback !== undefined) this.o.models.setThreadFallback(userId, thread, chosen.fallback);
+  }
+
+  /**
    * Seed both conversation tasks, whatever mode the thread starts in: a thread that turns Code mode on later stays on
    * this model rather than the Coding list it inherited (#1451). Later edits to either task are independent.
    */
@@ -305,17 +322,10 @@ export class ChildThreads implements ThreadsHost {
       // A cloud Dictation pick is consent for the thread it was made in: a new thread starts without it.
       this.o.models.setThreadModel(userId, parent.pool, child.id, "speech.transcribe");
       const chosen = project ? this.o.project?.(userId, parent.pool, parent.threadId) : undefined;
-      if (chosen?.code !== undefined) ws.setThread(child.id, parent.pool, { code: chosen.code });
-      if (chosen?.evidence !== undefined) ws.setThread(child.id, parent.pool, { evidence: chosen.evidence });
-      // Asked for by her start: the child codes from its first turn, with its task as the Code task.
-      if (req.code) {
-        ws.setThread(child.id, parent.pool, { code: true });
-        own.setCodeTask(child.id, req.task.slice(0, CODE_TASK_LIMITS.task));
-      }
-      if (chosen?.model && !req.preset && !req.model) this.seedConversationModel(userId, parent.pool, child.id, chosen.model);
-      if (chosen?.thinking) this.o.models.setThinking(userId, child.id, chosen.thinking);
-      if (chosen?.loras && !req.model) this.o.models.setThreadLoras(userId, child.id, chosen.loras);
-      if (chosen?.fallback !== undefined) this.o.models.setThreadFallback(userId, child.id, chosen.fallback);
+      // A model or preset named at the start beats the project's model (and its LoRAs, which go with a model).
+      // Asked for at the start, the child codes from its first turn, with its task as the Code task.
+      this.applyNewThreadSettings(userId, parent.pool, child.id, chosen, { code: req.code, model: !req.preset && !req.model, loras: !req.model });
+      if (req.code) own.setCodeTask(child.id, req.task.slice(0, CODE_TASK_LIMITS.task));
       // A preset the person named: the child follows it alone, so the model picks it copied from its parent, which beat a preset, go.
       // Its local-only switch stays as inherited, and setThreadPreset refuses a general preset for a private or local-only child.
       if (req.preset) {
@@ -894,12 +904,7 @@ export class ChildThreads implements ThreadsHost {
         this.o.models.inheritContext(this.o.models.callContext(userId, pool, source), made.id);
         this.o.models.setThreadModel(userId, pool, made.id, "speech.transcribe");
         const chosen = project ? this.o.project?.(userId, pool, project) : undefined;
-        if (chosen?.code !== undefined) this.o.workspace.settings(userId).setThread(made.id, pool, { code: chosen.code });
-        if (chosen?.evidence !== undefined) this.o.workspace.settings(userId).setThread(made.id, pool, { evidence: chosen.evidence });
-        if (chosen?.model) this.seedConversationModel(userId, pool, made.id, chosen.model);
-        if (chosen?.thinking) this.o.models.setThinking(userId, made.id, chosen.thinking);
-        if (chosen?.loras) this.o.models.setThreadLoras(userId, made.id, chosen.loras);
-        if (chosen?.fallback !== undefined) this.o.models.setThreadFallback(userId, made.id, chosen.fallback);
+        this.applyNewThreadSettings(userId, pool, made.id, chosen);
         if (project) this.db(userId, db => db.prepare("INSERT INTO child_threads (pool, thread, parent, started_at) VALUES (?, ?, ?, ?)").run(pool, made.id, project, new Date().toISOString()));
         return made.id;
       } catch (err) {

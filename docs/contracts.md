@@ -1337,7 +1337,9 @@ setting is `off`, or `auto` and the model that answered is not local),
 it then judges the reply once the checks pass or there are none: a
 `lyrica-evidence` notice ("Evidence checked: …" or "Evidence not shown: …",
 `EvidenceResult { ok, reason }` details that the daemon turns into a
-`delegation` part with status `evidence-checked` or `evidence-not-shown`)
+`delegation` part with status `evidence-checked` or `evidence-not-shown`;
+a `waiting` verdict, the rest waiting on a CI run or job already under way,
+is checked with its reason and sends nothing back)
 and, on `continue`, a hidden `lyrica-evidence-continue` follow-up, at most
 `EVIDENCE_ROUNDS` (2) a run, the same reason twice ending them
 (`extension/src/evidence.ts`: `judgePrompt`, `parseVerdict`, `continueAsk`;
@@ -2102,7 +2104,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   - `ThreadTools` is `{ commandRules?(), target(machine?), settings(), network(),
     machines?(), allowedInThread?(machine, command), proxmox?(machine, action, vm?),
     mcpServers?(), toolAllowedInThread?(server, tool), mcpBypass?(server), approve?, browser?(), setMode?,
-    proposePlan?(PlanRequest), recordChange?(NewChange), sameFile?(path, inserts?), madeFiles?(paths), madeDuring?(since, until), fileNotes?(),
+    proposePlan?(PlanRequest), recordChange?(NewChange), sameFile?(path, inserts?), madeFiles?(paths), commandStarted?(since), madeDuring?(since, until), fileNotes?(),
     startJob?(command, machine?, timeoutS?, { name?, call? }), jobs?(), jobOutput?(id), stopJob?(id), keepOutput?(…) }`.
     `sameFile(path, inserts)` runs in `tool_call` for a sandbox `write` or `edit`
     (`inserts` when `insertsOnly`: every replacement of the edit keeps its
@@ -2127,9 +2129,12 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `settings()` is the thread's effective settings. `fileNotes()` returns
     `{ added, removed }` paths the Files panel changed since the agent's last turn,
     which the `workspace` prompt section names in one line. `madeFiles`
-    hears of what a sandbox `write` or `edit` wrote, and `madeDuring(since, until)`
-    of a foreground sandbox `bash` call's start and finish, whether or not
-    it succeeded. `Workspace.sweepDuring` runs one sweep per thread at a
+    hears of what a sandbox `write` or `edit` wrote, `commandStarted(since)`
+    of a foreground sandbox `bash` call's start, and `madeDuring(since, until)`
+    of its start and finish, whether or not it succeeded. `Workspace` notes
+    each run (and each sandbox background job, from start to end) with the
+    host folders it can write, its own folder and its own part of `/shared`,
+    keeping ended runs for ten minutes. `Workspace.sweepDuring` runs one sweep per thread at a
     time, queuing up to eight separate windows so it never scans the gaps
     between commands. `madeDuring` keeps regular files with modification
     times after the start and at or before the finish (millisecond bounds).
@@ -2139,11 +2144,13 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     or replaced shared part yields no candidates. The `find` runs in a
     fresh read-only no-network sandbox, at most 2,000 files within 10
     seconds; `.git`, `node_modules`, `.lyrica`
-    and `/workspace/repos` are skipped. It keeps an origin another thread
-    recorded since the command began. Its `found` callback hands the
-    candidates to `SameFile.changed` together: at most one notice each way
-    per other thread about possible overlap with its earlier work. A
-    modification time can't identify the writer of a concurrently writable file.
+    and `/workspace/repos` are skipped, and so is a root another thread's
+    noted run shared during the window, since a modification time can't
+    identify the writer of a concurrently writable file. It keeps an origin
+    another thread recorded since the command began. Its `found` callback
+    hands the candidates to `SameFile.changed` together: one notice per
+    other thread that changed them before the command began, to that thread
+    only, asking it to check its work.
   - `read`, `write`, `edit` and `bash` take an optional `machine`. On a
     machine the call's mode is `stricterMode(settings().mode, limit)`; a
     `bash` that `malformedCommand(command)` refuses (ShellCheck: a parse error, or a listed finding in a delete or move) is
@@ -3101,7 +3108,7 @@ settings(userId).checks(pool, project): string[] / setChecks(pool, project, chec
 settings(userId).setup(pool, project): string | undefined / setSetup(pool, project, command)
 // one line of at most 300 characters, no control characters; blank or null clears it. user step 19 adds project_settings.setup, NULL default.
 settings(userId).skillsAutoApprove() / setSkillsAutoApprove(on)   // agent-proposed skills active at once; user.db setting skills.auto_approve
-forThread(t)  // { commandRules(), checks() (the project's; none outside one or in its chat), target(machine?), previewTarget(), settings(), machines(), proxmox(machine, action, vm?), allowedInThread(machine, command), setMode(), network(), folders(), recordChange(), fileKey(path), madeFiles(paths), madeDuring(since, until, found?), fileNotes() },
+forThread(t)  // { commandRules(), checks() (the project's; none outside one or in its chat), target(machine?), previewTarget(), settings(), machines(), proxmox(machine, action, vm?), allowedInThread(machine, command), setMode(), network(), folders(), recordChange(), fileKey(path), madeFiles(paths), commandStarted(since), madeDuring(since, until, found?), fileNotes() },
 fileKey(t, path)  // one file under the same key for every thread that can write it: "<folder thread>:<path>" in a thread's folder or /shared, "grant:<path>" in a writable grant; else undefined
               // each read fresh; settings() is effective; fileNotes() takes (reads and clears) what the Files panel added, removed and renamed ({ added, removed, renamed: { from, to }[] })
 respellings(t, from, to, c): Respelling[]  // how thread c writes the file t renamed from `from` to `to`: { from, to, link? } per spelling; none when c can't reach it
