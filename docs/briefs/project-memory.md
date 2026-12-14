@@ -73,19 +73,26 @@ memory.
 
 ### 2. Memory for each project
 
-A project has its own memory in the database of its pool. The rule is the
-rule that pools already use: a thread reads up, and writes only its own.
+A project is in one pool. Its memory is in the database of that pool. A
+setting of the project, **Outside memory**, lets its threads also read
+memory from outside the project.
 
 | Thread | Reads | Writes |
 |---|---|---|
-| Outside a project | General memory. Of each project, only the title and the one-line summary of its page, in the page index | General memory |
-| In a project, **General memory** off | The memory of the project | The memory of the project |
-| In a project, **General memory** on | The memory of the project, then general memory, shown as `general/…` | The memory of the project |
+| Outside projects | What its pool reads today, without the memory of any project. Of each project that it can read, only the title and the one-line summary of its page, in the page index | The memory of its pool outside projects |
+| In a project, **Outside memory** off | The memory of the project | The memory of the project |
+| In a project, **Outside memory** on | The memory of the project, then what a thread outside projects in the same pool reads | The memory of the project |
 
-Here "general memory" means the memory of the pool that belongs to no
-project. The pools do not change: a private project stays in the private
-pool, a private thread still reads the general pool, and a local-only
-thread still keeps its words from cloud models.
+- The rule of the pools does not change. A General thread reads General
+  memory only. A Private thread reads Private memory and General memory.
+- Thus a private project with **Outside memory** on reads its own memory,
+  then Private memory outside projects, then General memory outside
+  projects. With the setting off, it reads only its own memory.
+- A project never reads a different project, in either pool.
+- A General thread never learns that a private project exists.
+- A private project and its memory never go to a cloud model, with either
+  value of the setting. A local-only thread still keeps its words from
+  cloud models.
 
 - **A project mark.** Each note and each page has the project to which it
   belongs, or none. The mark is set when the item is written, from the
@@ -110,8 +117,8 @@ thread still keeps its words from cloud models.
 
 ### 3. The setting
 
-One switch, **General memory**, in Project settings. It is off for a new
-project. The user must approve the control, and docs/ux.md must give it a
+One switch, **Outside memory**, in Project settings of a project in either
+pool. It is off for a new project. The user must approve the control, and docs/ux.md must give it a
 home, before it is built.
 
 ### 4. What is removed
@@ -133,6 +140,19 @@ home, before it is built.
   model is shown as an error on the memory marker of the turn. Recall does
   not quietly use keywords alone or hits that are not ranked.
 
+### 5. The dream is disconnected (the user chose this, 2026-12-14)
+
+The dream stays as something that the user reads on the Sleep page.
+
+- The journal is not in the search index. Recall, `recall`, `read_memory`,
+  WAKE and each prompt never contain a journal entry.
+- The dream raises no items and makes no persona suggestion.
+- The record of what each dream read stays. Thus a dream is still deleted
+  when memory that it read is deleted.
+- Persona suggestions came only from the dream. Their new source is an
+  open question (Handoff). Principle 9 names the dream journal and must be
+  changed in the same PR.
+
 ## Out of bounds
 
 - A database for each project. The reason for this boundary is relevance.
@@ -153,7 +173,8 @@ the instructions of the agent name the `working` tag, and the briefs
 
 **Done.** The findings and the options, in this brief. The user chose
 "first message, then the tool" for recall, and asked for separate project
-and general memories with an option for a project to read general memory.
+memory and memory outside projects, with an option for a project to read
+the memory outside it, in private projects also.
 
 **Next.** Answers to the open questions; a mockup of the switch for the
 user; then the build in two PRs (recall once; project memory with the
@@ -161,11 +182,12 @@ removals), both through PR review.
 
 **Open questions for the user.**
 
-1. Is the **General memory** switch off for a new project, as proposed?
+1. Is the **Outside memory** switch off for a new project, as proposed?
 2. Is the development deployment also reinstalled? If it keeps its
    databases, the new baseline waits one release for it.
 3. Must an export file of a thread or of settings from before the
    reinstall be imported after it? If not, the import code for old formats
    is removed.
-4. Does a thread outside projects see the one-line summary of each
+4. How does the persona change, now that the dream makes no suggestion?
+5. Does a thread outside projects see the one-line summary of each
    project, as proposed, or nothing?
