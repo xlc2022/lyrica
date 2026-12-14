@@ -109,8 +109,10 @@ its threads also read memory from outside the project.
   its project and its setting. Search, `read_memory`, the page index and
   the prompt sections take only that scope. The model has no parameter
   that widens it.
-- **Code mode** uses the scope of its project, as each other thread of the
-  project does. It still omits STYLE, REGISTER and topic routing.
+- **Each thread of a project uses the scope of its project**, a thread
+  with a repository included. Code mode is removed
+  ([code-mode-removal.md](code-mode-removal.md)), and each thread gets the
+  complete persona.
 - A project has a main page (`p:project-<id>`) for its state and its open
   work. The instructions of the user stay a separate part that only the
   user changes.
@@ -124,7 +126,7 @@ its threads also read memory from outside the project.
 | | Always in the prompt | On the first message | On demand |
 |---|---|---|---|
 | Outside projects | The persona, the page about the user (complete), WAKE, the page index | The sections of pages that match the message | `recall`, `read_memory` |
-| In a project | The persona (SOUL only in Code mode), the instructions of the project, its main page, its page index. With **Outside memory** on: also the page about the user and the page index from outside | The same, in the scope of the thread | The same, in the scope of the thread |
+| In a project | The persona, the instructions of the project, its main page, its page index. With **Outside memory** on: also the page about the user and the page index from outside | The same, in the scope of the thread | The same, in the scope of the thread |
 
 - **Recall once** (the user chose this, 2026-12-14). Automatic recall runs
   on the first message of the user in a thread, and on the first message
@@ -188,8 +190,9 @@ its threads also read memory from outside the project.
   keeps the labels of speakers for thread hits.
 - Journal entries in search, and the items of a dream other than persona
   suggestions.
-- The list of sections that Code mode omits (WAKE, the page about the
-  user, the page index). The scope of the project replaces it.
+- The narrowed memory of Code mode (no WAKE, no page about the user, no
+  page index). The scope of the project replaces it, and
+  [code-mode-removal.md](code-mode-removal.md) removes Code mode.
 - **Migrations.** One baseline step for the pool database at the new
   schema. The pool steps before it are removed, and DESIGN.md "The floor"
   gets the new date. The baselines of `self.db` and `user.db` belong to
