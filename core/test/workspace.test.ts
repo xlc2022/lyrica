@@ -641,11 +641,11 @@ describe("MCP servers", () => {
 });
 
 describe("modes and switches", () => {
-  it("starts new threads in the user's default mode, with the evidence judge Off", async () => {
+  it("starts new threads in the user's default mode", async () => {
     const { settings } = await setup();
     expect(settings.defaultMode()).toBe("auto");
     settings.setDefaultMode("plan");
-    expect(settings.startThread("t1", "general")).toMatchObject({ mode: "plan", evidence: "off" });
+    expect(settings.startThread("t1", "general")).toMatchObject({ mode: "plan" });
     settings.setDefaultMode("ask");
     // A thread keeps the mode it started in.
     expect(settings.thread("t1").mode).toBe("plan");

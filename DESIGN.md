@@ -3443,32 +3443,14 @@ person sets in Project settings.
   commit. Thus the parent can separate the work of the thread from its
   environment (2026-10-24).
 
-**The evidence judge.**
-
-- After the checks pass, or where there are none, the code model of the
-  thread judges the reply against the tool results of the turn. The reply
-  counts as a claim, not as evidence.
-- What is not shown goes back to the agent, and the user does not see it.
-  The maximum is two rounds. The thread shows an Evidence notice adjacent
-  to Checks.
-- On the model that the conversation is on, the question goes after the
-  conversation, so that a local model keeps the conversation in its cache
-  (decided 2026-12-13).
-- The judge is off by default (decided 2026-12-07).
-- The Evidence judge setting, for each thread and for the new threads of a
-  project, sets it to on for a local code model only (Local only) or for all
-  models. A project's new threads start Off unless the project chose a
-  value (decided 2026-12-13). The cause is that the person decides how to use the tokens of a
-  cloud model (decided 2026-11-01).
-
 **Help for small models.**
 
 - If a file that the agent writes (.js, .json, .py) does not parse, the
   result of the write says so.
 - A tool call of a small model that is almost correct runs, and does not
   fail on its shape. Examples are an object that is sent as a JSON string,
-  and the tool name of a different harness (docs/workspace.md, "The
-  evidence judge"; decided 2026-11-01).
+  and the tool name of a different harness (docs/workspace.md, "Syntax
+  check after a write" and "Tool-call repair"; decided 2026-11-01).
 
 **Dependencies.**
 
