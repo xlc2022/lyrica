@@ -2,8 +2,8 @@
 
 **Status:** Merged as #395 (eda82dd).
 Items 2 and 3 of the 2026-10-20 roadmap, which the owner chose on 2026-10-20 at 09:04Z.
-**Read first:** AGENTS.md, PRINCIPLES.md, DESIGN.md "Code mode" and
-"Modes", docs/workspace.md "Command rules", docs/ux.md.
+**Read first:** AGENTS.md, PRINCIPLES.md, DESIGN.md "Threads with a
+repository" (was "Code mode") and "Modes", docs/workspace.md "Command rules", docs/ux.md.
 
 ## Why
 
@@ -101,8 +101,8 @@ structurally (AGENTS.md: never rely on telling the model).
 
 ## Docs to update
 
-- DESIGN.md "Code mode" and "Modes".
-- docs/memory.md (code turns).
+- DESIGN.md "Threads with a repository" (was "Code mode") and "Modes".
+- docs/memory.md (turns of a thread with a repository).
 - docs/workspace.md, a "Project checks" section next to command rules.
 - docs/contracts.md: `WorkspaceSettings.checks` / `setChecks`,
   `ProjectSettings.checks`, the `repo_rules` section and the checks extension.

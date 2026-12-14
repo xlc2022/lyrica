@@ -722,8 +722,8 @@ from `user.db`.
 turn, and delegation runs it one time for each subagent. `prepare()` does
 these steps:
 
-1. It resolves the chat model (or `code` in code mode and for coder
-   subagents) with `resolveLive`.
+1. It resolves the chat model (`subagent.strong` for coder subagents) with
+   `resolveLive`.
 2. It changes the session to that model.
 3. It sets the thinking level.
 4. It prepares the call record.
@@ -835,7 +835,7 @@ in `call_totals`. Totals that were folded before it count only in `tokens`.
   because its run counts them.
 - Each lookup filters the pool and the thread.
 
-**What totals count.** Totals count the turns of the agent (`code` turns
+**What totals count.** Totals count the turns of the agent (turns
 through the prune included) and subagent work. Titles, images, speech and
 the looks of a project chat at its threads have no counts and are not
 included.

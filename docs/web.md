@@ -439,25 +439,26 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   opens the project chat with its drawer showing
   (`…/t/<pool>/<thread>/settings`), for its own models, network and
   local-only; the chat's model and Mode are not on this page.
-  **Project**: Goal; Instructions kept on the project page (4,000
+  **Project**: Instructions kept on the project page (4,000
   characters, counted under the box) with a link to that page in the memory
   browser and the **Ask first** switch (`askFirstInstructions`: the agent's
   `threads instructions` then fills the box as a draft). Save sends
-  only the fields that changed, and a drafted field as edited. **Threads**:
+  only the fields that changed, and a drafted field as edited. There is no
+  Goal box. **Threads**:
   **Check on threads** (one switch for `watchThreads` and
   `checkInOnThreads`: on only when both are, and a change sets both),
   **Thread starts** (`threadsStarts`, a typed number wide enough for its placeholder, with "of 32" beside it,
   clamped on leaving the box; empty shows `Default (<startsDefault>)`), then
-  **New threads**: Model, Thinking, LoRAs, Fallback and Code mode the
-  project's threads start with.
+  **New threads**: Model, Thinking, LoRAs and Fallback the project's
+  threads start with.
   LoRAs is `LoraStrengths` for the project chat's model's adapters, shown
   only while that model has some and Model is unchanged; changing Model
   sends `threadsLoras: null`. Each
   select's empty choice is **Default**, with the project chat's own value
-  in brackets. A Model pick seeds Main conversation and Coding in new project
-  threads (including routines' new threads), whatever mode they start in.
-  Default keeps the inherited models. Save patches `threadsModel`,
-  `threadsThinking`, `threadsLoras`, `threadsFallback`, `threadsCode`,
+  in brackets. A Model pick seeds Conversation in new project threads
+  (including routines' new threads); its tooltip is "The model new threads
+  talk on. Default keeps the inherited model." Save patches `threadsModel`,
+  `threadsThinking`, `threadsLoras`, `threadsFallback`,
   the two watching fields and `threadsStarts`. **Access**: **Folders**, **Machines**,
   **Repositories** and **MCP servers**, the drawer's own controls; Save
   patches the chat's settings (`grants`, `machines`, `repositories`,
@@ -482,8 +483,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   filter, a tile opening the image in the file viewer; Videos is the same for clips. It reloads when any thread finishes a tool call or a turn, and on
   focus.
 - **Thread settings drawer:** Models has the preset, **Conversation** (the
-  `code` task in Code mode, else `chat`, as `ModelBadge`; it, the badge's
-  picker and `/model` save both tasks through `taskModels`), **Thinking**
+  `chat` task, as `ModelBadge`; it, the badge's picker and `/model` save it
+  through `taskModels`), **Thinking**
   (`thinking`, Default while `thinkingSet` is false), **LoRAs** (only while
   the chat model has adapters: one typed strength "of 2" per adapter, its
   placeholder the model's own strength, clamped to 0 to 2 and saved as
@@ -518,14 +519,11 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   an ✕; **+ Add server** opens a search of the pool's other servers, "No
   general MCP server yet" when there's none, with an **MCP servers** link at
   its foot; a change applies at once), the mode, the
-  **Code mode** (Behaviour, saved at once), Web search and Images switches, "Do not log thread in memory", and **Hide thread** under Thread (Unhide thread while hidden; renaming is in the title or thread menu; deleting is the thread menu's Delete…). `lyricad` validates every
-  change and its reason is shown. Code mode selects the Coding model in the
-  header and its picker; turning it off restores Chat. Its tooltip says
-  "Focus on the code: a coding model, a short persona, and only this
-  project's memory and your working preferences." Project settings →
-  Threads has the same switch, applied with Save. Models →
-  Tasks has a Coding row under Conversation, initially Same as Strong
-  subagents, editable in presets and columns like the other tasks.
+  Web search and Images switches, "Do not log thread in memory", and **Hide thread** under Thread (Unhide thread while hidden; renaming is in the title or thread menu; deleting is the thread menu's Delete…). `lyricad` validates every
+  change and its reason is shown. There is no Code mode switch: a thread
+  with a repository gets the coding context by itself. The `chat` task is
+  named **Conversation** everywhere (`TASK_LABELS`, `TASK_WORD`), Models →
+  Tasks included, which has no Coding row.
 - **Subagents live inline**, not in the sidebar: see the `delegate` card
   under Chat. Opening a subagent's thread by link shows the same thing as
   its card: a link to its parent, its transcript and a message box, never
@@ -1830,11 +1828,11 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   a phone, where Enter is a new line); a line that names none, such as a
   path, is sent as a message. A command that works says so to a screen
   reader (a polite live region), and one that can't puts why in the
-  conversation's error line, its text back in the box. The ten commands
-  (with the terminal's /sleep, within the budget of twelve, PRINCIPLES.md 8):
+  conversation's error line, its text back in the box. The nine commands
+  (ten with the terminal's /sleep, within the budget of twelve, PRINCIPLES.md 8):
   /compact [what to keep] (`POST …/compact`), /context (opens the header's
   Context, once there is one), /model [name] (opens the header's picker, or
-  picks the first model that matches), /thinking, /mode, /code, /web,
+  picks the first model that matches), /thinking, /mode, /web,
   /images (the thread's settings, as the drawer, the mode menu and "+" set
   them; the switches take on, off or nothing to flip), /rename <title>, and
   /new (a thread in the same pool, opened; not in a project, whose threads
@@ -2098,9 +2096,9 @@ sent with the short setup message; lyricad adds the directions to that turn's co
 rows disappear, and access losses appear under their titles. Fold in and Fold in all open a
 confirm dialog (threads and their child threads, the losses with a "Give <project> access to these" checkbox that widens the project through its settings route before folding), which stays open when the agent's reply ends and the stored copy replaces the card (the conversation holds which rows it asks about, by call ID); the card's Cancel dismisses it in this browser, kept in local storage by call ID (the newest 100), so it stays gone after a reload.
 Continue as project (C), beside Make project… with their distinct tooltips,
-asks in a dialog, then opens the new project's settings. Draft Goal and Instructions populate their
-fields without applying them; Save applies edits and Discard draft clears
-the drafts. Model settings use the current preset API.
+asks in a dialog, then opens the new project's settings. Drafted Instructions populate their
+field without applying it; Save applies edits and Discard draft clears
+the draft. Model settings use the current preset API.
 
 A project thread card shows a muted “No worktree: <reason>” line when a code
 thread could not isolate a granted host folder (docs/ux.md §6, existing thread

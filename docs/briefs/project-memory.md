@@ -7,7 +7,7 @@
 context assembly). UI review for part 5.
 
 **Read first:** AGENTS.md; PRINCIPLES.md (2, 4, 5, 7, 9); docs/memory.md;
-docs/sleep.md; DESIGN.md ("Memory", "Code mode", "The floor"). The code:
+docs/sleep.md; DESIGN.md ("Memory", "Threads with a repository", "The floor"). The code:
 `core/src/store/pool.ts`, `schema.ts`, `sleep-prompt.ts`,
 `core/src/migrations.ts`; `extension/src/memory.ts`, `tools.ts`,
 `sleep.ts`, `assemble.ts`, and the `before_agent_start` handler in
@@ -259,7 +259,7 @@ them as one stack.
 
 docs/memory.md and docs/sleep.md (both written again, shorter);
 PRINCIPLES.md (principle 4 names notes and the journal as memory;
-principle 7 quotes the old guarantee); DESIGN.md (Memory, Code mode,
+principle 7 quotes the old guarantee); DESIGN.md (Memory, Threads with a repository,
 Projects, The floor); docs/contracts.md; docs/ux.md;
 docs/briefs/lyrica-project.md where the instructions of the agent name
 notes or the `working` tag; the briefs [projects.md](projects.md),
