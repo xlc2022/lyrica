@@ -25,7 +25,7 @@ export type PresetScope = "private" | "general";
 export type Column = "private" | "general";
 export type Task =
   | "chat" | "code" | "subagent.cheap" | "subagent.strong" | "compaction"
-  | "title" | "watching" | "embedding" | "rerank" | "sleep.consolidate" | "sleep.dream" | "sleep.wake"
+  | "title" | "watching" | "embedding" | "rerank" | "sleep.tidy" | "sleep.dream" | "sleep.wake"
   | "vision" | "image.fast" | "image.create" | "image.edit" | "image.translate" | "image.upscale" | "video" | "speech.transcribe" | "speech.speak";
 /** The tasks a thread can choose models for. Compaction isn't one: Pi compacts with the thread's chat model. */
 export const THREAD_TASKS = ["chat", "code", "subagent.cheap", "subagent.strong", "title", "watching", "image.fast", "image.create", "image.edit", "image.translate", "image.upscale", "video", "speech.transcribe", "speech.speak"] as const satisfies readonly Task[];
@@ -2771,7 +2771,7 @@ export interface ProposalDecision { approve: boolean; overwrite?: boolean }
 // stored form, with mention tokens: render it with `users`, as in the memory browser.
 
 export type SleepMode = "scheduled" | "manual";
-export type SleepPhase = "consolidate" | "dream" | "wake";
+export type SleepPhase = "tidy" | "dream" | "wake";
 /** `undone`: a person took the night back. */
 export type SkipReason = "no-key" | "endpoint-down" | "no-activity" | "plan-limit" | "undone";
 

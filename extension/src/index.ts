@@ -82,6 +82,8 @@ export interface LyricaOptions {
   keepOut?: () => ((id: string) => boolean) | undefined;
   /** Sleep's sessions only: the scope a Tidy works in, in place of the thread's own. */
   scope?: MemoryContext["scope"];
+  /** False (sleep's sessions): nothing is recalled for a message; the session's instruction says what to read. */
+  autoRecall?: boolean;
   /** Told what the thread is shown of memory, by ID (sleep's dream keeps it with its journal entry). */
   reached?: (ids: string[]) => void;
   /** The /sleep command, where the host offers it (the bench). */
@@ -138,7 +140,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
         execute: async () => ({ content: [{ type: "text" as const, text: `version: ${version}, build: ${build}` }], details: undefined }),
       });
     }
-    if (opts.sleep) pi.registerCommand("sleep", { description: "Sleep now: consolidate, dream and wake, for this pool", handler: (_args, ctx) => opts.sleep!(ctx) });
+    if (opts.sleep) pi.registerCommand("sleep", { description: "Sleep now: tidy, dream and wake, for this pool", handler: (_args, ctx) => opts.sleep!(ctx) });
     pi.on("context_with_system", (event, ctx) => {
       const messages = frameMidTurn(dropNudges(event.messages));
       const recentWork = opts.plainPrompt?.(ctx.model?.provider) ? undefined : opts.recentWork?.();
@@ -160,7 +162,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
         if (opts.memoryTools !== "read") setToolsOff(pi, ctx, "unlogged", view.own.getThread(thread.threadId)?.unlogged ? ["remember", ...(saving ? ["save_skill"] : [])] : []);
         return { message: { customType: TURN_MESSAGE, content: turnTime(opts.now?.() ?? new Date(), opts.profile()), display: false, details: { told: {} } } };
       }
-      const memory = await memorySections(view, startText(event), { ...who(), projectThreads: opts.projectThreads, rerank: opts.rerank, recall: firstMessage(event, ctx.sessionManager?.getBranch() ?? []) });
+      const memory = await memorySections(view, startText(event), { ...who(), projectThreads: opts.projectThreads, rerank: opts.rerank, recall: opts.autoRecall !== false && firstMessage(event, ctx.sessionManager?.getBranch() ?? []) });
       // An unlogged thread isn't offered remember at all.
       if (opts.memoryTools !== "read") setToolsOff(pi, ctx, "unlogged", memory.notice ? ["remember", ...(saving ? ["save_skill"] : [])] : []);
       const { customPrompt, sections, topics: topicTexts, turn, report } = assemble(

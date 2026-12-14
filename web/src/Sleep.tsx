@@ -42,7 +42,7 @@ export function useSleepOverview(userId: string, display?: Display): SleepState 
 export const SKIPPED: Record<NonNullable<SleepRunInfo["skipReason"]>, string> = { "no-key": "Skipped: no key", "endpoint-down": "Skipped: the endpoint was down", "no-activity": "Skipped: nothing new", "plan-limit": "Waiting: the plan's usage limit", undone: "Undone" };
 /** The longest line for tonight the server takes (core's SLEEP_FOCUS_LIMIT). */
 const SLEEP_FOCUS_MAX = 300;
-const PHASE_WORD = { consolidate: "consolidating", dream: "dreaming", wake: "waking" } as const;
+const PHASE_WORD = { tidy: "tidying", dream: "dreaming", wake: "waking" } as const;
 const KIND_WORD: Record<SleepItemInfo["kind"], string> = { thought: "thought", question: "question", persona: "persona suggestion" };
 const plural = (n: number, one: string, many: string) => <><span className="num">{n}</span> {n === 1 ? one : many}</>;
 
@@ -96,8 +96,8 @@ export function SleepCard({ ctx }: { ctx: ShellContext }) {
 function runLine(run: SleepRunInfo, d?: SleepRunDetail): ReactNode {
   if (run.status === "skipped") return run.skipReason ? SKIPPED[run.skipReason] : "Skipped";
   if (run.status === "running") {
-    const order = ["consolidate", "dream", "wake"] as const;
-    const at = [...order].reverse().find((p) => run.phases[p]) ?? "consolidate";
+    const order = ["tidy", "dream", "wake"] as const;
+    const at = [...order].reverse().find((p) => run.phases[p]) ?? "tidy";
     return `Sleeping… ${PHASE_WORD[at]}`;
   }
   const early = run.status === "partial" ? "Stopped early" : "";

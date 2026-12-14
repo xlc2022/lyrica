@@ -559,7 +559,7 @@ const OWN_LIST_ONLY: readonly Task[] = ["embedding", "rerank", "vision", "image.
 const NEW_PRESET: Partial<Record<Task, { same: Task }>> = {
   code: { same: "subagent.strong" },
   title: { same: "subagent.cheap" }, compaction: { same: "subagent.cheap" }, watching: { same: "subagent.cheap" },
-  "sleep.consolidate": { same: "subagent.strong" }, "sleep.dream": { same: "subagent.strong" }, "sleep.wake": { same: "subagent.strong" },
+  "sleep.tidy": { same: "subagent.strong" }, "sleep.dream": { same: "subagent.strong" }, "sleep.wake": { same: "subagent.strong" },
 };
 
 /** Tasks added after presets were first stored: a preset with no entry for one gets its NEW_PRESET default when read. */
