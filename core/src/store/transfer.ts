@@ -232,7 +232,9 @@ export function importMemories(o: OwnerView, sources: ImportSource[], opts: { po
       // An ID edited by hand by someone who doesn't know the shape gets a fresh one.
       const was = filed.id && /^p:[a-z0-9][a-z0-9-]*$/.test(rename(filed.id)) ? rename(filed.id) : undefined;
       const there = was ? store.get(was, { raw: true }) : undefined;
-      const same = there && (there.project ?? undefined) === project ? there : undefined;
+      // The page with this ID in the same project, or else the one with the same title: it gets the lines it lacks.
+      const titled = () => store.pageIndex([project ?? null]).map((p) => store.get(p.id, { raw: true })!).find((p) => filed.title !== undefined && store.portable(p.title ?? "") === filed.title);
+      const same = (there && (there.project ?? undefined) === project ? there : undefined) ?? titled();
       const page = same?.id ?? store.createPage({ title: filed.title ?? was?.slice(2) ?? "Imported", summary: filed.summary ?? "", ...(project ? { project } : {}), ...(was && !there ? { slug: was.slice(2) } : {}) }, opts.author);
       if (was && page !== was) result.renamed++;
       const held = new Set((same?.lines ?? []).map((l) => l.text));

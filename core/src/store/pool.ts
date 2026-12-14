@@ -203,6 +203,8 @@ export interface Body {
   sources?: string[];
   /** A project's main page's instructions, the user's own. */
   instructions?: string;
+  /** A line's revision: the thread whose conversation wrote it, when one did. */
+  thread?: string;
 }
 
 /** One line of a page, as a page lists it. */
@@ -885,9 +887,13 @@ export class PoolReader {
   }
 
   /** How many pages and lines there are. */
-  counts(): { pages: number; lines: number } {
-    const n = (sql: string) => (this.db.prepare(sql).get() as { n: number }).n;
-    return { pages: n("SELECT count(*) AS n FROM pages"), lines: n("SELECT count(*) AS n FROM lines") };
+  counts(areas?: Areas): { pages: number; lines: number } {
+    const area = areas ? areaSql(areas) : { sql: "1", params: {} };
+    const n = (sql: string) => (this.db.prepare(sql).get(area.params) as { n: number }).n;
+    return {
+      pages: n(`SELECT count(*) AS n FROM pages WHERE ${area.sql}`),
+      lines: n(`SELECT count(*) AS n FROM lines WHERE page IN (SELECT slug FROM pages WHERE ${area.sql})`),
+    };
   }
 
   /** Pages a user wrote or wrote on, newest change first. */
@@ -1896,14 +1902,14 @@ export class PoolStore extends PoolReader {
         this.snapshot(opts.run, id);
         const kept = [...new Set([...this.cameFrom(id).filter((c) => /^e:/.test(c)), ...sources])];
         this.db.prepare("UPDATE lines SET text = ?, user = max(user, ?), author = ?, updated_at = ? WHERE id = ?").run(stored, user ? 1 : 0, opts.author, at, id);
-        this.written(id, { text: stored, sources: kept }, opts.author, at);
+        this.written(id, { text: stored, sources: kept, ...(opts.thread ? { thread: opts.thread } : {}) }, opts.author, at);
       } else {
         id = this.newLineId();
         this.snapshot(opts.run, id);
         const pos = ((this.db.prepare("SELECT max(pos) AS p FROM lines WHERE page = ?").get(pageId.slice(2)) as { p: number | null }).p ?? 0) + 1;
         this.db.prepare("INSERT INTO lines (id, page, pos, text, origin, author, user, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
           .run(id, pageId.slice(2), pos, stored, originOf(opts.author), opts.author, user ? 1 : 0, at, at);
-        this.written(id, { text: stored, sources }, opts.author, at);
+        this.written(id, { text: stored, sources, ...(opts.thread ? { thread: opts.thread } : {}) }, opts.author, at);
       }
       this.touchPage(pageId, at);
       this.checkPage(pageId);
