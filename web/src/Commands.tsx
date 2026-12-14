@@ -118,10 +118,6 @@ export function commandList(env: CommandEnv): Command[] {
       },
     },
     {
-      name: "code", label: "Code mode", value: onOff(s.code), bare: "run", tip: "Turns Code mode on or off.",
-      run: (arg) => { const on = toggled(arg, s.code); env.onSettings({ code: on }); return `Code mode: ${onOff(on)}`; },
-    },
-    {
       name: "web", label: "Web search", value: onOff(s.webSearch), bare: "run", tip: "Turns web search on or off in this thread.",
       run: (arg) => { const on = toggled(arg, s.webSearch); env.onSettings({ webSearch: on }); return `Web search: ${onOff(on)}`; },
     },
