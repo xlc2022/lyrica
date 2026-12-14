@@ -5,12 +5,12 @@ import type { Display, MemoryKind, MemoryLink, Pool } from "./api.ts";
 import { idHref } from "./route.ts";
 import { dateText, hidden } from "./ui.tsx";
 
-/** A citation group as stored: `[n:…]`, `[general/p:slug, t:web/x]`. Doubled brackets are mention tokens, not citations. */
-const ONE = String.raw`(?:(?:general|private)\/)?(?:[etnpj]:[^\s,;[\]]+|wake)`;
+/** A citation group as stored: `[l:…]`, `[general/p:slug, t:web/x]`. Doubled brackets are mention tokens, not citations. */
+const ONE = String.raw`(?:(?:general|private)\/)?(?:[etlpj]:[^\s,;[\]]+|wake)`;
 export const CITATION_GROUP = new RegExp(String.raw`(?<!\[)\[(${ONE}(?:[,;]\s*${ONE})*)\](?!\])`, "g");
 
 export interface Ref {
-  /** As written: `n:x`, or `general/n:x` from the other pool. */
+  /** As written: `l:x`, or `general/l:x` from the other pool. */
   raw: string;
   pool: Pool;
   /** Without the pool. */
@@ -18,7 +18,7 @@ export interface Ref {
   kind: MemoryKind;
 }
 
-const KINDS: Record<string, MemoryKind> = { e: "entry", t: "thread", n: "note", p: "page", j: "journal" };
+const KINDS: Record<string, MemoryKind> = { e: "entry", t: "thread", l: "line", p: "page", j: "journal" };
 
 /** Reads one citation, as it appears in a memory of `pool`. */
 export function parseRef(raw: string, pool: Pool): Ref | undefined {
@@ -29,10 +29,10 @@ export function parseRef(raw: string, pool: Pool): Ref | undefined {
   return kind && { raw: raw.trim(), pool: (m[1] as Pool | undefined) ?? pool, bare, kind };
 }
 
-/** The refs of a citation group's inside (`n:x, p:y`). */
+/** The refs of a citation group's inside (`l:x, p:y`). */
 export const refsOf = (inside: string, pool: Pool): Ref[] => inside.split(/[,;]\s*/).map((x) => parseRef(x, pool)).filter((x): x is Ref => !!x);
 
-export const KIND_WORD: Record<MemoryKind, string> = { page: "page", note: "note", wake: "WAKE", journal: "journal", thread: "thread", entry: "message" };
+export const KIND_WORD: Record<MemoryKind, string> = { page: "page", line: "line", wake: "WAKE", journal: "journal", thread: "thread", entry: "message" };
 export const dateWord = (iso: string) => dateText(iso, { day: "numeric", month: "short" });
 export const longDate = (iso: string) => dateText(iso, { day: "numeric", month: "long" });
 export const poolWord = (pool: Pool) => (pool === "private" ? "Private" : "General");
@@ -64,22 +64,24 @@ export interface Word {
   text: string;
   /** Opens the memory or thread; a hidden pool's or a gone memory's word is plain text. */
   href?: string;
-  /** A note's dated source mark, set small in mono. */
+  /** A message's dated source mark, set small in mono. */
   cite?: boolean;
   ref: Ref;
   link?: MemoryLink;
 }
 
-/** How a citation reads: the link's title, a note's date, the hidden pool's word, or what is gone. */
+/** How a citation reads: the link's title, a message's date, the hidden pool's word, or what is gone. */
 export function wordFor(ref: Ref, link: MemoryLink | undefined, display: Display, userId: string): Word {
   if (hidden(display, ref.pool)) return { text: `${poolWord(ref.pool)} is hidden`, ref };
   if (!link) {
-    const gone = ref.kind === "thread" || ref.kind === "entry" ? "a forgotten thread" : ref.kind === "note" ? "a deleted note" : ref.kind === "page" ? "a deleted page" : "a deleted memory";
+    const gone = ref.kind === "thread" || ref.kind === "entry" ? "a forgotten thread" : ref.kind === "line" ? "a deleted line" : ref.kind === "page" ? "a deleted page" : "a deleted memory";
     return { text: gone, ref };
   }
   const to = idHref(userId, ref.pool, ref.raw);
   switch (ref.kind) {
-    case "note": return { text: dateWord(link.updatedAt), href: to, cite: true, ref, link };
+    // A line's source: the message it came from, as a small dated mark.
+    case "entry": return { text: dateWord(link.updatedAt), href: to, cite: true, ref, link };
+    case "line": return { text: link.title || "a line", href: to, ref, link };
     case "journal": return { text: `the journal, ${longDate(link.updatedAt)}`, href: to, ref, link };
     case "wake": return { text: "WAKE", href: to, ref, link };
     case "page": return { text: link.title || "an untitled page", href: to, ref, link };
@@ -106,7 +108,7 @@ export function linkCitations(text: string, pool: Pool, userId: string, links: R
 
 /**
  * The text as plain words, for differences and the cards' sentences: pages
- * and threads read as their titles, notes and the journal drop out (a
+ * and threads read as their titles, source marks and the journal drop out (a
  * sentence reads on without its source marks). `mark` wraps one cited
  * memory's title in U+2060-free markers the caller can split on.
  */
