@@ -7,7 +7,7 @@ import {
   sandboxHas, sandboxTools, createTask, type ChildStatus, type JobProgress, type Memory, type Models, type PersonaStore, type Pool, type PoolView, type Skill, type Users, type Workspace,
 } from "@lyrica/core";
 import {
-  BUILTIN_SKILLS, checkoutsOf, codeRepositories, repoSkills, skillsIndex, type ListedSkill, createChecksExtension, createSyntaxExtension, formatEntry, repoRules, appendUserMessage, executeImage, ContextMeter, createDelegateExtension, createDownloadsExtension, createImageExtension, createLookExtension, createAttachExtension, attachImages, type AttachTools, createLyricaExtension, createMcpServersExtension, createModelsExtension, createReactExtension, createThreadsExtension, createTopExtension, createWebExtension, createPageReader, type WebTools, createWorkspaceExtension, createWaitForReportsExtension, localOnlyWords, DELEGATE_MESSAGE, EMPTY_REPLY_NOTICE, TURN_TOOL_NOTICE, OPENING, openThreadSession, type ClipMade, piModelFor, syncEntries, timedReply,
+  BUILTIN_SKILLS, checkoutsOf, codeRepositories, hasRepository, repoSkills, skillsIndex, type ListedSkill, createChecksExtension, createSyntaxExtension, formatEntry, repoRules, appendUserMessage, executeImage, ContextMeter, createDelegateExtension, createDownloadsExtension, createImageExtension, createLookExtension, createAttachExtension, attachImages, type AttachTools, createLyricaExtension, createMcpServersExtension, createModelsExtension, createReactExtension, createThreadsExtension, createTopExtension, createWebExtension, createPageReader, type WebTools, createWorkspaceExtension, createWaitForReportsExtension, localOnlyWords, DELEGATE_MESSAGE, EMPTY_REPLY_NOTICE, TURN_TOOL_NOTICE, OPENING, openThreadSession, type ClipMade, piModelFor, syncEntries, timedReply,
   GO_AHEAD, grantKey, MODE_LABELS, type Approval, type ApprovalRequest, type ThreadsHost, type Delegation, type DelegationEvent, type GoAhead, type DownloadsHost, type HubListing, type ModelsHost, type PlanRequest, type SubagentApproval, type ThreadContext, type UserReaction,
   type ToneNote, type Tones,
 } from "@lyrica/extension";
@@ -404,7 +404,7 @@ export class ThreadHost {
 /** What to do with the threads the user ticked in Set up from recent work; the user's own message stays short. */
 const RECENT_WORK_DIRECTIONS = [
   "The person ticked these threads to set this project up from their recent work. To answer:",
-  "1. Store a draft Goal and Instructions for the project with `threads draft`; they show on Project settings for the person to edit and save.",
+  "1. Store draft Instructions for the project with `threads draft`; they show on Project settings for the person to edit and save.",
   "2. Suggest which of these threads to bring into the project with `threads fold` and their thread ids.",
   "3. Reply with what you drafted and why, ending with a link to Project settings.",
 ].join("\n");
@@ -630,7 +630,7 @@ export class HostedThread {
     }).join("\n\n").slice(0, WELCOME_LIMITS.chars);
     const keepsSource = this.recentWorkIds.length === 1 && this.recentWorkIds[0] === this.recentWorkSource;
     const directions = keepsSource
-      ? "Continue from this thread, which stays in place. Store a draft Goal and Instructions with `threads draft`, then reply ending with a link to Project settings."
+      ? "Continue from this thread, which stays in place. Store draft Instructions with `threads draft`, then reply ending with a link to Project settings."
       : RECENT_WORK_DIRECTIONS;
     return `${directions}\n\n${work}`;
   }
@@ -963,7 +963,7 @@ export class HostedThread {
 
   private savedRoute(): string {
     const models = this.o.models;
-    return models.conversationRoute(this.chatTask(), models.callContext(this.userId, this.pool, this.threadId));
+    return models.conversationRoute(models.callContext(this.userId, this.pool, this.threadId));
   }
 
   private holdingDispatch(): boolean { return !!this.dispatch && !this.dispatch.accepted; }
@@ -1172,12 +1172,6 @@ export class HostedThread {
     this.waitForModel(Math.max(0, err.until - Date.now()) + 60_000);
   }
 
-  private turnTask: "chat" | "code" = "chat";
-
-  private chatTask(): "chat" | "code" {
-    return this.o.workspace.settings(this.userId).effective(this.threadId).code ? "code" : "chat";
-  }
-
   private hasHeldInput(): boolean {
     return this.queued.length > 0 || this.steering.length > 0 || this.heldWake !== undefined;
   }
@@ -1196,7 +1190,7 @@ export class HostedThread {
         void this.start(joinPending(this.queued.splice(0))).catch(() => {});
       };
       // Anything but Offline (the list was changed to one that can't work, say) is said by the turn itself.
-      this.o.models.resolveLive(this.chatTask(), this.o.models.callContext(this.userId, this.pool, this.threadId))
+      this.o.models.resolveLive("chat", this.o.models.callContext(this.userId, this.pool, this.threadId))
         .then(send, (err) => {
           if (!(err instanceof Offline)) return send();
           if (waiting()) this.waitForModel();
@@ -1222,7 +1216,7 @@ export class HostedThread {
    */
   private async afterTurn(opened: Opened, aborted: boolean): Promise<void> {
     const pace = opened.meter.takePace();
-    if (pace) this.o.models.recordPace(this.userId, this.threadId, pace, this.turnTask, this.pool);
+    if (pace) this.o.models.recordPace(this.userId, this.threadId, pace, "chat", this.pool);
     // Hers wins over the person's /compact asked during the turn: either way the thread compacts once.
     const asked = opened.meter.pending ?? this.compactAsked;
     opened.meter.pending = undefined;
@@ -1604,7 +1598,7 @@ export class HostedThread {
       // Mid-turn, each request's counts go on the turn's call record and the stream gets the context, as after a turn.
       meter.onProgress = () => {
         const pace = meter.takePace();
-        if (pace) models.recordPace(this.userId, this.threadId, pace, this.turnTask, this.pool);
+        if (pace) models.recordPace(this.userId, this.threadId, pace, "chat", this.pool);
         const context = meter.report();
         if (context) this.emit({ type: "context", context });
       };
@@ -1614,11 +1608,13 @@ export class HostedThread {
       // model takes a tone, and lifted out of every reply of her own threads (never a subagent's or sleep's).
       const own = !thread.subagent && thread.interface !== "sleep";
       // A Claude plan endpoint with Plain prompt on: her prompt stays unsent (docs/models.md, "Claude on the user's plan").
+      // Whether the thread has a repository now (docs/workspace.md): lyricad decides it each turn, never the model.
+      const repository = () => hasRepository(tools.target(), tools.settings(), workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId }));
       const plainPrompt = (provider: string | undefined) => !!provider && models.endpoint(this.userId, provider)?.api === "claude" && models.plainPrompt(this.userId, provider);
       const tones = () => own && models.speaksWithTone(models.callContext(this.userId, this.pool, this.threadId));
       const { session, runtime, prepare, dispose, tones: toneNotes } = await openThreadSession({
         ...(own ? { tones } : {}),
-        thread: ctx, models, cwd: this.o.cwd, task: () => tools.settings().code ? "code" : "chat",
+        thread: ctx, models, cwd: this.o.cwd,
         // A reply waiting for a host's GPU (up to 15 minutes, then the next model) has the views say what it waits for.
         onGpuWait: (wait) => { this.gpuWait = wait; this.emit({ type: "gpu_wait", wait }); },
         // The request it waits on, as counts and times, in place of the dots until her words start.
@@ -1628,7 +1624,7 @@ export class HostedThread {
         extensions: [
           createLyricaExtension(ctx, {
             build: { version: BUILD.version ?? "0", build: BUILD.build ?? "dev" },
-            code: () => tools.settings().code,
+            repository,
             plainPrompt,
             // Recall by meaning: the message as a vector from the thread's Embeddings list, in a few seconds or not at all.
             embed: async (text) => {
@@ -1717,8 +1713,8 @@ export class HostedThread {
             ...(!thread.subagent && sandboxTools().browser && sandboxHas("node") ? { browser: () => tools.browser() } : {}) }),
           // A file she wrote that doesn't parse is said in the write's own result.
           createSyntaxExtension({ target: (m) => tools.target(m) }),
-          // The project's checks, run when a code turn that changed something ends. Never in a project chat or a subagent.
-          createChecksExtension({ checks: () => tools.checks(), code: () => tools.settings().code, plan: () => tools.settings().mode === "plan",
+          // The project's checks, run when a turn that changed something ends in a thread with a repository. Never in a project chat or a subagent.
+          createChecksExtension({ checks: () => tools.checks(), repository, plan: () => tools.settings().mode === "plan",
             checkouts: () => checkoutsOf(tools.settings(), workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId })), target: () => tools.target(),
             exhausted: (report) => this.o.threads?.checksExhausted?.(this.userId, this.pool, this.threadId, report) }),
           // Pi's MCP client and tool_search, only while the thread has a server: a change of grants reopens the session.
@@ -1757,7 +1753,7 @@ export class HostedThread {
         const text = reply.content.filter((p) => p.type === "text").map((p) => (p as { text: string }).text).join("").trim();
         return text.replace(/^["'“]+|["'”.]+$/g, "").split("\n")[0]!.slice(0, 80) || undefined;
       };
-      return { session, view, meter, tones: toneNotes, title, prepare: (opts) => { this.turnTask = this.chatTask(); return prepare(opts); }, dispose: () => { unsubscribe(); dispose(); view.close(); } };
+      return { session, view, meter, tones: toneNotes, title, prepare, dispose: () => { unsubscribe(); dispose(); view.close(); } };
     } catch (err) {
       view.close();
       throw err;
@@ -1934,7 +1930,7 @@ export class HostedThread {
   private wentAway(endpointId: string): Offline | undefined {
     this.o.models.reportDown(endpointId);
     try {
-      this.o.models.resolve(this.chatTask(), this.o.models.callContext(this.userId, this.pool, this.threadId));
+      this.o.models.resolve("chat", this.o.models.callContext(this.userId, this.pool, this.threadId));
       return undefined;
     } catch (err) {
       return err instanceof Offline ? err : undefined;

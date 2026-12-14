@@ -2,7 +2,7 @@ import { StringEnum } from "./string-enum.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { PoolView } from "@lyrica/core";
 import { Type } from "typebox";
-import { codeMemoryThread, countRecalls, formatHit, inContext, keptFrom, readMemory, nearCopy, sameText, search, type MemoryContext, queryVector } from "./memory.ts";
+import { countRecalls, formatHit, inContext, keptFrom, readMemory, nearCopy, sameText, search, type MemoryContext, queryVector } from "./memory.ts";
 import { syncEntries } from "./record.ts";
 
 // The Memory component's model-facing tools: remember, recall, read_memory.
@@ -84,7 +84,6 @@ export function registerMemoryTools(pi: ExtensionAPI, view: PoolView, ctx: () =>
     promptSnippet: "search memory beyond what came up automatically",
     promptGuidelines: RECALL_GUIDELINES,
     parameters: Type.Object({
-      everywhere: Type.Optional(Type.Boolean({ description: "Search all memory for this call, including outside code mode’s project and working preferences." })),
       query: Type.String({ description: "What to look for: words, or a question. Matches by words and by meaning." }),
       limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 20 })),
     }),
@@ -93,7 +92,7 @@ export function registerMemoryTools(pi: ExtensionAPI, view: PoolView, ctx: () =>
       // Her own thread's entries that a compaction took out of context are found like any other conversation's.
       const keepBefore = toolCtx?.sessionManager ? keptFrom(view, toolCtx.sessionManager.getBranch(), c.threadId) : undefined;
       const vector = await queryVector(c, params.query);
-      const hits = search(view, params.query, { limit: params.limit ?? 8, pages: true, excludeThread: c.threadId, keepBefore, fromThread: c.code ? codeMemoryThread(view, c.threadId) : c.threadId, ...(c.code && !params.everywhere ? { only: { project: true, about: "working" } } : {}), ...(vector ? { vector } : {}) }, c.hide);
+      const hits = search(view, params.query, { limit: params.limit ?? 8, pages: true, excludeThread: c.threadId, keepBefore, fromThread: c.threadId, ...(vector ? { vector } : {}) }, c.hide);
       countRecalls(view, hits.map((h) => h.id), "searched", c);
       c.reached?.(hits.map((h) => h.id));
       return text(hits.length ? inContext(view, hits, c.hide).map((h) => formatHit(h, c.user)).join("\n") : "Nothing found.");

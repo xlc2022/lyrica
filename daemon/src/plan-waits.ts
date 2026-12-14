@@ -11,12 +11,11 @@ export interface PlanWait { endpointId: string; name: string; until: string; thr
 
 /** The limited plan a thread's conversation waits for, and the model it would use if the user fell back. */
 export function threadPlanWait(d: Lyricad, userId: string, pool: Pool, thread: string): ThreadPlanWait | undefined {
-  const { models, workspace } = d.services!;
-  const task = workspace.settings(userId).effective(thread).code ? "code" : "chat";
+  const { models } = d.services!;
   const ctx = models.callContext(userId, pool, thread);
   let ep;
   try {
-    ep = models.resolve(task, ctx).endpoint;
+    ep = models.resolve("chat", ctx).endpoint;
   } catch {
     return undefined;
   }
@@ -24,7 +23,7 @@ export function threadPlanWait(d: Lyricad, userId: string, pool: Pool, thread: s
   if (until === undefined || models.planFallingBack(ep.id)) return undefined;
   let next: string | undefined;
   try {
-    next = models.resolve(task, ctx, {}, { except: new Set([ep.id]) }).label;
+    next = models.resolve("chat", ctx, {}, { except: new Set([ep.id]) }).label;
   } catch {
     // No other model in the list: falling back has nowhere to go.
   }

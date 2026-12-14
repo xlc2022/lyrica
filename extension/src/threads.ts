@@ -3,10 +3,9 @@ import { Type, type Static } from "typebox";
 import { StringEnum } from "./string-enum.ts";
 import {
   ASK_GUIDELINE, CHILD_WAKES, isQuestionCall, ROOT_LIMITS, ROOT_TOOL, rootStep, REQUEST_MAX, REQUEST_REFUSED, REQUEST_SOURCE_REFUSED, personWords, quotesPerson, SECRET_LIMITS, SECRET_TOOL, secretStep, SUDOERS_FILE, SUDOERS_HOW, normalizeThreadArguments, cleanAsk, CHILD_THREAD_GUIDELINES, cleanSteps, MENTION_GUIDELINE, pickThread, PROJECT_CHAT_GUIDELINES, PROJECT_THREAD_GUIDELINES, STEPS_GUIDELINE, STEPS_LIMITS, threadLine, describe, parseSchedule, ROUTINE_GUIDELINE, WAKEUP_GUIDELINE, WAKEUP_LIMITS, WATCH_GUIDELINE,
-  checkCodeTaskLengths, CODE_TASK_LIMITS, SHARED, type ChildInfo, type StartRequest, type ThreadsLimits,
+  SHARED, type ChildInfo, type StartRequest, type ThreadsLimits,
 } from "@lyrica/core";
 import { askCompaction, COMPACT_GUIDELINES, type ContextMeter } from "./context.ts";
-import { CODE_NUDGE } from "./code.ts";
 import { startsRequest, type ThreadContext } from "./index.ts";
 import { syncEntries } from "./record.ts";
 import { formatEntry } from "./memory.ts";
@@ -30,9 +29,6 @@ export interface ThreadsHost {
   readonly limits: ThreadsLimits;
   /** Child threads one message from this thread may start: more when its model runs in the cloud. */
   perRequest?(from: ThreadContext): number;
-  code?(from: ThreadContext, on: boolean): void;
-  /** Whether code mode is on in this thread now. */
-  codeOn?(from: ThreadContext): boolean;
   /**
    * Switches this thread to a model the person named, from a turn that starts
    * by itself after this one; returns its label, `already` when it runs on it
@@ -55,7 +51,7 @@ export interface ThreadsHost {
   checksExhausted?(userId: string, pool: ThreadContext["pool"], thread: string, report: string): void;
   /** The thread waits for a plan's usage limit (`plan`, by name) to reset at `until`: a child's parent is told once, without a wake. */
   planWaiting?(userId: string, pool: ThreadContext["pool"], thread: string, plan: string, until: number): void;
-  draft?(from: ThreadContext, change: { goal?: string; instructions?: string }): void;
+  draft?(from: ThreadContext, change: { instructions: string }): void;
   /**
    * Her `threads instructions` in a project chat: saves the project's instructions,
    * or leaves them as a draft for the person while the project's Ask first is on.
@@ -135,11 +131,8 @@ export function checkWords(text: string, max = Infinity, projectChat = false): v
 }
 
 const Params = Type.Object({
-  action: StringEnum(["code", "model", "ask", "start", "message", "list", "read", "stop", "later", "watch", "routine", "steps", "suggest", "fold", "draft", "instructions", "resolve", "reopen", "compact"] as const),
-  on: Type.Optional(Type.Boolean()),
+  action: StringEnum(["model", "ask", "start", "message", "list", "read", "stop", "later", "watch", "routine", "steps", "suggest", "fold", "draft", "instructions", "resolve", "reopen", "compact"] as const),
   model: Type.Optional(Type.String({ description: MODEL_PARAM })),
-  done: Type.Optional(Type.String({ maxLength: CODE_TASK_LIMITS.done })),
-  goal: Type.Optional(Type.String({ maxLength: 2000 })),
   instructions: Type.Optional(Type.String({ maxLength: 4000 })),
   askFirst: Type.Optional(Type.Literal(true, { description: "For instructions: turns on Ask first, so your saves become drafts the person saves. Only the person turns it off." })),
   ids: Type.Optional(Type.Array(Type.String(), { maxItems: 10, description: "For fold: existing thread IDs to suggest bringing into this project. The person applies the card." })),
@@ -151,7 +144,6 @@ const Params = Type.Object({
   folders: Type.Optional(Type.Array(Type.String(), { description: "For start: only these of this thread's folders." })),
   readOnly: Type.Optional(Type.Boolean({ description: "For start: it may read the folders but not change them." })),
   internet: Type.Optional(Type.Literal(false, { description: "For start: false cuts it off from the internet." })),
-  code: Type.Optional(Type.Boolean({ description: "For start: true starts it in code mode." })),
   preset: Type.Optional(Type.String({ description: "For start: a preset the person named, else yours; a model goes in model." })),
   id: Type.Optional(Type.String({ description: "For message, read, stop, resolve and reopen: the thread's ID ([t:…]) or current title." })),
   minutes: Type.Optional(Type.Number({ description: `For later: how many minutes from now to wake this thread, 1 to ${WAKEUP_LIMITS.maxMinutes}.` })),
@@ -187,9 +179,9 @@ type Field = keyof typeof Params.properties;
 
 /** The actions each field serves: a thread is sent only the fields of the actions it has. */
 const FIELD_ACTIONS: Record<Exclude<Field, "action">, string[]> = {
-  on: ["code"], done: ["code"], model: ["model", "start"],
-  goal: ["draft"], instructions: ["draft", "instructions"], askFirst: ["instructions"], ids: ["fold"], threads: ["suggest"],
-  title: ["start", "routine"], description: ["routine"], task: ["start", "code"], request: ["start"], folders: ["start"], readOnly: ["start"], internet: ["start"], code: ["start"], base: ["start"], preset: ["start"],
+  model: ["model", "start"],
+  instructions: ["draft", "instructions"], askFirst: ["instructions"], ids: ["fold"], threads: ["suggest"],
+  title: ["start", "routine"], description: ["routine"], task: ["start"], request: ["start"], folders: ["start"], readOnly: ["start"], internet: ["start"], base: ["start"], preset: ["start"],
   id: ["message", "read", "stop", "resolve", "reopen"], text: ["message"], to: ["message"], question: ["message", "ask"], options: ["ask"], recommended: ["ask"], context: ["ask"], needsYou: ["message"], last: ["read"],
   minutes: ["later"], cancel: ["later"], note: ["later", "routine"], pr: ["watch"],
   routineAction: ["routine"], routineId: ["routine"], schedule: ["routine"], newThread: ["routine"],
@@ -204,7 +196,6 @@ function paramsFor(actions: string[], drop: Field[]) {
   if (fields.task) {
     // Start needs the full brief, so a shared maxLength would reject valid starts.
     const description = [
-      actions.includes("code") ? `For code: summarize the goal, what counts as done, and any essential constraint (at most ${CODE_TASK_LIMITS.task} characters). Put progress in done.` : "",
       actions.includes("start") ? "For start: what to work on, with everything it needs. It starts with your persona and memory, but none of this conversation." : "",
     ].filter(Boolean).join(" ");
     fields.task = Type.Optional(Type.String({ description }));
@@ -251,16 +242,6 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
   return (pi) => {
     let asked = false;
     let nudged = false;
-    // She once coded a whole change with code mode off, guidance or not: the first edit says so, once a session.
-    let codeNudged = false;
-    pi.on("tool_result", (e) => {
-      if (codeNudged || !host?.code || !host.codeOn || inProjectChat() || e.isError || (e.toolName !== "edit" && e.toolName !== "write")) return;
-      // A file on a machine (a script for a root step, a config) isn't her coding: the nudge is for the thread's own workspace.
-      if (e.input.machine) return;
-      if (host.codeOn(thread)) return;
-      codeNudged = true;
-      return { content: [...e.content, { type: "text" as const, text: CODE_NUDGE }] };
-    });
     pi.on("agent_start", () => { asked = false; nudged = false; });
     pi.on("message_end", (e) => {
       if (e.message.role === "assistant" && e.message.content.some(c => c.type === "toolCall" && isQuestionCall(c.name, c.arguments))) asked = true;
@@ -299,7 +280,7 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
         : child
           ? "Send your parent thread a short update (message to: \"parent\")."
           : "Child threads: start one on a stream of work of its own, which works in the background and which the person can open and steer; message, list, read or stop one."
-            + (inProjectChat() ? " In this project chat, also suggest threads (a card the person starts them from), fold in existing threads, draft Goal and Instructions for Project settings, save the project's instructions (instructions: a draft instead while Ask first is on), and resolve or reopen one." : ""),
+            + (inProjectChat() ? " In this project chat, also suggest threads (a card the person starts them from), fold in existing threads, draft Instructions for Project settings, save the project's instructions (instructions: a draft instead while Ask first is on), and resolve or reopen one." : ""),
       host?.model ? MODEL_ACTION : "",
       host && (!child || projectThread()) ? "ask: one question on a card for the person." : "",
       host?.later ? "later: a wake-up that starts a turn here with your note." : "",
@@ -310,7 +291,7 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
     ].filter(Boolean).join(" ");
 
     const actions = [
-      ...(host?.code ? ["code"] : []), ...(host?.model ? ["model"] : []),
+      ...(host?.model ? ["model"] : []),
       ...(!host ? [] : projectThread() ? ["message", "list", "read", "suggest", ...(host.resolve ? ["resolve"] : [])]
         : child ? ["message"]
         : ["start", "message", "list", "read", ...(host.stop ? ["stop"] : []),
@@ -325,7 +306,7 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
       name: "threads",
       label: "Threads",
       description: description(),
-      promptSnippet: [host?.code ? "turn code mode on or off with code({ on, task, done })" : "", !host ? "" : child ? "post an update to the parent thread" : "start, message and list child threads", host?.later ? "set a wake-up for this thread" : "", host ? "manage this thread's routines" : "", steps ? "keep this thread's checklist" : "", meter ? "compact this thread with your own summary" : ""].filter(Boolean).join("; "),
+      promptSnippet: [!host ? "" : child ? "post an update to the parent thread" : "start, message and list child threads", host?.later ? "set a wake-up for this thread" : "", host ? "manage this thread's routines" : "", steps ? "keep this thread's checklist" : "", meter ? "compact this thread with your own summary" : ""].filter(Boolean).join("; "),
       promptGuidelines: [
         ...(!host ? [] : projectThread() ? PROJECT_THREAD_GUIDELINES : child ? [] : inProjectChat() ? PROJECT_CHAT_GUIDELINES : CHILD_THREAD_GUIDELINES),
         ...(host && (!child || projectThread()) ? [ASK_GUIDELINE] : []),
@@ -347,14 +328,6 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
           return { ...text(r.text), ...(r.isError ? { isError: true } : {}) };
         }
         if (!host) throw new Error("child threads aren't available here");
-        if (p.action === "code") {
-          if (!host.code) throw new Error("code mode is unavailable here");
-          if (typeof p.on !== "boolean") throw new Error("code needs on: true or false");
-          checkCodeTaskLengths(p.task ?? "", p.done ?? "");
-          host.code(thread, p.on);
-          if (p.task !== undefined || p.done !== undefined) store.setCodeTask(thread.threadId, p.task ?? "", p.done ?? "");
-          return text(`Code mode ${p.on ? "on" : "off"} from the next turn.`);
-        }
         if (p.action === "model") {
           if (!host.model) throw new Error("switching models is unavailable here");
           if (!p.model) throw new Error("model needs the model's name");
@@ -516,8 +489,8 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
         }
         if (p.action === "draft") {
           if (!inProjectChat() || !host.draft) throw new Error("draft is for a project chat");
-          if (p.goal === undefined && p.instructions === undefined) throw new Error("draft needs Goal or Instructions");
-          host.draft(thread, { goal: p.goal, instructions: p.instructions });
+          if (p.instructions === undefined) throw new Error("draft needs instructions");
+          host.draft(thread, { instructions: p.instructions });
           return text("Draft saved for editing in Project settings; nothing applied.");
         }
         if (p.action === "instructions") {
@@ -558,7 +531,7 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
         started++;
         let made: { id: string; link: string; queued?: boolean; shared?: string };
         try {
-          made = await host.start(thread, { title: p.title.trim(), task: p.task, ...(p.request?.trim() ? { request: p.request.trim() } : {}), folders: p.folders, readOnly: p.readOnly, internet: p.internet, code: p.code, base: p.base, ...(p.preset?.trim() ? { preset: p.preset.trim() } : {}), ...(p.model?.trim() ? { model: p.model.trim() } : {}) });
+          made = await host.start(thread, { title: p.title.trim(), task: p.task, ...(p.request?.trim() ? { request: p.request.trim() } : {}), folders: p.folders, readOnly: p.readOnly, internet: p.internet, base: p.base, ...(p.preset?.trim() ? { preset: p.preset.trim() } : {}), ...(p.model?.trim() ? { model: p.model.trim() } : {}) });
         } catch (err) {
           started--;
           throw err;

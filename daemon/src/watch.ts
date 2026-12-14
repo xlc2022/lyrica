@@ -336,7 +336,6 @@ export class Watcher {
       const prompt = [
         `You are ${this.o.name()}, watching the threads of one of your projects from its project chat [t:${project}]. Something just happened in some of them.`,
         `Project${chat?.title ? ` ${JSON.stringify(chat.title)}` : ""}.`,
-        chat?.goal && `Goal, in the person's words: ${chat.goal}`,
         instructions && `The person's instructions for this project:\n${instructions}`,
         lines && `Its threads:\n${lines}`,
         `What happened:\n${quoted.join("\n\n")}`,
