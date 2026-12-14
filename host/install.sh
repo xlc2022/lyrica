@@ -432,7 +432,7 @@ if [[ $VENDOR == nvidia ]]; then
     echo "Headless Koharu left out: it needs an NVIDIA card of compute capability 7.5 or newer."
   fi
 fi
-# SGLang for GLM 5.3 Flash NVFP4 (docs/briefs/sglang-glm.md), when asked: its image runs on sm_120 cards only.
+# SGLang for GLM 5.3 Flash NVFP4 (host/README.md, "SGLang"), when asked: its image runs on sm_120 cards only.
 if [[ $SGLANG == 1 ]]; then
   if [[ $VENDOR == nvidia ]] && nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | tr -d ' ' | grep -qx '12.0'; then
     FILES+=:compose.sglang.yaml
@@ -600,11 +600,9 @@ UPDATER=/var/lib/lyrica-host-update
 "${SUDO[@]}" chmod 0755 "$UPDATER" "$UPDATER/status"
 updater_status() { # available, then the reason when it isn't
   local json
-  # changesFolder: this updater also takes a new models folder from Lyrica;
-  # commits: a commit, Lyrica's latest merge or the one her tag must point at.
-  if [[ $1 == true ]]; then json='{"available":true,"changesFolder":true,"commits":true}'; else json=$(jq -cn --arg r "$2" '{available:false, reason:$r}' 2>/dev/null || printf '{"available":false}'); fi
+  if [[ $1 == true ]]; then json='{"available":true}'; else json=$(jq -cn --arg r "$2" '{available:false, reason:$r}' 2>/dev/null || printf '{"available":false}'); fi
   if [[ -f $UPDATER/status/state.json ]] && command -v jq >/dev/null; then
-    json=$("${SUDO[@]}" jq -c --argjson a "$json" 'del(.available, .reason, .changesFolder, .commits) + $a' "$UPDATER/status/state.json")
+    json=$("${SUDO[@]}" jq -c --argjson a "$json" 'del(.available, .reason) + $a' "$UPDATER/status/state.json")
   fi
   printf '%s\n' "$json" | "${SUDO[@]}" tee "$UPDATER/status/state.json" >/dev/null
   "${SUDO[@]}" chmod 0644 "$UPDATER/status/state.json"

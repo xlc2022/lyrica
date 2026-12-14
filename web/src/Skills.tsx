@@ -1,4 +1,4 @@
-// Principles 3 and 6: her skills wait for the person unless they chose otherwise (docs/briefs/skills.md).
+// Principles 3 and 6: her skills wait for the person unless they chose otherwise (DESIGN.md, "Skills").
 import { useEffect, useRef, useState } from "react";
 import { del, get, post, put, u, type Pool, type SkillInfo, type Skills, type SkillsExport, type SkillsImportResult } from "./api.ts";
 import { Icon } from "./icons.tsx";

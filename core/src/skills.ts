@@ -2,7 +2,7 @@ import type { Db } from "./db.ts";
 import { removeSecrets } from "./secrets.ts";
 import type { Pool } from "./types.ts";
 
-// Skills (docs/briefs/skills.md, DESIGN.md "Skills"): named procedures, kept in each pool's own database like the
+// Skills (DESIGN.md, "Skills"): named procedures, kept in each pool's own database like the
 // rest of its memory, so a Private thread's skill can't reach a General thread. The person's are active at once;
 // hers wait for the person's approval unless the person turned on auto-approve (a user.db setting).
 
@@ -191,7 +191,7 @@ export class SkillLibrary {
   }
 }
 
-// Export and import (docs/briefs/skills.md, "Export and import"): skills as one Markdown file the browser saves, each
+// Export and import (DESIGN.md, "Skills"): skills as one Markdown file the browser saves, each
 // under a header with its name, pool and description, its steps as the text. Credentials are taken out both ways.
 
 const SKILL_BLOCK = /^---\r?\nlyrica: skill(?: \d+)?\r?\n/m;
