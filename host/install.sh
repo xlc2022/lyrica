@@ -432,7 +432,7 @@ if [[ $VENDOR == nvidia ]]; then
     echo "Headless Koharu left out: it needs an NVIDIA card of compute capability 7.5 or newer."
   fi
 fi
-# SGLang for GLM 5.3 Flash NVFP4 (docs/briefs/sglang-glm.md), when asked: its image runs on sm_120 cards only.
+# SGLang for GLM 5.3 Flash NVFP4 (host/README.md, "SGLang"), when asked: its image runs on sm_120 cards only.
 if [[ $SGLANG == 1 ]]; then
   if [[ $VENDOR == nvidia ]] && nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | tr -d ' ' | grep -qx '12.0'; then
     FILES+=:compose.sglang.yaml

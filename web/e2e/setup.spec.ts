@@ -1,4 +1,4 @@
-// The setup page (docs/briefs/web-bootstrap.md) against a lyricad with no self.db
+// The setup page (docs/daemon.md) against a lyricad with no self.db
 // (e2e/serve.ts … setup), then her name, Tailnet and Updates in Administration.
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";

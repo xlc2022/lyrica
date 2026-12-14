@@ -1320,7 +1320,7 @@ function Transcript({ thread, env }: { thread: ThreadRef; env: Env }) {
   );
 }
 
-/** Opens each subagent thread a run made: one Open link, or more than one behind a Threads pill (docs/briefs/thread-panel.md item 3). */
+/** Opens each subagent thread a run made: one Open link, or more than one behind a Threads pill (docs/ux.md §5). */
 function ThreadLinks({ threads, env }: { threads?: ThreadRef[]; env: Env }) {
   if (!threads?.length) return null;
   if (threads.length === 1) {
@@ -1330,7 +1330,7 @@ function ThreadLinks({ threads, env }: { threads?: ThreadRef[]; env: Env }) {
   return <ThreadsPill threads={threads} env={env} />;
 }
 
-/** A run's threads behind one "Threads 3 >" button in the card's head (docs/briefs/thread-panel.md item 3): it opens to them, each row its title cut to one line and its state as a dot and a word (docs/ux.md §5); a row opens the panel at 1180 px and wider and the page below. */
+/** A run's threads behind one "Threads 3 >" button in the card's head (docs/ux.md §5): it opens to them, each row its title cut to one line and its state as a dot and a word (docs/ux.md §5); a row opens the panel at 1180 px and wider and the page below. */
 function ThreadsPill({ threads, env }: { threads: ThreadRef[]; env: Env }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLSpanElement>(null);

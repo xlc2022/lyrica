@@ -860,6 +860,10 @@ Each model has a placement and serving settings.
   select.
 - The serving settings include the context length, the KV-cache type and,
   for vLLM, the share of the memory of the GPU.
+- A chat model with no saved context length takes the largest context that
+  fits on its GPU. Two such models on one GPU unload each other each time
+  the agent changes between them. Give one of them a smaller context length
+  to keep both loaded.
 - Set them in the **Settings** of the model on the dashboard, or from
   Lyrica with `PUT /api/u/<user id>/offerings/<offering id>/serving`.
 - The host refuses a placement that cannot operate when you save it, and it

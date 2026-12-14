@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { BOT_MARKERS, Browser, BROWSE_SCRIPT, BROWSE_UNAPPROVED, BROWSE_UNAPPROVED_FILE, browseFormText, browseFormWarning, sandboxTools, type BrowserProcess } from "../src/index.ts";
 
-// The browse tool's driver against a real Chromium and a site on loopback (docs/briefs/browse.md). The driver runs
+// The browse tool's driver against a real Chromium and a site on loopback (DESIGN.md, "The `browse` tool"). The driver runs
 // here as it does in the sandbox, without the sandbox: what is checked is what the user would notice, a form
 // that is never sent without their yes and a login that lasts. Skipped where no Chromium is installed.
 const chromium = [process.env.CHROME_PATH, sandboxTools().browser, "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"].find((f) => f && existsSync(f));

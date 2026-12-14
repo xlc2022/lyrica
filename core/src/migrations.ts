@@ -148,14 +148,14 @@ CREATE TABLE IF NOT EXISTS git_accounts (
   off_network INTEGER NOT NULL DEFAULT 0,
   state       TEXT,
   state_since TEXT,
-  -- A Forgejo or Gitea account's webhook secret (docs/briefs/ci-wakes.md).
+  -- A Forgejo or Gitea account's webhook secret (DESIGN.md, "CI wakes").
   webhook_secret TEXT
 );
 `;
 
 /**
  * MCP servers she can use, one row per server (core/src/workspace/settings.ts, McpServerConfig): a local server's
- * command and environment beside its URL, its call budget (docs/briefs/mcp-limits.md) and its Allow MCP bypass.
+ * command and environment beside its URL, its call budget (docs/workspace.md, "MCP servers") and its Allow MCP bypass.
  */
 const MCP_SERVERS_SCHEMA = `
 CREATE TABLE IF NOT EXISTS mcp_servers (

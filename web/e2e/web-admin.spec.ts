@@ -4357,7 +4357,7 @@ test("Text models: a group's copies reorder by dragging a row, as with Move up a
   await expect(trs.nth(0).locator("td").first()).toHaveText("1");
 });
 
-// Undo this night and Focus (docs/briefs/sleep-undo-focus.md). Last in the file, so its fixture night is not on the
+// Undo this night and Focus (docs/sleep.md, "Undo" and "Focus"). Last in the file, so its fixture night is not on the
 // Sleep page for the tests above.
 test("the newest night can be undone after a dialog, and a line for tonight saves and clears", async ({ page, baseURL, request }) => {
   const userId = await enter(page, baseURL!);

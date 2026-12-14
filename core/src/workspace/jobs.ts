@@ -24,7 +24,7 @@ export interface JobInfo {
   name?: string;
   /** The tool call that started it. */
   call?: string;
-  /** A process that isn't a command of hers but holds a running slot: a local MCP server (docs/briefs/mcp-local.md), or the `browse` tool's browser. */
+  /** A process that isn't a command of hers but holds a running slot: a local MCP server (docs/workspace.md, "MCP servers"), or the `browse` tool's browser. */
   kind?: "mcp" | "browser";
   /** "sandbox" or the machine's name. */
   place: string;

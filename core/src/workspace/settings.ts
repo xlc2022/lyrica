@@ -167,7 +167,7 @@ export interface GitAccountConfig {
   offNetwork: boolean;
   /** How the last use went, and since when; null before the first, or after its host, account or token changed. */
   state: GitAccountState | null;
-  /** The random secret the host signs webhooks with, for Forgejo/Gitea; null for GitHub and Other (docs/briefs/ci-wakes.md). */
+  /** The random secret the host signs webhooks with, for Forgejo/Gitea; null for GitHub and Other (DESIGN.md, "CI wakes"). */
   webhookSecret: string | null;
 }
 
@@ -495,7 +495,7 @@ export class WorkspaceSettings {
     return (this.db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined)?.value;
   }
 
-  /** Her skills are active at once instead of waiting for approval (docs/briefs/skills.md). */
+  /** Her skills are active at once instead of waiting for approval (DESIGN.md, "Skills"). */
   skillsAutoApprove(): boolean { return this.setting("skills.auto_approve") === "1"; }
   setSkillsAutoApprove(on: boolean): void {
     this.db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('skills.auto_approve', ?)").run(on ? "1" : "0");
@@ -1291,7 +1291,7 @@ export class WorkspaceSettings {
 
   /**
    * Why a tool call to the server may not be sent now: its day's or minute's
-   * budget is used up (docs/briefs/mcp-limits.md). Undefined when it may.
+   * budget is used up (docs/workspace.md, "MCP servers"). Undefined when it may.
    * The day is UTC, as eBay's and most quotas count it.
    */
   mcpCallRefused(name: string, now = new Date()): string | undefined {

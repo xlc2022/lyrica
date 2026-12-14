@@ -1,5 +1,5 @@
 // stable-diffusion.cpp's sd-server, which makes images in place of ComfyUI
-// when the image GPU is a CMP 100-210 (docs/briefs/cmp-100-210.md). It takes
+// when the image GPU is a CMP 100-210 (host/README.md, "CMP 100-210 unlock"). It takes
 // its model as start-up arguments, so host/sdcpp/gate.sh starts it for the
 // recipe host-api names in serving/sdcpp.json and stops it when none is
 // loaded. Jobs go through its native API; results come back in the response

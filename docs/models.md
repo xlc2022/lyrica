@@ -507,6 +507,11 @@ Each user has two built-in presets: **Local** (private) and **Cloud**
 (general).
 
 - They cannot get a new name or be deleted. Their lists can be saved over.
+- A preset name has 1 to 40 characters, is unique for the user (case does
+  not count) and is never "Custom".
+- When a preset in use is deleted, each column that followed it becomes
+  Custom with the same lists, and each thread that chose it follows its
+  column again. No model selection is lost.
 - A column follows a preset, or is **Custom** with its own table. A Custom
   column remembers from which preset it came (for **Save to**).
 - Private threads and local-only threads always resolve from the Private
@@ -1346,7 +1351,7 @@ whatever an older switch set: the catalogue drops their `image`, `edit`,
 
 OpenAI refuses images on the "Sign in with ChatGPT" token of the plan. Thus
 ChatGPT Images runs the own unmodified Codex of the user (`codex.ts`, the
-decision of the owner; docs/briefs/codex-images.md).
+decision of the owner).
 
 **How Codex is run.** There is one `codex exec` for each image:
 
@@ -2188,8 +2193,7 @@ from the included usage of the plan. The plans are:
 
 OpenAI and xAI permit other apps to use their sign-in. Anthropic does not.
 Thus a Claude plan runs the unmodified Claude Code with its own sign-in
-("Claude on the user's plan", below). Gemini plans are not offered
-(docs/briefs/subscription-logins.md).
+("Claude on the user's plan", below). Gemini plans are not offered.
 
 The code is in `extension/src/plans.ts`, and in `addPlan` and the functions
 near it in `core/src/models/`.

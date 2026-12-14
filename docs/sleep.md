@@ -237,7 +237,10 @@ A person can take back the newest night in a pool that was not skipped.
 This is possible after the night ended and while no sleep runs for that
 person (`PoolStore.undoSleepRun`).
 
-**What an undo does.**
+**What an undo does.** An undo takes the night's revisions away; it does
+not add a revision that restores the text. A restoring revision would be
+the person's, so the next sleep would treat the whole page as the person's
+words. That is why undo is the one exception to "every edit is a revision".
 
 - Each revision that sleep wrote between the start and the end of the run
   goes. The exception is the respellings of the renamed-files step (step

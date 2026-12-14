@@ -3,7 +3,7 @@ import type { Readable, Writable } from "node:stream";
 import { BOT_MARKERS, CHROMIUM_AGENT } from "./web.ts";
 import { BROWSER_PROFILE } from "./workspace/sandbox.ts";
 
-// The `browse` tool's browser (docs/briefs/browse.md): one Chromium per
+// The `browse` tool's browser (DESIGN.md, "The `browse` tool"): one Chromium per
 // thread, in its sandbox, driven by browse.cjs there. lyricad talks to the
 // driver over the process's stdin and stdout, one JSON line each way.
 
