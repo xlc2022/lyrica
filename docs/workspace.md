@@ -1051,7 +1051,8 @@ fixed actions, the token never shown to the agent.
   `/tmp` is still there at its next command. `<id>` is the thread whose
   folder it works in, so a subagent shares its parent's `/tmp`, as it
   shares its folder. It is outside the thread's folder, so the Files panel
-  doesn't show it. When the thread's work ends, it is emptied with the
+  doesn't show it. It is on gocryptfs, not in memory, so a build that
+  writes much to `/tmp` is slower than it was. When the thread's work ends, it is emptied with the
   thread's packages ([Dependencies](#dependencies)), and it goes when the
   thread is forgotten. What must never outlast one run, such as `tea`'s
   login file and the Chromium of `web_fetch`, goes to `/run/lyrica/tmp`

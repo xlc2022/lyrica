@@ -103,8 +103,11 @@ export async function sweepPackages(s: Services, userId: string, now: Date, coun
     let still: boolean;
     try { still = s.children.idleWork(userId, now, { pool, thread }).length > 0; } catch (err) { failed("checking an idle thread")(err as Error); continue; }
     if (!still) continue;
-    await s.workspace.removePackages({ userId, pool, threadId: thread }).then((n) => { if (n) counts.packages++; }, failed("removing a thread's packages"));
-    await s.workspace.emptyTmp({ userId, pool, threadId: thread }).catch(failed("emptying a thread's /tmp"));
+    // Both start in the tick of the check: a removal can take minutes, and a turn starting meanwhile must not lose its /tmp.
+    await Promise.all([
+      s.workspace.removePackages({ userId, pool, threadId: thread }).then((n) => { if (n) counts.packages++; }, failed("removing a thread's packages")),
+      s.workspace.emptyTmp({ userId, pool, threadId: thread }).catch(failed("emptying a thread's /tmp")),
+    ]);
   }
   for (const pool of ["general", "private"] as const) {
     await s.workspace.trimCache(userId, pool).then((emptied) => { if (emptied) counts.caches++; }, failed("emptying a download cache"));

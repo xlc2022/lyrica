@@ -42,8 +42,18 @@ describe("a plain thread's packages", () => {
     vi.spyOn(d.services!.workspace, "collectNix").mockRejectedValue(new Error("No space left on device"));
     await sweepPackages(d.services!, rt.ada.id, later, counts, (l) => lines.push(l));
     expect(removed).toHaveBeenCalledWith({ userId: rt.ada.id, pool: "general", threadId: thread.id });
-    // Its lasting /tmp goes with them.
+    // Its lasting /tmp goes with them, started in the same tick as the check, not after a removal that can take minutes.
     expect(emptied).toHaveBeenCalledWith({ userId: rt.ada.id, pool: "general", threadId: thread.id });
+    removed.mockClear();
+    emptied.mockClear();
+    let release = () => {};
+    removed.mockImplementation(() => new Promise((r) => { release = () => r(1); }));
+    const slow = sweepPackages(d.services!, rt.ada.id, later, { ...counts }, () => {});
+    await vi.waitFor(() => expect(removed).toHaveBeenCalled());
+    expect(emptied).toHaveBeenCalled();
+    release();
+    await slow;
+    removed.mockResolvedValue(2);
     expect(counts).toMatchObject({ packages: 1, caches: 0, stores: 0, failed: 2 });
     // A failure is logged with its reason, never a path or a name.
     expect(lines).toEqual(["sweep: collecting a Nix store's garbage failed: No space left on device", "sweep: collecting a Nix store's garbage failed: No space left on device"]);

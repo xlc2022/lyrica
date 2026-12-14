@@ -2334,7 +2334,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   reached with no symlinks, and names that worktree back. Before any of that, mounted or not, it drops the
   `thread_workspaces` and `panel_files` rows of threads that no longer exist
   (`WorkspaceSettings.sweepThreads`, counted as change records). Then
-  (`sweepPackages`) it calls `Workspace.removePackages` and `Workspace.emptyTmp` for each thread that
+  (`sweepPackages`) it calls `Workspace.removePackages` and `Workspace.emptyTmp` (both started in the same tick) for each thread that
   `ChildThreads.idleWork(userId, now)` returns and that
   `idleWork(userId, now, { pool, thread })` still returns in the same tick, and for each pool
   `Workspace.trimCache(userId, pool)` and `Workspace.collectNix(userId, pool,
