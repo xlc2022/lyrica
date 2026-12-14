@@ -296,6 +296,8 @@ export interface EndpointInfo {
   /** Unreachable for 14 days. Fallbacks skip it. */
   stale: boolean;
   downSince?: string;
+  /** Why its model list couldn't be read again after a change (an install, copy, rename or saved settings), until a read succeeds; editors only. */
+  listError?: string;
   /** A plan whose sign-in lapsed: Sign in again. Fallbacks skip it. */
   signedOut?: boolean;
   /** A plan that reached its usage limit: when it resets. Fallbacks skip it until then. */
@@ -2323,7 +2325,8 @@ export interface MemoryOverview {
    * indexed items that model has been through (`done` of `total`). No `model`: no usable Embeddings model, so
    * recall there is by keywords alone.
    */
-  embedded: { pool: Pool; model?: string; done: number; total: number; reranker?: string }[];
+  /** Per pool: items the model has been through of the total, and of those, how many it refused (left out of recall by meaning). */
+  embedded: { pool: Pool; model?: string; done: number; total: number; refused?: number; reranker?: string }[];
 }
 
 export interface MemoryItem {

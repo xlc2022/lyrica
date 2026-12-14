@@ -3053,8 +3053,9 @@ The list has two parts:
   a `cd` before it that can fail.
 - Thus the agent corrects the command before anything is gone. The harness
   omits the other output of ShellCheck.
-- Without ShellCheck, the check is skipped (decided 2026-11-10;
-  docs/workspace.md, "Machines").
+- Without ShellCheck, a command that deletes or moves files is refused,
+  and the refusal says why; others run (decided 2026-12-14, no quiet
+  fallbacks; docs/workspace.md, "Machines").
 
 ### More guards
 

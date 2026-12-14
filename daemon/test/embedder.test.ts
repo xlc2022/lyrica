@@ -29,7 +29,7 @@ describe("the embedder", () => {
     await embedder.tick();
     expect(server.heard).toHaveLength(1);
     expect(server.heard[0]!.input.sort()).toEqual(["doesn't like cilantro", "what should I cook tonight?"].map((t) => expect.stringContaining(t)));
-    expect(general.own.vectorCount("Qwen3-Embedding-0.6B-Q8_0.gguf")).toEqual({ done: 3, left: 0 });
+    expect(general.own.vectorCount("Qwen3-Embedding-0.6B-Q8_0.gguf")).toEqual({ done: 3, refused: 0, left: 0 });
     expect(general.own.nearest("Qwen3-Embedding-0.6B-Q8_0.gguf", Float32Array.from([1, 0, 0, 0]), 5).map((n) => n.id).sort()).toEqual([note, said].sort());
     expect(general.own.unembedded("Qwen3-Embedding-0.6B-Q8_0.gguf", 5)).toEqual([]);
     // Private memory never went anywhere: no model is set for it, and nothing private was in any request.
@@ -82,7 +82,7 @@ describe("the embedder", () => {
     general.close();
   });
 
-  it("marks an item the model refuses as skipped instead of retrying the same batch forever", async () => {
+  it("marks an item the model refuses as refused, counted for Status, instead of retrying the same batch forever", async () => {
     const m = await withModels();
     const { models, ada, users, keyring } = m;
     const memory = new Memory(keyring, users);
@@ -101,7 +101,9 @@ describe("the embedder", () => {
     expect(general.own.unembedded("Qwen3-Embedding-0.6B-Q8_0.gguf", 10)).toEqual([]);
     expect(general.own.nearest("Qwen3-Embedding-0.6B-Q8_0.gguf", Float32Array.from([1, 0, 0, 0]), 5).map((n) => n.id)).toEqual([said]);
     expect(general.own.nearest("Qwen3-Embedding-0.6B-Q8_0.gguf", Float32Array.from([0, 0, 0, 1]), 5).map((n) => n.id)).not.toContain(bad);
-    expect(logs).toEqual(["embedding general memory: 1 of 2 refused by the model, skipped"]);
+    expect(logs).toEqual(["embedding general memory: 1 of 2 refused by the model, counted in Status"]);
+    // Counted apart from what had nothing to embed: the refused note, not the message.
+    expect(general.own.vectorCount("Qwen3-Embedding-0.6B-Q8_0.gguf")).toMatchObject({ refused: 1 });
     expect(JSON.stringify(logs)).not.toMatch(/REFUSE-ME|cook/);
     general.close();
   });
@@ -131,7 +133,7 @@ describe("the embedder", () => {
     // The forgotten note has no vector; the rewritten one waits for its new text; the untouched one has its vector.
     expect(general.own.nearest(model, Float32Array.from([1, 0, 0, 0]), 10).map((n) => n.id)).toEqual([kept]);
     expect(general.own.unembedded(model, 10).map((p) => p.id)).toEqual([changed]);
-    expect(general.own.vectorCount(model)).toEqual({ done: 2, left: 1 });
+    expect(general.own.vectorCount(model)).toEqual({ done: 2, refused: 0, left: 1 });
     await embedder.tick(Date.now() + 61_000);
     expect(general.own.nearest(model, Float32Array.from([0, 1, 0, 0]), 10).map((n) => n.id)).toEqual([changed]);
     general.close();

@@ -28,7 +28,9 @@ mistake hers to fix before anyone is asked.
    after the command ran is too late, and one before it is a refusal anyway.
    She overrides a false hit with a `# shellcheck disable=` line, which the
    card shows.
-3. Without ShellCheck (or on a failure or past 3 s) the check is skipped.
+3. Without ShellCheck (or on a failure or past 3 s) the check was first
+   skipped; since 2026-12-14 a command that deletes or moves files is
+   refused with the reason.
    install.sh installs it on Debian; NixOS puts `pkgs.shellcheck` on
    lyricad's PATH and in the default sandbox tools. CI installs it.
 4. The shell's keywords (`then`, `do`, `!`…) are looked through, which also

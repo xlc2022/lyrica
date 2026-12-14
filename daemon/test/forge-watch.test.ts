@@ -237,6 +237,7 @@ describe("the forge watcher", () => {
       { id: 12, name: "e2e", status: "completed", conclusion: "failure" },
     ] } });
     s.fake.route("GET", `${GITHUB_PREFIX}/repos/ada/lyrica/commits/${head}/status`, { status: 200, body: { state: "success", statuses: [] } });
+    s.fake.route("GET", `${GITHUB_PREFIX}/repos/ada/lyrica/commits/${head}/check-suites`, { status: 200, body: { check_suites: [] } });
     s.fake.route("GET", `${GITHUB_PREFIX}/repos/ada/lyrica/pulls/12/reviews`, { status: 200, body: [] });
     s.fake.route("GET", `${GITHUB_PREFIX}/repos/ada/lyrica/pulls/12/comments`, { status: 200, body: [] });
     s.fake.route("GET", `${GITHUB_PREFIX}/repos/ada/lyrica/issues/12/comments`, { status: 200, body: [] });
@@ -278,6 +279,21 @@ describe("the forge watcher", () => {
     s.fake.route("GET", `${commit}/check-suites`, { status: 200, body: { check_suites: [{ id: 5, status: "completed", latest_check_runs_count: 2, app: { name: "GitHub Actions" } }] } });
     await s.tick(2);
     expect(s.sent.map((m) => m.text)).toEqual([`PR #12 (aaaaaaa): checks finished — changes: passed, check: failed. ${CI_RED}`]);
+  });
+
+  it("fails the poll when GitHub refuses the check suites, rather than reading the checks as all finished", async () => {
+    const s = await setupForge("github");
+    const p = forgejoPaths(GITHUB_PREFIX);
+    const commit = `${GITHUB_PREFIX}/repos/ada/lyrica/commits/${HEAD_A}`;
+    s.fake.route("GET", p.pull, { status: 200, body: pullBody() });
+    s.fake.route("GET", `${commit}/check-runs`, { status: 200, body: { check_runs: [{ id: 11, name: "changes", status: "completed", conclusion: "success" }] } });
+    s.fake.route("GET", `${commit}/status`, { status: 200, body: { state: "pending", statuses: [] } });
+    s.fake.route("GET", `${commit}/check-suites`, { status: 403, body: { message: "Resource not accessible by integration" } });
+    for (const path of ["pulls/12/reviews", "pulls/12/comments", "issues/12/comments"]) s.fake.route("GET", `${GITHUB_PREFIX}/repos/ada/lyrica/${path}`, { status: 200, body: [] });
+    s.watch();
+    await s.tick(0);
+    expect(s.sent).toHaveLength(0);
+    expect(s.logs).toContain("a forge poll of ada/lyrica#12 failed: GitHub answered 403");
   });
 
   it("watches an open pull request her relay didn't see opened, once, and refuses one it can't watch", async () => {
