@@ -18,7 +18,7 @@ async function setup(self: Self = ELSEWHERE) {
   await users.authenticate("ada", "pw");
   const pve = await fakeProxmox();
   fakes.push(pve);
-  const workspace = new Workspace(keyring, users, { excludePorts: [], self: () => self });
+  const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home", self: () => self });
   const add = (o: { token?: string; hostKey?: string; name?: string; limit?: "ask" | "auto" } = {}) => workspace.addMachine(ada.id, {
     kind: "proxmox", name: o.name ?? "pve", address: pve.address, token: o.token ?? TOKEN, hostKey: o.hostKey ?? pve.fingerprint, pool: "general", root: null, limit: o.limit,
   });

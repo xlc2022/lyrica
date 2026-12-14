@@ -108,7 +108,7 @@ describe("image storage boundaries (principles 2 and 4)", () => {
   it("doesn't save results while the user's encrypted home is unmounted", async () => {
     const keyring = await freshKeyring(), users = new Users(keyring);
     const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true }); await users.authenticate("ada", "pw");
-    const workspace = new Workspace(keyring, users, { excludePorts: [] });
+    const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
     const files = workspace.imageFiles({ userId: ada.id, pool: "private", threadId: "web/a" });
     expect(() => files.save([cleanPng(png)])).toThrow(/not mounted/);
     keyring.lockUser(ada.id);
@@ -120,7 +120,7 @@ describe.skipIf(!fuse)("images in a real encrypted home", () => {
   it("saves under the thread's encrypted folder and keeps no readable PNG on disk after unmount", async () => {
     const keyring = await freshKeyring(), users = new Users(keyring);
     const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true }); await users.authenticate("ada", "pw");
-    const workspace = new Workspace(keyring, users, { excludePorts: [] });
+    const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
     const t = { userId: ada.id, pool: "private" as const, threadId: "web/a" };
     try {
       await workspace.mountHome(ada.id);

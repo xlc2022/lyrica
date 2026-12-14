@@ -213,7 +213,7 @@ async function setupStore(pool: Pool = "general", project = false, concurrency =
   await users.authenticate("ada", "pw");
   const memory = new Memory(keyring, users);
   const models = new Models(keyring, users);
-  const workspace = new Workspace(keyring, users, { excludePorts: [] });
+  const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
   close.push(() => workspace.settings(user.id).close());
   const own = <T>(fn: (s: PoolStore) => T) => {
     const view = memory.openThreadView(user.id, pool);

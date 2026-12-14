@@ -61,7 +61,7 @@ async function setup(machine: Partial<FakeMachine> = {}) {
   const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
   await users.authenticate("ada", "pw");
   const fake: FakeMachine = { hostKey: KEY, files: new Map(), commands: [], connects: [], keys: [], ...machine };
-  const workspace = new Workspace(keyring, users, { excludePorts: [], sshTransport: fakeTransport(fake) });
+  const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home", sshTransport: fakeTransport(fake) });
   const settings = workspace.settings(ada.id);
   const add = (m: Partial<NewMachine> & { name: string }) => settings.addMachine({
     host: "127.0.0.1", port: 22, username: "lyrica", privateKey: generateSshKey("test").privateKey, root: null, pool: "general", offNetwork: false, ...m,

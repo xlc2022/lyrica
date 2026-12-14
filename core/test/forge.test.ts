@@ -37,7 +37,7 @@ const env = gitEnv([
 // The wrapper finds itself by the first PATH entry, as in a sandbox.
 const run = (tool: string, cwd: string) => execFileSync("sh", [join(wrappers, tool)], {
   cwd, encoding: "utf8",
-  env: { ...env, PATH: `/run/lyrica/bin:${real}:${process.env.PATH}`, GH_TOKEN: "leaked" },
+  env: { ...env, PATH: `/run/lyrica/bin:${real}:${process.env.PATH}`, GH_TOKEN: "leaked", LYRICA_RUN_TMP: join(dir, "run-tmp") },
 });
 
 describe("the gh and tea wrappers", () => {
@@ -48,11 +48,11 @@ describe("the gh and tea wrappers", () => {
     expect(run("gh", dir)).toContain("gh GH_TOKEN= GH_HOST= GH_ENTERPRISE_TOKEN=\n");
   });
 
-  it("write tea one login, under /tmp, only in its own account's clone", () => {
+  it("write tea one login, under the run's own tmpfs, only in its own account's clone", () => {
     const home = clone("home", "https://forge.lan:3000/ada/home.git");
     const out = run("tea", home);
     expect(out).toContain("url: 'https://forge.lan:3000'\n  token: 'it''s-forge'\n  user: 'ada'\n");
-    expect(out).toContain("config=/tmp/lyrica-forge\n");
+    expect(out).toContain(`config=${join(dir, "run-tmp", "forge")}\n`);
     expect(out).not.toContain("ada-token");
     expect(run("gh", home)).toContain("gh GH_TOKEN= ");
     expect(run("tea", join(dir, "lyrica"))).not.toContain("token:");

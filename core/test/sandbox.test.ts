@@ -204,11 +204,13 @@ describe.skipIf(!runnable)("the sandbox", () => {
     expect(r).toEqual({ code: 0, out: "ada <ada@noreply.forge.lan> / ada <ada@noreply.forge.lan>\n" });
   });
 
-  it("puts the gh and tea wrappers first on a run with repositories, and tea's login, with a placeholder, only on that run's /tmp", async () => {
-    const git = new Sandbox({ workdir: p("work"), grants: grants(), network: OFF, self: [],
+  it("puts the gh and tea wrappers first on a run with repositories, and tea's login, with a placeholder, only on that run's own tmpfs", async () => {
+    mkdirSync(p("forge-tmp"), { recursive: true });
+    // A thread's /tmp lasts between commands: the login must not land there.
+    const git = new Sandbox({ workdir: p("work"), grants: grants(), network: OFF, self: [], tmp: p("forge-tmp"),
       credentials: { forge: [{ name: "ada/home", account: { kind: "forgejo", host: "forge.lan", account: "ada", token: "forge-token" } }] } });
     const r = await sh("command -v gh tea; git init -q home && git -C home remote add origin https://forge.lan/ada/home.git && cd home && "
-      + "{ s=$(date +%s%N); PATH=/nowhere:$PATH timeout 10 tea >/dev/null 2>&1; echo \"TEA=$? $(( ($(date +%s%N) - s) / 1000000 ))ms\"; grep -q \"token: 'lyrica_\" /tmp/lyrica-forge/tea/config.yml && echo HAS-PLACEHOLDER; cat /tmp/lyrica-forge/tea/config.yml; }; cd .. && rm -rf home", git);
+      + "{ s=$(date +%s%N); PATH=/nowhere:$PATH timeout 10 tea >/dev/null 2>&1; echo \"TEA=$? $(( ($(date +%s%N) - s) / 1000000 ))ms\"; grep -q \"token: 'lyrica_\" /run/lyrica/tmp/forge/tea/config.yml && echo HAS-PLACEHOLDER; cat /run/lyrica/tmp/forge/tea/config.yml; }; cd .. && rm -rf home", git);
     expect(r.out).toContain("/run/lyrica/bin/gh\n/run/lyrica/bin/tea\n");
     // tea answers at once, through the relay or not at all: never the wrapper again, wherever a profile put it on PATH.
     expect(r.out).toMatch(/TEA=\d+ \d{1,4}ms\n/);
@@ -216,7 +218,9 @@ describe.skipIf(!runnable)("the sandbox", () => {
     // What she sees never shows even the placeholder, and the token is nowhere in the run.
     expect(r.out).toContain("token: '[credential hidden]'");
     expect((await sh("env; echo \"$LYRICA_GIT_TOKEN_0\"; cat /run/lyrica/certs/run.pem", git)).out).not.toContain("forge-token");
-    expect((await sh("ls /tmp/lyrica-forge 2>&1 || true", git)).out).toContain("No such file");
+    expect((await sh("ls /run/lyrica/tmp/forge 2>&1 || true", git)).out).toContain("No such file");
+    // (bwrap may leave empty mount points there for grants under the host's /tmp, as this test's are.)
+    expect(readdirSync(p("forge-tmp"), { recursive: true, withFileTypes: true }).filter((e) => !e.isDirectory())).toEqual([]);
     expect((await sh("command -v gh || echo NONE")).out).not.toContain("/run/lyrica");
   });
 
@@ -299,6 +303,10 @@ describe.skipIf(!runnable)("the sandbox", () => {
     await sh("echo body > /tmp/issue.md", chat);
     expect((await sh("cat /tmp/issue.md", chat)).out).toBe("body\n");
     expect((await chat.ops().read.readFile("/tmp/issue.md")).toString()).toBe("body\n");
+    // What must never outlast a run (tea's login, web_fetch's Chromium) has a tmpfs of the run's own beside it.
+    await sh("echo login > /run/lyrica/tmp/x", chat);
+    expect((await sh("ls -A /run/lyrica/tmp", chat)).out).toBe("");
+    expect(readdirSync(p("chat-tmp"))).toEqual(["issue.md"]);
   });
 
   it("mounts a thread's clones at /workspace/repos, read-only for a read-only subagent", async () => {
@@ -320,7 +328,9 @@ describe.skipIf(!runnable)("the sandbox", () => {
     }
     const top = (await sh("ls /")).out.split("\n");
     expect(top).toContain("workspace");
-    for (const d of ["home", "root", "var", "srv", "run", "mnt", "boot"]) expect(top).not.toContain(d);
+    for (const d of ["home", "root", "var", "srv", "mnt", "boot"]) expect(top).not.toContain(d);
+    // /run holds only the run's own empty tmpfs, never the host's /run.
+    expect((await sh("ls -A /run /run/lyrica /run/lyrica/tmp")).out).toBe("/run:\nlyrica\n\n/run/lyrica:\ntmp\n\n/run/lyrica/tmp:\n");
     // /opt holds only the offline libraries, read-only.
     expect((await sh("ls /opt")).out).toBe("libs\n");
     expect((await sh("ls /opt/libs/three/build/three.module.js")).code).toBe(0);
@@ -736,7 +746,7 @@ describe.skipIf(!homeRunnable)("the home workspace", () => {
     const users = new Users(keyring);
     const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
     await users.authenticate("ada", "pw");
-    const workspace = new Workspace(keyring, users, { excludePorts: [] });
+    const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
     const thread = { userId: ada.id, pool: "general" as const, threadId: "t1" };
     try {
       await workspace.mountHome(ada.id);
@@ -779,13 +789,49 @@ describe.skipIf(!homeRunnable)("the home workspace", () => {
   });
 });
 
+describe.skipIf(!homeRunnable)("a thread's lasting /tmp", () => {
+  it("lasts between commands until its work ends, and is refused loudly without lyricad's tmpfs", async () => {
+    const keyring = await freshKeyring();
+    const users = new Users(keyring);
+    const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
+    await users.authenticate("ada", "pw");
+    const thread = { userId: ada.id, pool: "general" as const, threadId: "t1" };
+    // Tests keep it in the encrypted home ("home"); lyricad gives the unit's tmpfs.
+    const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
+    try {
+      await workspace.mountHome(ada.id);
+      expect((await sh("echo draft > /tmp/notes.md", workspace.targetFor(thread) as Sandbox)).code).toBe(0);
+      expect((await sh("cat /tmp/notes.md", workspace.targetFor(thread) as Sandbox)).out).toBe("draft\n");
+      // Its work ended: emptied.
+      expect(await workspace.emptyTmp(thread)).toBe(true);
+      expect((await sh("ls -A /tmp", workspace.targetFor(thread) as Sandbox)).out).toBe("");
+    } finally {
+      await workspace.unmountHome(ada.id);
+    }
+    // A folder that isn't a tmpfs (an older unit) refuses the thread's commands, naming the fix; nothing goes to disk.
+    const notTmpfs = mkdtempSync(join(tmpdir(), "lyrica-thread-tmp-"));
+    const plain = new Workspace(keyring, users, { excludePorts: [], threadTmp: notTmpfs });
+    try {
+      await plain.mountHome(ada.id);
+      expect(() => plain.targetFor(thread)).toThrow(/needs lyricad's tmpfs.*install\.sh/);
+      // Lock empties the user's part of it, so nothing of theirs stays readable in memory.
+      mkdirSync(join(notTmpfs, encodeURIComponent(ada.id), "t1"), { recursive: true });
+      writeFileSync(join(notTmpfs, encodeURIComponent(ada.id), "t1", "notes.md"), "draft");
+    } finally {
+      await plain.unmountHome(ada.id);
+    }
+    expect(readdirSync(notTmpfs)).toEqual([]);
+    rmSync(notTmpfs, { recursive: true, force: true });
+  });
+});
+
 describe.skipIf(!homeRunnable)("a project chat's uploads", () => {
   it("land in its shared folder, which its threads read at /shared", async () => {
     const keyring = await freshKeyring();
     const users = new Users(keyring);
     const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
     await users.authenticate("ada", "pw");
-    const workspace = new Workspace(keyring, users, { excludePorts: [] });
+    const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
     const chat = { userId: ada.id, pool: "general" as const, threadId: "p1", coordinates: true };
     try {
       await workspace.mountHome(ada.id);
@@ -818,7 +864,7 @@ describe.skipIf(!homeRunnable)("a project chat's uploads", () => {
     const users = new Users(keyring);
     const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
     await users.authenticate("ada", "pw");
-    const workspace = new Workspace(keyring, users, { excludePorts: [], onlyIn: () => () => true });
+    const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home", onlyIn: () => () => true });
     const chat = { userId: ada.id, pool: "general" as const, threadId: "p1", coordinates: true };
     try {
       await workspace.mountHome(ada.id);
@@ -848,7 +894,7 @@ describe.skipIf(!homeRunnable)("a project chat's uploads", () => {
     const users = new Users(keyring);
     const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
     await users.authenticate("ada", "pw");
-    const workspace = new Workspace(keyring, users, { excludePorts: [], onlyIn: () => () => true });
+    const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home", onlyIn: () => () => true });
     const chat = { userId: ada.id, pool: "general" as const, threadId: "p1", coordinates: true };
     try {
       await workspace.mountHome(ada.id);
@@ -871,7 +917,7 @@ describe.skipIf(!homeRunnable)("a project chat's uploads", () => {
     const users = new Users(keyring);
     const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
     await users.authenticate("ada", "pw");
-    const workspace = new Workspace(keyring, users, { excludePorts: [] });
+    const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
     const chat = { userId: ada.id, pool: "general" as const, threadId: "p1", coordinates: true };
     try {
       await workspace.mountHome(ada.id);
@@ -898,7 +944,7 @@ describe.skipIf(!homeRunnable)("a running child thread's folders", () => {
     const users = new Users(keyring);
     const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
     await users.authenticate("ada", "pw");
-    const workspace = new Workspace(keyring, users, { excludePorts: [] });
+    const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
     for (const d of ["rw", "ro"]) workspace.allowedPaths.allow(ada, ada.id, "general", p(d));
     const settings = workspace.settings(ada.id);
     const child = { userId: ada.id, pool: "general" as const, threadId: "child" };
@@ -919,11 +965,12 @@ describe.skipIf(!homeRunnable)("a running child thread's folders", () => {
       expect(wrote.code).not.toBe(0);
       expect(readFileSync(file, "utf8")).toBe("kept\n");
 
-      // Taken off the parent: gone from the child's panel and its next run, refused as outside its folders.
+      // Taken off the parent: gone from the child's panel and its next run. This test's grants are under the host's /tmp,
+      // where the thread's own lasting /tmp is mounted, so the path is refused or simply not there.
       settings.setThread("parent", "general", { grants: [{ path: p("ro"), writable: false }] });
       expect(roots()).toEqual(["/workspace rw", `${p("ro")} ro`]);
       const ops = workspace.targetFor(child).ops();
-      await expect(ops.read.readFile(file)).rejects.toThrow(/outside this thread's folders/);
+      await expect(ops.read.readFile(file)).rejects.toThrow(/outside this thread's folders|No such file/);
       expect((await sh(`cat ${file}`, workspace.targetFor(child) as Sandbox)).out).not.toContain("kept");
       expect(workspace.folders(child)).toEqual([p("ro")]);
     } finally {
@@ -938,7 +985,7 @@ describe.skipIf(!homeRunnable)("a project chat's folders", () => {
     const users = new Users(keyring);
     const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
     await users.authenticate("ada", "pw");
-    const workspace = new Workspace(keyring, users, { excludePorts: [] });
+    const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
     workspace.allowedPaths.allow(ada, ada.id, "general", p("rw"));
     const settings = workspace.settings(ada.id);
     settings.setThread("chat", "general", { grants: [{ path: p("rw"), writable: true }] });
@@ -967,7 +1014,7 @@ describe.skipIf(!homeRunnable)("a thread's clones", () => {
     const users = new Users(keyring);
     const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
     await users.authenticate("ada", "pw");
-    const workspace = new Workspace(keyring, users, { excludePorts: [] });
+    const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
     const settings = workspace.settings(ada.id);
     settings.inheritSettings("project", "thread", "general");
     const project = { userId: ada.id, pool: "general" as const, threadId: "project" };
@@ -990,7 +1037,7 @@ describe.skipIf(!homeRunnable)("a thread's clones", () => {
     const users = new Users(keyring);
     const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
     await users.authenticate("ada", "pw");
-    const workspace = new Workspace(keyring, users, { excludePorts: [] });
+    const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
     const one = { userId: ada.id, pool: "general" as const, threadId: "one" };
     const two = { ...one, threadId: "two" };
     const secret = { ...one, pool: "private" as const, threadId: "secret" };
@@ -1167,11 +1214,11 @@ describe.skipIf(!netRunnable)("the network self-test", () => {
     await users.authenticate("ada", "pw");
     const thread = { userId: ada.id, pool: "general" as const, threadId: "t1" };
 
-    const ok = new Workspace(keyring, users, { excludePorts: [] });
+    const ok = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
     expect(await ok.selfTest()).toBeUndefined();
     expect(ok.forThread(thread).network().internet).toBe(true);
 
-    const broken = new Workspace(keyring, users, { excludePorts: [], pasta: "/nonexistent/pasta" });
+    const broken = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home", pasta: "/nonexistent/pasta" });
     expect(await broken.selfTest()).toMatch(/didn't start/);
     expect(broken.forThread(thread).network()).toEqual({ internet: false, services: false, hosts: [], pageReader: false });
   });
@@ -1183,7 +1230,7 @@ describe.skipIf(!homeRunnable || !netRunnable)("a thread's switches", () => {
     const users = new Users(keyring);
     const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
     await users.authenticate("ada", "pw");
-    const workspace = new Workspace(keyring, users, { excludePorts: [] });
+    const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
     const thread = (pool: "general" | "private", threadId: string) => ({ userId: ada.id, pool, threadId });
     workspace.settings(ada.id).setThread("general-off", "general", { internet: false });
     workspace.settings(ada.id).setThread("private-on", "private", { services: true });

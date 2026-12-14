@@ -2025,7 +2025,20 @@ encrypt.
   systemd set it for a non-root service, because they install seccomp filters
   (listed in the unit; `ProtectHostname` is one of them). `RestrictNamespaces`
   and `PrivateUsers` also break bubblewrap and pasta. The unit keeps only
-  `PrivateTmp` and `ProtectControlGroups`.
+  `PrivateTmp`, `ProtectControlGroups` and `TemporaryFileSystem`.
+- **Threads' lasting `/tmp`.** `TemporaryFileSystem=` gives lyricad a tmpfs
+  at `/var/lib/lyrica/thread-tmp` (`THREAD_TMP`, made by `StateDirectory=` so
+  the mount point exists), at most a quarter of the
+  memory, that only lyricad's namespace sees. Each thread's `/tmp` is a
+  folder in it (docs/workspace.md, "The home workspace and uploads"), so it
+  is as fast as memory and is gone when lyricad stops. lyricad empties a
+  user's part when the user locks. When the folder is not a tmpfs (an older
+  unit, or `lyrica serve` started by hand), lyricad logs that at start and
+  refuses threads' commands with an error that says to re-run `install.sh`
+  or rebuild NixOS. Nothing falls back to the disk. After an update on
+  Debian, Updates lists `lyricad.service` as stale until `install.sh` runs;
+  on NixOS the module comes with `nixos-rebuild`, not with Update…. Memory
+  can go to swap, so encrypt the swap (docs/guides/getting-started.md).
 - **Deploy check:** `grep NoNewPrivs /proc/$(systemctl show -p MainPID --value lyricad)/status`
   must show `0`.
 - **Caddy's unit** runs `caddy run --resume`, starting from

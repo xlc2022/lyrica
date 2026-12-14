@@ -1240,7 +1240,7 @@ Custom roles override built-ins by name.
   committed or commits on no remote (`unsaved` in worktree.ts); the agent's
   `resolve` (`ThreadsHost.resolve(from, id, resolved, force?)`) refuses while
   it lists any, unless forced. Resolution runs cleanup (deferred to the end of a running
-  turn): `Workspace.removePackages` for the thread (a failure goes to
+  turn): `Workspace.removePackages` and `Workspace.emptyTmp` for the thread (a failure goes to
   `ChildOptions.log`), and worktree removal, which keeps dirty checkouts; forgetting runs it with `force`, removing
   dirty ones too, silently.
   `ProjectThreadInfo.worktreeReason` and `ThreadSummary.worktreeReason` expose
@@ -2334,7 +2334,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   reached with no symlinks, and names that worktree back. Before any of that, mounted or not, it drops the
   `thread_workspaces` and `panel_files` rows of threads that no longer exist
   (`WorkspaceSettings.sweepThreads`, counted as change records). Then
-  (`sweepPackages`) it calls `Workspace.removePackages` for each thread that
+  (`sweepPackages`) it calls `Workspace.removePackages` and `Workspace.emptyTmp` (both started in the same tick) for each thread that
   `ChildThreads.idleWork(userId, now)` returns and that
   `idleWork(userId, now, { pool, thread })` still returns in the same tick, and for each pool
   `Workspace.trimCache(userId, pool)` and `Workspace.collectNix(userId, pool,
@@ -2346,7 +2346,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   settings and Files panel notes (`WorkspaceSettings.forgetThreads`) and their
   change records and snapshots too (with the home not mounted, the records at
   once and the snapshots at the next sweep), keeping a folder whose id a thread in
-  either pool still has, and removes its `tmp/<id>`, its browser profile
+  either pool still has, and removes its lasting `/tmp` (`<id>` in `Workspace.tmpRoot`), its browser profile
   `browser/<id>` and each
   `threads/*/shared/<id>` directory (not following a link there);
   `DELETE …/threads/:pool/:threadId` calls it. `POST /api/u/:userId/clean-up`
@@ -3183,7 +3183,12 @@ familyFolders(t): { path, dest }[]        // SandboxSpec.family: every other fam
   // Only members WorkspaceOptions.onlyIn(userId, t.pool) passes (in the reader's pool and not the other; without it, none), and none at all
   // when settings.narrowed(t.threadId): it or a thread above it was started by inheritSettings with fewer folders or repositories.
   // settings.family(root): root and every thread below it in thread_workspaces. Worked out at every sandbox start.
-tmpDir(t): string                         // a project chat's lasting /tmp, tmp/<id> in the home (SandboxSpec.tmp); the sweep and forgetting remove it
+tmpRoot(userId): string                   // where the user's threads keep their lasting /tmp: WorkspaceOptions.threadTmp/<user> (lyricad's tmpfs,
+  // THREAD_TMP; emptied by unmountHome), or tmp/ in the home with threadTmp "home" (tests, dev tools, LyricadOptions.threadTmp).
+  // Throws Locked while the home isn't mounted, and an error naming the fix when threadTmp is unset or not a tmpfs (isTmpfs)
+tmpDir(t): string                         // a thread's lasting /tmp, <folderThread(t)> in tmpRoot (SandboxSpec.tmp), in targetFor for every thread;
+  // the sweep and forgetting remove it. RUN_TMP (/run/lyrica/tmp) is a tmpfs each run gets empty: the forge wrappers' config, web_fetch's Chromium
+emptyTmp(t): Promise<boolean>             // removes t's folder in tmpRoot when t has its own folder and no job of it runs; called beside removePackages
 cacheDir(userId, pool): string            // the pool's download cache, cache/<pool> in the home (SandboxSpec.cache, mounted read-write at
   // CACHE_DIR /run/lyrica/cache with CACHE_ENV: npm_config_cache, UV_CACHE_DIR, UV_LINK_MODE=copy; packages.ts). In targetFor
   // for every run but a project chat's, and for the clone run (fetching) of every thread. liveRuns(dir) counts the runs alive that mount it.

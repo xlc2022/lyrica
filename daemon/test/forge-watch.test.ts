@@ -83,7 +83,7 @@ async function setupForge(kind: ForgeKind = "forgejo", opts: { project?: boolean
   const memory = new Memory(keyring, users);
   const models = new Models(keyring, users);
   const fake = new FakeForge();
-  const workspace = new Workspace(keyring, users, { excludePorts: [], forgeFetch: fake.fetch });
+  const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home", forgeFetch: fake.fetch });
   close.push(() => workspace.settings(user.id).close());
   const settings = workspace.settings(user.id);
   const host = "127.0.0.1";
@@ -444,7 +444,7 @@ describe("forgeHostPrivate", () => {
   it("offers the Webhook row for every private IPv4 range and not for a public address", async () => {
     const keyring = await freshKeyring();
     const users = new Users(keyring);
-    const workspace = new Workspace(keyring, users, { excludePorts: [] });
+    const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
     for (const host of ["10.0.0.1", "172.16.0.1", "192.168.1.1", "100.64.0.1"]) {
       expect(await workspace.forgeHostPrivate({ host }), host).toBe(true);
     }
