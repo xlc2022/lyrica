@@ -93,10 +93,9 @@ class Users {
   createUser(login, password, profile: Omit<Profile, "previousNames">, { admin }): Promise<User>  // first user must be admin
   authenticate(login, password): Promise<User>               // also unlocks the user's key; Argon2 runs for unknown logins too
   changePassword(user, oldPassword, newPassword): Promise<void>  // rewraps the same data key; clears passwordSetBy
-  setPassword(actor: User, actorPassword, target: User, newPassword): Promise<void>  // admin, confirming their own password (AuthError); the key from its recovery copy, under the new password; NoRecoveryCopy if none yet
+  setPassword(actor: User, actorPassword, target: User, newPassword): Promise<void>  // admin, confirming their own password (AuthError); the key from its recovery copy, under the new password
   checkPassword(user: User, password): Promise<boolean>     // is it theirs; unlocks nothing
   passwordSetBy(userId): { by?; at } | undefined             // an administrator set it and the user hasn't changed it since; no `by` once that administrator is deleted
-  ensureRecoveryCopy(userId): void                           // writes the copy for a user from before, once their key is in memory
   setAdmin(actor: User, target: User, admin: boolean): void  // refuses to demote the last admin
   updateProfile(actor: User, target: User, change): Profile  // self, or an admin; a rename appends to previousNames
   listUsers(actor: User): User[]                             // admins see everyone, others themselves
@@ -128,8 +127,7 @@ interface Profile {
   - The wrapped key has to be readable before the user's own databases can
     open. Beside it, `recovery_wrap`: the same data key under the server's
     recovery key (`settings` 'recovery.key', made once), so an administrator
-    can set a new password without losing data (DESIGN.md, "Users"). A user
-    from before gets theirs the next time their key is in memory.
+    can set a new password without losing data (DESIGN.md, "Users").
     `password_set_by` and `password_set_at` record an administrator's reset
     until the user changes the password. Schema changes are migration steps
     (`core/migrations`, "Schema versions").
@@ -2722,7 +2720,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
       endpoints/:id`. Types: `HostInput`, `HostRepair`, `HostAddresses`,
       `HostStatus` (with `commit` and `update` when the host has an updater,
       and `apiAccess`, `{ model }` while the host's API access serves it),
-      `HostUpdate` (`available`, `reason`, `changesFolder`, `commits`, `state`, `tag`,
+      `HostUpdate` (`available`, `reason`, `state`, `tag`,
       `models`, `error`, `last`),
       `HostManage`, `DownloadInput`, `RecipeAction`, `RecipeCopyPlan`.
     - **Offerings:** `PATCH`/`DELETE offerings/:id`; `POST …/replace`; `GET

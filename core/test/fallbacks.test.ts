@@ -89,24 +89,6 @@ describe("ordered fallbacks", () => {
     expect(s.models.resolveModel("watching", priv)).toEqual(s.spare.ref);
   });
 
-  it("has a column made before the Watching task follow cheap subagents for it, until it has a list of its own", async () => {
-    const s = await setup();
-    s.models.setColumnTask(s.ada.id, "private", "chat", [s.blackwell.ref]);
-    s.models.setColumnTask(s.ada.id, "private", "subagent.cheap", [s.spare.ref]);
-    // As a column stored by an older release: no entry for watching.
-    const db = s.users.openUserDb(s.ada.id);
-    const row = db.prepare("SELECT entries FROM model_columns WHERE column = 'private'").get() as { entries: string };
-    const table = JSON.parse(row.entries) as Record<string, unknown>;
-    delete table.watching;
-    db.prepare("UPDATE model_columns SET entries = ? WHERE column = 'private'").run(JSON.stringify(table));
-    db.close();
-    const priv = s.ctx({ pool: "private", localOnly: true });
-    expect(s.models.column(s.ada.id, "private").entries.watching).toEqual({ same: "subagent.cheap" });
-    expect(s.models.resolveModel("watching", priv)).toEqual(s.spare.ref);
-    s.models.setColumnTask(s.ada.id, "private", "watching", [s.blackwell.ref]);
-    expect(s.models.resolveModel("watching", priv)).toEqual(s.blackwell.ref);
-  });
-
   it("keeps image tasks resolvable, to models that make or edit images, with no chat fallback", async () => {
     const s = await setup();
     const other = { offeringId: s.models.addModel(s.ada, s.blackwell.ep.id, { modelId: "other-model" }).id };

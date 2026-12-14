@@ -1143,7 +1143,7 @@ test("a host card has one facts line and Pause, Edit and ⋯; Edit opens a drawe
   const userId = await enter(page, baseURL!);
   const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
   const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/models-folder-${name}-${page.viewportSize()!.width}.png`, fullPage: true }); };
-  let update: Record<string, unknown> = { available: true, changesFolder: true, state: "idle" };
+  let update: Record<string, unknown> = { available: true, state: "idle" };
   const status = () => ({ name: "box", version: "0.9.0", fingerprint: "SHA256:aaaa", state: "running", gpus: [], downloads: { active: 0 }, modelsFolder: { path: "/srv/models", free: 2 ** 40 }, update });
   await page.route(/\/api\/u\/[^/]+\/models\/page$/, async (route) => {
     const real = await (await fetchReal(route)).json() as { endpoints: Record<string, unknown>[]; hosts: unknown[] };
@@ -1158,7 +1158,7 @@ test("a host card has one facts line and Pause, Edit and ⋯; Edit opens a drawe
   const asked: unknown[] = [];
   await page.route(/\/api\/u\/[^/]+\/hosts\/ep-box\/models-folder$/, async (route) => {
     asked.push(route.request().postDataJSON());
-    update = { available: true, changesFolder: true, state: "requested", models: "/mnt/big/models" };
+    update = { available: true, state: "requested", models: "/mnt/big/models" };
     await route.fulfill(json(status()));
   });
   await page.goto(`/#/u/${userId}/models/hosts`);
@@ -1195,17 +1195,11 @@ test("a host card has one facts line and Pause, Edit and ⋯; Edit opens a drawe
   await drawer.getByRole("button", { name: "Close" }).click();
   await noHorizontalScroll(page);
 
-  // A failed move says why; an updater from before this release says how to get one that moves.
-  update = { available: true, changesFolder: true, state: "failed", models: "/etc", error: "a system folder" };
+  // A failed move says why.
+  update = { available: true, state: "failed", models: "/etc", error: "a system folder" };
   await page.reload();
   await expect(card.getByRole("note")).toHaveText("Moving to /etc failed: it's one of the system's folders.");
   await shot("failed");
-  update = { available: true, state: "idle" };
-  await page.reload();
-  await expect(card.locator(".host-facts [title]").filter({ hasText: "models folder" })).toHaveAttribute("title", "Run install.sh on the host again to change it from here.");
-  await card.getByRole("button", { name: "Edit" }).click();
-  await expect(drawer.getByLabel("Models folder")).toBeDisabled();
-  await drawer.getByRole("button", { name: "Close" }).click();
 
   // Pair again… is a page of its own for that host: only the code, then the fingerprint.
   await card.getByRole("button", { name: "Actions for box" }).click();
@@ -1266,7 +1260,7 @@ test("Update… is always in a host's ⋯: greyed out with why until it can run,
   const asked: string[] = [];
   await page.route(/\/api\/u\/[^/]+\/hosts\/ep-box\/update$/, async (route) => {
     asked.push(route.request().method());
-    update = { available: true, changesFolder: true, state: "draining", tag: "update/2026-11-06" };
+    update = { available: true, state: "draining", tag: "update/2026-11-06" };
     await route.fulfill(json(status()));
   });
   await page.goto(`/#/u/${userId}/models/hosts`);
@@ -1285,15 +1279,12 @@ test("Update… is always in a host's ⋯: greyed out with why until it can run,
   await why("This host has no systemd: update it with git pull and install.sh.", "no-updater");
   await expect(card.locator(".pill", { hasText: "update available" })).toHaveCount(0);
   // Lyrica on no release, then the host already on hers.
-  update = { available: true, changesFolder: true, state: "idle" };
+  update = { available: true, state: "idle" };
   release = undefined;
   await page.reload();
   await why("Lyrica isn't running a release from her updater. Update her first, in Administration → Updates.");
-  // Her latest merge: only for an updater that takes a commit.
+  // Her latest merge.
   release = { commit: "c".repeat(40) };
-  await page.reload();
-  await why("This host's updater can't install a latest merge yet: run install.sh on the host again.");
-  update = { available: true, changesFolder: true, commits: true, state: "idle" };
   await page.reload();
   await card.getByRole("button", { name: "Actions for box" }).click();
   await item.click();
@@ -1302,11 +1293,11 @@ test("Update… is always in a host's ⋯: greyed out with why until it can run,
   await expect(latest).toContainText("Not tagged as a release yet, so less tested.");
   await shot("latest-merge");
   await latest.getByRole("button", { name: "Cancel" }).click();
-  update = { available: true, changesFolder: true, commits: true, state: "fetching", tag: "main" };
+  update = { available: true, state: "fetching", tag: "main" };
   await page.reload();
   await expect(card.locator(".status-word")).toHaveText("Fetching");
   await expect(card.locator(".status-word")).toHaveAttribute("title", "Updating to the latest merge");
-  update = { available: true, changesFolder: true, state: "idle" };
+  update = { available: true, state: "idle" };
   release = { tag: "update/2026-11-06", commit: "aaaa" };
   await page.reload();
   await why("This host already runs update/2026-11-06.");
@@ -1332,7 +1323,7 @@ test("Update… is always in a host's ⋯: greyed out with why until it can run,
   await expect(card.locator(".status-word")).toHaveText("Draining");
   await expect(card.locator(".status-word")).toHaveAttribute("title", "Updating to update/2026-11-06");
   await shot("draining");
-  update = { available: true, changesFolder: true, state: "rolling-back", tag: "update/2026-11-06" };
+  update = { available: true, state: "rolling-back", tag: "update/2026-11-06" };
   await page.reload();
   await expect(card.locator(".status-word")).toHaveText("Rolling back");
   await card.getByRole("button", { name: "Actions for box" }).click();

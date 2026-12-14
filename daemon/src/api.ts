@@ -186,7 +186,7 @@ export interface LinkRequest { password: string; login: string; otherPassword: s
  * DELETE /api/u/:userId/proposals/:id → Ok
  * POST /api/u/:userId/proposals/:id/send → Ok: copied to the administrators' list, and the draft goes.
  */
-/** `private`: it came from Private (or from before drafts said where they came from); it shows only where the display shows Private. */
+/** `private`: it came from Private; it shows only where the display shows Private. */
 export interface ProposalDraft { id: number; path: string; text: string; reason: string; author: string; createdAt: string; private: boolean }
 export interface ProposalDraftChange { text?: string; reason?: string }
 
@@ -414,10 +414,6 @@ export interface HostUpdate {
   available: boolean;
   /** Why not, in words for the person. */
   reason?: string;
-  /** It also moves the host to another models folder (POST /api/u/:userId/hosts/:endpointId/models-folder). */
-  changesFolder?: boolean;
-  /** It also takes a commit: Lyrica's latest merge, or the commit her tag must point at. */
-  commits?: boolean;
   state: "idle" | "requested" | "fetching" | "draining" | "building" | "rolling-back" | "failed";
   since?: string;
   tag?: string;
@@ -814,10 +810,9 @@ export interface MachineInfo {
   nixos?: boolean;
   /**
    * The host key the user confirmed (SHA256:…), or for Proxmox the certificate's
-   * fingerprint (AB:CD:…); null for a machine from before confirming, which
-   * can't be used until it is.
+   * fingerprint (AB:CD:…).
    */
-  hostKey: string | null;
+  hostKey: string;
   /** Its address resolved outside the LAN, loopback and tailnet at the last check; on a private machine, the user accepted that. */
   offNetwork: boolean;
   lastUsed: string | null;
@@ -1673,7 +1668,7 @@ export type MessagePart =
 export interface RootStep {
   machine: string; path: string; sha256: string; command: string; script: string; why: string;
   sudoers?: { line: string; warning?: string }[];
-  /** With `sudoers`: the command that adds the lines, checked by visudo first (absent on a card from before it existed). */
+  /** With `sudoers`: the command that adds the lines, checked by visudo first. */
   sudoersCommand?: string;
   /** With `sudoers` on a NixOS machine, in place of `sudoersCommand`: the security.sudo.extraRules lines and the rebuild. */
   sudoersNixos?: string;
@@ -2532,7 +2527,7 @@ export interface PassphraseRotate { current: string; next: string }
 /** POST /api/u/:userId/admin/users → UserCard */
 export interface NewUser { login: string; password: string; displayName: string; pronouns: Pronouns; admin: boolean }
 /** PUT /api/u/:userId/admin/users/:targetId/admin → UserCard. The last administrator can't be demoted. */
-/** PUT /api/u/:userId/admin/users/:targetId/password (AdminPassword) → Ok. The user's data stays (DESIGN.md, "Users"); they are logged out everywhere, and `Me.warning` tells them until they change it. 401 when `yourPassword` is wrong; 409 for a user with no recovery copy yet. */
+/** PUT /api/u/:userId/admin/users/:targetId/password (AdminPassword) → Ok. The user's data stays (DESIGN.md, "Users"); they are logged out everywhere, and `Me.warning` tells them until they change it. 401 when `yourPassword` is wrong. */
 export interface AdminPassword { password: string; /** The administrator's own password, asked again. */ yourPassword: string }
 export interface AdminFlag { admin: boolean }
 /** POST /api/u/:userId/admin/wipe → WipeResult. The administrator's own password, and the ticked box. */

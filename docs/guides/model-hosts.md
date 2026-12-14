@@ -613,9 +613,6 @@ answers.
   not the name of the machine. The host does not listen on the Tailscale
   address of the machine. A pairing there fails with "nothing there takes
   connections on port 7236".
-- On a Debian install from before 2026-10-22, run `install.sh` again one
-  time. Then the `tailscaled` of Lyrica gets the necessary proxy. NixOS
-  gets it with the next rebuild.
 
 **API.** The same operation is `POST /api/u/<user id>/hosts` with `name`,
 `addresses`, `code` and `shared`
@@ -721,8 +718,6 @@ The two Download pages have **Upload**.
   the same host to continue.
 - The host checks the file as it checks a download, but there is no
   checksum with which to compare it.
-- A host from before 2026-11-07 accepts uploads only after an update
-  (**Upgrade** in [Operating a host](#operating-a-host)).
 
 ### Bring a model up to its starter's settings
 
@@ -1560,10 +1555,7 @@ The first time after an update, the node check occurs when ComfyUI next
 runs a job.
 
 **Scope.** Workflows belong to one host. You can use them only on a host
-that you manage. For a shared host, you must be an administrator. A ComfyUI
-host from before 2026-11-07 accepts workflows only after an update. To edit
-the workflow of a built-in model, the host needs an update from 2026-11-08
-or later (**Upgrade** in [Operating a host](#operating-a-host)).
+that you manage. For a shared host, you must be an administrator.
 
 ### Video recipes
 
@@ -1641,8 +1633,6 @@ holds the GPU of its ComfyUI until it is complete.
 - If you ask the agent for a number of steps, the agent sends that number
   for that clip. The steps of a recipe itself are **Steps** in its block in
   Models, Image models.
-- A host from before this function refuses such a clip as invalid. Thus
-  update the host each time you update `lyricad`.
 
 #### The Wan 2.2 14B starters
 
@@ -1855,9 +1845,7 @@ details are in [host/README.md](../../host/README.md#updates).
 - The host runs a different commit.
 
 If not, the menu item is disabled, and its tooltip tells you which
-condition is not satisfied. A latest merge also needs an updater from
-2026-11-08 or later. On an older updater, run `git pull &&
-host/install.sh` one more time.
+condition is not satisfied.
 
 **In a terminal.** Run `sudo lyrica-host-update --tag update/<name>` or
 `--commit <whole commit on main>`. A latest merge shows as the version
@@ -1936,11 +1924,6 @@ For the last rule, the folder and each folder above it must belong to root
 or to the owner of the current folder. The group and others must have no
 write permission. A sticky folder such as `/tmp` above it is permitted.
 A `lyrica/` subfolder must be a folder, not a link and not a file.
-
-**Old updaters.** An updater from before this function cannot move the
-folder. An update never replaces the updater. Thus run `host/install.sh`
-one more time. Until then, the tooltip of the card shows "Run install.sh on
-the host again".
 
 **NixOS.** Also set the `modelsDir` of the module to the new folder at the
 next rebuild. The module only creates the folder, thus nothing fails
