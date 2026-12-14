@@ -741,7 +741,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   changing the preset. Preset creation and renaming use the drawer, and
   Delete preset… confirms in a dialog.
   Rows group Conversation, Memory, Sleep, Images and Speech. A cell shows
-  the first model's state, +N fallbacks or no fallback, or = Chat for a
+  the first model's state, +N fallbacks or no fallback, or = Conversation for a
   shared task. General Dictation with no list shows the Private column's
   model and "= Private". The drawer names the
   column and preset, with **Its own list** or **Same as**, **Task to share

@@ -88,7 +88,7 @@ export function commandList(env: CommandEnv): Command[] {
     },
     {
       name: "model", arg: "[name]", label: "Conversation", value: current.modelId ? shortModel(current.modelId) : current.name, bare: "run",
-      tip: "The model she talks on in this thread. With a name, the first model that matches.",
+      tip: "The model this thread talks on. With a name, the first model that matches.",
       choices: models,
       run: async (arg) => {
         if (!arg) { env.openModel(); return ""; }
