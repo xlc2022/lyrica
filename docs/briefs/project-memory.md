@@ -109,8 +109,10 @@ its threads also read memory from outside the project.
   its project and its setting. Search, `read_memory`, the page index and
   the prompt sections take only that scope. The model has no parameter
   that widens it.
-- **Code mode** uses the scope of its project, as each other thread of the
-  project does. It still omits STYLE, REGISTER and topic routing.
+- **Each thread of a project uses the scope of its project**, a thread
+  with a repository included. Code mode is removed
+  ([code-mode-removal.md](code-mode-removal.md)), and each thread gets the
+  complete persona.
 - A project has a main page (`p:project-<id>`) for its state and its open
   work. The instructions of the user stay a separate part that only the
   user changes.
@@ -124,7 +126,7 @@ its threads also read memory from outside the project.
 | | Always in the prompt | On the first message | On demand |
 |---|---|---|---|
 | Outside projects | The persona, the page about the user (complete), WAKE, the page index | The sections of pages that match the message | `recall`, `read_memory` |
-| In a project | The persona (SOUL only in Code mode), the instructions of the project, its main page, its page index. With **Outside memory** on: also the page about the user and the page index from outside | The same, in the scope of the thread | The same, in the scope of the thread |
+| In a project | The persona, the instructions of the project, its main page, its page index. With **Outside memory** on: also the page about the user and the page index from outside | The same, in the scope of the thread | The same, in the scope of the thread |
 
 - **Recall once** (the user chose this, 2026-12-14). Automatic recall runs
   on the first message of the user in a thread, and on the first message
@@ -188,15 +190,27 @@ its threads also read memory from outside the project.
   keeps the labels of speakers for thread hits.
 - Journal entries in search, and the items of a dream other than persona
   suggestions.
-- The list of sections that Code mode omits (WAKE, the page about the
-  user, the page index). The scope of the project replaces it.
+- The narrowed memory of Code mode (no WAKE, no page about the user, no
+  page index). The scope of the project replaces it, and
+  [code-mode-removal.md](code-mode-removal.md) removes Code mode.
 - **Migrations.** One baseline step for the pool database at the new
   schema. The pool steps before it are removed, and DESIGN.md "The floor"
   gets the new date. The baselines of `self.db` and `user.db` belong to
   the thread that removes backwards compatibility in the other parts of
   the repository.
-- **Old export files.** Export and import of memory and of threads use the
-  new format only.
+- **The memory export file** (the user chose this, 2026-12-14). Memory
+  travels in the `.lyrica` file, and the separate export and import of
+  memory is removed.
+  - The file of a project holds the pages of the project with its threads.
+  - The file of a thread holds the lines that cite the thread, with the
+    page of each line.
+  - The pages of a pool outside projects are exported as a `.lyrica` file
+    that holds pages only.
+  - An import keeps the rule of the pools: a file from a private pool is
+    imported only into a private pool.
+  - The settings backup stays a separate file, because it holds sealed
+    secrets.
+  - No reader for an export file from before this work.
 
 ## Build plan
 
@@ -220,8 +234,8 @@ updates the docs that it makes stale.
    its control comes in part 5.
 4. **Sleep.** Tidy and Wake on the new store.
 5. **The web interface.** The memory browser (pages, lines with their
-   sources, revisions, edits by the user) and the **Outside memory**
-   switch. The user must approve a mockup first, and docs/ux.md must give
+   sources, revisions, edits by the user), the **Outside memory** switch,
+   and the Export dialog with memory in the `.lyrica` file. The user must approve a mockup first, and docs/ux.md must give
    each control a home.
 6. **The yardstick again.** Run the evals of part 1 on the result and
    record the numbers here. If the local model does not call `recall`
@@ -251,7 +265,8 @@ docs/briefs/lyrica-project.md where the instructions of the agent name
 notes or the `working` tag; the briefs [projects.md](projects.md),
 [code-mode.md](code-mode.md), [recall-relevance.md](recall-relevance.md),
 [recall-meaning.md](recall-meaning.md), [recall-rerank.md](recall-rerank.md),
-[memory-browser.md](memory-browser.md), [memory-transfer.md](memory-transfer.md)
+[memory-browser.md](memory-browser.md), [memory-transfer.md](memory-transfer.md),
+[thread-export.md](thread-export.md)
 and [sleep.md](sleep.md), each with a line that this brief replaces the
 part that changed.
 
@@ -263,7 +278,36 @@ pages of cited lines in place of notes; memory for each project with the
 kept for the user to read, with persona suggestions as its only output;
 what a repository records is not saved; no backwards compatibility.
 
-**Next.** Part 1 of the build plan.
+**Part 1 (the yardstick).** `evals/memory-continuity.eval.ts` holds the
+six scenarios. Memory holds only made-up past conversations, dated before
+the run: no notes, pages or WAKE, so the same eval measures the current
+design and the redesign. Each scenario passes on the words of the reply
+(a regular expression); the subject change passes when the agent calls
+`recall` in the turn of the question, and its answer is counted apart.
+Run it on a real model with:
+
+```sh
+LYRICA_EVAL_BASE_URL=<OpenAI-compatible /v1 URL> LYRICA_EVAL_MODEL=<model id> \
+LYRICA_EVAL_KIND=local LYRICA_EVAL_RUNS=5 \
+LYRICA_EVAL_EMBED_BASE_URL=<embedding /v1 URL> LYRICA_EVAL_EMBED_MODEL=<model id> \
+npx vitest --run -c vitest.evals.config.ts --silent=false evals/memory-continuity.eval.ts
+```
+
+Without the two `EMBED` variables, recall searches by words only. The run
+prints counts only.
+
+| Ability | Current `main` | After the redesign |
+|---|---|---|
+| Recall of a fact | (not run yet) | |
+| Facts from two threads | (not run yet) | |
+| Newest version of a fact | (not run yet) | |
+| Dates | (not run yet) | |
+| "I do not know" | (not run yet) | |
+| Subject change: calls `recall` | (not run yet) | |
+| Subject change: right answer | (not run yet) | |
+
+**Next.** The run of part 1 on current `main` with the local chat model of
+production, and its numbers in the table above.
 
 **Answered.** The development deployment also starts from empty
 databases (the user, 2026-12-14): its old install is archived, and a new
