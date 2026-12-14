@@ -94,7 +94,9 @@ changes it.
   its role prompt with no persona, as now.
 - The memory rules of Code mode (`ctx.code` in `extension/src/memory.ts`,
   `codeMemoryThread`). The scope of the project in
-  [project-memory.md](project-memory.md) replaces them.
+  [project-memory.md](project-memory.md) replaces them. The memory build
+  removes the `only` filter, the `working` tag and `recall({ everywhere:
+  true })`; leave those to it, or agree the order with its thread.
 - The evidence judge is already removed (2026-12-14). The syntax check
   after a write and the repair of tool calls stay.
 
