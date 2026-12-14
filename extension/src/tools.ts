@@ -2,7 +2,7 @@ import { StringEnum } from "./string-enum.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { kindOf, type Author, type PoolView, type Scope } from "@lyrica/core";
 import { Type } from "typebox";
-import { countRecalls, scopeFor, formatHit, keptFrom, readMemory, nearCopy, sameText, search, WORDS_ONLY, type MemoryContext, queryVector } from "./memory.ts";
+import { countRecalls, scopeFor, formatHit, inContext, keptFrom, readMemory, nearCopy, sameText, search, WORDS_ONLY, type MemoryContext, queryVector } from "./memory.ts";
 import { syncEntries } from "./record.ts";
 
 // The Memory component's model-facing tools: remember, recall, read_memory.
@@ -39,8 +39,9 @@ export function saveLine(view: PoolView, at: Scope, line: LineToSave, by: { auth
     page = own.pageIndex([area]).find((p) => p.title.trim().toLowerCase() === named.toLowerCase())?.id;
   }
   if (line.replaces && !page) page = own.get(line.replaces, { raw: true })?.page;
-  const lines = page ? own.get(page)?.lines ?? [] : [];
-  const same = lines.find((l) => l.id !== line.replaces && sameText(l.text, line.text));
+  // As stored: a mention is its token, which reads the same as a written {user}.
+  const lines = page ? own.get(page, { raw: true })?.lines ?? [] : [];
+  const same = lines.find((l) => sameText(l.text, line.text));
   if (same) return { said: `Already on [${page}] as [${same.id}], so not saved again.` };
   const near = line.replaces ? undefined : lines.find((l) => nearCopy(l.text, line.text));
   const id = own.atomic(() => {
@@ -115,10 +116,11 @@ export function registerMemoryTools(pi: ExtensionAPI, view: PoolView, ctx: () =>
       // This thread's entries that a compaction took out of context are found like any other conversation's.
       const keepBefore = toolCtx?.sessionManager ? keptFrom(view, toolCtx.sessionManager.getBranch(), c.threadId) : undefined;
       const vector = await queryVector(c, params.query);
-      const hits = search(scopeFor(view, c), params.query, { limit: params.limit ?? 8, excludeThread: c.threadId, keepBefore, ...(vector ? { vector } : {}) }, c.hide);
+      const at = scopeFor(view, c);
+      const hits = search(at, params.query, { limit: params.limit ?? 8, excludeThread: c.threadId, keepBefore, ...(vector ? { vector } : {}) }, c.hide);
       countRecalls(view, hits.map((h) => h.id), "searched", c);
       c.reached?.(hits.map((h) => h.id));
-      return text([hits.length ? hits.map((h) => formatHit(h, c.user)).join("\n") : "Nothing found.", vector ? "" : WORDS_ONLY].filter(Boolean).join("\n\n"));
+      return text([hits.length ? inContext(at, hits, c.hide).map((h) => formatHit(h, c.user)).join("\n") : "Nothing found.", vector ? "" : WORDS_ONLY].filter(Boolean).join("\n\n"));
     },
   });
 

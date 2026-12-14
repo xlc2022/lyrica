@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { DEFAULT_THREADS_LIMITS, PRONOUN_PRESETS, type Persona, type Profile } from "@lyrica/core";
+import { DEFAULT_THREADS_LIMITS, MEMORY_CAPS, PRONOUN_PRESETS, type Persona, type Profile } from "@lyrica/core";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";
 import { createLyricaExtension, createThreadsExtension, createTopExtension, ASK_NUDGE, recordEntries, type ThreadContext } from "../src/index.ts";
@@ -286,8 +286,8 @@ describe("in a Pi session", () => {
     } finally {
       s.dispose();
     }
-    expect(seen[0]!.system).toContain("- recall: search memory beyond what came up automatically");
-    expect(seen[0]!.system).toContain("Save notes liberally with remember");
+    expect(seen[0]!.system).toContain("- recall: search memory");
+    expect(seen[0]!.system).toContain("Save with remember, without asking, what the person would otherwise have to tell you again");
     expect(seen[0]!.system).toContain("write {user} where");
   });
 
@@ -327,11 +327,11 @@ describe("in a Pi session", () => {
     expect(paged).not.toContain(`[${hit}]`);
   });
 
-  it("brings back in a new session what she remembered in an earlier one", async () => {
+  it("brings back in a new session what was remembered in an earlier one", async () => {
     const m = await withMemory();
     const first = m.thread();
     const { session: s1 } = await session(first.context, [
-      () => fauxAssistantMessage(fauxToolCall("remember", { notes: [{ text: "{user}'s cat Miso hates the vacuum cleaner", about: ["pets"] }] }), { stopReason: "toolUse" }),
+      () => fauxAssistantMessage(fauxToolCall("remember", { lines: [{ page: "Miso the cat", summary: "{user}'s cat", text: "{user}'s cat Miso hates the vacuum cleaner" }] }), { stopReason: "toolUse" }),
       () => fauxAssistantMessage("Noted."),
     ]);
     try {
@@ -339,33 +339,41 @@ describe("in a Pi session", () => {
     } finally {
       s1.dispose();
     }
-    const [hit] = first.view.own.search("Miso", { kinds: ["note"] });
-    const note = first.view.own.get(hit!.id)!;
-    // The note cites the message it came from.
+    const [hit] = first.view.own.search("Miso", { kinds: ["line"] });
+    const line = first.view.own.get(hit!.id)!;
+    // The line cites the message it came from, and is on the page the call named.
     const said = first.view.own.lastEntry(first.threadId, ["user"])!;
     expect(said.text).toBe("My cat Miso hates the vacuum cleaner.");
-    expect(note.text).toBe(`Ada's cat Miso hates the vacuum cleaner [${said.id}]`);
+    expect(line).toMatchObject({ text: "Ada's cat Miso hates the vacuum cleaner", page: "p:miso-the-cat", sources: [said.id], origin: "lyrica" });
+    expect(first.view.own.get("p:miso-the-cat")).toMatchObject({ title: "Miso the cat", summary: "Ada's cat" });
     expect(first.view.own.loadEntries(first.threadId).length).toBeGreaterThanOrEqual(4);
 
     const second = m.thread();
-    const { session: s2, seen } = await session(second.context, [(ctx) => { void ctx; return fauxAssistantMessage("Miso!"); }]);
+    const { session: s2, seen } = await session(second.context, [(ctx) => { void ctx; return fauxAssistantMessage("Miso!"); }, () => fauxAssistantMessage("Still Miso.")]);
     try {
       await s2.prompt("Should I vacuum today? Miso is around.");
+      expect(seen[0]!.turn).toContain(JSON.stringify(`<recall>\n[p:miso-the-cat] "Miso the cat"\n- [${hit!.id}] Ada's cat Miso hates the vacuum cleaner`).slice(1, -1));
+      // Only the thread's first message brings recall.
+      await s2.prompt("And does Miso mind the vacuum tomorrow?");
+      expect(seen[1]!.turn).not.toContain("<recall>");
     } finally {
       s2.dispose();
     }
-    expect(seen[0]!.turn).toMatch(new RegExp(`\\[${hit!.id}\\] \\(note, \\d{4}-\\d{2}-\\d{2}\\) Ada's cat Miso hates the vacuum cleaner`));
     expect(second.view.own.loadEntries(second.threadId).length).toBeGreaterThanOrEqual(2);
   });
 
-  it("doesn't save a note again word for word, but saves one that reads alike and may change it, pointing at the near match", async () => {
+  it("doesn't save a line again word for word, makes a page only with its summary, points at a near match, and corrects in place", async () => {
     const m = await withMemory();
     const t = m.thread();
-    const remember = (notes: { text: string; supersedes?: string[] }[]) => () => fauxAssistantMessage(fauxToolCall("remember", { notes }), { stopReason: "toolUse" });
+    const remember = (lines: { page: string; summary?: string; text: string; replaces?: string }[]) => () => fauxAssistantMessage(fauxToolCall("remember", { lines }), { stopReason: "toolUse" });
+    const first = () => t.view.own.get("p:editor")!.lines![0]!.id;
     const { session: s, seen } = await session(t.context, [
-      remember([{ text: "{user} prefers tabs over spaces" }]),
-      remember([{ text: "{user} prefers tabs over spaces." }, { text: "{user} bakes rye bread on Sundays" }]),
-      remember([{ text: "{user} prefers spaces over tabs" }]),
+      remember([{ page: "Editor", text: "{user} prefers tabs over spaces" }]),
+      remember([{ page: "Editor", summary: "How {user} sets up an editor", text: "{user} prefers tabs over spaces" }]),
+      remember([{ page: "editor", text: "{user} prefers tabs over spaces." }, { page: "p:editor", text: "x".repeat(MEMORY_CAPS.line + 1) }, { page: "Baking", summary: "What {user} bakes", text: "{user} bakes rye bread on Sundays" }]),
+      remember([{ page: "p:editor", text: "{user} prefers spaces over tabs" }]),
+      () => remember([{ page: "p:editor", text: "{user} prefers spaces over tabs, since the new job", replaces: first() }])(),
+      () => remember([{ page: "p:editor", text: "{user} prefers spaces over tabs, since the new job", replaces: first() }])(),
       () => fauxAssistantMessage("Noted."),
     ]);
     try {
@@ -373,33 +381,18 @@ describe("in a Pi session", () => {
     } finally {
       s.dispose();
     }
-    const notes = () => t.view.own.search("prefers tabs spaces", { kinds: ["note"], current: true }).map((h) => h.id);
-    const says = (words: string) => notes().find((id) => t.view.own.get(id)!.text.includes(words))!;
-    const first = says("tabs over spaces");
-    const changed = says("spaces over tabs");
-    // The copy wasn't saved; the changed fact was, with a pointer to the note it may change.
-    expect(notes()).toHaveLength(2);
-    expect(t.view.own.search("rye Sundays", { kinds: ["note"] })).toHaveLength(1);
-    expect(JSON.stringify(seen[2])).toContain(`Already noted, so not saved again: [${first}]`);
-    expect(JSON.stringify(seen[3])).toContain(`Similar to [${first}]: if a new note changes one, save it again with supersedes set to it.`);
-    expect(changed).not.toBe(first);
-  });
-
-  it("doesn't save a correction again when the same call repeats", async () => {
-    const m = await withMemory();
-    const t = m.thread();
-    const old = t.view.own.addNotes([{ text: "The video roster has two models" }], { author: "lyrica", thread: t.context.threadId })[0]!;
-    const fix = () => () => fauxAssistantMessage(fauxToolCall("remember", { notes: [{ text: "The video roster has three models", supersedes: [old] }] }), { stopReason: "toolUse" });
-    const { session: s, seen } = await session(t.context, [fix(), fix(), fix(), () => fauxAssistantMessage("Noted.")]);
-    try {
-      await s.prompt("Three now.");
-    } finally {
-      s.dispose();
-    }
-    const current = t.view.own.search("video roster models", { kinds: ["note"], current: true }).map((h) => h.id);
-    expect(current).toHaveLength(1);
-    expect(t.view.own.get(old)!.supersededBy).toBe(current[0]);
-    expect(JSON.stringify(seen[3])).toContain(`Already noted, so not saved again: [${current[0]}]`);
+    const said = (i: number) => JSON.stringify(seen[i]);
+    expect(said(1)).toContain("yet: to make it, give its summary too");
+    expect(said(3)).toContain(`Already on [p:editor] as [${first()}], so not saved again.`);
+    // One line over its size is refused by itself; the others of the call are saved.
+    expect(said(3)).toMatch(/Not saved \(x{40}…\): a line holds at most 300 characters/);
+    expect(t.view.own.search("rye Sundays", { kinds: ["line"] })).toHaveLength(1);
+    expect(said(4)).toContain(`It reads much like [${first()}]: if it changes that line, save it again with replaces set to it.`);
+    // The correction took the old line's place: its words stay in its history, and the repeated call saves nothing.
+    const lines = t.view.own.get("p:editor")!.lines!;
+    expect(lines.map((l) => l.text)).toEqual(["Ada prefers spaces over tabs, since the new job", "Ada prefers spaces over tabs"]);
+    expect(t.view.own.revisions(first()).map((r) => r.body.text)).toHaveLength(2);
+    expect(said(6)).toContain(`Already on [p:editor] as [${first()}], so not saved again.`);
   });
 });
 
