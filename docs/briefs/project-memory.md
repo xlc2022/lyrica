@@ -265,11 +265,13 @@ what a repository records is not saved; no backwards compatibility.
 
 **Next.** Part 1 of the build plan.
 
+**Answered.** The development deployment also starts from empty
+databases (the user, 2026-12-14): its old install is archived, and a new
+install goes in a different directory. Thus no deployment keeps an old
+database, and the baseline step of part 3 needs no wait.
+
 **Open questions for the user.**
 
-1. Is the development deployment also reinstalled from empty databases? If
-   it keeps its databases, part 3 needs the answer before its baseline
-   step merges.
-2. The values of the caps (line, page, page about the user, page index).
+1. The values of the caps (line, page, page about the user, page index).
    The build thread proposes them with part 3, from the sizes that the
    evals show to work.
