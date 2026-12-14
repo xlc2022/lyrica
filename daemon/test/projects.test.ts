@@ -330,7 +330,7 @@ describe("projects", () => {
     await say("Draft project settings");
     const get = async () => (await ada.get<ThreadSummary>(path)).body;
     expect(await get()).toMatchObject({ projectSettings: { draftInstructions: "Keep a diary" } });
-    expect((await get()).instructions).toBeUndefined();
+    expect((await get()).instructions).toBe("Move the homelab to the new rack.");
     await ada.patch(path, { watchThreads: false });
     expect((await get()).projectSettings?.draftInstructions).toBe("Keep a diary");
     await ada.patch(path, { instructions: "Keep a diary" });

@@ -13,7 +13,7 @@ export interface MemorySections {
   folders?: string;
   /** The thread's pinned messages, oldest first. */
   pinned?: PinnedText[];
-  /** In a project chat or one of its threads: the goal, the project page, notes since the last sleep, and (in the chat) its threads. */
+  /** In a project chat or one of its threads: the instructions, the project page, notes since the last sleep, and (in the chat) its threads. */
   project?: string;
   recall?: string;
   /** The item from sleep this thread was started from: she opens with it. No other thread sees items. */
