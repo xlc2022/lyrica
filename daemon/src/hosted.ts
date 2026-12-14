@@ -1670,14 +1670,13 @@ export class HostedThread {
               read: (name) => [view.own, ...view.reads].map((p) => p.skills.read(name)).find(Boolean)?.body ?? BUILTIN_SKILLS[name]?.body,
               propose: (input, call) => view.own.skills.propose(input, this.threadId, call, workspace.settings(this.userId).skillsAutoApprove()),
             },
-            persona: () => persona.read(), profile: () => users.get(this.userId)!.profile, folders: tools.folders, meter,
+            persona: () => persona.read(), profile: () => users.get(this.userId)!.profile, meter,
             // A local-only thread's words never reach a cloud model: while this one may call one, recall and read_memory skip them.
             keepOut: () => models.callContext(this.userId, this.pool, this.threadId).localOnly ? undefined : localOnlyWords(view, models.localOnlyThreads(this.userId)),
             recentWork: () => this.recentWork(view),
             tones,
             reactions: () => this.dispatch && !this.dispatch.accepted
               ? (this.dispatch.reactions = [...this.unseenReactions]) : this.unseenReactions.splice(0),
-            ...(this.o.name ? { name: this.o.name } : {}),
             ...(thread.project ? { projectThreads: () => this.o.projectThreads?.(this.userId, this.pool, this.threadId) } : {}),
           }),
           createWorkspaceExtension({
