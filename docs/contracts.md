@@ -2739,7 +2739,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
       endpoints/:id`. Types: `HostInput`, `HostRepair`, `HostAddresses`,
       `HostStatus` (with `commit` and `update` when the host has an updater,
       and `apiAccess`, `{ model }` while the host's API access serves it),
-      `HostUpdate` (`available`, `reason`, `changesFolder`, `commits`, `state`, `tag`,
+      `HostUpdate` (`available`, `reason`, `state`, `tag`,
       `models`, `error`, `last`),
       `HostManage`, `DownloadInput`, `RecipeAction`, `RecipeCopyPlan`.
     - **Offerings:** `PATCH`/`DELETE offerings/:id`; `POST …/replace`; `GET

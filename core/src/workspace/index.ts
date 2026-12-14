@@ -2267,7 +2267,6 @@ export class Workspace {
     if (!this.machinesFor(t).some((m) => m.name === machine && m.kind === "proxmox")) throw new Error(`${machine} isn't one of this thread's Proxmox machines`);
     const s = this.settings(t.userId);
     const cfg = s.machine(machine)!;
-    if (!cfg.hostKey) throw new Error(`confirm ${machine}'s certificate in Settings first`);
     const address = await this.checkAddress(t.userId, machine);
     // A changed address or name can point at her own node later: checked on every call.
     this.refuseOwn(ownAddress([address], this.self()));

@@ -79,7 +79,6 @@ export class SshTarget implements ExecutionTarget {
     if (this.conn) return this.conn;
     const { name, hostKey } = this.cfg;
     const conn = (async () => {
-      if (!hostKey) throw new Error("its host key hasn't been confirmed");
       const host = this.o.address ? await this.o.address() : this.cfg.host;
       let seen: string | undefined;
       const session = await this.o.transport.connect(

@@ -753,9 +753,7 @@ Only the repository's name and revision leave the host.
   failed step (`fetch`, `pause`, `drain`, `probation`, `stopped` when the
   run was stopped partway, or a refusal such as `not on main`); `last` is the last update, `{ tag, commit, at, ok }`. While it
   updates the host pauses, restarts and, unless it was paused before,
-  resumes. `changesFolder` is true when the updater also takes a models
-  folder, and `commits` when it takes a commit (a 40-hex hash; `409
-  unavailable` otherwise). With both, the tag must point at the commit
+  resumes. A commit is a 40-hex hash. With a tag and a commit, the tag must point at the commit
   (`not the tag's commit`); a commit alone is labelled `main` in `tag` and
   `last.tag`.
 - `POST /host/v1/models-folder` with `{ "path": "/mnt/big/models" }` (a
@@ -763,7 +761,7 @@ Only the repository's name and revision leave the host.
   that folder on the host machine (README.md, "The models folder"), and
   answers `202` with `{ "update": … }`. `400` for a path that isn't
   absolute or holds a control character; `409 unavailable` when the host
-  has no updater or one without `changesFolder`; `409 updating` while one
+  has no updater; `409 updating` while one
   runs. While it moves, `update.models` is the folder asked for, and `state`
   goes through the same steps as an update; a refusal leaves `state`
   `failed` with `models` and `error`: `not a folder`, `a system folder`,

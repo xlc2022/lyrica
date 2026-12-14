@@ -303,11 +303,8 @@ describe("POST /host/v1/update", () => {
     writeFileSync(join(dir, "status", "state.json"), JSON.stringify({ available: false, reason: "This host has no systemd: update it with git pull and install.sh." }));
     expect(await post("update/two")).toMatchObject({ status: 409, body: { error: { code: "unavailable", message: "This host has no systemd: update it with git pull and install.sh." } } });
 
-    // An updater from before commits takes no commit.
     writeFileSync(join(dir, "status", "state.json"), JSON.stringify({ available: true, state: "idle" }));
     const withCommit = (body: Record<string, unknown>) => call({ port: tls, path: "/host/v1/update", identity: me, pinned: fp, method: "POST", body });
-    expect(await withCommit({ commit: "b".repeat(40) })).toMatchObject({ status: 409, body: { error: { code: "unavailable" } } });
-    writeFileSync(join(dir, "status", "state.json"), JSON.stringify({ available: true, commits: true, state: "idle" }));
     expect((await withCommit({ commit: "main" })).status).toBe(400);
     expect((await withCommit({})).status).toBe(400);
     expect((await withCommit({ tag: "update/two", commit: "b".repeat(40) })).status).toBe(202);
@@ -324,16 +321,14 @@ describe("POST /host/v1/update", () => {
     const status = await call({ port: tls, path: "/host/v1/status", identity: me, pinned: fp });
     expect(status.body).toMatchObject({ commit: "a".repeat(40), update: { state: "requested" } });
 
-    // A new models folder: only from an updater that takes one, and never while it is busy.
+    // A new models folder, never while the updater is busy.
     rmSync(join(dir, "inbox", "request.json"));
     const folder = (path: unknown) => call({ port: tls, path: "/host/v1/models-folder", identity: me, pinned: fp, method: "POST", body: { path } });
-    expect(await folder("/mnt/big")).toMatchObject({ status: 409, body: { error: { code: "unavailable" } } });
-    writeFileSync(join(dir, "status", "state.json"), JSON.stringify({ available: true, changesFolder: true, state: "idle" }));
     expect((await folder("relative")).status).toBe(400);
     expect((await folder("/mnt/big\nMODELS_DIR=/")).status).toBe(400);
     const moved = await folder("/mnt/big");
     expect(moved.status).toBe(202);
-    expect(moved.body.update).toMatchObject({ changesFolder: true, state: "requested" });
+    expect(moved.body.update).toMatchObject({ state: "requested" });
     expect(JSON.parse(readFileSync(join(dir, "inbox", "request.json"), "utf8"))).toEqual({ models: "/mnt/big" });
     expect((await folder("/mnt/other")).body).toMatchObject({ error: { code: "updating" } });
   });
