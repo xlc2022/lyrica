@@ -672,13 +672,36 @@ export class Workspace {
     });
   }
 
-  /** A project chat's /tmp, which lasts between commands: its own folder in the home, outside the thread folder, gone when the thread is forgotten. */
+  /**
+   * A thread's /tmp, which lasts between commands: tmp/<id> in the encrypted
+   * home, outside the thread folder, keyed like the folder (a subagent that
+   * works in its parent's folder shares its /tmp too). Emptied when the
+   * thread's work ends (emptyTmp) and gone when the thread is forgotten.
+   */
   tmpDir(t: WorkspaceThread): string {
     const home = this.homeDir(t.userId);
     if (!isMounted(home)) throw new Locked("the home workspace is not mounted");
-    const dir = join(home, "tmp", encodeURIComponent(t.threadId));
+    const dir = join(home, "tmp", encodeURIComponent(this.settings(t.userId).folderThread(t.threadId)));
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     return dir;
+  }
+
+  /**
+   * Empties a thread's lasting /tmp once its work has ended, alongside
+   * removePackages: only its own (never the parent's it shares), and not
+   * while one of its background commands runs. Returns whether it removed one.
+   */
+  async emptyTmp(t: WorkspaceThread): Promise<boolean> {
+    if (this.settings(t.userId).folderThread(t.threadId) !== t.threadId) return false;
+    if (this.jobs.list(t).some((j) => j.state === "running")) return false;
+    const home = this.homeDir(t.userId);
+    if (!isMounted(home)) throw new Locked("the home workspace is not mounted");
+    const name = encodeURIComponent(t.threadId);
+    if (!name || name === "." || name === "..") return false;
+    const dir = join(home, "tmp", name);
+    if (!existsSync(dir)) return false;
+    await rm(dir, { recursive: true, force: true });
+    return true;
   }
 
   /**
@@ -1426,7 +1449,7 @@ export class Workspace {
       shared,
       ...shared && !t.coordinates ? { sharedOwn: this.sharedOwn(t, shared) } : {},
       family: this.familyFolders(t),
-      ...t.coordinates ? { tmp: this.tmpDir(t) } : {},
+      tmp: this.tmpDir(t),
       grants: ownGrants(t, s.effective(t.threadId).grants),
       network: this.network(t),
       repos: this.reposDir(t),

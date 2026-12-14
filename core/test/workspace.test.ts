@@ -418,7 +418,7 @@ describe("Git accounts and repositories", () => {
     const spec = (target: unknown) => (target as { spec: SandboxSpec }).spec;
     const folder = mkdtempSync(join(tmpdir(), "lyrica-preview-"));
     // Its folders, which need a mounted home here: only the spec is looked at.
-    for (const dir of ["threadDir", "sharedDir", "reposDir", "workdirAlias", "cacheDir"]) vi.spyOn(workspace as unknown as Record<string, () => string>, dir).mockReturnValue(folder);
+    for (const dir of ["threadDir", "sharedDir", "reposDir", "workdirAlias", "cacheDir", "tmpDir"]) vi.spyOn(workspace as unknown as Record<string, () => string>, dir).mockReturnValue(folder);
     expect(spec(workspace.targetFor(thread("code"))).credentials?.forge.length).toBe(2);
     expect(spec(workspace.previewTargetFor(thread("code")))).toMatchObject({ network: { internet: false, services: false, hosts: [] }, readOnly: true, reposReadOnly: true });
     expect(spec(workspace.previewTargetFor(thread("code"))).credentials).toBeUndefined();

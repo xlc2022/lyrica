@@ -7,14 +7,15 @@
 # the run's placeholder: the client goes through the run's relay in lyricad
 # (LYRICA_GIT_PROXY), trusting the run's authority as well as the system's,
 # and the relay swaps in the real token (relay.ts). tea reads logins only
-# from a file, so that file is written under /tmp, the run's own tmpfs, and
-# is gone when the run ends.
+# from a file, so that file is written under /run/lyrica/tmp, the run's own
+# tmpfs (not /tmp, which lasts between commands), and is gone when the run ends.
 tool=${0##*/}
 # Out of PATH wherever a shell's profile left it, so the real client runs, not this again.
 PATH=$(printf %s ":$PATH:" | sed -e ':a' -e 's#:/run/lyrica/bin/*:#:#' -e 'ta' -e 's#^:##' -e 's#:$##')
 export PATH
 unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_HOST
-export XDG_CONFIG_HOME=/tmp/lyrica-forge
+# LYRICA_RUN_TMP only for the wrapper's own test outside a sandbox.
+export XDG_CONFIG_HOME="${LYRICA_RUN_TMP:-/run/lyrica/tmp}/forge"
 rm -rf "$XDG_CONFIG_HOME"
 mkdir -p -m 700 "$XDG_CONFIG_HOME"
 export GH_CONFIG_DIR="$XDG_CONFIG_HOME/gh"

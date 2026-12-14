@@ -23,7 +23,7 @@ export interface SweepCounts { snapshots: number; records: number; folders: numb
  * home workspace is mounted, snapshots and change records
  * older than 30 days; the folders of threads that no longer exist;
  * worktrees of subagent runs that aren't live and haven't changed in 30 days;
- * the installed packages of threads whose work has ended (ChildThreads.idleWork);
+ * the installed packages and lasting /tmp of threads whose work has ended (ChildThreads.idleWork);
  * each pool's download cache past its size; and each pool's Nix garbage, when
  * space is low or the store was idle (docs/workspace.md).
  */
@@ -50,7 +50,7 @@ export async function sweepUser(s: Services, userId: string, now = new Date(), l
   const allowed = allowedOf(s, userId);
   const forgetRun = (runDir: string) => forgetRunWorktrees(runDir, allowed);
   const live = new Set((["general", "private"] as const).flatMap((pool) => s.delegation.store.liveRuns(userId, pool)));
-  // Claude Code's per-thread folders from before the Claude plan (`claude/`, no longer made), a project chat's lasting /tmp (Workspace.tmpDir) and a browser's profile (Workspace.browserDir) go with their thread too.
+  // Claude Code's per-thread folders from before the Claude plan (`claude/`, no longer made), a thread's lasting /tmp (Workspace.tmpDir) and a browser's profile (Workspace.browserDir) go with their thread too.
   for (const kept of ["claude", "tmp", "browser"]) {
     const keptDir = join(home, kept);
     for (const name of existsSync(keptDir) ? readdirSync(keptDir) : []) {
@@ -104,6 +104,7 @@ export async function sweepPackages(s: Services, userId: string, now: Date, coun
     try { still = s.children.idleWork(userId, now, { pool, thread }).length > 0; } catch (err) { failed("checking an idle thread")(err as Error); continue; }
     if (!still) continue;
     await s.workspace.removePackages({ userId, pool, threadId: thread }).then((n) => { if (n) counts.packages++; }, failed("removing a thread's packages"));
+    await s.workspace.emptyTmp({ userId, pool, threadId: thread }).catch(failed("emptying a thread's /tmp"));
   }
   for (const pool of ["general", "private"] as const) {
     await s.workspace.trimCache(userId, pool).then((emptied) => { if (emptied) counts.caches++; }, failed("emptying a download cache"));

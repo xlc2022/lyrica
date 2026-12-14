@@ -94,7 +94,8 @@ in the sandbox carries over.
    picks the token as in item 4; `tea` reads logins only from
    `$XDG_CONFIG_HOME/tea/config.yml`, so its wrapper writes that file
    from the environment onto the run's tmpfs (`XDG_CONFIG_HOME` under
-   `/tmp`, which the sandbox mounts fresh per run), never into the
+   `/run/lyrica/tmp`, which the sandbox mounts fresh per run; `/tmp`
+   lasts between commands since 2026-12-14), never into the
    workspace or any folder that outlives the run. The Operator docs thread
    is told (install.sh and existing installs).
 9. **Docs in the same PR:** docs/workspace.md "Grants" and "Thread

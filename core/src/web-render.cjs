@@ -6,13 +6,13 @@
 const { spawn } = require("node:child_process");
 const [url, limit, wait] = process.argv.slice(1);
 const chrome = spawn(process.env.CHROME_PATH, [
-  "--headless", "--no-sandbox", "--remote-debugging-pipe", "--user-data-dir=/tmp/chromium", "--disable-gpu",
+  "--headless", "--no-sandbox", "--remote-debugging-pipe", "--user-data-dir=/run/lyrica/tmp/chromium", "--disable-gpu",
   "--disable-background-networking", "--no-first-run", "--disable-extensions", "--mute-audio",
   "--blink-settings=imagesEnabled=false", ...AGENT_FLAGS, "about:blank",
 ], {
   stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
-  // As for the page preview: everything Chromium writes goes under /tmp, the sandbox's own.
-  env: { ...process.env, HOME: "/tmp/chromium", XDG_CONFIG_HOME: "/tmp/chromium/.config", XDG_CACHE_HOME: "/tmp/chromium/.cache" },
+  // Everything Chromium writes goes under the run's own tmpfs (RUN_TMP), not /tmp, which can last between commands.
+  env: { ...process.env, HOME: "/run/lyrica/tmp/chromium", XDG_CONFIG_HOME: "/run/lyrica/tmp/chromium/.config", XDG_CACHE_HOME: "/run/lyrica/tmp/chromium/.cache" },
 });
 const toChrome = chrome.stdio[3], fromChrome = chrome.stdio[4];
 let next = 1, session, loaded;

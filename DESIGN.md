@@ -2333,7 +2333,8 @@ different.
   in the project chat against the guidance. The folder of the project chat
   was decided 2026-10-20, after three runs built in it.
 - The `/tmp` of the project chat stays between commands, for drafts such as
-  an issue body (2026-10-25).
+  an issue body (2026-10-25). Since 2026-12-14 the `/tmp` of every thread
+  stays between commands, so that the agent does not repeat its work.
 
 **Reports.** A requested report is also a file. A thread writes it, and its
 task includes all that the agent already found or drafted. The project chat

@@ -204,11 +204,13 @@ describe.skipIf(!runnable)("the sandbox", () => {
     expect(r).toEqual({ code: 0, out: "ada <ada@noreply.forge.lan> / ada <ada@noreply.forge.lan>\n" });
   });
 
-  it("puts the gh and tea wrappers first on a run with repositories, and tea's login, with a placeholder, only on that run's /tmp", async () => {
-    const git = new Sandbox({ workdir: p("work"), grants: grants(), network: OFF, self: [],
+  it("puts the gh and tea wrappers first on a run with repositories, and tea's login, with a placeholder, only on that run's own tmpfs", async () => {
+    mkdirSync(p("forge-tmp"), { recursive: true });
+    // A thread's /tmp lasts between commands: the login must not land there.
+    const git = new Sandbox({ workdir: p("work"), grants: grants(), network: OFF, self: [], tmp: p("forge-tmp"),
       credentials: { forge: [{ name: "ada/home", account: { kind: "forgejo", host: "forge.lan", account: "ada", token: "forge-token" } }] } });
     const r = await sh("command -v gh tea; git init -q home && git -C home remote add origin https://forge.lan/ada/home.git && cd home && "
-      + "{ s=$(date +%s%N); PATH=/nowhere:$PATH timeout 10 tea >/dev/null 2>&1; echo \"TEA=$? $(( ($(date +%s%N) - s) / 1000000 ))ms\"; grep -q \"token: 'lyrica_\" /tmp/lyrica-forge/tea/config.yml && echo HAS-PLACEHOLDER; cat /tmp/lyrica-forge/tea/config.yml; }; cd .. && rm -rf home", git);
+      + "{ s=$(date +%s%N); PATH=/nowhere:$PATH timeout 10 tea >/dev/null 2>&1; echo \"TEA=$? $(( ($(date +%s%N) - s) / 1000000 ))ms\"; grep -q \"token: 'lyrica_\" /run/lyrica/tmp/forge/tea/config.yml && echo HAS-PLACEHOLDER; cat /run/lyrica/tmp/forge/tea/config.yml; }; cd .. && rm -rf home", git);
     expect(r.out).toContain("/run/lyrica/bin/gh\n/run/lyrica/bin/tea\n");
     // tea answers at once, through the relay or not at all: never the wrapper again, wherever a profile put it on PATH.
     expect(r.out).toMatch(/TEA=\d+ \d{1,4}ms\n/);
@@ -216,7 +218,8 @@ describe.skipIf(!runnable)("the sandbox", () => {
     // What she sees never shows even the placeholder, and the token is nowhere in the run.
     expect(r.out).toContain("token: '[credential hidden]'");
     expect((await sh("env; echo \"$LYRICA_GIT_TOKEN_0\"; cat /run/lyrica/certs/run.pem", git)).out).not.toContain("forge-token");
-    expect((await sh("ls /tmp/lyrica-forge 2>&1 || true", git)).out).toContain("No such file");
+    expect((await sh("ls /run/lyrica/tmp/forge 2>&1 || true", git)).out).toContain("No such file");
+    expect(readdirSync(p("forge-tmp"))).toEqual([]);
     expect((await sh("command -v gh || echo NONE")).out).not.toContain("/run/lyrica");
   });
 
@@ -299,6 +302,10 @@ describe.skipIf(!runnable)("the sandbox", () => {
     await sh("echo body > /tmp/issue.md", chat);
     expect((await sh("cat /tmp/issue.md", chat)).out).toBe("body\n");
     expect((await chat.ops().read.readFile("/tmp/issue.md")).toString()).toBe("body\n");
+    // What must never outlast a run (tea's login, web_fetch's Chromium) has a tmpfs of the run's own beside it.
+    await sh("echo login > /run/lyrica/tmp/x", chat);
+    expect((await sh("ls -A /run/lyrica/tmp", chat)).out).toBe("");
+    expect(readdirSync(p("chat-tmp"))).toEqual(["issue.md"]);
   });
 
   it("mounts a thread's clones at /workspace/repos, read-only for a read-only subagent", async () => {

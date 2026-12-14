@@ -35,20 +35,25 @@ describe("a plain thread's packages", () => {
     expect(children.idleWork(rt.ada.id, later)).toContainEqual({ pool: "general", thread: thread.id });
     // The sweep asks the workspace to remove them, and counts it.
     const removed = vi.spyOn(d.services!.workspace, "removePackages").mockResolvedValue(2);
+    const emptied = vi.spyOn(d.services!.workspace, "emptyTmp").mockResolvedValue(true);
     const counts = { snapshots: 0, records: 0, folders: 0, worktrees: 0, packages: 0, caches: 0, stores: 0, failed: 0 };
     const lines: string[] = [];
     vi.spyOn(d.services!.workspace, "trimCache").mockResolvedValue(false);
     vi.spyOn(d.services!.workspace, "collectNix").mockRejectedValue(new Error("No space left on device"));
     await sweepPackages(d.services!, rt.ada.id, later, counts, (l) => lines.push(l));
     expect(removed).toHaveBeenCalledWith({ userId: rt.ada.id, pool: "general", threadId: thread.id });
+    // Its lasting /tmp goes with them.
+    expect(emptied).toHaveBeenCalledWith({ userId: rt.ada.id, pool: "general", threadId: thread.id });
     expect(counts).toMatchObject({ packages: 1, caches: 0, stores: 0, failed: 2 });
     // A failure is logged with its reason, never a path or a name.
     expect(lines).toEqual(["sweep: collecting a Nix store's garbage failed: No space left on device", "sweep: collecting a Nix store's garbage failed: No space left on device"]);
     // A thread that started a turn after the list was made is asked again just before its removal, and skipped.
     removed.mockClear();
+    emptied.mockClear();
     const real = children.idleWork.bind(children);
     vi.spyOn(children, "idleWork").mockImplementation((user, at, only) => (only ? [] : real(user, at)));
     await sweepPackages(d.services!, rt.ada.id, later, { ...counts, packages: 0, failed: 0 }, () => {});
     expect(removed).not.toHaveBeenCalled();
+    expect(emptied).not.toHaveBeenCalled();
   });
 });
