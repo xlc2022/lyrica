@@ -169,7 +169,7 @@ export interface Services {
   projects: Projects;
   /** A project chat's looks at what was said in its threads. */
   watcher: Watcher;
-  /** Each pool's consolidate → dream → wake, one run at a time. */
+  /** Each pool's tidy → dream → wake, one run at a time. */
   sleep: Sleep;
   host: ThreadHost;
   web: WebAccess;

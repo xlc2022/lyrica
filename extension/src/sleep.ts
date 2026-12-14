@@ -1,20 +1,22 @@
 import { EventEmitter } from "node:events";
 import type { AgentSessionEvent, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import {
-  pronounLabel, aboutToTidy, citationsIn, CORE_LIMIT, danglingPages, emptySleepMaterial, dreamsOnDeleted, restingOnDeleted, staleWake, standing, kindOf, NoModel, CloudModelForbidden, projectSlug, sleepInstruction,
-  type CallContext, type Memory, type ModelRef, type Models, type PersonaProposals, type PersonaStore, type Pool, type PoolView,
+  pronounLabel, CORE_LIMIT, emptySleepMaterial, dreamsOnDeleted, kindOf, NoModel, CloudModelForbidden, resolve, sleepInstruction, tidyScope, tidyScopes,
+  type CallContext, type Memory, type Models, type PersonaProposals, type PersonaStore, type Pool, type PoolView, type Scope,
   type SkipReason, type SleepItem, type SleepMaterial, type SleepLimit, type SleepPhase, type SleepRunRecord, type Users,
 } from "@lyrica/core";
 import { Type } from "typebox";
 import { createLyricaExtension, type ThreadContext } from "./index.ts";
-import { hiddenBy, localOnlyWords, nearCopy, sameText } from "./memory.ts";
+import { hiddenBy, localOnlyWords, nearCopy } from "./memory.ts";
+import { saveLine } from "./tools.ts";
 import { openThreadSession } from "./session.ts";
 
-// Sleep (docs/sleep.md): consolidate → dream → wake, each an agentic Pi
-// session in a `sleep` thread of the pool, with the persona and memory tools
-// only. Runs go one at a time, across pools and users.
+// Sleep (docs/sleep.md): tidy → dream → wake, each an agentic Pi session in a
+// `sleep` thread of the pool, with the persona and memory tools only. Tidy
+// runs once for each scope with something new: memory outside projects, and
+// each project. Runs go one at a time, across pools and users.
 
-export const PHASES: readonly SleepPhase[] = ["consolidate", "dream", "wake"];
+export const PHASES: readonly SleepPhase[] = ["tidy", "dream", "wake"];
 
 export interface SleepLimits {
   /** Agent turns per phase. */
@@ -30,9 +32,6 @@ export interface SleepLimits {
 }
 
 export const DEFAULT_SLEEP_LIMITS: SleepLimits = { turns: 40, tokens: 600_000, windows: 4, timeoutMs: 20 * 60_000, retries: 2, retryDelayMs: 2000 };
-
-/** How long a superseded note nothing cites is kept after the note that replaced it, before a complete sleep removes it. */
-export const SUPERSEDED_KEEP_MS = 14 * 24 * 3600_000;
 
 /** How long a phase's thread is kept. What sleep wrote stays; the transcript would keep copies of memories deleted since. */
 export const SLEEP_THREAD_AGE_MS = 36 * 3600_000;
@@ -62,19 +61,8 @@ export type SleepEvent =
   | ({ type: "phase"; phase: SleepPhase; state: "started" | "done" | "stopped" } & Who)
   | ({ type: "finished"; status: SleepRun["status"]; skipReason?: SkipReason } & Who);
 
-/** Not dreams: the wake phase never sees journal entries or sleep's own threads. */
-export const hideDreams = (id: string): boolean => {
-  const bare = id.replace(/^(general|private)\//, "");
-  return kindOf(bare) === "journal" || /^[et]:sleep\//.test(bare);
-};
-
-/** The wake phase's hidden memories: dreams, and the old WAKE, which its instruction shows beside the notes written since. */
-const hideFromWake = (id: string): boolean => hideDreams(id) || id === "wake";
-
-/** The marker at the head of every dream, so nothing in one reads as a fact. */
-export const DREAM_HEADER = "Dream journal (reflection, not a record of fact).";
-/** The header, or a copy of it the model wrote itself after reading earlier entries. */
-const LEADING_HEADERS = /^(\s*[#*_>]*\s*dream journal\s*\(reflection, not a record of fact\)\.?[*_]*)+\s*/i;
+/** The wake phase's hidden memory: the old WAKE, which its instruction shows beside the lines written since. */
+const hideFromWake = (id: string): boolean => id === "wake";
 
 const SETTING = "sleep.mode";
 const FALLBACK = "sleep.fallback";
@@ -297,21 +285,7 @@ export class Sleep {
       }
       if (await this.probe(userId, pool, plan.phases)) return skip("endpoint-down");
 
-      // A page resting on deleted memory with nothing else behind it, and no words of the person's, has nothing to be written from: it goes, by plain code.
-      const emptied = plan.material.deleted.filter((id) => !standing(view, id).length && view.own.userWords(id) === undefined);
-      // A project's page holds the person's instructions for it: that one is emptied instead, and keeps them.
-      for (const id of emptied) {
-        if (view.own.get(id, { raw: true })?.instructions) view.own.edit(id, { text: "", summary: "" }, "sleep");
-        else view.own.delete(id, "sleep");
-      }
-      if (emptied.length) this.log(`sleep ${pool}: cleared ${emptied.length} pages with nothing left behind them`);
-      plan.material.deleted = plan.material.deleted.filter((id) => !emptied.includes(id));
-
       const runId = plan.resume?.id ?? view.own.startSleepRun(reason, plan.until, begun);
-      if (!plan.resume) {
-        const merged = foldCopies(view, runId, plan.material, keepOut);
-        if (merged) this.log(`sleep ${pool}: folded ${merged} word-for-word copies of notes`);
-      }
       this.active.add(runId);
       const phases = { ...(plan.resume?.phases ?? {}) };
       view.own.updateSleepRun(runId, { status: "running" });
@@ -330,10 +304,6 @@ export class Sleep {
         if (!result.ok) { ok = false; break; }
       }
       const status = ok ? "complete" : "partial";
-      if (ok) {
-        const pruned = view.own.pruneSuperseded(new Date(Date.now() - SUPERSEDED_KEEP_MS).toISOString());
-        if (pruned) this.log(`sleep ${pool}: removed ${pruned} superseded notes`);
-      }
       // A phase the plan's usage limit cut off: the rest waits for the reset, as a skipped run would.
       const cut = !ok && !state.stopped ? this.limitedPlan(userId, pool, plan.phases) : undefined;
       if (cut) this.waiting.set(`${userId}/${pool}`, { userId, pool, endpointId: cut });
@@ -413,14 +383,14 @@ export class Sleep {
   }
 
   /**
-   * What this run does: resume a partial run whose consolidate finished, or
+   * What this run does: resume a partial run whose tidy finished, or
    * cover everything since the watermark. Undefined when there's nothing to do.
    */
   private plan(view: PoolView, keepOut?: (id: string) => boolean): { phases: SleepPhase[]; until: string; material: SleepMaterial; resume?: SleepRun } | undefined {
     const last = view.own.listSleepRuns(20).find((r) => r.status !== "skipped");
     if (last?.status === "running" && this.active.has(last.id)) return undefined;
     if (last?.status === "running") view.own.updateSleepRun(last.id, { status: "partial", finished: true });
-    const unfinished = last && last.status !== "complete" && last.phases.consolidate?.done ? last : undefined;
+    const unfinished = last && last.status !== "complete" && last.phases.tidy?.done ? last : undefined;
     if (unfinished) {
       return { phases: PHASES.filter((p) => !unfinished.phases[p]?.done), until: unfinished.until, material: emptySleepMaterial(), resume: unfinished };
     }
@@ -428,13 +398,10 @@ export class Sleep {
     const material = view.own.sleepMaterial(view.own.watermark(), until);
     if (keepOut) {
       material.threads = material.threads.filter((t) => !keepOut(`t:${t.id}`));
-      material.notes = material.notes.filter((n) => !keepOut(n.id));
       material.edited = material.edited.filter((e) => !keepOut(e.id));
     }
-    material.deleted.push(...danglingPages(view).filter((id) => !material.deleted.includes(id)));
-    // In private, general's page about the user changing is reason enough to sleep: it may now repeat the private one.
-    // A line the person left for tonight is reason enough too.
-    const any = material.threads.length || material.notes.length || material.edited.length || material.flagged.length || material.deleted.length || aboutToTidy(view) || view.own.sleepFocus();
+    // A line the person left for tonight is reason enough to sleep.
+    const any = material.threads.length || material.edited.length || view.own.sleepFocus();
     return any ? { phases: [...PHASES], until, material } : undefined;
   }
 
@@ -470,7 +437,24 @@ export class Sleep {
     return undefined;
   }
 
+  /**
+   * One phase. Tidy is one session for each scope with something new (memory outside projects, then each project),
+   * and is done when all are; a night with only a line left for the dream has none. Dream and Wake read and write
+   * memory outside projects only.
+   */
   private async phase(view: PoolView, userId: string, pool: Pool, runId: string, phase: SleepPhase, material: SleepMaterial,
+    state: { stopped: boolean; abort?: () => Promise<void> }, keepOut?: (id: string) => boolean): Promise<{ thread: string; ok: boolean; limit?: SleepLimit }> {
+    if (phase !== "tidy") return this.session(view, userId, pool, runId, phase, tidyScope(view), material, state, keepOut);
+    let first: { thread: string; ok: boolean; limit?: SleepLimit } | undefined;
+    for (const project of tidyScopes(view, material)) {
+      const result = await this.session(view, userId, pool, runId, phase, tidyScope(view, project), material, state, keepOut);
+      first ??= result;
+      if (!result.ok) return { ...result, thread: first.thread };
+    }
+    return first ?? { thread: "", ok: !state.stopped };
+  }
+
+  private async session(view: PoolView, userId: string, pool: Pool, runId: string, phase: SleepPhase, scope: Scope, material: SleepMaterial,
     state: { stopped: boolean; abort?: () => Promise<void> }, keepOut?: (id: string) => boolean): Promise<{ thread: string; ok: boolean; limit?: SleepLimit }> {
     const user = this.o.users.get(userId)!;
     const thread = view.own.createThread({ interface: "sleep", title: `Sleep: ${phase}` });
@@ -482,23 +466,19 @@ export class Sleep {
       const window = this.o.models.offering(userId, ref.offeringId)?.offering.contextWindow ?? 0;
       const budget = Math.max(this.limits.tokens, this.limits.windows * window);
       const ctx: ThreadContext = { user, pool, interface: "sleep", threadId: thread.id, view, call };
-      // What sleep is never shown: pages resting on deleted memory until she has written them again, and a WAKE that may still say what was deleted.
-      const withheld = new Set(restingOnDeleted(view));
-      const stale = staleWake(view);
-      // Her own pool's memories answer to their bare IDs and to the pool's prefix alike.
-      const bare = (id: string) => (id.trim().startsWith(`${pool}/`) ? id.trim().slice(pool.length + 1) : id.trim());
-      const forgotten = (id: string): boolean => withheld.has(bare(id)) || (stale && bare(id) === "wake");
       // What the dream is shown of memory, kept with its journal entry so it goes when any of it is deleted.
       const read = new Set<string>();
-      const tools: SleepTools = { view, runId, threadId: thread.id, withheld, read, proposals: this.o.proposals, done, user: user.profile.displayName, pagesFirst: material.notes.length > 0,
-        projectThreads: new Set(material.threads.flatMap((t) => (t.project ? [`t:${t.id}`, `t:${t.project}`] : []))) };
+      const hide = hiddenBy(phase === "wake" ? hideFromWake : undefined, keepOut);
+      const tools: SleepTools = { view, scope, runId, threadId: thread.id, read, proposals: this.o.proposals, done, user: user.profile.displayName, hide };
       const { session, dispose } = await openThreadSession({
         thread: ctx, models: this.o.models, cwd: this.o.cwd,
         settings: { retry: { enabled: this.limits.retries > 0, maxRetries: this.limits.retries, baseDelayMs: this.limits.retryDelayMs } },
         extensions: [
           createLyricaExtension(ctx, {
             persona: () => this.o.persona.read(), profile: () => this.o.users.get(userId)!.profile,
-            memoryTools: "read", ...(phase === "dream" ? { reached: (ids: string[]) => { for (const id of ids) read.add(id); } } : {}), hide: hiddenBy(phase === "wake" ? hideFromWake : undefined, keepOut, forgotten)!,
+            // The session reads the scope sleep gives it, and nothing is recalled for it: its instruction says what to read.
+            memoryTools: "read", scope: () => scope, autoRecall: false,
+            ...(phase === "dream" ? { reached: (ids: string[]) => { for (const id of ids) read.add(id); } } : {}), ...(hide ? { hide } : {}),
           }),
           sleepTools(phase, tools),
         ],
@@ -518,7 +498,7 @@ export class Sleep {
       });
       const timer = setTimeout(() => halt("time"), this.limits.timeoutMs);
       try {
-        if (!state.stopped) await session.prompt(sleepInstruction(phase, { view, user: user.profile.displayName, pronouns: pronounLabel(user.profile.pronouns), material, runId }));
+        if (!state.stopped) await session.prompt(sleepInstruction(phase, { view, scope, user: user.profile.displayName, pronouns: pronounLabel(user.profile.pronouns), material, runId }));
       } catch {
         failed = true;
       } finally {
@@ -538,49 +518,12 @@ export class Sleep {
   private log(line: string): void { this.o.log?.(line); }
 }
 
-/** How many current notes are compared with each of tonight's notes. */
-const COPIES_CHECKED = 50;
-
-/**
- * Before consolidation, by plain code: current notes word for word like one of tonight's are superseded by one of
- * them (the user's own, if one is theirs, else the newest), and notes that only read much the same go to
- * consolidation as groups to judge. Returns how many notes were superseded.
- */
-export function foldCopies(view: PoolView, runId: string, material: SleepMaterial, keepOut?: (id: string) => boolean): number {
-  const own = view.own;
-  const gone = new Set<string>();
-  const similar: string[][] = [];
-  for (const n of material.notes) {
-    if (gone.has(n.id)) continue;
-    const text = own.get(n.id, { raw: true })?.text ?? "";
-    const near = own.search(text, { kinds: ["note"], current: true, limit: COPIES_CHECKED })
-      .map((h) => own.get(h.id, { raw: true })).filter((i): i is NonNullable<typeof i> => !!i && i.id !== n.id && !gone.has(i.id) && !keepOut?.(i.id) && nearCopy(text, i.text));
-    const same = [own.get(n.id, { raw: true })!, ...near.filter((i) => sameText(text, i.text))];
-    if (same.length > 1) {
-      const keep = same.find((i) => i.origin === "user") ?? same.reduce((a, b) => (b.createdAt > a.createdAt ? b : a));
-      const old = same.filter((i) => i !== keep && i.origin !== "user").map((i) => i.id);
-      if (old.length) own.supersede(old, keep.id, "sleep", runId);
-      for (const id of old) gone.add(id);
-    }
-    const others = near.filter((i) => !sameText(text, i.text)).map((i) => i.id);
-    if (others.length && !gone.has(n.id)) similar.push([n.id, ...others]);
-  }
-  material.notes = material.notes.filter((n) => !gone.has(n.id));
-  // Each group once, without what was just superseded.
-  const seen = new Set<string>();
-  material.similar = similar.map((g) => g.filter((id) => !gone.has(id))).filter((g) => {
-    const key = [...g].sort().join(" ");
-    if (g.length < 2 || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-  return gone.size;
-}
-
 // --- The sleep-only tools ---
 
 interface SleepTools {
   view: PoolView;
+  /** Where this session reads and writes: memory outside projects, or one project. */
+  scope: Scope;
   runId: string;
   threadId: string;
   proposals: PersonaProposals;
@@ -588,22 +531,11 @@ interface SleepTools {
   done: { journal?: string; wake: boolean };
   /** The person's display name, written as {user} wherever sleep writes it. */
   user: string;
-  /** Pages resting on deleted memory, kept from her until she writes them again (the phase's hide reads this set). */
-  withheld: Set<string>;
   /** The IDs of what the dream phase was shown of memory. */
   read: Set<string>;
-  /** Consolidation has notes to build pages from, so pages come before skimming conversations. */
-  pagesFirst: boolean;
-  /** Projects' conversations, which their pages are written from, so readable before any page. */
-  projectThreads: Set<string>;
+  /** What the session must not see (a local-only thread's words): never a line's source either. */
+  hide?: (id: string) => boolean;
 }
-
-/** Conversation reads (an entry or thread, or recall) consolidation gets once it has written a page. */
-export const GAP_READS = 12;
-/** The turn by which consolidation with notes to build from is told to write pages, if it hasn't. */
-export const PAGES_NUDGE_TURN = 6;
-const PAGES_FIRST = "Write the pages first, from the notes you were shown: p:about-user, and each project's page, with write_page. Then skim the conversations for anything missed.";
-const READS_DONE = `That's ${GAP_READS} reads of conversation tonight, which is enough: write what you have and finish.`;
 
 /** The person's whole display name as {user}. Only the whole name: a first name alone can be a date ("May 3rd") or someone else. */
 export function asUserToken(text: string, name: string): string {
@@ -616,124 +548,117 @@ export function asUserToken(text: string, name: string): string {
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }], details: undefined });
 
-/** The tools for one phase: consolidate writes notes, pages and questions; dream the journal; wake WAKE. */
+/** The tools for one phase: Tidy writes lines and pages and raises questions; the dream writes the journal and proposes persona changes; Wake writes WAKE. */
 export function sleepTools(phase: SleepPhase, s: SleepTools): ExtensionFactory {
   const { view } = s;
   const own = view.own;
+  /** A line of this session's scope in its own pool, by ID: Tidy changes nothing else. */
+  const mine = (id: string): string => {
+    const found = resolve(s.scope, id.trim());
+    if (!found || found.prefix || kindOf(found.id) !== "line" || s.hide?.(found.id)) throw new Error(`there is no line ${id} here`);
+    return found.id;
+  };
   return (pi) => {
-    let pages = 0;
-    if (phase === "consolidate") {
-      // Pages come first, built from the notes shown; then a few reads of conversation for gaps. A refusal says what to do instead.
-      let reads = 0;
-      let turns = 0;
-      pi.on("tool_call", (e) => {
-        const id = e.toolName === "read_memory" ? String((e.input as { id?: unknown }).id ?? "") : "";
-        const conversation = e.toolName === "recall" || /^(general\/)?[et]:/.test(id);
-        if (!conversation) return;
-        if (!pages) return s.pagesFirst && !s.projectThreads.has(id) ? { block: true, reason: PAGES_FIRST } : undefined;
-        if (++reads > GAP_READS) return { block: true, reason: READS_DONE };
-      });
-      pi.on("turn_end", () => {
-        if (++turns === PAGES_NUDGE_TURN && s.pagesFirst && !pages) {
-          pi.sendMessage({ customType: "lyrica-sleep-nudge", content: PAGES_FIRST, display: false }, { deliverAs: "steer" });
-        }
-      });
+    if (phase === "tidy") {
       pi.registerTool({
         name: "remember",
         label: "Remember",
-        description: "Save notes you missed in conversation. Each note is one fact and cites the entry it came from, like [e:web/3f7a2c#41]. Write {user} for the person.",
-        promptSnippet: "save notes that were missed, citing their entry",
+        description: "Add lines that conversation never saved, or correct one in place. Each line is one fact on the page it belongs to, with the message it came from as its source. Write {user} for the person.",
+        promptSnippet: "add lines that were missed, each with its source",
         parameters: Type.Object({
-          notes: Type.Array(Type.Object({
-            text: Type.String({ description: "One fact, citing its entry [e:…]." }),
-            about: Type.Optional(Type.Array(Type.String())),
-            supersedes: Type.Optional(Type.Array(Type.String())),
+          lines: Type.Array(Type.Object({
+            page: Type.String({ description: "The page it belongs on: an ID (p:…), or a title for a new page." }),
+            summary: Type.Optional(Type.String({ description: "For a new page only: one line saying what the page is about." })),
+            text: Type.String({ description: "One fact, in a sentence or two." }),
+            source: Type.String({ description: "The message it came from, like e:web/3f7a2c#41." }),
+            replaces: Type.Optional(Type.String({ description: "The ID of the line (l:…) this one corrects." })),
           }), { minItems: 1 }),
         }),
         async execute(_id, params) {
-          const notes = params.notes.map((n) => ({ ...n, text: asUserToken(n.text, s.user) }));
-          const copies: string[] = [];
-          const fresh = notes.filter((n) => {
-            const entries = citationsIn(n.text, view.pool).filter((c) => /^e:/.test(c));
-            if (!entries.length) throw new Error("each note cites the entry it came from, like [e:web/3f7a2c#41]");
-            const gone = entries.find((e) => own.isTombstoned(e));
-            if (gone) throw new Error(`what ${gone} said was deleted from memory on purpose: don't note it again`);
-            // A note from the same entry that already says this is the note: cite it instead.
-            const same = entries.flatMap((e) => own.usedIn(e)).find((id) => id.startsWith("n:") && nearCopy(n.text, own.get(id, { raw: true })?.text ?? ""));
-            if (same) copies.push(same);
-            return !same;
-          });
-          const ids = fresh.length ? own.addNotes(fresh, { author: "sleep", run: s.runId }) : [];
-          const already = copies.length ? `${ids.length ? " " : ""}Already noted, so not saved again: ${[...new Set(copies)].map((id) => `[${id}]`).join(", ")}.` : "";
-          return text(`${ids.length ? `Saved ${ids.join(", ")}.` : ""}${already}`);
+          return text(params.lines.map((line) => {
+            try {
+              const source = line.source.trim().replace(/^\[|\]$/g, "");
+              const found = resolve(s.scope, source);
+              if (!found || found.prefix || kindOf(found.id) !== "entry" || s.hide?.(found.id)) throw new Error(`${source} isn't a message here: a line's source is a message of a conversation you were shown`);
+              if (own.isTombstoned(found.id)) throw new Error(`memory from ${source} was deleted on purpose: don't write it again`);
+              const replaces = line.replaces ? mine(line.replaces) : undefined;
+              return saveLine(view, s.scope, { page: line.page, ...(line.summary ? { summary: asUserToken(line.summary, s.user) } : {}), text: asUserToken(line.text, s.user), ...(replaces ? { replaces } : {}) }, { author: "sleep", source: found.id, run: s.runId }).said;
+            } catch (err) {
+              return `Not saved (${line.text.slice(0, 40)}${line.text.length > 40 ? "…" : ""}): ${(err as Error).message}.`;
+            }
+          }).join("\n"));
         },
       });
       pi.registerTool({
-        name: "supersede",
-        label: "Supersede",
-        description: "Mark older notes as replaced by a newer note that is already saved: a rule, plan or status that has since changed, a duplicate, or step-by-step notes on finished work folded into one. They stay readable, and notes can still cite them; pages cite the newer note, so pages citing them come up for a rewrite.",
-        promptSnippet: "mark notes replaced by a newer one",
+        name: "merge_lines",
+        label: "Merge lines",
+        description: "Fold lines of one page that say the same thing, or follow one piece of work step by step, into one line. It takes the first line's place and keeps every source the lines had. A line the person wrote can't be folded.",
+        promptSnippet: "fold repeated lines into one",
         parameters: Type.Object({
-          notes: Type.Array(Type.String(), { minItems: 1, description: "The older notes' IDs." }),
-          by: Type.String({ description: "The newer note that replaces them, like n:20261024-a1b2c3d4." }),
+          lines: Type.Array(Type.String(), { minItems: 2, description: "The lines' IDs (l:…), all on one page." }),
+          text: Type.String({ description: "The one line that says what they said." }),
         }),
         async execute(_id, params) {
-          own.supersede(params.notes, params.by, "sleep", s.runId);
-          const pages = [...new Set(params.notes.flatMap((n) => own.usedIn(n)).filter((id) => id.startsWith("p:")))];
-          return text(`Superseded by ${params.by}.${pages.length ? ` Rewrite ${pages.map((p) => `[${p}]`).join(", ")} from current notes.` : ""}`);
+          const id = own.mergeLines(params.lines.map(mine), asUserToken(params.text, s.user), "sleep", s.runId);
+          return text(`Merged into [${id}].`);
         },
       });
       pi.registerTool({
-        name: "archive_notes",
-        label: "Archive notes",
-        description: "Archive notes a page now states in full, so recall finds the page instead of each note. The page must cite them. They stay readable by ID, and come back if the page stops citing them.",
-        promptSnippet: "archive notes a page fully states",
+        name: "move_lines",
+        label: "Move lines",
+        description: "Move lines to the end of another page here, to divide a page that is close to its size or to put a line where it belongs. Make the page first with write_page if it isn't there.",
+        promptSnippet: "move lines to another page",
         parameters: Type.Object({
-          notes: Type.Array(Type.String(), { minItems: 1, description: "The notes' IDs." }),
-          page: Type.String({ description: "The page that cites them and says all they say, like p:homelab." }),
+          lines: Type.Array(Type.String(), { minItems: 1, description: "The lines' IDs (l:…)." }),
+          page: Type.String({ description: "The page they go to, like p:homelab." }),
         }),
         async execute(_id, params) {
-          own.archiveAbsorbed(params.notes, params.page, s.runId);
-          return text(`Archived ${params.notes.length === 1 ? "1 note" : `${params.notes.length} notes`} into ${params.page}.`);
+          const page = own.get(params.page.trim(), { raw: true });
+          if (page?.kind !== "page" || (page.project ?? undefined) !== s.scope.project) throw new Error(`there is no page ${params.page} here`);
+          own.moveLines(params.lines.map(mine), page.id, "sleep", s.runId);
+          return text(`Moved to [${page.id}].`);
         },
       });
       pi.registerTool({
         name: "write_page",
         label: "Write page",
-        description: "Create or rewrite a page: your understanding of one subject, citing the notes behind it. The whole text replaces the old one.",
-        promptSnippet: "create or rewrite a page, with citations",
+        description: "Make a page for one subject (it starts with no lines), or correct a page's title or one-line summary. A page's lines are written with remember, merge_lines and move_lines.",
+        promptSnippet: "make a page, or correct its summary",
         parameters: Type.Object({
-          slug: Type.String({ description: "Short name: lowercase letters, digits and '-', like homelab or about-user." }),
-          title: Type.String(),
-          summary: Type.String({ description: "One line, for the page index." }),
-          text: Type.String({ description: "The page, citing notes [n:…] (or other pages [p:…], entries [e:…]) for each claim." }),
-          folders: Type.Optional(Type.Array(Type.String(), { description: "Folders this page describes." })),
+          page: Type.Optional(Type.String({ description: "The page to correct, like p:homelab. Leave out to make a new one." })),
+          title: Type.Optional(Type.String()),
+          summary: Type.Optional(Type.String({ description: "One line, for the page index." })),
         }),
         async execute(_id, params) {
-          const cites = citationsIn(params.text, view.pool);
-          if (!cites.length) throw new Error("a page cites what it rests on, like [n:20261009-a1b2c3d4]");
-          // A page rests on notes, which keep its sources when conversations are forgotten: entries alone are too thin. Projects' pages may cite only their conversations.
-          if (!params.slug.startsWith("project-") && !cites.some((c) => /^(general\/)?[np]:/.test(c))) {
-            throw new Error("a page rests on notes: cite at least one [n:…] or another page [p:…]. Note what a conversation said with remember first, then cite the note");
+          const title = params.title === undefined ? undefined : asUserToken(params.title, s.user);
+          const summary = params.summary === undefined ? undefined : asUserToken(params.summary, s.user);
+          if (!params.page) {
+            if (!title?.trim() || !summary?.trim()) throw new Error("a new page needs a title and a one-line summary");
+            const id = own.createPage({ title, summary, ...(s.scope.project ? { project: s.scope.project } : {}) }, "sleep", s.runId);
+            return text(`Made [${id}].`);
           }
-          // A dream is reflection: a page can't rest on one.
-          if (cites.some((c) => hideDreams(c))) throw new Error("a page can't cite the journal or sleep's own threads: dreams aren't facts");
-          // A page rests on current notes: a replaced one points to the note that replaced it.
-          const old = cites.flatMap((c) => { const by = c.startsWith("n:") ? own.get(c, { raw: true })?.supersededBy : undefined; return by ? [`[${c}] was superseded by [${by}]`] : []; });
-          if (old.length) throw new Error(`${old.join("; ")}: cite the current note instead`);
-          // A project's page belongs to a logged project in this pool: never one in another pool, or one kept out of memory.
-          if (params.slug.startsWith("project-")) {
-            const project = own.listThreads({ includeHidden: true }).find((t) => t.project && projectSlug(t.id) === params.slug);
-            if (!project && !own.get(`p:${params.slug}`)) throw new Error("pages named project-… are projects' pages, and there's no such project here");
-            if (project?.unlogged) throw new Error("that project isn't logged in memory, so it keeps no page");
-          }
-          // The person's own words on the page stay as they wrote them.
-          const theirs = own.revisions(`p:${params.slug}`).some((r) => r.author.startsWith("user:"));
-          const page = theirs ? params : { ...params, title: asUserToken(params.title, s.user), summary: asUserToken(params.summary, s.user), text: asUserToken(params.text, s.user) };
-          const id = own.putPage(page, "sleep");
-          s.withheld.delete(id);
-          pages++;
-          return text(`Wrote ${id}.`);
+          const page = own.get(params.page.trim(), { raw: true });
+          if (page?.kind !== "page" || (page.project ?? undefined) !== s.scope.project) throw new Error(`there is no page ${params.page} here`);
+          own.editPage(page.id, { ...(title !== undefined ? { title } : {}), ...(summary !== undefined ? { summary } : {}) }, "sleep", s.runId);
+          return text(`Corrected [${page.id}].`);
+        },
+      });
+      pi.registerTool({
+        name: "raise",
+        label: "Raise",
+        description: "Raise a question for the person: a contradiction, or something you'd otherwise have to guess. It shows in the Sleep section and in WAKE.",
+        promptSnippet: "raise a question instead of guessing",
+        parameters: Type.Object({
+          text: Type.String({ description: "Said to the person, as you would say it to them: \"you\", not their name." }),
+          source: Type.Optional(Type.String({ description: "The memory it's about, like p:homelab or l:…" })),
+        }),
+        async execute(_id, params) {
+          const source = params.source?.trim() || `t:${s.threadId}`;
+          // One item per subject: what was raised before and the person hasn't answered still stands.
+          const same = own.listItems().find((i) => !i.thread && nearCopy(params.text, i.text));
+          if (same) return text(`You already raised that (${same.id}); it still waits for the person.`);
+          own.addItem(s.runId, { kind: "question", text: asUserToken(params.text, s.user), source });
+          return text("Raised the question.");
         },
       });
     }
@@ -745,7 +670,7 @@ export function sleepTools(phase: SleepPhase, s: SleepTools): ExtensionFactory {
         promptSnippet: "write tonight's journal entry",
         parameters: Type.Object({ text: Type.String() }),
         async execute(_id, params) {
-          const id = own.addJournal(`${DREAM_HEADER}\n\n${asUserToken(params.text.replace(LEADING_HEADERS, "").trim(), s.user)}`, "sleep", s.read);
+          const id = own.addJournal(asUserToken(params.text.trim(), s.user), "sleep", s.read);
           s.done.journal = id;
           return text(`Wrote ${id}.`);
         },
@@ -775,33 +700,11 @@ export function sleepTools(phase: SleepPhase, s: SleepTools): ExtensionFactory {
         promptSnippet: "write WAKE",
         parameters: Type.Object({ text: Type.String() }),
         async execute(_id, params) {
-          own.putWake(asUserToken(params.text.trim(), s.user), "sleep");
+          own.putWake(asUserToken(params.text.trim(), s.user), "sleep", s.runId);
           s.done.wake = true;
           return text("WAKE is written.");
         },
       });
     }
-    pi.registerTool({
-      name: "raise",
-      label: "Raise",
-      description: phase === "consolidate"
-        ? "Raise a question for the person: a contradiction, or something you'd otherwise have to guess. It shows in the Sleep section and in WAKE."
-        : "Note something you'd like to bring up with the person sometime. It shows in the Sleep section; they can start a chat from it.",
-      promptSnippet: phase === "consolidate" ? "raise a question instead of guessing" : "keep a thought to bring up later",
-      parameters: Type.Object({
-        text: Type.String({ description: "Said to the person, as you would say it to them: \"you\", not their name." }),
-        source: Type.Optional(Type.String({ description: "The memory it's about, like p:homelab or n:…" })),
-      }),
-      async execute(_id, params) {
-        const kind: SleepItem["kind"] = phase === "consolidate" ? "question" : "thought";
-        const source = params.source?.trim() || s.done.journal || `t:${s.threadId}`;
-        // One item per subject: what she raised before and the person hasn't answered still stands.
-        const same = own.listItems().find((i) => !i.thread && nearCopy(params.text, i.text));
-        if (same) return text(`You already raised that (${same.id}); it still waits for the person.`);
-        own.addItem(s.runId, { kind, text: asUserToken(params.text, s.user), source });
-        return text(kind === "question" ? "Raised the question." : "Kept it for later.");
-      },
-    });
   };
 }
-
