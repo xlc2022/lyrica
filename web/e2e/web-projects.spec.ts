@@ -651,12 +651,10 @@ test("a project: New project, suggested threads start into cards, the Threads po
   await expect(alphaView.getByLabel("Message", { exact: true })).toBeVisible();
   await expect(resolveBtn).toHaveAttribute("aria-pressed", "false");
 
-  // The project settings page: Project holds the goal and the instructions under one Save; Pause, in the header, applies at once.
+  // The project settings page: Project holds the instructions, with no Goal box; Pause, in the header, applies at once.
   if (phone(page)) await page.getByText("Child thread of").getByRole("link").click();
   await openProjectSettings(page);
-  await page.getByLabel("Goal").fill("Ship the garden plan.");
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText("Saved.")).toBeVisible();
+  await expect(page.getByLabel("Goal")).toHaveCount(0);
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await expect(page.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
   await expect(page.locator(".head .status-word")).toHaveText("Paused");
@@ -705,7 +703,7 @@ test("a project: New project, suggested threads start into cards, the Threads po
   await expect(instructions).toContainText("Keep answers short.");
   await noHorizontalScroll(page);
   await page.goBack();
-  await expect(page.getByLabel("Goal")).toHaveValue("Ship the garden plan.");
+  await expect(page.getByLabel("Instructions")).toHaveValue("Keep answers short.");
   await expect(page.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
   // Folders and Machines are the drawer's own two controls, under Access.
   await sections.getByRole("link", { name: "Access", exact: true }).click();
@@ -1295,7 +1293,7 @@ test("the split view: a thread from its card opens in the panel, links inside it
   // From the chat's header, Settings opens Project settings beside the chat and closes it again.
   const settingsLink = page.locator(".head-actions").getByRole("link", { name: "Project settings" });
   await settingsLink.click();
-  await expect(page.getByRole("complementary", { name: /Project settings$/ }).getByLabel("Goal")).toBeVisible();
+  await expect(page.getByRole("complementary", { name: /Project settings$/ }).getByLabel("Instructions")).toBeVisible();
   await expect(settingsLink).toHaveAttribute("aria-current", "true");
   await settingsLink.click();
   await expect(page.getByRole("complementary", { name: /Project settings$/ })).toHaveCount(0);
@@ -1308,8 +1306,8 @@ test("the split view: a thread from its card opens in the panel, links inside it
   await page.getByRole("complementary", { name: "Threads" }).getByRole("link", { name: "Project settings" }).click();
   const settings = page.getByRole("complementary", { name: /Project settings$/ }); // its trail starts afresh after a reload
   await expect(projectButton).toHaveAttribute("aria-pressed", "false");
-  await expect(settings.getByLabel("Goal")).toBeVisible();
-  await settings.getByLabel("Goal").fill("A split view.");
+  await expect(settings.getByLabel("Instructions")).toBeVisible();
+  await settings.getByLabel("Instructions").fill("A split view.");
   await settings.getByRole("button", { name: "Save" }).click();
   await expect(settings.getByText("Saved.")).toBeVisible();
   // The divider resizes the panel with the keyboard, and the width is remembered.
@@ -1522,7 +1520,7 @@ test("a project's Threads list takes the width it is shown in: its rows use the 
     await page.getByRole("complementary", { name: "Threads" }).getByRole("link", { name: "Project settings" }).click();
     const settings = page.getByRole("complementary", { name: /Project settings$/ });
     await expect(settings.getByRole("heading", { level: 1, name: "Project settings" })).toBeVisible();
-    await expect(settings.getByLabel("Goal")).toBeVisible();
+    await expect(settings.getByLabel("Instructions")).toBeVisible();
     const columns = await settings.locator(".page-body").evaluate((el) => ({
       body: el.getBoundingClientRect().width,
       nav: el.querySelector<HTMLElement>(".subnav")!.getBoundingClientRect().width,

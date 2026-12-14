@@ -1,5 +1,5 @@
 // The web UI against a real lyricad (e2e/serve.ts) and a fake model server, at phone and desktop sizes.
-// The phone check, Models, tasks, downloads, images, administration, questions, push and Code mode.
+// The phone check, Models, tasks, downloads, images, administration, questions and push.
 // Tests run in order on this file's own lyricad per size.
 import { createServer } from "node:http";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -290,13 +290,13 @@ test("Tasks: the table shows each column's models; a cell's drawer adds, reorder
   await noHorizontalScroll(page);
   await shot("table");
 
-  // Chat for General threads: Add… offers the column's local and cloud text models, so cloud-mini and local-model, not the speech models.
+  // Conversation for General threads: Add… offers the column's local and cloud text models, so cloud-mini and local-model, not the speech models.
   await general.click();
   await expect(general).toHaveAttribute("aria-pressed", "true");
-  const drawer = page.getByRole("complementary", { name: "Edit Chat" });
-  await expect(drawer.getByRole("heading", { level: 2, name: "Chat", exact: true })).toHaveAttribute("title", "General threads column · Custom");
+  const drawer = page.getByRole("complementary", { name: "Edit Conversation" });
+  await expect(drawer.getByRole("heading", { level: 2, name: "Conversation", exact: true })).toHaveAttribute("title", "General threads column · Custom");
   await drawer.getByRole("button", { name: "Add…" }).click();
-  const picker = drawer.getByRole("region", { name: "Add to Chat" });
+  const picker = drawer.getByRole("region", { name: "Add to Conversation" });
   await expect(picker.locator(".pick-row")).toHaveCount(2);
   await expect(picker).toContainText("local-model");
   await expect(picker).not.toContainText("whisper");
@@ -395,10 +395,10 @@ test("Tasks: the table shows each column's models; a cell's drawer adds, reorder
   await expect(general).toContainText("No model");
   // Editing a followed column makes it Custom, and the menu offers to save it back to the preset it came from.
   await general.click();
-  const edit2 = page.getByRole("complementary", { name: "Edit Chat" });
-  await expect(edit2.getByRole("heading", { level: 2, name: "Chat", exact: true })).toHaveAttribute("title", "General threads column · Cloud");
+  const edit2 = page.getByRole("complementary", { name: "Edit Conversation" });
+  await expect(edit2.getByRole("heading", { level: 2, name: "Conversation", exact: true })).toHaveAttribute("title", "General threads column · Cloud");
   await edit2.getByRole("button", { name: "Add…" }).click();
-  const picker2 = edit2.getByRole("region", { name: "Add to Chat" });
+  const picker2 = edit2.getByRole("region", { name: "Add to Conversation" });
   await picker2.getByLabel("Search models").fill("cloud-model");
   await picker2.locator(".pick-row").filter({ hasText: "cloud-model" }).getByRole("button", { name: "Add" }).click();
   await edit2.getByRole("button", { name: "Close" }).click();
@@ -3012,28 +3012,28 @@ test("project welcome and fold in", async ({ page, baseURL }) => {
   await page.reload();
   await expect(page.getByText("Suggested.", { exact: true }).last()).toBeVisible();
   await expect(card).toHaveCount(0);
-  await api("POST", `${u}/threads/general/${encodeURIComponent(p.id)}/messages`, { text: "draft: Grow seedlings | Keep a planting journal" });
+  await api("POST", `${u}/threads/general/${encodeURIComponent(p.id)}/messages`, { text: "draft: Keep a planting journal" });
   // The draft card's own link (the header has none since the overview took it).
   await expect(page.getByRole("link", { name: "Project settings", exact: true }).last()).toBeVisible();
   await page.getByRole("link", { name: "Project settings", exact: true }).last().click();
-  const goal = page.getByRole("textbox", { name: "Goal", exact: true });
-  await expect(goal).toHaveValue("Grow seedlings");
-  expect((await api("GET", `${u}/threads/general/${encodeURIComponent(p.id)}`)).goal).toBeUndefined();
-  await goal.fill("Grow herbs");
+  // A draft fills Instructions only: the project has no Goal box.
+  await expect(page.getByRole("textbox", { name: "Goal", exact: true })).toHaveCount(0);
+  const instructions = page.getByRole("textbox", { name: /^Instructions/ });
+  await expect(instructions).toHaveValue("Keep a planting journal");
+  expect((await api("GET", `${u}/threads/general/${encodeURIComponent(p.id)}`)).instructions).toBeUndefined();
+  await instructions.fill("Keep a planting journal for the herbs");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
-  // One Save applies both drafted fields as edited, and the draft is gone.
-  expect((await api("GET", `${u}/threads/general/${encodeURIComponent(p.id)}`)).goal).toBe("Grow herbs");
-  expect((await api("GET", `${u}/threads/general/${encodeURIComponent(p.id)}`)).instructions).toBe("Keep a planting journal");
+  // Save applies the draft as edited, and the draft is gone.
+  expect((await api("GET", `${u}/threads/general/${encodeURIComponent(p.id)}`)).instructions).toBe("Keep a planting journal for the herbs");
   await expect(page.getByRole("button", { name: "Discard draft" })).toHaveCount(0);
-  // Discard draft puts both fields back to what is saved. The next draft comes once her reply has ended and the page is idle.
+  // Discard draft puts Instructions back to what is saved. The next draft comes once her reply has ended and the page is idle.
   await expect.poll(async () => (await api("GET", `${u}/threads/general/${encodeURIComponent(p.id)}`)).busy).toBe(false);
   await page.waitForTimeout(1500);
-  await api("POST", `${u}/threads/general/${encodeURIComponent(p.id)}/messages`, { text: "draft: Grow trees | Keep a pruning journal" });
-  await expect(page.getByRole("textbox", { name: /^Instructions/ })).toHaveValue("Keep a pruning journal");
+  await api("POST", `${u}/threads/general/${encodeURIComponent(p.id)}/messages`, { text: "draft: Keep a pruning journal" });
+  await expect(instructions).toHaveValue("Keep a pruning journal");
   await page.getByRole("button", { name: "Discard draft" }).click();
-  await expect(page.getByRole("textbox", { name: /^Instructions/ })).toHaveValue("Keep a planting journal");
-  await expect(goal).toHaveValue("Grow herbs");
+  await expect(instructions).toHaveValue("Keep a planting journal for the herbs");
   const askFirst = page.getByRole("checkbox", { name: "Ask first", exact: true });
   await expect(askFirst).not.toBeChecked();
   // Ask first saves with the section's Save, as the fields beside it do.
@@ -3563,30 +3563,25 @@ test("Push settings: save, test, failure and turn off", async ({ page, baseURL }
   }
 });
 
-test("Code mode: thread switch, Coding model and project defaults", async ({ page, baseURL }) => {
+test("Conversation model: thread drawer, project defaults and the Tasks row, with no Code mode", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const api = (method: string, path: string, data?: unknown) => page.evaluate(async ({ method, path, data }) => {
     const r = await fetch(path, { method, headers: { "content-type": "application/json" }, body: data === undefined ? undefined : JSON.stringify(data) });
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status}`);
     return r.json();
   }, { method, path: `/api/u/${userId}${path}`, data });
-  const thread = await api("POST", "/threads", { pool: "general", title: "Code fixture", project: true });
+  const thread = await api("POST", "/threads", { pool: "general", title: "Conversation fixture", project: true });
   const path = `/threads/general/${encodeURIComponent(thread.id)}`;
   const address = `/#/u/${userId}/t/general/${encodeURIComponent(thread.id)}`;
   const endpoints = await api("GET", "/endpoints");
   const local = endpoints.find((ep: { name: string }) => ep.name === "gpu").models[0].id;
   const cloud = endpoints.find((ep: { name: string }) => ep.name === "router").models.find((m: { modelId: string }) => m.modelId === "cloud-model").id;
-  // Different Chat and Coding choices make the header's active task observable. Both are the thread's own,
-  // since an earlier test points the General column's Chat at a local model.
-  await api("PATCH", `${path}/settings`, { models: { chat: { offeringId: cloud }, code: { offeringId: local } } });
+  // The thread's own pick, since an earlier test points the General column's Conversation at a local model.
+  await api("PATCH", `${path}/settings`, { models: { chat: { offeringId: local } } });
   await page.goto(address);
-  let drawer = await openSettings(page);
-  const mode = await drawer.getByRole("combobox", { name: "Mode", exact: true }).inputValue();
-  await expect(drawer.getByRole("checkbox", { name: "Code mode", exact: true })).not.toBeChecked();
-  await drawer.getByRole("checkbox", { name: "Code mode", exact: true }).click();
-  await expect.poll(async () => (await api("GET", `${path}/settings`)).code).toBe(true);
-  await expect(drawer.getByRole("combobox", { name: "Mode", exact: true })).toHaveValue(mode);
-  // One Conversation select edits what answers now: Coding here. A thread's pick replaces the preset's list.
+  const drawer = await openSettings(page);
+  // One task answers every thread: no Code mode switch, no Coding model.
+  await expect(drawer.getByRole("checkbox", { name: "Code mode", exact: true })).toHaveCount(0);
   const conversation = drawer.getByRole("combobox", { name: "Conversation", exact: true });
   await expect(conversation).toHaveValue(local);
   await expect(conversation).toHaveAccessibleDescription("no fallback");
@@ -3601,20 +3596,11 @@ test("Code mode: thread switch, Coding model and project defaults", async ({ pag
   await thinking.selectOption("");
   await expect.poll(async () => (await api("GET", `${path}/settings`)).thinkingSet).toBe(false);
   await drawer.locator(".drawer-body").evaluate((el) => el.scrollTo(0, 0));
-  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/code-mode-drawer-models-${page.viewportSize()!.width}.png` });
-  await drawer.getByRole("checkbox", { name: "Code mode", exact: true }).scrollIntoViewIfNeeded();
   await noHorizontalScroll(page);
-  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/code-mode-thread-${page.viewportSize()!.width}.png` });
-  await drawer.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(page.getByRole("button", { name: /^Model:/ })).toContainText("local-model");
-  await page.reload();
-  drawer = await openSettings(page);
-  await expect(drawer.getByRole("checkbox", { name: "Code mode", exact: true })).toBeChecked();
-  await drawer.getByRole("checkbox", { name: "Code mode", exact: true }).click();
-  await expect.poll(async () => (await api("GET", `${path}/settings`)).code).toBe(false);
-  // The Conversation select is one choice: picked with Code mode off, Coding takes it too, so turning Code mode on later keeps it.
-  await drawer.getByRole("combobox", { name: "Conversation", exact: true }).selectOption(cloud);
-  await expect.poll(async () => (await api("GET", `${path}/settings`)).models.code.model).toEqual({ offeringId: cloud });
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/conversation-drawer-models-${page.viewportSize()!.width}.png` });
+  await conversation.selectOption(cloud);
+  await expect.poll(async () => (await api("GET", `${path}/settings`)).models.chat.model).toEqual({ offeringId: cloud });
+  expect((await api("GET", `${path}/settings`)).models.code).toBeUndefined();
   await drawer.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.getByRole("button", { name: /^Model:/ })).toContainText("cloud-model");
 
@@ -3639,22 +3625,16 @@ test("Code mode: thread switch, Coding model and project defaults", async ({ pag
   await api("PATCH", `/endpoints/${routerId}/models`, { offeringIds: [embed.id], disabled: true });
   await page.reload();
   await expect(page.getByRole("combobox", { name: "Mode", exact: true })).toHaveCount(0);
-  await page.getByRole("checkbox", { name: "Code mode", exact: true }).click();
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect.poll(async () => (await api("GET", path)).projectSettings.threadsCode).toBe(true);
-  await page.reload();
-  await expect(page.getByRole("checkbox", { name: "Code mode", exact: true })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Code mode", exact: true })).toHaveCount(0);
   await noHorizontalScroll(page);
-  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/code-mode-project-${page.viewportSize()!.width}.png`, fullPage: true });
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/conversation-project-${page.viewportSize()!.width}.png`, fullPage: true });
 
   await page.goto(`/#/u/${userId}/models/tasks`);
-  const coding = page.locator('tr[data-task="code"]');
-  await expect(coding.getByRole("cell", { name: "Coding", exact: true })).toContainText("Coding");
-  await expect(coding.locator('[data-col="General threads"]')).toContainText("= Strong subagents");
-  await coding.locator('[data-col="General threads"]').click();
-  await expect(page.getByRole("complementary", { name: "Edit Coding" })).toBeVisible();
+  await expect(page.locator('tr[data-task="code"]')).toHaveCount(0);
+  const row = page.locator('tr[data-task="chat"]');
+  await expect(row.getByRole("cell", { name: "Conversation", exact: true })).toBeVisible();
   await noHorizontalScroll(page);
-  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/code-mode-models-${page.viewportSize()!.width}.png` });
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/conversation-models-${page.viewportSize()!.width}.png` });
 });
 
 // Near the end of this file: it wipes Ada's memory.
