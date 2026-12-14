@@ -43,8 +43,9 @@ estimate with special cases.
    model's measurement to settle, and answers the bytes per GPU
    (`model + context + compute` of the `min` report, which is at the preset's
    context since the host pins `c`), mapped from device names (`CUDA0`) to
-   GPU indexes. Null when the measurement failed or took too long, so the
-   estimate stands as today. The router leaves the vision projector out of
+   GPU indexes. When the measurement failed or took too long, the load is
+   refused (`not_measured`; it first fell back to the estimate, which hid a
+   stuck router). The router leaves the vision projector out of
    its measurement (its own TODO); the host adds the projector's size, times
    1.1, on the first GPU when vision is on.
 3. **Plan from it.** The scheduler, having picked a way to run (unloading
