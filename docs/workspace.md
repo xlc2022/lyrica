@@ -1655,7 +1655,9 @@ background, so it doesn't hold the turn (`core/src/workspace/jobs.ts`).
 There is no Code mode. A thread **has a repository** when it has a
 worktree or a clone, or a writable granted folder inside a Git work tree
 (`hasRepository`, extension/src/code-repositories.ts). `lyricad` asks on
-each turn; the model can't change it. Such a thread gets the repository
+each turn; the model can't change it. When a writable folder must be looked
+at and the thread's target can't be built, the thread gets a notice and
+lyricad's log a line, and that turn has no coding context. Such a thread gets the repository
 rules, the coding guidelines and the repository status from its first turn,
 runs the project checks, and keeps every tool. A project's `threadsModel`
 pick sets the Conversation model of new child and routine threads.

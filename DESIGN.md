@@ -3389,7 +3389,10 @@ conversation made changes nobody asked for.
 **When.** A thread **has a repository** when it has a worktree or a clone,
 or a writable granted folder inside a Git work tree. `lyricad` decides
 this on each turn; the model has no action that changes it. When the user
-adds or removes a repository, the next turn follows.
+adds or removes a repository, the next turn follows. If the thread's
+folders can't be reached, the thread shows a notice and `lyricad` logs the
+reason; that turn goes on with the persona and memory but without the
+coding context.
 
 **The prompt.** Every thread gets the complete persona (SOUL, STYLE,
 REGISTER, topic routing, WAKE), whatever its repositories. A thread with a
