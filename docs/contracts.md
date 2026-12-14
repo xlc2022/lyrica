@@ -213,7 +213,7 @@ class Memory {                                // new Memory(keyring, users)
 interface PoolView { pool; own: PoolStore; reads: PoolReader[]; close() }
 // general: own = general.db, reads = []
 // private: own = private.db, reads = [general.db through a read-only connection]
-searchView(view, query, opts) / resolve(view, id) / readView(view, id)   // across a view's pools
+searchView(view, query, opts) / resolve(view, id) / readView(view, id)   // across a view's pools; readView refuses a journal entry and sleep's threads
 ```
 
 `openThreadView` is the **only** place that hands out store handles for
@@ -1425,8 +1425,9 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   - `memoryTools`: `"read"` gives `recall` and `read_memory` without
     `remember` (sleep). The default is `"full"`;
   - `hide(id)`: memories this thread must not see, in recall and
-    `read_memory` alike. The wake phase hides the journal and sleep's own
-    threads;
+    `read_memory` alike. The wake phase hides the old WAKE (the journal and
+    sleep's own threads are out of every thread's reach: not indexed, and
+    `readView` refuses them);
   - `sleep`: the `/sleep` command, where the host offers it (the bench);
   - `build`: lyricad's `{ version, build }` (`BUILD`, daemon/src/build.ts).
     With it the extension registers `daemon_version`, which returns them, so
@@ -1972,7 +1973,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     [docs/briefs/context-stretch.md](briefs/context-stretch.md), and
     [models.md](models.md));
   - in sleep sessions only: `supersede`, `archive_notes`, `write_page`, `write_journal`, `write_wake`,
-    `raise` and `propose_persona` (Sleep thread; see [sleep.md](sleep.md)).
+    `raise` (consolidate and wake) and `propose_persona` (dream) (Sleep thread; see [sleep.md](sleep.md)).
   - `tool_search`, Pi's, in a thread with a granted MCP server: it loads
     the servers' deferred tools, which don't count against the budget
     (MCP servers; see [workspace.md](workspace.md#mcp-servers));

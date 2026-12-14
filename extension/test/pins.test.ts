@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { assemble, DEFAULT_BUDGETS, memorySections, pinnedBlock, type PinnedText } from "../src/index.ts";
-import { formatHit, search } from "../src/memory.ts";
+import { formatHit, readMemory, search } from "../src/memory.ts";
 import { withMemory } from "./helpers.ts";
 
 const say = (own: Parameters<typeof memorySections>[0]["own"], thread: string, role: string, text: string) =>
@@ -104,11 +104,13 @@ describe("automatic recall", () => {
     expect(formatHit(hit!, ctx.user)).toMatch(/\(tool result, \d{4}-\d{2}-\d{2}\) The lighthouse keeper/);
   });
 
-  it("marks a journal hit as her own", async () => {
+  it("never recalls or reads a journal entry: the dream is for the user", async () => {
     const m = await withMemory();
     const { view, threadId } = m.thread();
-    view.own.addJournal("I dreamed of a lighthouse at the end of a railway line.", "sleep");
+    const id = view.own.addJournal("I dreamed of a lighthouse at the end of a railway line.", "sleep");
     const ctx = { threadId, user: { id: m.user.id, profile: m.user.profile }, folders: [] };
-    expect((await memorySections(view, "a lighthouse by the railway", ctx)).recall).toMatch(/\(your journal, \d{4}-\d{2}-\d{2}\) I dreamed/);
+    expect((await memorySections(view, "a lighthouse by the railway", ctx)).recall).toBeUndefined();
+    expect(search(view, "lighthouse railway", {})).toEqual([]);
+    expect(readMemory(view, id, ctx).text).not.toContain("lighthouse");
   });
 });

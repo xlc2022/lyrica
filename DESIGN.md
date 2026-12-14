@@ -3501,7 +3501,9 @@ Details are in [docs/memory.md](docs/memory.md).
 ### Layers and lineage
 
 **Layers:** threads → notes (small facts that the agent saves when
-necessary) → pages (synthesis by subject) → WAKE (orientation) → journal.
+necessary) → pages (synthesis by subject) → WAKE (orientation). The journal
+is apart: sleep's dream, for the user to read, which cites nothing and which
+no thread reads (decided 2026-12-14).
 
 **Lineage:** each layer cites the layer below it by ID, inline. These
 citations answer two questions: "where did this come from" and "what was it
@@ -3832,18 +3834,20 @@ Details are in [docs/sleep.md](docs/sleep.md).
 
 ### Items from sleep
 
-**Items from sleep** are dream thoughts, consolidation questions and
-persona suggestions. They never open a conversation by themselves.
+**Items from sleep** are consolidation questions, thoughts from wake and
+persona suggestions from the dream. They never open a conversation by
+themselves.
 
 - Each item shows in the **Sleep** section of the sidebar, with a badge.
   **Start a chat** opens a new thread in that pool, where the agent starts
   with the item. The user can also dismiss items.
 - WAKE is orientation only: the current status and the work in progress. It
   contains no dream content. Thus a new thread does not start with dreams.
-- Dreams still occur naturally. When a conversation touches the subject of
-  a dream, recall brings the dream back, and the agent can mention it ("I
-  dreamt about something like this last night"). The agent never starts a
-  new thread with it.
+- **The dream is disconnected** (the owner, 2026-12-14). The journal is for
+  the user to read. It is not in the search index and has no citations, so
+  recall, `recall`, `read_memory`, WAKE and each prompt never contain it.
+  `readView` refuses a journal entry and the threads of sleep. A persona
+  suggestion is the only output of the dream; it raises no other item.
 
 **UI:** the **Sleep** section in the sidebar shows these items and what
 sleep did each night.

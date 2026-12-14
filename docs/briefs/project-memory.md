@@ -263,7 +263,15 @@ pages of cited lines in place of notes; memory for each project with the
 kept for the user to read, with persona suggestions as its only output;
 what a repository records is not saved; no backwards compatibility.
 
-**Next.** Part 1 of the build plan.
+**Part 2 built** (branch `claude/project-thread-oio0wj`). The journal has no
+search row and no citations; `readView` refuses a journal ID and the threads
+of sleep; the dream has no `raise` and no reflection heading; a deleted
+journal entry does not make WAKE stale; renames no longer respell the
+journal. Left to part 3: "the dream does not read the memory of a project".
+Notes carry no project mark yet, so the dream's view gets that scope from
+`openThreadView` with the rest of part 3.
+
+**Next.** Part 1 of the build plan, and parts 3 and 4.
 
 **Open questions for the user.**
 

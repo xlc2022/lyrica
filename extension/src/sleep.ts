@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { AgentSessionEvent, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import {
-  pronounLabel, aboutToTidy, citationsIn, CORE_LIMIT, danglingPages, emptySleepMaterial, dreamsOnDeleted, restingOnDeleted, staleWake, standing, kindOf, NoModel, CloudModelForbidden, projectSlug, sleepInstruction,
+  pronounLabel, aboutToTidy, citationsIn, CORE_LIMIT, danglingPages, emptySleepMaterial, dreamsOnDeleted, restingOnDeleted, staleWake, standing, NoModel, CloudModelForbidden, projectSlug, sleepInstruction,
   type CallContext, type Memory, type ModelRef, type Models, type PersonaProposals, type PersonaStore, type Pool, type PoolView,
   type SkipReason, type SleepItem, type SleepMaterial, type SleepLimit, type SleepPhase, type SleepRunRecord, type Users,
 } from "@lyrica/core";
@@ -62,19 +62,8 @@ export type SleepEvent =
   | ({ type: "phase"; phase: SleepPhase; state: "started" | "done" | "stopped" } & Who)
   | ({ type: "finished"; status: SleepRun["status"]; skipReason?: SkipReason } & Who);
 
-/** Not dreams: the wake phase never sees journal entries or sleep's own threads. */
-export const hideDreams = (id: string): boolean => {
-  const bare = id.replace(/^(general|private)\//, "");
-  return kindOf(bare) === "journal" || /^[et]:sleep\//.test(bare);
-};
-
-/** The wake phase's hidden memories: dreams, and the old WAKE, which its instruction shows beside the notes written since. */
-const hideFromWake = (id: string): boolean => hideDreams(id) || id === "wake";
-
-/** The marker at the head of every dream, so nothing in one reads as a fact. */
-export const DREAM_HEADER = "Dream journal (reflection, not a record of fact).";
-/** The header, or a copy of it the model wrote itself after reading earlier entries. */
-const LEADING_HEADERS = /^(\s*[#*_>]*\s*dream journal\s*\(reflection, not a record of fact\)\.?[*_]*)+\s*/i;
+/** The wake phase's hidden memory: the old WAKE, which its instruction shows beside the notes written since. */
+const hideFromWake = (id: string): boolean => id === "wake";
 
 const SETTING = "sleep.mode";
 const FALLBACK = "sleep.fallback";
@@ -716,8 +705,6 @@ export function sleepTools(phase: SleepPhase, s: SleepTools): ExtensionFactory {
           if (!params.slug.startsWith("project-") && !cites.some((c) => /^(general\/)?[np]:/.test(c))) {
             throw new Error("a page rests on notes: cite at least one [n:…] or another page [p:…]. Note what a conversation said with remember first, then cite the note");
           }
-          // A dream is reflection: a page can't rest on one.
-          if (cites.some((c) => hideDreams(c))) throw new Error("a page can't cite the journal or sleep's own threads: dreams aren't facts");
           // A page rests on current notes: a replaced one points to the note that replaced it.
           const old = cites.flatMap((c) => { const by = c.startsWith("n:") ? own.get(c, { raw: true })?.supersededBy : undefined; return by ? [`[${c}] was superseded by [${by}]`] : []; });
           if (old.length) throw new Error(`${old.join("; ")}: cite the current note instead`);
@@ -745,7 +732,7 @@ export function sleepTools(phase: SleepPhase, s: SleepTools): ExtensionFactory {
         promptSnippet: "write tonight's journal entry",
         parameters: Type.Object({ text: Type.String() }),
         async execute(_id, params) {
-          const id = own.addJournal(`${DREAM_HEADER}\n\n${asUserToken(params.text.replace(LEADING_HEADERS, "").trim(), s.user)}`, "sleep", s.read);
+          const id = own.addJournal(asUserToken(params.text.trim(), s.user), "sleep", s.read);
           s.done.journal = id;
           return text(`Wrote ${id}.`);
         },
@@ -781,7 +768,8 @@ export function sleepTools(phase: SleepPhase, s: SleepTools): ExtensionFactory {
         },
       });
     }
-    pi.registerTool({
+    // The dream's only output beyond its journal entry is a persona suggestion (docs/sleep.md, "Dream").
+    if (phase !== "dream") pi.registerTool({
       name: "raise",
       label: "Raise",
       description: phase === "consolidate"
@@ -794,7 +782,7 @@ export function sleepTools(phase: SleepPhase, s: SleepTools): ExtensionFactory {
       }),
       async execute(_id, params) {
         const kind: SleepItem["kind"] = phase === "consolidate" ? "question" : "thought";
-        const source = params.source?.trim() || s.done.journal || `t:${s.threadId}`;
+        const source = params.source?.trim() || `t:${s.threadId}`;
         // One item per subject: what she raised before and the person hasn't answered still stands.
         const same = own.listItems().find((i) => !i.thread && nearCopy(params.text, i.text));
         if (same) return text(`You already raised that (${same.id}); it still waits for the person.`);
