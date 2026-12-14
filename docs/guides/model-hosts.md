@@ -950,7 +950,7 @@ before it changes a setting.
   the trained length.
 - With no setting, a chat model gets the largest context that goes onto its
   GPUs, to a maximum of its trained length. If the host cannot find the
-  trained length, the maximum is 32k.
+  trained length, it does not load the model. Set a Context length.
 - Only a model with its own System RAM selected keeps a part of itself in
   RAM. Its context is then the largest that the GPUs and its limit hold.
 - Thus a model can fill a GPU, and the host unloads it when a different

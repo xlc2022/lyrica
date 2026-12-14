@@ -225,8 +225,10 @@ existed before became general machines at Ask.
   `# shellcheck disable=SC…` on its own line before it, where the card
   shows it. ShellCheck runs from lyricad's PATH as bash, with `--norc`,
   the command on its standard input; nothing of it is written or logged.
-  Without ShellCheck, or when it fails or takes over 3 seconds, the check
-  is skipped and the rest of the gate is unchanged. The shell's own
+  Without ShellCheck, or when it fails or takes over 3 seconds, a command
+  that deletes or moves files is refused with the reason ("Not run: this
+  command deletes or moves files, and ShellCheck isn't installed on this
+  server, …"); any other command goes on. The shell's own
   keywords (`if`, `then`, `do`, `!`…) are looked through like wrappers,
   here and for suspect commands.
 - **A floor no mode lifts:** `write` and `edit` on a machine refuse any path

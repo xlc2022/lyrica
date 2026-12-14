@@ -5,11 +5,15 @@ import { malformedCommand, runShellcheck, segments, suspectCommand, type ShellFi
 const installed = (() => { try { execFileSync("shellcheck", ["--version"], { stdio: "ignore" }); return true; } catch { return false; } })();
 
 describe("ShellCheck before her bash calls", () => {
-  it("lets a command with no findings, or none that block, go on, and skips without ShellCheck", async () => {
+  it("lets a command with no findings, or none that block, go on", async () => {
     expect(await malformedCommand("rm -rf dist", async () => [])).toBeUndefined();
     expect(await malformedCommand("echo $x", async () => [{ code: 2086, level: "info", line: 1, column: 6, message: "Double quote" }])).toBeUndefined();
-    expect(await malformedCommand("rm -rf $DIR", async () => undefined)).toBeUndefined();
-    expect(await malformedCommand("rm -rf $DIR", async () => { throw new Error("gone"); })).toBeUndefined();
+  });
+  it("refuses a delete ShellCheck can't check, saying why, and lets the rest go on", async () => {
+    const missing = async () => { throw new Error("ShellCheck isn't installed on this server"); };
+    expect(await malformedCommand("rm -rf $DIR", missing)).toBe("Not run: this command deletes or moves files, and ShellCheck isn't installed on this server, so it couldn't be checked first. Tell the user; the operator installs ShellCheck (it comes with Lyrica's install).");
+    expect(await malformedCommand("git status && mv a b", missing)).toMatch(/^Not run: this command deletes or moves files/);
+    expect(await malformedCommand("ls $HOME | wc -l", missing)).toBeUndefined();
   });
 
   it("blocks a finding only in a segment that deletes, or a cd before one", async () => {

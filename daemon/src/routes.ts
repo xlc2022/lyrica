@@ -2236,7 +2236,7 @@ export function apiRoutes(d: Lyricad): Route[] {
           const model = d.services!.models.embeddingModel({ userId: user.id, pool, localOnly: pool === "private" })?.model;
           const v = o[pool].vectorCount(model ?? "");
           const reranker = d.services!.models.rerankModel({ userId: user.id, pool, localOnly: pool === "private" });
-          embedded.push({ pool, ...(model ? { model } : {}), done: model ? v.done : 0, total: v.done + v.left, ...(reranker ? { reranker } : {}) });
+          embedded.push({ pool, ...(model ? { model } : {}), done: model ? v.done : 0, total: v.done + v.left, ...(model && v.refused ? { refused: v.refused } : {}), ...(reranker ? { reranker } : {}) });
         }
         return { pages, notes, ...(slept ? { slept } : {}), embedded };
       });
@@ -2869,9 +2869,15 @@ function endpointInfo(d: Lyricad, userId: string, id: string): Api.EndpointInfo 
     ...(ep.kind === "cloud" ? { cloudCapabilities } : {}),
     id: ep.id, name: ep.name, kind: ep.kind, api: ep.api, baseUrl: editor ? redactUrl(ep.baseUrl) : originOnly(ep.baseUrl), hasApiKey: !!(ep.apiKey || ep.consoleKey), shared: ep.shared,
     ...(ep.addresses ? { addresses: ep.addresses } : {}), ...(ep.fingerprint ? { fingerprint: ep.fingerprint } : {}),
-    unencrypted: ep.unencrypted, stale: ep.stale, ...(ep.downSince ? { downSince: ep.downSince } : {}), ...(ep.signedOut ? { signedOut: true } : {}), ...limitOf(d.services!.models.planLimitedUntil(ep.id)), ...(ep.pausedAt ? { pausedAt: ep.pausedAt } : {}),
+    unencrypted: ep.unencrypted, stale: ep.stale, ...(ep.downSince ? { downSince: ep.downSince } : {}), ...listErrorOf(d, ep, editor), ...(ep.signedOut ? { signedOut: true } : {}), ...limitOf(d.services!.models.planLimitedUntil(ep.id)), ...(ep.pausedAt ? { pausedAt: ep.pausedAt } : {}),
     models: models.map((o) => toOfferingInfo(ep, o)),
   };
+}
+
+/** Why the model list wasn't read again after a change, for whoever may edit the endpoint (it can name its address). */
+function listErrorOf(d: Lyricad, ep: Endpoint, editor: boolean): { listError?: string } {
+  const error = editor ? d.services!.models.listError(ep.id) : undefined;
+  return error ? { listError: error } : {};
 }
 
 function toOfferingInfo(ep: Endpoint, o: Offering): Api.OfferingInfo {
@@ -3481,7 +3487,8 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
   else if (current.loras && (change.models || change.preset !== undefined || change.code !== undefined)) {
     const talk = ws.effective(thread.id).code ? "code" : "chat";
     let now: string | undefined;
-    try { now = models.resolve(talk, models.callContext(user.id, pool, thread.id), {}, { evenIfDown: true }).offering.id; } catch {}
+    // No model it may use leaves the strengths for none; any other failure goes through rather than dropping them.
+    try { now = models.resolve(talk, models.callContext(user.id, pool, thread.id), {}, { evenIfDown: true }).offering.id; } catch (e) { if (!(e instanceof NoModel) && !(e instanceof CloudModelForbidden)) throw e; }
     if (now !== current.loras.offering) models.setThreadLoras(user.id, thread.id, null);
   }
 }
@@ -3499,8 +3506,9 @@ function newThreadsLoras(d: Lyricad, user: User, pool: Pool, project: string, se
   try {
     const loras = loraStrengths(newThreadsOffering(d, user, pool, project, settings.model), settings.loras);
     return loras ? { threadsLoras: loras } : {};
-  } catch {
-    return {};
+  } catch (e) {
+    if (e instanceof NoModel || e instanceof CloudModelForbidden) return {};
+    throw e;
   }
 }
 
