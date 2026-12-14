@@ -204,8 +204,11 @@ CREATE TABLE IF NOT EXISTS push_sent (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
 
 const hasColumn = (db: Db, table: string, column: string) => !!db.prepare("SELECT 1 FROM pragma_table_info(?) WHERE name = ?").get(table, column);
 
-/** The schema every database is at or past: #1360's (2026-12-07), which every deployment has run. */
-export const FLOOR: Record<DbKind, number> = { self: 4, user: 29, pool: 23 };
+/**
+ * The schema every database is at or past: #1360's (2026-12-07) for self.db and user.db, and the pages of lines
+ * (2026-12-14, docs/briefs/project-memory.md) for a pool's, which every deployment starts from empty.
+ */
+export const FLOOR: Record<DbKind, number> = { self: 4, user: 29, pool: 24 };
 
 export const STEPS: Record<DbKind, MigrationStep[]> = {
   self: [{
@@ -257,7 +260,7 @@ export const STEPS: Record<DbKind, MigrationStep[]> = {
     },
   }],
   pool: [{
-    // The baseline: a new pool database gets the schema at the floor.
+    // The baseline: a new pool database gets the schema at the floor, memory as pages of lines.
     version: FLOOR.pool, contract: true,
     run(db) {
       db.exec(POOL_SCHEMA + WAKEUPS_SCHEMA + ROUTINES_SCHEMA + WATCHES_SCHEMA + SKILLS_SCHEMA + VECTORS_SCHEMA + RENAMES_SCHEMA + RECALLS_SCHEMA
