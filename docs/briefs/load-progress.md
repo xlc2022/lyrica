@@ -38,7 +38,7 @@ loading.
 1. **Progress in the status.** While a model loads, the scheduler notes
    the sectors read from the models folder's block device (the device of
    the folder's `st_dev` in `/proc/diskstats`; when that device isn't
-   listed, as on a multi-device filesystem, the sum of all whole disks)
+   listed, as on a multi-device filesystem, no progress)
    when the load begins, and `status()` reports for a loading model
    `loading: { read, of }`: bytes read since then, capped at `of`, and the
    bytes to read (the model's files, its vision projector and its MTP

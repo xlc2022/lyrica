@@ -35,12 +35,14 @@ on `/v1`, where OpenAI clients read `error.message`.
 | 404 | `not_found` | No such model, recipe, download or file. |
 | 409 | `in_use` | The model or file is in use by a running request, or a link is already downloading. |
 | 409 | `load_cancelled` | The model's load was stopped by an unload while it loaded: the Load itself and every request that was waiting for it. |
+| 409 | `context_unknown` | A chat model whose files don't give its trained context length, with no Context length saved: the host doesn't guess one. |
 | 409 | `above_recommended` | A stretch above the factor the model's card documents, saved without `anyway`. |
 | 413 | `too_large` | A `/v1` request body over 64 MiB ("The request is larger than the model host takes (64 MiB)."). Pi reads a 413 as a request too big for the model: it compacts the thread and tries again. |
 | 503 | `paused` | The host is paused. The harness uses its fallback routes. |
 | 503 | `busy` | It could fit, but not within the wait limit, because the GPU is busy. The message names what with: "The GPU is busy with a chat model." |
 | 503 | `restarting` | A restart is under way. |
 | 503 | `model_unavailable` | The server for this model (llama.cpp, vLLM, ComfyUI, stable-diffusion.cpp or a speech server) isn't running, didn't answer or couldn't load it (or, for a Qwen3-TTS voice model, the host has no NVIDIA GPU) (a llama.cpp server that died while loading: "llama.cpp's server for this model exited with code 134 while loading."; one that stopped reading: "llama.cpp read 128.0 GB of this model's 200.0 GB, then nothing more for 10 minutes."), or ComfyUI refused or failed the job (the message names the error type and node types, never an input's value; when it ran out of GPU memory mid-job, "ComfyUI ran out of GPU memory making the image (SeedVR2VideoUpscaler). A smaller size, scale or maxSize fits."). The host itself is up: its other models may still work. |
+| 503 | `not_measured` | llama.cpp's router gave no measurement of the model before loading it (it failed, took over a minute, or gave no figure for a GPU), so the host didn't load it on its estimate. The message says to lower the context or batch size, or, when every model is refused this way, to restart the llama.cpp container. Lyrica doesn't pass this to the next model: it is a fault to fix. |
 | 503 | `unavailable` | A part of the host itself isn't running, such as the download service. |
 | 507 | `too_big` | The model can't fit on any GPU it may use, even with everything idle unloaded (idle image recipes are unloaded first, since ComfyUI may hold more than they count). Not 413, which Pi reads as a request too large and compacts the thread for (hosts before this one sent 413). |
 | 507 | `no_space` | Not enough free space for a download. |
@@ -380,8 +382,10 @@ load (`too_big`) turns API access off again, with the reason as
     unpinned models are unloaded, loaded embedding models and rerankers staying (Lyrica
     embeds and reranks on every turn, so a chat model filling the GPUs would swap with
     it on each call; in steps of 1024, from 4096), never more than the
-    trained length times the stretch; 32768 when nothing fits or the
-    trained length is unknown. It counts system RAM only for a llama.cpp
+    trained length times the stretch; 32768 when nothing fits (the load is
+    then refused with the reason). A chat model whose trained length is
+    unknown reports 32768 but isn't loaded until a context is saved
+    (`context_unknown`). It counts system RAM only for a llama.cpp
     model that can't fit its GPUs at any context: then the largest that
     its GPUs and what is left of the RAM allowance hold. A model keeps the context it loaded with
     while it stays loaded; Reload sizes it with the old instance counted as
@@ -528,11 +532,12 @@ embeddings and dictation receive neither parser.
   length." A load that llama.cpp's own measurement finds too big is
   refused the same way, naming it: "This model needs about 99.7 GB on GPU
   1 by llama.cpp's measurement, of it 9.2 GB for its cache and buffers;
-  the GPU has 95.1 GB free." So is one whose measurement failed
-  after a load at the same placement and settings died:
-  "llama.cpp couldn't measure this model with a context of 500000 tokens,
-  and its last load with these settings failed; lower the context length
-  or the batch size." A failed measurement alone loads on the estimate.
+  the GPU has 95.1 GB free." A load with no measurement is refused
+  (`not_measured`), never planned from the estimate: "llama.cpp couldn't
+  measure this model with a context of 500000 tokens, so the host didn't
+  load it. Lower the context length or the batch size. If every model on
+  this host is refused like this, llama.cpp itself is stuck: restart its
+  container (docker restart lyrica-host-llamacpp-1)."
 
 `settings`:
 
