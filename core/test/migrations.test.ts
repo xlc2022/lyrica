@@ -51,7 +51,8 @@ function atFloor(kind: DbKind): Db {
     db.exec(`CREATE TABLE model_profiles (profile TEXT NOT NULL CHECK (profile IN ('cloud', 'local', 'custom')), task TEXT NOT NULL, entry TEXT NOT NULL, PRIMARY KEY (profile, task));
       ALTER TABLE thread_choices ADD COLUMN profile TEXT;
       ALTER TABLE thread_choices ADD COLUMN voice_cloud INTEGER;
-      ALTER TABLE thread_workspaces ADD COLUMN claude_code INTEGER NOT NULL DEFAULT 0;`);
+      ALTER TABLE thread_workspaces ADD COLUMN claude_code INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE thread_workspaces ADD COLUMN evidence TEXT NOT NULL DEFAULT 'auto';`);
   }
   return db;
 }
@@ -206,7 +207,7 @@ describe("user step 30 (what presets, per-server bypass and per-pool sleep repla
     expect(db.prepare("SELECT code FROM thread_workspaces WHERE thread_id = 'web/a'").get()).toEqual({ code: 1 });
     expect(db.prepare("SELECT 1 FROM pragma_table_info('thread_workspaces') WHERE name = 'claude_code'").get()).toBeUndefined();
     expect(db.prepare("SELECT key, value FROM settings WHERE key IN ('general_profile', 'presets.mixed', 'workspace.bypass.mcp', 'k')").all()).toEqual([{ key: "k", value: "v" }]);
-    expect(schemaOf(db).minReader).toBe(30);
+    expect(schemaOf(db).minReader).toBe(MIN_READER.user);
     db.close();
   });
 
@@ -219,6 +220,21 @@ describe("user step 30 (what presets, per-server bypass and per-pool sleep repla
       { key: "sleep.fallback.general", value: "off" }, { key: "sleep.fallback.private", value: "off" },
       { key: "sleep.mode.general", value: "manual" }, { key: "sleep.mode.private", value: "scheduled" },
     ]);
+    db.close();
+  });
+});
+
+describe("user step 31 (the evidence judge goes)", () => {
+  it("drops a thread's setting and each project's value, keeping the thread's other switches and settings", () => {
+    const db = atFloor("user");
+    db.prepare("INSERT INTO thread_workspaces (thread_id, grants, mode, code, evidence) VALUES ('web/a', '[]', 'ask', 1, 'on')").run();
+    const set = db.prepare("INSERT INTO settings (key, value) VALUES (?, ?)");
+    for (const [k, v] of [["project.evidence.general/web/p", "auto"], ["project.code.general/web/p", "1"]]) set.run(k, v);
+    migrate(db, "user");
+    expect(db.prepare("SELECT 1 FROM pragma_table_info('thread_workspaces') WHERE name = 'evidence'").get()).toBeUndefined();
+    expect(db.prepare("SELECT code, mode FROM thread_workspaces WHERE thread_id = 'web/a'").get()).toEqual({ code: 1, mode: "ask" });
+    expect(db.prepare("SELECT key FROM settings WHERE key LIKE 'project.%'").all()).toEqual([{ key: "project.code.general/web/p" }]);
+    expect(schemaOf(db).minReader).toBe(31);
     db.close();
   });
 });
