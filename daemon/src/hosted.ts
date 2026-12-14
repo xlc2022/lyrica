@@ -1610,7 +1610,7 @@ export class HostedThread {
       // A Claude plan endpoint with Plain prompt on: her prompt stays unsent (docs/models.md, "Claude on the user's plan").
       // Whether the thread has a repository now (docs/workspace.md): lyricad decides it each turn, never the model.
       // A target that can't be built (the home workspace not mounted) fails loudly: a notice in the thread and a line in
-      // lyricad's log, once a turn, and the turn goes on without the coding context. The persona, memory and project
+      // lyricad's log each time it is asked (turn start, and the checks after a change), and the turn goes on without the coding context. The persona, memory and project
       // sections never depend on it (no quiet fallback, and no lost prompt).
       const repository = async () => {
         try {
