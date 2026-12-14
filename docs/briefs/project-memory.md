@@ -262,12 +262,8 @@ PRINCIPLES.md (principle 4 names notes and the journal as memory;
 principle 7 quotes the old guarantee); DESIGN.md (Memory, Code mode,
 Projects, The floor); docs/contracts.md; docs/ux.md;
 docs/briefs/lyrica-project.md where the instructions of the agent name
-notes or the `working` tag; the briefs [projects.md](projects.md),
-[code-mode.md](code-mode.md), [recall-relevance.md](recall-relevance.md),
-[recall-meaning.md](recall-meaning.md), [recall-rerank.md](recall-rerank.md),
-[memory-browser.md](memory-browser.md), [memory-transfer.md](memory-transfer.md),
-[thread-export.md](thread-export.md)
-and [sleep.md](sleep.md), each with a line that this brief replaces the
+notes or the `working` tag; the briefs [code-mode.md](code-mode.md),
+[recall-rerank.md](recall-rerank.md) and [sleep.md](sleep.md), each with a line that this brief replaces the
 part that changed.
 
 ## Handoff

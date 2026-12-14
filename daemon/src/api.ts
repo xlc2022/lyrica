@@ -929,7 +929,7 @@ export interface GitAccountInfo {
   state?: { kind: "signedIn" | "rejected" | "unreachable" | "offNetwork"; since: string };
   /**
    * A Forgejo/Gitea account whose host resolves into her own network gets the
-   * tailnet webhook (docs/briefs/ci-wakes.md step 4): where the forge POSTs,
+   * tailnet webhook (DESIGN.md, "CI wakes"): where the forge POSTs,
    * and the secret that signs it. Absent for GitHub (which is polled) and for
    * an account whose host is off her network.
    */
@@ -1610,7 +1610,7 @@ export interface VideoPart { type: "video"; path: string; model: string; width: 
 export type ArtifactKind = "html" | "svg" | "markdown" | "react";
 
 /**
- * Artifacts (docs/briefs/artifacts.md): pages she published with `page publish` or the user imported, each kept with
+ * Artifacts (DESIGN.md, "Artifacts"): pages she published with `page publish` or the user imported, each kept with
  * every version. Only the pools the display shows are listed or reached (404 otherwise).
  *
  * GET /api/u/:userId/artifacts/:pool?thread=<id> → ArtifactInfo[]: that thread's, newest change first; a project
@@ -1645,7 +1645,7 @@ export interface ArtifactDetail { artifact: ArtifactInfo; versions: ArtifactVers
 export interface ArtifactRestore { version: number }
 export interface ArtifactRename { title: string }
 
-/** An artifact she published in this reply (docs/briefs/artifacts.md): its card names the version this call made. */
+/** An artifact she published in this reply (DESIGN.md, "Artifacts"): its card names the version this call made. */
 export interface ArtifactPart { type: "artifact"; id: string; title: string; kind: ArtifactKind; version: number }
 
 export type MessagePart =
@@ -1883,7 +1883,7 @@ export interface RewindResponse { removed: number; subagents: number; pins: numb
 
 // --- Changes: a thread's branch against its base ---
 
-/** A thread's open pull request on a repository, as the forge watcher last saw it (docs/briefs/ci-wakes.md). `draft`: marked a draft there. */
+/** A thread's open pull request on a repository, as the forge watcher last saw it (DESIGN.md, "CI wakes"). `draft`: marked a draft there. */
 /** `head`: the head commit; `branch`: its branch's name and `baseSha`: the base's commit, where the forge gives them. */
 export interface OpenPull { repo: string; number: number; head: string; branch?: string; baseSha?: string; url: string; draft?: true; checks: { name: string; result: CheckResult | null }[] }
 /** One checkout's changes with its pull request where the watcher knows one. `worktree`: a project thread's own checkout. */
@@ -2947,7 +2947,7 @@ export interface CodexStatus { installed: boolean; signedIn: boolean; signIn?: {
 // --- Image files ---
 /** GET /api/u/:userId/threads/:pool/:threadId/file?path=… → sniffed file bytes, no-store; thread folder only. */
 /**
- * A skill in the user's library (docs/briefs/skills.md): the person's ("user") or hers ("lyrica"). Hers waits
+ * A skill in the user's library (DESIGN.md, "Skills"): the person's ("user") or hers ("lyrica"). Hers waits
  * for approval unless auto-approve is on; `call` is her save_skill call, whose card in `thread` shows its state.
  */
 export interface SkillInfo {

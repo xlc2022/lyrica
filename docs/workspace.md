@@ -2387,7 +2387,7 @@ lookups (`services.lyrica.mcpNixos`, docs/guides/nixos-mcp.md).
   server shows Unreachable. Closing the session ends its stdin, then
   SIGTERM, then SIGKILL. A server that stops on its own is reported like
   a failed job, without any output.
-- **A call budget** (DESIGN.md, "MCP servers"; docs/briefs/mcp-limits.md):
+- **A call budget** (DESIGN.md, "MCP servers"):
   a server's `dailyLimit` and `minuteLimit`, both null (no limit) unless
   the user sets them, whole numbers up to 1,000,000 (`mcpLimit`). Each
   `tools/call` the transport sends is one row in `mcp_calls` (the
@@ -3005,7 +3005,7 @@ script, PNG decoder or bundler:
 - `publish` keeps a self-contained `.html`, `.svg` or `.md` file, or a
   React component (`.jsx` or `.tsx` with a default export, built into one
   page by `buildReactPage` below and kept beside its source), as an
-  **artifact** (docs/briefs/artifacts.md): the file's bytes become version 1
+  **artifact** (DESIGN.md, "Artifacts"): the file's bytes become version 1
   of a new artifact in the thread's pool, or the next version of the
   artifact the thread published from that path, or of the one the agent names by
   `artifact` (one of the thread's or its project's). An unchanged file adds

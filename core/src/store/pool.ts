@@ -151,7 +151,7 @@ export interface Wakeup { id: number; thread: string; dueAt: string; note: strin
 
 export interface Routine extends RoutineMetadata { id: number; thread: string; schedule: Schedule; note: string; newThread: boolean; paused: boolean; nextAt: string; lastAt?: string; createdAt: string }
 
-/** A pull request a thread opened through its relay, polled until CI and reviews land (docs/briefs/ci-wakes.md). */
+/** A pull request a thread opened through its relay, polled until CI and reviews land (DESIGN.md, "CI wakes"). */
 export interface Watch {
   id: number;
   thread: string;
@@ -285,7 +285,7 @@ export interface SearchOptions {
    * it reads as one there. What lasts in it reaches memory as sleep's notes; a question opens its own topic.
    */
   shortUser?: number;
-  /** The query's vector from `model`: hits by meaning join the keyword hits by rank fusion (docs/briefs/recall-meaning.md). */
+  /** The query's vector from `model`: hits by meaning join the keyword hits by rank fusion (docs/memory.md, "Recall by meaning"). */
   vector?: { model: string; values: Float32Array };
   /** Each hit carries its whole text (`Hit.text`), for a reranker to read. */
   text?: boolean;
@@ -430,9 +430,9 @@ export class PoolReader {
   get owner(): UserId { return this.c.owner; }
   protected get db(): Db { return this.c.db; }
   close(): void { this.db.close(); }
-  /** This pool's skills (docs/briefs/skills.md). A reader's connection is read-only, so only its reads work. */
+  /** This pool's skills (DESIGN.md, "Skills"). A reader's connection is read-only, so only its reads work. */
   get skills(): SkillLibrary { return new SkillLibrary(this.db, this.pool); }
-  /** This pool's artifacts (docs/briefs/artifacts.md). A reader's connection is read-only, so only its reads work. */
+  /** This pool's artifacts (DESIGN.md, "Artifacts"). A reader's connection is read-only, so only its reads work. */
   get artifacts(): ArtifactLibrary { return new ArtifactLibrary(this.db, this.pool); }
   /** This pool's kept command output (docs/workspace.md, "Command output"). A reader's connection is read-only, so only its reads work. */
   get outputs(): CommandOutputs { return new CommandOutputs(this.db); }
@@ -1970,7 +1970,7 @@ export class PoolStore extends PoolReader {
       .run(threadId, ...(id !== undefined ? [id] : [])).changes;
   }
 
-  /** A pull request this thread opened through its relay, to watch (docs/briefs/ci-wakes.md). Returns its ID. */
+  /** A pull request this thread opened through its relay, to watch (DESIGN.md, "CI wakes"). Returns its ID. */
   addWatch(threadId: string, input: { repo: string; kind: ForgeKind; host: string; account: string; number: number }, at = now()): number {
     this.mustThread(threadId);
     return Number(this.db.prepare(`INSERT INTO watches (thread, repo, kind, host, account, number, head_since, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -2900,7 +2900,7 @@ export class PoolStore extends PoolReader {
     })();
   }
 
-  // Vectors (docs/briefs/recall-meaning.md)
+  // Vectors (docs/memory.md, "Recall by meaning")
 
   /**
    * Indexed items with no vector from `model`: a message by its spoken words

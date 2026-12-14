@@ -160,7 +160,7 @@ export interface WorkspaceOptions {
   onlyIn?: (userId: string, pool: Pool) => (threadId: string) => boolean;
   /** Where a run's relay sends a host's requests instead of https://host: tests. */
   upstreams?: Record<string, string>;
-  /** A pull request the run's relay opened, for that run's thread: watched for CI and reviews (docs/briefs/ci-wakes.md). */
+  /** A pull request the run's relay opened, for that run's thread: watched for CI and reviews (DESIGN.md, "CI wakes"). */
   onPullCreate?: (t: WorkspaceThread, pr: { repo: string; number: number }) => void;
   /** A background command ended (docs/workspace.md, "Background commands"): lyricad tells its thread. Without it, threads get no background commands. */
   onJobEnd?: (t: WorkspaceThread, job: JobInfo, output: string) => void;
@@ -1331,7 +1331,7 @@ export class Workspace {
     return true;
   }
 
-  /** The thread's browser for the `browse` tool, started in its sandbox at the first call that needs it (docs/briefs/browse.md). */
+  /** The thread's browser for the `browse` tool, started in its sandbox at the first call that needs it (DESIGN.md, "The `browse` tool"). */
   browser(t: WorkspaceThread): Browser {
     const k = `${t.userId}/${t.pool}/${t.threadId}`;
     let b = this.browsers.get(k);
@@ -1659,7 +1659,7 @@ export class Workspace {
     return { base, authorization: a.kind === "github" ? `Bearer ${a.token}` : `token ${a.token}` };
   }
 
-  /** Whether a Git account's host resolves entirely into the operator's own network now; webhooks are offered only then (docs/briefs/ci-wakes.md step 4). */
+  /** Whether a Git account's host resolves entirely into the operator's own network now; webhooks are offered only then (DESIGN.md, "CI wakes"). */
   async forgeHostPrivate(a: Pick<GitAccountConfig, "host">): Promise<boolean> {
     try {
       const { outside } = await resolveHost(parseHost(a.host).host);
@@ -1821,7 +1821,7 @@ export class Workspace {
    * Starts one of the thread's local servers in its sandbox (its folders,
    * grants and network, as her bash has them), with the server's own
    * environment under the sandbox's, holding one of the thread's
-   * background-command slots while it runs (docs/briefs/mcp-local.md).
+   * background-command slots while it runs (docs/workspace.md, "MCP servers").
    */
   async startMcpServer(t: WorkspaceThread, name: string): Promise<McpProcess> {
     const m = this.mcpServersFor(t).find((x) => x.name === name);
@@ -2389,7 +2389,7 @@ export class Workspace {
    * ("plan-2.md"), so nothing is overwritten. An image gets a random name
    * instead (`uploads/3f9c2e4b1d7a.png`): pasted screenshots all arrive as
    * image.png, and the thread's own images in images/ are named the same way
-   * (docs/briefs/chat-view.md). Returns the path she sees.
+   * (docs/workspace.md, "The home workspace and uploads"). Returns the path she sees.
    */
   async saveUpload(t: WorkspaceThread, name: string, bytes: Buffer): Promise<string> {
     return this.saveFile(t, "uploads", name, bytes, true);

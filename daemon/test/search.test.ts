@@ -1,4 +1,4 @@
-// Message search in the sidebar (docs/briefs/web-2.md, "Message-text search"):
+// Message search in the sidebar (docs/web.md):
 // only the user's own pools, only what the thread list shows, never an
 // unlogged thread; one sentence of at most 160 characters with the query's
 // words marked; and no message text in the logs (AGENTS.md, "No plaintext memory").

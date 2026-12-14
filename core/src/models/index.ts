@@ -3473,7 +3473,7 @@ export class Models {
   /**
    * Whether the context's Read aloud model takes a tone with each piece
    * (`speak.instruct`, Qwen3-TTS CustomVoice), even while its machine is down:
-   * only then is she asked to write tone notes (docs/briefs/voice-tone.md).
+   * only then is she asked to write tone notes (docs/memory.md, "Tone notes are not memory").
    */
   speaksWithTone(ctx: CallContext): boolean {
     try {

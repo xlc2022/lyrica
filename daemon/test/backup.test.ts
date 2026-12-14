@@ -1,4 +1,4 @@
-// Settings backup and import (docs/briefs/settings-backup.md): a sealed file brings connections back with their
+// Settings backup and import (docs/daemon.md, "Settings backup"): a sealed file brings connections back with their
 // secrets, a file without secrets holds none, a wrong passphrase or a changed file saves nothing, and the
 // server's file and its identity are an administrator's to restore.
 import { gunzipSync, gzipSync } from "node:zlib";

@@ -618,7 +618,7 @@ export class Lyricad implements Drainable {
           o.close();
         }
       },
-      // A run's relay opened a pull request: the CI-watch poller records it (docs/briefs/ci-wakes.md).
+      // A run's relay opened a pull request: the CI-watch poller records it (DESIGN.md, "CI wakes").
       onPullCreate: (t, pr) => forge.record(t.userId, t.pool, t.threadId, pr.repo, pr.number),
       // Command output (docs/workspace.md, "Command output"): kept in the thread's pool, and streamed to its open views as it comes.
       outputs: (t, fn) => { const v = memory.openThreadView(t.userId, t.pool); try { return fn(v.own.outputs); } finally { v.close(); } },
@@ -1394,7 +1394,7 @@ export class Lyricad implements Drainable {
   }
 
   /**
-   * The Forgejo/Gitea tailnet webhook (docs/briefs/ci-wakes.md step 4): a
+   * The Forgejo/Gitea tailnet webhook (DESIGN.md, "CI wakes"): a
    * signed nudge that makes the poller ask at once. One secret per Git
    * account; the signature says which account sent it. Nothing from the body
    * is kept or logged. During an update's drain it only answers, so no turn
