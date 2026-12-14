@@ -112,6 +112,13 @@ export interface FrontDoor { ports: number[]; hosts: string[]; exclude: number[]
 
 export interface WorkspaceOptions {
   /**
+   * The tmpfs that holds each thread's lasting /tmp: THREAD_TMP under
+   * LYRICA_HOME, which lyricad's unit mounts (TemporaryFileSystem=) and
+   * lyricad passes only when it is a tmpfs (isTmpfs). Without it, the
+   * thread's /tmp is tmp/<id> in the encrypted home, which is slower.
+   */
+  threadTmp?: string;
+  /**
    * lyricad's own ports (its HTTP API): never reachable from a sandbox, on any
    * address. Required, so forgetting it can't leave them open; pass [] for none.
    */
@@ -446,6 +453,8 @@ export class Workspace {
     this.changesByUser.get(userId)?.close();
     this.changesByUser.delete(userId);
     await unmountGocryptfs(this.homeDir(userId));
+    // A locked user's lasting /tmp must not stay readable in memory.
+    if (this.opts.threadTmp) await rm(join(this.opts.threadTmp, encodeURIComponent(userId)), { recursive: true, force: true });
   }
 
   /** The thread's folder in the home workspace, on the host. */
@@ -673,15 +682,24 @@ export class Workspace {
   }
 
   /**
-   * A thread's /tmp, which lasts between commands: tmp/<id> in the encrypted
-   * home, outside the thread folder, keyed like the folder (a subagent that
-   * works in its parent's folder shares its /tmp too). Emptied when the
-   * thread's work ends (emptyTmp) and gone when the thread is forgotten.
+   * Where a user's threads keep their lasting /tmp: `threadTmp`/<user> (a
+   * tmpfs, emptied on Lock and gone when lyricad restarts), or tmp/ in the
+   * encrypted home when lyricad has no tmpfs. Throws while the home isn't mounted.
+   */
+  tmpRoot(userId: string): string {
+    const home = this.homeDir(userId);
+    if (!isMounted(home)) throw new Locked("the home workspace is not mounted");
+    return this.opts.threadTmp ? join(this.opts.threadTmp, encodeURIComponent(userId)) : join(home, "tmp");
+  }
+
+  /**
+   * A thread's /tmp, which lasts between commands: <id> in tmpRoot, outside
+   * the thread folder, keyed like the folder (a subagent that works in its
+   * parent's folder shares its /tmp too). Emptied when the thread's work ends
+   * (emptyTmp) and gone when the thread is forgotten.
    */
   tmpDir(t: WorkspaceThread): string {
-    const home = this.homeDir(t.userId);
-    if (!isMounted(home)) throw new Locked("the home workspace is not mounted");
-    const dir = join(home, "tmp", encodeURIComponent(this.settings(t.userId).folderThread(t.threadId)));
+    const dir = join(this.tmpRoot(t.userId), encodeURIComponent(this.settings(t.userId).folderThread(t.threadId)));
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     return dir;
   }
@@ -694,11 +712,9 @@ export class Workspace {
   async emptyTmp(t: WorkspaceThread): Promise<boolean> {
     if (this.settings(t.userId).folderThread(t.threadId) !== t.threadId) return false;
     if (this.jobs.list(t).some((j) => j.state === "running")) return false;
-    const home = this.homeDir(t.userId);
-    if (!isMounted(home)) throw new Locked("the home workspace is not mounted");
     const name = encodeURIComponent(t.threadId);
     if (!name || name === "." || name === "..") return false;
-    const dir = join(home, "tmp", name);
+    const dir = join(this.tmpRoot(t.userId), name);
     if (!existsSync(dir)) return false;
     await rm(dir, { recursive: true, force: true });
     return true;

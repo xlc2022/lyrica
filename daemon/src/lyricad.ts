@@ -1,5 +1,6 @@
 import { UserEvents } from "./user-events.ts";
 import { BUILD } from "./build.ts";
+
 export { BUILD };
 import { Push } from "./push.ts";
 import { createHmac, randomBytes, timingSafeEqual, X509Certificate } from "node:crypto";
@@ -9,7 +10,7 @@ import type { AddressInfo, Server as NetServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  adoptLocalKiwix, adoptLocalSearxng, bootstrap, botChecks, kiwixAddress, isMounted, codexImage, DEFAULT_NAME, HostRefused, isRestricted, WebTally, Keyring, Memory, Models, Offline, PersonaProposals, PersonaStore, PRONOUN_PRESETS, searxngAddress, selfName, setSelfName,
+  adoptLocalKiwix, adoptLocalSearxng, bootstrap, botChecks, kiwixAddress, isMounted, isTmpfs, codexImage, DEFAULT_NAME, HostRefused, isRestricted, WebTally, Keyring, Memory, Models, Offline, PersonaProposals, PersonaStore, PRONOUN_PRESETS, searxngAddress, selfName, setSelfName,
   SystemdCredentials, ThreadPrefs, ThreadShares, Users, WrongPassword, Workspace, finishWipe, jobNotice, STOPPED_BY_HER, homeWiped, homeWipePending, useTailnetProxy, wipePending, wipePools, forgetVectors,
   localDate, localTime, serverZone, wall, zonedTime, zoneOf,
   type Argon2Params, type CredentialStore, type Pool, type ThreadsLimits, type User,
@@ -50,6 +51,9 @@ import { listenUpdateSocket, type Drainable, type UpdatePaths } from "./updates.
 import { DIRECT_PORT, directFor, ExternalListener, FRONT_FILE, FRONT_NAMES_FILE, fronts, hostAddresses, readFront, readFrontNames, WebAccess, type Bind, type Front } from "./web/access.ts";
 import { apiRoutes } from "./routes.ts";
 import { sweepLine, sweepUser, wipeHome, type SweepCounts } from "./sweep.ts";
+
+/** The tmpfs under LYRICA_HOME that lyricad's unit mounts for threads' lasting /tmp (TemporaryFileSystem=). */
+export const THREAD_TMP = "thread-tmp";
 
 /** SearXNG's way out while lyricad is locked: nothing goes out, through Mullvad or direct. */
 const REFUSE: Dialer = () => Promise.reject(new Error("Lyrica is locked"));
@@ -591,8 +595,13 @@ export class Lyricad implements Drainable {
       made: (t, toolCallId) => { host.peek(t.userId, t.pool, t.threadId)?.publish({ type: "made", toolCallId }); this.userEvents.changed(t.userId); },
       log: this.log,
     });
+    // Threads' lasting /tmp: the unit's tmpfs (TemporaryFileSystem=), or the encrypted home, slower, when there is none.
+    const threadTmp = join(this.opts.home, THREAD_TMP);
+    const tmpfs = isTmpfs(threadTmp);
+    if (!tmpfs) this.log(`threads keep /tmp in the encrypted home, which is slower: ${threadTmp} is not a tmpfs (docs/daemon.md, "Deployment")`);
     // Where the front door is, read at every sandbox start, so a change in web access applies to the next command.
     const workspace = new Workspace(keyring, users, {
+      ...tmpfs ? { threadTmp } : {},
       excludePorts: this.sandboxExcluded, frontDoor: () => web.frontDoor(), log: this.log, bwrap: this.opts.bwrap, pasta: this.opts.pasta,
       mullvad: () => (this.mullvad.configured ? { dial: this.mullvad.dial, port: this.mullvad.port } : undefined),
       // Whether a thread's calls stay local, for what its family's folders may read. Asked at each run, once the models below exist.

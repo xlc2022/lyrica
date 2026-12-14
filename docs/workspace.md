@@ -1046,17 +1046,21 @@ fixed actions, the token never shown to the agent.
   runs ([Nix](#nix)). `nix/<pool>.used` and `nix/<pool>.collected` beside
   it record the store's last run and last garbage collection. No sandbox
   mounts them.
-- **The lasting `/tmp`.** `tmp/<id>` there is a thread's `/tmp`
-  (`Workspace.tmpDir`, `SandboxSpec.tmp`), so a file the agent puts in
-  `/tmp` is still there at its next command. `<id>` is the thread whose
-  folder it works in, so a subagent shares its parent's `/tmp`, as it
-  shares its folder. It is outside the thread's folder, so the Files panel
-  doesn't show it. It is on gocryptfs, not in memory, so a build that
-  writes much to `/tmp` is slower than it was. When the thread's work ends, it is emptied with the
-  thread's packages ([Dependencies](#dependencies)), and it goes when the
-  thread is forgotten. What must never outlast one run, such as `tea`'s
-  login file and the Chromium of `web_fetch`, goes to `/run/lyrica/tmp`
-  (`RUN_TMP`) instead: a tmpfs that each run gets empty.
+- **The lasting `/tmp`.** A thread's `/tmp` is a folder that every
+  command of the thread mounts (`Workspace.tmpDir`, `SandboxSpec.tmp`), so
+  a file the agent puts in `/tmp` is still there at its next command. It is
+  `<user>/<id>` in lyricad's tmpfs (`WorkspaceOptions.threadTmp`, the
+  unit's `TemporaryFileSystem=`, docs/daemon.md), in memory, as fast as
+  the `/tmp` of one command was, and gone when lyricad stops or the user
+  locks. Without that tmpfs it is `tmp/<id>` in the encrypted home, which
+  is slower, and lyricad logs that at start (`Workspace.tmpRoot`). `<id>`
+  is the thread whose folder it works in, so a subagent shares its
+  parent's `/tmp`, as it shares its folder. The Files panel doesn't show
+  it. When the thread's work ends, it is emptied with the thread's
+  packages ([Dependencies](#dependencies)), and it goes when the thread is
+  forgotten. What must never outlast one run, such as `tea`'s login file
+  and the Chromium of `web_fetch`, goes to `/run/lyrica/tmp` (`RUN_TMP`)
+  instead: a tmpfs that each run gets empty.
 - `cache/<pool>` there is the pool's download cache
   (`Workspace.cacheDir`), mounted at `/run/lyrica/cache` in the runs that
   can install ([Dependencies](#dependencies)).
@@ -1320,7 +1324,7 @@ most 256 MB, so a clip with keyframes too far apart is refused), and
 the host's new seconds are joined on there (`saveExtended`), without
 re-encoding when both come from the same encoder settings, as a host's do,
 else re-encoded at CRF 18; the files ffmpeg works on are in the sandbox's
-own `/tmp` (the thread's encrypted `tmp/<id>`), removed when it
+own `/tmp` (the thread's lasting `/tmp`), removed when it
 ends; and
 `edit_video` from a workspace clip and an `instruction` (one English
 sentence, the change and then what stays), which changes the clip and keeps

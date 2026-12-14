@@ -789,6 +789,35 @@ describe.skipIf(!homeRunnable)("the home workspace", () => {
   });
 });
 
+describe.skipIf(!homeRunnable)("a thread's lasting /tmp", () => {
+  it("lasts between commands in lyricad's tmpfs, outside the home, until its work ends or the user locks", async () => {
+    const keyring = await freshKeyring();
+    const users = new Users(keyring);
+    const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
+    await users.authenticate("ada", "pw");
+    // A plain folder stands in for the unit's tmpfs (THREAD_TMP): lyricad passes it only when it is one.
+    const threadTmp = mkdtempSync(join(tmpdir(), "lyrica-thread-tmp-"));
+    const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp });
+    const thread = { userId: ada.id, pool: "general" as const, threadId: "t1" };
+    try {
+      await workspace.mountHome(ada.id);
+      expect((await sh("echo draft > /tmp/notes.md", workspace.targetFor(thread) as Sandbox)).code).toBe(0);
+      expect((await sh("cat /tmp/notes.md", workspace.targetFor(thread) as Sandbox)).out).toBe("draft\n");
+      expect(readFileSync(join(threadTmp, encodeURIComponent(ada.id), "t1", "notes.md"), "utf8")).toBe("draft\n");
+      expect(existsSync(join(workspace.homeDir(ada.id), "tmp"))).toBe(false);
+      // Its work ended: emptied.
+      expect(await workspace.emptyTmp(thread)).toBe(true);
+      expect((await sh("ls -A /tmp", workspace.targetFor(thread) as Sandbox)).out).toBe("");
+      await sh("echo again > /tmp/notes.md", workspace.targetFor(thread) as Sandbox);
+    } finally {
+      await workspace.unmountHome(ada.id);
+    }
+    // Locked: nothing of hers stays readable in memory.
+    expect(readdirSync(threadTmp)).toEqual([]);
+    rmSync(threadTmp, { recursive: true, force: true });
+  });
+});
+
 describe.skipIf(!homeRunnable)("a project chat's uploads", () => {
   it("land in its shared folder, which its threads read at /shared", async () => {
     const keyring = await freshKeyring();

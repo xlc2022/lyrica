@@ -20,6 +20,15 @@ export function runTool(cmd: string, args: string[], input = ""): Promise<string
   });
 }
 
+/** Whether `dir` is a tmpfs mount point, from /proc/self/mountinfo: lyricad's THREAD_TMP. */
+export function isTmpfs(dir: string): boolean {
+  const unescape = (s: string) => s.replace(/\\([0-7]{3})/g, (_, o: string) => String.fromCharCode(parseInt(o, 8)));
+  return readFileSync("/proc/self/mountinfo", "utf8").split("\n").some((l) => {
+    const [before, after] = l.split(" - ");
+    return unescape(before?.split(" ")[4] ?? "") === dir && after?.split(" ")[0] === "tmpfs";
+  });
+}
+
 /** Whether `dir` is a mount point, from /proc/self/mountinfo. */
 export function isMounted(dir: string): boolean {
   const unescape = (s: string) => s.replace(/\\([0-7]{3})/g, (_, o: string) => String.fromCharCode(parseInt(o, 8)));

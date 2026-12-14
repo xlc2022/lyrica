@@ -51,8 +51,10 @@ export async function sweepUser(s: Services, userId: string, now = new Date(), l
   const forgetRun = (runDir: string) => forgetRunWorktrees(runDir, allowed);
   const live = new Set((["general", "private"] as const).flatMap((pool) => s.delegation.store.liveRuns(userId, pool)));
   // Claude Code's per-thread folders from before the Claude plan (`claude/`, no longer made), a thread's lasting /tmp (Workspace.tmpDir) and a browser's profile (Workspace.browserDir) go with their thread too.
-  for (const kept of ["claude", "tmp", "browser"]) {
-    const keptDir = join(home, kept);
+  const tmpRoot = s.workspace.tmpRoot(userId);
+  // With lyricad's tmpfs, the home's tmp/ (where /tmp lasted before it) is no longer used.
+  if (tmpRoot !== join(home, "tmp")) await rm(join(home, "tmp"), { recursive: true, force: true });
+  for (const keptDir of [join(home, "claude"), tmpRoot, join(home, "browser")]) {
     for (const name of existsSync(keptDir) ? readdirSync(keptDir) : []) {
       let id: string;
       try { id = decodeURIComponent(name); } catch { continue; }
@@ -145,7 +147,7 @@ export async function forgetThreadFiles(s: Services, userId: string, pool: Pool,
   }
   // Claude Code's transcript of each, on the user's Claude plan, and the pointer to it.
   try { forgetClaudePlanThreads(userId, pool, threads); } catch { /* one that can't be read now stays, as a folder the sweep missed would */ }
-  return forgetFiles(home, s.workspace.changes(userId), pool, threads, allowedOf(s, userId), exists);
+  return forgetFiles(home, s.workspace.changes(userId), pool, threads, allowedOf(s, userId), exists, s.workspace.tmpRoot(userId));
 }
 
 /** Whether a thread with this id is in either pool: folders are named by id alone. */
@@ -212,7 +214,7 @@ export function sweepSubagentShares(home: string, subagent: (id: string) => bool
  * forgetThreadFiles in a mounted home. A folder whose id a thread in the
  * other pool still has is kept, as the sweep keeps it.
  */
-export async function forgetFiles(home: string, changes: FileChanges, pool: Pool, threads: string[], allowed: string[], exists: (id: string) => boolean): Promise<number> {
+export async function forgetFiles(home: string, changes: FileChanges, pool: Pool, threads: string[], allowed: string[], exists: (id: string) => boolean, tmpRoot = join(home, "tmp")): Promise<number> {
   changes.forget(changes.forThreads(pool, threads).map((c) => c.id));
   let n = 0;
   for (const id of threads) {
@@ -225,9 +227,8 @@ export async function forgetFiles(home: string, changes: FileChanges, pool: Pool
       await rm(dir, { recursive: true, force: true });
       n++;
     }
-    // Its old Claude Code folder, lasting /tmp and browser profile (cookies, logins, downloads not yet saved).
-    for (const kept of ["claude", "tmp", "browser"]) {
-      const d = join(home, kept, name);
+    // Its old Claude Code folder, lasting /tmp (Workspace.tmpRoot) and browser profile (cookies, logins, downloads not yet saved).
+    for (const d of [join(home, "claude", name), join(tmpRoot, name), join(home, "browser", name)]) {
       if (existsSync(d)) { await rm(d, { recursive: true, force: true }); n++; }
     }
     // Its own part of its family's /shared (Workspace.sharedOwn), under whichever top thread's folder holds it. A thread
@@ -256,6 +257,8 @@ export function wipeHome(s: Services, userId: string): boolean {
   const home = s.workspace.homeDir(userId);
   if (!isMounted(home)) return false;
   emptyHome(home, allowedOf(s, userId));
+  // Threads' lasting /tmp, when it is on lyricad's tmpfs rather than in the home.
+  rmSync(s.workspace.tmpRoot(userId), { recursive: true, force: true });
   return true;
 }
 

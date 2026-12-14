@@ -2346,7 +2346,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   settings and Files panel notes (`WorkspaceSettings.forgetThreads`) and their
   change records and snapshots too (with the home not mounted, the records at
   once and the snapshots at the next sweep), keeping a folder whose id a thread in
-  either pool still has, and removes its `tmp/<id>`, its browser profile
+  either pool still has, and removes its lasting `/tmp` (`<id>` in `Workspace.tmpRoot`), its browser profile
   `browser/<id>` and each
   `threads/*/shared/<id>` directory (not following a link there);
   `DELETE …/threads/:pool/:threadId` calls it. `POST /api/u/:userId/clean-up`
@@ -3183,9 +3183,11 @@ familyFolders(t): { path, dest }[]        // SandboxSpec.family: every other fam
   // Only members WorkspaceOptions.onlyIn(userId, t.pool) passes (in the reader's pool and not the other; without it, none), and none at all
   // when settings.narrowed(t.threadId): it or a thread above it was started by inheritSettings with fewer folders or repositories.
   // settings.family(root): root and every thread below it in thread_workspaces. Worked out at every sandbox start.
-tmpDir(t): string                         // a thread's lasting /tmp, tmp/<folderThread(t)> in the home (SandboxSpec.tmp), in targetFor for every thread;
+tmpRoot(userId): string                   // where the user's threads keep their lasting /tmp: WorkspaceOptions.threadTmp/<user> (lyricad's tmpfs,
+  // THREAD_TMP; emptied by unmountHome) or tmp/ in the home without it. Throws Locked while the home isn't mounted
+tmpDir(t): string                         // a thread's lasting /tmp, <folderThread(t)> in tmpRoot (SandboxSpec.tmp), in targetFor for every thread;
   // the sweep and forgetting remove it. RUN_TMP (/run/lyrica/tmp) is a tmpfs each run gets empty: the forge wrappers' config, web_fetch's Chromium
-emptyTmp(t): Promise<boolean>             // removes tmp/<id> when t has its own folder and no job of it runs; called beside removePackages
+emptyTmp(t): Promise<boolean>             // removes t's folder in tmpRoot when t has its own folder and no job of it runs; called beside removePackages
 cacheDir(userId, pool): string            // the pool's download cache, cache/<pool> in the home (SandboxSpec.cache, mounted read-write at
   // CACHE_DIR /run/lyrica/cache with CACHE_ENV: npm_config_cache, UV_CACHE_DIR, UV_LINK_MODE=copy; packages.ts). In targetFor
   // for every run but a project chat's, and for the clone run (fetching) of every thread. liveRuns(dir) counts the runs alive that mount it.

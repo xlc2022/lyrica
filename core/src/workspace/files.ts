@@ -444,7 +444,7 @@ export class ThreadFiles {
   /**
    * The end of a clip, for a host to continue: its last `seconds` or more, from the keyframe before them, copied
    * without re-encoding (so it keeps the clip's encoder settings). ffmpeg runs in the sandbox; its file is in the
-   * sandbox's own /tmp (the thread's encrypted tmp/<id>), removed when it ends.
+   * sandbox's own /tmp (the thread's lasting /tmp, Workspace.tmpDir), removed when it ends.
    */
   async clipTail(path: string, seconds: number, signal?: AbortSignal): Promise<Buffer> {
     const p = this.allow(path, false);

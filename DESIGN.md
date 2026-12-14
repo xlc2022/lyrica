@@ -2334,7 +2334,8 @@ different.
   was decided 2026-10-20, after three runs built in it.
 - The `/tmp` of the project chat stays between commands, for drafts such as
   an issue body (2026-10-25). Since 2026-12-14 the `/tmp` of every thread
-  stays between commands, so that the agent does not repeat its work.
+  stays between commands, so that the agent does not repeat its work. It is
+  in a tmpfs of `lyricad`, for speed.
 
 **Reports.** A requested report is also a file. A thread writes it, and its
 task includes all that the agent already found or drafted. The project chat
