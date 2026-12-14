@@ -263,7 +263,36 @@ pages of cited lines in place of notes; memory for each project with the
 kept for the user to read, with persona suggestions as its only output;
 what a repository records is not saved; no backwards compatibility.
 
-**Next.** Part 1 of the build plan.
+**Part 1 (the yardstick).** `evals/memory-continuity.eval.ts` holds the
+six scenarios. Memory holds only made-up past conversations, dated before
+the run: no notes, pages or WAKE, so the same eval measures the current
+design and the redesign. Each scenario passes on the words of the reply
+(a regular expression); the subject change passes when the agent calls
+`recall` in the turn of the question, and its answer is counted apart.
+Run it on a real model with:
+
+```sh
+LYRICA_EVAL_BASE_URL=<OpenAI-compatible /v1 URL> LYRICA_EVAL_MODEL=<model id> \
+LYRICA_EVAL_KIND=local LYRICA_EVAL_RUNS=5 \
+LYRICA_EVAL_EMBED_BASE_URL=<embedding /v1 URL> LYRICA_EVAL_EMBED_MODEL=<model id> \
+npx vitest --run -c vitest.evals.config.ts --silent=false evals/memory-continuity.eval.ts
+```
+
+Without the two `EMBED` variables, recall searches by words only. The run
+prints counts only.
+
+| Ability | Current `main` | After the redesign |
+|---|---|---|
+| Recall of a fact | (not run yet) | |
+| Facts from two threads | (not run yet) | |
+| Newest version of a fact | (not run yet) | |
+| Dates | (not run yet) | |
+| "I do not know" | (not run yet) | |
+| Subject change: calls `recall` | (not run yet) | |
+| Subject change: right answer | (not run yet) | |
+
+**Next.** The run of part 1 on current `main` with the local chat model of
+production, and its numbers in the table above.
 
 **Open questions for the user.**
 
