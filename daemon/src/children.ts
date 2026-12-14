@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import {
-  makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, CODE_TASK_LIMITS, DEFAULT_THREADS_LIMITS, claudePlanModel, handoff, isClaudeModel, isRestricted, latestPersonWords, matchModel, namedOutright, personWords, singledOut, quotesPerson, REQUEST_REFUSED, REQUEST_SOURCE_REFUSED, unmatched, type ChildInfo, type Memory, type ModelRef, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace,
+  makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, DEFAULT_THREADS_LIMITS, claudePlanModel, handoff, isClaudeModel, isRestricted, latestPersonWords, matchModel, namedOutright, personWords, singledOut, quotesPerson, REQUEST_REFUSED, REQUEST_SOURCE_REFUSED, unmatched, type ChildInfo, type Memory, type ModelRef, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace,
 } from "@lyrica/core";
-import { appendNotice, CHECK_ROUNDS, cleanRequest, INTERRUPTED, INTERRUPTED_NOTICE, type Delegation, type Delivery, type InstructionsResult, type ThreadContext, type ThreadsHost } from "@lyrica/extension";
+import { appendNotice, CHECK_ROUNDS, cleanRequest, hasRepository, INTERRUPTED, INTERRUPTED_NOTICE, type Delegation, type Delivery, type InstructionsResult, type ThreadContext, type ThreadsHost } from "@lyrica/extension";
 import { waitingApproval } from "./approvals.ts";
 import type { ThreadHost } from "./hosted.ts";
 import type { ProjectSettings } from "./projects.ts";
@@ -40,7 +40,7 @@ export interface ChildOptions {
   /** Whether a project is paused or hidden: its threads start nothing and take no messages. */
   paused?: (userId: string, pool: Pool, project: string) => boolean;
   /** The model and thinking a project's new threads start with, if the user chose them. */
-  draft?: (userId: string, pool: Pool, project: string, change: { goal?: string; instructions?: string }) => void;
+  draft?: (userId: string, pool: Pool, project: string, change: { instructions: string }) => void;
   /** Her `threads instructions`: saves the project's instructions, or a draft while Ask first is on; `askFirst` turns it on. */
   instructions?: (userId: string, pool: Pool, project: string, change: { text?: string; askFirst?: true }) => InstructionsResult;
   project?: (userId: string, pool: Pool, project: string) => ProjectSettings;
@@ -138,16 +138,6 @@ export class ChildThreads implements ThreadsHost {
     this.limits = { ...DEFAULT_THREADS_LIMITS, ...o.limits };
   }
 
-  code(from: ThreadContext, on: boolean): void {
-    if (from.view.own.getThread(from.threadId)?.subagent) throw new Error("a subagent can't change code mode");
-    this.o.workspace.settings(from.user.id).setThread(from.threadId, from.pool, { code: on });
-    this.o.host().peek(from.user.id, from.pool, from.threadId)?.publish({ type: "settings" });
-  }
-
-  codeOn(from: ThreadContext): boolean {
-    return this.o.workspace.settings(from.user.id).effective(from.threadId).code;
-  }
-
   /** The user's preset with this name (any case, a trailing "preset" ignored) or ID. */
   private findPreset(userId: string, name: string): { id: string; name: string } | undefined {
     const all = this.o.models.presets(userId);
@@ -209,17 +199,11 @@ export class ChildThreads implements ThreadsHost {
     const call = models.callContext(userId, from.pool, from.threadId);
     const match = { model: this.modelNamed(userId, from.pool, from.threadId, name, false, latestPersonWords(from.view.own, from.threadId)) };
     const ref = { offeringId: match.model.id };
-    const code = workspace.settings(userId).effective(from.threadId).code;
     let now: string | undefined;
-    try { now = models.resolveModel(code ? "code" : "chat", call).offeringId; } catch { /* no usable model now: switch */ }
-    // Both conversation tasks, so turning Code mode on or off later doesn't move the thread off what it switched to (#1451).
-    // Already on it: the current mode's list stays as it is (its fallbacks too), but the other mode's may be inherited.
-    if (now === ref.offeringId) {
-      models.setThreadModel(userId, from.pool, from.threadId, code ? "chat" : "code", ref);
-      return { label: match.model.label, already: true };
-    }
+    try { now = models.resolveModel("chat", call).offeringId; } catch { /* no usable model now: switch */ }
+    // Already on it: its list stays as it is, fallbacks too.
+    if (now === ref.offeringId) return { label: match.model.label, already: true };
     models.setThreadModel(userId, from.pool, from.threadId, "chat", ref);
-    models.setThreadModel(userId, from.pool, from.threadId, "code", ref);
     // The turn that asked ends on the old model; the next starts by itself on the new one.
     // Not from a turn that itself went on after a switch: switches never chain unattended.
     const goesOn = this.o.host().reload(userId, from.pool, from.threadId, `You now run on ${match.model.label}. Go on with what you were doing.`);
@@ -230,25 +214,12 @@ export class ChildThreads implements ThreadsHost {
    * A project's New threads settings, applied to a thread it starts: the one place for them, so a started thread and a
    * routine's thread can't drift apart (#1444). Unset fields leave what the thread inherited from the project chat.
    */
-  private applyNewThreadSettings(userId: string, pool: Pool, thread: string, chosen: ProjectSettings | undefined, take: { code?: boolean; model?: boolean; loras?: boolean } = {}): void {
-    const ws = this.o.workspace.settings(userId);
-    // A start that asks for Code mode beats the project's off.
-    const code = take.code || chosen?.code;
-    if (code !== undefined) ws.setThread(thread, pool, { code });
+  private applyNewThreadSettings(userId: string, pool: Pool, thread: string, chosen: ProjectSettings | undefined, take: { model?: boolean; loras?: boolean } = {}): void {
     if (!chosen) return;
-    if (chosen.model && take.model !== false) this.seedConversationModel(userId, pool, thread, chosen.model);
+    if (chosen.model && take.model !== false) this.o.models.setThreadModel(userId, pool, thread, "chat", chosen.model);
     if (chosen.thinking) this.o.models.setThinking(userId, thread, chosen.thinking);
     if (chosen.loras && take.loras !== false) this.o.models.setThreadLoras(userId, thread, chosen.loras);
     if (chosen.fallback !== undefined) this.o.models.setThreadFallback(userId, thread, chosen.fallback);
-  }
-
-  /**
-   * Seed both conversation tasks, whatever mode the thread starts in: a thread that turns Code mode on later stays on
-   * this model rather than the Coding list it inherited (#1451). Later edits to either task are independent.
-   */
-  private seedConversationModel(userId: string, pool: Pool, thread: string, model: ModelRef | ModelRef[]): void {
-    this.o.models.setThreadModel(userId, pool, thread, "chat", model);
-    this.o.models.setThreadModel(userId, pool, thread, "code", model);
   }
 
   async start(parent: ThreadContext, req: StartRequest): Promise<{ id: string; link: string; queued?: boolean; shared?: string }> {
@@ -302,10 +273,13 @@ export class ChildThreads implements ThreadsHost {
       const noMachines = !!req.readOnly || !!req.folders || req.internet === false;
       const readRepos = () => ws.effective(parent.threadId).repositories.map((r) => ({ ...r, readOnly: true }));
       ws.inheritSettings(parent.threadId, child.id, parent.pool, { grants, ...(req.plan ? { mode: "plan" as const } : {}), ...(req.internet === false ? { internet: false } : {}), ...(noMachines ? { machines: [], repositories: readRepos(), mcpServers: [] } : {}) });
-      if (req.code || (project && this.o.project?.(userId, parent.pool, parent.threadId)?.code)) {
+      // A thread with a repository codes (docs/workspace.md): unless it is a base thread, it gets its own worktrees and branch.
+      const ref = { userId, pool: parent.pool, threadId: child.id, ...(project ? { project: parent.threadId } : {}) };
+      const coding = ws.effective(child.id).repositories.length > 0
+        || await (async () => hasRepository(this.o.workspace.targetFor(ref), { grants }))().catch(() => false);
+      if (coding) {
         ws.setThreadWork(child.id, { ...(req.base ? { base: true } : {}), worktrees: [] });
         if (!req.base) {
-          const ref = { userId, pool: parent.pool, threadId: child.id, ...(project ? { project: parent.threadId } : {}) };
           const worktrees: import("@lyrica/core").Worktree[] = [];
           try {
             const target = this.o.workspace.targetFor(ref);
@@ -337,9 +311,7 @@ export class ChildThreads implements ThreadsHost {
       this.o.models.setThreadModel(userId, parent.pool, child.id, "speech.transcribe");
       const chosen = project ? this.o.project?.(userId, parent.pool, parent.threadId) : undefined;
       // A model or preset named at the start beats the project's model (and its LoRAs, which go with a model).
-      // Asked for at the start, the child codes from its first turn, with its task as the Code task.
-      this.applyNewThreadSettings(userId, parent.pool, child.id, chosen, { code: req.code, model: !req.preset && !req.model, loras: !req.model });
-      if (req.code) own.setCodeTask(child.id, req.task.slice(0, CODE_TASK_LIMITS.task));
+      this.applyNewThreadSettings(userId, parent.pool, child.id, chosen, { model: !req.preset && !req.model, loras: !req.model });
       // A preset the person named: the child follows it alone, so the model picks it copied from its parent, which beat a preset, go.
       // Its local-only switch stays as inherited, and setThreadPreset refuses a general preset for a private or local-only child.
       if (req.preset) {
@@ -349,13 +321,13 @@ export class ChildThreads implements ThreadsHost {
         }
         this.o.models.setThreadPreset(userId, parent.pool, child.id, preset.id);
         // Refused here rather than at its first turn, so no child is left that can't talk.
-        try { this.o.models.resolveModel(ws.effective(child.id).code ? "code" : "chat", this.o.models.callContext(userId, parent.pool, child.id)); }
+        try { this.o.models.resolveModel("chat", this.o.models.callContext(userId, parent.pool, child.id)); }
         catch (err) { throw new Error(`the ${preset.name} preset has no model this thread can talk on: ${(err as Error).message}`); }
       }
-      // A model the person named: the child talks on it, in Chat and in Code mode. setThreadModel refuses a cloud model for a private or local-only child, before the child is kept.
+      // A model the person named: the child talks on it. setThreadModel refuses a cloud model for a private or local-only child, before the child is kept.
       if (req.model) {
-        const ref = { offeringId: this.modelNamed(userId, parent.pool, child.id, req.model, true, latestPersonWords(own, parent.threadId)).id };
-        this.seedConversationModel(userId, parent.pool, child.id, ref);
+        const named = { offeringId: this.modelNamed(userId, parent.pool, child.id, req.model, true, latestPersonWords(own, parent.threadId)).id };
+        this.o.models.setThreadModel(userId, parent.pool, child.id, "chat", named);
       }
     } catch (err) {
       await this.cleanupWorktrees(userId, parent.pool, child.id, true);
@@ -1100,7 +1072,7 @@ export class ChildThreads implements ThreadsHost {
     this.o.host().changed(userId, pool, row.parent, thread);
   }
 
-  draft(from: ThreadContext, change: { goal?: string; instructions?: string }): void {
+  draft(from: ThreadContext, change: { instructions: string }): void {
     if (!from.view.own.getThread(from.threadId)?.project || !this.o.draft) throw new Error("draft is for a project chat");
     this.o.draft(from.user.id, from.pool, from.threadId, change);
     this.o.host().peek(from.user.id, from.pool, from.threadId)?.publish({ type: "settings" });
@@ -1374,8 +1346,7 @@ export class ChildThreads implements ThreadsHost {
   /** Whether the thread's model runs in the cloud now; a thread with no usable model counts as local. */
   private cloud(userId: string, pool: Pool, thread: string): boolean {
     try {
-      const code = this.o.workspace.settings(userId).effective(thread).code;
-      return this.o.models.resolve(code ? "code" : "chat", this.o.models.callContext(userId, pool, thread)).endpoint.kind === "cloud";
+      return this.o.models.resolve("chat", this.o.models.callContext(userId, pool, thread)).endpoint.kind === "cloud";
     } catch { return false; }
   }
 

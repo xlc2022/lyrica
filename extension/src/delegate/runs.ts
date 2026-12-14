@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { posix } from "node:path";
 import type { AgentSession, ExtensionFactory, SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
-  CODE_TASK_LIMITS, DelegationStore, isRestricted, sandboxHas, sandboxTools, LIVE_STATUSES, claudePlanModel, isClaudeModel, latestPersonWords, matchModel, namedOutright, refId, renderThreadMentions, sameModelName, singledOut, unmatched,
+  DelegationStore, isRestricted, sandboxHas, sandboxTools, LIVE_STATUSES, claudePlanModel, isClaudeModel, latestPersonWords, matchModel, namedOutright, refId, renderThreadMentions, sameModelName, singledOut, unmatched,
   type CallContext, type CouncilSpec, type Grant, type LoopSpec, type Memory, type ModelRef, type Models, type Pool, type PoolStore, type Role,
   type ExecutionTarget, type Step, type SubagentRecord, type SubagentStatus, type Tier, type Usage, type User, type Users, type Workflow, type WorkflowSpec, type Workspace,
 } from "@lyrica/core";
@@ -751,7 +751,7 @@ export class Delegation {
 
   /** A subagent's finished turn's counts and times, on its call record. */
   recordPace(sub: Subagent, pace: Parameters<Models["recordPace"]>[2]): void {
-    try { this.o.models.recordPace(sub.ctx.user.id, sub.ctx.threadId, pace, sub.role.name === "coder" ? "code" : "chat", sub.ctx.pool); }
+    try { this.o.models.recordPace(sub.ctx.user.id, sub.ctx.threadId, pace, "chat", sub.ctx.pool); }
     catch { /* its user's database closed meanwhile */ }
   }
 
@@ -1061,7 +1061,7 @@ export class Delegation {
     const userId = run.parent.user.id;
     const role = this.role(userId, step.role, this.defaultRole(run, narrowing));
     const pick: ModelPick = step.model ? { model: this.named(run, step.model) } : { tier: step.tier ?? role.tier };
-    return this.open(run, role, pick, narrowing, undefined, step.task, worktrees, !!step.fork, step.done, step.title);
+    return this.open(run, role, pick, narrowing, undefined, step.task, worktrees, !!step.fork, step.title);
   }
 
   /**
@@ -1070,7 +1070,7 @@ export class Delegation {
    * (`earlier`). Each counts against the request's budget. A writer without
    * worktrees first waits until no other writer is in the parent's folders.
    */
-  private async open(run: Run, role: Role, pick: ModelPick, narrowing: Narrowing, earlier: SubagentRecord | undefined, task = "", worktrees: Worktree[] = [], fork = false, done = "", title?: string): Promise<Subagent> {
+  private async open(run: Run, role: Role, pick: ModelPick, narrowing: Narrowing, earlier: SubagentRecord | undefined, task = "", worktrees: Worktree[] = [], fork = false, title?: string): Promise<Subagent> {
     const { parent } = run;
     const { models, workspace } = this.o;
     const writer = !!workspace && !role.readOnly && !narrowing.readOnly;
@@ -1081,7 +1081,7 @@ export class Delegation {
     // A subagent that started local-only (a fork of a local-only conversation, say) stays local-only.
     if (earlier && isRestricted(models.callContext(parent.user.id, parent.pool, earlier.thread))) parentCall = { ...parentCall, localOnly: true };
     // Refuse a model before anything is written.
-    if ("tier" in pick) models.resolveModel(role.name === "coder" ? "code" : `subagent.${pick.tier}`, parentCall);
+    if ("tier" in pick) models.resolveModel(`subagent.${pick.tier}`, parentCall);
     else if ("offeringId" in pick.model && !models.allowed(parentCall).some((a) => a.offerings.some((m) => "offeringId" in pick.model && m.id === pick.model.offeringId))) {
       throw new Error(`${models.label(parent.user.id, refId(pick.model)) ?? refId(pick.model)} isn't one of this thread's models`);
     }
@@ -1097,12 +1097,7 @@ export class Delegation {
       if (fork) forkConversation(view.own, parent.threadId, child.id);
       const parentThread = view.own.getThread(parent.threadId)!;
       if (parentThread.unlogged && !child.unlogged) throw new Error("its parent thread is no longer logged");
-      let call = role.name === "coder" ? models.inheritContext(parentCall, child.id) : models.childContext(parentCall, child.id, pick);
-      if (role.name === "coder") {
-        if ("model" in pick) models.setThreadModel(parent.user.id, parent.pool, child.id, "code", pick.model);
-        call = models.callContext(parent.user.id, parent.pool, child.id);
-        if (!earlier) view.own.setCodeTask(child.id, task.slice(0, CODE_TASK_LIMITS.task), done);
-      }
+      const call = models.childContext(parentCall, child.id, pick);
       const ctx: ThreadContext = { user: parent.user, pool: parent.pool, interface: parent.interface, threadId: child.id, view, call };
       let sub: Subagent | undefined;
       const hooks: SubagentHooks = {
@@ -1194,10 +1189,10 @@ export class Delegation {
       // tool_search loads the MCP tools, which register after its role's tools are set, so the role doesn't turn them off.
       const allowed = new Set([...role.tools, "ask_parent", "look", ...(nested ? ["delegate"] : []), ...(mcp ? ["tool_search"] : [])]);
       // First: it must run before the MCP extension registers anything, else the role gate turns loaded MCP tools off.
-      extensions.unshift(createSubagentExtension(ctx, role, hooks, allowed, this.o.name?.() ?? "Lyrica", !earlier && role.name === "coder" ? { task, done } : undefined, rules, parentMachines,
+      extensions.unshift(createSubagentExtension(ctx, role, hooks, allowed, this.o.name?.() ?? "Lyrica", rules, parentMachines,
         // A local-only thread's words never reach a cloud model: a subagent that may call one recalls without them.
         () => (call.localOnly ? undefined : localOnlyWords(view, this.o.models.localOnlyThreads(parent.user.id)))));
-      const opened = await openThreadSession({ thread: ctx, models, cwd: this.o.cwd, extensions, task: () => role.name === "coder" ? "code" : "chat" });
+      const opened = await openThreadSession({ thread: ctx, models, cwd: this.o.cwd, extensions });
       opened.session.setThinkingLevel(role.thinking);
       // Passes over a model whose machine is away, and records the call. The role keeps its own thinking level.
       const chat = await opened.prepare({ thinking: false }).catch((err) => { opened.dispose(); throw err; });

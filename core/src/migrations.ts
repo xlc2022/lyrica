@@ -99,7 +99,6 @@ CREATE TABLE IF NOT EXISTS project_settings (
   watch    INTEGER NOT NULL DEFAULT 1,
   fallback INTEGER,
   command_rules TEXT NOT NULL DEFAULT '[]',
-  draft_goal TEXT,
   draft_instructions TEXT,
   checks TEXT NOT NULL DEFAULT '[]',
   setup TEXT,
