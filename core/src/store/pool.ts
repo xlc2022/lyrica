@@ -820,12 +820,13 @@ export class PoolReader {
   }
 
   /**
-   * Whether memory was deleted here after `at` (an ISO time): a note, page or journal entry went (a thread forgotten
-   * with its memories kept doesn't count), or a page resting on deleted memory was written again. A thread or entries
-   * forgotten with no note leave no tombstone, so the second half is how a deletion that only flagged a page shows.
+   * Whether memory was deleted here after `at` (an ISO time): a note or page went (a thread forgotten with its
+   * memories kept doesn't count, nor a journal entry, which nothing else reads), or a page resting on deleted memory
+   * was written again. A thread or entries forgotten with no note leave no tombstone, so the second half is how a
+   * deletion that only flagged a page shows.
    */
   deletedSince(at: string): boolean {
-    return !!this.db.prepare("SELECT 1 FROM tombstones WHERE kind != 'thread' AND deleted_at > ? LIMIT 1").get(at)
+    return !!this.db.prepare("SELECT 1 FROM tombstones WHERE kind NOT IN ('thread', 'journal') AND deleted_at > ? LIMIT 1").get(at)
       || !!this.db.prepare("SELECT 1 FROM revisions WHERE created_at > ? AND json_valid(body) AND json_extract(body, '$.forgot') = 1 LIMIT 1").get(at);
   }
 
@@ -1645,7 +1646,7 @@ export class PoolStore extends PoolReader {
   }
 
   /**
-   * Sleep's first step (docs/sleep.md, "Renamed files"): the notes, pages and journal entries that cite a thread with
+   * Sleep's first step (docs/sleep.md, "Renamed files"): the notes and pages that cite a thread with
    * a waiting rename (by one of its messages or the thread itself, or through a note that does) get its new paths,
    * oldest rename first, as an edit by sleep, so the old text stays a revision. A grant's rename reaches every one.
    * A user's own notes, words and instructions follow too: the user renamed the file, or approved it (decided
@@ -1678,7 +1679,6 @@ export class PoolStore extends PoolReader {
     const ids = [
       ...(this.db.prepare("SELECT id FROM notes WHERE superseded_by IS NULL").all() as { id: string }[]).map((r) => r.id),
       ...(this.db.prepare("SELECT 'p:' || slug AS id FROM pages").all() as { id: string }[]).map((r) => r.id),
-      ...(this.db.prepare("SELECT id FROM journal").all() as { id: string }[]).map((r) => r.id),
     ];
     const changed: string[] = [];
     for (const id of ids) {
@@ -2859,8 +2859,12 @@ export class PoolStore extends PoolReader {
     this.reindexed(id, body);
   }
 
-  /** A memory's citations and search row, from its current text. */
+  /**
+   * A memory's citations and search row, from its current text. A journal entry gets neither: the dream is for the
+   * user to read on the Sleep page, and no search, recall or project filter reaches it (docs/sleep.md, "Dream").
+   */
   private reindexed(id: string, body: Body): void {
+    if (kindOf(id) === "journal") return;
     const before = (this.db.prepare("SELECT dst FROM citations WHERE src = ?").all(id) as { dst: string }[]).map((r) => r.dst);
     this.db.prepare("DELETE FROM citations WHERE src = ?").run(id);
     const cite = this.db.prepare("INSERT OR IGNORE INTO citations (src, dst) VALUES (?, ?)");
