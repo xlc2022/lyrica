@@ -1,5 +1,5 @@
 import type { PinnedText } from "./assemble.ts";
-import { ABOUT_USER, kindOf, lookPointer, projectSection, readView, resolve, scopeOf, searchView, type Hit, type RecallHow, type SearchOptions, type PoolView, type Profile, type Scope, type StoredEntry, type Item } from "@lyrica/core";
+import { ABOUT_USER, kindOf, lookPointer, pageText, projectSection, readView, resolve, scopeOf, searchView, type Hit, type RecallHow, type SearchOptions, type PoolView, type Profile, type Scope, type StoredEntry, type Item } from "@lyrica/core";
 
 /** What memory contributes to the prompt. Every field is optional. */
 export interface MemorySections {
@@ -153,7 +153,10 @@ export async function memorySections(view: PoolView, prompt: string, ctx: Memory
     ...store.pageIndex(areas).filter((p) => !(prefix === "" && p.id === mainPage) && shown(prefix + p.id)).map((p) => `- [${prefix}${p.id}] ${p.title}: ${p.summary}`),
     ...(areas.includes(null) ? store.projectsIndex().filter((p) => !(prefix === "" && p.project === at.project)).map((p) => `- Project "${p.title}"${p.summary ? `: ${p.summary}` : ""}`) : []),
   ]).join("\n");
-  const about = outside.filter(({ prefix }) => shown(prefix + ABOUT_USER)).flatMap(({ prefix, store }) => { const p = store.get(ABOUT_USER); return p?.text.trim() ? [{ id: prefix + ABOUT_USER, text: p.text.trim() }] : []; });
+  const about = outside.filter(({ prefix }) => shown(prefix + ABOUT_USER)).flatMap(({ prefix, store }) => {
+    const text = pageText((store.get(ABOUT_USER)?.lines ?? []).filter((l) => shown(prefix + l.id)));
+    return text ? [{ id: prefix + ABOUT_USER, text }] : [];
+  });
   const recalled = ctx.recall && prompt.trim() ? await recallSections(view, at, prompt, ctx) : undefined;
   ctx.reached?.([...(recalled?.ids ?? []), ...about.map((p) => p.id)]);
   const item = own.itemForThread(ctx.threadId);
@@ -163,7 +166,7 @@ export async function memorySections(view: PoolView, prompt: string, ctx: Memory
     about: about.map((p) => p.text).join("\n\n") || undefined,
     pageIndex: index || undefined,
     pinned: pinnedOf(own, ctx.threadId),
-    project: projectSection(own, ctx.threadId, ctx.projectThreads),
+    project: projectSection(own, ctx.threadId, ctx.projectThreads, ctx.hide),
     recall: recalled?.text,
     opening: item ? `You're starting this conversation. Bring this up, in your own words: ${item.text}${item.source ? ` [${item.source}]` : ""}` : undefined,
     lastTalk: own.lastUserMessage(),
@@ -202,7 +205,8 @@ export function pinnedOf(store: Pick<PoolView["own"], "pins">, threadId: string)
 
 /**
  * The words of the user's local-only threads, for a General thread or sleep that may call a cloud model: their
- * entries, the threads themselves, and lines citing them (a line saved in one cites its message). Undefined when
+ * entries, the threads themselves, lines citing them (a line saved in one cites its message), and a page that holds
+ * only such lines. Undefined when
  * nothing is kept out. Private memory needs none: its threads never call a cloud model.
  */
 export function localOnlyWords(view: PoolView, threads: readonly string[]): ((id: string) => boolean) | undefined {
@@ -212,9 +216,15 @@ export function localOnlyWords(view: PoolView, threads: readonly string[]): ((id
     const kind = kindOf(ref);
     return kind === "entry" ? local.has(ref.slice(2, ref.lastIndexOf("#"))) : kind === "thread" && local.has(ref.slice(2));
   };
+  const line = (id: string) => view.own.cameFrom(id).some(inLocal);
   return (id) => {
     const bare = id.trim().replace(/^general\//, "");
-    return inLocal(bare) || (kindOf(bare) === "line" && view.own.cameFrom(bare).some(inLocal));
+    if (inLocal(bare)) return true;
+    if (kindOf(bare) === "line") return line(bare);
+    if (kindOf(bare) !== "page") return false;
+    // A page all of whose lines are kept out was made in such a thread: its title and summary are its words too.
+    const lines = view.own.get(bare, { raw: true })?.lines ?? [];
+    return lines.length > 0 && lines.every((l) => line(l.id));
   };
 }
 

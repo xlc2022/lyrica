@@ -1951,7 +1951,7 @@ export class PoolStore extends PoolReader {
     const sources = [...new Set(rows.flatMap((r) => this.cameFrom(r.id).filter((c) => /^e:/.test(c))))];
     const [first, ...rest] = rows.sort((a, b) => a.pos - b.pos);
     return this.tx(() => {
-      for (const r of rest) { this.snapshot(run, r.id); this.dropLine(r.id); }
+      for (const r of rest) { this.snapshot(run, r.id, true); this.dropLine(r.id); }
       // The first line's sources are added to, never cut: addLine keeps them.
       return this.addLine(`p:${first!.page}`, text, { author, sources, replaces: first!.id, run });
     });
@@ -2040,7 +2040,11 @@ export class PoolStore extends PoolReader {
     const id = `p:${projectSlug(projectId)}`;
     if (this.db.prepare("SELECT 1 FROM pages WHERE slug = ?").get(id.slice(2))) return id;
     const thread = this.mustThread(projectId);
-    return this.createPage({ title: thread.title ?? "Project", summary: "", project: projectId, slug: projectSlug(projectId) }, author, run);
+    // A project chat that isn't logged keeps its title out of memory.
+    const made = this.createPage({ title: (!thread.unlogged && thread.title) || "Project", summary: "", project: projectId, slug: projectSlug(projectId) }, author, run);
+    // Its title is the project's and its summary is empty: neither is a user's own words yet, whoever made it.
+    this.db.prepare("UPDATE pages SET user = 0 WHERE slug = ?").run(made.slice(2));
+    return made;
   }
 
   /**
@@ -2514,6 +2518,9 @@ export class PoolStore extends PoolReader {
   /** An undone night: a line, page or WAKE holds what it held before, with no new revision. */
   private putBack(id: string, was: Record<string, unknown>): void {
     const kind = kindOf(id);
+    const { rev, revisions } = was as { rev?: number; revisions?: RevisionRow[] };
+    this.db.prepare("DELETE FROM revisions WHERE item = ? AND id > ?").run(id, rev ?? 0);
+    for (const r of revisions ?? []) this.db.prepare("INSERT OR IGNORE INTO revisions (id, item, body, author, created_at) VALUES (@id, @item, @body, @author, @created_at)").run(r);
     if (kind === "line") {
       const r = was as unknown as LineRow & { sources: string[] };
       this.db.prepare(`INSERT INTO lines (id, page, pos, text, origin, author, user, created_at, updated_at) VALUES (@id, @page, @pos, @text, @origin, @author, @user, @created_at, @updated_at)
@@ -2663,7 +2670,7 @@ export class PoolStore extends PoolReader {
    * Before a sleep run first changes a line, a page or WAKE, what it was (null: it didn't exist), so Undo can put it
    * back. Nothing without a run.
    */
-  private snapshot(run: string | undefined, id: string): void {
+  private snapshot(run: string | undefined, id: string, dropped = false): void {
     if (!run) return;
     const row = this.db.prepare("SELECT undo FROM sleep_runs WHERE id = ?").get(run) as { undo: string | null } | undefined;
     if (!row?.undo) return;
@@ -2673,7 +2680,14 @@ export class PoolStore extends PoolReader {
     const was = kind === "line" ? this.db.prepare("SELECT * FROM lines WHERE id = ?").get(id) ?? null
       : kind === "page" ? this.db.prepare("SELECT * FROM pages WHERE slug = ?").get(id.slice(2)) ?? null
         : this.db.prepare("SELECT * FROM wake WHERE id = 1").get() ?? null;
-    undo[id] = was && kind === "line" ? { ...(was as object), sources: this.cameFrom(id) } : was;
+    // `rev`: its newest revision then, so the night's own go with the undo. A line the night folds away loses its
+    // history with it, so that is kept whole.
+    const rev = (this.db.prepare("SELECT max(id) AS n FROM revisions WHERE item = ?").get(id) as { n: number | null }).n ?? 0;
+    undo[id] = !was ? was : {
+      ...(was as object), rev,
+      ...(kind === "line" ? { sources: this.cameFrom(id) } : {}),
+      ...(dropped ? { revisions: this.db.prepare("SELECT * FROM revisions WHERE item = ? ORDER BY id").all(id) } : {}),
+    };
     this.db.prepare("UPDATE sleep_runs SET undo = ? WHERE id = ?").run(JSON.stringify(undo), run);
   }
 

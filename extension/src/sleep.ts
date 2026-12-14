@@ -498,7 +498,7 @@ export class Sleep {
       });
       const timer = setTimeout(() => halt("time"), this.limits.timeoutMs);
       try {
-        if (!state.stopped) await session.prompt(sleepInstruction(phase, { view, scope, user: user.profile.displayName, pronouns: pronounLabel(user.profile.pronouns), material, runId }));
+        if (!state.stopped) await session.prompt(sleepInstruction(phase, { view, scope, user: user.profile.displayName, pronouns: pronounLabel(user.profile.pronouns), material, runId, ...(hide ? { hide } : {}) }));
       } catch {
         failed = true;
       } finally {

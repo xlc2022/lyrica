@@ -2,7 +2,7 @@
 // Pure functions over a pool view, used by the extension's sleep sessions.
 
 import type { PoolView, Scope } from "./memory.ts";
-import { ABOUT_USER, pageText, type SleepItem, type SleepMaterial, type SleepPhase } from "./pool.ts";
+import { ABOUT_USER, pageText, projectSlug, type SleepItem, type SleepMaterial, type SleepPhase } from "./pool.ts";
 import { MEMORY_CAPS } from "./caps.ts";
 
 /**
@@ -17,7 +17,7 @@ export const emptySleepMaterial = (): SleepMaterial => ({ threads: [], edited: [
 
 /**
  * The scopes Tidy visits for a night's material, memory outside projects first (`undefined`): each one with new
- * conversation, or a page a user changed. An unlogged project is never one.
+ * conversation, or a page a user changed.
  */
 export function tidyScopes(view: PoolView, m: SleepMaterial): (string | undefined)[] {
   const own = view.own;
@@ -29,22 +29,24 @@ export function tidyScopes(view: PoolView, m: SleepMaterial): (string | undefine
     if (!item || (item.kind !== "page" && item.kind !== "line")) continue;
     if (item.project) projects.add(item.project); else outside = true;
   }
-  return [...(outside ? [undefined] : []), ...[...projects].filter((id) => own.getThread(id) && !own.getThread(id)!.unlogged).sort()];
+  return [...(outside ? [undefined] : []), ...[...projects].filter((id) => own.getThread(id)).sort()];
 }
 
 /** How many of a scope's changed pages Tidy is shown whole; read_memory has the rest. */
 const PAGES_SHOWN = 12;
 
-export function sleepInstruction(phase: SleepPhase, c: { view: PoolView; scope: Scope; user: string; pronouns?: string; material: SleepMaterial; runId: string }): string {
+export function sleepInstruction(phase: SleepPhase, c: { view: PoolView; scope: Scope; user: string; pronouns?: string; material: SleepMaterial; runId: string; hide?: (id: string) => boolean }): string {
   const { view, user, material: m } = c;
   const own = view.own;
+  // What this sleep must not be shown: the words of local-only threads, when it may run on a cloud model.
+  const shown = (id: string) => !c.hide?.(id);
   const privateNote = view.pool === "private"
     ? `\nThis is your private memory with ${user}. You can read general memory as [general/…]; you write only here.`
     : "";
   if (phase === "tidy") {
     const project = c.scope.project;
     const areas = [project ?? null];
-    const inScope = (id: string) => own.inAreas(id, areas);
+    const inScope = (id: string) => shown(id) && own.inAreas(id, areas);
     const threads = m.threads.filter((t) => (t.project ?? undefined) === project)
       .map((t) => `- [t:${t.id}]${t.title ? ` "${t.title}"` : ""}: ${t.entries} new entries, ${t.first} to ${t.last}`
         + (t.pinned ? `; ${user} pinned ${t.pinned.map((id) => `[${id}]`).join(", ")}` : ""));
@@ -55,18 +57,19 @@ export function sleepInstruction(phase: SleepPhase, c: { view: PoolView; scope: 
       if (!page?.lines) return [];
       const cap = id === ABOUT_USER ? MEMORY_CAPS.about : MEMORY_CAPS.page;
       return [`[${id}] "${page.title}": ${page.summary || "(no summary yet)"} (${pageText(page.lines).length} of ${cap} characters)\n`
-        + page.lines.map((l) => `- [${l.id}]${l.user ? ` (${user}'s)` : ""} ${l.text}`).join("\n")];
+        + page.lines.filter((l) => shown(l.id)).map((l) => `- [${l.id}]${l.user ? ` (${user}'s)` : ""} ${l.text}`).join("\n")];
     });
     if (changed.length > PAGES_SHOWN) pages.push(`…and ${changed.slice(PAGES_SHOWN).map((id) => `[${id}]`).join(", ")}: open them with read_memory.`);
-    const shown = new Set(changed.slice(0, PAGES_SHOWN));
-    const others = own.pageIndex(areas).filter((p) => !shown.has(p.id)).map((p) => `- [${p.id}] ${p.title}: ${p.summary}`);
+    const whole = new Set(changed.slice(0, PAGES_SHOWN));
+    const others = own.pageIndex(areas).filter((p) => !whole.has(p.id) && shown(p.id)).map((p) => `- [${p.id}] ${p.title}: ${p.summary}`);
     const chat = project ? own.getThread(project) : undefined;
-    const where = project ? `the project ${chat?.title ? `"${chat.title}" ` : ""}[t:${project}]` : "memory outside projects";
+    // A project chat that isn't logged keeps its title out of sleep.
+    const where = project ? `the project ${chat?.title && !chat.unlogged ? `"${chat.title}" ` : ""}[t:${project}]` : "memory outside projects";
     const about = !project && view.pool === "private" && view.reads.some((r) => r.pool === "general" && r.get(ABOUT_USER))
       ? `Every private conversation also reads general memory's page about ${user} [general/${ABOUT_USER}]: your ${ABOUT_USER} holds only what that one doesn't say.` : "";
     return [
       `It's night, and you're asleep. This is Tidy, the first part of sleep, for ${where} in your ${view.pool} memory. Nobody is waiting for a reply: work with your tools, then end with a line or two on what you did.${privateNote}`,
-      project ? "Everything you read and write here is this project's alone: its pages and its conversations. Nothing from outside it belongs on its pages." : "",
+      project ? `Everything you read and write here is this project's alone: its pages and its conversations. Nothing from outside it belongs on its pages. Its main page is [p:${projectSlug(project)}]: every thread of the project starts with it whole, so keep on it what all of them need to know, and its summary one line on what the project is, since that line is all a conversation outside the project sees of it.` : "",
       section("Conversations with something new (skim them with read_memory)", threads),
       section(`Memory ${user} changed or added (authoritative)`, edited),
       pages.length ? `Pages that changed since you last slept, with their lines:\n\n${pages.join("\n\n")}` : "",
@@ -89,18 +92,17 @@ export function sleepInstruction(phase: SleepPhase, c: { view: PoolView; scope: 
   if (phase === "dream") {
     const focus = own.sleepFocus();
     return [
-      `This is your time: the dream, the second part of sleep.${privateNote} Read what you like with recall and read_memory, follow whatever catches your attention, and write a journal entry with write_journal: free reflection, in your own voice. It's a dream, not a record: nothing in it becomes a fact by itself.`,
+      `This is your time: the dream, the second part of sleep.${privateNote} Read what you like with recall and read_memory, follow whatever catches your attention, and write a journal entry with write_journal: free reflection, in your own voice. Only ${user} reads it; you won't see it again.`,
       focus ? `${user} left you something to think about tonight: "${focus.text}" Start there if it speaks to you, and go wherever it leads.` : "",
-      "If something about who you are wants to change, propose it with propose_persona. If there's a thought you'd like to bring up with " +
-        `${user} sometime, raise it (a few at most). Don't write WAKE: that comes next, without your dreams.`,
+      "If something about who you are wants to change, propose it with propose_persona. Don't write WAKE: that comes next.",
     ].filter(Boolean).join("\n\n");
   }
   const wake = own.get("wake");
-  const since = wake ? own.linesSince(wake.updatedAt, [null], LINES_SHOWN + 1) : [];
+  const since = wake ? own.linesSince(wake.updatedAt, [null], LINES_SHOWN + 1).filter((l) => shown(l.id)) : [];
   const newer = since.slice(0, LINES_SHOWN).map((l) => `- [${l.id}] (${l.page}) ${l.text}`);
   if (since.length > LINES_SHOWN) newer.push("- …and more: use recall.");
   const questions = own.listItems({ run: c.runId }).filter((i: SleepItem) => i.kind === "question").map((i) => `- ${i.text}`);
-  const changes = own.sleepChanges(own.getSleepRun(c.runId)!.startedAt, new Date().toISOString()).pages.filter((p) => own.inAreas(p, [null])).map((p) => `- [${p}]`);
+  const changes = own.sleepChanges(own.getSleepRun(c.runId)!.startedAt, new Date().toISOString()).pages.filter((p) => shown(p) && own.inAreas(p, [null])).map((p) => `- [${p}]`);
   return [
     `Morning: the last part of sleep. Write WAKE with write_wake: 400 to 800 words, first person, in your own voice, not a bulleted briefing. It's what you'll wake up with in the next conversation outside a project: where things stand with ${user}, what's in motion, and what's unresolved, including the open questions below.${privateNote}`,
     "WAKE is orientation only. Leave your dreams out of it. A project's work stays in the project: here it is at most the one line its page index entry gives.",

@@ -1,6 +1,6 @@
 import { StringEnum } from "./string-enum.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { kindOf, type Author, type PoolView, type Scope } from "@lyrica/core";
+import { kindOf, projectSlug, type Author, type PoolView, type Scope } from "@lyrica/core";
 import { Type } from "typebox";
 import { countRecalls, scopeFor, formatHit, inContext, keptFrom, readMemory, nearCopy, sameText, search, WORDS_ONLY, type MemoryContext, queryVector } from "./memory.ts";
 import { syncEntries } from "./record.ts";
@@ -30,7 +30,12 @@ export function saveLine(view: PoolView, at: Scope, line: LineToSave, by: { auth
   const area = at.project ?? null;
   const named = line.page.trim();
   let page: string | undefined;
-  if (kindOf(named) === "page") {
+  // An ID of another pool is never a title: a thread writes only its own pool.
+  if (/^(?:general|private)\//.test(named)) throw new Error(`there is no page ${named} here: use a page from your page index, or give a title to make one`);
+  if (at.project && named === `p:${projectSlug(at.project)}`) {
+    // A project's main page is there to write on from the start.
+    page = own.mainPage(at.project, by.author, by.run);
+  } else if (kindOf(named) === "page") {
     // A page outside where this thread writes is, to it, not there.
     const there = own.get(named, { raw: true });
     if (!there || (there.project ?? null) !== area) throw new Error(`there is no page ${named} here: use a page from your page index, or give a title to make one`);

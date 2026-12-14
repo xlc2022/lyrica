@@ -2,6 +2,7 @@
 // and her guidance about them. Pure, so it lives here rather than in the
 // extension (principle 8's budget).
 import type { PoolView } from "./store/memory.ts";
+import { projectSlug } from "./store/pool.ts";
 import { SHARED, WORKDIR } from "./workspace/sandbox.ts";
 
 /** What a parent's message to its child starts with, so the child's thread can show it as hers. Only lyricad writes it. */
@@ -361,18 +362,20 @@ export const threadLine = (r: ChildInfo) =>
  * The project section: the goal, the user's instructions, in the project
  * chat its threads, then the project's main page, whole. Empty outside a project.
  */
-export function projectSection(own: PoolView["own"], threadId: string, projectThreads?: () => string | undefined): string | undefined {
+export function projectSection(own: PoolView["own"], threadId: string, projectThreads?: () => string | undefined, hide?: (id: string) => boolean): string | undefined {
   const id = own.projectFor(threadId);
   if (!id) return undefined;
   const chat = own.getThread(id)!;
   const page = own.mainPageOf(id);
   const threads = id === threadId ? projectThreads?.() : undefined;
+  const lines = (page?.lines ?? []).filter((l) => !hide?.(l.id));
   return [
     `Project [t:${id}]${chat.title ? ` "${chat.title}"` : ""}${id === threadId ? ": this is its project chat." : ": this thread is one of its threads."}`,
     chat.goal && `Goal, in the person's words: ${chat.goal}`,
     page?.instructions && `The person's instructions for this project:\n${page.instructions}`,
     threads && `Its threads:\n${threads}`,
-    page?.lines?.length && `<page id="${page.id}" title="${page.title}">\n${page.lines.map((l) => `- [${l.id}] ${l.text}`).join("\n")}\n</page>`,
+    `Its main page is [p:${projectSlug(id)}]: every thread of this project starts with it whole, so it holds what all of them need to know.`,
+    lines.length && page && `<page id="${page.id}" title="${page.title}">\n${lines.map((l) => `- [${l.id}] ${l.text}`).join("\n")}\n</page>`,
   ].filter(Boolean).join("\n\n");
 }
 
