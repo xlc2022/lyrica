@@ -83,8 +83,6 @@ export interface ThreadWorkspace {
   images: boolean;
   /** Coding preference: copied at creation, editable independently of ancestors. */
   code: boolean;
-  /** The evidence judge on a code turn's reply: on its local code model only (auto), always, or never (the default). Copied at creation, editable independently. */
-  evidence: EvidenceSetting;
   /** The machines it may work on besides the sandbox, by name, from its pool's machines. */
   machines: string[];
   /** The repositories it clones, each with the Git account of its pool that reaches it. */
@@ -94,12 +92,6 @@ export interface ThreadWorkspace {
   /** Set for a subagent's thread: its settings can only be the parent's or stricter. */
   parent: string | null;
 }
-
-/** The evidence judge's setting: `auto` judges only on a local code model (docs/workspace.md, "The evidence judge"). */
-export type EvidenceSetting = "auto" | "on" | "off";
-export const EVIDENCE_SETTINGS: readonly EvidenceSetting[] = ["auto", "on", "off"];
-/** What a thread with no saved choice judges with: Off, so the judge spends nothing unless someone turns it on (decided 2026-12-07). */
-export const DEFAULT_EVIDENCE: EvidenceSetting = "off";
 
 /** The loosest mode she may use on a machine. */
 export type MachineLimit = Exclude<PermissionMode, "plan" | "bypass">;
@@ -290,8 +282,8 @@ function confirmedKey(kind: MachineKind, key: string): string {
 export const WORKSPACE_SCHEMA = `
 -- What each thread was given: grants, network overrides, permission mode, switches,
 -- machines, the suspect commands allowed in it, and for a subagent the parent
--- thread it can't be wider than; its repositories and MCP servers, code mode, the
--- evidence judge, and an approval nobody answered during the turn (held).
+-- thread it can't be wider than; its repositories and MCP servers, code mode, and
+-- an approval nobody answered during the turn (held).
 CREATE TABLE IF NOT EXISTS thread_workspaces (
   thread_id  TEXT PRIMARY KEY,
   grants     TEXT NOT NULL,
@@ -304,7 +296,6 @@ CREATE TABLE IF NOT EXISTS thread_workspaces (
   images     INTEGER NOT NULL DEFAULT 1,
   machines   TEXT NOT NULL DEFAULT '[]',
   allowed    TEXT NOT NULL DEFAULT '[]',
-  evidence   TEXT NOT NULL DEFAULT 'auto',
   repositories TEXT NOT NULL DEFAULT '[]',
   mcp_servers  TEXT NOT NULL DEFAULT '[]',
   code         INTEGER NOT NULL DEFAULT 0,
@@ -573,10 +564,10 @@ export class WorkspaceSettings {
 
   /**
    * What a new thread starts with beyond the network defaults: the default mode, Web search on only in general,
-   * since `web_search` reaches SearXNG from lyricad, past a private thread's internet switch, and the evidence judge Off.
+   * since `web_search` reaches SearXNG from lyricad, past a private thread's internet switch.
    */
-  newThread(pool: Pool): Pick<ThreadWorkspace, "mode" | "webSearch" | "evidence"> {
-    return { mode: this.defaultMode(), webSearch: pool === "general", evidence: DEFAULT_EVIDENCE };
+  newThread(pool: Pool): Pick<ThreadWorkspace, "mode" | "webSearch"> {
+    return { mode: this.defaultMode(), webSearch: pool === "general" };
   }
 
   /** A new thread's settings: `newThread`'s, everything else as the user's defaults say. */
@@ -587,7 +578,7 @@ export class WorkspaceSettings {
   thread(threadId: string): ThreadWorkspace {
     const row = this.db.prepare("SELECT * FROM thread_workspaces WHERE thread_id = ?").get(threadId) as ThreadRow | undefined;
     // A thread from before modes were saved for every new thread: Auto, as it had then. New threads get the default from startThread.
-    if (!row) return { grants: [], internet: null, services: null, hosts: null, uploads: null, pageReader: null, mullvad: null, mode: "auto", webSearch: true, images: true, code: false, evidence: DEFAULT_EVIDENCE, machines: [], repositories: [], mcpServers: [], parent: null };
+    if (!row) return { grants: [], internet: null, services: null, hosts: null, uploads: null, pageReader: null, mullvad: null, mode: "auto", webSearch: true, images: true, code: false, machines: [], repositories: [], mcpServers: [], parent: null };
     const threadWork = this.threadWork(threadId);
     const bool = (v: number | null) => (v === null ? null : v === 1);
     const uploads = this.setting(`workspace.uploads.${threadId}`), reader = this.setting(`workspace.pagereader.${threadId}`),
@@ -596,7 +587,7 @@ export class WorkspaceSettings {
       grants: JSON.parse(row.grants), internet: bool(row.internet), services: bool(row.services), uploads: uploads === undefined ? null : uploads === "1",
       pageReader: reader === undefined ? null : reader === "1", mullvad: mullvad === undefined ? null : mullvad === "1",
       hosts: row.hosts === null ? null : JSON.parse(row.hosts), mode: row.mode, webSearch: row.web_search === 1, images: row.images === 1,
-      code: row.code === 1, evidence: EVIDENCE_SETTINGS.includes(row.evidence as EvidenceSetting) ? (row.evidence as EvidenceSetting) : DEFAULT_EVIDENCE, machines: JSON.parse(row.machines), repositories: JSON.parse(row.repositories), mcpServers: JSON.parse(row.mcp_servers), parent: row.parent, ...(threadWork ? { threadWork } : {}),
+      code: row.code === 1, machines: JSON.parse(row.machines), repositories: JSON.parse(row.repositories), mcpServers: JSON.parse(row.mcp_servers), parent: row.parent, ...(threadWork ? { threadWork } : {}),
     };
   }
 
@@ -774,12 +765,12 @@ export class WorkspaceSettings {
   private write(threadId: string, t: ThreadWorkspace): void {
     const int = (v: boolean | null) => (v === null ? null : v ? 1 : 0);
     // The upsert keeps the thread's allowed commands.
-    this.db.prepare(`INSERT INTO thread_workspaces (thread_id, grants, internet, services, hosts, mode, parent, web_search, images, code, evidence, machines, repositories, mcp_servers)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (thread_id) DO UPDATE SET grants = excluded.grants, internet = excluded.internet,
+    this.db.prepare(`INSERT INTO thread_workspaces (thread_id, grants, internet, services, hosts, mode, parent, web_search, images, code, machines, repositories, mcp_servers)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (thread_id) DO UPDATE SET grants = excluded.grants, internet = excluded.internet,
       services = excluded.services, hosts = excluded.hosts, mode = excluded.mode, parent = excluded.parent, web_search = excluded.web_search,
-      images = excluded.images, code = excluded.code, evidence = excluded.evidence, machines = excluded.machines, repositories = excluded.repositories, mcp_servers = excluded.mcp_servers`).run(threadId,
+      images = excluded.images, code = excluded.code, machines = excluded.machines, repositories = excluded.repositories, mcp_servers = excluded.mcp_servers`).run(threadId,
       JSON.stringify(t.grants), int(t.internet), int(t.services), t.hosts === null ? null : JSON.stringify(t.hosts), t.mode, t.parent, int(t.webSearch), int(t.images),
-      int(t.code), t.evidence, JSON.stringify(t.machines), JSON.stringify(t.repositories), JSON.stringify(t.mcpServers));
+      int(t.code), JSON.stringify(t.machines), JSON.stringify(t.repositories), JSON.stringify(t.mcpServers));
     // Uploads, Page reader and Mullvad live beside the row, so no schema step was needed for them.
     for (const [key, v] of [["uploads", t.uploads], ["pagereader", t.pageReader], ["mullvad", t.mullvad]] as const) {
       if (v === null || v === undefined) this.db.prepare("DELETE FROM settings WHERE key = ?").run(`workspace.${key}.${threadId}`);
@@ -805,7 +796,7 @@ export class WorkspaceSettings {
     this.db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`workspace.narrowed.${childThreadId}`, narrowed ? "1" : "0");
     // Start from nothing, so a refused narrowing leaves the child with no access at all.
     this.write(childThreadId, {
-      grants: [], internet: false, services: false, hosts: [], uploads: false, pageReader: true, mullvad: true, mode: "plan", webSearch: false, images: false, code: false, evidence: DEFAULT_EVIDENCE, machines: [], repositories: [], mcpServers: [], parent: parentThreadId,
+      grants: [], internet: false, services: false, hosts: [], uploads: false, pageReader: true, mullvad: true, mode: "plan", webSearch: false, images: false, code: false, machines: [], repositories: [], mcpServers: [], parent: parentThreadId,
     });
     return this.setThread(childThreadId, pool, {
       grants: narrower.grants ?? parent.grants,
@@ -819,7 +810,6 @@ export class WorkspaceSettings {
       webSearch: narrower.webSearch ?? parent.webSearch,
       images: narrower.images ?? parent.images,
       code: parent.code,
-      evidence: parent.evidence,
       machines: narrower.machines ?? parent.machines,
       repositories: narrower.repositories ?? parent.repositories,
       mcpServers: narrower.mcpServers ?? parent.mcpServers,
@@ -1517,7 +1507,7 @@ const mcpKey = (server: string) => `mcp:${server}`;
 
 interface ThreadRow {
   grants: string; internet: number | null; services: number | null; hosts: string | null;
-  mode: PermissionMode; parent: string | null; web_search: number; images: number; code: number; evidence: string; machines: string; repositories: string; mcp_servers: string;
+  mode: PermissionMode; parent: string | null; web_search: number; images: number; code: number; machines: string; repositories: string; mcp_servers: string;
 }
 
 export const sameRepository = (a: ThreadRepository, b: ThreadRepository): boolean => a.name === b.name && a.account === b.account;
