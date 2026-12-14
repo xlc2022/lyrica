@@ -2,11 +2,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Memory, PersonaProposals, PersonaStore, projectSlug, searchView, WATCHING_MARK, type Pool, type PoolView } from "@lyrica/core";
+import { Memory, PersonaProposals, PersonaStore, projectSlug, readView, scopeOf, WATCHING_MARK, type Pool, type PoolView } from "@lyrica/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deadUrl, type ChatRequest, type Reply } from "../../core/test/fake-openai.ts";
-import { profile, withModels } from "../../core/test/helpers.ts";
-import { DREAM_HEADER, memorySections, Sleep, type SleepLimits } from "../src/index.ts";
+import { lineOn, profile, withModels } from "../../core/test/helpers.ts";
+import { memorySections, Sleep, type SleepLimits } from "../src/index.ts";
 import { asUserToken } from "../src/sleep.ts";
 
 // Sleep against scripted fake model servers. Each phase is told apart by the
@@ -16,13 +16,13 @@ const SEED = fileURLToPath(new URL("../../persona", import.meta.url));
 const dirs: string[] = [];
 afterEach(() => { vi.useRealTimers(); for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
-type Phase = "consolidate" | "dream" | "wake";
+type Phase = "tidy" | "dream" | "wake";
 type Step = Reply | ((chat: ChatRequest) => Reply);
 type Script = Partial<Record<Phase, Step[]>>;
 
 const phaseOf = (c: ChatRequest): Phase | undefined => {
   const tools = (c.tools ?? []).map((t) => t.function.name);
-  return tools.includes("write_page") ? "consolidate" : tools.includes("write_journal") ? "dream" : tools.includes("write_wake") ? "wake" : undefined;
+  return tools.includes("merge_lines") ? "tidy" : tools.includes("write_journal") ? "dream" : tools.includes("write_wake") ? "wake" : undefined;
 };
 const call = (name: string, args: unknown): Reply => ({ tools: [{ name, args }] });
 const said = (c: ChatRequest) => JSON.stringify(c.messages);
@@ -47,8 +47,8 @@ async function setup(limits: Partial<SleepLimits> = {}) {
   /** Scripts both servers: each phase's steps in order, then "Done." A dream and a WAKE unless told otherwise. */
   const script = (given: Script) => {
     const s: Script = { dream: [call("write_journal", { text: "A quiet night." })], wake: [call("write_wake", { text: words(400) })], ...given };
-    const at: Record<Phase, number> = { consolidate: 0, dream: 0, wake: 0 };
-    const seen: Record<Phase, ChatRequest[]> = { consolidate: [], dream: [], wake: [] };
+    const at: Record<Phase, number> = { tidy: 0, dream: 0, wake: 0 };
+    const seen: Record<Phase, ChatRequest[]> = { tidy: [], dream: [], wake: [] };
     const respond = (c: ChatRequest): Reply => {
       const phase = phaseOf(c);
       if (!phase) return { text: "ok" };
@@ -61,27 +61,35 @@ async function setup(limits: Partial<SleepLimits> = {}) {
     return seen;
   };
   const view = (pool: Pool = "general", userId = m.ada.id) => memory.openThreadView(userId, pool);
-  /** A conversation in which Ada says something and Lyrica notes it. */
-  const talk = (v: PoolView, said: string, note?: string) => {
+  /** A conversation in which Ada says something and the agent saves a line of it (`note`) on the page `page`. */
+  const talk = (v: PoolView, said: string, note?: string, page = "Notes") => {
     const t = v.own.createThread({ interface: "web" });
     const e = v.own.appendEntry(t.id, { piId: `p${Math.random()}`, role: "user", data: {}, text: said });
     v.own.appendEntry(t.id, { piId: `p${Math.random()}`, role: "assistant", data: {}, text: "I see." });
-    const [n] = note ? v.own.addNotes([{ text: note, source: e }], { author: "lyrica", thread: t.id }) : [];
+    const n = note ? lineOn(v.own, page, note, { thread: t.id, entry: e }) : undefined;
     return { thread: t.id, entry: e, note: n };
   };
   return { ...m, memory, persona, proposals, sleep, logs, script, view, talk };
 }
 
 describe("a night's sleep", () => {
-  it("consolidates notes into cited pages, dreams as reflection, and writes WAKE last, which the next thread wakes up with", async () => {
+  it("tidies lines on their pages, dreams for the person alone, and writes WAKE last, which the next thread outside a project wakes up with", async () => {
     const s = await setup();
     const v = s.view();
-    const { note, thread } = s.talk(v, "My homelab has three nodes now.", "{user}'s homelab has three nodes");
+    const { note, thread, entry } = s.talk(v, "My homelab has three nodes now, and a NAS is next.", "{user}'s homelab has three nodes", "Homelab");
     const wake = `I'm waking up thinking about the homelab. ${words(450)}`;
+    const results: string[] = [];
     const seen = s.script({
-      consolidate: [
-        (c) => { expect(said(c)).toContain(note!); expect(said(c)).toContain(`t:${thread}`); return call("read_memory", { id: `t:${thread}` }); },
-        call("write_page", { slug: "homelab", title: "Homelab", summary: "{user}'s homelab", text: `Three nodes [${note}].` }),
+      tidy: [
+        (c) => {
+          // The changed page comes with its lines, and the conversation by its ID.
+          expect(said(c)).toContain(`[p:homelab] \\"Homelab\\": About Homelab`);
+          expect(said(c)).toContain(`- [${note}] Ada's homelab has three nodes`);
+          expect(said(c)).toContain(`[t:${thread}]`);
+          return call("read_memory", { id: `t:${thread}` });
+        },
+        call("remember", { lines: [{ page: "p:homelab", text: "Ada wants a NAS next", source: entry }] }),
+        (c) => { results.push(said(c)); return call("write_page", { page: "p:homelab", summary: "{user}'s homelab and what is planned for it" }); },
       ],
       dream: [call("write_journal", { text: "I dreamt of racks of humming machines." })],
       wake: [call("write_wake", { text: wake })],
@@ -89,43 +97,48 @@ describe("a night's sleep", () => {
 
     const run = await s.sleep.run(s.ada.id, "general", "manual");
     expect(run).toMatchObject({ status: "complete", reason: "manual" });
-    expect(Object.keys(run.phases)).toEqual(["consolidate", "dream", "wake"]);
-    expect(seen.consolidate.length).toBeGreaterThan(0);
+    expect(Object.keys(run.phases)).toEqual(["tidy", "dream", "wake"]);
+    expect(seen.tidy.length).toBeGreaterThan(0);
 
     const page = v.own.get("p:homelab")!;
-    expect(page.text).toBe(`Three nodes [${note}].`);
-    expect(v.own.cameFrom("p:homelab")).toEqual([note]);
-    expect(v.own.usedIn(note!)).toEqual(["p:homelab"]);
+    expect(page).toMatchObject({ summary: "Ada's homelab and what is planned for it", text: "- Ada's homelab has three nodes\n- Ada wants a NAS next" });
+    // Sleep's line cites the message it came from, and says {user} for the name.
+    const added = page.lines![1]!;
+    expect(added).toMatchObject({ origin: "sleep", sources: [entry], user: false });
+    expect(v.own.get(added.id, { raw: true })!.text).not.toContain("Ada");
+    expect(results[0]).toContain(`Saved [${added.id}] on [p:homelab].`);
     const [journal] = v.own.listJournal();
-    expect(journal!.text.startsWith(DREAM_HEADER)).toBe(true);
-    // WAKE last: after the page and the dream.
+    expect(journal!.text).toBe("I dreamt of racks of humming machines.");
+    // WAKE last: after the lines and the dream.
     const at = (id: string) => v.own.revisions(id).at(-1)!.createdAt;
-    expect(at("wake") >= at(journal!.id) && at(journal!.id) >= at("p:homelab")).toBe(true);
-    // Each phase is a thread in the pool's sleep interface, so it can be recalled later.
+    expect(at("wake") >= at(journal!.id) && at(journal!.id) >= at(added.id)).toBe(true);
     expect(Object.values(run.phases).map((p) => v.own.getThread(p!.thread)!.interface)).toEqual(["sleep", "sleep", "sleep"]);
+    expect(v.own.sleepChanges(run.startedAt, run.finishedAt!)).toMatchObject({ lines: [added.id], edited: [], pages: ["p:homelab"], wake });
 
     // The next new thread wakes up with WAKE and the time since they last talked.
     const next = v.own.createThread({ interface: "web" });
-    const sections = await memorySections(v, "hello", { threadId: next.id, user: { id: s.ada.id, profile: s.ada.profile }, folders: [] });
+    const sections = await memorySections(v, "hello", { threadId: next.id, user: { id: s.ada.id, profile: s.ada.profile }, recall: true });
     expect(sections.wake).toBe(wake);
     expect(sections.lastTalk).toBeInstanceOf(Date);
     expect(v.own.watermark()).toBe(run.until);
     v.close();
   });
 
-  it("forgets its phase threads after 36 hours, keeping what they wrote, and recall never finds a deleted note in them", async () => {
+  it("forgets its phase threads after 36 hours, keeping what they wrote, and recall never finds a deleted line in them", async () => {
     const s = await setup();
     const v = s.view();
     const { note } = s.talk(v, "My bike is a garnet tourer.", "{user} rides a garnet tourer");
     s.script({
-      consolidate: [call("read_memory", { id: note! }), call("raise", { text: "Ask about the tourer" })],
+      tidy: [call("read_memory", { id: note! }), call("raise", { text: "Ask about the tourer" })],
     });
     const run = await s.sleep.run(s.ada.id, "general", "scheduled");
     expect(run.status).toBe("complete");
     const threads = Object.values(run.phases).map((p) => p!.thread);
-    // The note's text is in consolidate's transcript, but deleted, nothing finds it there.
+    // The line's text is in Tidy's transcript, but deleted, nothing finds it there.
     expect(JSON.stringify(v.own.loadEntries(threads[0]!))).toContain("garnet");
-    v.own.delete(note!, "lyrica");
+    const owner = s.memory.openOwnerView(s.ada.id);
+    owner.general.delete(note!, `user:${s.ada.id}`);
+    owner.close();
     expect(v.own.search("garnet tourer", { limit: 10 }).filter((h) => h.id.startsWith("e:sleep/"))).toEqual([]);
 
     const later = (h: number) => new Date(Date.now() + h * 3600_000);
@@ -142,21 +155,23 @@ describe("a night's sleep", () => {
     v.close();
   });
 
-  it("keeps dreams out of WAKE and items out of every thread but one started from it", async () => {
+  it("keeps the dream apart: nothing recalls or reads it, it raises nothing, and a question reaches only a thread started from it", async () => {
     const s = await setup();
     const v = s.view();
-    s.talk(v, "I'm thinking about the garden.", "{user} is planning the garden");
+    const t = s.talk(v, "I'm thinking about the garden.", "{user} is planning the garden", "Garden");
     const seen = s.script({
-      dream: [
-        call("raise", { text: "A thought before writing" }),
-        call("write_journal", { text: "Moonlit tomatoes climbing a ladder." }),
-        call("raise", { text: "Ask about the moonlit tomato idea" }),
+      tidy: [
+        call("raise", { text: "Ask which beds come first", source: "p:garden" }),
         // The same subject again keeps the one item.
-        call("raise", { text: "Ask them about the moonlit tomato idea" }),
+        call("raise", { text: "Ask which beds come first", source: "p:garden" }),
+      ],
+      dream: [
+        (c) => { expect((c.tools ?? []).map((x) => x.function.name).sort()).toEqual(["propose_persona", "read_memory", "recall", "write_journal"]); return call("read_memory", { id: t.note! }); },
+        call("write_journal", { text: "Moonlit tomatoes climbing a ladder." }),
       ],
       wake: [
-        call("recall", { query: "moonlit tomatoes" }),
-        call("read_memory", { id: v.own.listJournal(1)[0]?.id ?? "j:none" }),
+        call("recall", { query: "moonlit tomatoes ladder" }),
+        (c) => call("read_memory", { id: v.own.listJournal(1)[0]!.id, _: said(c).length }),
         call("write_wake", { text: `The garden is in motion. ${words(420)}` }),
       ],
     });
@@ -164,123 +179,112 @@ describe("a night's sleep", () => {
     expect(run.status).toBe("complete");
 
     // The wake phase never saw the dream: not in recall, not by reading it, not from the dream's thread.
-    expect(seen.wake.length).toBeGreaterThan(1);
-    for (const c of seen.wake) expect(said(c)).not.toMatch(/Moonlit tomatoes|ladder/);
-    expect(v.own.getWake()).not.toMatch(/moonlit|tomato/i);
+    expect(seen.wake.length).toBeGreaterThan(2);
+    for (const c of seen.wake) expect(said(c)).not.toMatch(/Moonlit tomatoes|ladder\./);
+    const journal = v.own.listJournal(1)[0]!;
+    expect(v.own.search("moonlit tomatoes ladder")).toEqual([]);
+    expect(readView(scopeOf(v, t.thread), journal.id)).toBeUndefined();
+    expect(readView(scopeOf(v, t.thread), `t:${run.phases.dream!.thread}`)).toBeUndefined();
+    // It is kept with what it read, so it goes when that does.
+    expect(v.own.dreamReads("").map((d) => d.id)).toContain(t.note);
+    const owner = s.memory.openOwnerView(s.ada.id);
+    owner.general.delete(t.note!, `user:${s.ada.id}`);
+    expect(owner.general.listJournal()).toEqual([]);
+    owner.close();
 
-    const [item, before] = v.own.listItems();
-    expect(item).toMatchObject({ kind: "thought", text: "Ask about the moonlit tomato idea", run: run.id });
-    // Each thought links to tonight's dream: its journal entry, or its thread before the entry was written.
-    expect(item!.source).toBe(v.own.listJournal(1)[0]!.id);
-    expect(before).toMatchObject({ text: "A thought before writing", source: `t:${run.phases.dream!.thread}` });
-
-    // No other thread has the item in its context, and recall can't find it.
+    const [item] = v.own.listItems();
+    expect(v.own.listItems()).toHaveLength(1);
+    expect(item).toMatchObject({ kind: "question", text: "Ask which beds come first", run: run.id, source: "p:garden" });
+    // No other thread has the item in its context.
     const user = { id: s.ada.id, profile: s.ada.profile };
     const other = v.own.createThread({ interface: "web" });
-    const plain = await memorySections(v, "what about the tomato idea?", { threadId: other.id, user, folders: [] });
-    expect(JSON.stringify(plain)).not.toContain("Ask about the moonlit tomato idea");
+    const plain = await memorySections(v, "which beds come first?", { threadId: other.id, user, recall: true });
     expect(plain.opening).toBeUndefined();
-    // A thread started from it has it, and she opens with it.
+    // A thread started from it has it, and the agent opens with it.
     const chat = v.own.createThread({ interface: "web" });
     v.own.startItem(item!.id, chat.id);
-    const opened = await memorySections(v, "", { threadId: chat.id, user, folders: [] });
-    expect(opened.opening).toContain("Ask about the moonlit tomato idea");
-
-    // The dream still comes up through recall when a conversation touches it.
-    expect(searchView(v, "tomatoes ladder").map((h) => h.kind)).toContain("journal");
+    expect((await memorySections(v, "", { threadId: chat.id, user, recall: true })).opening).toContain("Ask which beds come first");
     v.close();
   });
 
-  it("creates p:about-user from notes, updates it, and keeps the user's own words, asking instead", async () => {
+  it("keeps the page about the user current, and the user's own lines as they are, asking instead", async () => {
     const s = await setup();
     const v = s.view();
-    const first = s.talk(v, "Please don't call me sweetie.", "{user} can't stand being called sweetie");
-    s.script({ consolidate: [call("write_page", { slug: "about-user", title: "About {user}", summary: "who {user} is", text: `{user} can't stand being called sweetie [${first.note}].` })] });
+    const first = s.talk(v, "Please don't call me sweetie.");
+    const made: string[] = [];
+    s.script({ tidy: [
+      (c) => { expect(said(c)).toContain("Keep p:about-user, the page about Ada"); return call("remember", { lines: [{ page: "About the user", text: "Ada can't stand being called sweetie", source: first.entry }] }); },
+      (c) => { made.push(said(c)); return call("write_page", { title: "About Ada", summary: "who Ada is" }); },
+      (c) => { made.push(said(c)); return call("remember", { lines: [{ page: "p:about-user", text: "Ada can't stand being called sweetie", source: `[${first.entry}]` }] }); },
+    ] });
     expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
-    expect(v.own.get("p:about-user")!.text).toBe(`Ada can't stand being called sweetie [${first.note}].`);
+    // A new page needs its summary; the page titled for the user is the page about the user.
+    expect(made[0]).toContain("to make it, give its summary too");
+    expect(made[1]).toContain("Made [p:about-user].");
+    expect(v.own.get("p:about-user")).toMatchObject({ title: "About Ada", text: "- Ada can't stand being called sweetie" });
+    expect(v.own.get("p:about-user", { raw: true })!.title).not.toContain("Ada");
 
-    // Ada writes her own line on the page; then says something new.
+    // The user writes a line on the page; then says something that contradicts it.
     const owner = s.memory.openOwnerView(s.ada.id);
     const mine = "I'm a night owl, and I like it that way.";
-    owner.general.edit("p:about-user", { text: `${mine}\n\n${owner.general.get("p:about-user", { raw: true })!.text}` }, `user:${s.ada.id}`);
+    owner.general.edit("p:about-user", { text: `- ${mine}\n${owner.general.get("p:about-user", { raw: true })!.text}` }, `user:${s.ada.id}`);
+    const own = owner.general.get("p:about-user")!.lines![0]!;
     owner.close();
-    const second = s.talk(v, "I've started getting up at 6.", "{user} gets up at 6 now");
-
+    const second = s.talk(v, "I've started getting up at 6.");
     const results: string[] = [];
     s.script({
-      consolidate: [
-        call("write_page", { slug: "about-user", title: "About {user}", summary: "who {user} is", text: `{user} is an early riser [${second.note}].` }),
+      tidy: [
+        (c) => { expect(said(c)).toContain(`- [${own.id}] (Ada's) ${mine}`); return call("remember", { lines: [{ page: "p:about-user", text: "{user} is an early riser", source: second.entry, replaces: own.id }] }); },
+        (c) => { results.push(said(c)); return call("merge_lines", { lines: [own.id, v.own.get("p:about-user")!.lines![1]!.id], text: "{user} gets up at 6" }); },
         (c) => { results.push(said(c)); return call("raise", { text: "You wrote you're a night owl, but now you get up at 6. Which is it?", source: "p:about-user" }); },
-        call("write_page", { slug: "about-user", title: "About {user}", summary: "who {user} is", text: `${mine}\n\n{user} can't stand being called sweetie [${first.note}]. {user} gets up at 6 now [${second.note}].` }),
+        call("remember", { lines: [{ page: "p:about-user", text: "{user} gets up at 6 now", source: second.entry }] }),
       ],
     });
     await s.sleep.run(s.ada.id, "general", "manual");
-    expect(results[0]).toContain("has text a user wrote");
-    const page = v.own.get("p:about-user")!;
-    expect(page.text).toContain(mine);
-    expect(page.text).toContain(`gets up at 6 now [${second.note}]`);
+    expect(results[0]).toContain("is a user's line");
+    expect(results[1]).toContain("a user's line");
+    expect(v.own.get("p:about-user")!.lines!.map((l) => l.text)).toEqual([mine, "Ada can't stand being called sweetie", "Ada gets up at 6 now"]);
     expect(v.own.listItems().find((i) => i.kind === "question")).toMatchObject({ source: "p:about-user" });
     v.close();
   });
 
-  it("writes only to private in private sleep, citing general; general sleep never opens private", async () => {
+  it("writes only to private in private sleep, reading general; general sleep never opens private", async () => {
     const s = await setup();
     const g = s.view("general");
     const p = s.view("private");
-    const general = s.talk(g, "I run a homelab.", "{user} runs a homelab");
-    const secret = s.talk(p, "I'm seeing Dr. Okafor.", "{user} sees Dr. Okafor");
+    g.own.createPage({ slug: "about-user", title: "About {user}", summary: "who {user} is" }, "lyrica");
+    const general = s.talk(g, "I run a homelab.", "{user} runs a homelab", "About Ada");
+    const secret = s.talk(p, "I'm seeing Dr. Okafor.");
     const openSpy = vi.spyOn(s.memory, "openThreadView");
 
-    s.script({ consolidate: [call("write_page", { slug: "health", title: "Health", summary: "private", text: `Therapy [${secret.note}], and the homelab helps [general/${general.note}].` })] });
+    const prompts: string[] = [];
+    s.script({ tidy: [
+      (c) => { prompts.push(said(c)); return call("read_memory", { id: `general/${general.note}` }); },
+      (c) => { prompts.push(said(c)); return call("remember", { lines: [{ page: "Health", summary: "{user}'s health", text: `Ada sees Dr. Okafor; the homelab helps [general/${general.note}]`, source: secret.entry }] }); },
+      // General memory isn't this sleep's to write: its lines and messages are no source or target here.
+      call("remember", { lines: [{ page: "Health", text: "Ada runs a homelab", source: `general/${general.entry}` }, { page: "general/p:about-user", text: "Ada sees a doctor", source: secret.entry }] }),
+      (c) => { prompts.push(said(c)); return { text: "Done." }; },
+    ] });
     await s.sleep.run(s.ada.id, "private", "manual");
-    expect(p.own.cameFrom("p:health")).toEqual([`general/${general.note}`, secret.note]);
+    // Every private conversation reads general's page about the user, so the private one holds only the rest.
+    expect(prompts[0]).toContain("your p:about-user holds only what that one doesn't say");
+    expect(prompts[1]).toContain("Ada runs a homelab");
+    expect(prompts[2]).toMatch(/isn't a message here[\s\S]*there is no page general\/p:about-user here/);
+    const line = p.own.get("p:health")!.lines![0]!;
+    expect(p.own.get("p:health")!.lines).toHaveLength(1);
+    expect(p.own.cameFrom(line.id).sort()).toEqual([secret.entry, `general/${general.note}`].sort());
     expect(g.own.get("p:health")).toBeUndefined();
-    expect(g.own.sleepChanges("", new Date().toISOString())).toEqual({ notes: [], edited: [], pages: [], journal: [] });
+    expect(g.own.get("p:about-user")!.lines).toHaveLength(1);
+    expect(g.own.sleepChanges("", new Date().toISOString())).toEqual({ lines: [], edited: [], pages: [], journal: [] });
     // Private sleep ran on the local model only.
     expect(s.cloud.requests).toHaveLength(0);
 
     openSpy.mockClear();
-    s.script({ consolidate: [(c) => { expect(said(c)).not.toContain("Okafor"); return call("recall", { query: "Okafor" }); }, (c) => { expect(said(c).split("Okafor").length).toBe(2); return { text: "Done." }; }] });
+    s.script({ tidy: [(c) => { expect(said(c)).not.toContain("Okafor"); return call("recall", { query: "Okafor" }); }, (c) => { expect(said(c).split("Okafor").length).toBe(2); return call("read_memory", { id: `private/${line.id}` }); }, (c) => { expect(said(c)).toContain("Nothing found for private/"); return { text: "Done." }; }] });
     await s.sleep.run(s.ada.id, "general", "manual");
     expect(openSpy.mock.calls.map((c) => c[1])).toEqual(["general"]);
     // General sleep ran on the general column's model.
     expect(s.cloud.requests.length).toBeGreaterThan(0);
-    g.close();
-    p.close();
-  });
-
-  it("keeps out of the private page about the user what general's page already says, and tidies it when general's changes", async () => {
-    const s = await setup();
-    const g = s.view("general");
-    const p = s.view("private");
-    const homelab = s.talk(g, "I run a homelab.", "{user} runs a homelab");
-    s.script({ consolidate: [call("write_page", { slug: "about-user", title: "About {user}", summary: "who {user} is", text: `{user} runs a homelab [${homelab.note}].` })] });
-    await s.sleep.run(s.ada.id, "general", "manual");
-
-    // The private page repeats the homelab beside something private.
-    const secret = s.talk(p, "I'm seeing Dr. Okafor.", "{user} sees Dr. Okafor");
-    const prompts: string[] = [];
-    s.script({
-      consolidate: [
-        (c) => { prompts.push(said(c)); return call("write_page", { slug: "about-user", title: "About {user}", summary: "who {user} is", text: `{user} runs a homelab [general/${homelab.note}]. {user} sees Dr. Okafor [${secret.note}].` }); },
-      ],
-    });
-    await s.sleep.run(s.ada.id, "private", "manual");
-    expect(prompts[0]).toContain("General memory's page about Ada [general/p:about-user]");
-    expect(prompts[0]).toContain("Ada runs a homelab");
-    expect(prompts[0]).toContain("Drop anything it already says");
-
-    // General's page changes; private sleep runs with nothing else new, and drops the repeat.
-    const owner = s.memory.openOwnerView(s.ada.id);
-    owner.general.edit("p:about-user", { text: `${g.own.get("p:about-user", { raw: true })!.text} {user} likes jazz.` }, `user:${s.ada.id}`);
-    owner.close();
-    s.script({ consolidate: [call("write_page", { slug: "about-user", title: "About {user}", summary: "who {user} is", text: `{user} sees Dr. Okafor [${secret.note}].` })] });
-    expect((await s.sleep.run(s.ada.id, "private", "manual")).status).toBe("complete");
-    expect(p.own.get("p:about-user")!.text).toBe(`Ada sees Dr. Okafor [${secret.note}].`);
-    // Nothing is left to tidy, so the next night has nothing to do.
-    expect((await s.sleep.run(s.ada.id, "private", "manual")).skipReason).toBe("no-activity");
-    // General never sees the private page.
-    expect(g.own.get("p:about-user")!.text).not.toContain("Okafor");
     g.close();
     p.close();
   });
@@ -334,12 +338,12 @@ describe("a night's sleep", () => {
     expect(v.own.watermark()).toBeUndefined();
     expect(await s.sleep.check(s.ada.id, "general")).toMatchObject({ skip: "endpoint-down" });
 
-    // The endpoint is back, but drops during the dream: consolidate stays done.
+    // The endpoint is back, but drops during the dream: Tidy stays done.
     s.models.setColumnTask(s.ada.id, "general", "sleep.dream");
     s.script({ dream: [{ status: 500 }] });
     const partial = await s.sleep.run(s.ada.id, "general", "scheduled");
     expect(partial.status).toBe("partial");
-    expect(partial.phases.consolidate?.done).toBe(true);
+    expect(partial.phases.tidy?.done).toBe(true);
     expect(partial.phases.dream?.done).toBe(false);
     expect(v.own.watermark()).toBe(partial.until);
 
@@ -347,8 +351,8 @@ describe("a night's sleep", () => {
     const seen = s.script({ dream: [call("write_journal", { text: "A quiet night." })], wake: [call("write_wake", { text: words(400) })] });
     const resumed = await s.sleep.run(s.ada.id, "general", "scheduled");
     expect(resumed).toMatchObject({ id: partial.id, status: "complete" });
-    expect(resumed.phases.consolidate).toEqual(partial.phases.consolidate);
-    expect(seen.consolidate).toHaveLength(0);
+    expect(resumed.phases.tidy).toEqual(partial.phases.tidy);
+    expect(seen.tidy).toHaveLength(0);
     await expect(s.sleep.check(s.ada.id, "general")).resolves.toMatchObject({ skip: "no-activity" });
     v.close();
   });
@@ -397,7 +401,7 @@ describe("a night's sleep", () => {
     const future = new Date(Date.now() + 60_000).toISOString();
     v.own.appendEntry(later.id, { piId: "f1", role: "user", data: {}, text: "LATER-MARKER" }, future);
     let instruction = "";
-    s.script({ consolidate: [(c) => { instruction = said(c); return { text: "Done." }; }] });
+    s.script({ tidy: [(c) => { instruction = said(c); return { text: "Done." }; }] });
     const run = await s.sleep.run(s.ada.id, "general", "manual");
     expect(instruction).not.toContain(hidden.id);
     expect(instruction).not.toContain(later.id);
@@ -416,9 +420,9 @@ describe("a night's sleep", () => {
     s.talk(v, "Ordinary zebra talk.", "{user} likes zebras");
     const quiet = s.talk(v, "The zebra diagnosis came back.", "{user} got a zebra diagnosis");
     s.models.setLocalOnly(s.ada.id, "general", quiet.thread, true);
-    const seen = s.script({ consolidate: [call("recall", { query: "zebra" }), call("read_memory", { id: quiet.entry }), call("read_memory", { id: quiet.note })] });
+    const seen = s.script({ tidy: [call("recall", { query: "zebra" }), call("read_memory", { id: quiet.entry }), call("read_memory", { id: quiet.note }), call("remember", { lines: [{ page: "p:notes", text: "From the quiet thread", source: quiet.entry }] })] });
     await s.sleep.run(s.ada.id, "general", "manual");
-    const all = [...seen.consolidate, ...seen.dream, ...seen.wake].map(said).join("\n");
+    const all = [...seen.tidy, ...seen.dream, ...seen.wake].map(said).join("\n");
     expect(all).toContain("likes zebras");
     expect(all).not.toMatch(/diagnosis/);
     v.close();
@@ -451,7 +455,7 @@ describe("a night's sleep", () => {
     expect(run).toMatchObject({ status: "skipped", skipReason: "no-activity" });
     expect(v.own.get(said.note!)?.text).toContain("/workspace/uploads/tabby.png");
     expect(v.own.revisions(said.note!).at(-1)?.author).toBe("sleep");
-    // The skipped run began before its renamed-files step, so its changes name the note.
+    // The skipped run began before its renamed-files step, so its changes name the line.
     expect(run.startedAt < run.finishedAt!).toBe(true);
     expect(v.own.sleepChanges(run.startedAt, run.finishedAt!).edited).toEqual([said.note]);
     expect(s.logs.join("\n")).not.toContain("tabby");
@@ -471,7 +475,7 @@ describe("a night's sleep", () => {
     const marker = "ZEBRA-MARKER-7";
     const again = s.view();
     s.talk(again, `My secret word is ${marker}.`, `{user}'s secret word is ${marker}`);
-    s.script({ consolidate: [call("write_page", { slug: "secret", title: marker, summary: marker, text: `${marker} [${again.own.search(marker, { kinds: ["note"] })[0]!.id}]` })] });
+    s.script({ tidy: [call("remember", { lines: [{ page: marker, summary: marker, text: `${marker} again`, source: again.own.lastEntry(again.own.listThreads()[0]!.id, ["user"])!.id }] })] });
     await s.sleep.run(s.ada.id, "general", "manual");
     expect(again.own.listSleepRuns().map((r) => [r.status, r.skipReason])).toEqual([["complete", undefined], ["skipped", "no-key"], ["skipped", "no-activity"]]);
     expect(s.logs.length).toBeGreaterThan(0);
@@ -507,135 +511,18 @@ describe("a night's sleep", () => {
     const s = await setup({ turns: 2 });
     const v = s.view();
     s.talk(v, "Something.", "{user} said something");
-    s.script({ consolidate: [call("recall", { query: "a" }), call("recall", { query: "b" }), call("recall", { query: "c" })] });
+    s.script({ tidy: [call("recall", { query: "a" }), call("recall", { query: "b" }), call("recall", { query: "c" })] });
     const limited = await s.sleep.run(s.ada.id, "general", "manual");
-    expect(limited).toMatchObject({ status: "partial", phases: { consolidate: { done: false, limit: "turns" } } });
+    expect(limited).toMatchObject({ status: "partial", phases: { tidy: { done: false, limit: "turns" } } });
     expect(v.own.watermark()).toBeUndefined();
 
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
-    s.script({ consolidate: [() => { release(); return call("recall", { query: "x" }); }] });
+    s.script({ tidy: [() => { release(); return call("recall", { query: "x" }); }] });
     const running = s.sleep.run(s.ada.id, "general", "manual");
     await held;
     await s.sleep.stop(s.ada.id);
     expect((await running).status).toBe("partial");
-    v.close();
-  });
-});
-
-describe("consolidation that keeps to its job", () => {
-  it("sizes a phase's token budget by its model's context window, and records the limit it stopped at", async () => {
-    // The cloud model's window is 128,000: four windows is far more than a phase uses here.
-    const roomy = await setup({ tokens: 1 });
-    roomy.talk(roomy.view(), "Something.", "{user} said something");
-    roomy.script({ consolidate: [call("recall", { query: "a" })] });
-    expect((await roomy.sleep.run(roomy.ada.id, "general", "manual")).status).toBe("complete");
-
-    const tight = await setup({ tokens: 1, windows: 0 });
-    tight.talk(tight.view(), "Something.", "{user} said something");
-    tight.script({ consolidate: [call("recall", { query: "a" })] });
-    expect(await tight.sleep.run(tight.ada.id, "general", "manual")).toMatchObject({ status: "partial", phases: { consolidate: { done: false, limit: "tokens" } } });
-    expect(tight.logs).toContain("sleep general consolidate stopped at its tokens limit");
-  });
-
-  it("writes {user} only for the person's whole name, never a date or someone sharing their first name", () => {
-    expect(asUserToken("May Lin moved the review to May 3rd; May Chen agreed.", "May Lin")).toBe("{user} moved the review to May 3rd; May Chen agreed.");
-  });
-
-  it("lets a newer note supersede an older one, flags the pages citing it, and never supersedes the user's own note", async () => {
-    const s = await setup();
-    const v = s.view();
-    const old = s.talk(v, "Claude merges our pull requests.", "Claude merges the pull requests");
-    v.own.putPage({ slug: "workflow", title: "Workflow", summary: "how work merges", text: `Claude merges [${old.note}].` }, "sleep");
-    const owner = s.memory.openOwnerView(s.ada.id);
-    const mine = owner.general.addNotes([{ text: "Reviews happen on Fridays" }], { author: `user:${s.ada.id}` })[0]!;
-    owner.close();
-    await new Promise((r) => setTimeout(r, 2));
-    const newer = s.talk(v, "Since this week I merge my own pull requests.", "{user} now merges pull requests after review");
-    const seen = s.script({
-      consolidate: [
-        (c) => { expect(said(c)).toContain("the newer one holds"); return call("supersede", { notes: [old.note], by: newer.note }); },
-        call("supersede", { notes: [mine], by: newer.note }),
-        call("write_page", { slug: "workflow", title: "Workflow", summary: "how work merges", text: `Claude merges [${old.note}].` }),
-        call("write_page", { slug: "workflow", title: "Workflow", summary: "how work merges", text: `{user} merges after review [${newer.note}].` }),
-      ],
-    });
-    await new Promise((r) => setTimeout(r, 2));
-    expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
-    // Replaced, still readable and citable; the page citing it came up for a rewrite, and the rewrite cleared it.
-    expect(v.own.get(old.note!)).toMatchObject({ supersededBy: newer.note });
-    // Folding deletes nothing, so it leaves no tombstone: the entry can still be noted.
-    expect(v.own.isTombstoned(old.note!) || v.own.isTombstoned(old.entry)).toBe(false);
-    expect(said(seen.consolidate[1]!)).toContain("Rewrite [p:workflow] from current notes");
-    expect(said(seen.consolidate[2]!)).toContain("was added by a user: raise a question instead");
-    expect(v.own.get(mine)!.supersededBy).toBeUndefined();
-    // A page cites the note that replaced one, never the replaced note.
-    expect(said(seen.consolidate[3]!)).toContain(`[${old.note}] was superseded by [${newer.note}]: cite the current note instead`);
-    expect(v.own.cameFrom("p:workflow")).toEqual([newer.note]);
-    expect(v.own.get("p:workflow")).toMatchObject({ flagged: false });
-    v.close();
-  });
-
-  it("rewrites a page resting on a forgotten thread without ever seeing its old text, so what the thread said is gone", async () => {
-    const s = await setup();
-    const v = s.view();
-    const cat = s.talk(v, "My cat is called Miso.", "{user}'s cat is called Miso");
-    const lab = s.talk(v, "My homelab has three nodes now.", "{user}'s homelab has three nodes");
-    s.script({ consolidate: [call("write_page", { slug: "about-user", title: "About {user}", summary: "homelab, and the cat Miso", text: `Three nodes [${lab.note}]. The cat is called Miso [${cat.note}].` })],
-      wake: [call("write_wake", { text: `Miso the cat is on my mind. ${words(420)}` })] });
-    expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
-
-    v.own.forgetThread(cat.thread, "lyrica");
-    expect(v.own.get(cat.note!)).toBeUndefined();
-    // Until the rewrite the page stays in use as it was.
-    const chat = v.own.createThread({ interface: "web" });
-    expect((await memorySections(v, "hello", { threadId: chat.id, user: { id: s.ada.id, profile: s.ada.profile }, folders: [] })).about).toContain("Miso");
-
-    const seen = s.script({
-      consolidate: [
-        call("read_memory", { id: "p:about-user" }),
-        call("read_memory", { id: "general/p:about-user" }),
-        call("recall", { query: "what the cat is called" }),
-        call("write_page", { slug: "about-user", title: "About {user}", summary: "homelab", text: `Three nodes [${lab.note}].` }),
-        call("read_memory", { id: "p:about-user" }),
-      ],
-    });
-    await new Promise((r) => setTimeout(r, 2));
-    expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
-    // Nothing any phase was sent holds what the thread said: not her context, the page index, read_memory, recall or the old WAKE.
-    for (const c of [...seen.consolidate, ...seen.dream, ...seen.wake]) expect(said(c)).not.toContain("Miso");
-    expect(seen.wake.length).toBeGreaterThan(0);
-    expect(said(seen.wake[0]!)).not.toContain("Last WAKE");
-    // She is told what the page still rests on, and writes it again from that.
-    expect(said(seen.consolidate[0]!)).toContain(`- [p:about-user]: [${lab.note}]`);
-    expect(said(seen.consolidate[0]!)).not.toContain(cat.note!);
-    expect(said(seen.consolidate[1]!)).toContain("Nothing found for p:about-user");
-    // Once written again it is hers to read.
-    expect(said(seen.consolidate.at(-1)!)).toContain(`Three nodes [${lab.note}].`);
-    expect(v.own.get("p:about-user")).toMatchObject({ text: `Three nodes [${lab.note}].`, flagged: false });
-    expect(v.own.revisions("p:about-user")).toHaveLength(1);
-    v.close();
-  });
-
-  it("keeps the old WAKE from sleep when a forgotten thread left no tombstone, only a page that cited its entry", async () => {
-    const s = await setup();
-    const v = s.view();
-    const cat = s.talk(v, "My cat is called Miso.");
-    const lab = s.talk(v, "My homelab has three nodes now.", "{user}'s homelab has three nodes");
-    s.script({
-      consolidate: [call("write_page", { slug: "about-user", title: "About {user}", summary: "homelab, and a cat", text: `Three nodes [${lab.note}]. The cat is called Miso [${cat.entry}].` })],
-      wake: [call("write_wake", { text: `Miso the cat is on my mind. ${words(420)}` })],
-    });
-    expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
-    v.own.forgetThread(cat.thread, "lyrica");
-    expect(v.own.isTombstoned(cat.entry)).toBe(false);
-
-    const seen = s.script({ consolidate: [call("write_page", { slug: "about-user", title: "About {user}", summary: "homelab", text: `Three nodes [${lab.note}].` })] });
-    await new Promise((r) => setTimeout(r, 2));
-    expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
-    // The page is written again before the wake phase starts, and the old WAKE still stays out of it.
-    for (const c of [...seen.consolidate, ...seen.dream, ...seen.wake]) expect(said(c)).not.toContain("Miso");
-    expect(said(seen.wake[0]!)).not.toContain("Last WAKE");
     v.close();
   });
 
@@ -649,7 +536,7 @@ describe("consolidation that keeps to its job", () => {
     s.script({ dream: [call("read_memory", { id: cat.entry }), call("write_journal", { text: "A cat called Miso walked through." })] });
     await new Promise((r) => setTimeout(r, 2));
     expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
-    // A private dream reads the general note.
+    // A private dream reads the general line.
     const pv = s.view("private");
     s.talk(pv, "I like tea.", "{user} likes tea");
     s.script({ dream: [call("read_memory", { id: `general/${cat.note}` }), call("write_journal", { text: "Miso, asleep on the tea towels." })] });
@@ -665,107 +552,44 @@ describe("consolidation that keeps to its job", () => {
     await new Promise((r) => setTimeout(r, 2));
     expect((await s.sleep.run(s.ada.id, "private", "manual")).status).toBe("complete");
     expect(pv.own.listJournal().map((j) => j.text).join()).not.toContain("Miso");
-    for (const c of [...seen.consolidate, ...seen.dream, ...seen.wake]) expect(said(c)).not.toContain("Miso");
+    for (const c of [...seen.tidy, ...seen.dream, ...seen.wake]) expect(said(c)).not.toContain("Miso");
     pv.close();
     v.close();
   });
 
-  it("removes a page with nothing left behind it, and keeps general's page resting on deleted memory from private sleep", async () => {
+  it("writes WAKE from the last one beside the lines written since, outside projects only, never from its own context", async () => {
     const s = await setup();
     const v = s.view();
-    const cat = s.talk(v, "My cat is called Miso.", "{user}'s cat is called Miso");
-    s.script({ consolidate: [
-      call("write_page", { slug: "about-user", title: "About {user}", summary: "the cat Miso", text: `The cat is called Miso [${cat.note}].` }),
-      call("write_page", { slug: "pets", title: "Pets", summary: "the cat Miso", text: `One cat, Miso [${cat.note}].` }),
-    ] });
-    expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
-    const owner = s.memory.openOwnerView(s.ada.id);
-    owner.general.edit("p:about-user", { text: `I prefer short answers [${cat.note}].` }, `user:${s.ada.id}`);
-    owner.close();
-    const chat = v.own.createThread({ interface: "web", project: true, title: "Garden app" });
-    v.own.setProjectInstructions(chat.id, "Use SQLite.", "lyrica");
-    v.own.putPage({ slug: projectSlug(chat.id), title: "Garden app", summary: "the cat Miso", text: `Miso sits on the seedlings [${cat.note}].` }, "sleep");
-    v.own.forgetThread(cat.thread, "lyrica");
-
-    // Private sleep reads general memory: its page about the user is kept from it while it rests on what was deleted.
-    const pv = s.view("private");
-    s.talk(pv, "I like tea.", "{user} likes tea");
-    const priv = s.script({});
-    expect((await s.sleep.run(s.ada.id, "private", "manual")).status).toBe("complete");
-    for (const c of [...priv.consolidate, ...priv.dream, ...priv.wake]) expect(said(c)).not.toContain("Miso");
-    pv.close();
-
-    const seen = s.script({});
-    await new Promise((r) => setTimeout(r, 2));
-    expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
-    // Nothing else stood behind the pets page, so plain code removed it; the other waits, kept from her, to be written again.
-    expect(v.own.get("p:pets")).toBeUndefined();
-    // A project's page keeps the person's instructions, and loses only what she wrote.
-    expect(v.own.get(`p:${projectSlug(chat.id)}`)).toMatchObject({ text: "", summary: "", instructions: "Use SQLite.", flagged: false });
-    expect(said(seen.consolidate[0]!)).toContain("- [p:about-user]: nothing else\\n  Ada wrote this on it, and it stays word for word:\\nI prefer short answers");
-    expect(said(seen.consolidate[0]!)).not.toContain("p:pets");
-    for (const c of seen.consolidate) expect(said(c)).not.toContain("Miso");
-    v.close();
-  });
-
-  it("writes WAKE from the last one beside the notes written since, never from its own context, and strips a copied dream header", async () => {
-    const s = await setup();
-    const v = s.view();
-    s.talk(v, "Can you finish the jump-to-latest button?", "The jump-to-latest button is open and hers to finish");
+    s.talk(v, "Can you finish the jump-to-latest button?", "The jump-to-latest button is open", "Buttons");
     s.script({ wake: [call("write_wake", { text: `The jump-to-latest button is still open. ${words(420)}` })] });
     expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
     const lastWake = v.own.get("wake")!.text;
     await new Promise((r) => setTimeout(r, 2));
-    const done = s.talk(v, "The jump-to-latest button merged.", "The jump-to-latest button merged");
-    const seen = s.script({
-      dream: [call("write_journal", { text: `${DREAM_HEADER}\n\n**${DREAM_HEADER}**\n\nA river of buttons.` })],
-      wake: [call("write_wake", { text: `The button is done. ${words(420)}` })],
-    });
+    const done = s.talk(v, "The jump-to-latest button merged.", "The jump-to-latest button merged", "Buttons");
+    const project = v.own.createThread({ interface: "web", project: true, title: "Garden app" });
+    const work = v.own.createThread({ interface: "web", parent: project.id, child: true });
+    const e = v.own.appendEntry(work.id, { piId: "w1", role: "user", data: {}, text: "The seed table is SECRETSEEDS." });
+    lineOn(v.own, "Seeds", "The seed table is SECRETSEEDS", { thread: work.id, entry: e });
+    const seen = s.script({ wake: [call("recall", { query: "the seed table" }), call("write_wake", { text: `The button is done. ${words(420)}` })] });
     await new Promise((r) => setTimeout(r, 2));
     expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
     const prompt = said(seen.wake[0]!);
     expect(prompt).toContain("It is a draft, not a source");
-    expect(prompt).toContain(`[${done.note}]`);
-    // The old WAKE comes once, in the instruction, not again as what she woke up with.
+    expect(prompt).toContain(`- [${done.note}] (p:buttons) The jump-to-latest button merged`);
+    // The old WAKE comes once, in the instruction, not again as what the agent woke up with.
     expect(prompt.split(lastWake.slice(0, 40)).length).toBe(2);
-    const [journal] = v.own.listJournal();
-    expect(journal!.text).toBe(`${DREAM_HEADER}\n\nA river of buttons.`);
+    // A project's work stays in the project: Wake neither is shown it nor finds it.
+    for (const c of seen.wake) expect(said(c)).not.toContain("SECRETSEEDS");
     v.close();
   });
 
-  it("writes pages before reading conversations, reads only so many, keeps no near-copies, and writes {user} for the name", async () => {
-    const s = await setup();
-    const v = s.view();
-    const { note, entry } = s.talk(v, "I take my tea without sugar.", "{user} takes tea without sugar");
-    const reads = Array.from({ length: 13 }, (_, i) => call("recall", { query: `q${i}` }));
-    const seen = s.script({
-      consolidate: [
-        call("read_memory", { id: entry }),
-        (c) => { expect(said(c)).toContain("Write the pages first"); return call("write_page", { slug: "about-user", title: "About Ada", summary: "who Ada is", text: `Ada takes tea without sugar [${note}].` }); },
-        call("remember", { notes: [{ text: `Ada takes her tea without sugar [${entry}]` }, { text: `Ada drinks it at four [${entry}]` }] }),
-        ...reads,
-      ],
-    });
-    // Sleep takes notes made before it starts (created_at < until): one made in the same millisecond waits for the next run.
-    await new Promise((r) => setTimeout(r, 2));
-    expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
-    // The page and the new note say {user}, which shows as her name; the near-copy wasn't saved again.
-    expect(v.own.get("p:about-user", { raw: true })!.text).not.toContain("Ada");
-    expect(v.own.get("p:about-user")!.text).toBe(`Ada takes tea without sugar [${note}].`);
-    const notes = v.own.usedIn(entry).filter((id) => id.startsWith("n:"));
-    expect(notes).toHaveLength(2);
-    expect(said(seen.consolidate[3]!)).toContain(`Already noted, so not saved again: [${note}]`);
-    // Twelve reads of conversation after the page, then a refusal.
-    expect(said(seen.consolidate.at(-1)!)).toContain("enough: write what you have");
-    v.close();
-  });
-
-  it("writes {user} for the name in the journal, WAKE and what she raises, and shows the name", async () => {
+  it("writes {user} for the name in the journal, WAKE and what is raised, and shows the name", async () => {
     const s = await setup();
     const v = s.view();
     s.talk(v, "I'm thinking about the garden.", "{user} is planning the garden");
     s.script({
-      dream: [call("write_journal", { text: "Ada and I walked the garden." }), call("raise", { text: "Ada owes me a decision on the beds" })],
+      tidy: [call("raise", { text: "Ada owes me a decision on the beds" })],
+      dream: [call("write_journal", { text: "Ada and I walked the garden." })],
       wake: [call("write_wake", { text: `Ada is planning the garden. ${words(400)}` })],
     });
     expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
@@ -779,129 +603,150 @@ describe("consolidation that keeps to its job", () => {
   });
 });
 
-describe("keeping notes tidy", () => {
-  it("folds word-for-word copies before consolidating, shows near-copies and tags, and archives notes a page absorbed until the night is undone", async () => {
+describe("Tidy that keeps to its job", () => {
+  it("sizes a phase's token budget by its model's context window, and records the limit it stopped at", async () => {
+    // The cloud model's window is 128,000: four windows is far more than a phase uses here.
+    const roomy = await setup({ tokens: 1 });
+    roomy.talk(roomy.view(), "Something.", "{user} said something");
+    roomy.script({ tidy: [call("recall", { query: "a" })] });
+    expect((await roomy.sleep.run(roomy.ada.id, "general", "manual")).status).toBe("complete");
+
+    const tight = await setup({ tokens: 1, windows: 0 });
+    tight.talk(tight.view(), "Something.", "{user} said something");
+    tight.script({ tidy: [call("recall", { query: "a" })] });
+    expect(await tight.sleep.run(tight.ada.id, "general", "manual")).toMatchObject({ status: "partial", phases: { tidy: { done: false, limit: "tokens" } } });
+    expect(tight.logs).toContain("sleep general tidy stopped at its tokens limit");
+  });
+
+  it("writes {user} only for the person's whole name, never a date or someone sharing their first name", () => {
+    expect(asUserToken("May Lin moved the review to May 3rd; May Chen agreed.", "May Lin")).toBe("{user} moved the review to May 3rd; May Chen agreed.");
+  });
+
+  it("never writes again what was deleted on purpose, takes a source only from a conversation it was shown, and folds and divides pages", async () => {
     const s = await setup();
     const v = s.view();
-    const first = s.talk(v, "I like green tea.", "{user} likes green tea");
-    await new Promise((r) => setTimeout(r, 2));
-    const copy = s.talk(v, "Green tea, as I said.", "{user} likes green tea");
-    const near = s.talk(v, "Really, green tea.", "{user} really likes green tea");
-    const tagged = s.talk(v, "Reviews matter.", "{user} wants UI reviewed");
-    v.own.edit(tagged.note!, { about: ["UI review"] }, "lyrica");
+    const cat = s.talk(v, "My cat is called Miso.", "{user}'s cat is called Miso", "Pets");
+    const lab = s.talk(v, "My homelab has three nodes now.", "{user}'s homelab has three nodes", "Homelab");
+    const more = lineOn(v.own, "Homelab", "The homelab got its third node in May", { thread: lab.thread, entry: lab.entry });
+    const hidden = v.own.createThread({ interface: "web", unlogged: true });
+    const unlogged = v.own.appendEntry(hidden.id, { piId: "u1", role: "user", data: {}, text: "UNLOGGED-MARKER" });
+    const owner = s.memory.openOwnerView(s.ada.id);
+    owner.general.delete(cat.note!, `user:${s.ada.id}`);
+    owner.close();
+    expect(v.own.get("p:pets")).toBeUndefined();
+
+    const results: string[] = [];
     const seen = s.script({
-      consolidate: [
-        (c) => {
-          const prompt = said(c);
-          // The older copy is folded into the newer one by code, so she never sees it; the near copy she judges.
-          expect(prompt).not.toContain(first.note!);
-          expect(prompt).toContain("Notes that read much the same");
-          expect(prompt).toContain(`[${copy.note}], [${near.note}]`);
-          expect(prompt).toContain("Tags in use");
-          expect(prompt).toContain("UI review");
-          return call("write_page", { slug: "tea", title: "Tea", summary: "tea", text: `Green tea [${copy.entry}].` });
-        },
-        call("write_page", { slug: "tea", title: "Tea", summary: "tea", text: `Green tea, really [${copy.note}].` }),
-        call("archive_notes", { notes: [copy.note], page: "p:tea" }),
-        call("archive_notes", { notes: [near.note], page: "p:tea" }),
+      tidy: [
+        call("remember", { lines: [
+          { page: "Pets", summary: "{user}'s pets", text: "Ada has a cat called Miso", source: cat.entry },
+          { page: "p:homelab", text: "Something from nowhere", source: "e:web/00000000#1" },
+          { page: "p:homelab", text: "Something unlogged", source: unlogged },
+        ] }),
+        (c) => { results.push(said(c)); return call("merge_lines", { lines: [lab.note, more], text: "Ada's homelab has three nodes, the third since May" }); },
+        (c) => { results.push(said(c)); return call("write_page", { title: "Homelab history", summary: "How the homelab grew" }); },
+        (c) => { results.push(said(c)); return call("move_lines", { lines: [lab.note], page: "p:homelab-history" }); },
+        (c) => { results.push(said(c)); return { text: "Done." }; },
       ],
     });
     await new Promise((r) => setTimeout(r, 2));
-    const night = await s.sleep.run(s.ada.id, "general", "manual");
-    expect(night.status).toBe("complete");
-    // A page resting only on a conversation is refused: notes keep its sources.
-    expect(said(seen.consolidate[1]!)).toContain("a page rests on notes");
-    expect(said(seen.consolidate[3]!)).toContain("Archived 1 note into p:tea");
-    expect(said(seen.consolidate[4]!)).toContain(`p:tea doesn't cite ${near.note}`);
-    expect(v.own.get(first.note!)!.supersededBy).toBe(copy.note);
-    // Archived, she reads it by ID but recall finds the page.
-    expect(v.own.get(copy.note!)!.archived).toBe(true);
-    expect(v.own.search("green tea", { kinds: ["note", "page"] }).map((h) => h.id)).not.toContain(copy.note);
-    expect(v.own.search("green tea", { kinds: ["note", "page"] }).map((h) => h.id)).toContain("p:tea");
-    expect(s.logs.join("\n")).toContain("folded 1 word-for-word copies");
-
-    const owner = s.memory.openOwnerView(s.ada.id);
-    owner.general.undoSleepRun(night.id, `user:${s.ada.id}`);
-    owner.close();
-    expect(v.own.get(copy.note!)!.archived).toBe(false);
-    expect(v.own.get(first.note!)!.supersededBy).toBeUndefined();
-
-    // A page that stops citing a note it absorbed gives it back.
-    const run = v.own.startSleepRun("manual", new Date().toISOString());
-    v.own.putPage({ slug: "tea", title: "Tea", summary: "tea", text: `Green tea [${copy.note}].` }, "sleep");
-    v.own.archiveAbsorbed([copy.note!], "p:tea", run);
-    expect(() => v.own.archiveAbsorbed([tagged.note!], "p:tea", run)).toThrow("doesn't cite");
-    v.own.putPage({ slug: "tea", title: "Tea", summary: "tea", text: `Really green tea [${near.note}].` }, "sleep");
-    expect(v.own.get(copy.note!)!.archived).toBe(false);
+    expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
+    expect(results[0]).toContain(`memory from ${cat.entry} was deleted on purpose: don't write it again`);
+    expect(results[0]).toContain("e:web/00000000#1 isn't a message here");
+    expect(results[0]).toContain(`${unlogged} isn't a message here`);
+    expect(v.own.search("Miso", { kinds: ["line"] })).toEqual([]);
+    expect(v.own.get("p:pets")).toBeUndefined();
+    // No phase was shown the deleted line's words beyond the conversation itself, or the unlogged thread.
+    for (const c of [...seen.tidy, ...seen.dream, ...seen.wake]) expect(said(c)).not.toMatch(/cat is called Miso"|UNLOGGED-MARKER/);
+    expect(results[1]).toContain(`Merged into [${lab.note}].`);
+    expect(results[2]).toContain("Made [p:homelab-history].");
+    expect(results[3]).toContain("Moved to [p:homelab-history].");
+    // The folded line keeps both lines' sources; the page left empty went.
+    expect(v.own.get(lab.note!)).toMatchObject({ page: "p:homelab-history", text: "Ada's homelab has three nodes, the third since May", sources: [lab.entry] });
+    expect(v.own.get(more)).toBeUndefined();
+    expect(v.own.get("p:homelab")).toBeUndefined();
     v.close();
   });
 });
 
-describe("project pages", () => {
-  /** A project chat with one thread, where Ada says something and Lyrica notes it. */
-  const project = (v: PoolView, said: string, note: string, opts: { unlogged?: boolean } = {}) => {
+
+describe("a project's memory", () => {
+  /** A project chat with one thread, where Ada says something and the agent saves a line on the project's page `title`. */
+  const project = (v: PoolView, said: string, note: string, opts: { unlogged?: boolean; title?: string } = {}) => {
     const chat = v.own.createThread({ interface: "web", project: true, goal: "Ship the garden app", title: "Garden app", unlogged: opts.unlogged });
     const thread = v.own.createThread({ interface: "web", parent: chat.id, child: true });
     const e = v.own.appendEntry(thread.id, { piId: `p${Math.random()}`, role: "user", data: {}, text: said });
-    const [n] = opts.unlogged ? [] : v.own.addNotes([{ text: note, source: e }], { author: "lyrica", thread: thread.id });
-    return { chat: chat.id, thread: thread.id, note: n, slug: projectSlug(chat.id) };
+    const n = note ? lineOn(v.own, opts.title ?? "Decisions", note, { thread: thread.id, entry: e }) : undefined;
+    return { chat: chat.id, thread: thread.id, entry: e, note: n, main: `p:${projectSlug(chat.id)}` };
   };
 
-  it("keeps each project's page from that night's project notes, citing them, and the next thread of the project starts with it", async () => {
+  it("is tidied by itself: a session for the project reads and writes the project alone, and the next thread of it starts with its main page", async () => {
     const s = await setup();
     const v = s.view();
-    vi.useFakeTimers({ toFake: ["Date"] });
+    const outside = s.talk(v, "My cat is called Miso.", "{user}'s cat is called Miso", "Pets");
     const p = project(v, "Let's use SQLite, not Postgres.", "{user} decided the garden app uses SQLite, not Postgres");
-    // Sleep covers material strictly before its cutoff, including on a fast test host.
-    vi.advanceTimersByTime(1);
-    let instruction = "";
-    s.script({
-      consolidate: [
-        (c) => { instruction = said(c); return call("write_page", { slug: p.slug, title: "Garden app", summary: "the garden app project", text: `Decided: SQLite, not Postgres [${p.note}].` }); },
-      ],
-    });
-    expect((await s.sleep.run(s.ada.id, "general", "scheduled")).status).toBe("complete");
-    expect(instruction).toContain(`Page: ${p.slug} (create it)`);
-    expect(instruction).toContain(`Notes: [${p.note}]`);
-    expect(instruction).toContain("Ship the garden app");
-    const later = v.own.createThread({ interface: "web", parent: p.chat, child: true });
-    expect(v.own.pageForProject(later.id)?.text).toBe(`Decided: SQLite, not Postgres [${p.note}].`);
-    expect(v.own.cameFrom(`p:${p.slug}`)).toEqual([p.note]);
-    // Folded into the page, the note stays a note.
-    expect(v.own.get(p.note!)).toBeDefined();
-    v.close();
-  });
-
-  it("keeps Ada's instructions on a project's page word for word, and still rewrites its own part after she edits them", async () => {
-    const s = await setup();
-    const v = s.view();
-    const p = project(v, "Write the changelog in German.", "{user} wants the garden app's changelog in German");
-    const instruct = (text: string) => {
-      const owner = s.memory.openOwnerView(s.ada.id);
-      owner.general.setProjectInstructions(p.chat, text, `user:${s.ada.id}`);
-      owner.close();
-    };
-    instruct("Always measure in metric.");
-    s.script({ consolidate: [call("write_page", { slug: p.slug, title: "Garden app", summary: "the garden app project", text: `Changelog in German [${p.note}].` })] });
-    await s.sleep.run(s.ada.id, "general", "scheduled");
-    expect(v.own.get(`p:${p.slug}`)).toMatchObject({ instructions: "Always measure in metric.", text: `Changelog in German [${p.note}].` });
-
-    // Ada changes her instructions; the next night sleep rewrites its own part as before.
-    instruct("Always measure in metric. Prices in euros.");
-    const later = s.talk(v, "Ship on the 1st.", "{user} ships the garden app on the 1st");
+    v.own.setOutsideMemory(p.chat, true);
+    await new Promise((r) => setTimeout(r, 2));
+    const sessions: string[][] = [];
     const results: string[] = [];
     s.script({
-      consolidate: [
-        call("write_page", { slug: p.slug, title: "Garden app", summary: "the garden app project", text: `Changelog in German [${p.note}]. Ships on the 1st [${later.note}].` }),
+      tidy: [
+        // Memory outside projects first: it is never shown the project's lines.
+        (c) => { sessions.push([said(c)]); return { text: "Done." }; },
+        (c) => { sessions.push([said(c)]); return call("recall", { query: "Miso cat" }); },
+        (c) => { sessions.at(-1)!.push(said(c)); return call("read_memory", { id: outside.note! }); },
+        (c) => { sessions.at(-1)!.push(said(c)); return call("remember", { lines: [
+          { page: p.main, text: "The garden app stores its data in SQLite", source: p.entry },
+          { page: "p:pets", text: "The garden app is named after Miso", source: p.entry },
+          { page: p.main, text: "Ada has a cat", source: outside.entry },
+        ] }); },
+        (c) => { results.push(said(c)); return call("move_lines", { lines: [p.note], page: "p:pets" }); },
         (c) => { results.push(said(c)); return { text: "Done." }; },
       ],
     });
+    const run = await s.sleep.run(s.ada.id, "general", "scheduled");
+    expect(run.status).toBe("complete");
+    expect(sessions).toHaveLength(2);
+    expect(sessions[0]![0]).toContain("for memory outside projects in your general memory");
+    expect(sessions[0]![0]).toContain(`[t:${outside.thread}]`);
+    expect(sessions[0]![0]).not.toMatch(/SQLite|p:decisions/);
+    expect(sessions[0]![0]).not.toContain(p.thread);
+    // The project's session, with Outside memory on, still reads the project alone.
+    expect(sessions[1]![0]).toContain(`for the project \\"Garden app\\" [t:${p.chat}]`);
+    expect(sessions[1]![0]).toContain(`- [${p.note}] Ada decided the garden app uses SQLite, not Postgres`);
+    expect(sessions[1]!.join("\n")).not.toMatch(/Miso"|cat is called Miso|p:pets\]/);
+    expect(sessions[1]![2]).toContain(`Nothing found for ${outside.note}`);
+    expect(results[0]).toMatch(/Saved \[l:[0-9a-f]+\] on \[p:project-/);
+    expect(results[0]).toContain("there is no page p:pets here");
+    expect(results[0]).toContain(`${outside.entry} isn't a message here`);
+    expect(results[1]).toContain("there is no page p:pets here");
+    // One night, one run: the phase is done once every scope is.
+    expect(Object.keys(run.phases)).toEqual(["tidy", "dream", "wake"]);
+    expect(v.own.get("p:pets")!.lines).toHaveLength(1);
+
+    const later = v.own.createThread({ interface: "web", parent: p.chat, child: true });
+    const sections = await memorySections(v, "hi", { threadId: later.id, user: { id: s.ada.id, profile: s.ada.profile }, recall: true });
+    expect(sections.project).toContain("The garden app stores its data in SQLite");
+    expect(v.own.mainPageOf(p.chat)).toMatchObject({ title: "Garden app", project: p.chat });
+    v.close();
+  });
+
+  it("keeps the user's instructions on a project's main page word for word, whatever sleep writes on it", async () => {
+    const s = await setup();
+    const v = s.view();
+    const p = project(v, "Write the changelog in German.", "{user} wants the garden app's changelog in German");
+    const owner = s.memory.openOwnerView(s.ada.id);
+    owner.general.setProjectInstructions(p.chat, "Always measure in metric.", `user:${s.ada.id}`);
+    owner.close();
+    await new Promise((r) => setTimeout(r, 2));
+    s.script({ tidy: [
+      call("remember", { lines: [{ page: p.main, text: "The changelog is written in German", source: p.entry }] }),
+      call("write_page", { page: p.main, summary: "The garden app: decisions and conventions" }),
+    ] });
     await s.sleep.run(s.ada.id, "general", "scheduled");
-    expect(results[0]).toContain(`Wrote p:${p.slug}`);
-    expect(v.own.get(`p:${p.slug}`)).toMatchObject({
-      instructions: "Always measure in metric. Prices in euros.",
-      text: `Changelog in German [${p.note}]. Ships on the 1st [${later.note}].`,
-    });
+    expect(v.own.mainPageOf(p.chat)).toMatchObject({ instructions: "Always measure in metric.", summary: "The garden app: decisions and conventions", text: "- The changelog is written in German" });
+    // Outside the project, only the main page's title and summary show.
+    expect(v.own.indexText([null])).toBe('- Project "Garden app": The garden app: decisions and conventions');
     v.close();
   });
 
@@ -916,7 +761,7 @@ describe("project pages", () => {
     expect(v.own.search("SQLite Postgres").map((h) => h.id).some((id) => id.startsWith(`e:${p.chat}#`))).toBe(false);
     const read: string[] = [];
     s.script({
-      consolidate: [
+      tidy: [
         call("read_memory", { id: `t:${p.chat}` }),
         (c) => { read.push(said(c)); return { text: "Done." }; },
       ],
@@ -927,64 +772,48 @@ describe("project pages", () => {
     v.close();
   });
 
-  it("writes a private project's page only in private sleep, and none for an unlogged project", async () => {
+  it("tidies a private project only in private sleep, and keeps an unlogged project chat's title and goal out of sleep", async () => {
     const s = await setup();
     const g = s.view("general");
     const pv = s.view("private");
     const secret = project(pv, "The surprise party is on the 12th.", "{user} planned the surprise party for the 12th");
-    const quiet = project(g, "Nothing to keep.", "", { unlogged: true });
-    s.talk(g, "Something ordinary.", "{user} said something ordinary");
+    const quiet = project(g, "We pick the paint on Friday.", "{user} picks the paint on Friday");
+    g.own.setUnlogged(quiet.chat, true);
+    await new Promise((r) => setTimeout(r, 2));
 
     const general: string[] = [];
-    s.script({
-      consolidate: [
-        (c) => { general.push(said(c)); return call("write_page", { slug: secret.slug, title: "Party", summary: "x", text: `The 12th [${secret.note}].` }); },
-        (c) => { general.push(said(c)); return call("write_page", { slug: quiet.slug, title: "Quiet", summary: "x", text: "Something [n:20261011-00000000]." }); },
-        (c) => { general.push(said(c)); return { text: "Done." }; },
-      ],
-    });
+    s.script({ tidy: [
+      (c) => { general.push(said(c)); return call("read_memory", { id: secret.note! }); },
+      (c) => { general.push(said(c)); return call("remember", { lines: [{ page: quiet.main, text: "Paint is picked on Fridays", source: quiet.entry }] }); },
+      (c) => { general.push(said(c)); return { text: "Done." }; },
+    ] });
     await s.sleep.run(s.ada.id, "general", "scheduled");
-    expect(general[0]).not.toContain(secret.chat);
-    expect(general[0]).not.toContain(quiet.chat);
-    expect(general[1]).toContain("there's no such project here");
-    expect(general[2]).toContain("isn't logged in memory");
-    expect(g.own.get(`p:${secret.slug}`)).toBeUndefined();
-    expect(g.own.get(`p:${quiet.slug}`)).toBeUndefined();
+    expect(general.join("\n")).not.toContain(secret.chat);
+    expect(general.join("\n")).not.toMatch(/surprise party|Garden app|Ship the garden app/);
+    // The project's logged thread is still tidied, into the project, whose main page doesn't take the title.
+    expect(general[0]).toContain(`for the project [t:${quiet.chat}]`);
+    expect(general[0]).toContain(`[t:${quiet.thread}]`);
+    expect(general[2]).toMatch(/Saved \[l:/);
+    expect(g.own.mainPageOf(quiet.chat)).toMatchObject({ title: "Project" });
+    expect(g.own.projectsIndex()).toEqual([]);
 
-    s.script({ consolidate: [call("write_page", { slug: secret.slug, title: "Party", summary: "the party", text: `The 12th [${secret.note}].` })] });
+    s.script({ tidy: [call("remember", { lines: [{ page: secret.main, text: "The party is on the 12th", source: secret.entry }] })] });
     await s.sleep.run(s.ada.id, "private", "scheduled");
-    expect(pv.own.get(`p:${secret.slug}`)!.text).toBe(`The 12th [${secret.note}].`);
+    expect(pv.own.mainPageOf(secret.chat)!.text).toBe("- The party is on the 12th");
     expect(s.cloud.requests.filter((r) => JSON.stringify(r).includes("surprise party"))).toHaveLength(0);
     g.close();
     pv.close();
-  });
-
-  it("keeps an unlogged project chat's title and goal out of sleep, even when its threads are logged", async () => {
-    const s = await setup();
-    const v = s.view();
-    const p = project(v, "We pick the paint on Friday.", "{user} picks the paint on Friday");
-    v.own.setUnlogged(p.chat, true);
-    let instruction = "";
-    s.script({ consolidate: [(c) => { instruction = said(c); return { text: "Done." }; }] });
-    await s.sleep.run(s.ada.id, "general", "scheduled");
-    // The thread itself is still slept, as an ordinary thread.
-    expect(instruction).toContain(`t:${p.thread}`);
-    expect(instruction).not.toContain(p.chat);
-    expect(instruction).not.toContain("Ship the garden app");
-    expect(instruction).not.toContain(p.slug);
-    v.close();
   });
 });
 
 describe("undoing a night, and a line for tonight", () => {
   const tick = () => new Promise((r) => setTimeout(r, 2));
 
-  it("takes the newest night back: its notes, pages, dream and WAKE go back to before it, and the next sleep covers its time again", async () => {
+  it("takes the newest night back: its lines, pages, dream and WAKE go back to before it, and the next sleep covers its time again", async () => {
     const s = await setup();
     const v = s.view();
-    const first = s.talk(v, "My homelab has three nodes.", "{user}'s homelab has three nodes");
+    const first = s.talk(v, "My homelab has three nodes.", "{user}'s homelab has three nodes", "Homelab");
     s.script({
-      consolidate: [call("write_page", { slug: "homelab", title: "Homelab", summary: "the homelab", text: `Three nodes [${first.note}].` })],
       dream: [call("write_journal", { text: "Humming racks." })],
       wake: [call("write_wake", { text: `First morning. ${words(400)}` })],
     });
@@ -992,16 +821,13 @@ describe("undoing a night, and a line for tonight", () => {
     expect(night1.status).toBe("complete");
     await tick();
 
-    const later = s.talk(v, "Now it's four nodes, and I want a NAS next.", "{user}'s homelab has four nodes");
+    const later = s.talk(v, "Now it's four nodes, and I want a NAS next.", "{user}'s homelab has four nodes", "Homelab");
+    await tick();
     s.script({
-      consolidate: [
-        call("remember", { notes: [{ text: `{user} wants a NAS next [${later.entry}]` }] }),
-        (c) => {
-          const nas = /Saved (n:[\w-]+)/.exec(said(c))![1]!;
-          return call("write_page", { slug: "plans", title: "Plans", summary: "what's next", text: `A NAS [${nas}].` });
-        },
-        call("supersede", { notes: [first.note], by: later.note }),
-        call("write_page", { slug: "homelab", title: "Homelab", summary: "the homelab", text: `Four nodes [${later.note}].` }),
+      tidy: [
+        call("remember", { lines: [{ page: "Plans", summary: "What is next", text: "{user} wants a NAS next", source: later.entry }] }),
+        call("merge_lines", { lines: [first.note, later.note], text: "{user}'s homelab has four nodes" }),
+        call("write_page", { page: "p:homelab", summary: "The homelab, four nodes" }),
         call("raise", { text: "Which NAS are you thinking of?" }),
       ],
       dream: [call("write_journal", { text: "A dream of disks." })],
@@ -1009,8 +835,9 @@ describe("undoing a night, and a line for tonight", () => {
     });
     const night2 = await s.sleep.run(s.ada.id, "general", "manual");
     expect(night2.status).toBe("complete");
-    const nas = v.own.notesSince(night2.startedAt).find((n) => n.origin === "sleep")!.id;
-    expect(v.own.get(first.note!)!.supersededBy).toBe(later.note);
+    const nas = v.own.get("p:plans")!.lines![0]!.id;
+    expect(v.own.get(later.note!)).toBeUndefined();
+    expect(v.own.get(first.note!)!.text).toBe("Ada's homelab has four nodes");
     expect(v.own.listItems()).toHaveLength(1);
 
     const owner = s.memory.openOwnerView(s.ada.id);
@@ -1022,16 +849,15 @@ describe("undoing a night, and a line for tonight", () => {
 
     // What the night made is gone without a tombstone; what it changed is back, with no revision of its own.
     expect(v.own.get(nas)).toBeUndefined();
-    expect(v.own.isFree(nas)).toBe(true);
+    expect(v.own.isTombstoned(later.entry)).toBe(false);
     expect(v.own.get("p:plans")).toBeUndefined();
-    expect(v.own.get("p:homelab")!.text).toBe(`Three nodes [${first.note}].`);
-    expect(v.own.revisions("p:homelab")).toHaveLength(1);
-    expect(v.own.cameFrom("p:homelab")).toEqual([first.note]);
-    expect(v.own.get(first.note!)!.supersededBy).toBeUndefined();
+    expect(v.own.get("p:homelab")).toMatchObject({ summary: "About Homelab", text: "- Ada's homelab has three nodes\n- Ada's homelab has four nodes" });
+    expect(v.own.get(first.note!)!.sources).toEqual([first.entry]);
+    expect(v.own.revisions(first.note!)).toHaveLength(1);
     expect(v.own.get(later.note!)).toBeDefined();
-    expect(v.own.listJournal().map((j) => j.text)).toEqual([expect.stringContaining("Humming racks.")]);
+    expect(v.own.listJournal().map((j) => j.text)).toEqual(["Humming racks."]);
     expect(v.own.get("wake")!.text.startsWith("First morning.")).toBe(true);
-    expect(v.own.search("NAS", { kinds: ["note", "page"] })).toEqual([]);
+    expect(v.own.search("NAS", { kinds: ["line"] })).toEqual([]);
     expect(v.own.listItems()).toEqual([]);
     expect(v.own.getSleepRun(night2.id)).toMatchObject({ status: "skipped", skipReason: "undone" });
     // The watermark goes back, so the next sleep covers the undone night's conversation again; the night before can go now.
@@ -1041,18 +867,22 @@ describe("undoing a night, and a line for tonight", () => {
     v.close();
   });
 
-  it("refuses when someone changed what the night wrote, naming it, and while she's still asleep", async () => {
+  it("refuses when someone changed what the night wrote, naming it, and while the night is still running", async () => {
     const s = await setup();
     const v = s.view();
-    const t = s.talk(v, "The garden has tomatoes.", "{user} grows tomatoes");
-    s.script({ consolidate: [call("write_page", { slug: "garden", title: "Garden", summary: "the garden", text: `Tomatoes [${t.note}].` })] });
+    const t = s.talk(v, "The garden has tomatoes.", "{user} grows tomatoes", "Garden");
+    await tick();
+    s.script({ tidy: [call("remember", { lines: [{ page: "p:garden", text: "{user} grows tomatoes in the garden", source: t.entry, replaces: t.note }] })] });
     const night = await s.sleep.run(s.ada.id, "general", "manual");
     await tick();
     const owner = s.memory.openOwnerView(s.ada.id);
-    owner.general.edit("p:garden", { text: `Tomatoes and beans [${t.note}].` }, `user:${s.ada.id}`);
-    expect(owner.general.sleepUndoBlock(night.id)).toBe("p:garden changed after that night: restore it from its History instead.");
-    expect(() => owner.general.undoSleepRun(night.id, `user:${s.ada.id}`)).toThrow("p:garden changed after that night");
-    expect(owner.general.get("p:garden")!.text).toBe(`Tomatoes and beans [${t.note}].`);
+    owner.general.edit(t.note!, { text: "{user} grows tomatoes and beans" }, `user:${s.ada.id}`);
+    expect(owner.general.sleepUndoBlock(night.id)).toBe(`${t.note} changed after that night: restore it from its History instead.`);
+    expect(() => owner.general.undoSleepRun(night.id, `user:${s.ada.id}`)).toThrow(`${t.note} changed after that night`);
+    expect(owner.general.get(t.note!)).toMatchObject({ text: "Ada grows tomatoes and beans", user: true });
+    // The user puts back what the line said before the night, from its history.
+    owner.general.restore(t.note!, owner.general.revisions(t.note!)[0]!.id, `user:${s.ada.id}`);
+    expect(owner.general.get(t.note!)!.text).toBe("Ada grows tomatoes");
     // A running night can't be undone at all.
     const running = owner.general.startSleepRun("manual", new Date().toISOString());
     expect(owner.general.undoableRun()).toBeUndefined();
@@ -1070,10 +900,10 @@ describe("undoing a night, and a line for tonight", () => {
     expect(owner.general.sleepFocus()!.text).toBe("the trip to Lisbon");
     owner.close();
     const v = s.view();
-    let consolidate = "";
+    let tidy = "";
     let dream = "";
     s.script({
-      consolidate: [(c) => { consolidate = said(c); return { text: "Done." }; }],
+      tidy: [(c) => { tidy = said(c); return { text: "Done." }; }],
       dream: [(c) => { dream = said(c); return call("write_journal", { text: "Tiled streets." }); }],
     });
     // Nothing else is new: the line alone is reason to sleep.
@@ -1081,7 +911,7 @@ describe("undoing a night, and a line for tonight", () => {
     expect(dream).toContain("left you something to think about tonight");
     expect(dream).toContain("the trip to Lisbon");
     expect(dream).not.toContain("letter");
-    expect(consolidate).not.toContain("Lisbon");
+    expect(tidy).not.toContain("Lisbon");
     expect(v.own.sleepFocus()).toBeUndefined();
     const p = s.view("private");
     expect(p.own.sleepFocus()!.text).toBe("the letter I haven't sent");
