@@ -477,7 +477,7 @@ in {
         User = "lyrica";
         Group = "lyrica";
         SupplementaryGroups = [ "lyrica-caddy" ];
-        StateDirectory = [ "lyrica" "lyrica/credentials" ];
+        StateDirectory = [ "lyrica" "lyrica/credentials" "lyrica/thread-tmp" ];
         StateDirectoryMode = "0700";
         UMask = "0077";
         # As root: a changed cfg.package becomes the profile, after a snapshot.

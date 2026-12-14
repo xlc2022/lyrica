@@ -2027,7 +2027,8 @@ encrypt.
   and `PrivateUsers` also break bubblewrap and pasta. The unit keeps only
   `PrivateTmp`, `ProtectControlGroups` and `TemporaryFileSystem`.
 - **Threads' lasting `/tmp`.** `TemporaryFileSystem=` gives lyricad a tmpfs
-  at `/var/lib/lyrica/thread-tmp` (`THREAD_TMP`), at most a quarter of the
+  at `/var/lib/lyrica/thread-tmp` (`THREAD_TMP`, made by `StateDirectory=` so
+  the mount point exists), at most a quarter of the
   memory, that only lyricad's namespace sees. Each thread's `/tmp` is a
   folder in it (docs/workspace.md, "The home workspace and uploads"), so it
   is as fast as memory and is gone when lyricad stops. lyricad empties a
