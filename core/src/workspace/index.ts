@@ -16,7 +16,7 @@ import type { Pool } from "../types.ts";
 import type { Users } from "../users.ts";
 import { FileChanges, type NewChange } from "./changes.ts";
 import { cleanUploadName, PANEL_DIR, ThreadFiles, type FileEntry, type FolderCounts } from "./files.ts";
-import { isMounted, mountGocryptfs, unmountGocryptfs } from "./home.ts";
+import { isMounted, isTmpfs, mountGocryptfs, unmountGocryptfs } from "./home.ts";
 import { maskSecrets, type ExecutionTarget } from "./ops.ts";
 import { Browser, browseArgv, type BrowserProcess } from "../browse.ts";
 import { BROWSER_PROFILE, FAMILY_ROOT, liveRuns, Sandbox, sandboxHas, sandboxNix, sandboxTools, SHARED, usedMark, WORKDIR, type Credentials, type Sandboxed, type SandboxSpec } from "./sandbox.ts";
@@ -112,12 +112,12 @@ export interface FrontDoor { ports: number[]; hosts: string[]; exclude: number[]
 
 export interface WorkspaceOptions {
   /**
-   * The tmpfs that holds each thread's lasting /tmp: THREAD_TMP under
-   * LYRICA_HOME, which lyricad's unit mounts (TemporaryFileSystem=) and
-   * lyricad passes only when it is a tmpfs (isTmpfs). Without it, the
-   * thread's /tmp is tmp/<id> in the encrypted home, which is slower.
+   * Where threads keep their lasting /tmp: the tmpfs lyricad's unit mounts
+   * (THREAD_TMP under LYRICA_HOME, TemporaryFileSystem=), which must be a
+   * tmpfs when a command starts, or "home" (tmp/ in the encrypted home,
+   * slower) for tests and dev tools. Without it, commands are refused.
    */
-  threadTmp?: string;
+  threadTmp?: string | "home";
   /**
    * lyricad's own ports (its HTTP API): never reachable from a sandbox, on any
    * address. Required, so forgetting it can't leave them open; pass [] for none.
@@ -454,7 +454,7 @@ export class Workspace {
     this.changesByUser.delete(userId);
     await unmountGocryptfs(this.homeDir(userId));
     // A locked user's lasting /tmp must not stay readable in memory.
-    if (this.opts.threadTmp) await rm(join(this.opts.threadTmp, encodeURIComponent(userId)), { recursive: true, force: true });
+    if (this.opts.threadTmp && this.opts.threadTmp !== "home") await rm(join(this.opts.threadTmp, encodeURIComponent(userId)), { recursive: true, force: true });
   }
 
   /** The thread's folder in the home workspace, on the host. */
@@ -684,12 +684,17 @@ export class Workspace {
   /**
    * Where a user's threads keep their lasting /tmp: `threadTmp`/<user> (a
    * tmpfs, emptied on Lock and gone when lyricad restarts), or tmp/ in the
-   * encrypted home when lyricad has no tmpfs. Throws while the home isn't mounted.
+   * encrypted home with "home". Throws while the home isn't mounted, and,
+   * loudly, when `threadTmp` is missing or isn't a tmpfs: never a quiet
+   * fallback to the disk.
    */
   tmpRoot(userId: string): string {
     const home = this.homeDir(userId);
     if (!isMounted(home)) throw new Locked("the home workspace is not mounted");
-    return this.opts.threadTmp ? join(this.opts.threadTmp, encodeURIComponent(userId)) : join(home, "tmp");
+    const root = this.opts.threadTmp;
+    if (root === "home") return join(home, "tmp");
+    if (!root || !isTmpfs(root)) throw new Error(`threads' /tmp needs lyricad's tmpfs at ${root ?? "THREAD_TMP"}, and it isn't there: re-run daemon/deploy/install.sh (Debian) or rebuild NixOS, then restart lyricad (docs/daemon.md, "Deployment")`);
+    return join(root, encodeURIComponent(userId));
   }
 
   /**

@@ -3184,7 +3184,8 @@ familyFolders(t): { path, dest }[]        // SandboxSpec.family: every other fam
   // when settings.narrowed(t.threadId): it or a thread above it was started by inheritSettings with fewer folders or repositories.
   // settings.family(root): root and every thread below it in thread_workspaces. Worked out at every sandbox start.
 tmpRoot(userId): string                   // where the user's threads keep their lasting /tmp: WorkspaceOptions.threadTmp/<user> (lyricad's tmpfs,
-  // THREAD_TMP; emptied by unmountHome) or tmp/ in the home without it. Throws Locked while the home isn't mounted
+  // THREAD_TMP; emptied by unmountHome), or tmp/ in the home with threadTmp "home" (tests, dev tools, LyricadOptions.threadTmp).
+  // Throws Locked while the home isn't mounted, and an error naming the fix when threadTmp is unset or not a tmpfs (isTmpfs)
 tmpDir(t): string                         // a thread's lasting /tmp, <folderThread(t)> in tmpRoot (SandboxSpec.tmp), in targetFor for every thread;
   // the sweep and forgetting remove it. RUN_TMP (/run/lyrica/tmp) is a tmpfs each run gets empty: the forge wrappers' config, web_fetch's Chromium
 emptyTmp(t): Promise<boolean>             // removes t's folder in tmpRoot when t has its own folder and no job of it runs; called beside removePackages

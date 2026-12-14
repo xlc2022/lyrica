@@ -1052,8 +1052,10 @@ fixed actions, the token never shown to the agent.
   `<user>/<id>` in lyricad's tmpfs (`WorkspaceOptions.threadTmp`, the
   unit's `TemporaryFileSystem=`, docs/daemon.md), in memory, as fast as
   the `/tmp` of one command was, and gone when lyricad stops or the user
-  locks. Without that tmpfs it is `tmp/<id>` in the encrypted home, which
-  is slower, and lyricad logs that at start (`Workspace.tmpRoot`). `<id>`
+  locks. Without that tmpfs (an older unit), the thread's commands are
+  refused with an error that names the fix, and lyricad logs it at start:
+  nothing falls back to the disk (`Workspace.tmpRoot`). Tests and dev
+  tools pass `threadTmp: "home"`, `tmp/` in the encrypted home. `<id>`
   is the thread whose folder it works in, so a subagent shares its
   parent's `/tmp`, as it shares its folder. The Files panel doesn't show
   it. When the thread's work ends, it is emptied with the thread's

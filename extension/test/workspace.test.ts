@@ -1047,7 +1047,7 @@ describe("MCP servers in a thread", () => {
       const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
       await users.authenticate("ada", "pw");
       // A fresh Workspace, as after a restart: nothing checked.
-      const ws = new Workspace(keyring, users, { excludePorts: [] });
+      const ws = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
       const settings = ws.settings(ada.id);
       settings.addMcpServer({ name: "away", url: `http://192.0.2.7:${awayPort}/mcp`, token: "away-token", pool: "private", description: null, tools: 2, offNetwork: false });
       settings.addMcpServer({ name: "home", url: home.url, token: "home-token", pool: "private", description: null, tools: 2, offNetwork: false });

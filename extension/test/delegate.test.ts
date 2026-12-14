@@ -70,7 +70,7 @@ async function setup(o: { limits?: Partial<Limits>; workspace?: (m: Awaited<Retu
 describe("delegate", () => {
   it("routes an implicit repository writer in a project's thread through code, with project memory and the inherited context limit", async () => {
     let ws!: Workspace;
-    const s = await setup({ workspace: m => (ws = new Workspace(m.keyring, m.users, { excludePorts: [] })) });
+    const s = await setup({ workspace: m => (ws = new Workspace(m.keyring, m.users, { excludePorts: [], threadTmp: "home" })) });
     const chat = s.thread();
     chat.view.own.setProject(chat.threadId);
     chat.view.own.setGoal(chat.threadId, "CODE-PROJECT");
@@ -135,7 +135,7 @@ describe("delegate", () => {
 
   it("gives a subagent no proxmox tool, whatever its role lists, and doesn't name Proxmox machines in its prompt", async () => {
     let ws!: Workspace;
-    const s = await setup({ workspace: (m) => (ws = new Workspace(m.keyring, m.users, { excludePorts: [] })) });
+    const s = await setup({ workspace: (m) => (ws = new Workspace(m.keyring, m.users, { excludePorts: [], threadTmp: "home" })) });
     const parent = s.thread();
     const settings = ws.settings(s.ada.id);
     settings.addMachine({ name: "nas", host: "127.0.0.1", port: 22, username: "lyrica", privateKey: generateSshKey("test").privateKey, root: null, pool: "general", offNetwork: false }, `SHA256:${"A".repeat(43)}`);
@@ -154,7 +154,7 @@ describe("delegate", () => {
 
   it("names its parent's machines to a read-only subagent, which can ask its parent to run a command there", async () => {
     let ws!: Workspace;
-    const s = await setup({ workspace: (m) => (ws = new Workspace(m.keyring, m.users, { excludePorts: [] })) });
+    const s = await setup({ workspace: (m) => (ws = new Workspace(m.keyring, m.users, { excludePorts: [], threadTmp: "home" })) });
     const parent = s.thread();
     const settings = ws.settings(s.ada.id);
     settings.addMachine({ name: "nas", host: "127.0.0.1", port: 22, username: "lyrica", privateKey: generateSshKey("test").privateKey, root: null, pool: "general", offNetwork: false }, `SHA256:${"A".repeat(43)}`);
@@ -173,7 +173,7 @@ describe("delegate", () => {
     for (const d of ["a", "b"]) mkdirSync(join(host, d));
     let ws!: Workspace;
     const s = await setup({ workspace: (m) => {
-      ws = new Workspace(m.keyring, m.users, { excludePorts: [] });
+      ws = new Workspace(m.keyring, m.users, { excludePorts: [], threadTmp: "home" });
       for (const d of ["a", "b"]) ws.allowedPaths.allow(m.ada, m.ada.id, "general", join(host, d));
       return ws;
     } });
@@ -213,7 +213,7 @@ describe("delegate", () => {
     mkdirSync(join(host, "a"));
     let ws!: Workspace;
     const s = await setup({ workspace: (m) => {
-      ws = new Workspace(m.keyring, m.users, { excludePorts: [] });
+      ws = new Workspace(m.keyring, m.users, { excludePorts: [], threadTmp: "home" });
       ws.allowedPaths.allow(m.ada, m.ada.id, "general", join(host, "a"));
       return ws;
     } });
@@ -233,7 +233,7 @@ describe("delegate", () => {
 
   it("explains checkout folder rejection and keeps scouts in the parent's read-only clones", async () => {
     let ws!: Workspace;
-    const s = await setup({ workspace: (m) => (ws = new Workspace(m.keyring, m.users, { excludePorts: [] })) });
+    const s = await setup({ workspace: (m) => (ws = new Workspace(m.keyring, m.users, { excludePorts: [], threadTmp: "home" })) });
     const parent = s.thread();
     const settings = ws.settings(s.ada.id);
     settings.addGitAccount({ name: "bot", kind: "github", host: "github.com", account: "test-bot", token: "test-token", pool: "general", offNetwork: true });
@@ -278,7 +278,7 @@ describe("delegate", () => {
 
   it("gives an offline researcher neither web_search nor web_fetch, nor browse", async () => {
     let ws!: Workspace;
-    const s = await setup({ searxng: () => "http://127.0.0.1:9", workspace: (m) => (ws = new Workspace(m.keyring, m.users, { excludePorts: [] })) });
+    const s = await setup({ searxng: () => "http://127.0.0.1:9", workspace: (m) => (ws = new Workspace(m.keyring, m.users, { excludePorts: [], threadTmp: "home" })) });
     s.cloud.respond(() => ({ text: "Nothing found." }));
     const parent = s.thread();
     await s.run(parent, { task: "look it up", role: "researcher" });
@@ -804,7 +804,7 @@ describe("delegate", () => {
 
   it("has a nested subagent write in the /shared part of the thread that started its run", async () => {
     let ws!: Workspace;
-    const s = await setup({ limits: { depth: 2, runsPerRequest: 2 }, workspace: (m) => (ws = new Workspace(m.keyring, m.users, { excludePorts: [] })) });
+    const s = await setup({ limits: { depth: 2, runsPerRequest: 2 }, workspace: (m) => (ws = new Workspace(m.keyring, m.users, { excludePorts: [], threadTmp: "home" })) });
     s.cloud.respond((r) => {
       const tools = r.tools?.map((t) => t.function.name) ?? [];
       if (tools.includes("delegate") && r.messages.at(-1)!.role !== "tool") return { tools: [{ name: "delegate", args: { tasks: [{ task: "a", role: "scout" }] } }] };

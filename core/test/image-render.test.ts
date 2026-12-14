@@ -13,7 +13,7 @@ describe.skipIf(!chromium || !encryptedSandbox)("offline image rendering (princi
   it("renders HTML to PNG inside the encrypted thread folder with internet off", async () => {
     const keyring = await freshKeyring(); const users = new Users(keyring);
     const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true }); await users.authenticate("ada", "pw");
-    const workspace = new Workspace(keyring, users, { excludePorts: [] });
+    const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
     const thread = { userId: ada.id, pool: "private" as const, threadId: "web/render" };
     try {
       await workspace.mountHome(ada.id);

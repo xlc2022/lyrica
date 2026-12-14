@@ -59,6 +59,8 @@ export const THREAD_TMP = "thread-tmp";
 const REFUSE: Dialer = () => Promise.reject(new Error("Lyrica is locked"));
 
 export interface LyricadOptions {
+  /** Tests and e2e only: "home" keeps threads' /tmp in the encrypted home instead of the unit's tmpfs (THREAD_TMP). */
+  threadTmp?: "home";
   /** LYRICA_HOME: self.db, users/, and the Unix socket. */
   home: string;
   /** TCP port on 127.0.0.1. 0 picks a free one. */
@@ -595,13 +597,12 @@ export class Lyricad implements Drainable {
       made: (t, toolCallId) => { host.peek(t.userId, t.pool, t.threadId)?.publish({ type: "made", toolCallId }); this.userEvents.changed(t.userId); },
       log: this.log,
     });
-    // Threads' lasting /tmp: the unit's tmpfs (TemporaryFileSystem=), or the encrypted home, slower, when there is none.
-    const threadTmp = join(this.opts.home, THREAD_TMP);
-    const tmpfs = isTmpfs(threadTmp);
-    if (!tmpfs) this.log(`threads keep /tmp in the encrypted home, which is slower: ${threadTmp} is not a tmpfs (docs/daemon.md, "Deployment")`);
+    // Threads' lasting /tmp: the unit's tmpfs (TemporaryFileSystem=). Without it their commands are refused, never moved to disk.
+    const threadTmp = this.opts.threadTmp ?? join(this.opts.home, THREAD_TMP);
+    if (threadTmp !== "home" && !isTmpfs(threadTmp)) this.log(`threads' commands are refused: ${threadTmp} is not a tmpfs; re-run daemon/deploy/install.sh (Debian) or rebuild NixOS (docs/daemon.md, "Deployment")`);
     // Where the front door is, read at every sandbox start, so a change in web access applies to the next command.
     const workspace = new Workspace(keyring, users, {
-      ...tmpfs ? { threadTmp } : {},
+      threadTmp,
       excludePorts: this.sandboxExcluded, frontDoor: () => web.frontDoor(), log: this.log, bwrap: this.opts.bwrap, pasta: this.opts.pasta,
       mullvad: () => (this.mullvad.configured ? { dial: this.mullvad.dial, port: this.mullvad.port } : undefined),
       // Whether a thread's calls stay local, for what its family's folders may read. Asked at each run, once the models below exist.

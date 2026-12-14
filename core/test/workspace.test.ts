@@ -21,7 +21,7 @@ async function setup() {
   const host = realpathSync(mkdtempSync(join(tmpdir(), "lyrica-host-")));
   dirs.push(host);
   for (const d of ["shared", "shared/music", "diary", "both"]) mkdirSync(join(host, d));
-  const workspace = new Workspace(keyring, users, { excludePorts: [] });
+  const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
   const paths = workspace.allowedPaths;
   paths.allow(ada, ada.id, "general", join(host, "shared"));
   paths.allow(ada, ada.id, "private", join(host, "diary"));
@@ -299,7 +299,7 @@ describe("Git accounts and repositories", () => {
 
   async function withAccounts(fetch = forge({ "lyrica-bot": TOKEN, ada: "ada-token", forge: "forge-token" })) {
     const s = await setup();
-    const workspace = new Workspace(s.keyring, s.users, { excludePorts: [], forgeFetch: fetch });
+    const workspace = new Workspace(s.keyring, s.users, { excludePorts: [], threadTmp: "home", forgeFetch: fetch });
     const settings = workspace.settings(s.ada.id);
     // IP hosts: no resolver needed; 127.0.0.1 is her own machine, 192.0.2.7 is outside her network.
     settings.addGitAccount({ name: "bot", kind: "github", host: "github.com", account: "lyrica-bot", token: TOKEN, pool: "general", offNetwork: true });
@@ -766,7 +766,7 @@ describe("ssh machines", () => {
     const { keyring, users, ada, settings } = await setup();
     settings.addMachine({ ...unreachable, root: "/srv/lyrica" }, unreachable.hostKey!);
     settings.setThread("t1", "general", { machines: ["nas"] });
-    const workspace = new Workspace(keyring, users, { excludePorts: [] });
+    const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
     const thread = { userId: ada.id, pool: "general" as const, threadId: "t1" };
     expect(workspace.targetFor(thread, "nas").name).toBe("ssh:nas");
     expect(workspace.folders(thread)).toEqual(["nas:/srv/lyrica"]);
@@ -814,7 +814,7 @@ describe.skipIf(!helperRunnable)("an ssh target", () => {
       await listening(port, server, () => log);
       // Probing reads the key the server shows, the way Add machine does.
       const { keyring, users, ada } = await setup();
-      const probe = new Workspace(keyring, users, { excludePorts: [] });
+      const probe = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
       const first = await probe.probeMachine(ada.id, "ada", { name: "local", address: `${userInfo().username}@127.0.0.1:${port}` });
       expect(first.fingerprint).toMatch(/^SHA256:/);
       expect(first.login).toBe(false); // the draft's key isn't installed

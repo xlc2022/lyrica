@@ -2033,7 +2033,9 @@ encrypt.
   is as fast as memory and is gone when lyricad stops. lyricad empties a
   user's part when the user locks. When the folder is not a tmpfs (an older
   unit, or `lyrica serve` started by hand), lyricad logs that at start and
-  keeps the `/tmp` folders in the encrypted home, which is slower. Memory
+  refuses threads' commands with an error that says to re-run `install.sh`
+  or rebuild NixOS. Nothing falls back to the disk. After an update on
+  Debian, Updates lists `lyricad.service` as stale until `install.sh` runs. Memory
   can go to swap, so encrypt the swap (docs/guides/getting-started.md).
 - **Deploy check:** `grep NoNewPrivs /proc/$(systemctl show -p MainPID --value lyricad)/status`
   must show `0`.
