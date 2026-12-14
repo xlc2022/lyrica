@@ -54,8 +54,7 @@ without cutting her off from what the user has told her about how to work.
 **B. What changes in a code-mode turn.**
 
 1. **Model.** A new task `code` ("Coding" in Models).
-   - Its default `{ same: "subagent.strong" }` goes in `NEW_PRESET`, and
-     the task in `LATER_TASKS` so existing presets get it
+   - Its default `{ same: "subagent.strong" }` goes in `NEW_PRESET`
      (core/src/models/index.ts). Add it to `TASKS` and `TASK_NAMES`
      (core/src/types.ts), the daemon's `Task` union and `THREAD_TASKS`
      (daemon/src/api.ts), and the web labels (Settings.tsx, ModelsFrame.tsx,

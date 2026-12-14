@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS users (
   profile         TEXT NOT NULL,
   wrapped_key     TEXT NOT NULL,
   created_at      TEXT NOT NULL,
-  recovery_wrap   TEXT,
+  recovery_wrap   TEXT NOT NULL,
   password_set_by TEXT,
   password_set_at TEXT
 );

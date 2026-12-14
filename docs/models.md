@@ -331,8 +331,6 @@ thinking.
 - **`hostUpdate`** asks a host to update to the version that the daemon
   runs: an `update/…` tag with its commit, or only the commit for the
   latest merge. The daemon refuses if it runs neither.
-- A host whose updater is older than commits (`update.commits` false) gets
-  only the tag and cannot accept a latest merge.
 - The own updater of the host checks the update again (host/README.md,
   "Updates").
 - A host whose updater works counts as down. While it restarts, the page
