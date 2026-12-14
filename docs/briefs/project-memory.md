@@ -146,12 +146,11 @@ The dream stays as something that the user reads on the Sleep page.
 
 - The journal is not in the search index. Recall, `recall`, `read_memory`,
   WAKE and each prompt never contain a journal entry.
-- The dream raises no items and makes no persona suggestion.
+- A persona suggestion is the only output of the dream to the other parts
+  of the harness (the user chose this, 2026-12-14). An administrator still
+  approves each suggestion. The dream raises no other items.
 - The record of what each dream read stays. Thus a dream is still deleted
   when memory that it read is deleted.
-- Persona suggestions came only from the dream. Their new source is an
-  open question (Handoff). Principle 9 names the dream journal and must be
-  changed in the same PR.
 
 ## Out of bounds
 
@@ -188,6 +187,5 @@ removals), both through PR review.
 3. Must an export file of a thread or of settings from before the
    reinstall be imported after it? If not, the import code for old formats
    is removed.
-4. How does the persona change, now that the dream makes no suggestion?
-5. Does a thread outside projects see the one-line summary of each
+4. Does a thread outside projects see the one-line summary of each
    project, as proposed, or nothing?
