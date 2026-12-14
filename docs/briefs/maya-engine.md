@@ -108,6 +108,10 @@ Principle 1: a stronger local model on a host Lyrica already has.
 
 ## Open
 
+- A floor for Maya's need: when other programs fill the GPUs, its need
+  falls to 0 and the placement still fits, so Maya starts with almost no
+  memory. Add a floor (the size of its dense weights) once a 1214 pack gives
+  the real number.
 - Whether 1214 needs a new Maya release. The architecture is the same as 1017,
   but the Engram tables and tokenizer may differ. `pack_gguf.py` checks them.
 - Whether a pack built for the Engram tables on the NVMe reads fast enough

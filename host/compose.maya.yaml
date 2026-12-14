@@ -35,6 +35,9 @@ services:
       HF_HUB_OFFLINE: "1"
       # Its count of tokens served (savings.py) is kept in memory only; the image already turns off its update check.
       MAYA_SAVINGS_PATH: "off"
+      # Off already by default; set so an upstream default change can't start saving each conversation's KV state
+      # to the maya-packs volume (maya-ds4 writes <pack>/slots only with MAYA_DS4_SLOT_KEEP=1).
+      MAYA_DS4_SLOT_KEEP: "0"
       MAYA_UPDATE_CHECK: "0"
     networks: [models]
     logging: { driver: none } # Docker would keep its output on disk

@@ -336,6 +336,13 @@ dumps, the savings ledger off (`MAYA_SAVINGS_PATH=off`) and no update check.
 - Its settings are the GPUs, Context length and Parallel (1 to 8, Maya's
   `--parallel`). The host refuses the others.
 - Lyrica and the dashboard name its server "Maya".
+- Maya plans its own system RAM (locked, `memlock` unlimited). The host's
+  System RAM allowance does not limit it.
+- Conversation slots stay off (`MAYA_DS4_SLOT_KEEP=0`): Maya keeps no
+  conversation state on disk.
+- The commit pin does not make the image reproducible: Maya's Dockerfile
+  installs its Python packages without versions and takes the CUDA base
+  image by tag.
 
 ### GPU P2P
 
