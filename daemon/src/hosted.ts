@@ -1610,7 +1610,7 @@ export class HostedThread {
       };
       // Repository skills by checkout and HEAD, so an unchanged checkout costs one git call a turn.
       const repoSkillsSeen = new Map<string, ListedSkill[]>();
-      // Tone notes for Read aloud (docs/briefs/voice-tone.md): asked for and kept only while the thread's Read aloud
+      // Tone notes for Read aloud (docs/memory.md, "Tone notes are not memory"): asked for and kept only while the thread's Read aloud
       // model takes a tone, and lifted out of every reply of her own threads (never a subagent's or sleep's).
       const own = !thread.subagent && thread.interface !== "sleep";
       // A Claude plan endpoint with Plain prompt on: her prompt stays unsent (docs/models.md, "Claude on the user's plan").
@@ -1652,7 +1652,7 @@ export class HostedThread {
             repoRules: () => repoRules(tools.target(), checkoutsOf(tools.settings(), workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId }))),
             skills: {
               // The skills in this thread's own pool, then those it reads (a Private thread's General ones), then each
-              // checkout's own (docs/briefs/skills.md). A name in its own pool wins. Lyrica's own skills come
+              // checkout's own (DESIGN.md, "Skills"). A name in its own pool wins. Lyrica's own skills come
               // after the library's, unless a library skill takes the name: add-machine in every thread, since
               // the person asks for it where there is no machine yet, pdf in every thread, since a PDF can come up
               // in any, and model-host, secrets, gentoo and nixos while the thread has an SSH machine.

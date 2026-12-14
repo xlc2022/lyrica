@@ -1,5 +1,5 @@
 // `lyrica chat`: her threads in the terminal, the `cli` interface. A client
-// of lyricad over its socket; it keeps nothing (docs/briefs/terminal-clients.md).
+// of lyricad over its socket; it keeps nothing (docs/daemon.md, "Terminal clients").
 import type { MessagePage, PermissionRequest, Pool, ThreadEvent, ThreadSummary } from "@lyrica/daemon/api";
 import { type Client, Interrupted, type Io, printable, signIn, socketPath, take, terminalIo, value } from "./client.ts";
 

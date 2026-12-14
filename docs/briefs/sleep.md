@@ -1,6 +1,8 @@
 # Brief: Sleep
 
 **Status:** Merged as #26 (2955880); later changes are described in docs/sleep.md.
+The dream's links to memory (recall of the journal, its thoughts as items)
+are replaced by [project-memory.md](project-memory.md), part 2.
 
 **Thread:** Sleep. **Branch:** `feature/sleep`.
 

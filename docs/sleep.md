@@ -40,10 +40,10 @@ implementation of Monika
 | Phases are agentic sessions in the voice of the persona | yes | **Keep.** This is the most important part. A JSON extraction pipeline (the approach of v1) loses the voice. |
 | WAKE as 400–800 words of first-person narrative | yes | **Keep.** It serves the thesis better than a short status list. |
 | FACTS as one file | yes | **Change** to pages (one for each subject, with citations), for lineage. |
-| Sleep saved as experience | yes | **Changed.** What sleep writes is kept: the dream in the journal, notes, pages and WAKE. Thus dreams can be recalled. The sessions are threads in a "sleep" area of the pool. They are kept out of recall and forgotten after 36 hours, because a transcript would keep copies of memories that were deleted since. |
+| Sleep saved as experience | yes | **Changed.** What sleep writes is kept: notes, pages and WAKE, which threads can recall, and the dream in the journal, which only the user reads. The sessions are threads in a "sleep" area of the pool. They are kept out of recall and forgotten after 36 hours, because a transcript would keep copies of memories that were deleted since. |
 | Trigger | manual | **Add** a run each night at 04:00 for each pool with new activity, plus manual `/sleep`. A setting restores the manual-only behavior of Monika. |
 | Phase order | WAKE, FACTS, dream | **Change** to consolidate, dream, wake. WAKE is written last. Thus it can contain what consolidation found and the questions that it raised. |
-| Dreams in conversation | only through recall | **Keep, and add items.** Dreams occur naturally through recall when a conversation touches them ("I dreamt about something like this last night"). Each thing that the agent wants to raise becomes an item in the Sleep section. The user can start a chat from it. The agent never starts one from it. |
+| Dreams in conversation | only through recall | **Change.** The dream is disconnected (decided 2026-12-14, [project-memory.md](briefs/project-memory.md)). The journal is for the user to read. No recall, search, `read_memory`, prompt or WAKE contains it, and it cites nothing. Its only output to the rest of the harness is a persona suggestion. A question from consolidation, or a thought from wake, becomes an item in the Sleep section. The user can start a chat from it. The agent never starts one from it. |
 | Persona proposals | in the journal, reviewed out of band | **Change.** A proposal from the dream of a pool is a draft in the `user.db` of that user (`PersonaProposals.propose`). The user can edit it, discard it or send it on. Only what the user sends goes to the administrators, who approve or reject it. A proposal from the dream of an administrator is sent immediately. It also shows as an item in the Sleep section. A proposal that would make SOUL, STYLE and REGISTER larger than 12,000 characters is refused. The approval of an edit that would do so is also refused. |
 | Fallback to other providers | yes | **Change.** A phase starts on the first model in its list that answers, never across the boundary between local and cloud. A failed call is tried again two times on that model. |
 | Tools during sleep | all | **Narrow** to memory tools only: no shell and no web. |
@@ -63,7 +63,7 @@ docs/workspace.md, "Renaming keeps links").
 
 - Each rename holds the old path and the new path as one thread writes
   them, or one path for the file of a grant.
-- A note, a page or a journal entry that cites that thread gets the new
+- A note or a page that cites that thread gets the new
   paths, with the oldest rename first. A citation of one of the messages of
   the thread, of the thread, or through a note that the memory cites, all
   count.
@@ -172,23 +172,29 @@ flagged and the pages that are based on deleted memory.
 
 ### Step 2: dream
 
-The dream is free reflection, as in Monika, written into the journal.
+The dream is free reflection, as in Monika, written into the journal for
+the user to read. It is disconnected from the rest of memory:
 
+- The journal is not in the search index, and its entries have no
+  citations. Recall, `recall`, `read_memory`, WAKE and each prompt never
+  contain a journal entry. `readView` refuses a journal ID, and the threads
+  of sleep (`e:sleep/…`, `t:sleep/…`), where the dream was written.
+- A persona suggestion (`propose_persona`) is its only output. The dream
+  has no `raise`. A deleted journal entry does not make WAKE stale.
 - The entry keeps the IDs of the memory that the dream was shown. Thus the
   entry is deleted when any of that memory is deleted
   ([memory.md](memory.md#deletion), "Dreams").
-- The entry has a mark that it is reflection. Thus nothing in a dream
-  becomes a fact by itself.
-- The code adds the mark. It removes a copy of the mark that came from an
-  earlier entry.
+- The dream still reads all memory of its pool, projects included. The brief
+  ([project-memory.md](briefs/project-memory.md), part 3) keeps it to the
+  memory outside projects once pages carry a project mark.
 
 ### Step 3: wake
 
 The agent writes WAKE: the current status, the work in progress, and what
 is not resolved, the questions of the night included.
 
-- WAKE is orientation only and contains no dream content. The wake phase
-  cannot see the journal.
+- WAKE is orientation only and contains no dream content. No thread can
+  see the journal.
 - The old WAKE is not in the context of the phase. The instruction shows it
   as a draft, adjacent to the current notes that were written since. Those
   notes have priority where they say that work was completed or changed.
@@ -200,8 +206,8 @@ is not resolved, the questions of the night included.
 ### Items
 
 The agent records a small number of things to raise as **items** for the
-Sleep section: a question from consolidation, or a thought or a persona
-suggestion from the dream.
+Sleep section: a question from consolidation, a thought from wake, or a
+persona suggestion from the dream.
 
 - An item addresses the user as "you".
 - `raise` refuses an item that almost repeats an item that is still open
@@ -231,7 +237,10 @@ A person can take back the newest night in a pool that was not skipped.
 This is possible after the night ended and while no sleep runs for that
 person (`PoolStore.undoSleepRun`).
 
-**What an undo does.**
+**What an undo does.** An undo takes the night's revisions away; it does
+not add a revision that restores the text. A restoring revision would be
+the person's, so the next sleep would treat the whole page as the person's
+words. That is why undo is the one exception to "every edit is a revision".
 
 - Each revision that sleep wrote between the start and the end of the run
   goes. The exception is the respellings of the renamed-files step (step
@@ -547,7 +556,7 @@ exception is a page with words that the person wrote.
 | `remember` | Each note must cite an entry that was not deleted. A note is not saved when most of its words are already in a note that cites the same entry. The reply names that note. |
 | `supersede` | |
 | `archive_notes` | For notes that the given page cites and fully states. |
-| `write_page` | Must cite a note or a page, except for the page of a project. Never cites the journal or the threads of sleep. |
+| `write_page` | Must cite a note or a page, except for the page of a project. |
 | `raise` | A question. |
 
 - `remember` with `supersedes`, and `supersede`, record on the run what
@@ -566,12 +575,11 @@ exception is a page with words that the person wrote.
 | Tool | Rules |
 |---|---|
 | `recall`, `read_memory` | |
-| `write_journal` | The entry has the reflection heading. The instruction contains the line of the person for tonight, if there is one. The line clears after the dream completes. |
+| `write_journal` | The instruction contains the line of the person for tonight, if there is one. The line clears after the dream completes. |
 | `propose_persona` | Goes through `PersonaProposals.propose`. Thus the proposal of a normal user, and the proposal of any user from private sleep, is a draft in their `user.db`. A private proposal has a mark and stays there until the user sends it on. |
-| `raise` | A thought. |
 
-**Wake** has `recall` and `read_memory` with the journal and the threads of
-sleep hidden, `write_wake`, and `raise`.
+**Wake** has `recall` and `read_memory` with the old WAKE hidden,
+`write_wake`, and `raise` (a thought).
 
 ### Watermark, limits and user text
 

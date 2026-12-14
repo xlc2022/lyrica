@@ -119,7 +119,7 @@ CREATE TABLE IF NOT EXISTS sleep_runs (
   finished_at TEXT,
   superseded  TEXT
 );
--- A person's line for tonight's dream (docs/briefs/sleep-undo-focus.md).
+-- A person's line for tonight's dream (docs/sleep.md, "Focus").
 CREATE TABLE IF NOT EXISTS sleep_focus (
   id     INTEGER PRIMARY KEY CHECK (id = 1),
   text   TEXT NOT NULL,
@@ -161,7 +161,7 @@ CREATE TABLE IF NOT EXISTS code_tasks (
   thread TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
   task TEXT NOT NULL, done TEXT NOT NULL, at TEXT NOT NULL
 );
--- Full-text index (derived) over notes, pages, journal and logged entries.
+-- Full-text index (derived) over notes, pages and logged entries; never the journal.
 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5 (
   id UNINDEXED, kind UNINDEXED, text, tokenize = 'unicode61 remove_diacritics 2'
 );
@@ -169,7 +169,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5 (
 
 /**
  * Vectors (derived) over what the search index holds, for recall by meaning
- * (docs/briefs/recall-meaning.md): one row per indexed item and the model that
+ * (docs/memory.md, "Recall by meaning"): one row per indexed item and the model that
  * made it; `vec` is float32 little-endian, NULL for an item the model skips.
  */
 export const VECTORS_SCHEMA = `
@@ -212,7 +212,7 @@ CREATE TABLE IF NOT EXISTS renames (
 `;
 
 /**
- * Tone notes (docs/briefs/voice-tone.md): how she meant each paragraph of a
+ * Tone notes (docs/memory.md, "Tone notes are not memory"): how she meant each paragraph of a
  * reply to sound, kept apart from its entry so no reader of entries (her
  * context, sleep, recall, search, export, the web UI) ever sees one. Only
  * Read aloud reads them, by entry. They go with their entry.
@@ -274,7 +274,7 @@ CREATE TABLE IF NOT EXISTS routines (
 );
 `;
 
-/** Pull requests a thread opened through its relay, polled until they stop (docs/briefs/ci-wakes.md). */
+/** Pull requests a thread opened through its relay, polled until they stop (DESIGN.md, "CI wakes"). */
 export const WATCHES_SCHEMA = `
 CREATE TABLE IF NOT EXISTS watches (
   id             INTEGER PRIMARY KEY,

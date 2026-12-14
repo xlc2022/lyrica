@@ -146,7 +146,7 @@ export class Wakeups {
     }
   }
 
-  /** A forge poll's note (docs/briefs/ci-wakes.md): the poller already stored its wake-up; fire it through the same guards as a scheduled one. */
+  /** A forge poll's note (DESIGN.md, "CI wakes"): the poller already stored its wake-up; fire it through the same guards as a scheduled one. */
   wake(userId: string, pool: Pool, thread: string, id: number, now = new Date()): void {
     const d: Due = { id, dueAt: now.toISOString(), pool, thread };
     this.due.set(userId, [...this.due.get(userId) ?? [], d]);

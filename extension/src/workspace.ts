@@ -14,7 +14,7 @@ import { bundleOut, pageTool } from "./page.ts";
 import { copyDestination, copyTool } from "./copy.ts";
 
 /** What the workspace tools need for one thread. `Workspace` from core provides it. */
-/** An artifact as her page tool says it (docs/briefs/artifacts.md). */
+/** An artifact as her page tool says it (DESIGN.md, "Artifacts"). */
 export interface ThreadArtifact { id: string; title: string; kind: string; version: number; path?: string }
 
 export interface ThreadTools {

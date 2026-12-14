@@ -9,7 +9,7 @@ import { Interrupted, type Io } from "../client.ts";
 import { mem } from "../mem.ts";
 
 // `lyrica chat` and `lyrica mem` against a real lyricad over its socket,
-// with a scripted terminal (docs/briefs/terminal-clients.md, D).
+// with a scripted terminal (docs/daemon.md, "Terminal clients").
 
 type Answer = string | ((question: string, initial?: string) => string);
 

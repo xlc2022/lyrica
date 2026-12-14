@@ -8,7 +8,7 @@ cloud boundary).
 
 **Read first:** AGENTS.md; docs/memory.md "Retrieval" and "Reranking";
 docs/models.md (the Reranking list); host/API.md (`/v1/completions`, kind
-`rerank`); [recall-meaning.md](recall-meaning.md). The code:
+`rerank`); docs/memory.md "Recall by meaning". The code:
 `core/src/models/rerank.ts`, `Models.rerank`, `aboutMessage` and
 `memorySections` in `extension/src/memory.ts`, the `rerank` option in
 `daemon/src/hosted.ts`, `ggufModel` in `host/src/library.ts`.

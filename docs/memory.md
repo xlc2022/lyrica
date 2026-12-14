@@ -24,7 +24,7 @@ citations. Thus there is only one source of truth.
 | **Notes** | Small, dated observations: one fact, event, preference or decision each | Lyrica in conversation (`remember`), or sleep for anything important not yet saved | Thread entries |
 | **Pages** | The agent's current understanding of one subject (a project, a person, an area of the user's life, or the persona) | Sleep | Notes |
 | **WAKE** | First-person orientation: what's in motion, what's unresolved, what to bring up | Sleep | Pages and notes |
-| **Journal** | Sleep's reflection and dreams, including persona proposals | Sleep | Anything |
+| **Journal** | Sleep's dreams, for the user to read. Disconnected: no recall, search, `read_memory`, prompt or WAKE contains it ([sleep.md](sleep.md), "Step 2: dream") | Sleep | Nothing |
 
 Pages replace the single `FACTS.md` of Monika. One large file cannot show
 the source of each sentence. Pages divide the same content by subject and
@@ -299,10 +299,9 @@ Embeddings model set, by its meaning (below).
 
 **How hits are labelled.**
 
-- A message hit says who said it (`entry by Ada` or `entry by you`). A
-  journal hit says `your journal`. In the `recall` tool, a tool result says
-  `tool result`. Thus the model does not mix what the user asked with the
-  replies and dreams of the agent.
+- A message hit says who said it (`entry by Ada` or `entry by you`). In
+  the `recall` tool, a tool result says `tool result`. Thus the model does
+  not mix what the user asked with the replies of the agent.
 - A thread that a different user shared belongs to the recipient from then.
   Thus its messages read as those of the recipient.
 - A message hit also names its thread (`thread "Fixing the bike"`).
@@ -391,7 +390,7 @@ Search is FTS5 (BM25).
 - The name of a user in the query adds the token of that user as one more
   alternative.
 
-**Indexed:** notes, pages, the journal, and logged thread entries (what was
+**Indexed:** notes, pages, and logged thread entries (what was
 said, tool calls, and the first 2,000 characters of each tool result).
 
 **Not indexed:**
@@ -400,6 +399,7 @@ said, tool calls, and the first 2,000 characters of each tool result).
 - copied entries (exports and forks, `copyEntries`)
 - the context message of each turn
 - calls to the memory tools. Thus recall never finds its own echoes.
+- the journal. The dream is for the user to read (decided 2026-12-14).
 
 Automatic recall omits superseded notes and the current thread. The
 `recall` tool omits the entries of the current thread that are still in
@@ -407,7 +407,7 @@ context.
 
 ### Recall by meaning
 
-See [briefs/recall-meaning.md](briefs/recall-meaning.md) (2026-11-01).
+Decided 2026-11-01.
 
 With the words, each search can contain the query as a vector from the
 model of the **Embeddings** task (`vector: { model, values }`).
@@ -632,7 +632,8 @@ and page, for each hour, in `recalls`:
 - Nothing reads the counts back into recall or sleep. They are telemetry
   for the person, not a ranking signal.
 - **Cited by** is related. It is a count from the citations table: the
-  notes, pages and journal entries that cite a memory at this time.
+  notes and pages that cite a memory at this time. A journal entry has no
+  citations.
 
 ## Writing
 
@@ -936,8 +937,9 @@ nothing that was deleted can continue.
 **WAKE.** WAKE cites nothing, thus it cannot be flagged. It can still say
 what was deleted (`staleWake`) in these cases:
 
-- A note, a page or a journal entry was deleted after WAKE was written, in
-  its pool or in a pool that its pool reads. A thread that was forgotten
+- A note or a page was deleted after WAKE was written, in its pool or in a
+  pool that its pool reads. A deleted journal entry does not count: WAKE
+  never sees the journal. A thread that was forgotten
   with its memories kept does not count.
 - A page in use still rests on deleted memory.
 - Such a page was written again since (`deletedSince`). A thread or entries
@@ -983,8 +985,6 @@ The time at which an item first existed is:
 - Each deleted memory keeps its own time. Thus a page and a newer note that
   are deleted together each remove their own dreams.
 - A thread with nothing logged removes no dreams.
-- A dream that read a deleted dream also goes, and this continues until
-  none is left.
 - A private dream that read general memory goes at the next sleep of the
   private pool, before a phase runs (`dreamsOnDeleted`). This occurs when
   the note, the page or the thread is gone, or when the page rests on
@@ -1286,7 +1286,7 @@ added (origin `user`, with its creation time kept).
 - A clash with different text gets a new ID (for a page, `garden-2`).
 
 **With a thread or a project.** A Lyrica file
-(docs/briefs/thread-export.md) contains, in this same format, the notes
+(docs/daemon.md, "Export and import of threads and projects") contains, in this same format, the notes
 that cite the exported threads and, for a project, its page.
 
 - When they are imported with Memories selected, they keep their origin.

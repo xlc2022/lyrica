@@ -1,4 +1,4 @@
-// Artifacts (DESIGN "Files and images", docs/ux.md §6, docs/briefs/artifacts.md): a page she published or the user
+// Artifacts (DESIGN.md, "Artifacts"; docs/ux.md §6): a page she published or the user
 // imported, kept with every version. A card in her reply and a row on the Files panel's Artifacts tab open one in the file viewer,
 // where its versions, and what can be done with it, are.
 import { useCallback, useEffect, useRef, useState } from "react";

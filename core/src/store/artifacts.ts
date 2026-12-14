@@ -1,4 +1,4 @@
-// Artifacts (docs/briefs/artifacts.md): a page she published or the person imported, kept with every version it has
+// Artifacts (DESIGN.md, "Artifacts"): a page she published or the person imported, kept with every version it has
 // had. Principle 4: two tables in the pool's own database, so a version doesn't change when the file it came from
 // does, an imported page needs no thread folder, and the list is one query. The bytes are encrypted with the pool.
 import { randomUUID } from "node:crypto";
