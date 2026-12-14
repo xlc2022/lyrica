@@ -22,7 +22,6 @@ import { TONE_GUIDE } from "./tone.ts";
 export * from "./assemble.ts";
 export * from "./code.ts";
 export * from "./checks.ts";
-export * from "./evidence.ts";
 export * from "./repair.ts";
 export * from "./syntax.ts";
 export * from "./code-repositories.ts";

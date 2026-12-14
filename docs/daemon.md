@@ -730,7 +730,7 @@ things are".
 - **What a thread carries besides its entries:** its title, goal, steps,
   code task and project instructions; local-only, its own folder, pinned,
   resolved; its Internet, Services, hosts, uploads, page reader, Mullvad,
-  web search, images, code and evidence settings and its permission mode
+  web search, images and code settings and its permission mode
   (Bypass comes in as Auto); a project's watch, check-in and ask-first
   switches, command rules and checks. A child thread's access is never
   wider than its parent's here. Model choices, grants, machines,

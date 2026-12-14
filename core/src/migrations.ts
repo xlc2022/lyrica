@@ -41,7 +41,7 @@ export class SchemaTooNew extends Error {
 /** A database from before FLOOR, which this release no longer brings up: an older release must migrate it first. */
 export class SchemaTooOld extends Error {
   constructor(readonly kind: DbKind, readonly version: number, readonly floor: number) {
-    super(`this ${kind} database has schema ${version}; this release migrates from ${floor} (the release of 2026-12-07) on`);
+    super(`this ${kind} database has schema ${version}; this release migrates from ${floor} (the release of 2026-12-14) on`);
     this.name = "SchemaTooOld";
   }
 }
@@ -202,8 +202,8 @@ const PUSH_SENT_SCHEMA = `
 CREATE TABLE IF NOT EXISTS push_sent (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
 `;
 
-/** The schema every database is at or past: #1364's (2026-12-07). Every deployment was installed fresh after it. */
-export const FLOOR: Record<DbKind, number> = { self: 5, user: 30, pool: 23 };
+/** The schema every database is at or past: the release of 2026-12-14, when every deployment was installed fresh. */
+export const FLOOR: Record<DbKind, number> = { self: 5, user: 31, pool: 23 };
 
 export const STEPS: Record<DbKind, MigrationStep[]> = {
   self: [{
