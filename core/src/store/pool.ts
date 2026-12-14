@@ -288,8 +288,6 @@ export interface SearchOptions {
   excludeThread?: string;
   /** With `excludeThread`: keep its entries numbered below this, which a compaction took out of context. */
   keepBefore?: number;
-  /** Only what was said: no tool results, and a message matches on its text, not its tool calls (automatic recall). */
-  said?: boolean;
   /** The query's vector from `model`: hits by meaning join the keyword hits by rank fusion (docs/briefs/recall-meaning.md). */
   vector?: { model: string; values: Float32Array };
   /** Each hit carries its whole text (`Hit.text`), for a reranker to read. */
@@ -1100,9 +1098,8 @@ export class PoolReader {
       if (opts.excludeThread && id.startsWith(`e:${opts.excludeThread}#`) && !(Number(id.slice(opts.excludeThread.length + 3)) < (opts.keepBefore ?? 0))) return undefined;
       if (id.startsWith("e:sleep/")) return undefined;
       const [entry] = this.entryWindow(id, 0);
-      if (!entry || (opts.said && !ENTRY_ORIGIN[entry.role])) return undefined;
-      const text = opts.said ? this.saidText(id) : entry.text;
-      if (!text.trim()) return undefined;
+      if (!entry?.text.trim()) return undefined;
+      const text = entry.text;
       const origin = entry.role === "user" && isMarked(entry.text) ? "lyrica" : ENTRY_ORIGIN[entry.role];
       return { id, kind, score, snippet: snippet(text, words), origin, at: entry.createdAt, ...(opts.text ? { text } : {}) };
     }
@@ -1979,7 +1976,7 @@ export class PoolStore extends PoolReader {
       }
       this.touchPage(toPage, at);
       this.checkPage(toPage);
-      for (const p of from) { this.touchPage(p, at); this.dropIfEmpty(p); }
+      for (const p of from) { this.touchPage(p, at); this.dropIfEmpty(p, run); }
     });
   }
 
@@ -2245,17 +2242,19 @@ export class PoolStore extends PoolReader {
   }
 
   /** A page with no lines left, no words of a user (its title or summary) and no instructions goes, as its lines did. */
-  private dropIfEmpty(page: string): void {
+  private dropIfEmpty(page: string, run?: string): void {
     const r = this.db.prepare("SELECT user, instructions FROM pages WHERE slug = ?").get(page.slice(2)) as { user: number; instructions: string | null } | undefined;
     if (!r || r.user || r.instructions || this.db.prepare("SELECT 1 FROM lines WHERE page = ?").get(page.slice(2))) return;
-    this.forgetPage(page);
+    this.snapshot(run, page);
+    this.forgetPage(page, !!run);
   }
 
-  private forgetPage(page: string): void {
+  /** `bySleep`: a night's own change, kept in its undo record, so it doesn't end what can be undone. */
+  private forgetPage(page: string, bySleep = false): void {
     this.db.prepare("DELETE FROM pages WHERE slug = ?").run(page.slice(2));
     for (const sql of ["DELETE FROM revisions WHERE item = ?", "DELETE FROM citations WHERE src = ?", "DELETE FROM recalls WHERE id = ?"]) this.db.prepare(sql).run(page);
     this.forgetDreamsReading([page]);
-    this.clearUndo();
+    if (!bySleep) this.clearUndo();
   }
 
   /** The journal entries whose dream read any of `ids` (`dream_reads`): a dream cites nothing, so it goes with what it read. */
@@ -2472,7 +2471,7 @@ export class PoolStore extends PoolReader {
       }
       for (const id of ids.filter((i) => kindOf(i) === "page" && !plan.undo[i])) {
         if (this.db.prepare("SELECT 1 FROM lines WHERE page = ?").get(id.slice(2))) continue;
-        this.forgetPage(id);
+        this.forgetPage(id, true);
       }
       const run = this.getSleepRun(runId)!;
       for (const { id } of this.db.prepare("SELECT id FROM journal WHERE created_at >= ? AND created_at <= ?").all(run.startedAt, run.finishedAt) as { id: string }[]) {
