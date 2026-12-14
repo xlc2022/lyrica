@@ -492,7 +492,7 @@ Use these options for a second run or a run without questions
 | Option | Use |
 |---|---|
 | `--name NAME`, `--lan ADDRESS`, `--models DIR` | The three answers, as flags. |
-| `--tailscale NAME` | Also joins the tailnet as the device `NAME`. Asks one time for an auth key. After the device joins, the script removes the key from `.env` and from the environment of the tailscale container. The device sends no client logs to Tailscale (`TS_NO_LOGS_NO_SUPPORT`), thus Tailscale support cannot read them. An older host gets this with its next Update…. |
+| `--tailscale NAME` | Also joins the tailnet as the device `NAME`. Asks one time for an auth key. After the device joins, the script removes the key from `.env` and from the environment of the tailscale container. The device sends no client logs to Tailscale (`TS_NO_LOGS_NO_SUPPORT`), thus Tailscale support cannot read them. |
 | `--no-lan` | Available through Tailscale only (needs `--tailscale`). |
 | `--no-tailscale` | Leaves the tailnet. |
 | `--tailscale-ssh`, `--no-tailscale-ssh` | With `--tailscale`: the tailnet device of the host also sends port 22 to the sshd of the machine. Thus you can add a machine that has no Tailscale to Lyrica as a machine at `NAME.<tailnet>.ts.net`. Kept in `.env` (`TS_SSH=1`) until `--no-tailscale-ssh`. The access rules of your tailnet control who can connect to that port 22. For sshd, each such login comes from the Docker bridge address of the container. Thus a `Match Address` rule for private ranges, or fail2ban, sees tailnet logins as local logins. sshd must listen on that bridge. The default, all addresses, does. |
@@ -1456,9 +1456,8 @@ models** to **Fast**, **Quality** or **Both** (the default).
 
 - The tool keeps the defaults of a recipe, unless the agent gives a size or
   a count. It never selects parts or LoRAs itself.
-- A count is from 1 to 16. A host refuses more than 4 until its Update…
-  from 2026-12-08. 16 large images on a large model can use all the GPU
-  memory.
+- A count is from 1 to 16. 16 large images on a large model can use all
+  the GPU memory.
 - Each list is an ordered fallback. Private threads use only local models.
 
 **Upscaling.** SeedVR2 recipes upscale images and full clips, from the same
@@ -1605,9 +1604,7 @@ Until a column has a video recipe, the `image` tool cannot make clips.
 
 H3 joins clips of a maximum of 15 s into one clip. It can also make a clip
 of any length longer. For that, the tool sends only the last seconds of the
-clip to the host and joins the new seconds to it in the sandbox. Run
-Update… on each host before you extend clips with a `lyricad` from
-2026-11-22 or later. An older host refuses the request.
+clip to the host and joins the new seconds to it in the sandbox.
 
 **Time and GPUs.** A clip takes from some minutes to most of an hour. It
 holds the GPU of its ComfyUI until it is complete.
@@ -1945,37 +1942,15 @@ these things:
 - That image waits until the memory of a model is released before it loads
   the next model.
 
-A host from before the image server got its `/triton` scratch space also
-needs this run. Without it, image jobs fail with an `ImportError` (found on
-NVIDIA).
-
 ### On NixOS
 
-Since 2026-11-08, the module declares the updater. Thus **Update…**
-operates as described above.
-
-**A host from before that date.** Do these steps:
-
-1. Go to the folder of your system configuration. Never do this step in the
-   Lyrica checkout.
-2. Run `nix flake update <input>`. `<input>` is the name that your flake
-   gives to the Lyrica input. `nix flake metadata` lists the inputs.
-3. Run `sudo nixos-rebuild switch --flake .#<machine>`.
-4. Run `git pull && host/install.sh` one time in the `checkout` folder of
-   the host.
-
-Until then, Update… is disabled. Its tooltip shows "Set
-services.lyrica-host.updates.enable and rebuild, or update with git pull
-and install.sh in the host's folder."
+The module declares the updater. Thus **Update…** operates as described
+above.
 
 - The updater itself comes from the Nix store. It changes only with a
   rebuild, never with an update.
 - `git pull && host/install.sh` in the checkout still operates at all
   times.
-- A Lyrica deployment that is built from the flake (`services.lyrica`) also
-  needs a rebuild to a flake from 2026-11-08 or later. Earlier NixOS starts
-  recorded a shortened commit. Then Update… on each host reports that
-  Lyrica does not run a release from the updater.
 
 ### Restarting host-api alone
 
@@ -1999,10 +1974,9 @@ lyrica-host-egress`. When you are not sure about the network layout, run
 - **Unpair.** In Lyrica, remove the endpoint (`DELETE …/endpoints/<endpoint
   id>`). Lyrica also asks the host to forget the server, unless a different
   endpoint on that Lyrica server still uses the host.
-- **A failed unpair.** The host can be unavailable at that time, or it can
-  run a release from before hosts were able to unpair a server. Lyrica then
-  tells you. The host keeps the server in its list until you revoke it on
-  the dashboard.
+- **A failed unpair.** The host can be unavailable at that time. Lyrica
+  then tells you. The host keeps the server in its list until you revoke
+  it on the dashboard.
 
 ### Deleting a file
 
