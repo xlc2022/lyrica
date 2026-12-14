@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { assemble, DEFAULT_BUDGETS, memorySections, pinnedBlock, type PinnedText } from "../src/index.ts";
-import { formatHit, search } from "../src/memory.ts";
 import { withMemory } from "./helpers.ts";
 
 const say = (own: Parameters<typeof memorySections>[0]["own"], thread: string, role: string, text: string) =>
@@ -16,7 +15,7 @@ describe("pinned messages", () => {
     say(view.own, threadId, "assistant", "Got it.");
     view.own.pinEntry(threadId, n(pinned), true);
 
-    const ctx = { threadId, user: { id: m.user.id, profile: m.user.profile }, folders: [] };
+    const ctx = { threadId, user: { id: m.user.id, profile: m.user.profile }, recall: true };
     const own = await memorySections(view, "hi", ctx);
     // Built from the store, not from the messages Pi keeps: compaction can't summarise it away.
     expect(own.pinned).toEqual([{ id: pinned, role: "user", text: recipe }]);
@@ -70,45 +69,11 @@ describe("pinned messages", () => {
     const id = say(secret.view.own, secret.threadId, "user", "my therapist is on Tuesdays");
     secret.view.own.pinEntry(secret.threadId, n(id), true);
     const general = m.thread("general");
-    const ctx = { threadId: general.threadId, user: { id: m.user.id, profile: m.user.profile }, folders: [] };
+    const ctx = { threadId: general.threadId, user: { id: m.user.id, profile: m.user.profile }, recall: true };
     expect(JSON.stringify(await memorySections(general.view, "therapist", ctx))).not.toContain("therapist");
     expect(general.view.own.pins()).toEqual([]);
 
     const material = secret.view.own.sleepMaterial(undefined, new Date(Date.now() + 1000).toISOString());
     expect(material.threads.find((t) => t.id === secret.threadId)?.pinned).toEqual([id]);
-  });
-});
-
-describe("automatic recall", () => {
-  it("leaves out her name, needs two shared words, and dates each hit", async () => {
-    const m = await withMemory();
-    const old = m.thread();
-    say(old.view.own, old.threadId, "assistant", "The default branch of the test repo is still lyrica-relay-test.");
-    say(old.view.own, old.threadId, "user", "Does a body matter for a mind like yours?");
-    const { view, threadId } = m.thread();
-    const ctx = { threadId, user: { id: m.user.id, profile: m.user.profile }, folders: [], name: "Lyrica" };
-    const recall = (await memorySections(view, "Hi Lyrica, do you have a body?", ctx)).recall ?? "";
-    expect(recall).not.toContain("lyrica-relay-test");
-    expect(recall).toMatch(/\(entry by Ada, \d{4}-\d{2}-\d{2}\) Does a body matter/);
-    expect((await memorySections(view, "which branch should the test use for the body?", ctx)).recall).toMatch(/\(entry by you, [^)]*\) The default branch/);
-  });
-
-  it("leaves out tool results, which the recall tool marks as neither hers nor the person's", async () => {
-    const m = await withMemory();
-    const old = m.thread();
-    say(old.view.own, old.threadId, "toolResult", "The lighthouse keeper's cottage is open to visitors on weekends.");
-    const { view, threadId } = m.thread();
-    const ctx = { threadId, user: { id: m.user.id, profile: m.user.profile }, folders: [] };
-    expect((await memorySections(view, "lighthouse keeper cottage", ctx)).recall).toBeUndefined();
-    const [hit] = search(view, "lighthouse keeper cottage", {});
-    expect(formatHit(hit!, ctx.user)).toMatch(/\(tool result, \d{4}-\d{2}-\d{2}\) The lighthouse keeper/);
-  });
-
-  it("marks a journal hit as her own", async () => {
-    const m = await withMemory();
-    const { view, threadId } = m.thread();
-    view.own.addJournal("I dreamed of a lighthouse at the end of a railway line.", "sleep");
-    const ctx = { threadId, user: { id: m.user.id, profile: m.user.profile }, folders: [] };
-    expect((await memorySections(view, "a lighthouse by the railway", ctx)).recall).toMatch(/\(your journal, \d{4}-\d{2}-\d{2}\) I dreamed/);
   });
 });

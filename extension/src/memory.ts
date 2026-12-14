@@ -231,15 +231,52 @@ export function search(at: Scope, query: string, opts: Omit<SearchOptions, "area
   return searchView(at, query, { ...opts, hide, limit: limit * 4 }).filter((h) => !hide(h.id)).slice(0, limit);
 }
 
+/** A hit with where a past message was said: its thread's title and, for a short one, the message it answered. */
+export interface Recalled extends Hit {
+  thread?: string;
+  answered?: { role: "user" | "assistant"; text: string };
+}
+
+/** A message this short, not a question, is a reply ("Yes, it is completely clean.") that means nothing without what it answered. */
+const SHORT_SAID = 120;
+/** How much of the answered message comes along: its end, where a question usually is. */
+const ANSWERED_CHARS = 200;
+
+/**
+ * Past messages among the hits, given their thread's title and, when short, what they answered, so a reply from
+ * another conversation isn't read as being about this one. A thread the scope doesn't hold adds nothing.
+ */
+export function inContext(at: Scope, hits: Hit[], hide?: (id: string) => boolean): Recalled[] {
+  return hits.map((h) => {
+    if (h.kind !== "entry") return h;
+    const found = resolve(at, h.id);
+    const thread = found && /^e:(.+)#\d+$/.exec(found.id)?.[1];
+    if (!found || !thread) return h;
+    const title = found.store.getThread(thread)?.title?.replace(/\s+/g, " ").trim();
+    // A question opens its own topic; a short answer needs what it answered.
+    const reply = h.snippet.length <= SHORT_SAID && !h.snippet.startsWith("…") && !h.snippet.endsWith("…") && !h.snippet.endsWith("?");
+    const before = reply ? found.store.answered(found.id) : undefined;
+    const answered = before && !hide?.(found.prefix + before.id) ? { role: before.role, text: tail(before.text, ANSWERED_CHARS) } : undefined;
+    return { ...h, ...(title ? { thread: title } : {}), ...(answered ? { answered } : {}) };
+  });
+}
+
+function tail(text: string, max: number): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length <= max ? flat : `…${flat.slice(flat.length - max).trimStart()}`;
+}
+
 /**
  * One hit of the `recall` tool: `[l:…] (line on [p:bike] "The bike", 2026-10-12, added by Sam) snippet`, or
- * `[e:…] (entry by Ada, 2026-10-12) snippet`. A message says who said it, so hits from different speakers don't blend.
+ * `[e:…] (entry by Ada, 2026-10-12, thread "Fixing the bike") snippet (replying to you: "…")`. A message says who
+ * said it, so hits from different speakers don't blend.
  */
-export function formatHit(h: Hit, user: MemoryContext["user"]): string {
+export function formatHit(h: Recalled, user: MemoryContext["user"]): string {
   const kind = h.kind === "entry" ? (h.origin === "user" ? `entry by ${user.profile.displayName}` : h.origin === "lyrica" ? "entry by you" : "tool result")
     : h.kind === "line" && h.page ? `line on [${h.page}] "${h.title ?? ""}"` : h.kind;
-  const labels = [kind, h.at?.slice(0, 10), authorLabel(h.author, user)].filter(Boolean);
-  return `[${h.id}] (${labels.join(", ")}) ${h.snippet}`;
+  const labels = [kind, h.at?.slice(0, 10), h.thread && `thread "${h.thread}"`, authorLabel(h.author, user)].filter(Boolean);
+  const answered = h.answered && ` (replying to ${h.answered.role === "assistant" ? "you" : user.profile.displayName}: "${h.answered.text}")`;
+  return `[${h.id}] (${labels.join(", ")}) ${h.snippet}${answered ?? ""}`;
 }
 
 function authorLabel(author: string | undefined, user: MemoryContext["user"]): string | undefined {
