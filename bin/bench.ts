@@ -79,7 +79,7 @@ export async function openBench(keyring: Keyring, users: Users, user: User, opts
   const opened = await openThreadSession({
     thread: ctx, models, cwd,
     extensions: [
-      createLyricaExtension(ctx, { persona: () => persona.read(), profile: () => users.get(user.id)!.profile, folders: tools.folders, debugPrompt: opts.debugPrompt, sleep: sleepNow }),
+      createLyricaExtension(ctx, { persona: () => persona.read(), profile: () => users.get(user.id)!.profile, debugPrompt: opts.debugPrompt, sleep: sleepNow }),
       createWorkspaceExtension(tools),
       createImageExtension({ models, threadId: thread.id, call: () => models.callContext(user.id, pool, thread.id),
         files: workspace.imageFiles({ userId: user.id, pool, threadId: thread.id }),

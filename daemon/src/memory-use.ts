@@ -1,5 +1,5 @@
-// Principles 5 and 6: Administration → Status shows which of the administrator's own notes and pages recall leans on
-// (docs/memory.md, "Recall counts"), from the counts each pool keeps per hour and the citations it already derives.
+// Principles 5 and 6: Administration → Status shows which of the administrator's own lines and pages recall leans on
+// (docs/memory.md, "Recall counts"), from the counts each pool keeps per hour.
 // Only the shown pools count, and a private row for a general memory only when both are shown.
 import { firstLine, RECALL_DAYS, splitId, type OwnerView, type Pool, type RecallCount } from "@lyrica/core";
 import type { AdminMemoryUse, MemoryUseRow } from "./api.ts";
@@ -7,7 +7,7 @@ import type { AdminMemoryUse, MemoryUseRow } from "./api.ts";
 const HOUR = 3_600_000;
 /** How many rows each list holds. */
 const TOP = 10;
-/** A note's first line on the card, at most this long. */
+/** A line on the card, at most this long. */
 const LABEL = 120;
 
 type Counts = { recalled: number; searched: number; opened: number };
@@ -45,28 +45,19 @@ export function memoryUse(o: OwnerView, pools: Pool[], days: 7 | 30, now = Date.
       add(byHour.get(hour)!, r);
     }
   }
-  const cites = new Map<string, number>();
-  for (const store of pools) {
-    for (const c of o[store].citationCounts()) {
-      const at = where(store, c.id);
-      if (at) cites.set(`${at.pool}/${at.id}`, (cites.get(`${at.pool}/${at.id}`) ?? 0) + c.n);
-    }
-  }
   const row = (key: string): MemoryUseRow | undefined => {
     const slash = key.indexOf("/"), pool = key.slice(0, slash) as Pool, id = key.slice(slash + 1);
     const item = o[pool].get(id);
-    if (!item || (item.kind !== "note" && item.kind !== "page")) return undefined;
-    return { pool, id, kind: item.kind, label: item.kind === "page" ? item.title || id : firstLine(item.text, LABEL), ...(byMemory.get(key) ?? zero()), citedBy: cites.get(key) ?? 0 };
+    if (!item || (item.kind !== "line" && item.kind !== "page")) return undefined;
+    return { pool, id, kind: item.kind, label: item.kind === "page" ? item.title || id : firstLine(item.text, LABEL), ...(byMemory.get(key) ?? zero()) };
   };
   const top = [...byMemory].sort(([a, x], [b, y]) => total(y) - total(x) || a.localeCompare(b)).slice(0, TOP)
     .flatMap(([key]) => row(key) ?? []);
-  const cited = [...cites].filter(([key]) => live(key.slice(0, key.indexOf("/")) as Pool, key.slice(key.indexOf("/") + 1)))
-    .sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).slice(0, TOP).flatMap(([key]) => row(key) ?? []);
   return {
     since, days, pools,
     hours: [...byHour].sort(([a], [b]) => a.localeCompare(b)).map(([hour, c]) => ({ hour, ...c })),
     memories: byMemory.size,
-    top, cited,
+    top,
   };
 }
 
