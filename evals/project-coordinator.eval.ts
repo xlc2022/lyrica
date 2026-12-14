@@ -52,7 +52,7 @@ async function setup(real: boolean, about = HOMELAB) {
   // One project, with a thread already on DNS.
   const setupView = memory.openThreadView(m.ada.id, "general");
   const project = setupView.own.createThread({ interface: "web", project: true, title: about.title });
-  setupView.own.setProjectInstructions(project.id, about.instructions, `user:${m.ada.id}`);
+  setupView.own.setProjectInstructions(project.id, about.instructions, "lyrica");
   const dns = setupView.own.createThread({ interface: "web", parent: project.id, child: true, title: "Move DNS to the router" });
   setupView.close();
   let made = 0;

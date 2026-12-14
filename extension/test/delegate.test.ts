@@ -73,7 +73,7 @@ describe("delegate", () => {
     const s = await setup({ workspace: m => (ws = new Workspace(m.keyring, m.users, { excludePorts: [], threadTmp: "home" })) });
     const chat = s.thread();
     chat.view.own.setProject(chat.threadId);
-    chat.view.own.setProjectInstructions(chat.threadId, "CODE-PROJECT", `user:${s.ada.id}`);
+    chat.view.own.setProjectInstructions(chat.threadId, "CODE-PROJECT", "lyrica");
     // The project chat's own clones are read-only to it; its threads make the changes.
     const { id } = chat.view.own.createThread({ interface: "cli", parent: chat.threadId, child: true });
     const parent: ThreadContext = { ...chat, threadId: id, call: s.models.callContext(s.ada.id, "general", id) };

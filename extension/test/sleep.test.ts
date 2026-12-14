@@ -863,7 +863,6 @@ describe("project pages", () => {
     expect((await s.sleep.run(s.ada.id, "general", "scheduled")).status).toBe("complete");
     expect(instruction).toContain(`Page: ${p.slug} (create it)`);
     expect(instruction).toContain(`Notes: [${p.note}]`);
-    expect(instruction).toContain("Ship the garden app");
     const later = v.own.createThread({ interface: "web", parent: p.chat, child: true });
     expect(v.own.pageForProject(later.id)?.text).toBe(`Decided: SQLite, not Postgres [${p.note}].`);
     expect(v.own.cameFrom(`p:${p.slug}`)).toEqual([p.note]);

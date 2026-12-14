@@ -48,7 +48,7 @@ describe("a thread with a repository, scripted", () => {
     const t = s.thread();
     const own = t.view.own;
     own.setProject(t.threadId);
-    own.setProjectInstructions(t.threadId, "INSTRUCTIONS-SENTINEL", `user:${s.user.id}`);
+    own.setProjectInstructions(t.threadId, "INSTRUCTIONS-SENTINEL", "lyrica");
     own.putWake("WAKE-SENTINEL", "sleep");
     own.putPage({ slug: "about-user", title: "About user", summary: "PAGE-INDEX-SENTINEL", text: "ABOUT-SENTINEL" }, "sleep");
     let repository = true;
@@ -106,7 +106,7 @@ describe("a thread with a repository, scripted", () => {
     const s = await withMemory();
     const t = s.thread();
     t.view.own.setProject(t.threadId);
-    t.view.own.setProjectInstructions(t.threadId, "PROJECT-SENTINEL", `user:${s.user.id}`);
+    t.view.own.setProjectInstructions(t.threadId, "PROJECT-SENTINEL", "lyrica");
     const child = t.view.own.createThread({ interface: "cli", parent: t.threadId, subagent: true });
     const context = { ...t.context, threadId: child.id };
     const coder = BUILTIN_ROLES.find(r => r.name === "coder")!;
