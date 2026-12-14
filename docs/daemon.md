@@ -2033,10 +2033,11 @@ encrypt.
   folder in it (docs/workspace.md, "The home workspace and uploads"), so it
   is as fast as memory and is gone when lyricad stops. lyricad empties a
   user's part when the user locks. When the folder is not a tmpfs (an older
-  unit, or `lyrica serve` started by hand), lyricad logs that at start,
+  unit, or `lyrica serve` started by hand), lyricad logs that at start and
   refuses threads' commands with an error that says to re-run `install.sh`
-  or rebuild NixOS, and fails the `thread tmp` health check, so an in-app
-  update onto an old unit rolls back. Nothing falls back to the disk. Memory
+  or rebuild NixOS. Nothing falls back to the disk. After an update on
+  Debian, Updates lists `lyricad.service` as stale until `install.sh` runs;
+  on NixOS the module comes with `nixos-rebuild`, not with Update…. Memory
   can go to swap, so encrypt the swap (docs/guides/getting-started.md).
 - **Deploy check:** `grep NoNewPrivs /proc/$(systemctl show -p MainPID --value lyricad)/status`
   must show `0`.
@@ -2082,9 +2083,7 @@ check names and counts, never text.
   same rule (host/README.md, "Updates").
 - **lyricad's side.** `<home>/update.sock` (`0600`): `GET /health`
   (`{ commit, locked, checks }`: databases, workspace self-test, models,
-  web, and `thread tmp`, which fails when `THREAD_TMP` is not a tmpfs, so an
-  update whose unit is stale rolls back rather than refusing every
-  thread's commands), `POST /drain` (refuses new turns and answers what still works) and
+  web), `POST /drain` (refuses new turns and answers what still works) and
   `POST /undrain`. While draining, new sends, sleep starts, sleep-item
   chats and suggestion starts are `409` with `{ updating: true }`;
   scheduled sleep and watcher looks wait; work a running turn starts (a
@@ -2126,9 +2125,7 @@ check names and counts, never text.
   `unitsStale` in `state.json`; matching units clear the key. Administration
   → Status carries this list and asks the operator to run `install.sh` from
   a current checkout. The updater never rewrites units: `lyricad.service`
-  defines the daemon's confinement. Updating, probation and rollback continue as usual,
-  except that a unit without the threads' tmpfs fails the `thread tmp` check and
-  the update rolls back until `install.sh` installs the units.
+  defines the daemon's confinement. Updating, probation and rollback continue as usual.
   `LYRICA_SYSTEMD_DIR` overrides `/etc/systemd/system` for tests. NixOS does
   no unit comparison; its module owns the units.
 - **Probation** lasts until 10 minutes after lyricad is unlocked with every

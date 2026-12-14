@@ -53,8 +53,6 @@ export async function smokeTest(dir: string, opts: { port?: number; webDir?: str
     // Spare ports and no live Caddy or tailscaled: the running lyricad keeps its own.
     argon2: { memoryCost: 1024, timeCost: 1, parallelism: 1 }, web: { caddySocket: join(dir, "no-caddy.sock"), servePort: 0 },
     tailnet: { socket: join(dir, "no-tailscaled.sock") },
-    // A scratch lyricad outside the unit: no tmpfs of its own (the running lyricad's health checks that).
-    threadTmp: "home",
     update: { socket, state: join(dir, "update-state"), requests: join(dir, "updates") }, log: () => {},
   });
   const results: { name: string; ok: boolean; error?: string }[] = [];
