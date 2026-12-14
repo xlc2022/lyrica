@@ -415,10 +415,6 @@ export interface HostUpdate {
   available: boolean;
   /** Why not, in words for the person. */
   reason?: string;
-  /** It also moves the host to another models folder (POST /api/u/:userId/hosts/:endpointId/models-folder). */
-  changesFolder?: boolean;
-  /** It also takes a commit: Lyrica's latest merge, or the commit her tag must point at. */
-  commits?: boolean;
   state: "idle" | "requested" | "fetching" | "draining" | "building" | "rolling-back" | "failed";
   since?: string;
   tag?: string;
@@ -815,10 +811,9 @@ export interface MachineInfo {
   nixos?: boolean;
   /**
    * The host key the user confirmed (SHA256:…), or for Proxmox the certificate's
-   * fingerprint (AB:CD:…); null for a machine from before confirming, which
-   * can't be used until it is.
+   * fingerprint (AB:CD:…).
    */
-  hostKey: string | null;
+  hostKey: string;
   /** Its address resolved outside the LAN, loopback and tailnet at the last check; on a private machine, the user accepted that. */
   offNetwork: boolean;
   lastUsed: string | null;

@@ -126,10 +126,9 @@ export interface MachineConfig {
   nixos: boolean;
   /**
    * SHA-256 of the host key the user confirmed (`SHA256:…`), or for Proxmox of its
-   * TLS certificate (`AB:CD:…`). A machine from before confirming may have
-   * none, and can't be reached until it does.
+   * TLS certificate (`AB:CD:…`).
    */
-  hostKey: string | null;
+  hostKey: string;
   /** Reached only from threads of this pool. */
   pool: Pool;
   limit: MachineLimit;
@@ -349,7 +348,7 @@ CREATE TABLE IF NOT EXISTS machines (
   username    TEXT NOT NULL,
   private_key TEXT NOT NULL,
   root        TEXT,
-  host_key    TEXT,
+  host_key    TEXT NOT NULL,
   pool        TEXT NOT NULL DEFAULT 'general',
   mode_limit  TEXT NOT NULL DEFAULT 'ask',
   off_network INTEGER NOT NULL DEFAULT 0,
@@ -523,8 +522,7 @@ export class WorkspaceSettings {
   /** The user's network defaults for threads in `pool`. */
   defaultNetwork(pool: Pool): Network {
     const stored = this.setting(`workspace.network.${pool}`);
-    // Defaults saved before Uploads existed allow them, as everything did then.
-    return stored ? { uploads: true, pageReader: false, mullvad: false, ...JSON.parse(stored) } : DEFAULTS[pool];
+    return stored ? JSON.parse(stored) : DEFAULTS[pool];
   }
 
   setDefaultNetwork(pool: Pool, change: Partial<Network>): Network {
@@ -1579,7 +1577,7 @@ const toGitAccount = (r: GitAccountRow): GitAccountConfig => ({
 
 
 interface MachineRow {
-  name: string; kind: MachineKind; host: string; port: number; username: string; private_key: string; root: string | null; host_key: string | null;
+  name: string; kind: MachineKind; host: string; port: number; username: string; private_key: string; root: string | null; host_key: string;
   pool: Pool; mode_limit: MachineLimit; off_network: number; last_used: string | null; state: MachineState["kind"] | null; state_since: string | null;
   as_user: number; nixos: number;
 }

@@ -244,9 +244,7 @@ existed before became general machines at Ask.
   masks key blocks too; `edit` reads the file as it is, so
   writing it back keeps the key.
 - **The host key is confirmed when the machine is added**, never pinned on
-  first use: a machine with no key from before can't be reached until the user
-  confirms one; a key pinned on first use before machines existed is kept
-  as confirmed. A different key fails every new connection, with no
+  first use. A different key fails every new connection, with no
   fallback, until the user confirms the new one (`setHostKey`). A connection
   is checked when it is made and then kept for the thread's session (one per
   machine), so a key that changes on the server is caught at the next

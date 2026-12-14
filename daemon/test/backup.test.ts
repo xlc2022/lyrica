@@ -25,7 +25,7 @@ async function setup() {
     u.prepare("INSERT INTO endpoints (id, name, kind, api, base_url, api_key, created_at) VALUES (?, 'Garden box', 'local', 'openai', 'http://10.0.0.5:8080/v1', ?, '2026-01-01T00:00:00Z')").run(ids.endpoint, KEY);
     u.prepare("INSERT INTO offerings (id, endpoint, model, manual, created_at) VALUES (?, ?, 'tomato-7b', 1, '2026-01-01T00:00:00Z')").run(ids.offering, ids.endpoint);
     u.prepare("INSERT INTO model_presets (id, name, scope, entries, updated_at) VALUES ('33333333-cccc-4ccc-8ccc-333333333333', 'Evenings', 'general', ?, '2026-01-01T00:00:00Z')").run(JSON.stringify({ chat: { offering: ids.offering } }));
-    u.prepare("INSERT INTO machines (name, host, port, username, private_key) VALUES ('shed', '10.0.0.9', 22, 'ada', ?)").run(MACHINE_KEY);
+    u.prepare("INSERT INTO machines (name, host, port, username, private_key, host_key) VALUES ('shed', '10.0.0.9', 22, 'ada', ?, 'SHA256:test')").run(MACHINE_KEY);
     return ids;
   });
   const wipe = (userId: string) => db(userId, (u) => { for (const t of ["offerings", "endpoints", "machines"]) u.prepare(`DELETE FROM ${t}`).run(); u.prepare("DELETE FROM model_presets WHERE builtin IS NULL").run(); });
