@@ -219,7 +219,8 @@ describe.skipIf(!runnable)("the sandbox", () => {
     expect(r.out).toContain("token: '[credential hidden]'");
     expect((await sh("env; echo \"$LYRICA_GIT_TOKEN_0\"; cat /run/lyrica/certs/run.pem", git)).out).not.toContain("forge-token");
     expect((await sh("ls /run/lyrica/tmp/forge 2>&1 || true", git)).out).toContain("No such file");
-    expect(readdirSync(p("forge-tmp"))).toEqual([]);
+    // (bwrap may leave empty mount points there for grants under the host's /tmp, as this test's are.)
+    expect(readdirSync(p("forge-tmp"), { recursive: true, withFileTypes: true }).filter((e) => !e.isDirectory())).toEqual([]);
     expect((await sh("command -v gh || echo NONE")).out).not.toContain("/run/lyrica");
   });
 
@@ -327,7 +328,9 @@ describe.skipIf(!runnable)("the sandbox", () => {
     }
     const top = (await sh("ls /")).out.split("\n");
     expect(top).toContain("workspace");
-    for (const d of ["home", "root", "var", "srv", "run", "mnt", "boot"]) expect(top).not.toContain(d);
+    for (const d of ["home", "root", "var", "srv", "mnt", "boot"]) expect(top).not.toContain(d);
+    // /run holds only the run's own empty tmpfs, never the host's /run.
+    expect((await sh("ls -A /run /run/lyrica /run/lyrica/tmp")).out).toBe("/run:\nlyrica\n\n/run/lyrica:\ntmp\n\n/run/lyrica/tmp:\n");
     // /opt holds only the offline libraries, read-only.
     expect((await sh("ls /opt")).out).toBe("libs\n");
     expect((await sh("ls /opt/libs/three/build/three.module.js")).code).toBe(0);
@@ -926,11 +929,12 @@ describe.skipIf(!homeRunnable)("a running child thread's folders", () => {
       expect(wrote.code).not.toBe(0);
       expect(readFileSync(file, "utf8")).toBe("kept\n");
 
-      // Taken off the parent: gone from the child's panel and its next run, refused as outside its folders.
+      // Taken off the parent: gone from the child's panel and its next run. This test's grants are under the host's /tmp,
+      // where the thread's own lasting /tmp is mounted, so the path is refused or simply not there.
       settings.setThread("parent", "general", { grants: [{ path: p("ro"), writable: false }] });
       expect(roots()).toEqual(["/workspace rw", `${p("ro")} ro`]);
       const ops = workspace.targetFor(child).ops();
-      await expect(ops.read.readFile(file)).rejects.toThrow(/outside this thread's folders/);
+      await expect(ops.read.readFile(file)).rejects.toThrow(/outside this thread's folders|No such file/);
       expect((await sh(`cat ${file}`, workspace.targetFor(child) as Sandbox)).out).not.toContain("kept");
       expect(workspace.folders(child)).toEqual([p("ro")]);
     } finally {

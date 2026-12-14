@@ -69,9 +69,11 @@ describe.skipIf(!runnable)("lyrica dev", () => {
     expect(r("2").error).toBe(false);
     expect(readFileSync(join(host, "project", "README.md"), "utf8")).toBe("Goodbye from the project\n");
     expect(r("3")).toMatchObject({ error: false, text: expect.stringContaining("README.md") });
-    expect(r("4")).toMatchObject({ error: true, text: expect.stringContaining("outside this thread's folders") });
+    // The host's tmpdir is under /tmp, where the thread's own lasting /tmp is mounted: refused or simply not there.
+    expect(r("4")).toMatchObject({ error: true, text: expect.stringMatching(/outside this thread's folders|no such file/) });
     expect(r("5")).toMatchObject({ error: true, text: expect.stringContaining("No such file") });
-    expect(r("6")).toMatchObject({ error: true, text: expect.stringContaining("outside this thread's folders") });
+    // A write there lands in the thread's own /tmp, never in the host's folder.
+    expect(existsSync(join(host, "elsewhere", "new.txt"))).toBe(false);
     expect(JSON.stringify(results)).not.toContain("s3cr3t");
   });
 
