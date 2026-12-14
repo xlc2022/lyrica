@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { scopeOf } from "@lyrica/core";
 import { memorySections } from "../src/index.ts";
-import { formatHit, inContext, search, WORDS_ONLY } from "../src/memory.ts";
+import { formatHit, inContext, localOnlyWords, search, WORDS_ONLY } from "../src/memory.ts";
 import { lineOn } from "../../core/test/helpers.ts";
 import { withMemory } from "./helpers.ts";
 
@@ -47,5 +47,23 @@ describe("automatic recall", () => {
     expect(reached).toEqual([line]);
     // Not asked to recall (a later message of the thread): nothing is searched.
     expect((await memorySections(view, "a lighthouse by the railway", { ...ctx, recall: false })).recall).toBeUndefined();
+  });
+
+  it("keeps the lines saved in a local-only thread, and a page of only such lines, from a thread that may call a cloud model", async () => {
+    const m = await withMemory();
+    const { view, threadId } = m.thread();
+    const quiet = view.own.createThread({ interface: "cli", title: "Quiet" }).id;
+    const said = say(view.own, quiet, "user", "The zebra diagnosis came back.");
+    const about = view.own.createPage({ slug: "about-user", title: "About {user}", summary: "who {user} is" }, "lyrica");
+    view.own.addLine(about, "{user} likes zebras", { author: "lyrica", thread: threadId });
+    view.own.addLine(about, "{user} got a zebra diagnosis", { author: "lyrica", thread: quiet, sources: [said] });
+    lineOn(view.own, "Diagnosis", "The zebra diagnosis is benign", { thread: quiet, entry: said });
+    const hide = localOnlyWords(view, [quiet]);
+    const got = await memorySections(view, "zebra diagnosis", { threadId, user: { id: m.user.id, profile: m.user.profile }, recall: true, hide });
+    expect(got.about).toBe("- Ada likes zebras");
+    expect(got.pageIndex).toBe("- [p:about-user] About Ada: who Ada is");
+    expect(JSON.stringify(got)).not.toMatch(/diagnosis/i);
+    // Without the switch, it is all there.
+    expect(JSON.stringify(await memorySections(view, "zebra diagnosis", { threadId, user: { id: m.user.id, profile: m.user.profile }, recall: true }))).toMatch(/benign/);
   });
 });
