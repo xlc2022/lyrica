@@ -4583,7 +4583,9 @@ floor (`FLOOR` in `core/src/migrations.ts`).
   the floor.
 - A database older than the floor is refused (`SchemaTooOld`, as
   `SchemaTooNew`). It is not migrated.
-- The floor is the release of 2026-12-07 (self 4, user 29, pool 23).
+- The floor is the release of 2026-12-14 (self 5, user 30, pool 23). All
+  deployments were installed again from empty databases at that release.
+  Thus each kind has only its baseline step.
 
 ### Update notes
 

@@ -826,9 +826,6 @@ Settings, Password.
 
 This is possible because `self.db` keeps a recovery copy of the key of each
 user. Thus a person who has the passphrase can open the data of all users.
-A user from before the recovery copy gets the copy at their next login, or
-when their saved key loads at the start. Until then, Change password… says
-that the user must log in one time first.
 
 #### Wipe the memory
 
@@ -1728,16 +1725,6 @@ the machine:
    the agent.
 3. Delete the home folder of the account. NixOS keeps this folder.
 
-### Old SSH targets
-
-- SSH targets from before machines became general machines at Ask.
-- A target that never connected has no confirmed key. Add it again:
-  `ssh remove --user ada <name>`, then `add`.
-- Do the same for a machine from before 2026-10-11 that never connects,
-  although you ran its setup. Approximately one key in 256 from before #96
-  was a key that OpenSSH could not load, and the harness does not check
-  saved keys.
-
 <a id="give-her-a-proxmox-node"></a>
 
 ## Connect a Proxmox node
@@ -2079,8 +2066,9 @@ daemon/deploy/install.sh
   all users.
 - It builds Caddy again only if a pin changed.
 - It installs the packages, units and tools that the install does not have.
-- An install older than 2026-12-07 (#1360) must install that commit first.
-  The databases of this release do not migrate from an older schema.
+- An install older than 2026-12-14 cannot update to this release. The
+  databases of this release do not migrate from an older schema. Install
+  again with empty databases.
 - Check Node first. Releases from 2026-11-16 need 24.15 or later, or
   22.22.2 on Node 22 (NodeSource, as in
   [On Debian or Ubuntu](#on-debian-or-ubuntu)).

@@ -41,7 +41,7 @@ export class SchemaTooNew extends Error {
 /** A database from before FLOOR, which this release no longer brings up: an older release must migrate it first. */
 export class SchemaTooOld extends Error {
   constructor(readonly kind: DbKind, readonly version: number, readonly floor: number) {
-    super(`this ${kind} database has schema ${version}; this release migrates from ${floor} (the release of 2026-12-07) on`);
+    super(`this ${kind} database has schema ${version}; this release migrates from ${floor} (the release of 2026-12-14) on`);
     this.name = "SchemaTooOld";
   }
 }
@@ -202,21 +202,14 @@ const PUSH_SENT_SCHEMA = `
 CREATE TABLE IF NOT EXISTS push_sent (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
 `;
 
-const hasColumn = (db: Db, table: string, column: string) => !!db.prepare("SELECT 1 FROM pragma_table_info(?) WHERE name = ?").get(table, column);
-
-/** The schema every database is at or past: #1360's (2026-12-07), which every deployment has run. */
-export const FLOOR: Record<DbKind, number> = { self: 4, user: 29, pool: 23 };
+/** The schema every database is at or past: the release of 2026-12-14, which every deployment was installed fresh at or after. */
+export const FLOOR: Record<DbKind, number> = { self: 5, user: 30, pool: 23 };
 
 export const STEPS: Record<DbKind, MigrationStep[]> = {
   self: [{
     // The baseline: a new self.db gets the schema at the floor, as it stands now.
     version: FLOOR.self, contract: true,
     run(db) { db.exec(SELF_SCHEMA + PATHS_SCHEMA + IDENTITY_SCHEMA + ENDPOINT_SCHEMA + REDIRECT_SCHEMA + THREAD_SHARES_SCHEMA + HOST_PINS_SCHEMA); },
-  }, {
-    // Principle 8: the pre-release model references step 1 kept for users who hadn't logged in since go, as every
-    // user.db is past that step. Removes a table.
-    version: 5, contract: true,
-    run(db) { db.exec("DROP TABLE IF EXISTS legacy_refs"); },
   }],
   user: [{
     // The baseline: a new user.db gets the schema at the floor and the built-in presets.
@@ -229,23 +222,6 @@ export const STEPS: Record<DbKind, MigrationStep[]> = {
       db.prepare("INSERT INTO model_presets (id, name, scope, builtin, entries, updated_at) VALUES ('builtin.local', 'Local', 'private', 'local', '{}', ?)").run(now);
       db.prepare("INSERT INTO model_presets (id, name, scope, builtin, entries, updated_at) VALUES ('builtin.cloud', 'Cloud', 'general', 'cloud', '{}', ?)").run(now);
       db.exec("INSERT INTO model_columns (column, preset, from_preset, entries) VALUES ('private', 'builtin.local', NULL, '{}'), ('general', 'builtin.cloud', NULL, '{}')");
-    },
-  }, {
-    // Principle 8: what model presets, per-server MCP bypass, Claude on the user's plan and per-pool sleep settings
-    // replaced, kept until now for a rollback: the model profiles and a thread's profile and voice choice, a thread's
-    // Claude Code switch, and the settings only the release before read. A pool with no sleep setting of its own takes
-    // the one the user had set for both. Removes and renames.
-    version: 30, contract: true,
-    run(db) {
-      db.exec("DROP TABLE IF EXISTS model_profiles");
-      for (const [table, column] of [["thread_choices", "profile"], ["thread_choices", "voice_cloud"], ["thread_workspaces", "claude_code"]] as const) {
-        if (hasColumn(db, table, column)) db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
-      }
-      for (const key of ["sleep.mode", "sleep.fallback"]) {
-        db.prepare("INSERT OR IGNORE INTO settings (key, value) SELECT ?, value FROM settings WHERE key = ?").run(`${key}.general`, key);
-        db.prepare("INSERT OR IGNORE INTO settings (key, value) SELECT ?, value FROM settings WHERE key = ?").run(`${key}.private`, key);
-      }
-      db.exec("DELETE FROM settings WHERE key IN ('general_profile', 'presets.mixed', 'workspace.bypass.mcp', 'sleep.mode', 'sleep.fallback')");
     },
   }],
   pool: [{

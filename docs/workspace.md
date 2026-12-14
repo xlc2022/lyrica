@@ -2912,8 +2912,7 @@ allowed in the thread. Git throwing away uncommitted work in the sandbox
 asks only if the save before it failed.
 
 A new thread starts in the user's default mode (`defaultMode`,
-`startThread`). Stored modes from before Plan mode are renamed in place:
-"ask before changes" became `ask`, "ask before commands" `acceptEdits`.
+`startThread`).
 
 The extension enforces the asking in Pi's `tool_call` event, through the
 `approve` callback `lyricad` passes in (every open view of the thread sees the

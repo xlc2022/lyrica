@@ -194,9 +194,7 @@ name/id and error class; stderr is discarded.
   key comes from its recovery copy in `self.db` and goes under the new
   password, so their data stays. The user is locked as by **Lock** below,
   so every session of theirs ends, and `Me.warning` tells them who set it
-  and when, until they change it in Settings → Password. A user created
-  before recovery copies has none until they next log in (409 with the
-  reason).
+  and when, until they change it in Settings → Password.
 - **Lock** (`POST /api/u/:userId/lock`) at once removes the user from every
   session, stops their subagent runs and sleep (which record how they ended), drops
   their key, then stops their threads and unmounts their home. Event
