@@ -1609,13 +1609,16 @@ export class HostedThread {
       const own = !thread.subagent && thread.interface !== "sleep";
       // A Claude plan endpoint with Plain prompt on: her prompt stays unsent (docs/models.md, "Claude on the user's plan").
       // Whether the thread has a repository now (docs/workspace.md): lyricad decides it each turn, never the model.
-      // A target that can't be built (the home workspace not mounted) means no repository this turn, with the reason
-      // in lyricad's log: the persona, memory and project sections never depend on it.
+      // A target that can't be built (the home workspace not mounted) fails loudly: a notice in the thread and a line in
+      // lyricad's log, once a turn, and the turn goes on without the coding context. The persona, memory and project
+      // sections never depend on it (no quiet fallback, and no lost prompt).
       const repository = async () => {
         try {
-          return await hasRepository(tools.target(), tools.settings(), workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId }));
+          return await hasRepository(() => tools.target(), tools.settings(), workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId }));
         } catch (err) {
-          this.o.log(`repository check for a ${this.pool} thread failed: ${(err as Error).message}`);
+          const reason = (err as Error).message;
+          this.o.log(`repository check for a ${this.pool} thread failed: ${reason}`);
+          this.emit({ type: "notice", text: `Couldn't look at this thread's folders, so this turn has no repository rules or checks: ${reason}`, status: "error" });
           return false;
         }
       };

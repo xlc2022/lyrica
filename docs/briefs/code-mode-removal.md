@@ -224,9 +224,11 @@ what a first line of Instructions does. Its name suggests `/goal`.
 - `evals/code-mode.eval.ts` is now `evals/repository-thread.eval.ts`, with
   the fixture in `evals/fixtures/repository-thread/`.
 - When the execution target can't be built (for example, the home
-  workspace isn't mounted), the repository check answers "no repository"
-  for that turn and logs the reason. The persona, memory and project
-  sections never depend on it.
+  workspace isn't mounted) and a writable folder must be looked at, the
+  thread gets a notice saying so and `lyricad` logs the reason; that turn
+  has no coding context. The persona, memory and project sections never
+  depend on it. A thread with no writable folder never builds the target
+  for this check.
 - The baseline schemas no longer create `threads.goal`, `code_tasks`,
   `thread_workspaces.code` or `project_settings.draft_goal`. A database
   made before this change keeps those columns unused, and it still works
