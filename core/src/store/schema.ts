@@ -161,7 +161,7 @@ CREATE TABLE IF NOT EXISTS code_tasks (
   thread TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
   task TEXT NOT NULL, done TEXT NOT NULL, at TEXT NOT NULL
 );
--- Full-text index (derived) over notes, pages, journal and logged entries.
+-- Full-text index (derived) over notes, pages and logged entries; never the journal.
 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5 (
   id UNINDEXED, kind UNINDEXED, text, tokenize = 'unicode61 remove_diacritics 2'
 );

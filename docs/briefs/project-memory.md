@@ -306,8 +306,16 @@ prints counts only.
 | Subject change: calls `recall` | (not run yet) | |
 | Subject change: right answer | (not run yet) | |
 
+**Part 2 built** (branch `claude/project-thread-oio0wj`). The journal has no
+search row and no citations; `readView` refuses a journal ID and the threads
+of sleep; the dream has no `raise` and no reflection heading; a deleted
+journal entry does not make WAKE stale; renames no longer respell the
+journal. Left to part 3: "the dream does not read the memory of a project".
+Notes carry no project mark yet, so the dream's view gets that scope from
+`openThreadView` with the rest of part 3.
+
 **Next.** The run of part 1 on current `main` with the local chat model of
-production, and its numbers in the table above.
+production, and its numbers in the table above; parts 3 and 4.
 
 **Answered.** The development deployment also starts from empty
 databases (the user, 2026-12-14): its old install is archived, and a new
