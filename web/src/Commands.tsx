@@ -1,7 +1,7 @@
 // Commands in the message box (docs/ux.md §6, Commands in the message box): "/" as the box's first character opens
 // a popover of commands, as "[[" does in the memory editor. Each command works a control that already has a home
-// (the header's model picker and Context, the drawer's Thinking and Code mode, the mode menu, the "+" switches, the
-// title, New thread), or compacts the thread. Ten, with the terminal's /sleep, within the budget of twelve
+// (the header's model picker and Context, the drawer's Thinking, the mode menu, the "+" switches, the title, New
+// thread), or compacts the thread. Nine; ten with the terminal's /sleep, within the budget of twelve
 // (PRINCIPLES.md, 8). A line that names no command is sent as a message.
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { ModelRef, PermissionMode, ThinkingLevel, ThreadSettings, ThreadSettingsChange } from "./api.ts";
@@ -12,7 +12,7 @@ import { aboveParent, MODES } from "./Modes.tsx";
 export interface CommandEnv {
   settings: ThreadSettings;
   onSettings: (change: ThreadSettingsChange) => void;
-  /** Picks the model she talks on (Conversation, or Coding in Code mode), as the header's picker does. */
+  /** Picks the thread's Conversation model, as the header's picker does. */
   setModel: (model: ModelRef) => Promise<unknown>;
   openModel: () => void;
   /** Absent before the first measured turn, when the header has no Context. */

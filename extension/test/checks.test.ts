@@ -74,7 +74,7 @@ describe("project checks", () => {
     expect(reports).toEqual(["$ npm test (in /workspace/repos/game, at abc1234)\nFAIL track.test.ts\nexpected surface"]);
   });
 
-  it("don't run without a change, outside code mode, in Plan mode or without checks", async () => {
+  it("don't run without a change, without a repository, in Plan mode or without checks", async () => {
     for (const o of [{ edit: false }, { options: { repository: async () => false } }, { options: { plan: () => true } }, { options: { checks: () => [] } }]) {
       const r = await scenario({ passFrom: 1, ...o });
       expect(r.runs).toEqual([]);

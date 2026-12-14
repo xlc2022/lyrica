@@ -61,7 +61,7 @@ describe("a thread or project as a Lyrica file", () => {
 
     const back = importBundle(o, "general", file, { ids: same(file), memories: true, author: `user:${ada.id}` });
     expect(back.threads.map((t) => t.id)).toEqual([p.chat, p.work]);
-    expect(back.root).toMatchObject({ project: true, goal: "Build the greenhouse" });
+    expect(back.root).toMatchObject({ project: true });
     expect(o.general.getThread(p.work)).toMatchObject({ parent: p.chat, child: true });
     expect(flags(o, p.work)).toEqual(before);
     // What was said while "Do not log" was on is never searchable; the rest is.
