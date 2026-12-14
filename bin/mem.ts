@@ -6,7 +6,7 @@ import type { MemoryDetail, MemoryExport, MemoryHistory, MemoryHit, Pool, UserMa
 import { type Client, Interrupted, type Io, printable, signIn, socketPath, take, terminalIo, value } from "./client.ts";
 
 export const MEM_USAGE = `  lyrica mem search <words> | show <id> | history <id> | edit <id> | restore <id> <revision>
-  lyrica mem archive <id> | unarchive <id> | delete <id> | note [<text>] | forget <words> | export <id>…
+  lyrica mem delete <id> | forget <words> | export <id>…
       [--private] [--login <login>]   (her memories at the prompt; an id is pool/id as search shows it)`;
 
 /** Entry point for `lyrica mem`. */
@@ -37,7 +37,7 @@ const COMMANDS: Record<string, (c: Ctx) => Promise<void>> = {
   show: async ({ io, client, pool, rest }) => {
     const d = await detail(client, ref(rest[0], pool));
     const { item } = d;
-    io.out(printable(`${item.pool}/${item.id}  ${item.kind}${item.archived ? ", archived" : ""}  ${item.updatedAt.slice(0, 16).replace("T", " ")}\n`));
+    io.out(printable(`${item.pool}/${item.id}  ${item.kind}  ${item.updatedAt.slice(0, 16).replace("T", " ")}\n`));
     if (item.title) io.out(printable(`${render(item.title, d.users)}\n`));
     io.out(printable(`\n${render(item.text, d.users)}\n`));
     if (d.cameFrom.length) io.out(printable(`\nCame from: ${d.cameFrom.map((id) => linkLabel(d, id)).join("; ")}\n`));
@@ -64,8 +64,6 @@ const COMMANDS: Record<string, (c: Ctx) => Promise<void>> = {
     await client.post(memPath(client, r, "/restore"), { revision });
     io.err(`Restored revision ${revision}, as a new revision.`);
   },
-  archive: async (c) => archive(c, true),
-  unarchive: async (c) => archive(c, false),
   delete: async ({ io, client, pool, rest }) => {
     const r = ref(rest[0], pool);
     const d = await detail(client, r);
@@ -74,14 +72,8 @@ const COMMANDS: Record<string, (c: Ctx) => Promise<void>> = {
     await client.call("DELETE", memPath(client, r));
     io.err("Deleted. A tombstone keeps sleep from writing it again.");
   },
-  note: async ({ io, client, pool, rest }) => {
-    const text = rest.join(" ").trim() || (await io.ask("Note: ")).trim();
-    if (!text) return io.err("Nothing was saved.");
-    const saved = await client.post<MemoryDetail>(client.u(`/memory/${pool}/notes`), { text });
-    io.err(`Saved ${saved.item.pool}/${saved.item.id}.`);
-  },
   forget: async ({ io, client, pool, rest }) => {
-    const hits = (await search(client, pool, words(rest))).filter((h) => h.kind === "note" || h.kind === "page");
+    const hits = (await search(client, pool, words(rest))).filter((h) => h.kind === "line" || h.kind === "page");
     if (!hits.length) return io.err("No memories match.");
     hits.forEach((h, i) => io.err(`${String(i + 1).padStart(3)}. ${hitLine(h)}`));
     const chosen = pickMany((await io.ask("Forget which [all, none, or numbers]: ")).trim(), hits.length);
@@ -92,14 +84,14 @@ const COMMANDS: Record<string, (c: Ctx) => Promise<void>> = {
       const ids = picked.filter((h) => h.pool === p).map((h) => h.id);
       if (ids.length) await client.post(client.u(`/memory/${p}/forget`), { ids });
     }
-    io.err(`Forgot ${picked.length}. Pages that cited them are rewritten at the next sleep.`);
+    io.err(`Forgot ${picked.length}.`);
   },
   export: async ({ io, client, pool, rest }) => {
     if (!rest.length) throw new Error("export needs one or more ids");
     const items = rest.map((x) => ref(x, pool));
     const out = await client.post<MemoryExport>(client.u("/memory/export"), { items });
     io.out(out.markdown.endsWith("\n") ? out.markdown : `${out.markdown}\n`);
-    if (out.skipped) io.err(`${out.skipped} skipped: only notes and pages export.`);
+    if (out.skipped) io.err(`${out.skipped} skipped: only pages and lines export.`);
   },
 };
 
@@ -109,7 +101,7 @@ function words(rest: string[]): string {
   return q;
 }
 
-/** `general/n:…`, `private/p:…`, or a bare id in the pool the flags chose. */
+/** `general/l:…`, `private/p:…`, or a bare id in the pool the flags chose. */
 export function ref(arg: string | undefined, pool: Pool): { pool: Pool; id: string } {
   if (!arg) throw new Error("this needs a memory id, as lyrica mem search shows it");
   const m = /^(general|private)\/(.+)$/.exec(arg);
@@ -126,12 +118,6 @@ async function search(client: Client, pool: Pool, q: string): Promise<MemoryHit[
 
 async function detail(client: Client, r: { pool: Pool; id: string }): Promise<MemoryDetail> {
   return client.get<MemoryDetail>(memPath(client, r));
-}
-
-async function archive({ io, client, pool, rest }: Ctx, archived: boolean): Promise<void> {
-  const r = ref(rest[0], pool);
-  await client.post(memPath(client, r, "/archive"), { archived });
-  io.err(archived ? "Archived: she stops using it until it's unarchived." : "Unarchived.");
 }
 
 function hitLine(h: MemoryHit): string {
