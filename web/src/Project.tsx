@@ -474,7 +474,7 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
         </span>
       </Row>
       <h2 className="eyebrow" title={newThreadsHint}>New threads</h2>
-      <Row label="Model" htmlFor="p-model" hint="The model new threads talk on. Default keeps the inherited model.">
+      <Row label="Model" htmlFor="p-model" hint="A pick sets Main conversation for new threads, and Coding too if they start in Code mode. Default keeps the inherited models.">
         <select id="p-model" value={model} onChange={(e) => setModel(e.target.value)}>
           <option value="">{withDefault(chatModelName)}</option>
           {settings.allowed.filter((ep) => ep.models.some(isChatModel)).map((ep) => (
@@ -502,6 +502,19 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
           <option value="on">On</option>
           <option value="off">Off</option>
         </select>
+      </Row>
+      <Row label="Code">
+        <Switch label="Code mode" hint={CODE_MODE_HINT} checked={code} onChange={setCode} />
+        {/* The judge only runs on code turns, so it shows only with Code mode on; its saved choice is kept either way. */}
+        {code && (
+          <label className="field" title={EVIDENCE_HINT}>
+            <span>Evidence judge</span>
+            {/* No Default: new threads start Off unless the project picks another, whatever the chat's own judge is. */}
+            <select value={evidence} onChange={(e) => setEvidence(e.target.value as EvidenceSetting)}>
+              {EVIDENCE_CHOICES.map(([v, name]) => <option key={v} value={v}>{name}</option>)}
+            </select>
+          </label>
+        )}
       </Row>
       <ErrorText error={error} />
       <SaveBar busy={busy} saved={saved} />

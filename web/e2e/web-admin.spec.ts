@@ -4523,27 +4523,3 @@ test("Backup: Settings exports a sealed file after a passphrase and imports it a
   await card.getByRole("button", { name: "Cancel" }).click();
   await expect(card.getByRole("button", { name: "Export…" })).toBeVisible();
 });
-
-test("MOCKSHOTS code mode removal", async ({ page, baseURL }) => {
-  const userId = await enter(page, baseURL!);
-  const api = (method: string, path: string, data?: unknown) => page.evaluate(async ({ method, path, data }) => {
-    const r = await fetch(path, { method, headers: { "content-type": "application/json" }, body: data === undefined ? undefined : JSON.stringify(data) });
-    if (!r.ok) throw new Error(`${method} ${path}: ${r.status}`);
-    return r.json();
-  }, { method, path: `/api/u/${userId}${path}`, data });
-  const w = page.viewportSize()!.width;
-  const dir = process.env.MOCKSHOTS!;
-  const thread = await api("POST", "/threads", { pool: "general", title: "Racing sim", project: true });
-  await page.goto(`/#/u/${userId}/t/general/${encodeURIComponent(thread.id)}`);
-  const drawer = await openSettings(page);
-  await drawer.locator(".drawer-body").evaluate((el) => el.scrollTo(0, 0));
-  await page.screenshot({ path: `${dir}/drawer-models-${w}.png` });
-  await drawer.getByRole("combobox", { name: "Mode", exact: true }).evaluate((el) => el.scrollIntoView({ block: "start" }));
-  await page.screenshot({ path: `${dir}/drawer-behaviour-${w}.png` });
-  await drawer.getByRole("button", { name: "Close", exact: true }).click();
-  await openProjectSettings(page, "Threads");
-  await page.screenshot({ path: `${dir}/project-threads-${w}.png`, fullPage: true });
-  await page.goto(`/#/u/${userId}/models/tasks`);
-  await page.locator('tr[data-task="chat"]').waitFor();
-  await page.screenshot({ path: `${dir}/models-tasks-${w}.png` });
-});

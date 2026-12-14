@@ -298,6 +298,12 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
             </select>
           </label>
           {modeOrder(settings.bypassAllowed).some((m) => m !== settings.mode && aboveParent(m, settings.parentMode)) && <p className="muted mode-why">{parentLine(settings.parentMode!)}</p>}
+          <Switch label="Code mode" hint={CODE_MODE_HINT} checked={settings.code} onChange={(v) => change({ code: v })} />
+          <label className="field" title={EVIDENCE_HINT}><span>Evidence judge</span>
+            <select value={settings.evidence} onChange={(e) => change({ evidence: e.target.value as EvidenceSetting })}>
+              {EVIDENCE_CHOICES.map(([v, name]) => <option key={v} value={v}>{name}</option>)}
+            </select>
+          </label>
           <Switch label="Web search" hint={settings.searchProvider ? undefined : "Search needs a SearXNG or Kiwix address in Administration"} checked={settings.webSearch} onChange={(v) => change({ webSearch: v })} />
           <Switch label="Images" checked={settings.images} onChange={(v) => change({ images: v })} />
           <Switch label="Do not log thread in memory" hint="She can still read her memory here. Subagents inherit this."
