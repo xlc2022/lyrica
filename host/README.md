@@ -735,6 +735,10 @@ part.
   that use stable-diffusion.cpp.
 - A host that uses stable-diffusion.cpp lists no starter whose template it
   cannot run (edits, Qwen-Image 2.1, SeedVR2).
+- An older version of a model has no starter when a newer one has
+  (removed 2026-12-14: Qwen-Image and 2512, Qwen-Image-Edit 2509, FLUX.1
+  schnell, FLUX.2 klein 4B and 9B, Wan 2.2 TI2V 5B). Their files can still
+  run from a scan or a custom workflow, where a template remains (below).
 
 #### Qwen-Image 2.1
 
@@ -766,8 +770,8 @@ three starters:
 
 #### Video starters
 
-The video starters (Wan 2.2 TI2V 5B, T2V 14B and I2V 14B, LTX-2.5
-Distilled, MiniMax H3 Turbo) are for ComfyUI hosts only.
+The video starters (Wan 2.2 T2V 14B and I2V 14B, LTX-2.5 Distilled,
+MiniMax H3 Turbo) are for ComfyUI hosts only.
 
 - **Wan 2.2** is Apache 2.0. It fits a 24 GB card.
 - **LTX-2.5.** Its repository is gated. To install it, you need a Hugging
@@ -911,10 +915,8 @@ licence of Qwen).
 
 #### FLUX
 
-FLUX.2 klein 4B (Apache 2.0) and 9B (FLUX Non-Commercial License, gated)
-and FLUX.3 image klein (FLUX Kommunity License, gated) create and edit with
-a maximum of three references (`flux2-klein-4b`, `flux2-klein-9b` and
-`flux3-klein` templates, ComfyUI only).
+FLUX.3 image klein (FLUX Kommunity License, gated) creates and edits with
+a maximum of three references (`flux3-klein` template, ComfyUI only).
 
 - An edit is the image scaled to approximately 1 MP and encoded as a
   reference latent. The output gets its size.
@@ -953,7 +955,12 @@ recipes from parts that match.
 - GGUFs are read by their metadata. The GGUF of a text model is not a part.
   The exception is Qwen3-VL 4B, which is also the text encoder of Krea 2.
 - A proposal does nothing until it is confirmed.
-- A file whose architecture has no template stays a file.
+- A file whose architecture has no template stays a file. FLUX.2 klein
+  and Wan 2.2 5B files are still told apart by their tensors, so they stay
+  files and are not proposed under the FLUX.1 or Wan 14B template.
+- The `flux` and `qwen-image` templates have no starter. They stay for a
+  scanned FLUX.1 checkpoint or Qwen-Image model, and stable-diffusion.cpp
+  runs them.
 - When a starter is installed and a scan already proposed its main file,
   that proposal becomes the recipe of the starter.
 
