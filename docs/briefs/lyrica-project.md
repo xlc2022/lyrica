@@ -6,7 +6,7 @@ none to build; the threads it sets up follow the models below.
 each other) and Self-editing merged.
 
 **Read first:** AGENTS.md, DESIGN.md "Updates and self-editing" and
-"Projects", docs/workspace.md "Her own code".
+"Projects".
 
 ## Goal
 
