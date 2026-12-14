@@ -2,8 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { Readable, type Writable } from "node:stream";
 import { createGunzip, createGzip } from "node:zlib";
 import {
-  BUNDLE_FORMAT, BUNDLE_THREADS, bundledMemories, bundleThreads, conversationEntries, DEFAULT_EVIDENCE, EVIDENCE_SETTINGS, exportBundle, importBundle, PERMISSION_MODES,
-  type BundleContents, type BundledArtifact, type BundledEntry, type BundledFiles, type BundledThread, type BundleImport, type CommandRule, type EvidenceSetting, type OwnerView, type PermissionMode, type Pool, type Thread,
+  BUNDLE_FORMAT, BUNDLE_THREADS, bundledMemories, bundleThreads, conversationEntries, exportBundle, importBundle, PERMISSION_MODES,
+  type BundleContents, type BundledArtifact, type BundledEntry, type BundledFiles, type BundledThread, type BundleImport, type CommandRule, type OwnerView, type PermissionMode, type Pool, type Thread,
   type ThreadRecord, type User,
 } from "@lyrica/core";
 import type * as Api from "./api.ts";
@@ -38,9 +38,9 @@ interface ThreadMore {
   /** A project's thread: resolved, and the entry of the project chat it hangs at. */
   resolved?: boolean;
   anchor?: number;
-  settings: { internet: boolean | null; services: boolean | null; hosts: string[] | null; uploads: boolean | null; pageReader: boolean | null; mullvad: boolean | null; mode: PermissionMode; webSearch: boolean; images: boolean; code: boolean; evidence: EvidenceSetting };
+  settings: { internet: boolean | null; services: boolean | null; hosts: string[] | null; uploads: boolean | null; pageReader: boolean | null; mullvad: boolean | null; mode: PermissionMode; webSearch: boolean; images: boolean; code: boolean };
   /** A project's own settings; its model, pause and drafts stay behind. */
-  project?: { code?: boolean; evidence?: EvidenceSetting; watch: boolean; checkIn: boolean; askFirst: boolean; starts?: number; commandRules: CommandRule[]; checks: string[] };
+  project?: { code?: boolean; watch: boolean; checkIn: boolean; askFirst: boolean; starts?: number; commandRules: CommandRule[]; checks: string[] };
 }
 
 type Line =
@@ -119,10 +119,10 @@ function moreOf(d: Lyricad, user: User, pool: Pool, t: Thread, o: OwnerView): Th
     settings: {
       internet: w.internet, services: w.services, hosts: w.hosts, uploads: w.uploads ?? null, pageReader: w.pageReader ?? null, mullvad: w.mullvad ?? null,
       // Bypass is each server's own to allow: the file carries Auto instead.
-      mode: w.mode === "bypass" ? "auto" : w.mode, webSearch: w.webSearch, images: w.images, code: w.code, evidence: w.evidence,
+      mode: w.mode === "bypass" ? "auto" : w.mode, webSearch: w.webSearch, images: w.images, code: w.code,
     },
     ...(p ? { project: {
-      ...(p.code !== undefined ? { code: p.code } : {}), ...(p.evidence ? { evidence: p.evidence } : {}), watch: p.watch, checkIn: p.checkIn, askFirst: p.askFirst, ...(p.starts ? { starts: p.starts } : {}),
+      ...(p.code !== undefined ? { code: p.code } : {}), watch: p.watch, checkIn: p.checkIn, askFirst: p.askFirst, ...(p.starts ? { starts: p.starts } : {}),
       commandRules: ws.commandRules(pool, t.id), checks: ws.checks(pool, t.id),
     } } : {}),
   };
@@ -305,7 +305,6 @@ function threadRecord(raw: Extract<Line, { t: "thread" }>): { record: ThreadReco
   const t = raw.thread ?? ({} as ThreadRecord["thread"]), m = raw.more ?? ({} as ThreadMore), w = m.settings ?? ({} as ThreadMore["settings"]);
   if (typeof t.id !== "string" || typeof t.createdAt !== "string") throw notOne();
   const mode = PERMISSION_MODES.includes(w.mode) && w.mode !== "bypass" ? w.mode : "auto";
-  const evidence = (v: unknown) => (EVIDENCE_SETTINGS.includes(v as EvidenceSetting) ? (v as EvidenceSetting) : undefined);
   const p = t.project === true ? m.project : undefined;
   return {
     record: {
@@ -323,10 +322,10 @@ function threadRecord(raw: Extract<Line, { t: "thread" }>): { record: ThreadReco
       ...(Number.isInteger(m.anchor) ? { anchor: m.anchor } : {}),
       settings: {
         internet: optional(w.internet), services: optional(w.services), hosts: Array.isArray(w.hosts) ? w.hosts.filter((h): h is string => typeof h === "string").slice(0, 200) : null,
-        uploads: optional(w.uploads), pageReader: optional(w.pageReader), mullvad: optional(w.mullvad), mode, webSearch: w.webSearch !== false, images: w.images !== false, code: bool(w.code), evidence: evidence(w.evidence) ?? DEFAULT_EVIDENCE,
+        uploads: optional(w.uploads), pageReader: optional(w.pageReader), mullvad: optional(w.mullvad), mode, webSearch: w.webSearch !== false, images: w.images !== false, code: bool(w.code),
       },
       ...(p ? { project: {
-        ...(typeof p.code === "boolean" ? { code: p.code } : {}), ...(evidence(p.evidence) ? { evidence: evidence(p.evidence)! } : {}), watch: p.watch !== false, checkIn: p.checkIn !== false, askFirst: bool(p.askFirst),
+        ...(typeof p.code === "boolean" ? { code: p.code } : {}), watch: p.watch !== false, checkIn: p.checkIn !== false, askFirst: bool(p.askFirst),
         ...(Number.isInteger(p.starts) && p.starts! >= 1 ? { starts: p.starts } : {}), commandRules: Array.isArray(p.commandRules) ? p.commandRules : [], checks: Array.isArray(p.checks) ? p.checks : [],
       } } : {}),
     },
@@ -512,7 +511,7 @@ function settle(d: Lyricad, user: User, pool: Pool, threads: { record: ThreadRec
     if (parent) {
       attempt(() => ws.inheritSettings(parent, id, pool, {}));
       // Only what narrows: a switch the file has off, and Plan.
-      attempt(() => ws.setThread(id, pool, { ...(w.internet === false ? { internet: false } : {}), ...(w.webSearch ? {} : { webSearch: false }), ...(w.images ? {} : { images: false }), ...(w.mode === "plan" ? { mode: "plan" as const } : {}), code: w.code, evidence: w.evidence }));
+      attempt(() => ws.setThread(id, pool, { ...(w.internet === false ? { internet: false } : {}), ...(w.webSearch ? {} : { webSearch: false }), ...(w.images ? {} : { images: false }), ...(w.mode === "plan" ? { mode: "plan" as const } : {}), code: w.code }));
       attempt(() => s.models.inheritContext(s.models.callContext(user.id, pool, parent), id));
       // Files that came for it were unpacked into a folder of its own: a thread going back into its project keeps that
       // folder, or it would work in the project's and never see them.
@@ -523,12 +522,12 @@ function settle(d: Lyricad, user: User, pool: Pool, threads: { record: ThreadRec
       }
     } else {
       attempt(() => ws.startThread(id, pool));
-      attempt(() => ws.setThread(id, pool, { internet: w.internet, services: w.services, hosts: w.hosts, uploads: w.uploads, pageReader: w.pageReader, mullvad: w.mullvad, mode: w.mode, webSearch: w.webSearch, images: w.images, code: w.code, evidence: w.evidence }));
+      attempt(() => ws.setThread(id, pool, { internet: w.internet, services: w.services, hosts: w.hosts, uploads: w.uploads, pageReader: w.pageReader, mullvad: w.mullvad, mode: w.mode, webSearch: w.webSearch, images: w.images, code: w.code }));
     }
     if (more.pinned) attempt(() => s.projects.pin(user.id, pool, id, true));
     const p = more.project;
     if (p && !parent) {
-      attempt(() => s.projects.set(user.id, pool, id, { ...(p.code !== undefined ? { code: p.code } : {}), ...(p.evidence ? { evidence: p.evidence } : {}), watch: p.watch, checkIn: p.checkIn, askFirst: p.askFirst, ...(p.starts ? { starts: p.starts } : {}) }));
+      attempt(() => s.projects.set(user.id, pool, id, { ...(p.code !== undefined ? { code: p.code } : {}), watch: p.watch, checkIn: p.checkIn, askFirst: p.askFirst, ...(p.starts ? { starts: p.starts } : {}) }));
       attempt(() => ws.setCommandRules(pool, id, p.commandRules));
       attempt(() => ws.setChecks(pool, id, p.checks));
     }
