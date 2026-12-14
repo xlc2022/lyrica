@@ -37,7 +37,7 @@ describe("recall's vectors in memory", () => {
     const dim = 256;
     const topics = [1, 2, 3].map((t) => vector(1000 + t, dim));
     // Clusters around three topics, so many items clear the floor and their order matters.
-    own.putVectors("m", Array.from({ length: 600 }, (_, i) => ({ id: `n:${i}`, kind: "note" as const, vec: near(topics[i % 3]!, i, 0.4 + (i % 7) / 10) })));
+    own.putVectors("m", Array.from({ length: 600 }, (_, i) => ({ id: `l:${i}`, kind: "line" as const, vec: near(topics[i % 3]!, i, 0.4 + (i % 7) / 10) })));
     for (const q of [...topics, near(topics[0]!, 9999, 0.8), vector(77, dim)]) {
       expect(own.nearest("m", q, 20)).toEqual(fromDisk(own, "m", q, 20));
     }
@@ -50,20 +50,20 @@ describe("recall's vectors in memory", () => {
     const a = memory.openThreadView(ada.id, "general");
     const b = memory.openThreadView(ada.id, "general");
     const food = Float32Array.from([1, 0, 0, 0]), rail = Float32Array.from([0, 1, 0, 0]);
-    a.own.putVectors("m", [{ id: "n:1", kind: "note", vec: food }, { id: "n:2", kind: "note", vec: rail }]);
-    expect(a.own.nearest("m", food, 5).map((n) => n.id)).toEqual(["n:1"]);
+    a.own.putVectors("m", [{ id: "l:1", kind: "line", vec: food }, { id: "l:2", kind: "line", vec: rail }]);
+    expect(a.own.nearest("m", food, 5).map((n) => n.id)).toEqual(["l:1"]);
     // Another connection: a new item, one moved to another meaning, one skipped.
-    b.own.putVectors("m", [{ id: "n:3", kind: "note", vec: food }, { id: "n:2", kind: "note", vec: food }, { id: "n:1", kind: "note" }]);
-    expect(a.own.nearest("m", food, 5).map((n) => n.id).sort()).toEqual(["n:2", "n:3"]);
-    db(b.own).prepare("DELETE FROM vectors WHERE id = 'n:3'").run();
-    expect(a.own.nearest("m", food, 5).map((n) => n.id)).toEqual(["n:2"]);
+    b.own.putVectors("m", [{ id: "l:3", kind: "line", vec: food }, { id: "l:2", kind: "line", vec: food }, { id: "l:1", kind: "line" }]);
+    expect(a.own.nearest("m", food, 5).map((n) => n.id).sort()).toEqual(["l:2", "l:3"]);
+    db(b.own).prepare("DELETE FROM vectors WHERE id = 'l:3'").run();
+    expect(a.own.nearest("m", food, 5).map((n) => n.id)).toEqual(["l:2"]);
     // The private pool's view reads the general pool through a read-only connection, and sees the same.
     const priv = memory.openThreadView(ada.id, "private");
-    expect(priv.reads[0]!.nearest("m", food, 5).map((n) => n.id)).toEqual(["n:2"]);
+    expect(priv.reads[0]!.nearest("m", food, 5).map((n) => n.id)).toEqual(["l:2"]);
     // A change of model starts the index over.
-    b.own.putVectors("m2", [{ id: "n:9", kind: "note", vec: rail }]);
+    b.own.putVectors("m2", [{ id: "l:9", kind: "line", vec: rail }]);
     expect(a.own.nearest("m", food, 5)).toEqual([]);
-    expect(a.own.nearest("m2", rail, 5).map((n) => n.id)).toEqual(["n:9"]);
+    expect(a.own.nearest("m2", rail, 5).map((n) => n.id)).toEqual(["l:9"]);
   });
 
   it("stays under its budget: the least recently used pool goes first, and a pool too big alone is read from disk", async () => {
@@ -71,7 +71,7 @@ describe("recall's vectors in memory", () => {
     const general = memory.openThreadView(ada.id, "general").own;
     const priv = memory.openThreadView(ada.id, "private").own;
     const dim = 128;
-    const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `n:${i}`, kind: "note" as const, vec: vector(i + 1, dim) }));
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `l:${i}`, kind: "line" as const, vec: vector(i + 1, dim) }));
     general.putVectors("m", rows(100));
     priv.putVectors("m", rows(100));
     const q = vector(5, dim);
@@ -93,7 +93,7 @@ describe("recall's vectors in memory", () => {
     vi.useFakeTimers();
     const { memory, ada, users } = await setup();
     const { own } = memory.openThreadView(ada.id, "general");
-    own.putVectors("m", [{ id: "n:1", kind: "note", vec: Float32Array.from([1, 0]) }]);
+    own.putVectors("m", [{ id: "l:1", kind: "line", vec: Float32Array.from([1, 0]) }]);
     own.nearest("m", Float32Array.from([1, 0]), 1);
     expect(vectorCacheBytes()).toBeGreaterThan(0);
     vi.advanceTimersByTime(VECTOR_CACHE_IDLE_MS + 120_000);
