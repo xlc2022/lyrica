@@ -2518,7 +2518,7 @@ export interface MemoryUseRow {
   recalled: number;
   searched: number;
   opened: number;
-  /** Notes, pages and journal entries that cite it now, across the shown pools. */
+  /** Notes and pages that cite it now, across the shown pools. */
   citedBy: number;
 }
 

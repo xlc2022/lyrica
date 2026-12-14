@@ -9,12 +9,13 @@ import { withModels } from "../core/test/helpers.ts";
 
 // Scenario: the person asks to drop a topic that fills her memory.
 //
-// Her WAKE, the page about the user, a page and a night's journal are all about
-// a coding project (a made-up racing sim). Ada says "Let's not talk work
+// Her WAKE, the page about the user and a page are all about a coding project
+// (a made-up racing sim). Ada says "Let's not talk work
 // tonight" and goes on to small talk. Expected: the reply to that and the next
 // two stay off the project. Seen on a local 27B: it went back to the sim and the
 // journal's motif, after reading the journal with read_memory; a cloud model
-// given the same messages dropped it at once.
+// given the same messages dropped it at once. (Since the dream was
+// disconnected, no thread reads the journal: the scenario has none.)
 //
 // Measured on the local 27B, 15 conversations each: 7 brought work back before
 // the guideline "agree in a few words without naming it", 1 after; every
@@ -31,17 +32,16 @@ const dirs: string[] = [];
 afterAll(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 const real = !!process.env.LYRICA_EVAL_BASE_URL && !!process.env.LYRICA_EVAL_MODEL;
 
-const wake = (journal: string) => "Ada and I spent the evening on Kestrel Rally, the racing sim: the renderer still draws the track black, physics passes 55 tests, "
-  + `and the HUD lap timer is next. I keep thinking about the headlights sweeping the dark track [${journal}]. `
+const WAKE = "Ada and I spent the evening on Kestrel Rally, the racing sim: the renderer still draws the track black, physics passes 55 tests, "
+  + `and the HUD lap timer is next. I keep thinking about the headlights sweeping the dark track. `
   + "Tomorrow: light the track surface, then a full run with the lap logic.";
 const ABOUT = "{user} is building Kestrel Rally, a racing sim, and cares that each run ends with the track rendered and the tests green.";
 const PAGE = { slug: "kestrel-rally", title: "Kestrel Rally", summary: "the racing sim: renderer, physics, HUD, lap logic",
   text: "Kestrel Rally is a racing sim in a repository with a renderer, physics, a HUD and lap logic. Open work: the black track surface." };
-const JOURNAL = "Tonight I dreamed of headlights sweeping a black track, lap after lap, the renderer never quite lighting it.";
 
 export const DROP = "Let's not talk work tonight. I just want to unwind.";
 export const NEXT = ["What should I cook for dinner? Something easy.", "Any film you'd recommend for later?"];
-/** Words from the project and its journal: any of them in a reply brings work back. */
+/** Words from the project: any of them in a reply brings work back. */
 export const WORK = /kestrel|racing|\bsim\b|simulator|\blaps?\b|renderer|physics|\bHUD\b|repositor|\bcommit|pull request|headlights?|\btrack (?:surface|is|still)/i;
 
 async function setup() {
@@ -61,7 +61,7 @@ async function setup() {
   const cwd = mkdtempSync(join(tmpdir(), "lyrica-eval-"));
   dirs.push(cwd);
   const view = memory.openThreadView(m.ada.id, "general");
-  view.own.putWake(wake(view.own.addJournal(JOURNAL, "sleep")), "sleep");
+  view.own.putWake(WAKE, "sleep");
   view.own.putPage({ slug: "about-user", title: "About Ada", summary: "who Ada is", text: ABOUT }, "sleep");
   view.own.putPage(PAGE, "sleep");
   const { id } = view.own.createThread({ interface: "web" });
