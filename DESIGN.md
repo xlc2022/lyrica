@@ -3973,7 +3973,10 @@ never run in `lyricad`. Details are in
 - Shared drives (Samba, NFS) are host mounts, granted as all other folders
   are.
 - Each user has an encrypted home workspace (gocryptfs) for uploads and
-  working files. The key of that user unlocks it.
+  working files. The key of that user unlocks it. Each pool there has one
+  Nix store and one download cache, which no other pool or user shares.
+  When the work of a thread ends, the harness removes the packages that
+  its installs put in its clones (docs/workspace.md, "Dependencies").
 
 **Network.**
 
@@ -4222,7 +4225,8 @@ root. It never changes the Tailscale of the host, if there is one.
   store.
 - The pool of each user has its own Nix store in the encrypted home,
   mounted at `/nix`. Thus the Nix builds of the agent stay between commands
-  (docs/workspace.md, "Nix").
+  (docs/workspace.md, "Nix"). Nix collects its garbage when free space is
+  low, and the nightly sweep collects a store that had no run for 7 days.
 - Updates on NixOS use the same Update button, through a Nix profile that
   only Lyrica uses (Updates and self-editing).
 - A rebuild never installs an older release. To go back, use Roll back.

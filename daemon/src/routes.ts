@@ -26,7 +26,7 @@ import { rootPart, toMessages, toReactions } from "./messages.ts";
 import { messageText, readAloud, readClip, speechState, storedSource, transcribeClip, titlesIn, type SpeechSource } from "./speech.ts";
 import { notifications } from "./notifications.ts";
 import { SEARCH_PAGE, searchMessages } from "./search.ts";
-import { forgetThreadFiles } from "./sweep.ts";
+import { forgetThreadFiles, sweepLine } from "./sweep.ts";
 import { exportCounting, exportInfo, importingOf, importLyricaFile, lyricaFile, threadMarkdown } from "./transfer.ts";
 import { importSettings, saveProfile, SETTINGS_FILE_LIMIT, settingsFile, settingsInfo } from "./backup.ts";
 import { applyRemoval, entriesFrom, removalPlan, threadsReached, uploadsIn, type RemovalContext } from "./removal.ts";
@@ -1305,7 +1305,7 @@ export function apiRoutes(d: Lyricad): Route[] {
     route("POST", `${u}/clean-up`, async (r): Promise<Api.CleanUpResult> => {
       const user = d.userFor(r);
       const c = await d.sweepUser(user.id);
-      d.log(`clean up: ${c.snapshots} snapshots, ${c.records} change records, ${c.folders} thread folders, ${c.worktrees} worktrees removed`);
+      d.log(`clean up: ${sweepLine(c)}`);
       return { folders: c.folders, worktrees: c.worktrees, snapshots: c.snapshots, records: c.records };
     }),
     route("GET", `${t}/deleting`, (r): Api.ThreadDeleting => {

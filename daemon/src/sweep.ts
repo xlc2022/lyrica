@@ -3,6 +3,7 @@ import { rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { isMounted, type FileChanges, type Pool } from "@lyrica/core";
 import { forgetClaudePlanThreads, sweepClaudePlanThreads } from "@lyrica/extension";
+import { AUTO_RESOLVE_DAYS } from "./children.ts";
 import type { Services } from "./lyricad.ts";
 
 // The nightly sweep: what removing turns and forgetting threads leave behind
@@ -10,16 +11,24 @@ import type { Services } from "./lyricad.ts";
 
 export const SWEEP_AGE_MS = 30 * 864e5;
 
-export interface SweepCounts { snapshots: number; records: number; folders: number; worktrees: number }
+/**
+ * What a sweep removed: `packages` counts threads whose installed packages
+ * went, `caches` download caches emptied, `stores` Nix stores collected, and
+ * `failed` the removals that failed (each also logged with its reason).
+ */
+export interface SweepCounts { snapshots: number; records: number; folders: number; worktrees: number; packages: number; caches: number; stores: number; failed: number }
 
 /**
  * For one user: the settings of threads that no longer exist; and, while their
  * home workspace is mounted, snapshots and change records
- * older than 30 days; the folders of threads that no longer exist; and
- * worktrees of subagent runs that aren't live and haven't changed in 30 days.
+ * older than 30 days; the folders of threads that no longer exist;
+ * worktrees of subagent runs that aren't live and haven't changed in 30 days;
+ * the installed packages of threads whose work has ended (ChildThreads.idleWork);
+ * each pool's download cache past its size; and each pool's Nix garbage, when
+ * space is low or the store was idle (docs/workspace.md).
  */
-export async function sweepUser(s: Services, userId: string, now = new Date()): Promise<SweepCounts> {
-  const counts: SweepCounts = { snapshots: 0, records: 0, folders: 0, worktrees: 0 };
+export async function sweepUser(s: Services, userId: string, now = new Date(), log: (line: string) => void = () => {}): Promise<SweepCounts> {
+  const counts: SweepCounts = { snapshots: 0, records: 0, folders: 0, worktrees: 0, packages: 0, caches: 0, stores: 0, failed: 0 };
   const home = s.workspace.homeDir(userId);
   const old = new Date(now.getTime() - SWEEP_AGE_MS);
   // A thread's settings and Files panel notes need no home: rows another way of forgetting it left (a rewind's subagents, an older release).
@@ -74,7 +83,32 @@ export async function sweepUser(s: Services, userId: string, now = new Date()): 
       counts.worktrees++;
     }
   }
+  await sweepPackages(s, userId, now, counts, log);
   return counts;
+}
+
+/** A sweep's counts as one line of lyricad's log. */
+export function sweepLine(c: SweepCounts): string {
+  return `${c.snapshots} snapshots, ${c.records} change records, ${c.folders} thread folders, ${c.worktrees} worktrees removed; `
+    + `packages of ${c.packages} threads removed, ${c.caches} download caches emptied, ${c.stores} Nix stores collected, ${c.failed} failed`;
+}
+
+/** The packages, caches and Nix garbage parts of the sweep. A failure is logged with its reason and counted; the next sweep tries again. */
+export async function sweepPackages(s: Services, userId: string, now: Date, counts: SweepCounts, log: (line: string) => void): Promise<void> {
+  const failed = (what: string) => (err: Error) => { counts.failed++; log(`sweep: ${what} failed: ${err.message}`); };
+  let idle: { pool: Pool; thread: string }[] = [];
+  try { idle = s.children.idleWork(userId, now); } catch (err) { failed("listing idle threads")(err as Error); }
+  for (const { pool, thread } of idle) {
+    // Asked again with the removal in the same tick: a turn that started since is skipped, and one that starts later waits in its clone run.
+    let still: boolean;
+    try { still = s.children.idleWork(userId, now, { pool, thread }).length > 0; } catch (err) { failed("checking an idle thread")(err as Error); continue; }
+    if (!still) continue;
+    await s.workspace.removePackages({ userId, pool, threadId: thread }).then((n) => { if (n) counts.packages++; }, failed("removing a thread's packages"));
+  }
+  for (const pool of ["general", "private"] as const) {
+    await s.workspace.trimCache(userId, pool).then((emptied) => { if (emptied) counts.caches++; }, failed("emptying a download cache"));
+    await s.workspace.collectNix(userId, pool, AUTO_RESOLVE_DAYS * 86_400_000, now).then((done) => { if (done) counts.stores++; }, failed("collecting a Nix store's garbage"));
+  }
 }
 
 /**
