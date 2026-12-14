@@ -449,7 +449,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   **Thread starts** (`threadsStarts`, a typed number wide enough for its placeholder, with "of 32" beside it,
   clamped on leaving the box; empty shows `Default (<startsDefault>)`), then
   **New threads**: Model, Thinking, LoRAs, Fallback and Code mode the
-  project's threads start with, and Evidence judge while Code mode is on.
+  project's threads start with.
   LoRAs is `LoraStrengths` for the project chat's model's adapters, shown
   only while that model has some and Model is unchanged; changing Model
   sends `threadsLoras: null`. Each
@@ -457,7 +457,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   in brackets. A Model pick seeds Main conversation and Coding in new project
   threads (including routines' new threads), whatever mode they start in.
   Default keeps the inherited models. Save patches `threadsModel`,
-  `threadsThinking`, `threadsLoras`, `threadsFallback`, `threadsCode`, `threadsEvidence`
+  `threadsThinking`, `threadsLoras`, `threadsFallback`, `threadsCode`,
   the two watching fields and `threadsStarts`. **Access**: **Folders**, **Machines**,
   **Repositories** and **MCP servers**, the drawer's own controls; Save
   patches the chat's settings (`grants`, `machines`, `repositories`,

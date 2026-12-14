@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { parseVerdict } from "../src/evidence.ts";
 import { sameText } from "../src/memory.ts";
 import { bundleLines, commits } from "../src/workspace.ts";
 
@@ -14,12 +13,6 @@ const quick = (run: () => unknown) => {
 };
 
 describe("text patterns over crafted input", () => {
-  it("reads a judge's verdict quickly, and as before", () => {
-    quick(() => parseVerdict(fill("{")));
-    expect(parseVerdict('Sure. {"verdict":"continue","reason":" r ","next":"n"} done')).toEqual({ verdict: "continue", reason: "r", next: "n" });
-    expect(parseVerdict("} {")).toBeUndefined();
-  });
-
   it("compares notes quickly", () => quick(() => sameText(fill("["), fill("{user"))));
 
   it("tells a commit quickly, within one part of a command", () => {

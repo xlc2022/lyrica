@@ -1,8 +1,7 @@
 # Brief: Remove Code mode
 
 **Status:** Agreed by the owner, 2026-12-14. Not built. It replaces
-[code-mode.md](code-mode.md) and what is left of
-[code-evidence.md](code-evidence.md).
+[code-mode.md](code-mode.md).
 
 **Branch:** `feature/code-mode-removal`. **Area:** the agent loop, models and
 a database schema, so PR review; the web UI, so UI review.
@@ -96,9 +95,8 @@ changes it.
 - The memory rules of Code mode (`ctx.code` in `extension/src/memory.ts`,
   `codeMemoryThread`). The scope of the project in
   [project-memory.md](project-memory.md) replaces them.
-- The evidence judge and its setting, if the thread that removes it has not
-  merged first. The syntax check after a write and the repair of tool calls
-  stay.
+- The evidence judge is already removed (2026-12-14). The syntax check
+  after a write and the repair of tool calls stay.
 
 ### 4. What stays, with a new trigger
 
@@ -119,7 +117,7 @@ Screenshots of the approved screens are with the owner's project files
 (`code-mode-removal/after/`). No control is added.
 
 - **Thread settings → Behaviour:** Mode, Web search, Images, Do not log
-  thread in memory. The Code mode switch and the Evidence judge select go.
+  thread in memory. The Code mode switch goes.
 - **Project settings → Threads → New threads:** Model, Thinking, LoRAs,
   Fallback. The Code row goes. The tooltip of Model is "The model new
   threads talk on. Default keeps the inherited model."
@@ -163,9 +161,9 @@ what a first line of Instructions does. Its name suggests `/goal`.
 
 ## Order with other work
 
-- The removal of the evidence judge and the removal of backwards
-  compatibility have their own threads. Merge after them, or take their
-  parts if they have not started; ask the project chat.
+- The evidence judge is removed. The removal of backwards compatibility
+  has its own thread. Merge after it, or ask the project chat for the
+  order.
 - [project-memory.md](project-memory.md) says "SOUL only in Code mode" and
   "Code mode uses the scope of its project". With this brief, those lines
   become: each thread gets the complete persona, and a thread of a project

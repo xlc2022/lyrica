@@ -1453,25 +1453,6 @@ of the project below **Checks** in Project settings → Code. Examples are
 
 The details are in [docs/workspace.md](../workspace.md#project-checks).
 
-### The evidence judge
-
-After the checks, the code model can compare the reply of the agent with
-the results that the tools showed. If the results do not show that the work
-is done, it sends the agent back one or two times. The thread then shows an
-**Evidence** notice, **checked** or **not shown**, adjacent to Checks.
-
-**Evidence judge** is adjacent to Code mode in the thread drawer and in
-Project settings → Threads. It has three values
-([docs/workspace.md](../workspace.md#the-evidence-judge)):
-
-| Value | Effect |
-|---|---|
-| **Off** (default) | The model never judges. |
-| **On** | The model also judges on a cloud model, which uses tokens of that model. |
-| **Local only** | The model judges only if the code model is local. |
-
-A project that did not set a value starts its new threads with Off.
-
 ### The harness code
 
 [docs/workspace.md](../workspace.md#working-on-lyricas-code) gives the

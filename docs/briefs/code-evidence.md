@@ -1,6 +1,10 @@
 # Brief: Evidence for "done" in code turns
 
-**Status:** Part A (the judge) is to be removed: see [code-mode-removal.md](code-mode-removal.md) (agreed 2026-12-14). Merged as #750 (056916d6). Comes from a study of the hermes-agent and opencode
+**Status:** Merged as #750 (056916d6). **Part A (the evidence judge) was
+removed on 2026-12-14** at the owner's request, ahead of a full reinstall:
+its setting, prompt, verdicts, Evidence notices and user step 20's column
+are gone (user step 31 drops them). Parts B (syntax check) and C
+(tool-call repair) stay, by the owner's choice. Part A below is history. Comes from a study of the hermes-agent and opencode
 coding prompts (2026-11-01); the prompt-only lessons from that study are in
 the code-mode brief's follow-up note.
 
@@ -135,3 +139,10 @@ tier).
   again (the user's pick). A fallback model still gets the separate prompt.
 - Next: nothing planned. A canned false transcript fed to the real judge
   would show the send-back path live, if wanted.
+- 2026-12-14: part A removed (the owner: "remove the evidence judge
+  altogether"). `extension/src/evidence.ts` is gone; `checks.ts` runs only
+  the project's checks; the thread drawer's and Project settings' Evidence
+  judge selects and the **Evidence** notice are gone; user step 31 (a
+  contract) drops `thread_workspaces.evidence` and the
+  `project.evidence.*` settings. No compatibility is kept: production is
+  reinstalled with this release. Parts B and C are unchanged.
