@@ -840,7 +840,7 @@ describe("keeping notes tidy", () => {
 describe("project pages", () => {
   /** A project chat with one thread, where Ada says something and Lyrica notes it. */
   const project = (v: PoolView, said: string, note: string, opts: { unlogged?: boolean } = {}) => {
-    const chat = v.own.createThread({ interface: "web", project: true, goal: "Ship the garden app", title: "Garden app", unlogged: opts.unlogged });
+    const chat = v.own.createThread({ interface: "web", project: true, title: "Garden app", unlogged: opts.unlogged });
     const thread = v.own.createThread({ interface: "web", parent: chat.id, child: true });
     const e = v.own.appendEntry(thread.id, { piId: `p${Math.random()}`, role: "user", data: {}, text: said });
     const [n] = opts.unlogged ? [] : v.own.addNotes([{ text: note, source: e }], { author: "lyrica", thread: thread.id });

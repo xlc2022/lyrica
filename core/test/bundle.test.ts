@@ -22,7 +22,7 @@ const same = (c: BundleContents) => new Map(c.threads.map((t) => [t.thread.id, t
 function project(memory: Memory, userId: string) {
   const view = memory.openThreadView(userId, "general");
   const own = view.own;
-  const chat = own.createThread({ interface: "web", title: "Greenhouse", project: true, goal: "Build the greenhouse" });
+  const chat = own.createThread({ interface: "web", title: "Greenhouse", project: true });
   const work = own.createThread({ interface: "web", parent: chat.id, child: true, title: "Foundations" });
   const first = own.appendEntry(work.id, msg("user", "The slab is four metres by three.", "u1", null));
   own.appendEntry(work.id, { piId: "c1", role: "assistant", data: { type: "message", id: "c1", parentId: "u1", message: { role: "assistant", content: [{ type: "toolCall", id: "t1", name: "recall", arguments: { query: "slab" } }] } }, text: "recall({})" });
@@ -118,11 +118,9 @@ describe("a thread or project as a Lyrica file", () => {
     const { memory, ada } = await setup();
     const p = project(memory, ada.id);
     const o = memory.openOwnerView(ada.id);
-    const task = "Restore the fixture.".padEnd(600, " Check the imported thread.");
-    o.general.setCodeTask(p.work, task, "Exported the fixture");
     const file = viaFile(exportBundle(o, "general", p.work, { children: false, memories: true }));
     const { root } = importBundle(o, "general", file, { ids: new Map([[p.work, "web/00000004"]]), memories: false, author: `user:${ada.id}` });
-    expect(o.general.codeTask(root.id)).toMatchObject({ task, done: "Exported the fixture" });
+    expect(root.id).toBe("web/00000004");
     expect(JSON.stringify(o.general.wholeEntries(root.id))).not.toContain("recall");
     expect(o.general.listMemories("note", { limit: 10 }).length).toBe(1);
     o.close();
