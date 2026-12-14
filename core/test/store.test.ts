@@ -835,12 +835,11 @@ describe("threads", () => {
   it("makes projects of top-level threads only, and keeps their branches in the project", async () => {
     const { memory, ada } = await setup();
     const { own } = memory.openThreadView(ada.id, "general");
-    const project = own.createThread({ interface: "web", project: true, goal: "move the homelab", title: "Homelab" });
-    expect(project).toMatchObject({ project: true, goal: "move the homelab" });
+    const project = own.createThread({ interface: "web", project: true, title: "Homelab" });
+    expect(project).toMatchObject({ project: true });
     const thread = own.createThread({ interface: "web", parent: project.id, child: true, title: "DNS" });
     expect(() => own.setProject(thread.id)).toThrow(/top-level/);
     expect(() => own.createThread({ interface: "web", parent: project.id, child: true, project: true })).toThrow(/top-level/);
-    expect(() => own.setGoal(thread.id, "x")).toThrow(/only a project/);
     expect([own.projectOf(project.id), own.projectOf(thread.id)]).toEqual([project.id, project.id]);
     // A child of a project's thread is refused, as for any child thread.
     expect(() => own.createThread({ interface: "web", parent: thread.id, child: true })).toThrow(/can't start child threads/);
@@ -1010,7 +1009,6 @@ describe("on disk", () => {
     const { memory, users, ada } = await setup();
     const view = memory.openThreadView(ada.id, "private");
     const s = said(view.own, "MARKERTHREADTEXT");
-    view.own.setCodeTask(s.thread, "MARKERCODETASK", "MARKERCODEDONE");
     view.own.addNotes([{ text: "MARKERNOTETEXT", source: s.entry }], { author: "lyrica", thread: s.thread });
     view.own.putPage({ slug: "p", title: "MARKERPAGE", summary: "s", text: "t" }, "sleep");
     const general = memory.openThreadView(ada.id, "general");
@@ -1223,24 +1221,6 @@ describe("code-mode core storage", () => {
     view.close();
   });
 
-  it("round trips and replaces code tasks in the encrypted pool, with limits and thread deletion", async () => {
-    const { memory, ada } = await setup();
-    let view = memory.openThreadView(ada.id, "general");
-    const thread = view.own.createThread({ interface: "web" });
-    expect(view.own.codeTask(thread.id)).toBeUndefined();
-    const task = "Fix fixture.".padEnd(600, " Read checks.");
-    view.own.setCodeTask(thread.id, task, "Read checks");
-    view.close();
-    view = memory.openThreadView(ada.id, "general");
-    expect(view.own.codeTask(thread.id)).toMatchObject({ task, done: "Read checks", at: expect.any(String) });
-    view.own.setCodeTask(thread.id, "Run checks");
-    expect(view.own.codeTask(thread.id)).toMatchObject({ task: "Run checks", done: "" });
-    expect(() => view.own.setCodeTask(thread.id, task + ".")).toThrow(/task is 601 characters; the limit is 600/);
-    expect(() => view.own.setCodeTask(thread.id, "ok", "x".repeat(1201))).toThrow(/done is 1201 characters; the limit is 1200/);
-    view.own.forgetThread(thread.id, "lyrica");
-    expect(view.own.codeTask(thread.id)).toBeUndefined();
-    view.close();
-  });
 });
 
 describe("renamed files at sleep", () => {

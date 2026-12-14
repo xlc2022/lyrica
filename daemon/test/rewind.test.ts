@@ -89,8 +89,6 @@ describe("rewinding a thread", () => {
     expect(model.requests.at(-1)!.model).toBe("other");
     expect(await said()).toEqual(["user: count", "assistant: Two."]);
     expect((await ada.get<ThreadSettings>(`${path}/settings`)).body.models.chat.model).toEqual(offering(gpu, "other"));
-    // Coding too: Code mode turned on later keeps the model the reply was regenerated with (#1451).
-    expect((await ada.get<ThreadSettings>(`${path}/settings`)).body.models.code.model).toEqual(offering(gpu, "other"));
   });
 
   it("edits a message, and deletes the last turn again and again", async () => {

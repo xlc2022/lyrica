@@ -1035,8 +1035,8 @@ describe("code thread worktrees", () => {
         const ctx = { user: services.users.get(s.rt.ada.id)!, pool: "general" as const, interface: "web" as const,
           threadId: s.thread.id, view, call: services.models.callContext(s.rt.ada.id, "general", s.thread.id) };
         return await Promise.all([
-          services.children.start(ctx, { title: "Physics", task: "Build physics.", code: true }),
-          services.children.start(ctx, { title: "Renderer", task: "Build renderer.", code: true }),
+          services.children.start(ctx, { title: "Physics", task: "Build physics." }),
+          services.children.start(ctx, { title: "Renderer", task: "Build renderer." }),
         ]);
       } finally { view.close(); }
     };
