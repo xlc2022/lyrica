@@ -7,7 +7,7 @@ import {
 
 // MCP servers she reaches (DESIGN.md, "MCP servers"), through Pi's own
 // client: remote ones over streamable HTTP, and local ones, a program started
-// in the thread's sandbox and spoken to on its pipes (docs/briefs/mcp-local.md).
+// in the thread's sandbox and spoken to on its pipes (docs/workspace.md, "MCP servers").
 // Lyrica writes no protocol code; this file holds the two transports every
 // connection uses, so what reaches Pi is already kept small and nothing a
 // server says is written to disk.
@@ -151,7 +151,7 @@ export interface McpTransportOptions {
 }
 
 /**
- * A server's call budget (docs/briefs/mcp-limits.md): asked before each
+ * A server's call budget (docs/workspace.md, "MCP servers"): asked before each
  * `tools/call`. `refused` says why the call may not go now, or nothing;
  * `record` counts one that went.
  */

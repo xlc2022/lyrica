@@ -1,4 +1,4 @@
-// CI wakes (docs/briefs/ci-wakes.md part B): the poller. The relay's record
+// CI wakes (DESIGN.md, "CI wakes"): the poller. The relay's record
 // (Workspace.onPullCreate) stores a watch in the thread's pool; lyricad's tick
 // polls each unlocked user's watches through their account's forge API, turns
 // the pages into one snapshot with the pure forge modules, decides, and hands

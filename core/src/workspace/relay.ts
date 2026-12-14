@@ -43,7 +43,7 @@ export interface RelaySpec {
   internet: boolean;
   /** Where a host's requests go instead of https://host: for tests. */
   upstreams?: Record<string, string>;
-  /** Called when the relay forwards a successful pull request create: only the repository and its number, never the body (docs/briefs/ci-wakes.md). */
+  /** Called when the relay forwards a successful pull request create: only the repository and its number, never the body (DESIGN.md, "CI wakes"). */
   onPullCreate?: (pr: { repo: string; number: number }) => void;
   /**
    * Uploads off (Network.uploads): the run's internet is only this relay, which ends TLS for any host and passes
@@ -188,7 +188,7 @@ const hostsOf = (c: ForgeCredential) => target(c.host) === "github.com" && c.kin
 /** A forge's "pull created" answer fits easily in this; anything larger is piped on without a record. */
 const CAPTURE_LIMIT = 64 * 1024;
 
-/** Whether a request, with this credential, is that repository's pull request create (docs/briefs/ci-wakes.md step 1). */
+/** Whether a request, with this credential, is that repository's pull request create (DESIGN.md, "CI wakes"). */
 function pullCreatePath(c: ForgeCredential, method: string | undefined, path: string): boolean {
   if (method !== "POST") return false;
   const p = path.toLowerCase().split("?")[0]!;

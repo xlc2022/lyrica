@@ -4,8 +4,8 @@ import { maskSecrets, type ExecutionTarget } from "@lyrica/core";
 import { tail } from "./checks.ts";
 
 // Principle 2: a file she just wrote that doesn't parse is said in the write's
-// own result, so she fixes it before building on it (docs/briefs/code-evidence.md,
-// part B; from hermes-agent's lint tier). One file-local check on the target
+// own result, so she fixes it before building on it (docs/workspace.md,
+// "Syntax check after a write"; from hermes-agent's lint tier). One file-local check on the target
 // the file went to; TypeScript and the rest wait for the project's checks,
 // which know the project's own configuration.
 

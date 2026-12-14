@@ -1,4 +1,4 @@
-/** Shared CI-wake contract (principles 6 and 7; docs/briefs/ci-wakes.md). */
+/** Shared CI-wake contract (principles 6 and 7; DESIGN.md, "CI wakes"). */
 export type ForgeKind = "github" | "forgejo" | "gitea";
 
 /** A terminal check result; neutral and skipped checks count as passed. */

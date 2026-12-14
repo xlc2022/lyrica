@@ -1,6 +1,6 @@
 import { createAssistantMessageEventStream, type AssistantMessage, type AssistantMessageEventStream } from "@earendil-works/pi-ai";
 
-// Tone notes (docs/briefs/voice-tone.md): when the Read aloud model takes a
+// Tone notes (docs/memory.md, "Tone notes are not memory"): when the Read aloud model takes a
 // tone, she opens a paragraph whose feeling changes with <tone>…</tone>. The
 // tag is lifted out of her reply as it streams, so no text, live or stored,
 // ever holds one; the notes are kept apart for Read aloud alone (principles 1 and 6).

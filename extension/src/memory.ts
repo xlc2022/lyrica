@@ -27,7 +27,7 @@ export interface MemoryContext {
   /** The person she's talking with, for "added by" labels. */
   user: { id: string; profile: Profile };
   folders: string[];
-  /** Memories this thread must not see (sleep's wake phase never sees dreams). */
+  /** Memories this thread must not see (sleep's wake phase never sees the old WAKE or sleep's own threads). */
   hide?: (id: string) => boolean;
   /** In a project chat: its threads, one line each, from lyricad. */
   projectThreads?: () => string | undefined;
@@ -240,7 +240,7 @@ function contextText(h: Recalled): string {
 
 /**
  * One recall hit: `[id] (entry by Ada, 2026-10-12, thread "Fixing the bike") snippet (replying to you: "…")`,
- * `(your journal, …)`, `(note, …, added by Sam)`.
+ * `(note, …, added by Sam)`.
  */
 export function formatHit(h: Recalled, user: MemoryContext["user"]): string {
   const labels = [kindLabel(h, user), h.at?.slice(0, 10), h.thread && `thread "${h.thread}"`, authorLabel(h.author, user), h.supersededBy && `superseded by ${h.supersededBy}`].filter(Boolean);
@@ -248,10 +248,10 @@ export function formatHit(h: Recalled, user: MemoryContext["user"]): string {
   return `[${h.id}] (${labels.join(", ")}) ${h.snippet}${answered ?? ""}`;
 }
 
-/** Who said a recalled message, and that a journal entry is her own, so hits from different speakers don't blend. */
+/** Who said a recalled message, so hits from different speakers don't blend. */
 function kindLabel(h: Hit, user: MemoryContext["user"]): string {
   if (h.kind === "entry") return h.origin === "user" ? `entry by ${user.profile.displayName}` : h.origin === "lyrica" ? "entry by you" : "tool result";
-  return h.kind === "journal" ? "your journal" : h.kind;
+  return h.kind;
 }
 
 function authorLabel(author: string | undefined, user: MemoryContext["user"]): string | undefined {

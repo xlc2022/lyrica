@@ -246,9 +246,7 @@ existed before became general machines at Ask.
   masks key blocks too; `edit` reads the file as it is, so
   writing it back keeps the key.
 - **The host key is confirmed when the machine is added**, never pinned on
-  first use: a machine with no key from before can't be reached until the user
-  confirms one; a key pinned on first use before machines existed is kept
-  as confirmed. A different key fails every new connection, with no
+  first use. A different key fails every new connection, with no
   fallback, until the user confirms the new one (`setHostKey`). A connection
   is checked when it is made and then kept for the thread's session (one per
   machine), so a key that changes on the server is caught at the next
@@ -2389,7 +2387,7 @@ lookups (`services.lyrica.mcpNixos`, docs/guides/nixos-mcp.md).
   server shows Unreachable. Closing the session ends its stdin, then
   SIGTERM, then SIGKILL. A server that stops on its own is reported like
   a failed job, without any output.
-- **A call budget** (DESIGN.md, "MCP servers"; docs/briefs/mcp-limits.md):
+- **A call budget** (DESIGN.md, "MCP servers"):
   a server's `dailyLimit` and `minuteLimit`, both null (no limit) unless
   the user sets them, whole numbers up to 1,000,000 (`mcpLimit`). Each
   `tools/call` the transport sends is one row in `mcp_calls` (the
@@ -2868,8 +2866,7 @@ allowed in the thread. Git throwing away uncommitted work in the sandbox
 asks only if the save before it failed.
 
 A new thread starts in the user's default mode (`defaultMode`,
-`startThread`). Stored modes from before Plan mode are renamed in place:
-"ask before changes" became `ask`, "ask before commands" `acceptEdits`.
+`startThread`).
 
 The extension enforces the asking in Pi's `tool_call` event, through the
 `approve` callback `lyricad` passes in (every open view of the thread sees the
@@ -3007,7 +3004,7 @@ script, PNG decoder or bundler:
 - `publish` keeps a self-contained `.html`, `.svg` or `.md` file, or a
   React component (`.jsx` or `.tsx` with a default export, built into one
   page by `buildReactPage` below and kept beside its source), as an
-  **artifact** (docs/briefs/artifacts.md): the file's bytes become version 1
+  **artifact** (DESIGN.md, "Artifacts"): the file's bytes become version 1
   of a new artifact in the thread's pool, or the next version of the
   artifact the thread published from that path, or of the one the agent names by
   `artifact` (one of the thread's or its project's). An unchanged file adds

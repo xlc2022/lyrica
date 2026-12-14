@@ -1,4 +1,4 @@
-// Sends a model file from this computer to a model host, piece by piece (docs/briefs/model-upload.md; host/API.md
+// Sends a model file from this computer to a model host, piece by piece (docs/models.md, "Uploads"; host/API.md
 // "Uploads"). The sending lives here, outside any page, so it carries on while the user moves around the app; the
 // Downloads tab lists each upload from its host and asks here whether this tab is sending it. Closing the tab stops
 // it: the browser asks first while anything is being sent.

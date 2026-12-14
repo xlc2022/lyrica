@@ -136,8 +136,7 @@ function folderFailure(step: string | undefined): string {
 }
 /** How a host's models folder changes when Lyrica can't change it: the tooltip on its facts. */
 function folderHow(s: HostStatus): string | undefined {
-  if (s.update?.changesFolder) return undefined;
-  if (s.update?.available) return "Run install.sh on the host again to change it from here.";
+  if (s.update?.available) return undefined;
   return "Change it on the host: host/install.sh --models <folder>.";
 }
 /** A release by its name: its update tag, or "the latest merge" for a commit with none (the updater labels it "main"). */
@@ -152,7 +151,6 @@ function updateOffer(p: ModelsPage | undefined, s: HostStatus | undefined): { re
   if (hostUpdating(s)) return { why: "An update is running." };
   if (!s.update?.available) return { why: s.update?.reason ?? "This host has no updater: run install.sh on the host again." };
   if (!p?.release) return { why: `${her()} isn't running a release from her updater. Update her first, in Administration → Updates.` };
-  if (!p.release.tag && !s.update.commits) return { why: "This host's updater can't install a latest merge yet: run install.sh on the host again." };
   if (s.commit === p.release.commit) return { why: `This host already runs ${releaseName(p.release.tag)}.` };
   return { release: p.release };
 }
@@ -1348,7 +1346,7 @@ function HostDrawer({ ctx, ep, host, onClose }: { ctx: MCtx; ep: Endpoint; host?
   const list = addresses.split(/[\s,]+/).filter(Boolean);
   const renamed = name.trim() !== ep.name;
   const readdressed = list.join(" ") !== (ep.addresses ?? []).join(" ");
-  const changesFolder = !!status?.update?.changesFolder && !hostUpdating(status);
+  const changesFolder = !!status?.update?.available && !hostUpdating(status);
   const moved = !!status && changesFolder && folder.trim() !== status.modelsFolder.path;
   const most = ram ? Math.floor(ram.most / GB) : 0;
   const wanted = allowance.trim() ? Math.min(most, Math.max(0, Math.round(Number(allowance)))) * GB : 0;

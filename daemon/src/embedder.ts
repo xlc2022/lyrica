@@ -1,6 +1,6 @@
 import { EMBED_BATCH, isUnreachable, NoModel, type Memory, type Models, type Pool, type Users } from "@lyrica/core";
 
-// The embedder: vectors for recall by meaning (docs/briefs/recall-meaning.md).
+// The embedder: vectors for recall by meaning (docs/memory.md, "Recall by meaning").
 // On each tick, for each unlocked user and pool, it resolves the pool's
 // Embeddings model, embeds a batch of what the index holds without a vector
 // from that model, and stores them. A pool whose model changed starts over,

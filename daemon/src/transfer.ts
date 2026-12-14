@@ -11,8 +11,8 @@ import { HttpError } from "./http.ts";
 import { BUILD, type Lyricad } from "./lyricad.ts";
 import { toMessages } from "./messages.ts";
 
-// Thread and project export and import (docs/daemon.md, "Export and import";
-// docs/briefs/thread-export.md). A thread leaves as Markdown, the
+// Thread and project export and import (docs/daemon.md,
+// "Export and import of threads and projects"). A thread leaves as Markdown, the
 // conversation alone, or as a Lyrica file: gzip-compressed JSON Lines that
 // carry the thread or project whole (its threads, entries, memories,
 // settings, artifacts and files). Both are built in memory and streamed to

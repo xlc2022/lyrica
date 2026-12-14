@@ -562,8 +562,6 @@ const NEW_PRESET: Partial<Record<Task, { same: Task }>> = {
   "sleep.consolidate": { same: "subagent.strong" }, "sleep.dream": { same: "subagent.strong" }, "sleep.wake": { same: "subagent.strong" },
 };
 
-/** Tasks added after presets were first stored: a preset with no entry for one gets its NEW_PRESET default when read. */
-const LATER_TASKS: readonly Task[] = ["watching", "code"];
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/i;
 /** A primary language tag: "en", "zh", "yue". */
@@ -2059,12 +2057,8 @@ export class Models {
     if (ep.shared && !this.users.get(actor.id)?.admin) throw new Forbidden("only an administrator can manage a shared model host");
     if (release.tag !== undefined && !/^update\/[A-Za-z0-9._-]{1,64}$/.test(release.tag)) throw new Error("a host updates to an update/… tag");
     if (!/^[0-9a-f]{40}$/.test(release.commit)) throw new Error("a host updates to a full commit");
-    // The commit pins what the tag must point at; alone, it is Lyrica's latest merge. A host whose updater
-    // predates commits (and whose host-api refuses the field) gets the tag alone, and can't take a latest merge.
-    const before = await this.hostCall(ep, "GET", "/host/v1/status") as { update?: { commits?: boolean } };
-    const commits = before.update?.commits === true;
-    if (!commits && !release.tag) throw new Error("This host's updater can't install a latest merge yet: run install.sh on the host again.");
-    await this.hostCall(ep, "POST", "/host/v1/update", { ...(release.tag ? { tag: release.tag } : {}), ...(commits ? { commit: release.commit } : {}) });
+    // The commit pins what the tag must point at; alone, it is Lyrica's latest merge.
+    await this.hostCall(ep, "POST", "/host/v1/update", { ...(release.tag ? { tag: release.tag } : {}), commit: release.commit });
     const status = await this.hostCall(ep, "GET", "/host/v1/status");
     // It pauses and restarts as it updates: chats go elsewhere meanwhile.
     this.awayStatus.set(ep.id, status);
@@ -2708,17 +2702,9 @@ export class Models {
     return stored;
   }
 
-  /** A preset's or a column's stored entries, with the default a table made before later tasks gets on read. */
+  /** A preset's or a column's stored entries. */
   private readTable(entries: string | undefined): Profiles {
-    const table: Profiles = entries ? JSON.parse(entries) as Profiles : {};
-    if (Object.keys(table).length) {
-      for (const task of LATER_TASKS) {
-        const d = NEW_PRESET[task]!;
-        const target = table[d.same];
-        if (!(task in table) && (!target || isList(target))) table[task] = d;
-      }
-    }
-    return table;
+    return entries ? JSON.parse(entries) as Profiles : {};
   }
 
   private toPreset(r: PresetRow): Preset {
@@ -3493,7 +3479,7 @@ export class Models {
   /**
    * Whether the context's Read aloud model takes a tone with each piece
    * (`speak.instruct`, Qwen3-TTS CustomVoice), even while its machine is down:
-   * only then is she asked to write tone notes (docs/briefs/voice-tone.md).
+   * only then is she asked to write tone notes (docs/memory.md, "Tone notes are not memory").
    */
   speaksWithTone(ctx: CallContext): boolean {
     try {
@@ -4014,7 +4000,7 @@ export class Models {
     });
     const own = this.withUser(userId, (db) => read(db, false));
     const shared = read(this.self(), true);
-    // A plan's chat models don't make images, whatever an older switch set: its image model does.
+    // A plan's chat models don't make images, whatever a switch set: its image model does.
     const plans = new Set([...own.endpoints, ...shared.endpoints].filter((e) => isPlan(e.api)).map((e) => e.id));
     for (const o of [...own.offerings, ...shared.offerings]) {
       if (plans.has(o.endpointId) && o.modelId !== PLAN_IMAGE_MODEL) { delete o.image; delete o.edit; delete o.upscale; delete o.video; delete o.animate; delete o.motion; delete o.videoEdit; delete o.useFor; }

@@ -235,7 +235,7 @@ describe("a run's relay for Git", () => {
 
 describe("a relayed pull request create", () => {
   // Its own upstream: the relay's record reads only the create's number, so a
-  // body full of other fields must never reach the callback (docs/briefs/ci-wakes.md).
+  // body full of other fields must never reach the callback (DESIGN.md, "CI wakes").
   let upstream: Server;
   let base: string;
   let githubBody: string;

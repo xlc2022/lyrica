@@ -11,7 +11,7 @@ import type * as Api from "./api.ts";
 import { HttpError } from "./http.ts";
 import { BUILD, type Lyricad } from "./lyricad.ts";
 
-// Settings backup and import (docs/daemon.md, "Settings backup"; docs/briefs/settings-backup.md). A settings
+// Settings backup and import (docs/daemon.md, "Settings backup"). A settings
 // file is a Lyrica file of kind "settings": a user's own settings, or the server's. With secrets it is sealed
 // under a passphrase typed at export; without, every key, token and sign-in is left out and it is plaintext.
 // It is built and read in memory: nothing here writes the file, the passphrase or a secret to disk or a log.

@@ -19,7 +19,7 @@ for review and merging, see
 | `nix/` | The NixOS module | the guides in `docs/guides/` |
 | `persona/` | Lyrica's persona seed files | [docs/sleep.md](docs/sleep.md) for what sleep writes |
 | `evals/` | Continuity scenarios | |
-| `docs/briefs/` | One brief per piece of planned work | |
+| `docs/briefs/` | One brief per piece of planned work; deleted once its work has merged | |
 
 Reference, read only the sections your task touches:
 [PRINCIPLES.md](PRINCIPLES.md) (the ten principles; when two conflict, the

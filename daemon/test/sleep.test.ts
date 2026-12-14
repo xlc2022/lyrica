@@ -216,8 +216,8 @@ describe("sleep in lyricad", () => {
     await s.talk();
     s.model.respond((c) => {
       const tools = (c.tools ?? []).map((t) => t.function.name);
-      if (tools.includes("write_journal") && !lastIsTool(c)) {
-        return { tools: [{ name: "write_journal", args: { text: "Pelicans again." }, id: "a" }, { name: "raise", args: { text: "Ask whether the pelicans came back" }, id: "b" }, { name: "raise", args: { text: "A second thought" }, id: "c" }] };
+      if (tools.includes("write_wake") && !lastIsTool(c)) {
+        return { tools: [{ name: "write_wake", args: { text: `Waking up. ${"word ".repeat(420)}` }, id: "a" }, { name: "raise", args: { text: "Ask whether the pelicans came back" }, id: "b" }, { name: "raise", args: { text: "A second thought" }, id: "c" }] };
       }
       if (said(c).includes("Ask whether the pelicans came back") && !tools.includes("raise")) return { text: "Did the pelicans come back?" };
       return night(c, { note: s.note });

@@ -128,7 +128,7 @@ The project of Claude runs as threads with fixed roles:
 | Role | What it does |
 |---|---|
 | **Coordinator** (the project chat) | Writes a brief in `docs/briefs/` for each piece of work, starts the thread that builds it, and routes messages. It brings to the owner only what needs the owner. |
-| **Feature thread** | Builds one brief on its own branch and completes it with one pull request into `main`. Later work in the same area goes to the same thread. |
+| **Feature thread** | Builds one brief on its own branch and completes it with one pull request into `main`. The brief goes once the work has merged, after its facts are in the component docs. Later work in the same area goes to the same thread. |
 | **PR review** | Reviews each pull request that needs it (below) against its brief, AGENTS.md and the docs. It keeps PRINCIPLES, DESIGN, the contracts and docs/ux.md true to what the project decides, and records settled decisions in docs PRs. |
 | **UI review** | Judges each change that a user sees against docs/ux.md and the mockups. |
 | **Operator docs** | Owns the guides in `docs/guides/`. |

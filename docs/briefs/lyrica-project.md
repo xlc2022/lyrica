@@ -6,7 +6,7 @@ none to build; the threads it sets up follow the models below.
 each other) and Self-editing merged.
 
 **Read first:** AGENTS.md, DESIGN.md "Updates and self-editing" and
-"Projects", docs/briefs/self-edit.md.
+"Projects".
 
 ## Goal
 
@@ -22,8 +22,7 @@ work into the project, with moves applied by the user. `threads draft`
 proposes Goal and Instructions for editing; it never changes the saved
 project instructions. `threads instructions` saves them, or leaves a draft
 while the project's **Ask first** is on. Continue as project leaves the source conversation
-and carries its children into a new project. The interface is built under
-[project-welcome.md](project-welcome.md).
+and carries its children into a new project. The interface is in docs/ux.md.
 
 ## More than one deployment
 
