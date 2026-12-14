@@ -3624,6 +3624,8 @@ test("Conversation model: thread drawer, project defaults and the Tasks row, wit
   await api("PATCH", path, { threadsModel: null });
   await api("PATCH", `/endpoints/${routerId}/models`, { offeringIds: [embed.id], disabled: true });
   await page.reload();
+  await expect(newModel).toHaveValue("");
+  await expect(page.getByRole("combobox", { name: "Fallback", exact: true })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Mode", exact: true })).toHaveCount(0);
   await expect(page.getByRole("checkbox", { name: "Code mode", exact: true })).toHaveCount(0);
   await noHorizontalScroll(page);
