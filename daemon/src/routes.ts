@@ -3843,7 +3843,9 @@ function memoryDetail(d: Lyricad, o: OwnerView, pool: Pool, id: string, show: Ap
   // A message came from its thread: the thread is its one source, so the browser can open it there.
   const cameFrom = item.kind === "entry" ? [`t:${id.slice(2, id.lastIndexOf("#"))}`] : store.cameFrom(id);
   const links: Record<string, Api.MemoryLink> = {};
-  for (const ref of new Set([...citationsIn(item.text, pool), ...cameFrom, ...own.map((x) => x.id)])) {
+  // A page's lines each show the messages they came from.
+  const sources = (item.lines ?? []).flatMap((l) => [...l.sources, ...citationsIn(l.text, pool)]);
+  for (const ref of new Set([...citationsIn(item.text, pool), ...sources, ...cameFrom, ...own.map((x) => x.id)])) {
     const link = linkFor(o, pool, ref, show);
     if (link) links[ref] = link;
   }
