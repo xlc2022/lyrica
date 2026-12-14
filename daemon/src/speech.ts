@@ -135,7 +135,7 @@ export function messageText(parts: Api.MessagePart[], titleOf: TitleOf = () => u
   return speakable(renderThreadMentions(markTones(texts, notes).join("\n\n"), titleOf));
 }
 
-/** A tone note (docs/briefs/voice-tone.md): how the paragraph starting at `at` is meant to sound. */
+/** A tone note (docs/memory.md, "Tone notes are not memory"): how the paragraph starting at `at` is meant to sound. */
 export interface ToneNote { at: number; note: string }
 
 /** Tone notes travel through `speakable` as private-use marks: U+E000 plus the note's place in its list. */

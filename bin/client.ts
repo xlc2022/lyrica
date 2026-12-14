@@ -1,6 +1,6 @@
 // What `lyrica chat` and `lyrica mem` share: lyricad's API over its Unix
 // socket, a login whose cookie lives only in this process, and the prompts.
-// Nothing here writes a file (docs/briefs/terminal-clients.md).
+// Nothing here writes a file (docs/daemon.md, "Terminal clients").
 import { request } from "node:http";
 import { accessSync, constants } from "node:fs";
 import { join } from "node:path";

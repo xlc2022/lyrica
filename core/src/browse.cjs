@@ -4,7 +4,7 @@
 // markers (JSON, web.ts BOT_MARKERS). It reads one JSON request per line on stdin ({ id, op, ... }) and answers
 // each with one JSON line ({ id, ... } or { id, fail }). No packages: the sandbox has none.
 //
-// What is structural here (docs/briefs/browse.md): an action that would send a form is done only when the request
+// What is structural here (DESIGN.md, "The `browse` tool"): an action that would send a form is done only when the request
 // says `approved`, and a page load that posts without it is failed in the browser, so nothing is sent.
 const { spawn } = require("node:child_process");
 const { rmSync, mkdirSync, readFileSync, renameSync, statfsSync, writeFileSync } = require("node:fs");

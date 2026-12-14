@@ -242,7 +242,7 @@ phone. Each item has a letter shortcut:
 #### Export
 
 **Export** gives a thread or a project as a file that the browser saves
-(docs/briefs/thread-export.md).
+(docs/daemon.md, "Export and import of threads and projects").
 
 - **Markdown** contains only the conversation, to read.
 - A **Lyrica file** contains all data: the messages as stored, the child
@@ -1296,14 +1296,13 @@ The agent has a `models` tool in general threads.
   on hosts that the user manages. It also restores their revisions (see
   "Custom workflows").
 - Private threads and local-only threads have no `models` tool. See
-  [docs/briefs/model-settings-by-asking.md](docs/briefs/model-settings-by-asking.md).
+  docs/models.md, "The setting of a thread".
 - In those threads, the agent also has `model_files` and `download_model`
   for users who manage a host. The agent downloads a model when it is
   asked. If there are two or more hosts, it asks which host to use. It
   shows a permission card before the download.
 
-See also
-[docs/briefs/context-stretch.md](docs/briefs/context-stretch.md).
+See also docs/models.md, "Stretch and recommended settings".
 
 #### Context length
 
@@ -1419,7 +1418,7 @@ the PCIe link of a CMP 100-210 at each boot, before Docker starts.
 **SGLang, a trial.** On RTX PRO 6000 cards, `install.sh --glm5.3f-sglang`
 adds one third-party SGLang image. The image is pinned by digest and runs
 as vLLM does (models network, no logs). It is for GLM 5.3 Flash NVFP4 only
-(host/README.md, "SGLang"; docs/briefs/sglang-glm.md).
+(host/README.md, "SGLang").
 
 **Project Maya, optional.** On NVIDIA hosts, `install.sh --maya` builds
 Project Maya's image from one pinned commit. It runs as vLLM does (models
@@ -1849,7 +1848,7 @@ More rules:
 - A missing custom node joins the ComfyUI image only through a reviewed
   pull request that pins it. There is still no plugin manager.
 
-See [docs/briefs/custom-workflows.md](docs/briefs/custom-workflows.md).
+See host/API.md, "Custom workflows".
 
 #### Copy of a model to a different host
 
@@ -1861,7 +1860,7 @@ A copy moves the full model: the recipe, the custom workflow and the files.
   the uploads of the target, one piece at a time.
 
 Thus hosts never call each other, and fetch stays the only writer of
-`lyrica/`. See [docs/briefs/copy-recipe.md](docs/briefs/copy-recipe.md).
+`lyrica/`.
 
 ### Recipes
 
@@ -2230,8 +2229,7 @@ Projects of Claude. It has two parts:
 - the **threads** that the agent starts for the work and monitors
 
 Agreed 2026-10-10. The back end, the project page of sleep, and the web
-part are built. Recent calls can be filtered by project. The briefs are
-`docs/briefs/projects.md`, `projects-web.md` and `projects-sleep.md`.
+part are built. Recent calls can be filtered by project.
 
 ### Structure
 
@@ -2579,8 +2577,7 @@ Its instructions still apply.
   project.
 - When a folder, a machine or a repository is removed from the project
   chat, it leaves the running threads immediately (decided 2026-10-11;
-  folders in
-  [briefs/folder-narrowing.md](docs/briefs/folder-narrowing.md)).
+  `narrowGrants` in `core/src/workspace/settings.ts`).
 - Two threads can write one file. The guidance asks for a subfolder for the
   outputs of each thread.
 
@@ -3141,7 +3138,7 @@ These items come later, only when real use asks for them:
 
 The harness is an MCP client. Thus a service with an MCP server (Home
 Assistant, a calendar, Gitea, a docs site) gives its tools to the agent
-without code of ours. Decided 2026-10-12 (docs/briefs/mcp.md).
+without code of ours. Decided 2026-10-12.
 
 ### The client and the servers
 
@@ -3160,7 +3157,7 @@ environment (its keys, stored as a token is).
 
 - The owner removed the rule against stdio servers on 2026-11-01. A server
   that is supplied only with stdio must not be out of reach. It was built
-  for the eBay server (docs/briefs/mcp-local.md).
+  for the eBay server.
 - The program starts in the sandbox of the thread, with the folders, grants
   and network of the thread. The environment of the server is below that of
   the sandbox. The program never runs in the process of `lyricad`.
@@ -3227,8 +3224,8 @@ Tools stay loaded for the thread. A new session on the thread (after idle
 time, a restart, a settings change, or a compaction) loads those tools
 again without a new search.
 
-**A call budget, when the service has one** (decided 2026-11-09,
-docs/briefs/mcp-limits.md).
+**A call budget, when the service has one** (decided 2026-11-09;
+docs/workspace.md, "MCP servers").
 
 - A server can have **Calls per day** and **Calls per minute**. The two are
   empty by default, which means no limit. Thus a server that the operator
@@ -3257,8 +3254,7 @@ their own plan. Thus a Claude plan endpoint is a chat model whose calls
 each run that program, and the program holds its own sign-in.
 
 Decided 2026-12-04 (docs/briefs/claude-plan-model.md). This replaced Claude
-Code in the sandbox and the `claude` delegate role
-(docs/briefs/claude-code.md, claude-delegate.md).
+Code in the sandbox and the `claude` delegate role.
 
 - **A model, not a tool that the agent runs.** Claude Code only answers,
   with its own tools off. The tools of the harness reach it through an
@@ -3368,7 +3364,7 @@ barrier (principle 2).
 - The server identity that model hosts recognise is restored only when the
   administrator asks for it.
 - Users, passwords, threads and memories are not in the file
-  ([the brief](docs/briefs/settings-backup.md)).
+  (docs/daemon.md, "Settings backup").
 
 ### What the encryption protects
 
@@ -3511,7 +3507,7 @@ memory browser still shows them.
 - Private threads and local-only threads use a local reranker only.
 
 **Recall by meaning** (the owner, 2026-11-01;
-[briefs/recall-meaning.md](docs/briefs/recall-meaning.md)).
+docs/memory.md, "Recall by meaning").
 
 - Automatic recall and `recall` search by words (FTS5) and by meaning. The
   vectors come from the model of the Embeddings task and are kept in the
@@ -3571,7 +3567,7 @@ pages, WAKE, journal) in a memory browser in the web UI.
 #### The memory browser
 
 **The browser reads as a notebook** (2026-10-11, after Obsidian;
-[briefs/memory-browser.md](docs/briefs/memory-browser.md)).
+docs/memory.md, "The memory browser").
 
 - **Browse pane.** A browse pane lists memory by layer (Pages, Notes, WAKE,
   Journal), with search above it. Thus the user can read memory without a
@@ -3783,8 +3779,18 @@ of the image tool: `read`, then `translate`.
 - Settings → Skills exports the active skills as one Markdown file that the
   browser saves.
 - It imports such files into the pools of the person, as their own skills
-  and active (docs/briefs/skills.md, "Export and import"). An import
-  replaces nothing that is already there.
+  and active. An import replaces nothing that is already there:
+  - It takes at most 200 skills at once (`SKILL_IMPORT_LIMIT`); a larger
+    batch is refused as a whole.
+  - Each skill goes into the pool the person picked (As exported, General
+    or Private). A file that names no pool goes to Private.
+  - A name that already holds the same description and steps is skipped
+    as a duplicate. A name that holds anything else, the agent's waiting
+    draft included, gives the skill the first free `name-2`, `name-3`.
+  - An invalid block or a full pool is skipped and counted.
+- Export writes only the active skills of the pools that the page shows,
+  never waiting or declined drafts, and removes credentials
+  (`removeSecrets`).
 - Skills are memory. Thus a wipe removes them with the pools, unless **Keep
   skills** stays selected ("Wiping memory").
 - The auto-approve switch is a user.db setting. It always stays.
@@ -4127,8 +4133,8 @@ of the NixOS module and the ZIM folder of `install.sh` run one.
 
 #### The `browse` tool
 
-**The agent can use a page, not only read it** (2026-11-10,
-[briefs/browse.md](docs/briefs/browse.md)).
+**The agent can use a page, not only read it** (2026-11-10;
+docs/workspace.md).
 
 - `browse` controls a Chromium that belongs to the thread. The Chromium
   runs in a sandbox with the network switches and the allowed hosts of the

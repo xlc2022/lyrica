@@ -1,4 +1,4 @@
-// Share with and Notifications (DESIGN.md, "Where things are"; docs/briefs/web-2.md):
+// Share with and Notifications (DESIGN.md, "Where things are"; docs/web.md):
 // a declined share leaves nothing in the recipient's pools; a shared private
 // thread lands only where the recipient chooses; the sender's later messages
 // never reach the copy.

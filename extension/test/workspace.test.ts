@@ -221,7 +221,7 @@ it("tells a sandbox command that reaches one of her machines over ssh to name th
 });
 
 describe("workspace tools in a Pi session", () => {
-  // browse (docs/briefs/browse.md): what would send a form asks in every mode, with what would be sent, and only a yes reaches the browser.
+  // browse (DESIGN.md, "The `browse` tool"): what would send a form asks in every mode, with what would be sent, and only a yes reaches the browser.
   const browse: ExtensionFactory = (pi) => {
     pi.registerTool({ name: "browse", label: "Browse", description: "browse", annotations: { openWorldHint: true }, parameters: Type.Object({ action: Type.String(), ref: Type.Optional(Type.Integer()), url: Type.Optional(Type.String()), path: Type.Optional(Type.String()) }),
       execute: async (_id, p) => ({ content: [{ type: "text", text: `did ${p.action}` }], details: undefined }) });

@@ -156,9 +156,9 @@ export function apiRoutes(d: Lyricad): Route[] {
       if (!article) throw new HttpError(404, "not a page of the offline copy");
       return article;
     }),
-    // --- Skills (docs/briefs/skills.md) ---
+    // --- Skills (DESIGN.md, "Skills") ---
     ...skillRoutes(d, u),
-    // --- Artifacts (docs/briefs/artifacts.md) ---
+    // --- Artifacts (DESIGN.md, "Artifacts") ---
     ...artifactRoutes(d, u),
     // --- State, unlock, login ---
     route("GET", "/api/state", (r) => d.state(r.cookie)),
@@ -2069,7 +2069,7 @@ export function apiRoutes(d: Lyricad): Route[] {
             : toMessages(thread.id, pool, o[pool].entryPage(thread.id, { before: n + 1, limit: 1 }).entries.filter((e) => e.n === n))[0];
           if (!message) throw new HttpError(404, n === undefined ? `${d.name()} hasn't written a message here` : "no such message");
           if (message.role !== "assistant") throw new HttpError(400, `only ${d.name()}'s messages are read aloud`);
-          // Her tone notes, kept apart from the message: Read aloud is the only reader (docs/briefs/voice-tone.md).
+          // Her tone notes, kept apart from the message: Read aloud is the only reader (docs/memory.md, "Tone notes are not memory").
           const notes = o[pool].tones(thread.id, message.n);
           return { text: messageText(message.parts, titlesIn(o, pool), notes), notes };
         });
@@ -3954,7 +3954,7 @@ function skillRoutes(d: Lyricad, u: string): Route[] {
       if (p !== "general" && p !== "private") throw new HttpError(400, "a skill's pool is general or private");
       return refused(() => inPool(user.id, p, (k) => k.put(change)));
     }),
-    // Export and import (docs/briefs/skills.md): Markdown built in memory for the browser, never written here.
+    // Export and import (DESIGN.md, "Skills"): Markdown built in memory for the browser, never written here.
     route("POST", `${u}/skills/export`, (r): Api.SkillsExport => {
       const user = d.userFor(r);
       return exportSkills(shownPools(display(d, user.id)).flatMap((p) => inPool(user.id, p, (k) => k.active())));

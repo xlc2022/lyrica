@@ -407,7 +407,7 @@ context.
 
 ### Recall by meaning
 
-See [briefs/recall-meaning.md](briefs/recall-meaning.md) (2026-11-01).
+Decided 2026-11-01.
 
 With the words, each search can contain the query as a vector from the
 model of the **Embeddings** task (`vector: { model, values }`).
@@ -1286,7 +1286,7 @@ added (origin `user`, with its creation time kept).
 - A clash with different text gets a new ID (for a page, `garden-2`).
 
 **With a thread or a project.** A Lyrica file
-(docs/briefs/thread-export.md) contains, in this same format, the notes
+(docs/daemon.md, "Export and import of threads and projects") contains, in this same format, the notes
 that cite the exported threads and, for a project, its page.
 
 - When they are imported with Memories selected, they keep their origin.

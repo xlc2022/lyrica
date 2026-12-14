@@ -2,7 +2,7 @@
 
 **Status:** Merged as #797 (7c911444); the follow-up below merged as #811 (5af36a26).
 **Branch:** `claude/project-thread-uy30v4`.
-**Builds on:** [host-updates.md](host-updates.md) (#311), which made the
+**Builds on:** #311, which made the
 updater and a hidden **Update**.
 
 ## Goal
@@ -48,7 +48,7 @@ administrator update a shared host and the owner a private one.
 ## Follow-up: hosts follow the latest merge
 
 Lyrica can run her latest merge, a commit on `main` with no tag
-([latest-merge.md](latest-merge.md)); a host follows what she runs.
+(docs/daemon.md, "Updates"); a host follows what she runs.
 
 1. **The request names the commit.** `runningRelease` returns `{ tag?,
    commit }`: the `update/*` tag with its commit, or the commit alone.

@@ -1,4 +1,4 @@
-// CI wakes (docs/briefs/ci-wakes.md part A): GitHub's recorded answers for one
+// CI wakes (DESIGN.md, "CI wakes"): GitHub's recorded answers for one
 // pull — the pull, its head's check runs and combined status, its reviews,
 // review comments and issue comments — turned into the common shape, so the
 // rest of the watcher doesn't know which forge it is (principles 6 and 7).

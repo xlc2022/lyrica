@@ -1,4 +1,4 @@
-// CI wakes (docs/briefs/ci-wakes.md part A): the decide step. Given one poll's
+// CI wakes (DESIGN.md, "CI wakes"): the decide step. Given one poll's
 // snapshot and the watch's last state, it says whether the thread gets a turn,
 // with what note, and what state to save (principles 6 and 7). Pure: `now`
 // comes in as an argument; polling, storage, guards and delivery live in the
