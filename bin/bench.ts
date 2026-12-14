@@ -21,7 +21,7 @@ export async function openBench(keyring: Keyring, users: Users, user: User, opts
   const pool = opts.pool ?? "general";
   const persona = new PersonaStore(keyring.self());
   const models = new Models(keyring, users);
-  const workspace = new Workspace(keyring, users, { excludePorts: [] });
+  const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
   const refused = await workspace.selfTest();
   const memory = new Memory(keyring, users);
   const view = memory.openThreadView(user.id, pool);

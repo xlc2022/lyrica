@@ -428,7 +428,7 @@ export const RENDER_MS = RENDER_LOAD_MS + RENDER_WAIT_MS + 15_000;
 /**
  * The command that renders a page built by JavaScript in the sandbox's
  * Chromium and prints its HTML. It runs where curl does, under the same
- * network switches; Chromium writes only under the sandbox's own /tmp. The
+ * network switches; Chromium writes only under the run's own tmpfs (RUN_TMP). The
  * URL is one argv entry.
  */
 export function renderArgv(url: string): string[] {

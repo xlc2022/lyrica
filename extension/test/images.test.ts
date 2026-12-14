@@ -35,7 +35,7 @@ async function setup() {
   const thread = "web/a", folder = join(home, "threads", encodeURIComponent(thread));
   mkdirSync(join(folder, "uploads"), { recursive: true });
   writeFileSync(join(folder, "uploads", "landscape.png"), png);
-  const workspace = new Workspace(s.keyring, s.users, { excludePorts: [] });
+  const workspace = new Workspace(s.keyring, s.users, { excludePorts: [], threadTmp: "home" });
   const joins: { path: string; added: Buffer }[] = [];
   const heads: { path: string; seconds: number }[] = [];
   const files = new ThreadImages(() => home, () => ["threads", encodeURIComponent(thread)], async path => {

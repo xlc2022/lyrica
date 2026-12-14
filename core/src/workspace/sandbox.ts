@@ -32,7 +32,7 @@ export interface SandboxSpec {
   sharedOwn?: string;
   /** Other family members' thread folders, mounted read-only, each at its `dest` (/thread-workspaces/<id>). */
   family?: { path: string; dest: string }[];
-  /** Host folder mounted read-write at /tmp, so files there last between commands; otherwise /tmp is fresh each run. */
+  /** Host folder mounted read-write at /tmp, so files there last between commands (a thread's, Workspace.tmpDir); otherwise /tmp is fresh each run. */
   tmp?: string;
   grants: Grant[];
   network: Network;
@@ -236,6 +236,12 @@ export function toolEnv(): Record<string, string> {
 // The gh and tea wrappers for a run with repositories (forge.sh), first on its PATH.
 const FORGE_BIN = "/run/lyrica/bin";
 const FORGE = readFileSync(new URL("./forge.sh", import.meta.url), "utf8");
+/**
+ * A tmpfs of each run's own, gone when it ends, for what must never outlast it
+ * now that a thread's /tmp lasts between commands: the forge wrappers' config
+ * (tea's login file) and the Chromium that web_fetch renders with.
+ */
+export const RUN_TMP = "/run/lyrica/tmp";
 // The run's certificate authority, which git, gh and tea trust for its Git hosts (relay.ts).
 const CERTS = "/run/lyrica/certs";
 /** Where the thread's browser profile is mounted in its browser's run, and in no other (Workspace.browserDir). */
@@ -726,7 +732,7 @@ export class Sandbox implements ExecutionTarget {
       args.push("--ro-bind-try", TOOLS_PREFIX, TOOLS_PREFIX);
     }
     for (const f of ETC) args.push("--ro-bind-try", f, f);
-    args.push("--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp");
+    args.push("--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", RUN_TMP);
 
     if (this.spec.workdir) mount(cleanPath(this.spec.workdir), !this.spec.readOnly, WORKDIR);
     if (this.spec.workdir && this.spec.workdirAlias) mount(cleanPath(this.spec.workdir), !this.spec.readOnly, this.spec.workdirAlias);

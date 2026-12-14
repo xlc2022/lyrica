@@ -1047,14 +1047,16 @@ export class ChildThreads implements ThreadsHost {
     return this.cleanupResolved(userId, pool, thread);
   }
 
-  /** What a resolved thread gives back: its worktrees (branches kept), and the packages its clones' installs made. */
+  /** What a resolved thread gives back: its worktrees (branches kept), the packages its clones' installs made and its lasting /tmp. */
   private cleanupResolved(userId: string, pool: Pool, thread: string): Promise<void> {
     const work = this.o.workspace.settings(userId).threadWork(thread);
     const worktrees = work?.worktrees.length && !work.cleaned ? this.cleanupWorktrees(userId, pool, thread) : Promise.resolve();
     // A removal that fails is said in the log; the nightly sweep tries again.
     const packages = this.o.workspace.removePackages({ userId, pool, threadId: thread })
       .then(() => undefined, (err: Error) => this.o.log?.(`removing a resolved thread's packages failed: ${err.message}`));
-    return Promise.all([worktrees, packages]).then(() => undefined);
+    const tmp = this.o.workspace.emptyTmp({ userId, pool, threadId: thread })
+      .then(() => undefined, (err: Error) => this.o.log?.(`emptying a resolved thread's /tmp failed: ${err.message}`));
+    return Promise.all([worktrees, packages, tmp]).then(() => undefined);
   }
 
   /**

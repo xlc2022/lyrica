@@ -16,7 +16,7 @@ import type { Pool } from "../types.ts";
 import type { Users } from "../users.ts";
 import { FileChanges, type NewChange } from "./changes.ts";
 import { cleanUploadName, PANEL_DIR, ThreadFiles, type FileEntry, type FolderCounts } from "./files.ts";
-import { isMounted, mountGocryptfs, unmountGocryptfs } from "./home.ts";
+import { isMounted, isTmpfs, mountGocryptfs, unmountGocryptfs } from "./home.ts";
 import { maskSecrets, type ExecutionTarget } from "./ops.ts";
 import { Browser, browseArgv, type BrowserProcess } from "../browse.ts";
 import { BROWSER_PROFILE, FAMILY_ROOT, liveRuns, Sandbox, sandboxHas, sandboxNix, sandboxTools, SHARED, usedMark, WORKDIR, type Credentials, type Sandboxed, type SandboxSpec } from "./sandbox.ts";
@@ -111,6 +111,13 @@ export interface ClaudePlanDirs {
 export interface FrontDoor { ports: number[]; hosts: string[]; exclude: number[] }
 
 export interface WorkspaceOptions {
+  /**
+   * Where threads keep their lasting /tmp: the tmpfs lyricad's unit mounts
+   * (THREAD_TMP under LYRICA_HOME, TemporaryFileSystem=), which must be a
+   * tmpfs when a command starts, or "home" (tmp/ in the encrypted home,
+   * slower) for tests and dev tools. Without it, commands are refused.
+   */
+  threadTmp?: string | "home";
   /**
    * lyricad's own ports (its HTTP API): never reachable from a sandbox, on any
    * address. Required, so forgetting it can't leave them open; pass [] for none.
@@ -446,6 +453,8 @@ export class Workspace {
     this.changesByUser.get(userId)?.close();
     this.changesByUser.delete(userId);
     await unmountGocryptfs(this.homeDir(userId));
+    // A locked user's lasting /tmp must not stay readable in memory.
+    if (this.opts.threadTmp && this.opts.threadTmp !== "home") await rm(join(this.opts.threadTmp, encodeURIComponent(userId)), { recursive: true, force: true });
   }
 
   /** The thread's folder in the home workspace, on the host. */
@@ -672,13 +681,48 @@ export class Workspace {
     });
   }
 
-  /** A project chat's /tmp, which lasts between commands: its own folder in the home, outside the thread folder, gone when the thread is forgotten. */
-  tmpDir(t: WorkspaceThread): string {
-    const home = this.homeDir(t.userId);
+  /**
+   * Where a user's threads keep their lasting /tmp: `threadTmp`/<user> (a
+   * tmpfs, emptied on Lock and gone when lyricad restarts), or tmp/ in the
+   * encrypted home with "home". Throws while the home isn't mounted, and,
+   * loudly, when `threadTmp` is missing or isn't a tmpfs: never a quiet
+   * fallback to the disk.
+   */
+  tmpRoot(userId: string): string {
+    const home = this.homeDir(userId);
     if (!isMounted(home)) throw new Locked("the home workspace is not mounted");
-    const dir = join(home, "tmp", encodeURIComponent(t.threadId));
+    const root = this.opts.threadTmp;
+    if (root === "home") return join(home, "tmp");
+    if (!root || !isTmpfs(root)) throw new Error(`threads' /tmp needs lyricad's tmpfs at ${root ?? "THREAD_TMP"}, and it isn't there: re-run daemon/deploy/install.sh (Debian) or rebuild NixOS, then restart lyricad (docs/daemon.md, "Deployment")`);
+    return join(root, encodeURIComponent(userId));
+  }
+
+  /**
+   * A thread's /tmp, which lasts between commands: <id> in tmpRoot, outside
+   * the thread folder, keyed like the folder (a subagent that works in its
+   * parent's folder shares its /tmp too). Emptied when the thread's work ends
+   * (emptyTmp) and gone when the thread is forgotten.
+   */
+  tmpDir(t: WorkspaceThread): string {
+    const dir = join(this.tmpRoot(t.userId), encodeURIComponent(this.settings(t.userId).folderThread(t.threadId)));
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     return dir;
+  }
+
+  /**
+   * Empties a thread's lasting /tmp once its work has ended, alongside
+   * removePackages: only its own (never the parent's it shares), and not
+   * while one of its background commands runs. Returns whether it removed one.
+   */
+  async emptyTmp(t: WorkspaceThread): Promise<boolean> {
+    if (this.settings(t.userId).folderThread(t.threadId) !== t.threadId) return false;
+    if (this.jobs.list(t).some((j) => j.state === "running")) return false;
+    const name = encodeURIComponent(t.threadId);
+    if (!name || name === "." || name === "..") return false;
+    const dir = join(this.tmpRoot(t.userId), name);
+    if (!existsSync(dir)) return false;
+    await rm(dir, { recursive: true, force: true });
+    return true;
   }
 
   /**
@@ -1426,7 +1470,7 @@ export class Workspace {
       shared,
       ...shared && !t.coordinates ? { sharedOwn: this.sharedOwn(t, shared) } : {},
       family: this.familyFolders(t),
-      ...t.coordinates ? { tmp: this.tmpDir(t) } : {},
+      tmp: this.tmpDir(t),
       grants: ownGrants(t, s.effective(t.threadId).grants),
       network: this.network(t),
       repos: this.reposDir(t),

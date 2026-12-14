@@ -45,7 +45,8 @@ database files. A command that could see either one could read everything.
   namespace, it can't see `lyricad` at all, let alone read its memory.
 - Inside it are `/usr` (with the `/bin` and `/lib` links), a handful of `/etc`
   files (certificates, `resolv.conf`, `hosts`, `passwd`, `group`, the loader
-  cache), `/proc`, `/dev`, an empty `/tmp`, its family's shared folder at
+  cache), `/proc`, `/dev`, the thread's lasting `/tmp` (below), a fresh
+  in-memory `/run/lyrica/tmp` for each run (`RUN_TMP`), its family's shared folder at
   `/shared` (below, "Handing files over"), the thread's folder at
   `/workspace`, each grant at its own host path, the offline libraries
   at `/opt/libs`, read-only ([Tools](#tools)), and on Debian and Ubuntu
@@ -1017,9 +1018,8 @@ fixed actions, the token never shown to the agent.
   messages, and the agent links the `/shared` path it reports
   (`PROJECT_CHAT_GUIDELINES`, the operator's choice 2026-11-11 over a
   writable folder for the chat). Its
-  `/tmp` is writable and lasts between commands: `tmp/<id>` in the home
-  workspace (`Workspace.tmpDir`, `SandboxSpec.tmp`), outside the thread
-  folder, gone with the thread (docs/daemon.md, the sweep). A write
+  `/tmp` is writable and lasts between commands, as every thread's does
+  ([The home workspace and uploads](#the-home-workspace-and-uploads)). A write
   its tools try is refused with that advice (`SandboxSpec.readOnly`).
   Subagents it delegates to get the same view, and its default role there
   is `worker`, not `coder`. Its machines and MCP servers stay usable, and
@@ -1046,6 +1046,23 @@ fixed actions, the token never shown to the agent.
   runs ([Nix](#nix)). `nix/<pool>.used` and `nix/<pool>.collected` beside
   it record the store's last run and last garbage collection. No sandbox
   mounts them.
+- **The lasting `/tmp`.** A thread's `/tmp` is a folder that every
+  command of the thread mounts (`Workspace.tmpDir`, `SandboxSpec.tmp`), so
+  a file the agent puts in `/tmp` is still there at its next command. It is
+  `<user>/<id>` in lyricad's tmpfs (`WorkspaceOptions.threadTmp`, the
+  unit's `TemporaryFileSystem=`, docs/daemon.md), in memory, as fast as
+  the `/tmp` of one command was, and gone when lyricad stops or the user
+  locks. Without that tmpfs (an older unit), the thread's commands are
+  refused with an error that names the fix, and lyricad logs it at start:
+  nothing falls back to the disk (`Workspace.tmpRoot`). Tests and dev
+  tools pass `threadTmp: "home"`, `tmp/` in the encrypted home. `<id>`
+  is the thread whose folder it works in, so a subagent shares its
+  parent's `/tmp`, as it shares its folder. The Files panel doesn't show
+  it. When the thread's work ends, it is emptied with the thread's
+  packages ([Dependencies](#dependencies)), and it goes when the thread is
+  forgotten. What must never outlast one run, such as `tea`'s login file
+  and the Chromium of `web_fetch`, goes to `/run/lyrica/tmp` (`RUN_TMP`)
+  instead: a tmpfs that each run gets empty.
 - `cache/<pool>` there is the pool's download cache
   (`Workspace.cacheDir`), mounted at `/run/lyrica/cache` in the runs that
   can install ([Dependencies](#dependencies)).
@@ -1168,7 +1185,7 @@ fixed actions, the token never shown to the agent.
   worktree back. (`git worktree prune` can't do it: the records name the
   sandbox's paths.) A live code thread's own worktrees are left alone; a
   forgotten thread's go with its folder. The sweep also removes the
-  installed packages of threads whose work ended, empties a download cache
+  installed packages and empties the lasting `/tmp` of threads whose work ended, empties a download cache
   that is too large, and collects Nix garbage when it is necessary
   ([Dependencies](#dependencies), [Nix](#nix)). If one of these removals
   fails, the sweep logs the reason and counts the failure. The next sweep
@@ -1309,7 +1326,7 @@ most 256 MB, so a clip with keyframes too far apart is refused), and
 the host's new seconds are joined on there (`saveExtended`), without
 re-encoding when both come from the same encoder settings, as a host's do,
 else re-encoded at CRF 18; the files ffmpeg works on are in the sandbox's
-own `/tmp` (memory, or a project chat's encrypted `tmp/`), removed when it
+own `/tmp` (the thread's lasting `/tmp`), removed when it
 ends; and
 `edit_video` from a workspace clip and an `instruction` (one English
 sentence, the change and then what stays), which changes the clip and keeps
@@ -2013,8 +2030,9 @@ The **Web search** switch enables two tools (`extension/src/web.ts`,
   page) and the thread has `browse`, the failure says to open the same
   address with `browse`, which waits up to 30 seconds for an Anubis check
   to pass and reads the page it leads to. Nothing is
-  written to disk: Chromium writes only to the sandbox's `/tmp`, which is
-  in memory and gone when the run ends.
+  written to disk: Chromium writes only to the run's own `/run/lyrica/tmp`
+  (`RUN_TMP`), which is in memory and gone when the run ends, never to the
+  thread's lasting `/tmp`.
 - Both tools put what they return between two markers holding a code
   made fresh for each call, headed by where it came from, so a page can't
   end the markers early or fake the cut note, and the guidance says the
@@ -2178,7 +2196,8 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   its stashes, its uncommitted files and its other ignored files stay.
   When the thread has its own folder, it also removes the package caches
   in its `HOME` (`.npm`, `.cache/pnpm`, `.local/share/pnpm/store`,
-  `.cache/yarn`, `.yarn/berry/cache`, `.cache/uv`, `.cache/pip`). It runs
+  `.cache/yarn`, `.yarn/berry/cache`, `.cache/uv`, `.cache/pip`), and
+  empties its lasting `/tmp` (`Workspace.emptyTmp`). It runs
   in a sandbox with no network that mounts only the thread's folder, and
   it never goes through a symlink. A thread with a background command
   that runs is skipped. The nightly sweep does the same for each resolved
@@ -2254,7 +2273,7 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   outside such a clone, and goes through the run's relay
   (`HTTPS_PROXY`), trusting the run's authority (`SSL_CERT_DIR`) as well
   as the system's. `tea` reads logins only from a file, so its wrapper writes one
-  under `/tmp`, the run's own tmpfs, gone when the run ends. There is no
+  under `/run/lyrica/tmp` (`RUN_TMP`), the run's own tmpfs, gone when the run ends. There is no
   model-facing tool for a forge beyond `add_repository`. On NixOS the
   sandbox's tools include `git`, `gh`, `tea` and Node 24; on Debian,
   `install.sh` installs `gh` and `tea` where they are packaged.

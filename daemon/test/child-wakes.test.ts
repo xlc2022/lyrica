@@ -15,7 +15,7 @@ async function setup(wakeMs = 0) {
   await users.authenticate("ada", "pw");
   const memory = new Memory(keyring, users);
   const models = new Models(keyring, users);
-  const workspace = new Workspace(keyring, users, { excludePorts: [] });
+  const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
   close.push(() => workspace.settings(user.id).close());
   const view = memory.openThreadView(user.id, "general");
   close.push(() => view.close());

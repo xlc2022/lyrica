@@ -477,7 +477,7 @@ in {
         User = "lyrica";
         Group = "lyrica";
         SupplementaryGroups = [ "lyrica-caddy" ];
-        StateDirectory = [ "lyrica" "lyrica/credentials" ];
+        StateDirectory = [ "lyrica" "lyrica/credentials" "lyrica/thread-tmp" ];
         StateDirectoryMode = "0700";
         UMask = "0077";
         # As root: a changed cfg.package becomes the profile, after a snapshot.
@@ -495,6 +495,9 @@ in {
         # stay off. NixOS adds none by default.
         ProtectControlGroups = true;
         PrivateTmp = true;
+        # Threads' lasting /tmp (THREAD_TMP in lyricad.ts): in memory, at most a quarter of it, seen only by lyricad
+        # and gone when it stops. lyricad makes a 0700 folder per user inside.
+        TemporaryFileSystem = "${state}/thread-tmp:mode=1777,size=25%";
         # No core dump of lyricad: one would hold unlocked keys and decrypted memory, unencrypted on disk.
         LimitCORE = 0;
       };
