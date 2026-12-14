@@ -233,8 +233,9 @@ what a first line of Instructions does. Its name suggests `/goal`.
   `thread_workspaces.code` or `project_settings.draft_goal`. A database
   made before this change keeps those columns unused, and it still works
   because every INSERT names its columns.
-- Open for the owner: every non-base child with a writable folder gets
-  worktrees, not only one with a repository (thread disk use).
+- Every non-base child with a writable folder or repository gets
+  worktrees (the owner chose this, 2026-12-14). A worktree shares `.git`
+  and gets no dependency install.
 
 Nothing is open with the owner. A `/goal` command is later work with its
 own design.
