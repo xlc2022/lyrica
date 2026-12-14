@@ -198,7 +198,7 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
       }
     }
     const beforeDispatch = opts.beforeDispatch;
-    // Pi sets a session ID on its chat and summary streams. Direct title and evidence calls have none.
+    // Pi sets a session ID on its chat and summary streams. Direct title calls have none.
     if (beforeDispatch && prepared.options.sessionId) {
       const { provider } = prepared;
       return { ...prepared, provider: { ...provider, streamSimple: (...args) => {
