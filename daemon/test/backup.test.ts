@@ -58,7 +58,10 @@ describe("settings backup", () => {
     expect(made.status).toBe(200);
     const file = made.bytes;
     expect(header(file)).toMatchObject({ t: "lyrica", format: 1, kind: "settings", scope: "user", secrets: true, endpoints: 1, hosts: 0 });
-    for (const hidden of [KEY, "Garden box", "10.0.0.5", "shed", "Evenings", "Ada"]) expect(text(file)).not.toContain(hidden);
+    // Looked for outside the sealed data: random base64 holds a short word like "Ada" now and then.
+    const clear = text(file).replace(/"data":"[A-Za-z0-9+/=]*"/g, '"data":""');
+    expect(clear).not.toBe(text(file));
+    for (const hidden of [KEY, "Garden box", "10.0.0.5", "shed", "Evenings", "Ada"]) expect(clear).not.toContain(hidden);
 
     wipe(rt.ada.id);
     const wrong = await send(ada, `${u}/settings/import`, file, { passphrase: "not the passphrase" });
