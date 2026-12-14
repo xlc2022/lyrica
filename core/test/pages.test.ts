@@ -98,7 +98,8 @@ describe("pages and lines", () => {
     const same = view.own.addLine("p:the-bike", "{user} rides a green bike", { author: "lyrica", thread: b.thread, sources: [b.entry], replaces: line });
     expect(same).toBe(line);
     expect(view.own.get(line)).toMatchObject({ text: "Alia rides a green bike", sources: [a.entry, b.entry].sort() });
-    expect(view.own.revisions(line).map((r) => r.body.text)).toHaveLength(2);
+    // Each version keeps who wrote it and the thread it came from, and a user can put one back.
+    expect(view.own.revisions(line).map((r) => [r.author, r.body.thread])).toEqual([["lyrica", a.thread], ["lyrica", b.thread]]);
     expect(view.own.get("p:the-bike")!.lines).toHaveLength(1);
     expect(ids(view.own.search("blue", { kinds: ["line"] }))).toEqual([]);
     // The page's title is part of what a line is found by.
@@ -211,6 +212,7 @@ describe("projects", () => {
     const at = scopeOf(w.view, w.work.thread);
     expect(ids(searchView(at, "Miso"))).toContain(w.cat);
     expect(readView(at, "p:the-cat")?.item?.title).toBe("The cat");
+    expect([w.own.counts([null]), w.own.counts([w.project]), w.own.counts()]).toEqual([{ pages: 1, lines: 1 }, { pages: 2, lines: 2 }, { pages: 4, lines: 4 }]);
     // Another project stays closed either way.
     expect(readView(at, w.shed)).toBeUndefined();
     expect(ids(searchView(at, "shed"))).toEqual([]);
@@ -455,6 +457,11 @@ describe("export and import", () => {
     // A file with no header is one page, a line for each row, named after the file.
     const plain = importMemories(o, [{ name: "Garden notes.md", text: "Tomatoes by the wall\n- Beans by the fence\n" }], { author: me });
     expect(plain).toMatchObject({ imported: [{ pool: "private", id: "p:garden-notes" }], lines: 2 });
+    // A page with the same title gets the lines it doesn't have yet, whatever ID the file gives it.
+    const again = importMemories(o, [{ text: out.markdown.replace("id: p:homelab", "id: p:rack").replace("three nodes", "three nodes\n- The rack is in the cellar") }], { author: me, pool: "private" });
+    expect(again).toMatchObject({ imported: [{ pool: "private", id: "p:homelab" }], lines: 1, duplicates: 1, renamed: 1 });
+    expect(o.private.get("p:homelab")!.lines!.map((l) => l.text)).toEqual(["Al keeps three nodes", "The rack is in the cellar"]);
+    expect(o.private.get("p:rack")).toBeUndefined();
     // An import past a cap is refused whole.
     expect(() => importMemories(o, [{ name: "Long.md", text: "y".repeat(MEMORY_CAPS.line + 1) }], { author: me })).toThrow(/at most 300 characters/);
     expect(o.private.get("p:long")).toBeUndefined();

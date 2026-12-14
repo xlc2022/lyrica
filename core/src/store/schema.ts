@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS lines (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS lines_page ON lines (page, pos);
--- Her orientation, rewritten by sleep. One row.
+-- WAKE: the orientation sleep writes. One row.
 CREATE TABLE IF NOT EXISTS wake (
   id         INTEGER PRIMARY KEY CHECK (id = 1),
   text       TEXT NOT NULL,
