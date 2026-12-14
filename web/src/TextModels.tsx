@@ -665,8 +665,10 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
   const loaded = here.length > 0, pinned = here.some((m) => m.pinned);
   // The host's API access keeps this model loaded: its pin isn't Lyrica's to change.
   const served = (() => { const h = ctx.models.page && hostOf(ctx.models.page, copy.endpointId); return !!h && "status" in h && h.status.apiAccess?.model === copy.rawName; })();
-  const llama = /\.gguf$/i.test(copy.rawName);
-  const server = llama ? "llama.cpp" : sv?.engine === "sglang" ? "GLM-SGLang" : "vLLM";
+  // Maya serves a DeepSeek V4.1 GGUF in llama.cpp's place, without llama.cpp's own settings.
+  const maya = sv?.engine === "maya";
+  const llama = /\.gguf$/i.test(copy.rawName) && !maya;
+  const server = maya ? "Maya" : llama ? "llama.cpp" : sv?.engine === "sglang" ? "GLM-SGLang" : "vLLM";
   const set = (k: string, v: unknown) => { setAbove(false); setDraft((d) => { const n = { ...d }; if (v === undefined) delete n[k]; else n[k] = v; return n; }); };
   const num = (k: string) => (typeof draft?.[k] === "number" ? String(draft[k]) : "");
   const setNum = (k: string, text: string) => set(k, text.trim() === "" ? undefined : Number(text));

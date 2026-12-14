@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """Runs one vLLM server per model, as host-api asks in /serving/vllm.json;
-with ENGINE=sglang, SGLang servers from /serving/sglang.json instead.
+with ENGINE=sglang, SGLang servers from /serving/sglang.json instead, and
+with ENGINE=maya, Project Maya's servers from /serving/maya.json.
 
-The vLLM and SGLang images have only Python, so this small part of the host
-is Python. host-api writes the file; this script starts, stops and restarts
+The vLLM, SGLang and Maya images have only Python, so this small part of the
+host is Python. host-api writes the file; this script starts, stops and restarts
 servers to match it. It has no listener of its own and never sees the Docker
 socket.
 """
+import glob
+import hashlib
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -23,7 +27,7 @@ STATUS = os.environ.get("VLLM_STATUS", f"/status/{ENGINE}.json")
 COMMAND = os.environ.get("VLLM_COMMAND", ENGINE).split()
 # The server's line once it answers: after it, nothing a server prints is kept.
 # SGLang prints uvicorn's line before its warm-up, and this one after.
-READY = "The server is fired up and ready to roll" if ENGINE == "sglang" else "Application startup complete"
+READY = {"sglang": "The server is fired up and ready to roll", "maya": "ready: http://"}.get(ENGINE, "Application startup complete")
 # An exception's last line, such as "ImportError: soundfile is not installed".
 EXCEPTION = re.compile(r"\b([A-Za-z_][\w.]*(?:Error|Exception)): (\S.*)")
 
@@ -188,6 +192,97 @@ def sglang_argv(spec):
     ]
 
 
+# Project Maya (install.sh --maya; docs/briefs/maya-engine.md): its own server for DeepSeek V4.1 Flash's GGUFs, built
+# from mw00/project-maya at the commit compose.maya.yaml names. A model is the GGUF split host-api names by its first
+# shard; Maya reads it through a pack, a small index of the shards (tools/ds4/pack_gguf.py), kept in the maya-packs
+# volume because the models folder is read-only here. The run config is the one maya.py's write_config_ds4 writes.
+MAYA = os.environ.get("MAYA_ROOT", "/opt/maya")
+MAYA_PYTHON = os.environ.get("MAYA_PYTHON", f"{MAYA}/.venv/bin/python")
+PACKS = os.environ.get("MAYA_PACKS", "/packs")
+SHARD = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$")
+
+
+def maya_shards(first):
+    """The split's files, in order: the first shard and its siblings, or the one file."""
+    m = SHARD.search(first)
+    if not m:
+        return [first]
+    prefix = first[: m.start()]
+    return sorted(f for f in glob.glob(glob.escape(prefix) + "-*-of-" + m.group(2) + ".gguf") if SHARD.search(f))
+
+
+def maya_pack_dir(name):
+    """The pack's folder: the model's ID made safe as one name, with a short hash so two IDs never share one."""
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", name)[-80:]
+    return os.path.join(PACKS, f"{safe}-{hashlib.sha256(name.encode()).hexdigest()[:12]}")
+
+
+def maya_stamp(shards):
+    """What the pack was built from: each shard's name, size and time, and the Maya tree it was built with."""
+    files = [[os.path.basename(f), os.stat(f).st_size, int(os.stat(f).st_mtime)] for f in shards]
+    return {"files": files, "maya": os.environ.get("MAYA_COMMIT", "")}
+
+
+def maya_config(spec, pack):
+    """Maya's run config for one model, as write_config_ds4 writes it: the pack, the context, the layers split across
+    the GPUs (--tp 1: a GGUF's experts split only in whole blocks), vision and the drafter off for now."""
+    args = ["--pack", os.path.join(pack, "maya-ds4"), "--max-context", str(int(spec.get("maxModelLen") or 32768)), "--tp", "1"]
+    if len(spec["gpus"]) <= 1:
+        args += ["--threads", "on"]
+    seqs = int(spec.get("maxNumSeqs") or 1)
+    if seqs > 1:
+        args += ["--parallel", str(min(seqs, 8))]
+    args += ["--vision", "off", "--dspark", "none"]
+    return {
+        "exe": f"{MAYA}/build/maya-ds4", "args": args, "cwd": MAYA,
+        "tokenizer": os.path.join(pack, "maya-ds4", "tokenizer"), "model_name": spec["name"],
+        "gpu": list(spec["gpus"]), "port": int(spec["port"]),
+        # An API server alone: no web page, no model management, no MCP.
+        "web_ui": False, "model_management": False,
+    }
+
+
+def maya_run(spec):
+    """Builds the model's pack if it is missing or older than its shards, writes the run config, then becomes Maya's
+    server. A failure ends with one "MayaError: ..." line, which watch() keeps for host-api."""
+    try:
+        shards = maya_shards(spec["model"])
+        if not shards or not all(os.path.isfile(f) for f in shards):
+            raise RuntimeError(f"{spec['name']}: its GGUF files aren't all here")
+        pack = maya_pack_dir(spec["name"])
+        stamp = maya_stamp(shards)
+        stamp_file = os.path.join(pack, "lyrica-stamp.json")
+        try:
+            with open(stamp_file) as f:
+                built = json.load(f) == stamp
+        except (OSError, ValueError):
+            built = False
+        if not built:
+            shutil.rmtree(pack, ignore_errors=True)
+            os.makedirs(pack)
+            done = subprocess.run([MAYA_PYTHON, f"{MAYA}/tools/ds4/pack_gguf.py", "--model", os.path.dirname(shards[0]),
+                                   "--out", os.path.join(pack, "maya-ds4"), "--shards", *[os.path.basename(f) for f in shards]],
+                                  cwd=MAYA, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            if done.returncode != 0:
+                lines = [ln for ln in done.stdout.decode("utf-8", "replace").splitlines() if ln.strip()]
+                raise RuntimeError("its pack couldn't be built: " + (lines[-1][:240] if lines else f"exit {done.returncode}"))
+            with open(stamp_file, "w") as f:
+                json.dump(stamp, f)
+        config = os.path.join(pack, "run.json")
+        with open(config, "w") as f:
+            json.dump(maya_config(spec, pack), f)
+    except Exception as e:  # noqa: BLE001 - said once, for host-api
+        print(f"MayaError: {e}", flush=True)
+        sys.exit(1)
+    os.chdir(MAYA)
+    os.execvp(MAYA_PYTHON, [MAYA_PYTHON, f"{MAYA}/serve/server.py", "--engine", "maya", "--config", config,
+                           "--host", "0.0.0.0", "--port", str(int(spec["port"]))])
+
+
+def maya_argv(spec):
+    return [sys.executable, os.path.abspath(__file__), "--maya-run", json.dumps(spec)]
+
+
 def start(spec):
     env = dict(os.environ)
     if ENGINE == "sglang":
@@ -204,7 +299,7 @@ def start(spec):
     if spec.get("ropeOverride"):
         env["VLLM_ALLOW_LONG_MAX_MODEL_LEN"] = "1"
     # Its own process group, so stopping it also stops vLLM's engine processes.
-    command = sglang_argv(spec) if ENGINE == "sglang" else argv(spec)
+    command = sglang_argv(spec) if ENGINE == "sglang" else maya_argv(spec) if ENGINE == "maya" else argv(spec)
     proc = subprocess.Popen(command, env=env, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     proc.lyrica_ready = False
     proc.lyrica_cause = None
@@ -299,4 +394,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) == 3 and sys.argv[1] == "--maya-run":
+        maya_run(json.loads(sys.argv[2]))
+    else:
+        main()

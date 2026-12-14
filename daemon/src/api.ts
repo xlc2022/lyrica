@@ -551,8 +551,8 @@ export interface TextStarter {
   variantOf?: string; variant?: string;
   kind: "chat" | "embedding" | "rerank" | "speak" | "transcribe";
   server: "llamacpp" | "vllm" | "speech" | "whispercpp";
-  /** SGLang serves it in vLLM's place, on a host with SGLang (host/README.md "SGLang"). */
-  engine?: "sglang";
+  /** SGLang serves it in vLLM's place, on a host with SGLang (host/README.md "SGLang"); Maya in llama.cpp's, on a host with Maya (host/README.md "Project Maya"). */
+  engine?: "sglang" | "maya";
   vision: boolean; repo: string;
   /** Bytes to download, and the GPU memory it wants loaded. */
   size: number; needs: number;
@@ -571,8 +571,8 @@ export interface HostManage { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE
  */
 export interface ServingSettings {
   model: string;
-  /** SGLang serves it in vLLM's place, on a host with SGLang (host/README.md "SGLang"). */
-  engine?: "sglang";
+  /** SGLang serves it in vLLM's place, on a host with SGLang (host/README.md "SGLang"); Maya in llama.cpp's, on a host with Maya (host/README.md "Project Maya"). */
+  engine?: "sglang" | "maya";
   settings: Record<string, unknown>;
   contextLength: number;
   maxContextLength: number | null;

@@ -10,7 +10,7 @@ import { totalmem } from "node:os";
 import { HostError, invalid } from "./http.ts";
 import { loadCancelled, type Backend, type LoadProgress, type Measured } from "./backends.ts";
 import { isCmp, type Gpu, type GpuMonitor } from "./gpus.ts";
-import type { TextModel } from "./library.ts";
+import { MAYA_ARCHITECTURE, type Engine, type TextModel } from "./library.ts";
 import type { Logger } from "./log.ts";
 import {
   autoContext, contextOf, CPU_OPTION, defaultGpu, neverFits, options, OVERHEAD, overheadOn, placementKey, ramMost, servedContext, serverOf, sizes, SERVER_NAMES, SERVERS, usesMtp, usesVision,
@@ -92,7 +92,7 @@ interface Job {
 
 export interface SchedulerOptions {
   monitor: GpuMonitor;
-  backends: { llamacpp: Backend; vllm: Backend; sglang?: Backend; comfyui?: Backend; speech?: Backend; whispercpp?: Backend; koharu?: Backend };
+  backends: { llamacpp: Backend; vllm: Backend; sglang?: Backend; maya?: Backend; comfyui?: Backend; speech?: Backend; whispercpp?: Backend; koharu?: Backend };
   state: StateFile;
   log: Logger;
   now?: () => number;
@@ -198,16 +198,22 @@ export class Scheduler {
     return this.o.backends.whispercpp ? "whispercpp" : "vllm";
   }
 
-  /** Whether this host has the model's server: whisper.cpp runs only beside a CMP 100-210, SGLang only where install.sh added it. */
+  /** Whether this host has the model's server: whisper.cpp runs only beside a CMP 100-210, SGLang and Maya only where install.sh added them. */
   serves(model: TextModel): boolean {
     if (model.engine === "sglang") return !!this.o.backends.sglang;
+    if (model.engine === "maya") return !!this.o.backends.maya;
     if (model.server === "koharu") return !!this.o.backends.koharu;
     return model.server !== "whispercpp" || !!this.o.backends.whispercpp;
   }
 
-  /** The servers this host runs in a vLLM server's place for some models: SGLang, where install.sh added it. */
-  get engines(): "sglang"[] {
-    return this.o.backends.sglang ? ["sglang"] : [];
+  /** The servers this host runs in vLLM's or llama.cpp's place for some models: SGLang and Maya, where install.sh added them. */
+  get engines(): Engine[] {
+    return [...(this.o.backends.sglang ? ["sglang" as const] : []), ...(this.o.backends.maya ? ["maya" as const] : [])];
+  }
+
+  /** The model as this host serves it: a DeepSeek V4.1 GGUF is Maya's where install.sh added Maya (docs/briefs/maya-engine.md), else llama.cpp's. */
+  withEngine(model: TextModel): TextModel {
+    return this.o.backends.maya && model.format === "gguf" && model.architecture === MAYA_ARCHITECTURE && model.kind === "chat" ? { ...model, engine: "maya" } : model;
   }
 
   onCpu(model: TextModel): boolean {
@@ -365,6 +371,10 @@ export class Scheduler {
     if (model.engine === "sglang") {
       if (!this.o.backends.sglang) throw new HostError(503, "model_unavailable", "This host has no SGLang server; run host/install.sh --glm5.3f-sglang.");
       return this.o.backends.sglang;
+    }
+    if (model.engine === "maya") {
+      if (!this.o.backends.maya) throw new HostError(503, "model_unavailable", "This host has no Maya server; run host/install.sh --maya.");
+      return this.o.backends.maya;
     }
     return model.server === "vllm" ? this.o.backends.vllm : this.o.backends.llamacpp;
   }

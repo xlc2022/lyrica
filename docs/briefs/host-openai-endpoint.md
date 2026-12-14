@@ -273,7 +273,7 @@ calls) or **OpenAI endpoint**. This brief writes API access.
   can use this model. Treat it like the host's password."
 - **Off:** **Model** (a select of the chat and embedding models here, short
   names), then, while an SGLang model is listed and sharing is off, a muted
-  line "vLLM, SGLang and embedding models need Share prompt cache." (their options disabled);
+  line "vLLM, SGLang, Maya and embedding models need Share prompt cache." (their options disabled);
   **Share prompt cache**; **Turn on** (primary).
 - **Turning on** loads and pins the model: the section head shows its state
   as the dashboard does elsewhere ("Loading 64%"), and a refusal (the

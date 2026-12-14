@@ -412,8 +412,8 @@ function editGpu(g) {
 
 const KINDS = { chat: "chat", embedding: "embedding", rerank: "reranker", transcribe: "transcription", speak: "voice" };
 const SERVER_NAMES = { ...Object.fromEntries(SERVERS), whispercpp: "whisper.cpp" };
-/** A model's or starter's server, by name; GLM-SGLang for one SGLang serves in vLLM's place. */
-const serverName = (x) => (x.engine === "sglang" ? "GLM-SGLang" : SERVER_NAMES[x.server] ?? x.server);
+/** A model's or starter's server, by name; GLM-SGLang for one SGLang serves in vLLM's place, Maya for one Maya serves in llama.cpp's. */
+const serverName = (x) => (x.engine === "sglang" ? "GLM-SGLang" : x.engine === "maya" ? "Maya" : SERVER_NAMES[x.server] ?? x.server);
 
 /** Load waits for the whole load; one stopped with Cancel is no error to show. */
 const loadModel = (id) => post("/host/v1/models/load", { model: id }).catch((e) => {
@@ -537,8 +537,8 @@ async function editModel(m) {
   let info = await api(`/host/v1/models/settings?model=${encodeURIComponent(m.id)}`);
   const d = JSON.parse(JSON.stringify(info.settings));
   const set = (k, v) => { if (v === undefined) delete d[k]; else d[k] = v; sync(); };
-  const llama = m.server === "llamacpp", vllm = m.server === "vllm";
-  const server = llama ? "llama.cpp" : info.engine === "sglang" ? "GLM-SGLang" : m.server === "vllm" ? "vLLM" : m.server;
+  const llama = m.server === "llamacpp" && info.engine !== "maya", vllm = m.server === "vllm";
+  const server = info.engine === "maya" ? "Maya" : llama ? "llama.cpp" : info.engine === "sglang" ? "GLM-SGLang" : m.server === "vllm" ? "vLLM" : m.server;
   const gpus = S.status.gpus.filter((g) => !g.settings.excluded);
   const allowance = S.status.systemRam?.allowance ?? 0;
   const allowGb = Math.floor(allowance / GiB);
@@ -1075,7 +1075,7 @@ function apiSection() {
   const refusal = UI.apiFailed ?? S.apiError;
   if (!a) {
     const choices = S.models.filter((m) => m.kind === "chat" || m.kind === "embedding");
-    const needsShare = (m) => m.kind === "embedding" || m.server !== "llamacpp";
+    const needsShare = (m) => m.kind === "embedding" || m.server !== "llamacpp" || m.engine === "maya";
     const usable = choices.filter((m) => UI.apiShare || !needsShare(m));
     if (!usable.some((m) => m.id === UI.apiModel)) UI.apiModel = usable[0]?.id ?? null;
     const select = h("select", { id: "api-model", onchange: (e) => { UI.apiModel = e.target.value; } },
@@ -1090,7 +1090,7 @@ function apiSection() {
       h("div", { class: "section-head" }, h("h2", {}, "API access")),
       h("form", { class: "card narrow", onsubmit: (e) => e.preventDefault() }, intro,
         choices.length ? field("Model", select) : h("p", { class: "muted" }, "No chat or embedding models in the models folder."),
-        choices.some(needsShare) && !UI.apiShare ? h("p", { class: "cap" }, "vLLM, SGLang and embedding models need Share prompt cache.") : null,
+        choices.some(needsShare) && !UI.apiShare ? h("p", { class: "cap" }, "vLLM, SGLang, Maya and embedding models need Share prompt cache.") : null,
         shareBox(UI.apiShare, (v) => { UI.apiShare = v; render(); }),
         h("div", {}, turnOn),
         refusal ? h("p", { class: "error", role: "alert" }, refusal) : null),

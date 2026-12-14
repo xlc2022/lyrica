@@ -86,7 +86,9 @@ Principle 1: a stronger local model on a host Lyrica already has.
    - **Placement:** Maya takes the GPUs that allow llama.cpp, whole, and
      nothing else loads beside it, as Maya asks.
    - **Memory:** Maya fits itself to what is free, so the host doesn't plan
-     its memory. It keeps each GPU's Keep free through `--reserve-mib`.
+     its memory. The host counts it as needing each GPU's free memory less
+     Keep free, so nothing else is placed beside it. An embedding or
+     reranker model loaded after it unloads it: pin those first.
    - **Names:** Lyrica and the host dashboard name its server "Maya"
      (`engine` on the models list, the starters and the serving settings).
      It takes DeepSeek's tool parser, so Lyrica sees it can use tools.
@@ -115,7 +117,13 @@ Principle 1: a stronger local model on a host Lyrica already has.
 
 ## Handoff
 
-Done: research and this brief. Next: the install flag, compose files,
-supervisor, backend, labels and docs, as one PR. Then a starter when
-`peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF` (or the 1017 repo's
-next revision) lists 1214 files.
+Done: research, this brief, and the groundwork PR (install flag
+`--maya`, `compose.maya.yaml` built from the pinned commit, the supervisor's
+pack-and-run path, the `maya` engine in the scheduler, placement and labels,
+tests and docs). Not run on a GPU yet: no 1214 Maya-S pack exists.
+
+Next: when `peasantsmith`'s repository (or a new one) lists 1214 files, add
+the starter, run `host/install.sh --maya` on the Blackwell host, load it and
+compare speed with llama.cpp's Q2_K_XL. Check then whether Maya's streamed
+answers carry usage the way the host expects from vLLM, and whether
+`pack_gguf.py` accepts Maya-S shards as they are or needs the source GGUF.

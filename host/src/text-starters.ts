@@ -3,6 +3,7 @@
 // Lyrica's Download text model page both read this list (host/API.md,
 // "Text starters"); image starters are recipes (recipes.ts).
 import { HostError } from "./http.ts";
+import type { Engine } from "./library.ts";
 
 type StarterServer = "llamacpp" | "vllm" | "speech" | "whispercpp";
 
@@ -19,8 +20,8 @@ export interface TextStarter {
   server: StarterServer;
   /** It sees images, though no projector file says so (a safetensors model with its vision tower). */
   vision?: true;
-  /** Served by SGLang in vLLM's place: listed only on a host with SGLang (install.sh --glm5.3f-sglang), and fits across its GPUs. */
-  engine?: "sglang";
+  /** Served by SGLang in vLLM's place, or Maya in llama.cpp's: listed only on a host with it (install.sh --glm5.3f-sglang, --maya), and fits across its GPUs. */
+  engine?: Engine;
   repo: string;
   revision: string;
   files: string[];
@@ -161,7 +162,7 @@ export interface StarterHost {
   servers: string[];
   cpuServers: string[];
   dictation: "vllm" | "whispercpp";
-  /** SGLang, where install.sh added it. */
+  /** SGLang and Maya, where install.sh added them. */
   engines?: string[];
   gpus: { vram: { total: number }; settings: { servers: string[]; keepFree: number; excluded: boolean } }[];
   systemRam?: { allowance: number } | null;
@@ -176,7 +177,7 @@ export interface ListedStarter {
   variant?: string;
   kind: TextStarter["kind"];
   server: StarterServer;
-  engine?: "sglang";
+  engine?: Engine;
   vision: boolean;
   repo: string;
   size: number;
