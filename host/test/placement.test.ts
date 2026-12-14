@@ -183,3 +183,21 @@ describe("SGLang's placement", () => {
     expect(neverFits(glm, { placement: { mode: "auto" }, contextLength: held }, o, at(4), all)).toBeNull();
   });
 });
+
+describe("Maya's placement", () => {
+  it("takes every GPU that allows llama.cpp whole, at a 256K context, with none of llama.cpp's own settings", () => {
+    const ds = textModel("ds/DS-Maya-S-00001-of-00006.gguf", 316, { engine: "maya", architecture: "deepseek41", contextLength: 1_048_576, layers: 43 });
+    const pair = [gpu(0, 95.6, "RTX PRO 6000 Blackwell Workstation Edition"), gpu(1, 95.6, "RTX PRO 6000 Blackwell Max-Q Workstation Edition")];
+    const all = (): GpuSettings => ({ servers: ["llamacpp", "vllm", "images", "speech"], keepFree: GIB, excluded: false });
+    // One way to run: both cards, all they have free but their keep-free (the fake cards' other programs hold 1 GB), so
+    // nothing else loads beside it; Maya puts what they don't hold in RAM and on the SSD itself, so no System RAM is planned.
+    const found = options(ds, { placement: { mode: "auto" } }, pair, all, 64 * GIB);
+    expect(found).toEqual([{ gpus: [0, 1], split: null, parallel: null, share: null, need: { 0: 93.6 * GIB, 1: 93.6 * GIB } }]);
+    expect(neverFits(ds, { placement: { mode: "auto" } }, found[0]!, pair, all)).toBeNull();
+    expect(autoContext(ds, { placement: { mode: "auto" } }, pair, all)).toBe(262144);
+    expect(() => validate(ds, { placement: { mode: "auto" }, kvCacheType: "q8_0" }, pair, all)).toThrow(/kvCacheType is for llama.cpp; Maya serves this model/);
+    expect(validate(ds, { placement: { mode: "auto" }, parallel: 2, contextLength: 131072 }, pair, all)).toMatchObject({ parallel: 2, contextLength: 131072 });
+    expect(() => validate(ds, { placement: { mode: "auto" }, parallel: 9 }, pair, all)).toThrow(/8 requests at once at most/);
+    expect(() => validate(ds, { placement: { mode: "auto" }, memoryShare: 0.5 }, pair, all)).toThrow(/memoryShare/);
+  });
+});

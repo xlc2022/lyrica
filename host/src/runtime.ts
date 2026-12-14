@@ -106,6 +106,16 @@ export function withEffort<B extends { reasoning_effort?: unknown; chat_template
   return { ...rest, chat_template_kwargs: { ...kwargs, ...set } } as B;
 }
 
+/**
+ * The body without Maya's `strata_resume`: with it, Maya's server writes the answer to disk so its own web page can
+ * reconnect to it (serve/server.py's StreamJob). Nothing of a conversation reaches the host's disk.
+ */
+export function withoutResume<B extends object>(body: B, model: TextModel): B {
+  if (model.engine !== "maya" || !("strata_resume" in body)) return body;
+  const { strata_resume: _, ...rest } = body as B & { strata_resume?: unknown };
+  return rest as B;
+}
+
 export class Runtime {
   models: TextModel[] = [];
   /** Every vision projector in the models folder: what a model's projector may be picked from. */
@@ -138,7 +148,7 @@ export class Runtime {
 
   scan(): { models: number; parts: number; proposals: number } {
     const adapters: Adapter[] = [];
-    this.models = scanTextModels(this.modelsDir, adapters).filter((m) => this.scheduler.serves(m));
+    this.models = scanTextModels(this.modelsDir, adapters).map((m) => this.scheduler.withEngine(m)).filter((m) => this.scheduler.serves(m));
     this.adapters = adapters.sort((a, b) => a.path.localeCompare(b.path));
     this.projectors = projectorFiles(this.modelsDir);
     this.matched.clear();
@@ -477,7 +487,7 @@ export class Runtime {
     }
     // A raw prompt is a reranker's alone: a chat model is only ever sent messages.
     const model = this.modelFor(body.model, path === "/v1/embeddings" ? "embedding" : path === "/v1/completions" ? "rerank" : "chat");
-    const mapped = withEffort(body, model);
+    const mapped = withoutResume(withEffort(body, model), model);
     if (mapped !== body) raw = Buffer.from(JSON.stringify(mapped));
     if (body.loras !== undefined) raw = Buffer.from(JSON.stringify(withLoras(JSON.parse(raw.toString("utf8")), model)));
     const started = Date.now();

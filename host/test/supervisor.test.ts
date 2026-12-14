@@ -147,4 +147,69 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
       await new Promise((r) => proc.once("exit", r));
     }
   });
+
+  it("runs Maya from maya.json: builds the model's pack once from its shards, then its server with the run config", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-maya-"));
+    // Maya's tree as the image holds it: the pack builder and the server, here stand-ins that record their arguments.
+    const root = join(dir, "maya");
+    mkdirSync(join(root, "tools/ds4"), { recursive: true });
+    mkdirSync(join(root, "serve"));
+    writeFileSync(join(root, "tools/ds4/pack_gguf.py"), [
+      "import sys, os",
+      "a = sys.argv[1:]",
+      `open(${JSON.stringify(join(dir, "packs.log"))}, "a").write(" ".join(a) + "\\n")`,
+      "out = a[a.index('--out') + 1]",
+      "if 'bad' in a[a.index('--model') + 1]:",
+      "    print('SystemExit: not a DeepSeek-V4.1 GGUF'); sys.exit(1)",
+      "os.makedirs(os.path.join(out, 'tokenizer'), exist_ok=True)",
+    ].join("\n"));
+    writeFileSync(join(root, "serve/server.py"), [
+      "import sys, json, time",
+      "a = sys.argv[1:]",
+      "cfg = json.load(open(a[a.index('--config') + 1]))",
+      `open(${JSON.stringify(join(dir, "runs"))}, "a").write(json.dumps({"args": a, "cfg": cfg}) + "\\n")`,
+      "print('ready: http://0.0.0.0:8000/v1', flush=True)",
+      "time.sleep(1000)",
+    ].join("\n"));
+    const models = join(dir, "models");
+    mkdirSync(join(models, "ds/Maya-S"), { recursive: true });
+    for (const n of [1, 2]) writeFileSync(join(models, `ds/Maya-S/DS-Maya-S-0000${n}-of-00002.gguf`), "x");
+    // Another split in the same folder isn't this model's.
+    writeFileSync(join(models, "ds/Maya-S/Other-00001-of-00001.gguf"), "x");
+    const id = "ds/Maya-S/DS-Maya-S-00001-of-00002.gguf";
+    const spec = { model: join(models, id), name: id, attempt: "a1", port: 8000, gpus: [0, 1], maxModelLen: 262144, maxNumSeqs: 2 };
+    const state = join(dir, "maya.json");
+    const status = join(dir, "status.json");
+    const write = (servers: object, generation = 0) => writeFileSync(state, JSON.stringify({ generation, servers }));
+    write({ [id]: spec });
+    const env = { ...process.env, ENGINE: "maya", VLLM_STATE: state, VLLM_STATUS: status, MAYA_ROOT: root, MAYA_PYTHON: "python3", MAYA_PACKS: join(dir, "packs"), MAYA_COMMIT: "c1" };
+    const proc = spawn("python3", [SUPERVISOR], { env, stdio: "ignore" });
+    const lines = (f: string) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), "utf8").trim().split("\n") : []);
+    try {
+      await until(() => lines("runs").length === 1);
+      // The pack: this split's two shards, indexed in place, written to its own folder in the packs volume.
+      expect(lines("packs.log")).toHaveLength(1);
+      expect(lines("packs.log")[0]).toMatch(new RegExp(`^--model ${join(models, "ds/Maya-S")} --out ${join(dir, "packs")}/\\S+-[0-9a-f]{12}/maya-ds4 --shards DS-Maya-S-00001-of-00002.gguf DS-Maya-S-00002-of-00002.gguf$`));
+      const run = JSON.parse(lines("runs")[0]!);
+      expect(run.args).toEqual(["--engine", "maya", "--config", expect.stringMatching(/\/run\.json$/), "--host", "0.0.0.0", "--port", "8000"]);
+      // Its run config as maya.py's setup writes one: served under the model's ID, an API server alone.
+      expect(run.cfg).toMatchObject({
+        exe: `${root}/build/maya-ds4`, model_name: id, gpu: [0, 1], port: 8000, web_ui: false, model_management: false,
+        args: ["--pack", expect.stringMatching(/maya-ds4$/), "--max-context", "262144", "--tp", "1", "--parallel", "2", "--vision", "off", "--dspark", "none"],
+      });
+      // A new generation restarts the server, but the pack, still matching its shards, isn't built again.
+      write({ [id]: { ...spec, attempt: "a2" } }, 1);
+      await until(() => lines("runs").length === 2);
+      expect(lines("packs.log")).toHaveLength(1);
+      // A model whose pack can't be built fails with the builder's reason, for host-api.
+      mkdirSync(join(models, "bad"));
+      writeFileSync(join(models, "bad/x.gguf"), "x");
+      write({ "bad/x.gguf": { ...spec, model: join(models, "bad/x.gguf"), name: "bad/x.gguf", attempt: "b1" } }, 2);
+      await until(() => existsSync(status) && !!JSON.parse(readFileSync(status, "utf8")).failed?.["bad/x.gguf"]);
+      expect(JSON.parse(readFileSync(status, "utf8")).failed["bad/x.gguf"]).toMatchObject({ attempt: "b1", error: "MayaError: its pack couldn't be built: SystemExit: not a DeepSeek-V4.1 GGUF" });
+    } finally {
+      proc.kill("SIGTERM");
+      await new Promise((r) => proc.once("exit", r));
+    }
+  });
 });

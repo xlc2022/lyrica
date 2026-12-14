@@ -1421,6 +1421,12 @@ adds one third-party SGLang image. The image is pinned by digest and runs
 as vLLM does (models network, no logs). It is for GLM 5.3 Flash NVFP4 only
 (host/README.md, "SGLang"; docs/briefs/sglang-glm.md).
 
+**Project Maya, optional.** On NVIDIA hosts, `install.sh --maya` builds
+Project Maya's image from one pinned commit. It runs as vLLM does (models
+network, no logs) and serves DeepSeek V4.1 GGUFs in llama.cpp's place,
+taking its GPUs whole (host/README.md, "Project Maya";
+docs/briefs/maya-engine.md).
+
 #### One way in
 
 Only the host API container is reachable from outside. The harness

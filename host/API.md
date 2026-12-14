@@ -239,8 +239,9 @@ load (`too_big`) turns API access off again, with the reason as
   `whispercpp` on a host with a CMP 100-210, where vLLM can't run; only
   that server's dictation models are listed. A whisper.cpp model falls
   under the GPUs' `speech` setting and runs on one GPU. `engines`:
-  `["sglang"]` where `install.sh --glm5.3f-sglang` added SGLang, which serves some
-  vLLM models in vLLM's place, else `[]`.
+  `"sglang"` where `install.sh --glm5.3f-sglang` added SGLang, which serves some
+  vLLM models in vLLM's place, and `"maya"` where `install.sh --maya` added
+  Maya, which serves DeepSeek V4.1 GGUFs in llama.cpp's place; else `[]`.
 - `pciId`: the GPU's PCI vendor and device ID (`vendor:device`, lower-case
   hex), so a card that names itself as another model still shows what it
   is. Absent when the driver doesn't say.
@@ -325,7 +326,8 @@ load (`too_big`) turns API access off again, with the reason as
   - `server`: `llamacpp` (GGUF), `vllm` (a safetensors folder with a
     `config.json`) or `speech` (a voice model: see below). `engine`:
     `sglang` on a `vllm` model SGLang serves instead (ModelOpt's mixed
-    format; listed only where SGLang runs), absent otherwise. `kind` is
+    format; listed only where SGLang runs), `maya` on a `llamacpp` model Maya
+    serves instead (a DeepSeek V4.1 GGUF, where Maya runs), absent otherwise. `kind` is
     `chat`, `embedding`, `rerank`, `transcribe` (Whisper or Voxtral, on vLLM) or
     `speak`. A request for a `rerank` model never unloads a chat model
     to make room: where the two don't fit together it is refused with
@@ -486,7 +488,7 @@ tool choice. Unknown families receive no tool flags and report `tools: false`;
 embeddings and dictation receive neither parser.
 
 - `GET /host/v1/models/settings?model=<id>` answers
-  `{ "model": "<id>", "engine"?: "sglang", "settings": { ... }, "contextLength": 32768,
+  `{ "model": "<id>", "engine"?: "sglang" | "maya", "settings": { ... }, "contextLength": 32768,
   "maxContextLength": 262144, "trainedContextLength": 262144,
   "kvBytes": 4294967296, "ramBytes": 0, "layerTableBytes": 24696061952,
   "recommended": { ... } | null,
@@ -922,7 +924,8 @@ read the same list.
   here), each `{ id, model, name, variantOf?, variant?, kind, server,
   engine?, vision, repo, size, needs, state, fits }`. A starter with
   `engine` `sglang` is listed only where SGLang runs, and fits across the
-  GPUs that allow vLLM together. A model's sizes share
+  GPUs that allow vLLM together; one with `engine` `maya` only where Maya
+  runs, across the GPUs that allow llama.cpp. A model's sizes share
   `variantOf`, each with its `variant` label (`Q3`, `9B`). `size` is the
   bytes to download, `needs` the GPU memory it wants loaded. `state` is
   `here` once its model is in the folder, `downloading` while one of its

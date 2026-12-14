@@ -304,6 +304,8 @@ function group(key, open, name, count, rows, force = false) {
 // ---- GPUs ----
 
 const SERVERS = [["llamacpp", "llama.cpp"], ["vllm", "vLLM"], ["images", "Images"], ["speech", "Speech"]];
+/** The most requests Maya serves at once (its --parallel; the host refuses more). */
+const MAYA_PARALLEL = 8;
 
 /** "loading, 64%", as Lyrica's host card says it: how much of the model's files the server has read from disk. */
 function loadingWord(id) {
@@ -412,8 +414,8 @@ function editGpu(g) {
 
 const KINDS = { chat: "chat", embedding: "embedding", rerank: "reranker", transcribe: "transcription", speak: "voice" };
 const SERVER_NAMES = { ...Object.fromEntries(SERVERS), whispercpp: "whisper.cpp" };
-/** A model's or starter's server, by name; GLM-SGLang for one SGLang serves in vLLM's place. */
-const serverName = (x) => (x.engine === "sglang" ? "GLM-SGLang" : SERVER_NAMES[x.server] ?? x.server);
+/** A model's or starter's server, by name; GLM-SGLang for one SGLang serves in vLLM's place, Maya for one Maya serves in llama.cpp's. */
+const serverName = (x) => (x.engine === "sglang" ? "GLM-SGLang" : x.engine === "maya" ? "Maya" : SERVER_NAMES[x.server] ?? x.server);
 
 /** Load waits for the whole load; one stopped with Cancel is no error to show. */
 const loadModel = (id) => post("/host/v1/models/load", { model: id }).catch((e) => {
@@ -537,8 +539,8 @@ async function editModel(m) {
   let info = await api(`/host/v1/models/settings?model=${encodeURIComponent(m.id)}`);
   const d = JSON.parse(JSON.stringify(info.settings));
   const set = (k, v) => { if (v === undefined) delete d[k]; else d[k] = v; sync(); };
-  const llama = m.server === "llamacpp", vllm = m.server === "vllm";
-  const server = llama ? "llama.cpp" : info.engine === "sglang" ? "GLM-SGLang" : m.server === "vllm" ? "vLLM" : m.server;
+  const maya = info.engine === "maya", llama = m.server === "llamacpp" && !maya, vllm = m.server === "vllm";
+  const server = info.engine === "maya" ? "Maya" : llama ? "llama.cpp" : info.engine === "sglang" ? "GLM-SGLang" : m.server === "vllm" ? "vLLM" : m.server;
   const gpus = S.status.gpus.filter((g) => !g.settings.excluded);
   const allowance = S.status.systemRam?.allowance ?? 0;
   const allowGb = Math.floor(allowance / GiB);
@@ -593,14 +595,14 @@ async function editModel(m) {
     splitRow.hidden = !llama || chosen().length < 2;
     const same = new Set(chosen().map((i) => gpus.find((g) => g.index === i)?.name)).size === 1;
     parallelism.value = p.mode === "gpus" ? p.parallel ?? (same ? "tensor" : "pipeline") : "tensor";
-    parallelismRow.hidden = llama || chosen().length < 2;
+    parallelismRow.hidden = llama || maya || chosen().length < 2;
     const bad = p.mode === "gpus" && !chosen().length ? "Choose at least one GPU." : splitBad() ? "Split ratio needs one number per chosen GPU, each from 0.01 to 1000." : "";
     estimate.className = bad ? "estimate bad" : "estimate";
     estimate.replaceChildren(...(bad ? [bad] : info.kvBytes != null ? ["KV cache ", num(gbText(info.kvBytes)), " GB at ", num(tokensK(info.contextLength)), " tokens"] : []));
   });
   const placementGroup = h("fieldset", { class: "sgroup" }, h("legend", { class: "eyebrow" }, `Placement · ${server}`),
     seg, gpuPick, splitRow, parallelismRow,
-    !llama ? srow("Memory share", share, { unit: "%" }) : null,
+    !llama && !maya ? srow("Memory share", share, { unit: "%" }) : null,
     estimate,
     spilled > 0 ? h("p", { class: "estimate", role: "status" }, num(gbText(spilled)), " GB stays in system RAM, so it runs slower.") : null);
 
@@ -683,14 +685,15 @@ async function editModel(m) {
       h("button", { type: "button", class: "link sm", onclick: () => lookUp() }, "Look up"), reset),
     repoPop, lookError,
     info.contextLength != null ? h("label", { class: "srow" }, h("span", { class: "lbl" }, h("span", {}, "Context length")), h("span", { class: "with-unit" }, ctx, h("span", { class: "unit" }, ctxUnit))) : null,
-    m.kind === "chat" ? [stretchRow, originalRow] : null,
+    m.kind === "chat" && !maya ? [stretchRow, originalRow] : null,
     llama ? [srow("KV cache", kv), ramRow, tableRow, checkRow("Flash attention", flash), projectorRow, loras,
       info.extras?.vision ? checkRow("Vision", vision, TIPS.vision) : null,
       info.extras?.mtp ? [checkRow("MTP", mtp, info.extras.mtp === "file" ? TIPS.mtpFile : TIPS.mtpBuiltIn), draftRow] : null].flat() : null);
 
   // ---- Throughput ----
   const throughput = h("fieldset", { class: "sgroup" }, h("legend", { class: "eyebrow" }, "Throughput"),
-    llama ? [
+    maya ? srow("Parallel", numberInput("Parallel", d.parallel, { min: 1, max: MAYA_PARALLEL, placeholder: "1", onValue: (v) => set("parallel", v) }), { unit: `of ${MAYA_PARALLEL}` })
+    : llama ? [
       srow("Parallel", numberInput("Parallel", d.parallel, { min: 1, max: 64, placeholder: "1", onValue: (v) => set("parallel", v) }), { unit: "of 64" }),
       srow("Batch size", numberInput("Batch size", d.batchSize, { min: 32, max: 65536, step: 128, onValue: (v) => set("batchSize", v) }), { unit: "tokens" }),
     ] : vllm ? [
@@ -749,7 +752,7 @@ async function editModel(m) {
     title: "Model settings",
     saveTitle: "Applies at the next load",
     sub: [h("code", {}, m.id)],
-    fields: [placementGroup, memoryGroup, throughput, templateGroup, otherGroup],
+    fields: [placementGroup, memoryGroup, throughput, maya ? null : templateGroup, otherGroup],
     save: save(false),
     alt: m.state !== "unloaded" ? { label: "Save and reload", title: "Reload the model with these settings now", run: save(true) } : undefined,
   });
@@ -1075,7 +1078,7 @@ function apiSection() {
   const refusal = UI.apiFailed ?? S.apiError;
   if (!a) {
     const choices = S.models.filter((m) => m.kind === "chat" || m.kind === "embedding");
-    const needsShare = (m) => m.kind === "embedding" || m.server !== "llamacpp";
+    const needsShare = (m) => m.kind === "embedding" || m.server !== "llamacpp" || m.engine === "maya";
     const usable = choices.filter((m) => UI.apiShare || !needsShare(m));
     if (!usable.some((m) => m.id === UI.apiModel)) UI.apiModel = usable[0]?.id ?? null;
     const select = h("select", { id: "api-model", onchange: (e) => { UI.apiModel = e.target.value; } },
@@ -1090,7 +1093,7 @@ function apiSection() {
       h("div", { class: "section-head" }, h("h2", {}, "API access")),
       h("form", { class: "card narrow", onsubmit: (e) => e.preventDefault() }, intro,
         choices.length ? field("Model", select) : h("p", { class: "muted" }, "No chat or embedding models in the models folder."),
-        choices.some(needsShare) && !UI.apiShare ? h("p", { class: "cap" }, "vLLM, SGLang and embedding models need Share prompt cache.") : null,
+        choices.some(needsShare) && !UI.apiShare ? h("p", { class: "cap" }, "vLLM, SGLang, Maya and embedding models need Share prompt cache.") : null,
         shareBox(UI.apiShare, (v) => { UI.apiShare = v; render(); }),
         h("div", {}, turnOn),
         refusal ? h("p", { class: "error", role: "alert" }, refusal) : null),

@@ -89,6 +89,15 @@ export const ramMost = (total: number) => Math.max(0, total - Math.min(64 * 1024
 export const DEFAULT_CONTEXT = 32768;
 /** SGLang's memory share on each of its GPUs unless set: its profile's --mem-fraction-static. */
 export const SGLANG_SHARE = 0.99;
+/**
+ * Maya's context unless set: the 256K maya.py's setup recommends where VRAM and RAM hold the model
+ * (ds4_recommended_context). Maya fits itself to the memory it finds, so the host's fit says nothing about this.
+ */
+export const MAYA_CONTEXT = 262144;
+/** The llama.cpp settings Maya has as well: requests at once (its --parallel). */
+const MAYA_KEYS: readonly string[] = ["parallel"];
+/** The most requests Maya serves at once: its --parallel takes 1 to 8. */
+export const MAYA_PARALLEL = 8;
 /** Dictation's default: about 20 minutes of Voxtral's audio (12.5 tokens a second), so it fits a 16 GB card. */
 export const TRANSCRIBE_CONTEXT = 16384;
 const defaultContext = (model: TextModel) => (model.kind === "transcribe" ? TRANSCRIBE_CONTEXT : DEFAULT_CONTEXT);
@@ -149,6 +158,7 @@ export function maxContextOf(model: TextModel, s: ModelSettings): number | null 
 export function autoContext(model: TextModel, s: ModelSettings, gpus: Gpu[], settings: (i: number) => GpuSettings, allowance = 0, overhead?: Overhead): number {
   const max = maxContextOf(model, s);
   const fallback = Math.min(defaultContext(model), max ?? Infinity);
+  if (model.engine === "maya") return Math.min(MAYA_CONTEXT, max ?? MAYA_CONTEXT);
   if (max === null || model.kind !== "chat") return fallback;
   // `ram`: what the model may move to system RAM to fit; `held`: what it may keep there at all, which an
   // embedding table in RAM takes from even when nothing else moves.
@@ -277,6 +287,12 @@ function option(model: TextModel, s: ModelSettings, gpus: Gpu[], settings: (i: n
     const share = s.memoryShare ?? Math.min(0.95, Math.max(0.1, Math.ceil(((total / gpus.length + OVERHEAD) / smallest) * 20) / 20));
     return { gpus: ids, split: null, parallel: par, share, need: Object.fromEntries(gpus.map((g) => [g.index, Math.round(share * g.total)])) };
   }
+  if (model.engine === "maya") {
+    // Project Maya (install.sh --maya) places the model itself: the most-used experts on its GPUs, the next ones in
+    // RAM, the rest read from the SSD. It takes all its GPUs have free (`used`: what other programs hold) but their
+    // keep-free, as it asks to run alone, so nothing loads beside it, and fits itself to that.
+    return { gpus: ids, split: null, parallel: null, share: null, need: Object.fromEntries(gpus.map((g) => [g.index, Math.max(0, room(g, settings(g.index)) - Math.max(0, g.used))])) };
+  }
   // llama.cpp splits by ratio: the one set, or by what each GPU has free for the weights and cache, in whole GiB,
   // so a GPU another program fills takes less of the model and the others more (any number of GPUs).
   const context = servedContext(model, s);
@@ -299,7 +315,7 @@ function option(model: TextModel, s: ModelSettings, gpus: Gpu[], settings: (i: n
 }
 
 /** Whether a model may keep part of itself in the host's system RAM allowance: its System RAM is on. */
-const spills = (model: TextModel, s: ModelSettings) => model.server === "llamacpp" && !!model.layers && !!s.systemRam && s.gpuLayers === undefined;
+const spills = (model: TextModel, s: ModelSettings) => model.server === "llamacpp" && model.engine !== "maya" && !!model.layers && !!s.systemRam && s.gpuLayers === undefined;
 /** The system RAM a model may keep: the allowance, within the model's own limit when its System RAM is on. */
 const ramCap = (s: ModelSettings, allowance: number) => Math.min(allowance, s.systemRam ?? allowance);
 
@@ -415,6 +431,8 @@ function gpuOptions(model: TextModel, s: ModelSettings, gpus: Gpu[], settings: (
     const chosen = p.gpus.map((i) => allowed.find((g) => g.index === i)).filter((g): g is Gpu => !!g);
     return chosen.length === p.gpus.length ? [option(model, s, chosen, settings, p.split, p.parallel, overhead)] : [];
   }
+  // Maya runs on every GPU that allows llama.cpp, together.
+  if (model.engine === "maya") return allowed.length ? [option(model, s, allowed, settings, undefined, undefined, overhead)] : [];
   const singles = [...allowed].sort((a, b) => room(b, settings(b.index)) - room(a, settings(a.index))).map((g) => option(model, s, [g], settings, undefined, undefined, overhead));
   // The speech server runs a voice model on one GPU, and Headless Koharu runs on one.
   return allowed.length > 1 && server !== "speech" && model.kind !== "translate" ? [...singles, option(model, s, allowed, settings, undefined, undefined, overhead)] : singles;
@@ -520,6 +538,12 @@ export function validate(model: TextModel, body: Record<string, unknown>, gpus: 
   }
   for (const k of server === "vllm" ? LLAMA_ONLY : VLLM_ONLY) {
     if (body[k] !== undefined) throw invalid(`${k} is for ${server === "vllm" ? "llama.cpp" : "vLLM"} models.`);
+  }
+  if (model.engine === "maya") {
+    const k = LLAMA_ONLY.find((x) => body[x] !== undefined && !MAYA_KEYS.includes(x));
+    if (k) throw invalid(`${k} is for llama.cpp; Maya serves this model.`);
+    for (const x of ["batchSize", "chatTemplate", "stretch"]) if (body[x] !== undefined) throw invalid(`${x} is for llama.cpp; Maya serves this model.`);
+    if (typeof body.parallel === "number" && body.parallel > MAYA_PARALLEL) throw invalid(`Maya serves ${MAYA_PARALLEL} requests at once at most.`);
   }
   int(body.contextLength, 512, MAX_CONTEXT, "contextLength");
   if (body.stretch !== undefined) body.stretch = checkStretch(model, server, body.stretch);

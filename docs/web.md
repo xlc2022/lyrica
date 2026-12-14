@@ -824,7 +824,9 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   or MTP file, `GET …/hosts/:id/hub/files` for its repository, the missing
   companions with the one the host would pair first, and **Download**,
   `POST …/hosts/:id/downloads`), Throughput and Template (a custom
-  file read in the browser). The foot: Cancel, **Save and reload** (`POST
+  file read in the browser). A model Maya serves (`engine: "maya"`) shows
+  only Placement (Auto or Choose GPUs, Pinned), Context length and
+  Parallel "of 8". The foot: Cancel, **Save and reload** (`POST
   …/reload`) when the model is loaded and the serving draft changed, **Save
   anyway** after `above_recommended` (it repeats the refused save, reload
   included), and Save; a toast after. A speaking model's Settings opens its

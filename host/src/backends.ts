@@ -426,16 +426,17 @@ export interface VllmOptions {
   loadTimeoutMs?: number;
   /** The supervisor's report of servers that exited. */
   statusPath?: string;
-  /** The server, as its messages name it, and its file in the serving folder: vLLM (vllm), or SGLang (sglang). */
+  /** The server, as its messages name it, and its file in the serving folder: vLLM (vllm), SGLang (sglang) or Maya (maya). */
   name?: string;
-  engine?: "vllm" | "sglang";
+  engine?: "vllm" | "sglang" | "maya";
 }
 
 /**
  * vLLM: each model is its own server process, started by
  * host/vllm/supervisor.py on the GPUs of its placement with its memory
  * share, so one GPU can hold several. SGLang (install.sh --glm5.3f-sglang) runs the
- * same way, from its own file, for the models it serves (`engine: "sglang"`).
+ * same way, from its own file, for the models it serves (`engine: "sglang"`), and so
+ * does Project Maya (install.sh --maya) for DeepSeek V4.1 Flash's GGUFs (`engine: "maya"`).
  */
 export class Vllm implements Backend {
   private readonly o: Required<VllmOptions>;
@@ -445,7 +446,7 @@ export class Vllm implements Backend {
 
   constructor(o: VllmOptions) {
     const engine = o.engine ?? "vllm";
-    this.o = { basePort: 8000, loadTimeoutMs: 30 * 60_000, statusPath: `/${engine}-status/${engine}.json`, name: engine === "sglang" ? "SGLang" : "vLLM", engine, ...o };
+    this.o = { basePort: 8000, loadTimeoutMs: 30 * 60_000, statusPath: `/${engine}-status/${engine}.json`, name: engine === "sglang" ? "SGLang" : engine === "maya" ? "Maya" : "vLLM", engine, ...o };
     this.templates = new Templates(o.serving, engine);
     this.write();
   }
