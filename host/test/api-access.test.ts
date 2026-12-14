@@ -48,7 +48,7 @@ function local(port: number, path: string, method = "GET", body?: unknown): Prom
 async function stack() {
   const dir = models();
   const serving = mkdtempSync(join(tmpdir(), "lyrica-serving-"));
-  const router = await fakeLlamaRouter();
+  const router = await fakeLlamaRouter("loaded", { serving });
   open.push({ close: () => router.server.close() });
   const h = await startHost({ modelsDir: dir });
   open.push(h.host);

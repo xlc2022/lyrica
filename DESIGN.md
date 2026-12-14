@@ -3050,8 +3050,9 @@ The list has two parts:
   a `cd` before it that can fail.
 - Thus the agent corrects the command before anything is gone. The harness
   omits the other output of ShellCheck.
-- Without ShellCheck, the check is skipped (decided 2026-11-10;
-  docs/workspace.md, "Machines").
+- Without ShellCheck, a command that deletes or moves files is refused,
+  and the refusal says why; others run (decided 2026-12-14, no quiet
+  fallbacks; docs/workspace.md, "Machines").
 
 ### More guards
 
@@ -4578,7 +4579,8 @@ floor (`FLOOR` in `core/src/migrations.ts`).
 - The floor is the release of 2026-12-14 (self 5, user 31, pool 23). All
   deployments are installed again from empty databases with this
   release. Do not apply it in place: a database below the floor is refused.
-  Thus each kind has only its baseline step.
+  Each kind starts from its baseline step; later steps (pool 24) only
+  add to it.
 
 ### Update notes
 
