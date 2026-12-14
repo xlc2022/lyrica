@@ -3,7 +3,7 @@ import { SKILL_LIMITS, type ExecutionTarget, type Skill } from "@lyrica/core";
 import { readFileSync } from "node:fs";
 import { Type } from "typebox";
 
-// Skills (docs/briefs/skills.md): one line per skill in every thread's prompt, the body read only when a task calls
+// Skills (DESIGN.md, "Skills"): one line per skill in every thread's prompt, the body read only when a task calls
 // for it. Library skills (the person's and hers, in user.db) read with read_memory s:<name>; a repository's with read.
 // Each line names that tool as its attribute: `read="s:<name>"` sent her to the file reader with a skill's id.
 

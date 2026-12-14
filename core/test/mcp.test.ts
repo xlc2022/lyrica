@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { McpClient } from "@earendil-works/pi-mcp";
 import { mcpCommand, mcpCommandLine, mcpEnv, mcpPlace, mcpStdioTransport, probeMcpCommand, shellWords, whyItStopped, type McpProcess } from "../src/index.ts";
 
-// A local MCP server (docs/briefs/mcp-local.md): started by whoever hands the
+// A local MCP server (docs/workspace.md, "MCP servers"): started by whoever hands the
 // transport a process (the thread's sandbox, in lyricad), spoken to on its
 // pipes, with its stderr held in memory only for the line that says why it
 // didn't answer.

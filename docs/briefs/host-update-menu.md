@@ -2,7 +2,7 @@
 
 **Status:** Merged as #797 (7c911444); the follow-up below merged as #811 (5af36a26).
 **Branch:** `claude/project-thread-uy30v4`.
-**Builds on:** [host-updates.md](host-updates.md) (#311), which made the
+**Builds on:** #311, which made the
 updater and a hidden **Update**.
 
 ## Goal
@@ -48,7 +48,7 @@ administrator update a shared host and the owner a private one.
 ## Follow-up: hosts follow the latest merge
 
 Lyrica can run her latest merge, a commit on `main` with no tag
-([latest-merge.md](latest-merge.md)); a host follows what she runs.
+(docs/daemon.md, "Updates"); a host follows what she runs.
 
 1. **The request names the commit.** `runningRelease` returns `{ tag?,
    commit }`: the `update/*` tag with its commit, or the commit alone.
@@ -58,12 +58,8 @@ Lyrica can run her latest merge, a commit on `main` with no tag
    alone must be on `main` after the fetch; it is labelled `main` (state
    and `last.tag`), as Lyrica's updater labels it, and installed as
    version `main-<12 hex>`. CLI: `--commit <sha>`, alone or after `--tag`.
-2. **Older updaters.** An update never replaces the updater, so
-   `install.sh` writes `commits: true` with the updater, and host-api
-   reports it. Lyrica sends the commit only to a host with `commits`; an
-   older one gets the tag alone and can't take a latest merge (Update… is
-   greyed out: "This host's updater can't install a latest merge yet: run
-   install.sh on the host again.").
+2. **Older updaters.** None are supported: every host's updater takes a
+   commit, and Lyrica always sends it.
 3. **Web:** the latest merge's dialog is "Update <host> to the latest
    merge?" with the commit in mono after the title and "Not tagged as a
    release yet, so less tested." first, then the pause and rollback

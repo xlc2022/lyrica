@@ -14,7 +14,7 @@ const HOW = [
   { key: "searched", word: "Searched", why: "Times her recall tool found it." },
   { key: "opened", word: "Opened", why: "Times she opened it whole." },
 ] as const;
-const CITED_WHY = "Notes, pages and journal entries that cite it now: how much else she has built on it.";
+const CITED_WHY = "Notes and pages that cite it now: how much else she has built on it.";
 const HEAD_WHY = "How often she reached your own notes and pages in the pools you show: brought up by automatic recall, found by her recall tool, or opened. Sleep and threads that aren't remembered don't count.";
 const KEPT_WHY = "Each pool keeps these counts per hour for 31 days: numbers and memory IDs only, never what was asked.";
 /** Where this browser keeps the kinds of use taken off Memory use's charts. */

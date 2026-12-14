@@ -613,9 +613,6 @@ answers.
   not the name of the machine. The host does not listen on the Tailscale
   address of the machine. A pairing there fails with "nothing there takes
   connections on port 7236".
-- On a Debian install from before 2026-10-22, run `install.sh` again one
-  time. Then the `tailscaled` of Lyrica gets the necessary proxy. NixOS
-  gets it with the next rebuild.
 
 **API.** The same operation is `POST /api/u/<user id>/hosts` with `name`,
 `addresses`, `code` and `shared`
@@ -721,8 +718,6 @@ The two Download pages have **Upload**.
   the same host to continue.
 - The host checks the file as it checks a download, but there is no
   checksum with which to compare it.
-- A host from before 2026-11-07 accepts uploads only after an update
-  (**Upgrade** in [Operating a host](#operating-a-host)).
 
 ### Bring a model up to its starter's settings
 
@@ -860,6 +855,10 @@ Each model has a placement and serving settings.
   select.
 - The serving settings include the context length, the KV-cache type and,
   for vLLM, the share of the memory of the GPU.
+- A chat model with no saved context length takes the largest context that
+  fits on its GPU. Two such models on one GPU unload each other each time
+  the agent changes between them. Give one of them a smaller context length
+  to keep both loaded.
 - Set them in the **Settings** of the model on the dashboard, or from
   Lyrica with `PUT /api/u/<user id>/offerings/<offering id>/serving`.
 - The host refuses a placement that cannot operate when you save it, and it
@@ -1147,6 +1146,407 @@ starters. FLUX.3 image klein is newer. A model that you installed from one
 of them stays in the list until you delete it. FLUX.2 klein has no template
 on the host, so a model from it does not run. Delete it.
 
+#### MOSS-Image
+
+The **MOSS-Image** starters (ComfyUI hosts) use the 5B model of OpenMOSS
+(Apache 2.0): a 5.4 GB int8 model with a 7.3 GB Qwen3.5 9B encoder. They
+are good at text in pictures and at long, detailed prompts.
+
+- **MOSS-Image** creates. It uses the ComfyUI settings: 25 steps of er_sde
+  and CFG 2.5. An image at 1 MP takes approximately 16 to 22 seconds. The
+  settings of the authors (50 steps of euler at CFG 3) looked the same and
+  took two times as long.
+- **MOSS-Image Edit** adds a community edit LoRA. The author of the LoRA
+  gives no licence, and Comfy-Org hosts a copy. It edits one image at
+  approximately 1 MP in 25 seconds. It follows "Change only the X to Y.
+  Keep … unchanged." best.
+- **Realism by Stable Yogi Moss v2** is a photoreal fine-tune of MOSS-Image
+  from Civitai. It has a 3.6 GB INT4-ConvRot file and uses the encoder and
+  the small VAE of MOSS-Image. It is for ComfyUI hosts and needs a Civitai
+  token.
+
+Realism by Stable Yogi Moss v2 uses the settings of its maker: 8 steps of
+er_sde with the beta scheduler and CFG 1. A 1024×1536 photo takes
+approximately 5 seconds, and it is much more photographic than MOSS-Image
+itself. Its licence permits no commercial use and asks for credit.
+
+#### SDXL
+
+- **RealVisXL V5.0** (one 6.9 GB SDXL checkpoint) is the starter to select
+  for SDXL photos. With the same prompt, it looks much more like a
+  photograph than base SDXL. A 1 MP image takes approximately 10 seconds.
+- **Juggernaut XL v9** (7.1 GB) is the other photoreal SDXL starter. It is
+  a small quantity glossier. Its makers tell you not to serve it behind a
+  paid API without their licence.
+- As all SDXL models do, they read short phrases with commas between them
+  best.
+
+#### H3 image models
+
+**P-H3-Image** (ComfyUI hosts). These starters create and edit pictures
+with the PrunaAI fine-tune of MiniMax H3.
+
+- The int8 starter is approximately 29.5 GB of files. Its maximum is almost
+  31 GB of VRAM, thus it needs a card of 32 GB or more.
+- The w4a8 starter is approximately 20 GB. Its maximum is almost 21 GB,
+  thus it goes onto 24 GB when no other model is loaded. A 2912×2912 image
+  takes approximately 25 seconds at a maximum of 19 GB.
+- It makes one image for each request, at 8 megapixels by default, as
+  PrunaAI recommends. Smaller images look too sharp.
+- The two starters need ComfyUI 0.44 or later. Update the host before you
+  add them (an Update, or `git pull && host/install.sh`). This builds the
+  ComfyUI image again (now 0.46.2). An older image does not have their
+  nodes.
+- Their weights use the MiniMax H3 Community License, as the weights of H3
+  Turbo do.
+
+**MiniMax-H3-Image** (ComfyUI hosts). These starters create and edit
+pictures with the picture model of MiniMax.
+
+- The defaults are 4096×4096, 6 steps, a maximum of 3 references and one
+  image for each request.
+- The model card of MiniMax says that the model operates from approximately
+  4 to 20 megapixels, and best near 16. Thus new pictures have 16
+  megapixels in all shapes (16:9 is 5456×3072). The host scales a picture
+  to 16 megapixels before an edit. The host refuses more than 20
+  megapixels.
+- A recipe from before this change keeps 2048×2048 until **Reset to starter
+  settings…**.
+- The w4a8 starter makes a warm 4096×4096 picture in approximately 38
+  seconds (8 seconds at 2048×2048). Its maximum is 23.3 GiB of VRAM and 29
+  of 30 GB of RAM. Thus a 24 GB card with 30 GB of RAM has almost no spare
+  memory.
+- The starters share the text encoder of H3 Turbo (14.6 GiB). With Turbo
+  installed, the int8 starter fetches approximately 20 GiB and the w4a8
+  starter approximately 12.8 GiB.
+- The int8 starter is for a large card. The w4a8 starter is for a 24 GB
+  card, if the RAM of the machine holds the encoder and the model
+  (approximately 27 GiB).
+- They need ComfyUI 0.45, thus update the host first.
+- Their licence is the MiniMax-H3-Image Community License. It excludes the
+  same places as the H3 licence. It also needs the written consent of
+  MiniMax above $1M of revenue each year, or to offer the model as a hosted
+  service to other persons.
+
+#### Headless Koharu
+
+**Headless Koharu** translates the text in pictures: comics and manga, and
+signs, documents and photos.
+
+**Install.** It is its own container, `koharu`.
+
+- `install.sh` adds it on an NVIDIA host with a card of compute capability
+  7.5 (Turing) or newer.
+- Without such a card (for example, with only a CMP 100-210), the install
+  or the update continues without Koharu.
+- On a supported host, Update… installs it. The update pulls the prebuilt
+  image (`KOHARU_IMAGE` in `.env`). If the image is not available, the
+  update builds it, which takes a long time.
+
+**Models.** The models come from the **Headless Koharu** starter (Download
+image model, **Does: Translate**). The starter is approximately 1.8 GB with
+the font catalog of Koharu. The font catalog is for your own use, and you
+must not give it to other persons.
+
+- In **Models → Image models** in Lyrica, the **Translation** group then
+  shows the model with each part, **Download the missing parts** and
+  **Delete model…**.
+- Put the model on the **Image translation** list (Tasks). That list
+  accepts only translation pipelines.
+- The agent reads the lines of the picture with the model, translates them
+  and sends them back for lettering.
+
+**Lettering.**
+
+- **Style detection** is a checkbox at the bottom of the Translation group.
+  It is off by default and set for each host. With it on, the model reads
+  the lettering style of each comic line and uses the same style. With it
+  off, all comic lines get one comic typeface.
+- Signs, documents and photos always get Helvetica Neue.
+- The first model on the **Look at images** list reads the lines of a sign,
+  a document or a photo. Thus keep a vision model there (Qwen3.5 4B reads
+  them well). Without one, the read fails.
+
+**New parts.** A host update can add a part. These parts came after the
+first release: the picture detector (PP-OCRv5, approximately 88 MB), the
+picture clean-up (Big-LaMa, approximately 204 MB) and the three Helvetica
+Neue font files (approximately 114 KB).
+
+- After such an update, the model is missing until you select **Download
+  the missing parts** again.
+- Until then, the lettering of a picture fails. The error gives the name of
+  the missing file and tells you to download the missing parts of Headless
+  Koharu.
+
+#### Licences
+
+- **Krea 2 (Turbo and Raw).** The weights use the Krea 2 Community License.
+  They are free for non-commercial use and for commercial use below $1M of
+  revenue each year. Section 4.2 requires a content filter at each location
+  where the model runs. The host filters nothing. Thus an operator who
+  installs the model must set up that filter.
+- **Qwen-Image 2.1.** The weights use the Qwen Research License. It permits
+  research and evaluation only. Commercial use needs a separate licence
+  from Qwen. A notice with their attribution is necessary where a person
+  passes the model on. An operator who installs that starter accepts these
+  conditions.
+
+### Measured context limits
+
+These values were measured on an RTX 3090 (24 GB) with Qwen3.8-27B Q4_K_M
+on llama.cpp:
+
+| Context | KV cache | Result |
+|---|---|---|
+| 128k | q8_0 | Fits: about 22 GB; 41–55 tokens/s out, about 750 tokens/s prompt |
+| 336k (stretch factor 2) | q4_0 | Loads: 23.8 GB |
+| 352k | q4_0 | Refused at load, too big |
+| 384k and up | q4_0 | Refused when saved |
+| 600k | q4_0 | Refused when saved: 3.6 GB short; needs 48 GB |
+
+Thus the 600k stretch needs a 48 GB GPU. On 24 GB, stay at 336k or below.
+One sleep run of a night was completed correctly on this model at 128k in
+7.5 minutes.
+
+## Use it from Lyrica
+
+After the pairing, the models of the host are offerings with the name
+`<host>/<model id>`. A shared host has `shared.` in front. Put them in the
+lists of a preset, from Models, Tasks, or from a terminal on the Lyrica
+server. `lyrica` runs as the `lyrica` user automatically:
+
+```sh
+lyrica admin models preset set private chat 'shared.blackwell/lyrica/huggingface/Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf' --user ada
+lyrica admin models preset set private speech.speak 'shared.blackwell/lyrica/huggingface/onnx-community/Kokoro-82M-v1.1-zh-ONNX' --user ada
+lyrica admin models preset set private speech.transcribe 'shared.blackwell/lyrica/huggingface/openai/whisper-large-v3-turbo' --user ada
+lyrica admin models preset list --user ada
+```
+
+- A model ID is the path of the model in the models folder, as the
+  dashboard and `GET /host/v1/models` show it.
+- Private threads and local-only threads use the Private column. Thus a
+  host is the only source of models for private threads.
+
+**Voices.** Each user selects their own voice and speed for each language.
+Use the **Settings** of the speech model, in the "N models" list of its
+host in Models, Hosts and endpoints. Without a selection, the harness uses
+the first voice of the model for the language.
+
+**Enabled models.** In that same list, clear **Enabled** adjacent to a
+model to keep it out of all lists and pickers. Only the managers of the
+host can do this. Other users see an "off" pill. Select or clear **All**
+above the list to change all models that the list shows, or only the
+matches after a search. The setting stays after a new scan of the models
+folder of the host.
+
+### Recall by meaning
+
+Memory recall searches by words. It also searches by meaning when the
+**Embeddings** row of Models, Tasks has a model. Without a model, nothing
+fails: recall uses keywords only. The reference is
+[docs/memory.md](../memory.md), "Recall by meaning".
+
+1. Download the **Qwen3 Embedding 0.6B** starter (Q8_0). It is below
+   Starters in Download text model, in Lyrica or on the dashboard of the
+   host.
+2. Put it in the Embeddings row for the General column and the Private
+   column. Private threads and local-only threads use only the Private
+   column.
+
+- The host serves the starter with llama.cpp as an embedding model, on a
+  GPU or on the CPU.
+- With two hosts, put the GPU copy first and a CPU copy after it as the
+  fallback.
+- Keep all hosts in the row on the same model file. The harness stores the
+  vectors for each model. Thus a different model discards the index and
+  embeds the pool again from the start. Keyword recall operates during that
+  time.
+- The harness embeds each memory one time, in the background. It embeds
+  each question one time for each turn.
+- If the model of a general pool is on a cloud endpoint, the harness does
+  not send the words of local-only threads to it.
+
+### Reranking
+
+Reranking is optional. It is useful when recall by meaning is on. Recall
+then shows only the memories that a small judge model says are about the
+message. Thus it shows fewer than five memories, or none, and not five
+memories that are only near the message. The reference is
+[docs/memory.md](../memory.md), "Reranking".
+
+1. Run Update… on the host.
+2. Download a **Qwen3 Reranker** starter. It is below Starters, Memory in
+   Download text model.
+3. Put it in the **Reranking** row of Models, Tasks, in the General column
+   and the Private column.
+
+| Starter | GPU memory | Time for each turn on an RTX 3090 | Note |
+|---|---|---|---|
+| 4B | Approximately 4.4 GiB | A maximum of one or two seconds | Correct more frequently |
+| 0.6B | Less than 1 GiB | One quarter of the 4B time | |
+
+- The host keeps a loaded reranker loaded, as it does an embedding model.
+  But it never unloads a chat model for a reranker.
+- Thus, on a GPU that the chat model already fills, the harness does not
+  use the reranker. To use it, pin it: select **Pinned** in its drawer in
+  Models, Text models. The host then sets the context of the chat model
+  around it. As an alternative, put a copy on a different host in the
+  Reranking row.
+- When the reranker is in use, Administration, Status, Memory shows
+  "reranked by" and the model for each pool.
+- With an empty row, or when the model is away, recall operates as before.
+
+### Eyes for a model without vision
+
+A chat model that cannot see images (for example, DeepSeek V4 Flash) gets
+the **look** tool. The tool shows images, clip stills and screenshots to
+the first model in the **Look at images** row of Models, Tasks. It gives
+the words of that model back to the chat model.
+
+1. Download the **Qwen3.5 4B** starter. It is below Starters in Download
+   text model, in Lyrica or on the dashboard.
+2. Put it first in the Look at images row for the two columns.
+
+| Starter | Files | GPU memory | Behaviour |
+|---|---|---|---|
+| **Qwen3.5 4B** (Q4_K_M with its projector) | Approximately 3.4 GB | 6.5 GB at a 32K context | Gives each file one clean name. Copies the text of a screenshot word for word. |
+| **Qwen3.5 2B**, for a card with 4 GB | Approximately 2 GB | 4 GB | As fast. It frequently offers a list of names and summarises text. |
+
+- On a CMP 100-210, the 4B model answers a 1080p screenshot in
+  approximately 1.2 s and a 12 MP photo in approximately 3.3 s.
+- A photo uses a maximum of approximately 4,000 tokens of the context of
+  the model. A 1080p screenshot uses approximately 2,000. Thus give the
+  model a context of 16K or more.
+
+## Images
+
+You can put confirmed, ready recipes in these lists, as you do with all
+other models ([Use it from Lyrica](#use-it-from-lyrica)):
+
+| Task | Name in the UI |
+|---|---|
+| `image.fast` | Fast images |
+| `image.create` | Quality images |
+| `image.edit` | Image edits |
+| `image.translate` | Image translation: only translation pipelines, such as [Headless Koharu](#headless-koharu) |
+| `image.upscale` | Image upscaling |
+
+**Use for.** Set the **Use for** of each host recipe in **Models → Image
+models** to **Fast**, **Quality** or **Both** (the default).
+
+- A create uses Fast images, unless the call asks for quality.
+- Each of the two lists shows and uses only the recipes for its tier or for
+  Both. This also applies to the fallback.
+- Fast images reads the Quality images list until you give it its own list.
+- Edits and upscales use their lists as before.
+
+**The `image` tool.**
+
+- The tool keeps the defaults of a recipe, unless the agent gives a size or
+  a count. It never selects parts or LoRAs itself.
+- A count is from 1 to 16. A host refuses more than 4 until its Update…
+  from 2026-12-08. 16 large images on a large model can use all the GPU
+  memory.
+- Each list is an ordered fallback. Private threads use only local models.
+
+**Upscaling.** SeedVR2 recipes upscale images and full clips, from the same
+**Image upscaling** list. They need a host on a commit from 2026-11-08 or
+later (an Update, or `git pull && host/install.sh`). This builds the
+ComfyUI image again. An older image cannot write the model folder of
+SeedVR2, thus the upscale fails.
+
+**OpenAI and diagrams.** The OpenAI setup and offline diagrams are in the
+[getting-started guide](getting-started.md#image-models).
+
+**Tested starters.** These starters made real images: Qwen-Image 2.1 edits
+(masked edits included), and Z-Image and Krea 2 Q5 on stable-diffusion.cpp.
+The other starters did not yet: item 9 of the checklist below.
+
+**ComfyUI.** ComfyUI runs only while an image recipe is loaded. It stops
+when no recipe is loaded.
+
+**Unsupported recipes.** A recipe is unsupported in two conditions:
+
+- It is too large for each image GPU, also when nothing else is loaded.
+- The host does not have its template. This occurs after a rollback, for a
+  template from a newer release.
+
+`GET /host/v1/recipes` lists an unsupported recipe with no actions and the
+reason. Lyrica never offers it for a task, and a job for it fails as too
+large. A host gets this behaviour with its next Update or
+`host/install.sh`.
+
+### Custom workflows
+
+You can use a workflow that you built in ComfyUI on your own machine.
+
+1. In ComfyUI, export the workflow with **Export (API)**. Do not use the
+   plain Save: Lyrica refuses that file.
+2. In **Models → Image models → Download model**, select the host and
+   **Workflow**.
+3. Give the workflow a name and select its function: Create, Edit, Video or
+   Animate.
+4. Paste the file or select it, then select **Import**.
+5. Check the result in Edit workflow, change the settings that you want and
+   select **Save**.
+
+Edit workflow shows how the host read the workflow:
+
+- the model files that the host did not find. Download them first, with
+  the same file names.
+- the settings of each node. Prompt, Seed, Steps and similar marks show the
+  values that each image fills in.
+
+After the save, the workflow is an image model as the others are.
+
+**Built-in models.** **Edit workflow** on a built-in model opens the
+workflow of that model.
+
+- Save keeps your version for that model only. The other models on the same
+  template and future updates do not change.
+- **Reset to template…** puts the model back on the shipped workflow.
+- **Save as new workflow…** makes a second model on a copy of the workflow.
+  The first model stays as it is.
+
+**Graph.** **Graph** shows the workflow as nodes and links, as ComfyUI
+does. On a computer, you can do these things:
+
+- Move nodes.
+- Drag from an output to an input to link them. Only types that agree
+  connect.
+- Select a link and press Delete to remove it.
+- Add a node from **Add node**. The list shows the nodes of the ComfyUI of
+  this host. ComfyUI must have run one time.
+- Set each setting on the node: Fixed with its value, or a blank such as
+  Seed.
+- Select a node and select **Delete node** below the graph.
+
+The workflow saves the positions of the nodes. On a phone, the graph is
+read-only. Edit in Form there. The host checks a graph as it checks any
+save. Thus it still refuses a node that writes files.
+
+**Revisions.** Each save keeps the version before it, in **Revisions**. You
+can also ask the agent in a thread to change the settings of a workflow
+("raise the second pass to 0.3 on my Krea workflow"). The agent saves the
+change as a new revision.
+
+**Custom nodes.** A workflow can need a custom node that the ComfyUI of the
+host does not have. The workflow saves, but it does nothing until a host
+update adds the node.
+
+1. Select **Copy request**. This copies a request to add the node.
+2. Give the request to the agent. The agent opens a pull request that pins
+   the node.
+3. Update the host after the pull request is merged.
+
+The first time after an update, the node check occurs when ComfyUI next
+runs a job.
+
+**Scope.** Workflows belong to one host. You can use them only on a host
+that you manage. For a shared host, you must be an administrator.
+
+### Video recipes
+
 #### Starters
 
 ComfyUI hosts list these video starters. A host on stable-diffusion.cpp
@@ -1223,8 +1623,6 @@ holds the GPU of its ComfyUI until it is complete.
 - If you ask the agent for a number of steps, the agent sends that number
   for that clip. The steps of a recipe itself are **Steps** in its block in
   Models, Image models.
-- A host from before this function refuses such a clip as invalid. Thus
-  update the host each time you update `lyricad`.
 
 #### The Wan 2.2 14B starters
 
@@ -1437,9 +1835,7 @@ details are in [host/README.md](../../host/README.md#updates).
 - The host runs a different commit.
 
 If not, the menu item is disabled, and its tooltip tells you which
-condition is not satisfied. A latest merge also needs an updater from
-2026-11-08 or later. On an older updater, run `git pull &&
-host/install.sh` one more time.
+condition is not satisfied.
 
 **In a terminal.** Run `sudo lyrica-host-update --tag update/<name>` or
 `--commit <whole commit on main>`. A latest merge shows as the version
@@ -1518,11 +1914,6 @@ For the last rule, the folder and each folder above it must belong to root
 or to the owner of the current folder. The group and others must have no
 write permission. A sticky folder such as `/tmp` above it is permitted.
 A `lyrica/` subfolder must be a folder, not a link and not a file.
-
-**Old updaters.** An updater from before this function cannot move the
-folder. An update never replaces the updater. Thus run `host/install.sh`
-one more time. Until then, the tooltip of the card shows "Run install.sh on
-the host again".
 
 **NixOS.** Also set the `modelsDir` of the module to the new folder at the
 next rebuild. The module only creates the folder, thus nothing fails

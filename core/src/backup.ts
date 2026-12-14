@@ -1,4 +1,4 @@
-// Settings backup (docs/briefs/settings-backup.md): what a settings file holds of a database, and how it is
+// Settings backup (docs/daemon.md, "Settings backup"): what a settings file holds of a database, and how it is
 // sealed. A part is a set of tables and settings keys named here, one by one: a table or key this list doesn't
 // name never leaves, so a secret added later can't travel in a plaintext file by accident.
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
