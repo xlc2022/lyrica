@@ -1609,7 +1609,16 @@ export class HostedThread {
       const own = !thread.subagent && thread.interface !== "sleep";
       // A Claude plan endpoint with Plain prompt on: her prompt stays unsent (docs/models.md, "Claude on the user's plan").
       // Whether the thread has a repository now (docs/workspace.md): lyricad decides it each turn, never the model.
-      const repository = () => hasRepository(tools.target(), tools.settings(), workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId }));
+      // A target that can't be built (the home workspace not mounted) means no repository this turn, with the reason
+      // in lyricad's log: the persona, memory and project sections never depend on it.
+      const repository = async () => {
+        try {
+          return await hasRepository(tools.target(), tools.settings(), workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId }));
+        } catch (err) {
+          this.o.log(`repository check for a ${this.pool} thread failed: ${(err as Error).message}`);
+          return false;
+        }
+      };
       const plainPrompt = (provider: string | undefined) => !!provider && models.endpoint(this.userId, provider)?.api === "claude" && models.plainPrompt(this.userId, provider);
       const tones = () => own && models.speaksWithTone(models.callContext(this.userId, this.pool, this.threadId));
       const { session, runtime, prepare, dispose, tones: toneNotes } = await openThreadSession({
