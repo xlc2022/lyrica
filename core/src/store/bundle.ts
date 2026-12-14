@@ -60,7 +60,7 @@ export function bundleThreads(store: PoolStore, rootId: string, opts: { children
 
 /**
  * What a file of `rootId` holds from the pool. With `memories`, the entries
- * as they are stored, the notes citing the threads and a project's page;
+ * as they are stored, the lines citing the threads and a project's pages;
  * without, the conversation alone, as a share sends it.
  */
 export function exportBundle(o: OwnerView, pool: Pool, rootId: string, opts: { children: boolean; memories: boolean; artifacts?: boolean }): BundleContents {
@@ -74,8 +74,7 @@ export function exportBundle(o: OwnerView, pool: Pool, rootId: string, opts: { c
   const records = threads.map((t): ThreadRecord => {
     const steps = store.steps(t.id);
     const task = store.codeTask(t.id);
-    const page = opts.memories && t.project ? store.pageForProject(t.id) : undefined;
-    const instructions = page && store.get(page.id, { raw: true })?.instructions;
+    const instructions = opts.memories && t.project ? store.get(`p:${projectSlug(t.id)}`, { raw: true })?.instructions : undefined;
     return {
       // Without memories the entries are renumbered, so the rewind mark means nothing.
       thread: { ...store.bundledThread(t.id), ...(opts.memories ? {} : { cut: 0 }) },
@@ -91,12 +90,12 @@ export function exportBundle(o: OwnerView, pool: Pool, rootId: string, opts: { c
   return { threads: records, entries, ...(exported.count ? { memories: { markdown: exported.markdown, count: exported.count } } : {}), ...made };
 }
 
-/** The memories a file of `threads` (the root first, as `bundleThreads` lists them) carries: the notes citing them and a project's page. */
+/** The memories a file of `threads` (the root first, as `bundleThreads` lists them) carries: the lines citing them and, whole, a project's pages. */
 export function bundledMemories(o: OwnerView, pool: Pool, threads: Thread[]): Exported {
   const store = o[pool];
   const root = threads[0]!;
-  const page = root.project ? store.pageForProject(root.id) : undefined;
-  return exportMemories(o, [...store.notesFrom(threads.map((t) => t.id)), ...(page?.text.trim() ? [page.id] : [])].map((id) => ({ pool, id })));
+  const pages = root.project ? store.pageIndex([root.id]).map((p) => p.id) : [];
+  return exportMemories(o, [...pages, ...store.linesFrom(threads.map((t) => t.id))].map((id) => ({ pool, id })));
 }
 
 /** Rewrites every thread ID that changed, wherever it is written: in links, entry IDs and a project page's name. */

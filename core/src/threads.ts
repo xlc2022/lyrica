@@ -358,25 +358,21 @@ export function pickThread(ref: string, rows: { id: string; title?: string }[]):
 export const threadLine = (r: ChildInfo) =>
   `[t:${r.id}] ${r.title ? JSON.stringify(r.title) : "(untitled)"}: ${r.state ?? r.status}${r.approval ? ` (for an approval: ${r.approval})` : ""}${r.needsYou ? " (waiting on the person)" : ""}${r.waitsOn?.length ? `, waiting on ${r.waitsOn.join(", ")}` : ""}, last ${r.updatedAt}${r.worktrees?.length ? `; works on ${r.worktrees.map((w) => `${w.branch} in ${w.path}`).join(", ")} (readable to you: git status there shows what isn't committed or pushed)` : ""}${r.steps?.length ? `; ${stepsNote(r.steps)}` : ""}`
 /**
- * The project section: the goal, the user's instructions, the project's
- * notes since the last sleep, in the project chat its threads, then the
- * project page. Empty outside a project.
+ * The project section: the goal, the user's instructions, in the project
+ * chat its threads, then the project's main page, whole. Empty outside a project.
  */
 export function projectSection(own: PoolView["own"], threadId: string, projectThreads?: () => string | undefined): string | undefined {
-  const id = own.projectOf(threadId);
+  const id = own.projectFor(threadId);
   if (!id) return undefined;
   const chat = own.getThread(id)!;
-  const page = own.pageForProject(id);
-  const notes = own.projectNotes(id, own.watermark());
+  const page = own.mainPageOf(id);
   const threads = id === threadId ? projectThreads?.() : undefined;
   return [
     `Project [t:${id}]${chat.title ? ` "${chat.title}"` : ""}${id === threadId ? ": this is its project chat." : ": this thread is one of its threads."}`,
     chat.goal && `Goal, in the person's words: ${chat.goal}`,
     page?.instructions && `The person's instructions for this project:\n${page.instructions}`,
-    // Before the page, so a long page is what the section budget cuts, not today's notes.
-    notes.length ? `Notes since the last sleep:\n${notes.map((n) => `- [${n.id}] ${n.text}`).join("\n")}` : undefined,
     threads && `Its threads:\n${threads}`,
-    page && !page.archived && page.text.trim() && `<page id="${page.id}" title="${page.title}">\n${page.text}\n</page>`,
+    page?.lines?.length && `<page id="${page.id}" title="${page.title}">\n${page.lines.map((l) => `- [${l.id}] ${l.text}`).join("\n")}\n</page>`,
   ].filter(Boolean).join("\n\n");
 }
 

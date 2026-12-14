@@ -6,7 +6,7 @@ import type { UserId } from "../mentions.ts";
 import type { Profile } from "../profile.ts";
 import type { Pool } from "../types.ts";
 import type { Users } from "../users.ts";
-import { PoolReader, PoolStore, type Hit, type Item, type SearchOptions, type StoredEntry } from "./pool.ts";
+import { PoolReader, PoolStore, type Areas, type Hit, type Item, type SearchOptions, type StoredEntry } from "./pool.ts";
 import { splitId } from "./refs.ts";
 import { checkReadable, migrate } from "../migrations.ts";
 import { SkillLibrary, type Skill } from "../skills.ts";
@@ -133,42 +133,75 @@ export class Memory {
   }
 }
 
-// Reading across a view's pools. IDs from the other pool carry it: `general/n:…`.
+// Reading across a view's pools. IDs from the other pool carry it: `general/l:…`.
 
-function readers(view: PoolView): { prefix: string; store: PoolReader }[] {
-  return [{ prefix: "", store: view.own }, ...view.reads.map((store) => ({ prefix: `${store.pool}/`, store }))];
+/**
+ * Where one conversation reads (docs/memory.md, "Projects"): each store it may read, with the areas of it (a project,
+ * or memory outside projects). A thread outside projects reads memory outside projects, in its own pool and, when
+ * private, in general. A project's thread reads its project, and only with the project's Outside memory on what a
+ * thread outside projects of its pool reads. Every memory read a conversation makes goes through one of these.
+ */
+export interface Scope {
+  /** The project chat whose memory this is; none outside projects. */
+  readonly project?: string;
+  readonly stores: readonly { readonly prefix: string; readonly store: PoolReader; readonly areas: Areas }[];
 }
 
-/** Searches every pool the view can read. */
-export function searchView(view: PoolView, query: string, opts: SearchOptions = {}): Hit[] {
+/** The scope of one thread, from where it is now: a thread moved into a project reads the project's memory from then on. */
+export function scopeOf(view: PoolView, threadId: string): Scope {
+  if (!isThreadView(view)) throw new Error("a scope needs a view from openThreadView");
+  return scope(view, view.own.projectFor(threadId), true);
+}
+
+/**
+ * Sleep's scope for one Tidy: a project alone (never memory outside it, whatever its Outside memory says, so nothing
+ * from outside is written into it), or with no project what a thread outside projects reads.
+ */
+export function tidyScope(view: PoolView, project?: string): Scope {
+  if (!isThreadView(view)) throw new Error("a scope needs a view from openThreadView");
+  return scope(view, project, false);
+}
+
+function scope(view: PoolView, project: string | undefined, outside: boolean): Scope {
+  const others = view.reads.map((store) => ({ prefix: `${store.pool}/`, store, areas: [null] as Areas }));
+  if (!project) return Object.freeze({ stores: Object.freeze([{ prefix: "", store: view.own, areas: [null] as Areas }, ...others]) });
+  const out = outside && view.own.outsideMemory(project);
+  return Object.freeze({ project, stores: Object.freeze([{ prefix: "", store: view.own, areas: (out ? [project, null] : [project]) as Areas }, ...(out ? others : [])]) });
+}
+
+/** Searches what the scope reads. */
+export function searchView(at: Scope, query: string, opts: Omit<SearchOptions, "areas"> = {}): Hit[] {
   const limit = opts.limit ?? 8;
-  return readers(view)
-    .flatMap(({ prefix, store }) => store.search(query, { ...opts, ...(opts.hide ? { hide: (id: string) => opts.hide!(prefix + id) } : {}) }).map((h) => ({ ...h, id: prefix + h.id })))
+  return at.stores
+    .flatMap(({ prefix, store, areas }) => store.search(query, { ...opts, areas, ...(opts.hide ? { hide: (id: string) => opts.hide!(prefix + id) } : {}) }).map((h) => ({ ...h, id: prefix + h.id, ...(h.page ? { page: prefix + h.page } : {}) })))
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
 }
 
-/** Resolves an ID (`n:…`, or `general/n:…` from a private view) to the store that holds it. */
-export function resolve(view: PoolView, id: string): { store: PoolReader; id: string } | undefined {
+/** Resolves an ID (`l:…`, or `general/l:…` from a private view) to the store that holds it, if the scope reads it there. */
+export function resolve(at: Scope, id: string): { store: PoolReader; id: string; prefix: string } | undefined {
   const ref = splitId(id);
   if (!ref) return undefined;
-  const pool = ref.pool ?? view.pool;
-  const store = pool === view.pool ? view.own : view.reads.find((r) => r.pool === pool);
-  return store && { store, id: ref.id };
+  const own = at.stores.find((s) => !s.prefix);
+  const pool = ref.pool ?? own?.store.pool;
+  const found = at.stores.find((s) => s.store.pool === pool);
+  // Dreams are for the user to read: no conversation opens the journal, or one of sleep's threads.
+  if (!found || /^j:|^[et]:sleep\//.test(ref.id) || !found.store.inAreas(ref.id, found.areas)) return undefined;
+  return { store: found.store, id: ref.id, prefix: found.prefix };
 }
 
 /**
- * A memory, or a window of a past thread around an entry, as a view may read
- * it. `page` reads the window just before or just after the entry instead.
+ * A memory, or a window of a past thread around an entry, as the scope may read it: nothing outside it, as if it
+ * weren't there. `page` reads the window just before or just after the entry instead.
  */
-export function readView(view: PoolView, id: string, fromThread?: string, page?: "back" | "on"): { item?: Item; entries?: StoredEntry[] } | undefined {
-  const found = resolve(view, id);
+export function readView(at: Scope, id: string, fromThread?: string, page?: "back" | "on"): { item?: Item; entries?: StoredEntry[] } | undefined {
+  const found = resolve(at, id);
   if (!found) return undefined;
   if (/^[et]:/.test(found.id)) {
     let entry = found.id.startsWith("t:") ? `e:${found.id.slice(2)}#1` : found.id;
-    const at = /^(e:.+#)(\d+)$/.exec(entry);
-    if (page && at) entry = `${at[1]}${Number(at[2]) + (page === "back" ? -5 : 5)}`;
-    const entries = found.store.entryWindow(entry, 4, found.store === view.own ? fromThread : undefined);
+    const n = /^(e:.+#)(\d+)$/.exec(entry);
+    if (page && n) entry = `${n[1]}${Number(n[2]) + (page === "back" ? -5 : 5)}`;
+    const entries = found.store.entryWindow(entry, 4, !found.prefix ? fromThread : undefined);
     return entries.length ? { entries } : undefined;
   }
   const item = found.store.get(found.id);
