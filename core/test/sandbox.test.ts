@@ -229,6 +229,11 @@ describe.skipIf(!runnable)("the sandbox", () => {
     const first = await sh("mkdir -p /nix/store/22222222222222222222222222222222-built && echo out > /nix/store/22222222222222222222222222222222-built/x"
       + " && command -v nix-store && printf '%s\\n' \"$NIX_CONFIG\" | head -1", nix);
     expect(first.out).toBe("/nix/store/00000000000000000000000000000000-nix-9.9/bin/nix-store\nexperimental-features = nix-command flakes\n");
+    // Nix stores equal files once and collects its garbage when space runs low (nix.ts NIX_CONFIG).
+    const config = (await sh("printf '%s\\n' \"$NIX_CONFIG\"", nix)).out;
+    expect(config).toContain("auto-optimise-store = true\n");
+    expect(config).toContain(`min-free = ${10 * 2 ** 30}\n`);
+    expect(config).toContain(`max-free = ${30 * 2 ** 30}\n`);
     // Registered once, and its paths rooted, so garbage collection keeps them.
     expect(readFileSync(p("nix-store", "var", "nix", "loaded"), "utf8")).toBe(readFileSync(tools.registration, "utf8"));
     expect(readdirSync(p("nix-store", "var", "nix", "gcroots", "lyrica")).sort()).toEqual(tools.roots.map((r) => r.slice(11)).sort());
@@ -975,6 +980,40 @@ describe.skipIf(!homeRunnable)("a thread's clones", () => {
       expect((await sh("cat repos/lyrica/who", workspace.targetFor(project) as Sandbox)).out).toBe("project\n");
       expect(workspace.reposDir(thread)).toBe(join(workspace.homeDir(ada.id), "threads", "thread", "repos"));
       expect(readFileSync(join(workspace.reposDir(thread), "lyrica", "who"), "utf8")).toBe("thread\n");
+    } finally {
+      await workspace.unmountHome(ada.id);
+    }
+  });
+
+  it("share one download cache per pool, and a thread whose work ended gives its installed packages back", async () => {
+    const keyring = await freshKeyring();
+    const users = new Users(keyring);
+    const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
+    await users.authenticate("ada", "pw");
+    const workspace = new Workspace(keyring, users, { excludePorts: [] });
+    const one = { userId: ada.id, pool: "general" as const, threadId: "one" };
+    const two = { ...one, threadId: "two" };
+    const secret = { ...one, pool: "private" as const, threadId: "secret" };
+    await workspace.mountHome(ada.id);
+    try {
+      // Two threads of one pool install from one cache; the private pool's runs have their own.
+      const put = await sh('echo "$npm_config_cache $UV_CACHE_DIR" && mkdir -p "$npm_config_cache" && echo one > "$npm_config_cache/blob"', workspace.targetFor(one) as Sandbox);
+      expect(put.out).toBe("/run/lyrica/cache/npm /run/lyrica/cache/uv\n");
+      expect((await sh('cat "$npm_config_cache/blob"', workspace.targetFor(two) as Sandbox)).out).toBe("one\n");
+      expect((await sh('cat "$npm_config_cache/blob" 2>/dev/null || echo none', workspace.targetFor(secret) as Sandbox)).out).toBe("none\n");
+      expect(readFileSync(join(workspace.cacheDir(ada.id, "general"), "npm", "blob"), "utf8")).toBe("one\n");
+      // A clone the harness installed in, as the clone run leaves it, with the agent's own uncommitted file.
+      await sh("git init -q repos/app && mkdir -p repos/app/node_modules/a .npm/_cacache && echo key > repos/app/.git/lyrica-setup && echo mine > repos/app/notes.md", workspace.targetFor(one) as Sandbox);
+      expect(await workspace.removePackages(one)).toBe(2);
+      const app = join(workspace.reposDir(one), "app");
+      expect(existsSync(join(app, "node_modules"))).toBe(false);
+      expect(existsSync(join(workspace.threadDir(one), ".npm"))).toBe(false);
+      expect(readFileSync(join(app, "notes.md"), "utf8")).toBe("mine\n");
+      // Nothing left to remove: no sandbox runs.
+      expect(await workspace.removePackages(one)).toBe(0);
+      // The cache is under its limit, so the sweep keeps it.
+      expect(await workspace.trimCache(ada.id, "general")).toBe(false);
+      expect(existsSync(join(workspace.cacheDir(ada.id, "general"), "npm", "blob"))).toBe(true);
     } finally {
       await workspace.unmountHome(ada.id);
     }

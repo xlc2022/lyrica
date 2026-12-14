@@ -55,6 +55,8 @@ export interface ChildOptions {
   held?: (userId: string, pool: Pool, thread: string) => { other: string; path: string } | undefined;
   /** One of a project's threads messaged another: a hold between them is theirs to settle. */
   messaged?: (userId: string, pool: Pool, from: string, to: string) => void;
+  /** lyricad's log: counts and reasons only, never a path, a name or message text. */
+  log?: (line: string) => void;
   /** How long a child's report waits before it wakes its parent, so reports close together wake it once (`CHILD_WAKE_MS`). */
   wakeMs?: number;
   /**
@@ -1040,11 +1042,50 @@ export class ChildThreads implements ThreadsHost {
     this.o.host().changed(userId, pool, row.parent, thread);
     const key = `${userId}/${pool}/${thread}`;
     if (!resolved) { this.cleanupAfterTurn.delete(key); return Promise.resolve(); }
-    // A thread resolving itself mid-turn keeps its worktree until the turn ends.
-    const work = this.o.workspace.settings(userId).threadWork(thread);
-    if (!work?.worktrees.length || work.cleaned) return Promise.resolve();
+    // A thread resolving itself mid-turn keeps its worktree and packages until the turn ends.
     if (this.o.host().status(userId, pool, thread) !== "idle") { this.cleanupAfterTurn.add(key); return Promise.resolve(); }
-    return this.cleanupWorktrees(userId, pool, thread);
+    return this.cleanupResolved(userId, pool, thread);
+  }
+
+  /** What a resolved thread gives back: its worktrees (branches kept), and the packages its clones' installs made. */
+  private cleanupResolved(userId: string, pool: Pool, thread: string): Promise<void> {
+    const work = this.o.workspace.settings(userId).threadWork(thread);
+    const worktrees = work?.worktrees.length && !work.cleaned ? this.cleanupWorktrees(userId, pool, thread) : Promise.resolve();
+    // A removal that fails is said in the log; the nightly sweep tries again.
+    const packages = this.o.workspace.removePackages({ userId, pool, threadId: thread })
+      .then(() => undefined, (err: Error) => this.o.log?.(`removing a resolved thread's packages failed: ${err.message}`));
+    return Promise.all([worktrees, packages]).then(() => undefined);
+  }
+
+  /**
+   * Threads whose packages the nightly sweep may remove: a project's thread
+   * that is resolved, and a thread outside any project (or a thread of a
+   * plain thread) whose last entry is older than AUTO_RESOLVE_DAYS, since
+   * those never resolve. Never a project chat, a subagent or a thread that
+   * is working. With `only`, whether that one thread is such a thread now:
+   * the sweep asks again just before each removal, in the same tick.
+   */
+  idleWork(userId: string, now = new Date(), only?: { pool: Pool; thread: string }): { pool: Pool; thread: string }[] {
+    const cutoff = new Date(now.getTime() - AUTO_RESOLVE_DAYS * 86_400_000).toISOString();
+    const rows = this.rows(userId);
+    const out: { pool: Pool; thread: string }[] = [];
+    for (const pool of only ? [only.pool] : ["general", "private"] as const) {
+      const view = this.o.memory.openThreadView(userId, pool);
+      try {
+        const byThread = new Map(rows.filter((r) => r.pool === pool).map((r) => [r.thread, r]));
+        const threads = only ? [view.own.getThread(only.thread)].filter((t) => !!t) : view.own.listThreads({ includeHidden: true });
+        for (const t of threads) {
+          if (t.project || t.subagent || this.o.host().status(userId, pool, t.id) !== "idle") continue;
+          const r = byThread.get(t.id);
+          if (r?.queued) continue;
+          if (r && view.own.getThread(r.parent)?.project) { if (r.resolved_at) out.push({ pool, thread: t.id }); continue; }
+          if ((view.own.lastEntry(t.id)?.createdAt ?? t.createdAt) < cutoff) out.push({ pool, thread: t.id });
+        }
+      } finally {
+        view.close();
+      }
+    }
+    return out;
   }
 
   /** The user wrote in the thread: it no longer waits on them, and a resolved thread reopens. */
@@ -1164,7 +1205,7 @@ export class ChildThreads implements ThreadsHost {
       if (this.cleanupAfterTurn.delete(`${userId}/${pool}/${thread}`)) {
         let resolved = false;
         try { resolved = !!this.row(userId, pool, thread)?.resolved_at; } catch { /* locked */ }
-        if (resolved) void this.cleanupWorktrees(userId, pool, thread);
+        if (resolved) void this.cleanupResolved(userId, pool, thread);
       }
       this.wakeWaiting(userId);
       void this.startQueued(userId);

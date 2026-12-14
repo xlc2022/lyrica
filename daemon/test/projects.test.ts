@@ -1031,9 +1031,17 @@ describe("projects", () => {
     expect((await get(id)).state).not.toBe("resolved");
     await until(() => get(id), (t) => t.state === "idle");
 
-    // The nightly tick resolves threads idle for 7 days.
-    expect(d.services!.children.autoResolve(rt.ada.id, new Date(Date.now() + 8 * 86_400_000))).toBe(1);
+    // The nightly tick resolves threads idle for 7 days, and the resolve gives back the packages its clones' installs made.
+    const removed = vi.spyOn(d.services!.workspace, "removePackages").mockResolvedValue(0);
+    const children = d.services!.children;
+    expect(children.idleWork(rt.ada.id).map((w) => w.thread)).not.toContain(id);
+    expect(children.autoResolve(rt.ada.id, new Date(Date.now() + 8 * 86_400_000))).toBe(1);
     expect((await get(id)).state).toBe("resolved");
+    expect(removed).toHaveBeenCalledWith({ userId: rt.ada.id, pool: "general", threadId: id });
+    // The sweep takes them again from a resolved thread, never from the project chat, however long it is idle.
+    const later = children.idleWork(rt.ada.id, new Date(Date.now() + 30 * 86_400_000)).map((w) => w.thread);
+    expect(later).toContain(id);
+    expect(later).not.toContain(project.id);
 
     // Paused: no messages, no starts.
     expect((await ada.patch<ThreadSummary>(path, { paused: true })).body.projectSettings?.paused).toBe(true);

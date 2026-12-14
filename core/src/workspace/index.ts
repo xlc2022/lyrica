@@ -3,7 +3,7 @@ import { ThreadImages } from "./images.ts";
 export * from "./images.ts";
 import { randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
-import { lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, statfsSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { isIP } from "node:net";
 import type { Writable } from "node:stream";
@@ -19,7 +19,9 @@ import { cleanUploadName, PANEL_DIR, ThreadFiles, type FileEntry, type FolderCou
 import { isMounted, mountGocryptfs, unmountGocryptfs } from "./home.ts";
 import { maskSecrets, type ExecutionTarget } from "./ops.ts";
 import { Browser, browseArgv, type BrowserProcess } from "../browse.ts";
-import { BROWSER_PROFILE, FAMILY_ROOT, Sandbox, sandboxHas, sandboxNix, sandboxTools, SHARED, WORKDIR, type Credentials, type Sandboxed, type SandboxSpec } from "./sandbox.ts";
+import { BROWSER_PROFILE, FAMILY_ROOT, liveRuns, Sandbox, sandboxHas, sandboxNix, sandboxTools, SHARED, usedMark, WORKDIR, type Credentials, type Sandboxed, type SandboxSpec } from "./sandbox.ts";
+import { CACHE_DIR, CACHE_LIMIT_KIB, CLEAN_SCRIPT, cleanupReason, HOME_CACHES, TRIM_SCRIPT } from "./packages.ts";
+import { NIX_MIN_FREE } from "./nix.ts";
 export { FAMILY_ROOT } from "./sandbox.ts";
 import type { Dialer } from "./mullvad.ts";
 import { SETUP_SCRIPT, SetupFailures, setupOutcome } from "./setup.ts";
@@ -270,6 +272,8 @@ export class Workspace {
   private readonly gitEmails = new Map<string, string>();
   /** Each clone's last failed install, by its repos/ folder and name (setup.ts). */
   private readonly setupFailed = new SetupFailures();
+  /** Package removals under way, by `user/thread` (removePackages): a turn's clone run waits for its thread's. */
+  private readonly packageCleanup = new Map<string, Promise<number | undefined>>();
   /**
    * Private MCP servers whose host passed the own-network check in this
    * process, by `<userId>/<name>/<url>`. A private server is used only once
@@ -1190,6 +1194,99 @@ export class Workspace {
     return dir;
   }
 
+  /**
+   * The pool's download cache on the host (docs/workspace.md, "Dependencies"):
+   * in the home workspace, under cache/<pool>, beside nix/<pool>, mounted in
+   * every run of the pool's threads that may install. Each pool has its own.
+   */
+  cacheDir(userId: string, pool: Pool): string {
+    const home = this.homeDir(userId);
+    if (!isMounted(home)) throw new Locked("the home workspace is not mounted");
+    const dir = join(home, "cache", pool);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return dir;
+  }
+
+  /**
+   * Removes what installs put in a thread's clones and its HOME, once its work
+   * has ended (docs/workspace.md, "Dependencies"): CLEAN_SCRIPT, in a sandbox
+   * with no network that mounts only the thread's own folder (or only its
+   * repos/, when it works in its parent's folder, whose caches aren't its
+   * own). Undefined when it was skipped: a background command of the thread
+   * is running. Returns how many folders went; throws with the reason (never
+   * a path) when the run failed.
+   */
+  removePackages(t: WorkspaceThread): Promise<number | undefined> {
+    const key = `${t.userId}/${t.threadId}`;
+    const active = this.packageCleanup.get(key);
+    if (active) return active;
+    if (this.jobs.list(t).some((j) => j.state === "running")) return Promise.resolve(undefined);
+    const home = this.homeDir(t.userId);
+    if (!isMounted(home)) return Promise.reject(new Locked("the home workspace is not mounted"));
+    const name = encodeURIComponent(t.threadId);
+    if (!name || name === "." || name === "..") return Promise.resolve(0);
+    const own = join(home, "threads", name);
+    const repos = join(own, "repos");
+    const ownHome = this.settings(t.userId).folderThread(t.threadId) === t.threadId;
+    const installed = (() => { try { return readdirSync(repos).some((r) => existsSync(join(repos, r, ".git", "lyrica-setup"))); } catch { return false; } })();
+    if (!installed && !(ownHome && HOME_CACHES.some((c) => existsSync(join(own, c))))) return Promise.resolve(0);
+    const job = (async () => {
+      const box = new Sandbox({ workdir: ownHome ? own : repos, grants: [], network: { internet: false, services: false, hosts: [] }, bwrap: this.opts.bwrap });
+      const out = await box.run(["sh", "-c", CLEAN_SCRIPT, "sh", ownHome ? `${WORKDIR}/repos` : WORKDIR, ownHome ? WORKDIR : ""], { timeoutMs: 30 * 60_000 });
+      if (out.code !== 0) throw new Error(cleanupReason(out.code, out.stderr.toString()));
+      return Number(/^lyrica-clean (\d+)$/m.exec(out.stdout.toString())?.[1] ?? 0);
+    })().finally(() => this.packageCleanup.delete(key));
+    this.packageCleanup.set(key, job);
+    return job;
+  }
+
+  /**
+   * Empties the pool's download cache when it holds more than CACHE_LIMIT_KIB,
+   * in a sandbox with no network, when no run uses it as it starts (a run
+   * that starts meanwhile may lose entries, which npm or uv download again). Returns whether it
+   * did; throws with the reason when the run failed.
+   */
+  async trimCache(userId: string, pool: Pool): Promise<boolean> {
+    const home = this.homeDir(userId);
+    const dir = join(home, "cache", pool);
+    if (!isMounted(home) || !existsSync(dir) || liveRuns(dir) > 0) return false;
+    const box = new Sandbox({ grants: [], network: { internet: false, services: false, hosts: [] }, cache: dir, bwrap: this.opts.bwrap });
+    const out = await box.run(["sh", "-c", TRIM_SCRIPT, "sh", CACHE_DIR, String(CACHE_LIMIT_KIB)], { timeoutMs: 30 * 60_000 });
+    if (out.code !== 0) throw new Error(cleanupReason(out.code, out.stderr.toString()));
+    return /^lyrica-cache emptied$/m.test(out.stdout.toString());
+  }
+
+  /**
+   * Collects the garbage of the pool's Nix store (docs/workspace.md, "Nix"),
+   * with `nix-collect-garbage` in a sandbox with no network and no thread's
+   * folder, while no run uses the store, and only when the home has less
+   * free space than NIX_MIN_FREE or the store's last run is `idleMs` old and
+   * came after the last collection. Returns whether it collected; throws with
+   * the reason when the run failed.
+   */
+  async collectNix(userId: string, pool: Pool, idleMs: number, now = new Date()): Promise<boolean> {
+    const tools = sandboxNix();
+    const home = this.homeDir(userId);
+    const dir = join(home, "nix", pool);
+    if (!tools || !isMounted(home) || !existsSync(dir) || liveRuns(dir) > 0) return false;
+    const time = (f: string) => { try { return statSync(f).mtimeMs; } catch { return undefined; } };
+    const used = time(usedMark(dir));
+    // A store from before the mark existed counts as used now, so it waits its idle days.
+    if (used === undefined) { writeFileSync(usedMark(dir), ""); }
+    const { bavail, bsize } = statfsSync(home);
+    const low = bavail * bsize < NIX_MIN_FREE;
+    const collected = time(`${dir}.collected`) ?? 0;
+    const idle = used !== undefined && now.getTime() - used >= idleMs && collected < used;
+    if (!low && !idle) return false;
+    const box = new Sandbox({ grants: [], network: { internet: false, services: false, hosts: [] }, nix: { dir, tools }, bwrap: this.opts.bwrap });
+    const out = await box.run(["nix-collect-garbage"], { timeoutMs: 60 * 60_000 });
+    if (out.code !== 0) throw new Error(cleanupReason(out.code, out.stderr.toString()));
+    // Marked after the run's own use mark, so an idle store isn't collected again until a thread uses it.
+    const done = new Date();
+    try { utimesSync(`${dir}.collected`, done, done); } catch { writeFileSync(`${dir}.collected`, ""); }
+    return true;
+  }
+
   /** The thread's browser for the `browse` tool, started in its sandbox at the first call that needs it (docs/briefs/browse.md). */
   browser(t: WorkspaceThread): Browser {
     const k = `${t.userId}/${t.pool}/${t.threadId}`;
@@ -1321,6 +1418,8 @@ export class Workspace {
     const shared = this.sharedDir(t);
     // A project chat's runs change nothing, so they have no store to write.
     const nix = t.coordinates ? undefined : sandboxNix();
+    // The download cache goes where installs may run: a thread's runs, and the clone run, a project chat's included.
+    const cache = !t.coordinates || fetching ? this.cacheDir(t.userId, t.pool) : undefined;
     return new Sandbox({
       workdir: this.threadDir(t),
       workdirAlias: this.workdirAlias(t),
@@ -1335,6 +1434,7 @@ export class Workspace {
       readOnly: t.coordinates,
       credentials,
       ...nix ? { nix: { dir: this.nixDir(t.userId, t.pool), tools: nix } } : {},
+      ...cache ? { cache } : {},
       onPullCreate: this.opts.onPullCreate && ((pr) => this.opts.onPullCreate!(t, pr)),
       ...this.door(),
       check: (g) => checkGrant(s.allowed(), t.pool, g),
@@ -1393,6 +1493,8 @@ export class Workspace {
    */
   async cloneFor(t: WorkspaceThread): Promise<string[]> {
     const s = this.settings(t.userId);
+    // A package removal for the thread finishes before this turn uses or installs its clones.
+    await this.packageCleanup.get(`${t.userId}/${t.threadId}`)?.catch(() => undefined);
     const wanted = s.effective(t.threadId).repositories;
     if (!wanted.length) return [];
     const problems: string[] = [];

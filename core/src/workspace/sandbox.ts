@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { closeSync, constants, existsSync, lstatSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from "node:fs";
+import { closeSync, constants, existsSync, lstatSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isIP } from "node:net";
 import { join, posix } from "node:path";
@@ -12,6 +12,7 @@ import { hostAddresses, nftRules, parseHost, pastaArgs, reachesHost, resolveAddr
 import { cleanPath, repositoryUrl, within, type GitAccountConfig, type Grant, type Network } from "./settings.ts";
 import { libraryDirs, LIBS } from "./page.ts";
 import { NIX_CONFIG, nixTools, registration, REGISTERED, SEED, type NixTools } from "./nix.ts";
+import { CACHE_DIR, CACHE_ENV } from "./packages.ts";
 
 /** The thread's folder in the home workspace, as she sees it. */
 export const WORKDIR = "/workspace";
@@ -79,6 +80,11 @@ export interface SandboxSpec {
    * the tools change registers them in it (nix.ts, SEED).
    */
   nix?: { dir: string; tools: NixTools; seeding?: true };
+  /**
+   * The user's pool's download cache (Workspace.cacheDir), mounted read-write
+   * at CACHE_DIR, with CACHE_ENV pointing npm and uv at it (packages.ts).
+   */
+  cache?: string;
   bwrap?: string;
   pasta?: string;
 }
@@ -262,6 +268,15 @@ export function sandboxNix(): NixTools | undefined {
   } catch { return undefined; }
 }
 const seeding = new Map<string, Promise<void>>();
+
+/** Runs alive now, by each pool folder they mount: a Nix store (not its seeding run) or a download cache. */
+const live = new Map<string, number>();
+/** How many runs that mount `dir` (a pool's Nix store or download cache) are alive now: the sweep touches neither while one is. */
+export function liveRuns(dir: string): number {
+  return live.get(dir) ?? 0;
+}
+/** A file beside a pool's store, `<store>.used`, whose time is the store's last run: out of every sandbox's reach. */
+export const usedMark = (nixDir: string): string => `${nixDir}.used`;
 
 // Loads the firewall into the new namespaces (fails closed), says so on
 // fd $2, waits on fd $3 until pasta is attached, then starts bwrap.
@@ -619,7 +634,7 @@ export class Sandbox implements ExecutionTarget {
     const nix = this.spec.nix;
     const path = `${forge ? `${FORGE_BIN}:` : ""}${env().PATH}${nix?.tools.bin ? `:${nix.tools.bin}` : ""}`;
     const ca = caBundle();
-    const own = { ...runEnv, ...env(), LYRICA_SANDBOX: "1", PATH: path, ...nix ? { NIX_CONFIG, ...ca ? { NIX_SSL_CERT_FILE: ca } : {} } : {}, ...proxyEnv };
+    const own = { ...runEnv, ...env(), LYRICA_SANDBOX: "1", PATH: path, ...nix ? { NIX_CONFIG, ...ca ? { NIX_SSL_CERT_FILE: ca } : {} } : {}, ...this.spec.cache ? CACHE_ENV : {}, ...proxyEnv };
     const setenv = Object.entries(extra).filter(([k]) => !(k in own)).map(([k, v]) => `--setenv\0${k}\0${v}\0`).join("");
     const envFd = setenv ? 3 + fds.length + data.length : undefined;
     if (envFd !== undefined) args.push("--args", String(envFd));
@@ -639,6 +654,7 @@ export class Sandbox implements ExecutionTarget {
     });
     child.on("error", () => {}); // reported to the caller's own listener; never an uncaught error
     if (relay) child.on("close", () => relay.close());
+    this.counted(child, nix && !nix.seeding ? nix.dir : undefined);
     for (const fd of fds) closeSync(fd);
     data.forEach(([, text], i) => {
       const pipe = child.stdio[3 + fds.length + i] as Writable;
@@ -721,6 +737,7 @@ export class Sandbox implements ExecutionTarget {
     if (this.spec.shared && this.spec.sharedOwn) mount(cleanPath(join(this.spec.shared, this.spec.sharedOwn)), !this.spec.readOnly, `${SHARED}/${this.spec.sharedOwn}`);
     for (const f of this.spec.family ?? []) mount(cleanPath(f.path), false, f.dest);
     if (this.spec.tmp) mount(cleanPath(this.spec.tmp), true, "/tmp");
+    if (this.spec.cache) mount(cleanPath(this.spec.cache), true, CACHE_DIR);
     for (const g of this.grants) mount(g.path, g.writable, g.path, () => this.spec.check?.(g));
     for (const f of this.spec.files ?? []) args.push("--ro-bind", f, f);
     for (const l of libraryDirs()) args.push("--ro-bind", l.dir, `${LIBS}/${l.name}`);
@@ -729,6 +746,26 @@ export class Sandbox implements ExecutionTarget {
       || !!this.spec.family?.some((f) => within(cwd, f.dest));
     args.push("--chdir", visible ? cwd : this.spec.workdir ? WORKDIR : "/");
     return args;
+  }
+
+  /** Counts the run as alive in each pool folder it mounts until it closes, and marks the store's last run. */
+  private counted(child: ChildProcess, store: string | undefined): void {
+    const dirs = [store, this.spec.cache].filter((d): d is string => !!d);
+    if (!dirs.length) return;
+    for (const d of dirs) live.set(d, (live.get(d) ?? 0) + 1);
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      for (const d of dirs) { const n = (live.get(d) ?? 1) - 1; if (n > 0) live.set(d, n); else live.delete(d); }
+    };
+    // A run that never started may say only "error".
+    child.once("close", end);
+    child.once("error", end);
+    if (store) {
+      const now = new Date();
+      try { utimesSync(usedMark(store), now, now); } catch { try { writeFileSync(usedMark(store), ""); } catch { /* the sweep then reads the store as unused, and waits */ } }
+    }
   }
 
   /** Runs a file operation and throws its error output if it fails. */
