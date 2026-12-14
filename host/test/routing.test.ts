@@ -9,7 +9,7 @@ import { LlamaCpp, Vllm } from "../src/backends.ts";
 import { ggufBytes } from "../src/gguf.ts";
 import { familyParsers, scanTextModels, templateCapabilities } from "../src/library.ts";
 import { stdoutLog, type Logger } from "../src/log.ts";
-import { readRaw, Runtime } from "../src/runtime.ts";
+import { readRaw, Runtime, withoutResume } from "../src/runtime.ts";
 import { HostError } from "../src/http.ts";
 import { Scheduler } from "../src/scheduler.ts";
 import { FakeGpus, fakeLlamaRouter } from "./fakes.ts";
@@ -95,6 +95,30 @@ it("gives a model in ModelOpt's mixed format to SGLang, and offers it only where
   expect(withIt.serves(model!)).toBe(true);
   expect(withIt.engines).toEqual(["sglang"]);
   expect(sglang.statePath.endsWith("sglang.json")).toBe(true);
+});
+
+it("gives a DeepSeek V4.1 GGUF to Maya where install.sh added it, and to llama.cpp elsewhere", () => {
+  const dir = mkdtempSync(join(tmpdir(), "lyrica-models-"));
+  mkdirSync(join(dir, "ds"));
+  for (const n of [1, 2]) writeFileSync(join(dir, `ds/DS-Maya-S-0000${n}-of-00002.gguf`), ggufBytes({ "general.architecture": "deepseek41", "tokenizer.ggml.model": "gpt2" }));
+  writeFileSync(join(dir, "qwen.gguf"), ggufBytes({ "general.architecture": "qwen3", "tokenizer.ggml.model": "gpt2" }));
+  const vllm = new Vllm({ url: "http://127.0.0.1:1/{port}", serving: mkdtempSync(join(tmpdir(), "lyrica-serving-")), models: "/models" });
+  const llamacpp = new LlamaCpp({ url: "http://127.0.0.1:1", serving: mkdtempSync(join(tmpdir(), "lyrica-serving-")), models: "/models", device: (i) => `CUDA${i}` });
+  const state = { get: () => ({}) } as never;
+  const models = scanTextModels(dir);
+  const without = new Scheduler({ monitor: new FakeGpus([]), backends: { llamacpp, vllm }, state, log: stdoutLog });
+  expect(models.map((m) => without.withEngine(m).engine)).toEqual([undefined, undefined]);
+  const maya = new Vllm({ url: "http://127.0.0.1:1/{port}", serving: mkdtempSync(join(tmpdir(), "lyrica-serving-")), models: "/models", engine: "maya" });
+  const withIt = new Scheduler({ monitor: new FakeGpus([]), backends: { llamacpp, vllm, maya }, state, log: stdoutLog });
+  const [ds, qwen] = models.map((m) => withIt.withEngine(m));
+  // One model for the split, by its first shard; still a llama.cpp model to the GPUs' Servers.
+  expect(ds).toMatchObject({ id: "ds/DS-Maya-S-00001-of-00002.gguf", server: "llamacpp", engine: "maya" });
+  expect(qwen!.engine).toBeUndefined();
+  expect(withIt.engines).toEqual(["maya"]);
+  expect(maya.statePath.endsWith("maya.json")).toBe(true);
+  // Maya's server writes an answer asked for with strata_resume to disk: the host never passes it on.
+  expect(withoutResume({ model: ds!.id, strata_resume: true, stream: true }, ds!)).toEqual({ model: ds!.id, stream: true });
+  expect(withoutResume({ model: "q", strata_resume: true }, qwen!)).toEqual({ model: "q", strata_resume: true });
 });
 
 describe("the models folder", () => {
@@ -649,6 +673,12 @@ describe("the compose files", () => {
     // install.sh --no-gpu-p2p reaches every server that splits a model across GPUs.
     for (const f of ["compose.nvidia.yaml", "compose.amd.yaml", "compose.sglang.yaml"]) expect(readFileSync(new URL(`../${f}`, import.meta.url), "utf8"), f).toContain("NCCL_P2P_DISABLE: ${NCCL_P2P_DISABLE:-0}");
     expect(sglang).toMatch(/image: \S+@sha256:[0-9a-f]{64}\n/);
+    // Maya (install.sh --maya): the same, built from one commit of its repository, its count of tokens kept in memory only.
+    const maya = readFileSync(new URL("../compose.maya.yaml", import.meta.url), "utf8").split("\n  maya:\n")[1]!;
+    expect(maya).toMatch(/logging: \{ driver: none \}[^\n]*\n[\s\S]*ulimits: \{ core: 0[,} ]/);
+    expect(maya).toMatch(/\n    networks: \[models\]\n/);
+    expect(maya).toMatch(/context: https:\/\/github\.com\/mw00\/project-maya\.git#[0-9a-f]{40}\n/);
+    expect(maya).toMatch(/MAYA_SAVINGS_PATH: "off"/);
     // host-api and speech hold prompts in memory too.
     const base = readFileSync(new URL("../compose.yaml", import.meta.url), "utf8");
     for (const name of ["host-api", "speech"]) expect(base.split(`\n  ${name}:\n`)[1]!.split(/\n  [a-z-]+:\n/)[0], name).toMatch(/ulimits: \{ core: 0 \}/);

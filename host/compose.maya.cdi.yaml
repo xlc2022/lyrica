@@ -1,0 +1,8 @@
+# compose.maya.yaml through CDI devices, as compose.cdi.yaml for the others.
+services:
+  maya:
+    devices: [nvidia.com/gpu=all]
+    deploy:
+      resources:
+        reservations:
+          devices: !reset []

@@ -301,6 +301,49 @@ SGLang omits such a model from its lists.
   levels.
 - Lyrica and the dashboard name its server "GLM-SGLang".
 
+### Project Maya
+
+This is optional, for DeepSeek V4.1 Flash on NVIDIA cards
+(`docs/briefs/maya-engine.md`). No starter uses it yet.
+
+**Install.**
+
+- `host/install.sh --maya` adds `compose.maya.yaml`. `--no-maya` removes it
+  again.
+- `.env` keeps the selection (`MAYA=1`) and the CUDA architectures of the
+  GPUs (`MAYA_ARCHS`). Thus updates keep it.
+- It needs NVIDIA driver 580 or newer (CUDA 13). On another host the script
+  says why and omits it.
+- On NixOS, run it one time by hand, as for the other flags.
+
+**The image.** The host builds it from the Dockerfile of
+[mw00/project-maya](https://github.com/mw00/project-maya), pinned to one
+commit (v1.2.16), for the GPUs of this host. The image runs below
+`vllm/supervisor.py` (`ENGINE=maya`): models network, no logs, no core
+dumps, the savings ledger off (`MAYA_SAVINGS_PATH=off`) and no update check.
+
+**Which models it serves.** On a host with Maya, a DeepSeek V4.1 GGUF
+(`general.architecture` `deepseek41`) is served by Maya, not by llama.cpp.
+
+- The first load packs the GGUF into the `maya-packs` volume with Maya's
+  `pack_gguf.py`. A later load reuses the pack while the files and the
+  Maya commit are unchanged.
+- It runs with `--tp 1` (layers split across the cards), vision and the
+  DSpark drafter off.
+- It takes the GPUs that allow llama.cpp, whole, and fits itself to their
+  free memory. Thus nothing else loads beside it: load or pin the
+  embedding and reranker models first, or a later one unloads it.
+- Its settings are the GPUs, Context length and Parallel (1 to 8, Maya's
+  `--parallel`). The host refuses the others.
+- Lyrica and the dashboard name its server "Maya".
+- Maya plans its own system RAM (locked, `memlock` unlimited). The host's
+  System RAM allowance does not limit it.
+- Conversation slots stay off (`MAYA_DS4_SLOT_KEEP=0`): Maya keeps no
+  conversation state on disk.
+- The commit pin does not make the image reproducible: Maya's Dockerfile
+  installs its Python packages without versions and takes the CUDA base
+  image by tag.
+
 ### GPU P2P
 
 A model that is divided across GPUs (vLLM or SGLang, tensor parallel or
@@ -1754,6 +1797,8 @@ process group.
 SGLang (`--glm5.3f-sglang`) runs below the same supervisor in its own
 container, from `sglang.json`. It reports to the `sglang-status` volume. It
 answers after it prints "The server is fired up and ready to roll".
+Maya (`--maya`) does the same from `maya.json`, to the `maya-status`
+volume: it packs the model first, then answers after it prints "ready:".
 
 #### VRAM readings
 

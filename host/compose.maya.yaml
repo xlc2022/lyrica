@@ -1,0 +1,58 @@
+# Project Maya for DeepSeek V4.1 Flash's GGUFs (install.sh --maya; docs/briefs/maya-engine.md): its own server and
+# engine (maya-ds4), built here from mw00/project-maya at the commit below with the repository's own
+# docker/Dockerfile, for this host's cards (MAYA_ARCHS). Like vLLM it runs one server per model from
+# /serving/maya.json through host/vllm/supervisor.py (ENGINE=maya), on the models network with no route out,
+# logging nothing. A model's pack, Maya's index of its shards, is kept in the maya-packs volume.
+volumes:
+  maya-status: {}
+  maya-packs: {}
+
+services:
+  host-api:
+    environment:
+      MAYA: "on"
+    volumes:
+      - maya-status:/maya-status:ro
+
+  maya:
+    restart: unless-stopped
+    image: lyrica-host-maya:1.2.16
+    build:
+      # v1.2.16. A full commit, so the source can't change under the tag.
+      context: https://github.com/mw00/project-maya.git#58ad9406b09306780e809c23f8ec70463f398b73
+      dockerfile: docker/Dockerfile
+      args:
+        CUDA_VERSION: "13.0.0"
+        CUDA_ARCHITECTURES: ${MAYA_ARCHS:?run install.sh}
+        # setup.py's LLAMA_CPP_COMMIT at that commit: ggml's CPU code comes from it.
+        LLAMA_CPP_COMMIT: 3cf03257f219afbe7334045ff7c6a06ac68c627d
+    entrypoint: [/opt/maya/.venv/bin/python, /lyrica/supervisor.py]
+    init: true
+    environment:
+      ENGINE: maya
+      MAYA_COMMIT: 58ad9406b09306780e809c23f8ec70463f398b73
+      CUDA_DEVICE_ORDER: PCI_BUS_ID
+      HF_HUB_OFFLINE: "1"
+      # Its count of tokens served (savings.py) is kept in memory only; the image already turns off its update check.
+      MAYA_SAVINGS_PATH: "off"
+      # Off already by default; set so an upstream default change can't start saving each conversation's KV state
+      # to the maya-packs volume (maya-ds4 writes <pack>/slots only with MAYA_DS4_SLOT_KEEP=1).
+      MAYA_DS4_SLOT_KEEP: "0"
+      MAYA_UPDATE_CHECK: "0"
+    networks: [models]
+    logging: { driver: none } # Docker would keep its output on disk
+    # No core dump of prompts; the engine pins (locks) the experts it copies into RAM for the GPUs.
+    ulimits: { core: 0, memlock: -1 }
+    depends_on:
+      host-api: { condition: service_healthy }
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+    volumes:
+      - ${MODELS_DIR}:/models:ro
+      - serving:/serving:ro
+      - maya-status:/status
+      - maya-packs:/packs
+      - ./vllm:/lyrica:ro
+    tmpfs: ["/tmp"]

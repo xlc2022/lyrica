@@ -31,6 +31,11 @@ Usage: host/install.sh [options]
   --glm5.3f-sglang     NVIDIA RTX PRO 6000 (sm_120) only: also run SGLang, for
                        GLM 5.3 Flash NVFP4 (compose.sglang.yaml). Kept until
                        --no-glm5.3f-sglang
+  --maya               NVIDIA only, driver 580 or newer: also run Project Maya,
+                       which serves DeepSeek V4.1 Flash's GGUFs in llama.cpp's
+                       place (compose.maya.yaml). Builds its image here, which
+                       takes 20 to 40 minutes the first time. Kept until
+                       --no-maya
   --no-gpu-p2p         No direct transfers between GPUs for a model split
                        across them (vLLM, SGLang), where they hang, as with
                        the IOMMU translating; slower. Kept until --gpu-p2p
@@ -71,6 +76,7 @@ TS_HOSTNAME=$(env_value TS_HOSTNAME)
 TS_AUTHKEY=$(env_value TS_AUTHKEY)
 TS_SSH=$(env_value TS_SSH)
 SGLANG=$(env_value SGLANG)
+MAYA=$(env_value MAYA)
 P2P_OFF=$(env_value NCCL_P2P_DISABLE)
 WANT_LAN=1
 [[ -f .env && -z $LAN ]] && WANT_LAN=0
@@ -93,6 +99,8 @@ while [[ $# -gt 0 ]]; do
     --cmp-unlock) CMP_UNLOCK=1 ;;
     --glm5.3f-sglang) SGLANG=1 ;;
     --no-glm5.3f-sglang) SGLANG= ;;
+    --maya) MAYA=1 ;;
+    --no-maya) MAYA= ;;
     --no-gpu-p2p) P2P_OFF=1 ;;
     --gpu-p2p) P2P_OFF= ;;
     --yes) YES=1 ;;
@@ -433,6 +441,21 @@ if [[ $SGLANG == 1 ]]; then
     say "SGLang runs on NVIDIA sm_120 cards (RTX PRO 6000) only, and this host has none: left out."
   fi
 fi
+# Project Maya for DeepSeek V4.1 Flash (docs/briefs/maya-engine.md), when asked: its image is built here on
+# CUDA 13.0, which needs driver 580 or newer, for this host's cards (one architecture each, e.g. 120).
+MAYA_ARCHS=
+if [[ $MAYA == 1 ]]; then
+  MAYA_DRIVER=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -n 1 || true)
+  if [[ $VENDOR != nvidia ]]; then
+    say "Project Maya runs on NVIDIA GPUs only here: left out."
+  elif [[ -z $MAYA_DRIVER || ${MAYA_DRIVER%%.*} -lt 580 ]]; then
+    say "Project Maya's image is built on CUDA 13.0, which needs NVIDIA driver 580 or newer (this host has ${MAYA_DRIVER:-none}): left out."
+  else
+    MAYA_ARCHS=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | tr -d '. ' | sort -un | paste -sd';' -)
+    FILES+=:compose.maya.yaml
+    [[ $NVIDIA_CDI == 1 ]] && FILES+=:compose.maya.cdi.yaml
+  fi
+fi
 RENDER_GID=$(getent group render 2>/dev/null | cut -d: -f3 || true)
 [[ $WANT_LAN == 1 ]] && FILES+=:compose.lan.yaml
 [[ -n $TS_HOSTNAME ]] && FILES+=:compose.tailscale.yaml
@@ -488,6 +511,8 @@ SPEECH_QWEN_IMAGE=$SPEECH_QWEN_IMAGE
 SPEECH_QWEN_FLAVOUR=${QWEN_FLAVOUR:-}
 KOHARU_IMAGE=$KOHARU_IMAGE
 SGLANG=$SGLANG
+MAYA=$MAYA
+MAYA_ARCHS=$MAYA_ARCHS
 NCCL_P2P_DISABLE=$P2P_OFF
 RENDER_GID=${RENDER_GID:-}
 COMPOSE_FILE=$FILES

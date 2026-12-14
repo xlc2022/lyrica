@@ -47,6 +47,8 @@ function matches(e: Entry, f: Filters): boolean {
 
 /** A context length as "128k" or "1,024k". */
 const tokensK = (n: number) => `${Math.round(n / 1024).toLocaleString("en-US")}k`;
+/** The most requests Maya serves at once (its --parallel; the host refuses more). */
+const MAYA_PARALLEL = 8;
 
 /** What a row and its detail need from the tab. */
 interface Lib {
@@ -665,8 +667,10 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
   const loaded = here.length > 0, pinned = here.some((m) => m.pinned);
   // The host's API access keeps this model loaded: its pin isn't Lyrica's to change.
   const served = (() => { const h = ctx.models.page && hostOf(ctx.models.page, copy.endpointId); return !!h && "status" in h && h.status.apiAccess?.model === copy.rawName; })();
-  const llama = /\.gguf$/i.test(copy.rawName);
-  const server = llama ? "llama.cpp" : sv?.engine === "sglang" ? "GLM-SGLang" : "vLLM";
+  // Maya serves a DeepSeek V4.1 GGUF in llama.cpp's place. Its only settings are the GPUs, Context length and Parallel.
+  const maya = sv?.engine === "maya";
+  const llama = /\.gguf$/i.test(copy.rawName) && !maya;
+  const server = maya ? "Maya" : llama ? "llama.cpp" : sv?.engine === "sglang" ? "GLM-SGLang" : "vLLM";
   const set = (k: string, v: unknown) => { setAbove(false); setDraft((d) => { const n = { ...d }; if (v === undefined) delete n[k]; else n[k] = v; return n; }); };
   const num = (k: string) => (typeof draft?.[k] === "number" ? String(draft[k]) : "");
   const setNum = (k: string, text: string) => set(k, text.trim() === "" ? undefined : Number(text));
@@ -810,7 +814,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
           ))}
         </div>
       )}
-      {chosen.length > 1 && (llama ? (
+      {chosen.length > 1 && !maya && (llama ? (
         <SRow label="Split ratio"><input type="text" className="mono" aria-label="Split ratio" placeholder="even" value={splitShown} onChange={(e) => setSplit(e.target.value)} /></SRow>
       ) : (
         <SRow label="Parallelism">
@@ -820,7 +824,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
           </select>
         </SRow>
       ))}
-      {!llama && (
+      {!llama && !maya && (
         <SRow label="Memory share" unit="%">
           <input type="number" min={5} max={95} step={5} aria-label="Memory share" value={typeof draft.memoryShare === "number" ? String(Math.round(draft.memoryShare * 100)) : ""}
             onChange={(e) => set("memoryShare", e.target.value.trim() === "" ? undefined : Number(e.target.value) / 100)}
@@ -853,6 +857,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
         <input type="number" min={512} max={maxContext ?? undefined} step={1024} aria-label="Context length" placeholder={String(sv.contextLength)} value={num("contextLength")}
           onChange={(e) => setNum("contextLength", e.target.value)} onBlur={() => clamp("contextLength", 512, maxContext ?? Infinity)} />
       </SRow>
+      {!maya && <>
       <SRow label="Stretch" title={`${TIPS.stretch}${rec?.factor ? ` The model's card suggests ${rec.factor}×.` : ""}`}
         word={stretch ? "yours" : undefined} unit="×">
         <input type="number" min={1} max={MAX_STRETCH} step={llama ? 1 : 0.5} aria-label="Stretch" disabled={!base}
@@ -864,6 +869,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
             placeholder={String(rec?.originalContext ?? sv.trainedContextLength ?? "")} value={stretch.originalContext ? String(stretch.originalContext) : ""} onChange={(e) => setOriginal(e.target.value)} />
         </SRow>
       )}
+      </>}
       {llama && <>
         <SRow label="KV cache">
           <select aria-label="KV cache" value={typeof draft.kvCacheType === "string" ? draft.kvCacheType : "f16"} onChange={(e) => kvCache(e.target.value)}>
@@ -927,7 +933,11 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
     )}
     <fieldset className="sgroup" disabled={busy || !serveOwn}>
       <legend className="eyebrow">Throughput</legend>
-      {llama ? <>
+      {maya ? (
+        <SRow label="Parallel" unit={`of ${MAYA_PARALLEL}`}>
+          <input type="number" min={1} max={MAYA_PARALLEL} step={1} aria-label="Parallel" placeholder="1" value={num("parallel")} onChange={(e) => setNum("parallel", e.target.value)} onBlur={() => clamp("parallel", 1, MAYA_PARALLEL)} />
+        </SRow>
+      ) : llama ? <>
         <SRow label="Parallel" unit="of 64">
           <input type="number" min={1} max={64} step={1} aria-label="Parallel" placeholder="1" value={num("parallel")} onChange={(e) => setNum("parallel", e.target.value)} onBlur={() => clamp("parallel", 1, 64)} />
         </SRow>
@@ -945,7 +955,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
         </SRow>
       </>}
     </fieldset>
-    <fieldset className="sgroup" disabled={busy || !serveOwn}>
+    {!maya && <fieldset className="sgroup" disabled={busy || !serveOwn}>
       <legend className="eyebrow">Template</legend>
       <SRow label="Template">
         <select aria-label="Template" value={typeof draft.chatTemplate === "string" ? "custom" : "model"}
@@ -955,7 +965,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
       </SRow>
       <input ref={fileRef} type="file" hidden accept=".jinja,.j2,.txt,text/plain"
         onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void file.text().then((t) => set("chatTemplate", t)); }} />
-    </fieldset>
+    </fieldset>}
   </>;
 
   return (
