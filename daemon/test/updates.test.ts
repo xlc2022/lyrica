@@ -21,14 +21,22 @@ function sock<T>(path: string, method: string, url: string): Promise<T> {
   });
 }
 
-async function setup() {
+async function setup(opts: { threadTmp?: "home" } = { threadTmp: "home" }) {
   const rt = await runtime();
   const state = mkdtempSync(join(tmpdir(), "lyrica-update-state-"));
-  const dm = await daemon(rt, { update: { socket: join(rt.home, "update.sock"), state } });
+  const dm = await daemon(rt, { update: { socket: join(rt.home, "update.sock"), state }, ...opts });
   return { rt, state, socket: join(rt.home, "update.sock"), ...dm };
 }
 
 describe("the update socket", () => {
+  it("fails health when the unit gave lyricad no tmpfs for threads' /tmp, so probation rolls the update back", async () => {
+    const { socket, base } = await setup({ threadTmp: undefined });
+    await browser(base).post("/api/unlock", { passphrase: "passphrase" });
+    const health = await sock<Health>(socket, "GET", "/health");
+    expect(health.checks.find((c) => c.name === "thread tmp")).toMatchObject({ ok: false, error: expect.stringMatching(/thread-tmp is not a tmpfs: re-run daemon\/deploy\/install\.sh/) });
+  });
+
+
   it("is owner-only, reports health once unlocked with check names only, and drains new sends with 409 updating", async () => {
     const { rt, socket, base } = await setup();
     expect(statSync(socket).mode & 0o777).toBe(0o600);
@@ -36,7 +44,7 @@ describe("the update socket", () => {
     await browser(base).post("/api/unlock", { passphrase: "passphrase" });
     const health = await sock<Health>(socket, "GET", "/health");
     expect(health.locked).toBe(false);
-    expect(health.checks.map((c) => c.name)).toEqual(["databases", "workspace", "models", "web"]);
+    expect(health.checks.map((c) => c.name)).toEqual(["databases", "workspace", "models", "web", "thread tmp"]);
     // The test runtime has no built web UI.
     expect(health.checks.filter((c) => !c.ok).map((c) => c.name)).toEqual(["web"]);
 

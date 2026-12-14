@@ -302,6 +302,8 @@ export class Lyricad implements Drainable {
   get settingUp(): boolean { return !this.services && !this.keyring.selfExists(); }
 
   private get codePath(): string { return join(this.opts.home, "setup-code"); }
+  /** Where threads keep their lasting /tmp: the unit's tmpfs (THREAD_TMP), or "home" in tests. */
+  private get threadTmp(): string { return this.opts.threadTmp ?? join(this.opts.home, THREAD_TMP); }
   private get namePath(): string { return join(this.opts.home, "name"); }
 
   /** A Unix socket serving the API, created with `mode` and no wider window. */
@@ -598,7 +600,7 @@ export class Lyricad implements Drainable {
       log: this.log,
     });
     // Threads' lasting /tmp: the unit's tmpfs (TemporaryFileSystem=). Without it their commands are refused, never moved to disk.
-    const threadTmp = this.opts.threadTmp ?? join(this.opts.home, THREAD_TMP);
+    const threadTmp = this.threadTmp;
     if (threadTmp !== "home" && !isTmpfs(threadTmp)) this.log(`threads' commands are refused: ${threadTmp} is not a tmpfs; re-run daemon/deploy/install.sh (Debian) or rebuild NixOS (docs/daemon.md, "Deployment")`);
     // Where the front door is, read at every sandbox start, so a change in web access applies to the next command.
     const workspace = new Workspace(keyring, users, {
@@ -1213,6 +1215,10 @@ export class Lyricad implements Drainable {
       }
     });
     check("web", () => { readFileSync(join(this.opts.webDir ?? DEFAULT_WEB, "index.html")); });
+    // An update whose unit lacks the tmpfs would leave every thread's commands refused: probation rolls it back instead.
+    check("thread tmp", () => {
+      if (this.threadTmp !== "home" && !isTmpfs(this.threadTmp)) throw new Error(`${this.threadTmp} is not a tmpfs: re-run daemon/deploy/install.sh (Debian) or rebuild NixOS`);
+    });
     return { commit, locked: false, checks };
   }
 
