@@ -10,12 +10,7 @@
 
 import { spawn } from "node:child_process";
 import type { ClaudePlanDirs } from "@lyrica/core";
-import { bundledClaudeExecutable, ccChildEnv } from "./cc-child.ts";
-
-/** The Claude Code program: the operator's (LYRICA_CLAUDE_CODE), else the Agent SDK's own copy, else `claude` on the PATH. */
-export function claudeCodeProgram(executable?: string): string {
-	return executable || bundledClaudeExecutable() || "claude";
-}
+import { ccChildEnv, claudeCodeProgram } from "./cc-child.ts";
 
 /** Whether Claude Code runs on this server, asked of `claude --version` at most once a minute. */
 let installed: { at: number; ok: Promise<boolean>; known?: boolean } | undefined;
@@ -23,7 +18,9 @@ export function claudeCodeInstalled(executable?: string): Promise<boolean> {
 	if (installed && Date.now() - installed.at < 60_000) return installed.ok;
 	const asked: { at: number; ok: Promise<boolean>; known?: boolean } = { at: Date.now(), ok: Promise.resolve(false), known: installed?.known };
 	asked.ok = new Promise<boolean>((resolve) => {
-		const child = spawn(claudeCodeProgram(executable), ["--version"], { env: { PATH: process.env.PATH ?? "" }, stdio: "ignore", timeout: 10_000 });
+		let program: string;
+		try { program = claudeCodeProgram(executable); } catch { resolve(false); return; }
+		const child = spawn(program, ["--version"], { env: { PATH: process.env.PATH ?? "" }, stdio: "ignore", timeout: 10_000 });
 		child.on("error", () => resolve(false));
 		child.on("close", (code) => resolve(code === 0));
 	}).then((ok) => { asked.known = ok; return ok; });
