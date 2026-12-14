@@ -1,6 +1,6 @@
 # Better local image edits and images
 
-**Status:** Merged as #597, #606, #607 and #615. Handoff notes below are history, except the open size question at the end.
+**Status:** Merged as #597, #606, #607 and #615. Handoff notes below are history, except the open size question at the end. The Qwen-Image-Edit 2509 starter and its template were removed on 2026-12-14: Qwen-Image 2.1 edits in its place.
 
 The owner's report (2026-10-26): her image edits are very poor, with bad
 anatomy and either poor prompt adherence or poor prompting. A read-only
