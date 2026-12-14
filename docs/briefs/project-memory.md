@@ -198,8 +198,19 @@ its threads also read memory from outside the project.
   gets the new date. The baselines of `self.db` and `user.db` belong to
   the thread that removes backwards compatibility in the other parts of
   the repository.
-- **Old export files.** Export and import of memory and of threads use the
-  new format only.
+- **The memory export file** (the user chose this, 2026-12-14). Memory
+  travels in the `.lyrica` file, and the separate export and import of
+  memory is removed.
+  - The file of a project holds the pages of the project with its threads.
+  - The file of a thread holds the lines that cite the thread, with the
+    page of each line.
+  - The pages of a pool outside projects are exported as a `.lyrica` file
+    that holds pages only.
+  - An import keeps the rule of the pools: a file from a private pool is
+    imported only into a private pool.
+  - The settings backup stays a separate file, because it holds sealed
+    secrets.
+  - No reader for an export file from before this work.
 
 ## Build plan
 
@@ -223,8 +234,8 @@ updates the docs that it makes stale.
    its control comes in part 5.
 4. **Sleep.** Tidy and Wake on the new store.
 5. **The web interface.** The memory browser (pages, lines with their
-   sources, revisions, edits by the user) and the **Outside memory**
-   switch. The user must approve a mockup first, and docs/ux.md must give
+   sources, revisions, edits by the user), the **Outside memory** switch,
+   and the Export dialog with memory in the `.lyrica` file. The user must approve a mockup first, and docs/ux.md must give
    each control a home.
 6. **The yardstick again.** Run the evals of part 1 on the result and
    record the numbers here. If the local model does not call `recall`
@@ -254,7 +265,8 @@ docs/briefs/lyrica-project.md where the instructions of the agent name
 notes or the `working` tag; the briefs [projects.md](projects.md),
 [code-mode.md](code-mode.md), [recall-relevance.md](recall-relevance.md),
 [recall-meaning.md](recall-meaning.md), [recall-rerank.md](recall-rerank.md),
-[memory-browser.md](memory-browser.md), [memory-transfer.md](memory-transfer.md)
+[memory-browser.md](memory-browser.md), [memory-transfer.md](memory-transfer.md),
+[thread-export.md](thread-export.md)
 and [sleep.md](sleep.md), each with a line that this brief replaces the
 part that changed.
 
