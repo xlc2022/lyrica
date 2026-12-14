@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import {
   makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, DEFAULT_THREADS_LIMITS, claudePlanModel, handoff, isClaudeModel, isRestricted, latestPersonWords, matchModel, namedOutright, personWords, singledOut, quotesPerson, REQUEST_REFUSED, REQUEST_SOURCE_REFUSED, unmatched, type ChildInfo, type Memory, type ModelRef, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace,
 } from "@lyrica/core";
-import { appendNotice, CHECK_ROUNDS, cleanRequest, hasRepository, INTERRUPTED, INTERRUPTED_NOTICE, type Delegation, type Delivery, type InstructionsResult, type ThreadContext, type ThreadsHost } from "@lyrica/extension";
+import { appendNotice, CHECK_ROUNDS, cleanRequest, INTERRUPTED, INTERRUPTED_NOTICE, type Delegation, type Delivery, type InstructionsResult, type ThreadContext, type ThreadsHost } from "@lyrica/extension";
 import { waitingApproval } from "./approvals.ts";
 import type { ThreadHost } from "./hosted.ts";
 import type { ProjectSettings } from "./projects.ts";
@@ -273,11 +273,10 @@ export class ChildThreads implements ThreadsHost {
       const noMachines = !!req.readOnly || !!req.folders || req.internet === false;
       const readRepos = () => ws.effective(parent.threadId).repositories.map((r) => ({ ...r, readOnly: true }));
       ws.inheritSettings(parent.threadId, child.id, parent.pool, { grants, ...(req.plan ? { mode: "plan" as const } : {}), ...(req.internet === false ? { internet: false } : {}), ...(noMachines ? { machines: [], repositories: readRepos(), mcpServers: [] } : {}) });
-      // A thread with a repository codes (docs/workspace.md): unless it is a base thread, it gets its own worktrees and branch.
+      // A thread that may write in a folder or has repositories works on its own branch (docs/workspace.md): unless it is a
+      // base thread, each writable folder that is a repository gets a worktree, and one that isn't says why in its prompt.
       const ref = { userId, pool: parent.pool, threadId: child.id, ...(project ? { project: parent.threadId } : {}) };
-      const coding = ws.effective(child.id).repositories.length > 0
-        || await (async () => hasRepository(this.o.workspace.targetFor(ref), { grants }))().catch(() => false);
-      if (coding) {
+      if (grants.some((g) => g.writable) || ws.effective(child.id).repositories.length) {
         ws.setThreadWork(child.id, { ...(req.base ? { base: true } : {}), worktrees: [] });
         if (!req.base) {
           const worktrees: import("@lyrica/core").Worktree[] = [];
@@ -294,8 +293,6 @@ export class ChildThreads implements ThreadsHost {
                 if (typeof made === "string") reasons.push(made); else worktrees.push(...made.flat());
               } catch (err) { reasons.push((err as Error).message); }
             }
-            // A thread with repositories works in its own clones, so having no host folder to isolate isn't worth a reason.
-            if (!grants.some((g) => g.writable) && !ws.effective(child.id).repositories.length) reasons.push("this thread has no writable host folders");
             ws.setThread(child.id, parent.pool, { grants: worktreeGrants(grants, worktrees, true), ...(worktrees.length ? { machines: [], mcpServers: [] } : {}) });
             ws.setThreadWork(child.id, { worktrees, ...(reasons.length ? { reason: reasons.join("; ") } : {}) });
           } catch (err) {

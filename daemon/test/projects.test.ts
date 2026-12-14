@@ -46,6 +46,7 @@ async function setup(opts: Parameters<typeof daemon>[1] = {}) {
   const u = `/api/u/${rt.ada.id}`;
   const project = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "Homelab", project: true })).body;
   const path = `${u}/threads/general/${enc(project.id)}`;
+  await ada.patch(path, { instructions: "Move the homelab to the new rack." });
   const stream = ada.events(`${path}/events`);
   await stream.ready;
   const say = async (text: string, at = path) => {
@@ -1057,7 +1058,7 @@ describe("projects", () => {
     expect((await ada.patch(path, { paused: true })).status).toBe(200);
     expect((await ada.post(`${path}/plan`, {})).status).toBe(409);
     expect((await overview()).threads).toEqual([]);
-    expect((await ada.patch(path, { paused: false, instructions: "Move the homelab to the new rack." })).status).toBe(200);
+    expect((await ada.patch(path, { paused: false })).status).toBe(200);
     const plan = await ada.post<ThreadSummary>(`${path}/plan`, {});
     expect(plan.status).toBe(200);
     expect(plan.body).toMatchObject({ title: "Plan", parent: plan.body.parent, child: true });
