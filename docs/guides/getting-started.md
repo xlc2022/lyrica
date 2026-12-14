@@ -2066,9 +2066,9 @@ daemon/deploy/install.sh
   all users.
 - It builds Caddy again only if a pin changed.
 - It installs the packages, units and tools that the install does not have.
-- An install older than 2026-12-14 cannot update to this release. The
-  databases of this release do not migrate from an older schema. Install
-  again with empty databases.
+- An install older than 2026-12-07 (#1364) cannot update to this release.
+  The databases of this release do not migrate from an older schema.
+  Install again with empty databases.
 - Check Node first. Releases from 2026-11-16 need 24.15 or later, or
   22.22.2 on Node 22 (NodeSource, as in
   [On Debian or Ubuntu](#on-debian-or-ubuntu)).
