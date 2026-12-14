@@ -733,7 +733,8 @@ It must print `NoNewPrivs: 0`.
   must stay off and gives the reasons.
 - The kernel can still write that memory to swap. If the server has swap,
   encrypt it. On NixOS, set `randomEncryption.enable = true` on its
-  `swapDevices` entry.
+  `swapDevices` entry. Swap can also hold the tmpfs that keeps the `/tmp`
+  of each thread.
 
 **2. The network self-test passed.** At unlock, `lyricad` starts a sandbox
 and makes sure that the sandbox cannot remove its own firewall rules.
@@ -2025,7 +2026,12 @@ defines the confinement of the daemon.
 - On Debian and Ubuntu, Administration → Status reports installed units
   that are different from the new release or missing. Run `install.sh` from
   a current checkout to update them.
-- On NixOS, the module manages the units.
+- On NixOS, the module manages the units. Do a flake update and
+  `nixos-rebuild switch` to update them.
+- Releases from 2026-12-14 need the new unit, because it gives each thread
+  a `/tmp` that stays between commands. Until you update the unit, the
+  daemon refuses every command in a thread. The error tells you what to
+  do.
 
 **Failures.** If Check or Update fails with "The updater hasn't started",
 run `systemctl status lyrica-update.path` and
