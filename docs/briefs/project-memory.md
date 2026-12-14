@@ -198,8 +198,19 @@ its threads also read memory from outside the project.
   gets the new date. The baselines of `self.db` and `user.db` belong to
   the thread that removes backwards compatibility in the other parts of
   the repository.
-- **Old export files.** Export and import of memory and of threads use the
-  new format only.
+- **The memory export file** (the user chose this, 2026-12-14). Memory
+  travels in the `.lyrica` file, and the separate export and import of
+  memory is removed.
+  - The file of a project holds the pages of the project with its threads.
+  - The file of a thread holds the lines that cite the thread, with the
+    page of each line.
+  - The pages of a pool outside projects are exported as a `.lyrica` file
+    that holds pages only.
+  - An import keeps the rule of the pools: a file from a private pool is
+    imported only into a private pool.
+  - The settings backup stays a separate file, because it holds sealed
+    secrets.
+  - No reader for an export file from before this work.
 
 ## Build plan
 
@@ -223,9 +234,10 @@ updates the docs that it makes stale.
    its control comes in part 5.
 4. **Sleep.** Tidy and Wake on the new store.
 5. **The web interface.** The memory browser (pages, lines with their
-   sources, revisions, edits by the user) and the **Outside memory**
-   switch. The user must approve a mockup first, and docs/ux.md must give
-   each control a home.
+   sources, revisions, edits by the user), the **Outside memory** switch,
+   and the Export dialog with memory in the `.lyrica` file. Build the
+   screens of "Part 5: the screens" below, which the user approved, and
+   give each control a home in docs/ux.md.
 6. **The yardstick again.** Run the evals of part 1 on the result and
    record the numbers here. If the local model does not call `recall`
    after a change of subject, report to the user before any change to
@@ -233,6 +245,97 @@ updates the docs that it makes stale.
 
 Parts 3 and 4 can not merge apart, because sleep reads the store. Build
 them as one stack.
+
+## Part 5: the screens
+
+The user approved these screens on 2026-12-14. The numbers of the caps
+below (240 and 4,000) are examples; use the values of part 3. Each
+control gets its home in docs/ux.md in the PR that builds it. Tooltips
+hold the explanations; a label is a noun.
+
+**Memory page.**
+
+- Header: **Memory**, then the counts of the scope in mono ("38 pages ·
+  412 lines"). At the right, **New page** and **⋯** (Memory actions) with
+  **Export…** and **Import…**. A project scope has no ⋯: the memory of a
+  project travels in the export of the project.
+- Browse pane, from the top: a **Scope** select (General, Private, then a
+  group **Projects** with each project; a private project reads
+  "<name> · private"); the search box, "Search memory"; a segmented
+  **Pages | WAKE | Journal** (not in a project scope, which has pages
+  only); **Sort** (Last changed, Title); the list.
+- The list has two groups. **Always read** holds the page that each
+  prompt of the scope contains complete: the page about the user, or the
+  main page of the project. **Pages** holds the others. A row shows the
+  title, the date of the last change and the one-line summary.
+- A page: its title, **Edit** (title and summary) and **Delete…**; the
+  summary; one facts line with the pool, the project if there is one, the
+  count of lines, "<n> of 4,000 characters" in mono and the date of the
+  last change. Then the lines in order, and **Add line**.
+- A line: its text; a source mark; **History** with the count of
+  revisions, when it has any; **⋯** (Line actions) with **Edit**,
+  **History** and **Delete…**. On a phone the text takes the full width,
+  and the marks go below it.
+- The source mark of a line from a thread is the date in mono. On hover
+  or focus it shows "Thread · <title> · <date>" and the quoted entry, and
+  it opens the thread at that entry. A line that the user wrote or edited
+  shows **yours** (tooltip "You wrote this line. The agent and sleep never
+  change it.").
+- **Edit** changes the line in its position: a text box, the count
+  "<n> of 240" in mono, Cancel and **Save**. **Add line** is the same box
+  at the end of the page, with **Add**. A write above a cap is refused
+  with one sentence under the box that says what to shorten.
+- **History** opens under the line: one row for each revision, newest
+  first (the time, who wrote it: the agent, sleep or you, and the thread
+  it came from), the changed words marked, and **Restore**.
+- **Delete…** on a line is a dialog: "Delete this line?", the line in
+  quotation marks, "The agent won't write it again from the same messages.
+  The thread stays.", Cancel and **Delete**. This is the tombstone of the
+  design, section 2.
+- Search shows hits in the pane in two groups, "<n> lines" and
+  "<n> threads". A line hit shows the title of its page and the line with
+  the matched words marked; it opens the page at that line.
+- When the Embeddings model is not set or does not answer, a line in the
+  warning colour under the search box says "Searching by words only. The
+  Embeddings model isn't answering." with a link **Models**.
+
+**Outside memory switch.** Project settings → Project gets a row
+**Memory** after Instructions: the switch **Outside memory** and a link
+**Project memory**, which opens the Memory page at the scope of the
+project. The tooltip of the switch: "On, this project's threads also read
+your General memory from outside the project. Off, they read only the
+project's own memory. They never read another project." For a private
+project it says "your Private and General memory". The Save of the
+section saves the switch.
+
+**Export and import.**
+
+- The Export dialog of a thread keeps its checkboxes. **Memories** shows
+  its count at the right in mono ("9 lines"; tooltip "The lines the agent
+  wrote from this thread, each with its page's title."). For a project it
+  shows "6 pages" (tooltip "The project's pages.").
+- **Export…** on the Memory page is a dialog: "Export General memory?"
+  (or Private), "The pages outside projects, to import again here or on
+  another server.", "Please note exported memory is plaintext.", the
+  counts in mono, Cancel and **Export**.
+- **Import…** on the Memory page, and the Import… of the thread list,
+  read the same file. For a file of pages only the dialog is "Import
+  General memory?": the facts of the file on one mono line, the **Pool**
+  select (only Private for a file from a private pool), "A page with the
+  same title gets the lines it doesn't have yet. Nothing is deleted.",
+  Cancel and **Import**.
+- The selection bar of the old browser (Export as Markdown, Forget…) and
+  **Add a memory** (Write, Import) are removed.
+
+**In a thread.**
+
+- The recall marker reads "Recalled <n> pages". Open, it shows each page
+  title as a link and the lines of the section under it.
+- When the agent writes a line, a marker reads "Remembered in <page>".
+  Open, it shows the line, a link **Open page** and **Undo**, which
+  deletes the line as Delete… does, without the dialog.
+- When recall used words only, the marker adds "· by words only" in the
+  warning colour.
 
 ## Out of bounds
 
@@ -251,11 +354,8 @@ PRINCIPLES.md (principle 4 names notes and the journal as memory;
 principle 7 quotes the old guarantee); DESIGN.md (Memory, Code mode,
 Projects, The floor); docs/contracts.md; docs/ux.md;
 docs/briefs/lyrica-project.md where the instructions of the agent name
-notes or the `working` tag; the briefs [projects.md](projects.md),
-[code-mode.md](code-mode.md), [recall-relevance.md](recall-relevance.md),
-[recall-meaning.md](recall-meaning.md), [recall-rerank.md](recall-rerank.md),
-[memory-browser.md](memory-browser.md), [memory-transfer.md](memory-transfer.md)
-and [sleep.md](sleep.md), each with a line that this brief replaces the
+notes or the `working` tag; the briefs [code-mode.md](code-mode.md),
+[recall-rerank.md](recall-rerank.md) and [sleep.md](sleep.md), each with a line that this brief replaces the
 part that changed.
 
 ## Handoff
@@ -294,13 +394,26 @@ prints counts only.
 | Subject change: calls `recall` | (not run yet) | |
 | Subject change: right answer | (not run yet) | |
 
+**Part 2 built** (branch `claude/project-thread-oio0wj`). The journal has no
+search row and no citations; `readView` refuses a journal ID and the threads
+of sleep; the dream has no `raise` and no reflection heading; a deleted
+journal entry does not make WAKE stale; renames no longer respell the
+journal. Left to part 3: "the dream does not read the memory of a project".
+Notes carry no project mark yet, so the dream's view gets that scope from
+`openThreadView` with the rest of part 3.
+
 **Next.** The run of part 1 on current `main` with the local chat model of
-production, and its numbers in the table above.
+production, and its numbers in the table above; parts 3 and 4.
 
 **Answered.** The development deployment also starts from empty
 databases (the user, 2026-12-14): its old install is archived, and a new
 install goes in a different directory. Thus no deployment keeps an old
 database, and the baseline step of part 3 needs no wait.
+
+**Part 5 approved.** The user approved the screens of part 5 on
+2026-12-14; the section "Part 5: the screens" is the spec. It needs the
+store of part 3 (lines, revisions, tombstones, the scope) before it can
+be built.
 
 **Open questions for the user.**
 

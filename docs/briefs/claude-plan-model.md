@@ -8,7 +8,6 @@ separate piece of work. Facts checked 2026-12-03 against the sources at
 the end.
 
 **Read first:** AGENTS.md, PRINCIPLES.md (1, 2, 3, 8),
-[claude-code.md](claude-code.md), [claude-delegate.md](claude-delegate.md),
 docs/models.md ("The Pi runtime", "Subscription plans"), docs/workspace.md
 ("Claude Code"), docs/delegation.md ("Claude Code"), docs/contracts.md
 (`before_agent_start`, "The top stays as the model has it").
@@ -229,7 +228,6 @@ contract). Claude Code stays installed: the provider runs it.
 offered), docs/workspace.md (Claude Code section goes), docs/delegation.md
 (Claude Code section goes), docs/contracts.md, DESIGN.md where it says
 Claude plans aren't offered, docs/ux.md (from the UI thread),
-docs/briefs/claude-code.md and claude-delegate.md (superseded),
 docs/briefs/lyrica-project.md if her instructions mention the `claude`
 role, and the operator guides (sign-in moves from `setup-token` to Models).
 

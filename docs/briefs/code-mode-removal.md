@@ -204,8 +204,7 @@ what a first line of Instructions does. Its name suggests `/goal`.
   docs/workspace.md, docs/delegation.md, docs/memory.md, docs/models.md,
   docs/web.md, docs/daemon.md, docs/ux.md (the rows above and the control
   word list), docs/guides/getting-started.md, docs/briefs/lyrica-project.md
-  and the briefs that name Code mode (skills.md,
-  repo-rules-and-checks.md, pr-review-handoff.md).
+  and the brief that names Code mode (pr-review-handoff.md).
 
 ## Handoff note
 

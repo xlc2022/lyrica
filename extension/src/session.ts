@@ -35,7 +35,7 @@ export interface ThreadSessionOptions {
   holdEntries?: () => boolean;
   /**
    * For her own threads: tone tags are lifted out of every reply, and the notes kept while this is true (the
-   * Read aloud model takes a tone; docs/briefs/voice-tone.md). Without it replies stream as written.
+   * Read aloud model takes a tone; docs/memory.md, "Tone notes are not memory"). Without it replies stream as written.
    */
   tones?: () => boolean;
 }

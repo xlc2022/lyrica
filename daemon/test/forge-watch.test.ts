@@ -1,4 +1,4 @@
-// CI wakes (docs/briefs/ci-wakes.md part B): the poller and the tailnet
+// CI wakes (DESIGN.md, "CI wakes"): the poller and the tailnet
 // webhook. Each forge is a local fake that answers recorded fixtures (no
 // network, no real data); the watch store, wake-ups and child guards are real
 // encrypted stores with a stub turn host, as in routines.test.ts.

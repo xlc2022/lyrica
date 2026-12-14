@@ -6,7 +6,7 @@
 **Read first:** AGENTS.md, PRINCIPLES.md (2, 6, 8), DESIGN.md "Machines"
 (the Agentless rule), docs/workspace.md ("Machines", "Root steps",
 "Claude Code", "Approval"), docs/delegation.md ("Roles", "Claude Code"),
-[claude-delegate.md](claude-delegate.md), [machines.md](machines.md).
+docs/workspace.md "Machines".
 
 ## The question
 

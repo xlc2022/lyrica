@@ -492,7 +492,7 @@ Use these options for a second run or a run without questions
 | Option | Use |
 |---|---|
 | `--name NAME`, `--lan ADDRESS`, `--models DIR` | The three answers, as flags. |
-| `--tailscale NAME` | Also joins the tailnet as the device `NAME`. Asks one time for an auth key. After the device joins, the script removes the key from `.env` and from the environment of the tailscale container. The device sends no client logs to Tailscale (`TS_NO_LOGS_NO_SUPPORT`), thus Tailscale support cannot read them. An older host gets this with its next Update…. |
+| `--tailscale NAME` | Also joins the tailnet as the device `NAME`. Asks one time for an auth key. After the device joins, the script removes the key from `.env` and from the environment of the tailscale container. The device sends no client logs to Tailscale (`TS_NO_LOGS_NO_SUPPORT`), thus Tailscale support cannot read them. |
 | `--no-lan` | Available through Tailscale only (needs `--tailscale`). |
 | `--no-tailscale` | Leaves the tailnet. |
 | `--tailscale-ssh`, `--no-tailscale-ssh` | With `--tailscale`: the tailnet device of the host also sends port 22 to the sshd of the machine. Thus you can add a machine that has no Tailscale to Lyrica as a machine at `NAME.<tailnet>.ts.net`. Kept in `.env` (`TS_SSH=1`) until `--no-tailscale-ssh`. The access rules of your tailnet control who can connect to that port 22. For sshd, each such login comes from the Docker bridge address of the container. Thus a `Match Address` rule for private ranges, or fail2ban, sees tailnet logins as local logins. sshd must listen on that bridge. The default, all addresses, does. |
@@ -613,9 +613,6 @@ answers.
   not the name of the machine. The host does not listen on the Tailscale
   address of the machine. A pairing there fails with "nothing there takes
   connections on port 7236".
-- On a Debian install from before 2026-10-22, run `install.sh` again one
-  time. Then the `tailscaled` of Lyrica gets the necessary proxy. NixOS
-  gets it with the next rebuild.
 
 **API.** The same operation is `POST /api/u/<user id>/hosts` with `name`,
 `addresses`, `code` and `shared`
@@ -721,8 +718,6 @@ The two Download pages have **Upload**.
   the same host to continue.
 - The host checks the file as it checks a download, but there is no
   checksum with which to compare it.
-- A host from before 2026-11-07 accepts uploads only after an update
-  (**Upgrade** in [Operating a host](#operating-a-host)).
 
 ### Bring a model up to its starter's settings
 
@@ -860,6 +855,10 @@ Each model has a placement and serving settings.
   select.
 - The serving settings include the context length, the KV-cache type and,
   for vLLM, the share of the memory of the GPU.
+- A chat model with no saved context length takes the largest context that
+  fits on its GPU. Two such models on one GPU unload each other each time
+  the agent changes between them. Give one of them a smaller context length
+  to keep both loaded.
 - Set them in the **Settings** of the model on the dashboard, or from
   Lyrica with `PUT /api/u/<user id>/offerings/<offering id>/serving`.
 - The host refuses a placement that cannot operate when you save it, and it
@@ -1457,9 +1456,8 @@ models** to **Fast**, **Quality** or **Both** (the default).
 
 - The tool keeps the defaults of a recipe, unless the agent gives a size or
   a count. It never selects parts or LoRAs itself.
-- A count is from 1 to 16. A host refuses more than 4 until its Update…
-  from 2026-12-08. 16 large images on a large model can use all the GPU
-  memory.
+- A count is from 1 to 16. 16 large images on a large model can use all
+  the GPU memory.
 - Each list is an ordered fallback. Private threads use only local models.
 
 **Upscaling.** SeedVR2 recipes upscale images and full clips, from the same
@@ -1556,10 +1554,7 @@ The first time after an update, the node check occurs when ComfyUI next
 runs a job.
 
 **Scope.** Workflows belong to one host. You can use them only on a host
-that you manage. For a shared host, you must be an administrator. A ComfyUI
-host from before 2026-11-07 accepts workflows only after an update. To edit
-the workflow of a built-in model, the host needs an update from 2026-11-08
-or later (**Upgrade** in [Operating a host](#operating-a-host)).
+that you manage. For a shared host, you must be an administrator.
 
 ### Video recipes
 
@@ -1609,9 +1604,7 @@ Until a column has a video recipe, the `image` tool cannot make clips.
 
 H3 joins clips of a maximum of 15 s into one clip. It can also make a clip
 of any length longer. For that, the tool sends only the last seconds of the
-clip to the host and joins the new seconds to it in the sandbox. Run
-Update… on each host before you extend clips with a `lyricad` from
-2026-11-22 or later. An older host refuses the request.
+clip to the host and joins the new seconds to it in the sandbox.
 
 **Time and GPUs.** A clip takes from some minutes to most of an hour. It
 holds the GPU of its ComfyUI until it is complete.
@@ -1637,8 +1630,6 @@ holds the GPU of its ComfyUI until it is complete.
 - If you ask the agent for a number of steps, the agent sends that number
   for that clip. The steps of a recipe itself are **Steps** in its block in
   Models, Image models.
-- A host from before this function refuses such a clip as invalid. Thus
-  update the host each time you update `lyricad`.
 
 #### The Wan 2.2 14B starters
 
@@ -1851,9 +1842,7 @@ details are in [host/README.md](../../host/README.md#updates).
 - The host runs a different commit.
 
 If not, the menu item is disabled, and its tooltip tells you which
-condition is not satisfied. A latest merge also needs an updater from
-2026-11-08 or later. On an older updater, run `git pull &&
-host/install.sh` one more time.
+condition is not satisfied.
 
 **In a terminal.** Run `sudo lyrica-host-update --tag update/<name>` or
 `--commit <whole commit on main>`. A latest merge shows as the version
@@ -1933,11 +1922,6 @@ or to the owner of the current folder. The group and others must have no
 write permission. A sticky folder such as `/tmp` above it is permitted.
 A `lyrica/` subfolder must be a folder, not a link and not a file.
 
-**Old updaters.** An updater from before this function cannot move the
-folder. An update never replaces the updater. Thus run `host/install.sh`
-one more time. Until then, the tooltip of the card shows "Run install.sh on
-the host again".
-
 **NixOS.** Also set the `modelsDir` of the module to the new folder at the
 next rebuild. The module only creates the folder, thus nothing fails
 before that.
@@ -1958,37 +1942,15 @@ these things:
 - That image waits until the memory of a model is released before it loads
   the next model.
 
-A host from before the image server got its `/triton` scratch space also
-needs this run. Without it, image jobs fail with an `ImportError` (found on
-NVIDIA).
-
 ### On NixOS
 
-Since 2026-11-08, the module declares the updater. Thus **Update…**
-operates as described above.
-
-**A host from before that date.** Do these steps:
-
-1. Go to the folder of your system configuration. Never do this step in the
-   Lyrica checkout.
-2. Run `nix flake update <input>`. `<input>` is the name that your flake
-   gives to the Lyrica input. `nix flake metadata` lists the inputs.
-3. Run `sudo nixos-rebuild switch --flake .#<machine>`.
-4. Run `git pull && host/install.sh` one time in the `checkout` folder of
-   the host.
-
-Until then, Update… is disabled. Its tooltip shows "Set
-services.lyrica-host.updates.enable and rebuild, or update with git pull
-and install.sh in the host's folder."
+The module declares the updater. Thus **Update…** operates as described
+above.
 
 - The updater itself comes from the Nix store. It changes only with a
   rebuild, never with an update.
 - `git pull && host/install.sh` in the checkout still operates at all
   times.
-- A Lyrica deployment that is built from the flake (`services.lyrica`) also
-  needs a rebuild to a flake from 2026-11-08 or later. Earlier NixOS starts
-  recorded a shortened commit. Then Update… on each host reports that
-  Lyrica does not run a release from the updater.
 
 ### Restarting host-api alone
 
@@ -2012,10 +1974,9 @@ lyrica-host-egress`. When you are not sure about the network layout, run
 - **Unpair.** In Lyrica, remove the endpoint (`DELETE …/endpoints/<endpoint
   id>`). Lyrica also asks the host to forget the server, unless a different
   endpoint on that Lyrica server still uses the host.
-- **A failed unpair.** The host can be unavailable at that time, or it can
-  run a release from before hosts were able to unpair a server. Lyrica then
-  tells you. The host keeps the server in its list until you revoke it on
-  the dashboard.
+- **A failed unpair.** The host can be unavailable at that time. Lyrica
+  then tells you. The host keeps the server in its list until you revoke
+  it on the dashboard.
 
 ### Deleting a file
 

@@ -1,4 +1,4 @@
-// Thread and project export and import (docs/briefs/thread-export.md): a Lyrica file brings a thread back as it
+// Thread and project export and import (docs/daemon.md, "Export and import of threads and projects"): a Lyrica file brings a thread back as it
 // was, a private file lands only in Private, local-only and "Do not log" survive, a file that was cut off or
 // changed leaves nothing, and Markdown is the conversation alone.
 import { execFileSync } from "node:child_process";

@@ -264,7 +264,7 @@ together.
 ### SGLang
 
 This is optional, for GLM 5.3 Flash NVFP4 on RTX PRO 6000 cards (sm_120).
-It is a trial (`docs/briefs/sglang-glm.md`).
+It is a trial.
 
 **Install.**
 
