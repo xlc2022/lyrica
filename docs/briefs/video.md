@@ -1,6 +1,6 @@
 # Videos
 
-**Status:** Merged: part 1 as #609, part 2 as #612 and #616, part 3 as #618 to #621. Handoff notes below are history.
+**Status:** Merged: part 1 as #609, part 2 as #612 and #616, part 3 as #618 to #621. Handoff notes below are history. The Wan 2.2 TI2V 5B starter and its template were removed on 2026-12-14 (the 14B Q5 starters make sharper clips on the same card).
 
 The owner asked (2026-10-28) for local video generation on the model
 hosts, with MiniMax H3, Wan 2.2 and LTX-2.5, aimed mostly at a future

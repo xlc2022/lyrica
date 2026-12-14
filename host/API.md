@@ -1055,7 +1055,9 @@ as `{ "parts": [...] }`, each entry like this:
   reads as `qwen-image-2.1` only when its metadata's `ss_base_model_version`
   says `qwen_image_2` or its file name says "qwen-image-2.1" or "qwen21". A file whose
   architecture has no template stays a file: it is listed but no recipe
-  can use it.
+  can use it. `flux2-klein-4b`, `flux2-klein-9b` and `wan2.2-5b` have no
+  template; they are still read, so such a file isn't proposed under the
+  `flux` or Wan 14B template.
 - `precision`: `fp32`, `bf16`, `fp16`, `fp8`, `int8`, or a GGUF quantisation such
   as `Q4_K`.
 - Only the safetensors header (or GGUF metadata) is read, never the
@@ -1157,9 +1159,9 @@ as `{ "parts": [...] }`, each entry like this:
   is here each gap between two frames gains a frame, so its `fps` here is
   doubled. Installing a starter again
   adds a part it gained since, such as the 14B starters' RIFE, but not a
-  speed LoRA. Wan 2.2 5B's template takes an optional speed LoRA
-  (FastWan, which its starter runs at 6 steps and CFG 1); a scan proposes
-  a 5B model with it, missing until it is here.
+  speed LoRA. A scan proposes a model with its template's speed LoRA
+  (MiniMax H3's), missing until it is here, and the most likely starter's
+  file named for it; an optional LoRA (H3's realism) is left out.
 - `takesLoras`: the LoRA files on this host a request may add for one job
   ("LoRAs for one job"): those whose architecture fits the recipe's, other
   than the ones its template loads itself. Empty on a stable-diffusion.cpp
@@ -1266,8 +1268,8 @@ Calls:
     `longestSeconds` cap) become its
     starter's as this host ships it now, for a recipe installed before
     the starter changed; its files and LoRAs stay, but a starter's LoRA
-    part the recipe lacks (Wan 2.2 5B's FastWan, which its settings are
-    for) joins it as missing, so the recipe isn't ready until
+    part the recipe lacks (MiniMax H3 Turbo's speed LoRA, which its
+    settings are for) joins it as missing, so the recipe isn't ready until
     `download-parts` fetches it. `400` for a recipe not
     made from a starter on this host (a copy has none);
   - `{ "op": "useFor", "useFor": "fast" }`: `fast`, `quality` or `both`,

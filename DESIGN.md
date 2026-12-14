@@ -1797,7 +1797,7 @@ not calls to an image model.
 **Local images** run on **ComfyUI**, in the model host on a GPU machine. On
 a CMP 100-210, stable-diffusion.cpp replaces it (host/README.md). ComfyUI
 supports new open models when they become available: Krea 2, Z-Image,
-Qwen-Image, SDXL, and edit models such as Qwen-Image-Edit.
+Qwen-Image, SDXL, and models that also edit, such as Qwen-Image 2.1.
 
 As supplied, ComfyUI has no login, runs each plugin with full rights, and
 saves prompts into images and history. Thus the host contains it:
@@ -1896,8 +1896,9 @@ model plus its built-in LoRAs.
 
 The sources follow the model manager of Invoke.
 
-**Starter recipes.** The host is supplied with starter recipes for each
-supported architecture. Each part has a known-good file and a checksum.
+**Starter recipes.** The host is supplied with starter recipes for the
+current version of each supported model; an older version has none once a
+newer one replaces it. Each part has a known-good file and a checksum.
 Download model gets only the parts that the host does not have.
 
 **Scan folder.**
@@ -1988,7 +1989,6 @@ Decided 2026-10-28. Video models are also recipes, on the same ComfyUI.
 
 | Model | Notes |
 |---|---|
-| Wan 2.2 TI2V 5B | For a 24 GB card |
 | Wan 2.2 T2V 14B and I2V 14B | The two experts and their speed LoRAs are one recipe, in fp8 or as Q5 GGUF quants for a 24 GB card. RIFE frame interpolation changes their 16 fps to 32. |
 | LTX-2.5 | With sound, for a 96 GB card |
 | MiniMax H3 | With sound, for a 96 GB card |
