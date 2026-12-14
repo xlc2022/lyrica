@@ -223,8 +223,16 @@ what a first line of Instructions does. Its name suggests `/goal`.
   memory rebuild (project-memory.md); nothing calls `only` now.
 - `evals/code-mode.eval.ts` is now `evals/repository-thread.eval.ts`, with
   the fixture in `evals/fixtures/repository-thread/`.
-- Locally, three projects tests and the rewind pinning test fail the same
-  way on `main` in the build sandbox; CI decides.
+- When the execution target can't be built (for example, the home
+  workspace isn't mounted), the repository check answers "no repository"
+  for that turn and logs the reason. The persona, memory and project
+  sections never depend on it.
+- The baseline schemas no longer create `threads.goal`, `code_tasks`,
+  `thread_workspaces.code` or `project_settings.draft_goal`. A database
+  made before this change keeps those columns unused, and it still works
+  because every INSERT names its columns.
+- Open for the owner: every non-base child with a writable folder gets
+  worktrees, not only one with a repository (thread disk use).
 
 Nothing is open with the owner. A `/goal` command is later work with its
 own design.
