@@ -72,10 +72,6 @@ parts:
   Tailscale, thus Tailscale support cannot read logs for this device.
 - It gives `lyricad` a proxy on `127.0.0.1:1056`. Through the proxy,
   `lyricad` connects to model hosts and other machines on that tailnet.
-- Updates never replace units. An install from before the proxy gets the
-  proxy when you run `install.sh` one more time. Until then,
-  Administration, Status lists `lyrica-tailscaled.service` as older than
-  the release.
 - If the machine has its own Tailscale, the harness does not change it.
 
 **The built-in Caddy** (`/usr/local/bin/lyrica-caddy`)
@@ -602,9 +598,6 @@ You do not need to add a key.
 - **A repository that becomes private.** Fetches then fail. Run install.sh
   again, and add the deploy key that it prints. On NixOS, run
   `systemctl restart lyricad` after the failed fetch.
-- **An install from before 2026-11-07.** It keeps its SSH remote and its
-  key until install.sh runs again. That run moves it to HTTPS. Then you can
-  remove the old deploy key from the repository.
 
 **Keep a scheduled Proxmox backup of the container.** The updater makes
 snapshots of the databases, but it cannot make a snapshot of the container
@@ -1166,8 +1159,6 @@ Chromium and the fonts in the sandbox. No GPU is necessary
 - `install.sh` installs Chromium and the fonts.
 - On NixOS, they are in the default `sandboxPackages`. Keep them if you
   override the list.
-- An install from before them gets them on its next `install.sh` run or
-  rebuild.
 
 <a id="give-her-folders-and-a-network"></a>
 
@@ -1420,7 +1411,7 @@ The harness installs the dependencies of each clone in the sandbox
   harness uses it.
 - If not, the lockfile selects npm, pnpm, yarn, uv or a Python `.venv`.
 - npm and the Python venv are already in the sandbox. `install.sh` installs
-  `python3-venv`. An older install gets it on its next `install.sh` run.
+  `python3-venv`.
 - For the other installers, put the installer where the sandbox can find
   it. On NixOS, add `pnpm`, `yarn` or `uv` to `sandboxPackages`.
 - On Debian or Ubuntu, install it into the tool prefix: `npm install -g
@@ -1675,16 +1666,11 @@ key exchange; update its OpenSSH".
 **A changed host key.** If the host key of a machine changes, each call
 fails until you confirm the new key. Use Replace key in the ⋯ menu.
 
-**A failed SSH login.** The login can fail in these conditions:
-
-- You installed the machine again.
-- The machine was added before 2026-11-16, and the Lyrica server moved to a
-  different network. The key line of such a machine is pinned to the old
-  addresses of the server.
-
-The page then shows the setup block of the current key again. Run the block
-and select **Test**. As an alternative, **New key pair** makes a new pair.
-The old key line stays on the machine until you remove it manually.
+**A failed SSH login.** The login fails after you install the machine
+again. The page then shows the setup block of the current key again. Run
+the block and select **Test**. As an alternative, **New key pair** makes a
+new pair. The old key line stays on the machine until you remove it
+manually.
 
 ### List and remove machines
 
@@ -1968,25 +1954,12 @@ daemon was unlocked for 10 minutes and all health checks passed.
   next unlock.
 - If a different release runs at that time (after a rebuild or a rollback),
   that probation stops.
-- An install from before the unit gets the unit on its next `install.sh`
-  run. NixOS gets it on its next rebuild. An Update does not add it.
 
 The Updates page shows each step. The state of the updater is in
 `/var/lib/lyrica-update`.
 
 **Packages.** An update installs no packages. When a release needs a new
 package, install it manually or run `install.sh` from a checkout.
-
-- **Node.** Releases since 2026-10-29 need Node 22.12 or later. On an older
-  Node, the build of the update fails, and the daemon stays on the release
-  that runs. Releases from 2026-11-16 need 24.15 or later, or 22.22.2 on
-  Node 22. Thus upgrade Node first (NodeSource, as in
-  [On Debian or Ubuntu](#on-debian-or-ubuntu)).
-- **shellcheck.** Releases from 2026-11-10 use shellcheck. On Debian, run
-  `apt-get install shellcheck`. On NixOS, do the next flake update and
-  `nixos-rebuild switch`, because the module puts shellcheck on the PATH of
-  `lyricad`. Until shellcheck is installed, the harness does not check
-  sandboxed commands before they run. Nothing else changes.
 
 **Units.** Updates never write units again, because `lyricad.service`
 defines the confinement of the daemon.
@@ -1996,10 +1969,6 @@ defines the confinement of the daemon.
   a current checkout to update them.
 - On NixOS, the module manages the units. Do a flake update and
   `nixos-rebuild switch` to update them.
-- Releases from 2026-12-14 need the new unit, because it gives each thread
-  a `/tmp` that stays between commands. Until you update the unit, the
-  daemon refuses every command in a thread. The error tells you what to
-  do.
 
 **Failures.** If Check or Update fails with "The updater hasn't started",
 run `systemctl status lyrica-update.path` and
@@ -2023,11 +1992,6 @@ again, or on NixOS with a rebuild. It never changes through an update.
   `--yes` skips the question. If no snapshot is readable, it refuses and
   gives the oldest release to which it can go back.
 
-A rollback to a release from before 2026-11-12, with Built-in Caddy and
-**Tailnet name** on, makes the ts.net name of Lyrica unavailable. Turn
-**Tailnet name** off and on again in Web access. The name of Caddy
-continues to operate.
-
 ### Upgrading from a checkout
 
 This procedure is for Debian and Ubuntu. On NixOS, use the flake update in
@@ -2050,23 +2014,6 @@ daemon/deploy/install.sh
 - An install older than 2026-12-14 (#1516) cannot update to this release.
   The databases of this release do not migrate from an older schema.
   Install again with empty databases.
-- Check Node first. Releases from 2026-11-16 need 24.15 or later, or
-  22.22.2 on Node 22 (NodeSource, as in
-  [On Debian or Ubuntu](#on-debian-or-ubuntu)).
-
-The items that an older install does not have can include these:
-
-- headless Chromium and IBM Plex, for screenshots
-- Codex
-- ffmpeg and ffprobe
-- the Python baseline: python3-bs4, python3-lxml, python3-requests,
-  python3-html5lib, python3-yaml
-- the usual tools: ripgrep, file, bc, xxd, hexdump, zip, tree, fd, sqlite3,
-  yq, pdftotext, wget, lsof, strace, pandoc
-
-On NixOS, the next `nixos-rebuild switch` installs all of these. It also
-applies the SearXNG settings and starts SearXNG for web search, unless
-`services.lyrica.searxng = false`.
 
 Also update the model hosts of Lyrica. Then their recipes agree with the
 release of the daemon
