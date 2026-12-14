@@ -1,5 +1,5 @@
 // Principles 1 and 8: what every project rebuilt for itself (a screenshot with WebGL, pixel checks, one offline file,
-// a 3D library) is one tool's work, and the libraries are already on the machine (docs/briefs/page-tools.md).
+// a 3D library) is one tool's work, and the libraries are already on the machine (docs/workspace.md).
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { inflateSync } from "node:zlib";

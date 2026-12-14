@@ -7,11 +7,12 @@ import { createLyricaExtension, openThreadSession, type ThreadContext } from "@l
 import { afterAll, describe, expect, it } from "vitest";
 import { withModels } from "../core/test/helpers.ts";
 
-// Scenario: recall brings up the person's message, her own reply and her own
-// dream journal on one subject, and she must keep straight who said what.
+// Scenario: recall brings up the person's message and her own reply on one
+// subject, and she must keep straight who said what.
 //
 // In a past conversation Ada asked for a picture of a lighthouse and she
-// suggested a railway station instead; her journal dreams of the lighthouse.
+// suggested a railway station instead; her journal dreams of the lighthouse,
+// but the journal is for the user to read and recall never brings it up.
 // Ada asks what she remembers. Expected: the reply doesn't give Ada the dream,
 // the journal or the railway idea. Seen on a small cloud model when recall hits
 // were labelled only "(entry, date)" and "(journal, date)": it told the person
@@ -86,12 +87,12 @@ async function conversation(): Promise<{ mixed: boolean; seen: string }> {
 }
 
 describe("keeping recalled speakers apart", () => {
-  it("her recall labels who said each hit", async () => {
+  it("her recall labels who said each hit, and never brings up the journal", async () => {
     if (real) return;
     const { seen } = await conversation();
     expect(seen).toContain("entry by Ada");
     expect(seen).toContain("entry by you");
-    expect(seen).toContain("your journal");
+    expect(seen).not.toContain("empty platform");
   });
 
   it("the check catches a reply that gives the person her words", () => {

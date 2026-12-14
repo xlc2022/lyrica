@@ -7,7 +7,7 @@ import { StringEnum } from "./string-enum.ts";
 // recommended context on its card and proposes a serving change, which the
 // copy's administrator or owner allows on a card. A context at or under what
 // the thread's own model is served with limits this thread alone, with no
-// card (docs/briefs/model-settings-by-asking.md). lyricad registers it only
+// card (docs/models.md, "The setting of a thread"). lyricad registers it only
 // in general threads, for users who can manage a host or a local endpoint: a
 // lookup is an outside call, so private and local-only threads never have it.
 

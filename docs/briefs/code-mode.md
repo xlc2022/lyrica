@@ -2,7 +2,7 @@
 
 **Status:** Removed by [code-mode-removal.md](code-mode-removal.md) (agreed and built 2026-12-14). This brief is history. Merged as #352 (a88fe05), 2026-10-19; children start in it since #355 (9e9c993). Handoff notes below are history.
 
-**Follow-up, 2026-11-01** (from a study of the hermes-agent and opencode coding prompts): coder gets the worker's honesty and report rules; code turns and coder get three execution guidelines on any model but Claude; the first guideline adds matching the surrounding code; the Git guide says not to discard others' changes; `working` notes are worded as facts. The evidence judge at the end of a code turn and a syntax check after each write have their own brief, docs/briefs/code-evidence.md.
+**Follow-up, 2026-11-01** (from a study of the hermes-agent and opencode coding prompts): coder gets the worker's honesty and report rules; code turns and coder get three execution guidelines on any model but Claude; the first guideline adds matching the surrounding code; the Git guide says not to discard others' changes; `working` notes are worded as facts. The evidence judge at the end of a code turn and a syntax check after each write are in docs/workspace.md.
 
 **Branch:** `feature/code-mode`. **Built by:** Codex on the test machine
 (Opus for review fixes).
@@ -54,8 +54,7 @@ without cutting her off from what the user has told her about how to work.
 **B. What changes in a code-mode turn.**
 
 1. **Model.** A new task `code` ("Coding" in Models).
-   - Its default `{ same: "subagent.strong" }` goes in `NEW_PRESET`, and
-     the task in `LATER_TASKS` so existing presets get it
+   - Its default `{ same: "subagent.strong" }` goes in `NEW_PRESET`
      (core/src/models/index.ts). Add it to `TASKS` and `TASK_NAMES`
      (core/src/types.ts), the daemon's `Task` union and `THREAD_TASKS`
      (daemon/src/api.ts), and the web labels (Settings.tsx, ModelsFrame.tsx,

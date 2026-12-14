@@ -6,7 +6,8 @@ import { Memory, PersonaProposals, PersonaStore, projectSlug, searchView, WATCHI
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deadUrl, type ChatRequest, type Reply } from "../../core/test/fake-openai.ts";
 import { profile, withModels } from "../../core/test/helpers.ts";
-import { DREAM_HEADER, memorySections, Sleep, type SleepLimits } from "../src/index.ts";
+import { memorySections, Sleep, type SleepLimits } from "../src/index.ts";
+import { readMemory } from "../src/memory.ts";
 import { asUserToken } from "../src/sleep.ts";
 
 // Sleep against scripted fake model servers. Each phase is told apart by the
@@ -97,7 +98,7 @@ describe("a night's sleep", () => {
     expect(v.own.cameFrom("p:homelab")).toEqual([note]);
     expect(v.own.usedIn(note!)).toEqual(["p:homelab"]);
     const [journal] = v.own.listJournal();
-    expect(journal!.text.startsWith(DREAM_HEADER)).toBe(true);
+    expect(journal!.text).toBe("I dreamt of racks of humming machines.");
     // WAKE last: after the page and the dream.
     const at = (id: string) => v.own.revisions(id).at(-1)!.createdAt;
     expect(at("wake") >= at(journal!.id) && at(journal!.id) >= at("p:homelab")).toBe(true);
@@ -142,17 +143,14 @@ describe("a night's sleep", () => {
     v.close();
   });
 
-  it("keeps dreams out of WAKE and items out of every thread but one started from it", async () => {
+  it("disconnects the dream: it raises nothing, cites nothing, and no thread recalls, finds or reads it", async () => {
     const s = await setup();
     const v = s.view();
-    s.talk(v, "I'm thinking about the garden.", "{user} is planning the garden");
+    const { note } = s.talk(v, "I'm thinking about the garden.", "{user} is planning the garden");
     const seen = s.script({
       dream: [
-        call("raise", { text: "A thought before writing" }),
-        call("write_journal", { text: "Moonlit tomatoes climbing a ladder." }),
         call("raise", { text: "Ask about the moonlit tomato idea" }),
-        // The same subject again keeps the one item.
-        call("raise", { text: "Ask them about the moonlit tomato idea" }),
+        call("write_journal", { text: `Moonlit tomatoes climbing a ladder [${note}].` }),
       ],
       wake: [
         call("recall", { query: "moonlit tomatoes" }),
@@ -162,17 +160,37 @@ describe("a night's sleep", () => {
     });
     const run = await s.sleep.run(s.ada.id, "general", "scheduled");
     expect(run.status).toBe("complete");
+    const [journal] = v.own.listJournal(1);
+    expect(journal!.text).toContain("Moonlit tomatoes");
 
-    // The wake phase never saw the dream: not in recall, not by reading it, not from the dream's thread.
+    // The dream has no raise: a persona suggestion is its only output.
+    expect(v.own.listItems()).toEqual([]);
+    // The wake phase never saw the dream: not in recall, not by reading it.
     expect(seen.wake.length).toBeGreaterThan(1);
     for (const c of seen.wake) expect(said(c)).not.toMatch(/Moonlit tomatoes|ladder/);
     expect(v.own.getWake()).not.toMatch(/moonlit|tomato/i);
 
-    const [item, before] = v.own.listItems();
+    // No later thread finds it, by recall, search or ID, nor reads the dream's own thread; and it cites nothing.
+    const user = { id: s.ada.id, profile: s.ada.profile };
+    const other = v.own.createThread({ interface: "web" });
+    const ctx = { threadId: other.id, user, folders: [] };
+    expect(JSON.stringify(await memorySections(v, "moonlit tomatoes on a ladder", ctx))).not.toMatch(/Moonlit|ladder/);
+    expect(searchView(v, "tomatoes ladder")).toEqual([]);
+    expect(readMemory(v, journal!.id, ctx).text).toBe(`Nothing found for ${journal!.id}.`);
+    expect(readMemory(v, `t:${run.phases.dream!.thread}`, ctx).text).toBe(`Nothing found for t:${run.phases.dream!.thread}.`);
+    expect(v.own.usedIn(note!)).not.toContain(journal!.id);
+    v.close();
+  });
+
+  it("keeps an item out of every thread but one started from it", async () => {
+    const s = await setup();
+    const v = s.view();
+    s.talk(v, "I'm thinking about the garden.", "{user} is planning the garden");
+    s.script({ wake: [call("raise", { text: "Ask about the moonlit tomato idea" }), call("write_wake", { text: `The garden is in motion. ${words(420)}` })] });
+    const run = await s.sleep.run(s.ada.id, "general", "scheduled");
+    expect(run.status).toBe("complete");
+    const [item] = v.own.listItems();
     expect(item).toMatchObject({ kind: "thought", text: "Ask about the moonlit tomato idea", run: run.id });
-    // Each thought links to tonight's dream: its journal entry, or its thread before the entry was written.
-    expect(item!.source).toBe(v.own.listJournal(1)[0]!.id);
-    expect(before).toMatchObject({ text: "A thought before writing", source: `t:${run.phases.dream!.thread}` });
 
     // No other thread has the item in its context, and recall can't find it.
     const user = { id: s.ada.id, profile: s.ada.profile };
@@ -185,9 +203,6 @@ describe("a night's sleep", () => {
     v.own.startItem(item!.id, chat.id);
     const opened = await memorySections(v, "", { threadId: chat.id, user, folders: [] });
     expect(opened.opening).toContain("Ask about the moonlit tomato idea");
-
-    // The dream still comes up through recall when a conversation touches it.
-    expect(searchView(v, "tomatoes ladder").map((h) => h.kind)).toContain("journal");
     v.close();
   });
 
@@ -708,7 +723,7 @@ describe("consolidation that keeps to its job", () => {
     v.close();
   });
 
-  it("writes WAKE from the last one beside the notes written since, never from its own context, and strips a copied dream header", async () => {
+  it("writes WAKE from the last one beside the notes written since, never from its own context", async () => {
     const s = await setup();
     const v = s.view();
     s.talk(v, "Can you finish the jump-to-latest button?", "The jump-to-latest button is open and hers to finish");
@@ -717,10 +732,7 @@ describe("consolidation that keeps to its job", () => {
     const lastWake = v.own.get("wake")!.text;
     await new Promise((r) => setTimeout(r, 2));
     const done = s.talk(v, "The jump-to-latest button merged.", "The jump-to-latest button merged");
-    const seen = s.script({
-      dream: [call("write_journal", { text: `${DREAM_HEADER}\n\n**${DREAM_HEADER}**\n\nA river of buttons.` })],
-      wake: [call("write_wake", { text: `The button is done. ${words(420)}` })],
-    });
+    const seen = s.script({ wake: [call("write_wake", { text: `The button is done. ${words(420)}` })] });
     await new Promise((r) => setTimeout(r, 2));
     expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
     const prompt = said(seen.wake[0]!);
@@ -728,8 +740,6 @@ describe("consolidation that keeps to its job", () => {
     expect(prompt).toContain(`[${done.note}]`);
     // The old WAKE comes once, in the instruction, not again as what she woke up with.
     expect(prompt.split(lastWake.slice(0, 40)).length).toBe(2);
-    const [journal] = v.own.listJournal();
-    expect(journal!.text).toBe(`${DREAM_HEADER}\n\nA river of buttons.`);
     v.close();
   });
 
@@ -765,8 +775,8 @@ describe("consolidation that keeps to its job", () => {
     const v = s.view();
     s.talk(v, "I'm thinking about the garden.", "{user} is planning the garden");
     s.script({
-      dream: [call("write_journal", { text: "Ada and I walked the garden." }), call("raise", { text: "Ada owes me a decision on the beds" })],
-      wake: [call("write_wake", { text: `Ada is planning the garden. ${words(400)}` })],
+      dream: [call("write_journal", { text: "Ada and I walked the garden." })],
+      wake: [call("raise", { text: "Ada owes me a decision on the beds" }), call("write_wake", { text: `Ada is planning the garden. ${words(400)}` })],
     });
     expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
     const journal = v.own.listJournal(1)[0]!;

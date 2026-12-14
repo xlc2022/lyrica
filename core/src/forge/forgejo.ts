@@ -1,4 +1,4 @@
-// CI wakes (docs/briefs/ci-wakes.md part A): the Forgejo/Gitea module. Both
+// CI wakes (DESIGN.md, "CI wakes"): the Forgejo/Gitea module. Both
 // speak the same API under /api/v1, so one module serves both kinds; `kind`
 // only qualifies IDs. Turns the recorded answers — the pull, its head's
 // combined status (Actions and external CI both report there), the pull's

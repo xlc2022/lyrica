@@ -194,9 +194,7 @@ name/id and error class; stderr is discarded.
   key comes from its recovery copy in `self.db` and goes under the new
   password, so their data stays. The user is locked as by **Lock** below,
   so every session of theirs ends, and `Me.warning` tells them who set it
-  and when, until they change it in Settings → Password. A user created
-  before recovery copies has none until they next log in (409 with the
-  reason).
+  and when, until they change it in Settings → Password.
 - **Lock** (`POST /api/u/:userId/lock`) at once removes the user from every
   session, stops their subagent runs and sleep (which record how they ended), drops
   their key, then stops their threads and unmounts their home. Event
@@ -692,8 +690,7 @@ things are".
 
 ## Export and import of threads and projects
 
-`daemon/src/transfer.ts`, `core/src/store/bundle.ts`;
-[the brief](briefs/thread-export.md).
+`daemon/src/transfer.ts`, `core/src/store/bundle.ts`.
 
 - **Markdown.** `POST …/threads/:pool/:threadId/export/markdown` returns the
   conversation alone as Markdown (`ThreadMarkdown`) for the browser to
@@ -1065,7 +1062,7 @@ documented in `daemon/src/api.ts`, "The Files panel".
   `nosniff`, so a served file never runs as a page. `download` makes it an
   attachment. It answers one byte range as `…/file` does (206 with
   `Content-Range`, 416 past the end), so a clip opened from Files seeks too.
-- **Artifacts** (`artifactRoutes`, docs/briefs/artifacts.md), each pool's
+- **Artifacts** (`artifactRoutes`, DESIGN.md "Artifacts"), each pool's
   through its own thread view, and only for the pools the user's display
   shows (404 otherwise):
   `GET /api/u/:userId/artifacts/:pool?thread=` lists a thread's, newest
@@ -1317,7 +1314,7 @@ administrators users, allowed paths, shared
 endpoints, the sleep time (`sleep.time` in `self.db`'s `settings`) and persona
 proposals.
 
-**Skills** (docs/briefs/skills.md) live in each pool's database and are
+**Skills** (DESIGN.md, "Skills") live in each pool's database and are
 reached through that pool's `openThreadView`, one per request, only for the
 pools the display shows (another pool is 404). `GET …/skills` → `Skills`
 (the active and waiting skills, waiting ones first, `declined` with the
@@ -1447,8 +1444,7 @@ and reads again each model list not read for a day (`Models.rereadDaily`,
 
 ## Settings backup
 
-`daemon/src/backup.ts`, `core/src/backup.ts`;
-[the brief](briefs/settings-backup.md). A settings file is a Lyrica file
+`daemon/src/backup.ts`, `core/src/backup.ts`. A settings file is a Lyrica file
 (above) whose first line says `kind: "settings"` and `scope`: `user` for a
 user's own settings (`/api/u/:userId/settings/…`), `server` for the
 server's (`/api/u/:userId/admin/settings/…`, administrators).

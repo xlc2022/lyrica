@@ -409,7 +409,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   menu, a drawer or the thread beside. It stops at the ends, where that button is disabled, and the
   facts read "Image 2 of 4". Escape closes
   a menu inside first, then the viewer, and so does any navigation.
-- **Artifacts** (`Artifacts.tsx`, docs/ux.md §6, docs/briefs/artifacts.md):
+- **Artifacts** (`Artifacts.tsx`, docs/ux.md §6, DESIGN.md "Artifacts"):
   an `artifact` part of the agent's message draws as `ArtifactCard`; the live
   stream's `tool_end.artifact` adds the same part. `openArtifact({ pool, id,
   version? })` dispatches a window event that `ArtifactHost`, mounted once
@@ -1002,8 +1002,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   (Add to Private 2, Decline 2), and none when they share none. Twenty rows at a time, with
   Show more. The welcome page shows the first four decisions in a card
   with All N.
-- **Set up Lyrica** (`src/Setup.tsx`; docs/ux.md §6 "Setting up Lyrica";
-  [briefs/web-bootstrap.md](briefs/web-bootstrap.md)): while
+- **Set up Lyrica** (`src/Setup.tsx`; docs/ux.md §6 "Setting up Lyrica"): while
   `GET /api/state` says `setup`, this page stands where the unlock page
   would. One card, steps as sections with eyebrows: Code and passphrase
   (the code from `lyrica admin setup-code`, the passphrase

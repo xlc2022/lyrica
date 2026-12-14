@@ -4,7 +4,7 @@ import { imageRetryOptions } from "./image-retry.ts";
 import { autoNames } from "./auto-name.ts";
 import { randomUUID } from "node:crypto";
 import {
-  ANSWER, CLOUD_IMAGE_PROVIDERS, Locked, recentWorkAllowed, WELCOME_LIMITS, describe, AuthError, isPlan, type PlanKind, NoRecoveryCopy, WrongPassword, isEmoji, WORKDIR, CAPABILITIES, FilesRefused, checkTask, isRestricted, refId, THINKING_LEVELS, publicKeyOf, authorizedKeysLine, proxmoxAddress, CloudModelForbidden, FROM_PARENT, NoModel, WAKEUP, ROUTINE, WATCHING, PRONOUN_PRESETS, projectSlug,
+  ANSWER, CLOUD_IMAGE_PROVIDERS, Locked, recentWorkAllowed, WELCOME_LIMITS, describe, AuthError, isPlan, type PlanKind, WrongPassword, isEmoji, WORKDIR, CAPABILITIES, FilesRefused, checkTask, isRestricted, refId, THINKING_LEVELS, publicKeyOf, authorizedKeysLine, proxmoxAddress, CloudModelForbidden, FROM_PARENT, NoModel, WAKEUP, ROUTINE, WATCHING, PRONOUN_PRESETS, projectSlug,
   citationsIn, exportMemories, importMemories, exportSkills, importSkills, firstLine, GIT_KINDS, kindOf, mcpCommand, mcpCommandLine, mcpEnv, mcpLimit, mcpPlace, sentenceCiting, splitId, HomeFileMissing, MAX_IMAGE_BYTES, MEMORY_SORTS, type MemorySort,
   type Author, type Column, type Endpoint, type ModelRef, type Offering, type Hit, type Item, type GitAccountConfig, type MachineConfig, type McpServerConfig, type OwnerView, type Pool, type PoolStore, type SleepItem, type SleepRunRecord, type Thread, type ThreadPref, type User,
   botChecks, setBotChecks, mullvadConfig, setMullvadConfig, searxngThroughMullvad, setSearxngThroughMullvad, searxngAddress, searxngStatus, searxngView, setSearxngAddress, kiwixAddress, kiwixArticle, kiwixPicture, kiwixStatus, setKiwixAddress, forgetKiwixBooks, modelName,
@@ -156,9 +156,9 @@ export function apiRoutes(d: Lyricad): Route[] {
       if (!article) throw new HttpError(404, "not a page of the offline copy");
       return article;
     }),
-    // --- Skills (docs/briefs/skills.md) ---
+    // --- Skills (DESIGN.md, "Skills") ---
     ...skillRoutes(d, u),
-    // --- Artifacts (docs/briefs/artifacts.md) ---
+    // --- Artifacts (DESIGN.md, "Artifacts") ---
     ...artifactRoutes(d, u),
     // --- State, unlock, login ---
     route("GET", "/api/state", (r) => d.state(r.cookie)),
@@ -2062,7 +2062,7 @@ export function apiRoutes(d: Lyricad): Route[] {
             : toMessages(thread.id, pool, o[pool].entryPage(thread.id, { before: n + 1, limit: 1 }).entries.filter((e) => e.n === n))[0];
           if (!message) throw new HttpError(404, n === undefined ? `${d.name()} hasn't written a message here` : "no such message");
           if (message.role !== "assistant") throw new HttpError(400, `only ${d.name()}'s messages are read aloud`);
-          // Her tone notes, kept apart from the message: Read aloud is the only reader (docs/briefs/voice-tone.md).
+          // Her tone notes, kept apart from the message: Read aloud is the only reader (docs/memory.md, "Tone notes are not memory").
           const notes = o[pool].tones(thread.id, message.n);
           return { text: messageText(message.parts, titlesIn(o, pool), notes), notes };
         });
@@ -2481,12 +2481,7 @@ export function apiRoutes(d: Lyricad): Route[] {
       const t = target(d, r);
       // An open session isn't enough: the administrator's own password is checked, and guesses count on the limiter.
       const keys = [`login:${actor.login.toLowerCase()}`, `ip:${r.ip}`];
-      try {
-        await limited(d, keys, () => s().users.setPassword(actor, String(yourPassword ?? ""), t, String(password ?? "")), "that isn't your password");
-      } catch (err) {
-        if (err instanceof NoRecoveryCopy) throw new HttpError(409, err.message);
-        throw err;
-      }
+      await limited(d, keys, () => s().users.setPassword(actor, String(yourPassword ?? ""), t, String(password ?? "")), "that isn't your password");
       // The old password's sessions end: the user logs in again with the new one.
       await d.lockUser(t.id);
       return { ok: true };
@@ -3944,7 +3939,7 @@ function skillRoutes(d: Lyricad, u: string): Route[] {
       if (p !== "general" && p !== "private") throw new HttpError(400, "a skill's pool is general or private");
       return refused(() => inPool(user.id, p, (k) => k.put(change)));
     }),
-    // Export and import (docs/briefs/skills.md): Markdown built in memory for the browser, never written here.
+    // Export and import (DESIGN.md, "Skills"): Markdown built in memory for the browser, never written here.
     route("POST", `${u}/skills/export`, (r): Api.SkillsExport => {
       const user = d.userFor(r);
       return exportSkills(shownPools(display(d, user.id)).flatMap((p) => inPool(user.id, p, (k) => k.active())));

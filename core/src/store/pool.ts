@@ -149,7 +149,7 @@ export interface Wakeup { id: number; thread: string; dueAt: string; note: strin
 
 export interface Routine extends RoutineMetadata { id: number; thread: string; schedule: Schedule; note: string; newThread: boolean; paused: boolean; nextAt: string; lastAt?: string; createdAt: string }
 
-/** A pull request a thread opened through its relay, polled until CI and reviews land (docs/briefs/ci-wakes.md). */
+/** A pull request a thread opened through its relay, polled until CI and reviews land (DESIGN.md, "CI wakes"). */
 export interface Watch {
   id: number;
   thread: string;
@@ -283,7 +283,7 @@ export interface SearchOptions {
    * it reads as one there. What lasts in it reaches memory as sleep's notes; a question opens its own topic.
    */
   shortUser?: number;
-  /** The query's vector from `model`: hits by meaning join the keyword hits by rank fusion (docs/briefs/recall-meaning.md). */
+  /** The query's vector from `model`: hits by meaning join the keyword hits by rank fusion (docs/memory.md, "Recall by meaning"). */
   vector?: { model: string; values: Float32Array };
   /** Each hit carries its whole text (`Hit.text`), for a reranker to read. */
   text?: boolean;
@@ -427,9 +427,9 @@ export class PoolReader {
   get owner(): UserId { return this.c.owner; }
   protected get db(): Db { return this.c.db; }
   close(): void { this.db.close(); }
-  /** This pool's skills (docs/briefs/skills.md). A reader's connection is read-only, so only its reads work. */
+  /** This pool's skills (DESIGN.md, "Skills"). A reader's connection is read-only, so only its reads work. */
   get skills(): SkillLibrary { return new SkillLibrary(this.db, this.pool); }
-  /** This pool's artifacts (docs/briefs/artifacts.md). A reader's connection is read-only, so only its reads work. */
+  /** This pool's artifacts (DESIGN.md, "Artifacts"). A reader's connection is read-only, so only its reads work. */
   get artifacts(): ArtifactLibrary { return new ArtifactLibrary(this.db, this.pool); }
   /** This pool's kept command output (docs/workspace.md, "Command output"). A reader's connection is read-only, so only its reads work. */
   get outputs(): CommandOutputs { return new CommandOutputs(this.db); }
@@ -812,12 +812,13 @@ export class PoolReader {
   }
 
   /**
-   * Whether memory was deleted here after `at` (an ISO time): a note, page or journal entry went (a thread forgotten
-   * with its memories kept doesn't count), or a page resting on deleted memory was written again. A thread or entries
-   * forgotten with no note leave no tombstone, so the second half is how a deletion that only flagged a page shows.
+   * Whether memory was deleted here after `at` (an ISO time): a note or page went (a thread forgotten with its
+   * memories kept doesn't count, nor a journal entry, which nothing else reads), or a page resting on deleted memory
+   * was written again. A thread or entries forgotten with no note leave no tombstone, so the second half is how a
+   * deletion that only flagged a page shows.
    */
   deletedSince(at: string): boolean {
-    return !!this.db.prepare("SELECT 1 FROM tombstones WHERE kind != 'thread' AND deleted_at > ? LIMIT 1").get(at)
+    return !!this.db.prepare("SELECT 1 FROM tombstones WHERE kind NOT IN ('thread', 'journal') AND deleted_at > ? LIMIT 1").get(at)
       || !!this.db.prepare("SELECT 1 FROM revisions WHERE created_at > ? AND json_valid(body) AND json_extract(body, '$.forgot') = 1 LIMIT 1").get(at);
   }
 
@@ -1629,7 +1630,7 @@ export class PoolStore extends PoolReader {
   }
 
   /**
-   * Sleep's first step (docs/sleep.md, "Renamed files"): the notes, pages and journal entries that cite a thread with
+   * Sleep's first step (docs/sleep.md, "Renamed files"): the notes and pages that cite a thread with
    * a waiting rename (by one of its messages or the thread itself, or through a note that does) get its new paths,
    * oldest rename first, as an edit by sleep, so the old text stays a revision. A grant's rename reaches every one.
    * A user's own notes, words and instructions follow too: the user renamed the file, or approved it (decided
@@ -1662,7 +1663,6 @@ export class PoolStore extends PoolReader {
     const ids = [
       ...(this.db.prepare("SELECT id FROM notes WHERE superseded_by IS NULL").all() as { id: string }[]).map((r) => r.id),
       ...(this.db.prepare("SELECT 'p:' || slug AS id FROM pages").all() as { id: string }[]).map((r) => r.id),
-      ...(this.db.prepare("SELECT id FROM journal").all() as { id: string }[]).map((r) => r.id),
     ];
     const changed: string[] = [];
     for (const id of ids) {
@@ -1907,7 +1907,7 @@ export class PoolStore extends PoolReader {
       .run(threadId, ...(id !== undefined ? [id] : [])).changes;
   }
 
-  /** A pull request this thread opened through its relay, to watch (docs/briefs/ci-wakes.md). Returns its ID. */
+  /** A pull request this thread opened through its relay, to watch (DESIGN.md, "CI wakes"). Returns its ID. */
   addWatch(threadId: string, input: { repo: string; kind: ForgeKind; host: string; account: string; number: number }, at = now()): number {
     this.mustThread(threadId);
     return Number(this.db.prepare(`INSERT INTO watches (thread, repo, kind, host, account, number, head_since, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -2796,8 +2796,12 @@ export class PoolStore extends PoolReader {
     this.reindexed(id, body);
   }
 
-  /** A memory's citations and search row, from its current text. */
+  /**
+   * A memory's citations and search row, from its current text. A journal entry gets neither: the dream is for the
+   * user to read on the Sleep page, and no search, recall or project filter reaches it (docs/sleep.md, "Dream").
+   */
   private reindexed(id: string, body: Body): void {
+    if (kindOf(id) === "journal") return;
     const before = (this.db.prepare("SELECT dst FROM citations WHERE src = ?").all(id) as { dst: string }[]).map((r) => r.dst);
     this.db.prepare("DELETE FROM citations WHERE src = ?").run(id);
     const cite = this.db.prepare("INSERT OR IGNORE INTO citations (src, dst) VALUES (?, ?)");
@@ -2833,7 +2837,7 @@ export class PoolStore extends PoolReader {
     })();
   }
 
-  // Vectors (docs/briefs/recall-meaning.md)
+  // Vectors (docs/memory.md, "Recall by meaning")
 
   /**
    * Indexed items with no vector from `model`: a message by its spoken words

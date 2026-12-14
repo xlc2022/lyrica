@@ -7,7 +7,7 @@ import { conversationEntries, projectSlug, type Author, type BundledEntry, type 
 import { exportMemories, importMemories, type Exported, type ImportResult } from "./transfer.ts";
 
 // A thread or a project as a Lyrica file carries it (docs/daemon.md, "Export
-// and import"; docs/briefs/thread-export.md): the store's half. It reads the
+// and import of threads and projects"): the store's half. It reads the
 // threads, their entries and the memories that came from them, and writes
 // them back in one transaction. The daemon adds what lives outside the pool
 // (settings, files, artifacts) and the file itself. Nothing here touches the
