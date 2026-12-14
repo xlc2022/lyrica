@@ -96,6 +96,8 @@ export const SGLANG_SHARE = 0.99;
 export const MAYA_CONTEXT = 262144;
 /** The llama.cpp settings Maya has as well: requests at once (its --parallel). */
 const MAYA_KEYS: readonly string[] = ["parallel"];
+/** The most requests Maya serves at once: its --parallel takes 1 to 8. */
+export const MAYA_PARALLEL = 8;
 /** Dictation's default: about 20 minutes of Voxtral's audio (12.5 tokens a second), so it fits a 16 GB card. */
 export const TRANSCRIBE_CONTEXT = 16384;
 const defaultContext = (model: TextModel) => (model.kind === "transcribe" ? TRANSCRIBE_CONTEXT : DEFAULT_CONTEXT);
@@ -541,6 +543,7 @@ export function validate(model: TextModel, body: Record<string, unknown>, gpus: 
     const k = LLAMA_ONLY.find((x) => body[x] !== undefined && !MAYA_KEYS.includes(x));
     if (k) throw invalid(`${k} is for llama.cpp; Maya serves this model.`);
     for (const x of ["batchSize", "chatTemplate", "stretch"]) if (body[x] !== undefined) throw invalid(`${x} is for llama.cpp; Maya serves this model.`);
+    if (typeof body.parallel === "number" && body.parallel > MAYA_PARALLEL) throw invalid(`Maya serves ${MAYA_PARALLEL} requests at once at most.`);
   }
   int(body.contextLength, 512, MAX_CONTEXT, "contextLength");
   if (body.stretch !== undefined) body.stretch = checkStretch(model, server, body.stretch);

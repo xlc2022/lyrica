@@ -197,5 +197,7 @@ describe("Maya's placement", () => {
     expect(autoContext(ds, { placement: { mode: "auto" } }, pair, all)).toBe(262144);
     expect(() => validate(ds, { placement: { mode: "auto" }, kvCacheType: "q8_0" }, pair, all)).toThrow(/kvCacheType is for llama.cpp; Maya serves this model/);
     expect(validate(ds, { placement: { mode: "auto" }, parallel: 2, contextLength: 131072 }, pair, all)).toMatchObject({ parallel: 2, contextLength: 131072 });
+    expect(() => validate(ds, { placement: { mode: "auto" }, parallel: 9 }, pair, all)).toThrow(/8 requests at once at most/);
+    expect(() => validate(ds, { placement: { mode: "auto" }, memoryShare: 0.5 }, pair, all)).toThrow(/memoryShare/);
   });
 });

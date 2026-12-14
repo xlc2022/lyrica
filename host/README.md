@@ -333,7 +333,8 @@ dumps, the savings ledger off (`MAYA_SAVINGS_PATH=off`) and no update check.
 - It takes the GPUs that allow llama.cpp, whole, and fits itself to their
   free memory. Thus nothing else loads beside it: load or pin the
   embedding and reranker models first, or a later one unloads it.
-- Of the llama.cpp settings, only Context length and Parallelism apply.
+- Its settings are the GPUs, Context length and Parallel (1 to 8, Maya's
+  `--parallel`). The host refuses the others.
 - Lyrica and the dashboard name its server "Maya".
 
 ### GPU P2P
