@@ -5,7 +5,7 @@ Roadmap item 4. The owner chose it on 2026-10-20 and decided: her own skills
 need approval, with a setting to approve them automatically, and skills load
 in every thread.
 **Read first:** AGENTS.md, PRINCIPLES.md (3, 6, 8), DESIGN.md "Memory" and
-"Code mode", docs/contracts.md (Memory tools, pool store), docs/ux.md.
+"Threads with a repository", docs/contracts.md (Memory tools, pool store), docs/ux.md.
 
 ## Why
 

@@ -225,13 +225,12 @@ nothing else. No code path gives a general view a private handle.
 
 | Area | Methods |
 |---|---|
-| Threads | `createThread({ interface, parent?, subagent?, child?, unlogged?, title?, project?, goal? })` (a child of a child is refused), `setProject`, `foldThread(projectId, threadId, childrenOnly?)` (existing children become project siblings, preserving entries, steps and wake-ups), `detachThread(id)` (a child thread that is not a subagent or a project's thread loses its parent and `child`, its entries kept), `setGoal`, `projectOf`, `projectThreads`, `listThreads({ includeHidden?, parent?, children? })` (`children: true` lists the non-subagent child threads), `getThread` (`Thread.child`), `setHidden`, `setUnlogged`, `appendEntry(threadId, { piId, role, data, text }, at?, { unlogged? })` (`unlogged` stores one entry unlogged in a logged thread, for an imported share), `loadEntries`, `lastPiId(threadId)` (the last entry's Pi ID after the session header, a new entry's parent, read without loading the thread), `entryWindow`, `entryPage({ before?, from?, roles?, limit })` (entries carry `pinned`; each row is read whole, images and all, so a caller asks for the few entries it needs), `setTitle`, `exportThread`, `forgetThread(id, author, { children?, keepMemories? })` (forgets its subagents' threads; other child threads go too with `children`, else they are kept with no parent and `child` cleared; `keepMemories` removes no notes or project page and leaves a text-free thread tombstone `t:<thread>` in each forgotten thread's place), `forgetThreads(ids, author, opts)` (the same for several, deepest first, in one transaction, their search rows dropped in one pass and the index merged once; a thread already gone is skipped), `getThreadTombstone(id)` → `{ deletedAt } \| undefined`, `citingThread(id)` → the IDs of the notes and pages citing the thread or its entries, `branchThread(threadId, n, { title? })`, `truncateThread(threadId, fromN, author)` → `{ removed, pins, subagents }`, `subagentsSince(threadId, fromN)`, `copyEntries(from, to, { upTo? })` (a thread's entries into another, for forks and branches), `exportEntries(threadId)` → `ExportedEntry[]` (the conversation alone, for Share with: `conversationOnly` drops the agent's context, memory tool calls and results and thinking, and strips citations; `MEMORY_TOOLS` names the tools; each entry keeps its `unlogged` flag, and a Pi `parentId` left out is replaced by its nearest ancestor that travels), `importEntries(threadId, entries)` (into an empty thread of this pool, as its own entries, indexed unless written unlogged; an entry without the flag, from a share stored before it existed, is unlogged, and a parent missing from the entries before it becomes the entry just before), `entriesMentioning(needle)` → `{ thread, n }[]` (where an upload is still mentioned), `threadsMentioning(needles)` → thread IDs whose entries or draft hold one, `pathsMentioned(threadId)` → the `/workspace` and `/shared` paths its entries (but reasoning and image bytes) and draft name (`workspacePaths`; the files a child thread takes when detached), `rewriteMentions(threadId, needles, rewrite)` → `{ entries, draft }` (a renamed file's mentions: every string of the matching entries but reasoning and image bytes, and the draft, in one transaction, re-indexing changed entries; docs/workspace.md "Renaming keeps links"), `recordRename({ thread \| null, swaps }[])`, `pendingRenames()` and `applyRenames()` → memory IDs (pool step 13's `renames`, respelled into citing notes, pages and journal by sleep as author `sleep`; docs/sleep.md step 0), `countEntries(threadId, role)` (such as its compactions) |
+| Threads | `createThread({ interface, parent?, subagent?, child?, unlogged?, title?, project? })` (a child of a child is refused), `setProject`, `foldThread(projectId, threadId, childrenOnly?)` (existing children become project siblings, preserving entries, steps and wake-ups), `detachThread(id)` (a child thread that is not a subagent or a project's thread loses its parent and `child`, its entries kept), `projectOf`, `projectThreads`, `listThreads({ includeHidden?, parent?, children? })` (`children: true` lists the non-subagent child threads), `getThread` (`Thread.child`), `setHidden`, `setUnlogged`, `appendEntry(threadId, { piId, role, data, text }, at?, { unlogged? })` (`unlogged` stores one entry unlogged in a logged thread, for an imported share), `loadEntries`, `lastPiId(threadId)` (the last entry's Pi ID after the session header, a new entry's parent, read without loading the thread), `entryWindow`, `entryPage({ before?, from?, roles?, limit })` (entries carry `pinned`; each row is read whole, images and all, so a caller asks for the few entries it needs), `setTitle`, `exportThread`, `forgetThread(id, author, { children?, keepMemories? })` (forgets its subagents' threads; other child threads go too with `children`, else they are kept with no parent and `child` cleared; `keepMemories` removes no notes or project page and leaves a text-free thread tombstone `t:<thread>` in each forgotten thread's place), `forgetThreads(ids, author, opts)` (the same for several, deepest first, in one transaction, their search rows dropped in one pass and the index merged once; a thread already gone is skipped), `getThreadTombstone(id)` → `{ deletedAt } \| undefined`, `citingThread(id)` → the IDs of the notes and pages citing the thread or its entries, `branchThread(threadId, n, { title? })`, `truncateThread(threadId, fromN, author)` → `{ removed, pins, subagents }`, `subagentsSince(threadId, fromN)`, `copyEntries(from, to, { upTo? })` (a thread's entries into another, for forks and branches), `exportEntries(threadId)` → `ExportedEntry[]` (the conversation alone, for Share with: `conversationOnly` drops the agent's context, memory tool calls and results and thinking, and strips citations; `MEMORY_TOOLS` names the tools; each entry keeps its `unlogged` flag, and a Pi `parentId` left out is replaced by its nearest ancestor that travels), `importEntries(threadId, entries)` (into an empty thread of this pool, as its own entries, indexed unless written unlogged; an entry without the flag, from a share stored before it existed, is unlogged, and a parent missing from the entries before it becomes the entry just before), `entriesMentioning(needle)` → `{ thread, n }[]` (where an upload is still mentioned), `threadsMentioning(needles)` → thread IDs whose entries or draft hold one, `pathsMentioned(threadId)` → the `/workspace` and `/shared` paths its entries (but reasoning and image bytes) and draft name (`workspacePaths`; the files a child thread takes when detached), `rewriteMentions(threadId, needles, rewrite)` → `{ entries, draft }` (a renamed file's mentions: every string of the matching entries but reasoning and image bytes, and the draft, in one transaction, re-indexing changed entries; docs/workspace.md "Renaming keeps links"), `recordRename({ thread \| null, swaps }[])`, `pendingRenames()` and `applyRenames()` → memory IDs (pool step 13's `renames`, respelled into citing notes, pages and journal by sleep as author `sleep`; docs/sleep.md step 0), `countEntries(threadId, role)` (such as its compactions) |
 | Pins | `pinEntry(threadId, n, pinned)`, `pins(threadId?)` → `PinnedEntry[]` (one thread's, or the pool's), oldest first |
 | Reactions | `react(threadId, n, emoji, by, on)` → `Reaction[]` (`{ emoji, by: string[] }`, `by` user IDs or `LYRICA_REACTS`); `entryPage` entries carry `reactions`. Pool schema step 2 (`entries.reactions`, JSON) |
 | Skills | `skills` → `SkillLibrary` for this pool (core/src/skills.ts): `all()` (active and waiting; declined drafts stay out), `declinedCalls()` (their save_skill calls, for the cards), `active()`, `read(name)`, `byCall(call)`; a store's also `put(input)` (the person's, active at once), `propose(input, thread, call, autoApprove)` (agent proposals: active with auto-approve, else waiting beside the active one), `approve(name)`, `decline(name)`, `remove(name)`, `importSkill(draft)` (theirs and active; `{ name, duplicate }`, renaming to `name-2` rather than replacing anything). `exportSkills(skills)`, `parseSkills(text)` and `importSkills({ general, private }, texts, pool?)` move them as Markdown (docs/briefs/skills.md, "Export and import"); lyricad's `GET …/skills` → `Skills` (with `declined`, those calls), `POST …/skills` (`SkillChange`) → `SkillInfo`, `PUT …/skills/auto-approve` (`SkillsAutoApprove`), `POST …/skills/:pool/:name/approve|decline` and `DELETE …/skills/:pool/:name` (each → `Skills`) reach a shown pool's store through its thread view (docs/daemon.md, "Memory browser and settings"); `POST …/skills/export` → `SkillsExport` and `POST …/skills/import` (`SkillsImport`) → `SkillsImportResult` use them through the owner view. `checkSkill` and `SKILL_LIMITS` (name 64, description 200, body 8000, 100 per pool). Pool step 10 adds `skills` |
 | Artifacts | `artifacts` → `ArtifactLibrary` for this pool (core/src/store/artifacts.ts; pool step 17's `artifacts` and `artifact_versions`): `list({ threads? })` → `Artifact[]` (`id`, `pool`, `title`, `kind`: `html`, `svg`, `markdown` or `react`, `thread?`, `path?`, `version`, `size`, `createdAt`, `updatedAt`), newest change first; `get(id)`; `byPath(thread, path)`; `versions(id)` → `{ n, author, size, createdAt }[]`, newest first; `read(id, n?)` → `{ kind, n, bytes, built? }`; a store's also `create({ title, kind, thread?, path?, bytes, built?, author })`, `addVersion(id, { bytes, built?, author, path?, title? })`, `publish({ thread, threads?, path, kind, title?, artifact?, bytes, built?, author })` → `{ artifact, created }` (a version of `artifact` when it belongs to `thread` or one of `threads`, else of the artifact `thread` published from `path`, else a new one; the same bytes add no version; another kind is refused), `restore(id, n, author)` (that version again as a new one), `rename(id, title)`, `delete(id)`, `forgetThread(thread)`. `author` is `lyrica` or `user`. A version is at most `ARTIFACT_LIMIT` (16 MiB), a title at most 120 characters, and a version never changes once written. `forgetThread` deletes a thread's artifacts with it, its memories kept or not. `artifactKind(name)`, `artifactExtension(kind)` and `titleFromName(name)` map file names; `ArtifactError` is a problem with what was given. |
 | Command output | `outputs` → `CommandOutputs` for this pool (core/src/store/outputs.ts; pool step 18's `command_outputs`, deleted with the thread): `save(thread, CommandOutput, output)` (replaces; then empties the thread's oldest outputs past `OUTPUT_LIMITS.threadBytes`, 256 MiB), `get(thread, id)`, `text(thread, id)`, `byCall(thread, call)`, `list(thread, kind, q?)`, `lastNumber(thread, "c" \| "j")`. `CommandOutput` is `{ id, call?, kind: "call" \| "job", name?, place, command, cwd, startedAt, endedAt?, state, exitCode?, reason?, bytes, dropped }`. `KeptOutput` keeps one command's first `headBytes` (1 MiB) and its end within `keepBytes` (16 MiB), `cutMarker` marking the cut; `sortOutputs`, `outputPage`. Reached by `Workspace` through `WorkspaceOptions.outputs(t, fn)`, which lyricad gives the thread's own view |
-| Code tasks | `codeTask(threadId)` → `{ task, done, at }` or undefined; `setCodeTask(threadId, task, done = "")` replaces it (600 / 1,200 characters), with credential removal. Pool step 9 adds `code_tasks`, deleted with the thread; no task text enters user.db |
 | Drafts | `draft(threadId)` → `{ text, updatedAt }` or undefined, `setDraft(threadId, text)` (empty deletes it); one per thread, gone with the thread. Pool schema step 3 (`drafts`) |
 | Projects | `pageForProject(threadId)`, `projectNotes(threadId, since?)` |
 | Current notes | `notesSince(since)`: notes not superseded or archived, written at or after `since`, oldest first (the wake phase's notes since the last WAKE) |
@@ -313,9 +312,7 @@ are enforced in the store:
   those turns or the subagent threads started in them) are deleted with
   tombstones, pages citing them are flagged, subagent threads started in
   those turns are forgotten, and the turns' command output and the artifact
-  versions published since go. A Code task the agent's `threads code`
-  calls set in those turns goes back to what the last earlier call set, or
-  goes when none did. An entry that still has a
+  versions published since go. An entry that still has a
   copy in a branch keeps its notes and search rows, and `entryWindow` finds
   it through the copy. Entry numbers are never reused: `threads.cut` holds
   the highest removed number and `appendEntry` numbers past it.
@@ -330,12 +327,10 @@ thread's pool: a branch's `copyEntries` copies them, `truncateThread`
 removes and counts them, and `sleepMaterial` lists each thread's new pinned
 entries (`threads[].pinned`).
 
-**Projects.** `createThread({ ..., project: true, goal? })` and
+**Projects.** `createThread({ ..., project: true })` and
 `setProject(id)` make a project of a top-level thread (a child or subagent
 is refused; a branch of a plain thread counts as top-level, as it does in the
-thread list; there is no way back). `Thread.project` and `Thread.goal`
-(the user's text, so in the pool with the title; `setGoal`, at most 2,000
-characters). A project's threads are its child threads; `projectOf(id)`
+thread list; there is no way back). `Thread.project` marks it. A project's threads are its child threads; `projectOf(id)`
 gives the project chat for the chat or any of its threads, and
 `projectThreads(id)` the chat and its threads.
 - `projectSlug(projectId)` names the project's page, `p:project-<id>`;
@@ -361,23 +356,22 @@ the project chat where it branched (anchors live in `user.db`).
 of project items (using `fromThread` and the same membership as the project
 boost) and notes with the whole `about` tag, as `listMemories` matches it.
 Filtering precedes the `limit * 4` candidate cut; batches widen past unrelated
-hits. `{ project: true, about: "working" }` supplies the code-mode filter.
+hits. No caller passes it since Code mode went; the memory rebuild (docs/briefs/project-memory.md) removes it.
 An empty project membership matches nothing, including in the other pool
 read through `searchView`; only matching notes then pass.
 
 ## core/models: the cloud boundary lives here
 
 ```ts
-type Task = "chat" | "code" | "subagent.cheap" | "subagent.strong" | "compaction" | "title" | "watching"
+type Task = "chat" | "subagent.cheap" | "subagent.strong" | "compaction" | "title" | "watching"
           | "embedding" | "rerank" | "sleep.consolidate" | "sleep.dream" | "sleep.wake" | "vision" | "image.fast" | "image.create" | "image.edit" | "image.translate" | "image.upscale" | "video"
           | "speech.transcribe" | "speech.speak";
 // vision (Look at images): its own list only, of models with vision; no task follows it. The look tool (extension/src/look.ts)
 // calls it for a thread's or subagent's model without vision: the images and the agent's question in, words out.
 // The Files panel's Auto-name (POST …/files/auto-name, daemon/src/auto-name.ts) calls it too, one image (or clip's poster) per call, up to three at once, only for names a
 // machine made up unless the user ticks Overwrite existing names, with the thread's context.
-// code (Coding) defaults to { same: "subagent.strong" } in new tables and
-// populated saved presets missing it, subject to the one-level Same as rule.
-// A thread's code list wins; its chat override never supplies code's fallback.
+// chat is named Conversation in the interface (TASK_NAMES). There is no coding task: a thread with a
+// repository talks on its chat list, and the coder role on subagent.strong.
 type ThinkingLevel = "off" | "low" | "medium" | "high";
 const DEFAULT_THINKING: ThinkingLevel = "medium";  // threads think at it unless the person chooses
 
@@ -493,7 +487,7 @@ class Models {                                              // new Models(keyrin
   resolveLive(task, ctx, need?, { probeMs?, probeLast? }): Promise<Resolution>   // probes first when there is a fallback; asks again before Offline
   callWithFallback(task, ctx, need, call: (r) => Promise<T>, { probeMs? }?): Promise<T>   // the next model on isUnreachable; Offline when none answers
   resolveModel(task, ctx, need?): { offeringId }             // resolve(…).ref
-  conversationRoute(task: "chat" | "code", ctx): string    // stable key for the saved list and routing switches, not endpoint health
+  conversationRoute(ctx): string                           // the chat list's stable key for the saved list and routing switches, not endpoint health
   allowed(ctx): { endpoint; offerings }[]                   // local endpoints only when restricted
   textModels(ctx): { id; label; local; vision; paid }[]    // listed chat models the agent may name; paid: metered Claude Console or a known nonzero price
   nextImageModel(ctx, action, need, afterEndpoint): Resolution | undefined // current task list; no probes; next eligible endpoint
@@ -808,12 +802,11 @@ delegation.stopRuns(userId, pool, threadId)            // Stop in a project chat
 One model-facing tool: `delegate({ action?, ... })`.
 The built-in coder comes first in its role list (strong, writes, high
 thinking; read/write/edit/bash/recall/read_memory). It uses the parent's
-`code` model list, preset and context limit, and project/filtered recall
-through its existing thread view, without persona. A step's optional
-`done` accompanies its task in the Code task section, and its optional
-`title` (at most 60 characters) names its thread `<role>: <title>` in place
+`subagent.strong` model list, preset and context limit, and recall through
+its existing thread view, without persona; its task is its first message.
+A step's optional `title` (at most 60 characters) names its thread `<role>: <title>` in place
 of the task's first line. Without a role, a
-write-capable step in a repository thread selects coder; otherwise worker.
+write-capable step in a thread with a repository selects coder; otherwise worker.
 Custom roles override built-ins by name.
 - The default action runs work: `task` with an optional `role` and `tier`;
   or `tasks: [...]` (parallel), `chain: [...]`, `loop`, `council`, or
@@ -910,7 +903,7 @@ Custom roles override built-ins by name.
   ordinary messages cannot carry `ROUTINE`. A fresh thread stays in the
   same pool and project or thread list, inheriting source workspace and
   model context plus project new-thread choices, including the same
-  Main conversation and Coding seeding as a project child start. Queued
+  Conversation seeding as a project child start. Queued
   threads, paused routines and paused or hidden projects wait. Routine
   turns share the child at-once budget; a working last run or daily cap advances without
   firing. Missed runs otherwise fire once with their due count. Wake-ups
@@ -999,7 +992,7 @@ Custom roles override built-ins by name.
   message as its own part, apart from the task (`handoff`, docs/delegation.md, "Child threads"); the daemon's
   entry point enforces the cap, the no-file check, this source and the quote, so no caller upstream of it can
   talk a refused request into a thread — optional narrower `folders`,
-  `readOnly`, `internet`, `base: true` for a project’s original checkout, `code: true` to start it in code mode, and `preset` naming a model preset (by name, any case, or ID; `StartRequest.preset`) that the child follows instead of the parent's preset, with the model picks it copied from the parent cleared and New threads › Model not applied; its local-only switch stays as inherited, so a private or local-only child refuses a general preset, and a preset with no model the child can talk on is refused before the child is made, as is a `preset` naming none but naming (or looking like, `endpoint/model`) a model, pointed to `model`; and `model` naming a model the person named (`StartRequest.model`), matched as the `model` action matches it and set as the child's `chat` model (and `code` in code mode) in place of New threads › Model, a cloud model refused for a private or local-only child and a preset's name pointed to `preset`, both before the child is made; in a project a title matching an open thread's, or naming the same `#number`, is refused, naming it; `ThreadsHost.start` returns the child's `shared`, its `/shared/<id>` from `forThread(child).family().handover`, and the result names it as the one part of `/shared` the child writes), `message` (to a child, by ID or current title
+  `readOnly`, `internet`, `base: true` for a project’s original checkout, and `preset` naming a model preset (by name, any case, or ID; `StartRequest.preset`) that the child follows instead of the parent's preset, with the model picks it copied from the parent cleared and New threads › Model not applied; its local-only switch stays as inherited, so a private or local-only child refuses a general preset, and a preset with no model the child can talk on is refused before the child is made, as is a `preset` naming none but naming (or looking like, `endpoint/model`) a model, pointed to `model`; and `model` naming a model the person named (`StartRequest.model`), matched as the `model` action matches it and set as the child's `chat` model in place of New threads › Model, a cloud model refused for a private or local-only child and a preset's name pointed to `preset`, both before the child is made; in a project a title matching an open thread's, or naming the same `#number`, is refused, naming it; `ThreadsHost.start` returns the child's `shared`, its `/shared/<id>` from `forThread(child).family().handover`, and the result names it as the one part of `/shared` the child writes), `message` (to a child, by ID or current title
   (`pickThread`; a title two threads share is refused), or `to: "parent"`
   from a child; a child's message with no `to` and no `id`, or whose `id`
   names its parent, goes to the parent), `list` (`ChildInfo` with `ChildStatus`, and `worktrees` (branch and path) for a project thread's own worktrees), `read` (`id`,
@@ -1036,8 +1029,7 @@ Custom roles override built-ins by name.
   `createThread({ parent, child: true })`, hosted like any thread, with the
   parent's pool, models (`models.inheritContext`) and workspace
   (`inheritSettings`), which can only narrow. An explicit project New threads
-  › Model pick replaces the inherited `chat` and `code` lists, whatever mode
-  the thread starts in, unless the start names a `model` or `preset`.
+  › Model pick replaces the inherited `chat` list, unless the start names a `model` or `preset`.
   The project seeds these choices only at creation; later edits are independent.
   `ThreadsLimits`
   (`DEFAULT_THREADS_LIMITS`): 3 starts per request, 6 for a thread whose
@@ -1278,7 +1270,7 @@ Custom roles override built-ins by name.
   thread the card is in that thread and its threads start in the project, with no request),
   `fold({ ids: string[] })` (up to ten existing threads, each the exact ID of
   a top-level thread outside any project, or the call is refused; a card, no move),
-  `draft({ goal?, instructions? })` (`ThreadsHost.draft`, unsaved project settings),
+  `draft({ instructions })` (`ThreadsHost.draft`, unsaved project instructions),
   `instructions({ instructions?, askFirst?: true })` (`ThreadsHost.instructions`
   → `InstructionsResult { askFirst, saved?, drafted? }`: saves the project's
   instructions, or stores them as `draftInstructions` while the project's Ask
@@ -1318,10 +1310,10 @@ CLAUDE.md, `@file` lines inside the repository expanded once), at most
 plus up to 20 nested instruction paths; `checkoutsOf(settings, clones,
 worktrees?)` lists worktrees, clones and writable grants no worktree
 replaces. Coder subagents get the same section
-(`createSubagentExtension(…, codingTask?, repoRules?)`).
-`createChecksExtension({ checks(), code(), plan(), checkouts(), target(), exhausted? })`
+(`createSubagentExtension(…, repoRules?)`).
+`createChecksExtension({ checks(), repository(), plan(), checkouts(), target(), exhausted? })`
 runs the project's checks with `sh -c` in each checkout (10 minutes each)
-when a code-mode reply without tool calls ends a run in which `edit`,
+when a reply without tool calls, in a thread with a repository, ends a run in which `edit`,
 `write`, `bash` or `delegate` succeeded, and not in Plan mode, once the agent's tools
 are off, or after a Stop (the turn's signal also stops a running check). The
 output is masked with the target's `secrets()`.
@@ -1355,16 +1347,12 @@ given (any non-assistant message in the request's context, from the
 `context` event, compared with whitespace collapsed), so injected text the agent
 only echoes never runs; otherwise the reply is left for the turn tool
 limits' text-call retry.
-Code turns use SOUL only, no topic routing, WAKE, about-user, page index or
-sleep opening; project, folders and pins remain. `setToolsOff` with reason
-`code` removes `models`, `download_model`, `model_files`, `image`, `react`.
-Code task/progress is stable prompt text from pool.db; repository status
-is per-turn. The thread's model task callback selects `code` instead of
-`chat`, including initial open, prepare and retry, retaining context limits.
-Automatic recall and `recall` use `only: { project: true, about: "working" }`;
-`recall` accepts optional `everywhere: true` for one unrestricted search
-through the same thread view. Working preferences are tagged on remember
-and retained by consolidation.
+Every thread gets the full persona and all its tools. A thread with a repository
+(`hasRepository(target, settings, clones)`, extension/src/code-repositories.ts: a
+worktree or clone, or a writable grant inside a Git work tree; `LyricaOptions.repository`
+and `ChecksOptions.repository`) also gets `repo_rules`, the coding guidelines and, on
+models but Claude, the execution guidelines as stable prompt text, and the repository
+status once per turn. Its model task is always `chat`.
 
 The extension is created with a `ThreadContext`:
 `{ user, pool, interface, threadId, view: PoolView, call: CallContext }`.
@@ -2228,7 +2216,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   project's New threads model, drops its strengths.
 - **Projects:** a `project` section in `assemble` (`projectSection`), with
   its own `DEFAULT_BUDGETS.project` (10,000 characters, about 2,500 tokens):
-  the goal, the project's instructions (at most 4,000 characters), project
+  the project's instructions (at most 4,000 characters), project
   notes since the last sleep, (in the project chat only) its threads with
   their state from `LyricaOptions.projectThreads`, and last the project
   page, so a long page is what the budget cuts. Filled for a project chat
@@ -2542,7 +2530,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     Web UI 2's thread menu uses them. `POST threads` with `project` (and
     `PATCH` making one) also pins the thread; `Display.projects: "all" |
     "only" | "none"` filters the list; `PATCH threads/:id` with `project`,
-    `goal`, `paused`, `threadsModel`, `threadsThinking`, `threadsFallback`, `watchThreads`, `checkInOnThreads`, `askFirstInstructions` and `threadsStarts`
+    `paused`, `threadsModel`, `threadsThinking`, `threadsFallback`, `watchThreads`, `checkInOnThreads`, `askFirstInstructions` and `threadsStarts`
     (`user.db` `project_settings`, settings and unsaved drafts; Ask first is
     the `settings` key `project.askFirst.<pool>/<thread>`, off when absent, and Thread starts
     `project.starts.<pool>/<thread>`, 1 to `STARTS_MAX`, the default when absent), and
@@ -2554,15 +2542,15 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `text`; absent on looks from before looks were one call), and its live
     `notice` event has `status: "watching"` and `told`; `POST …/messages/:n/thread` (Start a
     thread) → `ThreadSummary`; `POST …/threads/:pool/:projectId/plan` (Make a plan: no body, a
-    thread titled Plan in Plan mode with a server-written task carrying the goal, or asking for one
-    when none is set, no anchor; 409 while paused or hidden, creating nothing) → `ThreadSummary`; `POST threads/:id/resolve` and `…/reopen`;
+    thread titled Plan in Plan mode with a server-written task that plans from the instructions, or
+    asks what the project is for when they don't say, no anchor; 409 while paused or hidden, creating nothing) → `ThreadSummary`; `POST threads/:id/resolve` and `…/reopen`;
     `POST …/suggestions/:callId/start` (on the project chat or the project's thread whose card it
     is; `index`, or all with none; only a suggestion whose call ran clean has rows — the stored tool result,
     not an error — and a refused one is a 404 however its call id reaches the route; a suggestion's `request`,
     if its call carried one, starts with the thread, checked again at the start; `user.db` `started_suggestions`,
     under the project); `GET threads/:id/overview` (`ProjectOverview`:
     its threads, the waiting count, total tokens, started suggestions);
-    `models/calls?project=&pool=`. `ThreadSummary` gains `project`, `goal`,
+    `models/calls?project=&pool=`. `ThreadSummary` gains `project`,
     `projectSettings`, `anchor`, `state`, `needsYou` and `approval`; a `child` event in
     the project chat says a thread's card changed; an update that asks the
     user is a notice with status `waiting`. The nightly tick resolves a
@@ -2599,13 +2587,11 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     including local-only, moves children, leaves the source conversation,
     and sends a first linked message asking for drafts with a selected
     read of the source. That turn asks for drafts without fold-suggesting directions: the source stays in place. An unlogged source is refused.
-    `threads draft { goal?, instructions? }` keeps unsaved text (a goal at
-    most 2,000 characters, instructions 4,000) in `project_settings.draft_goal` and
-    `draft_instructions`, nullable columns added by expand-only user step 9.
-    `ThreadSummary.projectSettings.draftGoal` / `draftInstructions` expose
-    them; other settings changes preserve them. A user `PATCH` saving
-    `goal` / `instructions` clears the respective draft; `discardDraft: true`
-    clears both without applying them. `WorkspaceSettings.reparent(threadId, projectId, pool)` narrows
+    `threads draft { instructions }` keeps unsaved instructions (at most
+    4,000 characters) in `project_settings.draft_instructions`.
+    `ThreadSummary.projectSettings.draftInstructions` exposes them; other
+    settings changes preserve them. A user `PATCH` saving `instructions`
+    clears the draft; `discardDraft: true` clears it without applying it. `WorkspaceSettings.reparent(threadId, projectId, pool)` narrows
     existing grants and network access to the new project. No extra model-facing tool.
   - pins: `PUT`/`DELETE …/messages/:n/pin` (the user's messages and the agent's
     replies only, `400` otherwise, `409` in a subagent's thread), `GET
@@ -3034,36 +3020,19 @@ sleep.events                       // started, phase, finished: IDs only, never 
 
 ## core/workspace
 
-`ThreadWorkspace.code` is a core preference, off by default, stored by
-expand-only user step 14 (`thread_workspaces.code`). `inheritSettings`
-copies it to descendants; each child can edit it independently. It is not
-narrowed by ancestors and never changes permission mode.
-`ThreadSettings` returns `code: boolean`; PATCH accepts `code?: boolean`.
-The daemon's `Task` and `THREAD_TASKS` include `code`. A thread's `code`
-override wins in code mode; its Chat override does not apply. Thread model
-selection continues to use `preset`, never a profile choice.
-`threads({ action: "code", on, task?, done? })` changes the next turn and,
-when `task` or `done` is given, replaces the pool.db task text, emitting `settings`; subagents are refused.
-The `task` description names the 600-character Code task limit, but no
-`maxLength` applies to the shared field: `threads start` takes a full brief.
-The code action refuses an oversized task or progress field before changing settings.
-`ThreadsHost.codeOn(from)` reads the thread's effective `code` setting.
-Outside a project chat, the agent's first successful `edit` or `write` of a session
-while code mode is off carries `CODE_NUDGE`, once.
+The daemon's `Task` and `THREAD_TASKS` name `chat` for a thread's conversation; there is no
+coding task, thread `code` preference or `threads code` action. Thread model selection
+continues to use `preset`, never a profile choice.
 The extension exports `EXECUTION_GUIDELINES` and `needsExecutionGuidelines(model)`
-(true for every model whose ID or name doesn't contain "claude"): code turns and
-the coder role add the guidelines when it's true. `CODER_PROMPT` is the coder
-role's prompt.
-`threads({ action: "model", model })` sets the thread's own Chat and `code`
-models (so turning code mode on or off later keeps it) to the one chat model the name fits, as a
+(true for every model whose ID or name doesn't contain "claude"): turns of a thread with
+a repository and the coder role add the guidelines when it's true. `CODER_PROMPT` is the
+coder role's prompt.
+`threads({ action: "model", model })` sets the thread's own Conversation (`chat`)
+model to the one chat model the name fits, as a
 step's `model` resolves, from the next turn, emitting `settings` so the
 header's model picker and Thread settings follow; a name that fits none or
 several is refused with the closest, and a preset's name as not a model, since a thread takes a preset only at `start`; Claude in words (`meansClaude`, not `namedOutright`) takes `claudePlanModel`, and a cloud `isClaudeModel` in words is refused unless `singledOut(latestPersonWords(the thread), it, all)` (for `start`'s `model`, the parent's latest message), as for a step; subagents are refused.
-Project settings carry optional `threadsCode`, stored in encrypted user
-settings (`project.code.<pool>/<id>`), removed on forget. New child and
-routine threads apply it beside `threadsModel`; unset inherits the parent.
-`threadsModel` seeds a new thread's own `chat` model, and also its `code`
-model if it starts in Code mode. An explicit launch `model` or `preset`
+`threadsModel` seeds a new child or routine thread's own `chat` model. An explicit launch `model` or `preset`
 takes precedence; unset keeps the inherited model context.
 The watcher exposes cached open PR checks via `codePulls`, without a new
 network call, and drops that cache on Lock.

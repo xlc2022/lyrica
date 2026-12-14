@@ -954,8 +954,8 @@ fixed actions, the token never shown to the agent.
   granted, with a reason in the prompt and the project chat's thread card.
   `threads start` with `base: true` keeps the original checkout for scaffold
   and merge work; several base threads may be open at once. Outside projects,
-  a plain thread keeps the base and works in place; requested `code: true`
-  children get their own worktrees and branches. The plain thread merges
+  a plain thread keeps the base and works in place; children the user asks
+  for get their own worktrees and branches. The plain thread merges
   those branches itself, starting a merge thread only if the user asks.
   Resolving a part removes its worktree and keeps its branch; uncommitted
   work is kept and the parent gets its path. A part that resolves itself
@@ -1654,21 +1654,14 @@ background, so it doesn't hold the turn (`core/src/workspace/jobs.ts`).
 
 ## Thread settings
 
-Core stores a `code` preference in `thread_workspaces` (user step 14), off
-by default. `inheritSettings` copies it at creation; a child can change it
-independently of its ancestors. It never changes Mode or grants.
-Thread settings GET/PATCH carry `code`. The `threads` action `code` takes
-`on`, optional `task` (600 characters) and `done` (1,200 characters). The
-`task` field asks for the goal, success condition and any essential constraint;
-progress goes in `done`. Oversize fields are refused before applying a change.
-The action emits `settings` and applies from the next turn. Subagents cannot call it.
-A project's `threadsCode` API choice applies to child and routine threads;
-unset, they inherit the source's Code mode. A `threadsModel` pick sets
-both Main conversation and Coding for these new threads, whatever mode they
-start in, so a thread that turns Code mode on later stays on it.
-The choice lives in encrypted user settings as `project.code.<pool>/<id>`,
-and forgetting the project removes it. No additional migration is needed.
-Code turns read branch and at most ten commit subjects since origin's
+There is no Code mode. A thread **has a repository** when it has a
+worktree or a clone, or a writable granted folder inside a Git work tree
+(`hasRepository`, extension/src/code-repositories.ts). `lyricad` asks on
+each turn; the model can't change it. Such a thread gets the repository
+rules, the coding guidelines and the repository status from its first turn,
+runs the project checks, and keeps every tool. A project's `threadsModel`
+pick sets the Conversation model of new child and routine threads.
+Turns of a thread with a repository read branch and at most ten commit subjects since origin's
 default branch with fixed git argv in the sandbox; no fetch or model call
 is made. The forge watcher supplies its last known open PR check metadata,
 cleared on Lock. An unavailable checkout is reported without blocking chat.
@@ -1679,7 +1672,7 @@ values are always visible next to the model badge:
 
 | Setting | What it controls |
 |---|---|
-| **Models** | Which model handles each task: the main conversation, cheap and strong subagents, compaction and titles. This follows the thread's preset or the user's General / Private column unless overridden (see DESIGN.md, "Models and endpoints"). |
+| **Models** | Which model handles each task: the conversation, cheap and strong subagents, compaction and titles. This follows the thread's preset or the user's General / Private column unless overridden (see DESIGN.md, "Models and endpoints"). |
 | **Local-only** | Whether every model call stays on the custom endpoint, and nothing said in the thread reaches a cloud model later either (recall, sleep, embeddings). Always on in private threads; a child thread follows its parent's. |
 | **Internet access for tools** | Whether `bash` and fetches inside the sandbox can reach the network. |
 | **Uploads** | With internet on, whether it may send as well as read ([Uploads](#uploads)). On unless turned off. |
@@ -1687,7 +1680,6 @@ values are always visible next to the model badge:
 | **Folders** | The thread's grants, each read-only or read-write. |
 | **Machines** | The SSH accounts and Proxmox nodes the thread may use (Machines). |
 | **Repositories** | The repositories the thread clones, each with the Git account it uses (Git accounts and repositories). |
-| **Code mode** | Focuses the persona, memory and tools on coding and selects the Coding task; editable under Behaviour, and for new project threads in Project settings → Threads. |
 | **Mode** | Ask, Accept edits, Plan or Auto (see Approval). |
 | **Web search, Images** | Switches for `web_search`, `web_fetch` and `browse`, and for `image`. Images starts on; Web search starts on in a general thread and off in a private one, since a search leaves through SearXNG whatever the internet switch says. |
 | **Do not log thread in memory** | See [memory.md](memory.md#threads-that-arent-logged). |
@@ -2605,7 +2597,7 @@ each one line of at most 300 characters. Only the person sets them, under
 Checks in Project settings → Code; nothing from a repository or from the agent
 adds one, so they run without an approval card.
 
-When a code-mode thread of the project (never its read-only chat) ends a run
+When a thread of the project with a repository (never its read-only chat) ends a run
 with a reply after an `edit`, `write`, `bash` or `delegate` call succeeded
 (a single coder writes in the thread's own checkouts), lyricad runs
 each check with `sh -c` in the thread's sandbox, once in each checkout the thread works

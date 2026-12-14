@@ -99,8 +99,7 @@ entry. They are never in the entry.
 The tables in a pool database are in `core/src/store/schema.ts`, with one
 line of reason each: `threads`, `entries`, `notes`, `pages`, `wake`,
 `journal`, `revisions`, `citations`, `tombstones`, `sleep_runs`,
-`sleep_items`, the FTS5 table `search`, and `code_tasks` (the latest coding
-task and progress for a thread, pool step 9).
+`sleep_items` and the FTS5 table `search`.
 
 That file is step 1. Each later change is a numbered pool step in
 `core/src/migrations.ts`, never DDL in the memory module:
@@ -557,8 +556,8 @@ message, and the pieces would push out the full page.
   thread and the deletion rules follow. Sleep writes pages again from them.
 - Sleep also archives a note after a page states all of it (docs/sleep.md).
   The rule above applies to the many notes that a page only summarizes.
-- The narrowed search of Code mode (`only`, below) and the memory browser
-  show notes as notes.
+- The narrowed search (`only`, below) and the memory browser show notes as
+  notes.
 
 ### Narrowed search
 
@@ -576,37 +575,11 @@ membership and the full-tag match of the memory browser.
   the general pool that a private view reads.
 - If `only` is omitted, ordinary search does not change.
 
-**Code mode.**
-
-- Code-mode turns and coder subagents apply this filter to automatic recall
-  and `recall`. `everywhere: true` removes the filter for one deliberate
-  search.
-- A coder uses the project of its nearest ordinary ancestor, through its
-  existing thread view.
-- Code turns keep the project context, folder pages and pins. They omit
-  WAKE, about-user, the page index and the sleep-item opening.
-- They add the AGENTS.md or CLAUDE.md of each checkout as `repo_rules`,
-  read from the checkout, not from memory (docs/contracts.md, extension).
-- The persona is SOUL only.
-- `remember` asks for `working` on stated coding preferences and workflow
-  preferences. The note is worded as a fact about the user, not as an
-  order. An order reads later as a command with priority over the current
-  request.
-- Consolidation keeps that tag when it merges notes. It can add the tag to
-  clear preferences, with the same wording.
-
-**The code task.** `codeTask(threadId)` and
-`setCodeTask(threadId, task, done)` read and replace the latest task (a
-maximum of 600 characters) and progress (a maximum of 1,200), with its
-time.
-
-- The import of a thread bundle keeps these fields, to the same limits.
-- These words stay in `code_tasks` of the encrypted pool.db, never in
-  user.db. They go when their thread is forgotten.
-- When the user removes turns in which `threads code` calls set the task,
-  the task goes back to what the last earlier call set. If no earlier call
-  set one, the task is removed. Thus the prompt never contains progress
-  from removed turns.
+No caller passes `only` since Code mode was removed (2026-12-14). Every
+thread, a thread with a repository included, recalls as an ordinary thread,
+with the complete persona and the project boost below. Consolidation still
+keeps a `working` tag on notes. The memory rebuild
+([project-memory.md](briefs/project-memory.md)) removes `only` and the tag.
 
 ### Recall counts
 
@@ -732,8 +705,7 @@ Workspace activity is remembered with conversation:
 
 ## Projects
 
-A project chat has a mark in the store (`threads.project`, with the goal of
-the user). Its threads are its child threads. Its memory is ordinary
+A project chat has a mark in the store (`threads.project`). Its threads are its child threads. Its memory is ordinary
 memory, found by its source:
 
 - **Project notes** are the notes that cite the project chat or one of its
@@ -758,11 +730,10 @@ memory, found by its source:
 section** in its context (`projectSection`, approximately 2,500 tokens). It
 contains, in sequence:
 
-1. the goal
-2. the instructions of the user
-3. the notes of the project since the last sleep
-4. in the project chat, its threads with their state
-5. the project page, last. Thus a long page is the part that is cut.
+1. the instructions of the user
+2. the notes of the project since the last sleep
+3. in the project chat, its threads with their state
+4. the project page, last. Thus a long page is the part that is cut.
 
 The section of a private project comes only from the private pool.
 
@@ -881,8 +852,6 @@ daemon.md, "What removed turns did".
 - Subagent threads that started in the turns are forgotten.
 - The command output of their calls goes. The versions of the artifacts of
   the thread that were published since the first removed turn also go.
-- A Code task that was set in the turns goes back to the task that was set
-  before.
 - Child threads that the turns started are also forgotten. Child threads
   that the turns only sent messages to are cut from that message on
   (docs/delegation.md). The user can keep each of them.
