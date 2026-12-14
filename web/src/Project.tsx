@@ -6,7 +6,7 @@ import { SERVING_TIPS } from "./serving-tips.ts";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   del, get, patch, post, put, STARTS_MAX, threadPath, u,
-  type CommandRule, type AllowedPaths, type EvidenceSetting, type GitRepository, type Grant, type MachineInfo, type MessagePart, type ModelRef, type Pool, type ProjectOverview, type ThinkingLevel, type ThreadChange, type ThreadSettings, type ThreadSummary,
+  type CommandRule, type AllowedPaths, type GitRepository, type Grant, type MachineInfo, type MessagePart, type ModelRef, type Pool, type ProjectOverview, type ThinkingLevel, type ThreadChange, type ThreadSettings, type ThreadSummary,
 } from "./api.ts";
 import { ProjectQuestion } from "./Question.tsx";
 import { FoldConfirm, foldLosses, foldLossNames } from "./FoldConfirm.tsx";
@@ -19,7 +19,7 @@ import { go, href, parse } from "./route.ts";
 import { Repositories } from "./Git.tsx";
 import { McpServers } from "./Mcp.tsx";
 import { FilesSection } from "./ProjectFiles.tsx";
-import { CODE_MODE_HINT, EVIDENCE_CHOICES, EVIDENCE_HINT, Folders, Machines } from "./Settings.tsx";
+import { CODE_MODE_HINT, Folders, Machines } from "./Settings.tsx";
 import { Main, PageHead, useWide, type ShellContext } from "./Shell.tsx";
 import { ConfirmDialog, Dialog, ErrorText, Prose, SaveBar, shortTime, Switch, useAction, useDismiss, useInView, useLoad, wakeTime } from "./ui.tsx";
 import { isChatModel, modelName } from "./ModelLabel.tsx";
@@ -423,7 +423,7 @@ export function ProjectSection({ ctx, base, summary, onSummary }: SectionProps) 
   );
 }
 
-/** Check on threads and Thread starts; New threads (Model, Thinking, Fallback, Code mode, and Evidence judge while Code mode is on); one Save. */
+/** Check on threads and Thread starts; New threads (Model, Thinking, Fallback, Code mode); one Save. */
 export function ThreadsSection({ base, summary, settings, onSummary }: SectionProps) {
   const ps = summary.projectSettings;
   // One switch for both: looks at the threads (watchThreads) and waiting on them in a turn (checkInOnThreads).
@@ -431,7 +431,6 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
   const [checkIn, setCheckIn] = useState(checkingNow);
   const [model, setModel] = useState(refOf(ps?.threadsModel));
   const [code, setCode] = useState(ps?.threadsCode ?? settings.code);
-  const [evidence, setEvidence] = useState<EvidenceSetting>(ps?.threadsEvidence ?? "off");
   const [thinking, setThinking] = useState<ThinkingLevel | "">(ps?.threadsThinking ?? "");
   const [loras, setLoras] = useState(ps?.threadsLoras);
   // Strengths are for the model they were set on: a new model drops them.
@@ -448,7 +447,6 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
       ...(checkIn !== checkingNow ? { watchThreads: checkIn, checkInOnThreads: checkIn } : {}),
       threadsModel: model ? { offeringId: model } : null,
       ...(code !== (ps?.threadsCode ?? settings.code) ? { threadsCode: code } : {}),
-      threadsEvidence: evidence,
       threadsThinking: thinking || null,
       ...(modelChanged ? { threadsLoras: null } : loras ? { threadsLoras: loras.flatMap((l) => (l.strength === null ? [] : [{ file: l.file, strength: l.strength }])) } : {}),
       threadsFallback: fallback ? fallback === "on" : null,
@@ -505,16 +503,6 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
       </Row>
       <Row label="Code">
         <Switch label="Code mode" hint={CODE_MODE_HINT} checked={code} onChange={setCode} />
-        {/* The judge only runs on code turns, so it shows only with Code mode on; its saved choice is kept either way. */}
-        {code && (
-          <label className="field" title={EVIDENCE_HINT}>
-            <span>Evidence judge</span>
-            {/* No Default: new threads start Off unless the project picks another, whatever the chat's own judge is. */}
-            <select value={evidence} onChange={(e) => setEvidence(e.target.value as EvidenceSetting)}>
-              {EVIDENCE_CHOICES.map(([v, name]) => <option key={v} value={v}>{name}</option>)}
-            </select>
-          </label>
-        )}
       </Row>
       <ErrorText error={error} />
       <SaveBar busy={busy} saved={saved} />

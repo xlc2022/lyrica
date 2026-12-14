@@ -109,8 +109,10 @@ its threads also read memory from outside the project.
   its project and its setting. Search, `read_memory`, the page index and
   the prompt sections take only that scope. The model has no parameter
   that widens it.
-- **Code mode** uses the scope of its project, as each other thread of the
-  project does. It still omits STYLE, REGISTER and topic routing.
+- **Each thread of a project uses the scope of its project**, a thread
+  with a repository included. Code mode is removed
+  ([code-mode-removal.md](code-mode-removal.md)), and each thread gets the
+  complete persona.
 - A project has a main page (`p:project-<id>`) for its state and its open
   work. The instructions of the user stay a separate part that only the
   user changes.
@@ -124,7 +126,7 @@ its threads also read memory from outside the project.
 | | Always in the prompt | On the first message | On demand |
 |---|---|---|---|
 | Outside projects | The persona, the page about the user (complete), WAKE, the page index | The sections of pages that match the message | `recall`, `read_memory` |
-| In a project | The persona (SOUL only in Code mode), the instructions of the project, its main page, its page index. With **Outside memory** on: also the page about the user and the page index from outside | The same, in the scope of the thread | The same, in the scope of the thread |
+| In a project | The persona, the instructions of the project, its main page, its page index. With **Outside memory** on: also the page about the user and the page index from outside | The same, in the scope of the thread | The same, in the scope of the thread |
 
 - **Recall once** (the user chose this, 2026-12-14). Automatic recall runs
   on the first message of the user in a thread, and on the first message
@@ -188,8 +190,9 @@ its threads also read memory from outside the project.
   keeps the labels of speakers for thread hits.
 - Journal entries in search, and the items of a dream other than persona
   suggestions.
-- The list of sections that Code mode omits (WAKE, the page about the
-  user, the page index). The scope of the project replaces it.
+- The narrowed memory of Code mode (no WAKE, no page about the user, no
+  page index). The scope of the project replaces it, and
+  [code-mode-removal.md](code-mode-removal.md) removes Code mode.
 - **Migrations.** One baseline step for the pool database at the new
   schema. The pool steps before it are removed, and DESIGN.md "The floor"
   gets the new date. The baselines of `self.db` and `user.db` belong to
@@ -263,6 +266,34 @@ pages of cited lines in place of notes; memory for each project with the
 kept for the user to read, with persona suggestions as its only output;
 what a repository records is not saved; no backwards compatibility.
 
+**Part 1 (the yardstick).** `evals/memory-continuity.eval.ts` holds the
+six scenarios. Memory holds only made-up past conversations, dated before
+the run: no notes, pages or WAKE, so the same eval measures the current
+design and the redesign. Each scenario passes on the words of the reply
+(a regular expression); the subject change passes when the agent calls
+`recall` in the turn of the question, and its answer is counted apart.
+Run it on a real model with:
+
+```sh
+LYRICA_EVAL_BASE_URL=<OpenAI-compatible /v1 URL> LYRICA_EVAL_MODEL=<model id> \
+LYRICA_EVAL_KIND=local LYRICA_EVAL_RUNS=5 \
+LYRICA_EVAL_EMBED_BASE_URL=<embedding /v1 URL> LYRICA_EVAL_EMBED_MODEL=<model id> \
+npx vitest --run -c vitest.evals.config.ts --silent=false evals/memory-continuity.eval.ts
+```
+
+Without the two `EMBED` variables, recall searches by words only. The run
+prints counts only.
+
+| Ability | Current `main` | After the redesign |
+|---|---|---|
+| Recall of a fact | (not run yet) | |
+| Facts from two threads | (not run yet) | |
+| Newest version of a fact | (not run yet) | |
+| Dates | (not run yet) | |
+| "I do not know" | (not run yet) | |
+| Subject change: calls `recall` | (not run yet) | |
+| Subject change: right answer | (not run yet) | |
+
 **Part 2 built** (branch `claude/project-thread-oio0wj`). The journal has no
 search row and no citations; `readView` refuses a journal ID and the threads
 of sleep; the dream has no `raise` and no reflection heading; a deleted
@@ -271,13 +302,16 @@ journal. Left to part 3: "the dream does not read the memory of a project".
 Notes carry no project mark yet, so the dream's view gets that scope from
 `openThreadView` with the rest of part 3.
 
-**Next.** Part 1 of the build plan, and parts 3 and 4.
+**Next.** The run of part 1 on current `main` with the local chat model of
+production, and its numbers in the table above; parts 3 and 4.
+
+**Answered.** The development deployment also starts from empty
+databases (the user, 2026-12-14): its old install is archived, and a new
+install goes in a different directory. Thus no deployment keeps an old
+database, and the baseline step of part 3 needs no wait.
 
 **Open questions for the user.**
 
-1. Is the development deployment also reinstalled from empty databases? If
-   it keeps its databases, part 3 needs the answer before its baseline
-   step merges.
-2. The values of the caps (line, page, page about the user, page index).
+1. The values of the caps (line, page, page about the user, page index).
    The build thread proposes them with part 3, from the sizes that the
    evals show to work.

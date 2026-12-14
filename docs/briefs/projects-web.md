@@ -58,8 +58,8 @@ desktop and at 390 px (principle 1). Every control has its row in ux.md §6.
    address, **Pause** in its header and sections on the left, each with its
    own Save: **Project** (Goal; Instructions with Ask first and a link to
    the project page in the memory browser; Group), **Threads** (Check on
-   threads; an eyebrow **New threads** with Model, Thinking, Fallback, Code
-   mode and Evidence judge, each select empty as **Default**), **Access**
+   threads; an eyebrow **New threads** with Model, Thinking, Fallback and
+   Code mode, each select empty as **Default**), **Access**
    (Folders, Machines, Repositories and MCP servers), **Code** (Install,
    Checks, Command rules) and **Files**, with the Files | Images | Videos
    segmented control (the project folder: upload, new folder, rename, move,

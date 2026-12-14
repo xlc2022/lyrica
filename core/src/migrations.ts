@@ -247,6 +247,14 @@ export const STEPS: Record<DbKind, MigrationStep[]> = {
       }
       db.exec("DELETE FROM settings WHERE key IN ('general_profile', 'presets.mixed', 'workspace.bypass.mcp', 'sleep.mode', 'sleep.fallback')");
     },
+  }, {
+    // Principle 8: the evidence judge is gone (the owner, 2026-12-14): a thread's setting and each project's value
+    // for its new threads. Removes; production is reinstalled with this release, so nothing waits a release for it.
+    version: 31, contract: true,
+    run(db) {
+      if (hasColumn(db, "thread_workspaces", "evidence")) db.exec("ALTER TABLE thread_workspaces DROP COLUMN evidence");
+      db.exec("DELETE FROM settings WHERE key LIKE 'project.evidence.%'");
+    },
   }],
   pool: [{
     // The baseline: a new pool database gets the schema at the floor.
