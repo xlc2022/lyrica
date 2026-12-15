@@ -76,13 +76,8 @@ function Unlock({ onDone }: { onDone: (s: State) => void }) {
   const [passphrase, setPassphrase] = useState("");
   const [run, busy, error] = useAction();
   return (
-<<<<<<< HEAD
-    <Gate title={`Unlock ${agentName()}`}>
-      <p className="muted">{agentName()} is locked. Enter the passphrase to unlock her.</p>
-=======
     <Gate title={`Unlock ${agentName()}`}>
       <p className="muted">{agentName()} is locked. Passphrase required.</p>
->>>>>>> origin/main
       <form className="stack" onSubmit={(e) => { e.preventDefault(); run(() => post<State>("/api/unlock", { passphrase }).then(onDone)); }}>
         <label className="field"><span>Passphrase</span>
           <input type="password" autoComplete="off" autoFocus value={passphrase} onChange={(e) => setPassphrase(e.target.value)} />

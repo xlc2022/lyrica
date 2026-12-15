@@ -1,5 +1,5 @@
-// Artifacts (DESIGN.md, "Artifacts"; docs/ux.md §6): a page she published or the user
-// imported, kept with every version. A card in her reply and a row on the Files panel's Artifacts tab open one in the file viewer,
+// Artifacts (DESIGN.md, "Artifacts"; docs/ux.md §6): a page the agent published or the user
+// imported, kept with every version. A card in the agent's reply and a row on the Files panel's Artifacts tab open one in the file viewer,
 // where its versions, and what can be done with it, are.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { del, errorFrom, get, patch, post, u, type ArtifactDetail, type ArtifactInfo, type ArtifactKind, type ArtifactPart, type Pool } from "./api.ts";
@@ -33,7 +33,7 @@ async function send<T>(url: string, file: File): Promise<T> {
   return await res.json() as T;
 }
 
-/** The card for an artifact she published in a reply: its title, kind and the version that call made, and Open. */
+/** The card for an artifact the agent published in a reply: its title, kind and the version that call made, and Open. */
 export function ArtifactCard({ part, pool }: { part: ArtifactPart; pool: Pool }) {
   return (
     <div className="artifact-card" data-artifact={part.id}>
@@ -126,7 +126,7 @@ export async function importArtifacts(userId: string, pool: Pool, threadId: stri
 
 /**
  * The Files panel's Artifacts tab: the thread's artifacts, newest change first, and Import. A project chat's lists
- * its threads' too, each with its thread's title. `activity` counts the thread's finished tool calls, so one she
+ * its threads' too, each with its thread's title. `activity` counts the thread's finished tool calls, so one the agent
  * publishes shows without reopening the panel.
  */
 export function ArtifactsTab({ ctx, pool, threadId, activity, onError }: { ctx: ShellContext; pool: Pool; threadId: string; activity: number; onError: (message: string) => void }) {

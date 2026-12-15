@@ -373,7 +373,7 @@ legend .source { font-weight: 400; text-transform: none; letter-spacing: normal;
 /* ---- Conversation ---- */
 .scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 20px var(--gutter); display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 14px; overscroll-behavior: contain; }
 .scroll > * { width: 100%; max-width: 80ch; justify-self: center; }
-/* A card waiting for her answer that has scrolled out of view: a thin accent bar at the top of the conversation jumps to it.
+/* A card waiting for the person's answer that has scrolled out of view: a thin accent bar at the top of the conversation jumps to it.
    Sticky offsets count from inside the padding, hence top -20px; the negative bottom margin (its height plus the gap) keeps the messages from moving when it shows. */
 .scroll > .pending-bar { --h: 22px; position: sticky; top: -20px; z-index: 6; max-width: none; width: calc(100% + 2 * var(--gutter)); margin: -20px calc(-1 * var(--gutter)) calc(-1 * var(--h) - 14px); justify-self: stretch; display: flex; justify-content: center; align-items: center; height: var(--h); min-height: 0; padding: 0; border: 0; border-radius: 0; background: var(--accent); color: var(--accent-fg); font-size: 12px; font-weight: 500; }
 .scroll > .pending-bar:hover { filter: brightness(1.08); }
@@ -452,13 +452,13 @@ button.jump-latest { font-size: 13px; min-height: var(--tap); }
 .prose .katex { font-size: 1.05em; }
 .prose .footnotes { font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); margin-top: 16px; padding-top: 6px; }
 .prose img { max-width: 100%; }
-/* The one indicator while a reply is being written (docs/ux.md §6): three muted dots fading in turn, after her last marker and never after text. */
+/* The one indicator while a reply is being written (docs/ux.md §6): three muted dots fading in turn, after the agent's last marker and never after text. */
 .writing-dots { display: inline-flex; gap: 4px; align-items: center; margin-left: 2px; }
 .writing-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--muted); animation: dot-fade 1.2s ease-in-out infinite; }
 .writing-dots i:nth-child(2) { animation-delay: 0.15s; }
 .writing-dots i:nth-child(3) { animation-delay: 0.3s; }
 @keyframes dot-fade { 0%, 60%, 100% { opacity: 0.25; } 30% { opacity: 1; } }
-/* The line keeps the body's size, so its 80ch column is the messages' own and it starts where her reply does; its words are 13 px. */
+/* The line keeps the body's size, so its 80ch column is the messages' own and it starts where the agent's reply does; its words are 13 px. */
 .thinking-dots { color: var(--muted); margin: 0; }
 .thinking-dots > span:not(.call-stats) { font-size: 13px; }
 /* The request's counts in place of the dots: muted, numbers in mono, one line that never wraps its numbers apart. */
@@ -849,7 +849,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .edit-box { display: grid; gap: 6px; }
 .edit-box textarea { width: 100%; font: 15px/1.5 var(--ui); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; background: var(--panel); color: var(--fg); }
 
-/* Voice (DESIGN.md "Voice"): the mic in the message box's row; Read aloud sits in her message's action row (.msg-actions). */
+/* Voice (DESIGN.md "Voice"): the mic in the message box's row; Read aloud sits in the agent's message action row (.msg-actions). */
 .mic { display: inline-flex; align-items: center; gap: 2px; }
 .mic .elapsed { font: 12px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); padding-right: 4px; }
 .composer .mic[data-state="recording"] button.icon { color: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
@@ -966,7 +966,7 @@ dialog.remove-machine { width: min(560px, calc(100vw - 32px)); }
 }
 
 /* ---- Projects (docs/ux.md §6) ---- */
-/* The project icon stands where the pool dot is; amber when one of its threads waits on her. */
+/* The project icon stands where the pool dot is; amber when one of its threads waits on the person. */
 .project-mark { display: inline-grid; place-items: center; width: 16px; margin-left: -2px; color: var(--muted); position: relative; }
 .project-mark.private { color: var(--private); }
 .project-mark .ic { width: 15px; height: 15px; }
@@ -1052,7 +1052,7 @@ dialog.remove-machine { width: min(560px, calc(100vw - 32px)); }
 .tcard-line { margin: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tcard .msg-menu { position: relative; }
 .tcard .menu.end { left: auto; right: 0; min-width: 160px; }
-/* Her checklist (docs/ux.md §6): "2 of 5" after a card's state word, the current step as the card's first line, and the popover. */
+/* The agent's checklist (docs/ux.md §6): "2 of 5" after a card's state word, the current step as the card's first line, and the popover. */
 .tcard-count .link { font-size: 12px; min-height: 26px; padding: 0; position: relative; white-space: nowrap; }
 .tcard-count > .picker { left: auto; right: 0; }
 .sub-head .tcard-count { margin-left: auto; }
@@ -1136,7 +1136,7 @@ dialog.remove-machine { width: min(560px, calc(100vw - 32px)); }
 .from-head .num { font-size: 12px; }
 .from-head .ic { width: 14px; height: 14px; flex: none; transition: transform 0.15s; }
 .from-head[aria-expanded="true"] .ic { transform: rotate(180deg); }
-/* Compaction (docs/ux.md §6): her card's head and the stored marker open to the summary, in a box that scrolls past 320 px. */
+/* Compaction (docs/ux.md §6): the agent's card head and the stored marker open to the summary, in a box that scrolls past 320 px. */
 .compaction > button.sub-head { justify-self: stretch; justify-content: flex-start; border-radius: 0; min-height: 28px; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 13px; text-align: left; }
 .compaction > button.sub-head .ic, .marker[data-type="compacted"] > button .ic { width: 14px; height: 14px; flex: none; transition: transform 0.15s; color: var(--muted); }
 .compaction > button.sub-head[aria-expanded="true"] .ic, .marker[data-type="compacted"] > button[aria-expanded="true"] .ic { transform: rotate(180deg); }
@@ -1424,7 +1424,7 @@ dialog.lightbox[data-actual] img { max-width: none; max-height: none; margin: au
   .ftree button, .igrid > button { min-height: 44px; }
 }
 
-/* ---- Files named in a conversation (docs/ux.md §6): a path is a link to the Files panel; her images from the thread folder show inline and open large. ---- */
+/* ---- Files named in a conversation (docs/ux.md §6): a path is a link to the Files panel; the agent's images from the thread folder show inline and open large. ---- */
 a.fpath { font-family: var(--mono); font-size: 0.93em; overflow-wrap: anywhere; }
 .inline-img { display: block; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--tool); overflow: hidden; max-width: min(100%, 420px); cursor: zoom-in; }
 .inline-img:hover { border-color: var(--muted); }
@@ -1552,7 +1552,7 @@ a.fpath { font-family: var(--mono); font-size: 0.93em; overflow-wrap: anywhere; 
 @media (pointer: coarse) { .nrow.nsleep .show-more, .cards .sleep-item .show-more { min-height: var(--tap); } }
 
 /* Reactions (docs/ux.md §6): chips under a message; the React button beside the message menu; the quick row and the full picker as popovers. */
-/* The pages she read in a turn, under her reply (docs/ux.md, "The pages she read"): an eyebrow, then one link each, title and host. */
+/* The pages the agent read in a turn, under its reply (docs/ux.md, "The pages read for a reply"): an eyebrow, then one link each, title and host. */
 .sources { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; min-width: 0; }
 .sources-label { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .sources ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
@@ -1628,7 +1628,7 @@ pre.note { white-space: pre-wrap; max-height: 40vh; overflow: auto; }
 @media (pointer: coarse) { .update-output .output-toggle { min-height: var(--tap); } }
 .update-output pre { margin: 0; padding: 2px 12px 10px; font-size: 12px; line-height: 1.5; white-space: pre; overflow: auto; max-height: 40vh; }
 .dlg-commit { font-weight: 400; font-size: 15px; color: var(--muted); }
-/* Sleep (docs/sleep.md "Sleep in the UI"): her items, then a card per pool with its newest run as a disclosure. */
+/* Sleep (docs/sleep.md "Sleep in the UI"): the agent's items, then a card per pool with its newest run as a disclosure. */
 .sleep { display: grid; gap: 20px; }
 .sleep-block { display: grid; gap: 8px; min-width: 0; }
 .sleep-day + .sleep-day { margin-top: 10px; }
@@ -2146,13 +2146,13 @@ ul.choices { list-style: none; margin: 0; padding: 0; }
 .marker.tool-run .run-body { gap: 6px; }
 .marker.tool-run .run-body .marker > button { background: var(--panel); }
 .marker.tool-run .run-call { margin-top: 4px; padding-left: 2px; }
-/* Her rejected attempts in a turn (docs/ux.md §6, "An image the agent made"): the run's marker, opening to small thumbnails. */
+/* The agent's rejected attempts in a turn (docs/ux.md §6, "An image the agent made"): the run's marker, opening to small thumbnails. */
 .marker.rejected-run .rejected-body { gap: 12px; }
 .marker.rejected-run .rejected-thumbs { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
 .marker.rejected-run .rejected-thumbs .message-image { max-width: min(100%, 240px); }
 .marker.rejected-run .rejected-thumbs .inline-img { max-width: min(100%, 240px); }
 .marker.rejected-run .rejected-thumbs .inline-img img { max-height: 160px; }
-/* The turns that folded with the rejects (docs/ux.md §6): her messages as they were, one under another, their markers on the panel like a run's. */
+/* The turns that folded with the rejects (docs/ux.md §6): the agent's messages as they were, one under another, their markers on the panel like a run's. */
 .marker.rejected-run .rejected-turns { display: grid; gap: 16px; }
 .marker.rejected-run .rejected-turns .marker > button { background: var(--panel); }
 .marker.rejected-run .marker-static { display: inline-flex; align-items: center; min-height: 28px; border: 1px dashed var(--line); border-radius: 999px; padding: 2px 10px; }
@@ -2370,7 +2370,7 @@ dialog .eyebrow { margin: 10px 0 4px; }
 .sleep-undo { display: grid; gap: 6px; justify-items: start; padding-top: 4px; border-top: 1px solid var(--line); }
 @media (pointer: coarse) { .sleep-undo button.sm { min-height: var(--tap); } }
 
-/* Artifacts (docs/ux.md §6): the card in her reply, the Files panel's Artifacts tab's rows, and the viewer's title and version. */
+/* Artifacts (docs/ux.md §6): the card in the agent's reply, the Files panel's Artifacts tab's rows, and the viewer's title and version. */
 .artifact-card { display: flex; align-items: center; gap: 10px; width: fit-content; max-width: min(100%, 420px); min-height: var(--tap); padding: 8px 10px 8px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
 .artifact-name { display: grid; min-width: 0; margin-right: 6px; }
 .artifact-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

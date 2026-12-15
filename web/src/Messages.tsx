@@ -85,7 +85,7 @@ export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewi
       if (q) questions.set(p.toolCallId, q);
     }
   }
-  // A card still in the running turn carries the state its tool's end gave it, so it can be answered while she writes.
+  // A card still in the running turn carries the state its tool's end gave it, so it can be answered while the agent writes.
   for (const m of live.items) if (m.role === "assistant") for (const p of m.parts) {
     if (p.type === "tool" && p.question && !questions.has(p.toolCallId)) questions.set(p.toolCallId, p.question);
   }
@@ -122,7 +122,7 @@ export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewi
       {live.busy && live.gpuWait
         ? <p className="thinking-dots" role="status"><span>{live.gpuWait.loading ? "Loading the model…" : `Waiting for the GPU, busy with ${live.gpuWait.busyWith ?? "other work"}…`}</span></p>
         : live.busy && !live.items.some((x) => x.role === "assistant") && <p className="thinking-dots" role="status">{env.liveCall && callLine(env.liveCall.call, 0) ? <><span className="sr-only">{agentName()} is thinking…</span><CallStats live={env.liveCall} /></> : <span>{agentName()} is thinking…</span>}</p>}
-      {/* A compaction running (hers, a /compact, or Pi's at the window's edge): the stored Compacted marker takes its place. */}
+      {/* A compaction running (the agent's, a /compact, or Pi's at the window's edge): the stored Compacted marker takes its place. */}
       {live.compacting && <div className="marker" data-type="compacting" role="status"><span className="marker-line">Compacting <span className="state" data-state="running">running</span></span></div>}
       {live.permissions.filter((p) => !p.subagent || !shown.has(p.subagent.threadId) || p.subagent.threadId === threadId)
         .map((p) => <PermissionPrompt key={p.requestId} base={base} p={p} env={env} />)}
@@ -141,7 +141,7 @@ export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewi
 }
 
 /**
- * A message waiting behind her turn: the faded row (docs/ux.md, "A message waiting behind her turn").
+ * A message waiting behind the agent's turn: the faded row (docs/ux.md, "A message waiting behind the agent's turn").
  * All three actions name the waiting message by ID and report a refusal above the message box.
  */
 function QueuedRow({ base, i, q, who, busy, onError }: { base: string; i: number; q: Queued; who: string; busy: boolean; onError: (message: string) => void }) {
@@ -156,12 +156,8 @@ function QueuedRow({ base, i, q, who, busy, onError }: { base: string; i: number
     <div className="msg user queued">
       <div className="who">
         <span>{who} · waiting</span>
-        {/* While she works: into her turn after her current step, rather than after the turn. */}
-<<<<<<< HEAD
-        {busy && <button type="button" className="link sm steer" title={`Sends this into ${agentName()}'s turn after her current step, instead of when the turn ends.`}
-=======
+        {/* While the agent works: into its turn after its current step, rather than after the turn. */}
         {busy && <button type="button" className="link sm steer" title={`Sent into the turn after the current step, not when the turn ends.`}
->>>>>>> origin/main
           onClick={() => post(`${base}/queue/${i}/steer`, { id: q.id }).catch((err: Error) => onError(err.message))}>Steer now</button>}
         {editing === undefined && <button type="button" className="link sm edit" title="Edits the waiting message. Keeps its place in the queue."
           onClick={() => setEditing(q.text)}>Edit</button>}
@@ -200,13 +196,13 @@ export interface Env {
   folding: ReadonlyMap<string, number[]>;
   fold: (id: string, rows?: number[]) => void;
   permissions: PermissionRequest[];
-  /** What her image calls are making now, by call: each shows a placeholder under its marker. */
+  /** What the agent's image calls are making now, by call: each shows a placeholder under its marker. */
   making: Record<string, Making>;
   ticks: Record<string, number>;
   /** A delegate card shows or hides a subagent's work. */
   show: (threadId: string, on: boolean) => void;
   rewinder?: Rewinder;
-  /** Her last stored message, which takes over a reading begun while she wrote it. */
+  /** The agent's last stored message, which takes over a reading begun while it was written. */
   lastHers?: number;
   speech?: Speech;
   onError: (message: string) => void;
@@ -220,25 +216,25 @@ export interface Env {
   liveCall?: { call: LiveCall; since: number };
 }
 
-/** Her messages that hold only markers, waiting to be drawn together once the run ends. */
+/** The agent's messages that hold only markers, waiting to be drawn together once the run ends. */
 export interface Quiet { key: string; n?: number; parts: MessagePart[]; streaming: boolean; live?: boolean }
 
-/** A part that is one of her inner workings: a marker, never text, an image or a card. */
+/** A part that is one of the agent's inner workings: a marker, never text, an image or a card. */
 export function isMarker(p: MessagePart): boolean {
   if (p.type === "thinking" || p.type === "recall" || p.type === "remember") return true;
   if (p.type !== "tool") return false;
   // A root step or a secret's card is a question card once its call has returned, so it ends a run; while it runs, or when it failed, a marker.
   if (p.name === ROOT_TOOL || p.name === SECRET_TOOL) return !!p.isError || p.result === undefined;
-  // Rejecting or clearing attempts shows no image: a marker, which can fold into a run. Her other image calls show an image.
+  // Rejecting or clearing attempts shows no image: a marker, which can fold into a run. The agent's other image calls show an image.
   if (p.name === "image") return ["reject", "clear_rejected"].includes((p.args as { action?: string } | null)?.action ?? "");
   if (p.name === "delegate" || p.name === "propose_plan") return false;
   if (p.name === "threads") return (p.args as { action?: string } | null)?.action === "steps" || isPoll(p);
   return true;
 }
 
-/** `sleep N`, optionally then `echo` of a word or two: what she runs to wait. Its words, unquoted, are what it prints. */
+/** `sleep N`, optionally then `echo` of a word or two: what the agent runs to wait. Its words, unquoted, are what it prints. */
 const SLEEP = /^\s*sleep\s+\d+(?:\.\d+)?[smh]?\s*(?:(?:&&|;)\s*echo((?:\s+(?:"[^"\n]*"|'[^'\n]*'|[^\s"';&|]+))*))?\s*;?\s*$/;
-/** The guard's refusal of a third identical thread read (extension/src/turn-tools.ts): about her waiting, nothing to show. */
+/** The guard's refusal of a third identical thread read (extension/src/turn-tools.ts): about the agent's waiting, nothing to show. */
 const READ_AGAIN = "You already read this thread";
 
 /**
@@ -263,10 +259,10 @@ export function isPoll(p: MessagePart): boolean {
 const waits = (p: MessagePart) => isPoll(p) && !(p.type === "tool" && p.name === "threads" && !p.isError);
 
 /**
- * The conversation's nodes, in order: stored messages, then the live ones. Her messages that are only markers get no
- * header line; a run of three or more such markers, or any with a sleep or a refused read in it (waits), up to her next
- * text, image or card or the person's next message, folds into one ToolRun marker (docs/ux.md §6, Lyrica's inner workings). Along the way, the images her image parts
- * showed since the person's last message are collected, so her prose doesn't show the same image again. Her messages
+ * The conversation's nodes, in order: stored messages, then the live ones. The agent's messages that are only markers get no
+ * header line; a run of three or more such markers, or any with a sleep or a refused read in it (waits), up to its next
+ * text, image or card or the person's next message, folds into one ToolRun marker (docs/ux.md §6, Lyrica's inner workings). Along the way, the images the agent's image parts
+ * showed since the person's last message are collected, so its prose doesn't show the same image again. The agent's messages
  * around rejected attempts, from the first to the last (rejects.ts, `fold`), fold under the "<n> rejected" marker.
  */
 function conversationNodes(stored: Message[], liveItems: LiveItem[], busy: boolean, env: Env, you: string,
@@ -274,7 +270,7 @@ function conversationNodes(stored: Message[], liveItems: LiveItem[], busy: boole
   const nodes: ReactNode[] = [];
   let quiet: Quiet[] = [];
   let shown = new Set<string>();
-  // Her tool calls since the person's last message or her last words: the pages among them show under her next words.
+  // The agent's tool calls since the person's last message or its last words: the pages among them show under its next words.
   let read: MessagePart[] = [];
   // The messages folding under a "<n> rejected" marker, while the fold runs: its group, the key it ends at, and its turns so far.
   let fold: { key: string; ns: number[]; group: RejectedImage[]; until: string; untilParts?: number; turns: ReactNode[]; streaming: boolean } | undefined;
@@ -300,28 +296,28 @@ function conversationNodes(stored: Message[], liveItems: LiveItem[], busy: boole
   // A retry that failed the same way as the attempt before it: one error line, not one per attempt.
   const repeats = repeatedFailures(all.map((e) => e.stored ?? e.live));
   const entries = all.filter((_, i) => !repeats.has(i));
-  // Her rejected attempts fold into one group per turn, and her pick shows last (rejects.ts).
+  // The agent's rejected attempts fold into one group per turn, and its pick shows last (rejects.ts).
   const images = sortImages(entries.map((e) => e.stored
     ? { key: e.key, user: e.stored.role === "user", parts: e.stored.role === "assistant" ? e.stored.parts : undefined }
     : { key: e.key, user: e.live?.role === "user", parts: e.live?.role === "assistant" ? e.live.parts : undefined }));
   for (const e of entries) {
     let m = e.stored;
-    let hers = m ? (m.role === "assistant" && !m.error && !cards.has(m.n) ? m.parts : undefined) : e.live?.role === "assistant" && !e.live.error ? e.live.parts : undefined;
+    let agentParts = m ? (m.role === "assistant" && !m.error && !cards.has(m.n) ? m.parts : undefined) : e.live?.role === "assistant" && !e.live.error ? e.live.parts : undefined;
     let own = images.get(e.key);
-    // A fold holds only her messages: anything else in its way (a notice, an error) ends it early, and the rest stays in the open.
-    if (fold && !hers) endFold();
-    if (hers && own?.fold) {
+    // A fold holds only the agent's messages: anything else in its way (a notice, an error) ends it early, and the rest stays in the open.
+    if (fold && !agentParts) endFold();
+    if (agentParts && own?.fold) {
       flush();
       const [group] = own.groups.values();
       fold = { key: e.key, ns: [], group: group!, until: own.fold, ...(own.foldParts === undefined ? {} : { untilParts: own.foldParts }), turns: [], streaming: false };
       // Its thumbnails stand at the top of the fold's box, not as a marker inside it.
       own = { ...own, groups: new Map() };
     }
-    if (hers) read.push(...hers);
-    // The fold's last message is split where the kept image's call begins: her words before it fold, the call and the image stay.
-    if (fold && hers && e.key === fold.until && fold.untilParts) {
+    if (agentParts) read.push(...agentParts);
+    // The fold's last message is split where the kept image's call begins: the agent's words before it fold, the call and the image stay.
+    if (fold && agentParts && e.key === fold.until && fold.untilParts) {
       const at = fold.untilParts;
-      const before = hers.slice(0, at);
+      const before = agentParts.slice(0, at);
       const model = m?.model ?? (e.live?.role === "assistant" ? e.live.model : undefined);
       const seenBefore = new Set(shown);
       for (const p of before) if (p.type === "image") for (const path of p.paths) shown.add(path);
@@ -332,26 +328,26 @@ function conversationNodes(stored: Message[], liveItems: LiveItem[], busy: boole
       fold.turns.push(<Parts key={`${e.key}-folded`} parts={before} env={m ? env : liveEnv} model={model} at={m?.createdAt} shown={seenBefore} images={imagesOf(0, at)} />);
       if (m) fold.ns.push(m.n);
       endFold();
-      hers = hers.slice(at);
+      agentParts = agentParts.slice(at);
       own = imagesOf(at, Infinity);
-      if (m) m = { ...m, parts: hers };
+      if (m) m = { ...m, parts: agentParts };
     }
     const into = fold ? fold.turns : nodes;
-    // A live reply with nothing in it yet (her next request, its prompt still being read) joins the run of calls before it,
-    // so the run keeps the reply's counts under it rather than a name line standing alone until her first marker arrives.
-    if (hers && (hers.length ? hers.every(isMarker) : !!e.live && !fold && quiet.length > 0)) {
-      const q = { key: e.key, n: m?.n, parts: hers, streaming: e.streaming, live: !m };
+    // A live reply with nothing in it yet (the agent's next request, its prompt still being read) joins the run of calls before it,
+    // so the run keeps the reply's counts under it rather than a name line standing alone until the first marker arrives.
+    if (agentParts && (agentParts.length ? agentParts.every(isMarker) : !!e.live && !fold && quiet.length > 0)) {
+      const q = { key: e.key, n: m?.n, parts: agentParts, streaming: e.streaming, live: !m };
       if (fold) into.push(quietNode(q)); else quiet.push(q);
     } else {
       if (!fold) flush();
       const user = m ? m.role === "user" : e.live?.role === "user";
       if (user) { shown = new Set(); read = []; }
       let sources: Source[] | undefined;
-      if (hers?.some((p) => p.type === "text" && p.text.trim())) { sources = sourcesOf(read); read = []; }
-      for (const p of hers ?? []) if (p.type === "image") for (const path of p.paths) shown.add(path);
+      if (agentParts?.some((p) => p.type === "text" && p.text.trim())) { sources = sourcesOf(read); read = []; }
+      for (const p of agentParts ?? []) if (p.type === "image") for (const path of p.paths) shown.add(path);
       const seen = new Set(shown);
       if (m) into.push(<StoredMessage key={m.id} m={m} env={env} you={you} told={looks.told.get(m.id)} folded={looks.folded.has(m.id)} cards={cards.get(m.n)} shown={seen} images={own} sources={sources} />);
-      else if (e.live) into.push(<LiveMessage key={e.key} item={e.live.role === "assistant" && hers ? { ...e.live, parts: hers } : e.live} env={liveEnv} you={you} streaming={e.streaming} shown={seen} images={own} sources={sources} />);
+      else if (e.live) into.push(<LiveMessage key={e.key} item={e.live.role === "assistant" && agentParts ? { ...e.live, parts: agentParts } : e.live} env={liveEnv} you={you} streaming={e.streaming} shown={seen} images={own} sources={sources} />);
     }
     if (fold) { fold.streaming = e.streaming; if (m) fold.ns.push(m.n); if (e.key === fold.until) endFold(); }
   }
@@ -370,7 +366,7 @@ export function runKey(runs: Quiet[]): string {
 }
 
 /**
- * A run of her tool calls as one marker: "<n> tool calls", running while the turn goes on and "· <m> failed" after it, which opens
+ * A run of the agent's tool calls as one marker: "<n> tool calls", running while the turn goes on and "· <m> failed" after it, which opens
  * to its calls in the conversation's own scroll (never a box that scrolls inside it), every marker in it opening as before. Open state follows the first call's ID, so it survives
  * the stored copy replacing the live one.
  */
@@ -381,7 +377,7 @@ function ToolRun({ runs, env }: { runs: Quiet[]; env: Env }) {
   const tools = parts.filter((p) => p.type === "tool");
   const streaming = runs.at(-1)!.streaming;
   const running = streaming || tools.some((p) => p.type === "tool" && p.result === undefined);
-  // The guard turning away a read made again is about her waiting, not a failure to show.
+  // The guard turning away a read made again is about the agent's waiting, not a failure to show.
   const failed = tools.filter((p) => p.type === "tool" && p.isError && !isPoll(p)).length;
   const n = tools.length || parts.length;
   const word = tools.length ? (n === 1 ? "tool call" : "tool calls") : (n === 1 ? "step" : "steps");
@@ -393,7 +389,7 @@ function ToolRun({ runs, env }: { runs: Quiet[]; env: Env }) {
         <Icon name="down" />
       </button>
       {/* Open, the reply's one indicator ends the box, after the newest call. Closed, its counts stand under the marker
-          while a model request has them; between requests, while her tools run, the marker's "running" says it all. */}
+          while a model request has them; between requests, while the agent's tools run, the marker's "running" says it all. */}
       {open ? (
         <div className="marker-body run-body">
           {runs.map((r) => r.parts.map((p, i) => (p.type === "text" || p.type === "image" || p.type === "video" || p.type === "artifact" ? null : <Marker key={`${r.key}-${i}`} part={p} env={r.live ? { ...env, live: true } : env} />)))}
@@ -411,9 +407,9 @@ function StoredMessage({ m, env, you, cards, told, folded, shown, images, source
     if (m.from?.kind === "routine") return <><ScheduledMarker text={m.parts.map(p => p.type === "text" ? p.text : "").join("")} schedule={m.from.schedule} env={env} n={m.n} />{after}</>;
     if (m.from?.kind === "wakeup") return <><ScheduledMarker text={m.parts.map((p) => (p.type === "text" ? p.text : "")).join("")} setAt={m.from.setAt} dueAt={m.from.dueAt} env={env} n={m.n} />{after}</>;
     if (m.from?.kind === "watching") return <><LookMarker text={m.parts.map((p) => (p.type === "text" ? p.text : "")).join("")} told={told ?? []} env={env} n={m.n} />{after}</>;
-    const hers = m.from?.kind === "lyrica";
-    const who = hers ? agentName() : m.from?.kind === "user" ? (m.from.name || you) : you;
-    return <><UserMessage text={m.parts.map((p) => (p.type === "text" ? p.text : "")).join("")} you={who} n={m.n} at={m.createdAt} rewinder={env.rewinder} env={env} hers={hers} reactions={m.reactions} />{after}</>;
+    const fromAgent = m.from?.kind === "lyrica";
+    const who = fromAgent ? agentName() : m.from?.kind === "user" ? (m.from.name || you) : you;
+    return <><UserMessage text={m.parts.map((p) => (p.type === "text" ? p.text : "")).join("")} you={who} n={m.n} at={m.createdAt} rewinder={env.rewinder} env={env} fromAgent={fromAgent} reactions={m.reactions} />{after}</>;
   }
   if (m.role === "notice") {
     return <>{m.parts.map((p, i) => (p.type === "delegation"
@@ -436,12 +432,12 @@ const WATCHING_MARK = "[Watching threads]\n\n";
 const FROM_PARENT = /^\[From t:([^\]\s]+)\]\n\n/;
 /** The line lyricad puts on a card's answer, as a live item carries it (core/src/threads.ts, answerMark). */
 const ANSWER = /^\[Answer to q:\d+\]\n\n/;
-/** The line lyricad puts on her note when a wake-up fires, as a live item carries it (core/src/threads.ts, WAKEUP). */
+/** The line lyricad puts on the agent's note when a wake-up fires, as a live item carries it (core/src/threads.ts, WAKEUP). */
 const WAKEUP = /^\[Wake-up, set ([0-9T:-]+Z)(?:, due ([0-9T:-]+Z))?\]\n\n/;
 
 /**
- * A look at the project's threads (docs/ux.md §6: one-line markers for her inner workings): "Checked the other threads",
- * with how many she told, expanding to the threads looked at and what she sent each. Never the person's bubble.
+ * A look at the project's threads (docs/ux.md §6: one-line markers for the agent's inner workings): "Checked the other threads",
+ * with how many it told, expanding to the threads looked at and what it sent each. Never the person's bubble.
  */
 function LookMarker({ text, told, env, n }: { text: string; told: Told[]; env: Env; n?: number }) {
   const [open, setOpen] = useState(false);
@@ -455,14 +451,14 @@ function LookMarker({ text, told, env, n }: { text: string; told: Told[]; env: E
       </button>
       {open && (
         <div className="marker-body">
-          {ids.length > 0 && <div className="prose small"><HerProse text={`Looked at ${ids.map((id) => `[t:${id}]`).join(", ")}.`} env={env} /></div>}
-          {waits.map((line) => <div key={line} className="prose small"><HerProse text={line} env={env} /></div>)}
+          {ids.length > 0 && <div className="prose small"><AgentProse text={`Looked at ${ids.map((id) => `[t:${id}]`).join(", ")}.`} env={env} /></div>}
+          {waits.map((line) => <div key={line} className="prose small"><AgentProse text={line} env={env} /></div>)}
           {told.map((t, i) => (
             <div key={i} className="prose small look-told">
-              <HerProse text={`To ${t.threads.map((x) => `[t:${x.pool === env.pool ? "" : `${x.pool}/`}${x.id}]`).join(", ") || "a thread"}: ${t.text}`} env={env} elsewhere />
+              <AgentProse text={`To ${t.threads.map((x) => `[t:${x.pool === env.pool ? "" : `${x.pool}/`}${x.id}]`).join(", ") || "a thread"}: ${t.text}`} env={env} elsewhere />
             </div>
           ))}
-          {raised && <div className="prose small"><HerProse text={`Raised: ${raised}`} env={env} /></div>}
+          {raised && <div className="prose small"><AgentProse text={`Raised: ${raised}`} env={env} /></div>}
           {env.rewinder && n !== undefined && <div className="row"><MessageMenu n={n} role="user" rewinder={env.rewinder} branch /></div>}
         </div>
       )}
@@ -497,8 +493,8 @@ function LiveMessage({ item, env, you, streaming, shown, images, sources }: { it
   );
 }
 
-/** A message in the person's place; `hers` when Lyrica wrote it (a subagent's task), so the threads she mentions show by title. Its paths are links. */
-function UserMessage({ text, you, n, at, rewinder, env, hers, reactions }: { text: string; you: string; n?: number; at?: string; rewinder?: Rewinder; env: Pick<Env, "userId" | "pool" | "threadId" | "large">; hers?: boolean; reactions?: Reaction[] }) {
+/** A message in the person's place; `fromAgent` when the agent wrote it (a subagent's task), so the threads it mentions show by title. Its paths are links. */
+function UserMessage({ text, you, n, at, rewinder, env, fromAgent, reactions }: { text: string; you: string; n?: number; at?: string; rewinder?: Rewinder; env: Pick<Env, "userId" | "pool" | "threadId" | "large">; fromAgent?: boolean; reactions?: Reaction[] }) {
   const [editing, setEditing] = useState(false);
   const [remembering, setRemembering] = useState(false);
   const files = useFileLinks(env.userId, env.pool, env.threadId);
@@ -514,7 +510,7 @@ function UserMessage({ text, you, n, at, rewinder, env, hers, reactions }: { tex
       </div>
       {editing && menu
         ? <EditBox text={text} onCancel={() => setEditing(false)} onSend={(t) => { setEditing(false); rewinder.rewind(n, { action: "edit", text: t }, n); }} />
-        : hers ? <div className="body prose"><HerProse text={text} env={env} /></div> : <div className="body"><PathText text={text} files={files} large={(p) => env.large(p, files)} /></div>}
+        : fromAgent ? <div className="body prose"><AgentProse text={text} env={env} /></div> : <div className="body"><PathText text={text} files={files} large={(p) => env.large(p, files)} /></div>}
       {n !== undefined && <ReactionChips n={n} reactions={reactions} reactor={rewinder} agent={agentName()} />}
       {menu && !editing && (
         <MessageActions n={n} role="user" rewinder={rewinder} text={text} onEdit={() => setEditing(true)} onRemember={() => setRemembering(true)}
@@ -567,12 +563,12 @@ function Sep() {
 }
 
 /**
- * Her message: prose for text, one-line markers for everything else. `bare`: only markers, drawn without a header line
- * (the run they belong to is her inner workings). `shown`: image paths her image parts already showed this turn, so her
+ * The agent's message: prose for text, one-line markers for everything else. `bare`: only markers, drawn without a header line
+ * (the run they belong to is its inner workings). `shown`: image paths its image parts already showed this turn, so its
  * prose keeps them as links. `images`: how its image parts show, with the turn's rejected attempts (rejects.ts).
  */
 /**
- * A page she read in a turn: its URL, the title web_fetch headed it with (a picture's name for a picture from the
+ * A page the agent read in a turn: its URL, the title web_fetch headed it with (a picture's name for a picture from the
  * offline copy), what to show for where it came from, whether it is on the server's own loopback, which a browser
  * can't open, and whether it came from the offline copy (core/src/kiwix.ts): a picture, which lyricad serves
  * (`/web/picture`), or an article, which it reads for the app (`/web/page`).
@@ -585,7 +581,7 @@ const OFFLINE = /^(?:A picture from|Outside content from \S+ \() ?the offline co
 /** The same for a web_search the offline copy answered alone (one naming Wikipedia). */
 const OFFLINE_SEARCH = /^Outside content from a search of the offline copy of (.+?)(?: \(\d{4}-\d{2}\))? for "/;
 
-/** "Offline Wikipedia" when a web_fetch result came from the offline copy instead of the address she asked for, or a web_search's from it alone. */
+/** "Offline Wikipedia" when a web_fetch result came from the offline copy instead of the address the agent asked for, or a web_search's from it alone. */
 export function offlineCopyOf(result: string | undefined): string | undefined {
   const copy = result === undefined ? undefined : (OFFLINE.exec(result) ?? OFFLINE_SEARCH.exec(result))?.[1]?.trim();
   return copy ? `Offline ${copy}` : undefined;
@@ -605,7 +601,7 @@ const BROWSED = /^Outside content from (\S+), not from the user:\n<<<web [0-9a-f
 const isLoopback = (host: string) => /^(127\.\d+\.\d+\.\d+|localhost|\[::1\])$/i.test(host);
 
 /**
- * The pages her web_fetch and browse calls read (since the person's last message or her last words, conversationNodes), once each in the order she read them: the URL she asked for (http or
+ * The pages the agent's web_fetch and browse calls read (since the person's last message or its last words, conversationNodes), once each in the order it read them: the URL it asked for (http or
  * https only), and the "# " title line that follows the outside-content marker in the result (core/src/web.ts). A read from
  * the offline copy (core/src/kiwix.ts) names the copy ("Offline Wikipedia") in place of the host, and a picture
  * from it takes the picture's name as its title.
@@ -641,8 +637,8 @@ export function sourcesOf(parts: MessagePart[]): Source[] {
 }
 
 /**
- * Principle 1: where her answer came from, under her reply (docs/ux.md, "The pages she read"). One read from the
- * offline copy opens in the app, as she read it: an article in a viewer, a picture large, both through lyricad.
+ * Principle 1: where the agent's answer came from, under its reply (docs/ux.md, "The pages read for a reply"). One read from the
+ * offline copy opens in the app, as the agent read it: an article in a viewer, a picture large, both through lyricad.
  * Any other opens in a new tab, except one on the server's loopback while this page isn't itself on a loopback
  * address: the browser can't reach it, so it is a plain chip.
  */
@@ -680,9 +676,9 @@ function Parts({ parts, env, model, streaming, n, at, folded, reactions, bare, s
   const flush = (key: number) => {
     if (!prose.length) return;
     out.push(
-      <div key={`p${key}`} className="msg her">
+      <div key={`p${key}`} className="msg agent">
         <div className="body prose">
-          <HerProse text={prose.join("")} env={env} skipImages={shown} />
+          <AgentProse text={prose.join("")} env={env} skipImages={shown} />
         </div>
       </div>,
     );
@@ -692,7 +688,7 @@ function Parts({ parts, env, model, streaming, n, at, folded, reactions, bare, s
     if (p.type === "text") { prose.push(p.text); return; }
     // In a project chat, a thread's start has its card under the message; no marker, so a turn that only started one takes no room.
     if (p.type === "tool" && p.name === "threads" && env.project && !p.isError && (p.args as { action?: string } | null)?.action === "start") return;
-    // After a look, the threads she told are in the look's marker; the messages would show twice.
+    // After a look, the threads the agent told are in the look's marker; the messages would show twice.
     if (folded && p.type === "tool" && p.name === "threads" && !p.isError && (p.args as { action?: string } | null)?.action === "message") return;
     flush(i);
     if (p.type === "video") { out.push(<MessageVideo key={i} part={p} env={env} />); return; }
@@ -710,10 +706,10 @@ function Parts({ parts, env, model, streaming, n, at, folded, reactions, bare, s
     if (shownPart) out.push(<MessageImages key={i} part={shownPart} env={env} />);
   });
   flush(parts.length);
-  // The one indicator while she writes, at the end of the live reply and only when its last part isn't text: the request's
+  // The one indicator while the agent writes, at the end of the live reply and only when its last part isn't text: the request's
   // counts when its server or Lyrica knows them, else three muted dots fading in turn.
   if (streaming && parts.at(-1)?.type !== "text") out.push(<CallStats key="dots" live={env.liveCall} />);
-  // Read aloud only where she wrote words: a turn of cards and markers has nothing to read.
+  // Read aloud only where the agent wrote words: a turn of cards and markers has nothing to read.
   const worded = parts.some((p) => p.type === "text" && p.text.trim());
   // A turn with nothing to show (a project chat's thread start, whose card stands under the message) takes no room.
   if (!out.length && !streaming) return null;
@@ -737,7 +733,7 @@ function Parts({ parts, env, model, streaming, n, at, folded, reactions, bare, s
           readAloud={worded && <ReadAloudButton url={`${env.base}/messages/${n}/speech`} also={n === env.lastHers ? `${env.base}/messages/live/speech` : undefined} speech={env.speech} onError={env.onError} />}
           react={<ReactButton n={n} reactions={reactions} reactor={env.rewinder} />} />
       )}
-      {/* With Read aloud while agent writes on, the reply she is writing has the one button in its row, once it has words. */}
+      {/* With Read aloud while agent writes on, the reply being written has the one button in its row, once it has words. */}
       {env.rewinder && n === undefined && streaming && worded && env.speech?.readAloudLive && (
         <div className="msg-actions" role="group" aria-label="Message actions"><ReadAloudButton url={`${env.base}/messages/live/speech`} speech={env.speech} onError={env.onError} /></div>
       )}
@@ -794,7 +790,7 @@ function MessageImages({ part, env }: { part: ImagePart; env: Env }) {
 }
 
 /**
- * A clip she made (ux §3): its poster with a play button, which becomes the browser's own player, then the same facts
+ * A clip the agent made (ux §3): its poster with a play button, which becomes the browser's own player, then the same facts
  * and rare actions as an image's. Without a poster the player shows at once.
  */
 function MessageVideo({ part, env }: { part: VideoPart; env: Env }) {
@@ -837,10 +833,10 @@ function MessageVideo({ part, env }: { part: VideoPart; env: Env }) {
 }
 
 /**
- * Her rejected attempts in a turn, as one closed marker, "<n> rejected", that opens to their images as small
- * thumbnails, each with its facts and actions, and under them the turns that folded with them (`turns`: her messages
+ * The agent's rejected attempts in a turn, as one closed marker, "<n> rejected", that opens to their images as small
+ * thumbnails, each with its facts and actions, and under them the turns that folded with them (`turns`: the agent's messages
  * from the first attempt to the last, with their reasoning, words and tool calls). Open state follows the first
- * attempt's name, so the stored copy keeps it. Once she has deleted them at the person's word, the marker reads
+ * attempt's name, so the stored copy keeps it. Once the agent has deleted them at the person's word, the marker reads
  * "<n> rejected · deleted", and opens only when turns folded under it. Closed, the marker stands for its folded
  * messages (`ns`): it takes the first one's id, and names them all in `data-folds`, so a jump to one lands on it.
  */
@@ -895,7 +891,7 @@ function Marker({ part, env }: { part: Exclude<MessagePart, { type: "text" | "im
   const toggle = () => (part.type === "tool" ? env.toggleTool(part.toolCallId) : setLocalOpen(!localOpen));
   if (part.type === "tool" && part.name === "delegate") return <SubagentCard part={part} env={env} />;
   if (part.type === "tool" && part.name === "save_skill" && part.result !== undefined && !part.isError) return <SkillCard args={part.args} call={part.toolCallId} userId={env.userId} />;
-  // While her plan waits for an answer, its card shows it; the marker would be a second copy.
+  // While the agent's plan waits for an answer, its card shows it; the marker would be a second copy.
   if (part.type === "tool" && part.name === "propose_plan" && part.result === undefined) return null;
   if (part.type === "tool" && (part.name === ROOT_TOOL || part.name === SECRET_TOOL) && !part.isError && part.result !== undefined) {
     return <QuestionCard args={part.args} name={part.name} root={part.root} state={env.questions.get(part.toolCallId)} base={env.base} onChange={env.questionChanged} />;
@@ -908,7 +904,7 @@ function Marker({ part, env }: { part: Exclude<MessagePart, { type: "text" | "im
     // The card is the suggestion's, and it shows only once the call ran clean: a refused or still-running suggestion shows
     // as the call it is, never as the person's words with a Start under them.
     if (action === "suggest" && part.result !== undefined && !part.isError) return <SuggestedCard part={part} userId={env.userId} pool={env.pool} projectId={env.threadId} env={env.project ?? env.parentProject} />;
-    // Her checklist shows in the header's facts line; its call is a marker like any tool's.
+    // The agent's checklist shows in the header's facts line; its call is a marker like any tool's.
     if (action !== "steps" && action !== "suggest") return <ThreadsCard part={part} env={env} />;
   }
   if (part.type === "delegation") return <Notice text={part.text} status={part.status} threads={part.threads} env={env} />;
@@ -929,15 +925,15 @@ function Marker({ part, env }: { part: Exclude<MessagePart, { type: "text" | "im
       break;
     case "tool": {
       const state = part.result === undefined ? "running" : part.isError ? "failed" : "done";
-      // A call she is still writing shows its arguments so far, until it runs with the whole of them.
+      // A call the agent is still writing shows its arguments so far, until it runs with the whole of them.
       const drafting = part.draft !== undefined && isEmpty(part.args);
       const args = drafting ? part.draft : part.args;
-      // Its summary takes only the fields she has finished, those another follows, so it never shows half a path or flickers as a command grows.
+      // Its summary takes only the fields the agent has finished, those another follows, so it never shows half a path or flickers as a command grows.
       const summed = drafting && args && typeof args === "object" ? Object.fromEntries(Object.entries(args).slice(0, -1)) : args;
       // A call on a machine names it first, and an MCP call its server.
       const mcp = mcpOf(part.name);
       const place = mcp?.server ?? machineOf(summed);
-      // A web_fetch or web_search the offline copy answered says so: the URL she asked for was never fetched online, and the search never left the server.
+      // A web_fetch or web_search the offline copy answered says so: the URL the agent asked for was never fetched online, and the search never left the server.
       const copy = (part.name === "web_fetch" || part.name === "web_search") && !part.isError ? offlineCopyOf(part.result) : undefined;
       label = <>{place && <b className="place">{place}</b>}<b className="tool-name">{mcp?.tool ?? part.name}</b> <code>{summarizeArgs(summed)}</code> {copy && <><span className="via">from {copy}</span> </>}<span className="state" data-state={state}>{state}</span></>;
       if (part.name === "image") {
@@ -986,7 +982,7 @@ function makingLabel(a: unknown): string {
     : args.action === "upscale_video" ? "Upscaling a clip" : "Making an image";
 }
 
-/** The file a `read` call showed her as an image, in this thread's folders; not on a machine, whose files the panel can't reach. */
+/** The file a `read` call showed the agent as an image, in this thread's folders; not on a machine, whose files the panel can't reach. */
 export function readImage(part: Extract<MessagePart, { type: "tool" }>): string | undefined {
   if (part.name !== "read" || part.isError || !part.result?.startsWith("Read image file") || machineOf(part.args)) return undefined;
   const path = (part.args as { path?: unknown } | null)?.path;
@@ -1033,7 +1029,7 @@ function ReadText({ path, text, note, kind, local, env }: { path: string; text: 
 
 /**
  * The image a `read` call looked at, as a small thumbnail under its result that opens large, served
- * like any file in the thread's folders, so a file she can't reach there isn't shown. Gone: the muted line; any other
+ * like any file in the thread's folders, so a file the agent can't reach there isn't shown. Gone: the muted line; any other
  * failure: no preview, the result line stays.
  */
 function ReadImage({ path, env }: { path: string; env: Env }) {
@@ -1135,7 +1131,7 @@ function SubagentCard({ part, env }: { part: Extract<MessagePart, { type: "tool"
         {model ? <span className="muted" title={model}>{shortModel(model)}</span> : action === "run" && args.tier && <span className="muted">{args.tier}</span>}
         <ThreadLinks threads={part.threads} env={env} />
       </div>
-      {text && <div className="prose"><HerProse text={text} env={env} /></div>}
+      {text && <div className="prose"><AgentProse text={text} env={env} /></div>}
       {part.isError ? <ToolError text={String(part.result ?? "")} env={env} />
         : (action === "status" || action === "models") && part.result && <pre>{part.result}</pre>}
       {threads.map((t, i) => <SubagentWork key={t.id} thread={t} label={threads.length > 1 ? `${t.role ?? "Subagent"} ${i + 1}` : "Its work"} env={env} />)}
@@ -1153,14 +1149,14 @@ const THREADS_HEADS: Record<string, string> = {
 function ThreadsCard({ part, env }: { part: Extract<MessagePart, { type: "tool" }>; env: Env }) {
   const args = (part.args ?? {}) as { action?: string; title?: string; task?: string; text?: string; to?: string; summary?: string };
   if (args.action === "compact" && args.summary) return <CompactionCard part={part} summary={args.summary} env={env} />;
-  // The guard turning away a read made again is about her waiting: a done card with its sentence muted, not a failure.
+  // The guard turning away a read made again is about the agent's waiting: a done card with its sentence muted, not a failure.
   const refused = part.isError && isPoll(part);
   const state = part.result === undefined ? "running" : part.isError && !refused ? "failed" : "done";
   // A message names the thread it went to, and a read the thread it read (known once it runs), by its current title: "a thread" until then, and a forgotten one has no Open.
   const to = (args.action === "message" && args.to !== "parent") || args.action === "read" ? part.threads?.[0] : undefined;
   const titleOf = useMentionTitles(to ? `[${to.pool === env.pool ? "" : `${to.pool}/`}t:${to.id}]` : "", env.userId, env.pool);
   const toTitle = to && (env.pool === "general" && to.pool === "private" ? null : titleOf(to.pool, to.id));
-  // No action yet while she writes the call: the tool's own name, until it runs. The head names what the call does, never more.
+  // No action yet while the agent writes the call: the tool's own name, until it runs. The head names what the call does, never more.
   const head = args.action === "start" ? `Child thread: ${args.title ?? ""}`
     : args.action === "message" ? (args.to === "parent" ? "Update to the parent thread" : `Message to ${toTitle === null ? "a forgotten thread" : toTitle ?? "a thread"}`)
     : args.action === "read" && to ? `Read ${toTitle === null ? "a forgotten thread" : toTitle ?? "a thread"}`
@@ -1177,14 +1173,14 @@ function ThreadsCard({ part, env }: { part: Extract<MessagePart, { type: "tool" 
         {args.to === "parent" || toTitle === null ? null : <ThreadLinks threads={part.threads} env={env} />}
       </div>
       {child?.steps && child.state !== "resolved" && <StepLine steps={child.steps} />}
-      {(args.task ?? args.text) && <div className="prose"><HerProse text={(args.task ?? args.text)!} env={env} /></div>}
+      {(args.task ?? args.text) && <div className="prose"><AgentProse text={(args.task ?? args.text)!} env={env} /></div>}
       {refused ? <p className="muted">{String(part.result ?? "")}</p> : part.isError && <ToolError text={String(part.result ?? "")} env={env} />}
     </div>
   );
 }
 
 /**
- * Her compaction (docs/ux.md §6): the card's head opens to the summary she wrote, read from her stored call,
+ * The agent's compaction (docs/ux.md §6): the card's head opens to the summary it wrote, read from its stored call,
  * in a box that scrolls past 320 px. Closed until tapped.
  */
 function CompactionCard({ part, summary, env }: { part: Extract<MessagePart, { type: "tool" }>; summary: string; env: Env }) {
@@ -1197,13 +1193,13 @@ function CompactionCard({ part, summary, env }: { part: Extract<MessagePart, { t
         <b>Compaction</b>
         <Icon name="down" />
       </button>
-      {open && <div className="compaction-summary prose small"><HerProse text={summary} env={env} /></div>}
+      {open && <div className="compaction-summary prose small"><AgentProse text={summary} env={env} /></div>}
       {part.isError && <ToolError text={String(part.result ?? "")} env={env} />}
     </div>
   );
 }
 
-/** A stored compaction, hers or Pi's at the window's edge: a marker, Compacted · 41k → 6k, that opens to the summary that replaced the older messages. */
+/** A stored compaction, the agent's or Pi's at the window's edge: a marker, Compacted · 41k → 6k, that opens to the summary that replaced the older messages. */
 function CompactedMarker({ part, env }: { part: Extract<MessagePart, { type: "compacted" }>; env: Env }) {
   const [open, setOpen] = useState(false);
   return (
@@ -1211,7 +1207,7 @@ function CompactedMarker({ part, env }: { part: Extract<MessagePart, { type: "co
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span>{compactedLabel(part)}</span>{part.summary && <Icon name="down" />}
       </button>
-      {open && part.summary && <div className="marker-body compaction-summary"><div className="prose small"><HerProse text={part.summary} env={env} /></div></div>}
+      {open && part.summary && <div className="marker-body compaction-summary"><div className="prose small"><AgentProse text={part.summary} env={env} /></div></div>}
     </div>
   );
 }
@@ -1243,10 +1239,10 @@ function FromThread({ text, from, env, n }: { text: string; from: { kind: "paren
         <>
           <div className="who">
             {agentName()}<span className="muted"> · from <a href={href({ page: "thread", userId: env.userId, pool: env.pool, threadId: from.threadId })}>{name}</a></span>
-            {/* Branch and delete, as any message; it isn't hers to edit. */}
+            {/* Branch and delete, as any message; the agent didn't write it, so there is no Edit. */}
             {env.rewinder && n !== undefined && <MessageMenu n={n} role="user" rewinder={env.rewinder} branch />}
           </div>
-          <div ref={body} className="body prose" data-clamped={more ? undefined : ""}><HerProse text={text} env={env} elsewhere /></div>
+          <div ref={body} className="body prose" data-clamped={more ? undefined : ""}><AgentProse text={text} env={env} elsewhere /></div>
           {long && <button type="button" className="link show-more" onClick={() => setMore(!more)}>{more ? "Show less" : "Show more"}</button>}
         </>
       )}
@@ -1255,7 +1251,7 @@ function FromThread({ text, from, env, n }: { text: string; from: { kind: "paren
 }
 
 /**
- * Her scheduled note: Routine ran with its schedule, or Woke up with when it was set
+ * The agent's scheduled note: Routine ran with its schedule, or Woke up with when it was set
  * (and when it was due, if it fired late), opening to the note as a tinted block, as Message received does.
  */
 export function ScheduledMarker({ text, setAt, dueAt, schedule, env, n }: { text: string; setAt?: string; dueAt?: string; schedule?: string; env: Env; n?: number }) {
@@ -1271,14 +1267,14 @@ export function ScheduledMarker({ text, setAt, dueAt, schedule, env, n }: { text
             {agentName()}
             {env.rewinder && n !== undefined && <MessageMenu n={n} role="user" rewinder={env.rewinder} branch />}
           </div>
-          <div className="body prose"><HerProse text={text} env={env} /></div>
+          <div className="body prose"><AgentProse text={text} env={env} /></div>
         </>
       )}
     </div>
   );
 }
 
-/** A failed tool call's message, written for her: threads it names show by their current title. */
+/** A failed tool call's message, written for the agent: threads it names show by their current title. */
 function ToolError({ text, env }: { text: string; env: Pick<Env, "userId" | "pool"> }) {
   return <p className="error">{useMentionText(text, env.userId, env.pool)}</p>;
 }
@@ -1397,17 +1393,17 @@ function Notice({ text, status, threads, env }: { text: string; status?: string;
         {CHECK_STATES[status ?? ""]}
         <ThreadLinks threads={threads} env={env} />
       </div>
-      <div ref={body} className="prose" data-clamped={clamps && !more ? "" : undefined}><HerProse text={text} env={env} /></div>
+      <div ref={body} className="prose" data-clamped={clamps && !more ? "" : undefined}><AgentProse text={text} env={env} /></div>
       {long && <button type="button" className="link show-more" onClick={() => setMore(!more)}>{more ? "Show less" : "Show more"}</button>}
     </div>
   );
 }
 
 /**
- * Her text, with each thread she mentions shown by its current title, this thread's paths as links and its images
+ * The agent's text, with each thread it mentions shown by its current title, this thread's paths as links and its images
  * shown. `elsewhere`: the text was written in another thread, whose /workspace is not this one's, so paths stay text.
  */
-function HerProse({ text, env, elsewhere, skipImages }: { text: string; env: Pick<Env, "userId" | "pool" | "threadId" | "large">; elsewhere?: boolean; /** Images shown already this turn, kept as links. */ skipImages?: ReadonlySet<string> }) {
+function AgentProse({ text, env, elsewhere, skipImages }: { text: string; env: Pick<Env, "userId" | "pool" | "threadId" | "large">; elsewhere?: boolean; /** Images shown already this turn, kept as links. */ skipImages?: ReadonlySet<string> }) {
   const files = useFileLinks(env.userId, env.pool, env.threadId);
   const { large } = env;
   const onLarge = useCallback((path: string) => large(path, files), [large, files]);
@@ -1430,11 +1426,7 @@ export function MessageBox({ thread, env, onSent }: { thread: ThreadRef; env: Pi
   });
   return (
     <form className="sub-message" onSubmit={(e) => { e.preventDefault(); if (text.trim()) send(); }}>
-<<<<<<< HEAD
-      <textarea rows={2} aria-label="Message to the subagent" placeholder={`Message the subagent (${agentName()} is told)`} value={text}
-=======
       <textarea rows={2} aria-label="Message to the subagent" placeholder={`Message to the subagent, copied to the agent`} value={text}
->>>>>>> origin/main
         onChange={(e) => { setText(e.target.value); setSent(false); }}
         onKeyDown={(e) => { if (sendsOnEnter(e)) { e.preventDefault(); if (text.trim() && !busy) send(); } }} />
       <div className="row">
@@ -1450,7 +1442,7 @@ export function MessageBox({ thread, env, onSent }: { thread: ThreadRef; env: Pi
 export function summarizeArgs(args: unknown): string {
   if (!args || typeof args !== "object") return String(args ?? "");
   const { machine: _, ...a } = args as Record<string, unknown>;
-  // A call she is still writing has no arguments yet: its marker is the tool's name alone.
+  // A call the agent is still writing has no arguments yet: its marker is the tool's name alone.
   if (!Object.keys(a).length) return "";
   if (typeof a.action === "string") return [a.action, a.vm, a.url].filter((x) => typeof x === "string" && x).join(" ");
   const main = a.command ?? a.path ?? a.query ?? a.url ?? Object.values(a)[0];
@@ -1505,13 +1497,13 @@ export function PermissionPrompt({ base, p, env }: { base: string; p: Permission
   const answer = (allow: boolean, mode?: GoAhead, allowInThread?: boolean, alwaysAllow?: true) => run(() => post(`${base}/permissions/${encodeURIComponent(p.requestId)}`, { allow, mode, allowInThread, alwaysAllow }));
   const left = useCountdown(p.expiresAt);
   if (p.tool === "propose_plan" && !p.subagent) {
-    // Her plan, from Plan mode: going ahead switches the thread to the mode picked.
+    // The agent's plan, from Plan mode: going ahead switches the thread to the mode picked.
     const plan = String((p.args as { plan?: unknown } | null)?.plan ?? "");
     const steps = plan.split("\n").filter((l) => /^\s*(\d+[.)]|[-*])\s/.test(l)).length;
     return (
       <div className="permission plan" role="group" aria-label={`${agentName()}'s plan`} data-pending="Plan">
         <div className="plan-head"><b>Plan</b>{steps > 1 && <span className="muted">{steps} steps</span>}</div>
-        <div className="prose"><HerProse text={plan} env={env} /></div>
+        <div className="prose"><AgentProse text={plan} env={env} /></div>
         <div className="row">
           <GoAheadMenu disabled={busy} onPick={(m) => answer(true, m)} />
           <button type="button" disabled={busy} onClick={() => answer(false)}>Keep planning</button>
@@ -1527,7 +1519,7 @@ export function PermissionPrompt({ base, p, env }: { base: string; p: Permission
   // A subagent's request shows here and in its parent's thread; the first answer counts.
   const who = !sub ? <>{agentName()} wants</>
     : sub.threadId === env.threadId ? <>This subagent ({sub.role}) wants</>
-    : <>Her <a href={href({ page: "thread", userId: env.userId, pool: env.pool, threadId: sub.threadId })}>{sub.role} subagent</a> wants</>;
+    : <>{agentName()}'s <a href={href({ page: "thread", userId: env.userId, pool: env.pool, threadId: sub.threadId })}>{sub.role} subagent</a> wants</>;
   if (p.server) {
     // An MCP call its server doesn't mark read-only: the server first, the tool in mono, its arguments in full.
     return (
@@ -1562,7 +1554,7 @@ export function PermissionPrompt({ base, p, env }: { base: string; p: Permission
   );
 }
 
-/** Her `download_model` call: what, from where and to which host, in one question; the files in mono. */
+/** The agent's `download_model` call: what, from where and to which host, in one question; the files in mono. */
 function DownloadPrompt({ p, answer, busy, left, error }: { p: PermissionRequest; answer: (allow: boolean) => void; busy: boolean; left: string; error: string }) {
   const a = (p.args ?? {}) as { host?: string; repo?: string; files?: string[]; companions?: boolean };
   const files = Array.isArray(a.files) ? a.files : [];
@@ -1583,7 +1575,7 @@ function DownloadPrompt({ p, answer, busy, left, error }: { p: PermissionRequest
   );
 }
 
-/** Her `models` tool's proposal: the change in one question, its numbers in mono. */
+/** The agent's `models` tool proposal: the change in one question, its numbers in mono. */
 function ServingPrompt({ p, answer, busy, left, error }: { p: PermissionRequest; answer: (allow: boolean) => void; busy: boolean; left: string; error: string }) {
   const a = (p.args ?? {}) as { name?: string; host?: string; contextLength?: number; kvBytes?: number | null; documented?: { factor: number; by: string } | null; now?: boolean };
   const gb = (n: number) => { const g = n / 1024 ** 3; return g >= 10 ? String(Math.round(g)) : g.toFixed(1); };

@@ -213,7 +213,7 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
               {usablePresets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </label>
-          {/* One select for what she talks on, as the header's badge. */}
+          {/* One select for the model the thread talks on, as the header's badge. */}
           <TaskSelect task={talk} label="Conversation" value={settings.models[talk]} allowed={settings.allowed} onChange={(m) => change({ models: { [talk]: m } })} />
           <label className="field" title="Thinking time before each answer.">
             <span>Thinking</span>
@@ -249,11 +249,7 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
             disabled={!settings.network.internet || (!ctx.me.mullvad && !settings.network.mullvad)} onChange={(v) => change({ mullvad: v })} />
           <NetSwitch label="Page reader" hint="On: a fetched web page is read by the Cheap subagents model, and only its answer reaches the agent. The browser, commands and MCP tools still see pages whole." value={settings.pageReader ?? null} effective={!!settings.network.pageReader}
             onChange={(v) => change({ pageReader: v })} />
-<<<<<<< HEAD
-          <NetSwitch label="Local services (localhost)" hint={`Programs running on ${agentName()}'s own server, such as a database. Never ${agentName()}'s own page.`} value={settings.services} effective={settings.network.services}
-=======
           <NetSwitch label="Local services (localhost)" hint={`Programs running on this server, such as a database. Never the server's own page.`} value={settings.services} effective={settings.network.services}
->>>>>>> origin/main
             onChange={(v) => change({ services: v })} />
           <Hosts hosts={settings.hosts ?? settings.network.hosts} overridden={settings.hosts !== null} onChange={(hosts) => change({ hosts })} />
         </fieldset>

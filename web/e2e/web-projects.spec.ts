@@ -1280,7 +1280,7 @@ test("the split view: a thread from its card opens in the panel, links inside it
   await panel.getByLabel("Message", { exact: true }).fill(`[t:${betaId}]`);
   await panel.getByRole("button", { name: "Send" }).click();
   // The list reloads as her reply lands: one that re-renders the page before the address catches up mustn't drop the crumbs.
-  const betaLink = panel.locator(".msg.her").last().getByRole("link", { name: "Beta" });
+  const betaLink = panel.locator(".msg.agent").last().getByRole("link", { name: "Beta" });
   await expect(betaLink).toBeVisible();
   await page.evaluate(() => { (window as unknown as { holdHash?: number }).holdHash = 1000; });
   await betaLink.click();

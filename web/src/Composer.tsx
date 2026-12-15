@@ -1,6 +1,6 @@
 // Writing a message: Enter sends (Shift+Enter for a new line, except on touch
 // keyboards), files attach from the "+" menu, by drag or paste. The box holds
-// the text and Send (Stop while she works and the box is empty); under it, a
+// the text and Send (Stop while the agent works and the box is empty); under it, a
 // quiet row with "+", the mic (dictation goes in at the caret) and the
 // thread's mode (Shift+Tab cycles). "/" at the start opens the commands (Commands.tsx). The unsent text is kept on lyricad, one
 // draft per thread, never in the browser.

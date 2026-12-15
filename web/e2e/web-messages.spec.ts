@@ -944,7 +944,7 @@ test("opening a run of calls whose header sits part way above the view leaves th
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
   await send(page, `reply: ${Array.from({ length: 24 }, (_, i) => `Line ${i + 1} of the long thread, which keeps going past one line on the way down.`).join("\n\n")}`);
   // Her reply in full first: Stop isn't shown yet the moment Send is pressed.
-  await expect(page.locator(".msg.her").getByText("Line 24 of the long thread")).toBeVisible();
+  await expect(page.locator(".msg.agent").getByText("Line 24 of the long thread")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
   const run = page.locator(".marker.tool-run").getByRole("button", { name: /tool calls/ });
   for (const open of ["true", "false"]) {
@@ -973,7 +973,7 @@ test("two messages sent one after the other reach her in the order they were sen
   });
   await send(page, "The first one.");
   await send(page, "The second one.");
-  await expect(page.locator(".msg.her")).toHaveCount(2);
+  await expect(page.locator(".msg.agent")).toHaveCount(2);
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
   await expect(page.locator(".msg.user .body")).toHaveText(["The first one.", "The second one."]);
 });
@@ -983,7 +983,7 @@ test("typing while her reply streams leaves the conversation where it is, and op
   await newThread(page, "General");
   await send(page, `reply: ${Array.from({ length: 24 }, (_, i) => `Line ${i + 1} of the long thread, which keeps going past one line on the way down.`).join("\n\n")}`);
   // Her reply in full first: Stop isn't shown yet the moment Send is pressed.
-  await expect(page.locator(".msg.her").getByText("Line 24 of the long thread")).toBeVisible();
+  await expect(page.locator(".msg.agent").getByText("Line 24 of the long thread")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
   const scroll = page.locator(".scroll").first();
   const fromBottom = () => scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);

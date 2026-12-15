@@ -133,11 +133,7 @@ export function ThreadsFact({ userId, pool, threadId, overview, footer }: { user
       </button>
       {!wide && open && (
         <div className="picker threads-pop" role="dialog" aria-label="The project's threads">
-<<<<<<< HEAD
-          {!threads.length && <p className="muted small">No threads yet. Ask {agentName()} for some, or pick Start a thread in a message's menu.</p>}
-=======
           {!threads.length && <p className="muted small">No threads yet. Started by the agent, or from Start a thread in a message's menu.</p>}
->>>>>>> origin/main
           {threadGroups(threads).map((g) => (
             <div key={g.label} className="picker-group">
               <div className="picker-ep">{g.label} <span className="num">{g.threads.length}</span></div>
@@ -177,11 +173,7 @@ export function ThreadsPage({ ctx, pool, threadId }: { ctx: ShellContext; pool: 
       <div className="page-body">
         <div className="content threads-list">
           <ErrorText error={overview.error} />
-<<<<<<< HEAD
-          {overview.data && !threads.length && <p className="muted small">No threads yet. Ask {agentName()} for some, or pick Start a thread in a message's menu.</p>}
-=======
           {overview.data && !threads.length && <p className="muted small">No threads yet. Started by the agent, or from Start a thread in a message's menu.</p>}
->>>>>>> origin/main
           {threadGroups(threads).map((g) => (
             <div key={g.label} className="picker-group">
               <div className="picker-ep">{g.label} <span className="num">{g.threads.length}</span></div>
@@ -336,7 +328,7 @@ export function ProjectPage({ ctx, pool, threadId, section }: { ctx: ShellContex
     const timer = setInterval(summary.reload, 1000);
     return () => clearInterval(timer);
   }, [s?.busy, summary.reload]);
-  // The shell reloads its list when anything of the user's changes (a draft she wrote while the page sat idle): follow it.
+  // The shell reloads its list when anything of the user's changes (a draft the agent wrote while the page sat idle): follow it.
   useEffect(() => summary.reload(), [ctx.threads, summary.reload]);
   const onSummary = (x: ThreadSummary) => { summary.set(x); ctx.refreshThreads(); };
   const paused = !!s?.projectSettings?.paused;
@@ -392,7 +384,7 @@ export function ProjectSection({ ctx, base, summary, onSummary }: SectionProps) 
   useEffect(() => setInstructions(ps?.draftInstructions ?? summary.instructions ?? ""), [summary.instructions, ps?.draftInstructions]);
   const askNow = ps?.askFirstInstructions === true;
   const [ask, setAsk] = useState(askNow);
-  // She may turn it on herself while the page is open.
+  // The agent may turn it on while the page is open.
   useEffect(() => setAsk(askNow), [askNow]);
   const [run, busy, error] = useAction();
   const [saved, setSaved] = useState(false);
@@ -410,21 +402,12 @@ export function ProjectSection({ ctx, base, summary, onSummary }: SectionProps) 
   return (
     <form className="card project-form" aria-label="Project" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <Row label="Instructions" htmlFor="p-instructions">
-<<<<<<< HEAD
-        <textarea id="p-instructions" rows={6} maxLength={4000} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder={`How ${agentName()} should work in this project. Every thread of it reads this.`} />
-        <div className="with-count">
-          <small className="muted num">{instructions.length} / 4000</small>
-          <a className="small" href={href({ page: "memory", userId: ctx.user.id, pool: summary.pool, id: ps!.pageId })} title={`What ${agentName()} knows about the project, rewritten while she sleeps.`}>Project page</a>
-        </div>
-        <Switch label="Ask first" hint={`${agentName()} can change these instructions herself. On, her changes wait here as a draft for you to save.`} checked={ask} onChange={setAsk} />
-=======
         <textarea id="p-instructions" rows={6} maxLength={4000} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder={`Added to the context of every thread.`} />
         <div className="with-count">
           <small className="muted num">{instructions.length} / 4000</small>
           <a className="small" href={href({ page: "memory", userId: ctx.user.id, pool: summary.pool, id: ps!.pageId })} title={`Knowledge of the project, rewritten by sleep.`}>Project page</a>
         </div>
         <Switch label="Ask first" hint={`The agent can change the instructions. On: those changes wait here as a draft.`} checked={ask} onChange={setAsk} />
->>>>>>> origin/main
       </Row>
       <ErrorText error={error} />
       <SaveBar busy={busy} saved={saved}>
@@ -467,15 +450,6 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
   const chatModel = settings.models?.chat;
   const chatModelName = chatModel?.name ?? chatModel?.modelId;
   const withDefault = (value?: string) => value ? `Default (${value})` : "Default";
-<<<<<<< HEAD
-  const newThreadsHint = `Threads ${agentName()} starts in this project. Each one can be changed after it starts. Default follows this chat's own settings.`;
-  return (
-    <form className="card project-form" aria-label="Threads" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-      <Row label="Watching">
-        <Switch label="Check on threads" hint={`While its threads work, ${agentName()} looks in on them and tells the others what affects them. Off, the chat only hears their reports, which takes far fewer tokens.`} checked={checkIn} onChange={setCheckIn} />
-      </Row>
-      <Row label="Thread starts" htmlFor="p-starts" hint={`Threads ${agentName()} may start from one of your messages, a routine or a wake-up. Her threads' reports don't count as new messages. Default is 3, or 6 while this chat's model runs in the cloud.`}>
-=======
   const newThreadsHint = `For threads the agent starts in this project. Changeable per thread after it starts. Default follows this chat's own settings.`;
   return (
     <form className="card project-form" aria-label="Threads" onSubmit={(e) => { e.preventDefault(); void save(); }}>
@@ -483,7 +457,6 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
         <Switch label="Check on threads" hint={`On: the chat looks in on working threads and tells the others what affects them. Off: the chat only hears their reports, for far fewer tokens.`} checked={checkIn} onChange={setCheckIn} />
       </Row>
       <Row label="Thread starts" htmlFor="p-starts" hint={`Limit on threads the agent starts from one message, routine or wake-up. Thread reports don't count as messages. Default is 3, or 6 while this chat's model runs in the cloud.`}>
->>>>>>> origin/main
         <span className="with-unit">
           <input id="p-starts" className="starts" type="number" min={1} max={STARTS_MAX} step={1} inputMode="numeric" placeholder={withDefault(String(ps?.startsDefault ?? 3))}
             value={starts} onChange={(e) => setStarts(e.target.value)} onBlur={() => setStarts(clampStarts(starts))} />
@@ -588,13 +561,8 @@ export function CodeSection({ base, summary, onSummary }: SectionProps) {
         <input id="p-install" className="mono" placeholder="From the lockfile" value={setup} onChange={e => setSetup(e.target.value)} />
         <ErrorText error={setupError} />
       </Row>
-<<<<<<< HEAD
-      <Row label="Checks" hint={`Run in each repository when a code thread ends a turn that changed something; if one fails, ${agentName()} fixes it before finishing.`}>
-        {!checks.length && <p className="muted">No checks: {agentName()} runs what the repository asks.</p>}
-=======
       <Row label="Checks" hint={`Run in each repository when a code thread ends a turn that changed something; a failure is fixed before the turn finishes.`}>
         {!checks.length && <p className="muted">No checks: {agentName()} runs what the repository asks.</p>}
->>>>>>> origin/main
         {checks.map((check, i) => <div className="command-rule check-row" key={i}>
           <input className="mono" aria-label="Check command" placeholder="npm test" autoFocus={!check} value={check} onChange={e => setChecks(checks.map((c, n) => n === i ? e.target.value : c))} />
           <button type="button" className="icon sm" aria-label={`Remove ${check || "check"}`} onClick={() => setChecks(checks.filter((_, n) => n !== i))}><Icon name="close" /></button>
@@ -654,7 +622,7 @@ function foldDismissed(): string[] {
 
 /**
  * Existing-work suggestions share the Suggested threads card's rows and actions. Nothing is folded until the dialog
- * confirms it. Which rows the dialog asks about is held by the conversation (`asked`, `setAsked`): her reply ending
+ * confirms it. Which rows the dialog asks about is held by the conversation (`asked`, `setAsked`): the agent's reply ending
  * replaces the live message holding this card with its stored copy, which mounts the card again.
  */
 export function FoldCard({ part, userId, pool, projectId, env, asked, setAsked }: { part: Extract<MessagePart, { type: "tool" }>; userId: string; pool: Pool; projectId: string; env?: ProjectEnv; asked?: number[]; setAsked: (rows?: number[]) => void }) {
@@ -667,7 +635,7 @@ export function FoldCard({ part, userId, pool, projectId, env, asked, setAsked }
   const tree = useLoad(() => get<ThreadSummary[]>(`${u(userId, "threads")}?all=1`).catch(() => [] as ThreadSummary[]), [base, part.toolCallId]);
   const summary = useLoad(() => get<ThreadSummary>(base), [base]);
   const project = useLoad(() => get<ThreadSettings>(`${base}/settings`), [base]);
-  // Kept in this browser only: no server action stores a dismissal. It outlasts the card mounting again when her reply ends.
+  // Kept in this browser only: no server action stores a dismissal. It outlasts the card mounting again when the agent's reply ends.
   const [dismissed, setDismissed] = useState(() => foldDismissed().includes(part.toolCallId));
   const dismiss = () => { setDismissed(true); try { localStorage.setItem(FOLD_DISMISSED, JSON.stringify([...foldDismissed().filter(id => id !== part.toolCallId), part.toolCallId].slice(-100))); } catch { /* kept for this visit only */ } };
   const started = env?.overview.started ?? {};

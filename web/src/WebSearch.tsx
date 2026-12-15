@@ -52,11 +52,7 @@ export function WebSearchSection({ ctx }: { ctx: ShellContext }) {
         {s && s.kiwixState !== "unset" && state("kiwix", s.kiwixState === "reachable", s.kiwixState === "reachable" ? books : s.kiwixReason)}
         <div className="inline"><button className="primary" disabled={busy || !changed}>Save</button></div>
       </form>
-<<<<<<< HEAD
-      {s && <Switch label="Tick bot checks" hint={`Off, ${agentName()} gets no word about them. On, when a page she browses shows a simple “I'm not a robot” check box, she may tick it.`}
-=======
       {s && <Switch label="Tick bot checks" hint={`On: the agent may tick a simple “I'm not a robot” check box on a browsed page. Off: the agent isn't told about them.`}
->>>>>>> origin/main
         checked={s.botChecks} disabled={busy} onChange={(on) => run(async () => search.set(await put<WebSearch>(path, { botChecks: on })))} />}
       {s && <MullvadPart s={s} apply={async (c) => { const next = await put<WebSearch>(path, c); search.set(next); ctx.setMe({ ...ctx.me, mullvad: next.mullvad }); }} />}
     </section>

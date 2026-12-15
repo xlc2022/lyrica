@@ -1,4 +1,4 @@
-// Principles 5 and 6: Administration → Status's Memory use card (docs/ux.md, Memory use): how often she reached the
+// Principles 5 and 6: Administration → Status's Memory use card (docs/ux.md, Memory use): how often the agent reached the
 // administrator's own notes and pages, as uses per day and the most used, and which memories most others cite.
 import { useState } from "react";
 import type { AdminMemoryUse, MemoryUseRow } from "./api.ts";
@@ -8,14 +8,14 @@ import { recalledHref } from "./route.ts";
 import { useTheme } from "./ui.tsx";
 
 const DAY = 86_400_000;
-/** The three ways she reaches a memory, in the one categorical order. */
+/** The three ways the agent reaches a memory, in the one categorical order. */
 const HOW = [
   { key: "recalled", word: "Recalled", why: "Times automatic recall brought it into a turn." },
   { key: "searched", word: "Searched", why: "Times the recall tool found it." },
   { key: "opened", word: "Opened", why: "Times it was opened whole." },
 ] as const;
-const CITED_WHY = "Notes and pages that cite it now: how much else she has built on it.";
-const HEAD_WHY = "How often she reached your own notes and pages in the pools you show: brought up by automatic recall, found by her recall tool, or opened. Sleep and threads that aren't remembered don't count.";
+const CITED_WHY = "Notes and pages that cite it now: how much else builds on it.";
+const HEAD_WHY = "How often own notes and pages in the shown pools were reached: brought up by automatic recall, found by the recall tool, or opened. Sleep and threads that aren't remembered don't count.";
 const KEPT_WHY = "Each pool keeps these counts per hour for 31 days: numbers and memory IDs only, never what was asked.";
 /** Where this browser keeps the kinds of use taken off Memory use's charts. */
 const HIDDEN_KEY = "lyrica.status.hiddenUses";
@@ -30,7 +30,7 @@ function colour(theme: "dark" | "light") {
   return { field: "how", type: "nominal", title: null, scale: { domain: HOW.map((h) => h.word), range: SERIES[theme].slice(0, HOW.length) }, legend: null };
 }
 
-/** Uses per day on the user's clock, stacked by how she reached them, a bar for every day of the window. */
+/** Uses per day on the user's clock, stacked by how the agent reached them, a bar for every day of the window. */
 export function perDaySpec(use: AdminMemoryUse, theme: "dark" | "light", panel: string, now = Date.now(), off: ReadonlySet<string> = new Set()) {
   const first = wall(use.since) - (wall(use.since) % DAY), last = wall(now) - (wall(now) % DAY);
   const days = new Map<number, Record<string, number>>();

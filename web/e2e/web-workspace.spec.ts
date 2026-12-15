@@ -771,7 +771,7 @@ test("Add machine for a Proxmox offers the user's own Proxmox user, with its war
   await page.goto(`/#/u/${userId}/settings/machines/new`);
   await page.getByRole("button", { name: "Proxmox" }).click();
   // Her own account is the default: no User field, no warnings.
-  await expect(page.getByLabel("Account")).toHaveValue("hers");
+  await expect(page.getByLabel("Account")).toHaveValue("agent");
   await expect(page.getByRole("textbox", { name: "User" })).toHaveCount(0);
   await page.getByRole("textbox", { name: "Name" }).fill("pve");
   await page.getByRole("textbox", { name: "Address" }).fill("https://127.0.0.1:1");
@@ -1461,7 +1461,7 @@ test("her pictures stay put while her reply streams and after it, so the page ne
     const mark = () => picture.locator("img").evaluate((img) => { (img as HTMLImageElement & { kept?: boolean }).kept = true; });
     const kept = () => picture.locator("img").evaluate((img) => Boolean((img as HTMLImageElement & { kept?: boolean }).kept));
     await mark();
-    const hers = page.locator(".msg.her");
+    const hers = page.locator(".msg.agent");
     await expect(hers.getByText("carried by traders", { exact: false })).toBeVisible();
     expect(await kept()).toBe(true);
     if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/streaming-picture-${page.viewportSize()!.width}.png` });

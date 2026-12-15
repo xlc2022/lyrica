@@ -30,12 +30,12 @@ export interface Rewinder {
 
 /**
  * A message's actions (docs/ux.md §6, "A message's actions"): a quiet row of icon buttons under the message, each named
- * by its tooltip. Hers: Copy, Regenerate, Branch, Read aloud, React, ⋯. The user's: Copy, Edit, Branch, React, ⋯. The
+ * by its tooltip. The agent's: Copy, Regenerate, Branch, Read aloud, React, ⋯. The user's: Copy, Edit, Branch, React, ⋯. The
  * rare actions stay behind ⋯ (`MessageMenu`). `text` is what Copy puts on the clipboard; `readAloud` and `react` are
  * the buttons the conversation supplies, since it holds their state.
  */
 export function MessageActions({ n, role, rewinder, text, model, onEdit, onRemember, readAloud, react }: {
-  n: number; role: "user" | "assistant"; rewinder: Rewinder; text: string; /** The model that wrote her reply. */ model?: string;
+  n: number; role: "user" | "assistant"; rewinder: Rewinder; text: string; /** The model that wrote the agent's reply. */ model?: string;
   onEdit?: () => void; onRemember?: () => void; readAloud?: ReactNode; react?: ReactNode;
 }) {
   const { busy } = rewinder;
@@ -219,11 +219,7 @@ export function PinnedBadge({ pins, you, userId, pool }: { pins: Pins; you: stri
   return (
     <span className="picker-anchor" ref={anchor}>
       <button type="button" className="link" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}
-<<<<<<< HEAD
-        title={pins.shortened ? `Some pinned messages reach ${agentName()} as their first line only` : undefined}>
-=======
         title={pins.shortened ? `Some pinned messages reach the agent as their first line only` : undefined}>
->>>>>>> origin/main
         <span className="num">{pins.pins.length}</span>&nbsp;pinned{pins.shortened && <span className="warn"> · shortened</span>} <span className="caret" aria-hidden="true">▾</span>
       </button>
       {open && (
@@ -240,7 +236,7 @@ export function PinnedBadge({ pins, you, userId, pool }: { pins: Pins; you: stri
 }
 
 /** Whether a removal has anything to confirm: files, branches, commands, pins or subagents. */
-/** One or two lines: the first line, threads she mentions by their current title, at most about 90 characters. */
+/** One or two lines: the first line, threads the message mentions by their current title, at most about 90 characters. */
 function PinPreview({ text, userId, pool }: { text: string; userId: string; pool: Pool }) {
   const first = useMentionText(text.trim().split("\n")[0]!, userId, pool);
   return <>{first.length > 90 ? `${first.slice(0, 90)}…` : first}</>;
@@ -255,7 +251,7 @@ export function hasConsequences(p: RemovalPlan): boolean {
  * ticked by default and untickable. Files changed since, and branches with
  * commits of their own, are listed but kept unless ticked. Child threads the
  * turns started are deleted, and those they messaged lose those messages, so
- * what they were told doesn't come back to her.
+ * what they were told doesn't come back to the agent.
  */
 export function RemovalConfirm({ plan, onConfirm, onCancel }: { plan: RemovalPlan; onConfirm: (skip: string[]) => void; onCancel: () => void }) {
   const items = [...plan.files, ...plan.branches, ...plan.threads];

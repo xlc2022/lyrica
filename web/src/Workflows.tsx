@@ -527,11 +527,7 @@ export function EditWorkflow({ ctx, hostId, recipeId }: { ctx: MCtx; hostId?: st
       {resetting && info?.base && (
         <Dialog labelledBy="wf-reset-title" onCancel={() => setResetting(false)} onSubmit={reset}>
           <h2 id="wf-reset-title">Reset to template?</h2>
-<<<<<<< HEAD
-          <p>{label} goes back to the {info.base} template as {agentName()} ships it. Its {info.revision === 1 ? "revision is" : `${info.revision} revisions are`} deleted.</p>
-=======
           <p>{label} goes back to the {info.base} template as shipped. Its {info.revision === 1 ? "revision is" : `${info.revision} revisions are`} deleted.</p>
->>>>>>> origin/main
           <div className="dlg-actions">
             <button type="button" onClick={() => setResetting(false)}>Cancel</button>
             <button type="submit" className="danger" disabled={busy} autoFocus>Reset</button>

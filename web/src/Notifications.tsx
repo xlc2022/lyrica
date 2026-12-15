@@ -89,7 +89,7 @@ function Row({ n, ctx, picked, onPick, act, busy, reload }: {
   return (
     <li className={`nrow${onPick ? "" : " nopick"}${question ? " nquestion" : ""}${n.type === "sleep" ? " nsleep" : ""}`}>
       {/* The name holds the title's first words, not its whole text: a From sleep row's title is
-          her whole item (#591), so the full title made the checkbox announce all of it. */}
+          its whole item (#591), so the full title made the checkbox announce all of it. */}
       {onPick && <input type="checkbox" className="npick" checked={!!picked} onChange={(e) => onPick(e.target.checked)} aria-label={`Select ${firstWords(n.title, 80)}`} />}
       <span className="ico" aria-hidden="true">{n.type === "question" ? <Icon name="bell" /> : t.glyph}</span>
       <div className="main-col">
@@ -109,7 +109,7 @@ function Row({ n, ctx, picked, onPick, act, busy, reload }: {
         onChange={() => { shown.reload(); reload(); ctx.refreshNotifications(); }} />}
       <div className="actions">
         {!question && <Where n={n} userId={ctx.user.id} />}
-        {/* A Run that needs what she types opens the card in place; its answers wait on the card. */}
+        {/* A Run that needs what the person types opens the card in place; its answers wait on the card. */}
         {runCard ? <button type="button" className="sm" aria-expanded={openCard} title={`Asks for: ${n.run}`} onClick={() => setOpenCard(!openCard)}>{openCard ? "Hide card" : "Show card"}</button>
           : n.actions.map((a, i) => <button key={a.label} type="button" className={`sm${question && i === 0 ? " primary" : ""}${a.danger ? " danger" : ""}`} disabled={busy} title={a.title ?? (question && i === 0 ? "Recommended" : undefined)} onClick={() => act([a])}>{a.label}</button>)}
       </div>
