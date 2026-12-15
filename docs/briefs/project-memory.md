@@ -272,7 +272,7 @@ string must follow it too.
   title, the date of the last change and the one-line summary.
 - A page: its title, **Edit** (title and summary) and **Delete…**; the
   summary; one facts line with the pool, the project if there is one, the
-  count of lines, "<n> of 4,000 characters" in mono and the date of the
+  count of lines, "<n> of 16,000 characters" in mono and the date of the
   last change. Then the lines in order, and **Add line**.
 - A line: its text; a source mark; **History** with the count of
   revisions, when it has any; **⋯** (Line actions) with **Edit**,
@@ -284,7 +284,7 @@ string must follow it too.
   shows **yours** (tooltip "Own line. Never changed by the
   agent or sleep.").
 - **Edit** changes the line in its position: a text box, the count
-  "<n> of 300" in mono, Cancel and **Save**. **Add line** is the same box
+  "<n> of 500" in mono, Cancel and **Save**. **Add line** is the same box
   at the end of the page, with **Add**. A write above a cap is refused
   with one sentence under the box that says what to shorten.
 - **History** opens under the line: one row for each revision, newest
@@ -414,8 +414,9 @@ short:
   deleted line, undo of a line just written, counts for each scope, and an
   import that adds the missing lines to a page of the same title. Part 5
   needs no more from the store.
-- The caps (`MEMORY_CAPS` in `core/src/store/caps.ts`): line 300, page
-  4,000, the page about the user 3,000, one page index 3,000. docs/memory.md,
+- The caps (`MEMORY_CAPS` in `core/src/store/caps.ts`): line 500, page
+  16,000, the page about the user 16,000, one page index 25,000 (raised
+  toward Claude's limits at the user's request, 2026-12-15). docs/memory.md,
   Caps, gives the source of each value.
 - No tags (the user, 2026-12-15): a page is the only way to group memory.
   Two tests fail if a tag column or a tag parameter comes back

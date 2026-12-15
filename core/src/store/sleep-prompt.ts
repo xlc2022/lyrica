@@ -32,8 +32,11 @@ export function tidyScopes(view: PoolView, m: SleepMaterial): (string | undefine
   return [...(outside ? [undefined] : []), ...[...projects].filter((id) => own.getThread(id)).sort()];
 }
 
-/** How many of a scope's changed pages Tidy is shown whole; read_memory has the rest. */
-const PAGES_SHOWN = 12;
+/**
+ * How many characters of a scope's changed pages Tidy is shown whole; read_memory has the rest. Every turn of the
+ * session sends the prompt again, so its size counts against the session's tokens once for each turn.
+ */
+const PAGES_SHOWN = 48000;
 
 export function sleepInstruction(phase: SleepPhase, c: { view: PoolView; scope: Scope; user: string; pronouns?: string; material: SleepMaterial; runId: string; hide?: (id: string) => boolean }): string {
   const { view, user, material: m } = c;
@@ -52,15 +55,21 @@ export function sleepInstruction(phase: SleepPhase, c: { view: PoolView; scope: 
         + (t.pinned ? `; ${user} pinned ${t.pinned.map((id) => `[${id}]`).join(", ")}` : ""));
     const edited = m.edited.filter((e) => inScope(e.id)).map((e) => `- [${e.id}] on ${e.at.slice(0, 10)}`);
     const changed = m.changed.filter(inScope);
-    const pages = changed.slice(0, PAGES_SHOWN).flatMap((id) => {
+    const whole = new Set<string>();
+    let room = PAGES_SHOWN;
+    const pages = changed.flatMap((id) => {
       const page = own.get(id);
       if (!page?.lines) return [];
+      const size = pageText(page.lines).length;
+      if (size > room) return [];
+      room -= size;
+      whole.add(id);
       const cap = id === ABOUT_USER ? MEMORY_CAPS.about : MEMORY_CAPS.page;
       return [`[${id}] "${page.title}": ${page.summary || "(no summary yet)"} (${pageText(page.lines).length} of ${cap} characters)\n`
         + page.lines.filter((l) => shown(l.id)).map((l) => `- [${l.id}]${l.user ? ` (${user}'s)` : ""} ${l.text}`).join("\n")];
     });
-    if (changed.length > PAGES_SHOWN) pages.push(`…and ${changed.slice(PAGES_SHOWN).map((id) => `[${id}]`).join(", ")}: open them with read_memory.`);
-    const whole = new Set(changed.slice(0, PAGES_SHOWN));
+    const rest = changed.filter((id) => !whole.has(id) && shown(id) && own.get(id)?.lines);
+    if (rest.length) pages.push(`…and ${rest.map((id) => `[${id}]`).join(", ")}: open them with read_memory.`);
     const others = own.pageIndex(areas).filter((p) => !whole.has(p.id) && shown(p.id)).map((p) => `- [${p.id}] ${p.title}: ${p.summary}`);
     const chat = project ? own.getThread(project) : undefined;
     // A project chat that isn't logged keeps its title out of sleep.
