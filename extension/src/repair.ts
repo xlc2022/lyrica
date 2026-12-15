@@ -4,9 +4,9 @@ import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 // failing on its shape (docs/workspace.md, "Tool-call repair"; from opencode's
 // tool-input repair). Pi coerces numbers, booleans and strings by schema; this
 // parses an object or array sent as a JSON string, and runs a call to a tool
-// named as another harness names it under her own tool's name.
+// named as another harness names it under the agent's own tool name.
 
-/** Names other harnesses give her tools: each runs as the tool it maps to when no tool has the name. */
+/** Names other harnesses give the agent's tools: each runs as the tool it maps to when no tool has the name. */
 export const TOOL_ALIASES: Record<string, string> = {
   read_file: "read", write_file: "write", str_replace: "edit", apply_edit: "edit", shell: "bash", terminal: "bash", run_command: "bash",
 };
@@ -16,16 +16,16 @@ const TEXT_CALL_BLOCK = /<tool_call>([\s\S]*?)(?:<\/tool_call>|$)/g;
 
 /**
  * The calls written as text in `text`, outside code, with the text left around them; undefined when
- * there is none, or when one can't be read (the turn tool limits then ask her to make it as a call).
+ * there is none, or when one can't be read (the turn tool limits then ask the agent to make it as a call).
  */
 export function textToolCalls(text: string, given = ""): { calls: { name: string; arguments: Record<string, unknown> }[]; rest: string } | undefined {
-  // A call she quotes in a fenced block or an inline span is meant as text.
+  // A call the agent quotes in a fenced block or an inline span is meant as text.
   const code: string[] = [];
   const hidden = text.replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`/g, (m) => `\u0000${code.push(m) - 1}\u0000`);
   const calls: { name: string; arguments: Record<string, unknown> }[] = [];
   let unread = false;
   const rest = hidden.replace(TEXT_CALL_BLOCK, (_m, body: string) => {
-    // A block she was given (a page, a file, a report, a pasted log) and only repeats is not her call.
+    // A block the agent was given (a page, a file, a report, a pasted log) and only repeats is not its call.
     const call = given.includes(squeezed(body)) ? undefined : readCall(body);
     if (call) calls.push(call); else unread = true;
     return "";
@@ -37,7 +37,7 @@ export function textToolCalls(text: string, given = ""): { calls: { name: string
 /** Whitespace collapsed, so an echo matches however it was wrapped. */
 const squeezed = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** The text of everything she was given in her context: every message but her own replies, squeezed. */
+/** The text of everything the agent was given in its context: every message but its own replies, squeezed. */
 function givenText(messages: readonly unknown[]): string {
   const out: string[] = [];
   for (const m of messages as { role?: string; content?: unknown }[]) {
@@ -97,16 +97,16 @@ export function parsedArguments(args: unknown, parameters: unknown): unknown {
 }
 
 /**
- * Repairs her tool calls as each reply ends, before Pi validates them: a JSON
+ * Repairs the agent's tool calls as each reply ends, before Pi validates them: a JSON
  * string where an object or array is wanted is parsed, and a call to a tool
- * named as another harness names it runs as hers, told so in its result. A
- * name nothing matches lists her active tools in the error, as it is recorded.
+ * named as another harness names it runs as the agent's own tool, told so in its result. A
+ * name nothing matches lists the agent's active tools in the error, as it is recorded.
  */
 export function createRepairExtension(): ExtensionFactory {
   return (pi) => {
-    /** Calls renamed this run, by ID: the name she used and the tool it ran as. */
+    /** Calls renamed this run, by ID: the name the agent used and the tool it ran as. */
     const renamed = new Map<string, { from: string; to: string }>();
-    /** What she was given in the request her reply answers: an echoed block there never runs. */
+    /** What the agent was given in the request its reply answers: an echoed block there never runs. */
     let given = "";
     pi.on("agent_start", () => renamed.clear());
     pi.on("context", (e) => { given = givenText(e.messages); });
@@ -125,8 +125,8 @@ export function createRepairExtension(): ExtensionFactory {
       const active = new Set(pi.getActiveTools());
       let changed = false;
       let from = m.content;
-      // Calls a small model wrote as text (its server didn't parse them) run, when every one names a tool she has on now;
-      // stored as calls, her history holds no text call for her to copy.
+      // Calls a small model wrote as text (its server didn't parse them) run, when every one names a tool the agent has on now;
+      // stored as calls, the history holds no text call for the agent to copy.
       if (!m.content.some((c) => c.type === "toolCall")) {
         const found = m.content.map((c) => (c.type === "text" ? textToolCalls(c.text, given) : undefined));
         const named = found.flatMap((f) => f?.calls ?? []);
@@ -144,7 +144,7 @@ export function createRepairExtension(): ExtensionFactory {
         if (c.type !== "toolCall") return c;
         let call = c;
         const alias = TOOL_ALIASES[c.name];
-        // Only to a tool she has now: one that is off is named as it was, and the error lists what she has.
+        // Only to a tool the agent has now: one that is off is named as it was, and the error lists what it has.
         if (alias && !tools.has(c.name) && active.has(alias)) {
           renamed.set(c.id, { from: c.name, to: alias });
           call = { ...call, name: alias };

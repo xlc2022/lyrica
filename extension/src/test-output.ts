@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-// Principle 8: a test run's passing lines are what she reads least and pays
+// Principle 8: a test run's passing lines are what the agent reads least and pays
 // for most, since every later step re-reads them. A long test run's result
 // keeps its failures and its summary; the passing lines are left out.
 

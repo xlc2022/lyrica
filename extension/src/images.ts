@@ -7,9 +7,9 @@ import { StringEnum } from "./string-enum.ts";
 import { ORDERED } from "./workspace.ts";
 import { fitImage, readLines } from "./look.ts";
 
-/** `picked`: her pick among attempts made earlier, shown again last; its model is the earlier part's, so empty here. */
+/** `picked`: the agent's pick among attempts made earlier, shown again last; its model is the earlier part's, so empty here. */
 export interface ImagePart { type: "image"; paths: string[]; model: string; tier?: "fast" | "quality"; picked?: true }
-/** A clip she made; its poster is the clip's thumbnail. */
+/** A clip the agent made; its poster is the clip's thumbnail. */
 export interface VideoPart { type: "video"; path: string; model: string; width: number; height: number; duration: number; audio: boolean }
 export interface ImageTools {
   models: Models;
@@ -26,7 +26,7 @@ export interface ImageTools {
   readLines?(crops: Uint8Array[], signal?: AbortSignal): Promise<{ texts: string[]; model: string }>;
 }
 
-/** A clip made in the background: what she is told, the part the chat shows, and the call's arguments, shown with it. */
+/** A clip made in the background: what the agent is told, the part the chat shows, and the call's arguments, shown with it. */
 export interface ClipMade { text: string; video: VideoPart; args?: unknown }
 
 const SETTING = "For create, edit, video, animate and motion:";
@@ -93,7 +93,7 @@ const modelLine = (m: ImageModel) => `${m.name} (${m.actions.join(", ")}${m.acti
   : m.references === undefined ? "" : m.references ? `; up to ${m.references} references` : "; no references"}${m.hosts.length > 1 ? `; on ${m.hosts.join(", ")}` : ""})`;
 
 /**
- * `model`, naming the models on her Images lists when they are known, so she never guesses a name, and
+ * `model`, naming the models on the thread's Images lists when they are known, so the agent never guesses a name, and
  * then the hosts' models off the lists, which answer only when they ask for one by name: without them a
  * name such as "Max Realism" reads as a style rather than a model.
  */
@@ -103,13 +103,13 @@ export function modelParameter(models: readonly ImageModel[] = [], unlisted: rea
   return Type.Optional(Type.String({ description: `For create, edit, translate, upscale and upscale_video: an image model they asked for by name; it is tried first, then the usual models. Omit it otherwise: the usual models pick one that can take the call.${known}` }));
 }
 
-/** `host`, naming the hosts her image models are on when they are known, so a model on several runs on the one they chose. */
+/** `host`, naming the hosts the image models are on when they are known, so a model on several runs on the one they chose. */
 export function hostParameter(hosts: readonly string[] = []) {
   const known = hosts.length ? ` The hosts here: ${hosts.slice(0, 20).join(", ")}${hosts.length > 20 ? ", …" : ""}.` : "";
   return Type.Optional(Type.String({ description: `For every action that makes or upscales: the host they asked for by name ("on Mystria"), for a model on several hosts or any model there; its models are tried first, then the usual models. Omit it otherwise.${known}` }));
 }
 
-/** `loras`, naming the LoRAs her models take when they are known. */
+/** `loras`, naming the LoRAs the models take when they are known. */
 export function loraParameter(names: readonly string[] = []) {
   const known = names.length ? ` The LoRAs here: ${names.slice(0, 40).join(", ")}${names.length > 40 ? ", …" : ""}.` : "";
   return Type.Optional(Type.Array(Type.Object({
@@ -150,7 +150,7 @@ const samplingUsed = (p: ImageArgs, unused: string[] = []) => {
   return set.length ? ` at ${set.join(", ")}` : "";
 };
 
-/** The settings a call set that the host's workflow takes no input for, said so she doesn't keep tuning them. */
+/** The settings a call set that the host's workflow takes no input for, said so the agent doesn't keep tuning them. */
 const unusedSaid = (unused: string[] | undefined) => {
   if (!unused?.length) return "";
   const words = unused.map(k => k === "cfg" ? "CFG" : k);
@@ -158,7 +158,7 @@ const unusedSaid = (unused: string[] | undefined) => {
   return ` This model takes no ${list}, so ${words.length > 1 ? "they were" : "it was"} left out.`;
 };
 
-/** The seeds a host answered with, so she can remake or vary a result. */
+/** The seeds a host answered with, so the agent can remake or vary a result. */
 const seedsOf = (seeds: (number | undefined)[]) => {
   const known = [...new Set(seeds.filter((s): s is number => s !== undefined))];
   return known.length ? ` ${known.length === 1 ? "Seed" : "Seeds"} ${known.join(", ")}.` : "";
@@ -178,7 +178,7 @@ function needs(p: ImageArgs): void {
 /** A cloud model's size for an aspect ratio (core/models); a host keeps its recipe's area instead. */
 export { ratioSize } from "@lyrica/core";
 
-/** Rejected attempts in one turn after which she asks the person rather than trying again. */
+/** Rejected attempts in one turn after which the agent asks the person rather than trying again. */
 export const REJECTS_BEFORE_ASKING = 8;
 /** Added to a reject's answer once a turn reaches REJECTS_BEFORE_ASKING; a nudge, not a block. */
 export const ASK_INSTEAD = `That's ${REJECTS_BEFORE_ASKING} or more rejected attempts this turn. Stop retrying: pick the closest attempt and ask them what to change.`;
@@ -188,7 +188,7 @@ export const REFUSED_THIS_TURN = "An image was refused earlier in this reply, so
 
 export function createImageExtension(o: ImageTools): ExtensionFactory {
   return pi => {
-    // A refusal ends image calls for the rest of the agent run (her turn): a reworded prompt would
+    // A refusal ends image calls for the rest of the agent run (the agent's turn): a reworded prompt would
     // spend more of a plan on what was just declined.
     let refused = false;
     // Attempts rejected this turn, each once: past a few, retrying is less use than asking (ASK_INSTEAD).
@@ -241,8 +241,8 @@ export function createImageExtension(o: ImageTools): ExtensionFactory {
 const isVideo = (a: string): a is "video" | "animate" | "motion" | "edit_video" | "extend" | "upscale_video" => ["video", "animate", "motion", "edit_video", "extend", "upscale_video"].includes(a);
 
 /**
- * The tool's fields, its duration saying the thread's Videos model's longest, its model the image models on her
- * lists and its loras the LoRAs her models take. A failure to read those lists goes through: a bare schema would
+ * The tool's fields, its duration saying the thread's Videos model's longest, its model the image models on the thread's
+ * lists and its loras the LoRAs those models take. A failure to read those lists goes through: a bare schema would
  * hide it, and the agent would ask for models it can't name.
  */
 function videoModelParameters(o: ImageTools) {
@@ -256,7 +256,7 @@ function videoModelParameters(o: ImageTools) {
 }
 
 /**
- * The models that take every LoRA a call names, tried first; an error she reads, with the LoRAs there are,
+ * The models that take every LoRA a call names, tried first; an error the agent reads, with the LoRAs there are,
  * when none does. Nothing when the call names none.
  */
 function loraModels(o: ImageTools, call: CallContext, action: string, asks: LoraAsk[] | undefined, tier?: "fast" | "quality"): string[] {
@@ -286,7 +286,7 @@ const hostTasks = (action: string, tier?: "fast" | "quality"): Task[] => action 
 /**
  * With a host they named, the models tried first there: those asked for by name that are on it, or without a name, the
  * host's models on the lists. Nothing when they named no host. A host that matches nothing, or has no such model, stops
- * the call, so she asks rather than reports a picture from another host.
+ * the call, so the agent asks rather than reports a picture from another host.
  */
 function hostModels(o: ImageTools, call: CallContext, p: ImageArgs, named?: readonly string[]): string[] {
   if (!p.host?.trim()) return [];
@@ -298,7 +298,7 @@ function hostModels(o: ImageTools, call: CallContext, p: ImageArgs, named?: read
 }
 
 /**
- * The LoRAs a job applied, for her to say: those the host's answer names (the recipe's own, then the request's).
+ * The LoRAs a job applied, for the agent to say: those the host's answer names (the recipe's own, then the request's).
  * "With LoRAs pixel art v2 (0.7), film grain (1)."
  */
 function lorasUsed(applied: AppliedLora[] | undefined): string {
@@ -307,14 +307,14 @@ function lorasUsed(applied: AppliedLora[] | undefined): string {
   return ` With LoRA${loras.length > 1 ? "s" : ""} ${loras.map(l => `${loraName(l.file)} (${l.strength})`).join(", ")}.`;
 }
 
-/** What read and translate take besides their image and lines; any other is refused rather than dropped, so she doesn't think it was used. */
+/** What read and translate take besides their image and lines; any other is refused rather than dropped, so the agent doesn't think it was used. */
 const TRANSLATE_REFUSES = ["count", "references", "loras", "steps", "cfg", "sampler", "scheduler", "shift", "guidance", "negativePrompt", "instruction", "prompt", "replace", "seed", "size", "aspectRatio"] as const;
 
 /** How long a host keeps a read's scan (host/API.md, "Headless Koharu"); a translate after it reads again. */
 const SCAN_MS = 15 * 60_000;
 /**
  * The scans read in each thread, by image path: which pipeline holds it, its id there and how many lines it has. Ids
- * only, in memory: the lines' text is in her context, never here, and a restart forgets them (she reads again).
+ * only, in memory: the lines' text is in the agent's context, never here, and a restart forgets them (the agent reads again).
  */
 const scans = new Map<string, { offeringId: string; scan: string; lines: number; at: number }>();
 const scanKey = (o: ImageTools, image: string) => `${o.threadId}\u0000${image}`;
@@ -372,7 +372,7 @@ async function executeRead(o: ImageTools, p: ImageArgs, signal?: AbortSignal) {
   return { content: [{ type: "text" as const, text: `${where}: ${lines.length} line${lines.length === 1 ? "" : "s"} in ${p.image}, in reading order:\n${listed.join("\n")}\nThe reader can misread: fix a line from what you see before you translate it. Then call translate with this image and lines by number; this reading is kept for 15 minutes.` }], details: {} };
 }
 
-/** Translate: her lines, by number, go back to the pipeline that read the picture, which letters them in. */
+/** Translate: the agent's lines, by number, go back to the pipeline that read the picture, which letters them in. */
 async function executeTranslate(o: ImageTools, p: ImageArgs, signal?: AbortSignal) {
   refuseExtras(p, ["model", "host", "as"]);
   const key = scanKey(o, p.image!), held = scans.get(key);
@@ -420,7 +420,7 @@ function checkSend(o: ImageTools, r: Resolution) {
 
 /**
  * A failed call says which model (a host's recipe by name) it reached and what came back,
- * so she can report it; an Offline error already lists what it tried.
+ * so the agent can report it; an Offline error already lists what it tried.
  */
 const FINAL = new Set(["too_big", "invalid", "unsupported", "refused"]);
 
@@ -434,7 +434,7 @@ function withModel(err: unknown, action: string, r: Resolution | undefined, sign
 }
 
 /**
- * An image as her model sees it in a tool result: within 2,000 x 2,000 pixels and 4.5 MB of base64, as look and Pi's
+ * An image as the agent's model sees it in a tool result: within 2,000 x 2,000 pixels and 4.5 MB of base64, as look and Pi's
  * `read` send one (fitImage, resized in a worker), while the saved file keeps every pixel. A tool result is stored
  * with the thread and read back with every page of it on lyricad's one thread: full-size originals (an 8-megapixel
  * PNG is about 12 MB) held every request behind each load for seconds while many were made (principle 1).
@@ -448,7 +448,7 @@ async function shown(bytes: Uint8Array, mimeType: string, name: string) {
 export async function executeImage(o: ImageTools, id: string, p: ImageArgs, signal?: AbortSignal, onProgress?: (p: JobProgress) => void) {
   if (!o.enabled()) throw new Error("Images are off in this thread.");
   needs(p);
-  // Sorting her own attempts calls no model: the files move inside the thread's images folder.
+  // Sorting the agent's own attempts calls no model: the files move inside the thread's images folder.
   if (p.action === "reject") {
     const paths = o.files.reject(p.images!);
     return { content: [{ type: "text" as const, text: `Rejected ${paths.join(", ")}. The chat shows them folded away.` }], details: { rejected: paths } };
@@ -485,7 +485,7 @@ export async function executeImage(o: ImageTools, id: string, p: ImageArgs, sign
   if (asks && request.action !== "upscale") request = { ...request, loras: asks };
   // A model they named goes first for this call only; the usual list still follows it. Then the ones that take the LoRAs they named.
   const named = p.model?.trim() ? o.models.namedImageModels(call, p.action, p.model) : undefined;
-  // A name that matches nothing is a guess or a slip: the call stops, so she asks rather than reports another model's image.
+  // A name that matches nothing is a guess or a slip: the call stops, so the agent asks rather than reports another model's image.
   if (named && !named.ids.length) throw notNamed(p.model!, p.action, named);
   // On a host they named, only its copies go first.
   const onHost = hostModels(o, call, p, named?.ids);
@@ -497,7 +497,7 @@ export async function executeImage(o: ImageTools, id: string, p: ImageArgs, sign
     if (!o.enabled()) throw new Error("Images are off in this thread.");
     if (r.endpoint.kind === "cloud" && isRestricted(o.call())) throw new CloudModelForbidden("This thread uses local models only.");
   } }); } catch (err) {
-    // No create model takes references: changing an image is an edit, which she may have meant.
+    // No create model takes references: changing an image is an edit, which the agent may have meant.
     if (err instanceof NoModel && err.name !== "Offline" && !attempted && request.action === "create" && request.references?.length) {
       throw new Error(`${err.message}. To change an image, use edit with it as image.`, { cause: err });
     }
@@ -511,7 +511,7 @@ export async function executeImage(o: ImageTools, id: string, p: ImageArgs, sign
   const recorded = o.models.recordCall(call.userId, { pool: call.pool, threadId: o.threadId, task: imageTask(p.action, p.tier), resolution: out.resolution, images: out.images.length });
   // What the host measured of the job, for Status's speed: never the prompt or the picture.
   if (out.sampling) o.models.recordSampling(call.userId, recorded, { ...out.sampling, images: out.images.length, pixels: out.images[0]!.width * out.images[0]!.height });
-  // Any fallback is said, so she can tell them the model they got isn't the first choice.
+  // Any fallback is said, so the agent can tell the person the model they got isn't the first choice.
   const passed = out.resolution.passedOver ?? [];
   const fellBack = passed.length ? ` Passed over first: ${passed.map(s => `${s.label} (${s.reason.replace(/^it /, "")})`).join("; ")}.` : "";
   // A batch that stopped partway says so: how many of the count it made, and why the rest weren't.
@@ -522,7 +522,7 @@ export async function executeImage(o: ImageTools, id: string, p: ImageArgs, sign
 
 /**
  * A clip from the thread's Videos list: only a model host makes one, so nothing here goes to a cloud model. The
- * poster comes back as an image, so she can see its first frame.
+ * poster comes back as an image, so the agent can see its first frame.
  */
 async function executeVideo(o: ImageTools, id: string, p: ImageArgs, signal?: AbortSignal, onProgress?: (p: JobProgress) => void) {
   if (p.action === "upscale_video") return executeUpscaleVideo(o, id, p, signal, onProgress);
@@ -554,9 +554,9 @@ async function executeVideo(o: ImageTools, id: string, p: ImageArgs, signal?: Ab
     const text = `Made with ${modelName(out.resolution.offering)} on ${out.resolution.endpoint.name}: ${v.duration.toFixed(1)} s at ${v.width}×${v.height}${v.audio ? ", with sound" : ""}.${unusedSaid(v.unused)}${seedsOf([v.seed])}${lorasUsed(v.loras)}${fellBack} Saved ${path}.`;
     return { text, video, poster: v.poster };
   };
-  // A clip holds the host's GPU for minutes: in the background her turn ends, and the chat goes on.
+  // A clip holds the host's GPU for minutes: in the background the agent's turn ends, and the chat goes on.
   if (o.background) {
-    // Its prompt names it, so she can tell clips that were made side by side apart.
+    // Its prompt names it, so the agent can tell clips that were made side by side apart.
     const prompt = (p.action === "edit_video" ? p.instruction : p.prompt) ?? "";
     const named = prompt.length > 60 ? `${prompt.slice(0, 59).trimEnd()}…` : prompt;
     o.background(async (signal, progress) => { const { text, video } = await make(signal, progress); return { text: `The clip for "${named}" is ready. ${text}`, video, args: p }; }, id);

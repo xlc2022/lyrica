@@ -65,7 +65,7 @@ export interface DelegationOptions {
    * when the subagent is stopped: the answer is then a refusal.
    */
   approve?: (request: SubagentApproval, signal: AbortSignal) => Promise<Approval>;
-  /** Her name for this deployment, for the subagents' preamble and the ask_parent label. Lyrica without it. */
+  /** The agent's name for this deployment, for the subagents' preamble and the ask_parent label. Lyrica without it. */
   name?: () => string;
   /** The server's SearXNG address, for a subagent's web_search. */
   searxng?: () => string | null;
@@ -310,15 +310,15 @@ export class Subagent {
   }
 }
 
-/** A subagent's Pi session in this process: its turns, measured as her own are, and stored as they go. */
+/** A subagent's Pi session in this process: its turns, measured as the agent's own are, and stored as they go. */
 function piBody(d: Delegation, sub: Subagent, session: AgentSession, dispose: () => void): SubagentBody {
   const { ctx } = sub;
-  // Its turns are measured as her own are, so its endpoint's speed counts them too (the sidebar's status panel).
+  // Its turns are measured as the agent's own are, so its endpoint's speed counts them too (the sidebar's status panel).
   const pace = new PaceTracker();
   session.subscribe((e) => {
     sub.active = Date.now();
     if (e.type === "agent_start") pace.reset();
-    // From turn_start rather than her meter's before_provider_request, which a session subscriber doesn't see:
+    // From turn_start rather than the agent's meter's before_provider_request, which a session subscriber doesn't see:
     // its time to first token then includes Pi's context building, so its prompt speed reads a little low.
     else if (e.type === "turn_start") pace.request();
     else if (e.type === "message_update" && e.message.role === "assistant") pace.token();
@@ -373,7 +373,7 @@ export class Run {
   result = "";
   readonly subagents: Subagent[] = [];
   readonly abort = new AbortController();
-  /** Set once a tool call has handed her the outcome, so it isn't delivered again. */
+  /** Set once a tool call has handed the agent the outcome, so it isn't delivered again. */
   delivered = false;
   /**
    * Whether its questions and outcome are delivered into the parent thread:
@@ -842,7 +842,7 @@ export class Delegation {
     try {
       const sub = await this.spawn(run, step, narrowing, worktrees);
       try {
-        const task = step.fork ? `The conversation above is ${this.o.name?.() ?? "Lyrica"}'s, copied for you. You are her subagent now, with this task:\n\n${step.task}` : step.task;
+        const task = step.fork ? `The conversation above is ${this.o.name?.() ?? "Lyrica"}'s, copied for you. You are its subagent now, with this task:\n\n${step.task}` : step.task;
         reply = await this.ask(sub, { text: withWorktrees(task, worktrees) });
         sub.close("finished");
       } catch (err) {
@@ -947,7 +947,7 @@ export class Delegation {
   /**
    * A model a saved workflow or the person names: by offering ID, as
    * `endpoint/model`, or in plain words that fit one of the thread's models.
-   * Otherwise the error lists the closest, for her to ask which was meant.
+   * Otherwise the error lists the closest, for the agent to ask which was meant.
    * A cloud model the person's machines also serve, under the same model
    * name, runs there instead, unless the person's latest message singles out
    * the cloud copy (`singledOut`).
@@ -974,7 +974,7 @@ export class Delegation {
     const picked = list.find((x) => x.id === refId(ref));
     if (!fresh || !picked || picked.local) return ref;
     // A Claude served by an endpoint (Anthropic's API, OpenRouter) spends the user's money, where the Claude plan doesn't:
-    // in words it runs only when the person's own words single it out; naming it outright says she checked.
+    // in words it runs only when the person's own words single it out; naming it outright says the agent checked.
     if (isClaudeModel(picked.label) && !picked.claudePlan && !namedOutright(name, list) && !singledOut(this.personSaid(run), picked, list)) {
       throw new Error(`"${name}" would be ${picked.label}, a Claude on a paid endpoint, not the Claude plan (which this thread doesn't have). Check with the person that they meant that one before using it; if they do, name it by its whole label.`);
     }
@@ -985,7 +985,7 @@ export class Delegation {
   /**
    * The latest message from the person, in the thread that owns the run (past any subagents). Empty when the
    * latest user entry carries a mark (another thread's message, a wake-up, a routine, a watch note): those
-   * are her own words, and an answer to her question is the only marked one the person writes.
+   * are the agent's own words, and an answer to its question is the only marked one the person writes.
    */
   private personSaid(run: Run): string {
     const view = this.o.memory.openThreadView(run.parent.user.id, run.parent.pool);
@@ -1332,7 +1332,7 @@ export function forkConversation(store: PoolStore, from: string, to: string): vo
 
 /**
  * Appends a message to a stored thread, after its last entry, the way Pi would
- * have: her next session on the thread loads it with the rest.
+ * have: the agent's next session on the thread loads it with the rest.
  */
 export function appendMessage(store: PoolStore, threadId: string, content: string, details: unknown): void {
   const entry = {
