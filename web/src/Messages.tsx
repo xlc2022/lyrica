@@ -1001,7 +1001,7 @@ function MarkedList({ ids, env }: { ids: string[]; env: Env }) {
 /** Remembered in a page: opens to the line, Open page and Undo, which deletes the line as Delete… would. */
 function Remembered({ ids, env }: { ids: string[]; env: Env }) {
   const [open, setOpen] = useState(false);
-  const { items, reload } = useMarked(ids, env);
+  const { items, error: loadError, reload } = useMarked(ids, env);
   const [undone, setUndone] = useState<Set<string>>(new Set());
   const [run, busy, error] = useAction();
   const lines = (items ?? []).filter((m) => m.kind === "line" && !undone.has(m.id));
@@ -1024,7 +1024,7 @@ function Remembered({ ids, env }: { ids: string[]; env: Env }) {
               </li>
             ))}
           </ul>
-          <ErrorText error={error} />
+          <ErrorText error={loadError ?? error} />
         </div>
       )}
     </div>

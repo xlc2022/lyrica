@@ -359,7 +359,7 @@ function LineRow({ ctx, detail, line, focused, cap, onChange }: { ctx: ShellCont
   const { display } = ctx.me;
   const { item, users } = detail;
   const [mode, setMode] = useState<"edit" | "history" | "delete">();
-  const [run, , error] = useAction();
+  const [run, busy, error] = useAction();
   const row = useRef<HTMLLIElement>(null);
   useEffect(() => { if (focused) row.current?.scrollIntoView({ block: "center" }); }, [focused]);
   const path = u(userId, "memory", item.pool, line.id);
@@ -396,7 +396,7 @@ function LineRow({ ctx, detail, line, focused, cap, onChange }: { ctx: ShellCont
           <ErrorText error={error} />
           <div className="dlg-actions">
             <button type="button" onClick={() => setMode(undefined)}>Cancel</button>
-            <button type="submit" className="danger primary" autoFocus>Delete</button>
+            <button type="submit" className="danger primary" autoFocus disabled={busy}>Delete</button>
           </div>
         </Dialog>
       )}

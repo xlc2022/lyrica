@@ -763,7 +763,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
   .ln .tx { grid-column: 1 / -1; }
   .ln .src { justify-self: start; }
 }
-@media (pointer: coarse) { .ln .src { min-height: 44px; } .mem-scope, .mem-pane input[type="search"] { min-height: 44px; } .ln button.sm, .pg-foot button.sm, .recalled button.sm { min-height: 44px; } }
+@media (pointer: coarse) { .ln .src { min-height: 44px; } .mem-scope, .mem-pane input[type="search"] { min-height: 44px; } .ln button.sm, .pg-foot button.sm, .recalled button.sm, .pg-head > .actions button.sm, .mem-edit .actions button.sm, .ln .src button.link { min-height: var(--tap); } }
 
 /* ---- Narrow screens: the sidebar and drawer become overlays, the section list a row ---- */
 @media (max-width: 760px) {
