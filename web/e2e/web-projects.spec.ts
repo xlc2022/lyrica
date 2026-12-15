@@ -82,6 +82,7 @@ test("dictation goes in at the caret, Read aloud plays the agent's reply, and a 
   await expect(mic).toBeEnabled();
   // Dictation and Read aloud selects in the drawer's Models, offering only models that transcribe or speak; a cloud pick is this thread's.
   let drawer = await openSettings(page);
+  await drawer.getByRole("group", { name: "Images and speech" }).locator("summary").click();
   const dictation = drawer.getByRole("combobox", { name: "Dictation" });
   await expect(dictation.locator("option")).toHaveText(["Preset (local · whisper · speech)", "cloud · whisper · openai", "local · whisper · speech"]);
   await expect(drawer.getByLabel("Voice to cloud")).toHaveCount(0);
@@ -142,6 +143,7 @@ test("dictation goes in at the caret, Read aloud plays the agent's reply, and a 
     await noHorizontalScroll(page);
     // The thread's own choice held.
     drawer = await openSettings(page);
+    await drawer.getByRole("group", { name: "Images and speech" }).locator("summary").click();
     const picked = drawer.getByRole("combobox", { name: "Dictation" });
     await expect(picked.locator("option:checked")).toHaveText("cloud · whisper · openai");
     await picked.selectOption({ index: 0 });
@@ -205,6 +207,7 @@ test("the thread drawer's Read aloud has a Settings link opening the voice drawe
   }, `/api/u/${encodeURIComponent(userId)}`);
   await newThread(page, "General");
   const drawer = await openSettings(page);
+  await drawer.getByRole("group", { name: "Images and speech" }).locator("summary").click();
   const read = drawer.getByRole("combobox", { name: "Read aloud", exact: true });
   const valueOf = (label: string) => read.evaluate((el: HTMLSelectElement, label) => [...el.options].find((o) => o.text === label)?.value, label);
   const cloud = await valueOf("cloud · kokoro · openai");
@@ -229,6 +232,11 @@ test("the thread drawer's Read aloud has a Settings link opening the voice drawe
 
   // The thread's own pick: the link follows it.
   await read.selectOption(local!);
+  await expect(read).toHaveValue(local!);
+  const media = drawer.getByRole("group", { name: "Images and speech" }).locator("summary");
+  await media.press("Enter");
+  await expect(read).toBeHidden();
+  await media.press("Space");
   await expect(read).toHaveValue(local!);
   asked = opened();
   await link.click();
@@ -263,6 +271,7 @@ test("Read aloud's Voice select lists every voice that speaks all its model's la
   try {
     await newThread(page, "General");
     const drawer = await openSettings(page);
+    await drawer.getByRole("group", { name: "Images and speech" }).locator("summary").click();
     const read = drawer.getByRole("combobox", { name: "Read aloud", exact: true });
     const voice = drawer.getByRole("combobox", { name: "Voice", exact: true });
     await read.selectOption({ label: "local · kokoro · customvoice" });
@@ -2859,4 +2868,63 @@ test("a project thread's update shows in the project chat, its first lines and S
   await expect(last).toBeInViewport();
   await expect(update.getByRole("button", { name: "Show less" })).toBeVisible();
   await noHorizontalScroll(page);
+});
+
+test("project tree keeps unpinned projects together above recent conversations", async ({ page, baseURL }) => {
+  const user = await enter(page, baseURL!);
+  const create = (title: string, project: boolean) => page.evaluate(async ({ user, title, project }) => {
+    const threads = `/api/u/${user}/threads`;
+    const response = await fetch(threads, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pool: "general", title, project }) });
+    if (!response.ok) throw new Error(`create: ${response.status}`);
+    const id = encodeURIComponent((await response.json()).id);
+    if (project) {
+      const unpin = await fetch(`${threads}/general/${id}/pin`, { method: "DELETE" });
+      if (!unpin.ok) throw new Error(`unpin: ${unpin.status}`);
+    }
+    return `/#/u/${user}/t/general/${id}`;
+  }, { user, title, project });
+  const garden = await create("Kitchen garden", true);
+  const guide = await create("Field guide", true);
+  await page.goto(garden);
+  await send(page, "start: Seed calendar");
+  await expect(page.getByText("Started it.")).toBeVisible();
+  await page.goto(guide);
+  await send(page, "start: Cover art");
+  await expect(page.getByText("Started it.")).toBeVisible();
+  await create("Train times", false);
+  if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
+  const sidebar = page.locator(".threads");
+  const train = sidebar.getByRole("link", { name: /^Train times/ });
+  await expect(train).toBeVisible();
+  const projects = sidebar.locator(".group-rows").filter({ has: page.getByText("Projects", { exact: true }) });
+  const cover = projects.getByRole("link", { name: /^Cover art/ });
+  await expect(cover).toBeVisible();
+  await expect(projects.getByRole("link", { name: /^Seed calendar/ })).toBeVisible();
+  await expect(projects.or(train).first()).toHaveClass(/group-rows/);
+  await noHorizontalScroll(page);
+  const shot = async (name: string) => {
+    if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/${name}-${page.viewportSize()!.width}.png`, scale: "css" });
+  };
+  await shot("tree");
+  await cover.click();
+  const pane = phone(page) ? page.locator("main") : page.locator(".panel");
+  await expect(pane.getByRole("heading", { level: 1, name: "Cover art" })).toBeVisible();
+  await expect(pane.locator(".msg.agent").last()).toContainText("Work on Cover art.");
+  if (!phone(page)) await expect(page.locator("main h1")).toHaveText("Field guide");
+  await noHorizontalScroll(page);
+  await shot("child");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await pane.getByRole("button", { name: "Thread settings" }).click();
+  const drawer = pane.getByRole("complementary", { name: "Thread settings" });
+  await expect(drawer).toContainText("Cover art");
+  await noHorizontalScroll(page);
+  await shot("settings");
+  const access = drawer.getByRole("group", { name: "Access", exact: true });
+  await expect(access.locator("summary")).toHaveCount(4);
+  await access.getByRole("group", { name: "Machines" }).locator("summary").click();
+  await expect(access.getByText("sandbox", { exact: true })).toBeVisible();
+  await noHorizontalScroll(page);
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await expect(pane.getByRole("heading", { level: 1, name: "Cover art" })).toBeVisible();
 });

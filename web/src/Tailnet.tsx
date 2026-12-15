@@ -5,7 +5,7 @@ import { del, get, HttpError, post, put, u, type Tailnet, type TailnetJoin } fro
 import { Icon } from "./icons.tsx";
 import { agentName } from "./name.ts";
 import type { ShellContext } from "./Shell.tsx";
-import { ConfirmDialog, ErrorText, useDismiss, useLoad } from "./ui.tsx";
+import { ConfirmDialog, DrawerClose, DrawerForm, ErrorText, useDismiss, useLoad } from "./ui.tsx";
 
 const cut = () => `This page is reached over the tailnet, so disconnecting would cut it off. Possible from the server's LAN address.`;
 
@@ -125,9 +125,10 @@ function JoinDrawer({ path, another, tailnet, defaultHostname, onJoined, onClose
     <aside ref={ref} tabIndex={-1} className="drawer" aria-label={another ? "Connect to another tailnet" : "Connect"}>
       <div className="drawer-head">
         <h2>{another ? "Connect to another tailnet" : "Connect"}</h2>
-        <button type="button" className="icon sm" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
+        <DrawerClose onClose={onClose} />
       </div>
-      <form className="drawer-body" onSubmit={(e) => { e.preventDefault(); if (another) setConfirm(true); else void go(false); }}>
+      <DrawerForm onSubmit={() => { if (another) setConfirm(true); else void go(false); }}
+        actions={<button type="submit" className="primary" disabled={busy || !join.authKey.trim()}>Connect</button>}>
         <fieldset className="group" disabled={busy}>
           <legend>Tailnet</legend>
           <label className="field"><span>Auth key</span><input className="mono" type="password" autoComplete="off" autoFocus value={join.authKey} onChange={(e) => setJoin({ ...join, authKey: e.target.value })} /></label>
@@ -137,8 +138,7 @@ function JoinDrawer({ path, another, tailnet, defaultHostname, onJoined, onClose
           </details>
         </fieldset>
         <ErrorText error={error} />
-        <div className="row drawer-foot"><button type="submit" className="primary" disabled={busy || !join.authKey.trim()}>Connect</button></div>
-      </form>
+      </DrawerForm>
       {confirm && (
         <ConfirmDialog title={`Leave ${tailnet ?? "the tailnet"}?`} sentence="The server's key there is removed, Web access over the tailnet stops, and connecting again needs a new auth key, and the server joins the new one with this key." confirm="Leave" cancel="Stay" danger
           onCancel={() => setConfirm(false)} onConfirm={() => { setConfirm(false); void go(true); }} />

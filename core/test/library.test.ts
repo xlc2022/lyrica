@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Forbidden, HostRefused, NoModel } from "../src/index.ts";
 import { createServer } from "node:net";
 import { copyIdentity } from "../src/models/library.ts";
@@ -166,6 +166,92 @@ describe("hub tokens and downloads", () => {
     const held = s.offering("Qwen3-14B-Q4_K_M-00001-of-00002.gguf");
     expect(await s.models.deleteCopy(s.ada, held.id, { confirm: true })).toMatchObject({ deleted: [other(1)], left: { files: [other(2)], reason: "A request is running on this file." } });
     expect(s.models.offerings(s.ada.id, s.bigEp.id).some((o) => o.id === held.id)).toBe(false);
+  });
+
+  it("counts checked bytes across shards only for the host's manager, with a fallback on older hosts", async () => {
+    const s = await setup();
+    const first = "lyrica/test-00001-of-00002.gguf", second = "lyrica/test-00002-of-00002.gguf";
+    s.big.models.push({ id: first, downloaded: true });
+    s.big.record.push(second);
+    await s.models.discover(s.ada, s.bigEp.id);
+    const split = s.offering(first);
+    const fetchFor = s.models.fetchFor.bind(s.models);
+    let checked = false, older = false;
+    vi.spyOn(s.models, "fetchFor").mockImplementation((ep) => {
+      const call = fetchFor(ep)!;
+      return async (input, init) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/host/v1/files/deleting") {
+          if (older) return new Response(null, { status: 404 });
+          return Response.json({ files: [{ path: "other", read: 90 }, { path: second, read: 1 }] });
+        }
+        if (url.pathname === "/host/v1/files" && init?.method === "DELETE" && url.searchParams.get("path") === second) {
+          await expect(s.models.deletingCopy(s.bob, split.id)).rejects.toThrow(Forbidden);
+          expect(await s.models.deletingCopy(s.ada, split.id)).toEqual({ file: 2, files: 2, read: 2, of: 2 });
+          older = true;
+          expect(await s.models.deletingCopy(s.ada, split.id)).toEqual({ file: 2, files: 2 });
+          checked = true;
+        }
+        return call(input, init);
+      };
+    });
+    await s.models.deleteCopy(s.ada, split.id, { confirm: true });
+    expect(checked).toBe(true);
+    expect(await s.models.deletingCopy(s.ada, split.id)).toEqual({});
+  });
+
+  it("retires Koharu when a required file is deleted, but keeps a manually installed copy", async () => {
+    const s = await setup();
+    s.big.models.push({ id: "koharu" });
+    await s.models.discover(s.ada, s.bigEp.id);
+    const id = s.offering("koharu").id;
+    const deleted: string[] = [];
+    vi.spyOn(s.models, "fetchFor").mockImplementation(() => async () => Response.json({ deleted }));
+    const remove = () => s.models.manageHost(s.ada, s.bigEp.id, "DELETE", "/host/v1/starters/headless-koharu");
+    await remove();
+    expect(s.models.offering(s.ada.id, id)).toBeDefined();
+    deleted.push("part.onnx");
+    await remove();
+    expect(s.models.offering(s.ada.id, id)).toBeUndefined();
+  });
+
+  it("a scan started before deletion cannot put the deleted model back as missing", async () => {
+    const s = await setup();
+    const q8 = s.offering("Qwen3-8B-Q8_0.gguf");
+    const other = s.offering("Qwen3-8B-Coder-Q4_K_M.gguf");
+    s.big.models.splice(s.big.models.findIndex((m) => m.id === other.modelId), 1);
+    const fetchFor = s.models.fetchFor.bind(s.models);
+    let read!: () => void, release!: () => void;
+    const started = new Promise<void>((resolve) => { read = resolve; });
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    vi.spyOn(s.models, "fetchFor").mockImplementation((ep) => {
+      const call = fetchFor(ep)!;
+      return async (input, init) => {
+        const response = await call(input, init);
+        if (String(input).endsWith("/host/v1/models")) {
+          read();
+          await held;
+        }
+        return response;
+      };
+    });
+    const scan = s.models.discover(s.ada, s.bigEp.id);
+    await started;
+    try {
+      await s.models.deleteCopy(s.ada, q8.id, { confirm: true });
+    } finally {
+      release();
+    }
+    await scan;
+    const endpoint = await s.models.discover(s.ada, s.bigEp.id);
+    expect(endpoint.some((m) => m.modelId === q8.modelId)).toBe(false);
+    expect(endpoint.find((m) => m.id === other.id)?.status).toBe("missing");
+    // A later download of the same path is a new model.
+    s.big.models.push({ id: q8.modelId, downloaded: true });
+    const again = await s.models.discover(s.ada, s.bigEp.id);
+    const fresh = again.find((m) => m.modelId === q8.modelId);
+    expect(fresh?.status).toBe("listed");
+    expect(fresh?.id).not.toBe(q8.id);
   });
 
   it("deletes only a copy Lyrica downloaded, says where it's used first, and leaves every list working", async () => {

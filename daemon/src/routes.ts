@@ -500,6 +500,8 @@ export function apiRoutes(d: Lyricad): Route[] {
       s().models.notThisModel(d.userFor(r), r.params.offeringId!, !!separate);
       return { ok: true };
     }),
+    route("GET", `${u}/offerings/:offeringId/deleting`, async (r): Promise<Api.DeleteProgress> =>
+      s().models.deletingCopy(d.userFor(r), r.params.offeringId!)),
     route("POST", `${u}/offerings/:offeringId/delete-copy`, async (r): Promise<Api.DeleteCopy> => {
       const { confirm } = await r.json<{ confirm?: boolean }>();
       return s().models.deleteCopy(d.userFor(r), r.params.offeringId!, { confirm: !!confirm });

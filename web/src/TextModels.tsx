@@ -16,7 +16,7 @@ import { canEdit, Frame, GB, gb, hostOf, Kind, plural, Price, Retires, UsedIn, V
 import { replyCap } from "../../core/src/models/settings.ts";
 import { go } from "./route.ts";
 import { SERVING_TIPS as TIPS } from "./serving-tips.ts";
-import { ConfirmDialog, Dialog, ErrorText, moved, useAction, useDismiss, useLoad, useReorder } from "./ui.tsx";
+import { ConfirmDialog, Dialog, DrawerClose, ErrorText, moved, useAction, useDismiss, useLoad, useReorder } from "./ui.tsx";
 import { companionsOf, fileChoices, HUB_WORD, size, type FileChoice, type HubFiles } from "./downloads.ts";
 
 type Entry = LibraryEntry;
@@ -154,10 +154,10 @@ export function TextModels({ ctx }: { ctx: MCtx }) {
     const d = deleting!;
     setDeleting(undefined);
     void run(async () => {
-      const done = await post<DeleteCopy>(u(userId, "offerings", d.copy.offeringId, "delete-copy"), { confirm: true });
+      const done = await ctx.models.duringDeletion({ name: `${d.entry.name} · ${d.copy.endpointName}`, offeringId: d.copy.offeringId },
+        () => post<DeleteCopy>(u(userId, "offerings", d.copy.offeringId, "delete-copy"), { confirm: true }));
       if (done.left) setToast(done.left.reason);
       await refresh();
-      ctx.models.reload();
     });
   };
 
@@ -972,7 +972,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
     <aside ref={ref} tabIndex={-1} className="drawer copy-drawer" aria-label={`Settings for ${entry.name}`}>
       <div className="drawer-head">
         <div className="copy-title"><h2>{entry.name}</h2><span className="cap">{copy.endpointName} <Kind kind={copy.kind} /> · <code>{copy.rawName}</code></span></div>
-        <button type="button" className="icon sm" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
+        <DrawerClose onClose={onClose} />
       </div>
       <div className="drawer-body">
         {onHost && (

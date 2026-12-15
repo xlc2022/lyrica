@@ -1747,11 +1747,22 @@ own token of a user in `user.db`, or one that an administrator shares in
 
 - It deletes only files in the download record of the host. Anything else,
   such as a shared models folder, is refused.
-- It leaves a tombstone, thus lists skip the copy.
-- A split GGUF is offered as its first shard, and each shard is deleted.
-- If the host refuses one (for example, it is in use), the delete stops
-  there. The copy still leaves each list, and `left` names the files that
-  stay, with the reason.
+- The manager can read `GET /api/u/:userId/offerings/:offeringId/deleting`
+  during deletion. It gives the current file number (starting at 1) and
+  file count (`file`, `files`). While the host verifies a checksum it also
+  gives bytes checked across the whole copy (`read`, `of`). Older hosts
+  give counts alone. The route returns `{}` when idle.
+- A split GGUF starts with its first shard, so a busy model can refuse
+  before any files go. A refusal stops deletion. If nothing went the
+  offering stays. After a partial deletion `left` names the remaining
+  files and the reason.
+- Removing the copy retires its offering. It leaves the endpoint's list
+  and a tombstone makes other lists skip it. An overlapping host scan
+  reads the library again before saving, so it cannot bring the deleted
+  copy back as Missing. A new download of that path gets a new ID.
+  A file removed outside the harness still follows normal discovery.
+- Deleting Headless Koharu from Image models retires it if the host
+  removed any required part. A copy installed entirely by hand stays.
 
 ## Host management
 

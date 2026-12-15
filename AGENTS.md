@@ -70,6 +70,12 @@ reading them whole.
 
 - **Name the principle.** Every change says which principle or decision it
   serves. "Closes a theoretical gap" doesn't count.
+- **Keep the conversation first (principle 1).** For UI work, read
+  [the UX rules](docs/ux.md) §§1–5, the relevant catalogue rows linked
+  from §6 and [the checklist](docs/ux.md#10-the-checklist-for-a-pr-that-touches-the-interface).
+  Reuse the project tree, borderless secondary actions and shared drawers.
+  Check the workflow on desktop and phone. In the PR and handoff, list
+  any controls you moved or grouped and where to find them now.
 - **Respect the budgets in principle 8.** Going over one takes an agreed
   change to DESIGN.md, or removing something else.
 - **Keep the boundaries structural.** Private memory is reached only through

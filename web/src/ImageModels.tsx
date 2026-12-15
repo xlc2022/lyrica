@@ -19,7 +19,7 @@ import { RowMenu } from "./Machines.tsx";
 import { canEdit, Frame, plural, UsedIn, type MCtx } from "./ModelsFrame.tsx";
 import { agentName } from "./name.ts";
 import { go, href } from "./route.ts";
-import { ConfirmDialog, Dialog, ErrorText, useAction, useLoad, useLongPress, useSelection } from "./ui.tsx";
+import { ConfirmDialog, Dialog, DrawerClose, DrawerForm, ErrorText, useAction, useLoad, useLongPress, useSelection } from "./ui.tsx";
 import { WorkflowImport } from "./Workflows.tsx";
 
 type Endpoint = ModelsPage["endpoints"][number];
@@ -194,11 +194,13 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
     const plan = deletePlan(c.recipe, L.libOf(c.hostId)?.parts ?? [], (id) => recipeOf(L, c.hostId, id));
     setDeleting(undefined);
     void run(async () => {
-      const done = await post<{ kept?: { file: string; reason: string }[] }>(u(userId, "hosts", c.hostId, "recipes", c.recipe.id), { do: "delete" });
+      const done = await ctx.models.duringDeletion({ name: `${c.recipe.name} · ${c.host}` },
+        () => post<{ kept?: { file: string; reason: string }[] }>(u(userId, "hosts", c.hostId, "recipes", c.recipe.id), { do: "delete" }));
       // A file the dialog said would go but the host kept (it changed since it was downloaded).
       const kept = (done?.kept ?? []).filter((k) => plan.goes.some((g) => g.file === k.file));
       if (kept.length) setToast(kept.map((k) => `${fileName(k.file)} was kept. ${k.reason}`).join(" "));
-      refresh();
+      reloadLibs();
+      reloadGroups();
     });
   };
   const copyTo = (c: RecipeCopy, to: CopyTarget) => {
@@ -693,9 +695,10 @@ function AddPart({ L, c, onAdd, onCancel }: {
     <aside ref={ref} tabIndex={-1} className="drawer add-part" aria-labelledby="add-part-title">
       <div className="drawer-head">
         <h2 id="add-part-title">Add part to {r.name}</h2>
-        <button type="button" className="icon sm" aria-label="Close" onClick={onCancel}><Icon name="close" /></button>
+        <DrawerClose onClose={onCancel} />
       </div>
-      <form className="drawer-body" onSubmit={(e) => { e.preventDefault(); if (chosen) onAdd({ role, file: chosen.file, slot: chosen.slot, strength: clamp(strength), asNew: lora && asNew }); }}>
+      <DrawerForm onSubmit={() => { if (chosen) onAdd({ role, file: chosen.file, slot: chosen.slot, strength: clamp(strength), asNew: lora && asNew }); }}
+        actions={<button type="submit" className="primary" disabled={L.busy || !chosen}>{lora ? "Add" : "Replace"}</button>}>
         <div className="seg" role="group" aria-label="Part">
           {roles.map((x) => <button key={x} type="button" aria-pressed={role === x} onClick={() => { setRole(x); setFile(undefined); }}>{ROLE_WORD[x]}</button>)}
         </div>
@@ -718,10 +721,7 @@ function AddPart({ L, c, onAdd, onCancel }: {
           </label>
           <label className="check"><input type="checkbox" checked={asNew} onChange={(e) => setAsNew(e.target.checked)} /> <span title={`${r.name} stays as it is.`}>Add to a new model</span></label>
         </> : <p className="meta">Replaces the {roleWord(role)} this model uses now.</p>}
-        <div className="drawer-foot row">
-          <button type="submit" className="primary" disabled={L.busy || !chosen}>{lora ? "Add" : "Replace"}</button>
-        </div>
-      </form>
+      </DrawerForm>
     </aside>
     <div className="scrim drawer-scrim" aria-hidden="true" onClick={onCancel} />
   </>);
@@ -1320,7 +1320,15 @@ function Translation({ ctx, hosts, filtered }: { ctx: MCtx; hosts: Endpoint[]; f
   if (!here.length) return filtered && found.data ? <p className="empty">No translation models yet.</p> : null;
   const reload = () => { setStamp((n) => n + 1); ctx.models.reload(); };
   const fetchMissing = (ep: Endpoint) => void run(async () => { await post(u(userId, "hosts", ep.id, "starters", KOHARU_STARTER, "install"), {}); reload(); });
-  const remove = () => { const ep = deleting!; setDeleting(undefined); void run(async () => { await post(u(userId, "hosts", ep.id, "manage"), { method: "DELETE", path: `/host/v1/starters/${KOHARU_STARTER}` }); reload(); }); };
+  const remove = () => {
+    const ep = deleting!;
+    setDeleting(undefined);
+    void run(async () => {
+      await ctx.models.duringDeletion({ name: `Headless Koharu · ${ep.name}` },
+        () => post(u(userId, "hosts", ep.id, "manage"), { method: "DELETE", path: `/host/v1/starters/${KOHARU_STARTER}` }));
+      setStamp((n) => n + 1);
+    });
+  };
   return (
     <section className="arch-group" aria-labelledby="arch-translation">
       <h3 className="arch-head">

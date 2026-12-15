@@ -16,7 +16,7 @@ import { Icon } from "./icons.tsx";
 import { agentName } from "./name.ts";
 import { go, href } from "./route.ts";
 import type { ShellContext } from "./Shell.tsx";
-import { ConfirmDialog, Dialog, ErrorText, useAction, useDismiss, useLoad } from "./ui.tsx";
+import { ConfirmDialog, Dialog, DrawerClose, DrawerForm, ErrorText, useAction, useDismiss, useLoad } from "./ui.tsx";
 
 /** The three modes a machine's limit can be, loosest last. */
 const LIMITS: MachineLimit[] = ["ask", "acceptEdits", "auto"];
@@ -231,9 +231,10 @@ function MachineDrawer({ userId, machine, onSaved, onClose }: { userId: string; 
     <aside ref={ref} tabIndex={-1} className="drawer" aria-label={machine.name}>
       <div className="drawer-head">
         <h2>{machine.name}</h2>
-        <button type="button" className="icon sm" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
+        <DrawerClose onClose={onClose} />
       </div>
-      <form className="drawer-body" onSubmit={(e) => { e.preventDefault(); if (changed) void save(); }}>
+      <DrawerForm onSubmit={() => { if (changed) void save(); }}
+        actions={<button type="submit" className="primary" disabled={busy || !changed}>Save</button>}>
         <fieldset className="group" disabled={busy}>
           <legend>{machine.kind === "proxmox" ? "Proxmox" : "SSH"}</legend>
           <label className="field"><span>Address</span><input className="mono" value={address} onChange={(e) => setAddress(e.target.value)} /></label>
@@ -259,10 +260,7 @@ function MachineDrawer({ userId, machine, onSaved, onClose }: { userId: string; 
           </div>
         </fieldset>
         <ErrorText error={error} />
-        <div className="row drawer-foot">
-          <button type="submit" className="primary" disabled={busy || !changed}>Save</button>
-        </div>
-      </form>
+      </DrawerForm>
     </aside>
   );
 }

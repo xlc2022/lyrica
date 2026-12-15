@@ -22,6 +22,9 @@ Each pull request, from each project, obeys these rules:
   contract change that it needs, and which docs it updated (or why no doc
   needed an update). It gives the tokens that the change used, where the
   tool reports them.
+- **Interface.** Use [the UX checklist](ux.md#10-the-checklist-for-a-pr-that-touches-the-interface)
+  for implementation and review. Include desktop and phone screenshots
+  and a short list of any controls moved or grouped, with their new locations.
 - **Merge on green CI.** Green CI means that the last job of CI, `done`,
   passed. On a docs-only pull request, each job but `changes` and `done` is
   skipped, and the run takes approximately one minute. The builder checks

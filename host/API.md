@@ -979,6 +979,12 @@ listed with the downloads (`source: "upload"`, no `url` or `repo`).
     "card": { "baseModel": ["Qwen/Qwen3-8B"], "baseModelRelation": "quantized" } }
   ```
 
+- `GET /host/v1/files/deleting` reports the checksum passes in progress
+  for deletions. Each entry gives the recorded path, bytes read and file
+  size, for example
+  `{ "files": [{ "path": "lyrica/atlas.gguf", "read": 512, "of": 1024 }] }`.
+  The list is empty between files and when idle. Only the DELETE response
+  confirms removal. A second removal during verification returns `in_use`.
 - `DELETE /host/v1/files?path=<path>`: deletes one file, only if it is in
   the record, inside `lyrica/` after resolving `..` and symlinks, and has the
   size and checksum it was downloaded with. A loaded model is unloaded first

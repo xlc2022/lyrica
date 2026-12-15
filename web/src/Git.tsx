@@ -13,7 +13,7 @@ import { duration } from "./Machines.tsx";
 import { agentName } from "./name.ts";
 import { href } from "./route.ts";
 import type { ShellContext } from "./Shell.tsx";
-import { ConfirmDialog, ErrorText, useAction, useDismiss, useLoad } from "./ui.tsx";
+import { ConfirmDialog, DrawerClose, DrawerForm, DrawerMenu, ErrorText, useAction, useDismiss, useLoad } from "./ui.tsx";
 
 export const KINDS: Record<GitKind, string> = { github: "GitHub", forgejo: "Forgejo", gitea: "Gitea", other: "Other" };
 const POOLS: Record<Pool, string> = { general: "General", private: "Private" };
@@ -157,9 +157,15 @@ function GitDrawer({ userId, account, onSaved, onRemoved, onChanged, onClose }: 
           ...(gitState(account)?.refused ? [{ label: "Use anyway", onPick: () => setOffNetwork("use") }] : []),
           { label: "Remove", danger: true, onPick: () => setRemoving(true) },
         ]} />}
-        <button type="button" className="icon sm" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
+        <DrawerClose onClose={onClose} />
       </div>
-      <form className="drawer-body" onSubmit={(e) => { e.preventDefault(); if (ready) void save(); }}>
+      <DrawerForm onSubmit={() => { if (ready) void save(); }} actions={<>
+        <button type="button" onClick={onClose}>Cancel</button>
+        <button type="submit" className="primary" disabled={busy || !ready}
+          title={account && form.pool !== account.pool ? "A new pool takes its repositories from every thread that has them" : undefined}>
+          {adding ? "Add account" : "Save"}
+        </button>
+      </>}>
         {account && <StateWord a={account} />}
         <fieldset className="group" disabled={busy}>
           <label className="field"><span>Name</span><input value={form.name} autoFocus={adding} onChange={(e) => set("name", e.target.value)} /></label>
@@ -206,14 +212,7 @@ function GitDrawer({ userId, account, onSaved, onRemoved, onChanged, onClose }: 
           </fieldset>
         )}
         <ErrorText error={error} />
-        <div className="row drawer-foot">
-          <button type="submit" className="primary" disabled={busy || !ready}
-            title={account && form.pool !== account.pool ? "A new pool takes its repositories from every thread that has them" : undefined}>
-            {adding ? "Add account" : "Save"}
-          </button>
-          <button type="button" onClick={onClose}>Cancel</button>
-        </div>
-      </form>
+      </DrawerForm>
       {removing && account && (
         <ConfirmDialog title={`Remove “${account.name}”?`} sentence="Its repositories leave every project and thread that has them, at once."
           cancel="Keep" confirm="Remove" danger onCancel={() => setRemoving(false)}
@@ -230,24 +229,6 @@ function GitDrawer({ userId, account, onSaved, onRemoved, onChanged, onClose }: 
           }} />
       )}
     </aside>
-  );
-}
-
-/** The drawer's ⋯: rare actions, Remove last and in danger text. */
-export function DrawerMenu({ label, items }: { label: string; items: { label: string; danger?: boolean; onPick: () => void }[] }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLSpanElement>(null);
-  const close = useCallback(() => setOpen(false), []);
-  useDismiss(ref, open, close);
-  return (
-    <span className="row-menu" ref={ref}>
-      <button type="button" className="icon sm" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="more" /></button>
-      {open && (
-        <div className="menu" role="menu">
-          {items.map((it) => <button key={it.label} type="button" role="menuitem" className={it.danger ? "danger" : ""} onClick={() => { close(); it.onPick(); }}>{it.label}</button>)}
-        </div>
-      )}
-    </span>
   );
 }
 

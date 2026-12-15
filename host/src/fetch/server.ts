@@ -60,6 +60,7 @@ export function fetchServer(d: Downloader, isCaller: (address: string) => Promis
         return send(res, 200, d.shown(await d.receivePiece(piece[1]!, offset, req)));
       }
       if (path === "/record" && method === "GET") return send(res, 200, { files: d.record() });
+      if (path === "/deleting" && method === "GET") return send(res, 200, { files: d.deleting() });
       if (path === "/delete" && method === "POST") return send(res, 200, { deleted: await d.remove((await body(req)).path) });
       if (path === "/space" && method === "GET") return send(res, 200, { free: d.free() });
       send(res, 404, { error: { code: "not_found", message: "Not found." } });

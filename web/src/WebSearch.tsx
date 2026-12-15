@@ -3,11 +3,10 @@
 // tick a simple bot-check box, and Mullvad (docs/ux.md, "Mullvad"): the WireGuard configuration the
 // threads' Mullvad switch uses, its state, and whether SearXNG goes through it too.
 import { useEffect, useRef, useState } from "react";
-import { Icon } from "./icons.tsx";
 import { get, put, u, type WebSearch } from "./api.ts";
 import { agentName } from "./name.ts";
 import type { ShellContext } from "./Shell.tsx";
-import { Dialog, ErrorText, Switch, useAction, useLoad } from "./ui.tsx";
+import { Dialog, DrawerClose, DrawerForm, ErrorText, Switch, useAction, useLoad } from "./ui.tsx";
 
 /** The Mullvad switch's tooltip, here and in Settings → Network, with what it needs while it can't be turned on. */
 export function mullvadHint(internet: boolean, setUp: boolean): string {
@@ -135,19 +134,18 @@ function MullvadDrawer({ onSave, onClose }: { onSave: (text: string) => Promise<
     <aside ref={ref} tabIndex={-1} className="drawer" aria-labelledby="mullvad-drawer">
       <div className="drawer-head">
         <h2 id="mullvad-drawer">Mullvad</h2>
-        <button type="button" className="icon sm" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
+        <DrawerClose onClose={onClose} />
       </div>
-      <form className="drawer-body" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { setEdited(false); void run(() => onSave(text)); } }}>
+      <DrawerForm onSubmit={() => { if (text.trim()) { setEdited(false); void run(() => onSave(text)); } }} actions={<>
+        <button type="button" onClick={onClose}>Cancel</button>
+        <button type="submit" className="primary" disabled={busy || !text.trim()}>Save</button>
+      </>}>
         <label className="field" title={PASTE_HINT}><span>WireGuard configuration</span>
           <textarea className="code" name="mullvad" rows={12} spellCheck={false} autoComplete="off" autoFocus
             placeholder={"[Interface]\nPrivateKey = …\nAddress = …\n\n[Peer]\nPublicKey = …\nEndpoint = …"} value={text} onChange={(e) => { setText(e.target.value); setEdited(true); }} />
         </label>
         <ErrorText error={edited ? "" : error} />
-        <div className="row drawer-foot">
-          <button type="submit" className="primary" disabled={busy || !text.trim()}>Save</button>
-          <button type="button" onClick={onClose}>Cancel</button>
-        </div>
-      </form>
+      </DrawerForm>
     </aside>
   );
 }
