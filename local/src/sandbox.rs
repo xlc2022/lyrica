@@ -1,0 +1,397 @@
+//! Confinement (docs/briefs/local-client.md, "How the folder is confined"):
+//! Landlock on the app itself, and the sandbox that runs a command on a
+//! decrypted copy of a chat's files in memory, with no network.
+
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, anyhow, bail};
+use landlock::{
+    ABI, Access, AccessFs, AccessNet, CompatLevel, Compatible, NetPort, PathBeneath, PathFd, Ruleset, RulesetAttr,
+    RulesetCreatedAttr, RulesetStatus,
+};
+
+/// The only port the app may connect to: a model host's (host/PAIRING.md).
+pub const HOST_PORT: u16 = 7236;
+const ABI_NEEDED: ABI = ABI::V4;
+
+/// Folders the GUI and its libraries read: system files, fonts, devices,
+/// the display server's sockets and authority file.
+fn system_read_paths() -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = [
+        "/usr", "/lib", "/lib64", "/bin", "/etc", "/nix/store", "/run/current-system", "/run/opengl-driver",
+        "/proc", "/sys", "/dev",
+    ]
+    .iter()
+    .map(PathBuf::from)
+    .collect();
+    if let Ok(home) = std::env::var("HOME") {
+        for p in [".Xauthority", ".local/share/fonts", ".fonts", ".icons"] {
+            v.push(Path::new(&home).join(p));
+        }
+    }
+    for var in ["XAUTHORITY", "XDG_RUNTIME_DIR"] {
+        if let Ok(p) = std::env::var(var) {
+            v.push(PathBuf::from(p));
+        }
+    }
+    v.push(PathBuf::from("/tmp/.X11-unix"));
+    v
+}
+
+fn add_paths(
+    mut ruleset: landlock::RulesetCreated,
+    paths: &[PathBuf],
+    access: landlock::BitFlags<AccessFs>,
+) -> Result<landlock::RulesetCreated> {
+    for p in paths {
+        // A path this machine doesn't have is skipped; nothing is granted for it.
+        if let Ok(fd) = PathFd::new(p) {
+            // Rights such as ReadDir only fit a folder; a file gets its file rights.
+            let access = if p.is_dir() { access } else { access & AccessFs::from_file(ABI_NEEDED) };
+            ruleset = ruleset.add_rule(PathBeneath::new(fd, access))?;
+        }
+    }
+    Ok(ruleset)
+}
+
+/// Restricts this process and its children: read and write only in
+/// `folder`, read (and run) the system, the GPU devices read and write,
+/// TCP connect only to the host port, no TCP bind. Fails unless the
+/// kernel enforces all of it (Landlock ABI 4, Linux 6.7).
+pub fn confine_app(folder: &Path) -> Result<()> {
+    let all = AccessFs::from_all(ABI_NEEDED);
+    let read = AccessFs::from_read(ABI_NEEDED);
+    let ruleset = Ruleset::default()
+        .set_compatibility(CompatLevel::HardRequirement)
+        .handle_access(all)?
+        .handle_access(AccessNet::from_all(ABI_NEEDED))?
+        .create()?;
+    let ruleset = add_paths(ruleset, &system_read_paths(), read)?;
+    let ruleset = add_paths(ruleset, &[PathBuf::from("/dev/dri"), PathBuf::from("/dev/null")], read | AccessFs::WriteFile)?;
+    let ruleset = add_paths(ruleset, &[folder.to_path_buf()], all)?;
+    let status = ruleset.add_rule(NetPort::new(HOST_PORT, AccessNet::ConnectTcp))?.restrict_self()?;
+    if status.ruleset != RulesetStatus::FullyEnforced {
+        bail!("Landlock isn't fully enforced on this kernel (Linux 6.7 or later needed).");
+    }
+    Ok(())
+}
+
+// ---- Commands -------------------------------------------------------------
+
+/// What a run gives back.
+#[derive(Debug, Default)]
+pub struct RunResult {
+    pub output: String,
+    pub code: Option<i32>,
+    pub timed_out: bool,
+    /// Files made or changed, by path, with their new contents.
+    pub changed: BTreeMap<String, Vec<u8>>,
+    pub deleted: Vec<String>,
+}
+
+pub struct RunLimits {
+    pub timeout: Duration,
+    pub output_cap: usize,
+    pub tmpfs_bytes: u64,
+}
+
+impl Default for RunLimits {
+    fn default() -> Self {
+        Self { timeout: Duration::from_secs(120), output_cap: 64 * 1024, tmpfs_bytes: 2 << 30 }
+    }
+}
+
+/// Whether this machine lets an unprivileged process make the namespaces.
+pub fn can_run_commands() -> bool {
+    Command::new("/proc/self/exe")
+        .arg("--sandbox-probe")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+/// Runs `command` with `sh -c` on a copy of `files` in a private tmpfs, in
+/// new user, mount, PID and network namespaces, under Landlock.
+pub fn run(files: &BTreeMap<String, Vec<u8>>, command: &str, limits: &RunLimits) -> Result<RunResult> {
+    let mut child = Command::new("/proc/self/exe")
+        .arg("--sandbox-stage1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("The command sandbox didn't start.")?;
+    let mut input = child.stdin.take().expect("piped");
+    let mut req = Vec::new();
+    put(&mut req, b'C', command.as_bytes());
+    put(&mut req, b'T', &limits.timeout.as_secs().to_le_bytes());
+    put(&mut req, b'O', &(limits.output_cap as u64).to_le_bytes());
+    put(&mut req, b'M', &limits.tmpfs_bytes.to_le_bytes());
+    for (path, data) in files {
+        check_rel(path)?;
+        put(&mut req, b'P', path.as_bytes());
+        put(&mut req, b'D', data);
+    }
+    put(&mut req, b'E', b"");
+    let writer = std::thread::spawn(move || {
+        let _ = input.write_all(&req);
+    });
+    let mut out = Vec::new();
+    child.stdout.take().expect("piped").read_to_end(&mut out)?;
+    let _ = writer.join();
+    let status = child.wait()?;
+    let mut res = RunResult::default();
+    let mut frames = Frames(&out[..]);
+    let mut pending: Option<String> = None;
+    while let Some((tag, body)) = frames.next() {
+        match tag {
+            b'o' => res.output = String::from_utf8_lossy(body).into_owned(),
+            b'x' => res.code = Some(i32::from_le_bytes(body.try_into().unwrap_or([0; 4]))),
+            b't' => res.timed_out = true,
+            b'p' => pending = Some(String::from_utf8_lossy(body).into_owned()),
+            b'd' => {
+                if let Some(p) = pending.take() {
+                    res.changed.insert(p, body.to_vec());
+                }
+            }
+            b'r' => res.deleted.push(String::from_utf8_lossy(body).into_owned()),
+            b'e' => bail!("{}", String::from_utf8_lossy(body)),
+            _ => {}
+        }
+    }
+    if !status.success() && res.code.is_none() {
+        bail!("The command sandbox stopped unexpectedly.");
+    }
+    Ok(res)
+}
+
+/// A path in the store: relative, no `..`, no empty parts.
+pub fn check_rel(path: &str) -> Result<()> {
+    if path.is_empty() || path.starts_with('/') || path.split('/').any(|p| p.is_empty() || p == "." || p == "..") {
+        bail!("Not a path in the store: {path}");
+    }
+    Ok(())
+}
+
+fn put(buf: &mut Vec<u8>, tag: u8, body: &[u8]) {
+    buf.push(tag);
+    buf.extend_from_slice(&(body.len() as u64).to_le_bytes());
+    buf.extend_from_slice(body);
+}
+
+struct Frames<'a>(&'a [u8]);
+impl<'a> Frames<'a> {
+    fn next(&mut self) -> Option<(u8, &'a [u8])> {
+        let (&tag, rest) = self.0.split_first()?;
+        let len = u64::from_le_bytes(rest.get(..8)?.try_into().ok()?) as usize;
+        let body = rest.get(8..8 + len)?;
+        self.0 = &rest[8 + len..];
+        Some((tag, body))
+    }
+}
+
+/// Entry points for the helper modes, called first thing in `main`, before
+/// any thread starts (a process with threads can't enter a user namespace).
+pub fn helper_main(mode: &str) -> ! {
+    let code = match mode {
+        "--sandbox-probe" => stage1(true),
+        "--sandbox-stage1" => stage1(false),
+        "--sandbox-stage2" => stage2(),
+        _ => Err(anyhow!("unknown mode")),
+    };
+    match code {
+        Ok(c) => std::process::exit(c),
+        Err(e) => {
+            let mut out = Vec::new();
+            put(&mut out, b'e', e.to_string().as_bytes());
+            let _ = std::io::stdout().write_all(&out);
+            std::process::exit(70)
+        }
+    }
+}
+
+/// Makes the namespaces, maps this user to root inside, then starts stage 2,
+/// which is PID 1 of the new PID namespace.
+fn stage1(probe: bool) -> Result<i32> {
+    use rustix::thread::{UnshareFlags, unshare_unsafe};
+    let (uid, gid) = (rustix::process::getuid().as_raw(), rustix::process::getgid().as_raw());
+    // SAFETY: called before any other thread exists in this process.
+    unsafe {
+        unshare_unsafe(UnshareFlags::NEWUSER | UnshareFlags::NEWNS | UnshareFlags::NEWNET | UnshareFlags::NEWPID)
+    }
+    .context("This machine doesn't allow user namespaces, so commands can't run.")?;
+    std::fs::write("/proc/self/setgroups", "deny")?;
+    std::fs::write("/proc/self/uid_map", format!("0 {uid} 1"))?;
+    std::fs::write("/proc/self/gid_map", format!("0 {gid} 1"))?;
+    if probe {
+        return Ok(0);
+    }
+    let status = Command::new("/proc/self/exe").arg("--sandbox-stage2").status()?;
+    Ok(status.code().unwrap_or(71))
+}
+
+fn stage2() -> Result<i32> {
+    use rustix::mount::{MountFlags, MountPropagationFlags, mount, mount_change};
+    mount_change("/", MountPropagationFlags::REC | MountPropagationFlags::PRIVATE)?;
+    let mut input = Vec::new();
+    std::io::stdin().read_to_end(&mut input)?;
+    let mut frames = Frames(&input[..]);
+    let (mut command, mut timeout, mut cap, mut tmpfs) = (String::new(), 120u64, 65536usize, 2u64 << 30);
+    let mut files: Vec<(String, &[u8])> = Vec::new();
+    let mut pending = None;
+    while let Some((tag, body)) = frames.next() {
+        match tag {
+            b'C' => command = String::from_utf8_lossy(body).into_owned(),
+            b'T' => timeout = u64::from_le_bytes(body.try_into()?),
+            b'O' => cap = u64::from_le_bytes(body.try_into()?) as usize,
+            b'M' => tmpfs = u64::from_le_bytes(body.try_into()?),
+            b'P' => pending = Some(String::from_utf8_lossy(body).into_owned()),
+            b'D' => files.push((pending.take().unwrap_or_default(), body)),
+            _ => {}
+        }
+    }
+    let opts = std::ffi::CString::new(format!("size={tmpfs},mode=0755"))?;
+    mount("tmpfs", "/tmp", "tmpfs", MountFlags::NOSUID | MountFlags::NODEV, opts.as_c_str())?;
+    mount("proc", "/proc", "proc", MountFlags::NOSUID | MountFlags::NODEV | MountFlags::NOEXEC, None)?;
+    let work = Path::new("/tmp/work");
+    std::fs::create_dir_all(work)?;
+    let mut before = BTreeMap::new();
+    for (path, data) in &files {
+        check_rel(path)?;
+        let p = work.join(path);
+        if let Some(parent) = p.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&p, data)?;
+        before.insert(path.clone(), *data);
+    }
+    // Landlock: the tmpfs read and write; the system read and run; nothing
+    // else, and no TCP at all (the network namespace is empty anyway).
+    let all = AccessFs::from_all(ABI_NEEDED);
+    let ruleset = Ruleset::default()
+        .set_compatibility(CompatLevel::HardRequirement)
+        .handle_access(all)?
+        .handle_access(AccessNet::from_all(ABI_NEEDED))?
+        .create()?;
+    let sys: Vec<PathBuf> = ["/usr", "/lib", "/lib64", "/bin", "/etc", "/nix/store", "/run/current-system", "/proc", "/dev"]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+    let ruleset = add_paths(ruleset, &sys, AccessFs::from_read(ABI_NEEDED))?;
+    let ruleset = add_paths(ruleset, &[PathBuf::from("/dev/null")], AccessFs::from_read(ABI_NEEDED) | AccessFs::WriteFile)?;
+    add_paths(ruleset, &[PathBuf::from("/tmp")], all)?.restrict_self()?;
+
+    let mut child = Command::new("/bin/sh")
+        .arg("-c")
+        .arg(&command)
+        .current_dir(work)
+        .env_clear()
+        .env("PATH", "/usr/local/bin:/usr/bin:/bin:/run/current-system/sw/bin")
+        .env("HOME", "/tmp/work")
+        .env("TMPDIR", "/tmp")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let readers: Vec<_> = [child.stdout.take().map(|s| Box::new(s) as Box<dyn Read + Send>), child.stderr.take().map(|s| Box::new(s) as Box<dyn Read + Send>)]
+        .into_iter()
+        .flatten()
+        .map(|mut r| {
+            let out = output.clone();
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 8192];
+                while let Ok(n) = r.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    let mut o = out.lock().unwrap_or_else(|p| p.into_inner());
+                    let room = cap.saturating_sub(o.len());
+                    o.extend_from_slice(&buf[..n.min(room)]);
+                }
+            })
+        })
+        .collect();
+    let start = Instant::now();
+    let mut timed_out = false;
+    let status = loop {
+        if let Some(s) = child.try_wait()? {
+            break Some(s);
+        }
+        if start.elapsed() > Duration::from_secs(timeout) {
+            timed_out = true;
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    for r in readers {
+        let _ = r.join();
+    }
+    let mut out = Vec::new();
+    put(&mut out, b'o', &output.lock().unwrap_or_else(|p| p.into_inner()));
+    match status {
+        Some(s) => put(&mut out, b'x', &s.code().unwrap_or(-1).to_le_bytes()),
+        None => put(&mut out, b't', b""),
+    }
+    let mut after = BTreeMap::new();
+    collect(work, work, &mut after)?;
+    for (path, data) in &after {
+        if before.get(path).map(|b| *b != &data[..]).unwrap_or(true) {
+            put(&mut out, b'p', path.as_bytes());
+            put(&mut out, b'd', data);
+        }
+    }
+    for path in before.keys() {
+        if !after.contains_key(path) {
+            put(&mut out, b'r', path.as_bytes());
+        }
+    }
+    std::io::stdout().write_all(&out)?;
+    Ok(0)
+}
+
+fn collect(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> Result<()> {
+    for e in std::fs::read_dir(dir)? {
+        let e = e?;
+        let ft = e.file_type()?;
+        let p = e.path();
+        if ft.is_dir() {
+            collect(root, &p, out)?;
+        } else if ft.is_file() {
+            let rel = p.strip_prefix(root)?.to_string_lossy().into_owned();
+            out.insert(rel, std::fs::read(&p)?);
+        }
+    }
+    Ok(())
+}
+
+/// Checks the sandbox end to end from the real binary (debug builds only;
+/// `tests/sandbox.rs` runs it): the files arrive, changes come back, and
+/// nothing outside the copy or on the network can be reached.
+#[cfg(debug_assertions)]
+pub fn selftest(outside: &str) -> Result<()> {
+    let mut files = BTreeMap::new();
+    files.insert("src/a.txt".to_string(), b"one\n".to_vec());
+    files.insert("gone.txt".to_string(), b"x".to_vec());
+    let r = run(&files, "cat src/a.txt; echo two >> src/a.txt; echo new > b.txt; rm gone.txt", &RunLimits::default())?;
+    anyhow::ensure!(r.output == "one\n", "output {:?}", r.output);
+    anyhow::ensure!(r.code == Some(0), "code {:?}", r.code);
+    anyhow::ensure!(r.changed.get("src/a.txt").map(|v| &v[..]) == Some(&b"one\ntwo\n"[..]), "changed {:?}", r.changed.keys());
+    anyhow::ensure!(r.changed.get("b.txt").map(|v| &v[..]) == Some(&b"new\n"[..]), "new file");
+    anyhow::ensure!(r.deleted == vec!["gone.txt".to_string()], "deleted {:?}", r.deleted);
+    let r = run(&BTreeMap::new(), &format!("cat '{outside}' && echo READ"), &RunLimits::default())?;
+    anyhow::ensure!(!r.output.contains("READ"), "read outside: {:?}", r.output);
+    let r = run(&BTreeMap::new(), "bash -c 'exec 3<>/dev/tcp/1.1.1.1/443' && echo NET; bash -c 'exec 3<>/dev/tcp/127.0.0.1/7236' && echo NET", &RunLimits::default())?;
+    anyhow::ensure!(!r.output.contains("NET"), "network: {:?}", r.output);
+    let r = run(&BTreeMap::new(), "sleep 5", &RunLimits { timeout: Duration::from_secs(1), ..Default::default() })?;
+    anyhow::ensure!(r.timed_out, "timeout");
+    Ok(())
+}
