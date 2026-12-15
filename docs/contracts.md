@@ -2223,7 +2223,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   compaction and titles included. A change of a thread's model, or of a
   project's New threads model, drops its strengths.
 - **Projects:** a `project` section in `assemble` (`projectSection`), with
-  its own `DEFAULT_BUDGETS.project` (13,000 characters, about 3,250 tokens):
+  its own `DEFAULT_BUDGETS.project` (25,000 characters, about 6,250 tokens):
   the project's instructions (at most 5,000 characters), (in the
   project chat only) its threads with their state from
   `LyricaOptions.projectThreads`, and last the project's main page, whole

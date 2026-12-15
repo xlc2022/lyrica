@@ -5,11 +5,11 @@
  */
 export const MEMORY_CAPS = {
   /** One line: one fact, in a sentence or two. */
-  line: 300,
+  line: 500,
   /** One page's lines together. */
-  page: 4000,
+  page: 16000,
   /** The page about the user, which every conversation outside projects reads whole. */
-  about: 3000,
+  about: 16000,
   /** One page index (outside projects, with one line per project; or one project's): titles and one-line summaries. */
-  index: 3000,
+  index: 25000,
 } as const;
