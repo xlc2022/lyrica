@@ -38,9 +38,9 @@ interface ThreadMore {
   /** A project's thread: resolved, and the entry of the project chat it hangs at. */
   resolved?: boolean;
   anchor?: number;
-  settings: { internet: boolean | null; services: boolean | null; hosts: string[] | null; uploads: boolean | null; pageReader: boolean | null; mullvad: boolean | null; mode: PermissionMode; webSearch: boolean; images: boolean; code: boolean };
+  settings: { internet: boolean | null; services: boolean | null; hosts: string[] | null; uploads: boolean | null; pageReader: boolean | null; mullvad: boolean | null; mode: PermissionMode; webSearch: boolean; images: boolean };
   /** A project's own settings; its model, pause and drafts stay behind. */
-  project?: { code?: boolean; watch: boolean; checkIn: boolean; askFirst: boolean; starts?: number; commandRules: CommandRule[]; checks: string[] };
+  project?: { watch: boolean; checkIn: boolean; askFirst: boolean; starts?: number; commandRules: CommandRule[]; checks: string[] };
 }
 
 type Line =
@@ -119,10 +119,10 @@ function moreOf(d: Lyricad, user: User, pool: Pool, t: Thread, o: OwnerView): Th
     settings: {
       internet: w.internet, services: w.services, hosts: w.hosts, uploads: w.uploads ?? null, pageReader: w.pageReader ?? null, mullvad: w.mullvad ?? null,
       // Bypass is each server's own to allow: the file carries Auto instead.
-      mode: w.mode === "bypass" ? "auto" : w.mode, webSearch: w.webSearch, images: w.images, code: w.code,
+      mode: w.mode === "bypass" ? "auto" : w.mode, webSearch: w.webSearch, images: w.images,
     },
     ...(p ? { project: {
-      ...(p.code !== undefined ? { code: p.code } : {}), watch: p.watch, checkIn: p.checkIn, askFirst: p.askFirst, ...(p.starts ? { starts: p.starts } : {}),
+      watch: p.watch, checkIn: p.checkIn, askFirst: p.askFirst, ...(p.starts ? { starts: p.starts } : {}),
       commandRules: ws.commandRules(pool, t.id), checks: ws.checks(pool, t.id),
     } } : {}),
   };
@@ -259,7 +259,7 @@ export async function lyricaFile(d: Lyricad, user: User, pool: Pool, threadId: s
 // --- Import ---
 
 const cutOff = () => new HttpError(400, "This file is cut off.");
-const notOne = () => new HttpError(400, "This isn't a Lyrica file.");
+const notOne = () => new HttpError(400, "Not a Lyrica file.");
 
 /** The file's lines, unpacked and parsed one at a time, each with its exact text for the hash. A file that isn't gzip, or ends early, is refused in words. */
 async function* parsed(body: Readable): AsyncGenerator<{ line: Line; text: Buffer }> {
@@ -310,11 +310,10 @@ function threadRecord(raw: Extract<Line, { t: "thread" }>): { record: ThreadReco
     record: {
       thread: {
         id: t.id, interface: t.interface, ...(typeof t.parent === "string" ? { parent: t.parent } : {}), subagent: bool(t.subagent), child: bool(t.child), project: bool(t.project),
-        ...(typeof t.goal === "string" ? { goal: t.goal.slice(0, 2000) } : {}), ...(typeof t.title === "string" ? { title: t.title } : {}), hidden: bool(t.hidden), unlogged: bool(t.unlogged),
+        ...(typeof t.title === "string" ? { title: t.title } : {}), hidden: bool(t.hidden), unlogged: bool(t.unlogged),
         cut: Number.isInteger(t.cut) ? t.cut : 0, createdAt: t.createdAt,
       },
       ...(Array.isArray(raw.steps) ? { steps: raw.steps } : {}),
-      ...(raw.codeTask && typeof raw.codeTask.task === "string" ? { codeTask: { task: raw.codeTask.task, done: String(raw.codeTask.done ?? "") } } : {}),
       ...(typeof raw.instructions === "string" ? { instructions: raw.instructions } : {}),
     },
     more: {
@@ -322,10 +321,10 @@ function threadRecord(raw: Extract<Line, { t: "thread" }>): { record: ThreadReco
       ...(Number.isInteger(m.anchor) ? { anchor: m.anchor } : {}),
       settings: {
         internet: optional(w.internet), services: optional(w.services), hosts: Array.isArray(w.hosts) ? w.hosts.filter((h): h is string => typeof h === "string").slice(0, 200) : null,
-        uploads: optional(w.uploads), pageReader: optional(w.pageReader), mullvad: optional(w.mullvad), mode, webSearch: w.webSearch !== false, images: w.images !== false, code: bool(w.code),
+        uploads: optional(w.uploads), pageReader: optional(w.pageReader), mullvad: optional(w.mullvad), mode, webSearch: w.webSearch !== false, images: w.images !== false,
       },
       ...(p ? { project: {
-        ...(typeof p.code === "boolean" ? { code: p.code } : {}), watch: p.watch !== false, checkIn: p.checkIn !== false, askFirst: bool(p.askFirst),
+        watch: p.watch !== false, checkIn: p.checkIn !== false, askFirst: bool(p.askFirst),
         ...(Number.isInteger(p.starts) && p.starts! >= 1 ? { starts: p.starts } : {}), commandRules: Array.isArray(p.commandRules) ? p.commandRules : [], checks: Array.isArray(p.checks) ? p.checks : [],
       } } : {}),
     },
@@ -408,7 +407,7 @@ export async function importLyricaFile(d: Lyricad, user: User, body: Readable, o
       if ((records += text.length) > RECORDS_LIMIT) throw new HttpError(413, "This file is too large.");
       if (!header) {
         if (line.t !== "lyrica" || !Number.isInteger(line.format)) throw notOne();
-        if (line.format > BUNDLE_FORMAT) throw new HttpError(400, "This file is from a newer Lyrica.");
+        if (line.format > BUNDLE_FORMAT) throw new HttpError(400, "File from a newer release.");
         if (line.pool !== "general" && line.pool !== "private") throw notOne();
         header = line;
         pool = opts.pool ?? line.pool;
@@ -511,7 +510,7 @@ function settle(d: Lyricad, user: User, pool: Pool, threads: { record: ThreadRec
     if (parent) {
       attempt(() => ws.inheritSettings(parent, id, pool, {}));
       // Only what narrows: a switch the file has off, and Plan.
-      attempt(() => ws.setThread(id, pool, { ...(w.internet === false ? { internet: false } : {}), ...(w.webSearch ? {} : { webSearch: false }), ...(w.images ? {} : { images: false }), ...(w.mode === "plan" ? { mode: "plan" as const } : {}), code: w.code }));
+      attempt(() => ws.setThread(id, pool, { ...(w.internet === false ? { internet: false } : {}), ...(w.webSearch ? {} : { webSearch: false }), ...(w.images ? {} : { images: false }), ...(w.mode === "plan" ? { mode: "plan" as const } : {}) }));
       attempt(() => s.models.inheritContext(s.models.callContext(user.id, pool, parent), id));
       // Files that came for it were unpacked into a folder of its own: a thread going back into its project keeps that
       // folder, or it would work in the project's and never see them.
@@ -522,12 +521,12 @@ function settle(d: Lyricad, user: User, pool: Pool, threads: { record: ThreadRec
       }
     } else {
       attempt(() => ws.startThread(id, pool));
-      attempt(() => ws.setThread(id, pool, { internet: w.internet, services: w.services, hosts: w.hosts, uploads: w.uploads, pageReader: w.pageReader, mullvad: w.mullvad, mode: w.mode, webSearch: w.webSearch, images: w.images, code: w.code }));
+      attempt(() => ws.setThread(id, pool, { internet: w.internet, services: w.services, hosts: w.hosts, uploads: w.uploads, pageReader: w.pageReader, mullvad: w.mullvad, mode: w.mode, webSearch: w.webSearch, images: w.images }));
     }
     if (more.pinned) attempt(() => s.projects.pin(user.id, pool, id, true));
     const p = more.project;
     if (p && !parent) {
-      attempt(() => s.projects.set(user.id, pool, id, { ...(p.code !== undefined ? { code: p.code } : {}), watch: p.watch, checkIn: p.checkIn, askFirst: p.askFirst, ...(p.starts ? { starts: p.starts } : {}) }));
+      attempt(() => s.projects.set(user.id, pool, id, { watch: p.watch, checkIn: p.checkIn, askFirst: p.askFirst, ...(p.starts ? { starts: p.starts } : {}) }));
       attempt(() => ws.setCommandRules(pool, id, p.commandRules));
       attempt(() => ws.setChecks(pool, id, p.checks));
     }

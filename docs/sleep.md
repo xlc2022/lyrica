@@ -322,7 +322,7 @@ sleep starts after the watermark.
 
 Consolidation also keeps the page of each project, `p:project-<id>`, for
 each project with new conversation since the last sleep. The agent gets
-these items for each such project: its goal, its page and whether the page
+these items for each such project: its title, its page and whether the page
 exists yet, its conversations, and its notes from tonight. It then writes
 what the sources say about the project, and cites them: decisions,
 requirements, pitfalls, who to ask, and what is open.
@@ -338,7 +338,7 @@ requirements, pitfalls, who to ask, and what is open.
   unlogged project gets no page.
 - The exception is deliberate. A page whose project was forgotten without
   it can still be written again, for example when it is flagged.
-- The title and the goal of an unlogged project chat never go to sleep,
+- The title of an unlogged project chat never goes to sleep,
   also when some of its threads are logged. Those threads are slept as
   ordinary threads.
 - Notes that are consolidated into the page stay notes.

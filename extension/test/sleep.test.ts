@@ -850,7 +850,7 @@ describe("keeping notes tidy", () => {
 describe("project pages", () => {
   /** A project chat with one thread, where Ada says something and Lyrica notes it. */
   const project = (v: PoolView, said: string, note: string, opts: { unlogged?: boolean } = {}) => {
-    const chat = v.own.createThread({ interface: "web", project: true, goal: "Ship the garden app", title: "Garden app", unlogged: opts.unlogged });
+    const chat = v.own.createThread({ interface: "web", project: true, title: "Garden app", unlogged: opts.unlogged });
     const thread = v.own.createThread({ interface: "web", parent: chat.id, child: true });
     const e = v.own.appendEntry(thread.id, { piId: `p${Math.random()}`, role: "user", data: {}, text: said });
     const [n] = opts.unlogged ? [] : v.own.addNotes([{ text: note, source: e }], { author: "lyrica", thread: thread.id });
@@ -873,7 +873,6 @@ describe("project pages", () => {
     expect((await s.sleep.run(s.ada.id, "general", "scheduled")).status).toBe("complete");
     expect(instruction).toContain(`Page: ${p.slug} (create it)`);
     expect(instruction).toContain(`Notes: [${p.note}]`);
-    expect(instruction).toContain("Ship the garden app");
     const later = v.own.createThread({ interface: "web", parent: p.chat, child: true });
     expect(v.own.pageForProject(later.id)?.text).toBe(`Decided: SQLite, not Postgres [${p.note}].`);
     expect(v.own.cameFrom(`p:${p.slug}`)).toEqual([p.note]);
@@ -969,7 +968,7 @@ describe("project pages", () => {
     pv.close();
   });
 
-  it("keeps an unlogged project chat's title and goal out of sleep, even when its threads are logged", async () => {
+  it("keeps an unlogged project chat's title out of sleep, even when its threads are logged", async () => {
     const s = await setup();
     const v = s.view();
     const p = project(v, "We pick the paint on Friday.", "{user} picks the paint on Friday");
@@ -980,7 +979,7 @@ describe("project pages", () => {
     // The thread itself is still slept, as an ordinary thread.
     expect(instruction).toContain(`t:${p.thread}`);
     expect(instruction).not.toContain(p.chat);
-    expect(instruction).not.toContain("Ship the garden app");
+    expect(instruction).not.toContain("Garden app");
     expect(instruction).not.toContain(p.slug);
     v.close();
   });

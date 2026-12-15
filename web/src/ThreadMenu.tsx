@@ -199,13 +199,13 @@ export function ThreadMenu({ at, userId, route, groups, onGroups, onChange, onTo
     return (
       <ConfirmDialog title={`Send a copy to ${recipient.displayName}?`} confirm="Send a copy" onCancel={() => setRecipient(undefined)}
         onConfirm={() => act(() => post(`${base}/share`, { to: recipient.id }))}
-        sentence={`${recipient.displayName} gets “${name}” as it is now, to add to their General or Private threads or decline; your later messages and none of your memories go with it${t.pool === "private" ? ", and this thread is private." : "."}`} />
+        sentence={`${recipient.displayName} gets “${name}” as it is now, to add to their General or Private threads or decline; later messages and memories don't go with it${t.pool === "private" ? ", and this thread is private." : "."}`} />
     );
   }
   if (sub === "project") {
     return (
       <ConfirmDialog title="Make this a project?" confirm="Make project" onCancel={onClose} onConfirm={() => change({ project: true })}
-        sentence={`This thread becomes the project chat, and threads ${her()} starts from it become the project's threads. There is no way back.`} />
+        sentence={`This thread becomes the project chat, and threads started from it become the project's threads. There is no way back.`} />
     );
   }
   if (sub === "detach") {
@@ -228,8 +228,8 @@ export function ThreadMenu({ at, userId, route, groups, onGroups, onChange, onTo
       <ConfirmDialog title="Delete this thread?" danger confirm="Delete" onCancel={onClose} onConfirm={([keep, kids]) => void forget(!!kids, !!keep)}
         error={error} working={deleting && { title: `Deleting ${t.title || "this thread"}`, body: <DeleteProgress now={deleting} /> }}
         sentence={([keep]) => keep
-          ? `Its messages are deleted. What ${her()} learned from it stays in memory. This can't be undone.`
-          : `Its messages are deleted, and so is what ${her()} learned only from it. This can't be undone.`}
+          ? `Its messages are deleted. Memories learned from it stay. This can't be undone.`
+          : `Its messages are deleted, and so are memories learned only from it. This can't be undone.`}
         options={[{ label: "Keep memories", ticked: false }, ...(children > 0 ? [{ label: `Also delete its ${children === 1 ? "child thread" : `${children} child threads`}`, ticked: true }] : [])]} />
     );
   }

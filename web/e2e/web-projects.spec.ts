@@ -651,12 +651,10 @@ test("a project: New project, suggested threads start into cards, the Threads po
   await expect(alphaView.getByLabel("Message", { exact: true })).toBeVisible();
   await expect(resolveBtn).toHaveAttribute("aria-pressed", "false");
 
-  // The project settings page: Project holds the goal and the instructions under one Save; Pause, in the header, applies at once.
+  // The project settings page: Project holds the instructions, with no Goal box; Pause, in the header, applies at once.
   if (phone(page)) await page.getByText("Child thread of").getByRole("link").click();
   await openProjectSettings(page);
-  await page.getByLabel("Goal").fill("Ship the garden plan.");
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText("Saved.")).toBeVisible();
+  await expect(page.getByLabel("Goal")).toHaveCount(0);
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await expect(page.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
   await expect(page.locator(".head .status-word")).toHaveText("Paused");
@@ -705,11 +703,11 @@ test("a project: New project, suggested threads start into cards, the Threads po
   await expect(instructions).toContainText("Keep answers short.");
   await noHorizontalScroll(page);
   await page.goBack();
-  await expect(page.getByLabel("Goal")).toHaveValue("Ship the garden plan.");
+  await expect(page.getByLabel("Instructions")).toHaveValue("Keep answers short.");
   await expect(page.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
   // Folders and Machines are the drawer's own two controls, under Access.
   await sections.getByRole("link", { name: "Access", exact: true }).click();
-  await expect(page.getByRole("group", { name: "Folders" })).toContainText("An administrator hasn't allowed any folders for this pool.");
+  await expect(page.getByRole("group", { name: "Folders" })).toContainText("No folders allowed for this pool by an administrator.");
   const machinesRow = page.getByRole("group", { name: "Machines" });
   await expect(machinesRow).toContainText("sandbox");
   // A machine is added from + and its search, and taken off with its ✕.
@@ -1295,7 +1293,7 @@ test("the split view: a thread from its card opens in the panel, links inside it
   // From the chat's header, Settings opens Project settings beside the chat and closes it again.
   const settingsLink = page.locator(".head-actions").getByRole("link", { name: "Project settings" });
   await settingsLink.click();
-  await expect(page.getByRole("complementary", { name: /Project settings$/ }).getByLabel("Goal")).toBeVisible();
+  await expect(page.getByRole("complementary", { name: /Project settings$/ }).getByLabel("Instructions")).toBeVisible();
   await expect(settingsLink).toHaveAttribute("aria-current", "true");
   await settingsLink.click();
   await expect(page.getByRole("complementary", { name: /Project settings$/ })).toHaveCount(0);
@@ -1308,8 +1306,8 @@ test("the split view: a thread from its card opens in the panel, links inside it
   await page.getByRole("complementary", { name: "Threads" }).getByRole("link", { name: "Project settings" }).click();
   const settings = page.getByRole("complementary", { name: /Project settings$/ }); // its trail starts afresh after a reload
   await expect(projectButton).toHaveAttribute("aria-pressed", "false");
-  await expect(settings.getByLabel("Goal")).toBeVisible();
-  await settings.getByLabel("Goal").fill("A split view.");
+  await expect(settings.getByLabel("Instructions")).toBeVisible();
+  await settings.getByLabel("Instructions").fill("A split view.");
   await settings.getByRole("button", { name: "Save" }).click();
   await expect(settings.getByText("Saved.")).toBeVisible();
   // The divider resizes the panel with the keyboard, and the width is remembered.
@@ -1522,7 +1520,7 @@ test("a project's Threads list takes the width it is shown in: its rows use the 
     await page.getByRole("complementary", { name: "Threads" }).getByRole("link", { name: "Project settings" }).click();
     const settings = page.getByRole("complementary", { name: /Project settings$/ });
     await expect(settings.getByRole("heading", { level: 1, name: "Project settings" })).toBeVisible();
-    await expect(settings.getByLabel("Goal")).toBeVisible();
+    await expect(settings.getByLabel("Instructions")).toBeVisible();
     const columns = await settings.locator(".page-body").evaluate((el) => ({
       body: el.getBoundingClientRect().width,
       nav: el.querySelector<HTMLElement>(".subnav")!.getBoundingClientRect().width,
@@ -2504,20 +2502,20 @@ test("Sleep History and Came from: the sidebar link opens it empty, each pool's 
   if (phone(page)) expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await noHorizontalScroll(page);
 
-  // General's card: Change… opens its schedule; Only when I ask is saved and the card says so. Private stays nightly.
+  // General's card: Change… opens its schedule; Only on request is saved and the card says so. Private stays nightly.
   const general = page.locator(".sleep-pool[data-pool=general]"), priv = page.locator(".sleep-pool[data-pool=private]");
   await expect(general).toContainText("Nightly at");
   await general.getByRole("button", { name: "Change…" }).click();
   const schedule = page.getByRole("dialog", { name: "General sleep" });
   await expect(schedule.getByLabel("Time")).not.toHaveValue("");
   await page.screenshot({ path: testInfo.outputPath("sleep-schedule.png") });
-  await schedule.getByLabel("Schedule").selectOption({ label: "Only when I ask" });
+  await schedule.getByLabel("Schedule").selectOption({ label: "Only on request" });
   await expect(schedule.getByLabel("Time")).toHaveCount(0);
   const saved = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith("/sleep/general"));
   await schedule.getByRole("button", { name: "Save" }).click();
   expect((await saved).ok()).toBe(true);
   await expect(schedule).toHaveCount(0);
-  await expect(general).toContainText("Only when you ask");
+  await expect(general).toContainText("Only on request");
   await expect(priv).toContainText("Nightly at");
   // Private's own time, and its Fallback off, saved at once.
   await priv.getByRole("button", { name: "Change…" }).click();
@@ -2780,7 +2778,7 @@ test("a thread exports as Markdown and as a Lyrica file, and the file imports as
   await exportMenu();
   await page.getByRole("menuitem", { name: "Lyrica file…" }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText("Please note all exported conversations are plaintext.")).toBeVisible();
+  await expect(dialog.getByText("Exported conversations are plaintext.")).toBeVisible();
   await expect(dialog.getByRole("checkbox", { name: "Memories" })).toBeChecked();
   await expect(dialog.getByRole("checkbox", { name: /^Files/ })).toBeChecked();
   await expect(dialog.getByRole("checkbox", { name: "Child threads" })).toHaveCount(0);
@@ -2805,7 +2803,7 @@ test("a thread exports as Markdown and as a Lyrica file, and the file imports as
   await expect(dialog.getByRole("heading", { name: /^Import .*Tomatoes go in the south bed\?$/ })).toBeVisible();
   await expect(dialog.locator(".import-facts")).toContainText(/^Thread · 2 messages · /);
   await expect(dialog.getByLabel("Pool")).toHaveValue("general");
-  await expect(dialog.getByText("Already here. This adds a second copy.")).toBeVisible();
+  await expect(dialog.getByText("Already here. Importing adds a second copy.")).toBeVisible();
   await shot("import-dialog");
   await dialog.getByRole("button", { name: "Import" }).click();
   await expect(page.getByText("Imported", { exact: true })).toBeVisible();
@@ -2816,7 +2814,7 @@ test("a thread exports as Markdown and as a Lyrica file, and the file imports as
   // A file that isn't one is refused in a sentence, before anything is sent.
   await (await choose()).setFiles({ name: "notes.lyrica", mimeType: "application/gzip", buffer: Buffer.from("not a file") });
   await expect(dialog.getByRole("heading", { name: "notes.lyrica" })).toBeVisible();
-  await expect(dialog.getByText("This isn't a Lyrica file.")).toBeVisible();
+  await expect(dialog.getByText("Not a Lyrica file.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Import" })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Close" }).click();
   if (phone(page)) await page.getByRole("button", { name: "Hide threads" }).click();
@@ -2827,7 +2825,7 @@ test("a thread exports as Markdown and as a Lyrica file, and the file imports as
   await expect(page.getByText("You said: A quiet week")).toBeVisible();
   await exportMenu();
   await page.getByRole("menuitem", { name: "Markdown" }).click();
-  await expect(dialog.getByText("Please note all exported conversations are plaintext.")).toBeVisible();
+  await expect(dialog.getByText("Exported conversations are plaintext.")).toBeVisible();
   const [mine] = await Promise.all([page.waitForEvent("download"), dialog.getByRole("button", { name: "Export" }).click()]);
   expect((await text(mine)).toString("utf8")).toContain("A quiet week");
 });

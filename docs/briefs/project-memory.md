@@ -7,7 +7,7 @@
 context assembly). UI review for part 5.
 
 **Read first:** AGENTS.md; PRINCIPLES.md (2, 4, 5, 7, 9); docs/memory.md;
-docs/sleep.md; DESIGN.md ("Memory", "Code mode", "The floor"). The code:
+docs/sleep.md; DESIGN.md ("Memory", "Threads with a repository", "The floor"). The code:
 `core/src/store/pool.ts`, `schema.ts`, `sleep-prompt.ts`,
 `core/src/migrations.ts`; `extension/src/memory.ts`, `tools.ts`,
 `sleep.ts`, `assemble.ts`, and the `before_agent_start` handler in
@@ -110,8 +110,8 @@ its threads also read memory from outside the project.
   the prompt sections take only that scope. The model has no parameter
   that widens it.
 - **Each thread of a project uses the scope of its project**, a thread
-  with a repository included. Code mode is removed
-  ([code-mode-removal.md](code-mode-removal.md)), and each thread gets the
+  with a repository included. Code mode is removed (#1529), and each
+  thread gets the
   complete persona.
 - A project has a main page (`p:project-<id>`) for its state and its open
   work. The instructions of the user stay a separate part that only the
@@ -191,8 +191,8 @@ its threads also read memory from outside the project.
 - Journal entries in search, and the items of a dream other than persona
   suggestions.
 - The narrowed memory of Code mode (no WAKE, no page about the user, no
-  page index). The scope of the project replaces it, and
-  [code-mode-removal.md](code-mode-removal.md) removes Code mode.
+  page index). The scope of the project replaces it; #1529 removed Code
+  mode.
 - **Migrations.** One baseline step for the pool database at the new
   schema. The pool steps before it are removed, and DESIGN.md "The floor"
   gets the new date. The baselines of `self.db` and `user.db` belong to
@@ -251,7 +251,9 @@ them as one stack.
 The user approved these screens on 2026-12-14. The numbers of the caps
 below (240 and 4,000) are examples; use the values of part 3. Each
 control gets its home in docs/ux.md in the PR that builds it. Tooltips
-hold the explanations; a label is a noun.
+hold the explanations; a label is a noun. The strings follow the rule
+"Explanations state the effect" of docs/ux.md, section 4, and each new
+string must follow it too.
 
 **Memory page.**
 
@@ -279,8 +281,8 @@ hold the explanations; a label is a noun.
 - The source mark of a line from a thread is the date in mono. On hover
   or focus it shows "Thread · <title> · <date>" and the quoted entry, and
   it opens the thread at that entry. A line that the user wrote or edited
-  shows **yours** (tooltip "You wrote this line. The agent and sleep never
-  change it.").
+  shows **yours** (tooltip "Own line. Never changed by the
+  agent or sleep.").
 - **Edit** changes the line in its position: a text box, the count
   "<n> of 240" in mono, Cancel and **Save**. **Add line** is the same box
   at the end of the page, with **Add**. A write above a cap is refused
@@ -296,23 +298,23 @@ hold the explanations; a label is a noun.
   "<n> threads". A line hit shows the title of its page and the line with
   the matched words marked; it opens the page at that line.
 - When the Embeddings model is not set or does not answer, a line in the
-  warning colour under the search box says "Searching by words only. The
-  Embeddings model isn't answering." with a link **Models**.
+  warning colour under the search box says "Embeddings model not
+  answering. Searching by words only." with a link **Models**.
 
 **Outside memory switch.** Project settings → Project gets a row
 **Memory** after Instructions: the switch **Outside memory** and a link
 **Project memory**, which opens the Memory page at the scope of the
-project. The tooltip of the switch: "On, this project's threads also read
-your General memory from outside the project. Off, they read only the
-project's own memory. They never read another project." For a private
-project it says "your Private and General memory". The Save of the
+project. The tooltip of the switch: "Threads of this project also read
+General memory from outside the project. Another project's memory is never
+read." For a private
+project it says "Private and General memory". The Save of the
 section saves the switch.
 
 **Export and import.**
 
 - The Export dialog of a thread keeps its checkboxes. **Memories** shows
-  its count at the right in mono ("9 lines"; tooltip "The lines the agent
-  wrote from this thread, each with its page's title."). For a project it
+  its count at the right in mono ("9 lines"; tooltip "Lines written from this
+  thread, each with its page's title."). For a project it
   shows "6 pages" (tooltip "The project's pages.").
 - **Export…** on the Memory page is a dialog: "Export General memory?"
   (or Private), "The pages outside projects, to import again here or on
@@ -351,11 +353,11 @@ section saves the switch.
 
 docs/memory.md and docs/sleep.md (both written again, shorter);
 PRINCIPLES.md (principle 4 names notes and the journal as memory;
-principle 7 quotes the old guarantee); DESIGN.md (Memory, Code mode,
+principle 7 quotes the old guarantee); DESIGN.md (Memory, Threads with a repository,
 Projects, The floor); docs/contracts.md; docs/ux.md;
 docs/briefs/lyrica-project.md where the instructions of the agent name
-notes or the `working` tag; the briefs [code-mode.md](code-mode.md),
-[recall-rerank.md](recall-rerank.md) and [sleep.md](sleep.md), each with a line that this brief replaces the
+notes or the `working` tag; the brief
+[recall-rerank.md](recall-rerank.md) and docs/sleep.md, each with a line that this brief replaces the
 part that changed.
 
 ## Handoff

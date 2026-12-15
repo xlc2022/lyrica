@@ -4,7 +4,7 @@
  * strings; host/test/dashboard-tips.test.ts keeps the two the same.
  */
 export const SERVING_TIPS = {
-  ram: "Lets this model keep part of itself in system RAM, which is slower, for a longer context or a model too big for its GPUs. Unticked, it stays on its GPUs, and a context they can't hold isn't saved.",
+  ram: "Keeps part of the model in system RAM, which is slower, for a longer context or a model too big for its GPUs. Off: the model stays on its GPUs, and a context they can't hold isn't saved.",
   stretch: "RoPE scaling (YaRN): off while empty. It applies to every request, so publishers suggest it only for long contexts.",
   originalContext: "The context the model was trained for, which the stretch multiplies.",
   tableDisk: "Disk reads this model's per-layer embedding table from its file as needed, which is slow when other files crowd it out of memory.",

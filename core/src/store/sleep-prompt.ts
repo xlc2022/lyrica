@@ -168,8 +168,8 @@ export function sleepInstruction(phase: SleepPhase, c: { view: PoolView; user: s
 
 /**
  * Each logged project with new conversation tonight: its page's slug, and the
- * notes and conversations behind it. An unlogged project chat's title and goal
- * never reach sleep, even when its threads are logged.
+ * notes and conversations behind it. An unlogged project chat's title
+ * never reaches sleep, even when its threads are logged.
  */
 function projectLines(view: PoolView, m: SleepMaterial): string[] {
   const own = view.own;
@@ -181,7 +181,7 @@ function projectLines(view: PoolView, m: SleepMaterial): string[] {
     const slug = projectSlug(id);
     const notes = own.projectNotes(id, since).filter((n) => tonight.has(n.id)).map((n) => `[${n.id}]`);
     const threads = m.threads.filter((t) => t.project === id).map((t) => `[t:${t.id}]`);
-    return `- ${project.title ? `"${project.title}"` : "A project"} [t:${id}]${project.goal ? `, goal: ${short(project.goal)}` : ""}. `
+    return `- ${project.title ? `"${project.title}"` : "A project"} [t:${id}]. `
       + `Page: ${slug} (${own.get(`p:${slug}`) ? "update it" : "create it"}). Conversations: ${threads.join(", ")}.`
       + (notes.length ? ` Notes: ${notes.join(", ")}.` : "");
   });

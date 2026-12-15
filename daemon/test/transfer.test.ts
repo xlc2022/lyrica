@@ -100,15 +100,15 @@ describe("thread export and import", () => {
     await refused(file.subarray(0, file.length - 20), /cut off/);
     await refused(gzipSync(text.split("\n").slice(0, -2).join("\n") + "\n"), /cut off/);
     await refused(gzipSync(text.replace('"one"', '"two"')), /cut off/);
-    await refused(Buffer.from("not a file"), /isn't a Lyrica file/);
-    await refused(gzipSync(text.replace('"format":1', '"format":2')), /newer Lyrica/);
+    await refused(Buffer.from("not a file"), /Not a Lyrica file/);
+    await refused(gzipSync(text.replace('"format":1', '"format":2')), /newer release/);
     expect(owner(rt.ada.id, (o) => o.general.listThreads({ includeHidden: true }).length)).toBe(0);
     expect((await ada.get(`${u}/threads/import`)).status).toBe(404);
   });
 
   it("a project travels with its threads, their state and its settings, and a thread exported alone goes back into it", async () => {
     const { rt, d, ada, u, owner, say, lyrica } = await setup();
-    const p = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "Greenhouse", project: true, goal: "Build it" })).body;
+    const p = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "Greenhouse", project: true })).body;
     const work = owner(rt.ada.id, (o) => o.general.createThread({ interface: "web", parent: p.id, child: true, title: "Foundations" }));
     d.services!.workspace.settings(rt.ada.id).inheritSettings(p.id, work.id, "general", {});
     d.services!.children.adopt(rt.ada.id, "general", work.id, p.id, undefined);
@@ -125,7 +125,7 @@ describe("thread export and import", () => {
     expect(owner(rt.ada.id, (o) => o.general.getThread(work.id))).toMatchObject({ parent: p.id, child: true });
     expect(d.services!.children.resolved(rt.ada.id, "general", work.id)).toBe(true);
 
-    // The whole project, imported beside the one still here: a second copy with its own thread, goal and rules.
+    // The whole project, imported beside the one still here: a second copy with its own thread and rules.
     const copy = (await ada.call<ThreadImported>("POST", `${u}/threads/import`, whole, octets)).body;
     expect(copy).toMatchObject({ threads: 2, thread: { title: "Greenhouse", project: true } });
     expect(copy.thread.id).not.toBe(p.id);
@@ -133,7 +133,6 @@ describe("thread export and import", () => {
     expect(threads.map((t) => t.title)).toEqual(["Foundations"]);
     expect(d.services!.children.resolved(rt.ada.id, "general", threads[0]!.id)).toBe(true);
     expect(d.services!.workspace.settings(rt.ada.id).commandRules("general", copy.thread.id)).toEqual([{ prefix: "npm test", decision: "allow" }]);
-    expect(owner(rt.ada.id, (o) => o.general.getThread(copy.thread.id)?.goal)).toBe("Build it");
 
     // A project's threads share its local-only switch: one that was kept off the cloud keeps the whole copy off it,
     // and on its own it doesn't join a project here that may use the cloud.

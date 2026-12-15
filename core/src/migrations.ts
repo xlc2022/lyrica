@@ -89,7 +89,7 @@ CREATE TABLE IF NOT EXISTS pinned_threads (
   PRIMARY KEY (pool, thread)
 );
 -- A project's settings: paused, the model (JSON ModelRef or list), thinking and Fallback (null: the project chat's) its new threads start with, and whether she watches its threads;
--- its command rules, its welcome drafts, its checks (the person's commands run when a code turn ends) and its setup command (which installs a clone's dependencies).
+-- its command rules, its welcome drafts, its checks (the person's commands run when a turn ends in a thread with a repository) and its setup command (which installs a clone's dependencies).
 CREATE TABLE IF NOT EXISTS project_settings (
   pool     TEXT NOT NULL,
   thread   TEXT NOT NULL,
@@ -99,7 +99,6 @@ CREATE TABLE IF NOT EXISTS project_settings (
   watch    INTEGER NOT NULL DEFAULT 1,
   fallback INTEGER,
   command_rules TEXT NOT NULL DEFAULT '[]',
-  draft_goal TEXT,
   draft_instructions TEXT,
   checks TEXT NOT NULL DEFAULT '[]',
   setup TEXT,

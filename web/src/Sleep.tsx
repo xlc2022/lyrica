@@ -358,7 +358,7 @@ function Focus({ ctx }: { ctx: ShellContext }) {
         return (
           <form key={pool} className="inline" data-pool={pool} onSubmit={(e) => { e.preventDefault(); void save(pool, value); }}>
             <label className="field">
-              <span title="A line for her to think about in tonight's dream. It clears once she has dreamed.">Focus{pools.length > 1 && <> · <PoolName pool={pool} /></>}</span>
+              <span title="A line for tonight's dream. Cleared after the dream.">Focus{pools.length > 1 && <> · <PoolName pool={pool} /></>}</span>
               <input type="text" name={`focus-${pool}`} maxLength={SLEEP_FOCUS_MAX} value={value} onChange={(e) => setDraft((m) => ({ ...m, [pool]: e.target.value }))} />
             </label>
             <button disabled={busy || value.trim() === set}>Save</button>
@@ -397,12 +397,12 @@ function PoolCard({ ctx, pool, children }: { ctx: ShellContext; pool: Pool; chil
       {children}
       <div className="sleep-foot">
         <button type="button" disabled={busy || sleeping} onClick={() => void sleep()}>Sleep now</button>
-        <label className="check" title="When off, each sleep phase uses its first model only; if that one is away, sleep waits for the next night.">
+        <label className="check" title="Off: each sleep phase uses its first model only; if that one is away, sleep waits for the next night.">
           <input type="checkbox" name={`sleep-fallback-${pool}`} checked={fallback ?? mine.fallback} disabled={saving}
             onChange={(e) => { const on = e.target.checked; setFallback(on); void change({ fallback: on }).finally(() => setFallback(undefined)); }} /> Fallback
         </label>
         <span className="cap sleep-mode">
-          {mine.mode === "scheduled" ? <>Nightly at <span className="num">{mine.time}</span></> : "Only when you ask"} · <button type="button" className="link" onClick={() => setEditing(true)}>Change…</button>
+          {mine.mode === "scheduled" ? <>Nightly at <span className="num">{mine.time}</span></> : "Only on request"} · <button type="button" className="link" onClick={() => setEditing(true)}>Change…</button>
         </span>
       </div>
       <ErrorText error={error} />
@@ -436,11 +436,11 @@ function ScheduleDialog({ pool, mode: was, time: at, error, onCancel, onSave }: 
       <label className="field"><span>Schedule</span>
         <select name="sleep-mode" value={mode} onChange={(e) => setMode(e.target.value as SleepMode)}>
           <option value="scheduled">Nightly</option>
-          <option value="manual">Only when I ask</option>
+          <option value="manual">Only on request</option>
         </select>
       </label>
       {mode === "scheduled" && (
-        <label className="field"><span title="In your time zone.">Time</span><input type="time" name="sleep-time" required value={time} onChange={(e) => setTime(e.target.value)} /></label>
+        <label className="field"><span title="In the user's time zone.">Time</span><input type="time" name="sleep-time" required value={time} onChange={(e) => setTime(e.target.value)} /></label>
       )}
       <ErrorText error={error} />
       <div className="dlg-actions">

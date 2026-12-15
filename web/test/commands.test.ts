@@ -3,10 +3,10 @@ import { commandList, menuRows, parseCommand, type CommandEnv } from "../src/Com
 import type { ThreadSettings } from "../src/api.ts";
 
 const settings = {
-  code: false, mode: "auto", bypassAllowed: false, webSearch: true, images: false,
+  mode: "auto", bypassAllowed: false, webSearch: true, images: false,
   thinking: "medium", thinkingSet: false, thinkingLevels: ["low", "medium", "high"], thinkingNames: {},
   context: { percent: 31 },
-  models: { chat: { source: "thread", model: { offeringId: "o1" }, modelId: "qwen3.8-27b" }, code: { source: "none" } },
+  models: { chat: { source: "thread", model: { offeringId: "o1" }, modelId: "qwen3.8-27b" } },
   allowed: [{ id: "e1", name: "Blackwell", kind: "local", models: [{ id: "o1", modelId: "qwen3.8-27b" }, { id: "o2", modelId: "glm-5.3-flash" }] }],
 } as unknown as ThreadSettings;
 
@@ -18,8 +18,8 @@ const env = (over: Partial<CommandEnv> = {}): CommandEnv => ({
 describe("commands in the message box", () => {
   it("lists every command after a bare slash, and narrows as the name is typed", () => {
     const list = commandList(env());
-    expect(menuRows("/", list).map((r) => r.command.name)).toEqual(["compact", "context", "model", "thinking", "mode", "code", "web", "images", "rename", "new"]);
-    expect(menuRows("/co", list).map((r) => r.command.name)).toEqual(["compact", "context", "code"]);
+    expect(menuRows("/", list).map((r) => r.command.name)).toEqual(["compact", "context", "model", "thinking", "mode", "web", "images", "rename", "new"]);
+    expect(menuRows("/co", list).map((r) => r.command.name)).toEqual(["compact", "context"]);
     // A path or a sentence is a message: nothing opens, and nothing runs.
     expect(menuRows("/usr/bin is broken", list)).toEqual([]);
     expect(parseCommand("/usr/bin is broken", list)).toBeUndefined();
@@ -38,7 +38,7 @@ describe("commands in the message box", () => {
     expect(list.find((c) => c.name === "web")!.run("")).toBe("Web search: Off");
     expect(list.find((c) => c.name === "images")!.run("on")).toBe("Images: On");
     expect(e.onSettings).toHaveBeenCalledWith({ webSearch: false });
-    expect(() => list.find((c) => c.name === "code")!.run("maybe")).toThrow(/on or off/);
+    expect(() => list.find((c) => c.name === "web")!.run("maybe")).toThrow(/on, off/);
   });
 
   it("shows a command's choices after its name, and runs the one picked", () => {
@@ -55,7 +55,7 @@ describe("commands in the message box", () => {
 
   it("never compacts from the menu alone: picking /compact waits for its text, a sent line runs it", () => {
     expect(commandList(env()).find((c) => c.name === "compact")!.bare).toBe("complete");
-    expect(commandList(env({ settings: { ...settings, code: true } })).find((c) => c.name === "model")!.label).toBe("Coding");
+    expect(commandList(env()).find((c) => c.name === "model")!.label).toBe("Conversation");
   });
 
   it("compacts with what follows the name as the summary's notes", async () => {

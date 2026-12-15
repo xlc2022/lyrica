@@ -161,7 +161,7 @@ function ProfileSection({ ctx }: { ctx: ShellContext }) {
         <label className="field"><span>Display name</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
         {me.previousNames.length > 0 && <p className="cap">Before: {me.previousNames.map((p) => `${p.name} (until ${p.until.slice(0, 10)})`).join(", ")}</p>}
         <PronounFields value={pronouns} onChange={setPronouns} />
-        <label className="field"><span title={`Times you see, the date ${her()} is told, routines and your nightly sleep all follow it.`}>Time zone</span>
+        <label className="field"><span title={`Sets displayed times, the date given to the agent, routines and the nightly sleep.`}>Time zone</span>
           <input className="mono" list="time-zones" value={zone} placeholder={browserZone()} spellCheck={false} autoComplete="off" onChange={(e) => setZone(e.target.value)} />
           <datalist id="time-zones">{ZONES.map((z) => <option key={z} value={z} />)}</datalist>
         </label>
@@ -197,12 +197,12 @@ function AppearanceSection({ ctx }: { ctx: ShellContext }) {
         </select>
       </label>
       {/* Off, the API sends no steps, so every card and header shows none; the thread list reloads to drop them. */}
-      <Switch label="Checklists" hint="When off, no thread shows a checklist and the agent isn't offered one."
+      <Switch label="Checklists" hint="Off: no thread shows a checklist and the agent isn't offered one."
         checked={me.display.checklists} onChange={(checklists) => run(async () => { ctx.setMe(await patch<Me>(u(me.user.id, "me", "display"), { checklists })); ctx.refreshThreads(); })} />
       {presets.data && (
         <>
           <div className="eyebrow">Speech</div>
-          <Switch label="Read aloud while agent writes" hint="Offers Read aloud on her reply while she is still writing it."
+          <Switch label="Read aloud while agent writes" hint="Read aloud available before a reply finishes."
             checked={presets.data.readAloudLive} onChange={(readAloudLive) => run(async () => presets.set(await patch<Presets>(u(me.user.id, "presets"), { readAloudLive })))} />
         </>
       )}
@@ -217,11 +217,11 @@ function UnlockSection({ ctx }: { ctx: ShellContext }) {
   const path = u(me.user.id, "me");
   return (
     <Section title="Unlock and lock">
-      <Switch label={`Unlock me when ${her()} starts`} checked={me.savedCredentials}
-        hint="Saves your key with the server's credentials, sealed to its TPM where there is one, so sleep can run after a restart."
+      <Switch label={"Unlock when the server starts"} checked={me.savedCredentials}
+        hint="Saves the key with the server's credentials, sealed to its TPM where there is one, so sleep can run after a restart."
         onChange={(save) => run(async () => ctx.setMe(await put<Me>(`${path}/credentials`, { save })))} />
       <Switch label="Stay unlocked after logout" checked={me.stayUnlocked}
-        hint="Keeps your key in memory when you log out, so sleep can run. Lock always drops it."
+        hint="Keeps the key in memory after logout, so sleep can run. Lock always drops it."
         onChange={(stayUnlocked) => run(async () => ctx.setMe(await put<Me>(`${path}/stay-unlocked`, { stayUnlocked })))} />
       {me.warning && <p className="warn-text" role="status">{me.warning}</p>}
       <ErrorText error={error} />
@@ -247,7 +247,7 @@ function PasswordSection({ ctx }: { ctx: ShellContext }) {
         <label className="field"><span>New password again</span><input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
         {mismatch && <p className="error">The new passwords don't match.</p>}
         {done && <p className="ok" role="status">Password changed.</p>}
-        <p className="meta muted">There is no reset that keeps your data: a forgotten password loses it.</p>
+        <p className="meta muted">No reset keeps the data: a forgotten password loses it.</p>
         <ErrorText error={error} />
         <div className="row"><button className="primary" disabled={busy || !oldPassword || !newPassword || newPassword !== again}>Change password</button></div>
       </form>
@@ -286,7 +286,7 @@ function PermissionsSection({ ctx }: { ctx: ShellContext }) {
         {mode.data && <Switch label="Allow bypass" hint={BYPASS_HINT} checked={mode.data.bypass} onChange={(bypass) => putMode({ bypass })} />}
       </div>
       <form className="perm-rules" aria-label="Command rules" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <div className="eyebrow" title="For every thread of yours, in a project or not. A project's own rules add to these, and Forbid wins.">Command rules</div>
+        <div className="eyebrow" title="Apply to every own thread, in a project or not. A project's own rules add to these, and Forbid wins.">Command rules</div>
         <ErrorText error={saved.error} />
         {shown && <CommandRuleRows rules={shown} onChange={(r) => { setRules(r); setDone(false); }} />}
         <ErrorText error={saveError} />
@@ -313,10 +313,10 @@ function NetworkSection({ ctx }: { ctx: ShellContext }) {
             <fieldset key={pool} className="group">
               <legend>{pool === "general" ? "General threads" : "Private threads"}</legend>
               <Switch label="Internet" checked={n.internet} onChange={(internet) => change(pool, { internet })} />
-              <Switch label="Uploads" hint={`Off: her commands, fetches and browser can only read from the internet, not send files or forms. A web address can still carry a little text.${n.internet ? "" : " Needs Internet."}`} checked={n.uploads !== false} disabled={!n.internet} onChange={(uploads) => change(pool, { uploads })} />
+              <Switch label="Uploads" hint={`Off: commands, fetches and the browser can only read from the internet, not send files or forms. A web address can still carry a little text.${n.internet ? "" : " Needs Internet."}`} checked={n.uploads !== false} disabled={!n.internet} onChange={(uploads) => change(pool, { uploads })} />
               <Switch label="Mullvad" hint={mullvadHint(n.internet, ctx.me.mullvad)} checked={!!n.mullvad} disabled={!n.internet || (!ctx.me.mullvad && !n.mullvad)} onChange={(mullvad) => change(pool, { mullvad })} />
-              <Switch label="Page reader" hint="On: when she fetches a web page, the Cheap subagents model reads it and she gets only its answer to her question, so less of a page can reach her. Her browser, commands and MCP tools still see pages whole." checked={!!n.pageReader} onChange={(pageReader) => change(pool, { pageReader })} />
-              <Switch label="Local services (localhost)" hint={`Programs running on ${her()}'s own server, such as a database. Never ${her()}'s own page.`} checked={n.services} onChange={(services) => change(pool, { services })} />
+              <Switch label="Page reader" hint="On: a fetched web page is read by the Cheap subagents model, and only its answer reaches the agent. The browser, commands and MCP tools still see pages whole." checked={!!n.pageReader} onChange={(pageReader) => change(pool, { pageReader })} />
+              <Switch label="Local services (localhost)" hint={`Programs running on this server, such as a database. Never the server's own page.`} checked={n.services} onChange={(services) => change(pool, { services })} />
               <div className="field"><span>Allowed hosts</span>
                 <ul className="chips">{n.hosts.map((h) => <li key={h}>{h}<button type="button" className="quiet" aria-label={`Remove ${h}`} onClick={() => change(pool, { hosts: n.hosts.filter((x) => x !== h) })}>✕</button></li>)}</ul>
                 <form className="inline" onSubmit={(e) => { e.preventDefault(); void change(pool, { hosts: [...n.hosts, host[pool].trim()] }).then((ok) => ok && setHost({ ...host, [pool]: "" })); }}>
@@ -376,12 +376,12 @@ function StatusSection({ ctx }: { ctx: ShellContext }) {
       <ErrorText error={status.error} />
       {s?.networkRefused && (
         <div className="notice" role="alert">
-          <b>Her tools have no network on this server.</b>
+          <b>Tools have no network on this server.</b>
           <p>{s.networkRefused}</p>
         </div>
       )}
       <dl className="facts">
-        <dt>Her tools' network</dt><dd>{s ? (s.networkRefused ? <span className="status-word"><span className="dot down" />Refused</span> : <span className="status-word"><span className="dot up" />Self-test passed</span>) : "…"}</dd>
+        <dt>Tool network</dt><dd>{s ? (s.networkRefused ? <span className="status-word"><span className="dot down" />Refused</span> : <span className="status-word"><span className="dot up" />Self-test passed</span>) : "…"}</dd>
         <dt>Sleep time</dt><dd className="num">{sleep.data?.time ?? "…"}</dd>
         <dt>Last sleep</dt><dd>{!runs.data ? "…" : latest.length ? latest.map((r) => <div key={r.pool} className="sleep-run"><PoolWord pool={r.pool} /> · <span className="num">{shortTime(r.startedAt)}</span>
           {r.finishedAt && <> · <span className="num">{duration(Date.parse(r.finishedAt) - Date.parse(r.startedAt))}</span></>} · {r.status === "skipped" && r.skipReason ? SKIPPED[r.skipReason] : RUN_WORD[r.status]}</div>) : "Not yet"}</dd>
@@ -424,7 +424,7 @@ function UnlockedSection({ ctx }: { ctx: ShellContext }) {
       <ErrorText error={status.error || error} />
       {s && !s.credentials.available && <p className="meta muted">This server can't save credentials{s.credentials.reason ? `: ${s.credentials.reason}` : "."}</p>}
       {s?.savedPassphrase ? (
-        <div className="row"><span>The passphrase is saved, so {her()} starts unlocked.</span>
+        <div className="row"><span>Passphrase saved: the server starts unlocked.</span>
           <button type="button" className="danger" disabled={busy} onClick={() => run(async () => status.set(await put<AdminStatus>(u(userId, "admin", "passphrase"), { save: false })))}>Forget it</button></div>
       ) : s && !changing && (
         <form className="inline" onSubmit={(e) => { e.preventDefault(); void run(async () => { status.set(await put<AdminStatus>(u(userId, "admin", "passphrase"), { save: true, passphrase })); setPassphrase(""); }); }}>
@@ -635,7 +635,7 @@ function ProposalsSection({ ctx }: { ctx: ShellContext }) {
   const who = (sentBy: string) => users.data?.find((x) => `user:${x.id}` === sentBy)?.displayName ?? sentBy;
   return (
     <Section title="Persona">
-      <h3>Changes to her persona</h3>
+      <h3>Persona changes</h3>
       <ErrorText error={proposals.error || error} />
       {proposals.data && !proposals.data.length && <p className="muted">No suggestions waiting.</p>}
       <ul className="list">
@@ -683,7 +683,7 @@ function LinksSection({ ctx }: { ctx: ShellContext }) {
         {(links.data ?? []).map((x) => (
           <li key={x.id} className="row between">
             <span><b>{x.displayName}</b> <span className="muted">({x.login})</span></span>
-            <Confirm label="Unlink" danger confirm="Unlink" question={`Unlink ${x.displayName}? Browsers holding you both keep only you.`}
+            <Confirm label="Unlink" danger confirm="Unlink" question={`Unlink ${x.displayName}? Browsers holding both keep only the one logged in.`}
               onConfirm={() => run(async () => links.set(await del<UserCard[]>(u(userId, "links", x.id))))} />
           </li>
         ))}
@@ -719,7 +719,7 @@ function DraftsSection({ ctx }: { ctx: ShellContext }) {
   const shown = drafts.data?.filter((d) => !d.private || ctx.me.display.showPrivate);
   const [run, , error] = useAction();
   return (
-    <Section title={`Your suggestions for ${her()}'s persona`}>
+    <Section title={"Persona suggestions"}>
       <ErrorText error={drafts.error || error} />
       {shown && !shown.length && <p className="muted">No suggestions.</p>}
       <ul className="list">
@@ -744,7 +744,7 @@ function Draft({ draft, path, run, onChange }: {
       <label className="field"><span>Proposed text</span><textarea rows={6} value={text} onChange={(e) => setText(e.target.value)} /></label>
       <div className="row">
         <button type="button" disabled={!changed} onClick={() => run(async () => { await patch(path, { text, reason }); onChange(); })}>Save</button>
-        <button type="button" className="primary" disabled={changed} title={changed ? "Save your changes first. Administrators see it only once you send it on, so edit out anything private." : "Administrators see it only once you send it on, so edit out anything private."}
+        <button type="button" className="primary" disabled={changed} title={changed ? "Unsaved changes. Visible to administrators only once sent, so edit out anything private." : "Visible to administrators only once sent, so edit out anything private."}
           onClick={() => run(async () => { await post(`${path}/send`); onChange(); })}>Send to administrators</button>
         <Confirm label="Drop" danger confirm="Drop" question="Drop this suggestion? It can't be brought back."
           onConfirm={() => run(async () => { await del(path); onChange(); })} />

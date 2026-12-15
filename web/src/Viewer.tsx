@@ -171,7 +171,7 @@ function FilePane({ file, shownPath, contentUrl, viewUrl, settingsUrl, steps, he
     if (!wantsText) { setState({ kind: byName }); return; }
     const ctl = new AbortController();
     fetch(contentUrl, { credentials: "same-origin", signal: ctl.signal }).then(async (r): Promise<Loaded> => {
-      if (!r.ok) throw new Error(r.status === 404 ? "That file is gone." : (await r.json().catch(() => ({ error: "the file can't be read" })) as { error: string }).error);
+      if (!r.ok) throw new Error(r.status === 404 ? "File no longer exists." : (await r.json().catch(() => ({ error: "the file can't be read" })) as { error: string }).error);
       const type = r.headers.get("content-type") ?? "";
       const textual = type.startsWith("text/") || /json|xml|javascript|yaml|csv/.test(type);
       if (byName === undefined && type.startsWith("image/")) { ctl.abort(); return { kind: "image" }; }
@@ -243,7 +243,7 @@ function Shown({ kind, file, text, contentUrl, viewUrl, settingsUrl, sealed, onD
     case "video": return <div className="viewer-media" data-actual={fit.actual || undefined}><video ref={fit.ref} controls src={contentUrl} aria-label={file.name} onLoadedMetadata={(e) => { const v = e.currentTarget; onMeta?.({ width: v.videoWidth, height: v.videoHeight, seconds: Number.isFinite(v.duration) && v.duration > 0 ? v.duration : undefined }); }} /></div>;
     case "markdown": return <div className="viewer-prose prose"><Prose text={text ?? ""} /></div>;
     case "text": return <pre className="viewer-text">{text || <span className="muted">Empty</span>}</pre>;
-    default: return <p className="empty">This kind of file isn't shown here. <button type="button" className="link" onClick={onDownload}>Download</button></p>;
+    default: return <p className="empty">No preview for this kind of file. <button type="button" className="link" onClick={onDownload}>Download</button></p>;
   }
 }
 

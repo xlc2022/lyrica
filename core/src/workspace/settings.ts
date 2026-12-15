@@ -81,8 +81,6 @@ export interface ThreadWorkspace {
   /** Switches: web_search and web_fetch, and the image tool. Off removes the tools from the session. */
   webSearch: boolean;
   images: boolean;
-  /** Coding preference: copied at creation, editable independently of ancestors. */
-  code: boolean;
   /** The machines it may work on besides the sandbox, by name, from its pool's machines. */
   machines: string[];
   /** The repositories it clones, each with the Git account of its pool that reaches it. */
@@ -281,7 +279,7 @@ function confirmedKey(kind: MachineKind, key: string): string {
 export const WORKSPACE_SCHEMA = `
 -- What each thread was given: grants, network overrides, permission mode, switches,
 -- machines, the suspect commands allowed in it, and for a subagent the parent
--- thread it can't be wider than; its repositories and MCP servers, code mode, and
+-- thread it can't be wider than; its repositories and MCP servers, and
 -- an approval nobody answered during the turn (held).
 CREATE TABLE IF NOT EXISTS thread_workspaces (
   thread_id  TEXT PRIMARY KEY,
@@ -297,7 +295,6 @@ CREATE TABLE IF NOT EXISTS thread_workspaces (
   allowed    TEXT NOT NULL DEFAULT '[]',
   repositories TEXT NOT NULL DEFAULT '[]',
   mcp_servers  TEXT NOT NULL DEFAULT '[]',
-  code         INTEGER NOT NULL DEFAULT 0,
   held         TEXT
 );
 -- What the Files panel added or removed since her last turn in the thread: paths only, cleared when her turn takes them.
@@ -448,7 +445,7 @@ export class WorkspaceSettings {
     return checked;
   }
 
-  /** The person's commands that run when a code turn in the project ends (docs/workspace.md, "Project checks"). */
+  /** The person's commands that run when a turn that changed something in a thread with a repository ends (docs/workspace.md, "Project checks"). */
   checks(pool: Pool, project: string): string[] {
     const row = this.db.prepare("SELECT checks FROM project_settings WHERE pool = ? AND thread = ?").get(pool, project) as { checks: string } | undefined;
     return row ? JSON.parse(row.checks) : [];
@@ -576,7 +573,7 @@ export class WorkspaceSettings {
   thread(threadId: string): ThreadWorkspace {
     const row = this.db.prepare("SELECT * FROM thread_workspaces WHERE thread_id = ?").get(threadId) as ThreadRow | undefined;
     // A thread from before modes were saved for every new thread: Auto, as it had then. New threads get the default from startThread.
-    if (!row) return { grants: [], internet: null, services: null, hosts: null, uploads: null, pageReader: null, mullvad: null, mode: "auto", webSearch: true, images: true, code: false, machines: [], repositories: [], mcpServers: [], parent: null };
+    if (!row) return { grants: [], internet: null, services: null, hosts: null, uploads: null, pageReader: null, mullvad: null, mode: "auto", webSearch: true, images: true, machines: [], repositories: [], mcpServers: [], parent: null };
     const threadWork = this.threadWork(threadId);
     const bool = (v: number | null) => (v === null ? null : v === 1);
     const uploads = this.setting(`workspace.uploads.${threadId}`), reader = this.setting(`workspace.pagereader.${threadId}`),
@@ -585,7 +582,7 @@ export class WorkspaceSettings {
       grants: JSON.parse(row.grants), internet: bool(row.internet), services: bool(row.services), uploads: uploads === undefined ? null : uploads === "1",
       pageReader: reader === undefined ? null : reader === "1", mullvad: mullvad === undefined ? null : mullvad === "1",
       hosts: row.hosts === null ? null : JSON.parse(row.hosts), mode: row.mode, webSearch: row.web_search === 1, images: row.images === 1,
-      code: row.code === 1, machines: JSON.parse(row.machines), repositories: JSON.parse(row.repositories), mcpServers: JSON.parse(row.mcp_servers), parent: row.parent, ...(threadWork ? { threadWork } : {}),
+      machines: JSON.parse(row.machines), repositories: JSON.parse(row.repositories), mcpServers: JSON.parse(row.mcp_servers), parent: row.parent, ...(threadWork ? { threadWork } : {}),
     };
   }
 
@@ -763,12 +760,12 @@ export class WorkspaceSettings {
   private write(threadId: string, t: ThreadWorkspace): void {
     const int = (v: boolean | null) => (v === null ? null : v ? 1 : 0);
     // The upsert keeps the thread's allowed commands.
-    this.db.prepare(`INSERT INTO thread_workspaces (thread_id, grants, internet, services, hosts, mode, parent, web_search, images, code, machines, repositories, mcp_servers)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (thread_id) DO UPDATE SET grants = excluded.grants, internet = excluded.internet,
+    this.db.prepare(`INSERT INTO thread_workspaces (thread_id, grants, internet, services, hosts, mode, parent, web_search, images, machines, repositories, mcp_servers)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (thread_id) DO UPDATE SET grants = excluded.grants, internet = excluded.internet,
       services = excluded.services, hosts = excluded.hosts, mode = excluded.mode, parent = excluded.parent, web_search = excluded.web_search,
-      images = excluded.images, code = excluded.code, machines = excluded.machines, repositories = excluded.repositories, mcp_servers = excluded.mcp_servers`).run(threadId,
+      images = excluded.images, machines = excluded.machines, repositories = excluded.repositories, mcp_servers = excluded.mcp_servers`).run(threadId,
       JSON.stringify(t.grants), int(t.internet), int(t.services), t.hosts === null ? null : JSON.stringify(t.hosts), t.mode, t.parent, int(t.webSearch), int(t.images),
-      int(t.code), JSON.stringify(t.machines), JSON.stringify(t.repositories), JSON.stringify(t.mcpServers));
+      JSON.stringify(t.machines), JSON.stringify(t.repositories), JSON.stringify(t.mcpServers));
     // Uploads, Page reader and Mullvad live beside the row, so no schema step was needed for them.
     for (const [key, v] of [["uploads", t.uploads], ["pagereader", t.pageReader], ["mullvad", t.mullvad]] as const) {
       if (v === null || v === undefined) this.db.prepare("DELETE FROM settings WHERE key = ?").run(`workspace.${key}.${threadId}`);
@@ -794,7 +791,7 @@ export class WorkspaceSettings {
     this.db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`workspace.narrowed.${childThreadId}`, narrowed ? "1" : "0");
     // Start from nothing, so a refused narrowing leaves the child with no access at all.
     this.write(childThreadId, {
-      grants: [], internet: false, services: false, hosts: [], uploads: false, pageReader: true, mullvad: true, mode: "plan", webSearch: false, images: false, code: false, machines: [], repositories: [], mcpServers: [], parent: parentThreadId,
+      grants: [], internet: false, services: false, hosts: [], uploads: false, pageReader: true, mullvad: true, mode: "plan", webSearch: false, images: false, machines: [], repositories: [], mcpServers: [], parent: parentThreadId,
     });
     return this.setThread(childThreadId, pool, {
       grants: narrower.grants ?? parent.grants,
@@ -807,7 +804,6 @@ export class WorkspaceSettings {
       mode: narrower.mode ?? parent.mode,
       webSearch: narrower.webSearch ?? parent.webSearch,
       images: narrower.images ?? parent.images,
-      code: parent.code,
       machines: narrower.machines ?? parent.machines,
       repositories: narrower.repositories ?? parent.repositories,
       mcpServers: narrower.mcpServers ?? parent.mcpServers,
@@ -1033,7 +1029,7 @@ export class WorkspaceSettings {
     return n;
   }
 
-  /** The thread whose folder in the home workspace this one works in: itself for a code child thread, otherwise its nearest ancestor with its own folder. */
+  /** The thread whose folder in the home workspace this one works in: itself for a child thread with its own worktrees, otherwise its nearest ancestor with its own folder. */
   folderThread(threadId: string): string {
     for (let id = threadId, i = 0; i < 100; i++) {
       if (this.threadWork(id)) return id;
@@ -1505,7 +1501,7 @@ const mcpKey = (server: string) => `mcp:${server}`;
 
 interface ThreadRow {
   grants: string; internet: number | null; services: number | null; hosts: string | null;
-  mode: PermissionMode; parent: string | null; web_search: number; images: number; code: number; machines: string; repositories: string; mcp_servers: string;
+  mode: PermissionMode; parent: string | null; web_search: number; images: number; machines: string; repositories: string; mcp_servers: string;
 }
 
 export const sameRepository = (a: ThreadRepository, b: ThreadRepository): boolean => a.name === b.name && a.account === b.account;

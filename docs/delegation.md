@@ -45,8 +45,8 @@ A subagent gets its model from
 of the parent as it is when the subagent starts.
 
 - The model is the `subagent.cheap` model or the `subagent.strong` model of
-  the parent. The coder inherits the `code` list and the context limit of
-  the parent.
+  the parent. The coder uses the `subagent.strong` list, with the context
+  limit of the parent.
 - The agent selects a tier. It names a model only when the person, or a
   saved workflow that a user wrote, named one.
 - A look at an image that the parent model cannot see goes to a subagent
@@ -346,7 +346,7 @@ also applies to the subagent.
 
 | Role | Tier | Tools | Writes |
 |---|---|---|---|
-| coder | strong (`code` task), high thinking | read, write, edit, bash, recall, read_memory | yes |
+| coder | strong, high thinking | read, write, edit, bash, recall, read_memory | yes |
 | scout | cheap | read, bash, recall, read_memory | no |
 | researcher | cheap | read, bash, recall, read_memory, web_search, web_fetch, browse | no |
 | reviewer | cheap | read, bash, recall, read_memory, web_search, web_fetch | no |
@@ -356,7 +356,7 @@ also applies to the subagent.
 **Prompts.** The prompts are adapted from `pi-subagents` 0.76.1 (MIT,
 credited in `roles.ts`).
 
-- The coder uses the five code-mode guidelines plus the rules of the worker
+- The coder uses the five coding guidelines plus the rules of the worker
   on decisions, honest reports and its final report (`CODER_PROMPT`).
 - On a model that is not Claude, the prompt of the coder also contains the
   three execution guidelines (`EXECUTION_GUIDELINES`, below).
@@ -371,32 +371,23 @@ credited in `roles.ts`).
 
 **The coder.**
 
-- The coder gets the project section, and recall that is restricted to
-  project items or `working` notes, through its existing thread view.
-- Its Code task section uses the full task of the step and the optional
-  `done` (1,200 characters).
-- Its short task summary (a maximum of 600 characters) and its progress are
-  kept in the encrypted pool.db for continuation. The full task stays in
-  the conversation of the subagent.
+- The coder runs on the Strong subagents list, as its tier says.
+- It gets the project section, and recall through its existing thread
+  view, as any subagent does.
+- The task of its step is its first message.
 - It gets no persona.
-- `recall({ everywhere: true })` widens one search in its view.
 
 **Where the agent codes.** The prompt of each thread tells the agent to
-code in the current thread outside project chats. The agent sets code mode
-to on with a task before the first edit, also for a small edit, and sets it
-to off when the coding is done.
+code in the current thread outside project chats (`CODING_GUIDELINE`).
+There is no Code mode: a thread with a repository gets the coding context
+from its first turn, and `lyricad`, not the model, decides that.
 
-- Outside a project chat, the first `edit` or `write` of a session with
-  code mode off contains `CODE_NUDGE` (`ThreadsHost.codeOn`). The cause is
-  that a full change one time went through without code mode.
-- A write on a machine (the script of a root step, a config file) does not
-  count as coding here.
-- The agent starts a `code: true` child only when the user asks for one. It
+- The agent starts a child for code only when the user asks for one. It
   delegates a small side change to coder.
 - A project chat divides a build with two or more parts, also when the
-  parts fit together. First, one `code: true` thread sets up the repository
-  and the shared interfaces. Then one `code: true` thread for each part
-  starts, together. Each brief names the files that the thread owns.
+  parts fit together. First, one `base: true` thread sets up the repository
+  and the shared interfaces. Then one thread for each part starts,
+  together. Each brief names the files that the thread owns.
 - A small job (one feature or one fix) gets one thread.
 - The agent checks the full change before it reports that the change is
   done.
@@ -625,16 +616,14 @@ chat.
   have is refused.
 - It inherits "Do not log" from the store.
 
-**`code: true`.** This sets the code mode of the child to on. The first 600
-characters of the task become its Code task. The first message of the child
-is not made shorter.
+**Worktrees.** A child that is not a base thread and has writable folders
+or repositories gets its own worktrees and branches.
 
 **The model for new threads of a project.** An explicit New threads › Model
-of a project sets Main conversation and Coding, in whichever mode the
-thread starts. Thus the model stays when Code mode is set to on later. This
-includes new threads that routines open. The two selections can be changed
-independently later. Default keeps the inherited models. An explicit
-`model` or `preset` at the start has precedence.
+of a project sets the Conversation model of each new thread. This includes
+new threads that routines open. It can be changed later in the thread.
+Default keeps the inherited model. An explicit `model` or `preset` at the
+start has precedence.
 
 **`preset`.** The agent gives `preset` only when the user names one. It is
 a model preset by name (case ignored, a "preset" at the end ignored) or by
@@ -656,8 +645,8 @@ ID.
 **`model`.** The agent gives `model` only when the user names one. It is
 matched as `threads model` matches it.
 
-- It becomes the conversation model and the Coding model of the child, in
-  place of New threads › Model.
+- It becomes the Conversation model of the child, in place of New threads
+  › Model.
 - A cloud model is refused for a private child or a local-only child.
 - The name of a preset gets a pointer to `preset`.
 - The two refusals occur before the child is made.
@@ -762,8 +751,8 @@ maximum of 30) of a thread that `list` shows.
 #### `model`
 
 `model({ model })` changes the calling thread to a chat model that the
-person named. The daemon side is in `ChildThreads.model` (see contracts.md,
-code mode).
+person named. The daemon side is in `ChildThreads.model` (see
+contracts.md).
 
 - The turn that asked ends on the old model. Then a turn on the new model
   starts by itself with "You now run on <model>. Go on with what you were
@@ -1135,7 +1124,7 @@ request to the parent:
 
 - `perRequest`, default 3.
 - `cloudPerRequest`, default 6. It applies when the chat model of the
-  thread (or its code model in code mode) resolves to a cloud endpoint at
+  thread resolves to a cloud endpoint at
   that time, because a cloud model uses no local GPU.
 
 The count is made before each start. Thus parallel calls cannot go above
@@ -1184,16 +1173,16 @@ text.
 ### Code threads
 
 Outside a project, a plain thread codes in place and keeps the base.
-Requested `code: true` children get their own worktrees and branches. The
+Children that the user asks for get their own worktrees and branches. The
 parent merges them itself. It starts a merge thread only when the user asks.
 
 **Projects.** A build with two or more parts runs in three stages:
 
-1. **Scaffold.** Start one `code: true, base: true` scaffold thread.
+1. **Scaffold.** Start one `base: true` scaffold thread.
    Resolve it after it reports.
-2. **Parts.** Start the `code: true` parts together, each in its own
+2. **Parts.** Start the parts together, each in its own
    worktree.
-3. **Merge.** Start one `code: true, base: true` merge thread when the
+3. **Merge.** Start one `base: true` merge thread when the
    parts report their branches.
 
 The merge thread merges each branch and runs the tests after each merge. It
@@ -1297,10 +1286,10 @@ project. The user applies one or all from the call, each one time.
 
 #### `draft`
 
-`draft({ goal?, instructions? })` keeps project settings that are not saved
+`draft({ instructions })` keeps project instructions that are not saved
 and can be edited, in the encrypted user.db.
 
-- Only the user saves or discards them. Neither field is applied silently.
+- Only the user saves or discards them. They are never applied silently.
 - Selected recent work is a bounded read for one turn. It never widens
   `threads read` past project membership.
 
