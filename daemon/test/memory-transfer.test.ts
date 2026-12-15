@@ -17,12 +17,12 @@ describe("export and import", () => {
     const a = `/api/u/${rt.ada.id}`, s = `/api/u/${rt.sam.id}`;
     const note = (await ada.post<MemoryDetail>(`${a}/memory/private/pages`, { title: "Seeds", summary: "Where the seeds are", text: "- {user} keeps marigold seeds in a tin" })).body;
 
-    const out = await ada.post<MemoryExport>(`${a}/memory/export`, { items: [{ pool: "private", id: note.item.id }] });
+    const out = await ada.post<MemoryExport>(`${a}/memory/export`, { pool: "private" });
     expect(out.status).toBe(200);
     expect(out.body).toMatchObject({ count: 1, skipped: 0, name: expect.stringMatching(/\.md$/) });
     expect(out.body.markdown).toContain("{user} keeps marigold seeds in a tin");
     // Nobody else's routes, and nothing written or logged.
-    expect((await sam.post(`${a}/memory/export`, { items: [{ pool: "private", id: note.item.id }] })).status).toBe(401);
+    expect((await sam.post(`${a}/memory/export`, { pool: "private" })).status).toBe(401);
     expect(dm.logs.join("\n")).not.toContain("marigold");
     for (const f of files(rt.home)) expect(readFileSync(f).includes("marigold"), f).toBe(false);
 

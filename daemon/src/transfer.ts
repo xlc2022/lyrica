@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { Readable, type Writable } from "node:stream";
 import { createGunzip, createGzip } from "node:zlib";
 import {
-  BUNDLE_FORMAT, BUNDLE_THREADS, bundledMemories, bundleThreads, conversationEntries, exportBundle, importBundle, PERMISSION_MODES,
+  BUNDLE_FORMAT, BUNDLE_THREADS, bundleThreads, conversationEntries, exportBundle, importBundle, PERMISSION_MODES,
   type BundleContents, type BundledArtifact, type BundledEntry, type BundledFiles, type BundledThread, type BundleImport, type CommandRule, type OwnerView, type PermissionMode, type Pool, type Thread,
   type ThreadRecord, type User,
 } from "@lyrica/core";
@@ -185,7 +185,9 @@ export async function exportInfo(d: Lyricad, user: User, pool: Pool, threadId: s
     let threads: Thread[];
     try { threads = bundleThreads(o[pool], threadId, { children: true }); } catch (err) { throw new HttpError(400, (err as Error).message); }
     return {
-      kind: (root.project ? "project" : "thread") as Api.ThreadExportInfo["kind"], ids: threads.map((t) => t.id), memories: bundledMemories(o, pool, threads).count,
+      // The dialog counts a thread's lines, or a project's pages.
+      kind: (root.project ? "project" : "thread") as Api.ThreadExportInfo["kind"], ids: threads.map((t) => t.id),
+      memories: root.project ? o[pool].pageIndex([root.id]).length : o[pool].linesFrom(threads.map((t) => t.id)).length,
       children: o[pool].listThreads({ includeHidden: true, parent: threadId, children: true }).length,
     };
   });

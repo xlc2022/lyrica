@@ -851,9 +851,10 @@ export class PoolReader {
   /**
    * One layer for the memory browser's browse pane, newest change first unless `sort` says otherwise
    * (MEMORY_SORTS; `title` orders pages only). `before` is an `updatedAt` to page from in the default
-   * order, `offset` pages any order; `uses` maps an ID to how often the agent reached it, for `used`.
+   * order, `offset` pages any order; `uses` maps an ID to how often the agent reached it, for `used`. `areas` keeps
+   * pages to those areas (a project's ID, or null for outside projects); every page when absent.
    */
-  listMemories(kind: "page" | "journal" | "wake", opts: { limit: number; before?: string; offset?: number; sort?: MemorySort; uses?: Record<string, number>; origin?: Origin }): Item[] {
+  listMemories(kind: "page" | "journal" | "wake", opts: { limit: number; before?: string; offset?: number; sort?: MemorySort; uses?: Record<string, number>; origin?: Origin; areas?: Areas }): Item[] {
     const limit = Math.max(1, opts.limit);
     const sort = opts.sort ?? "changed";
     const before = sort === "changed" ? opts.before ?? null : null;
@@ -865,10 +866,12 @@ export class PoolReader {
     const uses = JSON.stringify(opts.uses ?? {});
     let rows: { id: string }[];
     switch (kind) {
-      case "page":
+      case "page": {
+        const area = opts.areas ? areaSql(opts.areas) : { sql: "1", params: {} };
         rows = this.db.prepare(`SELECT 'p:' || slug AS id FROM pages LEFT JOIN json_each(@uses) u ON u.key = 'p:' || pages.slug WHERE (@before IS NULL OR updated_at < @before)
-          AND (@origin IS NULL OR origin = @origin) ORDER BY ${order("slug", "title")} LIMIT @limit OFFSET @offset`).all({ uses, before, origin: opts.origin ?? null, limit, offset }) as { id: string }[];
+          AND (@origin IS NULL OR origin = @origin) AND ${area.sql} ORDER BY ${order("slug", "title")} LIMIT @limit OFFSET @offset`).all({ ...area.params, uses, before, origin: opts.origin ?? null, limit, offset }) as { id: string }[];
         break;
+      }
       case "journal":
         rows = opts.origin && opts.origin !== "sleep" ? [] : this.db.prepare("SELECT id FROM journal WHERE (@before IS NULL OR updated_at < @before) ORDER BY updated_at DESC LIMIT @limit OFFSET @offset")
           .all({ before, limit, offset }) as { id: string }[];

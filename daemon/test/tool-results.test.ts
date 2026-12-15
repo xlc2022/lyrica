@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { markersFor, shortResult } from "../src/messages.ts";
+import { WORDS_ONLY } from "@lyrica/extension";
 
 it("keeps a tool's first lines, and more of a read so its card can show the file", () => {
   const lines = Array.from({ length: 100 }, (_, i) => `    line ${i}`).join("\n");
@@ -25,4 +26,15 @@ it("marks a memory read where it was found, and nothing for a read that found no
     .toEqual([{ type: "recall", ids: ["general/e:web/ab12#3"] }]);
   expect(markersFor("read_memory", { id: "n:20261119-a1b2c3d4" }, "[n:20261119-a1b2c3d4] (note, updated 2026-11-19)\nA note")).toEqual([{ type: "recall", ids: ["n:20261119-a1b2c3d4"] }]);
   expect(markersFor("read_memory", { id: "e:web/gone#1" }, "Nothing found for e:web/gone#1.")).toEqual([]);
+});
+
+it("marks the lines remember saved and the lines recall found, and a search made by words only", () => {
+  // remember answers one row per line; a refused one makes no marker.
+  const saved = "Saved [l:a1b2c3d4] on [p:homelab].\nNot saved (The UPS holds…): a line holds at most 300 characters.\nSaved [l:e5f6a7b8] on [p:tank]. It reads much like [l:00000000]: if it changes that line, save it again with replaces set to it.";
+  expect(markersFor("remember", {}, saved)).toEqual([{ type: "remember", ids: ["l:a1b2c3d4", "l:e5f6a7b8"] }]);
+  expect(markersFor("remember", {}, "Not saved (x): no.")).toEqual([]);
+  // recall's hits are lines and messages, as formatHit writes them; WORDS_ONLY says no Embeddings model answered.
+  const hits = '[l:a1b2c3d4] (line on [p:homelab] "Homelab", 2026-12-12) tank is the new server\n[e:web/ab12#3] (entry by Ada, 2026-12-11) at night';
+  expect(markersFor("recall", { query: "tank" }, hits)).toEqual([{ type: "recall", ids: ["l:a1b2c3d4", "e:web/ab12#3"] }]);
+  expect(markersFor("recall", { query: "tank" }, `${hits}\n\n${WORDS_ONLY}`)).toEqual([{ type: "recall", ids: ["l:a1b2c3d4", "e:web/ab12#3"], words: true }]);
 });
