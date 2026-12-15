@@ -593,8 +593,8 @@ describe("recipes", () => {
     });
     const b = book();
     const parts = scanParts(dir);
-    expect(b.propose(parts)).toBe(2);
-    const [z, flux] = b.all();
+    expect(b.propose(parts)).toBe(1);
+    const [z] = b.all();
     expect(z).toMatchObject({ state: "proposed", arch: "z-image", template: "z-image", does: ["create"], defaults: { steps: 8, sampler: "res_multistep" } });
     expect(z!.parts).toEqual([
       { role: "diffusion", slot: null, file: `${Z}/diffusion_models/z.safetensors`, added: false },
@@ -603,10 +603,8 @@ describe("recipes", () => {
     ]);
     const files = new Set(parts.map((p) => p.file));
     expect(b.ready(z!, files)).toBe(false);
-    expect(flux).toMatchObject({ arch: "flux", parts: [{ role: "checkpoint", file: "shared/flux1-schnell-fp8.safetensors" }] });
-    expect(b.ready(flux!, files)).toBe(true);
-    // Once ignored, a proposal isn't made again.
-    b.setState([flux!.id], "ignored");
+    // FLUX.1 and SD 1.5 checkpoints have no template here: they stay files. Once ignored, a proposal isn't made again.
+    b.setState([z!.id], "ignored");
     expect(b.propose(parts)).toBe(0);
   });
 
@@ -1197,9 +1195,7 @@ describe("stable-diffusion.cpp", () => {
   const part = (role: string, file: string, slot: string | null = null) => ({ role, slot, file, added: false }) as Recipe["parts"][number];
 
   it("gives sd-server each part under its own flag, and refuses what it can't run", () => {
-    expect(sdcppArgs({ template: "flux", parts: [part("checkpoint", "f/flux.safetensors")], loras: [] }, "/models")).toEqual(["--flash-attn", "off", "--type", "q8_0", "-m", "/models/f/flux.safetensors"]);
-    expect(sdcppArgs({ template: "qwen-image", parts: [part("diffusion", "q/d.safetensors"), part("text_encoder", "q/te.safetensors", "qwen2.5vl"), part("vae", "q/v.safetensors")], loras: [] }, "/models"))
-      .toEqual(["--flash-attn", "off", "--type", "q8_0", "--diffusion-model", "/models/q/d.safetensors", "--llm", "/models/q/te.safetensors", "--vae", "/models/q/v.safetensors"]);
+    expect(sdcppArgs({ template: "sdxl", parts: [part("checkpoint", "s/sdxl.safetensors")], loras: [] }, "/models")).toEqual(["--flash-attn", "off", "--type", "q8_0", "-m", "/models/s/sdxl.safetensors"]);
     // A GGUF main model keeps its own quantisation.
     expect(sdcppArgs({ template: "krea2", parts: [part("diffusion", "k/d.gguf"), part("text_encoder", "k/te.gguf", "qwen3vl"), part("vae", "k/v.safetensors")], loras: [] }, "/models"))
       .toEqual(["--flash-attn", "off", "--diffusion-model", "/models/k/d.gguf", "--llm", "/models/k/te.gguf", "--vae", "/models/k/v.safetensors"]);
@@ -1208,15 +1204,16 @@ describe("stable-diffusion.cpp", () => {
     // Unlocked tensor cores: flash attention on, and F16 weights when all the parts fit with room to work.
     const GB = 1024 ** 3;
     const card = { fullRate: true, vram: 16 * GB };
-    const sizes: Record<string, number> = { "f/flux.safetensors": 12 * GB, "z/d.safetensors": 12 * GB, "z/te.safetensors": 8 * GB, "z/v.safetensors": GB / 3 };
+    const sizes: Record<string, number> = { "s/sdxl.safetensors": 7 * GB, "z/d.safetensors": 12 * GB, "z/te.safetensors": 8 * GB, "z/v.safetensors": GB / 3 };
     const z = { template: "z-image", parts: [part("diffusion", "z/d.safetensors"), part("text_encoder", "z/te.safetensors", "qwen3"), part("vae", "z/v.safetensors")], loras: [] };
-    expect(sdcppArgs({ template: "flux", parts: [part("checkpoint", "f/flux.safetensors")], loras: [] }, "/models", card, (f) => sizes[f]!)).toEqual(["--flash-attn", "on", "--type", "f16", "-m", "/models/f/flux.safetensors"]);
+    expect(sdcppArgs({ template: "sdxl", parts: [part("checkpoint", "s/sdxl.safetensors")], loras: [] }, "/models", card, (f) => sizes[f]!)).toEqual(["--flash-attn", "on", "--type", "f16", "-m", "/models/s/sdxl.safetensors"]);
     // Z-Image's 20 GB at F16 would push its text encoder and VAE into system memory on a 16 GB card: Q8_0 keeps them on it.
     expect(sdcppArgs(z, "/models", card, (f) => sizes[f]!).slice(0, 4)).toEqual(["--flash-attn", "on", "--type", "q8_0"]);
     expect(sdcppArgs(z, "/models", { fullRate: true, vram: 32 * GB }, (f) => sizes[f]!).slice(0, 4)).toEqual(["--flash-attn", "on", "--type", "f16"]);
     expect(sdcppArgs(z, "/models", { fullRate: false, vram: 32 * GB }, (f) => sizes[f]!).slice(0, 4)).toEqual(["--flash-attn", "off", "--type", "q8_0"]);
     expect(sdcppArgs({ template: "krea2", parts: [part("diffusion", "k/d.gguf")], loras: [] }, "/models", card, () => GB)).toEqual(["--flash-attn", "on", "--diffusion-model", "/models/k/d.gguf"]);
     expect(() => sdcppArgs({ template: "seedvr2", parts: [], loras: [] }, "/models")).toThrow(/no seedvr2 support/);
+    expect(() => sdcppArgs({ template: "flux", parts: [], loras: [] }, "/models")).toThrow(/no flux support/);
     expect(() => sdcppArgs({ template: "z-image", parts: [], loras: [{ file: "l.safetensors", strength: 1 }] }, "/models")).toThrow(/LoRAs/);
   });
 
@@ -1244,8 +1241,8 @@ describe("stable-diffusion.cpp", () => {
 
   it("names samplers and schedulers as sd.cpp does, and leaves out the ones it doesn't have", () => {
     const base = { prompt: "p", negativePrompt: "", width: 512, height: 512, seed: 1, count: 1, steps: 4, cfg: 1, shift: 3, guidance: 3.5 };
-    expect(sdcppJob("flux", { ...base, sampler: "euler_ancestral", scheduler: "normal" })).toMatchObject({
-      sample_params: { sample_method: "euler_a", scheduler: "discrete", guidance: { txt_cfg: 1, distilled_guidance: 3.5 } },
+    expect(sdcppJob("sdxl", { ...base, sampler: "euler_ancestral", scheduler: "normal" })).toMatchObject({
+      sample_params: { sample_method: "euler_a", scheduler: "discrete", guidance: { txt_cfg: 1 } },
     });
     const odd = sdcppJob("sdxl", { ...base, sampler: "uni_pc", scheduler: "ddim_uniform" }) as { sample_params: object };
     expect(odd.sample_params).not.toHaveProperty("sample_method");
@@ -1254,7 +1251,7 @@ describe("stable-diffusion.cpp", () => {
     // Krea 2's shift is sd.cpp's flow shift, which for it is Flux's, as ComfyUI's is.
     expect(sdcppJob("krea2", { ...base, shift: 2 })).toMatchObject({ sample_params: { flow_shift: 2 } });
     expect(sdcppUnused("krea2", { shift: 2, guidance: 3, sampler: "uni_pc", scheduler: "simple", steps: 8 })).toEqual(["guidance", "sampler"]);
-    expect(sdcppUnused("flux", { shift: 2, guidance: 3 })).toEqual(["shift"]);
+    expect(sdcppUnused("sdxl", { shift: 2, guidance: 3 })).toEqual(["shift", "guidance"]);
   });
 
   it("cancels in sd-server a job whose client went away", async () => {
