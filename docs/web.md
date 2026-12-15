@@ -1571,7 +1571,9 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   state `contextAsk`, kept across a reconnect by `hello`). Save posts the
   clamped number to `…/context`; the answered card ("✓ 262,144 tokens")
   shows under the message as it goes, until the turn is stored. Not now
-  posts nothing but the dismissal. Without `canSet` the card is the error,
+  posts the dismissal: the question stays (`ask.dismissed`) as one muted
+  line, "Not sent: <model>'s context window is unknown." with **Set it**,
+  which opens the card again in this view. Without `canSet` the card is the error,
   with no buttons.
 - A stored compaction shows as a one-line marker, **Compacted · 41k → 6k**,
   that opens to the summary stored with it. A `threads` compact call by the agent

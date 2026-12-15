@@ -14,6 +14,8 @@ export function ContextQuestion({ base, ask }: { base: string; ask: ContextAsk }
   const id = useId();
   const [text, setText] = useState("");
   const [run, busy, error] = useAction();
+  // Not now leaves a line saying why the message waits; Set it opens the card again here.
+  const [reopened, setReopened] = useState(false);
   if (!ask.canSet) return (
     <section className="question-card context-card" aria-label="No reply" role="alert">
       <div className="question-title">No reply</div>
@@ -21,6 +23,9 @@ export function ContextQuestion({ base, ask }: { base: string; ask: ContextAsk }
     </section>
   );
   const save = () => run(() => post(`${base}/context`, { contextWindow: clamp(text) }));
+  if (ask.dismissed && !reopened) return (
+    <p className="muted context-line">Not sent: {ask.model}'s context window is unknown. <button type="button" className="link sm" onClick={() => setReopened(true)}>Set it</button></p>
+  );
   return (
     <section className="question-card context-card" aria-label={title} data-pending="Question">
       <div className="question-title">{title}</div>
@@ -35,7 +40,7 @@ export function ContextQuestion({ base, ask }: { base: string; ask: ContextAsk }
       <ErrorText error={error} />
       <div className="question-options">
         <button type="button" className="primary" disabled={busy || !text} title="Saved for this model in every thread; the reply starts." onClick={save}><span>Save</span></button>
-        <button type="button" disabled={busy} onClick={() => run(() => post(`${base}/context`, {}))}><span>Not now</span></button>
+        <button type="button" disabled={busy} onClick={() => run(() => post(`${base}/context`, {})).then((ok) => ok && setReopened(false))}><span>Not now</span></button>
       </div>
     </section>
   );
