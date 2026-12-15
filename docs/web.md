@@ -9,6 +9,20 @@ I/O: `mentions.ts` (to render mention tokens), `workspace/terminal.ts`
 (command output), `workspace/sudoers.ts` and `workspace/machine-cleanup.ts`
 (the Machines page's commands) and `models/settings.ts` (`replyCap`).
 
+## Interface patterns
+
+Use [the interface guide](ux.md) for placement, copy and review. The
+project tree and home composer live in `Shell.tsx`. Thread composition
+lives in `Composer.tsx`. Both use one message box with the frequently
+used actions inside its lower edge. Shared styles live in `app.css`.
+
+Use `DrawerClose` and `DrawerMenu` from `ui.tsx` in the header. Escape
+closes the menu first and returns focus to its trigger. Use `DrawerForm`
+for explicit saves. The fields scroll inside the form and the footer stays
+visible with the primary action last. Keep immediate settings in their own
+scrolling body. The [model host](../host/README.md#the-dashboard) serves
+its own markup and styles.
+
 ## Pages
 
 Routes are in the URL hash (`#/u/<user>/t/<pool>/<thread>`, `…/p/<pool>/<project>/<section>`
@@ -63,13 +77,15 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   form under them, then the General, Private and Hidden checkboxes (Hidden's tooltip:
   "Hidden threads are left out of the list and of search."), then All threads,
   Only projects or No projects. The sort, the checkboxes and the projects
-  choice are saved per user (`Display`). Pinned threads come first under a
-  **Pinned** eyebrow, whatever the sort. Then the user's groups, under every
-  sort: each a row (`.group-head`, a button with `aria-expanded`) with a
+  choice are saved per user (`Display`). **Pinned projects** and **Pinned**
+  come first under every sort, each by last activity. Then the user's
+  groups, each a row (`.group-head`, a button with `aria-expanded`) with a
   chevron, the name (ellipsized) and its count in mono at the row's end, folding its threads shut, the
   threads inside in the sort's order and not indented; the folded groups are saved per user
   (`Display.folded`), and a folded group with a thread waiting on the user
-  shows an amber dot. Threads in no group follow under a thin line, in the sort's sections. A thread unread for this user
+  shows an amber dot. The remaining projects appear together
+  under **Projects** in the chosen order. Standalone conversations follow
+  in the sort's sections. Each top-level row appears once. A thread unread for this user
   is bold; private threads carry a small lock in the private colour; a
   thread at work (`busy`, `making` while a clip is made after its turn, or a
   project thread's `working` state) pulses its
@@ -79,7 +95,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   two badges a row: waiting, then the count, then hidden).
 - **Projects in the sidebar:** a project row has the project icon in the
   pool dot's place (amber-dotted when one of its threads waits on the user)
-  and its threads nested under it, open by default, each with its pool dot,
+  and its threads nested under it. Several projects can stay open
+  together. Their threads show by default, each with its pool dot,
   its state as a word (Working, Waiting on you, Waiting for approval,
   Queued, Blocked, Idle; Blocked's tooltip reads "Blocked until it agrees
   with <thread> on who changes <file>.") and its unseen count, the ones pinned from their cards
@@ -491,22 +508,33 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   `loras` on leaving the box; empty follows the model; a muted line says
   chats with other strengths take turns while a value differs; a change of
   model drops them), Fallback, then the
-  nested groups **Helpers** (subagents, Titles, and **Watching threads** only in
+  independent disclosures **Helpers** (subagents, Titles, and **Watching threads** only in
   a project chat) and **Images and speech** (**Fast images**, **Quality images**, **Image edits**, **Image translation** and
   **Image upscaling**, offering the models that do each, recipes by name;
   **Videos**, offering host recipes that make any kind of clip;
-  Dictation, Read aloud). Each option says cloud or local first, and each
+  Dictation, Read aloud). Both groups start folded, showing a task
+  count or **Model unavailable** if a task reports a problem. Folding keeps
+  the controls mounted. Each option says cloud or local first, and each
   model select's label shows `TaskModel.fallbacks` as "+N fallbacks" or "no
-  fallback" (its description, not its name);
-  a task's problem shows in red under its select only for the thread's own
+  fallback". The count and any error describe the field. Its accessible
+  name stays the task name. A problem shows in red only for the thread's own
   model, a choice made in the thread, or a refusal, never for an optional
-  task nobody set), local-only (disabled in a private thread, and in a child
+  task nobody set. **Privacy and network** has Local-only (disabled in a private thread, and in a child
   thread or a project's thread, which follows the thread that started it),
   the internet, Uploads (disabled
   while Internet is off), Mullvad (disabled while Internet is off, or while
   no administrator has set Mullvad up and it is off: `Me.mullvad`), Page
   reader and Local services (localhost) switches (each
-  following the user's default until changed), allowed hosts, folders from the allowed paths (read-only or
+  following the user's default until changed), and allowed hosts.
+  **Restore defaults** appears beside Close when the thread has overrides.
+  **Restore preset** clears all task picks together in one settings patch,
+  including picks in collapsed groups. It keeps the selected preset.
+  Fallback and each network override, including Allowed hosts, have separate
+  entries in the same menu. Each clears only that override. Subagents
+  inherit their settings and have no restore menu.
+  Under **Access**, four independent disclosures show the number granted
+  or **None** (**Sandbox only** for Machines). They hold **Folders** from
+  the allowed paths (read-only or
   read-write), **Machines** (the sandbox, always, then each granted machine
   in mono with its limit and an ✕ to take it off, a machine that no longer
   exists included; **+** (Add machine) opens a search of the pool's other
@@ -775,7 +803,12 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   known for the visit, else "Separated") and **Delete from host…** (a dialog
   from a first `delete-copy` without confirm: what goes and what it frees,
   unloaded first when loaded, the lists that skip it, a shared host's
-  sentence; a file the host kept goes to a toast). Under the table: the
+  sentence; a file the host kept goes to a toast). After confirmation
+  the Models header shows deletion progress across tabs. File copies
+  report the current file and percentage checked through
+  `GET …/offerings/:offeringId/deleting`. When no byte count is available
+  (including recipes and translation), the bar shows activity. The page
+  refreshes the endpoint and Clean up lists when deletion ends. Under the table: the
   group's warn lines, a note per suggestion with **Group** (a new group, or
   into the row's), the lineage line, and "Group · shared with every user |
   only you" with **Rename** and **Ungroup** (confirmed). A copy's
@@ -1100,7 +1133,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   title and purpose tooltip as in the popover, source thread linked,
   schedule from `describe()`, next time in mono or Paused,
   **Pause** or **Resume** (`PATCH …/threads/:pool/:threadId/routines/:id`
-  with `paused`) and the bordered Remove icon (`DELETE` at the same path).
+  with `paused`) and the Remove icon (`DELETE` at the same path).
   Listings contain no notes. Empty: "No routines."
   **Skills** (`src/Skills.tsx`, `GET …/skills`, the pools the display
   shows), after Routines, its explanation the heading's tooltip
@@ -1796,14 +1829,14 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   its line out; the server names an uploaded
   image at random (docs/workspace.md), so the person's message shows the
   picture, not a telling filename.
-- **The message box** (`src/Composer.tsx`, `src/Modes.tsx`): a bordered box
-  holding the text and, at the right of it, Send as a borderless up-arrow
-  icon, accent once there is text, or Stop as a square while the agent works and
-  the box is empty. Under the box, a row of borderless controls: at the left
+- **The message box** (`src/Composer.tsx`, `src/Modes.tsx`): one boundary
+  around the text and the controls below it. At bottom right is Send, an
+  up-arrow with an accent fill when enabled, or Stop as a square while
+  the agent works and the box is empty. The lower row starts with
   the "+" icon, whose menu attaches a file and, after a separator, has the
   Web search, Internet for commands and Images switches (Web search's
   tooltip says "Search needs a SearXNG or Kiwix address in Administration" while the
-  server has none, `ThreadSettings.searchProvider`); then the mic; at the right the
+  server has none, `ThreadSettings.searchProvider`), then the mic. Just before Send is the
   mode, a link with a chevron that opens a menu of the four modes (a check on
   the current one, its line, its number key; a mode above a granted
   machine's limit reads "Asks on <machine>" in its line). Enter in the box sends, and
@@ -1880,8 +1913,8 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   message's button owns that reading (Stop reading until it ends). In a
   split view each pane's buttons are its own, and still only one plays.
 - **Fallback** is a switch in the thread settings drawer's Models section,
-  after Thinking, following the user's default until changed (Use
-  default goes back); tooltip "Off: only the first model in each list
+  after Thinking. **Restore defaults → Fallback** resumes following the
+  user's default. The tooltip reads "Off: only the first model in each list
   answers; if it can't, the message waits."
 - **Dictation** and **Read aloud** are selects in the thread settings
   drawer's Models section, under Images and speech, offering only models that
@@ -2005,14 +2038,20 @@ thread describe active work.
 `@fontsource` packages (their licence ships as `OFL.txt`); type sizes 22,
 15, 14, 13, 12 and 11; three button looks (primary, secondary, link) plus
 icon buttons; one 16 px line icon set in `src/icons.tsx`, never a text
-glyph; labels are nouns and hints are tooltips. Controls (buttons, fields,
-the message box) have a 3:1 boundary (`--edge`); separators and cards use
-the lighter `--line`. Text colours meet 4.5:1 in both themes. The accent is the user's
+glyph; labels are nouns and hints are tooltips. A primary action uses a solid
+accent. Secondary actions have no border, with a subtle fill on hover
+or press. The current row keeps its tint and keyboard focus gets an
+outline. Text fields and the message box have a 3:1 boundary (`--edge`).
+Drawer selects keep their arrow. Separators and cards use `--line`. Text colours meet 4.5:1 in both themes. The accent is the user's
 (`--user-accent`), lightened in dark mode; cloud, local and private keep
 fixed colours. The theme follows the device unless the user overrides it.
 
-From 1100 px an open thread drawer takes its width from the thread, so the
-header wraps beside it instead of under it; narrower it overlays the thread.
+Drawers use `DrawerClose` in the header and, for forms with an explicit
+submit, `DrawerForm` in `src/ui.tsx`. The fields scroll while the header and
+actions stay visible. The primary is last. Thread settings apply at once,
+including inside disclosures. The header names the thread and its pool.
+From 1100 px an open drawer takes its width from a single conversation.
+With the panel open or on narrower screens it overlays its column.
 From 760 px up the sidebar's right edge drags it from 200 to 440 px (248
 to start), the same `Divider` as the panel's, the width kept in
 `localStorage` (`lyrica.sidebar-width`); the grid holds it to 40 % of the

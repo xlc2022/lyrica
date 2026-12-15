@@ -1,8 +1,8 @@
 // Writing a message: Enter sends (Shift+Enter for a new line, except on touch
 // keyboards), files attach from the "+" menu, by drag or paste. The box holds
-// the text and Send (Stop while the agent works and the box is empty); under it, a
-// quiet row with "+", the mic (dictation goes in at the caret) and the
-// thread's mode (Shift+Tab cycles). "/" at the start opens the commands (Commands.tsx). The unsent text is kept on lyricad, one
+// the text above one row with "+", the mic (dictation goes in at the caret),
+// the thread's mode (Shift+Tab cycles) and Send (Stop during a turn with an
+// empty draft). "/" at the start opens the commands (Commands.tsx). The unsent text is kept on lyricad, one
 // draft per thread, never in the browser.
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { draft as loadDraft, saveDraft, upload, type ThreadSettings, type ThreadSettingsChange } from "./api.ts";
@@ -290,13 +290,13 @@ export function Composer({ base, busy, restored, onSend, onStop, settings, machi
               if (sendsOnEnter(e)) { e.preventDefault(); void submit(); }
             }}
           />
-          {busy && !draft.trim()
-            ? <button type="button" className="icon send" aria-label="Stop" title="Stop" onClick={onStop}><Icon name="stop" /></button>
-            : <button type="submit" className="icon send" aria-label="Send" title={busy ? "Send when the turn ends" : "Send"} disabled={!draft.trim()}><Icon name="up" /></button>}
         </div>
         <ComposerRow settings={settings} onSettings={onSettings} onAttach={attach}
           mic={{ state: mic.state, seconds: mic.seconds, speech: settings?.speech, onStart: () => void mic.start(), onStop: () => void mic.stop() }}>
           {settings && <ModePicker mode={settings.mode} machines={machines} bypass={settings.bypassAllowed} parent={settings.parentMode} onChange={(mode) => onSettings({ mode })} />}
+          {busy && !draft.trim()
+            ? <button type="button" className="icon send" aria-label="Stop" title="Stop" onClick={onStop}><Icon name="stop" /></button>
+            : <button type="submit" className="icon send" aria-label="Send" title={busy ? "Send when the turn ends" : "Send"} disabled={!draft.trim()}><Icon name="up" /></button>}
         </ComposerRow>
       </div>
     </form>

@@ -2,9 +2,8 @@
 // image or clip comes from the thread's "Look at images" model and nothing is renamed until Rename.
 import { useEffect, useRef, useState } from "react";
 import { post, type AutoName, type FileEntry } from "./api.ts";
-import { Icon } from "./icons.tsx";
 import { Thumb, VideoThumb, type FileLinks } from "./paths.tsx";
-import { ErrorText } from "./ui.tsx";
+import { DrawerClose, DrawerForm, ErrorText } from "./ui.tsx";
 
 export type MediaSort = "newest" | "oldest" | "name";
 export const MEDIA_SORTS: { sort: MediaSort; label: string }[] = [{ sort: "newest", label: "Newest" }, { sort: "oldest", label: "Oldest" }, { sort: "name", label: "Name" }];
@@ -149,9 +148,12 @@ export function AutoNameDrawer({ base, paths, links, onClose, onRenamed }: {
       <aside ref={ref} tabIndex={-1} className="drawer auto-name" aria-labelledby="auto-name-title">
         <div className="drawer-head">
           <h2 id="auto-name-title">Auto-name</h2>
-          <button type="button" className="icon sm" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
+          <DrawerClose onClose={onClose} />
         </div>
-        <form className="drawer-body" onSubmit={(e) => { e.preventDefault(); if (changes.length && !bad && !busy) void rename(); }}>
+        <DrawerForm onSubmit={() => { if (changes.length && !bad && !busy) void rename(); }} actions={<>
+          <button type="button" onClick={onClose}>Cancel</button>
+          <button type="submit" className="primary" disabled={busy || !changes.length || !!bad}>Rename{changes.length ? <> <span className="num">{changes.length}</span></> : null}</button>
+        </>}>
           <label className="check" title="Off: only camera, screenshot and random names are renamed.">
             <input type="checkbox" checked={all} disabled={busy} onChange={(e) => tick(e.target.checked)} /> Overwrite existing names
           </label>
@@ -174,11 +176,7 @@ export function AutoNameDrawer({ base, paths, links, onClose, onRenamed }: {
             ))}
           </ul>
           <ErrorText error={bad ? "A name can't contain /" : error} />
-          <div className="row drawer-foot">
-            <button type="submit" className="primary" disabled={busy || !changes.length || !!bad}>Rename{changes.length ? <> <span className="num">{changes.length}</span></> : null}</button>
-            <button type="button" onClick={onClose}>Cancel</button>
-          </div>
-        </form>
+        </DrawerForm>
       </aside>
       <div className="scrim drawer-scrim" aria-hidden="true" onClick={onClose} />
     </>
