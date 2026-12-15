@@ -153,13 +153,20 @@ change is `forget` (What a host keeps).
   pointed into `.lyrica-local/` or turned off, and the toolkit's saved
   window state is turned off.
 - **No plaintext.** Each chat is one append-only file of records, each
-  sealed with XChaCha20-Poly1305 (`chacha20poly1305`). The key comes
-  from a passphrase typed at start, through Argon2id (`argon2`; its
-  parameters from the RustCrypto docs and OWASP's current guidance,
-  checked at build), with a random salt in `.lyrica-local/store`. The
-  client key, the host pins, the settings and the chat list (titles too)
-  are sealed the same way. Without the passphrase nothing can be read or
-  recovered.
+  sealed with XChaCha20-Poly1305 (`chacha20poly1305`) under a random
+  32-byte data key. The client key, the host pins, the settings and the
+  chat list (titles too) are sealed the same way. Without the passphrase
+  nothing can be read or recovered.
+- **The passphrase.** At first start in a folder the window asks for a
+  new passphrase, typed twice (at least 12 characters). Argon2id
+  (`argon2`; its parameters from the RustCrypto docs and OWASP's current
+  guidance, checked at build) turns it and a random salt into a key that
+  seals the data key in `.lyrica-local/store`. Each start asks for it
+  once. **Change passphrase…** (Settings → Folder) asks for the current
+  one and the new one twice, then seals the same data key under the new
+  one with a new salt, in one atomic rename, so no chat is rewritten and
+  a crash leaves either the old or the new passphrase working. Five
+  wrong passphrases in a row wait a minute before the next try.
 - Images and translated pictures are the operator's files and are saved
   in plain form in its folder (`images/`), as any file the operator makes
   there. A chat records only their file names.
@@ -326,8 +333,12 @@ waits on the operator's approval and UI review.
   - **Hosts**: each paired host with a status dot and word, its address
     in mono and a ⋯ (Unpair…); **Pair host…** at the foot.
   - **Commands**: **Run approval**, Ask or Allow.
-  - **Folder**: the binary's folder in mono (fixed), and **Lock** (closes
-    the store until the passphrase is typed again).
+  - **Folder**: the binary's folder in mono (fixed), **Change
+    passphrase…** (a small dialog: Current, New, Repeat) and **Lock**
+    (closes the store until the passphrase is typed again).
+- **Unlock** (each start and after Lock): the app's name, the folder in
+  mono, one Passphrase field and **Unlock**; at first start, **New
+  passphrase** and **Repeat** with **Create**.
 
 Words follow docs/ux.md §4: terse, no chat voice, effect first.
 
@@ -338,7 +349,8 @@ Words follow docs/ux.md §4: terse, no chat voice, effect first.
 - Tests: the PAIRING.md vector; a pin mismatch closes the connection
   before a byte is sent (against a test TLS server); path refusals
   (absolute, `..`, a symlink out, `.lyrica-local`); a sealed chat round
-  trip, and a wrong passphrase failing; a store file containing none of a
+  trip, a wrong passphrase failing, and a passphrase change keeping
+  every chat readable under the new one and none under the old; a store file containing none of a
   message's text; a command in the sandbox failing to open a TCP
   connection and to read outside the folder; a run of the app writing
   nothing outside its folder (checked with a fresh `HOME`).
