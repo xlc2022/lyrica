@@ -1240,7 +1240,8 @@ export interface ThreadMarkdown { name: string; markdown: string }
 export interface LyricaFileHeader {
   /** The format's version; a reader refuses a newer one. */
   format: number;
-  kind: "thread" | "project";
+  /** `memory`: a pool's pages outside projects only (no threads; `root` empty, `memories` its lines, `pages` its pages). */
+  kind: "thread" | "project" | "memory";
   /** The pool it came from: a private file is imported only into Private. */
   pool: Pool;
   /** The exported thread's ID, which it keeps where that is free. */
@@ -1257,6 +1258,8 @@ export interface LyricaFileHeader {
   threads: number;
   messages: number;
   memories: number;
+  /** A memory file's pages. */
+  pages?: number;
   artifacts: number;
   bytes: number;
 }
@@ -2442,20 +2445,21 @@ export interface NewLine { text: string }
 export interface MemoryMarked { id: string; kind: "line" | "page" | "entry" | "thread"; /** A line's page. */ page?: string; title: string; text: string }
 
 /**
- * POST /api/u/:userId/memory/export → MemoryExport. Every page of `pool` outside projects, whole, as one Markdown
- * file for the browser to download; `count` is the lines written. A project's pages travel in its Lyrica file.
- * With `items` instead (`lyrica mem export`): those pages, whole, and lines, each under its page's header; other
- * kinds are counted in `skipped`. Only pools the display shows.
+ * GET /api/u/:userId/memory/export/lyrica?pool= → a Lyrica file of pages only (`LyricaFileHeader.kind` `memory`) as a
+ * download: every page of `pool` outside projects. A project's pages travel in its own Lyrica file. Only a pool the
+ * display shows.
+ * POST /api/u/:userId/memory/export → MemoryExport (`lyrica mem export`): the pages, whole, and lines in `items` as
+ * Markdown, each line under its page's header; other kinds are counted in `skipped`. Only pools the display shows.
  */
-export type MemoryExportRequest = { pool: Pool } | { items: { pool: Pool; id: string }[] };
-export interface MemoryExport { name: string; markdown: string; count: number; skipped: number }
+export interface MemoryExportRequest { items: { pool: Pool; id: string }[] }
+export interface MemoryExport { name: string; markdown: string; count: number; pages: number; skipped: number }
 /**
- * POST /api/u/:userId/memory/import → MemoryImportResult. Files as read in the
- * browser (16 MiB in all), into `pool`, or each page's exported pool when
- * left out (a file without headers goes to private, as one page). Each line is one the
- * user added; a line a page already holds is a duplicate. A cap passed refuses the whole import.
+ * POST /api/u/:userId/memory/import?pool= → MemoryImportResult. The body is a Lyrica file of pages only
+ * (application/octet-stream), read as a stream and checked whole first; into `pool`, or the file's when left out (a
+ * private file only into Private, 409). Each line is one the user added; a line a page already holds is a duplicate.
+ * 400 with a sentence for a file that is cut off, isn't one, is a thread's or project's, or is from another release;
+ * a cap passed refuses the whole import.
  */
-export interface MemoryImport { files: { name?: string; text: string }[]; pool?: Pool }
 export interface MemoryImportResult {
   imported: { pool: Pool; id: string }[];
   lines: number;

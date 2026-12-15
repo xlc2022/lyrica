@@ -713,7 +713,7 @@ function Sidebar({ ctx, users, route, trail, threads, error, checkedAt, onAuthCh
   const chooseImport = () => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = ".lyrica,.md,.markdown,text/markdown";
+    input.accept = ".lyrica";
     input.onchange = () => { const f = input.files?.[0]; if (f) setImporting(f); };
     input.click();
   };

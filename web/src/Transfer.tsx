@@ -2,12 +2,12 @@
 // thread or project"): Markdown is saved at once, a Lyrica file after its dialog, and a chosen or dropped Lyrica file
 // is imported after its own. The browser reads only the file's first line; lyricad reads the rest.
 import { useEffect, useState } from "react";
-import { get, HttpError, post, sentence, threadPath, u, type LyricaFileHeader, type Pool, type SettingsFileHeader, type ThreadExportCounting, type ThreadExportInfo, type ThreadImported, type ThreadImporting, type ThreadMarkdown, type ThreadSettings, type ThreadSummary } from "./api.ts";
+import { get, HttpError, post, sentence, threadPath, u, type LyricaFileHeader, type MemoryImportResult, type Pool, type SettingsFileHeader, type ThreadExportCounting, type ThreadExportInfo, type ThreadImported, type ThreadImporting, type ThreadMarkdown, type ThreadSettings, type ThreadSummary } from "./api.ts";
 import { agentName } from "./name.ts";
 import { settingsHeader } from "./Backup.tsx";
 import { ConfirmDialog, Dialog, ErrorText } from "./ui.tsx";
 import { Icon } from "./icons.tsx";
-import { ImportMemory, memoryFile } from "./Memory.tsx";
+import { poolWord } from "./memory.ts";
 
 /** The one file format this build reads (core's BUNDLE_FORMAT). */
 const FORMAT = 2;
@@ -151,25 +151,88 @@ function headerOf(line: Record<string, unknown>): LyricaFileHeader {
   return h as LyricaFileHeader;
 }
 
-/** The file itself as the request's body, so lyricad reads it as it arrives. */
-function send(url: string, file: File): Promise<ThreadImported> {
+/** The file itself as the request's body, so lyricad reads it as it arrives; `ok` says the answer is the one wanted. */
+function send<T>(url: string, file: File, ok: (data: Partial<T>) => boolean): Promise<T> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", url);
     xhr.setRequestHeader("content-type", "application/octet-stream");
     xhr.onerror = () => reject(new HttpError(0, "The upload was interrupted."));
     xhr.onload = () => {
-      let data: (Partial<ThreadImported> & { error?: string }) | undefined;
+      let data: (Partial<T> & { error?: string }) | undefined;
       try { data = JSON.parse(xhr.responseText) as typeof data; } catch { data = undefined; }
-      if (xhr.status >= 200 && xhr.status < 300 && data?.thread) resolve(data as ThreadImported);
+      if (xhr.status >= 200 && xhr.status < 300 && data && ok(data)) resolve(data as T);
       else reject(new HttpError(xhr.status, (data?.error && sentence(data.error)) || `The import failed (${xhr.status}).`));
     };
     xhr.send(file);
   });
 }
 
-/** The largest memory export the browser reads whole to tell it from a Lyrica file. */
-const MEMORY_FILE_MAX = 64 * 1024 * 1024;
+const num = (n: number) => <span className="num">{n.toLocaleString()}</span>;
+
+/**
+ * Import… of a memory file (a Lyrica file of pages only), from the Memory page or the thread list: the file's facts
+ * from its first line, the pool, then the result. The file goes to lyricad as it is.
+ */
+export function ImportMemory({ userId, file, header: given, onImported, onClose }: { userId: string; file: File; header?: LyricaFileHeader; onImported: () => void; onClose: () => void }) {
+  const [header, setHeader] = useState(given);
+  const [error, setError] = useState("");
+  const [pool, setPool] = useState<Pool>(given?.pool ?? "general");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<MemoryImportResult>();
+  useEffect(() => {
+    if (given) return;
+    let live = true;
+    firstLine(file).then((line) => {
+      const h = headerOf(line);
+      if (h.kind !== "memory") throw new Error("Not a memory file. Threads and projects import from the thread list.");
+      if (live) { setHeader(h); setPool(h.pool); }
+    }).catch((e: Error) => { if (live) setError(e.message); });
+    return () => { live = false; };
+  }, [file, given]);
+  if (result) return (
+    <Dialog labelledBy="import-memory" onCancel={onClose} onSubmit={onClose}>
+      <h2 id="import-memory">Imported</h2>
+      <p role="status">
+        {result.lines ? <>{num(result.lines)} {result.lines === 1 ? "line" : "lines"} on {num(result.imported.length)} {result.imported.length === 1 ? "page" : "pages"}</> : "Nothing new"}
+        {result.duplicates > 0 && <> · {num(result.duplicates)} already here</>}
+        {result.renamed > 0 && <> · {num(result.renamed)} renamed</>}
+        {result.skipped > 0 && <> · {num(result.skipped)} skipped</>}
+      </p>
+      <div className="dlg-actions"><button type="submit" className="primary" autoFocus>Done</button></div>
+    </Dialog>
+  );
+  const exported = header ? new Date(header.exportedAt) : undefined;
+  const run = () => {
+    setBusy(true); setError("");
+    send<MemoryImportResult>(`${u(userId, "memory", "import")}?pool=${pool}`, file, (d) => Array.isArray(d.imported))
+      .then((r) => { setResult(r); onImported(); }, (e: Error) => setError(e.message))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <Dialog labelledBy="import-memory" onCancel={onClose} onSubmit={() => { if (header && !busy) run(); }}>
+      <h2 id="import-memory">{header ? `Import ${poolWord(pool)} memory?` : file.name}</h2>
+      {header && <>
+        <p className="mono dfacts">
+          {["Memory", plural(header.pages ?? 0, "page"), plural(header.memories, "line"),
+            ...(exported && !Number.isNaN(exported.getTime()) ? [`exported ${exported.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`] : [])].join(" · ")}
+        </p>
+        <label className="field"><span>Pool</span>
+          <select value={pool} onChange={(e) => setPool(e.target.value as Pool)}>
+            {header.pool === "general" && <option value="general">General</option>}
+            <option value="private">Private</option>
+          </select>
+        </label>
+        <p>A page with the same title gets the lines it doesn't have yet. Nothing is deleted.</p>
+      </>}
+      <ErrorText error={error} />
+      <div className="dlg-actions">
+        <button type="button" onClick={onClose}>{header ? "Cancel" : "Close"}</button>
+        {header && <button type="submit" className="primary" autoFocus disabled={busy}>Import</button>}
+      </div>
+    </Dialog>
+  );
+}
 
 const IMPORT_STEPS: [ThreadImporting["step"], string][] = [["reading", "Reading the file"], ["files", "Adding files"], ["messages", "Adding messages and memories"]];
 
@@ -183,16 +246,17 @@ export function ImportDialog({ userId, file, onDone, onSettings, onClose }: { us
   const [step, setStep] = useState<ThreadImporting["step"]>();
   /** lyricad refused the file itself (cut off, changed): trying again can't help, so only Close is left. */
   const [refused, setRefused] = useState(false);
-  /** A memory export, not a Lyrica file: the Memory page's own Import… takes it. */
-  const [memoryExport, setMemoryExport] = useState(false);
+  /** A memory file: the Memory page's own Import dialog takes it. */
+  const [memoryHeader, setMemoryHeader] = useState<LyricaFileHeader>();
   useEffect(() => {
     let active = true;
     void (async () => {
-      const line = await firstLine(file).catch(async (e: Error) => {
-        if (file.size <= MEMORY_FILE_MAX && memoryFile(await file.text())) { if (active) setMemoryExport(true); return undefined; }
-        throw e;
-      });
-      if (!line) return;
+      const line = await firstLine(file);
+      if (line.kind === "memory") {
+        const h = headerOf(line);
+        if (active) setMemoryHeader(h);
+        return;
+      }
       // A settings file goes to the Backup section it belongs to (docs/ux.md §6, "Backing up settings").
       if (line.kind === "settings") {
         const settings = await settingsHeader(file);
@@ -213,10 +277,10 @@ export function ImportDialog({ userId, file, onDone, onSettings, onClose }: { us
     return () => clearInterval(timer);
   }, [userId, !!step]);
   const title = header?.title || (header?.kind === "project" ? "this project" : header ? "this thread" : file.name);
-  if (memoryExport) return <ImportMemory userId={userId} file={file} onImported={() => {}} onClose={onClose} />;
+  if (memoryHeader) return <ImportMemory userId={userId} file={file} header={memoryHeader} onImported={() => {}} onClose={onClose} />;
   const run = () => {
     setStep("reading"); setError("");
-    send(`${u(userId, "threads", "import")}?pool=${pool}&memories=${+(memories && !!header?.whole)}`, file).then(onDone, (e: Error) => { setStep(undefined); setError(e.message); setRefused(e instanceof HttpError && e.status === 400); });
+    send<ThreadImported>(`${u(userId, "threads", "import")}?pool=${pool}&memories=${+(memories && !!header?.whole)}`, file, (d) => !!d.thread).then(onDone, (e: Error) => { setStep(undefined); setError(e.message); setRefused(e instanceof HttpError && e.status === 400); });
   };
   if (step) {
     const at = IMPORT_STEPS.findIndex(([s]) => s === step);

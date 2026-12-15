@@ -743,16 +743,22 @@ in [ux.md](ux.md), and its routes are in [daemon.md](daemon.md).
 
 ## Export and import
 
-A user can export pages as Markdown and import such a file back, into
-their own memory or the memory of a different user
-(`core/src/store/transfer.ts`). There is one format.
+Memory travels in the Lyrica file (the user chose this, 2026-12-14): a
+thread's or project's file carries its pages, and a pool's pages outside
+projects go in a Lyrica file of pages only. Inside any of them the pages
+are in one format, below (`core/src/store/transfer.ts`). A user can import
+a file into their own memory or into the memory of a different user.
 
 ### Export
 
-Export (Export… in the Memory page's ⋯) builds one `.md` file of every
-page of the pool outside projects (`POST /memory/export {pool}`) in memory
-and sends it to the browser, which saves it. A project's pages travel in
-its Lyrica file.
+Export (Export… in the Memory page's ⋯) streams a Lyrica file of every
+page of the pool outside projects (`GET /memory/export/lyrica?pool=`,
+`memoryLyricaFile` in daemon/src/transfer.ts): its first line the header
+with `kind: "memory"` and the counts of pages and lines, then one
+`memories` record that holds the pages in the format below, then the count
+and SHA-256 of the lines before it, gzip over the whole. A project's pages
+travel in the project's own file. `lyrica mem export` prints picked pages
+and lines in the format below.
 
 - The file is not encrypted: the user decided to take it out.
 - Nothing is written or logged on the server.
@@ -786,18 +792,22 @@ its Lyrica file.
   the link. Thus the words of a private memory show only in the export of
   a private memory.
 - A page of a project has `project`.
-- A file with no header imports as one page that is named after the file,
-  with its rows as the lines.
+- `importMemories` reads a text with no header as one page named after
+  the file, its rows the lines; no route sends one.
 
 ### Import
 
 Import writes each line through the owner view as a line that the user
 added, with no source.
 
-- The page goes into the selected pool, General or Private; the dialog
-  starts at the file's own. A file with no header goes to Private.
-  Import… on the Memory page and in the thread list reads the same file. A page from a private pool goes
-  only into Private: an import of it into General is refused.
+- Import… on the Memory page, and Import… in the thread list for a file
+  of pages only, send the file as it is (`POST /memory/import?pool=`,
+  `importMemoryFile`); its count and hash are checked before anything is
+  written. The pages go into the selected pool, General or Private; the
+  dialog starts at the file's own. A file from a private pool goes only
+  into Private: an import of it into General is refused. A thread's or
+  project's file is refused here, and a file of pages only in the thread
+  list's own import.
 - A file with the header of a different version (`lyrica: memory 1`) is
   refused with "File from an older release." It is not read as rows.
 - Credentials are removed, and `{user}` becomes the token of the user who

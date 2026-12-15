@@ -455,8 +455,12 @@ docs/web.md (Memory) describe what exists. In short:
 - New routes: `GET memory?pool=&project=` (scope counts and the caps),
   `GET memory/find` (search by meaning and words in a scope, with
   `wordsOnly`), `POST memory/:pool/:page/lines`, `GET memory/:pool/marked`
-  (the markers' lines). `POST memory/export` takes `{ pool }` (or `items`
-  for `lyrica mem export`). The export header has `exported`.
+  (the markers' lines). The Memory page's Export… and Import… use a
+  Lyrica file of pages only (`kind: "memory"`; `GET
+  memory/export/lyrica`, `POST memory/import` with the file as the body),
+  as "The memory export file" above says; the Markdown export and import
+  of memory are gone, except `lyrica mem export` (`POST memory/export
+  { items }`). The pages' format inside has `exported`.
 - The thread markers work on lines: "Recalled <n> pages", "· by words
   only", "Remembered in <page>" with Open page and Undo. Before part 5 the
   remember marker looked for note IDs and never showed.

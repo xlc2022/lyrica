@@ -5,7 +5,7 @@ import { autoNames } from "./auto-name.ts";
 import { randomUUID } from "node:crypto";
 import {
   ANSWER, CLOUD_IMAGE_PROVIDERS, Locked, recentWorkAllowed, WELCOME_LIMITS, describe, AuthError, isPlan, type PlanKind, WrongPassword, isEmoji, WORKDIR, CAPABILITIES, FilesRefused, checkTask, isRestricted, refId, THINKING_LEVELS, publicKeyOf, authorizedKeysLine, proxmoxAddress, CloudModelForbidden, FROM_PARENT, NoModel, WAKEUP, ROUTINE, WATCHING, PRONOUN_PRESETS, projectSlug,
-  citationsIn, exportMemories, importMemories, exportSkills, importSkills, firstLine, GIT_KINDS, kindOf, mcpCommand, mcpCommandLine, mcpEnv, mcpLimit, mcpPlace, sentenceCiting, splitId, HomeFileMissing, MAX_IMAGE_BYTES, MEMORY_SORTS, type MemorySort, MEMORY_CAPS, ABOUT_USER,
+  citationsIn, exportMemories, exportSkills, importSkills, firstLine, GIT_KINDS, kindOf, mcpCommand, mcpCommandLine, mcpEnv, mcpLimit, mcpPlace, sentenceCiting, splitId, HomeFileMissing, MAX_IMAGE_BYTES, MEMORY_SORTS, type MemorySort, MEMORY_CAPS, ABOUT_USER,
   type Author, type Column, type Endpoint, type ModelRef, type Offering, type Hit, type Item, type GitAccountConfig, type MachineConfig, type McpServerConfig, type OwnerView, type Pool, type PoolStore, type SleepItem, type SleepRunRecord, type Thread, type ThreadPref, type User,
   botChecks, setBotChecks, mullvadConfig, setMullvadConfig, searxngThroughMullvad, setSearxngThroughMullvad, searxngAddress, searxngStatus, searxngView, setSearxngAddress, kiwixAddress, kiwixArticle, kiwixPicture, kiwixStatus, setKiwixAddress, forgetKiwixBooks, modelName,
   codexSignedIn, codexSignIn, codexSignOut, type CodexBox, type CodexSignIn, serverZone, zoneOf, imageTask,
@@ -27,7 +27,7 @@ import { messageText, readAloud, readClip, speechState, storedSource, transcribe
 import { notifications } from "./notifications.ts";
 import { SEARCH_PAGE, searchMessages } from "./search.ts";
 import { forgetThreadFiles, sweepLine } from "./sweep.ts";
-import { exportCounting, exportInfo, importingOf, importLyricaFile, lyricaFile, threadMarkdown } from "./transfer.ts";
+import { exportCounting, exportInfo, importingOf, importLyricaFile, importMemoryFile, lyricaFile, memoryLyricaFile, threadMarkdown } from "./transfer.ts";
 import { importSettings, saveProfile, SETTINGS_FILE_LIMIT, settingsFile, settingsInfo } from "./backup.ts";
 import { applyRemoval, entriesFrom, removalPlan, threadsReached, uploadsIn, type RemovalContext } from "./removal.ts";
 import { historyQuery } from "./history.ts";
@@ -2407,31 +2407,32 @@ export function apiRoutes(d: Lyricad): Route[] {
       const user = d.userFor(r);
       const body = await r.json<Api.MemoryExportRequest>();
       const shown = shownPools(display(d, user.id));
-      // Picked pages and lines (`lyrica mem export`).
-      if ("items" in body) {
-        if (!Array.isArray(body.items) || !body.items.length) throw new HttpError(400, "items lists the pages and lines to export");
-        const items = body.items.map((i) => ({ pool: checkPool(i?.pool), id: String(i?.id ?? "") }));
-        if (items.some((i) => !shown.includes(i.pool))) throw new HttpError(404, "no such memory");
-        return owner(d, user, (o) => exportMemories(o, items));
-      }
-      const pool = checkPool(body.pool);
-      if (!shown.includes(pool)) throw new HttpError(404, "no such memory");
-      // The pool's pages outside projects: a project's travel in its own Lyrica file.
-      return owner(d, user, (o) => exportMemories(o, o[pool].pageIndex([null]).map((p) => ({ pool, id: p.id }))));
+      // Picked pages and lines, as Markdown for the terminal (`lyrica mem export`).
+      if (!Array.isArray(body?.items) || !body.items.length) throw new HttpError(400, "items lists the pages and lines to export");
+      const items = body.items.map((i) => ({ pool: checkPool(i?.pool), id: String(i?.id ?? "") }));
+      if (items.some((i) => !shown.includes(i.pool))) throw new HttpError(404, "no such memory");
+      return owner(d, user, (o) => exportMemories(o, items));
+    }),
+    // The Memory page's Export…: a pool's pages outside projects as a Lyrica file of pages only, saved as it arrives.
+    route("GET", `${u}/memory/export/lyrica`, (r) => {
+      const user = d.userFor(r);
+      const pool = checkPool(r.query.get("pool"));
+      if (!shownPools(display(d, user.id)).includes(pool)) throw new HttpError(404, "no such memory");
+      const file = memoryLyricaFile(d, user, pool);
+      r.res.writeHead(200, {
+        "content-type": "application/gzip", "cache-control": "no-store", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+        "content-security-policy": "default-src 'none'", "x-content-type-options": "nosniff",
+      });
+      file.stream.on("error", () => r.res.destroy());
+      r.res.on("close", () => { if (!r.res.writableFinished) file.stream.destroy(); });
+      file.stream.pipe(r.res);
+      return undefined;
     }),
     route("POST", `${u}/memory/import`, async (r): Promise<Api.MemoryImportResult> => {
       const user = d.userFor(r);
-      let body: Api.MemoryImport;
-      try {
-        body = JSON.parse((await r.bytes(IMPORT_BYTES)).toString("utf8")) as Api.MemoryImport;
-      } catch (err) {
-        if (err instanceof HttpError) throw err;
-        throw new HttpError(400, "the body isn't valid JSON");
-      }
-      if (!Array.isArray(body.files) || !body.files.length) throw new HttpError(400, "files lists the files to import");
-      const pool = body.pool === undefined ? undefined : checkPool(body.pool);
-      const files = body.files.map((f) => ({ name: String(f?.name ?? ""), text: String(f?.text ?? "") }));
-      return owner(d, user, (o) => importMemories(o, files, { ...(pool ? { pool } : {}), author: author(user) }));
+      d.refuseWhileDraining();
+      const pool = r.query.get("pool") ? checkPool(r.query.get("pool")) : undefined;
+      return importMemoryFile(d, user, r.req, { ...(pool ? { pool } : {}) });
     }),
     route("POST", `${u}/memory/:pool/forget`, async (r) => {
       const user = d.userFor(r);
@@ -2782,8 +2783,6 @@ function checkKind(k: unknown): "ssh" | "proxmox" {
   return k;
 }
 const author = (user: User): Author => `user:${user.id}`;
-/** The largest memory import, as JSON. */
-const IMPORT_BYTES = 16 << 20;
 
 /** The owner view for one request, closed afterwards. */
 function owner<T>(d: Lyricad, user: User, fn: (o: OwnerView) => T): T {

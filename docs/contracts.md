@@ -2831,16 +2831,19 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     summary, author and date, case-insensitively. Differences are computed
     in the browser against the current text; Restore keeps its existing
     contract;
-    `POST …/memory/export` (`MemoryExportRequest { pool }`)
-    → `MemoryExport { name, markdown, count, skipped }`: every page of the
-    pool outside projects as one Markdown file, built in memory for the
-    browser to save; or `{ items: { pool, id }[] }` (`lyrica mem
-    export`), those pages and lines (a line under its page's header, other
-    kinds counted in `skipped`); a hidden pool 404. `POST …/memory/import`
-    (`MemoryImport { files: { name?, text }[], pool? }`, up to 16 MiB) →
-    `MemoryImportResult { imported, lines, duplicates, renamed, linksKept,
-    linksWorded, skipped }`, through `importMemories` (memory.md, "Export
-    and import");
+    `GET …/memory/export/lyrica?pool=` → a Lyrica file of pages only
+    (`LyricaFileHeader.kind` `memory`, `memories` its lines, `pages` its
+    pages; one `memories` record), every page of the pool outside
+    projects, streamed as a download; `POST …/memory/export`
+    (`MemoryExportRequest { items: { pool, id }[] }`, `lyrica mem export`)
+    → `MemoryExport { name, markdown, count, pages, skipped }`: those pages
+    and lines as Markdown (a line under its page's header, other kinds
+    counted in `skipped`); a hidden pool 404. `POST …/memory/import?pool=` (the
+    body a Lyrica file of pages only, `application/octet-stream`, read as a
+    stream and checked whole first; a private file only into Private, 409;
+    a thread's or project's file 400) → `MemoryImportResult { imported,
+    lines, duplicates, renamed, linksKept, linksWorded, skipped }`, through
+    `importMemories` (memory.md, "Export and import");
   - speech: `POST …/threads/:pool/:threadId/transcribe` and `POST
     /api/u/:userId/transcribe?pool=` (an `audio/wav` body, `?language=`) →
     `Transcription { text, seconds, model }`; `GET
