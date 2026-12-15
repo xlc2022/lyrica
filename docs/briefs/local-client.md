@@ -1,6 +1,7 @@
-# Brief: a local client in Rust
+# Brief: a local desktop client in Rust
 
-**Status:** Brief, waiting on the operator's approval. Nothing is built.
+**Status:** Brief, waiting on the operator's approval and a mockup.
+Nothing is built.
 
 **Thread:** "Build a standalone Rust local client". **Branch:** the brief
 on `claude/project-thread-38r6hf`; the build on its own `claude/*` branch.
@@ -8,55 +9,99 @@ on `claude/project-thread-38r6hf`; the build on its own `claude/*` branch.
 **Read first:** host/PAIRING.md (all of it); host/API.md, "Errors",
 "Priority", "OpenAI-compatible: `/v1`", "`GET /host/v1/status`",
 "Models", "Recipes", "Sending files", "Making images", "Headless Koharu"
-and "Job progress"; PRINCIPLES.md 2 and 8; DESIGN.md, "Models and
-endpoints".
+and "Job progress"; docs/ux.md §§2–4 and §7; web/src/app.css (the
+tokens); PRINCIPLES.md 2 and 8.
 
 ## Why
 
-The operator wants one small program that uses their model hosts without
-lyricad: several chats, image text translation, image generation and
-simple coding tasks, all inside one folder on their own machine, and
+The operator wants one small desktop app that uses their model hosts
+without lyricad: several chats, image generation, image text translation
+and simple coding tasks, all inside one folder on their own machine, and
 nothing sent to a cloud model or a cloud service for any purpose.
 
 Principle 1 (the operator's own use, now) and principle 2 (one operator,
 simple boundaries that the structure enforces). The client is not a
-harness interface: it has no memory, no persona proposals and no sleep,
-so principle 10 does not apply to it. The operator said it needs no
-memory system at this time.
+harness interface: the operator said it needs no memory system at this
+time and no internet access, so it has no memory, recall, sleep or
+persona, and principle 10 does not apply to it.
 
 ## What it is
 
-- One Rust binary, `lyrica-local`, in a new top-level folder `local/`
-  (a Cargo crate; its component doc is `local/README.md`).
-- It runs in one folder, **its folder**: the folder it is started in, or
-  `--dir <path>`. Everything it reads and writes is in that folder.
+- A native desktop app, **Lyrica Local**: one Rust binary with its own
+  GUI (`egui` through `eframe`), and no web view or browser engine of any
+  kind. Source in a new top-level folder `local/` (a Cargo crate); its
+  component doc is `local/README.md`.
+- **Its folder** is the folder the binary is in. Everything it writes,
+  settings, chats and images included, lives there and nowhere else; it
+  reads files only from there too (plus the system's read-only libraries
+  and fonts).
 - It talks only to model hosts it has paired with, on port 7236, by the
   host's mutual-TLS API. It has no other network code: no web search, no
   fetch, no update check, no telemetry, no crash reporter.
-- Linux first (x86_64 and aarch64). macOS and Windows wait for a need,
-  because the folder confinement below uses Linux features.
+- Linux first (x86_64). Other systems wait for a need, because the folder
+  confinement below uses Linux features.
+
+## Packaging
+
+- **One binary** is the release form. Everything Rust is linked in, with
+  the interface's fonts (IBM Plex Sans and Mono) and icons built in. At
+  run time it loads only the system's display and GPU libraries (Wayland
+  or X11, and OpenGL or Vulkan), as any native Linux program does.
+- **On NixOS** those libraries aren't on the usual paths, so a plain
+  binary can't find them. A Nix package (`nix/` flake output) wraps the
+  same binary with their paths, for the operator's NixOS machines.
+- An **AppImage** only if a distribution turns out to lack a library the
+  binary needs; its folder is then the AppImage's own folder
+  (`$APPIMAGE`), never its mount.
+- A CI job builds the binary on `local/` changes and attaches it to the
+  run; releases stay by hand until there is a need.
+
+## What it reuses
+
+- **The interface design.** The look is the web interface's, drawn
+  natively: the colour tokens of `web/src/app.css` (both themes, the
+  accent, the status colours), IBM Plex Sans and Mono with tabular
+  figures, the type scale and spacing of docs/ux.md §2, the 16 px line
+  icons of `web/src/icons.tsx` (their paths drawn as vectors), the
+  radius, borderless secondary buttons, the drawer with its title and
+  Close, and the layout of sidebar, conversation and message box. A small
+  `theme.rs` holds these values, each with the CSS variable it copies, so
+  a change in the web's tokens is easy to follow.
+- **Pi's agent loop, from pi-rust** (MIT; github.com/yannelli/pi-rust,
+  read at f1bd8bd, 15 Dec 2026). Its `pi-agent` crate (about 4,000 lines)
+  is the loop: streaming, tool-call validation, steps and abort, with a
+  pluggable `StreamFn`. It depends on `pi-ai`, about 56,000 lines with
+  cloud providers, OAuth, a model catalogue fetched from pi-rust.com and
+  telemetry. So the build **vendors** `pi-agent` and only the parts of
+  `pi-ai` it uses (message types, stream events, transcript, JSON
+  schema), at that commit, into `local/vendor/` with its licence, and
+  leaves out every provider, OAuth, catalogue and telemetry module. Our
+  own `StreamFn` speaks OpenAI chat completions to the host over the
+  pinned connection. No cloud code is in the binary.
 
 ## Scope
 
 In:
 
 1. **Pairing** with one or more hosts, and unpairing.
-2. **Chats**: many chats, each with its own model, saved encrypted in its
-   folder; streamed answers; thinking level where the model has one; an
-   optional system prompt per chat.
-3. **Image generation**: create and edit, on a confirmed recipe, with
-   progress. Results are saved in its folder.
+2. **Chats**: many chats, each with its own model, saved encrypted in
+   its folder; streamed answers; thinking level where the model has one;
+   an optional system prompt per chat; images shown in the chat.
+3. **Images**: create and edit on a confirmed recipe, with progress, from
+   the chat (a tool) or from the Images view. Saved in its folder.
 4. **Image text translation**: read a picture's lines with Headless
-   Koharu, translate them with a chat model, letter the picture, and save
-   the result in its folder.
+   Koharu, translate them with a text model, letter the picture, and
+   show the original and the result side by side, with each line's
+   translation editable and lettered again on its own.
 5. **Simple coding tasks**: in a chat, the model can list, read, search,
    write and edit files in its folder, and run a command there in a
    sandbox with no network.
+6. **Settings drawer**: a model per task, the hosts, and run approval.
 
 Out (each waits for a need): memory, recall, sleep, persona files,
-subagents, MCP servers, web access, video, speech, upscaling, host
-management (downloads, settings, pins, recipes), any cloud model, and the
-host's API access listener.
+subagents, MCP servers, internet access of any kind, video, speech,
+upscaling, host management (downloads, model settings, pins, recipes),
+any cloud model, and the host's API access listener.
 
 ## Pairing and auth without lyricad
 
@@ -65,115 +110,123 @@ host/PAIRING.md describes. The host needs no change: `/v1` and
 `/host/v1` already answer any pinned client certificate.
 
 - **Its key.** At first start in a folder, the client makes an ECDSA
-  P-256 key and a self-signed certificate (`rcgen`). They are kept in its
-  store (below), sealed like the chats. Each folder is a separate client
-  with its own key, so the host's dashboard lists it on its own and can
-  revoke it on its own.
-- **Pair.** `lyrica-local pair <address> <code>` (or the same in the
-  interface). It normalises the code as PAIRING.md says and refuses a bad
-  one without contacting the host. It opens TLS 1.3, takes the host's
-  SPKI fingerprint from the certificate presented, sends `POST /pair/v1`
-  with `name` "Lyrica local on <machine name>", checks the host's proof
-  in constant time, and only then pins the host's fingerprint, with the
-  host's name and the address. The test vector in PAIRING.md is a unit
-  test.
+  P-256 key and a self-signed certificate (`rcgen`), sealed in its store
+  (below). Each folder is a separate client with its own key, so the
+  host's dashboard lists it on its own and can revoke it on its own.
+- **Pair.** Settings → Hosts → **Pair host…** takes an address and the
+  dashboard's code. The client normalises the code as PAIRING.md says
+  and refuses a bad one without contacting the host. It opens TLS 1.3,
+  takes the host's SPKI fingerprint from the certificate presented, sends
+  `POST /pair/v1` with `name` "Lyrica Local on <machine name>", checks the
+  host's proof in constant time, and only then pins the host's
+  fingerprint, with the host's name and the address. The test vector in
+  PAIRING.md is a unit test.
 - **Every later connection** presents the client certificate and checks
   the host's SPKI fingerprint against the pin before anything is sent. A
-  different fingerprint closes the connection and shows "This host's
-  identity changed. Pair it again." No fallback, no re-pin.
+  different fingerprint closes the connection and shows "Host identity
+  changed. Pair again." No fallback, no re-pin.
 - **TLS.** `rustls` with TLS 1.3 only, a custom server certificate
-  verifier that accepts only the pinned SPKI (and, during pairing,
+  verifier that accepts only the pinned SPKI (and, while pairing,
   records it), the client certificate always sent, and session
-  resumption off (`Resumption::disabled()`), as PAIRING.md requires.
-  HTTP through `reqwest` with that preconfigured `rustls` config. The
-  build checks these crate APIs against their current docs.
-- **Unpair.** `lyrica-local unpair <host>` sends `DELETE /pair/v1`, reads
-  `401 unpaired` as done, and forgets the pin even if the host can't be
-  reached.
+  resumption off (`Resumption::disabled()`), as PAIRING.md requires;
+  HTTP through `reqwest` with that preconfigured config. The build checks
+  these APIs against the crates' current docs.
+- **Unpair** sends `DELETE /pair/v1`, reads `401 unpaired` as done, and
+  forgets the pin even if the host can't be reached.
 - **Addresses** are where to look, as in PAIRING.md: a host may have
   several (LAN, tailnet name), tried in order, all checked against one
   pin.
 
 ## Where chats are stored
 
-- In its folder, in `.lyrica-local/`. The model's file tools can't see
-  or touch that folder (below).
+- In its folder (the binary's), in `.lyrica-local/`. The model's file
+  tools can't see or touch that folder (below). Nothing goes to `~`,
+  `~/.config`, `~/.cache` or `/tmp`: the GPU driver's shader cache is
+  pointed into `.lyrica-local/` or turned off, and the toolkit's saved
+  window state is turned off.
 - **No plaintext.** Each chat is one append-only file of records, each
-  record sealed with XChaCha20-Poly1305 (`chacha20poly1305`). The key
-  comes from a passphrase typed at start, through Argon2id (`argon2`;
+  sealed with XChaCha20-Poly1305 (`chacha20poly1305`). The key comes
+  from a passphrase typed at start, through Argon2id (`argon2`; its
   parameters from the RustCrypto docs and OWASP's current guidance,
-  checked at build), with a random salt kept in `.lyrica-local/store`.
-  The client key, the host pins and the chat list (titles too) are
-  sealed the same way. No passphrase, no access: nothing to recover.
+  checked at build), with a random salt in `.lyrica-local/store`. The
+  client key, the host pins, the settings and the chat list (titles too)
+  are sealed the same way. Without the passphrase nothing can be read or
+  recovered.
 - Images and translated pictures are the operator's files and are saved
   in plain form in its folder (`images/`), as any file the operator makes
-  there. The chat records only their file names.
+  there. A chat records only their file names.
 - Nothing else is written: no log of message text, no temp files outside
   the store (writes go to a sealed file, then rename), core dumps off
-  (`RLIMIT_CORE` 0), and a panic prints no message content. Errors show
+  (`RLIMIT_CORE` 0), and a panic shows no message content. Errors show
   the host's `error.code` and `message`, never a prompt or an answer.
-- The key stays in memory only while the client runs, zeroed on exit
+- The key stays in memory only while the app runs, zeroed on exit
   (`zeroize`).
 
 ## How the folder is confined
 
-Three layers, each enough on its own for the case it covers:
+Three layers, each enough for the case it covers:
 
-1. **Paths.** Every path a tool takes is relative to its folder. An
-   absolute path, `..`, or `.lyrica-local` is refused. Files are opened
-   through `cap-std`, which opens beneath the folder (`openat2` with
-   `RESOLVE_BENEATH` on Linux), so a symlink can't lead out.
-2. **Landlock** on the whole process, at start, after the passphrase:
-   read and write only in its folder; read only in `/usr`, `/lib`,
-   `/etc` and `/dev/tty`-style devices it needs; TCP connect only to port
-   7236 (Landlock ABI 4, Linux 6.7+). On a kernel without Landlock the
-   client refuses to start unless `--no-landlock` is given, and then says
-   on every start that only layer 1 holds. No quiet fallback.
-3. **Commands** (the `run` tool) run under `bwrap`: its folder bound read
-   and write as the working folder, `/usr` and friends read only, a fresh
-   `/tmp`, no network (`--unshare-net`), no other home, `.lyrica-local`
-   hidden by an empty tmpfs over it, a time limit (default 2 minutes) and
-   an output cap. Without `bwrap` on the PATH there is no `run` tool, and
-   the chat says so.
+1. **Paths.** Every path a tool or the interface takes is relative to
+   its folder. An absolute path, `..`, or `.lyrica-local` is refused.
+   Files are opened through `cap-std`, which opens beneath the folder
+   (`openat2` with `RESOLVE_BENEATH` on Linux), so a symlink can't lead
+   out. The interface has no system file dialog: it picks files from its
+   folder only, and a file dropped on the window is taken only if it is
+   already in its folder.
+2. **Landlock** on the whole process and its children, at start, before
+   the window opens: read and write only in its folder; read only in the
+   system folders it needs (`/usr`, `/etc`, `/nix/store`, fonts, the GPU
+   devices); the display socket; TCP connect only to port 7236 and no TCP
+   bind (Landlock ABI 4, Linux 6.7 or later). On a kernel without it the
+   app refuses to start unless started with `--no-landlock`, and then
+   says so in the window on every start. No quiet fallback.
+3. **Commands** (the `run` tool) run in a child that the core sandboxes
+   itself, so no `bwrap` is needed: new user, mount, PID and network
+   namespaces (an empty network namespace: no network at all), its
+   folder as the working folder, an empty tmpfs over `.lyrica-local`, a
+   fresh `/tmp`, Landlock read and write in its folder only, a time limit
+   (2 minutes by default) and an output cap. Where unprivileged user
+   namespaces are turned off (some Ubuntu setups), there is no `run`
+   tool, and the chat says why.
 
 Local only, structurally: the only network the process may open is TCP
-to port 7236, to hosts whose key it has pinned; sandboxed commands have
-no network at all; images sent to a host are always inline (`data:` or
-form parts), never a URL for the host to fetch.
+to port 7236, to hosts whose key it has pinned; commands have no network;
+images go to a host inline (`data:` or form parts), never as a URL for
+the host to fetch; there is no browser engine to load anything.
 
 ## Coding tools
 
-Given to a chat model with `tools` (only a model whose capabilities have
-`tools`):
+Given to a chat model whose capabilities have `tools`:
 
 | Tool | Does |
 |---|---|
 | `list` | Files under a path, with sizes, at most 1,000 entries. |
 | `read` | A text file, or a line range of it, at most 256 KiB. |
-| `search` | Lines matching a pattern (Rust's `regex`, which runs in linear time) or plain text. |
+| `search` | Lines matching a pattern (Rust's `regex`, linear time) or plain text. |
 | `write` | Writes a whole file. |
 | `edit` | Replaces one exact string in a file; refused if it occurs zero or several times. |
-| `run` | Runs a command in the sandbox above. Asks first, unless the chat is set to Auto. |
+| `run` | Runs a command in the sandbox above. Asks first, unless Settings says otherwise. |
+| `image` | Creates or edits an image on the task's recipe; shown in the chat. |
 
 Writes don't ask: the folder is the boundary, and the operator chose it.
-The agent loop is plain: send, stream, run the tool calls, send the
-results, until the model stops or 50 steps pass.
 
 ## Images and translation
 
 - **Create and edit**: `POST /host/v1/images/create` and `.../edit` with
-  a recipe chosen from `GET /host/v1/recipes?state=confirmed`, sent as a
-  form (host/API.md "Sending files"), tagged with `X-Lyrica-Job` and
-  polled on `GET /host/v1/jobs/<token>` for progress. Saved as
+  the recipe the task's setting names, sent as a form (host/API.md
+  "Sending files"), tagged with `X-Lyrica-Job` and polled on
+  `GET /host/v1/jobs/<token>` for progress. Saved as
   `images/<time>-<n>.png`.
 - **Translate**: `POST /host/v1/koharu/read` with `as` chosen by the
-  operator (`comic` or `picture`, never guessed). For `comic` the lines
-  have text; for `picture` each line comes as a crop, read by a chat
-  model with vision. A chat model translates the numbered lines into the
-  language asked (one request, lines in, `{ line, to }` out), then
-  `POST /host/v1/koharu/letter` letters them. Saved beside the source as
-  `<name>.<language>.png`. A refusal for missing glyphs is shown with the
-  host's words, and one retry asks the model to rewrite those lines.
+  operator (**Comic** or **Picture**, never guessed). A comic's lines come
+  with text; a picture's come as crops, read by the Look at images model.
+  The Translation model turns the numbered lines into the language asked
+  (lines in, `{ line, to }` out); `POST /host/v1/koharu/letter` letters
+  them. Saved beside the source as `<name>.<language>.png`. Editing one
+  line's translation letters that line again on the same scan (within
+  the host's 15 minutes; after that, read again). A refusal for missing
+  glyphs shows the host's words, and one retry asks the model to rewrite
+  those lines.
 
 ## Host routes it uses
 
@@ -181,7 +234,7 @@ results, until the model stops or 50 steps pass.
 |---|---|
 | `POST /pair/v1`, `DELETE /pair/v1` | Pairing and unpairing. |
 | `GET /host/v1/status` | Name, state (paused), version, whether Headless Koharu is there. |
-| `GET /host/v1/models` | Chat models with their capabilities, context length and reasoning levels. |
+| `GET /host/v1/models` | Text models with their capabilities, context length and thinking levels. |
 | `POST /v1/chat/completions` | Chats, coding, reading crops, translating lines; streamed. |
 | `GET /host/v1/recipes?state=confirmed` | Image recipes and what each does. |
 | `POST /host/v1/images/create`, `/edit` | Images. |
@@ -190,67 +243,81 @@ results, until the model stops or 50 steps pass.
 
 Nothing else. It sends no `X-Lyrica-Priority`, so it runs at `chat` like
 lyricad. Main is fresh-install only: the client targets the host API on
-main, and hosts must have run `install.sh` again. An older host's
-unknown-field refusals are shown as they come.
+main, and hosts must have run `install.sh` again.
 
 ## Interface
 
-A terminal interface (`ratatui`), plus a few subcommands for scripts.
-The operator approves the mockup before it is built; UI review judges it.
+The web interface's layout and look, drawn natively and cut down. A
+mockup comes before the build; the operator approves it and UI review
+judges it.
 
-```
-┌ Chats ───────────┬ Fix the build ─ Qwen4 35B · mystria ───────────┐
-│ ▸ Fix the build  │ > why does cargo test fail?                     │
-│   Menu in Korean │ The test reads a file outside the folder …      │
-│   Poster ideas   │ ▸ read src/lib.rs                               │
-│                  │ ▸ run cargo test   [Allow] [Deny]               │
-│ + New            │                                                 │
-├──────────────────┴─────────────────────────────────────────────────┤
-│ Message                                          Ctrl-P commands   │
-└────────────────────────────────────────────────────────────────────┘
-```
+- **Sidebar** (as the web sidebar): the app's name, **New chat**, then
+  **Images** and **Translate** as two views, then the chats, newest
+  first, each with the web's ⋯ menu (Rename…, Delete…). The folder's
+  path, in mono, at the foot, with **Settings**.
+- **Chat**: the web's conversation and message box. The header has the
+  chat's title, the model picker (the web's) and the thread drawer's
+  gear. Tool calls fold to one line each, as the web's tool runs. A `run`
+  that asks shows the web's approval card. Images appear inline and open
+  in the web's viewer.
+- **Images**: a prompt box with Fast or Quality, size, count and an
+  optional source image for an edit; results in the web's image grid,
+  each opening in the viewer.
+- **Translate**: a picture from the folder, **Comic | Picture**, the
+  language, then the original and the lettered result side by side, and
+  under them the numbered lines, each with its source text and an
+  editable translation; **Letter** applies edited lines.
+- **Settings drawer** (as the web's drawer: title, Close at top right,
+  sections), with:
+  - **Models**, a select per task in the web's words: **Conversation**
+    (new chats; each chat can change its own in its header),
+    **Look at images**, **Translation** (the text model that writes
+    translations), **Fast images**, **Quality images**, **Image edits**
+    and **Image translation** (the Headless Koharu pipeline). Each lists
+    only what can do the task, from every paired host, with the host's
+    name muted.
+  - **Hosts**: each paired host with a status dot and word, its address
+    in mono and a ⋯ (Unpair…); **Pair host…** at the foot.
+  - **Commands**: **Run approval**, Ask or Allow.
+  - **Folder**: the binary's folder in mono (fixed), and **Lock** (closes
+    the store until the passphrase is typed again).
 
-- Left: chats, newest first; `n` new, `r` rename, `d` delete (asks).
-- Right: the chat, with tool calls folded to one line each.
-- `Ctrl-P` opens a command list: Model, Host, System prompt, Thinking,
-  Auto run, Create image, Edit image, Translate image, Pair host, Hosts.
-- Subcommands: `pair`, `unpair`, `hosts`, `image create`, `translate`,
-  for use without the interface.
-
-Labels and messages follow docs/ux.md section 4 (terse, no chat voice),
-though the client is not part of the web interface.
+Words follow docs/ux.md §4: terse, no chat voice, effect first.
 
 ## How it is built and checked
 
-- A CI job builds `local/` and runs `cargo test` and `cargo clippy`
-  only when `local/` changes.
+- A CI job, on `local/` changes only: `cargo test`, `cargo clippy` and
+  the release build.
 - Tests: the PAIRING.md vector; a pin mismatch closes the connection
   before a byte is sent (against a test TLS server); path refusals
-  (absolute, `..`, symlink out, `.lyrica-local`); a sealed chat round
-  trip, and a wrong passphrase failing; a store file containing none of
-  a message's text.
+  (absolute, `..`, a symlink out, `.lyrica-local`); a sealed chat round
+  trip, and a wrong passphrase failing; a store file containing none of a
+  message's text; a command in the sandbox failing to open a TCP
+  connection and to read outside the folder; a run of the app writing
+  nothing outside its folder (checked with a fresh `HOME`).
 - One manual run against a real host (mystria): pair, chat, a coding
-  task, an image, a translation.
+  task, an image, a translation; screenshots at 1280 px for UI review.
 
 ## Docs it touches
 
-`local/README.md` (new, the component doc); AGENTS.md's folder table;
-host/PAIRING.md, which says "Lyrica server" where it means any paired
-client; DESIGN.md, "Models and endpoints", one paragraph on the client;
-docs/guides/, a short section on installing and pairing it (the Operator
-docs thread). This brief is deleted when the build merges.
+`local/README.md` (new, the component doc); AGENTS.md's folder table and
+Checks; host/PAIRING.md, which says "Lyrica server" where it means any
+paired client; DESIGN.md, "Models and endpoints", one paragraph on the
+client; docs/ux.md, a short catalogue section for the client's controls;
+docs/guides/, installing and pairing it (the Operator docs thread). This
+brief is deleted when the build merges.
 
 ## Open questions for the operator
 
-1. The terminal interface above, or a plain line-by-line prompt with `/`
-   commands (smaller, no layout)? Recommended: the terminal interface,
-   for switching between several chats.
-2. Linux only for now? Recommended: yes.
-3. Passphrase at every start, as above? Recommended: yes; a keyring can
-   come later.
+1. Linux only for now? Recommended: yes.
+2. Passphrase at every start? Recommended: yes; a keyring can come
+   later.
 
 ## Handoff
 
-Done: this brief. Next: the operator's approval and answers above, then
-the build on its own branch, then PR review (host boundary, security)
-and UI review (the terminal interface).
+Done: this brief, reworked on the operator's asks: a native GUI (no
+browser engine), a settings drawer with a model per task, the existing
+design, one binary, everything in the binary's folder, pi-rust's loop
+where it helps. Next: the mockup, the operator's approval, then the
+build on its own branch, then PR review (host boundary, security) and
+UI review.
