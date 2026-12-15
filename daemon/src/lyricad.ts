@@ -736,7 +736,7 @@ export class Lyricad implements Drainable {
       },
     });
     host = new ThreadHost({
-      users, memory, models, workspace, persona, delegation, cwd, log: this.log, sameFile, searxng: () => searxngAddress(keyring.self()), kiwix: () => kiwixAddress(keyring.self()), botChecks: () => botChecks(keyring.self()), tally, name: () => selfName(keyring.self()),
+      users, memory, models, workspace, persona, delegation, cwd, log: this.log, sameFile, searxng: () => searxngAddress(keyring.self()), kiwix: () => kiwixAddress(keyring.self()), botChecks: () => botChecks(keyring.self()), tally,
       idleMs: this.opts.idleMs ?? 15 * 60_000, permissionMs: this.opts.permissionMs ?? 5 * 60_000, offlineRetryMs: this.opts.offlineRetryMs,
       codePulls: (u, p, t) => forge.codePulls(u, p, t),
       // The thread list hears when a clip starts and ends, so its row pulses meanwhile (docs/ux.md §6).

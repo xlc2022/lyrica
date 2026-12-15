@@ -46,8 +46,6 @@ export interface HostOptions {
   codePulls?: (userId: string, pool: Pool, threadId: string) => string[];
   /** How often a thread whose message waits for a model asks the machines again. Default HEALTH_MS. */
   offlineRetryMs?: number;
-  /** Her name for this deployment, which automatic recall leaves out. */
-  name?: () => string;
   /** Holds a write to a file another thread changed lately, once, and tells that thread (same-file.ts). */
   sameFile?: SameFile;
   /** A project chat's threads, one line each, for her project section. */

@@ -83,7 +83,7 @@ export async function queryVector(ctx: Pick<MemoryContext, "embed">, text: strin
 export const WORDS_ONLY = "(Searched by words only: the Embeddings model isn't answering, so a memory worded differently may be missed. Try other words before saying you don't remember.)";
 
 export const UNLOGGED_NOTICE =
-  "This thread isn't being remembered: nothing said here goes into memory, and you can't save notes. " +
+  "This thread isn't being remembered: nothing said here goes into memory, and you can't save to it. " +
   "You can still read what you already remember. Don't promise to remember anything from it.";
 
 const RECALL_HITS = 5;
