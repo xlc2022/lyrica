@@ -237,13 +237,9 @@ export const WORK_GUIDELINES = [
 ];
 
 /**
- * What a run starts from, for routing topics and recalling memory: the user's
- * prompt, or the text of the hidden message (a child's report, a nudge) that
- * started it.
- */
-/**
  * Whether automatic recall runs for this start (docs/memory.md, "Recall"): only for a message (never a hidden run),
- * and only the thread's first or the first after a compaction. Pi appends the message after this event, so the branch
+ * and only the thread's first or the first after a compaction. A routine's or a wake-up's prompt is a message as the
+ * user's is, so in a thread that one started it is the first. Pi appends the message after this event, so the branch
  * holds only what came before it.
  */
 export function firstMessage(event: BeforeAgentStartEvent, branch: readonly { type: string; message?: { role?: string } }[]): boolean {
@@ -252,6 +248,11 @@ export function firstMessage(event: BeforeAgentStartEvent, branch: readonly { ty
   return !branch.slice(from).some((e) => e.type === "message" && e.message?.role === "user");
 }
 
+/**
+ * What a run starts from, for routing topics and recalling memory: the user's
+ * prompt, or the text of the hidden message (a child's report, a nudge) that
+ * started it.
+ */
 export function startText(event: BeforeAgentStartEvent): string {
   if (event.messageType === "user") return event.prompt;
   const c = event.message.content;

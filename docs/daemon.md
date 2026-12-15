@@ -448,7 +448,8 @@ Each active thread is one Pi session from `openThreadSession`, with
   each first taking copies of the files it names or wrote there
   (`keepDaughterFiles`). `POST …/detach` does the same for one child thread of
   a living parent (`detachThread` in `routes.ts`; docs/delegation.md, Detaching).
-  With `{ keepMemories: true }` no line or project page is removed, each
+  With `{ keepMemories: true }` no line or project page is removed (a
+  project's pages become pages outside projects, docs/memory.md, Deletion), each
   forgotten thread leaves a text-free tombstone, and `GET …/threads/:pool/:threadId/tombstone`
   (`ThreadTombstone`: ID, deletion time, the memories citing it; `404` when
   none) answers where the thread was. `linkFor` gives a citation of it
@@ -1418,6 +1419,7 @@ is recorded as a call and only counts are logged.
   `GET …/sleep/:pool/runs/:runId` gives one run: the lines Tidy added or changed,
   the pages it made or changed, questions, the dream,
   WAKE and items. `POST …/sleep/:pool/items/:itemId/chat` starts a web thread
+  (a thread of the project, for a question from a project's Tidy)
   from an item and has the agent speak first. Retrying returns the same
   thread; if it has no assistant message with text and is idle, it retries
   the opening. A stored unanswered hidden opening is answered without

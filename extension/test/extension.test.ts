@@ -190,6 +190,24 @@ describe("extension", () => {
       expect(() => saveLine(t.view, scopeOf(t.view, child), { page: ABOUT_USER, text: "{user} sails." }, { author: "lyrica", thread: child })).toThrow(/no page p:about-user here/);
     });
 
+    it("replaces a line only where the thread writes: never an outside line from a project, nor a project's from outside", async () => {
+      const m = await withMemory();
+      const t = m.thread();
+      const own = t.view.own;
+      const outside = saveLine(t.view, scopeOf(t.view, t.threadId), { page: ABOUT_USER, text: "{user} drinks tea." }, { author: "lyrica", thread: t.threadId }).id!;
+      const project = own.createThread({ interface: "web", project: true, title: "Boat" });
+      own.setOutsideMemory(project.id, true);
+      const child = own.createThread({ interface: "web", parent: project.id, child: true }).id;
+      const inside = saveLine(t.view, scopeOf(t.view, child), { page: "Hull", summary: "the hull", text: "The hull is oak." }, { author: "lyrica", thread: child }).id!;
+      // With or without a page named, the line of the other scope is not there to replace.
+      for (const page of ["Some new title", "Hull"]) expect(() => saveLine(t.view, scopeOf(t.view, child), { page, summary: "s", text: "{user} drinks coffee.", replaces: outside }, { author: "lyrica", thread: child })).toThrow(/no line .* here to replace/);
+      expect(() => saveLine(t.view, scopeOf(t.view, t.threadId), { page: "Boats", summary: "s", text: "The hull is pine.", replaces: inside }, { author: "lyrica", thread: t.threadId })).toThrow(/no line .* here to replace/);
+      expect(own.get(outside)!.text).toBe("Ada drinks tea.");
+      expect(own.get(inside)!.text).toBe("The hull is oak.");
+      // In its own scope a line is replaced as before.
+      expect(saveLine(t.view, scopeOf(t.view, child), { page: "Hull", text: "The hull is larch.", replaces: inside }, { author: "lyrica", thread: child }).said).toContain("Saved");
+    });
+
     it("puts the private page before the general one, both whole", async () => {
       const m = await withMemory();
       const owner = m.memory.openOwnerView(m.user.id);

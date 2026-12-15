@@ -14,6 +14,8 @@ import { citationsIn, firstLine, kindOf, splitId, type Kind } from "./refs.ts";
 /** The first line of each page's header, with the format's version. */
 const MARK = "lyrica: memory 2";
 const BLOCK = /^---\r?\nlyrica: memory 2\r?\n/m;
+/** A header of any version: one that is not this release's is refused, never read as plain rows. */
+const ANY_BLOCK = /^---\r?\nlyrica: memory (\d+)/gm;
 /** The most pages one import takes. */
 export const IMPORT_LIMIT = 5000;
 
@@ -153,6 +155,7 @@ function parseLine(row: string): ParsedLine | undefined {
 /** The pages in one file: each header block, or the whole file as one page (its rows the lines) when it has none. */
 export function parseMemories(text: string, name?: string): Parsed[] {
   const clean = text.replace(/^\uFEFF/, "");
+  for (const m of clean.matchAll(ANY_BLOCK)) if (m[1] !== "2") throw new Error(Number(m[1]) < 2 ? "File from an older release." : "File from a newer release.");
   const parts = clean.split(BLOCK);
   const rows = (body: string) => body.split(/\r?\n/).flatMap((r) => parseLine(r) ?? []);
   if (parts.length === 1) {
@@ -212,6 +215,8 @@ export function importMemories(o: OwnerView, sources: ImportSource[], opts: { po
     for (const filed of items) {
       if (!filed.lines.length) { result.skipped++; continue; }
       const to = opts.pool ?? filed.pool ?? "private";
+      // Private memory goes only into Private, as a private thread does.
+      if (filed.pool === "private" && to !== "private") throw new Error("A private page is imported only into Private.");
       const from = filed.pool ?? to;
       const store = o[to];
       // A project's page goes to that project, or the project its thread is in now; never outside one.

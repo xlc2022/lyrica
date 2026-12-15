@@ -13,8 +13,8 @@ import { exportMemories, importMemories, type Exported, type ImportResult } from
 // (settings, files, artifacts) and the file itself. Nothing here touches the
 // disk, and what is read from a file is untrusted.
 
-/** The file format's version: a reader refuses a newer one. */
-export const BUNDLE_FORMAT = 1;
+/** The file format's version: a reader refuses any other (2: memories are pages of lines). */
+export const BUNDLE_FORMAT = 2;
 /** The most threads one file holds. */
 export const BUNDLE_THREADS = 2000;
 

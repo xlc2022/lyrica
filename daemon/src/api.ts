@@ -2029,6 +2029,12 @@ export interface Making { toolCallId: string; startedAt: string; queued?: true; 
 
 /** What a reply waiting for a model host's GPU waits for: other work on it (`busyWith`, in plain words, "a chat model"), or its model loading. */
 export interface GpuWait { busyWith?: string; loading?: true }
+/**
+ * The turn's model has no known context window, so nothing was sent: the
+ * thread's waiting messages go once the person sets one (POST `/context`).
+ * `canSet` is false on a shared endpoint for someone who isn't an administrator.
+ */
+export interface ContextAsk { offeringId: string; model: string; canSet: boolean; /** Not now: shown as a line, and Save still answers it. */ dismissed?: true }
 
 /**
  * The model request a turn waits on, as counts and times only, never text (extension `LiveCall`): `ms` since it went out
@@ -2075,7 +2081,7 @@ export interface Queued { id: string; text: string; /** Includes daemon-generate
 
 export type ThreadEvent =
   /** On every connection, after any replay or message so far: the thread's state now, with what is being made. */
-  | { type: "hello"; busy: boolean; queued: Queued[]; permissions: PermissionRequest[]; making: Making[]; gpuWait?: GpuWait; liveCall?: LiveCall }
+  | { type: "hello"; busy: boolean; queued: Queued[]; permissions: PermissionRequest[]; making: Making[]; gpuWait?: GpuWait; contextAsk?: ContextAsk; liveCall?: LiveCall }
   /** Missed events can't be replayed: reload messages. */
   | { type: "reset" }
   /** A file was renamed and stored messages that named it changed: reload every message shown. */
@@ -2150,6 +2156,8 @@ export type ThreadEvent =
   | { type: "context"; context: ContextInfo }
   /** A reply waiting for a model host's GPU: what holds it, or its model loading; null once it no longer waits (and at `turn_end`). */
   | { type: "gpu_wait"; wait: GpuWait | null }
+  /** The context window question: asked or dismissed (`ask`), answered with the window set (`answered`, in tokens), or gone (neither). */
+  | { type: "context_unknown"; ask?: ContextAsk; answered?: number }
   /** The model request a turn waits on, at most every 500 ms while it changes; null once it ends (and at `turn_end`). Not replayed. */
   | { type: "live_call"; call: LiveCall | null }
   /** A compaction (hers, the person's /compact, or Pi's at the window's edge) started (`running`), or ended either way. */

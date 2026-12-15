@@ -190,6 +190,10 @@ suggestion from the dream.
 - An item addresses the user as "you".
 - `raise` refuses an item that almost repeats an item that is still open
   (`nearCopy`). Thus one subject is one item.
+- **A question from the Tidy of a project stays in that project**
+  (`sleep_items.project`). Wake is not given it, so it never reaches WAKE.
+  **Start a chat** on it makes a thread of that project. If the project is
+  gone, the chat starts outside projects.
 - A persona item does not show in Notifications. Its suggestion or its
   approval shows there.
 
@@ -466,8 +470,6 @@ Phases are threads (`interface: "sleep"`, with the title `Sleep: <phase>`).
 - **Over a limit.** When a session exceeds a limit, the phase ends and the
   run is partial. The run records which limit (`limit` on the phase:
   `turns`, `tokens` or `time`). The log says so, with no text.
-
-### Items, `lyricad` and logs
 
 ### Items, `lyricad` and logs
 

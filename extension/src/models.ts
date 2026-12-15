@@ -2,7 +2,7 @@ import { createAssistantMessageEventStream, type Api, type AssistantMessageEvent
 import { estimateTokens, ModelRuntime, type ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { claudePlanProvider, PlanCredentials, planProvider } from "./plans.ts";
-import { acceptedSettings, DEFAULT_CONTEXT, replyCap, isPlan, planLimitReset, CloudModelForbidden, isRestricted, NoModel, PlanWaiting, payloadFields, withProgress, type CallContext, type Endpoint, type JobProgress, type Models, type Offering, type Pool, type Resolution, type Task } from "@lyrica/core";
+import { acceptedSettings, DEFAULT_CONTEXT, replyCap, isPlan, planLimitReset, CloudModelForbidden, isRestricted, NoModel, PlanWaiting, ContextUnknown, modelName, payloadFields, withProgress, type CallContext, type Endpoint, type JobProgress, type Models, type Offering, type Pool, type Resolution, type Task } from "@lyrica/core";
 import { streamSimple as streamAnthropic } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { streamWithInlineThinking } from "./inline-thinking.ts";
@@ -429,6 +429,10 @@ export async function prepareTurn(o: {
   const switching = !current || current.provider !== model.provider || current.id !== model.id;
   // The session holds its own copy of the model: both follow the copy as it is now, so compaction plans by it from here.
   const now = o.models.offering(o.call.userId, r.offering.id)?.offering ?? r.offering;
+  // A window nothing reports isn't guessed: the turn waits for the user to set it (a plan's own catalogue knows its models').
+  if (now.contextWindow === undefined && r.endpoint.api !== "claude" && !isPlan(r.endpoint.api)) {
+    throw new ContextUnknown(r.offering.id, modelName(now), o.models.mayChange(o.call.userId, r.endpoint.id));
+  }
   for (const m of switching ? [model] : [model, current!]) follow(m, r.endpoint, now, o.call.contextLimit);
   // Pi compacts only after a reply, and a reply on a full window has no room left to ask for it: a conversation over
   // this model's compaction edge (after a switch to a smaller window, or a load at one) compacts before it is sent.

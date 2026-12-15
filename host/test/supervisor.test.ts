@@ -212,4 +212,59 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
       await new Promise((r) => proc.once("exit", r));
     }
   });
+
+  it("runs GLM-5.3 on Maya's GLM engine: packs links to its shards, adds Z.ai's template, and takes Maya's expert profile", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-maya-glm-"));
+    const root = join(dir, "maya");
+    for (const d of ["tools/strata", "serve", "data/glm-dsa/templates"]) mkdirSync(join(root, d), { recursive: true });
+    writeFileSync(join(root, "data/glm-dsa/templates/glm-5.3.official.jinja"), "z.ai template");
+    // iq_pack.py's stand-in: records its arguments and what it sees, and writes a pack with no template.
+    writeFileSync(join(root, "tools/iq_pack.py"), [
+      "import sys, os, json",
+      "a = sys.argv[1:]",
+      "g = a[a.index('--gguf') + 1]",
+      `open(${JSON.stringify(join(dir, "packs.log"))}, "a").write(json.dumps({"args": a, "gguf_py": os.environ.get("MAYA_GGUF_PY"), "links": sorted(os.listdir(os.path.dirname(g))), "real": os.path.realpath(g)}) + "\\n")`,
+      "os.makedirs(os.path.join(a[a.index('--out') + 1], 'tokenizer'))",
+    ].join("\n"));
+    writeFileSync(join(root, "tools/strata/maya_sync.py"), "def profile_for(pack, shipped, shipped_dsa=None):\n    return shipped_dsa\n");
+    writeFileSync(join(root, "serve/server.py"), [
+      "import sys, json, time",
+      "a = sys.argv[1:]",
+      "cfg = json.load(open(a[a.index('--config') + 1]))",
+      `open(${JSON.stringify(join(dir, "runs"))}, "a").write(json.dumps(cfg) + "\\n")`,
+      "print('ready: http://0.0.0.0:8000/v1', flush=True)",
+      "time.sleep(1000)",
+    ].join("\n"));
+    const models = join(dir, "models");
+    mkdirSync(join(models, "glm/Maya-XS"), { recursive: true });
+    for (const n of [1, 2]) writeFileSync(join(models, `glm/Maya-XS/GLM-5.3-Maya-XS-0000${n}-of-00002.gguf`), "x");
+    const id = "glm/Maya-XS/GLM-5.3-Maya-XS-00001-of-00002.gguf";
+    const state = join(dir, "maya.json");
+    writeFileSync(state, JSON.stringify({ generation: 0, servers: { [id]: {
+      model: join(models, id), name: id, attempt: "a1", port: 8000, gpus: [0, 1], maxModelLen: 262144, maxNumSeqs: 1, architecture: "glm-dsa" } } }));
+    const env = { ...process.env, ENGINE: "maya", VLLM_STATE: state, VLLM_STATUS: join(dir, "status.json"), MAYA_ROOT: root, MAYA_PYTHON: "python3", MAYA_PACKS: join(dir, "packs"), MAYA_COMMIT: "c1" };
+    const proc = spawn("python3", [SUPERVISOR], { env, stdio: "ignore" });
+    const lines = (f: string) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), "utf8").trim().split("\n") : []);
+    try {
+      await until(() => lines("runs").length === 1);
+      const pack = JSON.parse(lines("packs.log")[0]!);
+      // Maya finds the GGUF at <pack>/..: the pack's folder holds links to the read-only shards, and the pack beside them.
+      expect(pack.links).toEqual(["GLM-5.3-Maya-XS-00001-of-00002.gguf", "GLM-5.3-Maya-XS-00002-of-00002.gguf"]);
+      expect(pack.real).toBe(join(models, id));
+      expect(pack.args).toEqual(["--gguf", expect.stringMatching(/\/gguf\/GLM-5\.3-Maya-XS-00001-of-00002\.gguf$/), "--out", expect.stringMatching(/\/gguf\/pack$/), "--compat-bf16"]);
+      expect(pack.gguf_py).toBe(`${root}/third_party/llama.cpp/gguf-py`);
+      const cfg = JSON.parse(lines("runs")[0]!);
+      expect(cfg).toMatchObject({
+        exe: `${root}/build/maya`, model_name: id, gpu: [0, 1], port: 8000, web_ui: false, model_management: false,
+        args: ["--glm-pack", expect.stringMatching(/\/gguf\/pack$/), "--max-context", "262144", "--expert-cache", "auto", "--prefill", "auto",
+          "--kv-streaming", "off", "--expert-profile", `${root}/data/expert-profile-glm53.bin`],
+        sampling: { temperature: 1.0, top_p: 0.95 }, reasoning_effort: "max",
+      });
+      // The GGUF carried no template: Z.ai's, as maya.py's base_template adds.
+      expect(readFileSync(join(cfg.tokenizer, "chat_template.jinja"), "utf8")).toBe("z.ai template");
+    } finally {
+      proc.kill("SIGTERM");
+      await new Promise((r) => proc.once("exit", r));
+    }
+  });
 });

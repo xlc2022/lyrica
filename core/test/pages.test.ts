@@ -302,6 +302,26 @@ describe("projects", () => {
     owner.close();
     w.view.close();
   });
+
+  it("moves a project's pages outside projects when the project goes and its threads stay", async () => {
+    const w = await world();
+    const owner = w.memory.openOwnerView(w.ada.id);
+    owner.general.setProjectInstructions(w.project, "Ask before buying wood.", w.me);
+    const page = owner.general.get(w.mast)!.page!;
+    owner.general.forgetThread(w.project, w.me);
+    // No page keeps a project that is gone: the line is read outside projects now, by the thread it came from too.
+    expect(owner.general.get(page)!.project).toBeUndefined();
+    expect(owner.general.get(w.mast)).toBeDefined();
+    // What the project chat itself said goes with it, as with any forgotten thread.
+    expect(owner.general.get(w.hull)).toBeUndefined();
+    expect(owner.general.pageIndex([null]).map((p) => p.id)).toContain(page);
+    expect(owner.general.getThread(w.work.thread)).toMatchObject({ child: false });
+    expect(owner.general.get(w.mast)!.project).toBeUndefined();
+    // The instructions were the project's: the main page, with no line, goes with them.
+    expect(owner.general.get(`p:${projectSlug(w.project)}`)).toBeUndefined();
+    owner.close();
+    w.view.close();
+  });
 });
 
 describe("deletion", () => {
@@ -494,6 +514,15 @@ describe("export and import", () => {
     // A project's page whose project isn't here is skipped, never written outside one.
     const foreign = out.markdown.replace("id: p:homelab", "id: p:elsewhere\nproject: web/00000000");
     expect(importMemories(o, [{ text: foreign }], { author: me })).toMatchObject({ imported: [], skipped: 1 });
+    // A private page goes only into Private, whatever pool the import names.
+    const secret = out.markdown.replace("pool: general", "pool: private").replace("id: p:homelab", "id: p:secret");
+    expect(() => importMemories(o, [{ text: secret }], { author: me, pool: "general" })).toThrow("A private page is imported only into Private.");
+    expect(o.general.get("p:secret")).toBeUndefined();
+    // Left to itself it joins the private page of that title, which holds the line already.
+    expect(importMemories(o, [{ text: secret }], { author: me })).toMatchObject({ imported: [], duplicates: 1 });
+    // A file of another format version is refused in words, never read as plain rows.
+    expect(() => importMemories(o, [{ text: "---\nlyrica: memory 1\nkind: note\nid: n:20261009-k3f9\n---\nAn old note\n" }], { author: me })).toThrow("File from an older release.");
+    expect(() => parseMemories(out.markdown.replace("lyrica: memory 2", "lyrica: memory 3"))).toThrow("File from a newer release.");
     o.close();
   });
 });

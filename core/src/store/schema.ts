@@ -123,7 +123,8 @@ CREATE TABLE IF NOT EXISTS sleep_focus (
   set_at TEXT NOT NULL
 );
 -- What she'd like to raise after a night: a thought, a question or a persona suggestion. source: what
--- it came from (a journal entry, a page, a proposal); thread: the chat started from it.
+-- it came from (a journal entry, a page, a proposal); thread: the chat started from it; project: the
+-- project whose Tidy raised it (NULL outside projects), so it never reaches WAKE or a chat outside that project.
 CREATE TABLE IF NOT EXISTS sleep_items (
   id         TEXT PRIMARY KEY,
   run        TEXT NOT NULL,
@@ -131,6 +132,7 @@ CREATE TABLE IF NOT EXISTS sleep_items (
   text       TEXT NOT NULL,
   source     TEXT,
   thread     TEXT,
+  project    TEXT,
   dismissed  INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );

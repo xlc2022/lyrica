@@ -746,6 +746,63 @@ describe("a machine that goes away", () => {
   });
 });
 
+describe("a model with no known context window", () => {
+  it("holds the message on a question until the window is set, then sends it; Not now keeps it waiting", async () => {
+    const { rt, ada, path } = await setup();
+    const u = `/api/u/${rt.ada.id}`;
+    const quiet = await fakeOpenAI({ label: "quiet", models: [{ id: "quiet-model" }], noContext: true });
+    quiet.reply({ text: "Done." });
+    const ep = (await ada.post<EndpointInfo>(`${u}/endpoints`, { name: "quiet", kind: "local", baseUrl: quiet.baseUrl })).body;
+    const offeringId = ep.models[0]!.id;
+    await ada.put(`${u}/columns/general/chat`, { models: [{ offeringId }] });
+    const stream = ada.events(`${path}/events`);
+    await stream.ready;
+    const asked = () => stream.events.map(({ event }) => event).filter((e) => e.type === "context_unknown" && e.ask).length;
+    // Nothing is sent: the message waits, and the question names the model.
+    await ada.post(`${path}/messages`, { text: "tidy the intro" });
+    await stream.until((e) => e.type === "context_unknown" && !!e.ask);
+    expect(stream.events.map(({ event }) => event).findLast((e) => e.type === "context_unknown")).toEqual({ type: "context_unknown", ask: { offeringId, model: "quiet-model", canSet: true } });
+    expect(quiet.requests).toHaveLength(0);
+    expect(await waiting(stream, 1)).toMatchObject([{ text: "tidy the intro" }]);
+    // Not now: the message stays, and so does the question, dismissed.
+    expect((await ada.post(`${path}/context`, {})).status).toBe(200);
+    await stream.until((e) => e.type === "context_unknown" && !!e.ask?.dismissed);
+    expect(quiet.requests).toHaveLength(0);
+    // The next message asks again, and both wait.
+    await ada.post(`${path}/messages`, { text: "and the outro" });
+    await stream.until(() => asked() === 2);
+    expect((await ada.post(`${path}/context`, { contextWindow: 0 })).status).toBe(400);
+    expect((await ada.post(`${path}/context`, { contextWindow: 10_000_001 })).status).toBe(400);
+    // Save: the window is the model's, set by hand, and the waiting messages go in one turn.
+    expect((await ada.post(`${path}/context`, { contextWindow: 262_144 })).status).toBe(200);
+    await stream.until((e) => e.type === "context_unknown" && e.answered === 262_144);
+    await stream.until(is("turn_end"));
+    expect(quiet.requests).toHaveLength(1);
+    expect(JSON.stringify(quiet.requests[0]!.messages)).toContain("and the outro");
+    expect((await ada.get<{ contextWindow: { value: number; source: string } }>(`${u}/offerings/${offeringId}/settings`)).body.contextWindow).toEqual({ value: 262_144, source: "hand" });
+  });
+
+  it("sends a wake the question held, as a wake, once the window is set", async () => {
+    const { rt, ada, path, d, thread } = await setup();
+    const u = `/api/u/${rt.ada.id}`;
+    const quiet = await fakeOpenAI({ label: "quiet", models: [{ id: "quiet-model" }], noContext: true });
+    quiet.reply({ text: "Seen." });
+    const ep = (await ada.post<EndpointInfo>(`${u}/endpoints`, { name: "quiet", kind: "local", baseUrl: quiet.baseUrl })).body;
+    await ada.put(`${u}/columns/general/chat`, { models: [{ offeringId: ep.models[0]!.id }] });
+    const stream = ada.events(`${path}/events`);
+    await stream.ready;
+    await d.services!.host.get(rt.ada.id, "general", thread.id).wakeChild("A background command ended.");
+    await stream.until((e) => e.type === "context_unknown" && !!e.ask);
+    expect(quiet.requests).toHaveLength(0);
+    expect((await ada.post(`${path}/context`, { contextWindow: 32_768 })).status).toBe(200);
+    await stream.until(is("turn_end"));
+    expect(JSON.stringify(quiet.requests.at(-1)!.messages)).toContain("A background command ended.");
+    // A wake, not a message of the person's.
+    const page = (await ada.get<MessagePage>(`${path}/messages`)).body;
+    expect(JSON.stringify(page.messages.filter((m) => m.role === "user"))).not.toContain("A background command ended.");
+  });
+});
+
 describe("a machine that dies mid-reply", () => {
   it("falls back for the rest of the turn and the next, and records one call per turn", async () => {
     const { rt, ada, model, path } = await setup();
@@ -753,7 +810,7 @@ describe("a machine that dies mid-reply", () => {
     // A server that starts its answer, then its machine goes: the socket resets mid-stream and nothing listens after.
     let chats = 0;
     const dying = createServer((req, res) => {
-      if (req.url === "/v1/models") { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ object: "list", data: [{ id: "big" }] })); }
+      if (req.url === "/v1/models") { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ object: "list", data: [{ id: "big", meta: { n_ctx: 32768 } }] })); }
       chats++;
       req.resume();
       req.on("end", () => {

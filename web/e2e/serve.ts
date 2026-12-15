@@ -16,7 +16,7 @@
 // fence mid-line, where it is not a fence), a look at a project's
 // threads (the `watching` call) tells the first thread it wasn't about "Heads up:
 // the plan changed.", /searxng is a SearXNG answering JSON, /kiwix a kiwix-serve with one book, one article (A/Lute) and one picture (I/Lute.png), anything else gets a few streamed sentences that echo it. /local/v1 serves "local-model"
-// and /cloud/v1 "cloud-model"; /long/v1 serves one model with a long id, for a header line that has to shrink. /speech/v1 is a speech server: "whisper"
+// and /cloud/v1 "cloud-model"; /long/v1 serves one model with a long id, for a header line that has to shrink, and /bare/v1 "bare-model" with no context window. /speech/v1 is a speech server: "whisper"
 // transcribes any clip as "hello from the fake" and "kokoro" speaks a second
 // of PCM; POST /speech/down and /speech/up make the whole server fail (503)
 // or answer again. An MCP server ("house", get_status and turn_on) listens on
@@ -273,11 +273,12 @@ function fakeModel() {
         res.writeHead(200, { "content-type": "application/json" });
         return res.end(JSON.stringify({ results: [{ title: "SearXNG", url: "https://docs.searxng.org", content: "A metasearch engine." }] }));
       }
-      const [, kind, rest] = /^\/(local|cloud|long)\/v1(\/.*)$/.exec(req.url ?? "") ?? [];
+      const [, kind, rest] = /^\/(local|cloud|long|bare)\/v1(\/.*)$/.exec(req.url ?? "") ?? [];
       if (req.method === "GET" && rest === "/models") {
         res.writeHead(200, { "content-type": "application/json" });
         // Served at 1M, so threads share it four at a time as on a big server (docs/models.md, Local servers).
-        return res.end(JSON.stringify({ object: "list", data: [{ id: kind === "long" ? LONG_MODEL : `${kind}-model`, object: "model", meta: { n_ctx: 1_048_576 } }] }));
+        // "bare-model" says no context window, so a turn on it asks for one.
+        return res.end(JSON.stringify({ object: "list", data: [{ id: kind === "long" ? LONG_MODEL : `${kind}-model`, object: "model", ...(kind === "bare" ? {} : { meta: { n_ctx: 1_048_576 } }) }] }));
       }
       if (req.method !== "POST" || rest !== "/chat/completions") { res.writeHead(404); return res.end(); }
       const chat = JSON.parse(body) as Chat;
