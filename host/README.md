@@ -193,16 +193,6 @@ run `git pull && host/install.sh` in the checkout.
 - The updater itself changes only with a `nixos-rebuild`, never with an
   update.
 
-**A host from before the module declared the updater.** Such a host needs
-these steps before **Update** operates there. Until then, **Update** is
-greyed out and says so.
-
-1. In the folder of your system configuration (not the Lyrica checkout),
-   run `nix flake update <input>`. `<input>` is the name that your flake
-   gives the Lyrica input. `nix flake metadata` lists the inputs.
-2. Run `sudo nixos-rebuild switch --flake .#<machine>`.
-3. Run `git pull && host/install.sh` one time in the checkout of the host.
-
 ### gpu-unlock
 
 This is optional, for GeForce RTX 20/30/40 cards. It gives full-rate
