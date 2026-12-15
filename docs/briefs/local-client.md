@@ -103,10 +103,15 @@ In:
 5. **Simple coding tasks**: in a chat, the model can list, read, search,
    write and edit files in its folder, and run a command there in a
    sandbox with no network.
-6. **Settings drawer**: a model per task, the hosts, and run approval.
+6. **Settings drawer**: a model per task, the hosts, run approval and
+   the passphrase.
+7. **Files and the viewer**: every file sealed in the store; a Files
+   view with Import… and Export…; a viewer for text, pictures, clips and
+   sound like the web's.
 
 Out (each waits for a need): memory, recall, sleep, persona files,
-subagents, MCP servers, internet access of any kind, video, speech,
+subagents, MCP servers, internet access of any kind, making video
+(viewing clips is in), speech,
 upscaling, host management (downloads, model settings, pins, recipes),
 any cloud model, and the host's API access listener.
 
@@ -145,7 +150,7 @@ change is `forget` (What a host keeps).
   several (LAN, tailnet name), tried in order, all checked against one
   pin.
 
-## Where chats are stored
+## Where chats and files are stored
 
 - In its folder (the binary's), in `.lyrica-local/`. The model's file
   tools can't see or touch that folder (below). Nothing goes to `~`,
@@ -167,15 +172,82 @@ change is `forget` (What a host keeps).
   one with a new salt, in one atomic rename, so no chat is rewritten and
   a crash leaves either the old or the new passphrase working. Five
   wrong passphrases in a row wait a minute before the next try.
-- Images and translated pictures are the operator's files and are saved
-  in plain form in its folder (`images/`), as any file the operator makes
-  there. A chat records only their file names.
+- **Files too** (the operator's choice): images, translated pictures
+  and the files coding tasks work on are kept in the store, never in
+  plain form on disk. See "Files", below.
 - Nothing else is written: no log of message text, no temp files outside
   the store (writes go to a sealed file, then rename), core dumps off
   (`RLIMIT_CORE` 0), and a panic shows no message content. Errors show
   the host's `error.code` and `message`, never a prompt or an answer.
 - The key stays in memory only while the app runs, zeroed on exit
   (`zeroize`).
+
+## Files
+
+All of the client's files live in a sealed file store inside
+`.lyrica-local/`, so the binary's folder holds only the binary and that
+folder.
+
+- **Layout.** Each file is a blob named by a random id
+  (`.lyrica-local/files/<id>`), sealed in 64 KiB chunks
+  (XChaCha20-Poly1305 with the chunk's number and a last-chunk mark in
+  the associated data, so chunks can't be reordered, dropped or cut
+  short). A sealed index maps each path (`images/lighthouse-1.png`,
+  `parser/src/lib.rs`) to its blob, size and time. Names, sizes by path
+  and the tree are only in the sealed index; the disk shows only blob
+  ids and their sizes.
+- **Files view** (sidebar, after Translate): the tree as the web's Files
+  panel shows it (Files | Images segmented, folder crumbs, a row per
+  entry, ⋯ with Export…, Rename…, Move to…, Delete…). Images open in the
+  viewer.
+- **Import…** lists the plain files in the binary's folder (the only
+  place Landlock lets the app read), seals the chosen ones into the
+  store under a chosen folder, and has **Delete originals** (on by
+  default; its tooltip says that deleting a plain file may leave its
+  data on an SSD until the drive reuses the space).
+- **Export…** writes a plain copy of a file or folder into the binary's
+  folder; its dialog says the copy is not encrypted.
+- Images and translated pictures are saved into the store
+  (`images/`, `translations/`), and a chat records their paths.
+- Deleting a file or a chat removes its blobs and its index entry.
+
+## The viewer
+
+Files stay sealed, so the client must show them itself: the web's file
+viewer (docs/ux.md, "A file opened from a library"), drawn natively. A
+file is decrypted into memory only while it is shown.
+
+- **Header**: the file's path in mono, then its facts muted ("Image ·
+  1536×1024 PNG · 2.1 MB · 14:02"; a clip adds its length), then at the
+  right **Preview | Source** (Markdown and SVG), **Actual size** (a
+  picture or clip larger than its room: the web's toggle and tooltip),
+  **Export…**, **Copy** (a text file's text up to 512 KB; otherwise
+  **Copy path**), the ⋯ (Rename…, Move to…, Delete…) and **Close**.
+- **Text**: shown as text in IBM Plex Mono with line numbers, coloured by
+  its language (`syntect`, its grammars built in), read-only, with
+  find (Ctrl-F). Markdown renders as prose in a column of at most 760 px
+  (`egui_commonmark`), headings at 22, 15 and 14 px as docs/ux.md §2
+  says; Source shows the text.
+- **Pictures** (PNG, JPEG, WebP, GIF; SVG through `resvg`, both pure
+  Rust): fitted to the room, never enlarged, unless Actual size is on; a
+  click on a fitted picture larger than its room shows its own pixels
+  with the point clicked under the pointer, and a click there fits it
+  again; scroll to pan. Previous and Next on the picture's edges and the
+  Left and Right keys step through the folder or the Images grid, with
+  "Image 2 of 8" in the facts.
+- **Clips**: MP4 with H.264 video (`openh264`, which builds Cisco's
+  OpenH264 source into the binary, BSD-2) and AAC or Opus sound
+  (`symphonia`, pure Rust, played through `cpal`); the MP4 is read from
+  the store chunk by chunk, so a long clip never sits decrypted whole.
+  Controls as the web's: play and pause (Space), a scrub bar with the
+  time in mono, mute and volume, Actual size. A clip in another format
+  shows "No preview for this kind of file." with **Export…**.
+- **Sound files** (WAV, MP3, FLAC, Ogg, through `symphonia`): the same
+  controls without a picture.
+- **Anything else** (PDF, HTML included, as there is no browser engine
+  to show them): "No preview for this kind of file." with **Export…**.
+- Images in a chat open in the same viewer; the chat's Images grid and
+  the Files view step through it as the web's does.
 
 ## What a host keeps
 
@@ -218,13 +290,13 @@ encrypt, as for the harness.
 
 Three layers, each enough for the case it covers:
 
-1. **Paths.** Every path a tool or the interface takes is relative to
-   its folder. An absolute path, `..`, or `.lyrica-local` is refused.
-   Files are opened through `cap-std`, which opens beneath the folder
-   (`openat2` with `RESOLVE_BENEATH` on Linux), so a symlink can't lead
-   out. The interface has no system file dialog: it picks files from its
-   folder only, and a file dropped on the window is taken only if it is
-   already in its folder.
+1. **Paths.** The model's tools and the interface name files by their
+   path in the sealed store, never on disk: a path is relative, and an
+   absolute one or `..` is refused, so no tool can name anything outside
+   the store. The store's own files are opened through `cap-std`, beneath
+   `.lyrica-local/` (`openat2` with `RESOLVE_BENEATH` on Linux), so a
+   symlink can't lead out. The interface has no system file dialog;
+   Import… reads only the binary's folder.
 2. **Landlock** on the whole process and its children, at start, before
    the window opens: read and write only in its folder; read only in the
    system folders it needs (`/usr`, `/etc`, `/nix/store`, fonts, the GPU
@@ -233,13 +305,19 @@ Three layers, each enough for the case it covers:
    app refuses to start unless started with `--no-landlock`, and then
    says so in the window on every start. No quiet fallback.
 3. **Commands** (the `run` tool) run in a child that the core sandboxes
-   itself, so no `bwrap` is needed: new user, mount, PID and network
-   namespaces (an empty network namespace: no network at all), its
-   folder as the working folder, an empty tmpfs over `.lyrica-local`, a
-   fresh `/tmp`, Landlock read and write in its folder only, a time limit
-   (2 minutes by default) and an output cap. Where unprivileged user
-   namespaces are turned off (some Ubuntu setups), there is no `run`
-   tool, and the chat says why.
+   itself, so no `bwrap` is needed: the same binary started as a helper
+   in new user, mount, PID and network namespaces (an empty network
+   namespace: no network at all). The helper mounts a private tmpfs
+   (`/work`, capped at 2 GiB by default), receives the chat's files
+   decrypted over a pipe from the app and writes them there, applies
+   Landlock (read and write in `/work` and a fresh `/tmp` only, the
+   system read only, nothing of the binary's folder), then runs the
+   command with `/work` as its working folder, a time limit (2 minutes
+   by default) and an output cap. Afterwards it sends back the files the
+   command made or changed, which the app seals into the store, and the
+   tmpfs goes with the namespace. Plain text exists only in that tmpfs's
+   memory, for the run. Where unprivileged user namespaces are turned off
+   (some Ubuntu setups), there is no `run` tool, and the chat says why.
 
 Local only, structurally: the only network the process may open is TCP
 to port 7236, to hosts whose key it has pinned; commands have no network;
@@ -252,7 +330,7 @@ Given to a chat model whose capabilities have `tools`:
 
 | Tool | Does |
 |---|---|
-| `list` | Files under a path, with sizes, at most 1,000 entries. |
+| `list` | Files under a path in the store, with sizes, at most 1,000 entries. |
 | `read` | A text file, or a line range of it, at most 256 KiB. |
 | `search` | Lines matching a pattern (Rust's `regex`, linear time) or plain text. |
 | `write` | Writes a whole file. |
