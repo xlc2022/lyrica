@@ -119,7 +119,7 @@ function fakeModel() {
           globalThis.Date = class extends RealDate { constructor(...a: []) { super(...(a.length ? a : [at] as unknown as [])); } static override now() { return at; } } as DateConstructor;
           try { record(); } finally { globalThis.Date = RealDate; }
         };
-        const call = (offeringId: string, threadId: string, task: "chat" | "title" | "watching" | "sleep.consolidate", ago: number, outputTokens?: number, genMs = 1000, fallback = false) => back(ago, () => {
+        const call = (offeringId: string, threadId: string, task: "chat" | "title" | "watching" | "sleep.tidy", ago: number, outputTokens?: number, genMs = 1000, fallback = false) => back(ago, () => {
           const resolution = models.resolve("chat", { userId, pool: "general", localOnly: false, overrides: { chat: [{ offeringId }] } });
           models.recordCall(userId, { pool: "general", threadId, task, resolution: { ...resolution, skipped: fallback ? [{ label: "fixture-primary", reason: "endpoint down" }] : [] } });
           if (outputTokens !== undefined) models.recordPace(userId, threadId, { promptTokens: 1200, outputTokens, window: 4096, ttftMs: 400, genMs, processed: 1200 }, task, "general");
@@ -131,7 +131,7 @@ function fakeModel() {
         // A cloud model through the day, so the hours, speeds and tasks have something to draw.
         const cloud = models.addEndpoint(user, { name: "CloudFixture", kind: "cloud", baseUrl: `http://127.0.0.1:${modelPort}/cloud/v1` });
         const cloudModel = models.addModel(user, cloud.id, { modelId: "vendor/fixture-cloud", tools: true }).id;
-        const HOUR = 3_600_000, tasks = ["chat", "chat", "title", "watching", "chat", "sleep.consolidate"] as const;
+        const HOUR = 3_600_000, tasks = ["chat", "chat", "title", "watching", "chat", "sleep.tidy"] as const;
         for (let i = 0; i < 30; i++) call(cloudModel, `status-fixture-c-${i}`, tasks[i % tasks.length]!, (2 + ((i * 7) % 22)) * HOUR + (i % 5) * 600_000, 200 + ((i * 97) % 900), 4000 + ((i * 1300) % 9000));
         // And through the weeks before, outside the last 24 hours, for the 7- and 30-day windows.
         for (let i = 0; i < 24; i++) call(cloudModel, `status-fixture-w-${i}`, tasks[i % tasks.length]!, (26 + ((i * 29) % 670)) * HOUR, 150 + ((i * 131) % 800), 4000 + ((i * 1700) % 9000));
@@ -149,12 +149,12 @@ function fakeModel() {
         const { userId } = JSON.parse(body) as { userId: string };
         const view = daemon.services!.memory.openThreadView(userId, "general");
         try {
-          const sources = view.own.addNotes(Array.from({ length: 8 }, (_, i) => ({ text: `Fixture source ${i + 1}` })), { author: "sleep" });
-          // The title names the user, stored as a mention token, so its citations must read it as the name.
-          view.own.putPage({ slug: "lineage-fixture", title: "Fixture lineage for {user}", summary: "", text: `Fixture memory ${sources.map((id) => `[${id}]`).join(" ")}` }, "sleep");
-          // A second write, so the page has an earlier version for its History preview to show.
-          view.own.putPage({ slug: "lineage-fixture", title: "Fixture lineage for {user}", summary: "", text: `Fixture memory ${sources.map((id) => `[${id}]`).join(" ")} · second draft` }, "sleep");
-          for (let i = 1; i <= 8; i++) view.own.putPage({ slug: `lineage-use-${i}`, title: `Fixture use ${i}`, summary: "", text: "Uses [p:lineage-fixture]." }, "sleep");
+          // The title names the user, stored as a mention token, so the page must read it as the name.
+          const page = view.own.createPage({ slug: "lineage-fixture", title: "Fixture lineage for {user}", summary: "" }, "sleep");
+          const lines = Array.from({ length: 8 }, (_, i) => view.own.addLine(page, `Fixture line ${i + 1}`, { author: "sleep" }));
+          // A second write, so a line has an earlier version for its History preview to show.
+          view.own.addLine(page, "Fixture line 1 · second draft", { author: "sleep", replaces: lines[0]! });
+          for (let i = 1; i <= 8; i++) view.own.createPage({ slug: `lineage-use-${i}`, title: `Fixture use ${i}`, summary: "" }, "sleep");
           for (let i = 1; i <= 24; i++) {
             view.own.recordSleepRun("scheduled", i === 1 ? "endpoint-down" : "no-activity", `2026-09-${String(i).padStart(2, "0")}T04:00:00.000Z`);
             view.own.putWake(`Fixture dream ${i}`, "sleep");
@@ -163,19 +163,9 @@ function fakeModel() {
         } finally { view.close(); }
         res.writeHead(204); return res.end();
       }
-      // Test-only superseded note, in encrypted stores, for the Memory page's Hide superseded; never a production route.
-      if (req.method === "POST" && req.url === "/superseded-fixture") {
-        const { userId } = JSON.parse(body) as { userId: string };
-        const view = daemon.services!.memory.openThreadView(userId, "general");
-        try {
-          const [old] = view.own.addNotes([{ text: "Fixture flat is in Vienna", about: ["fixture-flat"] }], { author: "sleep" });
-          view.own.addNotes([{ text: "Fixture flat is in Graz now", about: ["fixture-flat"], supersedes: [old!] }], { author: "sleep" });
-        } finally { view.close(); }
-        res.writeHead(204); return res.end();
-      }
       // Test-only sleep items, so a Notifications row can be shown cut and open; never a production route.
       // The run is one that was skipped, so the Sleep page's history reads as it did before.
-      // Test-only: synthetic notes and a page in General, reached through the last weeks, for Status's Memory use card.
+      // Test-only: synthetic lines and pages in General, reached through the last weeks, for Status's Memory use card.
       if (req.method === "POST" && req.url === "/memory-use-fixture") {
         const { userId } = JSON.parse(body) as { userId: string };
         const view = daemon.services!.memory.openThreadView(userId, "general");
@@ -184,9 +174,9 @@ function fakeModel() {
           const texts = ["Fixture note: Ada feeds the rye starter at eight and eight", "Fixture note: Sam prefers the window seat on long trains",
             "Fixture note: the north beds get afternoon sun from June", "Fixture note: Ada's bike needs a new chain before the autumn ride",
             "Fixture note: tea, not coffee, after four in the afternoon, because it keeps Ada awake"];
-          const notes = view.own.addNotes(texts.map((text) => ({ text })), { author: "lyrica", thread: thread.id });
-          view.own.putPage({ slug: "baking-fixture", title: "Fixture baking", summary: "baking", text: `Rye on Sundays [${notes[0]}]; the starter [${notes[0]}].` }, "lyrica");
-          view.own.putPage({ slug: "garden-use-fixture", title: "Fixture garden plan", summary: "garden", text: `Beds [${notes[2]}], tea in the shed [${notes[4]}], rye [${notes[0]}].` }, "lyrica");
+          const baking = view.own.createPage({ slug: "baking-fixture", title: "Fixture baking", summary: "baking" }, "lyrica");
+          const garden = view.own.createPage({ slug: "garden-use-fixture", title: "Fixture garden plan", summary: "garden" }, "lyrica");
+          const notes = texts.map((text, i) => view.own.addLine(i % 2 ? garden : baking, text, { author: "lyrica", thread: thread.id }));
           const ids = [...notes, "p:baking-fixture"];
           const DAY = 86_400_000, now = Date.now();
           for (let d = 0; d < 28; d++) {
@@ -218,10 +208,10 @@ function fakeModel() {
         const view = daemon.services!.memory.openThreadView(userId, "general");
         try {
           const run = view.own.startSleepRun("scheduled", new Date().toISOString(), new Date(Date.now() - 60_000).toISOString());
-          const [note] = view.own.addNotes([{ text: "Fixture note: the beds by the north wall get afternoon sun" }], { author: "sleep", run });
-          view.own.putPage({ slug: "garden-fixture", title: "Fixture garden", summary: "the garden", text: `The north beds get afternoon sun [${note}].` }, "sleep");
+          const garden = view.own.createPage({ slug: "garden-fixture", title: "Fixture garden", summary: "the garden" }, "sleep", run);
+          view.own.addLine(garden, "Fixture line: the beds by the north wall get afternoon sun", { author: "sleep", run });
           view.own.addJournal("Fixture dream of a garden at dusk.", "sleep");
-          view.own.putWake("Fixture morning: the garden plan is in motion.", "sleep");
+          view.own.putWake("Fixture morning: the garden plan is in motion.", "sleep", run);
           view.own.addItem(run, { kind: "question", text: "Fixture question: tomatoes or beans by the north wall?" });
           view.own.updateSleepRun(run, { status: "complete", finished: true });
         } finally { view.close(); }
