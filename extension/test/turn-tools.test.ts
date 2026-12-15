@@ -46,7 +46,8 @@ async function scenario(calls: { name: string; args: JsonObject }[], prompts = 1
             : { content: [{ type: "text", text: `started j${executed}` }], details: {} };
           return { content: [{ type: "text", text: name === "log" ? `line ${executed}` : name === "remember" ? `Saved n:20261115-${executed.toString(16).padStart(8, "0")}.` : "result" }], details: {} };
         } });
-    }, createImageExtension({ enabled: () => { executed++; throw new Error("must not execute"); } } as unknown as ImageTools)] });
+    }, createImageExtension({ enabled: () => { executed++; throw new Error("must not execute"); }, call: () => ({}),
+      models: { firstVideoModel: () => undefined, loraModels: () => ({ ids: [], names: [] }), imageModels: () => [], unlistedImageModels: () => [] } } as unknown as ImageTools)] });
   try {
     await loader.reload();
     const { session } = await createAgentSession({ cwd: dir, agentDir: dir, resourceLoader: loader, sessionManager: SessionManager.inMemory(dir), noTools: "builtin" });

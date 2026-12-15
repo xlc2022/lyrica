@@ -89,7 +89,7 @@ describe("deletion", () => {
     const v = (id: string) => ({ id, kind: "entry" as const, vec: new Float32Array([1, 0]) });
     own.putVectors("m", [v(a.entry), v(subEntry), v(b.entry), v(other.entry)]);
     own.forgetThreads([sub.id, a.thread, b.thread, "cli/gone"], "lyrica");
-    expect(own.vectorCount("m")).toEqual({ done: 1, left: 0 });
+    expect(own.vectorCount("m")).toEqual({ done: 1, refused: 0, left: 0 });
     expect([a.thread, sub.id, b.thread].map((id) => own.getThread(id))).toEqual([undefined, undefined, undefined]);
     expect(own.search("lighthouse").map((h) => h.id)).toEqual([other.entry]);
     expect(own.search("lamp")).toEqual([]);

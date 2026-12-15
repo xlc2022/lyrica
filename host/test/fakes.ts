@@ -115,7 +115,7 @@ export function textModel(id: string, gb: number, over: Partial<TextModel> = {})
  */
 export async function fakeLlamaRouter(loadState = "loaded", opts: { serving?: string } = {}) {
   const status = new Map<string, string>();
-  // A model's measurement as the router reports it (`memory` on GET /models), where a test sets one.
+  // A model's measurement as the router reports it (`memory` on GET /models): one a test sets, else, with `serving`, a small one.
   const memory = new Map<string, { status: string; min?: unknown }>();
   // Each chat request's body, as the router got it.
   const chats: Record<string, unknown>[] = [];
@@ -133,6 +133,12 @@ export async function fakeLlamaRouter(loadState = "loaded", opts: { serving?: st
       // As the router does, a reload forgets the measurement of a model whose preset section is gone.
       const ini = existsSync(join(opts.serving, "llamacpp.ini")) ? readFileSync(join(opts.serving, "llamacpp.ini"), "utf8") : "";
       for (const id of [...memory.keys()]) if (!ini.includes(`[${id}]`)) memory.delete(id);
+      // As the router does, it measures every section it has no measurement of: a little on each of its devices.
+      for (const part of ini.split("\n[").slice(1)) {
+        const id = part.slice(0, part.indexOf("]"));
+        const devices = /^device = (.*)$/m.exec(part)?.[1]?.split(",") ?? [];
+        if (id !== "*" && !memory.has(id)) memory.set(id, { status: "measured", min: { devices: devices.map((name) => ({ kind: "device", name, model: 2 ** 20, context: 2 ** 20, compute: 2 ** 20 })) } });
+      }
       return json(200, { data: [] });
     }
     if (url.pathname === "/models") {

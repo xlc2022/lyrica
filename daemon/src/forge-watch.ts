@@ -1,4 +1,4 @@
-// CI wakes (docs/briefs/ci-wakes.md part B): the poller. The relay's record
+// CI wakes (DESIGN.md, "CI wakes"): the poller. The relay's record
 // (Workspace.onPullCreate) stores a watch in the thread's pool; lyricad's tick
 // polls each unlocked user's watches through their account's forge API, turns
 // the pages into one snapshot with the pure forge modules, decides, and hands
@@ -327,7 +327,9 @@ export class ForgeWatcher {
     try {
       poll = await this.snapshot(key, a, w);
     } catch (err) {
-      this.o.log(`a forge poll of ${w.repo}#${w.number} failed: ${(err as Error).name}`); // transient; keep watching
+      // Its own messages name only an HTTP status, never a body; anything else is logged by its name alone.
+      const why = /^(GitHub|the pull request|the combined status|the forge) answered \d+$/.test((err as Error).message) ? (err as Error).message : (err as Error).name;
+      this.o.log(`a forge poll of ${w.repo}#${w.number} failed: ${why}`); // transient; keep watching
       return;
     }
     const before = this.codeState.get(id);
@@ -367,8 +369,8 @@ export class ForgeWatcher {
     if (a.kind === "github") {
       const checkRuns = await this.githubPages(key, a, `/repos/${w.repo}/commits/${sha}/check-runs`);
       const statuses = await this.githubPages(key, a, `/repos/${w.repo}/commits/${sha}/status`);
-      // Without the suites (a forge that refuses them), a poll between a workflow's jobs could read as all finished; the rest still works.
-      const checkSuites = await this.githubPages(key, a, `/repos/${w.repo}/commits/${sha}/check-suites`).catch(() => []);
+      // The suites tell a pending job between a workflow's others: without them a poll could read as all finished, so a refusal fails the poll.
+      const checkSuites = await this.githubPages(key, a, `/repos/${w.repo}/commits/${sha}/check-suites`);
       const reviews = await this.githubPages(key, a, `/repos/${w.repo}/pulls/${w.number}/reviews`);
       const reviewComments = await this.githubPages(key, a, `/repos/${w.repo}/pulls/${w.number}/comments`);
       const issueComments = await this.githubPages(key, a, `/repos/${w.repo}/issues/${w.number}/comments`);

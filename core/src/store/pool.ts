@@ -152,7 +152,7 @@ export interface Wakeup { id: number; thread: string; dueAt: string; note: strin
 
 export interface Routine extends RoutineMetadata { id: number; thread: string; schedule: Schedule; note: string; newThread: boolean; paused: boolean; nextAt: string; lastAt?: string; createdAt: string }
 
-/** A pull request a thread opened through its relay, polled until CI and reviews land (docs/briefs/ci-wakes.md). */
+/** A pull request a thread opened through its relay, polled until CI and reviews land (DESIGN.md, "CI wakes"). */
 export interface Watch {
   id: number;
   thread: string;
@@ -290,7 +290,7 @@ export interface SearchOptions {
   excludeThread?: string;
   /** With `excludeThread`: keep its entries numbered below this, which a compaction took out of context. */
   keepBefore?: number;
-  /** The query's vector from `model`: hits by meaning join the keyword hits by rank fusion (docs/briefs/recall-meaning.md). */
+  /** The query's vector from `model`: hits by meaning join the keyword hits by rank fusion (docs/memory.md, "Recall by meaning"). */
   vector?: { model: string; values: Float32Array };
   /** Each hit carries its whole text (`Hit.text`), for a reranker to read. */
   text?: boolean;
@@ -416,9 +416,9 @@ export class PoolReader {
   get owner(): UserId { return this.c.owner; }
   protected get db(): Db { return this.c.db; }
   close(): void { this.db.close(); }
-  /** This pool's skills (docs/briefs/skills.md). A reader's connection is read-only, so only its reads work. */
+  /** This pool's skills (DESIGN.md, "Skills"). A reader's connection is read-only, so only its reads work. */
   get skills(): SkillLibrary { return new SkillLibrary(this.db, this.pool); }
-  /** This pool's artifacts (docs/briefs/artifacts.md). A reader's connection is read-only, so only its reads work. */
+  /** This pool's artifacts (DESIGN.md, "Artifacts"). A reader's connection is read-only, so only its reads work. */
   get artifacts(): ArtifactLibrary { return new ArtifactLibrary(this.db, this.pool); }
   /** This pool's kept command output (docs/workspace.md, "Command output"). A reader's connection is read-only, so only its reads work. */
   get outputs(): CommandOutputs { return new CommandOutputs(this.db); }
@@ -1782,7 +1782,7 @@ export class PoolStore extends PoolReader {
       .run(threadId, ...(id !== undefined ? [id] : [])).changes;
   }
 
-  /** A pull request this thread opened through its relay, to watch (docs/briefs/ci-wakes.md). Returns its ID. */
+  /** A pull request this thread opened through its relay, to watch (DESIGN.md, "CI wakes"). Returns its ID. */
   addWatch(threadId: string, input: { repo: string; kind: ForgeKind; host: string; account: string; number: number }, at = now()): number {
     this.mustThread(threadId);
     return Number(this.db.prepare(`INSERT INTO watches (thread, repo, kind, host, account, number, head_since, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -2553,7 +2553,7 @@ export class PoolStore extends PoolReader {
   // Renamed files
 
   /**
-   * Sleep's first step (docs/sleep.md, "Renamed files"): the lines and journal entries that cite a thread with a
+   * Sleep's first step (docs/sleep.md, "Renamed files"): the lines that cite a thread with a
    * waiting rename (by one of its messages or the thread itself) get its new paths, oldest rename first, as an edit by
    * sleep, so the old text stays a revision. A grant's rename reaches every one. A user's own lines follow too: the
    * user renamed the file, or approved it (decided 2026-11-01). The renames are cleared. Returns the memories changed.
@@ -2572,10 +2572,7 @@ export class PoolStore extends PoolReader {
       if (!t) continue;
       cites.set(c.src, (cites.get(c.src) ?? new Set()).add(t));
     }
-    const items = [
-      ...(this.db.prepare("SELECT id, text FROM lines").all() as { id: string; text: string }[]),
-      ...(this.db.prepare("SELECT id, text FROM journal").all() as { id: string; text: string }[]),
-    ];
+    const items = this.db.prepare("SELECT id, text FROM lines").all() as { id: string; text: string }[];
     const changed: string[] = [];
     this.tx(() => {
       for (const { id, text } of items) {
@@ -2652,14 +2649,16 @@ export class PoolStore extends PoolReader {
     return id;
   }
 
-  /** Records a new version: a revision, its citations and, for a line, its search row. */
+  /**
+   * Records a new version: a revision and, for a line, its citations and search row. A journal entry gets neither:
+   * the dream is for the user to read, and no search or recall reaches it (docs/sleep.md, "Dream").
+   */
   private written(id: string, body: Body, author: Author, at: string, renamed?: Respelling[][]): void {
     this.db.prepare("INSERT INTO revisions (item, body, author, created_at) VALUES (?, ?, ?, ?)").run(id, JSON.stringify(renamed ? { ...body, renamed } : body), author, at);
-    if (kindOf(id) === "page" || kindOf(id) === "wake") return;
+    if (kindOf(id) !== "line") return;
     this.db.prepare("DELETE FROM citations WHERE src = ?").run(id);
     const cite = this.db.prepare("INSERT OR IGNORE INTO citations (src, dst) VALUES (?, ?)");
     for (const dst of [...(body.sources ?? []), ...citationsIn(body.text, this.pool)]) if (dst !== id) cite.run(id, dst);
-    if (kindOf(id) !== "line") return;
     const page = (this.db.prepare("SELECT p.title FROM lines l JOIN pages p ON p.slug = l.page WHERE l.id = ?").get(id) as { title: string }).title;
     this.indexLine(id, body.text, page);
   }
@@ -2701,16 +2700,11 @@ export class PoolStore extends PoolReader {
     this.db.prepare("UPDATE sleep_runs SET undo = ? WHERE id = ?").run(JSON.stringify(undo), run);
   }
 
-  /** The renamed-files step's respelling of one line or journal entry, as an edit by sleep, so the old text stays a revision. */
+  /** The renamed-files step's respelling of one line, as an edit by sleep, so the old text stays a revision. */
   private respell(id: string, text: string, renames: Respelling[][]): void {
     const at = now();
-    if (kindOf(id) === "line") {
-      this.db.prepare("UPDATE lines SET text = ?, updated_at = ? WHERE id = ?").run(text, at, id);
-      this.written(id, { text, sources: this.cameFrom(id).filter((c) => /^e:/.test(c)) }, "sleep", at, renames);
-    } else {
-      this.db.prepare("UPDATE journal SET text = ?, updated_at = ? WHERE id = ?").run(text, at, id);
-      this.written(id, { text }, "sleep", at, renames);
-    }
+    this.db.prepare("UPDATE lines SET text = ?, updated_at = ? WHERE id = ?").run(text, at, id);
+    this.written(id, { text, sources: this.cameFrom(id).filter((c) => /^e:/.test(c)) }, "sleep", at, renames);
   }
 
   // Recall counts (docs/memory.md, "Recall counts")
@@ -2730,7 +2724,7 @@ export class PoolStore extends PoolReader {
     })();
   }
 
-  // Vectors (docs/briefs/recall-meaning.md)
+  // Vectors (docs/memory.md, "Recall by meaning")
 
   /**
    * Indexed items with no vector from `model`: a message by its spoken words (a tool result or a message with none is
@@ -2755,31 +2749,31 @@ export class PoolStore extends PoolReader {
 
   /**
    * Stores vectors from `model`, dropping any other model's: one model, one index. A row with no vector marks an item
-   * the model skips. A row carrying `seen` and `row` (unembedded's) is stored only if the index still holds that text
+   * the model skips: one with nothing to embed, or, `refused`, one whose text the model refused. A row carrying `seen` and `row` (unembedded's) is stored only if the index still holds that text
    * there: an item deleted or rewritten while the model worked gets no vector, so none outlives its memory or describes
    * old words. The row makes it a point lookup; the id and text keep it right when FTS5 gives a freed row number again.
    */
-  putVectors(model: string, rows: { id: string; kind: Kind; vec?: Float32Array; seen?: string; row?: number }[]): void {
-    const put = this.db.prepare("INSERT OR REPLACE INTO vectors (id, kind, model, vec) VALUES (?, ?, ?, ?)");
+  putVectors(model: string, rows: { id: string; kind: Kind; vec?: Float32Array; refused?: boolean; seen?: string; row?: number }[]): void {
+    const put = this.db.prepare("INSERT OR REPLACE INTO vectors (id, kind, model, vec, refused) VALUES (?, ?, ?, ?, ?)");
     const current = this.db.prepare("SELECT 1 FROM search WHERE rowid = ? AND id = ? AND text = ?");
     this.db.transaction(() => {
       this.db.prepare("DELETE FROM vectors WHERE model != ?").run(model);
       for (const r of rows) {
         if (r.seen !== undefined && !current.get(r.row ?? -1, r.id, r.seen)) continue;
-        put.run(r.id, r.kind, model, r.vec ? Buffer.from(r.vec.buffer, r.vec.byteOffset, r.vec.byteLength) : null);
+        put.run(r.id, r.kind, model, r.vec ? Buffer.from(r.vec.buffer, r.vec.byteOffset, r.vec.byteLength) : null, r.refused ? 1 : 0);
       }
     })();
   }
 
   /**
-   * How many indexed items `model` has been through (a vector, or marked skipped), and how many are left, over what
-   * the embedder embeds: sleep's threads, which recall never shows, don't count. A local-only thread waiting for a
-   * local model counts as left.
+   * How many indexed items `model` has been through (a vector, or marked skipped), how many it refused of those, and
+   * how many are left, over what the embedder embeds: sleep's threads, which recall never shows, don't count. A
+   * local-only thread waiting for a local model counts as left.
    */
-  vectorCount(model: string): { done: number; left: number } {
-    const done = (this.db.prepare("SELECT count(*) AS n FROM vectors WHERE model = ? AND id NOT LIKE 'e:sleep/%'").get(model) as { n: number }).n;
+  vectorCount(model: string): { done: number; refused: number; left: number } {
+    const { done, refused } = this.db.prepare("SELECT count(*) AS done, coalesce(sum(refused), 0) AS refused FROM vectors WHERE model = ? AND id NOT LIKE 'e:sleep/%'").get(model) as { done: number; refused: number };
     const total = (this.db.prepare("SELECT count(*) AS n FROM search WHERE id NOT LIKE 'e:sleep/%'").get() as { n: number }).n;
-    return { done, left: Math.max(0, total - done) };
+    return { done, refused, left: Math.max(0, total - done) };
   }
 
   /** Merges old segments so deleted text doesn't linger in the index. */

@@ -1,7 +1,7 @@
 // `lyrica mem`: her memory at the prompt, as the web's memory browser has it.
 // A client of lyricad over its socket. Text passes through this process and
 // the terminal only: editing is a line editor here, never $EDITOR and a temp
-// file, and export prints to standard output (docs/briefs/terminal-clients.md).
+// file, and export prints to standard output (docs/daemon.md, "Terminal clients").
 import type { MemoryDetail, MemoryExport, MemoryHistory, MemoryHit, Pool, UserMap } from "@lyrica/daemon/api";
 import { type Client, Interrupted, type Io, printable, signIn, socketPath, take, terminalIo, value } from "./client.ts";
 

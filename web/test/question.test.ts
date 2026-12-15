@@ -46,7 +46,7 @@ describe("question cards", () => {
     expect(html).not.toContain(args.context);
     if (typeof answer === "number") expect(html).toContain("<svg");
   });
-  it("shows a root step's sudoers lines with the command that adds them, or visudo on a card from before that command", () => {
+  it("shows a root step's sudoers lines with the command that adds them", () => {
     const root = { machine: "box", path: "/home/ada/x.sh", sha256: "ab", command: "f=$(mktemp) && sudo bash \"$f\"", script: "echo hi", why: "Restarts ssh.",
       sudoers: [{ line: "ada ALL=(root) NOPASSWD: /usr/bin/apt-get update", warning: "a package can run any script as root" }] };
     const html = (r: typeof root & { sudoersCommand?: string }) =>
@@ -56,8 +56,6 @@ describe("question cards", () => {
     expect(withCommand).toContain("sudo visudo -c -f /etc/sudoers.d/lyrica.new");
     expect(withCommand).toContain("apt-get update: a package can run any script as root.");
     expect(withCommand.match(/class="code-lang">Command</g)).toHaveLength(2);
-    expect(withCommand).not.toContain("sudo visudo -f /etc/sudoers.d/lyrica<");
-    expect(html(root)).toContain("sudo visudo -f /etc/sudoers.d/lyrica");
   });
   it("shows a NixOS root step's lines as one Configuration block, without the sudoers.d command", () => {
     const root = { machine: "box", path: "/home/ada/x.sh", sha256: "ab", command: "f=$(mktemp) && sudo bash \"$f\"", script: "echo hi", why: "Restarts nginx.",

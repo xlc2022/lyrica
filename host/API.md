@@ -35,12 +35,14 @@ on `/v1`, where OpenAI clients read `error.message`.
 | 404 | `not_found` | No such model, recipe, download or file. |
 | 409 | `in_use` | The model or file is in use by a running request, or a link is already downloading. |
 | 409 | `load_cancelled` | The model's load was stopped by an unload while it loaded: the Load itself and every request that was waiting for it. |
+| 409 | `context_unknown` | A chat model whose files don't give its trained context length, with no Context length saved: the host doesn't guess one. |
 | 409 | `above_recommended` | A stretch above the factor the model's card documents, saved without `anyway`. |
 | 413 | `too_large` | A `/v1` request body over 64 MiB ("The request is larger than the model host takes (64 MiB)."). Pi reads a 413 as a request too big for the model: it compacts the thread and tries again. |
 | 503 | `paused` | The host is paused. The harness uses its fallback routes. |
 | 503 | `busy` | It could fit, but not within the wait limit, because the GPU is busy. The message names what with: "The GPU is busy with a chat model." |
 | 503 | `restarting` | A restart is under way. |
 | 503 | `model_unavailable` | The server for this model (llama.cpp, vLLM, ComfyUI, stable-diffusion.cpp or a speech server) isn't running, didn't answer or couldn't load it (or, for a Qwen3-TTS voice model, the host has no NVIDIA GPU) (a llama.cpp server that died while loading: "llama.cpp's server for this model exited with code 134 while loading."; one that stopped reading: "llama.cpp read 128.0 GB of this model's 200.0 GB, then nothing more for 10 minutes."), or ComfyUI refused or failed the job (the message names the error type and node types, never an input's value; when it ran out of GPU memory mid-job, "ComfyUI ran out of GPU memory making the image (SeedVR2VideoUpscaler). A smaller size, scale or maxSize fits."). The host itself is up: its other models may still work. |
+| 503 | `not_measured` | llama.cpp's router gave no measurement of the model before loading it (it failed, took over a minute, or gave no figure for a GPU), so the host didn't load it on its estimate. The message says to lower the context or batch size, or, when every model is refused this way, to restart the llama.cpp container. Lyrica doesn't pass this to the next model: it is a fault to fix. |
 | 503 | `unavailable` | A part of the host itself isn't running, such as the download service. |
 | 507 | `too_big` | The model can't fit on any GPU it may use, even with everything idle unloaded (idle image recipes are unloaded first, since ComfyUI may hold more than they count). Not 413, which Pi reads as a request too large and compacts the thread for (hosts before this one sent 413). |
 | 507 | `no_space` | Not enough free space for a download. |
@@ -380,8 +382,10 @@ load (`too_big`) turns API access off again, with the reason as
     unpinned models are unloaded, loaded embedding models and rerankers staying (Lyrica
     embeds and reranks on every turn, so a chat model filling the GPUs would swap with
     it on each call; in steps of 1024, from 4096), never more than the
-    trained length times the stretch; 32768 when nothing fits or the
-    trained length is unknown. It counts system RAM only for a llama.cpp
+    trained length times the stretch; 32768 when nothing fits (the load is
+    then refused with the reason). A chat model whose trained length is
+    unknown reports 32768 but isn't loaded until a context is saved
+    (`context_unknown`). It counts system RAM only for a llama.cpp
     model that can't fit its GPUs at any context: then the largest that
     its GPUs and what is left of the RAM allowance hold. A model keeps the context it loaded with
     while it stays loaded; Reload sizes it with the old instance counted as
@@ -528,11 +532,12 @@ embeddings and dictation receive neither parser.
   length." A load that llama.cpp's own measurement finds too big is
   refused the same way, naming it: "This model needs about 99.7 GB on GPU
   1 by llama.cpp's measurement, of it 9.2 GB for its cache and buffers;
-  the GPU has 95.1 GB free." So is one whose measurement failed
-  after a load at the same placement and settings died:
-  "llama.cpp couldn't measure this model with a context of 500000 tokens,
-  and its last load with these settings failed; lower the context length
-  or the batch size." A failed measurement alone loads on the estimate.
+  the GPU has 95.1 GB free." A load with no measurement is refused
+  (`not_measured`), never planned from the estimate: "llama.cpp couldn't
+  measure this model with a context of 500000 tokens, so the host didn't
+  load it. Lower the context length or the batch size. If every model on
+  this host is refused like this, llama.cpp itself is stuck: restart its
+  container (docker restart lyrica-host-llamacpp-1)."
 
 `settings`:
 
@@ -753,9 +758,7 @@ Only the repository's name and revision leave the host.
   failed step (`fetch`, `pause`, `drain`, `probation`, `stopped` when the
   run was stopped partway, or a refusal such as `not on main`); `last` is the last update, `{ tag, commit, at, ok }`. While it
   updates the host pauses, restarts and, unless it was paused before,
-  resumes. `changesFolder` is true when the updater also takes a models
-  folder, and `commits` when it takes a commit (a 40-hex hash; `409
-  unavailable` otherwise). With both, the tag must point at the commit
+  resumes. A commit is a 40-hex hash. With a tag and a commit, the tag must point at the commit
   (`not the tag's commit`); a commit alone is labelled `main` in `tag` and
   `last.tag`.
 - `POST /host/v1/models-folder` with `{ "path": "/mnt/big/models" }` (a
@@ -763,7 +766,7 @@ Only the repository's name and revision leave the host.
   that folder on the host machine (README.md, "The models folder"), and
   answers `202` with `{ "update": … }`. `400` for a path that isn't
   absolute or holds a control character; `409 unavailable` when the host
-  has no updater or one without `changesFolder`; `409 updating` while one
+  has no updater; `409 updating` while one
   runs. While it moves, `update.models` is the folder asked for, and `state`
   goes through the same steps as an update; a refusal leaves `state`
   `failed` with `models` and `error`: `not a folder`, `a system folder`,
@@ -1055,7 +1058,9 @@ as `{ "parts": [...] }`, each entry like this:
   reads as `qwen-image-2.1` only when its metadata's `ss_base_model_version`
   says `qwen_image_2` or its file name says "qwen-image-2.1" or "qwen21". A file whose
   architecture has no template stays a file: it is listed but no recipe
-  can use it.
+  can use it. `flux2-klein-4b`, `flux2-klein-9b` and `wan2.2-5b` have no
+  template; they are still read, so such a file isn't proposed under the
+  `flux` or Wan 14B template.
 - `precision`: `fp32`, `bf16`, `fp16`, `fp8`, `int8`, or a GGUF quantisation such
   as `Q4_K`.
 - Only the safetensors header (or GGUF metadata) is read, never the
@@ -1157,9 +1162,9 @@ as `{ "parts": [...] }`, each entry like this:
   is here each gap between two frames gains a frame, so its `fps` here is
   doubled. Installing a starter again
   adds a part it gained since, such as the 14B starters' RIFE, but not a
-  speed LoRA. Wan 2.2 5B's template takes an optional speed LoRA
-  (FastWan, which its starter runs at 6 steps and CFG 1); a scan proposes
-  a 5B model with it, missing until it is here.
+  speed LoRA. A scan proposes a model with its template's speed LoRA
+  (MiniMax H3's), missing until it is here, and the most likely starter's
+  file named for it; an optional LoRA (H3's realism) is left out.
 - `takesLoras`: the LoRA files on this host a request may add for one job
   ("LoRAs for one job"): those whose architecture fits the recipe's, other
   than the ones its template loads itself. Empty on a stable-diffusion.cpp
@@ -1266,8 +1271,8 @@ Calls:
     `longestSeconds` cap) become its
     starter's as this host ships it now, for a recipe installed before
     the starter changed; its files and LoRAs stay, but a starter's LoRA
-    part the recipe lacks (Wan 2.2 5B's FastWan, which its settings are
-    for) joins it as missing, so the recipe isn't ready until
+    part the recipe lacks (MiniMax H3 Turbo's speed LoRA, which its
+    settings are for) joins it as missing, so the recipe isn't ready until
     `download-parts` fetches it. `400` for a recipe not
     made from a starter on this host (a copy has none);
   - `{ "op": "useFor", "useFor": "fast" }`: `fast`, `quality` or `both`,

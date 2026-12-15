@@ -177,6 +177,8 @@ describe("a night's sleep", () => {
     });
     const run = await s.sleep.run(s.ada.id, "general", "scheduled");
     expect(run.status).toBe("complete");
+    const [journal] = v.own.listJournal(1);
+    expect(journal!.text).toContain("Moonlit tomatoes");
 
     // The wake phase never saw the dream: not in recall, not by reading it, not from the dream's thread.
     expect(seen.wake.length).toBeGreaterThan(2);

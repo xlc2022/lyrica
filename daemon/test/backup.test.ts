@@ -1,4 +1,4 @@
-// Settings backup and import (docs/briefs/settings-backup.md): a sealed file brings connections back with their
+// Settings backup and import (docs/daemon.md, "Settings backup"): a sealed file brings connections back with their
 // secrets, a file without secrets holds none, a wrong passphrase or a changed file saves nothing, and the
 // server's file and its identity are an administrator's to restore.
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -25,7 +25,7 @@ async function setup() {
     u.prepare("INSERT INTO endpoints (id, name, kind, api, base_url, api_key, created_at) VALUES (?, 'Garden box', 'local', 'openai', 'http://10.0.0.5:8080/v1', ?, '2026-01-01T00:00:00Z')").run(ids.endpoint, KEY);
     u.prepare("INSERT INTO offerings (id, endpoint, model, manual, created_at) VALUES (?, ?, 'tomato-7b', 1, '2026-01-01T00:00:00Z')").run(ids.offering, ids.endpoint);
     u.prepare("INSERT INTO model_presets (id, name, scope, entries, updated_at) VALUES ('33333333-cccc-4ccc-8ccc-333333333333', 'Evenings', 'general', ?, '2026-01-01T00:00:00Z')").run(JSON.stringify({ chat: { offering: ids.offering } }));
-    u.prepare("INSERT INTO machines (name, host, port, username, private_key) VALUES ('shed', '10.0.0.9', 22, 'ada', ?)").run(MACHINE_KEY);
+    u.prepare("INSERT INTO machines (name, host, port, username, private_key, host_key) VALUES ('shed', '10.0.0.9', 22, 'ada', ?, 'SHA256:test')").run(MACHINE_KEY);
     return ids;
   });
   const wipe = (userId: string) => db(userId, (u) => { for (const t of ["offerings", "endpoints", "machines"]) u.prepare(`DELETE FROM ${t}`).run(); u.prepare("DELETE FROM model_presets WHERE builtin IS NULL").run(); });
@@ -58,7 +58,10 @@ describe("settings backup", () => {
     expect(made.status).toBe(200);
     const file = made.bytes;
     expect(header(file)).toMatchObject({ t: "lyrica", format: 1, kind: "settings", scope: "user", secrets: true, endpoints: 1, hosts: 0 });
-    for (const hidden of [KEY, "Garden box", "10.0.0.5", "shed", "Evenings", "Ada"]) expect(text(file)).not.toContain(hidden);
+    // Looked for outside the sealed data: random base64 holds a short word like "Ada" now and then.
+    const clear = text(file).replace(/"data":"[A-Za-z0-9+/=]*"/g, '"data":""');
+    expect(clear).not.toBe(text(file));
+    for (const hidden of [KEY, "Garden box", "10.0.0.5", "shed", "Evenings", "Ada"]) expect(clear).not.toContain(hidden);
 
     wipe(rt.ada.id);
     const wrong = await send(ada, `${u}/settings/import`, file, { passphrase: "not the passphrase" });

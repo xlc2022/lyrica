@@ -1,4 +1,4 @@
-// A thread or project as a Lyrica file carries it (docs/briefs/thread-export.md): the round trip keeps each
+// A thread or project as a Lyrica file carries it (docs/daemon.md, "Export and import of threads and projects"): the round trip keeps each
 // message's "Do not log" flag and the memories that came from the thread, and a file without memories is the
 // conversation alone.
 import { describe, expect, it } from "vitest";

@@ -186,7 +186,7 @@ export interface LinkRequest { password: string; login: string; otherPassword: s
  * DELETE /api/u/:userId/proposals/:id → Ok
  * POST /api/u/:userId/proposals/:id/send → Ok: copied to the administrators' list, and the draft goes.
  */
-/** `private`: it came from Private (or from before drafts said where they came from); it shows only where the display shows Private. */
+/** `private`: it came from Private; it shows only where the display shows Private. */
 export interface ProposalDraft { id: number; path: string; text: string; reason: string; author: string; createdAt: string; private: boolean }
 export interface ProposalDraftChange { text?: string; reason?: string }
 
@@ -296,6 +296,8 @@ export interface EndpointInfo {
   /** Unreachable for 14 days. Fallbacks skip it. */
   stale: boolean;
   downSince?: string;
+  /** Why its model list couldn't be read again after a change (an install, copy, rename or saved settings), until a read succeeds; editors only. */
+  listError?: string;
   /** A plan whose sign-in lapsed: Sign in again. Fallbacks skip it. */
   signedOut?: boolean;
   /** A plan that reached its usage limit: when it resets. Fallbacks skip it until then. */
@@ -414,10 +416,6 @@ export interface HostUpdate {
   available: boolean;
   /** Why not, in words for the person. */
   reason?: string;
-  /** It also moves the host to another models folder (POST /api/u/:userId/hosts/:endpointId/models-folder). */
-  changesFolder?: boolean;
-  /** It also takes a commit: Lyrica's latest merge, or the commit her tag must point at. */
-  commits?: boolean;
   state: "idle" | "requested" | "fetching" | "draining" | "building" | "rolling-back" | "failed";
   since?: string;
   tag?: string;
@@ -814,10 +812,9 @@ export interface MachineInfo {
   nixos?: boolean;
   /**
    * The host key the user confirmed (SHA256:…), or for Proxmox the certificate's
-   * fingerprint (AB:CD:…); null for a machine from before confirming, which
-   * can't be used until it is.
+   * fingerprint (AB:CD:…).
    */
-  hostKey: string | null;
+  hostKey: string;
   /** Its address resolved outside the LAN, loopback and tailnet at the last check; on a private machine, the user accepted that. */
   offNetwork: boolean;
   lastUsed: string | null;
@@ -929,7 +926,7 @@ export interface GitAccountInfo {
   state?: { kind: "signedIn" | "rejected" | "unreachable" | "offNetwork"; since: string };
   /**
    * A Forgejo/Gitea account whose host resolves into her own network gets the
-   * tailnet webhook (docs/briefs/ci-wakes.md step 4): where the forge POSTs,
+   * tailnet webhook (DESIGN.md, "CI wakes"): where the forge POSTs,
    * and the secret that signs it. Absent for GitHub (which is polled) and for
    * an account whose host is off her network.
    */
@@ -1614,7 +1611,7 @@ export interface VideoPart { type: "video"; path: string; model: string; width: 
 export type ArtifactKind = "html" | "svg" | "markdown" | "react";
 
 /**
- * Artifacts (docs/briefs/artifacts.md): pages she published with `page publish` or the user imported, each kept with
+ * Artifacts (DESIGN.md, "Artifacts"): pages she published with `page publish` or the user imported, each kept with
  * every version. Only the pools the display shows are listed or reached (404 otherwise).
  *
  * GET /api/u/:userId/artifacts/:pool?thread=<id> → ArtifactInfo[]: that thread's, newest change first; a project
@@ -1649,7 +1646,7 @@ export interface ArtifactDetail { artifact: ArtifactInfo; versions: ArtifactVers
 export interface ArtifactRestore { version: number }
 export interface ArtifactRename { title: string }
 
-/** An artifact she published in this reply (docs/briefs/artifacts.md): its card names the version this call made. */
+/** An artifact she published in this reply (DESIGN.md, "Artifacts"): its card names the version this call made. */
 export interface ArtifactPart { type: "artifact"; id: string; title: string; kind: ArtifactKind; version: number }
 
 export type MessagePart =
@@ -1677,7 +1674,7 @@ export type MessagePart =
 export interface RootStep {
   machine: string; path: string; sha256: string; command: string; script: string; why: string;
   sudoers?: { line: string; warning?: string }[];
-  /** With `sudoers`: the command that adds the lines, checked by visudo first (absent on a card from before it existed). */
+  /** With `sudoers`: the command that adds the lines, checked by visudo first. */
   sudoersCommand?: string;
   /** With `sudoers` on a NixOS machine, in place of `sudoersCommand`: the security.sudo.extraRules lines and the rebuild. */
   sudoersNixos?: string;
@@ -1887,7 +1884,7 @@ export interface RewindResponse { removed: number; subagents: number; pins: numb
 
 // --- Changes: a thread's branch against its base ---
 
-/** A thread's open pull request on a repository, as the forge watcher last saw it (docs/briefs/ci-wakes.md). `draft`: marked a draft there. */
+/** A thread's open pull request on a repository, as the forge watcher last saw it (DESIGN.md, "CI wakes"). `draft`: marked a draft there. */
 /** `head`: the head commit; `branch`: its branch's name and `baseSha`: the base's commit, where the forge gives them. */
 export interface OpenPull { repo: string; number: number; head: string; branch?: string; baseSha?: string; url: string; draft?: true; checks: { name: string; result: CheckResult | null }[] }
 /** One checkout's changes with its pull request where the watcher knows one. `worktree`: a project thread's own checkout. */
@@ -2323,7 +2320,8 @@ export interface MemoryOverview {
    * indexed items that model has been through (`done` of `total`). No `model`: no usable Embeddings model, so
    * memory search there is by words alone until one is set (docs/memory.md, "Search").
    */
-  embedded: { pool: Pool; model?: string; done: number; total: number; reranker?: string }[];
+  /** Per pool: items the model has been through of the total, and of those, how many it refused (left out of recall by meaning). */
+  embedded: { pool: Pool; model?: string; done: number; total: number; refused?: number; reranker?: string }[];
 }
 
 export interface MemoryItem {
@@ -2533,7 +2531,7 @@ export interface PassphraseRotate { current: string; next: string }
 /** POST /api/u/:userId/admin/users → UserCard */
 export interface NewUser { login: string; password: string; displayName: string; pronouns: Pronouns; admin: boolean }
 /** PUT /api/u/:userId/admin/users/:targetId/admin → UserCard. The last administrator can't be demoted. */
-/** PUT /api/u/:userId/admin/users/:targetId/password (AdminPassword) → Ok. The user's data stays (DESIGN.md, "Users"); they are logged out everywhere, and `Me.warning` tells them until they change it. 401 when `yourPassword` is wrong; 409 for a user with no recovery copy yet. */
+/** PUT /api/u/:userId/admin/users/:targetId/password (AdminPassword) → Ok. The user's data stays (DESIGN.md, "Users"); they are logged out everywhere, and `Me.warning` tells them until they change it. 401 when `yourPassword` is wrong. */
 export interface AdminPassword { password: string; /** The administrator's own password, asked again. */ yourPassword: string }
 export interface AdminFlag { admin: boolean }
 /** POST /api/u/:userId/admin/wipe → WipeResult. The administrator's own password, and the ticked box. */
@@ -2948,7 +2946,7 @@ export interface CodexStatus { installed: boolean; signedIn: boolean; signIn?: {
 // --- Image files ---
 /** GET /api/u/:userId/threads/:pool/:threadId/file?path=… → sniffed file bytes, no-store; thread folder only. */
 /**
- * A skill in the user's library (docs/briefs/skills.md): the person's ("user") or hers ("lyrica"). Hers waits
+ * A skill in the user's library (DESIGN.md, "Skills"): the person's ("user") or hers ("lyrica"). Hers waits
  * for approval unless auto-approve is on; `call` is her save_skill call, whose card in `thread` shows its state.
  */
 export interface SkillInfo {

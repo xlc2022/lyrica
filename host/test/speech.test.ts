@@ -154,18 +154,6 @@ describe("voice placement", () => {
     expect(validate(kokoro(), { placement: { mode: "auto" } }, [], all, true)).toEqual({ placement: { mode: "auto" } });
     expect(() => validate(kokoro(), { placement: { mode: "gpus", gpus: [0] } }, gpus, all, true)).toThrow("run on the CPU on this host");
   });
-
-  it("allows speech on GPUs saved before it existed, once", () => {
-    const dir = mkdtempSync(join(tmpdir(), "lyrica-state-"));
-    writeFileSync(join(dir, "state.json"), JSON.stringify({ gpuSettings: { 0: { excluded: false, servers: ["llamacpp", "vllm"] }, 1: { excluded: false, servers: ["llamacpp"] } }, usage: { m: { requests: 1, promptTokens: 0, completionTokens: 0, images: 0, seconds: 1 } } }));
-    const state = new StateFile(dir);
-    expect(state.get().gpuSettings[0]!.servers).toEqual(["llamacpp", "vllm", "speech"]);
-    expect(state.get().gpuSettings[1]!.servers).toEqual(["llamacpp"]);
-    expect(state.get().usage.m!.audioSeconds).toBe(0);
-    // Taken off again by hand, it stays off.
-    state.update((s) => void (s.gpuSettings[0]!.servers = ["llamacpp", "vllm"]));
-    expect(new StateFile(dir).get().gpuSettings[0]!.servers).toEqual(["llamacpp", "vllm"]);
-  });
 });
 
 describe("/v1/audio", () => {

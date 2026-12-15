@@ -162,7 +162,7 @@ CREATE TABLE IF NOT EXISTS call_totals (
 );
 `;
 
-/** Named model presets and the two columns' state, in user.db (docs/briefs/model-presets.md). An entries value is a JSON object of `{ task: Entry }`. */
+/** Named model presets and the two columns' state, in user.db (docs/models.md, "Presets and lists"). An entries value is a JSON object of `{ task: Entry }`. */
 export const PRESET_SCHEMA = `
 -- A named map of task to entry, with a scope: private takes local models only,
 -- general mixes local and cloud. builtin is null for user presets. Names are

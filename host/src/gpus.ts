@@ -28,7 +28,7 @@ const MIB = 1024 * 1024;
 
 /**
  * The CMP 100-210, a mining card whose FP16 tensor cores are throttled
- * (docs/briefs/cmp-100-210.md), under both PCI IDs it ships with.
+ * (host/README.md, "CMP 100-210 unlock"), under both PCI IDs it ships with.
  */
 export const CMP_100_210 = ["10de:1df4", "10de:1d84"];
 export const isCmp = (pciId: string | undefined): boolean => CMP_100_210.includes(pciId ?? "");

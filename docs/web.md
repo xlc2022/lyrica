@@ -409,7 +409,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   menu, a drawer or the thread beside. It stops at the ends, where that button is disabled, and the
   facts read "Image 2 of 4". Escape closes
   a menu inside first, then the viewer, and so does any navigation.
-- **Artifacts** (`Artifacts.tsx`, docs/ux.md §6, docs/briefs/artifacts.md):
+- **Artifacts** (`Artifacts.tsx`, docs/ux.md §6, DESIGN.md "Artifacts"):
   an `artifact` part of the agent's message draws as `ArtifactCard`; the live
   stream's `tool_end.artifact` adds the same part. `openArtifact({ pool, id,
   version? })` dispatches a window event that `ArtifactHost`, mounted once
@@ -664,8 +664,10 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   **Pair**, then the fingerprint in mono; with `?host=<id>`, **Pair again…**
   for that host: "Pair <host> again", only the Pairing code, `POST …/pair`). A
   host card: name (its ID as the tooltip), state (Online, Paused, Pausing,
-  Restarting, Unreachable with the duration, Moving, Updating, or Unpaired
-  when the host has revoked this server), an "update available" pill while
+  Restarting, Unreachable with the duration, Moving, Updating, Unpaired
+  when the host has revoked this server, or List not read in place of
+  Online when its model list couldn't be read again after a change, the
+  error in its tooltip, from `EndpointInfo.listError`), an "update available" pill while
   it runs a different commit from the daemon, then Pause or Resume
   (administrators on a shared host; disabled with "Nothing is loaded"), or
   **Pair again…** in its place while Unpaired, **Edit** and the ⋯ (Update
@@ -704,7 +706,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   a plan's kind, only you and explicit account label in mono if supplied,
   hiding its placeholder URL; a keyed endpoint's URL, masked key suffix in
   mono, shared or only you and ID. Short keys show the mask alone. Local rows
-  keep unencrypted and stale pills. State, "N models", **Edit** (the same
+  keep unencrypted and stale pills. State (List not read in place of Up,
+  as on a host card, while `listError` is set), "N models", **Edit** (the same
   drawer; API key "leave blank to keep",
   Remove key; a plan's drawer has Name only, under its facts line, and a Claude plan's adds the
   **Plain prompt** switch, saved with Name as `plainPrompt`). Add endpoint suggests ChatGPT
@@ -1004,8 +1007,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   (Add to Private 2, Decline 2), and none when they share none. Twenty rows at a time, with
   Show more. The welcome page shows the first four decisions in a card
   with All N.
-- **Set up Lyrica** (`src/Setup.tsx`; docs/ux.md §6 "Setting up Lyrica";
-  [briefs/web-bootstrap.md](briefs/web-bootstrap.md)): while
+- **Set up Lyrica** (`src/Setup.tsx`; docs/ux.md §6 "Setting up Lyrica"): while
   `GET /api/state` says `setup`, this page stands where the unlock page
   would. One card, steps as sections with eyebrows: Code and passphrase
   (the code from `lyrica admin setup-code`, the passphrase

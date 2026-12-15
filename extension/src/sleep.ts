@@ -643,25 +643,29 @@ export function sleepTools(phase: SleepPhase, s: SleepTools): ExtensionFactory {
           return text(`Corrected [${page.id}].`);
         },
       });
-      pi.registerTool({
-        name: "raise",
-        label: "Raise",
-        description: "Raise a question for the person: a contradiction, or something you'd otherwise have to guess. It shows in the Sleep section and in WAKE.",
-        promptSnippet: "raise a question instead of guessing",
-        parameters: Type.Object({
-          text: Type.String({ description: "Said to the person, as you would say it to them: \"you\", not their name." }),
-          source: Type.Optional(Type.String({ description: "The memory it's about, like p:homelab or l:…" })),
-        }),
-        async execute(_id, params) {
-          const source = params.source?.trim() || `t:${s.threadId}`;
-          // One item per subject: what was raised before and the person hasn't answered still stands.
-          const same = own.listItems().find((i) => !i.thread && nearCopy(params.text, i.text));
-          if (same) return text(`You already raised that (${same.id}); it still waits for the person.`);
-          own.addItem(s.runId, { kind: "question", text: asUserToken(params.text, s.user), source });
-          return text("Raised the question.");
-        },
-      });
     }
+    // The dream's only output beyond its journal entry is a persona suggestion (docs/sleep.md, "Dream").
+    if (phase !== "dream") pi.registerTool({
+      name: "raise",
+      label: "Raise",
+      description: phase === "tidy"
+        ? "Raise a question for the person: a contradiction, or something you'd otherwise have to guess. It shows in the Sleep section and in WAKE."
+        : "Note something you'd like to bring up with the person sometime. It shows in the Sleep section; they can start a chat from it.",
+      promptSnippet: phase === "tidy" ? "raise a question instead of guessing" : "keep a thought to bring up later",
+      parameters: Type.Object({
+        text: Type.String({ description: "Said to the person, as you would say it to them: \"you\", not their name." }),
+        source: Type.Optional(Type.String({ description: "The memory it's about, like p:homelab or l:…" })),
+      }),
+      async execute(_id, params) {
+        const kind: SleepItem["kind"] = phase === "tidy" ? "question" : "thought";
+        const source = params.source?.trim() || `t:${s.threadId}`;
+        // One item per subject: what was raised before and the person hasn't answered still stands.
+        const same = own.listItems().find((i) => !i.thread && nearCopy(params.text, i.text));
+        if (same) return text(`You already raised that (${same.id}); it still waits for the person.`);
+        own.addItem(s.runId, { kind, text: asUserToken(params.text, s.user), source });
+        return text(kind === "question" ? "Raised the question." : "Kept it for later.");
+      },
+    });
     if (phase === "dream") {
       pi.registerTool({
         name: "write_journal",
