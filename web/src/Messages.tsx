@@ -23,6 +23,7 @@ import { shortModel } from "./ModelLabel.tsx";
 import { CallStats, callLine } from "./CallStats.tsx";
 import { ConfirmDialog, ErrorText, fullTime, Prose, sendsOnEnter, useAction, useDismiss, wakeTime } from "./ui.tsx";
 import { OfflinePage } from "./OfflinePage.tsx";
+import { ContextAnswered, ContextQuestion } from "./ContextQuestion.tsx";
 import { basename, fileTarget, InlineImage, isImagePath, isUnderWorkdir, largeUrl, Lightbox, PathText, SHARED, useFileLinks, type FileLinks } from "./paths.tsx";
 import { CopyButton } from "./CopyButton.tsx";
 import { ArgList, resultFacts, ToolArgs } from "./ToolArgs.tsx";
@@ -116,7 +117,7 @@ export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewi
     <>
       {hasMore && <button type="button" className="older" disabled={loading} onClick={() => run(loadOlder)}>Show earlier messages</button>}
       <ErrorText error={error} />
-      {loaded && !project && !messages.length && !live.items.length && <p className="muted empty">Say hello.</p>}
+      {loaded && !project && !messages.length && !live.items.length && !live.queued.length && <p className="muted empty">Say hello.</p>}
       {!shownMessages.length && project?.overview.threads.map(t => <ThreadCard key={t.id} t={t} userId={ctx.user.id} env={project} />)}
       {conversationNodes(shownMessages, hideFrom === undefined ? live.items.filter((_, i) => !storedUsers.has(i)) : [], live.busy, env, ctx.user.displayName, looks, cards)}
       {live.busy && live.gpuWait
@@ -135,6 +136,8 @@ export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewi
       {live.queued.map((q, i) => (
         <QueuedRow key={q.id} base={base} i={i} q={q} who={ctx.user.displayName} busy={live.busy} onError={onError ?? (() => {})} />
       ))}
+      {/* Under the message it holds (docs/ux.md, "The context window question"). */}
+      {live.contextAsk && <ContextQuestion key={live.contextAsk.offeringId} base={base} ask={live.contextAsk} />}
       {large && createPortal(<Lightbox path={large.path} url={large.url} bare onClose={() => setLarge(undefined)} />, document.body)}
     </>
   );
@@ -485,6 +488,7 @@ function LiveMessage({ item, env, you, streaming, shown, images, sources }: { it
     return <LookMarker text={text} told={item.told ? item.told.map((t) => ({ threads: [{ pool: env.pool, id: t.threadId }], text: t.text })) : toldIn(text, env.pool)} env={env} />;
   }
   if (item.role === "notice") return <Notice text={item.text} status={item.status} threads={item.threads} env={env} />;
+  if (item.role === "context") return <ContextAnswered model={item.model} tokens={item.tokens} />;
   return (
     <>
       <Parts parts={item.parts} env={env} model={item.model} streaming={streaming && !item.error} shown={shown} images={images} sources={sources} />
