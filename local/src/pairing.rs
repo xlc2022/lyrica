@@ -48,6 +48,12 @@ pub fn client_proof(code: &str, host_fp: &str, client_fp: &str, nonce: &str) -> 
     proof(code, "client", host_fp, client_fp, nonce)
 }
 
+/// The host's side of the proof, for a fake host in tests.
+#[cfg(test)]
+pub fn host_proof_for_tests(code: &str, host_fp: &str, client_fp: &str, nonce: &str) -> String {
+    proof(code, "host", host_fp, client_fp, nonce)
+}
+
 /// Checks the host's answer in constant time.
 pub fn host_proof_ok(code: &str, host_fp: &str, client_fp: &str, nonce: &str, got: &str) -> bool {
     let want = proof(code, "host", host_fp, client_fp, nonce);
