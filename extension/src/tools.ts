@@ -1,6 +1,6 @@
 import { StringEnum } from "./string-enum.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { kindOf, projectSlug, type Author, type PoolView, type Scope } from "@lyrica/core";
+import { ABOUT_USER, kindOf, projectSlug, type Author, type PoolView, type Scope } from "@lyrica/core";
 import { Type } from "typebox";
 import { countRecalls, scopeFor, formatHit, inContext, keptFrom, readMemory, nearCopy, sameText, search, WORDS_ONLY, type MemoryContext, queryVector } from "./memory.ts";
 import { syncEntries } from "./record.ts";
@@ -35,6 +35,9 @@ export function saveLine(view: PoolView, at: Scope, line: LineToSave, by: { auth
   if (at.project && named === `p:${projectSlug(at.project)}`) {
     // A project's main page is there to write on from the start.
     page = own.mainPage(at.project, by.author, by.run);
+  } else if (!at.project && named === ABOUT_USER) {
+    // So is the page about the user, outside a project.
+    page = own.aboutPage(by.author, by.run);
   } else if (kindOf(named) === "page") {
     // A page outside where this thread writes is, to it, not there.
     const there = own.get(named, { raw: true });
@@ -72,6 +75,7 @@ export function registerMemoryTools(pi: ExtensionAPI, view: PoolView, ctx: () =>
     promptGuidelines: [
       "Save with remember, without asking, what the person would otherwise have to tell you again: a preference, a decision and its reason, what was settled, a fact about them or their world. Before saving, look at your page index for the page it belongs on.",
       "Don't save what a repository already records (its code, its history, its docs, a fix that is committed), or what only matters in this conversation. Progress on work in flight stays in the thread: save what it settled.",
+      `What the person is like, prefers, dislikes or cares about goes on ${ABOUT_USER}, the page about them, which every conversation outside a project starts with whole.`,
       "Credentials never go in memory.",
       "One fact per line, in a sentence or two. A line, a page and the page index each have a size: a save past one is refused and says what to merge or shorten, so do that rather than dropping the fact.",
       "To correct a line, save the corrected fact with replaces set to the old line's ID: it takes that line's place, and the old words stay in its history.",

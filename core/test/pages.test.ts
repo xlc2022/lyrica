@@ -3,6 +3,7 @@ import {
   ABOUT_USER, exportMemories, importMemories, isThreadView, Memory, MEMORY_CAPS, parseMemories, projectSlug, readView, scopeOf, searchView, tidyScope, Users,
   type PoolStore, type PoolView,
 } from "../src/index.ts";
+import { POOL_SCHEMA } from "../src/store/schema.ts";
 import { freshKeyring, profile } from "./helpers.ts";
 
 // Memory as pages of short cited lines (docs/memory.md): what a conversation may read, what a write may hold, and
@@ -151,6 +152,31 @@ describe("pages and lines", () => {
     expect(() => { for (let i = 0; i < 20; i++) view.own.createPage({ title: `Subject ${i}`, summary: long }, "lyrica"); }).toThrow(/page index would hold \d+ characters, over its 3000: shorten page summaries/);
     expect(view.own.indexText([null]).length).toBeLessThanOrEqual(MEMORY_CAPS.index);
     view.close();
+  });
+});
+
+describe("no tags", () => {
+  // A page is the only way memory is grouped (docs/memory.md, "No tags"): free-form tags grew into hundreds of
+  // near-duplicates that nothing kept in order. Adding a column here means a label has come back.
+  const columns = (table: string) => {
+    const body = new RegExp(`CREATE TABLE IF NOT EXISTS ${table} \\(([^;]*)\\);`).exec(POOL_SCHEMA)![1]!;
+    return body.split("\n").map((l) => l.trim().split(/\s+/)[0]!).filter(Boolean);
+  };
+
+  it("gives a line and a page no column for a tag, a category or a folder", () => {
+    expect(columns("lines")).toEqual(["id", "page", "pos", "text", "origin", "author", "user", "created_at", "updated_at"]);
+    expect(columns("pages")).toEqual(["slug", "project", "title", "summary", "origin", "author", "user", "instructions", "created_at", "updated_at"]);
+    expect(POOL_SCHEMA).not.toMatch(/CREATE TABLE IF NOT EXISTS (?:notes|tags?|labels?)\b/);
+  });
+
+  it("holds the page index, the only list of subjects, to its cap", async () => {
+    const { memory, ada } = await setup();
+    const { own } = memory.openThreadView(ada.id, "general");
+    const make = (i: number) => own.createPage({ title: `Subject ${i}`, summary: "x".repeat(180) }, "lyrica");
+    let made = 0;
+    expect(() => { for (; made < 100; made++) make(made); }).toThrow(/page index would hold \d+ characters, over its 3000/);
+    expect(made).toBeGreaterThan(5);
+    expect(own.pageIndex([null])).toHaveLength(made);
   });
 });
 

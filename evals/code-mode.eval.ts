@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLyricaExtension, createThreadsExtension, createSubagentExtension, createDelegateExtension, Delegation, BUILTIN_ROLES } from "../extension/src/index.ts";
 import { CODING_GUIDELINE, CODE_TOOLS_OFF } from "../extension/src/code.ts";
+import { lineOn } from "../core/test/helpers.ts";
 import { withMemory } from "../extension/test/helpers.ts";
 
 // Scripted evidence only. No environment variable can enable a real model here.
@@ -47,11 +48,12 @@ describe("code mode scripted continuity", () => {
     own.setProject(t.threadId);
     own.setGoal(t.threadId, "FIXTURE-GOAL");
     own.putWake("WAKE-SENTINEL", "sleep");
-    own.putPage({ slug: "about-user", title: "About user", summary: "PAGE-INDEX-SENTINEL", text: "ABOUT-SENTINEL" }, "sleep");
+    own.addLine(own.aboutPage("sleep"), "ABOUT-SENTINEL", { author: "sleep" });
     own.setCodeTask(t.threadId, "Fix fixture addition", "Read the failing test");
     const source = own.appendEntry(t.threadId, { piId: "fixture-source", role: "user", text: "fixture addition", data: {} });
-    own.addNotes([{ text: "fixture project note", source }], { author: "lyrica", thread: t.threadId });
-    own.addNotes([{ text: "fixture working preference", about: ["working"] }, { text: "fixture unrelated note" }], { author: "sleep" });
+    // Memory follows the project's scope, Code mode or not: its main page whole, and nothing from outside the project.
+    own.addLine(own.mainPage(t.threadId, "lyrica"), "fixture project line", { author: "lyrica", thread: t.threadId, sources: [source] });
+    lineOn(own, "Unrelated", "fixture unrelated line", undefined, "sleep");
     let code = true;
     let repoReads = 0;
     const f = fakePi();
@@ -62,20 +64,18 @@ describe("code mode scripted continuity", () => {
     expect(on.text).toContain("FIXTURE-GOAL");
     expect(on.text).toContain("Code task");
     expect(on.text).toContain("Fix fixture addition");
-    expect(on.text).toContain("fixture project note");
-    expect(on.text).toContain("fixture working preference");
-    for (const absent of ["STYLE-SENTINEL", "REGISTER-SENTINEL", "TOPIC-SENTINEL", "WAKE-SENTINEL", "ABOUT-SENTINEL", "PAGE-INDEX-SENTINEL", "fixture unrelated note"]) expect(on.text).not.toContain(absent);
+    expect(on.text).toContain("fixture project line");
+    for (const absent of ["STYLE-SENTINEL", "REGISTER-SENTINEL", "TOPIC-SENTINEL", "WAKE-SENTINEL", "ABOUT-SENTINEL", "fixture unrelated line"]) expect(on.text).not.toContain(absent);
     for (const tool of CODE_TOOLS_OFF) expect(on.active).not.toContain(tool);
     expect(repoReads).toBe(1);
     expect(on.text).toContain("never end a reply on a plan or a promise");
     expect(on.text).toContain("check that a library is already used");
-    const recall = f.tools.get("recall");
-    const result = (everywhere?: boolean) => recall.execute("call", { query: "fixture", everywhere });
-    expect(JSON.stringify(await result())).not.toContain("fixture unrelated note");
-    expect(JSON.stringify(await result(true))).toContain("fixture unrelated note");
+    // No parameter widens the scope.
+    expect(JSON.stringify(await f.tools.get("recall").execute("call", { query: "fixture", everywhere: true }))).not.toContain("fixture unrelated line");
     code = false;
     const off = await f.turn("fixture");
-    for (const restored of ["STYLE-SENTINEL", "REGISTER-SENTINEL", "WAKE-SENTINEL", "ABOUT-SENTINEL"]) expect(off.text).toContain(restored);
+    for (const restored of ["STYLE-SENTINEL", "REGISTER-SENTINEL"]) expect(off.text).toContain(restored);
+    for (const outside of ["WAKE-SENTINEL", "ABOUT-SENTINEL", "fixture unrelated line"]) expect(off.text).not.toContain(outside);
     for (const tool of CODE_TOOLS_OFF) expect(off.active).toContain(tool);
     expect(off.text).toContain(CODING_GUIDELINE);
     expect(off.text).not.toContain("never end a reply on a plan or a promise");
@@ -91,22 +91,6 @@ describe("code mode scripted continuity", () => {
     expect(off.text).not.toContain("Code task");
     expect(repoReads).toBe(1);
     t.view.close();
-  });
-
-  it("keeps only working notes outside a project and in the other pool of a private view", async () => {
-    const s = await withMemory();
-    const owner = s.memory.openOwnerView(s.user.id);
-    owner.general.addNotes([{ text: "fixture working preference", about: ["working"] }, { text: "fixture unrelated memory" }], { author: `user:${s.user.id}` });
-    owner.close();
-    for (const pool of ["general", "private"] as const) {
-      const t = s.thread(pool);
-      const f = fakePi();
-      createLyricaExtension(t.context, { persona: () => persona, profile: () => s.user.profile, code: () => true })(f.pi);
-      const on = await f.turn("fixture");
-      expect(on.text).toContain("fixture working preference");
-      expect(on.text).not.toContain("fixture unrelated memory");
-      t.view.close();
-    }
   });
 
   it("sets task text through threads code, rejects subagents, and gives coder project memory", async () => {

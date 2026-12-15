@@ -84,7 +84,7 @@ export function sleepInstruction(phase: SleepPhase, c: { view: PoolView; scope: 
         "5. Where a changed page's summary no longer says what the page holds, correct it with write_page. One line, since the page index shows it.",
         `6. What ${user} wrote or edited is authoritative: never change or fold their lines. If newer conversation contradicts one, raise a question instead.`,
         "7. A source refused because memory from it was deleted stays forgotten: don't write it again in other words, and don't say that something was removed.",
-        project ? "" : `Keep ${ABOUT_USER}, the page about ${user} (what they are like, prefer, dislike and care about), current the same way; make it with write_page if it isn't there.`,
+        project ? "" : `Keep ${ABOUT_USER}, the page about ${user} (what they are like, prefer, dislike and care about), current the same way: it is there to write on (remember) even before it has a line.`,
         `Write {user} for the person, never their name, and {user:obj}, {user:poss}, {user:poss-pro} or {user:refl} for their pronouns${c.pronouns ? ` (${c.pronouns})` : ""}; there is no subject form, so write {user} where "she" or "they" would go. Name a conversation by citing it ([t:…]), never by its title, which can change.`,
       ].filter(Boolean).join("\n"),
     ].filter(Boolean).join("\n\n");
