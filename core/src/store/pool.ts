@@ -757,7 +757,7 @@ export class PoolReader {
       case "line": {
         const r = this.db.prepare("SELECT l.*, p.project FROM lines l JOIN pages p ON p.slug = l.page WHERE l.id = ?").get(id) as (LineRow & { project: string | null }) | undefined;
         return r && {
-          id, kind: "line", text: r.text, page: `p:${r.page}`, sources: this.cameFrom(id), ...(r.project ? { project: r.project } : {}),
+          id, kind: "line", text: r.text, page: `p:${r.page}`, sources: this.sourcesOf(id, r.text), ...(r.project ? { project: r.project } : {}),
           origin: r.origin as Origin, author: r.author, user: r.user === 1, createdAt: r.created_at, updatedAt: r.updated_at,
         };
       }
@@ -782,7 +782,7 @@ export class PoolReader {
   /** A page's lines, in order, with their sources. */
   protected linesOf(slug: string): Line[] {
     const rows = this.db.prepare("SELECT * FROM lines WHERE page = ? ORDER BY pos, rowid").all(slug) as LineRow[];
-    return rows.map((r) => ({ id: r.id, text: r.text, origin: r.origin as Origin, author: r.author, user: r.user === 1, sources: this.cameFrom(r.id), createdAt: r.created_at, updatedAt: r.updated_at }));
+    return rows.map((r) => ({ id: r.id, text: r.text, origin: r.origin as Origin, author: r.author, user: r.user === 1, sources: this.sourcesOf(r.id, r.text), createdAt: r.created_at, updatedAt: r.updated_at }));
   }
 
   getWake(): string | undefined {
@@ -1161,6 +1161,12 @@ export class PoolReader {
     const total = (this.db.prepare(`SELECT count(*) AS n FROM journal WHERE ${where}`).get({ q }) as { n: number }).n;
     const rows = this.db.prepare(`SELECT id FROM journal WHERE ${where} ORDER BY updated_at DESC, id DESC LIMIT @limit OFFSET @offset`).all({ q, limit, offset }) as { id: string }[];
     return { total, entries: rows.map((r) => this.get(r.id)!) };
+  }
+
+  /** The messages and threads a line came from: what it cites apart from the citations written in its text. */
+  private sourcesOf(id: string, text: string): string[] {
+    const inline = new Set(citationsIn(text, this.pool));
+    return this.cameFrom(id).filter((c) => !inline.has(c));
   }
 
   /** What the item cites (its sources, or what a user memory is connected to). */
