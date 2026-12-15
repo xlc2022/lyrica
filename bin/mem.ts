@@ -122,7 +122,7 @@ async function detail(client: Client, r: { pool: Pool; id: string }): Promise<Me
 
 function hitLine(h: MemoryHit): string {
   const when = h.updatedAt ? `  ${h.updatedAt.slice(0, 10)}` : "";
-  return printable(`${h.pool}/${h.id}  ${h.kind}${when}  ${firstLine(h.title ?? h.snippet)}`);
+  return printable(`${h.pool}/${h.id}  ${h.kind}${when}  ${firstLine(h.kind === "line" && h.title ? `${h.title}: ${h.snippet}` : h.title ?? h.snippet)}`);
 }
 
 function linkLabel(d: MemoryDetail, id: string): string {

@@ -80,8 +80,9 @@ export function wordFor(ref: Ref, link: MemoryLink | undefined, display: Display
   const to = idHref(userId, ref.pool, ref.raw);
   switch (ref.kind) {
     // A line's source: the message it came from, as a small dated mark.
-    case "entry": return { text: dateWord(link.updatedAt), href: to, cite: true, ref, link };
-    case "line": return { text: link.title || "a line", href: to, ref, link };
+    case "entry":
+    // A line another line rests on reads the same way.
+    case "line": return { text: dateWord(link.updatedAt), href: to, cite: true, ref, link };
     case "journal": return { text: `the journal, ${longDate(link.updatedAt)}`, href: to, ref, link };
     case "wake": return { text: "WAKE", href: to, ref, link };
     case "page": return { text: link.title || "an untitled page", href: to, ref, link };
