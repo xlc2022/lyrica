@@ -14,15 +14,15 @@ docs/models.md ("The Pi runtime", "Subscription plans"), docs/workspace.md
 
 ## The question
 
-Today Claude Code is reached only through Lyrica's `claude` delegate role.
-She rewrites the ask into `BRIEF.md`, runs `claude -p` in her sandbox, and
-reads back `REPORT.md`. The person never talks to Claude, each job starts a
+Today Claude Code is reached only through the agent's `claude` delegate
+role. The agent rewrites the ask into `BRIEF.md`, runs `claude -p` in its
+sandbox, and reads back `REPORT.md`. The person never talks to Claude, each job starts a
 cold session, and lyricad holds the user's `setup-token` and swaps it into
 each request at the relay (`core/src/workspace/relay.ts`). Anthropic's
 legal page now says apps "may not collect, store, or intermediate Claude.ai
 credentials or session tokens".
 
-Can Claude on the user's plan instead be one more chat model in her picker,
+Can Claude on the user's plan instead be one more chat model in the model picker,
 with Claude Code holding its own sign-in, the credential never visible to a
 thread, and the prompt cache kept warm?
 
@@ -32,15 +32,16 @@ The pi extension [pi-claude-bridge](https://github.com/elidickinson/pi-claude-br
 (v0.13.2, 2026-11-30) already does this for Pi. Lyrica would do the same as
 a plan endpoint (`api: "claude"`), registered in `modelRuntimeFor` like the
 ChatGPT, Codex and Grok plans (`extension/src/plans.ts`), not as a Pi
-extension, since her runtime is sealed.
+extension, since the agent's runtime is sealed.
 
 - **Claude Code only answers.** Each call runs the unmodified `claude` binary
   through the Agent SDK's `query()` with `tools: []`, so it has none of its
   own tools, `strictMcpConfig`, no settings sources, hooks, plugins or
   skills, and no auto-compaction.
-- **Her tools stay hers.** They are offered to Claude Code through an
+- **The agent's tools stay the agent's.** They are offered to Claude Code through an
   in-process MCP server. A tool call ends the Pi request like any model's,
-  Pi runs the tool in her sandbox through her mode and approval cards, and
+  Pi runs the tool in the agent's sandbox, under the thread's mode and
+  approval cards, and
   the next request releases the parked query with the result.
 - **The credential never enters a thread.** The `claude` process is a
   child of lyricad, outside every sandbox. Its `CLAUDE_CONFIG_DIR` is a
@@ -55,8 +56,8 @@ extension, since her runtime is sealed.
 
 The bridge resumes Claude Code's own session while Pi's history has only
 grown, and imports the history into a fresh session when it changed
-(model, system prompt, working folder, an edit far back). Her prompt is
-already built for this: the top stays as the model has it, and recall, the
+(model, system prompt, working folder, an edit far back). The agent's prompt
+is already built for this: the top stays as the model has it, and recall, the
 time and topic updates go into the transcript as `lyrica-turn` and
 `lyrica-top` messages. Expected misses: a persona or tool change, a model
 switch, a compaction, a Claude Code update. Usage comes from each answer's
@@ -64,11 +65,11 @@ switch, a compaction, a Claude Code update. Usage comes from each answer's
 
 ## The plain prompt option
 
-The owner's idea (2026-12-04): an option to send no system prompt of hers
-with this model. Claude Code then gets only its own prompt, and her tools
-reach it only through their MCP descriptions. The per-turn `lyrica-turn`
-message is reduced to the time. It costs her persona, pinned messages and
-automatic recall in those threads (she can still call `recall`), and buys
+The owner's idea (2026-12-04): an option to send none of the harness's
+system prompt to this model. Claude Code then gets only its own prompt,
+and the agent's tools reach it only through their MCP descriptions. The per-turn `lyrica-turn`
+message is reduced to the time. It costs the persona, pinned messages and
+automatic recall in those threads (the agent can still call `recall`), and buys
 a request that looks like Claude Code with an MCP server, plus a prefix
 shared by every thread, so a new thread can start from a warm cache.
 
@@ -95,8 +96,8 @@ If the spike holds: the `claude` delegate role and its `BRIEF.md`/`REPORT.md`
 (`extension/src/delegate/claude.ts`), the relay's Anthropic path, the
 pasted `setup-token`, the thread drawer's Claude Code switch, and the
 "Claude in words means Claude Code" routing (`meansClaude`), since a step
-that asks for Claude simply uses this model. Her bash keeps no `claude`
-command. Removing these is part of the build, not a follow-up.
+that asks for Claude simply uses this model. The agent's bash keeps no
+`claude` command. Removing these is part of the build, not a follow-up.
 
 ## The spike
 
@@ -137,7 +138,7 @@ tool call ran through Pi.
 - No billing or third-party words in any event or on stderr. Whether the
   plan's Usage page shows any extra-usage charge is left to the owner.
 - Limits: a short conversation (under 8k tokens), Sonnet only, two tools,
-  and a stand-in for her prompt rather than her real one.
+  and a stand-in for the agent's prompt rather than the real one.
 
 ## Open questions
 
@@ -211,8 +212,8 @@ user's own, no key in `user.db`; signed in when Claude Code's
 `claude auth status` says so). Its models are Claude Code's aliases
 (`sonnet`, `opus`, `haiku`) and the bridge's model list. The plan's usage
 limit goes through `reportPlanLimit` like the other plans. The plain prompt
-option is an endpoint setting read in `before_agent_start`: on, she sets no
-`customPrompt` or sections, and `lyrica-turn` carries only the time.
+option is an endpoint setting read in `before_agent_start`: when on, the
+extension sets no `customPrompt` or sections, and `lyrica-turn` carries only the time.
 
 **Removed in the same PR:** the `claude` delegate role
 (`extension/src/delegate/claude.ts`, its branches in `runs.ts`, `roles.ts`,
@@ -228,7 +229,7 @@ contract). Claude Code stays installed: the provider runs it.
 offered), docs/workspace.md (Claude Code section goes), docs/delegation.md
 (Claude Code section goes), docs/contracts.md, DESIGN.md where it says
 Claude plans aren't offered, docs/ux.md (from the UI thread),
-docs/briefs/lyrica-project.md if her instructions mention the `claude`
+docs/briefs/lyrica-project.md if the agent's project instructions mention the `claude`
 role, and the operator guides (sign-in moves from `setup-token` to Models).
 
 **Tests:** the provider never passes an Anthropic key, base URL or token to
