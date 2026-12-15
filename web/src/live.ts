@@ -1,13 +1,15 @@
 // What a thread's event stream says is happening now, before it is stored.
 // Pure, so it can be tested without a browser.
-import type { ContextInfo, GpuWait, LiveCall, Making, Message, MessagePart, PermissionRequest, Queued, ThreadEvent, ThreadRef, ThreadStep, Told, WakeupInfo } from "./api.ts";
+import type { ContextAsk, ContextInfo, GpuWait, LiveCall, Making, Message, MessagePart, PermissionRequest, Queued, ThreadEvent, ThreadRef, ThreadStep, Told, WakeupInfo } from "./api.ts";
 
 export type LiveItem =
   | { role: "user"; text: string; afterN?: number }
   /** `error`: why this reply failed, shown under it as its stored copy shows it. */
   | { role: "assistant"; model?: string; parts: MessagePart[]; error?: string }
   /** Delivered into the thread, such as a background subagent run's result. */
-  | { role: "notice"; text: string; status?: string; threads?: ThreadRef[]; told?: Told[] };
+  | { role: "notice"; text: string; status?: string; threads?: ThreadRef[]; told?: Told[] }
+  /** The context window question, answered: `model`'s window set to `tokens`. Shown under the message it held until the turn is stored. */
+  | { role: "context"; model: string; tokens: number };
 
 export interface Live {
   busy: boolean;
@@ -52,6 +54,10 @@ export interface Live {
   gpuWait?: GpuWait;
   /** The model request the turn waits on, with when it went out by this browser's clock: shown in place of the dots. */
   liveCall?: { call: LiveCall; since: number };
+  /** The turn's model has no known context window: the question card, until it is answered or the wait ends. */
+  contextAsk?: ContextAsk;
+  /** The question was just answered: shown under the waiting message as it goes. */
+  contextAnswered?: { model: string; tokens: number };
   /** A compaction is running: a Compacting marker at the conversation's end until it ends. */
   compacting?: boolean;
 }
@@ -115,7 +121,7 @@ export function liveReducer(s: Live, e: LiveAction): Live {
       // away, is stored now, but the messages may have been fetched before it
       // ended. Reload to pick it up.
       return { ...s, busy: e.busy, queued: e.queued, permissions: e.permissions, making: Object.fromEntries((e.making ?? []).map((m) => [m.toolCallId, m])),
-        gpuWait: e.gpuWait, liveCall: e.liveCall && e.busy ? { call: e.liveCall, since: Date.now() - e.liveCall.ms } : undefined, ...(!e.busy && { reload: s.reload + 1, ended: s.items.length }) };
+        gpuWait: e.gpuWait, contextAsk: e.contextAsk, liveCall: e.liveCall && e.busy ? { call: e.liveCall, since: Date.now() - e.liveCall.ms } : undefined, ...(!e.busy && { reload: s.reload + 1, ended: s.items.length }) };
     }
     case "reset":
       return { ...s, items: [], making: {}, ended: 0, reload: s.reload + 1 };
@@ -171,7 +177,10 @@ export function liveReducer(s: Live, e: LiveAction): Live {
       if (e.steered || e.deleted) return { ...s, queued: e.queued };
       // A follow-up that leaves the queue is now being answered.
       const taken = s.queued.slice(0, Math.max(0, s.queued.length - e.queued.length));
-      return { ...s, queued: e.queued, items: [...s.items, ...taken.map((q) => ({ role: "user" as const, text: q.text, ...(e.afterN !== undefined && { afterN: e.afterN }) }))] };
+      // A message the context window question held goes with its answer under it.
+      const answered: LiveItem[] = taken.length && s.contextAnswered ? [{ role: "context", ...s.contextAnswered }] : [];
+      return { ...s, queued: e.queued, ...(answered.length && { contextAnswered: undefined }),
+        items: [...s.items, ...taken.map((q) => ({ role: "user" as const, text: q.text, ...(e.afterN !== undefined && { afterN: e.afterN }) })), ...answered] };
     }
     case "received":
       // From another thread or a look, where it reached the turn; drawn by its mark.
@@ -185,7 +194,10 @@ export function liveReducer(s: Live, e: LiveAction): Live {
     case "offline":
       // A message she sent that no model took now waits in the queue, so it isn't shown twice.
       // Held messages may have been joined into one, so a message matches the whole text or a blank-line-bounded piece of it.
-      return { ...s, offline: { task: e.task, tried: e.tried }, items: s.items.filter((i, n) => n < s.ended || i.role !== "user" || !s.queued.some((q) => `\n\n${q.text}\n\n`.includes(`\n\n${i.text}\n\n`))) };
+      return { ...s, offline: { task: e.task, tried: e.tried }, items: heldShownOnce(s) };
+    case "context_unknown":
+      if (e.ask) return { ...s, contextAsk: e.ask, items: heldShownOnce(s) };
+      return { ...s, contextAsk: undefined, contextAnswered: e.answered && s.contextAsk ? { model: s.contextAsk.model, tokens: e.answered } : undefined };
     case "title":
       return { ...s, title: e.title };
     case "settings":
@@ -204,7 +216,7 @@ export function liveReducer(s: Live, e: LiveAction): Live {
     case "stored":
       return { ...s, items: s.items.slice(s.ended), ended: 0 };
     case "stopping":
-      return { ...s, queued: [], offline: undefined };
+      return { ...s, queued: [], offline: undefined, contextAsk: undefined };
     case "notice": {
       // A clip made in the background shows as hers, as it does once the thread reloads.
       const items: LiveItem[] = [...s.items, e.video ? { role: "assistant", parts: e.call ? [e.call, e.video] : [e.video] }
@@ -243,6 +255,12 @@ export function liveReducer(s: Live, e: LiveAction): Live {
     case "renamed":
       return s;
   }
+}
+
+/** A message she sent that no model took waits in the queue, so its live copy goes: it isn't shown twice. */
+function heldShownOnce(s: Live): LiveItem[] {
+  // Held messages may have been joined into one, so a message matches the whole text or a blank-line-bounded piece of it.
+  return s.items.filter((i, n) => n < s.ended || i.role !== "user" || !s.queued.some((q) => `\n\n${q.text}\n\n`.includes(`\n\n${i.text}\n\n`)));
 }
 
 /** Applies `fn` to the parts of the message being written, starting one if needed. */

@@ -21,7 +21,9 @@ afterEach(async () => { await Promise.all(servers.splice(0).map((s) => new Promi
  * POST /v1/chat/completions, with `lmStudio` LM Studio's GET /api/v1/models, and with `props` llama-server's GET /props. It records every chat request. Replies come from
  * the queue, then the responder, then a default text.
  */
-export async function fakeOpenAI(opts: { models?: Record<string, unknown>[]; label?: string; port?: number; lmStudio?: Record<string, unknown>[]; props?: Record<string, Record<string, unknown>> } = {}) {
+export async function fakeOpenAI(opts: { models?: Record<string, unknown>[]; label?: string; port?: number; lmStudio?: Record<string, unknown>[]; props?: Record<string, Record<string, unknown>>;
+  /** Lists models with no context length. Otherwise each model that names none lists 131,072, as most servers report one, and a turn refuses a model with none (ContextUnknown). */
+  noContext?: true } = {}) {
   const requests: ChatRequest[] = [];
   /** The models /props was asked about, "" for none named. */
   const propsAsked: string[] = [];
@@ -36,7 +38,7 @@ export async function fakeOpenAI(opts: { models?: Record<string, unknown>[]; lab
       if (req.method === "GET" && req.url === "/v1/models") {
         modelLists++;
         res.writeHead(200, { "content-type": "application/json" });
-        return res.end(JSON.stringify({ object: "list", data: opts.models ?? [{ id: "m1", object: "model" }] }));
+        return res.end(JSON.stringify({ object: "list", data: (opts.models ?? [{ id: "m1", object: "model" }]).map((m) => opts.noContext || ["context_length", "meta", "max_context_length", "max_model_len"].some((k) => k in m) ? m : { ...m, context_length: 131_072 }) }));
       }
       // LM Studio's own API, when it plays LM Studio.
       if (req.method === "GET" && req.url === "/api/v1/models" && opts.lmStudio) {
