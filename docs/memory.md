@@ -57,10 +57,15 @@ to fit, in storage or in the prompt.
 
 | Cap | Value | Why this value |
 |---|---|---|
-| One line | 300 | One fact in a sentence or two. It is the length at which the earlier sleep prompt cut a note, so a full line is always read whole. |
-| One page | 4,000 | Approximately 1,000 tokens: a page is small enough to read whole with `read_memory`, and Tidy divides a page before it holds two subjects. It is a quarter of the 16,000 characters at which the memory tool of Claude cuts a file view. |
-| The page about the user | 3,000 | Each conversation outside a project gets it whole. The earlier budget was 1,500 characters, and a page of 5,500 was cut without a notice. |
-| One page index | 3,000 | The earlier budget of the page index. One index is the pages outside projects with one line for each project, or the pages of one project. |
+| One line | 500 | One fact in a sentence or two, with space for a name, a date and a reason. Claude has no limit for one fact; a line stays short because search finds one line and shows the lines near it. |
+| One page | 16,000 | Approximately 4,000 tokens. It is the 16,000 characters at which the memory tool of Claude cuts a file view, so `read_memory` gives a full page whole. |
+| The page about the user | 16,000 | Each conversation outside a project gets it whole. It has the cap of a page. |
+| One page index | 25,000 | Approximately 6,250 tokens. It is the 25 KB that Claude Code loads of its memory index at the start of a conversation. One index is the pages outside projects with one line for each project, or the pages of one project. |
+
+The values assume a context window of 262,144 tokens or more, which is what
+the models in daily use have. A conversation that gets the most memory (a
+private thread of a project with Outside memory on) gets approximately
+35,000 tokens of it.
 
 The eval `evals/memory-continuity.eval.ts` is the measure for a change of
 these values.

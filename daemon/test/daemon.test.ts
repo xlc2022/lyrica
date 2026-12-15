@@ -430,8 +430,8 @@ describe("the memory browser", () => {
     expect(added.body.users[rt.ada.id]!.displayName).toBe("Ada");
     // A taken slug and a line past its size are refused in the store's words; nothing is half made.
     expect((await ada.post(`${m}/general/pages`, { slug: "the-garden", title: "Again", summary: "", text: "" })).status).toBe(409);
-    const long = await ada.post<{ error: string }>(`${m}/general/pages`, { title: "Long", summary: "", text: "x".repeat(301) });
-    expect([long.status, long.body.error]).toEqual([409, expect.stringContaining("at most 300 characters")]);
+    const long = await ada.post<{ error: string }>(`${m}/general/pages`, { title: "Long", summary: "", text: "x".repeat(501) });
+    expect([long.status, long.body.error]).toEqual([409, expect.stringContaining("at most 500 characters")]);
     expect((await ada.get(`${m}/general/${enc("p:long")}`)).status).toBe(404);
 
     const hits = (await ada.get<MemoryHit[]>(`${m}/search?q=tomatoes`)).body;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ABOUT_USER, exportMemories, importMemories, isThreadView, Memory, MEMORY_CAPS, parseMemories, projectSlug, readView, scopeOf, searchView, tidyScope, Users,
+  ABOUT_USER, exportMemories, importMemories, isThreadView, Memory, MEMORY_CAPS, parseMemories, projectSlug, readView, scopeOf, searchView, sleepInstruction, tidyScope, Users,
   type PoolStore, type PoolView,
 } from "../src/index.ts";
 import { POOL_SCHEMA } from "../src/store/schema.ts";
@@ -140,16 +140,16 @@ describe("pages and lines", () => {
     const each = "word ".repeat(50).trim();
     const fits = Math.floor(MEMORY_CAPS.page / (each.length + 3));
     for (let i = 0; i < fits; i++) add(page, `${i} ${each}`.slice(0, each.length));
-    expect(() => add(page, each)).toThrow(/over its 4000\. Fold lines.*new page for a narrower subject/);
+    expect(() => add(page, each)).toThrow(/over its 16000\. Fold lines.*new page for a narrower subject/);
     expect(view.own.get(page)!.lines).toHaveLength(fits);
-    // The page about the user has its own, smaller cap: every conversation reads it whole.
+    // The page about the user has its own cap: every conversation reads it whole.
     const about = view.own.createPage({ title: "About the user", summary: "Who {user} is", slug: "about-user" }, "lyrica");
     expect(about).toBe(ABOUT_USER);
     for (let i = 0; i < Math.floor(MEMORY_CAPS.about / (each.length + 3)); i++) add(about, `${i} ${each}`.slice(0, each.length));
-    expect(() => add(about, each)).toThrow(/over its 3000\. Fold lines about the user/);
+    expect(() => add(about, each)).toThrow(/over its 16000\. Fold lines about the user/);
     // The page index: a page whose title and summary don't fit it isn't made.
     const long = "s".repeat(250);
-    expect(() => { for (let i = 0; i < 20; i++) view.own.createPage({ title: `Subject ${i}`, summary: long }, "lyrica"); }).toThrow(/page index would hold \d+ characters, over its 3000: shorten page summaries/);
+    expect(() => { for (let i = 0; i < 200; i++) view.own.createPage({ title: `Subject ${i}`, summary: long }, "lyrica"); }).toThrow(/page index would hold \d+ characters, over its 25000: shorten page summaries/);
     expect(view.own.indexText([null]).length).toBeLessThanOrEqual(MEMORY_CAPS.index);
     view.close();
   });
@@ -174,7 +174,7 @@ describe("no tags", () => {
     const { own } = memory.openThreadView(ada.id, "general");
     const make = (i: number) => own.createPage({ title: `Subject ${i}`, summary: "x".repeat(180) }, "lyrica");
     let made = 0;
-    expect(() => { for (; made < 100; made++) make(made); }).toThrow(/page index would hold \d+ characters, over its 3000/);
+    expect(() => { for (; made < 300; made++) make(made); }).toThrow(/page index would hold \d+ characters, over its 25000/);
     expect(made).toBeGreaterThan(5);
     expect(own.pageIndex([null])).toHaveLength(made);
   });
@@ -457,6 +457,19 @@ describe("sleep's changes", () => {
     view.close();
   });
 
+  it("shows Tidy a night's changed pages whole only while they fit its prompt, and names the others to read", async () => {
+    const { memory, ada } = await setup();
+    const view = memory.openThreadView(ada.id, "general");
+    const t = said(view.own, "a long day");
+    // Five pages of about 11,300 characters: four fit 48,000, and the fifth is left to read_memory.
+    for (let p = 0; p < 5; p++) for (let i = 0; i < 28; i++) remember(view, t, `Subject ${p}`, `${p}-${i} `.padEnd(400, "x"));
+    const material = view.own.sleepMaterial(undefined, new Date(Date.now() + 1000).toISOString());
+    const prompt = sleepInstruction("tidy", { view, scope: tidyScope(view), user: "Ada", material, runId: "r1" });
+    expect(prompt.match(/of 16000 characters\)/g)).toHaveLength(4);
+    expect(prompt).toMatch(/…and \[p:subject-\d\]: open them with read_memory\./);
+    view.close();
+  });
+
   it("gathers a night's material by scope, and respells renamed files in the lines citing their thread", async () => {
     const { memory, ada } = await setup();
     const view = memory.openThreadView(ada.id, "general");
@@ -509,7 +522,7 @@ describe("export and import", () => {
     expect(o.private.get("p:homelab")!.lines!.map((l) => l.text)).toEqual(["Al keeps three nodes", "The rack is in the cellar"]);
     expect(o.private.get("p:rack")).toBeUndefined();
     // An import past a cap is refused whole.
-    expect(() => importMemories(o, [{ name: "Long.md", text: "y".repeat(MEMORY_CAPS.line + 1) }], { author: me })).toThrow(/at most 300 characters/);
+    expect(() => importMemories(o, [{ name: "Long.md", text: "y".repeat(MEMORY_CAPS.line + 1) }], { author: me })).toThrow(/at most 500 characters/);
     expect(o.private.get("p:long")).toBeUndefined();
     // A project's page whose project isn't here is skipped, never written outside one.
     const foreign = out.markdown.replace("id: p:homelab", "id: p:elsewhere\nproject: web/00000000");

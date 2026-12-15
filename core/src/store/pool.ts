@@ -958,7 +958,7 @@ export class PoolReader {
     const threads = (this.db.prepare(`SELECT e.thread AS id, t.title, count(*) AS entries, min(e.n) AS first, max(e.n) AS last
       FROM entries e JOIN threads t ON t.id = e.thread
       WHERE e.unlogged = 0 AND e.orig IS NULL AND t.interface != 'sleep' AND e.text != '' AND e.created_at >= ? AND e.created_at < ?
-      GROUP BY e.thread ORDER BY min(e.created_at)`).all(from, until) as { id: string; title: string | null; entries: number; first: number; last: number }[])
+      GROUP BY e.thread ORDER BY min(e.created_at), min(e.rowid)`).all(from, until) as { id: string; title: string | null; entries: number; first: number; last: number }[])
       .map((r) => {
         const pinned = (this.db.prepare("SELECT n FROM entries WHERE thread = ? AND pinned = 1 AND unlogged = 0 AND n BETWEEN ? AND ? ORDER BY n")
           .all(r.id, r.first, r.last) as { n: number }[]).map((p) => entryId(r.id, p.n));
