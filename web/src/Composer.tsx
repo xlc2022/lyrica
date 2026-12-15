@@ -292,7 +292,7 @@ export function Composer({ base, busy, restored, onSend, onStop, settings, machi
           />
           {busy && !draft.trim()
             ? <button type="button" className="icon send" aria-label="Stop" title="Stop" onClick={onStop}><Icon name="stop" /></button>
-            : <button type="submit" className="icon send" aria-label="Send" title={busy ? "Send when she finishes" : "Send"} disabled={!draft.trim()}><Icon name="up" /></button>}
+            : <button type="submit" className="icon send" aria-label="Send" title={busy ? "Send when the turn ends" : "Send"} disabled={!draft.trim()}><Icon name="up" /></button>}
         </div>
         <ComposerRow settings={settings} onSettings={onSettings} onAttach={attach}
           mic={{ state: mic.state, seconds: mic.seconds, speech: settings?.speech, onStart: () => void mic.start(), onStop: () => void mic.stop() }}>

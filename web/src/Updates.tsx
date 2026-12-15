@@ -100,7 +100,7 @@ export function UpdatesSection({ ctx }: { ctx: ShellContext }) {
       )}
       {rollback && (
         <ConfirmDialog title={`Roll back to the release from ${day(rollback.builtAt)}?`} commit={short(rollback.commit)}
-          sentence={rollback.rollback.restores ? `Messages since ${clock(rollback.rollback.restores)} will be lost.` : `${her()} restarts on it.`} confirm="Roll back" danger
+          sentence={rollback.rollback.restores ? `Messages since ${clock(rollback.rollback.restores)} will be lost.` : `The server restarts on it.`} confirm="Roll back" danger
           onCancel={() => setRollback(undefined)} onConfirm={() => { const c = rollback.commit; setRollback(undefined); void act(`${path}/rollback`, { commit: c }); }} />
       )}
     </section>
@@ -119,7 +119,7 @@ const STEPS: [UpdateStep["step"], string, string][] = [
   ["building", "Build", "Builds the release as the build user, which can't read any data."],
   ["testing", "Smoke test", "Starts the new release in a scratch home and runs its checks."],
   ["draining", "Finishing turns", "New messages wait while running turns finish. After 10 minutes it gives up and changes nothing."],
-  ["switching", "Restart", "Stops Lyrica, snapshots the databases, switches to the new release and starts it. Database changes run here."],
+  ["switching", "Restart", "Stops the server, snapshots the databases, switches to the new release and starts it. Database changes run here."],
   ["probation", "Probation", "Ten minutes on the new release with every check ok. A failed check goes back to the release before."],
 ];
 /** An update has a box while it runs, waits for the updater, or failed with its steps on record. */

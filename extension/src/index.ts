@@ -1,11 +1,11 @@
 import type { BeforeAgentStartEvent, BuildSystemPromptOptions, ExtensionCommandContext, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { CODE_TASK_LIMITS, isThreadView, type CallContext, type Interface, type Persona, type Pool, type PoolView, type Profile, type User } from "@lyrica/core";
+import { isThreadView, type CallContext, type Interface, type Persona, type Pool, type PoolView, type Profile, type User } from "@lyrica/core";
 import { assemble, turnTime, type Budgets, type Section } from "./assemble.ts";
 import { dropNudges, frameMidTurn, contextLines, registerContext, type ContextMeter } from "./context.ts";
 import { setToolsOff } from "./gate.ts";
 import { earlierText, hiddenBy, keptFrom, memorySections, type MemoryContext } from "./memory.ts";
-import { CODE_GUIDELINES, CODING_GUIDELINE, CODE_TOOLS_OFF, codeTaskText, EXECUTION_GUIDELINES, needsExecutionGuidelines } from "./code.ts";
+import { CODE_GUIDELINES, CODING_GUIDELINE, EXECUTION_GUIDELINES, needsExecutionGuidelines } from "./code.ts";
 import { RULES_IN_ALL } from "./code-repositories.ts";
 import { registerSkillTool, SKILLS_IN_ALL, type SkillToolOptions } from "./skills.ts";
 import { SELF_PRIMER } from "./primer.ts";
@@ -64,9 +64,11 @@ export interface LyricaOptions {
   build?: { version: string; build: string };
   /** Current persona; called every turn so approved changes apply at once. */
   persona: () => Persona;
-  code?: () => boolean;
+  /** Whether the thread has a repository now (hasRepository): its turns get the coding context. Read every turn. */
+  repository?: () => Promise<boolean>;
+  /** Its repositories' branches, commits and open pull requests, once a turn (codeRepositories). */
   codeRepositories?: () => Promise<string | undefined>;
-  /** Each checkout's own AGENTS.md or CLAUDE.md, for code turns (repoRules). */
+  /** Each checkout's own AGENTS.md or CLAUDE.md, for a thread with a repository (repoRules). */
   repoRules?: () => Promise<string | undefined>;
   /** The user's current profile; called every turn so a rename applies at once. */
   profile: () => Profile;
@@ -152,16 +154,15 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
       return messages !== event.messages ? { messages } : undefined;
     });
     pi.on("before_agent_start", async (event, ctx) => {
-      const code = opts.code?.() ?? false;
-      const fullPersona = opts.persona();
-      const persona = code ? { core: fullPersona.core.filter(f => /(^|\/)SOUL\.md$/.test(f.path)), topics: [] } : fullPersona;
-      const topics = code ? [] : router.route([...persona.topics, SELF_PRIMER], startText(event));
-      setToolsOff(pi, ctx, "code", code ? CODE_TOOLS_OFF : []);
+      const persona = opts.persona();
+      const topics = router.route([...persona.topics, SELF_PRIMER], startText(event));
       if (opts.plainPrompt?.(ctx.model?.provider)) {
         // Plain prompt: Claude Code's own system prompt and none of hers, so no persona, recall or sections; her tools stay.
         if (opts.memoryTools !== "read") setToolsOff(pi, ctx, "unlogged", view.own.getThread(thread.threadId)?.unlogged ? ["remember", ...(saving ? ["save_skill"] : [])] : []);
         return { message: { customType: TURN_MESSAGE, content: turnTime(opts.now?.() ?? new Date(), opts.profile()), display: false, details: { told: {} } } };
       }
+      // A thread with a repository gets the coding context from its first turn; lyricad decides, never the model.
+      const code = await opts.repository?.() ?? false;
       const memory = await memorySections(view, startText(event), { ...who(), projectThreads: opts.projectThreads, rerank: opts.rerank, recall: opts.autoRecall !== false && firstMessage(event, ctx.sessionManager?.getBranch() ?? []) });
       // An unlogged thread isn't offered remember at all.
       if (opts.memoryTools !== "read") setToolsOff(pi, ctx, "unlogged", memory.notice ? ["remember", ...(saving ? ["save_skill"] : [])] : []);
@@ -178,14 +179,12 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
       options.customPrompt = customPrompt;
       options.sections = { ...(tools ? { tools } : {}), ...options.sections, ...sections };
       if (code) {
-        options.sections.code_task = codeTaskText(view.own.codeTask(thread.threadId));
-        report.push({ name: "project", text: options.sections.code_task, budget: CODE_TASK_LIMITS.task + CODE_TASK_LIMITS.done + 100, truncated: false, place: "system" });
         const rules = await opts.repoRules?.();
         if (rules) {
           options.sections.repo_rules = rules;
           report.push({ name: "project", text: rules, budget: RULES_IN_ALL, truncated: false, place: "system" });
         } else delete options.sections.repo_rules;
-      } else { delete options.sections.code_task; delete options.sections.repo_rules; }
+      } else delete options.sections.repo_rules;
       // After a compaction, where the messages it took out of her context are.
       const kept = ctx.sessionManager ? keptFrom(view, ctx.sessionManager.getBranch(), thread.threadId) : undefined;
       if (kept && kept > 1) {

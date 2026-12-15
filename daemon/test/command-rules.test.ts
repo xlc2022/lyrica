@@ -259,7 +259,7 @@ describe("project command rules through lyricad", () => {
 });
 
 describe("project checks through lyricad", () => {
-  it("are set on the project chat only, and run when a code thread of the project ends a turn that changed something", async () => {
+  it("are set on the project chat only, and run when a thread of the project with a repository ends a turn that changed something", async () => {
     const s = await setup();
     expect((await s.ada.patch(s.path, { checks: ["npm test\nrm -rf x"] })).status).toBe(400);
     expect((await s.ada.patch(s.childPath, { checks: ["npm test"] })).status).toBe(400);
@@ -270,9 +270,13 @@ describe("project checks through lyricad", () => {
     expect((await s.ada.patch(s.childPath, { setup: "make deps" })).status).toBe(400);
     expect((await s.ada.patch<ThreadSummary>(s.path, { setup: " make deps " })).body.projectSettings!.setup).toBe("make deps");
     expect((await s.ada.patch<ThreadSummary>(s.path, { setup: null })).body.projectSettings!.setup).toBeUndefined();
-    await s.ada.patch(`${s.childPath}/settings`, { code: true, mode: "auto" });
-    // Code mode runs on the Coding model, the workers endpoint here.
-    s.sub.respond(c => c.messages.some(m => m.role === "tool") ? { text: "Done." } : bash("echo built"));
+    await s.ada.patch(`${s.childPath}/settings`, { mode: "auto" });
+    // The thread has a repository (a clone), so the checks run on its turn.
+    const repositoriesFor = Workspace.prototype.repositoriesFor;
+    vi.spyOn(Workspace.prototype, "repositoriesFor").mockImplementation(function (this: Workspace, t) {
+      return t.threadId === s.child.id ? [{ name: "garden", account: "forge", kind: "forgejo", host: "git.example", path: "/workspace/repos/garden", reachable: true }] as ReturnType<typeof repositoriesFor> : repositoriesFor.call(this, t);
+    });
+    s.model.respond(c => c.messages.some(m => m.role === "tool") ? { text: "Done." } : bash("echo built"));
     const stream = s.ada.events(`${s.childPath}/events`);
     await s.ada.post(`${s.childPath}/messages`, { text: "Build it" });
     await stream.until(e => e.type === "turn_end");
@@ -280,6 +284,6 @@ describe("project checks through lyricad", () => {
     const notices = async () => (await s.ada.get<MessagePage>(`${s.childPath}/messages`)).body.messages.filter((m) => m.role === "notice").map((m) => m.parts[0]);
     // The checks ran once on her reply, and passed.
     await vi.waitFor(async () => expect(await notices()).toEqual([{ type: "delegation", text: "`npm test`", status: "checks-passed" }]));
-    expect(s.runs.filter((r) => r.some((a) => a.includes("npm test")))).toEqual([["sh", "-c", "npm test 2>&1"]]);
+    expect(s.runs.filter((r) => r.some((a) => a.includes("npm test")))).toEqual([["sh", "-c", "cd \"$1\" && sh -c \"$2\" 2>&1", "sh", "/workspace/repos/garden", "npm test"]]);
   });
 });

@@ -11,7 +11,7 @@ import type { Db } from "../db.ts";
 import { render, toStored, type UserId } from "../mentions.ts";
 import type { Profile } from "../profile.ts";
 import type { Interface, Pool } from "../types.ts";
-import { askOfCall, checkCodeTaskLengths, isQuestionCall, type Ask, FROM_PARENT, ROUTINE, WAKEUP, WATCHING, type ThreadStep } from "../threads.ts";
+import { askOfCall, isQuestionCall, type Ask, FROM_PARENT, ROUTINE, WAKEUP, WATCHING, type ThreadStep } from "../threads.ts";
 import { citationsIn, ftsQuery, indexText, kindOf, queryWords, searchWords, snippet, stripCitations, type Kind } from "./refs.ts";
 import { MEMORY_CAPS } from "./caps.ts";
 
@@ -35,8 +35,6 @@ export interface Thread {
   child: boolean;
   /** A project chat: its child threads are the project's threads. */
   project: boolean;
-  /** A project's goal, in the user's words. */
-  goal?: string;
   title?: string;
   hidden: boolean;
   unlogged: boolean;
@@ -387,7 +385,6 @@ const revisionBody = (raw: string): Body => { const { renamed: _, ...body } = JS
 /** Renames applied in order, oldest first, each as one rewriter. */
 const respeller = (renames: Respelling[][]) => { const fs = renames.map(pathRewriter); return (s: string) => fs.reduce((t, f) => f(t), s); };
 const TOOL_TEXT_LIMIT = 2000;
-const GOAL_LIMIT = 2000;
 /** The most a person's line for tonight's dream holds. */
 export const SLEEP_FOCUS_LIMIT = 300;
 /** Days of sleep runs Sleep History keeps (docs/sleep.md, "History"). */
@@ -604,11 +601,6 @@ export class PoolReader {
   steps(threadId: string): ThreadStep[] {
     const row = this.db.prepare("SELECT steps FROM thread_steps WHERE thread = ?").get(threadId) as { steps: string } | undefined;
     return row ? JSON.parse(row.steps) as ThreadStep[] : [];
-  }
-
-  /** The latest code task, encrypted with the thread's pool. */
-  codeTask(threadId: string): { task: string; done: string; at: string } | undefined {
-    return this.db.prepare("SELECT task, done, at FROM code_tasks WHERE thread = ?").get(threadId) as { task: string; done: string; at: string } | undefined;
   }
 
   /** A thread's wake-ups not yet fired, soonest first; or every thread's. */
@@ -1221,19 +1213,17 @@ export class PoolStore extends PoolReader {
   // Threads and entries
 
   /** A daughter of an unlogged thread is always unlogged. Only a top-level thread can be a project. */
-  createThread(opts: { interface: Interface; parent?: string; subagent?: boolean; child?: boolean; unlogged?: boolean; title?: string; project?: boolean; goal?: string }): Thread {
+  createThread(opts: { interface: Interface; parent?: string; subagent?: boolean; child?: boolean; unlogged?: boolean; title?: string; project?: boolean }): Thread {
     const parent = opts.parent === undefined ? undefined : this.getThread(opts.parent);
     if (opts.parent !== undefined && !parent) throw new Error(`no such thread: ${opts.parent}`);
     if ((opts.subagent || opts.child) && !parent) throw new Error("a subagent's or child thread needs its parent");
     if (opts.child && (opts.subagent || parent!.child || parent!.subagent)) throw new Error("a child thread can't start child threads of its own");
     if (opts.project && (opts.subagent || opts.child)) throw new Error("only a top-level thread can be a project");
-    if (opts.goal !== undefined && !opts.project) throw new Error("only a project has a goal");
-    const goal = opts.goal === undefined ? null : cleanGoal(opts.goal);
     let id: string;
     do id = `${opts.interface}/${randomBytes(4).toString("hex")}`; while (this.getThread(id));
     const unlogged = !!opts.unlogged || !!parent?.unlogged;
-    this.db.prepare("INSERT INTO threads (id, interface, parent, subagent, child, project, goal, title, unlogged, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(id, opts.interface, parent?.id ?? null, opts.subagent ? 1 : 0, opts.child ? 1 : 0, opts.project ? 1 : 0, goal, opts.title ?? null, unlogged ? 1 : 0, now());
+    this.db.prepare("INSERT INTO threads (id, interface, parent, subagent, child, project, title, unlogged, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, opts.interface, parent?.id ?? null, opts.subagent ? 1 : 0, opts.child ? 1 : 0, opts.project ? 1 : 0, opts.title ?? null, unlogged ? 1 : 0, now());
     return this.getThread(id)!;
   }
 
@@ -1272,12 +1262,6 @@ export class PoolStore extends PoolReader {
     if (!thread.parent) throw new Error("this thread has no parent to detach from");
     if (thread.child && this.getThread(thread.parent)?.project) throw new Error("a project's thread can't be detached");
     this.db.prepare("UPDATE threads SET parent = NULL, child = 0 WHERE id = ?").run(threadId);
-  }
-
-  /** A project's goal, in the user's words; empty clears it. */
-  setGoal(id: string, goal: string): void {
-    if (!this.mustThread(id).project) throw new Error("only a project has a goal");
-    this.db.prepare("UPDATE threads SET goal = ? WHERE id = ?").run(goal.trim() ? cleanGoal(goal) : null, id);
   }
 
   setTitle(id: string, title: string): void {
@@ -1391,8 +1375,8 @@ export class PoolStore extends PoolReader {
     const unlogged = t.unlogged || !!parent?.unlogged;
     const time = (at: string) => { if (typeof at !== "string" || Number.isNaN(Date.parse(at))) throw new Error("a time in the file isn't a time"); return new Date(at).toISOString(); };
     return this.tx(() => {
-      this.db.prepare("INSERT INTO threads (id, interface, parent, subagent, child, project, goal, title, hidden, unlogged, cut, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(t.id, t.interface, parent?.id ?? null, t.subagent ? 1 : 0, t.child ? 1 : 0, t.project ? 1 : 0, t.project && t.goal ? cleanGoal(t.goal) : null,
+      this.db.prepare("INSERT INTO threads (id, interface, parent, subagent, child, project, title, hidden, unlogged, cut, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(t.id, t.interface, parent?.id ?? null, t.subagent ? 1 : 0, t.child ? 1 : 0, t.project ? 1 : 0,
           t.title ? t.title.slice(0, 200) : null, t.hidden ? 1 : 0, unlogged ? 1 : 0, Number.isInteger(t.cut) && t.cut > 0 ? t.cut : 0, time(t.createdAt));
       const insert = this.db.prepare("INSERT INTO entries (thread, n, pi_id, role, data, text, unlogged, orig, pinned, reactions, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
       for (const e of entries) {
@@ -1626,15 +1610,6 @@ export class PoolStore extends PoolReader {
       .run(now(), String(answer), thread, ...(n === undefined ? [] : [n])).changes);
   }
 
-  /** Replaces the code task. Forgetting the thread removes it too. */
-  setCodeTask(threadId: string, task: string, done = ""): void {
-    this.mustThread(threadId);
-    checkCodeTaskLengths(task, done);
-    this.db.prepare(`INSERT INTO code_tasks (thread, task, done, at) VALUES (?, ?, ?, ?)
-      ON CONFLICT (thread) DO UPDATE SET task = excluded.task, done = excluded.done, at = excluded.at`)
-      .run(threadId, removeSecrets(task), removeSecrets(done), now());
-  }
-
   /** Replaces a thread's checklist; none clears it. Forgetting the thread takes it too. */
   setSteps(threadId: string, steps: ThreadStep[]): void {
     this.mustThread(threadId);
@@ -1664,43 +1639,6 @@ export class PoolStore extends PoolReader {
       const parts = (json(r.data) as { message?: { content?: unknown } }).message?.content;
       return Array.isArray(parts) ? (parts as { type?: string; id?: unknown }[]).filter((p) => p.type === "toolCall" && typeof p.id === "string").map((p) => p.id as string) : [];
     });
-  }
-
-  /**
-   * Within a rewind from entry `fromN`: a Code task her `threads code` calls
-   * set in the removed turns goes back to what the last call left before
-   * them set, or, with none, goes, so her prompt never carries progress from
-   * turns the person removed. A task no removed call set (the person's own,
-   * or a child's from its start) stays.
-   */
-  private rewindCodeTask(threadId: string, fromN: number): void {
-    // Her calls first: only when one in the removed turns set the task are the tool results, which can hold images, read.
-    const calls = this.db.prepare("SELECT n, role, data FROM entries WHERE thread = ? AND role = 'assistant' ORDER BY n").all(threadId) as { n: number; role: string; data: string }[];
-    const setsTask = (r: { n: number; data: string }) => r.n >= fromN && r.data.includes('"threads"') && r.data.includes('"code"');
-    if (!calls.some(setsTask)) return;
-    const rows = this.db.prepare("SELECT n, role, data FROM entries WHERE thread = ? AND role IN ('assistant', 'toolResult') ORDER BY n").all(threadId) as { n: number; role: string; data: string }[];
-    // A call counts once its result came back without an error: only then did it set the task.
-    const ok = new Set<string>();
-    for (const r of rows) {
-      const m = (json(r.data) as { message?: { toolCallId?: string; isError?: boolean } }).message;
-      if (r.role === "toolResult" && m?.toolCallId && !m.isError) ok.add(m.toolCallId);
-    }
-    const sets: { n: number; task: string; done: string }[] = [];
-    for (const r of rows) {
-      if (r.role !== "assistant") continue;
-      const parts = (json(r.data) as { message?: { content?: unknown } }).message?.content;
-      if (!Array.isArray(parts)) continue;
-      for (const p of parts as { type?: string; id?: string; name?: string; arguments?: { action?: unknown; task?: unknown; done?: unknown } }[]) {
-        const a = p.arguments;
-        if (p.type !== "toolCall" || p.name !== "threads" || a?.action !== "code" || !p.id || !ok.has(p.id)) continue;
-        if (a.task === undefined && a.done === undefined) continue;
-        sets.push({ n: r.n, task: typeof a.task === "string" ? a.task : "", done: typeof a.done === "string" ? a.done : "" });
-      }
-    }
-    if (!sets.some((s) => s.n >= fromN)) return;
-    const before = sets.filter((s) => s.n < fromN).at(-1);
-    if (before) this.setCodeTask(threadId, before.task, before.done);
-    else this.db.prepare("DELETE FROM code_tasks WHERE thread = ?").run(threadId);
   }
 
   /** A recurring turn in this thread or a fresh thread in the same place. Its times are in `zone`, the user's. */
@@ -2226,7 +2164,6 @@ export class PoolStore extends PoolReader {
       this.db.prepare("DELETE FROM search WHERE kind = 'entry' AND id IN (SELECT value FROM json_each(?))").run(gone);
       this.db.prepare("DELETE FROM vectors WHERE id IN (SELECT value FROM json_each(?))").run(gone);
       this.db.prepare("DELETE FROM questions WHERE thread = ? AND n >= ?").run(threadId, fromN);
-      this.rewindCodeTask(threadId, fromN);
       // What the removed turns' commands printed and the artifact versions they published go with them.
       const since = (this.db.prepare("SELECT created_at FROM entries WHERE thread = ? AND n = ?").get(threadId, rows[0]!.n) as { created_at: string }).created_at;
       this.outputs.forgetCalls(threadId, this.callsSince(threadId, fromN), since);
@@ -2811,15 +2748,9 @@ export class PoolStore extends PoolReader {
   }
 }
 
-function cleanGoal(goal: string): string {
-  const clean = goal.trim();
-  if (clean.length > GOAL_LIMIT) throw new Error(`a goal has at most ${GOAL_LIMIT} characters`);
-  return clean;
-}
-
 const originOf = (author: Author): Origin => (author.startsWith("user:") ? "user" : (author as Origin));
 
-interface ThreadRow { id: string; interface: Interface; parent: string | null; subagent?: number; child?: number; project?: number; goal?: string | null; title: string | null; hidden: number; unlogged: number; created_at: string }
+interface ThreadRow { id: string; interface: Interface; parent: string | null; subagent?: number; child?: number; project?: number; title: string | null; hidden: number; unlogged: number; created_at: string }
 interface EntryRow { thread: string; n: number; role: string; text: string; unlogged: number; orig: string | null; created_at: string }
 interface LineRow { id: string; page: string; pos: number; text: string; origin: string; author: string; user: number; created_at: string; updated_at: string }
 interface PageRow { slug: string; project: string | null; title: string; summary: string; instructions?: string | null; origin: string; author: string; user: number; created_at: string; updated_at: string }
@@ -2831,7 +2762,7 @@ interface WatchRow { id: number; thread: string; repo: string; kind: ForgeKind; 
 function toThread(r: ThreadRow): Thread {
   return {
     id: r.id, interface: r.interface, parent: r.parent ?? undefined, subagent: r.subagent === 1, child: r.child === 1,
-    project: r.project === 1, ...(r.goal ? { goal: r.goal } : {}), title: r.title ?? undefined,
+    project: r.project === 1, title: r.title ?? undefined,
     hidden: r.hidden === 1, unlogged: r.unlogged === 1, createdAt: r.created_at,
   };
 }

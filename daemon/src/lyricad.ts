@@ -691,7 +691,7 @@ export class Lyricad implements Drainable {
       project: (u, p, project) => projects.settings(u, p, project),
       held: (u, p, t) => sameFile.held(u, p, t),
       messaged: (u, p, from, to) => sameFile.messaged(u, p, from, to),
-      draft: (u, p, project, change) => { projects.set(u, p, project, { draftGoal: change.goal, draftInstructions: change.instructions }); },
+      draft: (u, p, project, change) => { projects.set(u, p, project, { draftInstructions: change.instructions }); },
       instructions: (u, p, project, change) => {
         // Ask first only turns on here: the user alone turns it off, in Project settings.
         if (change.askFirst) projects.set(u, p, project, { askFirst: true });

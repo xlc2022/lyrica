@@ -89,8 +89,6 @@ describe("rewinding a thread", () => {
     expect(model.requests.at(-1)!.model).toBe("other");
     expect(await said()).toEqual(["user: count", "assistant: Two."]);
     expect((await ada.get<ThreadSettings>(`${path}/settings`)).body.models.chat.model).toEqual(offering(gpu, "other"));
-    // Coding too: Code mode turned on later keeps the model the reply was regenerated with (#1451).
-    expect((await ada.get<ThreadSettings>(`${path}/settings`)).body.models.code.model).toEqual(offering(gpu, "other"));
   });
 
   it("edits a message, and deletes the last turn again and again", async () => {
@@ -130,32 +128,6 @@ describe("rewinding a thread", () => {
     await stream.until(turnEnd, from);
     expect(JSON.stringify(model.requests.at(-1)!.messages)).not.toContain("in the Files panel");
     expect(d.services!.workspace.settings(rt.ada.id).takeFileNotes(thread.id)).toMatchObject({ added: [], removed: [] });
-  });
-
-  it("puts the Code task back to what it was before the removed turns", async () => {
-    const { model, ada, path, stream, say, messages } = await setup();
-    const code = (task: string, done: string) => ({ tools: [{ name: "threads", args: { action: "code", on: true, task, done } }] });
-    const task = "Fix the parser.".padEnd(600, " Check the parser examples.");
-    model.reply(code(task, "Found the bug in lexer.ts"), { text: "Found it." }, { text: "Parser fix" },
-      code("Fix the parser", "Patched lexer.ts, tests pass"), { text: "Patched." }, { text: "B2." }, { text: "A2." });
-    await say("one");
-    await say("two");
-    const users = (await messages()).filter((m) => m.role === "user");
-    const prompt = () => JSON.stringify(model.requests.at(-1)!.messages[0]);
-    const edit = async (n: number, text: string) => {
-      const from = stream.events.length;
-      expect((await ada.post(`${path}/messages/${n}/rewind`, { action: "edit", text })).status).toBe(200);
-      await stream.until(turnEnd, from);
-    };
-
-    await edit(users[1]!.n, "two, edited");
-    expect(prompt()).toContain(task);
-    expect(prompt()).toContain("Found the bug in lexer.ts");
-    expect(prompt()).not.toContain("Patched lexer.ts");
-    // Editing the first message leaves no progress at all: she is asked to set the task again.
-    await edit(users[0]!.n, "one, edited");
-    expect(prompt()).not.toContain("lexer.ts");
-    expect(prompt()).toContain("Set the task and progress first");
   });
 
   it("removes a line written in a removed turn, with the page it left empty, and stops its subagent", async () => {

@@ -10,8 +10,8 @@ const DAY = 86_400_000;
 /** The three ways she reaches a memory, in the one categorical order. */
 const HOW = [
   { key: "recalled", word: "Recalled", why: "Times automatic recall brought it into a turn." },
-  { key: "searched", word: "Searched", why: "Times her recall tool found it." },
-  { key: "opened", word: "Opened", why: "Times she opened it whole." },
+  { key: "searched", word: "Searched", why: "Times the recall tool found it." },
+  { key: "opened", word: "Opened", why: "Times it was opened whole." },
 ] as const;
 const HEAD_WHY = "How often she reached your own lines and pages in the pools you show: brought up by automatic recall, found by her recall tool, or opened. Sleep and threads that aren't remembered don't count.";
 const KEPT_WHY = "Each pool keeps these counts per hour for 31 days: numbers and memory IDs only, never what was asked.";

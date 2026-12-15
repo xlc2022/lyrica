@@ -53,15 +53,15 @@ describe("lyricad and the home workspace", () => {
         const defaults = await call<ThreadSettings>("GET", `${u}/thread-defaults?pool=${pool}`);
         expect(defaults.status).toBe(200);
         for (const key of ["messages", "memory", "answered", "context"]) expect(defaults.body).not.toHaveProperty(key);
-        expect(defaults.body).toMatchObject({ mode: "ask", code: false, webSearch: pool === "general", images: true });
+        expect(defaults.body).toMatchObject({ mode: "ask", webSearch: pool === "general", images: true });
         const thread = (await call<ThreadSummary>("POST", `${u}/threads`, { pool })).body;
         const settings = (await call<ThreadSettings>("GET", `${u}/threads/${pool}/${encodeURIComponent(thread.id)}/settings`)).body;
         expect(defaults.body).toEqual(settings);
         const path = `${u}/threads/${pool}/${encodeURIComponent(thread.id)}/settings`;
-        expect((await call<ThreadSettings>("PATCH", path, { code: true })).body).toMatchObject({ code: true, mode: "ask" });
-        expect((await call<ThreadSettings>("PATCH", path, { code: "wrong", mode: "auto" })).status).toBe(400);
-        expect((await call<ThreadSettings>("GET", path)).body).toMatchObject({ code: true, mode: "ask" });
-        expect((await call<ThreadSettings>("PATCH", path, { code: false })).body.code).toBe(false);
+        expect((await call<ThreadSettings>("PATCH", path, { images: false })).body).toMatchObject({ images: false, mode: "ask" });
+        expect((await call<ThreadSettings>("PATCH", path, { images: "wrong", mode: "auto" })).status).toBe(400);
+        expect((await call<ThreadSettings>("GET", path)).body).toMatchObject({ images: false, mode: "ask" });
+        expect((await call<ThreadSettings>("PATCH", path, { images: true })).body.images).toBe(true);
         await call("DELETE", `${u}/threads/${pool}/${encodeURIComponent(thread.id)}`);
       }
     } finally { await d.stop(); }

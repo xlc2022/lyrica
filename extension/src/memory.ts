@@ -13,7 +13,7 @@ export interface MemorySections {
   pageIndex?: string;
   /** The thread's pinned messages, oldest first. */
   pinned?: PinnedText[];
-  /** In a project chat or one of its threads: the goal, the user's instructions, (in the chat) its threads, and its main page. */
+  /** In a project chat or one of its threads: the user's instructions, (in the chat) its threads, and its main page. */
   project?: string;
   /** Page sections about the message: only on a thread's first message and the first after a compaction. */
   recall?: string;

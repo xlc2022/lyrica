@@ -54,7 +54,7 @@ with request shapes in `api.ts` and the full contract in [contracts.md](contract
 Recent work is logged, same-pool and top-level; local-only text reaches only
 local-only project chats. Selected reads use `openThreadView` and stay in
 one turn's system context, never in stored messages. Fold suggestions need
-user application; Goal and Instructions drafts stay unsaved in encrypted
+user application; Instructions drafts stay unsaved in encrypted
 user.db until the user saves or discards them. Moving threads keeps their
 IDs, checklists, wake-ups and child state, narrowing workspace grants to
 the project. The welcome web interface is a separate build.
@@ -410,7 +410,7 @@ Each active thread is one Pi session from `openThreadSession`, with
   `edit` removes from the user's message `n` and sends the new text.
   `Regenerate with…` first checks the chosen model against the thread, so a
   cloud model in a local-only thread is refused before anything is removed,
-  and saves it as the thread's chat and code model only once the rewind runs: a
+  and saves it as the thread's chat model only once the rewind runs: a
   `preview` checks it without saving, so cancelling leaves the thread's
   model as it was. It holds the thread's turn (`409` while one runs): the session
   closes, subagents started in the removed turns are stopped and forgotten
@@ -502,14 +502,14 @@ Each active thread is one Pi session from `openThreadSession`, with
   never carry notes. Stored messages expose the mark as `from.kind: "routine"`
   with the schedule and the note as its text part.
 - **Projects** ([delegation.md](delegation.md#child-threads), DESIGN.md
-  "Projects"). `POST threads` with `project` and an optional `goal` makes a
+  "Projects"). `POST threads` with `project` makes a
   project, and `PATCH` with `project: true` makes one of a top-level thread
-  (no way back); either pins it. `PATCH` also sets `goal`, `instructions`
+  (no way back); either pins it. `PATCH` also sets `instructions`
   (kept on the project page apart from sleep's text), `paused`,
   `threadsModel`, `threadsThinking` and `threadsFallback` (the model,
   thinking and Fallback its new threads start with, checked as a thread's
   own settings are, so a private project can't name a cloud model; each
-  null keeps inherited settings; a model pick seeds both `chat` and `code`
+  null keeps inherited settings; a model pick seeds `chat`
   in every launch, including new threads made by routines),
   `watchThreads` and `checkInOnThreads` (each on unless
   turned off; looks go only while both are on, and the web UI sets them
@@ -521,7 +521,7 @@ Each active thread is one Pi session from `openThreadSession`, with
   `callWithFallback` and `completeSimple` in a model runtime built from the
   project chat's `CallContext` (so local models only for a private or
   local-only project), recorded in Recent calls on the project chat. Its
-  prompt: the deployment name, the project's goal and instructions, the project
+  prompt: the deployment name, the project's instructions, the project
   chat's thread lines (`projectLines`), the digest (for each thread, up to
   500 characters of what the user wrote and its reply, its latest update,
   that it stopped with an error, with up to 500 characters of that error
@@ -726,10 +726,10 @@ things are".
   both pools, else gets a new one; a project's thread exported alone goes
   back into its project when that is here, with a folder of its own when
   files came with it.
-- **What a thread carries besides its entries:** its title, goal, steps,
-  code task and project instructions; local-only, its own folder, pinned,
+- **What a thread carries besides its entries:** its title, steps
+  and project instructions; local-only, its own folder, pinned,
   resolved; its Internet, Services, hosts, uploads, page reader, Mullvad,
-  web search, images and code settings and its permission mode
+  web search and images settings and its permission mode
   (Bypass comes in as Auto); a project's watch, check-in and ask-first
   switches, command rules and checks. A child thread's access is never
   wider than its parent's here. Model choices, grants, machines,

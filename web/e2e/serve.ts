@@ -335,7 +335,7 @@ function fakeModel() {
       const child = /^start(?: long| ask| need| report)?: (.+)/.exec(said)?.[1];
       // "start long: <title>" gives the child a task of many lines, for the collapsed message's Show more.
       const task = said.startsWith("start ask:") ? `ask: Which scope for ${child}?` : said.startsWith("start need:") ? `need: Blocked on the router choice for ${child}.` : said.startsWith("start report:") ? `report: ${child}` : said.startsWith("start long:") ? Array.from({ length: 30 }, (_, i) => `Step ${i + 1} of the plan for ${child}.`).join("\n\n") : `Work on ${child}.`;
-      const draft = /^draft: (.+)\|(.+)/.exec(said);
+      const draft = /^draft: (.+)/.exec(said);
       const fold = /^fold: (.+)/.exec(said)?.[1];
       const suggest = /^suggest: (.+)/.exec(said)?.[1];
       // "propose: <title> | <words>": a suggested thread carrying the person's request, quoted from their message.
@@ -371,7 +371,7 @@ function fakeModel() {
         send({ role: "assistant", tool_calls: [{ index: 0, id: `call_${Date.now()}`, type: "function", function: { name: "run_as_root", arguments: JSON.stringify({ machine: "box", path: "/home/ada/setup.sh", why: rootCard }) } }] });
         send({}, "tool_calls");
       } else if ((ask || need || report || child || suggest || propose || badpropose || steps || fold || draft || tell || read || compact) && (last?.role !== "tool" || (said.startsWith("ask twice:") && chat.messages.slice(-sinceUser).filter(m => m.role === "tool").length < 2))) {
-        const args = compact ? { action: "compact", summary: compact } : ask ? { action: "ask", question: ask, context: "Choose the scope for the garden.", options: [{ label: "Small", consequence: "Plant a small bed first." }, { label: "Large", consequence: "Plant the whole garden." }], recommended: 0 } : need ? { action: "message", to: "parent", text: need, needsYou: true } : report ? { action: "message", to: "parent", text: reportOf(report) } : draft ? { action: "draft", goal: draft[1]!.trim(), instructions: draft[2]!.trim() } : fold ? { action: "fold", ids: fold.split(",").map(t => t.trim()) } : child ? { action: "start", title: child, task } : tell ? { action: "message", id: tell[1], text: tell[2] } : read ? { action: "read", id: read } : steps ? { action: "steps", steps }
+        const args = compact ? { action: "compact", summary: compact } : ask ? { action: "ask", question: ask, context: "Choose the scope for the garden.", options: [{ label: "Small", consequence: "Plant a small bed first." }, { label: "Large", consequence: "Plant the whole garden." }], recommended: 0 } : need ? { action: "message", to: "parent", text: need, needsYou: true } : report ? { action: "message", to: "parent", text: reportOf(report) } : draft ? { action: "draft", instructions: draft[1]!.trim() } : fold ? { action: "fold", ids: fold.split(",").map(t => t.trim()) } : child ? { action: "start", title: child, task } : tell ? { action: "message", id: tell[1], text: tell[2] } : read ? { action: "read", id: read } : steps ? { action: "steps", steps }
           : propose ? { action: "suggest", threads: [{ title: propose[1]!.trim(), task: `Work on ${propose[1]!.trim()}.`, request: propose[2]!.trim() }] }
           : badpropose ? { action: "suggest", threads: [{ title: badpropose[1]!.trim(), task: `Work on ${badpropose[1]!.trim()}.`, request: "the pills are off" }] }
           : { action: "suggest", threads: suggest!.split(",").map((t) => t.trim()).map((title) => ({ title, task: `Work on ${title}.` })) };
