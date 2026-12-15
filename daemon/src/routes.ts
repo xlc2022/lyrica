@@ -3534,7 +3534,7 @@ function checkFold(d: Lyricad, user: User, pool: Pool, store: PoolStore, project
 function moveWork(d: Lyricad, user: User, pool: Pool, store: PoolStore, projectId: string, threadId: string, anchor: number, childrenOnly = false): void {
   const s = d.services!;
   checkFold(d, user, pool, store, projectId, threadId);
-  const ids = store.foldThread(projectId, threadId, author(user), childrenOnly);
+  const ids = store.foldThread(projectId, threadId, childrenOnly);
   for (const id of ids) {
     s.workspace.settings(user.id).reparent(id, projectId, pool);
     if (s.models.callContext(user.id, pool, projectId).localOnly) s.models.setLocalOnly(user.id, pool, id, true);

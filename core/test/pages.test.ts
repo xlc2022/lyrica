@@ -244,7 +244,7 @@ describe("projects", () => {
     const lone = said(w.own, "varnish twice a year");
     const varnish = remember(w.view, lone, "Upkeep", "Varnish twice a year");
     const mixed = w.own.addLine("p:upkeep", "Miso sheds on the varnish", { author: "lyrica", thread: lone.thread, sources: [lone.entry, w.outside.entry] });
-    w.own.foldThread(w.project, lone.thread, "lyrica");
+    w.own.foldThread(w.project, lone.thread);
     expect(w.own.get(varnish)).toMatchObject({ project: w.project });
     expect(w.own.get(w.own.get(varnish)!.page!)).toMatchObject({ title: "Upkeep", project: w.project });
     // A line that also rests on a conversation outside the project stays where it was.
