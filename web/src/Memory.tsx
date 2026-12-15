@@ -103,7 +103,7 @@ export function Memory({ ctx, pool, id, project }: { ctx: ShellContext; pool?: P
     <Main className="main memory">
       <PageHead ctx={ctx} title="Memory" facts={facts}>
         <div className="head-actions mem-actions">
-          <button type="button" className="sm" onClick={() => setMaking(true)}><Icon name="plus" /><span className="long">New page</span></button>
+          <button type="button" className="sm" aria-label="New page" title="New page" onClick={() => setMaking(true)}><Icon name="plus" /><span className="long">New page</span></button>
           {/* A project's memory travels in the project's own export. */}
           {!scope.project && (
             <MoreMenu label="Memory actions">
@@ -161,7 +161,9 @@ function Browse({ ctx, scope, current, edits }: { ctx: ShellContext; scope: Scop
       {h.snippet && <span className="s">{h.snippet}</span>}
     </a>
   );
-  const rows = list.data ?? [];
+  // The journal shows its newest entry; Show all opens the rest on Journal history.
+  const all = list.data ?? [];
+  const rows = layer === "journal" ? all.slice(0, 1) : all;
   const always = rows.filter((h) => h.always), others = rows.filter((h) => !h.always);
   return (
     <section className="mem-pane" aria-label="Browse memory">
@@ -209,7 +211,7 @@ function Browse({ ctx, scope, current, edits }: { ctx: ShellContext; scope: Scop
           {layer === "page" && always.length > 0 && others.length > 0 && <div className="eyebrow">Pages</div>}
           {others.map(row)}
           {list.data && !rows.length && <p className="muted empty">{layer === "wake" ? "No WAKE yet." : layer === "journal" ? "No journal yet." : "No pages yet."}</p>}
-          {layer === "journal" && rows.length > 0 && <HistoryHead to={{ page: "history", userId, kind: "journal", pool: scope.pool }} />}
+          {layer === "journal" && rows.length > 0 && <HistoryHead to={{ page: "history", userId, kind: "journal", pool: scope.pool }} count={all.length} />}
         </div>
       )}
     </section>
@@ -499,7 +501,10 @@ function TextView({ ctx, detail, onChange, onDeleted }: { ctx: ShellContext; det
           </div>
         </form>
       ) : <div className="prose"><MemoryProse text={item.text} pool={item.pool} userId={userId} links={links} users={users} display={display} /></div>}
-      {detail.revisions.length > 1 && <HistoryHead to={{ page: "history", userId, kind: "memory", pool: item.pool, id: item.id }} />}
+      {/* The newest earlier version, with Restore; Show all opens every version. */}
+      {detail.revisions.length > 1 && <History detail={detail} entries={detail.revisions.slice(1, 2)} userId={userId} display={display} busy={busy}
+        head={<HistoryHead to={{ page: "history", userId, kind: "memory", pool: item.pool, id: item.id }} />}
+        onRestore={(revision) => void run(async () => { onChange(await post<MemoryDetail>(`${path}/restore`, { revision })); })} />}
       {deleting && (
         <ConfirmDialog title={`Delete the journal of ${name}?`} confirm="Delete" danger onCancel={() => setDeleting(false)} sentence="Its text and its history go for good."
           onConfirm={() => void run(async () => { await del(path); setDeleting(false); onDeleted(); })} />
@@ -710,7 +715,7 @@ type VersionBody = MemoryRevision["body"];
 const fieldText = (body: VersionBody, f: (typeof VERSION_FIELDS)[number][0]) => body[f] ?? "";
 
 /** The versions of WAKE, a journal entry or a page's title and summary: each with when, by whom, and each field it differs in from now. */
-function History({ detail, entries, offset = 1, total, userId, display, busy, onRestore }: { detail: MemoryDetail; entries: MemoryRevision[]; offset?: number; total?: number; userId: string; display: Display; busy: boolean; onRestore: (revision: number) => void }) {
+function History({ detail, entries, offset = 1, total, userId, display, busy, onRestore, head }: { detail: MemoryDetail; entries: MemoryRevision[]; offset?: number; total?: number; userId: string; display: Display; busy: boolean; onRestore: (revision: number) => void; head?: ReactNode }) {
   const { item, revisions, users } = detail;
   const links = readableLinks(detail.links, users);
   if (!entries.length) return null;
@@ -718,6 +723,7 @@ function History({ detail, entries, offset = 1, total, userId, display, busy, on
   const current: VersionBody = item;
   return (
     <section className="history">
+      {head}
       <div className="hist">
         {entries.map((r, i) => {
           const isCurrent = r.id === revisions[0]?.id;
@@ -727,7 +733,7 @@ function History({ detail, entries, offset = 1, total, userId, display, busy, on
               <summary>
                 <span className="when num">{stamp(r.createdAt)}</span>
                 <span className="by">{authorWord(r.author, userId, users)}</span>
-                <span className="n">{isCurrent ? "current" : <><span className="num">{(total ?? 0) - (offset + i)}</span> of <span className="num">{total}</span></>}</span>
+                <span className="n">{isCurrent ? "current" : total !== undefined && <><span className="num">{total - (offset + i)}</span> of <span className="num">{total}</span></>}</span>
               </summary>
               {isCurrent ? <div className="wdiff">{plain(item.text)}</div>
                 : !changed.length ? <p className="wdiff muted">The same as now.</p>

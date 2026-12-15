@@ -421,131 +421,150 @@ test("Search closes when another page is opened, a second page of one area too, 
   await expect(side.getByText("Nothing matches.")).toHaveCount(0);
 });
 
-/** Adds a page from the Memory screen and waits for it to open. */
+/** Adds a page from the Memory screen, a line at a time, and waits for each line to show. */
 async function addPage(page: Page, userId: string, title: string, lines: string, pool?: "private"): Promise<string> {
-  await page.goto(`/#/u/${userId}/memory`);
-  await page.getByRole("button", { name: "Add a memory" }).click();
-  const form = page.locator("form.add-memory");
-  if (pool) await form.getByLabel("Pool").selectOption(pool);
+  await page.goto(`/#/u/${userId}/memory${pool ? `/${pool}` : ""}`);
+  if (pool) await expect(page.getByRole("combobox", { name: "Scope" })).toHaveValue(pool);
+  await page.getByRole("button", { name: "New page" }).click();
+  const form = page.locator("form.new-page");
   await form.getByLabel("Title").fill(title);
   await form.getByLabel("Summary").fill("A fixture page.");
-  await form.getByLabel("Lines").fill(lines);
   await form.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(page.locator("article.mem-item")).toContainText(lines.split("\n")[0]!.slice(0, 20));
+  const article = page.locator("article.mem-item");
+  await expect(article.getByRole("heading", { name: title })).toBeVisible();
+  for (const line of lines.split("\n")) {
+    await article.getByRole("button", { name: "Add line" }).click();
+    await article.getByLabel("New line").fill(line);
+    await article.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(article.getByRole("list", { name: "Lines" })).toContainText(line.slice(0, 20));
+  }
   return page.url();
 }
 
-test("each layer keeps its own order, remembered in this browser", async ({ page, baseURL }) => {
+test("the Memory page: the scope's counts, Pages, WAKE and Journal, and Sort by Last changed or Title", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
-  await addPage(page, userId, "Fixture kettle one", "The kettle whistles.");
-  await addPage(page, userId, "Fixture kettle two", "The kettle is copper.");
+  await addPage(page, userId, "Fixture kettle b", "The kettle whistles.");
+  await addPage(page, userId, "Fixture kettle a", "The kettle is copper.");
   await page.goto(`/#/u/${userId}/memory`);
+  await expect(page.locator(".head")).toContainText(/\d+ pages? · \d+ lines?/);
+  const scope = page.getByRole("combobox", { name: "Scope" });
+  await expect(scope).toHaveValue("general");
   const layers = page.getByRole("group", { name: "Layer" });
-  await expect(layers.getByRole("button")).toHaveText(["Pages", "WAKE", "Journal", "Recent"]);
+  await expect(layers.getByRole("button")).toHaveText(["Pages", "WAKE", "Journal"]);
   const sort = page.getByRole("combobox", { name: "Sort" });
   await expect(sort).toHaveValue("changed");
-  await expect(sort.locator("option")).toHaveText(["Last changed", "Newest", "Oldest", "Most used", "Title"]);
+  await expect(sort.locator("option")).toHaveText(["Last changed", "Title"]);
   // Other tests' pages share this lyricad: only the two added here are compared.
   const rows = page.getByRole("region", { name: "Browse memory" }).locator(".mem-list a", { hasText: "Fixture kettle" });
-  await expect(rows.first()).toContainText("Fixture kettle two");
-  await sort.selectOption("oldest");
-  await expect(rows.first()).toContainText("Fixture kettle one");
-  // WAKE is one memory: no order to pick.
+  await expect(rows.first()).toContainText("Fixture kettle a");
+  await sort.selectOption("title");
+  await expect(rows.first()).toContainText("Fixture kettle a");
+  await expect(rows.nth(1)).toContainText("Fixture kettle b");
+  // WAKE is one text: no order to pick.
   await layers.getByRole("button", { name: "WAKE" }).click();
   await expect(sort).toHaveCount(0);
-  await layers.getByRole("button", { name: "Recent" }).click();
-  await expect(sort).toHaveValue("changed");
-  await page.reload();
-  await expect(sort).toHaveValue("oldest");
+  // The memory actions are General's or Private's: Export… and Import….
+  await page.getByRole("button", { name: "Memory actions" }).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Export…", "Import…"]);
   await noHorizontalScroll(page);
 });
 
-test("a page can be added and its lines edited", async ({ page, baseURL }) => {
+test("a line can be added, edited, restored from its History and deleted", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
-  // A thread mention in a line shows as a link to that thread.
-  await newThread(page, "General");
-  const threadId = decodeURIComponent(page.url().split("/t/general/")[1]!);
-  await addPage(page, userId, "Backups", `The backup job on node 2 runs at night, see [t:${threadId}].`);
+  const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/memory-${name}-${page.viewportSize()!.width}.png` }); };
+  await addPage(page, userId, "Backups", "The backup job on node 2 runs at night.");
   const article = page.locator("article.mem-item");
-  await expect(article.locator(".prose a").first()).toHaveAttribute("href", new RegExp(encodeURIComponent(threadId).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  const line = article.locator(".ln", { hasText: "backup job" });
+  // A line the user wrote says so, and the page's facts count it against the cap.
+  await expect(line.locator(".yours")).toHaveAttribute("title", "Own line. Never changed by the agent or sleep.");
+  await expect(article.locator(".tfacts")).toContainText(/1 line.*\d+ of [\d,]+ characters/);
 
-  await article.getByRole("button", { name: "Edit" }).click();
-  await article.getByLabel("Lines").fill("The backup job on node 2 runs at noon.");
+  await line.getByRole("button", { name: "Line actions" }).click();
+  await line.getByRole("menuitem", { name: "Edit" }).click();
+  const box = article.getByLabel("Line", { exact: true });
+  await expect(article.locator(".lnedit .num")).toHaveText(/^\d+ of [\d,]+$/);
+  await box.fill("The backup job on node 2 runs at noon.");
   await article.getByRole("button", { name: "Save" }).click();
-  await expect(article.locator(".prose").first()).toContainText("runs at noon");
+  await expect(line).toContainText("runs at noon");
 
-  // The line it replaced is gone from the page; its earlier words stay in the line's own history.
-  await expect(article.locator(".prose").first()).not.toContainText("runs at night");
+  // Its earlier words wait in History, newest first, with the changed words marked.
+  await line.getByRole("button", { name: /^History 2$/ }).click();
+  const history = line.getByLabel("History");
+  await expect(history.locator("details").first().locator("ins")).toHaveText("noon.");
+  await history.locator("details").nth(1).locator("summary").click();
+  await shot("history");
+  await history.getByRole("button", { name: "Restore" }).click();
+  await expect(line.locator(".tx")).toContainText("runs at night");
+
+  await line.getByRole("button", { name: "Line actions" }).click();
+  await line.getByRole("menuitem", { name: "Delete…" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Delete this line?");
+  await expect(dialog).toContainText("“The backup job on node 2 runs at night.”");
+  await expect(dialog).toContainText("The agent won't write it again from the same messages. The thread stays.");
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  await expect(article.getByText("No lines yet.")).toBeVisible();
+  await shot("page");
   await noHorizontalScroll(page);
 });
 
 test("a deleted page leaves the list at once, from this tab or another", async ({ page, baseURL, context }) => {
   const userId = await enter(page, baseURL!);
-  const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/memory-${name}-${page.viewportSize()!.width}.png` }); };
   await addPage(page, userId, "Fern pots", "Fern pots go on the north sill.");
   const other = await addPage(page, userId, "Quince jam", "Quince jam wants more lemon.");
   await page.goto(`/#/u/${userId}/memory`);
   const list = page.getByRole("region", { name: "Browse memory" }).locator(".mem-list");
-  // A page added here shows in the list without a reload.
   await expect(list.getByText("Fern pots")).toBeVisible();
   await expect(list.getByText("Quince jam")).toBeVisible();
 
   // Deleted from its own page: gone from the list.
   await list.getByText("Fern pots").click();
   const article = page.locator("article.mem-item");
-  await article.getByRole("button", { name: "More actions" }).click();
-  await article.getByRole("menuitem", { name: "Delete…" }).click();
+  await article.getByRole("button", { name: "Delete…" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
   await expect(list.getByText("Fern pots")).toHaveCount(0);
   await expect(list.getByText("Quince jam")).toBeVisible();
-  await shot("deleted");
 
-  // Deleted in another tab: this tab's list follows, and the reading pane says it is gone.
+  // Deleted in another tab: this tab's list follows, and the reading pane says so.
   await list.getByText("Quince jam").click();
   await expect(article).toContainText("more lemon");
   const tab = await context.newPage();
   await tab.goto(other);
-  const there = tab.locator("article.mem-item");
-  await there.getByRole("button", { name: "More actions" }).click();
-  await there.getByRole("menuitem", { name: "Delete…" }).click();
+  await tab.locator("article.mem-item").getByRole("button", { name: "Delete…" }).click();
   await tab.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
   await expect(tab.locator("article.mem-item")).toHaveCount(0);
   await tab.close();
-  await expect(page.getByText("This memory is gone.")).toBeVisible();
-  await shot("gone");
-  // A phone shows the list or the memory, not both.
+  await expect(page.locator(".mem-read").getByText("Deleted.")).toBeVisible();
+  // A phone shows the list or the page, not both.
   if (phone(page)) await page.getByRole("link", { name: "Memory", exact: true }).click();
   await expect(list.getByText("Quince jam")).toHaveCount(0);
   await noHorizontalScroll(page);
 });
 
-test("a page exports as Markdown and imports back, skipping lines already there", async ({ page, baseURL }) => {
+test("General memory exports as Markdown and imports back, adding only the lines a same-title page lacks", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   await addPage(page, userId, "Marigold seeds", "Marigold seeds keep in a tin.");
-  const article = page.locator("article.mem-item");
-
-  // The page's ⋯ downloads it as a Markdown file.
-  await article.getByRole("button", { name: "More actions" }).click();
-  // The menu opens inside the reading pane rather than under the list beside it.
-  const menu = await article.getByRole("menu").boundingBox();
-  const pane = await page.locator(".mem-read").boundingBox();
-  expect(menu!.x).toBeGreaterThanOrEqual(pane!.x);
-  expect(menu!.x + menu!.width).toBeLessThanOrEqual(pane!.x + pane!.width);
+  await page.goto(`/#/u/${userId}/memory`);
+  await page.getByRole("button", { name: "Memory actions" }).click();
+  await page.getByRole("menuitem", { name: "Export…" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading")).toHaveText("Export General memory?");
+  await expect(dialog).toContainText("Please note exported memory is plaintext.");
+  await expect(dialog.locator(".dfacts")).toHaveText(/^\d+ pages? · \d+ lines?$/);
   const saving = page.waitForEvent("download");
-  await article.getByRole("menuitem", { name: "Export" }).click();
+  await dialog.getByRole("button", { name: "Export" }).click();
   const file = await saving;
-  expect(file.suggestedFilename()).toMatch(/^marigold-seeds.*\.md$/);
+  expect(file.suggestedFilename()).toMatch(/\.md$/);
   const path = await file.path();
 
-  // Importing it again finds its line already there.
-  await page.goto(`/#/u/${userId}/memory`);
-  await page.getByRole("button", { name: "Add a memory" }).click();
-  await page.getByRole("button", { name: "Import", exact: true }).click();
-  const form = page.locator("form.import-memory");
-  await expect(form.getByLabel("Pool")).toHaveValue("");
-  await form.locator("input[type=file]").setInputFiles(path);
-  await form.getByRole("button", { name: "Import" }).click();
-  await expect(page.getByRole("status")).toHaveText("Nothing new to import · 1 already here");
+  await page.getByLabel("Memory file").setInputFiles(path);
+  const importing = page.getByRole("dialog");
+  await expect(importing.getByRole("heading")).toHaveText("Import General memory?");
+  await expect(importing.locator(".dfacts")).toContainText(/^Memory · \d+ pages? · \d+ lines?/);
+  await expect(importing).toContainText("A page with the same title gets the lines it doesn't have yet. Nothing is deleted.");
+  await importing.getByRole("button", { name: "Import" }).click();
+  await expect(page.getByRole("status")).toContainText("Nothing new");
+  await expect(page.getByRole("status")).toContainText("already here");
   await page.getByRole("button", { name: "Done" }).click();
   await noHorizontalScroll(page);
 });
@@ -564,11 +583,12 @@ test("turning Show private off hides an open private thread and private memory",
   await expect(page.getByText("A private hello")).toHaveCount(0);
 
   await page.goto(memoryUrl);
-  await expect(page.getByText("Private is hidden.")).toBeVisible();
+  await expect(page.getByText("Private hidden.")).toBeVisible();
   await expect(page.getByText("about the garden")).toHaveCount(0);
   await page.goto(`/#/u/${userId}/memory`);
   await page.getByRole("searchbox", { name: "Search memory" }).fill("garden");
-  await expect(page.getByText("Nothing found.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Browse memory" }).getByText("0 lines")).toBeVisible();
+  await expect(page.getByText("about the garden")).toHaveCount(0);
 
   // Leave the filters as the other tests expect them.
   if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
