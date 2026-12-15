@@ -70,7 +70,7 @@ describe("deleting a thread", () => {
     const ada = await login(base, "ada", "pw");
     const thread = (await ada.post<ThreadSummary>(`/api/u/${rt.ada.id}/threads`, { pool: "general" })).body;
     const settings = d.services!.workspace.settings(rt.ada.id);
-    settings.setThread("web/gone", "general", { code: true });
+    settings.setThread("web/gone", "general", { webSearch: false });
     settings.noteFiles("web/gone", "added", ["a.md"]);
     expect((await d.sweepUser(rt.ada.id)).records).toBe(2);
     const db = d.services!.users.openUserDb(rt.ada.id);

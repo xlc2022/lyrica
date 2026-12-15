@@ -54,7 +54,7 @@ docs/workflow.md is the rule; read it first. In short:
 ## State at handoff (2026-10-19; refresh at the next restart)
 
 Nothing is waiting on this thread. Verified today and merged by their
-threads: #352 (code mode), #355, #359, #360, #361, #362, #364, #365 and
+threads: #352 (code mode, removed 2026-12-14 by code-mode-removal.md), #355, #359, #360, #361, #362, #364, #365 and
 #367. #357 (host Update in the contracts, web and daemon docs) came from
 the 10-19 drift check and merged here. #366 (question card, web-side)
 merged later without review here.

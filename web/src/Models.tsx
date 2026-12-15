@@ -455,7 +455,6 @@ const forTier = (m: { useFor?: "fast" | "quality" | "both" }, tier: Tier) => (m.
 const TASK_ROWS = (): { group: string; tasks: { task: Task; hint: string }[] }[] => [
   { group: "Conversation", tasks: [
     { task: "chat", hint: "The main conversation" },
-    { task: "code", hint: "Code changes: edit, test, fix" },
     { task: "subagent.cheap", hint: "Searching, reading, checking" },
     { task: "subagent.strong", hint: "Writing and judgment" },
     { task: "compaction", hint: "Summarising long threads" },
@@ -496,7 +495,7 @@ const suits = (task: Task, m: OfferingInfo) => {
 /** A vision projector or MTP draft a host listed before it knew them as companions (host/API.md): never a model to pick. */
 const companion = (id: string) => /(^|\/)(mtp\/|mtp[-_.][^/]*$|[^/]*mmproj[^/]*$)/i.test(id);
 
-/** A task's entry as lyricad reads it: a text task with none follows Chat. */
+/** A task's entry as lyricad reads it: a text task with none follows Conversation. */
 function entryOf(table: Table, task: Task): Entry | undefined {
   return table[task] ?? (task !== "chat" && capability(task) === "text" ? { same: "chat" } : undefined);
 }
@@ -797,7 +796,7 @@ function TaskDrawer({ ctx, p, all, groups, column, task, onClose }: {
   const list = tierList(table, task, all, groups);
   const name = TASK_WORD[task];
   const followers = TASK_ORDER.filter((t) => { const e = table[t]; return !!e && !Array.isArray(e) && e.same === task; });
-  // Same as: a task of the same kind that doesn't itself follow another. Chat can't follow a task that follows Chat.
+  // Same as: a task of the same kind that doesn't itself follow another. Conversation can't follow a task that follows Conversation.
   // Fast images and Quality images keep lists of their own: each holds only its tier's models.
   const options = tierOf(task) ? [] : TASK_ORDER.filter((t) => t !== task && capability(t) === capability(task) && (
     (!own && entry.same === t) || (table[t] ? Array.isArray(table[t]) : task !== "chat" && capability(t) === "text")));

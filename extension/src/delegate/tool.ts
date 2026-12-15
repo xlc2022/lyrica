@@ -1,9 +1,9 @@
 import type { ExtensionAPI, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { CODE_TASK_LIMITS, LIVE_STATUSES, type Role, type SubagentRecord } from "@lyrica/core";
+import { LIVE_STATUSES, type Role, type SubagentRecord } from "@lyrica/core";
 import { Type, type Static } from "typebox";
 import { StringEnum } from "../string-enum.ts";
 import { memorySections } from "../memory.ts";
-import { codeTaskText, EXECUTION_GUIDELINES, needsExecutionGuidelines } from "../code.ts";
+import { EXECUTION_GUIDELINES, needsExecutionGuidelines } from "../code.ts";
 import { setToolsOff } from "../gate.ts";
 import { startsRequest, startText, toolGuidance, WORK_GUIDELINES, type ThreadContext } from "../index.ts";
 import { syncEntries } from "../record.ts";
@@ -26,7 +26,6 @@ export const MODEL_CHOICE_TEXT = [CHECK_IN, STEP_MODEL, WORKERS, MODELS_GUIDELIN
 const Step = Type.Object({
   task: Type.String({ description: "What to do, with everything the subagent needs: it sees none of this conversation." }),
   title: Type.Optional(Type.String({ maxLength: 60, description: "Three to six words naming the task, shown to the user after the role." })),
-  done: Type.Optional(Type.String({ maxLength: CODE_TASK_LIMITS.done, description: "Progress and decisions so far, for the coder’s Code task section." })),
   role: Type.Optional(Type.String({ description: "A role; coder for writing in a repository, worker otherwise." })),
   tier: Type.Optional(Tier),
   model: Type.Optional(Type.String({ description: STEP_MODEL })),
@@ -64,7 +63,7 @@ function request(p: Params): Request {
   const given = WORK.filter((k) => p[k] !== undefined);
   if (given.length !== 1) throw new Error(`give exactly one of ${WORK.join(", ")}`);
   const narrowing = { folders: p.folders, readOnly: p.readOnly, internet: p.internet, cwd: p.cwd };
-  if (p.task !== undefined) return { ...narrowing, task: p.task, title: p.title, done: p.done, role: p.role, tier: p.tier, ...(p.model ? { model: p.model } : {}), ...(p.fork ? { fork: true } : {}) };
+  if (p.task !== undefined) return { ...narrowing, task: p.task, title: p.title, role: p.role, tier: p.tier, ...(p.model ? { model: p.model } : {}), ...(p.fork ? { fork: true } : {}) };
   if (p.workflow !== undefined) return { ...narrowing, workflow: p.workflow, input: p.input };
   const k = given[0] as "tasks" | "chain" | "loop" | "council";
   return { ...narrowing, [k]: p[k] } as Request;
@@ -230,9 +229,9 @@ export function parentMachinesText(machines: string[], name = "Lyrica"): string 
  * A subagent's own extension: the preamble and its role's prompt, read-only
  * memory, ask_parent, and only the tools its role allows.
  */
-export function createSubagentExtension(thread: ThreadContext, role: Role, hooks: SubagentHooks, allowed: Set<string>, name = "Lyrica", codingTask?: { task: string; done: string }, repoRules?: () => Promise<string | undefined>,
+export function createSubagentExtension(thread: ThreadContext, role: Role, hooks: SubagentHooks, allowed: Set<string>, name = "Lyrica", repoRules?: () => Promise<string | undefined>,
   parentMachines?: () => string[], keepOut?: () => ((id: string) => boolean) | undefined): ExtensionFactory {
-  const who = () => ({ threadId: thread.threadId, user: { id: thread.user.id, profile: thread.user.profile }, code: role.name === "coder", hide: keepOut?.() });
+  const who = () => ({ threadId: thread.threadId, user: { id: thread.user.id, profile: thread.user.profile }, hide: keepOut?.() });
   return (pi) => {
     registerMemoryTools(pi, thread.view, who, { readOnly: true });
     registerVisionGuard(pi);
@@ -270,7 +269,6 @@ export function createSubagentExtension(thread: ThreadContext, role: Role, hooks
       if (role.name === "coder") {
         const memory = await memorySections(thread.view, startText(event), { ...who(), folders: [] });
         o.sections.project = memory.project ?? "";
-        o.sections.code_task = codeTaskText(codingTask ?? thread.view.own.codeTask(thread.threadId));
         const rules = await repoRules?.();
         if (rules) o.sections.repo_rules = rules;
         if (memory.recall) return { message: { customType: "lyrica-coder-turn", content: `<recall>\n${memory.recall}\n</recall>`, display: false } };

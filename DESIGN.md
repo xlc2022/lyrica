@@ -686,7 +686,7 @@ table. Each user selects the preset that the General column follows, and a
 general thread can change to a different preset.
 
 **Thread overrides.** Each thread can also override the model for each
-task. This includes the main conversation and its subagents. It applies to
+task. This includes the conversation and its subagents. It applies to
 all threads, with or without folders.
 
 **A model change during a turn.** A hosted turn can get a saved change of
@@ -706,9 +706,9 @@ words. If the name agrees with no model, or with two or more, the agent
 asks which model the person refers to.
 
 The `subagent.cheap` and `subagent.strong` models of the thread give the
-model for each tier. The coder role uses the `code` task, whose default is
-the strong subagents. A write step with no role uses coder in a repository
-thread, and worker in other threads.
+model for each tier. The coder role uses the strong subagents, as its tier
+says. A write step with no role uses coder in a thread with a repository,
+and worker in other threads.
 
 **The `delegate` tool.** `delegate` is a tool of the harness, built on the
 Pi SDK. It includes the `pi-subagents` functions that are applicable to
@@ -2256,7 +2256,7 @@ This serves principle 1.
   chat only, through `openThreadView`.
 - A local-only thread is listed or read only for a local-only project chat.
 
-**Drafts.** `threads draft` keeps the unsaved Goal and Instructions in the
+**Drafts.** `threads draft` keeps unsaved Instructions in the
 encrypted user.db, separate from the saved settings. Only the Save of the
 user applies them. A discard removes them.
 
@@ -2278,8 +2278,8 @@ source thread.
 
 - It copies the workspace grants, the model preset and overrides, and the
   local-only switch of the source.
-- The first message links to the source and asks for editable drafts of
-  Goal and Instructions. It uses the model of the source.
+- The first message links to the source and asks for an editable draft of
+  the Instructions. It uses the model of the source.
 - The child threads of the source move below the project with their state
   intact.
 - The source conversation stays in its original thread. That turn asks for
@@ -2352,12 +2352,12 @@ This serves principles 1, 6 and 8.
 
 **The sequence.**
 
-1. A `code: true, base: true` thread scaffolds the original checkout and
-   resolves.
-2. Parallel `code: true` parts each get worktrees of the repository roots
-   of their writable host folders.
-3. A `code: true, base: true` merge thread merges their branches. It runs
-   the tests after each merge.
+1. A `base: true` thread scaffolds the original checkout and resolves.
+2. Parallel parts each get worktrees of the repository roots of their
+   writable host folders and their clones. Every child thread that is not
+   a base thread and has writable folders or repositories gets them.
+3. A `base: true` merge thread merges their branches. It runs the tests
+   after each merge.
 
 **Rules.**
 
@@ -2385,7 +2385,7 @@ This serves principles 1, 6 and 8.
 - Forge clones keep their existing behavior.
 
 **Outside projects.** The plain thread codes in the checkout and keeps the
-base. Requested `code: true` children also get worktrees and branches. The
+base. Children that the user asks for also get worktrees and branches. The
 plain thread merges them itself. It starts a merge thread only if the user
 asks.
 
@@ -2498,7 +2498,7 @@ events, batched across threads:
   subagents unless it is set.
 - The call uses the model settings of the project chat. Thus the look of a
   private or local-only project stays local.
-- The model gets the name of the agent, the goal and instructions of the
+- The model gets the name of the agent, the instructions of the
   project, the lines of its threads, what was said, and what the last three
   looks told threads.
 
@@ -2543,7 +2543,6 @@ budget.
 
 | Part | Contents |
 |---|---|
-| **Goal** | One line that the user writes |
 | **Instructions** | Text on the page of the project in memory |
 | **Project knowledge** | The other parts of the project page. Sleep keeps them from the notes and threads of the project, and cites them. |
 | **Project notes** | Notes that the agent wrote in any thread of the project since the last sleep |
@@ -2641,8 +2640,8 @@ project.
 
 | Section | Contents |
 |---|---|
-| Project | Goal; Instructions with the **Ask first** switch and a link to the project page in the memory browser; Group |
-| Threads | **Check on threads**; the model, thinking, fallback and Code mode with which new threads start |
+| Project | Instructions with the **Ask first** switch and a link to the project page in the memory browser; Group |
+| Threads | **Check on threads**; the model, thinking, LoRAs and fallback with which new threads start |
 | Access | The **Folders**, **Machines**, **Repositories** and **MCP servers** that each thread of the project inherits, narrower or the same |
 | Code | Install, Checks, Command rules |
 | Files | Files \| Images \| Videos, where the user manages the project folder |
@@ -3380,57 +3379,55 @@ barrier (principle 2).
 
 ## Memory
 
-### Code mode
+### Threads with a repository
 
-Code mode serves principles 1, 2, 6 and 8.
+A thread with a repository is a coding thread. This serves principles 1, 2,
+6 and 8. There is no Code mode, no Coding task and no switch: the owner
+removed them on 2026-12-14 (docs/briefs/code-mode-removal.md), because a
+switch that changed the model, persona and tools in the middle of a
+conversation made changes nobody asked for.
 
-**The prompt.** Code mode keeps SOUL, the project context, folder pages and
-pins. It omits STYLE, REGISTER, topic routing, WAKE, about-user and the
-page index.
+**When.** A thread **has a repository** when it has a worktree or a clone,
+or a writable granted folder inside a Git work tree. `lyricad` decides
+this on each turn; the model has no action that changes it. When the user
+adds or removes a repository, the next turn follows. If the thread's
+folders can't be reached, the thread shows a notice and `lyricad` logs the
+reason; that turn goes on with the persona and memory but without the
+coding context.
 
-**Recall.** Automatic recall and deliberate recall keep project items and
-notes with the `working` tag. `recall({ everywhere: true })` widens one
-search in the existing pool boundary. The agent saves coding preferences
-and workflow preferences with `working`, and consolidation keeps that tag.
+**The prompt.** Every thread gets the complete persona (SOUL, STYLE,
+REGISTER, topic routing, WAKE), whatever its repositories. A thread with a
+repository also gets, from its first turn:
 
-**The `code` preference.** The editable `code` preference of a thread
-selects the `code` model list in place of Chat. The thread keeps its
-context limit, preset, permissions and grants.
+- the AGENTS.md (or CLAUDE.md) of each checkout as stable prompt text, with
+  a cap, and with a list of its nested instruction files. Thus the agent
+  follows the rules of each repository as Claude Code and Codex do
+  (decided 2026-10-20);
+- five coding guidelines. On all models but Claude, also three execution
+  guidelines: act or finish, read facts with a tool, and never invent a
+  result that a failure blocked;
+- one time in each turn, the repository branches, a maximum of ten commit
+  subjects since the default base, and the cached checks of open pull
+  requests.
 
-- The `threads code` action changes the next turn. When it gets a task or
-  progress, it replaces the encrypted Code task of the thread.
-- When code mode is set to off, the task stays. When the user removes the
-  turns that set the task, the earlier task comes back.
-- Projects can select code mode for new threads. The agent can do so with
-  `threads start` and `code: true`.
+It keeps all its tools. The model, preset, permissions and grants are the
+thread's own; a repository changes none of them.
 
 **Where the agent codes.**
 
-- Outside a project chat, the agent codes in the thread with code mode and
-  sets it to off when the work is done.
+- Outside a project chat, the agent codes in the thread. It starts a child
+  thread only when the user asks for one, and delegates a small change on
+  the side to the `coder` role.
 - A project chat divides a build with two or more parts into parallel
-  `code: true` threads, one for each part. One base thread first sets up
-  the shared interfaces. A separate base thread merges the parts and tests
-  each merge.
-
-**Code turns.**
-
-- Code turns omit models, downloads, images and reactions.
-- They add five coding guidelines. On all models but Claude, they also add
-  three execution guidelines: act or finish, read facts with a tool, and
-  never invent a result that a failure blocked.
-- One time in each turn, they read the repository branches, a maximum of
-  ten commit subjects since the default base, and the cached checks of open
-  pull requests.
-- Code turns and coder subagents also get the AGENTS.md (or CLAUDE.md) of
-  each checkout as stable prompt text, with a cap, and with a list of its
-  nested instruction files. Thus the agent follows the rules of each
-  repository as Claude Code and Codex do (decided 2026-10-20).
+  threads, one for each part. One base thread first sets up the shared
+  interfaces. A separate base thread merges the parts and tests each merge.
+  The project's repositories make these threads coding threads.
 
 **Project checks.** The checks of a project are the commands that the
 person sets in Project settings.
 
-- They run in the sandbox when a code turn that changed something ends.
+- They run in the sandbox when a turn that changed something ends in a
+  thread with a repository.
 - A failure goes back to the agent for a fix, for a maximum of three
   rounds.
 - The thread shows which checks passed or failed (docs/workspace.md,
@@ -3460,22 +3457,10 @@ person sets in Project settings.
   checks stop with "command not found" (docs/workspace.md, "Dependencies";
   decided 2026-10-29).
 
-**Coder subagents** use the filtered memory of that project through their
-existing thread view. They use their role prompt without the persona, and
-the task and optional progress of their step.
-
-**Search and storage.**
-
-- Core search can restrict recall to project items plus notes with the
-  `working` tag. It uses the existing project membership and a match of the
-  full tag.
-- This filter runs before the candidate cut, also across the pools that a
-  thread can read (principles 1 and 2).
-- The latest coding task and its progress are stored with their thread in
-  the encrypted pool.db (`code_tasks`). The harness deletes them with the
-  thread.
-
-Details are in [docs/memory.md](docs/memory.md).
+**Coder subagents** run on the Strong subagents list, as their tier says.
+They use their role prompt without the persona, and the task of their step
+as their first message. They read memory through their existing thread
+view, as any subagent does.
 
 ### Layers and lineage
 
@@ -4005,7 +3990,7 @@ never run in `lyricad`. Details are in
 **Workspaces.**
 
 - A workspace is a thread with granted folders. It has the same settings as
-  all other threads: models for the main conversation and subagents,
+  all other threads: models for the conversation and subagents,
   local-only, internet, folders and permission mode.
 - Subagents work in the workspace of their parent. They can only narrow its
   settings, never widen them.
