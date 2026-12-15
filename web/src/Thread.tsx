@@ -173,7 +173,7 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
   useEffect(() => {
     if (!messages.length) return;
     const kept = take<ShowRequest>(SHOW_KEY, base);
-    if (kept && !showFile(kept.path)) setSendError("That file isn't named in the messages shown.");
+    if (kept && !showFile(kept.path)) setSendError("File not named in the messages shown.");
   }, [messages, base, showFile]);
 
   // A search hit in the sidebar opens the thread at its message: older pages load until it is here.

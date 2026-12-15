@@ -11,7 +11,7 @@ import { Dialog, ErrorText, Switch, useAction, useLoad } from "./ui.tsx";
 
 /** The Mullvad switch's tooltip, here and in Settings → Network, with what it needs while it can't be turned on. */
 export function mullvadHint(internet: boolean, setUp: boolean): string {
-  return `On: her commands, fetches and browser reach the internet only through Mullvad, so sites see Mullvad's address, not this server's. Programs that ignore proxy settings get no internet.${internet ? "" : " Needs Internet."}${setUp ? "" : " Needs Mullvad set up in Administration."}`;
+  return `On: commands, fetches and the browser reach the internet only through Mullvad, so sites see Mullvad's address, not this server's. Programs that ignore proxy settings get no internet.${internet ? "" : " Needs Internet."}${setUp ? "" : " Needs Mullvad set up in Administration."}`;
 }
 
 
@@ -52,7 +52,7 @@ export function WebSearchSection({ ctx }: { ctx: ShellContext }) {
         {s && s.kiwixState !== "unset" && state("kiwix", s.kiwixState === "reachable", s.kiwixState === "reachable" ? books : s.kiwixReason)}
         <div className="inline"><button className="primary" disabled={busy || !changed}>Save</button></div>
       </form>
-      {s && <Switch label="Tick bot checks" hint={`Off, ${her()} gets no word about them. On, when a page she browses shows a simple “I'm not a robot” check box, she may tick it.`}
+      {s && <Switch label="Tick bot checks" hint={`On: the agent may tick a simple “I'm not a robot” check box on a browsed page. Off: the agent isn't told about them.`}
         checked={s.botChecks} disabled={busy} onChange={(on) => run(async () => search.set(await put<WebSearch>(path, { botChecks: on })))} />}
       {s && <MullvadPart s={s} apply={async (c) => { const next = await put<WebSearch>(path, c); search.set(next); ctx.setMe({ ...ctx.me, mullvad: next.mullvad }); }} />}
     </section>
@@ -93,7 +93,7 @@ function MullvadPart({ s, apply }: { s: WebSearch; apply: (c: MullvadChange) => 
           {s.mullvad && <button type="button" className="danger" onClick={() => setRemoving(true)}>Remove…</button>}
         </span>
       </div>
-      <Switch label="SearXNG through Mullvad" hint={`On, SearXNG's searches leave through Mullvad too. Search engines refuse some Mullvad addresses.${s.mullvad ? "" : " Needs Mullvad set up."}`}
+      <Switch label="SearXNG through Mullvad" hint={`On: SearXNG's searches leave through Mullvad too. Search engines refuse some Mullvad addresses.${s.mullvad ? "" : " Needs Mullvad set up."}`}
         checked={s.searxngMullvad} disabled={busy || !s.mullvad} onChange={(on) => void run(() => apply({ searxngMullvad: on }))} />
       <ErrorText error={error} />
       {editing && (

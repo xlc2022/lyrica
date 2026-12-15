@@ -812,7 +812,7 @@ function Sidebar({ ctx, users, route, trail, threads, error, checkedAt, onAuthCh
       {listMenu.at && <ListMenu at={listMenu.at} ctx={ctx} onImport={chooseImport} onClose={listMenu.close} />}
       {importing && <ImportDialog userId={user.id} file={importing} onClose={() => setImporting(undefined)} onSettings={(header) => {
         // A server's file in the hands of someone who isn't an administrator stays in the dialog, which says so.
-        if (header.scope === "server" && !user.admin) throw new Error("This is a server's settings file. An administrator imports it in Administration.");
+        if (header.scope === "server" && !user.admin) throw new Error("Server settings file. Imported by an administrator in Administration.");
         handSettingsFile(importing, header);
         setImporting(undefined);
         go({ page: header.scope === "server" ? "admin" : "settings", userId: user.id, section: "backup" });

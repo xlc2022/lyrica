@@ -212,7 +212,7 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
         <button type="button" onClick={onClose}>Close</button>
       </div>
       <div className="drawer-body">
-        {sub && <p className="muted">A subagent inherits its parent's settings and can only narrow them, so they're shown read-only here.</p>}
+        {sub && <p className="muted">Read-only: a subagent inherits its parent's settings and can only narrow them.</p>}
         <ErrorText error={error} />
         <fieldset className="group" disabled={sub || busy}>
           <legend title={summary.project ? "New threads copy these." : undefined}>Models</legend>
@@ -225,7 +225,7 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
           </label>
           {/* One select for what she talks on: Coding in Code mode, Main conversation otherwise, as the header's badge. */}
           <TaskSelect task={talk} label="Conversation" value={settings.models[talk]} allowed={settings.allowed} onChange={(m) => change({ models: taskModels(talk, m) })} />
-          <label className="field" title="How long the conversation model thinks before it answers.">
+          <label className="field" title="Thinking time before each answer.">
             <span>Thinking</span>
             <select value={settings.thinkingSet ? settings.thinking : ""} onChange={(e) => change({ thinking: (e.target.value || null) as ThinkingLevel | null })}>
               <option value="">{settings.thinkingSet ? "Default" : `Default (${modelLevel(settings.thinking)})`}</option>
@@ -233,7 +233,7 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
             </select>
           </label>
           {settings.loras && <LoraStrengths loras={settings.loras} onChange={(list) => change({ loras: list })} />}
-          <NetSwitch label="Fallback" hint="When off, only the first model in each list answers; if it can't, the message waits for it." value={settings.fallback} effective={settings.fallbackOn}
+          <NetSwitch label="Fallback" hint="Off: only the first model in each list answers; if it can't, the message waits." value={settings.fallback} effective={settings.fallbackOn}
             onChange={(v) => change({ fallback: v })} />
           <fieldset className="subgroup">
             <legend>Helpers</legend>
@@ -251,15 +251,15 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
           <Switch label="Local-only" checked={settings.localOnly} disabled={pool === "private" || summary.child}
             hint={pool === "private" ? "Always on in private threads." : summary.child ? "Set in the thread that started this one." : "Nothing said here reaches a cloud model, now or later."}
             onChange={(v) => change({ localOnly: v })} />
-          <NetSwitch label="Internet" hint="For her commands and fetches." value={settings.internet} effective={settings.network.internet}
+          <NetSwitch label="Internet" hint="For commands and fetches." value={settings.internet} effective={settings.network.internet}
             onChange={(v) => change({ internet: v })} />
-          <NetSwitch label="Uploads" hint={`Off: her commands, fetches and browser can only read from the internet, not send files or forms. A web address can still carry a little text.${settings.network.internet ? "" : " Needs Internet."}`} value={settings.uploads ?? null} effective={settings.network.uploads !== false}
+          <NetSwitch label="Uploads" hint={`Off: commands, fetches and the browser can only read from the internet, not send files or forms. A web address can still carry a little text.${settings.network.internet ? "" : " Needs Internet."}`} value={settings.uploads ?? null} effective={settings.network.uploads !== false}
             disabled={!settings.network.internet} onChange={(v) => change({ uploads: v })} />
           <NetSwitch label="Mullvad" hint={mullvadHint(settings.network.internet, ctx.me.mullvad)} value={settings.mullvad ?? null} effective={!!settings.network.mullvad}
             disabled={!settings.network.internet || (!ctx.me.mullvad && !settings.network.mullvad)} onChange={(v) => change({ mullvad: v })} />
-          <NetSwitch label="Page reader" hint="On: when she fetches a web page, the Cheap subagents model reads it and she gets only its answer to her question, so less of a page can reach her. Her browser, commands and MCP tools still see pages whole." value={settings.pageReader ?? null} effective={!!settings.network.pageReader}
+          <NetSwitch label="Page reader" hint="On: a fetched web page is read by the Cheap subagents model, and only its answer reaches the agent. The browser, commands and MCP tools still see pages whole." value={settings.pageReader ?? null} effective={!!settings.network.pageReader}
             onChange={(v) => change({ pageReader: v })} />
-          <NetSwitch label="Local services (localhost)" hint={`Programs running on ${her()}'s own server, such as a database. Never ${her()}'s own page.`} value={settings.services} effective={settings.network.services}
+          <NetSwitch label="Local services (localhost)" hint={`Programs running on this server, such as a database. Never the server's own page.`} value={settings.services} effective={settings.network.services}
             onChange={(v) => change({ services: v })} />
           <Hosts hosts={settings.hosts ?? settings.network.hosts} overridden={settings.hosts !== null} onChange={(hosts) => change({ hosts })} />
         </fieldset>
@@ -298,7 +298,7 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
           <Switch label="Code mode" hint={CODE_MODE_HINT} checked={settings.code} onChange={(v) => change({ code: v })} />
           <Switch label="Web search" hint={settings.searchProvider ? undefined : "Search needs a SearXNG or Kiwix address in Administration"} checked={settings.webSearch} onChange={(v) => change({ webSearch: v })} />
           <Switch label="Images" checked={settings.images} onChange={(v) => change({ images: v })} />
-          <Switch label="Do not log thread in memory" hint="She can still read her memory here. Subagents inherit this."
+          <Switch label="Do not log thread in memory" hint="Memory stays readable. Inherited by subagents."
             checked={settings.unlogged} onChange={(v) => change({ unlogged: v })} />
         </fieldset>
 
@@ -475,7 +475,7 @@ export function Folders({ grants, allowed, onChange }: { grants: Grant[]; allowe
           <datalist id={listId}>{allowed.map((p) => <option key={p} value={p} />)}</datalist>
           <button type="button" disabled={!draft} onClick={add}>Add</button>
         </div>
-      ) : <span className="muted small">An administrator hasn't allowed any folders for this pool.</span>}
+      ) : <span className="muted small">No folders allowed for this pool by an administrator.</span>}
     </>
   );
 }

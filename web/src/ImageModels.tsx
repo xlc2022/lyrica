@@ -205,7 +205,7 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
     setCopying(undefined);
     void run(async () => {
       await post(u(userId, "hosts", c.hostId, "recipes", c.recipe.id), { do: "copy-to", host: to.id });
-      setToast(`Copying ${c.recipe.name} to ${to.name}. Downloads shows how it goes.`);
+      setToast(`Copying ${c.recipe.name} to ${to.name}. Progress in Downloads.`);
       refresh();
     });
   };
@@ -385,7 +385,7 @@ function RecipeRow({ L, row, groups, offeringOf, open, reveal, starred, onStar, 
   );
 }
 
-const PLAN_NOTE = "Runs your own Codex (Settings → Codex), on your ChatGPT plan's limits. Masked edits go to the next model in the list.";
+const PLAN_NOTE = "Runs through Codex (Settings → Codex), within the ChatGPT plan's limits. Masked edits go to the next model in the list.";
 
 /** An image model on a plain endpoint or a plan: its star, and no parts, so its switches. */
 function PlainRow({ ctx, ep, m, busy, onStar, open, onToggle }: { ctx: MCtx; ep: Endpoint; m: OfferingInfo; busy: boolean; onStar: () => void; open: boolean; onToggle: () => void }) {
@@ -551,8 +551,8 @@ function CopyBlock({ L, c, details }: { L: Lib; c: RecipeCopy; details?: boolean
       </div>
       {proposed && !details && (
         <p className="meta copy-note">{miss.count
-          ? `${her()} found the ${roleWord(main?.role ?? "diffusion")} in ${where}. It needs these parts before it can run.`
-          : `${her()} found these files in ${where} and matched them. Nothing runs until you confirm.`}</p>
+          ? `Found the ${roleWord(main?.role ?? "diffusion")} in ${where}. Needs these parts before it can run.`
+          : `Files found in ${where} and matched. Nothing runs until confirmed.`}</p>
       )}
       <ul className="partrows" aria-label={`Parts of ${r.name}`}>
         {r.parts.map((x, i) => x.file ? (
@@ -1369,7 +1369,7 @@ function Translation({ ctx, hosts, filtered }: { ctx: MCtx; hosts: Endpoint[]; f
       </ul>}
       <ErrorText error={error} />
       {deleting && <ConfirmDialog title={`Delete Headless Koharu on ${deleting.name}?`} danger confirm="Delete"
-        sentence={`Its files on ${deleting.name} that ${her()} downloaded are deleted, and Image translation skips it there until it is downloaded again.`}
+        sentence={`Its files on ${deleting.name} that the agent downloaded are deleted, and Image translation skips it there until it is downloaded again.`}
         onCancel={() => setDeleting(undefined)} onConfirm={remove} />}
     </section>
   );

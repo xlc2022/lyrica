@@ -18,7 +18,7 @@ export type MicState = "idle" | "recording" | "transcribing";
 /** "Allow the microphone in your browser", and the like, as a sentence for the error line. */
 function micProblem(e: unknown): string {
   const name = (e as { name?: string })?.name;
-  if (name === "NotAllowedError" || name === "SecurityError") return "Allow the microphone in your browser.";
+  if (name === "NotAllowedError" || name === "SecurityError") return "Microphone blocked by the browser.";
   if (name === "NotFoundError" || name === "OverconstrainedError") return "No microphone was found.";
   return "The microphone couldn't be started.";
 }

@@ -50,7 +50,7 @@ const toggled = (arg: string, now: boolean) => {
   const a = arg.toLowerCase();
   if (a === "on") return true;
   if (a === "off") return false;
-  if (a) throw new Error("Use on or off, or nothing to switch it.");
+  if (a) throw new Error("Takes on, off, or nothing to switch.");
   return !now;
 };
 const fromChoices = (choices: Choice[], arg: string, what: string) => {
@@ -80,12 +80,12 @@ export function commandList(env: CommandEnv): Command[] {
     {
       // Picked from the menu it waits for its text, so "/" and Enter never compact; a sent "/compact" line runs.
       name: "compact", arg: "[what to keep]", label: "Compaction", bare: "complete",
-      tip: "Compacts now: a summary replaces the older messages. Text after the command is what the summary must keep. While she works, it waits for her turn to end.",
+      tip: "Compacts now: a summary replaces the older messages. Text after the command names what the summary must keep. During a turn, waits for the turn to end.",
       run: async (arg) => { await env.compact(arg); return "Compacting"; },
     },
     !!env.openContext && {
       name: "context", label: "Context", value: s.context ? `${s.context.percent}%` : undefined, num: true, bare: "run",
-      tip: "What fills the context window.", run: () => { env.openContext!(); return ""; },
+      tip: "Contents of the context window.", run: () => { env.openContext!(); return ""; },
     },
     {
       name: "model", arg: "[name]", label: s.code ? "Coding" : "Conversation", value: current.modelId ? shortModel(current.modelId) : current.name, bare: "run",
@@ -101,7 +101,7 @@ export function commandList(env: CommandEnv): Command[] {
     },
     {
       name: "thinking", label: "Thinking", value: s.thinkingSet ? levelName(s.thinking) : `Default (${levelName(s.thinking)})`, bare: "complete",
-      tip: "How long the conversation model thinks before it answers.", choices: filter(levels),
+      tip: "Thinking time before each answer.", choices: filter(levels),
       run: (arg) => {
         const hit = fromChoices(levels(), arg, "thinking level");
         env.onSettings({ thinking: hit.value === "default" ? null : hit.value as ThinkingLevel });
@@ -110,7 +110,7 @@ export function commandList(env: CommandEnv): Command[] {
     },
     {
       name: "mode", label: "Mode", value: MODES[s.mode].label, bare: "complete",
-      tip: "What she may do without asking.", choices: filter(modes),
+      tip: "Actions allowed without asking.", choices: filter(modes),
       run: (arg) => {
         const hit = fromChoices(modes(), arg, "mode");
         env.onSettings({ mode: hit.value as PermissionMode });
@@ -126,12 +126,12 @@ export function commandList(env: CommandEnv): Command[] {
       run: (arg) => { const on = toggled(arg, s.webSearch); env.onSettings({ webSearch: on }); return `Web search: ${onOff(on)}`; },
     },
     {
-      name: "images", label: "Images", value: onOff(s.images), bare: "run", tip: "Lets the agent make and edit images in this thread, or stops it.",
+      name: "images", label: "Images", value: onOff(s.images), bare: "run", tip: "Turns image creation and editing on or off in this thread.",
       run: (arg) => { const on = toggled(arg, s.images); env.onSettings({ images: on }); return `Images: ${onOff(on)}`; },
     },
     {
       name: "rename", arg: "<title>", label: "Title", value: env.title, bare: "complete", tip: "Renames this thread.",
-      run: async (arg) => { if (!arg) throw new Error("Write the new title after /rename."); await env.rename(arg); return `Renamed to ${arg}`; },
+      run: async (arg) => { if (!arg) throw new Error("Needs a title after /rename."); await env.rename(arg); return `Renamed to ${arg}`; },
     },
     !!env.newThread && { name: "new", label: "New thread", bare: "run", tip: "Starts a new thread in this pool and opens it.", run: () => { env.newThread!(); return ""; } },
   ];

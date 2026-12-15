@@ -698,7 +698,7 @@ Cancel, Clear finished and Add to the group.
 **Accounts.** The **Accounts** section contains hub tokens. A token belongs
 to one user, or an administrator adds a shared token. Lyrica sends the
 token to the host with each request. Lyrica saves a token that you type for
-a gated repository, unless you clear **Save it for next time**.
+a gated repository, unless you clear **Save token**.
 
 **Revisions.** The page uses the `main` branch of a repository. The same
 download API (`…/hosts/<endpoint id>/downloads`) also accepts a revision.

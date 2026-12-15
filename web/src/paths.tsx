@@ -251,7 +251,7 @@ export type Fit = ReturnType<typeof useFit>;
 
 /** **Actual size**, a labelled toggle, once the picture is larger than the room it has. */
 export function ActualSize({ fit }: { fit: Fit }) {
-  return fit.over ? <button type="button" className="sm" aria-pressed={fit.actual} title="Its own pixels, scrolling. Off, it fits the window." onClick={fit.toggle}>Actual size</button> : null;
+  return fit.over ? <button type="button" className="sm" aria-pressed={fit.actual} title="Own pixels, scrolling. Off: fitted to the window." onClick={fit.toggle}>Actual size</button> : null;
 }
 
 /** An image shown large over the page; the Files panel's Images tab and a message's inline images share it. */
