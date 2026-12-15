@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { Readable, type Writable } from "node:stream";
 import { createGunzip, createGzip } from "node:zlib";
 import {
-  BUNDLE_FORMAT, BUNDLE_THREADS, bundleThreads, conversationEntries, exportBundle, importBundle, PERMISSION_MODES,
+  BUNDLE_FORMAT, BUNDLE_THREADS, bundleThreads, conversationEntries, exportBundle, exportMemories, importBundle, importMemories, PERMISSION_MODES,
   type BundleContents, type BundledArtifact, type BundledEntry, type BundledFiles, type BundledThread, type BundleImport, type CommandRule, type OwnerView, type PermissionMode, type Pool, type Thread,
   type ThreadRecord, type User,
 } from "@lyrica/core";
@@ -240,10 +240,32 @@ async function* lines(g: Gathered): AsyncGenerator<Line> {
  */
 export async function lyricaFile(d: Lyricad, user: User, pool: Pool, threadId: string, opts: Api.ThreadExportOptions): Promise<{ name: string; stream: Readable }> {
   const g = await gather(d, user, pool, threadId, opts);
+  return { name: fileName(g.header.title, "lyrica"), stream: fileStream(lines(g)) };
+}
+
+/**
+ * A pool's pages outside projects as a Lyrica file of pages only (kind `memory`): the header, then the pages as the
+ * Memory format holds them. A project's pages travel in its own file.
+ */
+export function memoryLyricaFile(d: Lyricad, user: User, pool: Pool): { name: string; stream: Readable } {
+  const exported = owner(d, user, (o) => exportMemories(o, o[pool].pageIndex([null]).map((p) => ({ pool, id: p.id }))));
+  const header: Api.LyricaFileHeader = {
+    format: BUNDLE_FORMAT, kind: "memory", pool, root: "", whole: true, localOnly: pool === "private", exportedAt: new Date().toISOString(), user: user.id,
+    version: BUILD.version ?? "0", threads: 0, messages: 0, memories: exported.count, pages: exported.pages, artifacts: 0, bytes: 0,
+  };
+  async function* records(): AsyncGenerator<Line> {
+    yield { t: "lyrica", ...header };
+    if (exported.count) yield { t: "memories", markdown: exported.markdown, count: exported.count };
+  }
+  return { name: `${pool === "private" ? "Private" : "General"} memory ${header.exportedAt.slice(0, 10)}.lyrica`, stream: fileStream(records()) };
+}
+
+/** Records as a Lyrica file: a line of JSON each, the last one the count and SHA-256 of all before it, gzip over the whole. */
+function fileStream(records: AsyncIterable<Line>): Readable {
   const hash = createHash("sha256");
   let n = 0;
   async function* text() {
-    for await (const line of lines(g)) {
+    for await (const line of records) {
       const s = `${JSON.stringify(line)}\n`;
       hash.update(s);
       n++;
@@ -255,7 +277,7 @@ export async function lyricaFile(d: Lyricad, user: User, pool: Pool, threadId: s
   const gzip = createGzip();
   source.on("error", (err) => gzip.destroy(err));
   gzip.on("close", () => source.destroy());
-  return { name: fileName(g.header.title, "lyrica"), stream: source.pipe(gzip) };
+  return source.pipe(gzip);
 }
 
 // --- Import ---
@@ -412,6 +434,7 @@ export async function importLyricaFile(d: Lyricad, user: User, body: Readable, o
         if (line.format > BUNDLE_FORMAT) throw new HttpError(400, "File from a newer release.");
         if (line.format < BUNDLE_FORMAT) throw new HttpError(400, "File from an older release.");
         if (line.pool !== "general" && line.pool !== "private") throw notOne();
+        if (line.kind === "memory") throw new HttpError(400, "A memory file. Import it from the Memory page.");
         header = line;
         pool = opts.pool ?? line.pool;
         if (line.pool === "private" && pool !== "private") throw new HttpError(409, "A private thread is imported only into Private.");
@@ -494,6 +517,48 @@ export async function importLyricaFile(d: Lyricad, user: User, body: Readable, o
       for (const id of ids?.values() ?? []) { try { s.models.forgetThread(user.id, pool!, id); } catch { /* locked meanwhile */ } }
       for (const id of folders) await s.workspace.dropThreadFolder(user.id, id).catch(() => {});
     }
+  }
+}
+
+/**
+ * Imports a Lyrica file of pages only (kind `memory`) into one of the user's pools, through the owner view: each line
+ * the user's, a page with the same title gaining only the lines it lacks (docs/memory.md, "Import"). The whole file
+ * is checked (its count and hash) before anything is written. A private file goes only to Private.
+ */
+export async function importMemoryFile(d: Lyricad, user: User, body: Readable, opts: { pool?: Pool }): Promise<Api.MemoryImportResult> {
+  const hash = createHash("sha256");
+  let count = 0, records = 0, ended = false;
+  let header: Api.LyricaFileHeader | undefined, markdown = "";
+  for await (const { line, text } of parsed(body)) {
+    if (ended) throw notOne();
+    if (line.t === "end") {
+      if (line.lines !== count || line.sha256 !== hash.digest("hex")) throw cutOff();
+      ended = true;
+      continue;
+    }
+    hash.update(text);
+    count++;
+    if ((records += text.length) > RECORDS_LIMIT) throw new HttpError(413, "File too large.");
+    if (!header) {
+      if (line.t !== "lyrica" || !Number.isInteger(line.format)) throw notOne();
+      if (line.format > BUNDLE_FORMAT) throw new HttpError(400, "File from a newer release.");
+      if (line.format < BUNDLE_FORMAT) throw new HttpError(400, "File from an older release.");
+      if (line.pool !== "general" && line.pool !== "private") throw notOne();
+      if (line.kind !== "memory") throw new HttpError(400, "Not a memory file. Import a thread or project from the thread list.");
+      header = line;
+      continue;
+    }
+    if (line.t !== "memories" || markdown || typeof line.markdown !== "string") throw notOne();
+    markdown = line.markdown;
+  }
+  if (!ended || !header) throw cutOff();
+  const pool = opts.pool ?? header.pool;
+  if (header.pool === "private" && pool !== "private") throw new HttpError(409, "A private file is imported only into Private.");
+  if (!markdown) return { imported: [], lines: 0, duplicates: 0, renamed: 0, linksKept: 0, linksWorded: 0, skipped: 0 };
+  try {
+    return owner(d, user, (o) => importMemories(o, [{ name: "", text: markdown }], { pool, author: `user:${user.id}` }));
+  } catch (err) {
+    throw err instanceof HttpError ? err : new HttpError(400, `File can't be imported: ${(err as Error).message}`);
   }
 }
 

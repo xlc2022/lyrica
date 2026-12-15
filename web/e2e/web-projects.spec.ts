@@ -1,6 +1,8 @@
 // The web UI against a real lyricad (e2e/serve.ts) and a fake model server, at phone and desktop sizes.
 // Speech, the home page, the sidebar, projects, the split view, files, sharing and sleep.
 // Tests run in order on this file's own lyricad per size.
+import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { expect, test, type Download, type Locator, type Page } from "@playwright/test";
 import { phone, enter, newThread, send, openSettings, openProjectSettings, togglePrivate, location_of, threadIdOf, sendTo, hitHeight, noHorizontalScroll, needsSandbox } from "./helpers.ts";
 
@@ -2752,7 +2754,7 @@ test("a thread exports as Markdown and as a Lyrica file, and the file imports as
   const memories = dialog.getByRole("checkbox", { name: /^Memories/ });
   await expect(memories).toBeChecked();
   // Its count: the lines written from the thread, in mono.
-  await expect(dialog.locator("label", { has: memories }).locator(".num")).toHaveText(/^\d+ lines?$/);
+  await expect(dialog.locator("label.check", { hasText: /^Memories/ }).locator(".num")).toHaveText(/^\d+ lines?$/);
   await expect(dialog.getByRole("checkbox", { name: /^Files/ })).toBeChecked();
   await expect(dialog.getByRole("checkbox", { name: "Child threads" })).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "Export" })).toBeEnabled();
@@ -2792,9 +2794,14 @@ test("a thread exports as Markdown and as a Lyrica file, and the file imports as
   await dialog.getByRole("button", { name: "Close" }).click();
 
   // A memory export opened here is read as one: the Memory page's own Import dialog.
-  await (await choose()).setFiles({ name: "memory.md", mimeType: "text/markdown", buffer: Buffer.from('---\nlyrica: memory 2\nkind: page\npool: general\nid: p:seed-tins\ntitle: "Seed tins"\n---\n\n- Seeds keep in tins.\n') });
+  const memoryLines = [
+    { t: "lyrica", format: 2, kind: "memory", pool: "general", root: "", whole: true, localOnly: false, exportedAt: "2026-12-15T10:00:00.000Z", user: "someone", version: "0", threads: 0, messages: 0, memories: 1, pages: 1, artifacts: 0, bytes: 0 },
+    { t: "memories", count: 1, markdown: '---\nlyrica: memory 2\nkind: page\npool: general\nid: p:seed-tins\ntitle: "Seed tins"\n---\n\n- Seeds keep in tins.\n' },
+  ].map((l) => `${JSON.stringify(l)}\n`).join("");
+  const memoryFile = gzipSync(`${memoryLines}${JSON.stringify({ t: "end", lines: 2, sha256: createHash("sha256").update(memoryLines).digest("hex") })}\n`);
+  await (await choose()).setFiles({ name: "General memory.lyrica", mimeType: "application/gzip", buffer: memoryFile });
   await expect(dialog.getByRole("heading", { name: "Import General memory?" })).toBeVisible();
-  await expect(dialog.locator(".dfacts")).toContainText(/^Memory · 1 page · 1 line/);
+  await expect(dialog.locator(".dfacts")).toHaveText("Memory · 1 page · 1 line · exported 15 Dec 2026");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   if (phone(page)) await page.getByRole("button", { name: "Hide threads" }).click();
 

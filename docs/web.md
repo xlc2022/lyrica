@@ -564,9 +564,11 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   open page read again after their own changes and on
   `ShellContext.changed`, so a page deleted here, in another tab or by the
   agent leaves the list at once; an open one reads "Deleted.". Export
-  makes the file from the response in the browser and keeps it nowhere
-  else; Import (`ImportMemory`, also opened by the thread list's Import…
-  for a memory file, `memoryFile`) reads the file's headers for its facts.
+  is a download of `GET memory/export/lyrica`, a Lyrica file of pages
+  only, kept nowhere by the browser; Import (`ImportMemory` in
+  `src/Transfer.tsx`, also opened by the thread list's Import… for a file
+  whose header has `kind: "memory"`) reads the file's first line for its
+  facts and sends the file as it is.
   `…/t/<pool>/<thread>/panel/memory/<pool>/<id>` is the same page in the
   panel beside a conversation. The thread's **Recalled** and **Remembered**
   markers (`src/Messages.tsx`) read their IDs through

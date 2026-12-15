@@ -27,6 +27,8 @@ export interface Exported {
   markdown: string;
   /** Lines written. */
   count: number;
+  /** Pages written. */
+  pages: number;
   /** Selected memories that aren't pages or lines, or are gone. */
   skipped: number;
 }
@@ -123,7 +125,7 @@ export function exportMemories(o: OwnerView, refs: MemoryRef[], at = new Date())
   const date = at.toISOString().slice(0, 10);
   const slug = single.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60);
   const name = blocks.length === 1 && slug ? `${slug}.md` : `lyrica-memories-${date}.md`;
-  return { name, markdown: blocks.join("\n"), count, skipped };
+  return { name, markdown: blocks.join("\n"), count, pages: blocks.length, skipped };
 }
 
 interface ParsedLine { text: string; sources: string[]; origin?: Origin }

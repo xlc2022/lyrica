@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { Components } from "react-markdown";
 import {
   del, get, patch, post, threadPath, u,
-  type Display, type MemoryDetail, type MemoryExport, type MemoryFind, type MemoryHistory, type MemoryHit, type MemoryImportResult, type MemoryItem, type MemoryLink, type MemoryOverview, type MemoryRevision, type Pool, type ThreadSummary, type UserMap,
+  type Display, type MemoryDetail, type MemoryFind, type MemoryHistory, type MemoryHit, type MemoryItem, type MemoryLink, type MemoryOverview, type MemoryRevision, type Pool, type ThreadSummary, type UserMap,
 } from "./api.ts";
 import { HistoryHead, HistoryList } from "./History.tsx";
 import { Icon } from "./icons.tsx";
@@ -15,6 +15,7 @@ import { KIND_WORD, dateWord, linkCitations, longDate, plainWords, poolWord, wor
 import { fromEditable, readable, readableLinks, toEditable } from "./mentions.ts";
 import { go, href, type Route } from "./route.ts";
 import { Main, PageHead, usePanel, type ShellContext } from "./Shell.tsx";
+import { ImportMemory } from "./Transfer.tsx";
 import { clock, ConfirmDialog, dateText, Dialog, ErrorText, hidden, Prose, useAction, useDismiss, useLoad } from "./ui.tsx";
 
 /** A scope: a pool outside projects, or one project of it. */
@@ -111,7 +112,7 @@ export function Memory({ ctx, pool, id, project }: { ctx: ShellContext; pool?: P
               <button type="button" role="menuitem" onClick={() => picker.current?.click()}>Import…</button>
             </MoreMenu>
           )}
-          <input ref={picker} type="file" hidden aria-label="Memory file" accept=".md,.markdown,.txt,text/markdown,text/plain"
+          <input ref={picker} type="file" hidden aria-label="Memory file" accept=".lyrica"
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) setDialog({ file: f }); }} />
         </div>
       </PageHead>
@@ -540,99 +541,23 @@ function NewPage({ userId, scope, onDone }: { userId: string; scope: Scope; onDo
 
 /** Export…: the pool's pages outside projects, as one Markdown file the browser saves; the text is held only while it downloads. */
 function ExportMemory({ userId, pool, counts, onClose }: { userId: string; pool: Pool; counts?: MemoryOverview; onClose: () => void }) {
-  const [run, busy, error] = useAction();
   const name = `${poolWord(pool)} memory`;
   return (
-    <Dialog labelledBy="export-memory" onCancel={onClose} onSubmit={() => void run(async () => {
-      const out = await post<MemoryExport>(u(userId, "memory", "export"), { pool });
+    <Dialog labelledBy="export-memory" onCancel={onClose} onSubmit={() => {
+      // A Lyrica file of pages only, saved by the browser as it arrives.
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([out.markdown], { type: "text/markdown" }));
-      a.download = out.name;
+      a.href = `${u(userId, "memory", "export", "lyrica")}?pool=${pool}`;
+      a.download = "";
       a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
       onClose();
-    })}>
+    }}>
       <h2 id="export-memory">Export {name}?</h2>
       <p>The pages outside projects, to import again here or on another server.</p>
       <p className="meta">Please note exported memory is plaintext.</p>
       {counts && <p className="mono dfacts">{plural(counts.pages, "page")} · {plural(counts.lines, "line")}</p>}
-      <ErrorText error={error} />
       <div className="dlg-actions">
         <button type="button" onClick={onClose}>Cancel</button>
-        <button type="submit" className="primary" autoFocus disabled={busy}>Export</button>
-      </div>
-    </Dialog>
-  );
-}
-
-/** What a memory file holds, read here before any of it is sent: its pool, pages, lines and when it was exported. */
-export interface MemoryFile { text: string; pool?: Pool; pages: number; lines: number; exported?: string }
-
-/**
- * What a memory export holds, from its headers (`lyrica: memory 2`). Text without one is undefined, unless `plain`:
- * then it is one page of the Private pool, each row a line, as lyricad imports it.
- */
-export function memoryFile(text: string, plain = false): MemoryFile | undefined {
-  if (!/^---\r?\nlyrica: memory \d+\r?\n/m.test(text)) {
-    const lines = text.split(/\r?\n/).filter((r) => r.trim()).length;
-    return plain && lines ? { text, pool: "private", pages: 1, lines } : undefined;
-  }
-  let pool: Pool | undefined, pages = 0, lines = 0, exported: string | undefined, inHeader = false;
-  for (const row of text.split(/\r?\n/)) {
-    if (row === "---") { inHeader = !inHeader; continue; }
-    if (inHeader) {
-      if (row.startsWith("lyrica: memory")) pages++;
-      const p = /^pool: (general|private)$/.exec(row)?.[1] as Pool | undefined;
-      if (p) pool = pool === "private" || p === "private" ? "private" : p;
-      const at = /^exported: (\S+)$/.exec(row)?.[1];
-      if (at) exported = at;
-    } else if (/^- \S/.test(row)) lines++;
-  }
-  return { text, ...(pool ? { pool } : {}), pages, lines, ...(exported ? { exported } : {}) };
-}
-
-/** Import… on the Memory page, or a memory file opened from the thread list's Import…: what it holds, the pool, then the result. */
-export function ImportMemory({ userId, file, onImported, onClose }: { userId: string; file: File; onImported: () => void; onClose: () => void }) {
-  const read = useLoad(async () => {
-    const found = memoryFile(await file.text(), true);
-    if (!found) throw new Error("Empty file.");
-    return found;
-  }, [file]);
-  const [pool, setPool] = useState<Pool>("general");
-  useEffect(() => { if (read.data?.pool) setPool(read.data.pool); }, [read.data?.pool]);
-  const [result, setResult] = useState<MemoryImportResult>();
-  const [run, busy, error] = useAction();
-  const f = read.data;
-  if (result) return (
-    <Dialog labelledBy="import-memory" onCancel={onClose} onSubmit={onClose}>
-      <h2 id="import-memory">Imported</h2>
-      <p role="status">
-        {result.lines ? <>{plural(result.lines, "line")} on {plural(result.imported.length, "page")}</> : "Nothing new"}
-        {result.duplicates > 0 && <> · <span className="num">{result.duplicates}</span> already here</>}
-        {result.renamed > 0 && <> · <span className="num">{result.renamed}</span> renamed</>}
-        {result.skipped > 0 && <> · <span className="num">{result.skipped}</span> skipped</>}
-      </p>
-      <div className="dlg-actions"><button type="submit" className="primary" autoFocus>Done</button></div>
-    </Dialog>
-  );
-  const exported = f?.exported ? new Date(f.exported) : undefined;
-  return (
-    <Dialog labelledBy="import-memory" onCancel={onClose} onSubmit={() => { if (f) void run(async () => { setResult(await post<MemoryImportResult>(u(userId, "memory", "import"), { files: [{ name: file.name, text: f.text }], pool })); onImported(); }); }}>
-      <h2 id="import-memory">{f ? `Import ${poolWord(pool)} memory?` : file.name}</h2>
-      {f && <>
-        <p className="mono dfacts">Memory · {plural(f.pages, "page")} · {plural(f.lines, "line")}{exported && !Number.isNaN(exported.getTime()) && <> · exported {exported.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</>}</p>
-        <label className="field"><span>Pool</span>
-          <select value={pool} onChange={(e) => setPool(e.target.value as Pool)}>
-            {f.pool !== "private" && <option value="general">General</option>}
-            <option value="private">Private</option>
-          </select>
-        </label>
-        <p>A page with the same title gets the lines it doesn't have yet. Nothing is deleted.</p>
-      </>}
-      <ErrorText error={read.error || error} />
-      <div className="dlg-actions">
-        <button type="button" onClick={onClose}>{f ? "Cancel" : "Close"}</button>
-        {f && <button type="submit" className="primary" autoFocus disabled={busy}>Import</button>}
+        <button type="submit" className="primary" autoFocus>Export</button>
       </div>
     </Dialog>
   );

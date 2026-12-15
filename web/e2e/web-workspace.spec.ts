@@ -541,7 +541,7 @@ test("a deleted page leaves the list at once, from this tab or another", async (
   await noHorizontalScroll(page);
 });
 
-test("General memory exports as Markdown and imports back, adding only the lines a same-title page lacks", async ({ page, baseURL }) => {
+test("General memory exports as a Lyrica file of pages and imports back, adding only the lines a same-title page lacks", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   await addPage(page, userId, "Marigold seeds", "Marigold seeds keep in a tin.");
   await page.goto(`/#/u/${userId}/memory`);
@@ -554,7 +554,7 @@ test("General memory exports as Markdown and imports back, adding only the lines
   const saving = page.waitForEvent("download");
   await dialog.getByRole("button", { name: "Export" }).click();
   const file = await saving;
-  expect(file.suggestedFilename()).toMatch(/\.md$/);
+  expect(file.suggestedFilename()).toMatch(/^General memory .*\.lyrica$/);
   const path = await file.path();
 
   await page.getByLabel("Memory file").setInputFiles(path);

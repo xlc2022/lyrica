@@ -727,7 +727,13 @@ things are".
   One import per user at a time (409). A thread keeps its ID where free in
   both pools, else gets a new one; a project's thread exported alone goes
   back into its project when that is here, with a folder of its own when
-  files came with it.
+  files came with it. A file of pages only is refused here (400).
+- **A pool's memory.** `GET …/memory/export/lyrica?pool=` streams a Lyrica
+  file of pages only (header `kind: "memory"`, one `memories` record);
+  `POST …/memory/import?pool=` takes such a file as the body, checks its
+  count and hash, then imports the pages through the owner view
+  (docs/memory.md, "Export and import"); a thread's or project's file is
+  refused there (400).
 - **What a thread carries besides its entries:** its title, steps
   and project instructions; local-only, its own folder, pinned,
   resolved; its Internet, Services, hosts, uploads, page reader, Mullvad,

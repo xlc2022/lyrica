@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, writeFileSync, statSync } from "node:fs";
 import { spawn } from "node:child_process";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fakeHost } from "../../core/test/fake-host.ts";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
 import { lineOn } from "../../core/test/helpers.ts";
@@ -554,6 +554,15 @@ describe("the memory browser", () => {
     const there = (await ada.get<MemoryFind>(`${m}/find?q=quince&pool=general&project=${enc(project.id)}`)).body;
     expect(there.lines.map((h) => h.page)).toEqual([main]);
     expect(there.threads).toEqual([]);
+    // Private's query goes to a local model only, and a pool the display hides is refused.
+    const embed = vi.spyOn(d.services!.models, "embed").mockRejectedValue(new Error("no model"));
+    expect((await ada.get<MemoryFind>(`${m}/find?q=quince&pool=private`)).body.wordsOnly).toBe(true);
+    expect(embed.mock.calls.map(([ctx]) => [ctx.pool, ctx.localOnly])).toEqual([["private", true]]);
+    embed.mockRestore();
+    await ada.patch(`/api/u/${rt.ada.id}/me/display`, { showPrivate: false });
+    expect((await ada.get(`${m}/find?q=quince&pool=private`)).status).toBe(404);
+    expect((await ada.get(`${m}/private/marked?ids=l:00000000`)).status).toBe(404);
+    await ada.patch(`/api/u/${rt.ada.id}/me/display`, { showPrivate: true });
 
     // What a marker opens: each memory still there, a line with its page's title, a message with its thread's; a deleted one drops out.
     const ids = [leaks!.id, "l:00000000", `e:${talk.id}#1`, shed.id].join(",");
