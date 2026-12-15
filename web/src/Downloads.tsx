@@ -448,8 +448,8 @@ type StarterGroup = (typeof STARTER_GROUPS)[number][0];
 const groupOf = (s: TextStarter): StarterGroup => (s.kind === "chat" ? "chat" : s.kind === "embedding" || s.kind === "rerank" ? "memory" : "voice");
 const KIND_WORD: Record<TextStarter["kind"], string> = { chat: "chat", embedding: "embedding", rerank: "reranker", speak: "voice", transcribe: "transcription" };
 const SERVER_WORD: Record<TextStarter["server"], string> = { llamacpp: "llama.cpp", vllm: "vLLM", speech: "Kokoro", whispercpp: "whisper.cpp" };
-/** Its server's name; GLM-SGLang for one SGLang serves in vLLM's place, Maya for one Maya serves in llama.cpp's. */
-const serverWord = (s: TextStarter) => (s.engine === "sglang" ? "GLM-SGLang" : s.engine === "maya" ? "Maya" : SERVER_WORD[s.server]);
+/** Its server's name; Maya for one Maya serves in llama.cpp's place. */
+const serverWord = (s: TextStarter) => (s.engine === "maya" ? "Maya" : SERVER_WORD[s.server]);
 /** Not currently installed: neither on the host nor on its way there. */
 const installed = (s: TextStarter) => s.state !== "available";
 /** Why a starter can't be picked, as its pill, or what to know before picking it. */

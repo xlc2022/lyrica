@@ -55,8 +55,6 @@ interface Loaded {
   loadVram?: Record<number, number>;
   /** While loading: the disk's read total when the load began, and the bytes the load reads. */
   loading?: { read0: number; of: number };
-  /** The longest prompt its server takes, when its cache holds less than the context it was given (Backend.load). */
-  holds?: number;
 }
 
 /** How long an explicit Load waits: a measurement, then a load of up to 10 minutes, with room for reading a large model from disk. */
@@ -92,7 +90,7 @@ interface Job {
 
 export interface SchedulerOptions {
   monitor: GpuMonitor;
-  backends: { llamacpp: Backend; vllm: Backend; sglang?: Backend; maya?: Backend; comfyui?: Backend; speech?: Backend; whispercpp?: Backend; koharu?: Backend };
+  backends: { llamacpp: Backend; vllm: Backend; maya?: Backend; comfyui?: Backend; speech?: Backend; whispercpp?: Backend; koharu?: Backend };
   state: StateFile;
   log: Logger;
   now?: () => number;
@@ -198,17 +196,16 @@ export class Scheduler {
     return this.o.backends.whispercpp ? "whispercpp" : "vllm";
   }
 
-  /** Whether this host has the model's server: whisper.cpp runs only beside a CMP 100-210, SGLang and Maya only where install.sh added them. */
+  /** Whether this host has the model's server: whisper.cpp runs only beside a CMP 100-210, Maya only where install.sh added it. */
   serves(model: TextModel): boolean {
-    if (model.engine === "sglang") return !!this.o.backends.sglang;
     if (model.engine === "maya") return !!this.o.backends.maya;
     if (model.server === "koharu") return !!this.o.backends.koharu;
     return model.server !== "whispercpp" || !!this.o.backends.whispercpp;
   }
 
-  /** The servers this host runs in vLLM's or llama.cpp's place for some models: SGLang and Maya, where install.sh added them. */
+  /** The servers this host runs in llama.cpp's place for some models: Maya, where install.sh added it. */
   get engines(): Engine[] {
-    return [...(this.o.backends.sglang ? ["sglang" as const] : []), ...(this.o.backends.maya ? ["maya" as const] : [])];
+    return this.o.backends.maya ? ["maya"] : [];
   }
 
   /** The model as this host serves it: a DeepSeek V4.1 or GLM-5.3 GGUF, or Maya's own GLM-5.3-Flash quant, is Maya's where install.sh added Maya (docs/briefs/maya-engine.md), else llama.cpp's. */
@@ -320,11 +317,9 @@ export class Scheduler {
     return { ...s, contextLength: autoContext(model, s, this.othersView(model), (i) => this.gpuSettings(i), this.ramFor(model), this.overheads.get(model.id)) };
   }
 
-  /** The context Lyrica may fill: the one it is served with, or less while its server's cache holds less (Loaded.holds). */
+  /** The context Lyrica may fill: the one it is served with. */
   contextFor(model: TextModel): number {
-    const context = contextOf(model, this.served(model));
-    const holds = this.loaded.get(model.id)?.holds;
-    return holds ? Math.min(context, holds) : context;
+    return contextOf(model, this.served(model));
   }
 
   /** The system RAM allowance left for a model once Lyrica's unpinned models are unloaded: what pinned and embedding models keep there stays taken. */
@@ -367,10 +362,6 @@ export class Scheduler {
     if (model.server === "whispercpp") {
       if (!this.o.backends.whispercpp) throw new HostError(503, "model_unavailable", "This host has no whisper.cpp server.");
       return this.o.backends.whispercpp;
-    }
-    if (model.engine === "sglang") {
-      if (!this.o.backends.sglang) throw new HostError(503, "model_unavailable", "This host has no SGLang server; run host/install.sh --glm5.3f-sglang.");
-      return this.o.backends.sglang;
     }
     if (model.engine === "maya") {
       if (!this.o.backends.maya) throw new HostError(503, "model_unavailable", "This host has no Maya server; run host/install.sh --maya.");
@@ -693,7 +684,7 @@ export class Scheduler {
           const stop = this.starting(job.model.id);
           try {
             // An image recipe evicted for another server's model stops ComfyUI first: else the plan after this one
-            // reads its CUDA context and cache as another program's, and SGLang sizes itself around them.
+            // reads its CUDA context and cache as another program's.
             for (const e of plan.evict) await this.unload(e, e.model.server !== job.model.server);
             if (plan.replan) {
               this.again = true;
@@ -868,11 +859,7 @@ export class Scheduler {
     this.changing++;
     try {
       const backend = this.backend(model);
-      const served = await backend.load(model, o, settings, read0 === null ? undefined : { read: () => Math.max(0, this.readDisk() - read0), of }, signal);
-      if (served?.holds) {
-        entry.holds = served.holds;
-        this.o.log("cache short", { model: model.id, context: contextOf(model, settings), holds: served.holds });
-      }
+      await backend.load(model, o, settings, read0 === null ? undefined : { read: () => Math.max(0, this.readDisk() - read0), of }, signal);
       // A server that can't stop mid-load (ComfyUI, speech) finishes it first: take it off again.
       if (signal?.aborted) {
         await backend.unload(model).catch(() => {});

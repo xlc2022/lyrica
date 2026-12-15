@@ -274,7 +274,7 @@ flowchart LR
   subgraph host["Model host"]
     api["host-api"]
     subgraph models["Internal network"]
-      servers["llama.cpp, vLLM, SGLang,<br/>ComfyUI, sd.cpp, speech,<br/>Whisper, Koharu"]
+      servers["llama.cpp, vLLM, Maya,<br/>ComfyUI, sd.cpp, speech,<br/>Whisper, Koharu"]
     end
     fetch["fetch"]
   end

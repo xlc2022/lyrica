@@ -384,7 +384,7 @@ export class Runtime {
     const sized = m.kind === "image" || m.kind === "speak" || m.kind === "translate" ? null : sizes(m, served);
     return {
       model: m.id,
-      // SGLang serves it in vLLM's place (install.sh --glm5.3f-sglang).
+      // Maya serves it in llama.cpp's place (install.sh --maya).
       ...(m.engine ? { engine: m.engine } : {}),
       settings,
       contextLength: this.scheduler.contextFor(m),
@@ -434,7 +434,7 @@ export class Runtime {
       id: m.id,
       kind: m.kind,
       server: m.server,
-      // SGLang serves it in vLLM's place (install.sh --glm5.3f-sglang).
+      // Maya serves it in llama.cpp's place (install.sh --maya).
       ...(m.engine ? { engine: m.engine } : {}),
       format: m.format,
       size: m.size,
@@ -444,7 +444,6 @@ export class Runtime {
       // A projector left out by its setting takes the model's sight with it.
       capabilities: { ...m.capabilities, ...(m.mmproj ? { vision: usesVision(m, this.scheduler.settings(m)) } : {}) },
       // The context it is served with; maxContextLength is what it was trained for.
-      // Less while its server's cache holds less (SGLang sizes it from what is free as it starts).
       contextLength: m.kind === "image" || m.kind === "speak" || m.kind === "translate" ? null : this.scheduler.contextFor(m),
       maxContextLength: m.contextLength,
       // Requests it serves at once, sharing that context.

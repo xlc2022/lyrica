@@ -670,7 +670,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
   // Maya serves a DeepSeek V4.1 GGUF in llama.cpp's place. Its only settings are the GPUs, Context length and Parallel.
   const maya = sv?.engine === "maya";
   const llama = /\.gguf$/i.test(copy.rawName) && !maya;
-  const server = maya ? "Maya" : llama ? "llama.cpp" : sv?.engine === "sglang" ? "GLM-SGLang" : "vLLM";
+  const server = maya ? "Maya" : llama ? "llama.cpp" : "vLLM";
   const set = (k: string, v: unknown) => { setAbove(false); setDraft((d) => { const n = { ...d }; if (v === undefined) delete n[k]; else n[k] = v; return n; }); };
   const num = (k: string) => (typeof draft?.[k] === "number" ? String(draft[k]) : "");
   const setNum = (k: string, text: string) => set(k, text.trim() === "" ? undefined : Number(text));

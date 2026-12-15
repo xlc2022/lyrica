@@ -30,11 +30,9 @@ export interface Backend {
    * time; without it, the load has a fixed time. A server that can stop
    * mid-load stops when `signal` aborts (Unload while loading), leaving
    * nothing loaded, and rejects; one that can't finishes and the scheduler
-   * unloads it. A server whose cache turned out to hold fewer tokens than
-   * the context it was given resolves with `holds`, the longest prompt it
-   * takes, which the host then reports as the model's context.
+   * unloads it.
    */
-  load(model: TextModel, placement: Option, settings: ModelSettings, progress?: LoadProgress, signal?: AbortSignal): Promise<void | { holds?: number }>;
+  load(model: TextModel, placement: Option, settings: ModelSettings, progress?: LoadProgress, signal?: AbortSignal): Promise<void>;
   /**
    * The server's own measurement of what the model would take on each of the
    * placement's GPUs, before loading it; null when the server doesn't
@@ -409,17 +407,16 @@ export interface VllmOptions {
   loadTimeoutMs?: number;
   /** The supervisor's report of servers that exited. */
   statusPath?: string;
-  /** The server, as its messages name it, and its file in the serving folder: vLLM (vllm), SGLang (sglang) or Maya (maya). */
+  /** The server, as its messages name it, and its file in the serving folder: vLLM (vllm) or Maya (maya). */
   name?: string;
-  engine?: "vllm" | "sglang" | "maya";
+  engine?: "vllm" | "maya";
 }
 
 /**
  * vLLM: each model is its own server process, started by
  * host/vllm/supervisor.py on the GPUs of its placement with its memory
- * share, so one GPU can hold several. SGLang (install.sh --glm5.3f-sglang) runs the
- * same way, from its own file, for the models it serves (`engine: "sglang"`), and so
- * does Project Maya (install.sh --maya) for DeepSeek V4.1 Flash's GGUFs (`engine: "maya"`).
+ * share, so one GPU can hold several. Project Maya (install.sh --maya) runs the
+ * same way, from its own file, for the GGUFs it serves (`engine: "maya"`).
  */
 export class Vllm implements Backend {
   private readonly o: Required<VllmOptions>;
@@ -429,7 +426,7 @@ export class Vllm implements Backend {
 
   constructor(o: VllmOptions) {
     const engine = o.engine ?? "vllm";
-    this.o = { basePort: 8000, loadTimeoutMs: 30 * 60_000, statusPath: `/${engine}-status/${engine}.json`, name: engine === "sglang" ? "SGLang" : engine === "maya" ? "Maya" : "vLLM", engine, ...o };
+    this.o = { basePort: 8000, loadTimeoutMs: 30 * 60_000, statusPath: `/${engine}-status/${engine}.json`, name: engine === "maya" ? "Maya" : "vLLM", engine, ...o };
     this.templates = new Templates(o.serving, engine);
     this.write();
   }
@@ -472,7 +469,7 @@ export class Vllm implements Backend {
     return this.o.url.replace("{port}", String(port));
   }
 
-  async load(model: TextModel, at: Option, settings: ModelSettings, _progress?: LoadProgress, signal?: AbortSignal): Promise<void | { holds?: number }> {
+  async load(model: TextModel, at: Option, settings: ModelSettings, _progress?: LoadProgress, signal?: AbortSignal): Promise<void> {
     if (model.remoteCode) throw new HostError(403, "refused", "This model needs trust_remote_code, which the host never allows.");
     const port = this.freePort();
     const attempt = randomUUID();
@@ -500,26 +497,6 @@ export class Vllm implements Backend {
       this.write();
       throw e;
     }
-    if (this.o.engine === "sglang") return this.holds(port, contextOf(model, settings));
-  }
-
-  /**
-   * SGLang sizes its KV cache from the memory free as it starts, and serves a context longer than the cache holds,
-   * refusing a prompt past the cache ("Multimodal prompt is too long ..."). When its cache came out short of the
-   * context, the longest prompt it takes (its server info's max_req_input_len), so Lyrica trims to that.
-   */
-  private async holds(port: number, context: number): Promise<{ holds?: number }> {
-    for (const path of ["/server_info", "/get_server_info"]) {
-      try {
-        const res = await fetch(`${this.base(port)}${path}`, { signal: AbortSignal.timeout(10_000) });
-        if (!res.ok) continue;
-        const info = (await res.json()) as { max_total_num_tokens?: unknown; max_req_input_len?: unknown };
-        const pool = info.max_total_num_tokens, most = info.max_req_input_len;
-        if (typeof pool !== "number" || typeof most !== "number") continue;
-        return pool < context && most > 0 ? { holds: most } : {};
-      } catch {}
-    }
-    return {};
   }
 
   /** The supervisor's report of this attempt's exit, with the exception vLLM printed if it caught one; null while it runs. */

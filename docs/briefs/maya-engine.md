@@ -79,7 +79,7 @@ Principle 1: a stronger local model on a host Lyrica already has.
    with `model_name` set to the model's id and runs the server on the
    model's port. It reports the cause when the server exits.
 3. **The backend.** The `Vllm` class is reused with `engine: "maya"` (named
-   "Maya"), as SGLang's is.
+   "Maya").
    - **Which models:** on a host with Maya, a DeepSeek V4.1 GGUF (`general.architecture`
      `deepseek41`) is served by Maya (`engine: "maya"`). Elsewhere llama.cpp
      serves it, as it does today.
@@ -106,7 +106,7 @@ Principle 1: a stronger local model on a host Lyrica already has.
   once the text path is measured.
 - AMD: Maya's HIP build isn't part of the Docker recipe.
 - A NixOS module option: on NixOS, run `host/install.sh --maya` once, as for
-  `--glm5.3f-sglang`.
+  the other flags.
 
 ## Open
 
@@ -142,8 +142,9 @@ Neither is run on a GPU yet, and Maya publishes no speed for either on
 similar cards: measure both.
 
 GLM-5.3-Flash (operator, 12/15): "GLM 5.3 Flash Maya-L" replaces the NVFP4
-SGLang starter (`peasantsmith/GLM-5.3-Flash-Maya-GGUF@6f6c6a8`, 4 shards,
-156.3 GB, the sha256 Maya's setup checks). Only GGUFs with `maya.recipe` go
+starter (`peasantsmith/GLM-5.3-Flash-Maya-GGUF@6f6c6a8`, 4 shards, 156.3 GB,
+the sha256 Maya's setup checks). The host no longer runs SGLang: its install
+flag, compose files, supervisor path and labels are gone. Only GGUFs with `maya.recipe` go
 to Maya, so unsloth's Flash GGUFs keep llama.cpp and their projector. Text
 only: the image has no vision encoder (Maya builds it apart, tools/vision).
 

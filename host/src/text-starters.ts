@@ -20,7 +20,7 @@ export interface TextStarter {
   server: StarterServer;
   /** It sees images, though no projector file says so (a safetensors model with its vision tower). */
   vision?: true;
-  /** Served by SGLang in vLLM's place, or Maya in llama.cpp's: listed only on a host with it (install.sh --glm5.3f-sglang, --maya), and fits across its GPUs. */
+  /** Served by Maya in llama.cpp's place: listed only on a host with it (install.sh --maya), and fits across its GPUs. */
   engine?: Engine;
   repo: string;
   revision: string;
@@ -182,7 +182,7 @@ export interface StarterHost {
   servers: string[];
   cpuServers: string[];
   dictation: "vllm" | "whispercpp";
-  /** SGLang and Maya, where install.sh added them. */
+  /** Maya, where install.sh added it. */
   engines?: string[];
   gpus: { vram: { total: number }; settings: { servers: string[]; keepFree: number; excluded: boolean } }[];
   systemRam?: { allowance: number } | null;
@@ -218,8 +218,8 @@ export function listStarters(host: StarterHost, models: Set<string>, inFlight: S
   const rooms = (server: StarterServer) => host.gpus
     .filter((g) => !g.settings.excluded && g.settings.servers.includes(server === "whispercpp" ? "speech" : server))
     .map((g) => g.vram.total - g.settings.keepFree);
-  // llama.cpp and SGLang (tensor parallel) take the GPUs together; the others one GPU.
-  const room = (s: TextStarter) => s.server === "llamacpp" || s.engine === "sglang" ? rooms(s.server).reduce((a, b) => a + b, 0) : Math.max(0, ...rooms(s.server));
+  // llama.cpp (Maya too) takes the GPUs together; the others one GPU.
+  const room = (s: TextStarter) => s.server === "llamacpp" ? rooms(s.server).reduce((a, b) => a + b, 0) : Math.max(0, ...rooms(s.server));
   const ram = host.systemRam?.allowance ?? 0;
   const serves = (s: TextStarter) => (s.kind !== "transcribe" || s.server === host.dictation)
     && (!s.engine || (host.engines ?? []).includes(s.engine))

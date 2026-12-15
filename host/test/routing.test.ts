@@ -73,30 +73,6 @@ function modelsFolder(): string {
   return dir;
 }
 
-it("gives a model in ModelOpt's mixed format to SGLang, and offers it only where SGLang runs", () => {
-  const dir = mkdtempSync(join(tmpdir(), "lyrica-models-"));
-  mkdirSync(join(dir, "glm-nvfp4"));
-  writeFileSync(join(dir, "glm-nvfp4/config.json"), JSON.stringify({ architectures: ["Glm5NextForConditionalGeneration"], quantization_config: { quant_method: "modelopt_mixed" } }));
-  writeFileSync(join(dir, "glm-nvfp4/model.safetensors"), Buffer.alloc(16));
-  // GLM's template: tools, and reasoning_effort for thinking.
-  writeFileSync(join(dir, "glm-nvfp4/chat_template.jinja"), "{% if tools %}{{ tools }}{% endif %}{% if reasoning_effort == 'low' %}<think>{% elif reasoning_effort == 'high' %}<think>{% endif %}");
-  const [model] = scanTextModels(dir);
-  expect(model).toMatchObject({ server: "vllm", engine: "sglang", toolCallParser: "glm47", reasoningParser: "glm45" });
-  // Tools need a parser: GLM's family has none for vLLM, but SGLang runs it with GLM's.
-  expect(model!.capabilities).toMatchObject({ tools: true, reasoning: ["low", "medium", "high"] });
-  const vllm = new Vllm({ url: "http://127.0.0.1:1/{port}", serving: mkdtempSync(join(tmpdir(), "lyrica-serving-")), models: "/models" });
-  const llamacpp = new LlamaCpp({ url: "http://127.0.0.1:1", serving: mkdtempSync(join(tmpdir(), "lyrica-serving-")), models: "/models", device: (i) => `CUDA${i}` });
-  const state = { get: () => ({}) } as never;
-  const without = new Scheduler({ monitor: new FakeGpus([]), backends: { llamacpp, vllm }, state, log: stdoutLog });
-  expect(without.serves(model!)).toBe(false);
-  expect(without.engines).toEqual([]);
-  const sglang = new Vllm({ url: "http://127.0.0.1:1/{port}", serving: mkdtempSync(join(tmpdir(), "lyrica-serving-")), models: "/models", engine: "sglang" });
-  const withIt = new Scheduler({ monitor: new FakeGpus([]), backends: { llamacpp, vllm, sglang }, state, log: stdoutLog });
-  expect(withIt.serves(model!)).toBe(true);
-  expect(withIt.engines).toEqual(["sglang"]);
-  expect(sglang.statePath.endsWith("sglang.json")).toBe(true);
-});
-
 it("gives a DeepSeek V4.1 or GLM-5.3 GGUF to Maya where install.sh added it, and to llama.cpp elsewhere", () => {
   const dir = mkdtempSync(join(tmpdir(), "lyrica-models-"));
   mkdirSync(join(dir, "ds"));
@@ -485,26 +461,6 @@ describe("the vLLM backend", () => {
     await expect(loading).rejects.toThrow("vLLM couldn't start m: ImportError: soundfile is not installed");
   });
 
-  it("reports SGLang's longest prompt when its cache came out shorter than its context", async () => {
-    // SGLang sizes its cache from what is free as it starts; a cache of 26,368 tokens refuses a 50,847-token prompt
-    // whatever --context-length says, so the host reports what it takes.
-    for (const [pool, expected] of [[26_368, { holds: 26_362 }], [70_000, {}]] as const) {
-      const server = createServer((req, res) => {
-        res.setHeader("content-type", "application/json");
-        if (req.url === "/v1/models") return res.end(JSON.stringify({ data: [{ id: "m" }] }));
-        if (req.url === "/server_info") return res.end(JSON.stringify({ max_total_num_tokens: pool, max_req_input_len: Math.min(65_535, pool - 1) - 5 }));
-        res.statusCode = 404;
-        res.end("{}");
-      });
-      await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-      open.push({ close: () => new Promise((r) => server.close(r)) });
-      const port = (server.address() as AddressInfo).port;
-      const sglang = new Vllm({ url: `http://127.0.0.1:${port}`, serving: mkdtempSync(join(tmpdir(), "lyrica-serving-")), models: "/models", engine: "sglang" });
-      const glm = { ...(model as object), contextLength: 131_072 } as never;
-      expect(await sglang.load(glm, at, { placement: { mode: "auto" }, contextLength: 65_536 })).toEqual(expected);
-    }
-  });
-
   it("keeps prompts in an eighth of host memory, where that is more than llama.cpp's own 8 GiB", () => {
     const preset = (gib: number) => {
       const serving = mkdtempSync(join(tmpdir(), "lyrica-serving-"));
@@ -662,15 +618,8 @@ describe("the compose files", () => {
     expect(sdcpp).toMatch(/\n  sdcpp:\n[\s\S]*logging: \{ driver: none \}[^\n]*\n    ulimits: \{ core: 0 \}[\s\S]*tmpfs:/);
     const whisper = readFileSync(new URL("../compose.whisper.yaml", import.meta.url), "utf8");
     expect(whisper).toMatch(/\n  whispercpp:\n[\s\S]*logging: \{ driver: none \}[^\n]*\n    ulimits: \{ core: 0 \}/);
-    // SGLang (install.sh --glm5.3f-sglang): the same, on the models network alone, its image pinned by digest.
-    const sglang = readFileSync(new URL("../compose.sglang.yaml", import.meta.url), "utf8").split("\n  sglang:\n")[1]!;
-    expect(sglang).toMatch(/logging: \{ driver: none \}[^\n]*\n    ulimits: \{ core: 0[,} ]/);
-    expect(sglang).toMatch(/\n    networks: \[models\]\n/);
-    // Its /tmp is memory that allows running files: TileLang loads the kernels it compiles there.
-    expect(sglang).toMatch(/tmpfs: \["\/tmp:exec"\]/);
     // install.sh --no-gpu-p2p reaches every server that splits a model across GPUs.
-    for (const f of ["compose.nvidia.yaml", "compose.amd.yaml", "compose.sglang.yaml"]) expect(readFileSync(new URL(`../${f}`, import.meta.url), "utf8"), f).toContain("NCCL_P2P_DISABLE: ${NCCL_P2P_DISABLE:-0}");
-    expect(sglang).toMatch(/image: \S+@sha256:[0-9a-f]{64}\n/);
+    for (const f of ["compose.nvidia.yaml", "compose.amd.yaml"]) expect(readFileSync(new URL(`../${f}`, import.meta.url), "utf8"), f).toContain("NCCL_P2P_DISABLE: ${NCCL_P2P_DISABLE:-0}");
     // Maya (install.sh --maya): the same, built from one commit of its repository, its count of tokens kept in memory only.
     const maya = readFileSync(new URL("../compose.maya.yaml", import.meta.url), "utf8").split("\n  maya:\n")[1]!;
     expect(maya).toMatch(/logging: \{ driver: none \}[^\n]*\n[\s\S]*ulimits: \{ core: 0[,} ]/);

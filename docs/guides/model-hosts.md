@@ -499,9 +499,8 @@ Use these options for a second run or a run without questions
 | `--vendor nvidia\|amd`, `--amd-backend rocm\|vulkan`, `--hsa-override VER` | Override the detected values. |
 | `--yes` | No questions: defaults and flags. |
 | `--cmp-unlock` | On a CMP 100-210, installs the unlock and does not ask (`--yes` alone skips the unlock). |
-| `--glm5.3f-sglang`, `--no-glm5.3f-sglang` | A trial, for NVIDIA RTX PRO 6000 (sm_120) cards only: also runs SGLang for the NVFP4 build of GLM 5.3 Flash by ormandj (no longer a starter: "GLM 5.3 Flash Maya-L" on `--maya` replaces it). Lyrica and the dashboard show it as "GLM-SGLang". Kept in `.env` (`SGLANG=1`) until `--no-glm5.3f-sglang`. The first start compiles its kernels (10 to 20 minutes). Refer to host/README.md, SGLang. |
 | `--maya`, `--no-maya` | NVIDIA only, driver 580 or newer: also builds and runs Project Maya, which then serves DeepSeek V4.1 Flash and GLM-5.3 GGUFs and its own GLM-5.3-Flash quants in place of llama.cpp (starters "GLM 5.3 Flash Maya-L" and "GLM 5.3": Maya-XS or IQ2_M). Lyrica and the dashboard show it as "Maya". Kept in `.env` (`MAYA=1`) until `--no-maya`. The first build of the image and the first load of a model (it packs the model) take a long time. Maya uses all of its GPUs, and a model that loads after it unloads it. Thus, pin the embedding and reranker models before you load a Maya model. Refer to host/README.md, Project Maya. |
-| `--no-gpu-p2p`, `--gpu-p2p` | Turns off direct copies between GPUs for a model that is split across them (vLLM, SGLang). Use it on a board where the copies hang, such as a board whose IOMMU translates (`dmesg` shows "Default domain type: Translated"). It is slower. The kernel option `iommu=pt` frequently repairs P2P and is the better solution. Kept in `.env` (`NCCL_P2P_DISABLE=1`) until `--gpu-p2p`. Refer to host/README.md, GPU P2P. |
+| `--no-gpu-p2p`, `--gpu-p2p` | Turns off direct copies between GPUs for a model that is split across them (vLLM). Use it on a board where the copies hang, such as a board whose IOMMU translates (`dmesg` shows "Default domain type: Translated"). It is slower. The kernel option `iommu=pt` frequently repairs P2P and is the better solution. Kept in `.env` (`NCCL_P2P_DISABLE=1`) until `--gpu-p2p`. Refer to host/README.md, GPU P2P. |
 | `--no-start` | Writes `.env` only. |
 | `--no-gpu` | `host-api` only, no model servers. CI uses this. |
 
@@ -574,7 +573,7 @@ These rules apply:
   served. To serve a different model, first turn API access off.
 - The requests of your programs do not share the prompt cache with the
   chats of Lyrica, unless you select **Share prompt cache**.
-- You can select a vLLM model, an SGLang model or an embedding model only
+- You can select a vLLM model, a Maya model or an embedding model only
   with **Share prompt cache** selected.
 
 The details are in [host/README.md](../../host/README.md#api-access) and

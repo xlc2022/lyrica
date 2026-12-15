@@ -251,46 +251,6 @@ things:
 The two pin the same upstream commit (`nix/cmp-unlock.nix`). Change them
 together.
 
-### SGLang
-
-This is optional, for GLM 5.3 Flash NVFP4 on RTX PRO 6000 cards (sm_120).
-It is a trial.
-
-**Install.**
-
-- `host/install.sh --glm5.3f-sglang` adds `compose.sglang.yaml`.
-  `--no-glm5.3f-sglang` removes it again.
-- `.env` keeps the selection (`SGLANG=1`). Thus updates keep it.
-- On a host without an sm_120 card, the script says so and omits it.
-- On NixOS, run it one time by hand, as for the other flags.
-
-**The image.** It runs the image of
-[ormandj/sglang-glm53-flash-sm120](https://github.com/ormandj/sglang-glm53-flash-sm120)
-(v0.6.1, pinned by digest: SGLang with the patches of that author, built
-for this one model on these cards) below `vllm/supervisor.py`
-(`ENGINE=sglang`).
-
-- It uses the flags of its TP2 launcher, but not `--enable-metrics` (a
-  `/metrics` page that nothing here reads).
-- Its `--enable-cache-report` puts the cached tokens of the prompt in the
-  usage of each answer (`prompt_tokens_details`), as
-  `--enable-prompt-tokens-details` does for the chat models and the
-  dictation models of vLLM.
-- It compiles its kernels into the `sglang-cache` volume the first time (10
-  to 20 minutes). It compiles some into its `/tmp`, a tmpfs that permits
-  files to run, because it loads them from there.
-
-**Which models it serves.** It serves a safetensors model whose
-`quantization_config.quant_method` is `modelopt_mixed`. A host without
-SGLang omits such a model from its lists.
-
-- Such a model is in other respects a vLLM model: the GPUs that permit vLLM
-  permit it.
-- It uses tools through the parsers of GLM (`glm47` for tool calls, `glm45`
-  for thinking), as its launcher does. Its template gives the thinking
-  levels.
-- Lyrica and the dashboard name its server "GLM-SGLang".
-
 ### Project Maya
 
 This is optional, for DeepSeek V4.1 Flash, GLM-5.3 (744B) and GLM-5.3-Flash
@@ -355,7 +315,7 @@ llama.cpp, which reads their vision projector.
 
 ### GPU P2P
 
-A model that is divided across GPUs (vLLM or SGLang, tensor parallel or
+A model that is divided across GPUs (vLLM, tensor parallel or
 pipeline parallel) has its cards copy to each other directly.
 
 On some machines those copies hang. An example is a desktop board whose
@@ -363,9 +323,8 @@ IOMMU translates ("Default domain type: Translated" in `dmesg`). A load
 then stops at "Init parallel begin".
 
 - `host/install.sh --no-gpu-p2p` sets the copies to off. `.env` keeps
-  `NCCL_P2P_DISABLE=1`. vLLM runs with `--disable-custom-all-reduce`, and
-  SGLang runs with its PCIe all-reduce off. The cards exchange data through
-  host memory, which is slower.
+  `NCCL_P2P_DISABLE=1`. vLLM runs with `--disable-custom-all-reduce`. The
+  cards exchange data through host memory, which is slower.
 - `--gpu-p2p` sets P2P to on again.
 - As an alternative, the kernel option `iommu=pt` frequently lets P2P
   operate.
@@ -550,7 +509,7 @@ on the CPU. A starter that is too large says so:
 
 - For llama.cpp, it is too large for all the GPUs that permit it together,
   because llama.cpp divides a model across them. This also applies to
-  SGLang (tensor parallel).
+  Maya.
 - For the other servers, it is too large for each one of them.
 
 ## The models folder
@@ -1456,18 +1415,6 @@ Lyrica, it is also unpaired here, if the host can be reached.
 **Folders with a `config.json` and safetensors** are served by vLLM.
 
 - A model whose config asks for remote code is listed but never loaded.
-- A model in the mixed format of ModelOpt is served by SGLang where SGLang
-  is installed (SGLang, above). It runs tensor parallel across its GPUs,
-  whatever their names are.
-- Its memory share is 0.99 unless set (that of its launcher). It is less,
-  in whole percent, where the remainder would not be sufficient for
-  keep-free.
-- The `--mem-fraction-static` of SGLang is a share of what is free when it
-  starts, not of the card. Thus what other programs hold is not subtracted
-  from it again.
-- The host counts the model as that share of the free memory of each GPU.
-  It sizes an automatic context to fit what is left of the share after the
-  weights.
 
 **Voice models** (see above) are served by the speech server, on one GPU or
 the CPU. Qwen3-TTS voice models are served by the Qwen3-TTS speech server,
@@ -1798,7 +1745,7 @@ llama.cpp runs in router mode.
   for each physical core. The `machine` of the status names the CPU and
   counts the cores.
 
-#### vLLM and SGLang
+#### vLLM and Maya
 
 vLLM runs below `vllm/supervisor.py`. The supervisor starts one server for
 each vLLM model on its GPUs, as host-api asks in a file, each in its own
@@ -1814,11 +1761,9 @@ process group.
   cause above" of vLLM. After that, the output of the server is read and
   dropped.
 
-SGLang (`--glm5.3f-sglang`) runs below the same supervisor in its own
-container, from `sglang.json`. It reports to the `sglang-status` volume. It
-answers after it prints "The server is fired up and ready to roll".
-Maya (`--maya`) does the same from `maya.json`, to the `maya-status`
-volume: it packs the model first, then answers after it prints "ready:".
+Maya (`--maya`) runs below the same supervisor in its own container, from
+`maya.json`. It reports to the `maya-status` volume. It packs the model
+first, then answers after it prints "ready:".
 
 #### VRAM readings
 

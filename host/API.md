@@ -152,7 +152,7 @@ sees only `apiAccess` in the status.
   (`X-Lyrica-Priority`, `X-Lyrica-Job`) is read: it runs at `chat`.
 - **Its prompt cache is kept apart from Lyrica's** unless the operator
   ticks Share prompt cache: llama.cpp gets `cache_prompt: false`, and a
-  vLLM, SGLang or embedding model can't be chosen (vLLM's `cache_salt`
+  vLLM, Maya or embedding model can't be chosen (vLLM's `cache_salt`
   isn't relied on until a run against its real server shows it works); its answers lose llama.cpp's `timings` (on every streamed chunk
   too) and keep only `prompt_tokens`, `completion_tokens` and
   `total_tokens` in `usage`.
@@ -241,8 +241,7 @@ load (`too_big`) turns API access off again, with the reason as
   `whispercpp` on a host with a CMP 100-210, where vLLM can't run; only
   that server's dictation models are listed. A whisper.cpp model falls
   under the GPUs' `speech` setting and runs on one GPU. `engines`:
-  `"sglang"` where `install.sh --glm5.3f-sglang` added SGLang, which serves some
-  vLLM models in vLLM's place, and `"maya"` where `install.sh --maya` added
+  `"maya"` where `install.sh --maya` added
   Maya, which serves DeepSeek V4.1 and GLM-5.3 GGUFs and its own GLM-5.3-Flash quants in llama.cpp's place; else `[]`.
 - `pciId`: the GPU's PCI vendor and device ID (`vendor:device`, lower-case
   hex), so a card that names itself as another model still shows what it
@@ -327,8 +326,7 @@ load (`too_big`) turns API access off again, with the reason as
 
   - `server`: `llamacpp` (GGUF), `vllm` (a safetensors folder with a
     `config.json`) or `speech` (a voice model: see below). `engine`:
-    `sglang` on a `vllm` model SGLang serves instead (ModelOpt's mixed
-    format; listed only where SGLang runs), `maya` on a `llamacpp` model Maya
+    `maya` on a `llamacpp` model Maya
     serves instead (a DeepSeek V4.1 or GLM-5.3 GGUF, or Maya's own GLM-5.3-Flash quant, where Maya runs), absent otherwise. `kind` is
     `chat`, `embedding`, `rerank`, `transcribe` (Whisper or Voxtral, on vLLM) or
     `speak`. A request for a `rerank` model never unloads a chat model
@@ -389,11 +387,7 @@ load (`too_big`) turns API access off again, with the reason as
     model that can't fit its GPUs at any context: then the largest that
     its GPUs and what is left of the RAM allowance hold. A model keeps the context it loaded with
     while it stays loaded; Reload sizes it with the old instance counted as
-    gone, and measures and loads it once that memory is back. While a
-    model served by SGLang is loaded with a KV cache that holds fewer
-    tokens than that context (SGLang sizes it from what is free as it
-    starts), `contextLength` is the longest prompt it takes, from its
-    server info's `max_req_input_len`, so Lyrica trims to what it accepts.
+    gone, and measures and loads it once that memory is back.
     `maxContextLength` is the trained length alone, `null` when the host
     couldn't read it. `kvBytes` is the KV cache at the served context, by
     the host's estimate (`null` for voices, and where it can't tell), and
@@ -492,7 +486,7 @@ tool choice. Unknown families receive no tool flags and report `tools: false`;
 embeddings and dictation receive neither parser.
 
 - `GET /host/v1/models/settings?model=<id>` answers
-  `{ "model": "<id>", "engine"?: "sglang" | "maya", "settings": { ... }, "contextLength": 32768,
+  `{ "model": "<id>", "engine"?: "maya", "settings": { ... }, "contextLength": 32768,
   "maxContextLength": 262144, "trainedContextLength": 262144,
   "kvBytes": 4294967296, "ramBytes": 0, "layerTableBytes": 24696061952,
   "recommended": { ... } | null,
@@ -612,8 +606,7 @@ embeddings and dictation receive neither parser.
   they are used, and the LoRAs on the model's first GPU.
 - vLLM only: `memoryShare` (0.05 to 0.95 of each of its GPUs; by default
   what the model needs, in steps of 5%, so several vLLM models can share a
-  GPU; for a model served by SGLang, a share of what each GPU has free as it
-  starts, 0.99 by default), `maxSeqs` (requests served at once, 1 to 1024; see below), `dtype`
+  GPU), `maxSeqs` (requests served at once, 1 to 1024; see below), `dtype`
   (`auto`, `bfloat16`, `float16`).
   The weights and the KV cache for the context must fit in the share of
   each GPU (`too_big` otherwise, saying to lower the context length or
@@ -926,8 +919,7 @@ read the same list.
   run, on a GPU or the CPU (dictation only on the one server that does it
   here), each `{ id, model, name, variantOf?, variant?, kind, server,
   engine?, vision, repo, size, needs, state, fits }`. A starter with
-  `engine` `sglang` is listed only where SGLang runs, and fits across the
-  GPUs that allow vLLM together; one with `engine` `maya` only where Maya
+  `engine` `maya` is listed only where Maya
   runs, across the GPUs that allow llama.cpp, or `ram` when it fits in them and
   the machine's memory together (Maya keeps what they don't hold in its own
   RAM, outside the allowance). A model's sizes share

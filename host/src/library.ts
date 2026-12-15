@@ -43,7 +43,7 @@ export interface Voice {
 }
 
 /** A server that runs some models in vLLM's or llama.cpp's place, where install.sh added it. */
-export type Engine = "sglang" | "maya";
+export type Engine = "maya";
 /** The GGUF architectures Project Maya serves: DeepSeek V4.1 Flash (its maya-ds4 engine) and GLM-5.3, 744B (its maya engine). */
 export const MAYA_ARCHITECTURES: readonly string[] = ["deepseek41", "glm-dsa"];
 /** GLM-5.3-Flash (llama.cpp's spelling and unsloth's older one): Maya serves only its own quants of it, so the others keep llama.cpp's vision. */
@@ -110,9 +110,7 @@ export interface TextModel {
   /** A vLLM model whose config asks for remote code: never loaded. */
   remoteCode: boolean;
   /**
-   * A vLLM model that SGLang serves instead (install.sh --glm5.3f-sglang): one in ModelOpt's mixed format
-   * (`quantization_config.quant_method` "modelopt_mixed"), which no vLLM loads. It is otherwise a vLLM model.
-   * Or a GGUF that Project Maya serves in llama.cpp's place, on a host with Maya (install.sh --maya): a DeepSeek
+   * A GGUF that Project Maya serves in llama.cpp's place, on a host with Maya (install.sh --maya): a DeepSeek
    * V4.1 GGUF (`deepseek41`), a GLM-5.3 one (`glm-dsa`) or Maya's own quant of GLM-5.3-Flash (`glm5-next`); the scheduler marks it (Scheduler.withEngine). It is otherwise a llama.cpp model.
    */
   engine?: Engine;
@@ -263,9 +261,6 @@ export function templateCapabilities(template: string | null): Pick<Capabilities
     ...(graded || (effort && !toggle) ? { efforts: templateEfforts(template!) } : {}),
   };
 }
-
-/** The tool and reasoning parsers SGLang runs GLM 5.3 Flash with (ormandj's serve-glm53-flash.sh at v0.6.1). */
-export const SGLANG_PARSERS = { toolCallParser: "glm47", reasoningParser: "glm45" };
 
 /** Parsers for families whose tool format the host can serve. */
 export function familyParsers(family: string, name = ""): { toolCallParser?: string; reasoningParser?: string } {
@@ -468,9 +463,7 @@ function vllmModel(root: string, dir: string, files: string[]): TextModel | null
   const embedding = files.includes("modules.json");
   if (config.architectures.some((a: unknown) => TRANSCRIBE.includes(a as string))) return transcribeModel(root, dir, config, size);
   const text = config.text_config ?? config;
-  const sglang = config.quantization_config?.quant_method === "modelopt_mixed";
-  // SGLang's image serves one model, GLM 5.3 Flash, with GLM's parsers (its launcher's flags).
-  const parsers = sglang ? SGLANG_PARSERS : familyParsers(text.model_type ?? config.model_type ?? config.architectures[0] ?? "", basename(dir));
+  const parsers = familyParsers(text.model_type ?? config.model_type ?? config.architectures[0] ?? "", basename(dir));
   const caps = templateCapabilities(embedding ? null : template);
   const generation = embedding ? null : readJson(join(dir, "generation_config.json"));
   const recommended = generation ? sampling((k) => generation[CONFIG_SAMPLING[k]]) : undefined;
@@ -488,7 +481,6 @@ function vllmModel(root: string, dir: string, files: string[]): TextModel | null
     mmproj: null,
     ...(recommended ? { sampling: recommended } : {}),
     remoteCode: !!config.auto_map,
-    ...(sglang ? { engine: "sglang" as const } : {}),
   };
 }
 
