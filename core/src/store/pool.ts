@@ -14,7 +14,7 @@ import type { Interface, Pool } from "../types.ts";
 import { askOfCall, isQuestionCall, type Ask, FROM_PARENT, ROUTINE, WAKEUP, WATCHING, type ThreadStep } from "../threads.ts";
 import { citationsIn, ftsQuery, holdsEnough, indexText, kindOf, queryTerms, queryWords, searchWords, snippet, stripCitations, withoutWords, type Kind } from "./refs.ts";
 
-/** A user-role entry lyricad wrote: a message from another of her threads (a parent's or sibling's), a watch, a wake-up or a routine. Hers, not the person's. */
+/** A user-role entry lyricad wrote: a message from another of the agent's threads (a parent's or sibling's), a watch, a wake-up or a routine. The agent's, not the person's. */
 const isMarked = (text: string) => [FROM_PARENT, WATCHING, WAKEUP, ROUTINE].some((m) => m.test(text));
 
 /** Who made a change. Thread views write as `lyrica` or `sleep`; the owner view as `user:<id>`. */
@@ -76,10 +76,10 @@ function relink(data: unknown, parentId: string | null): unknown {
 
 /**
  * A Pi entry as the conversation alone, for a share (DESIGN.md, "Share
- * with": none of the sender's memory goes): user messages, her text and her
- * other tools' calls and results. Her per-turn context, memory tool calls
+ * with": none of the sender's memory goes): user messages, the agent's text and its
+ * other tools' calls and results. The agent's per-turn context, memory tool calls
  * and results, and thinking are left out, and citations are stripped from
- * her text. `undefined` when nothing of the entry travels.
+ * the agent's text. `undefined` when nothing of the entry travels.
  */
 export function conversationOnly(data: unknown): unknown {
   const entry = data as { type?: string; message?: { role?: string; content?: unknown; toolName?: string } };
@@ -124,7 +124,7 @@ export function conversationEntries(rows: readonly ExportedEntry[]): ExportedEnt
 }
 
 /**
- * What she said in an assistant entry, without her tool calls (stored as `name({...})` in its
+ * What the agent said in an assistant entry, without its tool calls (stored as `name({...})` in its
  * searchable text): "" for a turn that only calls tools. An entry without Pi content keeps its text.
  */
 function spoken(data: string, text: string): string {
@@ -144,7 +144,7 @@ export interface StoredEntry {
 }
 
 /** A thread's note to itself, for `dueAt` (DESIGN.md, Projects). */
-/** `source` "forge": a CI or review wake (forge-watch.ts), outside her own wake-up limits; none for hers and routines'. */
+/** `source` "forge": a CI or review wake (forge-watch.ts), outside the agent's own wake-up limits; none for the agent's own wake-ups and routines'. */
 export interface Wakeup { id: number; thread: string; dueAt: string; note: string; setAt: string; source?: "forge" }
 
 export interface Routine extends RoutineMetadata { id: number; thread: string; schedule: Schedule; note: string; newThread: boolean; paused: boolean; nextAt: string; lastAt?: string; createdAt: string }
@@ -220,10 +220,10 @@ export interface Item extends Body {
   updatedAt: string;
 }
 
-/** Who wrote an entry: the user or her. Tool results have no speaker. */
+/** Who wrote an entry: the user or the agent. Tool results have no speaker. */
 const ENTRY_ORIGIN: Record<string, Origin | undefined> = { user: "user", assistant: "lyrica" };
 
-/** How she reached a memory: automatic recall brought it into a turn, a `recall` search found it, or `read_memory` opened it. */
+/** How the agent reached a memory: automatic recall brought it into a turn, a `recall` search found it, or `read_memory` opened it. */
 export type RecallHow = "recalled" | "searched" | "opened";
 /** One memory's recall counts for one hour (`2026-11-11T06`, UTC). */
 export interface RecallCount { id: string; hour: string; recalled: number; searched: number; opened: number }
@@ -268,7 +268,7 @@ export interface SearchOptions {
   /** Keep only project items (fromThread) or notes with this whole about tag. Empty project membership matches nothing. */
   only?: { project?: boolean; about?: string };
   includeArchived?: boolean;
-  /** Words left out of the query: automatic recall leaves out her name, which nearly everything mentions. */
+  /** Words left out of the query: automatic recall leaves out the agent's name, which nearly everything mentions. */
   skip?: string[];
   /**
    * A hit holds at least this many of the query's words, when the query has more than this many,
@@ -288,7 +288,7 @@ export interface SearchOptions {
   /** Each hit carries its whole text (`Hit.text`), for a reranker to read. */
   text?: boolean;
   /**
-   * A note a current page cites comes up as that page, once, at the note's rank, so recall brings her consolidated
+   * A note a current page cites comes up as that page, once, at the note's rank, so recall brings the consolidated
    * understanding rather than its pieces (docs/memory.md, "Pages before notes"). Automatic recall and `recall` set it.
    */
   pages?: boolean;
@@ -330,7 +330,7 @@ export interface SleepRunRecord {
   finishedAt?: string;
 }
 
-/** Something she'd like to raise after a night. Never in any thread's context but the one started from it. */
+/** Something the agent would like to raise after a night. Never in any thread's context but the one started from it. */
 export interface SleepItem {
   id: string;
   run: string;
@@ -528,7 +528,7 @@ export class PoolReader {
   }
 
   /**
-   * Where the turn now running began: the entry after the last one an earlier turn ended with (her reply or a
+   * Where the turn now running began: the entry after the last one an earlier turn ended with (the agent's reply or a
    * tool result) before the newest stored user message. A sent message is stored before the model runs, so the
    * turn's first entries may already be here; with none stored yet, it is the next entry.
    */
@@ -704,7 +704,7 @@ export class PoolReader {
   }
 
   /**
-   * The message an entry answered: the last logged message before it in its thread, by the user or her, in its own
+   * The message an entry answered: the last logged message before it in its thread, by the user or the agent, in its own
    * words. A short reply ("Yes, it is completely clean.") means nothing without it.
    */
   answered(id: string): { id: string; role: "user" | "assistant"; text: string } | undefined {
@@ -778,7 +778,7 @@ export class PoolReader {
     return text === undefined ? undefined : this.render(text);
   }
 
-  /** Titles and one-line summaries of every page she uses, newest first. */
+  /** Titles and one-line summaries of every page the agent uses, newest first. */
   pageIndex(): { id: string; title: string; summary: string; updatedAt: string }[] {
     return (this.db.prepare("SELECT slug, title, summary, updated_at FROM pages WHERE archived = 0 ORDER BY updated_at DESC").all() as PageRow[])
       .map((r) => ({ id: `p:${r.slug}`, title: this.render(r.title), summary: this.render(r.summary), updatedAt: r.updated_at }));
@@ -836,9 +836,9 @@ export class PoolReader {
   /**
    * Logged messages sleep hasn't consolidated yet (written after its watermark), newest first or with
    * `oldest` oldest first: the memory browser's Recent layer. `before` (newest first) or `after` (oldest
-   * first) is a `createdAt` to page from. Only what a person or she said, never a tool's result, a turn of
-   * hers that only calls tools (her calls stay searchable, just not listed here) or one of her looks at
-   * other threads; a turn with both shows only her words.
+   * first) is a `createdAt` to page from. Only what a person or the agent said, never a tool's result, a turn of
+   * the agent's that only calls tools (those calls stay searchable, just not listed here) or one of its looks at
+   * other threads; a turn with both shows only the words.
    */
   recentEntries(opts: { limit: number; before?: string; after?: string; oldest?: boolean }): Item[] {
     const limit = Math.max(1, opts.limit);
@@ -850,7 +850,7 @@ export class PoolReader {
     const since = this.watermark() ?? "";
     let from = (opts.oldest ? opts.after : opts.before) ?? null;
     const out: Item[] = [];
-    // A message from another thread, a watch, a wake-up or a routine is hers or the daemon's, not a person's: left out.
+    // A message from another thread, a watch, a wake-up or a routine is the agent's or the daemon's, not a person's: left out.
     for (;;) {
       const batch = limit * 2;
       const rows = stmt.all({ since, from, limit: batch }) as { thread: string; n: number; role: string; data: string; text: string; created_at: string }[];
@@ -875,7 +875,7 @@ export class PoolReader {
   /**
    * One layer for the memory browser's browse pane, newest change first unless `sort` says otherwise
    * (MEMORY_SORTS; `title` orders pages only). `before` is an `updatedAt` to page from in the default
-   * order, `offset` pages any order; `uses` maps an ID to how often she reached it, for `used`. `about`
+   * order, `offset` pages any order; `uses` maps an ID to how often the agent reached it, for `used`. `about`
    * keeps notes with that tag, `origin` those of one origin and `current` leaves out superseded ones.
    * Archived memories are left out.
    */
@@ -938,7 +938,7 @@ export class PoolReader {
     return [...out.values()];
   }
 
-  /** How many pages and notes she uses (archived ones left out). */
+  /** How many pages and notes the agent uses (archived ones left out). */
   counts(): { pages: number; notes: number } {
     const n = (sql: string) => (this.db.prepare(sql).get() as { n: number }).n;
     return { pages: n("SELECT count(*) AS n FROM pages WHERE archived = 0"), notes: n("SELECT count(*) AS n FROM notes WHERE archived = 0") };
@@ -1134,7 +1134,7 @@ export class PoolReader {
   }
 
   /**
-   * The user's messages and her replies holding every word of `query` (each
+   * The user's messages and the agent's replies holding every word of `query` (each
    * as a word or the start of one), newest first, from the search index:
    * at most `limit`, written before `before`, in `threads` when given. Only
    * logged entries are indexed, so nothing written unlogged is found. An
@@ -1238,7 +1238,7 @@ export class PoolReader {
   }
 
   /**
-   * How often she reached each note and page per hour from `since` (an ISO time) on, oldest first (docs/memory.md,
+   * How often the agent reached each note and page per hour from `since` (an ISO time) on, oldest first (docs/memory.md,
    * "Recall counts"). Another pool's memory keeps its prefix (`general/n:…`). Numbers and IDs only.
    */
   recallCounts(since: string): RecallCount[] {
@@ -1336,7 +1336,7 @@ export class PoolStore extends PoolReader {
 
   /**
    * A project's instructions, kept on its page apart from what sleep writes.
-   * The user sets them, and so may Lyrica (her `threads instructions`, which the
+   * The user sets them, and so may the agent (with `threads instructions`, which the
    * daemon turns into a draft while the project's Ask first is on); never sleep.
    * The page is made, empty, if it isn't there yet.
    */
@@ -1565,7 +1565,7 @@ export class PoolStore extends PoolReader {
   }
 
   /**
-   * The paths under /workspace and /shared that the thread's entries (but her reasoning and image bytes) and draft
+   * The paths under /workspace and /shared that the thread's entries (but the agent's reasoning and image bytes) and draft
    * name (`workspacePaths`): the files a daughter takes along when it leaves its family (docs/delegation.md, Detaching).
    */
   pathsMentioned(threadId: string): string[] {
@@ -1582,7 +1582,7 @@ export class PoolStore extends PoolReader {
 
   /**
    * A file was renamed or moved (docs/workspace.md, "Renaming keeps links"): every string of the thread's stored
-   * entries holding one of `needles` (its text, its tool calls and their results, but not her reasoning or an
+   * entries holding one of `needles` (its text, its tool calls and their results, but not the agent's reasoning or an
    * image's bytes) and its draft go through `rewrite`, in one transaction. A changed entry's search row is made
    * again, and its vector goes so the embedder makes a new one. Returns the entries that changed and whether the draft did.
    */
@@ -1700,7 +1700,7 @@ export class PoolStore extends PoolReader {
     return row ? JSON.parse(row.notes) as { at: number; note: string }[] : [];
   }
 
-  /** Pins or unpins entry `n`: a pinned entry stays in her context word for word. Throws if there's no such entry. */
+  /** Pins or unpins entry `n`: a pinned entry stays in the agent's context word for word. Throws if there's no such entry. */
   pinEntry(threadId: string, n: number, pinned: boolean): void {
     this.mustThread(threadId);
     const changed = this.db.prepare("UPDATE entries SET pinned = ? WHERE thread = ? AND n = ?").run(pinned ? 1 : 0, threadId, n).changes;
@@ -1710,8 +1710,8 @@ export class PoolStore extends PoolReader {
   /**
    * Puts `by`'s reaction `emoji` on entry `n`, or takes it off, and answers the
    * entry's reactions as they stand. Reactions are kept with the entry (a branch
-   * copies them) and never reach her context by themselves: lyricad tells her
-   * of a user's in her next turn. Throws if there's no such entry.
+   * copies them) and never reach the agent's context by themselves: lyricad tells the agent
+   * of a user's in the next turn. Throws if there's no such entry.
    */
   react(threadId: string, n: number, emoji: string, by: string, on: boolean): Reaction[] {
     this.mustThread(threadId);
@@ -1901,7 +1901,7 @@ export class PoolStore extends PoolReader {
     });
   }
 
-  /** Removes a thread's pending wake-ups: one, or all of hers (not CI and review wakes). Returns how many. */
+  /** Removes a thread's pending wake-ups: one, or all the agent's own (not CI and review wakes). Returns how many. */
   removeWakeups(threadId: string, id?: number): number {
     return this.db.prepare(`DELETE FROM wakeups WHERE thread = ? AND fired_at IS NULL ${id !== undefined ? "AND id = ?" : "AND source IS NULL"}`)
       .run(threadId, ...(id !== undefined ? [id] : [])).changes;
@@ -2106,7 +2106,7 @@ export class PoolStore extends PoolReader {
   /**
    * Sleep archives notes that `page` cites and fully states, so recall finds the page rather than each note. They
    * stay readable by ID, and come back if no current page cites them any more (`releaseAbsorbed`) or the night is undone.
-   * Only notes she wrote, still current.
+   * Only notes the agent wrote, still current.
    */
   archiveAbsorbed(notes: string[], page: string, run: string): void {
     this.checkAuthor("sleep");
@@ -2217,7 +2217,7 @@ export class PoolStore extends PoolReader {
   /**
    * Writes an imported note or page under `id`, which must be free, as a
    * memory the user added, keeping its original creation time. `origin`
-   * keeps one that came with a thread's or project's file as hers or
+   * keeps one that came with a thread's or project's file as the agent's or
    * sleep's, so sleep goes on keeping it.
    */
   importMemory(id: string, body: Body, author: Author, createdAt?: string, origin: Origin = "user"): void {
@@ -2269,7 +2269,7 @@ export class PoolStore extends PoolReader {
       this.db.prepare("INSERT INTO journal (id, text, created_at, updated_at) VALUES (?, ?, ?, ?)").run(id, text, at, at);
       const reads = new Set<string>();
       for (const raw of read) {
-        // Her own pool's memories by their bare ID; a message as its thread.
+        // The thread's own pool's memories by their bare ID; a message as its thread.
         const own = raw.trim().startsWith(`${this.pool}/`) ? raw.trim().slice(this.pool.length + 1) : raw.trim();
         const prefix = /^(?:general|private)\//.exec(own)?.[0] ?? "";
         const bare = own.slice(prefix.length);
@@ -2447,7 +2447,7 @@ export class PoolStore extends PoolReader {
     const run = this.db.prepare("SELECT * FROM sleep_runs WHERE id = ?").get(runId) as (SleepRunRow & { superseded: string | null }) | undefined;
     if (!run) return { block: "There's no such night.", items, superseded: [] };
     if (this.undoableRun()?.id !== runId) {
-      return { block: run.status === "running" ? "She's still asleep." : "Only the newest night can be undone.", items, superseded: [] };
+      return { block: run.status === "running" ? "Sleep is still running." : "Only the newest night can be undone.", items, superseded: [] };
     }
     // A run from before pool step 14, or made under a rollback, never recorded what it replaced.
     if (run.superseded === null) return { block: "That night was before nights could be undone.", items, superseded: [] };
@@ -2550,7 +2550,7 @@ export class PoolStore extends PoolReader {
     this.edit(id, kindOf(id) === "page" ? { ...rev.body, instructions: rev.body.instructions ?? "" } : rev.body, author);
   }
 
-  /** She stops using it; it is kept, and can be brought back. */
+  /** The agent stops using it; it is kept, and can be brought back. */
   archive(id: string, archived: boolean, author: Author): void {
     this.checkAuthor(author);
     const table = { note: "notes", page: "pages" }[kindOf(id) as "note"];
@@ -2823,7 +2823,7 @@ export class PoolStore extends PoolReader {
   // Recall counts (docs/memory.md, "Recall counts")
 
   /**
-   * Counts each note or page in `ids` once more for this hour, by how she reached it; other kinds are left out, and
+   * Counts each note or page in `ids` once more for this hour, by how the agent reached it; other kinds are left out, and
    * rows older than 31 days go. IDs and numbers only: never a query or a memory's text.
    */
   countRecalls(ids: readonly string[], how: RecallHow, at = now()): void {

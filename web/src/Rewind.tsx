@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import type { ModelRef, Pins, Pool, RemovalPlan, RewindRequest, ThreadSettings } from "./api.ts";
 import { CopyIconButton } from "./CopyButton.tsx";
 import { Icon } from "./icons.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { isChatModel, matchesModel } from "./ModelLabel.tsx";
 import { useMentionText } from "./mentions.ts";
 import { useDismiss, useInView } from "./ui.tsx";
@@ -219,14 +219,14 @@ export function PinnedBadge({ pins, you, userId, pool }: { pins: Pins; you: stri
   return (
     <span className="picker-anchor" ref={anchor}>
       <button type="button" className="link" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}
-        title={pins.shortened ? `Some pinned messages reach ${her()} as their first line only` : undefined}>
+        title={pins.shortened ? `Some pinned messages reach ${agentName()} as their first line only` : undefined}>
         <span className="num">{pins.pins.length}</span>&nbsp;pinned{pins.shortened && <span className="warn"> · shortened</span>} <span className="caret" aria-hidden="true">▾</span>
       </button>
       {open && (
         <div className="picker" role="dialog" aria-label="Pinned">
           {pins.pins.map((p) => (
             <button key={p.n} type="button" className="picker-item pin-item" onClick={() => show(p.n)}>
-              <span className="muted">{p.role === "user" ? you : her()} · </span><PinPreview text={p.text} userId={userId} pool={pool} />
+              <span className="muted">{p.role === "user" ? you : agentName()} · </span><PinPreview text={p.text} userId={userId} pool={pool} />
             </button>
           ))}
         </div>
@@ -290,7 +290,7 @@ export function RemovalConfirm({ plan, onConfirm, onCancel }: { plan: RemovalPla
               <input type="checkbox" checked={ticked.has(t.id)} onChange={(e) => toggle(t.id, e.target.checked)} />
               {t.action === "delete"
                 ? <span title="Started in these messages">Delete thread <strong>{t.title || "New thread"}</strong></span>
-                : <span title="It stops, and loses what these messages sent it and everything after. Its files stay.">Take back what {her()} told <strong>{t.title || "New thread"}</strong></span>}
+                : <span title="It stops, and loses what these messages sent it and everything after. Its files stay.">Take back what {agentName()} told <strong>{t.title || "New thread"}</strong></span>}
             </label>
           ))}
         </div>

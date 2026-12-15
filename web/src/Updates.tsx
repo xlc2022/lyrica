@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { get, post, u, type BusyItem, type KeptRelease, type Updates, type UpdaterState, type UpdateStep } from "./api.ts";
 import { CopyButton } from "./CopyButton.tsx";
 import { Icon } from "./icons.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { href } from "./route.ts";
 import type { ShellContext } from "./Shell.tsx";
 import { clock, ConfirmDialog, dateText, ErrorText, useAction, useDismiss, useLoad } from "./ui.tsx";
@@ -100,7 +100,7 @@ export function UpdatesSection({ ctx }: { ctx: ShellContext }) {
       )}
       {rollback && (
         <ConfirmDialog title={`Roll back to the release from ${day(rollback.builtAt)}?`} commit={short(rollback.commit)}
-          sentence={rollback.rollback.restores ? `Messages since ${clock(rollback.rollback.restores)} will be lost.` : `${her()} restarts on it.`} confirm="Roll back" danger
+          sentence={rollback.rollback.restores ? `Messages since ${clock(rollback.rollback.restores)} will be lost.` : `${agentName()} restarts on it.`} confirm="Roll back" danger
           onCancel={() => setRollback(undefined)} onConfirm={() => { const c = rollback.commit; setRollback(undefined); void act(`${path}/rollback`, { commit: c }); }} />
       )}
     </section>

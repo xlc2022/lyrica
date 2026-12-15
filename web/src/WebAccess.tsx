@@ -4,14 +4,14 @@ import {
   get, put, u,
   type WebAccess, type WebAccessChange, type WebAccessSnippet, type WebAccessStatus, type WebMode,
 } from "./api.ts";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { ErrorText, Switch, useAction, useLoad } from "./ui.tsx";
 
 const MODES: { mode: WebMode; label: string; hint: () => string }[] = [
-  { mode: "off", label: "Only this machine", hint: () => `Nothing listens beyond 127.0.0.1. While ${her()} is on a tailnet, its devices still reach that port at her tailnet address, where nobody can log in.` },
-  { mode: "direct", label: "Direct", hint: () => `${her()}'s own HTTPS on this machine's addresses, with a certificate she made; a browser trusts it once by its fingerprint.` },
-  { mode: "tailnet", label: "Tailnet", hint: () => `HTTPS at ${her()}'s tailnet name through Tailscale, for every device on the tailnet.` },
-  { mode: "builtin", label: "Built-in Caddy", hint: () => `${her()} runs Caddy on the addresses you pick, with a certificate for your hostname from a DNS challenge.` },
+  { mode: "off", label: "Only this machine", hint: () => `Nothing listens beyond 127.0.0.1. While ${agentName()} is on a tailnet, its devices still reach that port at her tailnet address, where nobody can log in.` },
+  { mode: "direct", label: "Direct", hint: () => `${agentName()}'s own HTTPS on this machine's addresses, with a certificate she made; a browser trusts it once by its fingerprint.` },
+  { mode: "tailnet", label: "Tailnet", hint: () => `HTTPS at ${agentName()}'s tailnet name through Tailscale, for every device on the tailnet.` },
+  { mode: "builtin", label: "Built-in Caddy", hint: () => `${agentName()} runs Caddy on the addresses you pick, with a certificate for your hostname from a DNS challenge.` },
   { mode: "external", label: "A proxy elsewhere", hint: () => "Another machine's proxy forwards to an address here." },
 ];
 /** Modes with a hostname of the user's own. */
@@ -75,7 +75,7 @@ function WebAccessForm({ path, access, onSaved }: { path: string; access: WebAcc
   return (
     <form className="stack" onSubmit={(ev) => { ev.preventDefault(); void save(); }}>
       <fieldset className="group" disabled={busy}>
-        <legend>How {her()} is reached</legend>
+        <legend>How {agentName()} is reached</legend>
         {MODES.map((m) => (
           <label key={m.mode} className="switch">
             <input type="radio" name="web-mode" checked={mode === m.mode} onChange={() => setMode(m.mode)} />
@@ -103,7 +103,7 @@ function WebAccessForm({ path, access, onSaved }: { path: string; access: WebAcc
           <input value={name} placeholder="lyrica.example.net" autoCapitalize="none" disabled={busy} onChange={(ev) => setName(ev.target.value)} />
           <small className="muted">The address you'll open in the browser, for example lyrica.example.net. {mode === "external"
             ? "Its DNS record should point at the proxy."
-            : `Its DNS record should point at one of the addresses under Serve on, or at ${her()}'s tailnet address.`}</small>
+            : `Its DNS record should point at one of the addresses under Serve on, or at ${agentName()}'s tailnet address.`}</small>
         </label>
       )}
 
@@ -121,7 +121,7 @@ function WebAccessForm({ path, access, onSaved }: { path: string; access: WebAcc
             {!access.addresses.length && <span className="muted small">This machine has no Tailscale or LAN address.</span>}
           </div>
           <Switch label="Tailnet name"
-            hint={`Keeps ${access.tailnet ? `https://${access.tailnet.dnsName}` : `${her()}'s tailnet name`} working through Tailscale beside this hostname. Needs her to be on a tailnet with MagicDNS and HTTPS certificates.`}
+            hint={`Keeps ${access.tailnet ? `https://${access.tailnet.dnsName}` : `${agentName()}'s tailnet name`} working through Tailscale beside this hostname. Needs her to be on a tailnet with MagicDNS and HTTPS certificates.`}
             checked={tailnet} onChange={setTailnet} />
           <label className="field"><span>DNS provider</span>
             <select value={provider} onChange={(ev) => { setProvider(ev.target.value); setCredentials({}); }}>
@@ -204,7 +204,7 @@ function Status({ status, error, onRefresh, staging }: { status?: WebAccessStatu
           {status.caddy && (
             <>
               <dt>Caddy</dt>
-              <dd>{!status.caddy.answers ? "Not answering" : !status.caddy.configured ? "Running without a site: its saved setup couldn't load" : status.caddy.applied ? `Running ${her()}'s setup` : "Running a different setup"}</dd>
+              <dd>{!status.caddy.answers ? "Not answering" : !status.caddy.configured ? "Running without a site: its saved setup couldn't load" : status.caddy.applied ? `Running ${agentName()}'s setup` : "Running a different setup"}</dd>
             </>
           )}
           {status.certificate && (
@@ -218,7 +218,7 @@ function Status({ status, error, onRefresh, staging }: { status?: WebAccessStatu
             <>
               <dt>DNS record</dt>
               <dd>{"error" in status.dns ? <span className="error">{status.dns.error}</span>
-                : <><span className="mono">{status.dns.addresses.join(", ")}</span>{status.dns.tailnet === "forwarded" ? <span className="muted"> · {her()}'s tailnet address</span>
+                : <><span className="mono">{status.dns.addresses.join(", ")}</span>{status.dns.tailnet === "forwarded" ? <span className="muted"> · {agentName()}'s tailnet address</span>
                   : status.dns.served ? "" : <span className="warn-text"> · isn't one of the addresses under Serve on</span>}</>}</dd>
             </>
           )}

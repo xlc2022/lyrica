@@ -62,7 +62,7 @@ function describe(store: PoolStore, id: string): string {
   if (!item) return `a deleted ${KIND_WORD[kind ?? "note"]}`;
   if (kind === "page") return `the page ${quoted(store.portable(item.title || id.slice(2)))}`;
   if (kind === "wake") return "WAKE";
-  if (kind === "journal") return `her journal, ${day(item.createdAt)}`;
+  if (kind === "journal") return `journal, ${day(item.createdAt)}`;
   return `a note, ${day(item.createdAt)}: ${quoted(firstLine(store.portable(item.text), 80))}`;
 }
 
@@ -163,7 +163,7 @@ const slugOf = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replac
  * Imports the memories in `sources` into the user's own pools: each to
  * `pool`, or the pool it was exported from (a file without headers goes to
  * private). Every memory is written as one the user added, unless
- * `keepOrigin`: a Lyrica file's memories stay hers, sleep's or the user's,
+ * `keepOrigin`: a Lyrica file's memories stay the agent's, sleep's or the user's,
  * as they were (docs/memory.md, "With a thread or a project"). `arriving`
  * says which threads the same import brings into the target pool, so links
  * to them and their messages are kept, and `rename` respells the IDs of

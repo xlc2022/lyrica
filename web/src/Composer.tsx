@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { draft as loadDraft, saveDraft, upload, type ThreadSettings, type ThreadSettingsChange } from "./api.ts";
 import { Icon } from "./icons.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { ATTACH_EVENT, ATTACH_KEY, EDIT_IMAGE_EVENT, EDIT_MESSAGE_EVENT, type EditMessageRequest, take, type AttachRequest, type EditImageRequest } from "./links.ts";
 import { basename, findPaths, isImagePath, Thumb, type FileLinks } from "./paths.tsx";
 import { ModePicker, nextMode, ToolsMenu, type GrantedMachine } from "./Modes.tsx";
@@ -275,7 +275,7 @@ export function Composer({ base, busy, restored, onSend, onStop, settings, machi
             ref={area}
             rows={1}
             aria-label="Message"
-            placeholder={mic.state === "recording" ? "Listening…" : busy ? "Add a follow-up" : `Message ${her()}`}
+            placeholder={mic.state === "recording" ? "Listening…" : busy ? "Add a follow-up" : `Message ${agentName()}`}
             value={draft}
             onChange={(e) => { typed.current = true; setDraft(e.target.value); }}
             onBlur={() => flush()}

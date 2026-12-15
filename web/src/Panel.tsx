@@ -18,7 +18,7 @@ import { CodexSection } from "./Codex.tsx";
 import { GitAccountsSection } from "./Git.tsx";
 import { McpServersSection } from "./Mcp.tsx";
 import { MachinesSection } from "./Machines.tsx";
-import { checkName, her, setHer } from "./name.ts";
+import { checkName, agentName, setAgentName } from "./name.ts";
 import { SKIPPED, SleepTimeSection } from "./Sleep.tsx";
 import { TailnetSection } from "./Tailnet.tsx";
 import { UpdatesSection } from "./Updates.tsx";
@@ -161,7 +161,7 @@ function ProfileSection({ ctx }: { ctx: ShellContext }) {
         <label className="field"><span>Display name</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
         {me.previousNames.length > 0 && <p className="cap">Before: {me.previousNames.map((p) => `${p.name} (until ${p.until.slice(0, 10)})`).join(", ")}</p>}
         <PronounFields value={pronouns} onChange={setPronouns} />
-        <label className="field"><span title={`Times you see, the date ${her()} is told, routines and your nightly sleep all follow it.`}>Time zone</span>
+        <label className="field"><span title={`Times you see, the date ${agentName()} is told, routines and your nightly sleep all follow it.`}>Time zone</span>
           <input className="mono" list="time-zones" value={zone} placeholder={browserZone()} spellCheck={false} autoComplete="off" onChange={(e) => setZone(e.target.value)} />
           <datalist id="time-zones">{ZONES.map((z) => <option key={z} value={z} />)}</datalist>
         </label>
@@ -217,7 +217,7 @@ function UnlockSection({ ctx }: { ctx: ShellContext }) {
   const path = u(me.user.id, "me");
   return (
     <Section title="Unlock and lock">
-      <Switch label={`Unlock me when ${her()} starts`} checked={me.savedCredentials}
+      <Switch label={`Unlock me when ${agentName()} starts`} checked={me.savedCredentials}
         hint="Saves your key with the server's credentials, sealed to its TPM where there is one, so sleep can run after a restart."
         onChange={(save) => run(async () => ctx.setMe(await put<Me>(`${path}/credentials`, { save })))} />
       <Switch label="Stay unlocked after logout" checked={me.stayUnlocked}
@@ -316,7 +316,7 @@ function NetworkSection({ ctx }: { ctx: ShellContext }) {
               <Switch label="Uploads" hint={`Off: her commands, fetches and browser can only read from the internet, not send files or forms. A web address can still carry a little text.${n.internet ? "" : " Needs Internet."}`} checked={n.uploads !== false} disabled={!n.internet} onChange={(uploads) => change(pool, { uploads })} />
               <Switch label="Mullvad" hint={mullvadHint(n.internet, ctx.me.mullvad)} checked={!!n.mullvad} disabled={!n.internet || (!ctx.me.mullvad && !n.mullvad)} onChange={(mullvad) => change(pool, { mullvad })} />
               <Switch label="Page reader" hint="On: when she fetches a web page, the Cheap subagents model reads it and she gets only its answer to her question, so less of a page can reach her. Her browser, commands and MCP tools still see pages whole." checked={!!n.pageReader} onChange={(pageReader) => change(pool, { pageReader })} />
-              <Switch label="Local services (localhost)" hint={`Programs running on ${her()}'s own server, such as a database. Never ${her()}'s own page.`} checked={n.services} onChange={(services) => change(pool, { services })} />
+              <Switch label="Local services (localhost)" hint={`Programs running on ${agentName()}'s own server, such as a database. Never ${agentName()}'s own page.`} checked={n.services} onChange={(services) => change(pool, { services })} />
               <div className="field"><span>Allowed hosts</span>
                 <ul className="chips">{n.hosts.map((h) => <li key={h}>{h}<button type="button" className="quiet" aria-label={`Remove ${h}`} onClick={() => change(pool, { hosts: n.hosts.filter((x) => x !== h) })}>✕</button></li>)}</ul>
                 <form className="inline" onSubmit={(e) => { e.preventDefault(); void change(pool, { hosts: [...n.hosts, host[pool].trim()] }).then((ok) => ok && setHost({ ...host, [pool]: "" })); }}>
@@ -424,7 +424,7 @@ function UnlockedSection({ ctx }: { ctx: ShellContext }) {
       <ErrorText error={status.error || error} />
       {s && !s.credentials.available && <p className="meta muted">This server can't save credentials{s.credentials.reason ? `: ${s.credentials.reason}` : "."}</p>}
       {s?.savedPassphrase ? (
-        <div className="row"><span>The passphrase is saved, so {her()} starts unlocked.</span>
+        <div className="row"><span>The passphrase is saved, so {agentName()} starts unlocked.</span>
           <button type="button" className="danger" disabled={busy} onClick={() => run(async () => status.set(await put<AdminStatus>(u(userId, "admin", "passphrase"), { save: false })))}>Forget it</button></div>
       ) : s && !changing && (
         <form className="inline" onSubmit={(e) => { e.preventDefault(); void run(async () => { status.set(await put<AdminStatus>(u(userId, "admin", "passphrase"), { save: true, passphrase })); setPassphrase(""); }); }}>
@@ -615,7 +615,7 @@ function NameForm({ ctx }: { ctx: ShellContext }) {
   try { checkName(value); } catch (e) { invalid = (e as Error).message; }
   const changed = !!current.data && value.trim() !== current.data.name;
   return (
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); if (busy || invalid || !changed) return; void run(async () => { const saved = await saveName(userId, checkName(value)); current.set(saved); setHer(saved.name); setName(undefined); ctx.refreshState(); }); }}>
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); if (busy || invalid || !changed) return; void run(async () => { const saved = await saveName(userId, checkName(value)); current.set(saved); setAgentName(saved.name); setName(undefined); ctx.refreshState(); }); }}>
       <ErrorText error={current.error || error || (name !== undefined ? invalid : "")} />
       <div className="inline">
         <label className="field grow"><span className="wl" tabIndex={0} aria-describedby="name-consequence" onClick={(e) => { e.preventDefault(); e.currentTarget.focus(); }}>Name<span className="preview" role="tooltip" id="name-consequence">Memories and threads written so far keep the old name.</span></span><input aria-label="Name" aria-describedby="name-consequence" value={value} maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
@@ -719,7 +719,7 @@ function DraftsSection({ ctx }: { ctx: ShellContext }) {
   const shown = drafts.data?.filter((d) => !d.private || ctx.me.display.showPrivate);
   const [run, , error] = useAction();
   return (
-    <Section title={`Your suggestions for ${her()}'s persona`}>
+    <Section title={`Your suggestions for ${agentName()}'s persona`}>
       <ErrorText error={drafts.error || error} />
       {shown && !shown.length && <p className="muted">No suggestions.</p>}
       <ul className="list">

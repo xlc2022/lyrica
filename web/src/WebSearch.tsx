@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./icons.tsx";
 import { get, put, u, type WebSearch } from "./api.ts";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import type { ShellContext } from "./Shell.tsx";
 import { Dialog, ErrorText, Switch, useAction, useLoad } from "./ui.tsx";
 
@@ -52,7 +52,7 @@ export function WebSearchSection({ ctx }: { ctx: ShellContext }) {
         {s && s.kiwixState !== "unset" && state("kiwix", s.kiwixState === "reachable", s.kiwixState === "reachable" ? books : s.kiwixReason)}
         <div className="inline"><button className="primary" disabled={busy || !changed}>Save</button></div>
       </form>
-      {s && <Switch label="Tick bot checks" hint={`Off, ${her()} gets no word about them. On, when a page she browses shows a simple “I'm not a robot” check box, she may tick it.`}
+      {s && <Switch label="Tick bot checks" hint={`Off, ${agentName()} gets no word about them. On, when a page she browses shows a simple “I'm not a robot” check box, she may tick it.`}
         checked={s.botChecks} disabled={busy} onChange={(on) => run(async () => search.set(await put<WebSearch>(path, { botChecks: on })))} />}
       {s && <MullvadPart s={s} apply={async (c) => { const next = await put<WebSearch>(path, c); search.set(next); ctx.setMe({ ...ctx.me, mullvad: next.mullvad }); }} />}
     </section>

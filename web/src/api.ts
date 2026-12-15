@@ -1,5 +1,5 @@
 // Talking to lyricad. The types all come from daemon/src/api.ts.
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import type { DraftChange, DraftInfo, NameSetting, Pool } from "@lyrica/daemon/api";
 
 export type * from "@lyrica/daemon/api";
@@ -22,7 +22,7 @@ const PLAIN: Record<number, string> = {
   429: "Too many attempts. Wait a little and try again.",
 };
 /** The plain sentence for a status with no reason of its own; 503 says her name. */
-const plain = (status: number): string | undefined => (status === 503 ? `${her()} is locked.` : PLAIN[status]);
+const plain = (status: number): string | undefined => (status === 503 ? `${agentName()} is locked.` : PLAIN[status]);
 
 /** Called on 401 and 503, so the app can go back to login or unlock. */
 let onAuthLost: (status: number) => void = () => {};
@@ -39,7 +39,7 @@ export async function request<T>(method: string, path: string, body?: unknown, i
       ...init,
     });
   } catch {
-    throw new HttpError(0, `${her()} can't be reached. Check the connection.`);
+    throw new HttpError(0, `${agentName()} can't be reached. Check the connection.`);
   }
   if (!res.ok) throw await errorFrom(res);
   const text = await res.text();

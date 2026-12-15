@@ -3,7 +3,7 @@
 // passphrase… does. The browser reads only a file's first line; lyricad reads the rest.
 import { useEffect, useRef, useState } from "react";
 import { errorFrom, get, HttpError, post, u, type SettingsExportInfo, type SettingsFileHeader, type SettingsImported, type SettingsScope } from "./api.ts";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { Icon } from "./icons.tsx";
 import { Section } from "./Panel.tsx";
 import { firstLine, save } from "./Transfer.tsx";
@@ -229,7 +229,7 @@ function ImportForm({ at, scope, file, header, onClose }: { at: string; scope: S
       {identity && <p className="warn-text">Two running servers must not share one identity.</p>}
       {header.secrets && (on.has("endpoints") || on.has("agents")) && <p className="warn-text">Sign-ins in this file are for a move. If the server it came from keeps using them, one of the two is signed out.</p>}
       {header.secrets && on.has("search") && <p className="warn-text">A Mullvad configuration works on one server at a time.</p>}
-      <p>Settings with the same name are replaced. Nothing is deleted.{!header.secrets && ` Keys and sign-ins already saved with ${her()} stay.`}</p>
+      <p>Settings with the same name are replaced. Nothing is deleted.{!header.secrets && ` Keys and sign-ins already saved with ${agentName()} stay.`}</p>
       <ErrorText error={error} />
       <div className="row">
         <button className="primary" disabled={!ready}>Import</button>

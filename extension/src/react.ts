@@ -13,7 +13,7 @@ export interface ReactHost {
 }
 
 /** A user's reaction since her last turn, as lyricad keeps it for the turn message. */
-export interface UserReaction { n: number; emoji: string; on: boolean; hers: boolean }
+export interface UserReaction { n: number; emoji: string; on: boolean; onAgentMessage: boolean }
 
 const ENTRY = /^e:(.+)#(\d+)$/;
 
@@ -69,6 +69,6 @@ const fail = (text: string) => ({ content: [{ type: "text" as const, text }], de
 /** The user's reactions since her last turn, as a `<reactions>` block for the turn message; empty when none. */
 export function reactionLines(reactions: UserReaction[], threadId: string, user: string): string {
   if (!reactions.length) return "";
-  const lines = reactions.map((r) => `${user} ${r.on ? "reacted" : "took back"} ${r.emoji} ${r.on ? "to" : "from"} ${r.hers ? "your message" : "their own message"} [e:${threadId}#${r.n}].`);
+  const lines = reactions.map((r) => `${user} ${r.on ? "reacted" : "took back"} ${r.emoji} ${r.on ? "to" : "from"} ${r.onAgentMessage ? "your message" : "their own message"} [e:${threadId}#${r.n}].`);
   return `<reactions>\n${lines.join("\n")}\n</reactions>`;
 }

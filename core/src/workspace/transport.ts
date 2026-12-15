@@ -123,8 +123,8 @@ async function addressOf(host: string): Promise<string> {
 }
 
 /**
- * A machine in her tailnet (a MagicDNS name or a 100.x address) while this
- * machine reaches the tailnet only through her tailscaled's proxy: the tunnel
+ * A machine in the harness's tailnet (a MagicDNS name or a 100.x address) while this
+ * machine reaches the tailnet only through its tailscaled proxy: the tunnel
  * to it, offered on a loopback port for the helper's one connection, which
  * its sandbox reaches as it reaches a machine on loopback. Undefined to dial
  * the machine directly. The host key is still checked by the helper, so

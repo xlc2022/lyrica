@@ -15,11 +15,11 @@ export interface Grant {
 }
 
 /**
- * How much she may do: "auto" works freely inside the grants, "acceptEdits"
+ * How much the agent may do: "auto" works freely inside the grants, "acceptEdits"
  * asks before bash, "ask" before bash, write and edit, and "plan" leaves only
  * the tools that read.
  */
-/** What the Files panel did since her last turn: paths as she sees them. */
+/** What the Files panel did since the agent's last turn: paths as the agent sees them. */
 export interface FileNotes { added: string[]; removed: string[]; renamed: { from: string; to: string }[] }
 
 /** `bypass` (Bypass permissions) asks nothing; only a user who turned on Allow bypass can choose it. */
@@ -45,8 +45,8 @@ export interface Network {
    */
   uploads?: boolean;
   /**
-   * Whether web_fetch hands the page to the thread's Cheap subagents model, which answers her question about it, so
-   * she gets only its answer (docs/workspace.md, "Page reader"). Left out, it doesn't.
+   * Whether web_fetch hands the page to the thread's Cheap subagents model, which answers the agent's question about it, so
+   * the agent gets only its answer (docs/workspace.md, "Page reader"). Left out, it doesn't.
    */
   pageReader?: boolean;
   /**
@@ -91,14 +91,14 @@ export interface ThreadWorkspace {
   parent: string | null;
 }
 
-/** The loosest mode she may use on a machine. */
+/** The loosest mode the agent may use on a machine. */
 export type MachineLimit = Exclude<PermissionMode, "plan" | "bypass">;
 export const MACHINE_LIMITS: readonly MachineLimit[] = ["auto", "acceptEdits", "ask"];
 
 /** How a machine is reached: SSH with a key, or Proxmox's API with a token. */
 export type MachineKind = "ssh" | "proxmox";
 
-/** A computer she works on over SSH with an account and key, or a Proxmox she manages over its API with a token. */
+/** A computer the agent works on over SSH with an account and key, or a Proxmox it manages over its API with a token. */
 export interface MachineConfig {
   name: string;
   kind: MachineKind;
@@ -110,7 +110,7 @@ export interface MachineConfig {
   privateKey: string;
   /** Optional remote folder that read, write and edit stay inside. Always null for Proxmox. */
   root: string | null;
-  /** SSH only: `username` is the user's own account, not one made for her (docs/workspace.md, "Your own account"). */
+  /** SSH only: `username` is the user's own account, not one made for the agent (docs/workspace.md, "Your own account"). */
   asUser: boolean;
   /** SSH only: the machine runs NixOS, whose setup is a module for its configuration rather than shell commands (docs/workspace.md, "NixOS"). */
   nixos: boolean;
@@ -124,7 +124,7 @@ export interface MachineConfig {
   limit: MachineLimit;
   /** Its address resolved outside the LAN, loopback and tailnet at the last check; for a private machine, the user confirmed that. */
   offNetwork: boolean;
-  /** When she last connected (ISO time). */
+  /** When the agent last connected (ISO time). */
   lastUsed: string | null;
   /** The last connection's outcome and when it began; null before the first one, or after its address or host key changed. */
   state: MachineState | null;
@@ -173,7 +173,7 @@ export interface GitAccountState { kind: "signedIn" | "rejected" | "unreachable"
 
 export type NewGitAccount = Omit<GitAccountConfig, "state" | "webhookSecret">;
 
-/** An MCP server she can use, in one pool: a URL (streamable HTTP) with an optional token, or a local one, a command with its environment. */
+/** An MCP server the agent can use, in one pool: a URL (streamable HTTP) with an optional token, or a local one, a command with its environment. */
 export interface McpServerConfig {
   name: string;
   /** Its streamable HTTP address; empty for a local server. */
@@ -184,7 +184,7 @@ export interface McpServerConfig {
   command: string[];
   /** A local server's own environment (its keys), under the sandbox's. Lives only in user.db and in memory. */
   env: Record<string, string>;
-  /** Used only by threads of this pool. A private one must be on her own network. */
+  /** Used only by threads of this pool. A private one must be on the operator's own network. */
   pool: Pool;
   /** The line Pi lists it with: the first line of its instructions, or its title, from the last check. */
   description: string | null;
@@ -297,7 +297,7 @@ CREATE TABLE IF NOT EXISTS thread_workspaces (
   mcp_servers  TEXT NOT NULL DEFAULT '[]',
   held         TEXT
 );
--- What the Files panel added or removed since her last turn in the thread: paths only, cleared when her turn takes them.
+-- What the Files panel added or removed since the agent's last turn in the thread: paths only, cleared when the next turn takes them.
 CREATE TABLE IF NOT EXISTS panel_files (
   thread_id TEXT NOT NULL,
   kind      TEXT NOT NULL,
@@ -326,7 +326,7 @@ CREATE INDEX IF NOT EXISTS file_origins_thread ON file_origins (thread);
 /** Everything under `path`, as a LIKE pattern (with ESCAPE '\\'). */
 const under = (path: string) => `${path.replace(/[\\%_]/g, "\\$&")}/%`;
 
-/** Machines she can work on, with the key she signs in with. */
+/** Machines the agent can work on, with the key it signs in with. */
 export const MACHINES_SCHEMA = `
 CREATE TABLE IF NOT EXISTS machines (
   name        TEXT PRIMARY KEY,
@@ -491,7 +491,7 @@ export class WorkspaceSettings {
     return (this.db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined)?.value;
   }
 
-  /** Her skills are active at once instead of waiting for approval (DESIGN.md, "Skills"). */
+  /** The agent's skills are active at once instead of waiting for approval (DESIGN.md, "Skills"). */
   skillsAutoApprove(): boolean { return this.setting("skills.auto_approve") === "1"; }
   setSkillsAutoApprove(on: boolean): void {
     this.db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('skills.auto_approve', ?)").run(on ? "1" : "0");
@@ -916,7 +916,7 @@ export class WorkspaceSettings {
     return net;
   }
 
-  /** Records what the Files panel added, removed or renamed (`paths` is then the old path and the new), for her next turn. */
+  /** Records what the Files panel added, removed or renamed (`paths` is then the old path and the new), for the agent's next turn. */
   noteFiles(threadId: string, kind: "added" | "removed" | "renamed", paths: string[]): void {
     const at = new Date().toISOString();
     const insert = this.db.prepare("INSERT INTO panel_files (thread_id, kind, path, at) VALUES (?, ?, ?, ?)");
@@ -924,7 +924,7 @@ export class WorkspaceSettings {
     else for (const path of paths) insert.run(threadId, kind, path, at);
   }
 
-  /** The panel's notes since her last turn, oldest first, cleared as they're taken. */
+  /** The panel's notes since the agent's last turn, oldest first, cleared as they're taken. */
   takeFileNotes(threadId: string): FileNotes {
     const rows = this.db.prepare("SELECT kind, path FROM panel_files WHERE thread_id = ? ORDER BY rowid").all(threadId) as { kind: string; path: string }[];
     if (rows.length) this.db.prepare("DELETE FROM panel_files WHERE thread_id = ?").run(threadId);
@@ -972,7 +972,7 @@ export class WorkspaceSettings {
     for (const path of paths) drop.run(folder, path, under(path));
   }
 
-  /** A whole listing of `dir` in `folder`'s folder: records of what it no longer holds go (her command may have deleted it). */
+  /** A whole listing of `dir` in `folder`'s folder: records of what it no longer holds go (the agent's command may have deleted it). */
   pruneOrigins(folder: string, dir: string, present: string[]): void {
     const prefix = dir ? `${dir}/` : "";
     const rows = this.db.prepare("SELECT path FROM file_origins WHERE folder = ? AND path LIKE ? ESCAPE '\\'")
@@ -1442,7 +1442,7 @@ export class WorkspaceSettings {
 
   /**
    * The person allowed a held call: that one call, as shown, runs once
-   * without asking when she makes it again (`takeGrant`).
+   * without asking when the agent makes it again (`takeGrant`).
    */
   grantHeld(threadId: string, key: string): void {
     this.setHeld(threadId, { grant: key });

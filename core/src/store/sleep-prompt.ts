@@ -1,4 +1,4 @@
-// What sleep tells her at each phase, built from the night's material. Pure
+// What sleep tells the agent at each phase, built from the night's material. Pure
 // functions over a pool view, used by the extension's sleep sessions.
 
 import type { PoolView } from "./memory.ts";

@@ -162,10 +162,10 @@ export class SshTarget implements ExecutionTarget {
   }
 
   /**
-   * For a file she owns (or a new one), writes a temp file in the same
+   * For a file the agent owns (or a new one), writes a temp file in the same
    * folder with the old file's mode and group, then renames it over the
    * target, so a reader never sees a truncated file. A file someone else
-   * owns, one whose group can't be kept, or one in a folder she can't create
+   * owns, one whose group can't be kept, or one in a folder the agent can't create
    * files in is written in place, so it keeps its owner. A symlink at the
    * target is refused.
    */

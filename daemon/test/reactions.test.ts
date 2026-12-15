@@ -36,9 +36,9 @@ describe("reactions", () => {
     const emoji = encodeURIComponent("🎉");
 
     let from = stream.events.length;
-    expect((await ada.put<Reactions>(`${path}/messages/${reply!.n}/reactions/${emoji}`, {})).body).toEqual({ reactions: [{ emoji: "🎉", you: true, her: false }] });
+    expect((await ada.put<Reactions>(`${path}/messages/${reply!.n}/reactions/${emoji}`, {})).body).toEqual({ reactions: [{ emoji: "🎉", you: true, agent: false }] });
     await stream.until(reactionsOn(reply!.n), from);
-    expect((await messages())[1]!.reactions).toEqual([{ emoji: "🎉", you: true, her: false }]);
+    expect((await messages())[1]!.reactions).toEqual([{ emoji: "🎉", you: true, agent: false }]);
     // Her own message too, and the same emoji twice is one reaction.
     expect((await ada.put<Reactions>(`${path}/messages/${question!.n}/reactions/${encodeURIComponent("👀")}`, {})).status).toBe(200);
     expect((await ada.put<Reactions>(`${path}/messages/${reply!.n}/reactions/${emoji}`, {})).body.reactions).toHaveLength(1);
@@ -68,8 +68,8 @@ describe("reactions", () => {
     await say("I got the job!");
     const [mine] = await messages();
     expect(stream.events.slice(from).some((e) => reactionsOn(mine!.n)(e.event))).toBe(true);
-    expect(mine!.reactions).toEqual([{ emoji: "🎉", you: false, her: true }]);
-    expect((await ada.put<Reactions>(`${path}/messages/${mine!.n}/reactions/${encodeURIComponent("🎉")}`, {})).body).toEqual({ reactions: [{ emoji: "🎉", you: true, her: true }] });
+    expect(mine!.reactions).toEqual([{ emoji: "🎉", you: false, agent: true }]);
+    expect((await ada.put<Reactions>(`${path}/messages/${mine!.n}/reactions/${encodeURIComponent("🎉")}`, {})).body).toEqual({ reactions: [{ emoji: "🎉", you: true, agent: true }] });
   });
 
   it("refuses what isn't a message, and an emoji that isn't one", async () => {

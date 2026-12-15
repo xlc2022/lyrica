@@ -1713,7 +1713,7 @@ export interface Message {
 }
 
 /** One emoji on a message and who put it there. Both can react with the same emoji; it is then one chip counting two. */
-export interface Reaction { emoji: string; you: boolean; her: boolean }
+export interface Reaction { emoji: string; you: boolean; agent: boolean }
 /**
  * PUT /api/u/:userId/threads/:pool/:threadId/messages/:n/reactions/:emoji → Reactions puts the user's reaction on
  * message n, DELETE takes it off; `emoji` is URL-encoded. Any message, including her own; not in a subagent's thread.

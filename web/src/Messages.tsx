@@ -31,7 +31,7 @@ import { JobNotice, parseJobNotice } from "./JobNotice.tsx";
 import type { ReactNode } from "react";
 import { foldLooks, raisedIn, toldIn, type Told } from "./looks.ts";
 import { sortImages, type MessageImages as SortedImages, type RejectedImage } from "./rejects.ts";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { ReactButton, ReactionChips } from "./Reactions.tsx";
 import { ReadAloudButton } from "./Voice.tsx";
 import { MakingCards } from "./Making.tsx";
@@ -121,7 +121,7 @@ export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewi
       {conversationNodes(shownMessages, hideFrom === undefined ? live.items.filter((_, i) => !storedUsers.has(i)) : [], live.busy, env, ctx.user.displayName, looks, cards)}
       {live.busy && live.gpuWait
         ? <p className="thinking-dots" role="status"><span>{live.gpuWait.loading ? "Loading the model…" : `Waiting for the GPU, busy with ${live.gpuWait.busyWith ?? "other work"}…`}</span></p>
-        : live.busy && !live.items.some((x) => x.role === "assistant") && <p className="thinking-dots" role="status">{env.liveCall && callLine(env.liveCall.call, 0) ? <><span className="sr-only">{her()} is thinking…</span><CallStats live={env.liveCall} /></> : <span>{her()} is thinking…</span>}</p>}
+        : live.busy && !live.items.some((x) => x.role === "assistant") && <p className="thinking-dots" role="status">{env.liveCall && callLine(env.liveCall.call, 0) ? <><span className="sr-only">{agentName()} is thinking…</span><CallStats live={env.liveCall} /></> : <span>{agentName()} is thinking…</span>}</p>}
       {/* A compaction running (hers, a /compact, or Pi's at the window's edge): the stored Compacted marker takes its place. */}
       {live.compacting && <div className="marker" data-type="compacting" role="status"><span className="marker-line">Compacting <span className="state" data-state="running">running</span></span></div>}
       {live.permissions.filter((p) => !p.subagent || !shown.has(p.subagent.threadId) || p.subagent.threadId === threadId)
@@ -157,7 +157,7 @@ function QueuedRow({ base, i, q, who, busy, onError }: { base: string; i: number
       <div className="who">
         <span>{who} · waiting</span>
         {/* While she works: into her turn after her current step, rather than after the turn. */}
-        {busy && <button type="button" className="link sm steer" title={`Sends this into ${her()}'s turn after her current step, instead of when the turn ends.`}
+        {busy && <button type="button" className="link sm steer" title={`Sends this into ${agentName()}'s turn after her current step, instead of when the turn ends.`}
           onClick={() => post(`${base}/queue/${i}/steer`, { id: q.id }).catch((err: Error) => onError(err.message))}>Steer now</button>}
         {editing === undefined && <button type="button" className="link sm edit" title="Changes this message where it waits. It keeps its place in the queue, and goes the same way."
           onClick={() => setEditing(q.text)}>Edit</button>}
@@ -408,7 +408,7 @@ function StoredMessage({ m, env, you, cards, told, folded, shown, images, source
     if (m.from?.kind === "wakeup") return <><ScheduledMarker text={m.parts.map((p) => (p.type === "text" ? p.text : "")).join("")} setAt={m.from.setAt} dueAt={m.from.dueAt} env={env} n={m.n} />{after}</>;
     if (m.from?.kind === "watching") return <><LookMarker text={m.parts.map((p) => (p.type === "text" ? p.text : "")).join("")} told={told ?? []} env={env} n={m.n} />{after}</>;
     const hers = m.from?.kind === "lyrica";
-    const who = hers ? her() : m.from?.kind === "user" ? (m.from.name || you) : you;
+    const who = hers ? agentName() : m.from?.kind === "user" ? (m.from.name || you) : you;
     return <><UserMessage text={m.parts.map((p) => (p.type === "text" ? p.text : "")).join("")} you={who} n={m.n} at={m.createdAt} rewinder={env.rewinder} env={env} hers={hers} reactions={m.reactions} />{after}</>;
   }
   if (m.role === "notice") {
@@ -511,7 +511,7 @@ function UserMessage({ text, you, n, at, rewinder, env, hers, reactions }: { tex
       {editing && menu
         ? <EditBox text={text} onCancel={() => setEditing(false)} onSend={(t) => { setEditing(false); rewinder.rewind(n, { action: "edit", text: t }, n); }} />
         : hers ? <div className="body prose"><HerProse text={text} env={env} /></div> : <div className="body"><PathText text={text} files={files} large={(p) => env.large(p, files)} /></div>}
-      {n !== undefined && <ReactionChips n={n} reactions={reactions} reactor={rewinder} her={her()} />}
+      {n !== undefined && <ReactionChips n={n} reactions={reactions} reactor={rewinder} agent={agentName()} />}
       {menu && !editing && (
         <MessageActions n={n} role="user" rewinder={rewinder} text={text} onEdit={() => setEditing(true)} onRemember={() => setRemembering(true)}
           react={<ReactButton n={n} reactions={reactions} reactor={rewinder} />} />
@@ -715,7 +715,7 @@ function Parts({ parts, env, model, streaming, n, at, folded, reactions, bare, s
   if (!out.length && !streaming) return null;
   if (bare) return <>{out}</>;
   // In a subagent's thread, the replies are the subagent's own work.
-  const who = env.subagent ? "Subagent" : her();
+  const who = env.subagent ? "Subagent" : agentName();
   return (
     <section className="turn" id={n !== undefined ? `m-${n}` : undefined} aria-label={model ? `${who} (${model})` : who}>
       <div className="who sent">
@@ -727,7 +727,7 @@ function Parts({ parts, env, model, streaming, n, at, folded, reactions, bare, s
       </div>
       {out}
       {sources.length > 0 && <Sources sources={sources} env={env} />}
-      {n !== undefined && <ReactionChips n={n} reactions={reactions} reactor={env.rewinder} her={who} />}
+      {n !== undefined && <ReactionChips n={n} reactions={reactions} reactor={env.rewinder} agent={who} />}
       {env.rewinder && n !== undefined && (
         <MessageActions n={n} role="assistant" rewinder={env.rewinder} model={model} text={parts.filter((p) => p.type === "text").map((p) => p.text).join("\n")} onRemember={() => setRemembering(true)}
           readAloud={worded && <ReadAloudButton url={`${env.base}/messages/${n}/speech`} also={n === env.lastHers ? `${env.base}/messages/live/speech` : undefined} speech={env.speech} onError={env.onError} />}
@@ -1238,7 +1238,7 @@ function FromThread({ text, from, env, n }: { text: string; from: { kind: "paren
       {open && (
         <>
           <div className="who">
-            {her()}<span className="muted"> · from <a href={href({ page: "thread", userId: env.userId, pool: env.pool, threadId: from.threadId })}>{name}</a></span>
+            {agentName()}<span className="muted"> · from <a href={href({ page: "thread", userId: env.userId, pool: env.pool, threadId: from.threadId })}>{name}</a></span>
             {/* Branch and delete, as any message; it isn't hers to edit. */}
             {env.rewinder && n !== undefined && <MessageMenu n={n} role="user" rewinder={env.rewinder} branch />}
           </div>
@@ -1264,7 +1264,7 @@ export function ScheduledMarker({ text, setAt, dueAt, schedule, env, n }: { text
       {open && (
         <>
           <div className="who">
-            {her()}
+            {agentName()}
             {env.rewinder && n !== undefined && <MessageMenu n={n} role="user" rewinder={env.rewinder} branch />}
           </div>
           <div className="body prose"><HerProse text={text} env={env} /></div>
@@ -1426,7 +1426,7 @@ export function MessageBox({ thread, env, onSent }: { thread: ThreadRef; env: Pi
   });
   return (
     <form className="sub-message" onSubmit={(e) => { e.preventDefault(); if (text.trim()) send(); }}>
-      <textarea rows={2} aria-label="Message to the subagent" placeholder={`Message the subagent (${her()} is told)`} value={text}
+      <textarea rows={2} aria-label="Message to the subagent" placeholder={`Message the subagent (${agentName()} is told)`} value={text}
         onChange={(e) => { setText(e.target.value); setSent(false); }}
         onKeyDown={(e) => { if (sendsOnEnter(e)) { e.preventDefault(); if (text.trim() && !busy) send(); } }} />
       <div className="row">
@@ -1501,7 +1501,7 @@ export function PermissionPrompt({ base, p, env }: { base: string; p: Permission
     const plan = String((p.args as { plan?: unknown } | null)?.plan ?? "");
     const steps = plan.split("\n").filter((l) => /^\s*(\d+[.)]|[-*])\s/.test(l)).length;
     return (
-      <div className="permission plan" role="group" aria-label={`${her()}'s plan`} data-pending="Plan">
+      <div className="permission plan" role="group" aria-label={`${agentName()}'s plan`} data-pending="Plan">
         <div className="plan-head"><b>Plan</b>{steps > 1 && <span className="muted">{steps} steps</span>}</div>
         <div className="prose"><HerProse text={plan} env={env} /></div>
         <div className="row">
@@ -1517,7 +1517,7 @@ export function PermissionPrompt({ base, p, env }: { base: string; p: Permission
   if (p.tool === "download_model" && !p.subagent) return <DownloadPrompt p={p} answer={answer} busy={busy} left={left} error={error} />;
   const sub = p.subagent;
   // A subagent's request shows here and in its parent's thread; the first answer counts.
-  const who = !sub ? <>{her()} wants</>
+  const who = !sub ? <>{agentName()} wants</>
     : sub.threadId === env.threadId ? <>This subagent ({sub.role}) wants</>
     : <>Her <a href={href({ page: "thread", userId: env.userId, pool: env.pool, threadId: sub.threadId })}>{sub.role} subagent</a> wants</>;
   if (p.server) {

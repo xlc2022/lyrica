@@ -13,7 +13,7 @@ import { ModeItem, MODES } from "./Modes.tsx";
 import { checkSudoers, nixosSudo, nixosSudoModule, ROOT_LIMITS, sudoersCommand } from "../../core/src/workspace/sudoers.ts";
 import { cleanupWhere, machineCleanup } from "../../core/src/workspace/machine-cleanup.ts";
 import { Icon } from "./icons.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { go, href } from "./route.ts";
 import type { ShellContext } from "./Shell.tsx";
 import { ConfirmDialog, Dialog, ErrorText, useAction, useDismiss, useLoad } from "./ui.tsx";
@@ -277,14 +277,14 @@ export function accountWarnings(pool: Pool, kind: Kind = "ssh"): string[] {
   if (kind === "proxmox") {
     return [
       "A separated token (--privsep 1) has only the roles the setup gives it: reading everywhere and power on the VMs you list. Without separation it would have everything your user has, so Confirm refuses a token that can do more.",
-      `Proxmox's log shows what ${her()} does as your user's token.`,
+      `Proxmox's log shows what ${agentName()} does as your user's token.`,
       pool === "general"
         ? "In a general thread on a cloud model, what she reads there (VM names and states) can reach the cloud provider."
         : "Only private threads can use it, so no cloud model sees what she reads there.",
     ];
   }
   return [
-    `${her()} can read and change everything this account can: its files, SSH keys, browser profiles, and signed-in tools and their tokens.`,
+    `${agentName()} can read and change everything this account can: its files, SSH keys, browser profiles, and signed-in tools and their tokens.`,
     "Groups count: membership of docker, sudo, wheel or lxd is as good as root, as is uid 0. If sudo shares its timestamp across sessions, a cached password works for her too.",
     "Her commands aren't checked by path, so she could change this account's own SSH keys.",
     pool === "general"
@@ -529,7 +529,7 @@ export function MachinePage({ ctx, name }: { ctx: ShellContext; name?: string })
               </label>
               <label className="field narrow"><span>Account</span>
                 <select value={form.account} onChange={(e) => setField("account", e.target.value)}>
-                  <option value="hers">{her()}'s own</option>
+                  <option value="hers">{agentName()}'s own</option>
                   <option value="mine">Mine</option>
                 </select>
               </label>
@@ -601,7 +601,7 @@ export function MachinePage({ ctx, name }: { ctx: ShellContext; name?: string })
         {replacing && !fresh && kind === "ssh" && probe?.fingerprint && !probe.login && (
           <section className="step" aria-labelledby="step-key">
             <h2 className="eyebrow" id="step-key">Key</h2>
-            <p className="muted">{her()}'s key isn't accepted there any more (a reinstalled machine loses it). {nixos ? "Put this in its configuration and rebuild" : "Run this as root on the machine"}, then test again, or make a new key pair below.</p>
+            <p className="muted">{agentName()}'s key isn't accepted there any more (a reinstalled machine loses it). {nixos ? "Put this in its configuration and rebuild" : "Run this as root on the machine"}, then test again, or make a new key pair below.</p>
             <SetupBlock text={probe.setup} rebuild={probe.rebuild} copied={copied} onCopy={copy} preRef={setupRef} />
             <div className="row">
               <button type="button" disabled={probingBusy} onClick={again}>Test</button>
@@ -618,7 +618,7 @@ export function MachinePage({ ctx, name }: { ctx: ShellContext; name?: string })
               : <ErrorText error={probe.problem ?? "The login didn't work."} />)}
             {replacing && !fresh && probeError && <ErrorText error={probeError} />}
             {mine && (
-              <label className="field"><span>Type {form.name.trim()} to let {her()} {kind === "proxmox" ? "use your user's token" : "log in as you"}</span>
+              <label className="field"><span>Type {form.name.trim()} to let {agentName()} {kind === "proxmox" ? "use your user's token" : "log in as you"}</span>
                 <input className="mono" value={form.typed} autoComplete="off" spellCheck={false} onChange={(e) => setForm((f) => ({ ...f, typed: e.target.value }))} />
               </label>
             )}

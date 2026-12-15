@@ -158,7 +158,7 @@ export interface SubagentThread { userName(userId: string): string }
  */
 /** Stored reactions as the API shows them to the user whose thread it is. */
 export function toReactions(raw: StoredReaction[] | undefined, userId: string): Reaction[] | undefined {
-  const out = (raw ?? []).map((r) => ({ emoji: r.emoji, you: r.by.includes(userId), her: r.by.includes(LYRICA_REACTS) })).filter((r) => r.you || r.her);
+  const out = (raw ?? []).map((r) => ({ emoji: r.emoji, you: r.by.includes(userId), agent: r.by.includes(LYRICA_REACTS) })).filter((r) => r.you || r.agent);
   return out.length ? out : undefined;
 }
 

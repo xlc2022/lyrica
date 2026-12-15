@@ -24,7 +24,7 @@ import {
 } from "./ModelsFrame.tsx";
 import { go, href, type ModelsPageUnder, type ModelsTab, type Route } from "./route.ts";
 import type { ShellContext } from "./Shell.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { TextModels } from "./TextModels.tsx";
 import { clock, ConfirmDialog, ErrorText, hidden, moved, shortTime, Switch, useAction, useDismiss, useLoad, useReorder } from "./ui.tsx";
 
@@ -150,7 +150,7 @@ function updateOffer(p: ModelsPage | undefined, s: HostStatus | undefined): { re
   if (!s) return { why: "The host isn't answering." };
   if (hostUpdating(s)) return { why: "An update is running." };
   if (!s.update?.available) return { why: s.update?.reason ?? "This host has no updater: run install.sh on the host again." };
-  if (!p?.release) return { why: `${her()} isn't running a release from her updater. Update her first, in Administration → Updates.` };
+  if (!p?.release) return { why: `${agentName()} isn't running a release from her updater. Update her first, in Administration → Updates.` };
   if (s.commit === p.release.commit) return { why: `This host already runs ${releaseName(p.release.tag)}.` };
   return { release: p.release };
 }
@@ -464,10 +464,10 @@ const TASK_ROWS = (): { group: string; tasks: { task: Task; hint: string }[] }[]
   { group: "Memory", tasks: [{ task: "embedding", hint: "Recall and search" }, { task: "rerank", hint: "What recall shows" }] },
   { group: "Sleep", tasks: [
     { task: "sleep.consolidate", hint: "The day into memory" },
-    { task: "sleep.dream", hint: `${her()}'s own time` },
+    { task: "sleep.dream", hint: `${agentName()}'s own time` },
     { task: "sleep.wake", hint: "Writing WAKE" },
   ] },
-  { group: "Images", tasks: [{ task: "vision", hint: `Seeing an image ${her()}'s model can't` }, { task: "image.fast", hint: `New images, unless ${her()} asks for quality` }, { task: "image.create", hint: `New images ${her()} asks quality for` }, { task: "image.edit", hint: "Changing an image" }, { task: "image.translate", hint: "Text in an image, in another language" }, { task: "image.upscale", hint: "Sharper, larger images" }, { task: "video", hint: "Short clips, on a model host" }] },
+  { group: "Images", tasks: [{ task: "vision", hint: `Seeing an image ${agentName()}'s model can't` }, { task: "image.fast", hint: `New images, unless ${agentName()} asks for quality` }, { task: "image.create", hint: `New images ${agentName()} asks quality for` }, { task: "image.edit", hint: "Changing an image" }, { task: "image.translate", hint: "Text in an image, in another language" }, { task: "image.upscale", hint: "Sharper, larger images" }, { task: "video", hint: "Short clips, on a model host" }] },
   { group: "Speech", tasks: [{ task: "speech.transcribe", hint: "Speech to text" }, { task: "speech.speak", hint: "Text to speech" }] },
 ];
 const TASK_ORDER = TASK_ROWS().flatMap((g) => g.tasks.map((t) => t.task));

@@ -1,6 +1,6 @@
-// ShellCheck on her bash calls before they run: a delete or move written
+// ShellCheck on the agent's bash calls before they run: a delete or move written
 // wrong (an unquoted or unset variable in its path, a `cd` that may fail
-// before it) is refused with ShellCheck's own words, so she fixes it
+// before it) is refused with ShellCheck's own words, so the agent fixes it
 // before anything is gone. Everything else ShellCheck says is left out:
 // on a one-line command most of it is style. The command goes to
 // ShellCheck on its standard input, never to a file, and nothing of it is

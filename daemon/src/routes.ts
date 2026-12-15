@@ -3608,7 +3608,7 @@ function react(d: Lyricad, user: User, r: Request, on: boolean): Api.Reactions {
     if (!at) throw new HttpError(404, "no such message");
     if (role !== "user" && role !== "assistant") throw new HttpError(400, `only your messages and ${d.name()}'s replies take reactions`);
     const reactions = toReactions(o[pool].react(thread.id, n, emoji, user.id, on), user.id) ?? [];
-    d.services!.host.get(user.id, pool, thread.id).reacted(n, reactions, { emoji, on, hers: role === "assistant" });
+    d.services!.host.get(user.id, pool, thread.id).reacted(n, reactions, { emoji, on, onAgentMessage: role === "assistant" });
     return { reactions };
   });
 }

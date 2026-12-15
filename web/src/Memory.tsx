@@ -12,7 +12,7 @@ import {
 } from "./api.ts";
 import { HistoryHead, HistoryList } from "./History.tsx";
 import { Icon } from "./icons.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { CITATION_GROUP, dateWord, firstWords, KIND_WORD, linkCitations, longDate, parseRef, plainCitations, plainWords, poolWord, wordDiff, wordFor, type Word } from "./memory.ts";
 import { fromEditable, readable, readableLinks, toEditable } from "./mentions.ts";
 import { go, href, idHref, parse, type Route } from "./route.ts";
@@ -73,7 +73,7 @@ const INSTRUCTIONS_TIP = "Yours: every thread of the project reads them. Sleep n
 function authorWord(author: string, userId: string, users: UserMap): string {
   const who = /^user:(.+)$/.exec(author)?.[1];
   if (who) return who === userId ? "you" : users[who]?.displayName ?? "another user";
-  return author === "sleep" ? "sleep" : author === "lyrica" ? her() : author;
+  return author === "sleep" ? "sleep" : author === "lyrica" ? agentName() : author;
 }
 
 /** The project whose page `id` is (`p:project-<id>`, as the store names it), from the thread list. */
@@ -344,7 +344,7 @@ function Detail({ ctx, pool, id, onTitle, onEdited, onTag }: { ctx: ShellContext
   // A project's page holds the project's instructions apart from what sleep writes; it says so, and links to where they change.
   const project = item.kind === "page" ? findProject(ctx.threads, item.pool, item.id) : undefined;
   const projectPage = item.kind === "page" && (!!project || item.instructions !== undefined || item.id.startsWith("p:project-"));
-  const addedBy = item.origin === "user" ? "Added by you" : item.origin === "sleep" ? "Written by sleep" : item.origin === "lyrica" ? `Written by ${her()}` : undefined;
+  const addedBy = item.origin === "user" ? "Added by you" : item.origin === "sleep" ? "Written by sleep" : item.origin === "lyrica" ? `Written by ${agentName()}` : undefined;
   const changedBy = d.data.revisions[0] && authorWord(d.data.revisions[0].author, userId, users);
 
   return (
@@ -353,7 +353,7 @@ function Detail({ ctx, pool, id, onTitle, onEdited, onTag }: { ctx: ShellContext
       <div className="tfacts">
         <span className={`kind ${item.pool}`} title={POOL_TIP[item.pool]}>{poolWord(item.pool)}</span>
         {projectPage
-          ? <span title={`A project's page: your instructions for it, and what ${her()} knows about it.`}>Project page{project && <> for <a href={href({ page: "thread", userId, pool: project.pool, threadId: project.id })}>{project.title || "New project"}</a></>}</span>
+          ? <span title={`A project's page: your instructions for it, and what ${agentName()} knows about it.`}>Project page{project && <> for <a href={href({ page: "thread", userId, pool: project.pool, threadId: project.id })}>{project.title || "New project"}</a></>}</span>
           : <span title={KIND_TIP[item.kind]}>{cap(KIND_WORD[item.kind])}</span>}
         {addedBy && <span>{addedBy}</span>}
         <span>Changed <span className="num">{fullTime(item.updatedAt)}</span>{changedBy && <> by {changedBy}</>}</span>
@@ -384,16 +384,16 @@ function Detail({ ctx, pool, id, onTitle, onEdited, onTag }: { ctx: ShellContext
             )}
             {projectPage
               ? <section className="learned" aria-labelledby="mem-learned">
-                  <h3 id="mem-learned" className="eyebrow" title={`Sleep writes this from the project's threads. You can edit it too.`}>What {her()} knows</h3>
+                  <h3 id="mem-learned" className="eyebrow" title={`Sleep writes this from the project's threads. You can edit it too.`}>What {agentName()} knows</h3>
                   {item.text.trim()
                     ? <div className="prose"><MemoryProse text={item.text} pool={item.pool} userId={userId} links={links} users={users} display={display} /></div>
-                    : <p className="muted">Nothing yet. Sleep writes here what {her()} learns from the project's threads.</p>}
+                    : <p className="muted">Nothing yet. Sleep writes here what {agentName()} learns from the project's threads.</p>}
                 </section>
               : item.text.trim()
                 ? <div className="prose"><MemoryProse text={item.text} pool={item.pool} userId={userId} links={links} users={users} display={display} /></div>
                 : <p className="muted">No text.</p>}
             {canEdit && <div className="row">
-              <button type="button" className="sm" title={projectPage ? `Edit the title, summary and what ${her()} knows. Instructions change in Project settings.` : undefined} onClick={() => setEditing(true)}>Edit</button>
+              <button type="button" className="sm" title={projectPage ? `Edit the title, summary and what ${agentName()} knows. Instructions change in Project settings.` : undefined} onClick={() => setEditing(true)}>Edit</button>
               <MoreMenu>
                 <button type="button" role="menuitem" disabled={busy} onClick={() => act(() => post<MemoryDetail>(`${path}/archive`, { archived: !item.archived }))}>{item.archived ? "Unarchive" : "Archive"}</button>
                 {canDelete && <button type="button" role="menuitem" title={EXPORT_TIP} disabled={busy} onClick={() => run(() => download(userId, [{ pool: item.pool, id: item.id }]))}>Export</button>}

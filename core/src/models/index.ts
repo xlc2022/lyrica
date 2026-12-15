@@ -896,8 +896,8 @@ export class Models {
   }
 
   /**
-   * A Claude plan's plain prompt option (docs/models.md, "Claude on the user's plan"): her threads on it send
-   * Claude Code none of her own prompt, and each turn's message only the time. Off unless set.
+   * A Claude plan's plain prompt option (docs/models.md, "Claude on the user's plan"): threads on it send
+   * Claude Code none of the agent's own prompt, and each turn's message only the time. Off unless set.
    */
   plainPrompt(userId: string, endpointId: string): boolean {
     return this.setting(userId, `${PLAIN_PROMPT}${endpointId}`) === "1";
@@ -943,7 +943,7 @@ export class Models {
    * Switches models off or on in their endpoint's list. A disabled model
    * leaves every task list in this user's presets and columns, and the rest of Lyrica
    * never sees it: not the router, the pickers, the libraries, groups or the
-   * models she may name. An administrator decides for a shared endpoint, its
+   * models the agent may name. An administrator decides for a shared endpoint, its
    * owner for a personal one.
    */
   setDisabled(actor: User, offeringIds: string[], disabled: boolean): void {
@@ -2750,7 +2750,7 @@ export class Models {
     this.setSetting(userId, "thinking", checkThinking(level));
   }
 
-  /** Read aloud while agent writes: whether Read aloud is offered on the reply she is still writing. Off by default. */
+  /** Read aloud while agent writes: whether Read aloud is offered on a reply still being written. Off by default. */
   defaultReadAloudLive(userId: string): boolean {
     return this.setting(userId, "read_aloud_live") === "on";
   }
@@ -3024,7 +3024,7 @@ export class Models {
       const reason = why ?? this.away(ep, opts, o);
       if (reason) {
         skipped.push({ label, reason });
-        // Passing over a model for the LoRAs a call names is a fallback she says, like one for its machine.
+        // Passing over a model for the LoRAs a call names is a fallback the agent reports, like one for its machine.
         if (!unfit || named || unfit === this.loraUnfit(o, need)) passedOver.push({ label, reason });
         if (!why) away = true;
         if (!free && (ep.kind === "local" || o.price?.free)) free = { label, reason };
@@ -3186,7 +3186,7 @@ export class Models {
    * then the rest. An exact name never widens to its variants: "Qwen-Image 2.1" is
    * the base model, not "Qwen-Image 2.1 Turbo". A local-only or private context
    * matches local models only. `names`: the models on the context's image lists that
-   * can do the action (`imageModels`), for the error she reads when it matches none:
+   * can do the action (`imageModels`), for the error the agent reads when it matches none:
    * a model off the lists is used only when asked for by name. `unable`: why a model
    * with exactly that name can't do the action, when none of its copies can.
    */
@@ -3217,7 +3217,7 @@ export class Models {
    * they chose. The host's name matches as a model's does, an exact match winning over a partial one. With `named`
    * (models asked for by name), those on the host, in their order; without, the models on the tasks' lists (groups
    * expanded) that are on the host and can do a task, in list order: a model off the lists answers only when asked
-   * for by name. `hosts`: those it matched; `known`: every host with a model for the tasks, for the error she reads.
+   * for by name. `hosts`: those it matched; `known`: every host with a model for the tasks, for the error the agent reads.
    */
   modelsOnHost(ctx: CallContext, tasks: readonly Task[], host: string, named?: readonly string[]): { ids: string[]; hosts: string[]; known: string[] } {
     const c = this.catalog(ctx.userId);
@@ -3238,7 +3238,7 @@ export class Models {
    * The models on the context's Images lists (create, edit and upscale, groups expanded) that can do
    * their list's task, by name in list order: what each does here and, for create and edit, how many
    * reference images it takes (0: none; unknown when its host doesn't say) and the local hosts it is on. For the
-   * image tool's description, so she names only models and hosts that exist; no model is called.
+   * image tool's description, so the agent names only models and hosts that exist; no model is called.
    */
   imageModels(ctx: CallContext): { name: string; actions: ("create" | "edit" | "translate" | "upscale")[]; references?: number; hosts: string[] }[] {
     const c = this.catalog(ctx.userId), out = new Map<string, { name: string; actions: ("create" | "edit" | "translate" | "upscale")[]; references?: number; hosts: string[] }>();
@@ -3263,7 +3263,7 @@ export class Models {
 
   /**
    * The local image models (host recipes) that can make, edit or upscale here but are on none of the
-   * context's Images lists, by name: for the image tool's description, so she knows a name they ask
+   * context's Images lists, by name: for the image tool's description, so the agent knows a name they ask
    * for ("Qwen-Image 2.1 Max Realism") is a model, though one off the lists answers only when named.
    */
   unlistedImageModels(ctx: CallContext): string[] {
@@ -3293,7 +3293,7 @@ export class Models {
    * The models that take every LoRA a call names (`loraFiles`), local only and able to do the task, in the
    * task's list order and then the rest: tried first for that call, so a LoRA in the library finds a model
    * that takes it even when the list's first doesn't. `names`: every LoRA a model there takes, for the error
-   * she reads when one isn't found, and for the tool's description.
+   * the agent reads when one isn't found, and for the tool's description.
    */
   loraModels(ctx: CallContext, task: "image.fast" | "image.create" | "image.edit" | "video", asks: readonly LoraAsk[]): { ids: string[]; names: string[] } {
     const c = this.catalog(ctx.userId);
@@ -3340,7 +3340,7 @@ export class Models {
   /**
    * Reads the text in a picture with the first translation pipeline on the Image translation list (a model host's
    * Headless Koharu): the lines in reading order, and the scan the host keeps for `letterImage`. Lyrica translates the
-   * lines herself; the host never sees a translation it didn't letter, and nothing is sent to any other model. A
+   * lines itself; the host never sees a translation it didn't letter, and nothing is sent to any other model. A
    * picture other than a comic (`as: "picture"`) comes back with each line's crop and no text: the caller reads them.
    */
   async readImage(ctx: CallContext, request: { image: ImageInput; as: PictureKind }, opts: { signal?: AbortSignal; beforeSend?: (resolution: Resolution) => Promise<void>; first?: string[] } = {}): Promise<{ scan: string; lines: ReadLine[]; resolution: Resolution }> {
@@ -3354,7 +3354,7 @@ export class Models {
   }
 
   /**
-   * Letters her translations into a picture `readImage` read: only the pipeline that holds the scan can, so no other
+   * Letters the agent's translations into a picture `readImage` read: only the pipeline that holds the scan can, so no other
    * model stands in. A host that no longer holds it (restarted, or 15 minutes passed) refuses, and the picture is read again.
    */
   async letterImage(ctx: CallContext, request: { offeringId: string; scan: string; lines: LetterLine[] }, opts: { signal?: AbortSignal; beforeSend?: (resolution: Resolution) => Promise<void> } = {}): Promise<{ image: GeneratedImage; lettered: Lettered[]; resolution: Resolution }> {
@@ -3478,7 +3478,7 @@ export class Models {
   /**
    * Whether the context's Read aloud model takes a tone with each piece
    * (`speak.instruct`, Qwen3-TTS CustomVoice), even while its machine is down:
-   * only then is she asked to write tone notes (docs/memory.md, "Tone notes are not memory").
+   * only then is the agent asked to write tone notes (docs/memory.md, "Tone notes are not memory").
    */
   speaksWithTone(ctx: CallContext): boolean {
     try {
@@ -3511,7 +3511,7 @@ export class Models {
    * `transcribe`. `query` wraps each text as a retrieval query (`queryText`);
    * stored memories are embedded plain. `model` is the offering's model ID:
    * vectors compare only within one model. The caller records nothing: an
-   * embedding is bookkeeping, not a call she made.
+   * embedding is bookkeeping, not a call the agent made.
    */
   async embed(ctx: CallContext, texts: string[], opts: { query?: boolean; signal?: AbortSignal; timeoutMs?: number } = {}): Promise<{ model: string; vectors: Float32Array[]; resolution: Resolution }> {
     const input = opts.query ? texts.map(queryText) : texts;
@@ -3710,7 +3710,7 @@ export class Models {
 
   /**
    * Adds one call's tokens to a thread's running totals, for calls Lyrica
-   * doesn't make herself (Claude Code in her sandbox, counted by its relay):
+   * doesn't make itself (Claude Code in the thread's sandbox, counted by its relay):
    * no call record, only the count the usage view sums.
    */
   addCallTotals(userId: string, pool: Pool, threadId: string, label: string, kind: "local" | "cloud", input: number, output: number): void {
@@ -3805,7 +3805,7 @@ export class Models {
   }
 
   /**
-   * The chat models a context may use, by label, for her to name: listed, and not image, speech or embedding models.
+   * The chat models a context may use, by label, for the agent to name: listed, and not image, speech or embedding models.
    * `paid` when its price is known and isn't free.
    */
   /** `claudePlan`: on the user's Claude plan (docs/models.md, "Claude on the user's plan"), which a step naming Claude picks. */

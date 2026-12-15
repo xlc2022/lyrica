@@ -63,8 +63,8 @@
       # The model host's prerequisites (host/README.md, "On NixOS").
       nixosModules.model-host = ./nix/host-module.nix;
 
-      # mcp-nixos alone, for a machine that only runs the MCP server for her
-      # (docs/guides/nixos-mcp.md). services.lyrica.mcpNixos runs it beside her.
+      # mcp-nixos alone, for a machine that only runs the MCP server for the agent
+      # (docs/guides/nixos-mcp.md). services.lyrica.mcpNixos runs it beside lyricad.
       nixosModules.mcp-nixos = {
         imports = [ ./nix/mcp-nixos-module.nix mcpNixosDefault ];
       };

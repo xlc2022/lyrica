@@ -6,7 +6,7 @@ let name = "Lyrica";
 /** Her name, as the interface says it. */
 export const her = (): string => name;
 
-export function setHer(n: string): void {
+export function setAgentName(n: string): void {
   name = n.trim() || "Lyrica";
   document.title = name;
 }

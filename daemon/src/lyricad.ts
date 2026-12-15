@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   adoptLocalKiwix, adoptLocalSearxng, bootstrap, botChecks, kiwixAddress, isMounted, isTmpfs, codexImage, DEFAULT_NAME, HostRefused, isRestricted, WebTally, Keyring, Memory, Models, Offline, PersonaProposals, PersonaStore, PRONOUN_PRESETS, searxngAddress, selfName, setSelfName,
-  SystemdCredentials, ThreadPrefs, ThreadShares, Users, WrongPassword, Workspace, finishWipe, jobNotice, STOPPED_BY_HER, homeWiped, homeWipePending, useTailnetProxy, wipePending, wipePools, forgetVectors,
+  SystemdCredentials, ThreadPrefs, ThreadShares, Users, WrongPassword, Workspace, finishWipe, jobNotice, STOPPED_BY_AGENT, homeWiped, homeWipePending, useTailnetProxy, wipePending, wipePools, forgetVectors,
   localDate, localTime, serverZone, wall, zonedTime, zoneOf,
   type Argon2Params, type CredentialStore, type Pool, type ThreadsLimits, type User,
 } from "@lyrica/core";
@@ -628,7 +628,7 @@ export class Lyricad implements Drainable {
       // A background command ended: its thread gets a notice, as a background subagent's result, and an idle thread wakes once.
       onJobEnd: (t, job, output) => {
         // A job she stopped herself: her jobs stop already told her, and a notice would only cost her a turn each.
-        if (job.state === "stopped" && job.reason === STOPPED_BY_HER) return;
+        if (job.state === "stopped" && job.reason === STOPPED_BY_AGENT) return;
         const content = jobNotice(job, output);
         const details = { status: "job", quiet: true, id: randomBytes(8).toString("hex") };
         try {

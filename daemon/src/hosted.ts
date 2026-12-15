@@ -476,10 +476,10 @@ export class HostedThread {
 
   /**
    * Message n's reactions changed: every open tab hears. `by` is the user's own
-   * reaction, which she is told of in her next turn; hers (the `react` tool) only
+   * reaction, which the agent is told of in its next turn; the agent's own (the `react` tool) only
    * publish.
    */
-  reacted(n: number, reactions: Api.Reaction[], by?: { emoji: string; on: boolean; hers: boolean }): void {
+  reacted(n: number, reactions: Api.Reaction[], by?: { emoji: string; on: boolean; onAgentMessage: boolean }): void {
     if (by) {
       this.unseenReactions = this.unseenReactions.filter((r) => !(r.n === n && r.emoji === by.emoji));
       this.unseenReactions.push({ n, ...by });

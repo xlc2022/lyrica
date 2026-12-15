@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS pinned_threads (
   pinned_at TEXT NOT NULL,
   PRIMARY KEY (pool, thread)
 );
--- A project's settings: paused, the model (JSON ModelRef or list), thinking and Fallback (null: the project chat's) its new threads start with, and whether she watches its threads;
+-- A project's settings: paused, the model (JSON ModelRef or list), thinking and Fallback (null: the project chat's) its new threads start with, and whether the project chat watches its threads;
 -- its command rules, its welcome drafts, its checks (the person's commands run when a turn ends in a thread with a repository) and its setup command (which installs a clone's dependencies).
 CREATE TABLE IF NOT EXISTS project_settings (
   pool     TEXT NOT NULL,
@@ -153,7 +153,7 @@ CREATE TABLE IF NOT EXISTS git_accounts (
 `;
 
 /**
- * MCP servers she can use, one row per server (core/src/workspace/settings.ts, McpServerConfig): a local server's
+ * MCP servers the agent can use, one row per server (core/src/workspace/settings.ts, McpServerConfig): a local server's
  * command and environment beside its URL, its call budget (docs/workspace.md, "MCP servers") and its Allow MCP bypass.
  */
 const MCP_SERVERS_SCHEMA = `

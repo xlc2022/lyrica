@@ -73,7 +73,7 @@ export function commandRules(value: unknown): CommandRule[] {
   return [...unique.values()];
 }
 
-// A sourced script runs in her shell, so it can change what the rest of the line means. It is seen through only
+// A sourced script runs in the agent's shell, so it can change what the rest of the line means. It is seen through only
 // when every command in it is one of these, which set things up and run nothing else, and it sets none of the
 // variables bash itself acts on (PATH is allowed: a changed PATH is no more than running a program by its path).
 const SETUP = new Set(["export", "readonly", "declare", "typeset", "local", "unset", "set", "cd", "pushd", "popd", "echo", "true", "false", ":", "test", "[", "umask", "return",
@@ -131,14 +131,14 @@ const OWN_NAME = /^[a-z_][a-z0-9_]*$/;
 const REDIRECT = /^(?:\d*|&)(?:>>?|>\|)$/;
 const DEVICES = new Set(["/dev/null", "/dev/stdout", "/dev/stderr"]);
 /** Whether a part next to a script run can't change a script or how a shell runs one: a plain assignment to a name
- * of her own, or an `INERT` command that writes nowhere but `/dev/null`, `/dev/stdout` or `/dev/stderr`. With `writes` (only after the last run) it may
+ * of the command's own, or an `INERT` command that writes nowhere but `/dev/null`, `/dev/stdout` or `/dev/stderr`. With `writes` (only after the last run) it may
  * also write literal files not named like one of `scripts`. Before a run a name proves nothing: a link (`/w/link` →
  * `b.sh`) or a hard link writes the script under another name. */
 function inert(raw: string[], scripts: readonly string[], writes = false): boolean {
   const words = programs(raw);
   if (!words.length) return raw.every(w => OWN_NAME.test(w.slice(0, w.indexOf("="))));
   if (words.length !== raw.length || !INERT.has(words[0]!)) return false;
-  // `read` and `printf -v` set a variable: only one of her own.
+  // `read` and `printf -v` set a variable: only one of the command's own.
   if (words[0] === "read" && !words.slice(1).every((w, i, a) => w === "-r" || OWN_NAME.test(w) || w === "<" || a[i - 1] === "<")) return false;
   if (words[0] === "printf" && words[1] === "-v") return false;
   for (let i = 1; i < words.length; i++) {

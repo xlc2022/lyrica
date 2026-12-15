@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from "react";
 import { del, get, post, type MessagePage, type MessagePart, type QuestionCardData, type QuestionState, type RootStep } from "./api.ts";
 import { CopyButton } from "./CopyButton.tsx";
 import { Icon } from "./icons.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { ErrorText, useAction, useLoad } from "./ui.tsx";
 
 interface Question { question: string; context?: string; recommended: number; options: { label: string; consequence: string }[] }
@@ -25,8 +25,8 @@ function rootQuestion(args: unknown): Question | undefined {
   return {
     question: `Run as root on ${a.machine}?`, recommended: 0,
     options: [
-      { label: "Done", consequence: `Already run by hand. ${her()} checks the result and carries on.` },
-      { label: "Not now", consequence: `Nothing runs. ${her()} says what waits on this.` },
+      { label: "Done", consequence: `Already run by hand. ${agentName()} checks the result and carries on.` },
+      { label: "Not now", consequence: `Nothing runs. ${agentName()} says what waits on this.` },
       { label: "Run", consequence: `Sudo takes the password for this script only. It never goes into the chat.` },
     ],
   };
@@ -39,8 +39,8 @@ function secretQuestion(args: unknown): Question | undefined {
   return {
     question: `Run with a secret on ${a.machine}?`, recommended: 0,
     options: [
-      { label: "Run", consequence: `What's typed here goes to this script, never into the chat. The script runs under ${her()}'s account and can read the secret there, so use a key that expires.` },
-      { label: "Not now", consequence: `Nothing runs. ${her()} says what waits on this.` },
+      { label: "Run", consequence: `What's typed here goes to this script, never into the chat. The script runs under ${agentName()}'s account and can read the secret there, so use a key that expires.` },
+      { label: "Not now", consequence: `Nothing runs. ${agentName()} says what waits on this.` },
     ],
   };
 }

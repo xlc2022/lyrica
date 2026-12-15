@@ -14,7 +14,7 @@ import { ChecklistButton, checklistOf, StepLine } from "./Checklist.tsx";
 import { checksState } from "./Changes.tsx";
 import { Icon } from "./icons.tsx";
 import { CommandRuleRows, commandRuleError } from "./CommandRules.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { go, href, parse } from "./route.ts";
 import { Repositories } from "./Git.tsx";
 import { McpServers } from "./Mcp.tsx";
@@ -133,7 +133,7 @@ export function ThreadsFact({ userId, pool, threadId, overview, footer }: { user
       </button>
       {!wide && open && (
         <div className="picker threads-pop" role="dialog" aria-label="The project's threads">
-          {!threads.length && <p className="muted small">No threads yet. Ask {her()} for some, or pick Start a thread in a message's menu.</p>}
+          {!threads.length && <p className="muted small">No threads yet. Ask {agentName()} for some, or pick Start a thread in a message's menu.</p>}
           {threadGroups(threads).map((g) => (
             <div key={g.label} className="picker-group">
               <div className="picker-ep">{g.label} <span className="num">{g.threads.length}</span></div>
@@ -173,7 +173,7 @@ export function ThreadsPage({ ctx, pool, threadId }: { ctx: ShellContext; pool: 
       <div className="page-body">
         <div className="content threads-list">
           <ErrorText error={overview.error} />
-          {overview.data && !threads.length && <p className="muted small">No threads yet. Ask {her()} for some, or pick Start a thread in a message's menu.</p>}
+          {overview.data && !threads.length && <p className="muted small">No threads yet. Ask {agentName()} for some, or pick Start a thread in a message's menu.</p>}
           {threadGroups(threads).map((g) => (
             <div key={g.label} className="picker-group">
               <div className="picker-ep">{g.label} <span className="num">{g.threads.length}</span></div>
@@ -402,12 +402,12 @@ export function ProjectSection({ ctx, base, summary, onSummary }: SectionProps) 
   return (
     <form className="card project-form" aria-label="Project" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <Row label="Instructions" htmlFor="p-instructions">
-        <textarea id="p-instructions" rows={6} maxLength={4000} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder={`How ${her()} should work in this project. Every thread of it reads this.`} />
+        <textarea id="p-instructions" rows={6} maxLength={4000} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder={`How ${agentName()} should work in this project. Every thread of it reads this.`} />
         <div className="with-count">
           <small className="muted num">{instructions.length} / 4000</small>
-          <a className="small" href={href({ page: "memory", userId: ctx.user.id, pool: summary.pool, id: ps!.pageId })} title={`What ${her()} knows about the project, rewritten while she sleeps.`}>Project page</a>
+          <a className="small" href={href({ page: "memory", userId: ctx.user.id, pool: summary.pool, id: ps!.pageId })} title={`What ${agentName()} knows about the project, rewritten while she sleeps.`}>Project page</a>
         </div>
-        <Switch label="Ask first" hint={`${her()} can change these instructions herself. On, her changes wait here as a draft for you to save.`} checked={ask} onChange={setAsk} />
+        <Switch label="Ask first" hint={`${agentName()} can change these instructions herself. On, her changes wait here as a draft for you to save.`} checked={ask} onChange={setAsk} />
       </Row>
       <ErrorText error={error} />
       <SaveBar busy={busy} saved={saved}>
@@ -450,13 +450,13 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
   const chatModel = settings.models?.chat;
   const chatModelName = chatModel?.name ?? chatModel?.modelId;
   const withDefault = (value?: string) => value ? `Default (${value})` : "Default";
-  const newThreadsHint = `Threads ${her()} starts in this project. Each one can be changed after it starts. Default follows this chat's own settings.`;
+  const newThreadsHint = `Threads ${agentName()} starts in this project. Each one can be changed after it starts. Default follows this chat's own settings.`;
   return (
     <form className="card project-form" aria-label="Threads" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <Row label="Watching">
-        <Switch label="Check on threads" hint={`While its threads work, ${her()} looks in on them and tells the others what affects them. Off, the chat only hears their reports, which takes far fewer tokens.`} checked={checkIn} onChange={setCheckIn} />
+        <Switch label="Check on threads" hint={`While its threads work, ${agentName()} looks in on them and tells the others what affects them. Off, the chat only hears their reports, which takes far fewer tokens.`} checked={checkIn} onChange={setCheckIn} />
       </Row>
-      <Row label="Thread starts" htmlFor="p-starts" hint={`Threads ${her()} may start from one of your messages, a routine or a wake-up. Her threads' reports don't count as new messages. Default is 3, or 6 while this chat's model runs in the cloud.`}>
+      <Row label="Thread starts" htmlFor="p-starts" hint={`Threads ${agentName()} may start from one of your messages, a routine or a wake-up. Her threads' reports don't count as new messages. Default is 3, or 6 while this chat's model runs in the cloud.`}>
         <span className="with-unit">
           <input id="p-starts" className="starts" type="number" min={1} max={STARTS_MAX} step={1} inputMode="numeric" placeholder={withDefault(String(ps?.startsDefault ?? 3))}
             value={starts} onChange={(e) => setStarts(e.target.value)} onBlur={() => setStarts(clampStarts(starts))} />
@@ -561,8 +561,8 @@ export function CodeSection({ base, summary, onSummary }: SectionProps) {
         <input id="p-install" className="mono" placeholder="From the lockfile" value={setup} onChange={e => setSetup(e.target.value)} />
         <ErrorText error={setupError} />
       </Row>
-      <Row label="Checks" hint={`Run in each repository when a code thread ends a turn that changed something; if one fails, ${her()} fixes it before finishing.`}>
-        {!checks.length && <p className="muted">No checks: {her()} runs what the repository asks.</p>}
+      <Row label="Checks" hint={`Run in each repository when a code thread ends a turn that changed something; if one fails, ${agentName()} fixes it before finishing.`}>
+        {!checks.length && <p className="muted">No checks: {agentName()} runs what the repository asks.</p>}
         {checks.map((check, i) => <div className="command-rule check-row" key={i}>
           <input className="mono" aria-label="Check command" placeholder="npm test" autoFocus={!check} value={check} onChange={e => setChecks(checks.map((c, n) => n === i ? e.target.value : c))} />
           <button type="button" className="icon sm" aria-label={`Remove ${check || "check"}`} onClick={() => setChecks(checks.filter((_, n) => n !== i))}><Icon name="close" /></button>

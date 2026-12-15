@@ -136,7 +136,7 @@ export interface Io {
   out(text: string): void;
   /** Writes a message to standard error. */
   err(text: string): void;
-  /** Ctrl-C while waiting on her: calls `fn`, returns a function that stops listening. */
+  /** Ctrl-C while waiting on a reply: calls `fn`, returns a function that stops listening. */
   onInterrupt(fn: () => void): () => void;
 }
 
@@ -145,7 +145,7 @@ export async function signIn(io: Io, socket: string, login?: string): Promise<Cl
   const client = new Client(socket);
   const state = await client.get<State>("/api/state");
   if (state.setup) throw new Error("Lyrica is still being set up; finish the setup page first");
-  if (state.locked) throw new Error("Lyrica is locked; unlock her from the web page or with lyrica serve at a terminal");
+  if (state.locked) throw new Error("Locked: unlock from the web page, or with lyrica serve at a terminal");
   const name = login || (await io.ask("Login: "));
   const password = await io.ask("Password: ", { hidden: true });
   try {

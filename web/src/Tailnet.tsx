@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { del, get, HttpError, post, put, u, type Tailnet, type TailnetJoin } from "./api.ts";
 import { Icon } from "./icons.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import type { ShellContext } from "./Shell.tsx";
 import { ConfirmDialog, ErrorText, useDismiss, useLoad } from "./ui.tsx";
 
-const cut = () => `This page is reached over the tailnet, so disconnecting would cut it off. Open ${her()}'s LAN address and do it there.`;
+const cut = () => `This page is reached over the tailnet, so disconnecting would cut it off. Open ${agentName()}'s LAN address and do it there.`;
 
 /** The 409 for a change asked over her own tailnet address, in the page's words; anything else as lyricad said it. */
 export function tailnetError(e: Error): string {
@@ -66,7 +66,7 @@ export function TailnetSection({ ctx }: { ctx: ShellContext }) {
         </div>
       )}
       {drawer && (
-        <JoinDrawer path={path} another={drawer === "another"} tailnet={tn?.tailnet} defaultHostname={her().toLowerCase().replace(/\s+/g, "-")}
+        <JoinDrawer path={path} another={drawer === "another"} tailnet={tn?.tailnet} defaultHostname={agentName().toLowerCase().replace(/\s+/g, "-")}
           onJoined={(t) => { tailnet.set(t); setDrawer(false); }} onClose={() => setDrawer(false)} />
       )}
       {dialog === "disconnect" && (
