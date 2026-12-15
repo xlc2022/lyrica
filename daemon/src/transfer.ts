@@ -133,7 +133,7 @@ interface Gathered { header: Api.LyricaFileHeader; contents: BundleContents; mor
 /** What a file of the thread would hold, and how large: the dialog's numbers, and the export's start. */
 async function gather(d: Lyricad, user: User, pool: Pool, threadId: string, opts: Api.ThreadExportOptions, folders = opts.files): Promise<Gathered> {
   const s = services(d);
-  if (folders && !s.workspace.homeMounted(user.id)) throw new HttpError(409, "Its files can't be read now. Export it without Files.");
+  if (folders && !s.workspace.homeMounted(user.id)) throw new HttpError(409, "Files unreadable now. Export without Files.");
   const g = owner(d, user, (o) => {
     if (!o[pool].getThread(threadId)) throw new HttpError(404, "no such thread");
     let contents: BundleContents;
@@ -258,7 +258,7 @@ export async function lyricaFile(d: Lyricad, user: User, pool: Pool, threadId: s
 
 // --- Import ---
 
-const cutOff = () => new HttpError(400, "This file is cut off.");
+const cutOff = () => new HttpError(400, "File is cut off.");
 const notOne = () => new HttpError(400, "Not a Lyrica file.");
 
 /** The file's lines, unpacked and parsed one at a time, each with its exact text for the hash. A file that isn't gzip, or ends early, is refused in words. */
@@ -283,7 +283,7 @@ async function* parsed(body: Readable): AsyncGenerator<{ line: Line; text: Buffe
       if (from < buf.length) {
         held.push(buf.subarray(from));
         size += buf.length - from;
-        if (size > LINE_LIMIT) throw new HttpError(413, "This file has a record that is too large.");
+        if (size > LINE_LIMIT) throw new HttpError(413, "A record in the file is too large.");
       }
     }
   } catch (err) {
@@ -400,11 +400,11 @@ export async function importLyricaFile(d: Lyricad, user: User, body: Readable, o
       if (line.t === "chunk") {
         if (!unpack || typeof line.data !== "string") throw notOne();
         const bytes = Buffer.from(line.data, "base64");
-        if ((fileBytes += bytes.length) > FILES_LIMIT) throw new HttpError(413, "This file's files are too large.");
+        if ((fileBytes += bytes.length) > FILES_LIMIT) throw new HttpError(413, "The file's files are too large.");
         if (!unpack.stdin.write(bytes)) await Promise.race([new Promise((go) => unpack!.stdin.once("drain", go)), unpack.done]);
         continue;
       }
-      if ((records += text.length) > RECORDS_LIMIT) throw new HttpError(413, "This file is too large.");
+      if ((records += text.length) > RECORDS_LIMIT) throw new HttpError(413, "File too large.");
       if (!header) {
         if (line.t !== "lyrica" || !Number.isInteger(line.format)) throw notOne();
         if (line.format > BUNDLE_FORMAT) throw new HttpError(400, "File from a newer release.");
@@ -478,7 +478,7 @@ export async function importLyricaFile(d: Lyricad, user: User, body: Readable, o
       result = owner(d, user, (o) => importBundle(o, pool!, { threads: threads.map((t) => t.record), entries, ...(memories ? { memories } : {}), artifacts: [...artifacts.values()] },
         { ids: ids!, memories: opts.memories && header!.whole === true, author: `user:${user.id}`, ...(attachTo ? { attachTo } : {}) }));
     } catch (err) {
-      throw err instanceof HttpError ? err : new HttpError(400, `This file can't be imported: ${(err as Error).message}`);
+      throw err instanceof HttpError ? err : new HttpError(400, `File can't be imported: ${(err as Error).message}`);
     }
     stored = true;
     settle(d, user, pool, threads, idOf, attachTo, folders);

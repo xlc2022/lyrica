@@ -748,7 +748,7 @@ export class Scheduler {
     const model = job.model;
     // A chat model whose file gives no context length would be served at a guess: it waits for one set by hand.
     if (model.kind === "chat" && this.settings(model).contextLength === undefined && maxContextOf(model, this.settings(model)) === null)
-      return new HostError(409, "context_unknown", "This model's files don't say how long a context it takes, so the host didn't load it. Set its Context length.");
+      return new HostError(409, "context_unknown", "Context length unknown from the model's files, so the host didn't load it. Set Context length.");
     const never = this.neverFits(job);
     if (never) return new HostError(507, "too_big", never);
     const opts = this.optionsFor(job);
