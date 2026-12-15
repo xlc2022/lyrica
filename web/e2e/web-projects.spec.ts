@@ -2754,7 +2754,7 @@ test("a thread exports as Markdown and as a Lyrica file, and the file imports as
   const memories = dialog.getByRole("checkbox", { name: /^Memories/ });
   await expect(memories).toBeChecked();
   // Its count: the lines written from the thread, in mono.
-  await expect(dialog.locator("label.check", { hasText: /^Memories/ }).locator(".num")).toHaveText(/^\d+ lines?$/);
+  await expect(dialog.locator("label.check", { hasText: "Memories" }).locator(".num")).toHaveText(/^\d+ lines?$/);
   await expect(dialog.getByRole("checkbox", { name: /^Files/ })).toBeChecked();
   await expect(dialog.getByRole("checkbox", { name: "Child threads" })).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "Export" })).toBeEnabled();
