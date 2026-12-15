@@ -108,7 +108,8 @@ session for the memory outside projects sees no page of a project.
   that the user pinned
 - the memory that the user changed or added, which is authoritative
 - the pages that changed since the last sleep, with their lines and their
-  size against the cap (the first 12 whole; `read_memory` has the others)
+  size against the cap (whole until they come to 48,000 characters;
+  `read_memory` has the others)
 - the other pages of the scope, as index lines
 
 **What the agent does:**

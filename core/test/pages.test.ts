@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ABOUT_USER, exportMemories, importMemories, isThreadView, Memory, MEMORY_CAPS, parseMemories, projectSlug, readView, scopeOf, searchView, tidyScope, Users,
+  ABOUT_USER, exportMemories, importMemories, isThreadView, Memory, MEMORY_CAPS, parseMemories, projectSlug, readView, scopeOf, searchView, sleepInstruction, tidyScope, Users,
   type PoolStore, type PoolView,
 } from "../src/index.ts";
 import { POOL_SCHEMA } from "../src/store/schema.ts";
@@ -454,6 +454,19 @@ describe("sleep's changes", () => {
     expect(owner.general.sleepUndoBlock(next)).toMatch(/deleted after that night/);
     expect(() => owner.general.undoSleepRun(next, me)).toThrow(/deleted after that night/);
     owner.close();
+    view.close();
+  });
+
+  it("shows Tidy a night's changed pages whole only while they fit its prompt, and names the others to read", async () => {
+    const { memory, ada } = await setup();
+    const view = memory.openThreadView(ada.id, "general");
+    const t = said(view.own, "a long day");
+    // Five pages of about 11,300 characters: four fit 48,000, and the fifth is left to read_memory.
+    for (let p = 0; p < 5; p++) for (let i = 0; i < 28; i++) remember(view, t, `Subject ${p}`, `${p}-${i} `.padEnd(400, "x"));
+    const material = view.own.sleepMaterial(undefined, new Date(Date.now() + 1000).toISOString());
+    const prompt = sleepInstruction("tidy", { view, scope: tidyScope(view), user: "Ada", material, runId: "r1" });
+    expect(prompt.match(/of 16000 characters\)/g)).toHaveLength(4);
+    expect(prompt).toMatch(/…and \[p:subject-\d\]: open them with read_memory\./);
     view.close();
   });
 
