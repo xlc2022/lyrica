@@ -859,6 +859,9 @@ Each model has a placement and serving settings.
   fits on its GPU. Two such models on one GPU unload each other each time
   the agent changes between them. Give one of them a smaller context length
   to keep both loaded.
+- If the files of a chat model give no context length and it has no saved
+  context length, the host refuses the model (`context_unknown`). Set its
+  **Context length**.
 - Set them in the **Settings** of the model on the dashboard, or from
   Lyrica with `PUT /api/u/<user id>/offerings/<offering id>/serving`.
 - The host refuses a placement that cannot operate when you save it, and it
@@ -1950,6 +1953,15 @@ still holds. Then it loads the pinned models again.
 
 If llama.cpp did not answer at that time, the host can refuse a model as
 too large. `docker restart lyrica-host-llamacpp-1` corrects this.
+
+The host loads a llama.cpp model only after llama.cpp measures it. If the
+measurement fails, the host refuses the load (`not_measured`). If the host
+refuses every model, run `docker restart lyrica-host-llamacpp-1`.
+
+The host shows load progress from the reads of the disk in
+`/proc/diskstats`. On btrfs, ZFS and other file systems whose device is
+not in that file, the host shows no load progress and logs
+`no load progress`. Such a load must finish in 10 minutes.
 
 ### After a firewall reload
 
