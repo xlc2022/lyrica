@@ -25,7 +25,7 @@ type Sort = "changed" | "title";
 const SORTS: { sort: Sort; label: string }[] = [{ sort: "changed", label: "Last changed" }, { sort: "title", label: "Title" }];
 const LIST_SIZE = 100;
 /** MEMORY_CAPS until the overview answers. */
-const CAPS = { line: 300, page: 4000, about: 3000, index: 3000 };
+const CAPS = { line: 500, page: 16000, about: 16000, index: 25000 };
 const ABOUT_USER = "p:about-user";
 
 /** Titles of pages read in this visit, for the panel's breadcrumb; nothing of a memory's text. */
