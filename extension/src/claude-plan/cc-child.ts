@@ -102,6 +102,17 @@ export function bundledClaudeExecutable(): string | undefined {
 	return bundledExecutable ?? undefined;
 }
 
+/**
+ * The one Claude Code program: the operator's (LYRICA_CLAUDE_CODE) when set,
+ * else the Agent SDK's own copy. Neither: an error that says so, never
+ * whatever `claude` is on the PATH.
+ */
+export function claudeCodeProgram(executable?: string): string {
+	const program = executable || bundledClaudeExecutable();
+	if (!program) throw new Error(`Claude Code isn't installed on this server: the Agent SDK's copy for ${process.platform}-${process.arch} is missing and LYRICA_CLAUDE_CODE isn't set.`);
+	return program;
+}
+
 // Pi reasoning levels → CC SDK effort levels
 export const REASONING_TO_EFFORT: Record<string, EffortLevel> = {
 	minimal: "low", low: "low", medium: "medium", high: "high", xhigh: "max", max: "max",

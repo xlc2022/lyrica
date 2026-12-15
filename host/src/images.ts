@@ -198,7 +198,6 @@ export class Images {
     this.gpus = this.sdcpp ? this.comfy.gpus.slice(0, 1) : this.comfy.gpus;
     this.log = o.log;
     mkdirSync(this.seedvr2Dir, { recursive: true });
-    this.forgetUnmeasurable();
     // ComfyUI keeps parts in memory after a job; free them once it has been idle a while.
     this.idleTimer = setInterval(() => void this.runtime.scheduler.unloadIdle("image", IDLE_FREE_MS), 60_000);
     this.idleTimer.unref();
@@ -206,17 +205,6 @@ export class Images {
 
   close(): void {
     clearInterval(this.idleTimer);
-  }
-
-  /** Measurements saved for recipes that can't be measured (see `measure`) by a host from before it knew that. */
-  private forgetUnmeasurable(): void {
-    const unmeasurable = new Set(this.book.all().filter((r) => this.book.templates.get(r.template)?.loaders === "template").map((r) => r.id));
-    this.runtime.state.update((s) => {
-      for (const key of Object.keys(s.vram)) {
-        const id = /^recipe:([^@]+)/.exec(key)?.[1];
-        if (id && unmeasurable.has(id)) delete s.vram[key];
-      }
-    });
   }
 
   /** A loaded image model's recipe name, from its scheduler id (`recipe:<id>` or `recipe:<id>@gpu<n>`); null for any other model. */

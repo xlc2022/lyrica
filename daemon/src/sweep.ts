@@ -31,7 +31,7 @@ export async function sweepUser(s: Services, userId: string, now = new Date(), l
   const counts: SweepCounts = { snapshots: 0, records: 0, folders: 0, worktrees: 0, packages: 0, caches: 0, stores: 0, failed: 0 };
   const home = s.workspace.homeDir(userId);
   const old = new Date(now.getTime() - SWEEP_AGE_MS);
-  // A thread's settings and Files panel notes need no home: rows another way of forgetting it left (a rewind's subagents, an older release).
+  // A thread's settings and Files panel notes need no home: rows another way of forgetting it left (a rewind's subagents).
   try { counts.records += s.workspace.settings(userId).sweepThreads(() => threadExists(s, userId)); } catch { /* locked */ }
   if (!isMounted(home)) return counts;
   const c = s.workspace.changes(userId).sweep(old);
@@ -50,13 +50,11 @@ export async function sweepUser(s: Services, userId: string, now = new Date(), l
   const allowed = allowedOf(s, userId);
   const forgetRun = (runDir: string) => forgetRunWorktrees(runDir, allowed);
   const live = new Set((["general", "private"] as const).flatMap((pool) => s.delegation.store.liveRuns(userId, pool)));
-  // Claude Code's per-thread folders from before the Claude plan (`claude/`, no longer made), a thread's lasting /tmp (Workspace.tmpDir) and a browser's profile (Workspace.browserDir) go with their thread too.
+  // A thread's lasting /tmp (Workspace.tmpDir) and a browser's profile (Workspace.browserDir) go with their thread too.
   // Without lyricad's tmpfs there is no lasting /tmp to sweep (its commands are refused, which says why).
   let tmpRoot: string | undefined;
   try { tmpRoot = s.workspace.tmpRoot(userId); } catch { /* missing tmpfs */ }
-  // With lyricad's tmpfs, the home's tmp/ (where /tmp lasted before it) is no longer used.
-  if (tmpRoot && tmpRoot !== join(home, "tmp")) await rm(join(home, "tmp"), { recursive: true, force: true });
-  for (const keptDir of [join(home, "claude"), ...tmpRoot ? [tmpRoot] : [], join(home, "browser")]) {
+  for (const keptDir of [...tmpRoot ? [tmpRoot] : [], join(home, "browser")]) {
     for (const name of existsSync(keptDir) ? readdirSync(keptDir) : []) {
       let id: string;
       try { id = decodeURIComponent(name); } catch { continue; }

@@ -7,7 +7,7 @@ import type { Profile } from "../profile.ts";
 import type { Pool } from "../types.ts";
 import type { Users } from "../users.ts";
 import { PoolReader, PoolStore, type Areas, type Hit, type Item, type SearchOptions, type StoredEntry } from "./pool.ts";
-import { splitId } from "./refs.ts";
+import { kindOf, splitId } from "./refs.ts";
 import { checkReadable, migrate } from "../migrations.ts";
 import { SkillLibrary, type Skill } from "../skills.ts";
 import { watchVectors } from "./vector-cache.ts";
@@ -192,11 +192,12 @@ export function resolve(at: Scope, id: string): { store: PoolReader; id: string;
 
 /**
  * A memory, or a window of a past thread around an entry, as the scope may read it: nothing outside it, as if it
- * weren't there. `page` reads the window just before or just after the entry instead.
+ * weren't there. `page` reads the window just before or just after the entry instead. Never a journal entry or one
+ * of sleep's own threads, where the dream was written: the dream is for the user to read (docs/sleep.md, "Dream").
  */
 export function readView(at: Scope, id: string, fromThread?: string, page?: "back" | "on"): { item?: Item; entries?: StoredEntry[] } | undefined {
   const found = resolve(at, id);
-  if (!found) return undefined;
+  if (!found || kindOf(found.id) === "journal" || /^[et]:sleep\//.test(found.id)) return undefined;
   if (/^[et]:/.test(found.id)) {
     let entry = found.id.startsWith("t:") ? `e:${found.id.slice(2)}#1` : found.id;
     const n = /^(e:.+#)(\d+)$/.exec(entry);

@@ -118,10 +118,9 @@ export interface MachineConfig {
   nixos: boolean;
   /**
    * SHA-256 of the host key the user confirmed (`SHA256:…`), or for Proxmox of its
-   * TLS certificate (`AB:CD:…`). A machine from before confirming may have
-   * none, and can't be reached until it does.
+   * TLS certificate (`AB:CD:…`).
    */
-  hostKey: string | null;
+  hostKey: string;
   /** Reached only from threads of this pool. */
   pool: Pool;
   limit: MachineLimit;
@@ -167,7 +166,7 @@ export interface GitAccountConfig {
   offNetwork: boolean;
   /** How the last use went, and since when; null before the first, or after its host, account or token changed. */
   state: GitAccountState | null;
-  /** The random secret the host signs webhooks with, for Forgejo/Gitea; null for GitHub and Other (docs/briefs/ci-wakes.md). */
+  /** The random secret the host signs webhooks with, for Forgejo/Gitea; null for GitHub and Other (DESIGN.md, "CI wakes"). */
   webhookSecret: string | null;
 }
 
@@ -340,7 +339,7 @@ CREATE TABLE IF NOT EXISTS machines (
   username    TEXT NOT NULL,
   private_key TEXT NOT NULL,
   root        TEXT,
-  host_key    TEXT,
+  host_key    TEXT NOT NULL,
   pool        TEXT NOT NULL DEFAULT 'general',
   mode_limit  TEXT NOT NULL DEFAULT 'ask',
   off_network INTEGER NOT NULL DEFAULT 0,
@@ -495,7 +494,7 @@ export class WorkspaceSettings {
     return (this.db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined)?.value;
   }
 
-  /** Her skills are active at once instead of waiting for approval (docs/briefs/skills.md). */
+  /** Her skills are active at once instead of waiting for approval (DESIGN.md, "Skills"). */
   skillsAutoApprove(): boolean { return this.setting("skills.auto_approve") === "1"; }
   setSkillsAutoApprove(on: boolean): void {
     this.db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('skills.auto_approve', ?)").run(on ? "1" : "0");
@@ -514,8 +513,7 @@ export class WorkspaceSettings {
   /** The user's network defaults for threads in `pool`. */
   defaultNetwork(pool: Pool): Network {
     const stored = this.setting(`workspace.network.${pool}`);
-    // Defaults saved before Uploads existed allow them, as everything did then.
-    return stored ? { uploads: true, pageReader: false, mullvad: false, ...JSON.parse(stored) } : DEFAULTS[pool];
+    return stored ? JSON.parse(stored) : DEFAULTS[pool];
   }
 
   setDefaultNetwork(pool: Pool, change: Partial<Network>): Network {
@@ -1291,7 +1289,7 @@ export class WorkspaceSettings {
 
   /**
    * Why a tool call to the server may not be sent now: its day's or minute's
-   * budget is used up (docs/briefs/mcp-limits.md). Undefined when it may.
+   * budget is used up (docs/workspace.md, "MCP servers"). Undefined when it may.
    * The day is UTC, as eBay's and most quotas count it.
    */
   mcpCallRefused(name: string, now = new Date()): string | undefined {
@@ -1569,7 +1567,7 @@ const toGitAccount = (r: GitAccountRow): GitAccountConfig => ({
 
 
 interface MachineRow {
-  name: string; kind: MachineKind; host: string; port: number; username: string; private_key: string; root: string | null; host_key: string | null;
+  name: string; kind: MachineKind; host: string; port: number; username: string; private_key: string; root: string | null; host_key: string;
   pool: Pool; mode_limit: MachineLimit; off_network: number; last_used: string | null; state: MachineState["kind"] | null; state_since: string | null;
   as_user: number; nixos: number;
 }

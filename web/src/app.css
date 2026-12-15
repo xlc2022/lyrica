@@ -274,7 +274,7 @@ button.private { color: var(--private); border-color: color-mix(in oklab, var(--
 .tfacts > span, .tfacts > button { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
 .tfacts .num { font-size: 12px; }
 .tfacts .link { font-size: 13px; min-height: 26px; padding: 0; position: relative; }
-/* The Threads fact while the panel shows its list (docs/briefs/thread-panel.md item 1): pressed look. */
+/* The Threads fact while the panel shows its list (docs/ux.md §5): pressed look. */
 .tfacts .link[aria-pressed="true"] { color: var(--fg); font-weight: 600; }
 .badge .name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tfacts .folder { font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -997,7 +997,7 @@ dialog.remove-machine { width: min(560px, calc(100vw - 32px)); }
 .status[data-state="resolved"] { background: var(--ok); }
 .status[data-state="idle"], .status[data-state="queued"] { background: var(--muted); }
 .threads-pop .tokens { margin: 0; padding: 2px 6px 4px; color: var(--muted); }
-/* A project's threads as a panel page, opened by the Threads fact from the split width (docs/briefs/thread-panel.md item 1): the popover's groups; rows carry state as a dot and a word and the time in mono (docs/ux.md §5). */
+/* A project's threads as a panel page, opened by the Threads fact from the split width (docs/ux.md §5): the popover's groups; rows carry state as a dot and a word and the time in mono (docs/ux.md §5). */
 .threads-list .thread-item { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto auto auto; gap: 8px; align-items: center; color: var(--fg); text-decoration: none; }
 .threads-list .thread-item .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .threads-list .thread-item .when { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 12px; color: var(--muted); white-space: nowrap; }
@@ -1057,7 +1057,7 @@ dialog.remove-machine { width: min(560px, calc(100vw - 32px)); }
 .tcard-count > .picker { left: auto; right: 0; }
 .sub-head .tcard-count { margin-left: auto; }
 .sub-head .tcard-count + .open { margin-left: 0; }
-/* View thread (docs/briefs/thread-panel.md item 3): the card's one visible action, an <a> so openInPanel opens it in the panel at 1180 px and wider. */
+/* View thread (docs/ux.md §5): the card's one visible action, an <a> so openInPanel opens it in the panel at 1180 px and wider. */
 .tcard .row a.sm { position: relative; min-height: 30px; padding: 0 9px; font-size: 13px; border-radius: 7px; border: 1px solid var(--edge); background: var(--panel); color: var(--fg); display: inline-flex; align-items: center; gap: 6px; }
 .tcard .row a.sm:hover { border-color: color-mix(in oklab, var(--fg) 25%, var(--line)); text-decoration: none; }
 /* A run's threads behind one pill in the card's head (item 3): the chevron turns down while its list is open. */

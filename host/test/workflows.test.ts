@@ -354,6 +354,8 @@ describe("the workflow API", () => {
     const proposed = (await s.api("/host/v1/recipes?state=proposed")).body.recipes;
     const flux = proposed.find((r: { arch: string }) => r.arch === "flux");
     await s.api(`/host/v1/recipes/${flux.id}/confirm`, { body: {} });
+    // No starter gave it settings: steps of its own, for the check below that a fixed value leaves them no input.
+    await s.api(`/host/v1/recipes/${flux.id}`, { method: "PATCH", body: { op: "defaults", defaults: { steps: 4 } } });
     // Read: the built-in as it ships.
     const shipped = await s.api(`/host/v1/recipes/${flux.id}/workflow`, { method: "GET" });
     expect(shipped.status).toBe(200);

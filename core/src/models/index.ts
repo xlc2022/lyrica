@@ -562,8 +562,6 @@ const NEW_PRESET: Partial<Record<Task, { same: Task }>> = {
   "sleep.tidy": { same: "subagent.strong" }, "sleep.dream": { same: "subagent.strong" }, "sleep.wake": { same: "subagent.strong" },
 };
 
-/** Tasks added after presets were first stored: a preset with no entry for one gets its NEW_PRESET default when read. */
-const LATER_TASKS: readonly Task[] = ["watching", "code"];
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/i;
 /** A primary language tag: "en", "zh", "yue". */
@@ -1150,8 +1148,28 @@ export class Models {
     return this.saveDiscovery(actor, ep, found, unasked);
   }
 
+  /**
+   * Reads an endpoint's model list again after something changed it (an install, copy, rename, saved settings, the
+   * daily reread). A failure doesn't fail what changed it, which worked; it is kept for the endpoint's row
+   * (listError) until a read succeeds, so a stale list says why.
+   */
+  private async rediscover(actor: User, endpointId: string): Promise<void> {
+    try {
+      await this.discover(actor, endpointId);
+    } catch (err) {
+      this.listErrors.set(endpointId, (err as Error).message || (err as Error).name);
+    }
+  }
+  private readonly listErrors = new Map<string, string>();
+
+  /** Why the endpoint's model list couldn't be read again after a change, until a read succeeds. */
+  listError(endpointId: string): string | undefined {
+    return this.listErrors.get(endpointId);
+  }
+
   private saveDiscovery(actor: User, ep: Endpoint, found: DiscoveredModel[], unasked: Set<string>): Offering[] {
     const endpointId = ep.id;
+    this.listErrors.delete(endpointId);
     this.seen(ep, true, actor.id);
     this.readAt.set(ep.id, Date.now());
     const now = new Date().toISOString();
@@ -1452,7 +1470,7 @@ export class Models {
     if (!starter) throw new Error(`${ep.name} has no starter ${starterId}`);
     const hubs = new Set((starter.parts ?? []).filter((p) => !p.present).map((p) => p.source));
     const result = await this.hostCall(ep, "POST", `/host/v1/starters/${encodeURIComponent(starterId)}/install`, undefined, this.partsTokens(actor.id, hubs));
-    await this.discover(actor, hostId).catch(() => {});
+    await this.rediscover(actor, hostId);
     return result;
   }
 
@@ -1475,7 +1493,7 @@ export class Models {
     // A recipe deleted here leaves a tombstone, like a deleted copy, so lists skip it at once.
     const gone = action.do === "delete" ? this.offerings(actor.id, hostId).find((o) => o.modelId === `recipe/${recipeId}`) : undefined;
     if (gone) this.removeOffering(actor, gone.id);
-    await this.discover(actor, hostId).catch(() => {});
+    await this.rediscover(actor, hostId);
     return result;
   }
 
@@ -1499,7 +1517,7 @@ export class Models {
     }) as { copies?: { file: string; name: string; size: number; to: string }[] };
     if (opts.check) return result;
     for (const c of result.copies ?? []) void this.carry(from, to, c);
-    await this.discover(actor, toId).catch(() => {});
+    await this.rediscover(actor, toId);
     return result;
   }
 
@@ -1560,7 +1578,7 @@ export class Models {
     if (!MANAGE.some((re) => re.test(path.split("?")[0]!))) throw new Error(`${path} isn't host management Lyrica passes on`);
     const result = await this.hostCall(this.manageable(actor, hostId), method, path, body);
     // A saved, changed or restored workflow changes its recipes: the image lists read them again.
-    if (method !== "GET" && WORKFLOWS.test(path.split("?")[0]!) && !path.endsWith("/import")) await this.discover(actor, hostId).catch(() => {});
+    if (method !== "GET" && WORKFLOWS.test(path.split("?")[0]!) && !path.endsWith("/import")) await this.rediscover(actor, hostId);
     return result;
   }
 
@@ -1585,7 +1603,7 @@ export class Models {
     const { endpoint, offering } = this.hostOffering(actor.id, offeringId);
     this.manageable(actor, endpoint.id);
     const entry = await this.hostCall(endpoint, "PUT", "/host/v1/models/settings", { model: offering.modelId, settings, ...(opts.anyway ? { anyway: true } : {}) });
-    await this.discover(actor, endpoint.id).catch(() => {});
+    await this.rediscover(actor, endpoint.id);
     return entry;
   }
 
@@ -1742,7 +1760,7 @@ export class Models {
         for (const ep of this.endpoints(u.id)) {
           if (ep.pausedAt || ep.signedOut || (ep.shared && !u.admin) || now - (this.readAt.get(ep.id) ?? 0) < DAY) continue;
           this.readAt.set(ep.id, now);
-          await this.discover(u, ep.id).catch(() => {});
+          await this.rediscover(u, ep.id);
         }
       }
     })().finally(() => { this.readingDaily = undefined; });
@@ -1762,7 +1780,7 @@ export class Models {
     const m = lm && lmStudioModel(lm, o.offering.modelId);
     if (!m) throw new Error(`${o.endpoint.name} isn't LM Studio, so its context can't be changed from here`);
     await lmStudioLoad(o.endpoint.baseUrl, o.endpoint.apiKey, m, contextLength);
-    await this.discover(actor, o.endpoint.id).catch(() => {});
+    await this.rediscover(actor, o.endpoint.id);
   }
 
   /** Applies a host model's saved settings now (Reload now). A shared host needs an administrator. */
@@ -2039,12 +2057,8 @@ export class Models {
     if (ep.shared && !this.users.get(actor.id)?.admin) throw new Forbidden("only an administrator can manage a shared model host");
     if (release.tag !== undefined && !/^update\/[A-Za-z0-9._-]{1,64}$/.test(release.tag)) throw new Error("a host updates to an update/… tag");
     if (!/^[0-9a-f]{40}$/.test(release.commit)) throw new Error("a host updates to a full commit");
-    // The commit pins what the tag must point at; alone, it is Lyrica's latest merge. A host whose updater
-    // predates commits (and whose host-api refuses the field) gets the tag alone, and can't take a latest merge.
-    const before = await this.hostCall(ep, "GET", "/host/v1/status") as { update?: { commits?: boolean } };
-    const commits = before.update?.commits === true;
-    if (!commits && !release.tag) throw new Error("This host's updater can't install a latest merge yet: run install.sh on the host again.");
-    await this.hostCall(ep, "POST", "/host/v1/update", { ...(release.tag ? { tag: release.tag } : {}), ...(commits ? { commit: release.commit } : {}) });
+    // The commit pins what the tag must point at; alone, it is Lyrica's latest merge.
+    await this.hostCall(ep, "POST", "/host/v1/update", { ...(release.tag ? { tag: release.tag } : {}), commit: release.commit });
     const status = await this.hostCall(ep, "GET", "/host/v1/status");
     // It pauses and restarts as it updates: chats go elsewhere meanwhile.
     this.awayStatus.set(ep.id, status);
@@ -2688,17 +2702,9 @@ export class Models {
     return stored;
   }
 
-  /** A preset's or a column's stored entries, with the default a table made before later tasks gets on read. */
+  /** A preset's or a column's stored entries. */
   private readTable(entries: string | undefined): Profiles {
-    const table: Profiles = entries ? JSON.parse(entries) as Profiles : {};
-    if (Object.keys(table).length) {
-      for (const task of LATER_TASKS) {
-        const d = NEW_PRESET[task]!;
-        const target = table[d.same];
-        if (!(task in table) && (!target || isList(target))) table[task] = d;
-      }
-    }
-    return table;
+    return entries ? JSON.parse(entries) as Profiles : {};
   }
 
   private toPreset(r: PresetRow): Preset {
@@ -3170,7 +3176,7 @@ export class Models {
     const actor = this.users.get(userId);
     if (!actor) return;
     for (const e of this.endpoints(userId)) {
-      if (e.api === "chatgpt" && !e.signedOut && !this.offerings(userId, e.id).some((o) => o.modelId === PLAN_IMAGE_MODEL)) await this.discover(actor, e.id).catch(() => {});
+      if (e.api === "chatgpt" && !e.signedOut && !this.offerings(userId, e.id).some((o) => o.modelId === PLAN_IMAGE_MODEL)) await this.rediscover(actor, e.id);
     }
   }
 
@@ -3473,7 +3479,7 @@ export class Models {
   /**
    * Whether the context's Read aloud model takes a tone with each piece
    * (`speak.instruct`, Qwen3-TTS CustomVoice), even while its machine is down:
-   * only then is she asked to write tone notes (docs/briefs/voice-tone.md).
+   * only then is she asked to write tone notes (docs/memory.md, "Tone notes are not memory").
    */
   speaksWithTone(ctx: CallContext): boolean {
     try {
@@ -3994,7 +4000,7 @@ export class Models {
     });
     const own = this.withUser(userId, (db) => read(db, false));
     const shared = read(this.self(), true);
-    // A plan's chat models don't make images, whatever an older switch set: its image model does.
+    // A plan's chat models don't make images, whatever a switch set: its image model does.
     const plans = new Set([...own.endpoints, ...shared.endpoints].filter((e) => isPlan(e.api)).map((e) => e.id));
     for (const o of [...own.offerings, ...shared.offerings]) {
       if (plans.has(o.endpointId) && o.modelId !== PLAN_IMAGE_MODEL) { delete o.image; delete o.edit; delete o.upscale; delete o.video; delete o.animate; delete o.motion; delete o.videoEdit; delete o.useFor; }

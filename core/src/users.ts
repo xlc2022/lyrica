@@ -24,8 +24,6 @@ export class AuthError extends Error {
 
 export class Forbidden extends Error {}
 
-/** There is no recovery copy of the user's key yet, so an administrator can't set them a new password. */
-export class NoRecoveryCopy extends Error {}
 
 /** A user's data key under the server's recovery key: AES-256-GCM, base64 fields. */
 interface RecoveryWrap { nonce: string; ct: string; tag: string }
@@ -108,14 +106,6 @@ export class Users {
     return Buffer.concat([decipher.update(b(w.ct)), decipher.final()]);
   }
 
-  /** A user from before recovery copies gets theirs once their key is in memory: at login, or from a saved key at start. */
-  ensureRecoveryCopy(userId: string): void {
-    if (!this.keyring.hasUserKey(userId)) return;
-    const row = this.db.prepare("SELECT recovery_wrap FROM users WHERE id = ?").get(userId) as { recovery_wrap: string | null } | undefined;
-    if (!row || row.recovery_wrap) return;
-    this.db.prepare("UPDATE users SET recovery_wrap = ? WHERE id = ?").run(this.recoveryWrap(this.keyring.userKey(userId)), userId);
-  }
-
   /**
    * An administrator sets a user's password (DESIGN.md, "Users"): the data
    * key from its recovery copy goes under the new password, so nothing is
@@ -127,9 +117,8 @@ export class Users {
     if (!this.get(actor.id)?.admin) throw new Forbidden("only an administrator can set another user's password");
     if (!newPassword) throw new Error("password must not be empty");
     if (!(await this.checkPassword(actor, actorPassword))) throw new AuthError();
-    const row = this.db.prepare("SELECT recovery_wrap FROM users WHERE id = ?").get(target.id) as { recovery_wrap: string | null } | undefined;
+    const row = this.db.prepare("SELECT recovery_wrap FROM users WHERE id = ?").get(target.id) as { recovery_wrap: string } | undefined;
     if (!row) throw new Error(`no such user: ${target.login}`);
-    if (!row.recovery_wrap) throw new NoRecoveryCopy(`${target.profile.displayName} hasn't logged in since recovery copies began, so there is no key here to put under a new password.`);
     const dataKey = this.recoveryUnwrap(row.recovery_wrap);
     const wrapped = await this.keyring.wrap(dataKey, newPassword);
     dataKey.fill(0);
@@ -166,7 +155,6 @@ export class Users {
       if (err instanceof WrongPassword) throw new AuthError();
       throw err;
     }
-    this.ensureRecoveryCopy(user.id);
     return user;
   }
 

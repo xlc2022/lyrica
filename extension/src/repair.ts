@@ -1,7 +1,7 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 
 // Principle 2: a small model's tool call that is nearly right runs rather than
-// failing on its shape (docs/briefs/code-evidence.md, part C; from opencode's
+// failing on its shape (docs/workspace.md, "Tool-call repair"; from opencode's
 // tool-input repair). Pi coerces numbers, booleans and strings by schema; this
 // parses an object or array sent as a JSON string, and runs a call to a tool
 // named as another harness names it under her own tool's name.

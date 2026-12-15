@@ -155,7 +155,7 @@ export class RecipeBook {
   /** Every part present (an optional one may be missing), and the template's needs covered. */
   ready(r: Recipe, files: Set<string>): boolean {
     const t = this.template(r);
-    // An optional LoRA the recipe names must be here: its steps and CFG were set for it (Wan 2.2 5B's FastWan).
+    // An optional LoRA the recipe names must be here: the prompt or settings were set for it (H3's realism LoRA).
     const optional = (p: RecipePart) => p.role !== "lora" && t.parts.some((s) => s.optional && s.role === p.role && (s.slot ?? null) === p.slot);
     if (r.parts.some((p) => (!p.file || !files.has(p.file)) && !optional(p)) || r.loras.some((l) => !files.has(l.file))) return false;
     // A custom workflow's own loaders need their files too.
@@ -228,8 +228,8 @@ export class RecipeBook {
             ?? candidates.find((p) => home(p.file) === home(main.file)) ?? candidates[0];
           if (pick && spec.role === "diffusion") used.add(pick.file);
           if (pick) recipeParts.push({ role: spec.role, slot: spec.slot ?? null, file: pick.file, added: false });
-          // A speed LoRA its starter has is needed, as its steps were set for it; another optional LoRA (H3's realism) isn't.
-          else if (!spec.optional || (spec.role === "lora" && spec.slot === "speed" && starter?.parts.some((p) => p.role === "lora" && p.slot === spec.slot))) {
+          // A needed part that isn't here is missing; an optional one (H3's realism LoRA) is left out.
+          else if (!spec.optional) {
             const known = starter?.parts.find((p) => p.role === spec.role && (spec.slot === undefined || p.slot === spec.slot));
             recipeParts.push({
               role: spec.role, slot: spec.slot ?? null, file: null, added: false,
@@ -373,7 +373,7 @@ export class RecipeBook {
         r.defaults = structuredClone(starter.defaults);
         if (starter.longestSeconds) r.longestSeconds = starter.longestSeconds;
         else delete r.longestSeconds;
-        // Settings made for a LoRA the recipe lacks (Wan 2.2 5B's FastWan) bring it, missing until it downloads, so they
+        // Settings made for a LoRA the recipe lacks (MiniMax-H3's speed LoRA) bring it, missing until it downloads, so they
         // never run without it.
         for (const p of starter.parts.filter((x) => x.role === "lora" && !r.parts.some((q) => q.role === "lora" && q.slot === (x.slot ?? null)))) {
           r.parts.push({ role: p.role, slot: p.slot ?? null, file: null, added: false, missing: { source: p.source, repo: p.repo, path: p.path, sha256: p.sha256, size: p.size ?? null } });

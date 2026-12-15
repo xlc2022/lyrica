@@ -67,8 +67,8 @@ function modelsFolder(): string {
   writeFileSync(join(dir, "vllm/half/model-00001-of-00002.safetensors"), Buffer.alloc(16));
   writeFileSync(join(dir, "vllm/half/model.safetensors.index.json"), JSON.stringify({ weight_map: { a: "model-00001-of-00002.safetensors", b: "model-00002-of-00002.safetensors" } }));
   // GLM-5.3's template: no thinking switch, an effort of low or high, max otherwise, and <think> opened every reply.
-  writeFileSync(join(dir, "shared/glm-Q3_K_XL.gguf"), ggufBytes({ "general.architecture": "glm4moe", "tokenizer.ggml.model": "gpt2", "tokenizer.chat_template": GLM_TEMPLATE }));
-  writeFileSync(join(dir, "z/qwen4-Q3_K_XL.gguf"), ggufBytes({ "general.architecture": "qwen4exp", "tokenizer.ggml.model": "gpt2", "tokenizer.chat_template": QWEN4_TEMPLATE }));
+  writeFileSync(join(dir, "shared/glm-Q3_K_XL.gguf"), ggufBytes({ "general.architecture": "glm4moe", "glm4moe.context_length": 32768, "tokenizer.ggml.model": "gpt2", "tokenizer.chat_template": GLM_TEMPLATE }));
+  writeFileSync(join(dir, "z/qwen4-Q3_K_XL.gguf"), ggufBytes({ "general.architecture": "qwen4exp", "qwen4exp.context_length": 32768, "tokenizer.ggml.model": "gpt2", "tokenizer.chat_template": QWEN4_TEMPLATE }));
   writeFileSync(join(dir, "shared/big-00001-of-00002.gguf"), ggufBytes({ "general.architecture": "llama", "tokenizer.ggml.model": "gpt2" }));
   return dir;
 }
@@ -173,7 +173,7 @@ describe("routing /v1 to the model servers", () => {
   async function stack(logger?: Logger) {
     const models = modelsFolder();
     const serving = mkdtempSync(join(tmpdir(), "lyrica-serving-"));
-    const router = await fakeLlamaRouter();
+    const router = await fakeLlamaRouter("loaded", { serving });
     open.push({ close: () => router.server.close() });
     const lines: string[] = [];
     const log: Logger = logger ?? ((event, fields) => void lines.push(JSON.stringify({ event, ...fields })));
@@ -574,21 +574,21 @@ describe("the vLLM backend", () => {
     }
   });
 
-  it("says in the log when the router gives no measurement, so a load planned from the estimate has a reason", async () => {
+  it("refuses a load the router gives no measurement for, and says why in the log", async () => {
     const router = await fakeLlamaRouter();
     const serving = mkdtempSync(join(tmpdir(), "lyrica-serving-"));
     const logged: [string, unknown][] = [];
     try {
       const llama = new LlamaCpp({ url: router.url, serving, models: "/models", device: (i) => `CUDA${i}`, measureTimeoutMs: 200, log: (event, fields) => void logged.push([event, fields]) });
-      // The fake router reports no memory for a model, as a router without measurement does.
-      expect(await llama.measure(model, at, { placement: { mode: "auto" } })).toBeNull();
-      expect(logged).toEqual([["not measured", { model: "m", reason: "no measurement" }]]);
+      // The fake router reports no memory for a model, as a stuck router does.
+      await expect(llama.measure(model, at, { placement: { mode: "auto" } })).rejects.toMatchObject({ code: "not_measured", message: expect.stringContaining("restart its container") });
+      expect(logged).toEqual([["not measured", { model: "m", reason: "gave no measurement of this model" }]]);
     } finally {
       router.server.close();
     }
   });
 
-  it("loads on the estimate when a measurement fails, and refuses only once a load after one has died", async () => {
+  it("refuses a load whose measurement failed, and measures afresh next time", async () => {
     const serving = mkdtempSync(join(tmpdir(), "lyrica-serving-"));
     const router = await fakeLlamaRouter("crashed", { serving });
     const logged: string[] = [];
@@ -596,23 +596,12 @@ describe("the vLLM backend", () => {
       const llama = new LlamaCpp({ url: router.url, serving, models: "/models", device: (i) => `CUDA${i}`, measureTimeoutMs: 200, log: (event, f) => logged.push(`${event} ${f?.reason}`) });
       const long = { ...(model as object), contextLength: 1_000_000 } as never;
       const settings = { placement: { mode: "auto" as const }, contextLength: 500000 };
-      // The measure child couldn't build the model, which on some hosts every measurement does while loads work: the estimate stands.
       router.memory.set("m", { status: "failed" });
-      expect(await llama.measure(long, at, settings)).toBeNull();
+      await expect(llama.measure(long, at, settings)).rejects.toMatchObject({ code: "not_measured", message: expect.stringContaining("a context of 500000 tokens") });
       expect(logged).toContain("not measured failed");
       // The router has re-read the preset without the section, so the failure isn't read back on the next try.
       expect(router.memory.has("m")).toBe(false);
-      // The load dies too, so the next failed measurement at the same settings refuses instead of starting it again.
-      await expect(llama.load(long, at, settings)).rejects.toMatchObject({ code: "model_unavailable" });
-      router.memory.set("m", { status: "failed" });
-      await expect(llama.measure(long, at, settings)).rejects.toMatchObject({ code: "too_big", message: expect.stringContaining("a context of 500000 tokens") });
-      // So does a try whose split and need moved with the GPUs' free room.
-      router.memory.set("m", { status: "failed" });
-      await expect(llama.measure(long, { ...at, split: [0.6, 0.4], need: { 0: 2 } }, settings)).rejects.toMatchObject({ code: "too_big" });
       expect(readFileSync(join(serving, "llamacpp.ini"), "utf8")).not.toContain("[m]");
-      // Other settings are tried afresh.
-      router.memory.set("m", { status: "failed" });
-      expect(await llama.measure(long, at, { ...settings, contextLength: 32768 })).toBeNull();
     } finally {
       router.server.close();
     }

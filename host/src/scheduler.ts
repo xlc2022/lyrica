@@ -13,7 +13,7 @@ import { isCmp, type Gpu, type GpuMonitor } from "./gpus.ts";
 import { MAYA_ARCHITECTURE, type Engine, type TextModel } from "./library.ts";
 import type { Logger } from "./log.ts";
 import {
-  autoContext, contextOf, CPU_OPTION, defaultGpu, neverFits, options, OVERHEAD, overheadOn, placementKey, ramMost, servedContext, serverOf, sizes, SERVER_NAMES, SERVERS, usesMtp, usesVision,
+  autoContext, contextOf, CPU_OPTION, maxContextOf, defaultGpu, neverFits, options, OVERHEAD, overheadOn, placementKey, ramMost, servedContext, serverOf, sizes, SERVER_NAMES, SERVERS, usesMtp, usesVision,
   type GpuSettings, type ModelSettings, type Option, type Overhead, type Server,
 } from "./placement.ts";
 import type { StateFile } from "./state.ts";
@@ -457,7 +457,7 @@ export class Scheduler {
    * caller plans again from the top, so it can unload idle models or move
    * more of the model to system RAM, and measures that. On the `final`
    * round a short GPU refuses the load with the measured need instead.
-   * Without a measurement (none, failed, or late) the estimate stands.
+   * A server that doesn't measure leaves the estimate; one that can't refuses the load.
    */
   private async measured(model: TextModel, o: Option, s = this.served(model), final = false, signal?: AbortSignal): Promise<Option | null> {
     const backend = this.backend(model);
@@ -746,6 +746,9 @@ export class Scheduler {
    */
   private plan(job: Pick<Job, "model" | "gpu" | "asked">, held: Set<number>): Plan {
     const model = job.model;
+    // A chat model whose file gives no context length would be served at a guess: it waits for one set by hand.
+    if (model.kind === "chat" && this.settings(model).contextLength === undefined && maxContextOf(model, this.settings(model)) === null)
+      return new HostError(409, "context_unknown", "This model's files don't say how long a context it takes, so the host didn't load it. Set its Context length.");
     const never = this.neverFits(job);
     if (never) return new HostError(507, "too_big", never);
     const opts = this.optionsFor(job);
