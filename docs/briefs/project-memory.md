@@ -251,7 +251,9 @@ them as one stack.
 The user approved these screens on 2026-12-14. The numbers of the caps
 below (240 and 4,000) are examples; use the values of part 3. Each
 control gets its home in docs/ux.md in the PR that builds it. Tooltips
-hold the explanations; a label is a noun.
+hold the explanations; a label is a noun. The strings follow the rule
+"Explanations state the effect" of docs/ux.md, section 4, and each new
+string must follow it too.
 
 **Memory page.**
 
@@ -279,8 +281,8 @@ hold the explanations; a label is a noun.
 - The source mark of a line from a thread is the date in mono. On hover
   or focus it shows "Thread · <title> · <date>" and the quoted entry, and
   it opens the thread at that entry. A line that the user wrote or edited
-  shows **yours** (tooltip "You wrote this line. The agent and sleep never
-  change it.").
+  shows **yours** (tooltip "Own line. Never changed by the
+  agent or sleep.").
 - **Edit** changes the line in its position: a text box, the count
   "<n> of 240" in mono, Cancel and **Save**. **Add line** is the same box
   at the end of the page, with **Add**. A write above a cap is refused
@@ -296,23 +298,23 @@ hold the explanations; a label is a noun.
   "<n> threads". A line hit shows the title of its page and the line with
   the matched words marked; it opens the page at that line.
 - When the Embeddings model is not set or does not answer, a line in the
-  warning colour under the search box says "Searching by words only. The
-  Embeddings model isn't answering." with a link **Models**.
+  warning colour under the search box says "Embeddings model not
+  answering. Searching by words only." with a link **Models**.
 
 **Outside memory switch.** Project settings → Project gets a row
 **Memory** after Instructions: the switch **Outside memory** and a link
 **Project memory**, which opens the Memory page at the scope of the
-project. The tooltip of the switch: "On, this project's threads also read
-your General memory from outside the project. Off, they read only the
-project's own memory. They never read another project." For a private
-project it says "your Private and General memory". The Save of the
+project. The tooltip of the switch: "Threads of this project also read
+General memory from outside the project. Another project's memory is never
+read." For a private
+project it says "Private and General memory". The Save of the
 section saves the switch.
 
 **Export and import.**
 
 - The Export dialog of a thread keeps its checkboxes. **Memories** shows
-  its count at the right in mono ("9 lines"; tooltip "The lines the agent
-  wrote from this thread, each with its page's title."). For a project it
+  its count at the right in mono ("9 lines"; tooltip "Lines written from this
+  thread, each with its page's title."). For a project it
   shows "6 pages" (tooltip "The project's pages.").
 - **Export…** on the Memory page is a dialog: "Export General memory?"
   (or Private), "The pages outside projects, to import again here or on
