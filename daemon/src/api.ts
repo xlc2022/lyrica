@@ -2444,9 +2444,10 @@ export interface MemoryMarked { id: string; kind: "line" | "page" | "entry" | "t
 /**
  * POST /api/u/:userId/memory/export → MemoryExport. Every page of `pool` outside projects, whole, as one Markdown
  * file for the browser to download; `count` is the lines written. A project's pages travel in its Lyrica file.
- * Only a pool the display shows.
+ * With `items` instead (`lyrica mem export`): those pages, whole, and lines, each under its page's header; other
+ * kinds are counted in `skipped`. Only pools the display shows.
  */
-export interface MemoryExportRequest { pool: Pool }
+export type MemoryExportRequest = { pool: Pool } | { items: { pool: Pool; id: string }[] };
 export interface MemoryExport { name: string; markdown: string; count: number; skipped: number }
 /**
  * POST /api/u/:userId/memory/import → MemoryImportResult. Files as read in the
