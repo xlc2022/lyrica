@@ -2364,6 +2364,10 @@ export function apiRoutes(d: Lyricad): Route[] {
           const entry = store.get(id), thread = store.getThread(id.slice(2, id.lastIndexOf("#")));
           return entry && thread ? [{ id, kind, title: thread.title ?? "", text: firstLine(entry.text) }] : [];
         }
+        if (id.startsWith("t:")) {
+          const thread = store.getThread(id.slice(2));
+          return thread ? [{ id, kind: "thread", title: thread.title ?? "", text: "" }] : [];
+        }
         return [];
       }));
     }),

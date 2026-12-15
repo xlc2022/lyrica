@@ -676,16 +676,10 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 /* A grid track in a scrolling pane can shrink an overflow-hidden item to nothing once the list below it overflows; the control keeps its height, and wraps where it can't fit. */
 .mem-pane .seg { justify-self: start; min-height: 34px; flex-wrap: wrap; max-width: 100%; }
 .mem-pane .seg button { padding: 0 10px; }
-.mem-filters { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 13px; }
-/* The pool and sort selects share the row (the pool alone takes it), so the check boxes sit together on the next one rather than wrapping one by one. */
-.mem-selects { display: flex; gap: 6px; flex: 1 1 100%; min-width: 0; }
-.mem-filters select { min-height: 30px; font-size: 13px; padding: 2px 8px; flex: 1 1 0; min-width: 0; }
-.mem-filters .check { min-height: 30px; }
 .mem-list { display: grid; gap: 1px; margin: 0 -6px; }
 .mem-list a { display: grid; gap: 2px; padding: 7px 8px; border-radius: 8px; color: var(--fg); min-height: var(--tap); align-content: center; }
 .mem-list a:hover { background: var(--tool); text-decoration: none; }
 .mem-list a[aria-current="true"] { background: var(--tool); box-shadow: inset 0 0 0 1px var(--line); }
-.mem-list a.sel, .mem-list a.sel:hover { background: color-mix(in oklab, var(--accent) 16%, var(--panel)); }
 .mem-list .t { font-weight: 500; display: flex; gap: 8px; align-items: center; min-width: 0; }
 .mem-list .t span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mem-list .t .when { margin-left: auto; font-size: 12px; color: var(--muted); flex: none; }
@@ -695,19 +689,10 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .mem-list .more-row { padding: 8px; display: flex; justify-content: center; }
 .kind { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
 .kind.general { color: var(--muted); } .kind.private { color: var(--private); }
-.tags { display: flex; flex-wrap: wrap; gap: 4px; }
-.tags .tag { min-height: 24px; padding: 0 8px; font: 12px var(--mono); border-radius: 999px; color: var(--muted); }
-.tags .tag .num { font-size: 11px; opacity: 0.8; }
-.tags .tag[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
-.selbar { position: sticky; bottom: -12px; margin: 0 -14px -12px; display: flex; align-items: center; gap: 6px; padding: 8px 14px; border-top: 1px solid var(--line); background: var(--panel); font-size: 13px; }
-.selbar > span { margin-right: auto; }
 .mem-read { overflow-y: auto; padding: 18px var(--gutter) 48px; min-width: 0; display: grid; gap: 10px; align-content: start; }
 .mem-read .empty { padding: 18px 0; }
-.mem-read .crumbs { max-width: 72ch; }
 .mem-item { display: grid; gap: 14px; max-width: 72ch; }
 .mem-item h2 { font-size: 22px; font-weight: 600; overflow-wrap: anywhere; }
-.mem-item .tfacts .folder { display: inline-flex; gap: 4px; }
-.mem-item .tfacts .folder .ic { width: 14px; height: 14px; }
 .mem-item .summary { color: var(--fg); font-size: 15px; }
 .mem-item .prose { font-size: 15px; line-height: 1.65; }
 .mem-item h3 { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
@@ -722,17 +707,6 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .preview { display: none; position: absolute; left: 0; top: calc(100% + 6px); z-index: 6; width: min(360px, 80vw); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); padding: 10px 12px; font: 13px/1.5 var(--ui); color: var(--fg); text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .preview .meta { display: block; margin-bottom: 4px; color: var(--muted); }
 .wl:hover .preview, .wl:focus-within .preview, .cite:hover .preview, .cite:focus-within .preview { display: block; }
-/* Came from and Used in: a card per memory. */
-.links { display: grid; gap: 6px; }
-.lineage .links.expanded { grid-auto-rows: max-content; max-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
-.links .lk { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: baseline; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--fg); min-height: var(--tap); }
-.links a.lk:hover { text-decoration: none; border-color: var(--accent); }
-.links .lk .eyebrow { margin-right: 6px; }
-.links .lk > span:first-child { overflow-wrap: anywhere; }
-.links .lk .q { grid-column: 1 / -1; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-.links .lk .q mark { background: color-mix(in oklab, var(--accent) 18%, transparent); color: inherit; border-radius: 3px; padding: 0 2px; }
-.links .lk .when { font-size: 12px; color: var(--muted); }
-.links .lk.plain { color: var(--muted); }
 /* History: a row per version; an older one opens to its word differences against the current text. */
 .hist { display: grid; gap: 4px; }
 .hist details { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
@@ -751,20 +725,44 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .pages button[aria-current="page"] { background: var(--tool); box-shadow: inset 0 0 0 1px var(--line); }
 .pages .gap { align-self: center; padding: 0 2px; }
 @media (pointer: coarse) { .pages button.sm { min-height: var(--tap); } }
-/* Editing in place: the textarea with its [[ popover, Edit | Preview as a segment. */
+/* Editing in place: WAKE, a journal entry, a page's title and summary. */
 .mem-edit .seg { justify-self: start; }
 .mem-edit textarea { width: 100%; border: 1px solid var(--edge); border-radius: 10px; padding: 10px 12px; font: 15px/1.6 var(--ui); background: var(--bg); color: var(--fg); resize: vertical; }
-.mem-edit .ac { position: relative; }
-.mem-edit .ac .popover { position: absolute; left: 12px; top: calc(100% - 4px); z-index: 8; width: min(340px, calc(100% - 24px)); max-height: 40vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px; box-shadow: 0 8px 30px rgb(0 0 0 / 0.18); display: grid; gap: 1px; }
-.mem-edit .ac .popover .eyebrow { padding: 4px 10px 2px; }
-.mem-edit .ac .popover .item { display: grid; gap: 1px; justify-items: start; text-align: left; border: 0; background: transparent; border-radius: 8px; padding: 6px 10px; min-height: 32px; width: 100%; white-space: normal; }
-.mem-edit .ac .popover .item:hover, .mem-edit .ac .popover .item[aria-selected="true"] { background: var(--tool); }
-.mem-edit .ac .popover .item .meta { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.mem-edit .preview-pane { min-height: 120px; }
-.mem-add { max-width: 60ch; }
-.mem-add > .seg { justify-self: start; }
 .import-memory .picked, .import-skills .picked { overflow-wrap: anywhere; }
-/* Remembering a message: a one-line box under it, prefilled with its first line. */
+/* Memory as pages of lines (docs/ux.md §6): the scope, the page's head, a row per line with its source marks, the line box. */
+.mem-scope { width: 100%; min-height: 34px; }
+.mem-sort { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); justify-self: start; }
+.mem-sort select { min-height: 30px; font-size: 13px; padding: 2px 8px; }
+.mem-list .hit { font-size: 13px; color: var(--fg); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mem-list .hit mark, .ln mark, .recalled mark { background: color-mix(in oklab, var(--accent) 18%, transparent); color: inherit; border-radius: 3px; padding: 0 2px; }
+.warnline { font-size: 13px; color: var(--warn); margin: 0; }
+.pg-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: start; }
+.pg-head .sum { font-size: 15px; color: var(--muted); grid-column: 1 / -1; margin: 0; }
+.pg-head .tfacts { grid-column: 1 / -1; }
+.lines { display: grid; margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--line); }
+.ln { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 10px; align-items: start; padding: 9px 0; border-top: 1px solid var(--line); }
+.ln[data-focused] { background: color-mix(in oklab, var(--accent) 8%, transparent); }
+.ln .tx { font-size: 15px; line-height: 1.55; padding-top: 3px; overflow-wrap: anywhere; }
+.ln .src { display: inline-flex; gap: 8px; align-items: center; min-height: 30px; }
+.ln .yours { font: 12px var(--mono); color: var(--muted); border-bottom: 1px dotted var(--edge); cursor: help; }
+.ln .hist, .ln .lnedit, .ln .refuse { grid-column: 1 / -1; }
+.ln .row-menu .menu { right: 0; left: auto; }
+.lnedit { display: grid; gap: 8px; }
+.lnedit textarea { width: 100%; min-height: 104px; border: 1px solid var(--accent); border-radius: 10px; padding: 8px 12px; font: 15px/1.55 var(--ui); background: var(--panel); color: var(--fg); resize: vertical; }
+.lnedit .actions .num { margin-right: auto; }
+.ln .hist .by { color: var(--muted); }
+.pg-foot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.dfacts { font: 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.recalled { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.recalled ul { margin: 2px 0 0; padding-left: 18px; display: grid; gap: 2px; }
+.recalled .actions { display: inline-flex; gap: 8px; align-items: center; margin-left: 8px; }
+.marker .warn { color: var(--warn); }
+@media (max-width: 760px) {
+  .ln { grid-template-columns: minmax(0, 1fr) auto; }
+  .ln .tx { grid-column: 1 / -1; }
+  .ln .src { justify-self: start; }
+}
+@media (pointer: coarse) { .ln .src { min-height: 44px; } .mem-scope, .mem-pane input[type="search"] { min-height: 44px; } .ln button.sm, .pg-foot button.sm, .recalled button.sm { min-height: 44px; } }
 
 /* ---- Narrow screens: the sidebar and drawer become overlays, the section list a row ---- */
 @media (max-width: 760px) {
@@ -1405,7 +1403,6 @@ dialog.viewer > .error { position: absolute; bottom: 8px; left: 16px; }
 .selbar { display: flex; align-items: center; gap: 6px; padding: 6px var(--gutter); border-top: 1px solid var(--line); font-size: 13px; background: var(--panel); }
 /* Memory's bar (above) bleeds into its padded list; the Files panel's sits on the gutter like the grid. */
 .files-page .selbar { margin: 0; }
-.selbar > span { margin-right: auto; }
 /* Centred wherever it is opened from (a message's prose zeroes its children's margins), and never taller than the viewport. */
 dialog.lightbox { width: min(960px, calc(100vw - 32px)); max-height: calc(100vh - 32px); margin: auto; }
 dialog.lightbox .fhead { padding: 10px 14px; }

@@ -7,6 +7,7 @@ import { agentName } from "./name.ts";
 import { settingsHeader } from "./Backup.tsx";
 import { ConfirmDialog, Dialog, ErrorText } from "./ui.tsx";
 import { Icon } from "./icons.tsx";
+import { ImportMemory, memoryFile } from "./Memory.tsx";
 
 /** The one file format this build reads (core's BUNDLE_FORMAT). */
 const FORMAT = 2;
@@ -94,8 +95,8 @@ export function ExportDialog({ userId, thread, onClose }: { userId: string; thre
     <Dialog labelledBy="export-title" onCancel={onClose} onSubmit={() => { if (info) start(); }}>
       <h2 id="export-title">Export {nameOf(thread)}?</h2>
       <p>{PLAINTEXT}</p>
-      <label className="check" title={`Memories learned from it, and lookups made in it.`}>
-        <input type="checkbox" checked={memories} onChange={(e) => setMemories(e.target.checked)} /> Memories
+      <label className="check" title={info?.kind === "project" ? "The project's pages." : "Lines written from this thread, each with its page's title."}>
+        <input type="checkbox" checked={memories} onChange={(e) => setMemories(e.target.checked)} /> Memories{info && <span className="num export-size">{info.kind === "project" ? plural(info.memories, "page") : plural(info.memories, "line")}</span>}
       </label>
       <label className="check" title={info && !info.files ? "Its files can't be read now." : "Uploads, images, clips and artifacts."}>
         <input type="checkbox" checked={files} disabled={!!info && !info.files} onChange={(e) => setFiles(e.target.checked)} /> Files{info && info.bytes > 0 && <span className="num export-size">{size(info.bytes)}</span>}
@@ -167,6 +168,9 @@ function send(url: string, file: File): Promise<ThreadImported> {
   });
 }
 
+/** The largest memory export the browser reads whole to tell it from a Lyrica file. */
+const MEMORY_FILE_MAX = 64 * 1024 * 1024;
+
 const IMPORT_STEPS: [ThreadImporting["step"], string][] = [["reading", "Reading the file"], ["files", "Adding files"], ["messages", "Adding messages and memories"]];
 
 /** Import…, or a Lyrica file dropped on the sidebar: what the file holds, where it goes, then its progress. */
@@ -179,10 +183,16 @@ export function ImportDialog({ userId, file, onDone, onSettings, onClose }: { us
   const [step, setStep] = useState<ThreadImporting["step"]>();
   /** lyricad refused the file itself (cut off, changed): trying again can't help, so only Close is left. */
   const [refused, setRefused] = useState(false);
+  /** A memory export, not a Lyrica file: the Memory page's own Import… takes it. */
+  const [memoryExport, setMemoryExport] = useState(false);
   useEffect(() => {
     let active = true;
     void (async () => {
-      const line = await firstLine(file);
+      const line = await firstLine(file).catch(async (e: Error) => {
+        if (file.size <= MEMORY_FILE_MAX && memoryFile(await file.text())) { if (active) setMemoryExport(true); return undefined; }
+        throw e;
+      });
+      if (!line) return;
       // A settings file goes to the Backup section it belongs to (docs/ux.md §6, "Backing up settings").
       if (line.kind === "settings") {
         const settings = await settingsHeader(file);
@@ -203,6 +213,7 @@ export function ImportDialog({ userId, file, onDone, onSettings, onClose }: { us
     return () => clearInterval(timer);
   }, [userId, !!step]);
   const title = header?.title || (header?.kind === "project" ? "this project" : header ? "this thread" : file.name);
+  if (memoryExport) return <ImportMemory userId={userId} file={file} onImported={() => {}} onClose={onClose} />;
   const run = () => {
     setStep("reading"); setError("");
     send(`${u(userId, "threads", "import")}?pool=${pool}&memories=${+(memories && !!header?.whole)}`, file).then(onDone, (e: Error) => { setStep(undefined); setError(e.message); setRefused(e instanceof HttpError && e.status === 400); });
