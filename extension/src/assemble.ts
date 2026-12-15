@@ -29,12 +29,12 @@ export const DEFAULT_BUDGETS: Budgets = {
   about: 2 * MEMORY_CAPS.about,
   pages: 3 * MEMORY_CAPS.index,
   // Instructions (INSTRUCTIONS_LIMIT, 5,000), the main page (MEMORY_CAPS.page) and the project's threads.
-  project: 13000,
+  project: 25000,
   // About 2,000 tokens.
   pinned: 8000,
   user: 600,
   // Five lines, each with the line before and after it, at MEMORY_CAPS.line each.
-  recall: 5000,
+  recall: 8000,
   time: 300,
 };
 

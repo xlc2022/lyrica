@@ -385,7 +385,7 @@ describe("in a Pi session", () => {
     expect(said(1)).toContain("yet: to make it, give its summary too");
     expect(said(3)).toContain(`Already on [p:editor] as [${first()}], so not saved again.`);
     // One line over its size is refused by itself; the others of the call are saved.
-    expect(said(3)).toMatch(/Not saved \(x{40}…\): a line holds at most 300 characters/);
+    expect(said(3)).toMatch(/Not saved \(x{40}…\): a line holds at most 500 characters/);
     expect(t.view.own.search("rye Sundays", { kinds: ["line"] })).toHaveLength(1);
     expect(said(4)).toContain(`It reads much like [${first()}]: if it changes that line, save it again with replaces set to it.`);
     // The correction took the old line's place: its words stay in its history, and the repeated call saves nothing.
