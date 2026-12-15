@@ -1996,8 +1996,9 @@ sent with a chat request.
 - **The context window with its source.** The sources, in sequence, are:
   what the server serves it with (a host, or the context with which LM
   Studio has it loaded), by hand, discovered, and assumed
-  (`DEFAULT_CONTEXT`, 131,072, which current models offer as a minimum).
-  Compaction and group fitting use that context window.
+  (`DEFAULT_CONTEXT`, 131,072). Compaction and group fitting use that
+  context window. A turn never runs on an assumed one: see "A context
+  window nothing reports".
 
 **LM Studio.** The loaded context, the parallel slots, the vision and the
 thinking of LM Studio are read again before each turn on that model, and
@@ -2331,6 +2332,18 @@ because its body can repeat what it was sent.
 nothing falls back. This is the decision of the owner: a model that is set
 to a plan is set so for a reason.
 
+**A context window nothing reports.** A turn whose model has no context
+window from its server, by hand or from discovery sends nothing:
+`prepareTurn` throws `ContextUnknown(offeringId, model, canSet)` before a
+request or a call record. A plan's models (and Claude on a plan) take their
+window from the plan's catalogue, so they never ask. The hosted thread holds
+the messages in its queue and shows the context window question; no timer
+retries it. Save sets the copy's `contextWindow` by hand (for every thread)
+and sends what waits; Not now leaves it waiting, and the next message asks
+again. `canSet` is false on a shared endpoint for a user who isn't an
+administrator, who sees the error instead. A turn retrying within itself
+that meets it stops, with the error.
+
 **While a plan is limited.**
 
 - A turn that would run on the plan sends nothing. `prepareTurn` throws
@@ -2540,8 +2553,9 @@ llama-server with `--jinja`.
 - LM Studio uses the own tool format of a model when its template has one.
 - Of the three, only llama-server reports the context window through
   `/v1/models`. LM Studio reports that of a loaded model on its own API.
-- Where no server reports it, a window is assumed (131,072). Enter the
-  correct one with `endpoints model … --context`.
+- Where no server reports it, a turn on that model sends nothing and asks
+  for it (see "A context window nothing reports"). Enter it there, in the
+  copy's Settings, or with `endpoints model … --context`.
 
 ### A local model is shared
 

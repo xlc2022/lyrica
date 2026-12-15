@@ -266,6 +266,24 @@ describe("the live view of a thread's stream", () => {
     expect([back.items, back.offline]).toEqual([[{ role: "user", text: "hi" }], undefined]);
   });
 
+  it("holds a message on the context window question, and shows the answer under it as it goes", () => {
+    const ask = { offeringId: "o1", model: "Qwen3-Coder-Next", canSet: true };
+    const s = run([
+      { type: "hello", busy: false, queued: [], permissions: [], making: [] },
+      { type: "sent", text: "hi" },
+      { type: "queue", queued: [{ id: "q1", text: "hi" }] },
+      { type: "context_unknown", ask },
+    ]);
+    expect([s.items, s.queued, s.contextAsk]).toEqual([[], [{ id: "q1", text: "hi" }], ask]);
+    // A reload of the stream keeps the question.
+    expect(run([{ type: "hello", busy: false, queued: [{ id: "q1", text: "hi" }], permissions: [], making: [], contextAsk: ask }]).contextAsk).toEqual(ask);
+    const saved = run([{ type: "context_unknown", answered: 262_144 }, { type: "queue", queued: [] }, { type: "turn_start" }], s);
+    expect([saved.items, saved.contextAsk, saved.contextAnswered]).toEqual([[{ role: "user", text: "hi" }, { role: "context", model: "Qwen3-Coder-Next", tokens: 262_144 }], undefined, undefined]);
+    // Not now: the question goes and the message keeps waiting.
+    const later = run([{ type: "context_unknown" }], s);
+    expect([later.contextAsk, later.queued, later.items]).toEqual([undefined, [{ id: "q1", text: "hi" }], []]);
+  });
+
   it("drops the offline notice once a model answers, as a retry that got through does", () => {
     const tried = [{ label: "gpu/qwen", reason: "gpu is down" }];
     const s = run([
