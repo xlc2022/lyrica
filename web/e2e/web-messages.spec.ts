@@ -349,7 +349,7 @@ test("a reaction from the quick row shows as a chip, the full picker opens, and 
   await send(page, "I got the job!");
   await expect(page.getByText("You said: I got the job!")).toBeVisible();
 
-  // Her reply: the quick row, tada.
+  // The agent's reply: the quick row, tada.
   await page.getByRole("button", { name: "React", exact: true }).nth(1).click();
   await page.getByRole("button", { name: "React with tada" }).click();
   const chip = page.locator(".turn .reaction");

@@ -291,7 +291,7 @@ test("each message shows when it was sent in mono after its name, the agent's re
 
   const mine = page.locator(".msg.user .who");
   const agentWho = page.locator(".turn .who");
-  // Stored: both header lines have a time after the name, agentWho after the model, in mono, with the whole date as its tooltip.
+  // Stored: both header lines have a time after the name, the agent's after the model, in mono, with the whole date as its tooltip.
   for (const who of [mine, agentWho]) {
     const time = who.locator("time");
     await expect(time).toHaveText(/^\d\d:\d\d$/);

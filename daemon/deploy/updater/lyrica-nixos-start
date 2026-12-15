@@ -5,7 +5,7 @@
 # the module's package changes (nixos-rebuild switch with another flake),
 # the profile follows it, after a snapshot if the commit beside the databases
 # differs, unless it is an older commit of the running release's history:
-# a rebuild never moves her back (an Update leaves the flake's lock behind);
+# a rebuild never moves the server back (an Update leaves the flake's lock behind);
 # going back is Roll back. A database the package can't read (SchemaTooNew) gets
 # the newest snapshot it can; nothing else restores. See docs/daemon.md, "On NixOS".
 set -euo pipefail

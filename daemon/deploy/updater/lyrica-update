@@ -6,7 +6,7 @@
 # (lyrica-update.path), or by hand. In order: fetch (over HTTPS from a public
 # repository, otherwise with the read-only deploy key); refuse a tag that
 # isn't annotated, or a commit that isn't on main; build the release as an unprivileged build user with
-# no access to her data; smoke-test it in a scratch home; drain lyricad (up to
+# no access to user data; smoke-test it in a scratch home; drain lyricad (up to
 # 10 minutes, else undrain and change nothing); stop it; snapshot; switch;
 # start; probation (every /health check ok once unlocked, and 10 minutes up),
 # rolling back by itself if a check fails. One run at a time. A probation
@@ -155,7 +155,7 @@ esac
 
 fail() { # check name, then optional output (the build's last lines): the update stops here, and the running release is untouched
   set_state failed "$TAG" "$COMMIT" "$1"
-  # Administration shows the output in a block: build and check output, never her data.
+  # Administration shows the output in a block: build and check output, never user data.
   [ -z "${2:-}" ] || write_json "$UPDATE/state.json" --arg o "$2" '.output = ($o | .[-8000:])'
   die "update ${TAG:-} failed: $1"
 }
@@ -268,7 +268,7 @@ else build_debian || fail "build" "$OUTPUT"; REL_PATH=$(release_dir "$COMMIT"); 
 add_release "$COMMIT" "$REL_PATH"
 INFO=$(cat "$REL_PATH/RELEASE.json")
 
-# --- Smoke test: a scratch home and a test user, never her data ---
+# --- Smoke test: a scratch home and a test user, never user data ---
 set_state testing "$TAG" "$COMMIT"
 if [ -n "${LYRICA_UPDATE_SMOKE:-}" ]; then
   out=$("$LYRICA_UPDATE_SMOKE" "$BIN" 2>&1) || fail "smoke test" "$(tail -40 <<<"$out")"
@@ -299,7 +299,7 @@ FROM=$(current_commit)
 switch_to "$COMMIT"
 if [ -z "$NIX" ]; then
   # Keep in step with install.sh's unit list. Report only: lyricad.service
-  # defines her confinement, so an update must never rewrite it as root.
+  # defines lyricad's confinement, so an update must never rewrite it as root.
   stale=()
   for unit in lyricad.service lyrica-caddy.service lyrica-tailscaled.service lyrica-update.service lyrica-update.path lyrica-rollback.service lyrica-probation.service; do
     cmp -s "${LYRICA_SYSTEMD_DIR:-/etc/systemd/system}/$unit" "$REL_PATH/daemon/deploy/$unit" || stale+=("$unit")
