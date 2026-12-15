@@ -222,8 +222,8 @@ the first card in the list), the host does not start ComfyUI.
 stable-diffusion.cpp makes the images. The script downloads it in the same
 way, or builds it in 18 minutes.
 
-- stable-diffusion.cpp only creates images. It runs Z-Image, Qwen-Image,
-  Krea 2, FLUX and SDXL recipes without LoRAs.
+- stable-diffusion.cpp only creates images. It runs Z-Image, Krea 2 and
+  SDXL recipes without LoRAs.
 - The first image after a load takes approximately 2.5 minutes, while the
   server converts the weights to Q8_0. A GGUF keeps its own quantisation.
 - Krea 2 has its own starter there, Krea 2 Turbo Q5 (GGUFs, approximately
@@ -1084,10 +1084,9 @@ files.
   plain edit.
 
 **Older Qwen-Image starters.** Qwen-Image (original), Qwen-Image 2512 and
-Qwen-Image-Edit 2509 are not starters. Qwen-Image 2.1 replaces them. A
-model that you installed from the original or 2512 still runs. The host has
-no template for Qwen-Image-Edit 2509, so a model from it does not run.
-Delete it.
+Qwen-Image-Edit 2509 are not starters. Qwen-Image 2.1 replaces them. The
+host has no template for them, on ComfyUI or stable-diffusion.cpp, so a
+model from one of them does not run. Delete it.
 
 **Qwen-Image 2.1 in bf16.** For ComfyUI hosts, Qwen-Image 2.1 is also
 available fully in bf16.
@@ -1146,8 +1145,7 @@ It needs a Hugging Face token from an account that accepted its licence
 
 **Older FLUX starters.** FLUX.1 schnell and FLUX.2 klein 4B and 9B are not
 starters. FLUX.3 image klein is newer. A model that you installed from one
-of them stays in the list until you delete it. FLUX.2 klein has no template
-on the host, so a model from it does not run. Delete it.
+of them does not run, because the host has no template for it. Delete it.
 
 #### MOSS-Image
 

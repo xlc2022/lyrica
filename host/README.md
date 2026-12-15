@@ -739,8 +739,9 @@ part.
   cannot run (edits, Qwen-Image 2.1, SeedVR2).
 - An older version of a model has no starter when a newer one has
   (removed 2026-12-14: Qwen-Image and 2512, Qwen-Image-Edit 2509, FLUX.1
-  schnell, FLUX.2 klein 4B and 9B, Wan 2.2 TI2V 5B). Their files can still
-  run from a scan or a custom workflow, where a template remains (below).
+  schnell, FLUX.2 klein 4B and 9B, Wan 2.2 TI2V 5B). Their templates are
+  gone too, on ComfyUI and stable-diffusion.cpp hosts alike. Their files
+  can still run from a custom workflow.
 
 #### Qwen-Image 2.1
 
@@ -957,12 +958,9 @@ recipes from parts that match.
 - GGUFs are read by their metadata. The GGUF of a text model is not a part.
   The exception is Qwen3-VL 4B, which is also the text encoder of Krea 2.
 - A proposal does nothing until it is confirmed.
-- A file whose architecture has no template stays a file. FLUX.2 klein
-  and Wan 2.2 5B files are still told apart by their tensors, so they stay
-  files and are not proposed under the FLUX.1 or Wan 14B template.
-- The `flux` and `qwen-image` templates have no starter. They stay for a
-  scanned FLUX.1 checkpoint or Qwen-Image model, and stable-diffusion.cpp
-  runs them.
+- A file whose architecture has no template stays a file. FLUX.1, FLUX.2
+  klein, Qwen-Image and Wan 2.2 5B files are still told apart by their
+  tensors, so they stay files and are not proposed under another template.
 - When a starter is installed and a scan already proposed its main file,
   that proposal becomes the recipe of the starter.
 
@@ -1128,8 +1126,8 @@ llama.cpp of the CMP below.
 - `gate.sh` runs `tensor-probe` when the container starts and reports the
   rate with each run. host-api selects the arguments from it.
 
-**What it does.** It only creates, for Z-Image, Qwen-Image, Krea 2, FLUX
-and SDXL recipes without LoRAs. The recipe list shows edit, upscale and
+**What it does.** It only creates, for Z-Image, Krea 2 and SDXL recipes
+without LoRAs. The recipe list shows edit, upscale and
 other recipes as unsupported, and says why.
 
 **How it runs.**

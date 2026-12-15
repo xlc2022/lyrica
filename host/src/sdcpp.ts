@@ -26,10 +26,10 @@ const unavailable = () => new HostError(503, "model_unavailable", "stable-diffus
 const CALL_MS = 30_000;
 
 /** The templates sd.cpp can make images for, and its flag for each text encoder slot. */
-const TEMPLATES = new Set(["z-image", "qwen-image", "krea2", "flux", "sdxl"]);
+const TEMPLATES = new Set(["z-image", "krea2", "sdxl"]);
 /** Whether sd.cpp can make images for a template at all (it creates only; no edits, no video). */
 export const sdcppRuns = (template: string) => TEMPLATES.has(template);
-const ENCODERS: Record<string, string> = { qwen3: "--llm", "qwen2.5vl": "--llm", qwen3vl: "--llm", t5: "--t5xxl", clip_l: "--clip_l", clip_g: "--clip_g" };
+const ENCODERS: Record<string, string> = { qwen3: "--llm", qwen3vl: "--llm", clip_l: "--clip_l", clip_g: "--clip_g" };
 /** ComfyUI's sampler and scheduler names as sd.cpp names them; others take sd.cpp's default. */
 const SAMPLERS: Record<string, string> = {
   euler: "euler", euler_ancestral: "euler_a", heun: "heun", dpm_2: "dpm2", dpmpp_2s_ancestral: "dpm++2s_a", dpmpp_2m: "dpm++2m",
@@ -40,14 +40,14 @@ const SCHEDULERS: Record<string, string> = {
 };
 
 /**
- * The templates whose shift is sd.cpp's flow shift, as it is ComfyUI's: an SD3-style shift for Z-Image and
- * Qwen-Image, Flux's for Krea 2 (FluxFlowDenoiser, whose default is the model's 1.15).
+ * The templates whose shift is sd.cpp's flow shift, as it is ComfyUI's: an SD3-style shift for Z-Image,
+ * Flux's for Krea 2 (FluxFlowDenoiser, whose default is the model's 1.15).
  */
-const FLOW_SHIFT = new Set(["z-image", "qwen-image", "krea2"]);
+const FLOW_SHIFT = new Set(["z-image", "krea2"]);
 
 /** Those of a job's settings (`set`) that sd.cpp doesn't use for this template or can't name. */
 export function sdcppUnused(template: string, set: Values): string[] {
-  const used = (k: string) => k === "steps" || k === "cfg" || (k === "guidance" && template === "flux") || (k === "shift" && FLOW_SHIFT.has(template))
+  const used = (k: string) => k === "steps" || k === "cfg" || (k === "shift" && FLOW_SHIFT.has(template))
     || (k === "sampler" && !!SAMPLERS[String(set[k])]) || (k === "scheduler" && !!SCHEDULERS[String(set[k])]);
   return Object.keys(set).filter((k) => !used(k));
 }
@@ -88,7 +88,7 @@ export function sdcppArgs(r: Pick<Recipe, "template" | "parts" | "loras">, model
 export function sdcppJob(template: string, v: Values): object {
   const sample: Record<string, unknown> = {
     sample_steps: v.steps,
-    guidance: { txt_cfg: v.cfg, ...(template === "flux" ? { distilled_guidance: v.guidance } : {}) },
+    guidance: { txt_cfg: v.cfg },
   };
   if (SAMPLERS[String(v.sampler)]) sample.sample_method = SAMPLERS[String(v.sampler)];
   if (SCHEDULERS[String(v.scheduler)]) sample.scheduler = SCHEDULERS[String(v.scheduler)];
