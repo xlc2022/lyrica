@@ -13,7 +13,7 @@ const HOW = [
   { key: "searched", word: "Searched", why: "Times the recall tool found it." },
   { key: "opened", word: "Opened", why: "Times it was opened whole." },
 ] as const;
-const HEAD_WHY = "How often she reached your own lines and pages in the pools you show: brought up by automatic recall, found by her recall tool, or opened. Sleep and threads that aren't remembered don't count.";
+const HEAD_WHY = "How often the agent reached own lines and pages in the shown pools: brought up by automatic recall, found by the recall tool, or opened. Sleep and threads that aren't remembered don't count.";
 const KEPT_WHY = "Each pool keeps these counts per hour for 31 days: numbers and memory IDs only, never what was asked.";
 /** Where this browser keeps the kinds of use taken off Memory use's charts. */
 const HIDDEN_KEY = "lyrica.status.hiddenUses";

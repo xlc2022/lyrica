@@ -399,6 +399,3 @@ describe("sleep history", () => {
   });
 });
 
-describe("code-mode core storage", () => {
-});
-
