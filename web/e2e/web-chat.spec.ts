@@ -398,7 +398,7 @@ test("Delete on a message waiting behind her turn removes only that row or repor
   await page.route(`**${base}/queue/*`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     requests.push(`${route.request().method()} ${path}`);
-    if (path.endsWith("/q1")) return route.fulfill({ status: 409, json: { error: "That message is no longer waiting, so nothing was deleted." } });
+    if (path.endsWith("/q1")) return route.fulfill({ status: 409, json: { error: "Message no longer waiting. Nothing was deleted." } });
     await route.fulfill({ json: { ok: true } });
     deleted();
   });
@@ -411,7 +411,7 @@ test("Delete on a message waiting behind her turn removes only that row or repor
   await noHorizontalScroll(page);
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/delete-queued-${page.viewportSize()!.width}.png` });
   await remove(first.text).click();
-  await expect(page.getByRole("alert").filter({ hasText: "That message is no longer waiting, so nothing was deleted." })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Message no longer waiting. Nothing was deleted." })).toBeVisible();
   await expect(waiting).toHaveCount(3);
   await remove(second.text).click();
   await expect(waiting).toHaveCount(2);

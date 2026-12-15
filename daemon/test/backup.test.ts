@@ -65,9 +65,9 @@ describe("settings backup", () => {
 
     wipe(rt.ada.id);
     const wrong = await send(ada, `${u}/settings/import`, file, { passphrase: "not the passphrase" });
-    expect([wrong.status, wrong.body.error]).toEqual([400, "That isn't this file's passphrase."]);
+    expect([wrong.status, wrong.body.error]).toEqual([400, "Wrong passphrase for this file."]);
     const cut = await send(ada, `${u}/settings/import`, gzipSync(text(file).replace(/"data":"(.{8})/, (_, s: string) => `"data":"${s.split("").reverse().join("")}`)), { passphrase: PASSPHRASE });
-    expect([cut.status, cut.body.error]).toEqual([400, "This file is cut off."]);
+    expect([cut.status, cut.body.error]).toEqual([400, "File is cut off."]);
     expect(db(rt.ada.id, (x) => x.prepare("SELECT count(*) AS n FROM endpoints").get())).toEqual({ n: 0 });
 
     const back = await send(ada, `${u}/settings/import`, file, { passphrase: PASSPHRASE });
