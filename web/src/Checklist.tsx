@@ -1,4 +1,4 @@
-// Her checklist for a thread (`threads steps`, docs/ux.md §6): "Checklist 2 of 5 ▾" in the thread header's facts
+// The agent's checklist for a thread (`threads steps`, docs/ux.md §6): "Checklist 2 of 5 ▾" in the thread header's facts
 // line, "2 of 5" and the current step on a thread's card, and the one popover both open.
 import { useCallback, useRef, useState } from "react";
 import type { ThreadStep } from "./api.ts";

@@ -94,11 +94,7 @@ export function ExportDialog({ userId, thread, onClose }: { userId: string; thre
     <Dialog labelledBy="export-title" onCancel={onClose} onSubmit={() => { if (info) start(); }}>
       <h2 id="export-title">Export {nameOf(thread)}?</h2>
       <p>{PLAINTEXT}</p>
-<<<<<<< HEAD
-      <label className="check" title={`What ${agentName()} learned from it, and what she looked up in it.`}>
-=======
       <label className="check" title={`Memories learned from it, and lookups made in it.`}>
->>>>>>> origin/main
         <input type="checkbox" checked={memories} onChange={(e) => setMemories(e.target.checked)} /> Memories
       </label>
       <label className="check" title={info && !info.files ? "Its files can't be read now." : "Uploads, images, clips and artifacts."}>
@@ -245,11 +241,7 @@ export function ImportDialog({ userId, file, onDone, onSettings, onClose }: { us
             </select>
           </label>
           {ready.whole && ready.memories > 0 && (
-<<<<<<< HEAD
-            <label className="check" title={`What ${agentName()} learned from it, and what she looked up in it.`}>
-=======
             <label className="check" title={`Memories learned from it, and lookups made in it.`}>
->>>>>>> origin/main
               <input type="checkbox" checked={memories} onChange={(e) => setMemories(e.target.checked)} /> Memories
             </label>
           )}

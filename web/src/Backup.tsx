@@ -229,11 +229,7 @@ function ImportForm({ at, scope, file, header, onClose }: { at: string; scope: S
       {identity && <p className="warn-text">Two running servers must not share one identity.</p>}
       {header.secrets && (on.has("endpoints") || on.has("agents")) && <p className="warn-text">Sign-ins are for a move: if the old server keeps using them, one of the two is signed out.</p>}
       {header.secrets && on.has("search") && <p className="warn-text">A Mullvad configuration works on one server at a time.</p>}
-<<<<<<< HEAD
-      <p>Settings with the same name are replaced. Nothing is deleted.{!header.secrets && ` Keys and sign-ins already saved with ${agentName()} stay.`}</p>
-=======
       <p>Settings with the same name are replaced. Nothing is deleted.{!header.secrets && ` Saved keys and sign-ins stay.`}</p>
->>>>>>> origin/main
       <ErrorText error={error} />
       <div className="row">
         <button className="primary" disabled={!ready}>Import</button>

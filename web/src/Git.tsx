@@ -46,7 +46,7 @@ function facts(a: GitAccountInfo) {
   return <>{a.host} · {a.pool} · {KINDS[a.kind]} · {a.account}</>;
 }
 
-/** The dialog's sentence for a private account whose host is outside her network. */
+/** The dialog's sentence for a private account whose host is outside the operator's network. */
 const offNetworkSentence = (name: string) => `${name}'s host is outside your network, so a private thread's code would leave it.`;
 
 export function GitAccountsSection({ ctx }: { ctx: ShellContext }) {
@@ -126,7 +126,7 @@ function GitDrawer({ userId, account, onSaved, onRemoved, onChanged, onClose }: 
   const ready = adding
     ? !!(form.name.trim() && form.host.trim() && form.account.trim() && form.token.trim())
     : replacing ? !!form.token.trim() : Object.keys(change).length > 0;
-  // A private host outside her network is refused until its dialog is confirmed.
+  // A private host outside the operator's network is refused until its dialog is confirmed.
   const outside = (err: unknown) => err instanceof HttpError && /outside your network/.test(err.message);
   const save = (offNetworkConfirmed = false) => run(async () => {
     try {
@@ -147,11 +147,7 @@ function GitDrawer({ userId, account, onSaved, onRemoved, onChanged, onClose }: 
   const github = form.kind === "github";
   const name = form.name.trim() || "This account";
   // The webhook's explanation is Webhook's tooltip and its visually hidden description, as the Pool fact's is (docs/ux.md §4).
-<<<<<<< HEAD
-  const webhookWhy = account?.webhook ? `When a pull request changes, ${KINDS[account.kind]} posts here and ${agentName()} checks it at once instead of waiting for the next poll.` : "";
-=======
   const webhookWhy = account?.webhook ? `${KINDS[account.kind]} posts here when a pull request changes, so the check runs at once, not at the next poll.` : "";
->>>>>>> origin/main
   return (
     <aside ref={ref} tabIndex={-1} className="drawer" aria-label={adding ? "Add account" : account.name}>
       <div className="drawer-head">
@@ -177,11 +173,7 @@ function GitDrawer({ userId, account, onSaved, onRemoved, onChanged, onClose }: 
           {(adding || replacing) && (
             <label className="field"><span>Token</span>
               <input className="mono" type="password" value={form.token} autoComplete="off" spellCheck={false} autoFocus={replacing}
-<<<<<<< HEAD
-                title={github ? `A fine-grained token for the repositories ${agentName()} works on, with Contents and Pull requests, and Actions read for CI logs.` : "An access token with read and write access to repositories."}
-=======
                 title={github ? `A fine-grained token for the agent's repositories, with Contents and Pull requests, and Actions read for CI logs.` : "An access token with read and write access to repositories."}
->>>>>>> origin/main
                 onChange={(e) => set("token", e.target.value)} />
             </label>
           )}

@@ -100,11 +100,7 @@ export function UpdatesSection({ ctx }: { ctx: ShellContext }) {
       )}
       {rollback && (
         <ConfirmDialog title={`Roll back to the release from ${day(rollback.builtAt)}?`} commit={short(rollback.commit)}
-<<<<<<< HEAD
-          sentence={rollback.rollback.restores ? `Messages since ${clock(rollback.rollback.restores)} will be lost.` : `${agentName()} restarts on it.`} confirm="Roll back" danger
-=======
           sentence={rollback.rollback.restores ? `Messages since ${clock(rollback.rollback.restores)} will be lost.` : `The server restarts on it.`} confirm="Roll back" danger
->>>>>>> origin/main
           onCancel={() => setRollback(undefined)} onConfirm={() => { const c = rollback.commit; setRollback(undefined); void act(`${path}/rollback`, { commit: c }); }} />
       )}
     </section>

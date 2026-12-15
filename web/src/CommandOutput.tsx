@@ -32,7 +32,7 @@ const utf8 = new TextEncoder();
 /** What the view shows of its terminal: at most LIVE_CHARS, its end, even when one line holds more. */
 const liveText = (term: Terminal) => { const t = term.text(); return t.length > LIVE_CHARS ? t.slice(t.length - LIVE_CHARS) : t; };
 
-/** The reason core/src/workspace/jobs.ts (STOPPED_BY_AGENT) gives a job she stopped herself: shown with her name. */
+/** The reason core/src/workspace/jobs.ts (STOPPED_BY_AGENT) gives a job the agent stopped itself: shown with the agent's name. */
 const STOPPED_BY_AGENT = "stopped by the agent";
 
 /** How a command ended, in words, under its output. */
@@ -109,7 +109,7 @@ export function OutputBox({ base, call, id, running, fallback, failed, label }: 
 
   const [big, setBig] = useState(false);
 
-  // Nothing kept to show (a call from before output was kept, or one that failed before printing): her result, as before.
+  // Nothing kept to show (a call from before output was kept, or one that failed before printing): the tool's result, as before.
   if (fallback !== undefined && (missing || (text === "" && info?.kind === "call" && info.state !== "running" && failed))) return <pre className={failed ? "tool-error" : ""}>{fallback}</pre>;
   if (error) return <ErrorText error={error} />;
   const going = running || info?.state === "running";

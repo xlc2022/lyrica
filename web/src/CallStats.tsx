@@ -1,4 +1,4 @@
-// The model request a reply waits on, as a line of counts in place of the writing dots (docs/ux.md, "The reply as she writes it").
+// The model request a reply waits on, as a line of counts in place of the writing dots (docs/ux.md, "The reply as it is written").
 import { useEffect, useState } from "react";
 import type { LiveCall } from "./api.ts";
 
@@ -47,6 +47,6 @@ export function CallStats({ live }: { live?: { call: LiveCall; since: number } }
   const line = live && callLine(live.call, Math.max(0, Math.floor((Math.max(now, live.since) - live.since) / 1000)));
   if (!line) return <span className="writing-dots" aria-hidden="true"><i /><i /><i /></span>;
   // Numbers in mono; their units and the words around them in the muted body font, as Status sets them.
-  // Hidden from screen readers, as the dots are: it changes twice a second, and the status line says she is working.
+  // Hidden from screen readers, as the dots are: it changes twice a second, and the status line says the agent is working.
   return <span className="call-stats" title={line.tip} aria-hidden="true">{line.text.split(/(≈?\d[\d,.]*k?)/).map((s, i) => (i % 2 ? <span key={i} className="num">{s}</span> : s))}</span>;
 }

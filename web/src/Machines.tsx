@@ -21,8 +21,8 @@ import { ConfirmDialog, Dialog, ErrorText, useAction, useDismiss, useLoad } from
 /** The three modes a machine's limit can be, loosest last. */
 const LIMITS: MachineLimit[] = ["ask", "acceptEdits", "auto"];
 const POOLS: Record<Pool, string> = { general: "General", private: "Private" };
-/** The account her own machines start with; the key block makes it where the machine lacks it. */
-const HER_ACCOUNT = "lyrica";
+/** The account the agent's own machines start with; the key block makes it where the machine lacks it. */
+const AGENT_ACCOUNT = "lyrica";
 
 /** An SSH machine's account@host[:port] as its account and the rest, which the drawer edits; a Proxmox address has no account. */
 function splitAddress(m: MachineInfo): { account?: string; rest: string } {
@@ -32,7 +32,7 @@ function splitAddress(m: MachineInfo): { account?: string; rest: string } {
 
 /**
  * At most one state per row: a dot's colour and its word, with the duration in mono where there is one. `refused` is a
- * private machine she is kept from because its address left the user's network: the row's ⋯ has Use anyway while it stands.
+ * private machine the agent is kept from because its address left the user's network: the row's ⋯ has Use anyway while it stands.
  */
 export function machineState(m: MachineInfo, now = Date.now()): { tone: "ok" | "warn" | "bad"; word: string; detail?: string; refused?: true } | undefined {
   if (m.state?.kind === "keyChanged") return { tone: "bad", word: "Key changed" };
@@ -52,7 +52,7 @@ export function duration(ms: number): string {
   return `${Math.round(h / 24)} days`;
 }
 
-/** The facts line under a machine's name: address, pool, how she reaches it, and its limit as a phrase. */
+/** The facts line under a machine's name: address, pool, how the agent reaches it, and its limit as a phrase. */
 function facts(m: MachineInfo): string {
   return [m.address, POOLS[m.pool], m.kind === "proxmox" ? "Proxmox API · token" : "SSH · key", `up to ${MODES[m.limit].label}`].join(" · ");
 }
@@ -74,7 +74,7 @@ function MachinesList({ ctx }: { ctx: ShellContext }) {
   const [run, , error] = useAction();
   const [open, setOpen] = useState<string>();
   const [removing, setRemoving] = useState<MachineInfo>();
-  // A private machine she is refused because it went off network: her threads may use it again once its dialog is confirmed.
+  // A private machine refused because it went off network: threads may use it again once its dialog is confirmed.
   const [using, setUsing] = useState<MachineInfo>();
   const list = machines.data ?? [];
   const current = list.find((m) => m.name === open);
@@ -134,9 +134,9 @@ function MachinesList({ ctx }: { ctx: ShellContext }) {
 }
 
 /**
- * Remove's dialog: its sentence, then what she left on the machine as optional commands, a code block each with
- * Copy in its head as the Add machine page's sudo blocks have it. Removing never runs them: she can't reach the
- * machine as anyone but herself, and the user may keep her account for another Lyrica.
+ * Remove's dialog: its sentence, then what the agent left on the machine as optional commands, a code block each with
+ * Copy in its head as the Add machine page's sudo blocks have it. Removing never runs them: the agent can't reach the
+ * machine as anyone but its own account, and the user may keep that account for another Lyrica.
  */
 function RemoveMachine({ machine, onCancel, onConfirm }: { machine: MachineInfo; onCancel: () => void; onConfirm: () => void }) {
   const steps = machineCleanup(machine);
@@ -268,36 +268,25 @@ function MachineDrawer({ userId, machine, onSaved, onClose }: { userId: string; 
 }
 
 type Kind = "ssh" | "proxmox";
-type Account = "hers" | "mine";
+type Account = "agent" | "mine";
 /** Add machine's System: NixOS reads no sshd or sudoers drop-ins, so its setup is a module for the configuration. */
 type System = "linux" | "nixos";
 
-/** What logging in as the user's own account gives her, shown before it can be chosen (docs/workspace.md, "Your own account"; for Proxmox, "Your own Proxmox user"). */
+/** What logging in as the user's own account gives the agent, shown before it can be chosen (docs/workspace.md, "Your own account"; for Proxmox, "Your own Proxmox user"). */
 export function accountWarnings(pool: Pool, kind: Kind = "ssh"): string[] {
   if (kind === "proxmox") {
     return [
-<<<<<<< HEAD
-      "A separated token (--privsep 1) has only the roles the setup gives it: reading everywhere and power on the VMs you list. Without separation it would have everything your user has, so Confirm refuses a token that can do more.",
-      `Proxmox's log shows what ${agentName()} does as your user's token.`,
-=======
       "A separated token (--privsep 1) has only the roles the setup gives it: reading everywhere and power on the VMs listed. Without separation it would have everything its user has, so Confirm refuses a token that can do more.",
       `Proxmox's log records every action under the user's token.`,
->>>>>>> origin/main
       pool === "general"
         ? "In a general thread on a cloud model, what is read there (VM names and states) can reach the cloud provider."
         : "Only private threads can use it, so no cloud model sees what is read there.",
     ];
   }
   return [
-<<<<<<< HEAD
-    `${agentName()} can read and change everything this account can: its files, SSH keys, browser profiles, and signed-in tools and their tokens.`,
-    "Groups count: membership of docker, sudo, wheel or lxd is as good as root, as is uid 0. If sudo shares its timestamp across sessions, a cached password works for her too.",
-    "Her commands aren't checked by path, so she could change this account's own SSH keys.",
-=======
     `The agent can read and change everything this account can: its files, SSH keys, browser profiles, and signed-in tools and their tokens.`,
     "Groups count: membership of docker, sudo, wheel or lxd is as good as root, as is uid 0. If sudo shares its timestamp across sessions, a cached password works for the agent too.",
     "Commands aren't checked by path, so the agent could change this account's own SSH keys.",
->>>>>>> origin/main
     pool === "general"
       ? "In a general thread on a cloud model, what is read there can reach the cloud provider."
       : "Only private threads can use it, so no cloud model sees what is read there.",
@@ -351,7 +340,7 @@ function SudoBlocks({ sudo, account, nixos }: { sudo: NonNullable<MachineProbe["
   </div>;
 }
 
-/** A typed command's sudoers line, checked as her offered lines are (docs/workspace.md, "Root steps"): the line, a warning, or why it's refused. */
+/** A typed command's sudoers line, checked as the agent's offered lines are (docs/workspace.md, "Root steps"): the line, a warning, or why it's refused. */
 function sudoLine(account: string, command: string, nixos: boolean): { line?: string; warning?: string; problem?: string } {
   try {
     const [checked] = checkSudoers([`${account} ALL=(root) NOPASSWD: ${command.trim()}`], account, nixos);
@@ -418,8 +407,8 @@ export function MachinePage({ ctx, name }: { ctx: ShellContext; name?: string })
   const replacing = name !== undefined;
   const existing = useLoad(() => (replacing ? get<MachineInfo[]>(u(userId, "machines")).then((l) => l.find((m) => m.name === name) ?? null) : Promise.resolve(null)), [userId, name]);
   const [kind, setKind] = useState<Kind>("ssh");
-  const [form, setForm] = useState({ name: "", address: "", root: "", pool: "general" as Pool, token: "", account: "hers" as Account, user: "", login: HER_ACCOUNT, typed: "", system: "linux" as System });
-  // The probe's answer: her key's setup steps and, after Test, the fingerprint and whether the login worked.
+  const [form, setForm] = useState({ name: "", address: "", root: "", pool: "general" as Pool, token: "", account: "agent" as Account, user: "", login: AGENT_ACCOUNT, typed: "", system: "linux" as System });
+  // The probe's answer: the agent's key setup steps and, after Test, the fingerprint and whether the login worked.
   const [probe, setProbe] = useState<MachineProbe>();
   // Bumped when a field the probe depends on changes, so an answer for what was typed before is dropped.
   const typedAt = useRef(0);
@@ -442,8 +431,8 @@ export function MachinePage({ ctx, name }: { ctx: ShellContext; name?: string })
       const next = { ...f, [k]: v };
       // An SSH address typed or pasted whole (account@host) fills User from its account part.
       if (k === "address" && kind === "ssh" && v.includes("@")) Object.assign(next, { login: v.slice(0, v.indexOf("@")), address: v.slice(v.indexOf("@") + 1) });
-      // Her own account starts as hers; the user's own starts empty, to be typed.
-      if (k === "account") next.login = v === "mine" ? (f.login === HER_ACCOUNT ? "" : f.login) : f.login || HER_ACCOUNT;
+      // The agent's own account starts filled in; the user's own starts empty, to be typed.
+      if (k === "account") next.login = v === "mine" ? (f.login === AGENT_ACCOUNT ? "" : f.login) : f.login || AGENT_ACCOUNT;
       return next;
     });
     if (k === "address" || k === "name" || k === "account" || k === "user" || k === "login" || k === "system") { typedAt.current++; setProbe(undefined); setCopied(false); setTested(false); }
@@ -466,7 +455,7 @@ export function MachinePage({ ctx, name }: { ctx: ShellContext; name?: string })
   const typed = (draft?: string): ProbeInput => replacing && machine
     ? { kind, name: machine.name, address: machine.address, draft, ...(machine.asUser ? { asUser: true } : {}), ...(nixos ? { nixos: true } : {}) }
     : { kind, name: form.name.trim(), address, draft, ...(mine ? { asUser: true } : {}), ...(nixos ? { nixos: true } : {}), ...(pveUser ? { user: pveUser } : {}) };
-  // Leaving the address, or Enter in it, fetches her key for the machine, so the Key step can show its setup steps.
+  // Leaving the address, or Enter in it, fetches the agent's key for the machine, so the Key step can show its setup steps.
   const reach = () => { if (ready && !probe && !probingBusy) void probeWith(typed()); };
   const test = () => probeWith(typed(probe?.draft), () => setTested(true));
   const newPair = () => { setFresh(true); setProbe(undefined); setCopied(false); setTested(false); void probeWith(typed()); };
@@ -482,7 +471,7 @@ export function MachinePage({ ctx, name }: { ctx: ShellContext; name?: string })
 
   const loginOk = kind === "proxmox" ? !!probe?.fingerprint : !!probe?.login;
   const tokenOk = kind === "ssh" || form.token.trim() !== "" || replacing;
-  // Her login on the user's own account needs the machine's name typed, after its warnings.
+  // Logging in to the user's own account needs the machine's name typed, after its warnings.
   const typedOk = !mine || form.typed.trim() === form.name.trim();
   const adding = !replacing || fresh;
   const step: Step = !probe ? "address" : !copied && adding ? "key" : !tested || !loginOk ? "test" : "fingerprint";
@@ -540,7 +529,7 @@ export function MachinePage({ ctx, name }: { ctx: ShellContext; name?: string })
               </label>
               <label className="field narrow"><span>Account</span>
                 <select value={form.account} onChange={(e) => setField("account", e.target.value)}>
-                  <option value="hers">{agentName()}'s own</option>
+                  <option value="agent">{agentName()}'s own</option>
                   <option value="mine">Mine</option>
                 </select>
               </label>
@@ -612,11 +601,7 @@ export function MachinePage({ ctx, name }: { ctx: ShellContext; name?: string })
         {replacing && !fresh && kind === "ssh" && probe?.fingerprint && !probe.login && (
           <section className="step" aria-labelledby="step-key">
             <h2 className="eyebrow" id="step-key">Key</h2>
-<<<<<<< HEAD
-            <p className="muted">{agentName()}'s key isn't accepted there any more (a reinstalled machine loses it). {nixos ? "Put this in its configuration and rebuild" : "Run this as root on the machine"}, then test again, or make a new key pair below.</p>
-=======
             <p className="muted">The agent's key is no longer accepted there (a reinstalled machine loses it). {nixos ? "Put this in its configuration and rebuild" : "Run this as root on the machine"}, then test again, or make a new key pair below.</p>
->>>>>>> origin/main
             <SetupBlock text={probe.setup} rebuild={probe.rebuild} copied={copied} onCopy={copy} preRef={setupRef} />
             <div className="row">
               <button type="button" disabled={probingBusy} onClick={again}>Test</button>

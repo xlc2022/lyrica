@@ -142,20 +142,15 @@ function folderHow(s: HostStatus): string | undefined {
 /** A release by its name: its update tag, or "the latest merge" for a commit with none (the updater labels it "main"). */
 const releaseName = (tag: string | undefined) => (tag?.startsWith("update/") ? tag : "the latest merge");
 /**
- * Update… in a host's ⋯: what Lyrica runs, a tagged release or her latest merge, when the host can go to it (she runs
- * one from her updater, the host has an updater that takes it, isn't updating and runs another commit), otherwise why
+ * Update… in a host's ⋯: what Lyrica runs, a tagged release or the latest merge, when the host can go to it (lyricad runs
+ * one from its updater, the host has an updater that takes it, isn't updating and runs another commit), otherwise why
  * not, as the disabled item's tooltip.
  */
 function updateOffer(p: ModelsPage | undefined, s: HostStatus | undefined): { release: { tag?: string; commit: string } } | { why: string } {
   if (!s) return { why: "The host isn't answering." };
   if (hostUpdating(s)) return { why: "An update is running." };
-<<<<<<< HEAD
-  if (!s.update?.available) return { why: s.update?.reason ?? "This host has no updater: run install.sh on the host again." };
-  if (!p?.release) return { why: `${agentName()} isn't running a release from her updater. Update her first, in Administration → Updates.` };
-=======
   if (!s.update?.available) return { why: s.update?.reason ?? "No updater on this host. Run install.sh on the host again." };
   if (!p?.release) return { why: `This server isn't running a release from its updater. Update it first, in Administration → Updates.` };
->>>>>>> origin/main
   if (s.commit === p.release.commit) return { why: `This host already runs ${releaseName(p.release.tag)}.` };
   return { release: p.release };
 }
@@ -456,7 +451,7 @@ type Tier = "fast" | "quality";
 const tierOf = (t: Task): Tier | undefined => (t === "image.fast" ? "fast" : t === "image.create" ? "quality" : undefined);
 /** Whether a model makes images of a tier: untagged and Both make either. */
 const forTier = (m: { useFor?: "fast" | "quality" | "both" }, tier: Tier) => (m.useFor ?? "both") !== (tier === "fast" ? "quality" : "fast");
-/** A function, so the hints say her name as it is now. */
+/** A function, so the hints say the agent's name as it is now. */
 const TASK_ROWS = (): { group: string; tasks: { task: Task; hint: string }[] }[] => [
   { group: "Conversation", tasks: [
     { task: "chat", hint: "The main conversation" },

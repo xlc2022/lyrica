@@ -1,4 +1,4 @@
-// Set up Lyrica (docs/ux.md §6 "Setting her up"): the page in the unlock page's place while there is no self.db.
+// Set up Lyrica (docs/ux.md §6 "Setup"): the page in the unlock page's place while there is no self.db.
 // Steps as sections with eyebrows; the current step's button is the one primary, a done step's secondary; each
 // step's button applies at once. From Create on, lyricad is unlocked and this administrator is signed in; the page
 // stays until Done.
@@ -32,11 +32,7 @@ function explain(e: Error, step: StepKey): string {
   const status = e instanceof HttpError ? e.status : 0;
   if (step === "admin" && status === 403) return "Wrong code. lyrica admin setup-code on the server shows it.";
   if (step === "admin" && status === 429) return "Too many wrong codes. Wait before trying again: the wait grows with each wrong code, up to 15 minutes.";
-<<<<<<< HEAD
-  if (step === "tailnet" && status === 409 && /cut this connection/.test(e.message)) return `This page is reached over the tailnet, so joining another one would cut it off. Open ${agentName()}'s LAN address and do it there.`;
-=======
   if (step === "tailnet" && status === 409 && /cut this connection/.test(e.message)) return `This page is reached over the tailnet, so joining another would cut it off. Possible from the server's LAN address.`;
->>>>>>> origin/main
   if (step === "tailnet") return tailnetReason(e.message);
   return e.message;
 }
@@ -77,11 +73,7 @@ export function Setup({ userId, onCreated, onDone }: { userId?: string; onCreate
             <label className="field grow"><span>Repeat</span><input type="password" autoComplete="new-password" value={repeat} disabled={!!userId} onChange={(e) => setRepeat(e.target.value)} /></label>
           </div>
           <Switch label="Start unlocked" checked={unlocked} disabled={!creds.available || !!userId} onChange={setUnlocked}
-<<<<<<< HEAD
-            hint={creds.available ? `The passphrase is saved with systemd-creds, so ${agentName()} comes up unlocked after a restart.` : creds.reason ?? "This machine can't save credentials."} />
-=======
             hint={creds.available ? `Saved with systemd-creds, so the server starts unlocked after a restart.` : creds.reason ?? "This machine can't save credentials."} />
->>>>>>> origin/main
           <ErrorText error={mismatch} />
           {!userId && <div className="row"><button className={step === "code" ? "primary" : ""} disabled={!code.trim() || !passphrase || !repeat}>Continue</button></div>}
         </form>
@@ -171,11 +163,7 @@ function ModelsStep({ userId, current, onNext }: { userId: string; current: bool
   const add = () => run(async () => {
     const ep = await post<EndpointInfo>(u(userId, "endpoints"), { name: form.name.trim(), kind: form.kind, baseUrl: form.baseUrl.trim(), apiKey: form.apiKey || undefined, shared: true });
     const first = ep.models[0];
-<<<<<<< HEAD
-    if (!first) throw new Error(`No models were listed at that address. Check the URL and the key; the Models area lists what ${agentName()} finds.`);
-=======
     if (!first) throw new Error(`No models listed at that address. Check the URL and the key.`);
->>>>>>> origin/main
     await put(u(userId, "columns", form.kind === "cloud" ? "general" : "private", "chat"), { model: { offeringId: first.id } });
     setAdded(ep);
     onNext();
@@ -229,11 +217,7 @@ function DoneStep({ userId, login, unlocked, onDone }: { userId: string; login: 
         <dt>Administrator</dt><dd className="mono">{login}</dd>
         {tn?.state === "connected" && <><dt>Tailnet</dt><dd className="mono">{tn.tailnet}{tn.dnsName ? ` · ${tn.dnsName}` : ""}</dd></>}
       </dl>
-<<<<<<< HEAD
-      {!unlocked && <p>{agentName()} starts locked after each restart; the passphrase unlocks her.</p>}
-=======
       {!unlocked && <p>The server starts locked after each restart, until the passphrase is entered.</p>}
->>>>>>> origin/main
       <div className="row"><button type="button" className="primary" onClick={onDone}>Start a chat</button></div>
     </section>
   );

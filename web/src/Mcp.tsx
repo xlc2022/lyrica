@@ -22,11 +22,7 @@ const DAY_TIP = "Tool calls allowed a day, across all threads, for a service wit
 const MINUTE_TIP = "Tool calls allowed in any minute, against runaway loops. Empty: no limit.";
 const BYPASS_TIP = "In Bypass permissions, this server's tools run without asking.";
 /** The confirm before a server's Allow bypass goes on. */
-<<<<<<< HEAD
-const bypassWarning = (name: string) => `In Bypass permissions, ${name}'s tools will run without asking, in subagents too. It can act on ${agentName()}'s word alone, and text she reads could steer it.`;
-=======
 const bypassWarning = (name: string) => `In Bypass permissions, ${name}'s tools will run without asking, in subagents too. It can act on the agent's word alone, and text the agent reads could steer it.`;
->>>>>>> origin/main
 /** A limit as the form holds it: digits, or empty for none. */
 const limitText = (n: number | null | undefined) => (n === null || n === undefined ? "" : String(n));
 const limitValue = (text: string): number | null => (text.trim() ? Number(text) : null);
