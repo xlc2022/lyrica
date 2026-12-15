@@ -249,7 +249,7 @@ them as one stack.
 ## Part 5: the screens
 
 The user approved these screens on 2026-12-14. The numbers of the caps
-below (240 and 4,000) are examples; use the values of part 3. Each
+below are the values of part 3 (docs/memory.md, Caps). Each
 control gets its home in docs/ux.md in the PR that builds it. Tooltips
 hold the explanations; a label is a noun.
 
@@ -282,7 +282,7 @@ hold the explanations; a label is a noun.
   shows **yours** (tooltip "You wrote this line. The agent and sleep never
   change it.").
 - **Edit** changes the line in its position: a text box, the count
-  "<n> of 240" in mono, Cancel and **Save**. **Add line** is the same box
+  "<n> of 300" in mono, Cancel and **Save**. **Add line** is the same box
   at the end of the page, with **Add**. A write above a cap is refused
   with one sentence under the box that says what to shorten.
 - **History** opens under the line: one row for each revision, newest
@@ -402,8 +402,37 @@ journal. Left to part 3: "the dream does not read the memory of a project".
 Notes carry no project mark yet, so the dream's view gets that scope from
 `openThreadView` with the rest of part 3.
 
-**Next.** The run of part 1 on current `main` with the local chat model of
-production, and its numbers in the table above; parts 3 and 4.
+**Parts 3 and 4 built** (branch `claude/project-thread-qhhcgo`, one PR,
+because sleep reads the store). docs/memory.md and docs/sleep.md describe
+what exists; read them, not sections 1 to 7 above, for the details. In
+short:
+
+- The store: `pages` and `lines` with revisions for each line (author,
+  source thread), restore of a revision, a text-free tombstone for a
+  deleted line, undo of a line just written, counts for each scope, and an
+  import that adds the missing lines to a page of the same title. Part 5
+  needs no more from the store.
+- The caps (`MEMORY_CAPS` in `core/src/store/caps.ts`): line 300, page
+  4,000, the page about the user 3,000, one page index 3,000. docs/memory.md,
+  Caps, gives the source of each value.
+- No tags (the user, 2026-12-15): a page is the only way to group memory.
+  Two tests fail if a tag column or a tag parameter comes back
+  (docs/memory.md, No tags).
+- One pool baseline at step 25; the floor is self 5, user 31, pool 25.
+- Sleep is Renamed files, Tidy (one session for each scope), Dream, Wake.
+  The task roles are `sleep.tidy`, `sleep.dream` and `sleep.wake`.
+- The export format of memory is `lyrica: memory 2`.
+- The web interface is an interim one: the old Memory page on the new
+  store (Pages, WAKE, Journal, Recent; a page edited as its lines). It has
+  no history for each line and no **Outside memory** switch; part 5
+  replaces it. **Remember this** on a message is removed, because it wrote
+  a note; part 5 can bring it back as a line if the user wants it.
+- The reranker stays optional, in automatic recall only. The user asked
+  (2026-12-15) if the new store still needs it. Part 6 measures recall with
+  and without it; remove it then if the numbers show no difference.
+
+**Next.** The run of part 1 with the local chat model of production, and
+its numbers in the table above; part 5; part 6.
 
 **Answered.** The development deployment also starts from empty
 databases (the user, 2026-12-14): its old install is archived, and a new
@@ -417,6 +446,5 @@ be built.
 
 **Open questions for the user.**
 
-1. The values of the caps (line, page, page about the user, page index).
-   The build thread proposes them with part 3, from the sizes that the
-   evals show to work.
+1. The values of the caps are proposed and built (above). The run of
+   part 6 is the measure for a change.

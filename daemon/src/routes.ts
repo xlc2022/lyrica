@@ -3041,7 +3041,7 @@ async function startSleep(d: Lyricad, user: User, pool: Pool, confirmed: boolean
   const manual = sleep.mode(user.id, pool) === "manual";
   // Already asked for, or sleeping now: a second press adds no run (it would only be skipped as nothing new).
   if (sleep.busy(user.id, pool)) return { started: true };
-  if (manual && !confirmed) return { confirm: `Sleep now? Consolidate, dream and wake for your ${pool} memory.` };
+  if (manual && !confirmed) return { confirm: `Sleep now? Tidy, dream and wake for your ${pool} memory.` };
   const { skip, reason } = await sleep.check(user.id, pool);
   const run = sleep.run(user.id, pool, "manual"); // records a skip too
   if (skip) {

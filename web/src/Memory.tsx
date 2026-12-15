@@ -436,7 +436,7 @@ function WordLink({ word, users, children, href: to }: { word: Word; users: User
   const l = word.link!;
   const kind = KIND_WORD[word.ref.kind];
   return (
-    <a href={to} className={word.cite ? "cite" : "wl"} aria-describedby={tip} aria-label={word.cite ? `Source note, ${word.text}` : undefined}>
+    <a href={to} className={word.cite ? "cite" : "wl"} aria-describedby={tip} aria-label={word.cite ? `Source line, ${word.text}` : undefined}>
       {children}
       <span className="preview" role="tooltip" id={tip}>
         <span className="meta">{kind[0]!.toUpperCase() + kind.slice(1)} · {l.pool} · <span className="num">{dateWord(l.updatedAt)}</span>{l.origin === "user" && " · yours"}</span>

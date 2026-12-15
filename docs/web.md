@@ -542,12 +542,12 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   its `delegate` card is loaded (`delegateTasks` in `src/Messages.tsx`),
   then the model's short name, start time and tokens in mono.
 - **Memory** (`src/Memory.tsx`, `src/memory.ts`; [memory.md](memory.md), The
-  memory browser): a notebook. The browse pane lists one layer (Pages, Notes,
-  WAKE, Journal) last changed first, or in the order its Sort select picks
-  (Pages, Notes and Recent; kept per layer in `localStorage` as
+  memory browser): a notebook. The browse pane lists one layer (Pages,
+  WAKE, Journal, Recent) last changed first, or in the order its Sort select picks
+  (Pages and Recent; kept per layer in `localStorage` as
   `lyrica.memory.sort`) (Journal previews one entry with Show all
-  beside its History eyebrow), filtered by pool, User introduced and Hide superseded (on by default), with
-  tags for notes; a search replaces the list. A memory without a title is
+  beside its History eyebrow), filtered by pool and User introduced; a search replaces the list
+  and shows a line under its page's title. A memory without a title is
   named by its first words (`firstWords`), with citations and Markdown's
   marks taken off; past its width the name ends with the first sentence when
   that fits, else at the last whole word (mid-word only when the first half
@@ -565,15 +565,17 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   word differences (`wordDiff`, computed in the browser) and Restore, and
   Edit in place with a `[[` popover of pages and people (a page shows as
   `[[Title]]` and saves as `[p:<slug>]`; the title, summary and text show
-  users as `[[Name]]` and save them as tokens). Archive, Delete, Export and Forget… on a
+  users as `[[Name]]` and save them as tokens). A page is edited as its lines, one
+  for each fact; a line the user changes or adds is the user's, and a cap
+  refused by the store shows as the error. Delete, Export and Forget… on a
   selection, and Add a memory with a Write | Import segment (export and
   import in [memory.md](memory.md#export-and-import); the downloaded file
   is made from the response in the browser and kept nowhere else). The page's
-  counts, list (every page More has opened), tags and open memory read again
+  counts, list (every page More has opened) and open memory read again
   after its own changes and on `ShellContext.changed`, so a memory deleted
   here, in another tab or by the agent leaves the list at once; an open one deleted
   elsewhere reads "This memory is gone." The **Recent** layer (`kinds=entry`) lists
-  the logged messages written since sleep last consolidated
+  the logged messages written since sleep last ran
   (`PoolStore.recentEntries`), newest first and paged by `before`; one
   opens as a memory of kind `entry` (`GET …/memory/<pool>/e:…`), read-only
   (no Edit or ⋯; the API answers 405 to a change), with its thread under
@@ -604,13 +606,12 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   select (Nightly, Only when I ask) and, when nightly, a **Time** field, saved
   by its **Save** (`PATCH …/sleep/<pool>`). `…/history/sleep` lists all runs newest first and reads a run
   when its row opens
-  (`GET …/runs/<id>`). A row shows Notes, Pages with their word diff, Questions,
+  (`GET …/runs/<id>`). A row shows Pages, Questions,
   Thoughts, the Dream and the WAKE, each linking to the Memory page at that
   memory (`…/memory/<pool>/<id>`; a `t:` or `e:` source links to its thread);
   a skipped run is one line and does not open, unless its renamed-files step
   respelled memories first (it began before it ended; docs/sleep.md step 0),
-  when it opens to them. Notes lists the notes the run made, then those it
-  edited. The newest run of a pool ends with **Undo this night…** when its
+  when it opens to them. The newest run of a pool ends with **Undo this night…** when its
   detail has `undo`: greyed (`aria-disabled`) with `blocked` as its tooltip,
   otherwise a dialog ("Undo this night?") whose **Undo** posts
   `…/runs/<id>/undo`; the row then reads "Undone" from the detail it returns.
@@ -1143,7 +1144,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   Status, the sleep runs, memory counts, Memory use and the Models page every minute
   while visible and on focus; stale Debian systemd units with the
   action to run `install.sh`, the server's network self-test, sleep time,
-  last sleep per shown pool from `GET …/sleep`, memory pages and notes from
+  last sleep per shown pool from `GET …/sleep`, memory pages and lines from
   `GET …/memory`, start unlocked; **Model hosts** from the shell's Models page,
   each host's state word and Models' `GpuBlock`s, `CpuBlock` and `RamBlock`; then **Model calls · last 24
   hours**: `ModelCallFacts.tsx` draws from GET Status's `modelFacts` a facts
@@ -1184,7 +1185,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   Opened (the same `Legend` toggles, kept as `lyrica.status.hiddenUses`; the
   specs drop what's off), two charts with `ModelCallFacts.tsx`'s `Chart` (uses per day on the
   user's clock, `perDaySpec`; the ten most used, `topSpec`), then **Most
-  used | Most cited** rows, each memory a link into the memory browser
+  used** rows, each memory a link into the memory browser
   (`recalledHref`).
   Tooltips explain scope, pace and fallback markers; no errors or retries are
   inferred), **Agent name** (Name, 1–40 characters
@@ -1430,7 +1431,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   child, and a subagent's task. Where a link can't go (the pinned list, a
   failed tool call's message) the title shows as plain text.
   The user's sit in a tinted block.
-- Thinking, recalls, saved notes and tool calls are one-line markers that
+- Thinking, recalls, saved lines and tool calls are one-line markers that
   expand when tapped. Thinking's reads Show reasoning, and Hide reasoning
   while open. An expanded tool call or reasoning stays open when the turn
   ends and the stored copy replaces the live one: a call by its ID in
@@ -1653,9 +1654,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   a box (Save, Cancel; Enter makes a new line) whose text is sent in its
   place, then Branch, Read
   aloud (agent replies), React and the ⋯ (More actions, `MessageMenu`): Pin or
-  Unpin; Remember this (a labelled field under the message, prefilled with
-  its first line, whose Remember button writes a user-introduced note in the
-  thread's pool citing the message; `RememberBox` in `src/Messages.tsx`);
+  Unpin;
   Start a thread in a project chat; on agent replies Regenerate with… (the
   thread's chat models, `isChatModel` in `ModelLabel.tsx`, the same filter
   lyricad uses, so image, speech, embedding and reranker offerings stay out; the
