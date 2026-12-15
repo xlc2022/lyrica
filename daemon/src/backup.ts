@@ -125,7 +125,7 @@ const refused = (message: string) => new HttpError(400, message);
 async function read(file: Buffer, scope: Api.SettingsScope, passphrase: string | undefined): Promise<{ header: Api.SettingsFileHeader; records: BackupRecord[] }> {
   let text: string;
   try { text = gunzipSync(file, { maxOutputLength: UNPACKED_LIMIT }).toString("utf8"); } catch { throw refused("Not a Lyrica file."); }
-  const cut = refused("This file is cut off.");
+  const cut = refused("File is cut off.");
   if (!text.endsWith("\n")) throw cut;
   const at = text.lastIndexOf("\n", text.length - 2);
   if (at < 0) throw cut;
@@ -145,12 +145,12 @@ async function read(file: Buffer, scope: Api.SettingsScope, passphrase: string |
   if (header.sealed) {
     const sealed = parse<{ t?: string; data?: string }>(lines[1] ?? "", cut);
     if (lines.length !== 2 || sealed?.t !== "sealed" || typeof sealed.data !== "string") throw cut;
-    if (!passphrase) throw refused("This file needs its passphrase.");
+    if (!passphrase) throw refused("Passphrase required for this file.");
     try {
       const opened = await openText(sealed.data, passphrase, header.sealed, lines[0]!);
       body = opened ? opened.split("\n") : [];
     } catch (err) {
-      if (err instanceof WrongPassword) throw refused("That isn't this file's passphrase.");
+      if (err instanceof WrongPassword) throw refused("Wrong passphrase for this file.");
       if (err instanceof BackupRefused) throw cut;
       throw err;
     }
@@ -183,7 +183,7 @@ export async function importSettings(d: Lyricad, user: User, scope: Api.Settings
     const apply = (db: Parameters<typeof applySettings>[0]) => {
       try { return applySettings(db, specs, records); } catch (err) {
         if (err instanceof BackupEndpointConflict) throw refused("A Claude Console endpoint conflicts with another endpoint in this file. Rename the endpoint here before importing.");
-        if (err instanceof BackupRefused) throw refused("This file has settings this Lyrica can't read. Nothing was imported.");
+        if (err instanceof BackupRefused) throw refused("The file has settings this release can't read. Nothing was imported.");
         throw err;
       }
     };

@@ -44,8 +44,8 @@ export interface Voice {
 
 /** A server that runs some models in vLLM's or llama.cpp's place, where install.sh added it. */
 export type Engine = "sglang" | "maya";
-/** The GGUF architecture Project Maya serves (its maya-ds4 engine: DeepSeek V4.1 Flash). */
-export const MAYA_ARCHITECTURE = "deepseek41";
+/** The GGUF architectures Project Maya serves: DeepSeek V4.1 Flash (its maya-ds4 engine) and GLM-5.3, 744B (its maya engine). */
+export const MAYA_ARCHITECTURES: readonly string[] = ["deepseek41", "glm-dsa"];
 
 export interface TextModel {
   /** Path relative to the models folder, with `/`. */
@@ -109,7 +109,7 @@ export interface TextModel {
    * A vLLM model that SGLang serves instead (install.sh --glm5.3f-sglang): one in ModelOpt's mixed format
    * (`quantization_config.quant_method` "modelopt_mixed"), which no vLLM loads. It is otherwise a vLLM model.
    * Or a GGUF that Project Maya serves in llama.cpp's place, on a host with Maya (install.sh --maya): a DeepSeek
-   * V4.1 GGUF (`deepseek41`); the scheduler marks it (Scheduler.withEngine). It is otherwise a llama.cpp model.
+   * V4.1 GGUF (`deepseek41`) or a GLM-5.3 one (`glm-dsa`); the scheduler marks it (Scheduler.withEngine). It is otherwise a llama.cpp model.
    */
   engine?: Engine;
   /** A speech model's ONNX file, relative to its folder. */

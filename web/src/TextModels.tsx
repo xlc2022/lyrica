@@ -789,9 +789,9 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
     {ep && !onHost && (
       <fieldset className="sgroup" disabled={!s || busy || !own}>
         <legend className="eyebrow">Context</legend>
-        <SRow label="Context window" word={ctxShown ? "set by hand" : s?.contextWindow.source === "assumed" ? "assumed" : s?.contextWindow.source === "host" ? "loaded" : undefined} unit="tokens">
+        <SRow label="Context window" word={ctxShown ? "set by hand" : s?.contextWindow.source === "assumed" ? "unknown" : s?.contextWindow.source === "host" ? "loaded" : undefined} unit="tokens">
           <input type="number" min={512} step={1024} aria-label="Context window" value={ctxShown} onChange={(e) => setCtxText(e.target.value)}
-            placeholder={s && !hand ? s.contextWindow.value.toLocaleString("en-US") : undefined} />
+            placeholder={s && !hand && s.contextWindow.source !== "assumed" ? s.contextWindow.value.toLocaleString("en-US") : undefined} />
         </SRow>
       </fieldset>
     )}

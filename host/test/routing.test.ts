@@ -97,22 +97,25 @@ it("gives a model in ModelOpt's mixed format to SGLang, and offers it only where
   expect(sglang.statePath.endsWith("sglang.json")).toBe(true);
 });
 
-it("gives a DeepSeek V4.1 GGUF to Maya where install.sh added it, and to llama.cpp elsewhere", () => {
+it("gives a DeepSeek V4.1 or GLM-5.3 GGUF to Maya where install.sh added it, and to llama.cpp elsewhere", () => {
   const dir = mkdtempSync(join(tmpdir(), "lyrica-models-"));
   mkdirSync(join(dir, "ds"));
   for (const n of [1, 2]) writeFileSync(join(dir, `ds/DS-Maya-S-0000${n}-of-00002.gguf`), ggufBytes({ "general.architecture": "deepseek41", "tokenizer.ggml.model": "gpt2" }));
+  mkdirSync(join(dir, "glm"));
+  for (const n of [1, 2]) writeFileSync(join(dir, `glm/GLM-5.3-Maya-XS-0000${n}-of-00002.gguf`), ggufBytes({ "general.architecture": "glm-dsa", "tokenizer.ggml.model": "gpt2" }));
   writeFileSync(join(dir, "qwen.gguf"), ggufBytes({ "general.architecture": "qwen3", "tokenizer.ggml.model": "gpt2" }));
   const vllm = new Vllm({ url: "http://127.0.0.1:1/{port}", serving: mkdtempSync(join(tmpdir(), "lyrica-serving-")), models: "/models" });
   const llamacpp = new LlamaCpp({ url: "http://127.0.0.1:1", serving: mkdtempSync(join(tmpdir(), "lyrica-serving-")), models: "/models", device: (i) => `CUDA${i}` });
   const state = { get: () => ({}) } as never;
   const models = scanTextModels(dir);
   const without = new Scheduler({ monitor: new FakeGpus([]), backends: { llamacpp, vllm }, state, log: stdoutLog });
-  expect(models.map((m) => without.withEngine(m).engine)).toEqual([undefined, undefined]);
+  expect(models.map((m) => without.withEngine(m).engine)).toEqual([undefined, undefined, undefined]);
   const maya = new Vllm({ url: "http://127.0.0.1:1/{port}", serving: mkdtempSync(join(tmpdir(), "lyrica-serving-")), models: "/models", engine: "maya" });
   const withIt = new Scheduler({ monitor: new FakeGpus([]), backends: { llamacpp, vllm, maya }, state, log: stdoutLog });
-  const [ds, qwen] = models.map((m) => withIt.withEngine(m));
+  const [ds, glm, qwen] = models.map((m) => withIt.withEngine(m));
   // One model for the split, by its first shard; still a llama.cpp model to the GPUs' Servers.
   expect(ds).toMatchObject({ id: "ds/DS-Maya-S-00001-of-00002.gguf", server: "llamacpp", engine: "maya" });
+  expect(glm).toMatchObject({ architecture: "glm-dsa", engine: "maya" });
   expect(qwen!.engine).toBeUndefined();
   expect(withIt.engines).toEqual(["maya"]);
   expect(maya.statePath.endsWith("maya.json")).toBe(true);

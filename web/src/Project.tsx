@@ -402,9 +402,9 @@ export function ProjectSection({ ctx, base, summary, onSummary }: SectionProps) 
   return (
     <form className="card project-form" aria-label="Project" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <Row label="Instructions" htmlFor="p-instructions">
-        <textarea id="p-instructions" rows={6} maxLength={4000} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder={`Added to the context of every thread.`} />
+        <textarea id="p-instructions" rows={6} maxLength={5000} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder={`Added to the context of every thread.`} />
         <div className="with-count">
-          <small className="muted num">{instructions.length} / 4000</small>
+          <small className="muted num">{instructions.length} / 5000</small>
           <a className="small" href={href({ page: "memory", userId: ctx.user.id, pool: summary.pool, id: ps!.pageId })} title={`Knowledge of the project, rewritten by sleep.`}>Project page</a>
         </div>
         <Switch label="Ask first" hint={`The agent can change the instructions. On: those changes wait here as a draft.`} checked={ask} onChange={setAsk} />

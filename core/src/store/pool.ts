@@ -397,7 +397,7 @@ export const SLEEP_FOCUS_LIMIT = 300;
 export const SLEEP_HISTORY_DAYS = 90;
 const sleepHistoryCutoff = () => new Date(Date.now() - SLEEP_HISTORY_DAYS * 24 * 3600_000).toISOString();
 /** Well under the project section's budget, so the notes and threads after them always fit. */
-export const INSTRUCTIONS_LIMIT = 4000;
+export const INSTRUCTIONS_LIMIT = 5000;
 /** How much more a project's own memories weigh in recall from inside that project. A boost, never a filter. */
 export const PROJECT_BOOST = 1.5;
 /** The most candidates a filtered search scans per query. */

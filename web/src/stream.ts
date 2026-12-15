@@ -10,7 +10,7 @@ const LISTENED: Record<ThreadEvent["type"], true> = {
   recall: true, remember: true, permission: true, permission_end: true, usage: true, queue: true, received: true, error: true,
   offline: true, title: true, settings: true, turn_end: true, delegation: true, notice: true, rewound: true, child: true, pull: true,
   reactions: true, renamed: true, steps: true, wakeups: true, context: true, compacting: true, compacted: true, gpu_wait: true, live_call: true,
-  output: true, jobs: true,
+  output: true, jobs: true, context_unknown: true,
 };
 const EVENT_TYPES = Object.keys(LISTENED) as ThreadEvent["type"][];
 
