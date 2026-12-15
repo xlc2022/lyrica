@@ -48,7 +48,6 @@ const T5 = safetensors({ "encoder.block.0.layer.0.SelfAttention.q.weight": { dty
 const wan = (channels: number, dim: number) => safetensors({ "head.modulation": { shape: [1, 6, dim] }, "patch_embedding.weight": { shape: [dim, channels, 1, 2, 2] }, "blocks.0.ffn.0.weight": {} });
 const WAN_5B = wan(48, 3072);
 // Wan 2.2 5B's FastWan LoRA, which its starter runs with: 3072 wide.
-const FASTWAN = safetensors({ "diffusion_model.blocks.0.self_attn.q.lora_down.weight": { shape: [16, 3072] }, "diffusion_model.blocks.0.self_attn.q.lora_up.weight": { shape: [3072, 16] } });
 const WAN_T2V = wan(16, 5120);
 const WAN_I2V = wan(36, 5120);
 // Wan GGUF experts. QuantStack's carry three keys of metadata and the 5-D patch embedding as it is;
@@ -183,8 +182,8 @@ describe("parts", () => {
   });
 });
 
-describe("FLUX.2 klein parts", () => {
-  it("tells klein 4B from 9B by its text input, FLUX.2's VAE by its 32 channels and Qwen3 8B by its width, so each fits its template", () => {
+describe("FLUX klein parts", () => {
+  it("tells klein 4B from 9B by its text input, FLUX.2's VAE by its 32 channels and Qwen3 8B by its width, and proposes no FLUX.2 klein", () => {
     const klein = (txt: number) => safetensors({ "double_blocks.0.img_attn.qkv.weight": {}, "single_blocks.0.linear1.weight": {}, "double_stream_modulation_img.lin.weight": {}, "txt_in.weight": { shape: [3072, txt] } });
     const qwen3 = (width: number) => safetensors({ "model.layers.0.self_attn.q_proj.weight": {}, "model.layers.0.self_attn.q_norm.weight": {}, "model.embed_tokens.weight": { shape: [151936, width] } });
     const dir = folder({
@@ -202,28 +201,10 @@ describe("FLUX.2 klein parts", () => {
       "qwen_3_4b.safetensors": ["text_encoder", "qwen3", "qwen3"],
       "qwen_3_8b_fp8mixed.safetensors": ["text_encoder", "qwen3_8b", "qwen3"],
     });
-    // A klein 4B proposal takes the 4B encoder and FLUX.2's VAE, and makes and edits.
+    // FLUX.2 klein has no template here: its files are told apart from FLUX.1's, so none is proposed as FLUX.1.
     const b = new RecipeBook(mkdtempSync(join(tmpdir(), "lyrica-book-")), TEMPLATES, STARTERS);
     b.propose(scanParts(dir));
-    const r = b.all().find((x) => x.arch === "flux2-klein-4b")!;
-    expect(r).toMatchObject({ template: "flux2-klein-4b", does: ["create", "edit"] });
-    expect(r.parts.map((p) => p.file).sort()).toEqual(["flux-2-klein-4b-fp8.safetensors", "flux2-vae.safetensors", "qwen_3_4b.safetensors"]);
-  });
-
-  it("fills klein's edit with the image's own size and each reference on both conditionings, and a create with the asked size", () => {
-    const t = TEMPLATES.get("flux2-klein-4b")!;
-    const p = (role: Recipe["parts"][number]["role"], file: string, slot: string | null = null) => ({ role, slot, file, added: false });
-    const parts = [p("diffusion", "k.safetensors"), p("text_encoder", "q.safetensors", "qwen3"), p("vae", "v.safetensors")];
-    const base = { prompt: "x", seed: 1, steps: 4, cfg: 1, sampler: "euler", count: 1, width: 1024, height: 768 };
-    const made = fill(t, parts, [], base);
-    expect(made.canvas!.inputs).toMatchObject({ width: 1024, height: 768 });
-    expect(Object.keys(made)).not.toContain("canvas_image");
-    const edit = fill(t, parts, [], { ...base, image: "in.png", reference1: "r.png" });
-    expect(edit.canvas_image!.inputs).toMatchObject({ width: ["size", 0], height: ["size", 1] });
-    expect(edit.sample!.inputs.sigmas).toEqual(["sigmas_image", 0]);
-    expect(edit.pos_ref1!.inputs.conditioning).toEqual(["pos_image", 0]);
-    expect(edit.guider!.inputs).toMatchObject({ positive: ["pos_ref1", 0], negative: ["neg_ref1", 0] });
-    expect(Object.keys(edit)).not.toContain("canvas");
+    expect(b.all().filter((x) => x.parts.some((q) => q.file?.startsWith("flux-2-klein")))).toEqual([]);
   });
 
   it("puts APG and FreSca on Qwen-Image 2.1's model path only when a recipe sets them", () => {
@@ -503,7 +484,6 @@ describe("video parts", () => {
 
   it("times clips on each model's frame grid, up to its longest", () => {
     const frames = (t: string, d: number) => videoValues(TEMPLATES.get(t)!.video!, d, 1280, 704, 20).frames;
-    expect(frames("wan22-5b", 5)).toBe(121);
     expect(frames("wan22-i2v-14b", 3)).toBe(49);
     expect(frames("ltx2", 10)).toBe(241);
     expect(frames("minimax-h3", 15)).toBe(362);
@@ -543,7 +523,7 @@ describe("long videos", () => {
     const added = frames(clipPlan(h3.video!, h3.continuation, 4, true));
     expect(added).toHaveLength(1);
     expect(added[0]! - 22).toBeGreaterThanOrEqual(96);
-    expect(clipPlan(TEMPLATES.get("wan22-5b")!.video!, undefined, 8)).toEqual([8]);
+    expect(clipPlan(TEMPLATES.get("wan22-t2v-14b")!.video!, undefined, 8)).toEqual([8]);
   });
 
   it("fills the continuation: the clip so far's tail anchors frame 0 and is the prompt's first frame, and the new clip joins on after its overlap", () => {
@@ -683,55 +663,35 @@ describe("recipes", () => {
 
   it("puts a starter's settings back on a recipe made from it, and only on one", () => {
     const b = new RecipeBook(mkdtempSync(join(tmpdir(), "lyrica-book-")), TEMPLATES, STARTERS);
-    const starter = STARTERS.find((s) => s.id === "flux-schnell")!;
+    const starter = STARTERS.find((s) => s.id === "z-image-turbo")!;
     const { recipe } = b.fromStarter(starter, () => null);
     b.patch(recipe.id, { op: "defaults", defaults: { steps: 12, width: 640, negativePrompt: "blurry" } }, []);
     expect(b.patch(recipe.id, { op: "starterDefaults" }, []).defaults).toEqual(starter.defaults);
-    // A Wan 2.2 5B installed before its starter took FastWan gets the LoRA as a missing part with the 6 steps, so it
+    // A recipe made without its starter's speed LoRA gets the LoRA as a missing part with the starter's 8 steps, so it
     // waits for the download rather than running them without it.
-    const wan = STARTERS.find((s) => s.id === "wan2.2-ti2v-5b")!;
-    const old = b.fromStarter({ ...wan, parts: wan.parts.filter((p) => p.role !== "lora"), defaults: { ...wan.defaults, steps: 20, cfg: 5 } }, () => null).recipe;
+    const h3 = STARTERS.find((s) => s.id === "minimax-h3-turbo")!;
+    const old = b.fromStarter({ ...h3, parts: h3.parts.filter((p) => p.role !== "lora"), defaults: { ...h3.defaults, steps: 30, cfg: 5 } }, () => null).recipe;
     const reset = b.patch(old.id, { op: "starterDefaults" }, []);
-    expect(reset.defaults).toMatchObject({ steps: 6, cfg: 1 });
-    expect(reset.parts.find((p) => p.role === "lora")).toMatchObject({ slot: "speed", file: null, missing: { repo: "Kijai/WanVideo_comfy" } });
+    expect(reset.defaults).toMatchObject({ steps: 8, cfg: 1 });
+    expect(reset.parts.find((p) => p.role === "lora")).toMatchObject({ slot: "speed", file: null, missing: { repo: "lightx2v/Minimax-h3-Turbo" } });
     expect(b.ready(reset, new Set(reset.parts.filter((p) => p.file).map((p) => p.file!)))).toBe(false);
     // A copy is its own recipe: it has no starter to go back to.
     const copy = b.copy(recipe.id, "mine");
     expect(() => b.patch(copy.id, { op: "starterDefaults" }, [])).toThrow(/wasn't made from a starter/);
   });
 
-  it("runs Wan 2.2 5B with its FastWan LoRA, and a recipe made without it stays as it was", () => {
-    const b = new RecipeBook(mkdtempSync(join(tmpdir(), "lyrica-book-")), TEMPLATES, STARTERS);
-    const starter = STARTERS.find((s) => s.id === "wan2.2-ti2v-5b")!;
-    const fresh = b.fromStarter(starter, () => null);
-    expect(fresh.recipe.parts).toContainEqual(expect.objectContaining({ role: "lora", slot: "speed", file: expect.stringMatching(/FastWan/) }));
-    expect(fresh.recipe.defaults).toMatchObject({ steps: 6, cfg: 1 });
-    // Its steps and CFG need the LoRA: without it the recipe isn't ready.
-    const files = (r: Recipe) => new Set(r.parts.map((p) => p.file!));
-    expect(b.ready(fresh.recipe, files(fresh.recipe))).toBe(true);
-    expect(b.ready(fresh.recipe, new Set([...files(fresh.recipe)].filter((f) => !/FastWan/.test(f))))).toBe(false);
-
-    // One installed before keeps its 20 steps at CFG 5, and installing again doesn't add the LoRA.
-    const old = new RecipeBook(mkdtempSync(join(tmpdir(), "lyrica-book-")), TEMPLATES, STARTERS);
-    const before = { ...starter, parts: starter.parts.filter((p) => p.role !== "lora"), defaults: { ...starter.defaults, steps: 20, cfg: 5 } };
-    const { recipe } = old.fromStarter(before, () => null);
-    const again = old.fromStarter(starter, () => null);
-    expect(again.recipe.id).toBe(recipe.id);
-    expect(again.recipe.parts.some((p) => p.role === "lora")).toBe(false);
-    expect(again.toDownload.some((p) => p.role === "lora")).toBe(false);
-    expect(old.ready(again.recipe, files(again.recipe))).toBe(true);
-    expect(again.recipe.defaults).toMatchObject({ steps: 20, cfg: 5 });
-  });
-
-  it("proposes a scanned Wan 2.2 5B with its FastWan LoRA, missing until it's here", () => {
-    const W = "lyrica/huggingface/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/split_files";
-    const dir = folder({ [`${W}/diffusion_models/wan2.2_ti2v_5B_fp16.safetensors`]: WAN_5B, [`${W}/vae/wan2.2_vae.safetensors`]: WAN22_VAE, "other/umt5.safetensors": UMT5 });
+  it("proposes a scanned MiniMax-H3 with its starter's speed LoRA, missing until it's here", () => {
+    const M = "lyrica/huggingface/Comfy-Org/MiniMax-H3";
+    const dir = folder({
+      [`${M}/diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors`]: H3, [`${M}/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors`]: QWEN3VL_32B,
+      [`${M}/vae/minimax_h3_video_vae_int8_convrot.safetensors`]: H3_VAE, [`${M}/vae/minimax_h3_audio_vae_fp32.safetensors`]: H3_AUDIO_VAE,
+    });
     const b = new RecipeBook(mkdtempSync(join(tmpdir(), "lyrica-book-")), TEMPLATES, STARTERS);
     const parts = scanParts(dir);
     b.propose(parts);
-    const r = b.all().find((x) => x.arch === "wan2.2-5b")!;
+    const r = b.all().find((x) => x.template === "minimax-h3")!;
     const lora = r.parts.find((p) => p.role === "lora")!;
-    expect(lora).toMatchObject({ slot: "speed", file: null, missing: { repo: "Kijai/WanVideo_comfy" } });
+    expect(lora).toMatchObject({ slot: "speed", file: null, missing: { repo: "lightx2v/Minimax-h3-Turbo" } });
     expect(b.ready(r, new Set(parts.map((p) => p.file)))).toBe(false);
   });
 
@@ -815,19 +775,6 @@ describe("recipes", () => {
     expect(wf.shift!.inputs.model).toEqual(["lora_0", 0]);
     expect(wf.latent!.inputs).toEqual({ width: 1024, height: 768, batch_size: 2 });
     expect(JSON.stringify(wf)).not.toContain("$");
-
-    const edit = fill(TEMPLATES.get("qwen-image-edit")!, [
-      { role: "diffusion", slot: null, file: "e.safetensors", added: false },
-      { role: "text_encoder", slot: "qwen2.5vl", file: "vl.safetensors", added: false },
-      { role: "vae", slot: null, file: "v.safetensors", added: false },
-    ], [], { prompt: "x", negativePrompt: "", count: 1, steps: 4, cfg: 1, seed: 1, sampler: "euler", scheduler: "simple", shift: 3, image: "lyrica-image.png" });
-    expect(Object.keys(edit)).not.toContain("ref1");
-    expect(edit.pos!.inputs).not.toHaveProperty("image2");
-    expect(edit.batch!.inputs.samples).toEqual(["encoded", 0]);
-    // As ComfyUI's own template: CFGNorm after the shift, and the image at a trained resolution.
-    expect(edit.sample!.inputs.model).toEqual(["norm", 0]);
-    expect(edit.norm!.inputs).toEqual({ model: ["shift", 0], strength: 1 });
-    expect(edit.scaled!.class_type).toBe("FluxKontextImageScale");
 
     const starter = STARTERS.find((s) => s.id === "qwen-image-2.1-turbo")!;
     const qi21Parts = [
@@ -1707,14 +1654,15 @@ describe("the image API", () => {
       "v/minimax_h3_fl2va_pruned_int8_convrot.safetensors": H3, "v/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors": H3_LORA,
       "v/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors": QWEN3VL_32B, "v/minimax_h3_video_vae_int8_convrot.safetensors": H3_VAE,
       "v/minimax_h3_audio_vae_fp32.safetensors": H3_AUDIO_VAE,
-      "w/wan2.2_ti2v_5B_fp16.safetensors": WAN_5B, "w/wan2.2_vae.safetensors": WAN22_VAE, "w/umt5.safetensors": UMT5,
-      "w/Wan2_2_5B_FastWanFullAttn_lora_rank_128_bf16.safetensors": FASTWAN,
+      "w/wan2.2_t2v_high_noise_14B_fp8_scaled.safetensors": WAN_T2V, "w/wan2.2_t2v_low_noise_14B_fp8_scaled.safetensors": WAN_T2V,
+      "w/wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors": WAN_LORA, "w/wan2.2_t2v_lightx2v_4steps_lora_v1.1_low_noise.safetensors": WAN_LORA,
+      "w/wan_2.1_vae.safetensors": QWEN_VAE, "w/umt5.safetensors": UMT5,
     } });
     const { body } = await s.api("/host/v1/recipes?state=proposed");
     const h3r: Recipe = body.recipes.find((r: Recipe) => r.arch === "minimax-h3");
-    const wan: Recipe = body.recipes.find((r: Recipe) => r.arch === "wan2.2-5b");
+    const wan: Recipe = body.recipes.find((r: Recipe) => r.template === "wan22-t2v-14b");
     expect(h3r).toMatchObject({ does: ["video", "animate", "extend"], video: { maxSeconds: 15, longestSeconds: 60 } });
-    expect(wan).toMatchObject({ does: ["video", "animate"], video: { maxSeconds: 8, longestSeconds: 8 } });
+    expect(wan).toMatchObject({ does: ["video"], video: { maxSeconds: 8, longestSeconds: 8 } });
     await s.api("/host/v1/recipes/confirm", { body: { ids: [h3r.id, wan.id] } });
 
     // 32 seconds: a first clip, then two continuations, each from the clip so far, with the next seed.
@@ -1872,55 +1820,61 @@ describe("the image API", () => {
   it("makes a clip and its poster from a video recipe, timed and sized by its template", async () => {
     const W = "lyrica/huggingface/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/split_files";
     const s = await stack({ files: {
-      [`${W}/diffusion_models/wan2.2_ti2v_5B_fp16.safetensors`]: WAN_5B, [`${W}/vae/wan2.2_vae.safetensors`]: WAN22_VAE, "other/umt5.safetensors": UMT5,
-      "other/Wan2_2_5B_FastWanFullAttn_lora_rank_128_bf16.safetensors": FASTWAN,
+      [`${W}/diffusion_models/wan2.2_t2v_high_noise_14B_fp8_scaled.safetensors`]: WAN_T2V, [`${W}/diffusion_models/wan2.2_t2v_low_noise_14B_fp8_scaled.safetensors`]: WAN_T2V,
+      [`${W}/diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors`]: WAN_I2V, [`${W}/diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors`]: WAN_I2V,
+      [`${W}/loras/wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors`]: WAN_LORA, [`${W}/loras/wan2.2_t2v_lightx2v_4steps_lora_v1.1_low_noise.safetensors`]: WAN_LORA,
+      [`${W}/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors`]: WAN_LORA, [`${W}/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors`]: WAN_LORA,
+      [`${W}/vae/wan_2.1_vae.safetensors`]: QWEN_VAE, "other/umt5.safetensors": UMT5,
     } });
     const { body } = await s.api("/host/v1/recipes?state=proposed");
-    const wan: Recipe & { video: { fps: number; audio: boolean } } = body.recipes.find((r: Recipe) => r.arch === "wan2.2-5b");
+    const wan: Recipe & { video: { fps: number; audio: boolean } } = body.recipes.find((r: Recipe) => r.template === "wan22-t2v-14b");
+    const i2v: Recipe = body.recipes.find((r: Recipe) => r.template === "wan22-i2v-14b");
     const z: Recipe = body.recipes.find((r: Recipe) => r.arch === "z-image");
-    expect(wan).toMatchObject({ does: ["video", "animate"], ready: true, video: { fps: 24, audio: false } });
-    await s.api("/host/v1/recipes/confirm", { body: { ids: [wan.id, z.id] } });
+    expect(wan).toMatchObject({ does: ["video"], ready: true, video: { fps: 16, audio: false } });
+    expect(i2v).toMatchObject({ does: ["animate"], ready: true });
+    await s.api("/host/v1/recipes/confirm", { body: { ids: [wan.id, i2v.id, z.id] } });
 
     const made = await s.api("/host/v1/videos/create", { body: { recipe: wan.id, prompt: MARKER, seed: 5 } });
     expect(made.status).toBe(200);
     expect(Buffer.from(made.body.video.mp4, "base64")).toEqual(MP4);
     expect(Buffer.from(made.body.poster, "base64")).toEqual(PNG);
-    // 5 seconds at 24 fps on Wan's grid of 4 frames plus 1; the poster gives the size.
-    expect(made.body.video).toMatchObject({ frames: 121, fps: 24, duration: 121 / 24, audio: false, seed: 5, width: 1, height: 1 });
+    // 5 seconds at 16 fps on Wan's grid of 4 frames plus 1; the poster gives the size.
+    expect(made.body.video).toMatchObject({ frames: 81, fps: 16, duration: 81 / 16, audio: false, seed: 5, width: 1, height: 1 });
     const sent = s.comfyFake.seen.prompts[0];
-    expect(sent.latent.inputs).toEqual({ vae: ["load_vae", 0], width: 1280, height: 704, length: 121, batch_size: 1 });
-    // The starter's steps and CFG, with FastWan on the model before the shift.
-    expect(sent.sample.inputs).toMatchObject({ steps: 6, cfg: 1, sampler_name: "uni_pc" });
-    expect(sent.lora_speed.inputs).toMatchObject({ lora_name: "other/Wan2_2_5B_FastWanFullAttn_lora_rank_128_bf16.safetensors", strength_model: 1 });
-    expect(sent.shift.inputs.model).toEqual(["lora_speed", 0]);
+    expect(sent.latent.inputs).toEqual({ width: 1280, height: 720, length: 81, batch_size: 1 });
+    // The starter's steps and CFG, with each expert's speed LoRA on its model before the shift.
+    expect(sent.high.inputs).toMatchObject({ steps: 4, cfg: 1, sampler_name: "euler", noise_seed: 5 });
+    expect(sent.lora_high.inputs).toMatchObject({ lora_name: `${W}/loras/wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors`, strength_model: 1 });
+    expect(sent.shift_high.inputs.model).toEqual(["lora_high", 0]);
     expect(Object.keys(sent)).not.toContain("load");
+    expect(Object.keys(sent)).not.toContain("interpolate");
     expect(s.comfyFake.seen.historyCleared).toBe(1);
 
     // A job's own sampling settings replace the recipe's for that job only; a bad name is refused before any job.
     const tuned = await s.api("/host/v1/videos/create", { body: { recipe: wan.id, prompt: "x", steps: 12, cfg: 3, sampler: "euler", scheduler: "beta", shift: 5 } });
     expect(tuned.status).toBe(200);
-    expect(s.comfyFake.seen.prompts[1].sample.inputs).toMatchObject({ steps: 12, cfg: 3, sampler_name: "euler", scheduler: "beta" });
+    expect(s.comfyFake.seen.prompts[1].high.inputs).toMatchObject({ steps: 12, cfg: 3, sampler_name: "euler", scheduler: "beta" });
     expect((await s.api("/host/v1/videos/create", { body: { recipe: wan.id, prompt: "x", sampler: "Euler A!" } })).body.error.message).toMatch(/sampler must be a ComfyUI sampler name/);
     expect((await s.api("/host/v1/videos/create", { body: { recipe: wan.id, prompt: "x", shift: 50 } })).body.error.message).toMatch(/shift must be a number from 0 to 20/);
     s.comfyFake.seen.prompts.splice(1);
 
     // Animating: the first frame is uploaded, and with no size asked the clip takes the image's shape at the recipe's area.
-    const animated = await s.api("/host/v1/videos/create", { body: { recipe: wan.id, prompt: "x", image: PNG.toString("base64"), duration: 2 } });
+    const animated = await s.api("/host/v1/videos/create", { body: { recipe: i2v.id, prompt: "x", image: PNG.toString("base64"), duration: 2 } });
     expect(animated.status).toBe(200);
     const second = s.comfyFake.seen.prompts[1];
-    expect(second.latent.inputs).toMatchObject({ width: 960, height: 960, length: 49, start_image: ["scale", 0] });
+    expect(second.i2v.inputs).toMatchObject({ width: 960, height: 960, length: 33, start_image: ["load", 0] });
     expect(second.load.inputs.image).toBe("lyrica-image.png");
     expect(s.comfyFake.seen.uploads).toEqual(["lyrica-image.png", "lyrica-image.png"]);
 
     // A size is snapped to the template's step, and an aspect ratio keeps the recipe's area in its shape.
-    await s.api("/host/v1/videos/create", { body: { recipe: wan.id, prompt: "x", width: 1360, height: 768 } });
-    expect(s.comfyFake.seen.prompts[2].latent.inputs).toMatchObject({ width: 1376, height: 768 });
+    await s.api("/host/v1/videos/create", { body: { recipe: wan.id, prompt: "x", width: 1366, height: 768 } });
+    expect(s.comfyFake.seen.prompts[2].latent.inputs).toMatchObject({ width: 1360, height: 768 });
     await s.api("/host/v1/videos/create", { body: { recipe: wan.id, prompt: "x", aspectRatio: "9:16" } });
-    expect(s.comfyFake.seen.prompts[3].latent.inputs).toMatchObject({ width: 704, height: 1280 });
+    expect(s.comfyFake.seen.prompts[3].latent.inputs).toMatchObject({ width: 720, height: 1280 });
     // At a 2 MP area a wide shape meets 2048: both sides shrink by one factor, so 21:9 stays about 21:9.
     await s.api(`/host/v1/recipes/${wan.id}`, { method: "PATCH", body: { op: "defaults", defaults: { width: 1920, height: 1088 } } });
     await s.api("/host/v1/videos/create", { body: { recipe: wan.id, prompt: "x", aspectRatio: "21:9" } });
-    expect(s.comfyFake.seen.prompts[4].latent.inputs).toMatchObject({ width: 2048, height: 864 });
+    expect(s.comfyFake.seen.prompts[4].latent.inputs).toMatchObject({ width: 2048, height: 880 });
 
     const refused = async (path: string, extra: object) => (await s.api(path, { body: { recipe: wan.id, prompt: "x", ...extra } })).body.error.message;
     expect(await refused("/host/v1/videos/create", { width: 100 })).toMatch(/from 256 to 2048/);
@@ -2046,8 +2000,8 @@ describe("the image API", () => {
     // The test folder holds two of its parts at their download paths, but not its diffusion model.
     expect(z.parts.map((p: { present: boolean }) => p.present)).toEqual([false, true, true]);
     expect(body.starters.map((st: { id: string }) => st.id)).toEqual([
-      "cobijada-h3-hybrid-realism-w4a8", "cobijada-h3-hybrid-realism", "cobijada-h3-hybrid-w4a8", "cobijada-h3-hybrid", "cyberrealistic-krea2-4-fast", "cyberrealistic-krea2-4", "flux-schnell", "flux2-klein-4b", "flux2-klein-9b", "flux3-klein", "gonzalomo-krea2-4-fast", "gonzalomo-krea2-4", "juggernaut-xl-v9", "krea2-raw", "krea2-turbo-uncensored", "krea2-turbo", "kroma-fast", "kroma", "ltx-2.5-distilled", "minimax-h3-edit", "minimax-h3-image-w4a8", "minimax-h3-image", "minimax-h3-turbo-realism-w6a8", "minimax-h3-turbo-w6a8", "minimax-h3-turbo", "moss-image-edit", "moss-image", "p-h3-image-w4a8", "p-h3-image", "qwen-image-2.1-max-realism", "qwen-image-2.1-turbo-bf16", "qwen-image-2.1-turbo", "qwen-image-2.1", "qwen-image-2512", "qwen-image-edit", "qwen-image", "realism-stable-yogi-3-fast", "realism-stable-yogi-3", "realism-stable-yogi-moss-2", "realvisxl-v5", "scail-2", "sdxl", "seedvr2-3b", "seedvr2-7b", "singularity-h3-v2-realism-w6a8", "singularity-h3-v2-realism", "singularity-h3-v2-w6a8", "singularity-h3-v2",
-      "wan2.2-i2v-14b-q5", "wan2.2-i2v-14b", "wan2.2-t2v-14b-q5", "wan2.2-t2v-14b", "wan2.2-ti2v-5b", "z-image-turbo",
+      "cobijada-h3-hybrid-realism-w4a8", "cobijada-h3-hybrid-realism", "cobijada-h3-hybrid-w4a8", "cobijada-h3-hybrid", "cyberrealistic-krea2-4-fast", "cyberrealistic-krea2-4", "flux3-klein", "gonzalomo-krea2-4-fast", "gonzalomo-krea2-4", "juggernaut-xl-v9", "krea2-raw", "krea2-turbo-uncensored", "krea2-turbo", "kroma-fast", "kroma", "ltx-2.5-distilled", "minimax-h3-edit", "minimax-h3-image-w4a8", "minimax-h3-image", "minimax-h3-turbo-realism-w6a8", "minimax-h3-turbo-w6a8", "minimax-h3-turbo", "moss-image-edit", "moss-image", "p-h3-image-w4a8", "p-h3-image", "qwen-image-2.1-max-realism", "qwen-image-2.1-turbo-bf16", "qwen-image-2.1-turbo", "qwen-image-2.1", "realism-stable-yogi-3-fast", "realism-stable-yogi-3", "realism-stable-yogi-moss-2", "realvisxl-v5", "scail-2", "sdxl", "seedvr2-3b", "seedvr2-7b", "singularity-h3-v2-realism-w6a8", "singularity-h3-v2-realism", "singularity-h3-v2-w6a8", "singularity-h3-v2",
+      "wan2.2-i2v-14b-q5", "wan2.2-i2v-14b", "wan2.2-t2v-14b-q5", "wan2.2-t2v-14b", "z-image-turbo",
     ]);
     // Download image model groups them by family and folds a model's variants into one row.
     expect(z).toMatchObject({ family: "Z-Image", does: ["create"] });
@@ -2071,9 +2025,9 @@ describe("the image API", () => {
     const onSd = (await sd.api("/host/v1/starters")).body.starters.map((st: { id: string }) => st.id);
     expect(onSd).toContain("krea2-turbo-q5");
     // sd.cpp makes no videos, so the video starters show only on ComfyUI hosts.
-    expect(onSd).not.toContain("wan2.2-ti2v-5b");
+    expect(onSd).not.toContain("wan2.2-t2v-14b");
     // Nor edits, upscales, or a template it has no support for, though their starters name no backend.
-    for (const id of ["qwen-image-edit", "seedvr2-3b", "qwen-image-2.1-turbo"]) expect(onSd, id).not.toContain(id);
-    expect(onSd).toContain("qwen-image");
+    for (const id of ["minimax-h3-edit", "seedvr2-3b", "qwen-image-2.1-turbo"]) expect(onSd, id).not.toContain(id);
+    expect(onSd).toEqual(expect.arrayContaining(["z-image-turbo", "sdxl"]));
   });
 });

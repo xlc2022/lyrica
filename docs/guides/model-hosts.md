@@ -31,7 +31,7 @@ This guide follows `host/install.sh`. These documents are the reference:
   that run. The CUDA and ROCm images build only when their source files
   change.
 - **Real hardware.** These machines ran the stack: an RTX 3090 (chat and
-  Wan 2.2 5B clips), the host of the development deployment (Qwen-Image 2.1
+  Wan 2.2 clips), the host of the development deployment (Qwen-Image 2.1
   edits) and a CMP 100-210 (chat, dictation, voices and
   stable-diffusion.cpp images, with starters from the hub). The briefs
   record each run.
@@ -730,7 +730,7 @@ own settings. A second install of the starter does not change them.
   release of that host. Update the host first. The files and the LoRAs of
   the model stay.
 - The settings of a starter can need a LoRA that the model does not have,
-  such as FastWan for the Wan 2.2 5B starter. The LoRA then shows as
+  such as the speed LoRA of the MiniMax H3 Turbo starter. The LoRA then shows as
   missing. **Download the missing parts** fetches it, and the model runs
   again when the file is there.
 - A copy of a model has no starter to which it can go back.
@@ -859,6 +859,9 @@ Each model has a placement and serving settings.
   fits on its GPU. Two such models on one GPU unload each other each time
   the agent changes between them. Give one of them a smaller context length
   to keep both loaded.
+- If the files of a chat model give no context length and it has no saved
+  context length, the host refuses the model (`context_unknown`). Set its
+  **Context length**.
 - Set them in the **Settings** of the model on the dashboard, or from
   Lyrica with `PUT /api/u/<user id>/offerings/<offering id>/serving`.
 - The host refuses a placement that cannot operate when you save it, and it
@@ -950,7 +953,7 @@ before it changes a setting.
   the trained length.
 - With no setting, a chat model gets the largest context that goes onto its
   GPUs, to a maximum of its trained length. If the host cannot find the
-  trained length, the maximum is 32k.
+  trained length, it does not load the model. Set a Context length.
 - Only a model with its own System RAM selected keeps a part of itself in
   RAM. Its context is then the largest that the GPUs and its limit hold.
 - Thus a model can fill a GPU, and the host unloads it when a different
@@ -1073,24 +1076,18 @@ files.
   more natural than 1 megapixel. An image takes approximately 29 seconds
   and uses almost 24 GB of VRAM at its maximum. On a smaller card, ask for
   1024×1024.
-- It replaces Qwen-Image-Edit 2509 for edits. After the install, put it
+- It is the Qwen-Image starter for edits. After the install, put it
   first in the Image edits list of a column. If you like its images, also
   put it in the Fast images list or the Quality images list.
 - A masked edit on it runs through LanPaint (a pinned ComfyUI node,
   GPL-3.0). This takes approximately two and a half times as long as a
   plain edit.
 
-**Qwen-Image 2512.** This is the December 2025 release of Qwen-Image
-(Apache 2.0). It has a 20.4 GB fp8 model with the same encoder and VAE as
-the original.
-
-- At the same 20 steps and CFG 4, a 1328×1328 image takes approximately 70
-  seconds.
-- Its people, skin and light look much more like a photo than the soft,
-  pale look of **Qwen-Image (original)**. But its people frequently look
-  older than you ask.
-- The original stays in the list. A model that you installed from the
-  original keeps its link to it.
+**Older Qwen-Image starters.** Qwen-Image (original), Qwen-Image 2512 and
+Qwen-Image-Edit 2509 are not starters. Qwen-Image 2.1 replaces them. A
+model that you installed from the original or 2512 still runs. The host has
+no template for Qwen-Image-Edit 2509, so a model from it does not run.
+Delete it.
 
 **Qwen-Image 2.1 in bf16.** For ComfyUI hosts, Qwen-Image 2.1 is also
 available fully in bf16.
@@ -1132,31 +1129,25 @@ in its ⋯ menu, in Image models on the dashboard.
 
 #### FLUX
 
-**FLUX klein.** Three FLUX klein starters (ComfyUI hosts) create and edit.
+**FLUX.3 image klein.** This starter (ComfyUI hosts) creates and edits.
 
-- With an image, they change it as you ask and keep the remainder.
-- They accept a maximum of three more images as references ("put the woman
+- With an image, it changes the image as you ask and keeps the remainder.
+- It accepts a maximum of three more images as references ("put the woman
   from the second image on this bed").
 - An edit has approximately 1 MP, in the shape of the image.
 - More steps or a 2 MP edit do not help.
 
 | Starter | Licence | Files | Steps | Time |
 |---|---|---|---|---|
-| **FLUX.2 klein 4B** | Apache 2.0 | 4.1 GB. It shares the Qwen3 4B encoder of Z-Image. | 4 at CFG 1 | 2 to 4 s |
-| **FLUX.2 klein 9B** | FLUX Non-Commercial License, gated | 9.4 GB and an 8.7 GB Qwen3 8B encoder | 4 | 8 to 11 s |
-| **FLUX.3 image klein** | FLUX Kommunity License, gated | 5.8 GB and a 4.9 GB Qwen3-VL 4B encoder | 16 at CFG 1 | 5 to 16 s. The most photographic of the three. |
+| **FLUX.3 image klein** | FLUX Kommunity License, gated | 5.8 GB and a 4.9 GB Qwen3-VL 4B encoder | 16 at CFG 1 | 5 to 16 s |
 
-The gated starters need a Hugging Face token from an account that accepted
-their licence (Downloads → Accounts).
+It needs a Hugging Face token from an account that accepted its licence
+(Downloads → Accounts).
 
-**FLUX.1 schnell.** This starter is one 17.2 GB fp8 checkpoint.
-
-- By default, it creates at 1536×1536, which looks more natural than
-  1024×1024.
-- An image takes approximately 13 seconds (4 seconds at 1024×1024), and
-  ComfyUI holds approximately 23 GB of VRAM.
-- Above approximately 2.4 megapixels, it starts to repeat the subject in
-  wide images. Do not increase the size more.
+**Older FLUX starters.** FLUX.1 schnell and FLUX.2 klein 4B and 9B are not
+starters. FLUX.3 image klein is newer. A model that you installed from one
+of them stays in the list until you delete it. FLUX.2 klein has no template
+on the host, so a model from it does not run. Delete it.
 
 #### MOSS-Image
 
@@ -1566,12 +1557,14 @@ does not list them. The H3 starters for a 24 GB card are in
 
 | Starter | Files | Note |
 |---|---|---|
-| Wan 2.2 TI2V 5B | Approximately 19 GB, with its FastWan speed LoRA | Goes onto a 24 GB card. On a 3090, a 5-second clip takes approximately one minute at its 6 steps. 20 steps without the LoRA took four minutes. |
 | Wan 2.2 T2V 14B, Wan 2.2 I2V 14B | Approximately 37 GB each | |
 | **Wan 2.2 T2V 14B Q5**, **Wan 2.2 I2V 14B Q5** | Approximately 30 GB each | The same two models as Q5 GGUF quants, for a 24 GB card and less system memory. |
 | LTX-2.5 Distilled | Approximately 40 GB | Goes onto a 96 GB card. |
 | MiniMax H3 Turbo | Approximately 42 GB | Goes onto a 96 GB card. |
 
+- Wan 2.2 TI2V 5B is not a starter. The 14B Q5 starters make much
+  sharper clips. The host has no template for it, so a model from it does
+  not run. Delete it.
 - All four 14B starters also fetch a small RIFE model that changes their 16
   fps to 32 fps. A second install of a starter adds RIFE to a recipe from
   before it.
@@ -1960,6 +1953,15 @@ still holds. Then it loads the pinned models again.
 
 If llama.cpp did not answer at that time, the host can refuse a model as
 too large. `docker restart lyrica-host-llamacpp-1` corrects this.
+
+The host loads a llama.cpp model only after llama.cpp measures it. If the
+measurement fails, the host refuses the load (`not_measured`). If the host
+refuses every model, run `docker restart lyrica-host-llamacpp-1`.
+
+The host shows load progress from the reads of the disk in
+`/proc/diskstats`. On btrfs, ZFS and other file systems whose device is
+not in that file, the host shows no load progress and logs
+`no load progress`. Such a load must finish in 10 minutes.
 
 ### After a firewall reload
 

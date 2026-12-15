@@ -171,6 +171,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5 (
  * Vectors (derived) over what the search index holds, for recall by meaning
  * (docs/memory.md, "Recall by meaning"): one row per indexed item and the model that
  * made it; `vec` is float32 little-endian, NULL for an item the model skips.
+ * Pool step 24 adds `refused` (1 where the model refused the item's text).
  */
 export const VECTORS_SCHEMA = `
 CREATE TABLE IF NOT EXISTS vectors (

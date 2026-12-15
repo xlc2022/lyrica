@@ -231,6 +231,14 @@ export const STEPS: Record<DbKind, MigrationStep[]> = {
       db.exec(POOL_SCHEMA + WAKEUPS_SCHEMA + ROUTINES_SCHEMA + WATCHES_SCHEMA + SKILLS_SCHEMA + VECTORS_SCHEMA + RENAMES_SCHEMA + RECALLS_SCHEMA
         + ARTIFACTS_SCHEMA + OUTPUTS_SCHEMA + TONES_SCHEMA + DREAM_READS_SCHEMA);
     },
+  }, {
+    // No quiet fallbacks (the owner, 2026-12-14): an item the embedding model refused is marked, so Status counts it
+    // apart from one with nothing to embed. Adds a column.
+    version: 24,
+    run(db) {
+      const has = db.prepare("SELECT 1 FROM pragma_table_info('vectors') WHERE name = 'refused'").get();
+      if (!has) db.exec("ALTER TABLE vectors ADD COLUMN refused INTEGER NOT NULL DEFAULT 0");
+    },
   }],
 };
 

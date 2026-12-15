@@ -543,7 +543,7 @@ as a new release (see "Upgrading").
 | Checks and cuts of clips | ffmpeg, with ffprobe |
 | The script itself | openssl, curl, unzip, rsync |
 | Release builds and update fetches | build-essential, python3, git, openssh-client, jq |
-| A check of sandbox commands before they run | shellcheck |
+| A check of sandbox commands before they run. Without it, the harness refuses commands that delete or move files. | shellcheck |
 | Python dependencies of clones | python3-venv |
 | The Python baseline of the sandbox for scraping and data work (the prompt names the packages that are there) | python3-bs4, python3-lxml, python3-requests, python3-html5lib, python3-yaml |
 | Usual commands | ripgrep, file, bc, xxd, bsdextrautils (hexdump), zip, tree, fd-find, sqlite3, yq, poppler-utils (pdftotext), wget, lsof, strace, pandoc |

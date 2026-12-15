@@ -2927,31 +2927,31 @@ export class PoolStore extends PoolReader {
 
   /**
    * Stores vectors from `model`, dropping any other model's: one model, one index. A row with no vector marks an item
-   * the model skips. A row carrying `seen` and `row` (unembedded's) is stored only if the index still holds that text
+   * the model skips: one with nothing to embed, or, `refused`, one whose text the model refused. A row carrying `seen` and `row` (unembedded's) is stored only if the index still holds that text
    * there: an item deleted or rewritten while the model worked gets no vector, so none outlives its memory or describes
    * old words. The row makes it a point lookup; the id and text keep it right when FTS5 gives a freed row number again.
    */
-  putVectors(model: string, rows: { id: string; kind: Kind; vec?: Float32Array; seen?: string; row?: number }[]): void {
-    const put = this.db.prepare("INSERT OR REPLACE INTO vectors (id, kind, model, vec) VALUES (?, ?, ?, ?)");
+  putVectors(model: string, rows: { id: string; kind: Kind; vec?: Float32Array; refused?: boolean; seen?: string; row?: number }[]): void {
+    const put = this.db.prepare("INSERT OR REPLACE INTO vectors (id, kind, model, vec, refused) VALUES (?, ?, ?, ?, ?)");
     const current = this.db.prepare("SELECT 1 FROM search WHERE rowid = ? AND id = ? AND text = ?");
     this.db.transaction(() => {
       this.db.prepare("DELETE FROM vectors WHERE model != ?").run(model);
       for (const r of rows) {
         if (r.seen !== undefined && !current.get(r.row ?? -1, r.id, r.seen)) continue;
-        put.run(r.id, r.kind, model, r.vec ? Buffer.from(r.vec.buffer, r.vec.byteOffset, r.vec.byteLength) : null);
+        put.run(r.id, r.kind, model, r.vec ? Buffer.from(r.vec.buffer, r.vec.byteOffset, r.vec.byteLength) : null, r.refused ? 1 : 0);
       }
     })();
   }
 
   /**
-   * How many indexed items `model` has been through (a vector, or marked skipped), and how many are left, over what
-   * the embedder embeds: sleep's threads, which recall never shows, don't count. A local-only thread waiting for a
-   * local model counts as left.
+   * How many indexed items `model` has been through (a vector, or marked skipped), how many it refused of those, and
+   * how many are left, over what the embedder embeds: sleep's threads, which recall never shows, don't count. A
+   * local-only thread waiting for a local model counts as left.
    */
-  vectorCount(model: string): { done: number; left: number } {
-    const done = (this.db.prepare("SELECT count(*) AS n FROM vectors WHERE model = ? AND id NOT LIKE 'e:sleep/%'").get(model) as { n: number }).n;
+  vectorCount(model: string): { done: number; refused: number; left: number } {
+    const { done, refused } = this.db.prepare("SELECT count(*) AS done, coalesce(sum(refused), 0) AS refused FROM vectors WHERE model = ? AND id NOT LIKE 'e:sleep/%'").get(model) as { done: number; refused: number };
     const total = (this.db.prepare("SELECT count(*) AS n FROM search WHERE id NOT LIKE 'e:sleep/%'").get() as { n: number }).n;
-    return { done, left: Math.max(0, total - done) };
+    return { done, refused, left: Math.max(0, total - done) };
   }
 
   /** Stored form: `{user}` becomes a token; existing tokens are kept as they are. */

@@ -79,7 +79,7 @@ export function stateOf(ep: Endpoint, host?: Host): { dot: string; word: string;
       const u = host.status.update!;
       return u.models ? { dot: "info", word: "Moving" } : { dot: "info", word: UPDATE_STEPS[u.state] ?? "Updating", ...(u.tag ? { tip: `Updating to ${releaseName(u.tag)}` } : {}) };
     }
-    if (s === "running") return { dot: "up", word: "Online" };
+    if (s === "running") return ep.listError ? listNotRead(ep.listError) : { dot: "up", word: "Online" };
     if (s === "restarting") return { dot: "info", word: "Restarting" };
     return { dot: "away", word: s === "pausing" ? "Pausing" : "Paused" };
   }
@@ -88,9 +88,12 @@ export function stateOf(ep: Endpoint, host?: Host): { dot: string; word: string;
   if (ep.notInstalled) return { dot: "away", word: "Not installed", tip: "Claude needs Claude Code installed on this server." };
   if (ep.signedOut) return { dot: "down", word: "Signed out" };
   if (limited(ep)) return { dot: "away", word: "Limit reached until", since: clock(ep.limitedUntil!) };
-  if (ep.state === "up") return { dot: "up", word: ep.api === "host" ? "Online" : "Up" };
+  if (ep.state === "up") return ep.listError ? listNotRead(ep.listError) : { dot: "up", word: ep.api === "host" ? "Online" : "Up" };
   return { dot: "down", word: "Unreachable", since };
 }
+
+/** Up, but its model list wasn't read again after a change, so the list may be stale: the error is the tooltip. */
+const listNotRead = (error: string) => ({ dot: "away", word: "List not read", tip: `Its model list couldn't be read again after the last change: ${error}` });
 
 /** A plan whose usage limit holds now. */
 const limited = (ep: Endpoint) => !!ep.limitedUntil && Date.parse(ep.limitedUntil) > Date.now();

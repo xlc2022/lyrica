@@ -37,7 +37,8 @@ export interface Backend {
   load(model: TextModel, placement: Option, settings: ModelSettings, progress?: LoadProgress, signal?: AbortSignal): Promise<void | { holds?: number }>;
   /**
    * The server's own measurement of what the model would take on each of the
-   * placement's GPUs, before loading it; null when the server has none.
+   * placement's GPUs, before loading it; null when the server doesn't
+   * measure before loading. One that measures and can't refuses the load.
    */
   measure?(model: TextModel, placement: Option, settings: ModelSettings, signal?: AbortSignal): Promise<Record<number, Measured> | null>;
   /** Forgets a placement that was measured but won't be loaded. */
@@ -125,7 +126,7 @@ export interface LlamaCppOptions {
   memoryBytes?: number;
   /** Whether a GPU is a CMP 100-210, which reads prompts faster in bigger steps. */
   cmp?: (gpu: number) => boolean;
-  /** Where to say that a measurement didn't happen, so a load planned from the estimate isn't a mystery. */
+  /** Where to say that a measurement didn't happen, beside the refusal. */
   log?: Logger;
   /** The GPUs' memory as read now, for the log when a server dies while loading. */
   gpus?: () => Promise<Gpu[]>;
@@ -135,20 +136,10 @@ export interface LlamaCppOptions {
 const CACHE_RAM_DEFAULT = 8192;
 const CACHE_RAM_MOST = 65536;
 
-/**
- * A model's placement and serving settings, as one key: what decides whether the load can be built, leaving out the
- * split and need, which follow each GPU's free room and so shift from one try to the next.
- */
-const placementOf = (model: TextModel, at: Option, settings: ModelSettings) =>
-  JSON.stringify([model.id, at.gpus, at.ram ?? 0, at.cpuMoe ?? 0, at.gpuLayers ?? null, settings]);
-
 export class LlamaCpp implements Backend {
   private readonly o: Required<LlamaCppOptions>;
   private readonly placed = new Map<string, { model: TextModel; at: Option; settings: ModelSettings }>();
   private readonly templates: Templates;
-  /** Placements whose measurement failed, so their load runs on the estimate; and those of them whose load then died too. */
-  private readonly unmeasured = new Set<string>();
-  private readonly diedUnmeasured = new Set<string>();
 
   constructor(o: LlamaCppOptions) {
     this.o = { loadTimeoutMs: 10 * 60_000, measureTimeoutMs: 60_000, memoryBytes: totalmem(), cmp: () => false, log: () => {}, gpus: async () => [], ...o };
@@ -244,11 +235,11 @@ export class LlamaCpp implements Backend {
    * The router's measurement of the model with this placement (its preset
    * section): a short child reads the GGUF and reports, per device, the
    * weights, cache and compute buffers at the preset's context, allocating
-   * nothing. Null when the router has none (measurement off, failed, or not
-   * done in time), so the estimate stands. The router leaves the vision
+   * nothing. Without one (failed, not done in time, or no figure for a GPU)
+   * the load is refused with the reason. The router leaves the vision
    * projector and LoRA adapters out, so they are added on the first GPU.
    */
-  async measure(model: TextModel, at: Option, settings: ModelSettings, signal?: AbortSignal): Promise<Record<number, Measured> | null> {
+  async measure(model: TextModel, at: Option, settings: ModelSettings, signal?: AbortSignal): Promise<Record<number, Measured>> {
     this.placed.set(model.id, { model, at, settings });
     this.writePreset();
     await this.reload();
@@ -264,34 +255,30 @@ export class LlamaCpp implements Backend {
       if (!memory || memory.status === "measured" || memory.status === "failed" || Date.now() > end) break;
       await new Promise((r) => setTimeout(r, 500));
     }
-    // Without one the scheduler plans from its estimate, so the log says why: the measurement failed, wasn't done
-    // within the wait, the router has none for this model, or it gave no figure for a GPU.
-    const missing = (reason: string) => {
+    // Without one the load is refused with the reason, never planned from the estimate: a load on the estimate hid a
+    // stuck router for hours (11/11), so the refusal says what to restart.
+    const STUCK = "If every model on this host is refused like this, llama.cpp itself is stuck: restart its container (docker restart lyrica-host-llamacpp-1).";
+    const missing = (reason: string): never => {
       this.o.log("not measured", { model: model.id, reason });
-      return null;
+      throw new HostError(503, "not_measured", `llama.cpp ${reason}, so the host didn't load it. ${STUCK}`);
     };
-    // A measurement that failed says only that the measure child couldn't build the model at this preset. That can be
-    // the context or batch, or something about the machine that the load itself doesn't share (one host's every
-    // measurement fails while its loads work), so the load is tried on the estimate. Only once a load at this same
-    // placement has died after such a failure is it refused, so a waiting chat doesn't start it again and again.
+    // A measurement that failed says only that the measure child couldn't build the model at this preset: the context
+    // or batch, or a router that has stopped measuring at all.
     if (memory?.status === "failed") {
       // The router keeps the record until a reload sees the preset change, so the section goes and the router reads
       // the file again; a later try with the same settings measures afresh instead of reading this failure back.
       this.forget(model);
       await this.reload();
-      const key = placementOf(model, at, settings);
-      if (this.diedUnmeasured.has(key))
-        throw new HostError(507, "too_big", `llama.cpp couldn't measure this model with a context of ${contextOf(model, settings)} tokens, and its last load with these settings failed; lower the context length or the batch size.`);
-      this.unmeasured.add(key);
-      return missing("failed");
+      this.o.log("not measured", { model: model.id, reason: "failed" });
+      throw new HostError(503, "not_measured", `llama.cpp couldn't measure this model with a context of ${contextOf(model, settings)} tokens, so the host didn't load it. Lower the context length or the batch size. ${STUCK}`);
     }
-    if (memory?.status !== "measured" || !memory.min) return missing(memory ? `still ${memory.status} after ${Math.round(this.o.measureTimeoutMs / 1000)} s` : "no measurement");
+    if (memory?.status !== "measured" || !memory.min) return missing(memory ? `was still ${memory.status} measuring this model after ${Math.round(this.o.measureTimeoutMs / 1000)} s` : "gave no measurement of this model");
     const measured: Record<number, Measured> = {};
     // The device rows and the host row share the cache out; the buffer type rows break the same bytes down again.
     const cacheAll = memory.min.devices.filter((x) => x.kind === "device" || x.kind === "host").reduce((sum, x) => sum + x.context, 0);
     for (const g of at.gpus) {
       const d = memory.min.devices.find((x) => x.kind === "device" && x.name === this.o.device(g));
-      if (!d) return missing(`no figure for ${this.o.device(g)}`);
+      if (!d) return missing(`gave no figure for ${this.o.device(g)} in its measurement of this model`);
       measured[g] = { bytes: d.model + d.context + d.compute, extra: d.context + d.compute, cache: d.context, cacheAll };
     }
     // llama.cpp's fit leaves LoRA adapters out too (common/fit.cpp): counted on the first GPU, as placement does.
@@ -379,11 +366,7 @@ export class LlamaCpp implements Backend {
         await this.logDied(model, at, exit_code);
         throw new HostError(503, "model_unavailable", exit_code ? `llama.cpp's server for this model exited with code ${exit_code} while loading.` : "llama.cpp couldn't load this model.");
       }
-      this.unmeasured.delete(placementOf(model, at, settings));
-      this.diedUnmeasured.delete(placementOf(model, at, settings));
     } catch (e) {
-      const key = placementOf(model, at, settings);
-      if (!signal?.aborted && this.unmeasured.delete(key)) this.diedUnmeasured.add(key);
       // Leave nothing half-loaded behind: the router stops a server still loading, and a cancelled load waits until it has gone.
       await this.post("/models/unload", { model: model.id }).catch(() => {});
       if (signal?.aborted) await poll(async () => ((await this.status(model.id))?.value ?? "unloaded") === "unloaded", 60_000, "llama.cpp").catch(() => {});

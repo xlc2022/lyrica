@@ -735,6 +735,10 @@ part.
   that use stable-diffusion.cpp.
 - A host that uses stable-diffusion.cpp lists no starter whose template it
   cannot run (edits, Qwen-Image 2.1, SeedVR2).
+- An older version of a model has no starter when a newer one has
+  (removed 2026-12-14: Qwen-Image and 2512, Qwen-Image-Edit 2509, FLUX.1
+  schnell, FLUX.2 klein 4B and 9B, Wan 2.2 TI2V 5B). Their files can still
+  run from a scan or a custom workflow, where a template remains (below).
 
 #### Qwen-Image 2.1
 
@@ -766,8 +770,8 @@ three starters:
 
 #### Video starters
 
-The video starters (Wan 2.2 TI2V 5B, T2V 14B and I2V 14B, LTX-2.5
-Distilled, MiniMax H3 Turbo) are for ComfyUI hosts only.
+The video starters (Wan 2.2 T2V 14B and I2V 14B, LTX-2.5 Distilled,
+MiniMax H3 Turbo) are for ComfyUI hosts only.
 
 - **Wan 2.2** is Apache 2.0. It fits a 24 GB card.
 - **LTX-2.5.** Its repository is gated. To install it, you need a Hugging
@@ -911,10 +915,8 @@ licence of Qwen).
 
 #### FLUX
 
-FLUX.2 klein 4B (Apache 2.0) and 9B (FLUX Non-Commercial License, gated)
-and FLUX.3 image klein (FLUX Kommunity License, gated) create and edit with
-a maximum of three references (`flux2-klein-4b`, `flux2-klein-9b` and
-`flux3-klein` templates, ComfyUI only).
+FLUX.3 image klein (FLUX Kommunity License, gated) creates and edits with
+a maximum of three references (`flux3-klein` template, ComfyUI only).
 
 - An edit is the image scaled to approximately 1 MP and encoded as a
   reference latent. The output gets its size.
@@ -953,7 +955,12 @@ recipes from parts that match.
 - GGUFs are read by their metadata. The GGUF of a text model is not a part.
   The exception is Qwen3-VL 4B, which is also the text encoder of Krea 2.
 - A proposal does nothing until it is confirmed.
-- A file whose architecture has no template stays a file.
+- A file whose architecture has no template stays a file. FLUX.2 klein
+  and Wan 2.2 5B files are still told apart by their tensors, so they stay
+  files and are not proposed under the FLUX.1 or Wan 14B template.
+- The `flux` and `qwen-image` templates have no starter. They stay for a
+  scanned FLUX.1 checkpoint or Qwen-Image model, and stable-diffusion.cpp
+  runs them.
 - When a starter is installed and a scan already proposed its main file,
   that proposal becomes the recipe of the starter.
 
@@ -1473,7 +1480,7 @@ or through the API.
 
 | Setting | Notes |
 |---|---|
-| Context length | By default, the largest that fits its GPUs, or 32k when nothing fits. 16k for dictation. More with a YaRN stretch. |
+| Context length | By default, the largest that fits its GPUs. A chat model whose files don't give its trained length isn't loaded until this is set. 16k for dictation. More with a YaRN stretch. |
 | KV-cache type, flash attention, GPU layers | |
 | System RAM | A limit in GB, off unless set: how much of the allowance of the host the model can use. |
 | Embedding table | Disk, RAM or GPU: where llama.cpp reads an embedding table for each layer that is larger than 4 GiB. RAM takes it from the allowance. GPU puts all of it on the first GPU of the model. |
@@ -1584,21 +1591,21 @@ planner.
 #### When the measurement fails
 
 A measurement fails when the measure child was not able to build the model.
-The router does not say why.
+The router does not say why. It can be the context or the batch size, or a
+router that has stopped measuring at all (seen on mystria, where a restart
+of the container fixed it).
 
 - The failure drops the preset of the model, and the router reads the file
   again. Thus the next try measures again and does not read that failure
   back.
-- The load then continues on the estimate, because on some hosts each
-  measurement fails while loads work.
-- Only after such a load died is the next load refused, when it has the
-  same placement and settings and its measurement also fails. The refusal
-  says so. Thus a chat that waits does not start the load again and again.
+- The load is refused (`not_measured`). The message says to lower the
+  context or the batch size, and, when every model is refused this way, to
+  restart the llama.cpp container.
 
-**Without a measurement** (failed, not done in a minute, or a router
-without one), the estimate applies, and the log says `not measured` with
-the reason. The estimate is the file size multiplied by 1.05, the cache for
-its context, and 0.5 GiB for each GPU.
+**Without a measurement** (failed, not done in a minute, or no figure for a
+GPU), the load is refused the same way, and the log says `not measured`
+with the reason. The host does not load on its estimate: a load on the
+estimate hid a stuck router before.
 
 If the router then unloads an idle model of the host to make its own room,
 the host learns of it at the next request of that model. That request fails
@@ -1615,7 +1622,10 @@ one time ("try again") and loads the model again.
   read more of the model from disk (`/proc/diskstats` for the device of the
   models folder), and 10 more after it read all of it. Thus a 200 GB model
   on a slow disk loads, while a stuck load fails and says how much was
-  read.
+  read. Where that device is not listed (a multi-device filesystem such as
+  btrfs or ZFS), the host does not count another disk's reads instead:
+  loads show no progress and get 10 minutes in all, and the log says
+  `no load progress` with the reason when host-api starts.
 - **Progress.** The status reports the bytes that were read until then as
   the progress of the load.
 - **Unload during a load.** To unload a model while it loads stops the load
