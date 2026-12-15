@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach } from "vitest";
-import { Keyring, Models, PRONOUN_PRESETS, Users, type CallContext, type Profile } from "../src/index.ts";
+import { Keyring, Models, PRONOUN_PRESETS, Users, type CallContext, type PoolStore, type Profile } from "../src/index.ts";
 import { fakeOpenAI } from "./fake-openai.ts";
 
 const dirs: string[] = [];
@@ -40,3 +40,14 @@ export async function withModels() {
   return { keyring, users, ada, models, cloud, local, openrouter, gpu, cloudRef, localRef, ctx };
 }
 
+
+/**
+ * A line on the page titled `title` (made if the thread's area has none), citing `entry` of `thread` when given: what
+ * `remember` saves from a conversation.
+ */
+export function lineOn(store: PoolStore, title: string, text: string, from?: { thread: string; entry?: string }, author: "lyrica" | "sleep" = "lyrica"): string {
+  const project = from ? store.projectFor(from.thread) : undefined;
+  const page = store.pageIndex([project ?? null]).find((p) => p.title === title)?.id
+    ?? store.createPage({ title, summary: `About ${title}`, ...(project ? { project } : {}) }, author);
+  return store.addLine(page, text, { author, ...(from && author === "lyrica" ? { thread: from.thread } : {}), sources: from?.entry ? [from.entry] : [] });
+}

@@ -25,7 +25,7 @@ export type PresetScope = "private" | "general";
 export type Column = "private" | "general";
 export type Task =
   | "chat" | "subagent.cheap" | "subagent.strong" | "compaction"
-  | "title" | "watching" | "embedding" | "rerank" | "sleep.consolidate" | "sleep.dream" | "sleep.wake"
+  | "title" | "watching" | "embedding" | "rerank" | "sleep.tidy" | "sleep.dream" | "sleep.wake"
   | "vision" | "image.fast" | "image.create" | "image.edit" | "image.translate" | "image.upscale" | "video" | "speech.transcribe" | "speech.speak";
 /** The tasks a thread can choose models for. Compaction isn't one: Pi compacts with the thread's chat model. */
 export const THREAD_TASKS = ["chat", "subagent.cheap", "subagent.strong", "title", "watching", "image.fast", "image.create", "image.edit", "image.translate", "image.upscale", "video", "speech.transcribe", "speech.speak"] as const satisfies readonly Task[];
@@ -1090,8 +1090,10 @@ export interface ProjectSettingsInfo {
   checks: string[];
   /** The command that installs a clone's dependencies in place of the lockfile's; none: the lockfile picks (docs/workspace.md, "Dependencies"). */
   setup?: string;
-  /** The project page's memory ID, for the memory browser. The page exists once instructions are saved or sleep writes it. */
+  /** The project's main page's memory ID, for the memory browser. The page exists once instructions are saved or a line is written on it. */
   pageId: string;
+  /** Outside memory: the project's threads also read memory from outside projects, as a thread outside projects in its pool does. Off for a new project. */
+  outsideMemory: boolean;
   /** Paused: its threads stop, nothing new starts, and they take no messages. */
   paused: boolean;
   /** The chat model new threads of the project start with; none: the project chat's. */
@@ -1139,6 +1141,8 @@ export interface ThreadChange {
   setup?: string | null;
   paused?: boolean; threadsModel?: ModelRef | ModelRef[] | null; threadsThinking?: ThinkingLevel | null; threadsLoras?: { file: string; strength: number }[] | null; threadsFallback?: boolean | null; watchThreads?: boolean; checkInOnThreads?: boolean;
   askFirstInstructions?: boolean;
+  /** A project's Outside memory (ProjectSettingsInfo). */
+  outsideMemory?: boolean;
   /** Threads the project chat may start in one request, 1 to `STARTS_MAX`; null follows the default. */
   threadsStarts?: number | null;
 }
@@ -2272,7 +2276,7 @@ export interface RoleInfo extends Role { custom: boolean }
 
 // --- Memory browser (the owner view) ---
 
-export type MemoryKind = "note" | "page" | "journal" | "wake" | "entry" | "thread";
+export type MemoryKind = "line" | "page" | "journal" | "wake" | "entry" | "thread";
 export type Origin = "lyrica" | "sleep" | "user";
 
 /** A user as mention tokens (`[[u:ID]]`, `[[u:ID:obj]]`…) render: current name and pronouns. */
@@ -2286,11 +2290,10 @@ export interface MemoryHit {
   snippet: string;
   score: number;
   origin?: Origin;
-  supersededBy?: string;
-  /** A page's title. */
+  /** A page's title; for a line, its page's. */
   title?: string;
-  /** A note's tags. */
-  about?: string[];
+  /** A line's page. */
+  page?: string;
   /** The last change (a memory) or the message's time (an entry); the browse pane pages by it. */
   updatedAt?: string;
   /** When it was written, in a layer's list; the row's date when the list is ordered by it. */
@@ -2298,28 +2301,25 @@ export interface MemoryHit {
 }
 
 /**
- * GET /api/u/:userId/memory/search?q=&pool=&kinds=note,page&origin=user&about=&limit=&before=&sort=&offset= → MemoryHit[]
- * Honours the display filters (Show general, Show private); `?all=1` ignores them.
- * Without `q`: one layer when `kinds` names exactly one of note, page, wake, journal or entry, newest change
- * first (`limit` and `before`, an `updatedAt`, page it; `about` keeps notes with that tag). `sort` orders it
+ * GET /api/u/:userId/memory/search?q=&pool=&kinds=line,entry&origin=user&limit=&before=&sort=&offset= → MemoryHit[]
+ * Honours the display filters (Show general, Show private); `?all=1` ignores them. With `q`: lines and messages.
+ * Without `q`: one layer when `kinds` names exactly one of page, wake, journal or entry, newest change
+ * first (`limit` and `before`, an `updatedAt`, page it). `sort` orders it
  * otherwise: `added` (newest first), `oldest`, `used` (most reached in the last 31 days, Recall counts) or
  * `title` (pages; elsewhere it reads as `changed`), paged by `offset`. Recent (`entry`) takes `sort=oldest`
- * with `after`, a `createdAt`, to page. With `origin=user` and no single layer, what users introduced.
+ * with `after`, a `createdAt`, to page. With `origin=user` and no single layer, the pages users wrote on.
  */
-
-/** GET /api/u/:userId/memory/about?pool= → MemoryTag[]: the shown pools' tags (notes' `about` words) with counts, most used first. */
-export interface MemoryTag { about: string; count: number }
 
 /** GET /api/u/:userId/memory → MemoryOverview, over the pools the display shows. */
 export interface MemoryOverview {
   pages: number;
-  notes: number;
+  lines: number;
   /** When sleep last finished, if ever. */
   slept?: string;
   /**
    * Recall by meaning, per shown pool: the model its Embeddings list resolves to now and how many of its
    * indexed items that model has been through (`done` of `total`). No `model`: no usable Embeddings model, so
-   * recall there is by keywords alone.
+   * memory search there is by words alone until one is set (docs/memory.md, "Search").
    */
   /** Per pool: items the model has been through of the total, and of those, how many it refused (left out of recall by meaning). */
   embedded: { pool: Pool; model?: string; done: number; total: number; refused?: number; reranker?: string }[];
@@ -2329,24 +2329,27 @@ export interface MemoryItem {
   pool: Pool;
   id: string;
   kind: MemoryKind;
-  /** Stored form, with mention tokens. Render with `users`; send edits back with the tokens kept. */
+  /** Stored form, with mention tokens. Render with `users`; send edits back with the tokens kept. A page's is its lines, one per row. */
   text: string;
   title?: string;
   summary?: string;
-  /** A project page's instructions, in the user's words, kept apart from its text (Project settings → Project changes them). */
+  /** A project's main page's instructions, in the user's words, kept apart from its lines (Project settings → Project changes them). */
   instructions?: string;
-  folders?: string[];
-  about?: string[];
+  /** A page's lines, in order; `sources` are the messages each came from. */
+  lines?: { id: string; text: string; origin: Origin; author: string; user: boolean; sources: string[]; createdAt: string; updatedAt: string }[];
+  /** A line's page. */
+  page?: string;
+  /** The project chat a page, or a line's page, belongs to; none outside projects. */
+  project?: string;
+  /** A page or line a user wrote or edited: only a user changes it. */
+  user?: boolean;
   origin?: Origin;
   author?: string;
-  supersededBy?: string;
-  archived?: boolean;
-  flagged?: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface MemoryRevision { id: number; body: Pick<MemoryItem, "text" | "title" | "summary" | "instructions" | "folders" | "about">; author: string; createdAt: string }
+export interface MemoryRevision { id: number; body: Pick<MemoryItem, "text" | "title" | "summary" | "instructions">; author: string; createdAt: string }
 
 /**
  * What a memory's text or lineage points at, so the browser can show a title
@@ -2385,41 +2388,43 @@ export interface MemoryDetail {
   users: UserMap;
 }
 
-/** PATCH /api/u/:userId/memory/:pool/:id → MemoryDetail. Saves a revision. `{user}` placeholders are accepted too. */
-export interface MemoryEdit { text?: string; title?: string; summary?: string; folders?: string[]; about?: string[] }
+/**
+ * PATCH /api/u/:userId/memory/:pool/:id → MemoryDetail. Saves a revision. `{user}` placeholders are accepted too. A
+ * page's `text` is its lines, one per row: an unchanged row keeps its line, a new row is the user's line, a missing
+ * one is deleted. A change past a cap (docs/memory.md, "Caps") is a 409 that says what to merge or shorten.
+ */
+export interface MemoryEdit { text?: string; title?: string; summary?: string }
 /** POST /api/u/:userId/memory/:pool/:id/restore → MemoryDetail */
 export interface MemoryRestore { revision: number }
-/** POST /api/u/:userId/memory/:pool/:id/archive → MemoryDetail. The first deletion level, and its undo. */
-export interface MemoryArchive { archived: boolean }
 /** DELETE /api/u/:userId/memory/:pool/:id → Ok. Deletes a memory, leaving a tombstone. */
 /** POST /api/u/:userId/memory/:pool/forget → Ok. Forgets a topic: deletes the reviewed matches at once. */
 export interface ForgetTopic { ids: string[] }
 // Forgetting a thread is DELETE on the thread.
 
 /**
- * POST /api/u/:userId/memory/:pool/notes → MemoryDetail
  * POST /api/u/:userId/memory/:pool/pages → MemoryDetail
- * A memory the user introduces. `links` (t:, e:, n:, p: IDs) are cited; none makes it free.
+ * A page the user writes: `text` is its lines, one per row. `slug` is made from the title when left out; `project`
+ * (a project chat's ID) makes it that project's page. A taken slug or a cap passed is a 409.
  */
-export interface NewNote { text: string; about?: string[]; links?: string[] }
-export interface NewPage { slug: string; title: string; summary: string; text: string; folders?: string[]; links?: string[] }
+export interface NewPage { slug?: string; title: string; summary: string; text: string; project?: string }
 
 /**
- * POST /api/u/:userId/memory/export → MemoryExport. The notes and pages as one
- * Markdown file for the browser to download; other kinds are counted in
- * `skipped`. Only pools the display shows.
+ * POST /api/u/:userId/memory/export → MemoryExport. The pages (whole) and lines (each under its page)
+ * as one Markdown file for the browser to download; `count` is the lines written, other kinds are
+ * counted in `skipped`. Only pools the display shows.
  */
 export interface MemoryExportRequest { items: { pool: Pool; id: string }[] }
 export interface MemoryExport { name: string; markdown: string; count: number; skipped: number }
 /**
  * POST /api/u/:userId/memory/import → MemoryImportResult. Files as read in the
- * browser (16 MiB in all), into `pool`, or each memory's exported pool when
- * left out (a file without headers goes to private). Each is a memory the
- * user added; links that resolve stay, the rest become words.
+ * browser (16 MiB in all), into `pool`, or each page's exported pool when
+ * left out (a file without headers goes to private, as one page). Each line is one the
+ * user added; a line a page already holds is a duplicate. A cap passed refuses the whole import.
  */
 export interface MemoryImport { files: { name?: string; text: string }[]; pool?: Pool }
 export interface MemoryImportResult {
   imported: { pool: Pool; id: string }[];
+  lines: number;
   duplicates: number;
   renamed: number;
   linksKept: number;
@@ -2502,23 +2507,19 @@ export interface AdminMemoryUse {
   memories: number;
   /** The ten the agent reached most in the window, most first. */
   top: MemoryUseRow[];
-  /** The ten most cited now (not windowed), most first. */
-  cited: MemoryUseRow[];
 }
 
-/** A note or page on the Memory use card: its own user's memory, so its title or first line is shown. */
+/** A line or page on the Memory use card: its own user's memory, so its title or first line is shown. */
 export interface MemoryUseRow {
   pool: Pool;
-  /** The bare ID in its pool (`n:…`, `p:slug`). */
+  /** The bare ID in its pool (`l:…`, `p:slug`). */
   id: string;
-  kind: "note" | "page";
-  /** A page's title, or a note's first line, at most 120 characters. */
+  kind: "line" | "page";
+  /** A page's title, or a line's first words, at most 120 characters. */
   label: string;
   recalled: number;
   searched: number;
   opened: number;
-  /** Notes and pages that cite it now, across the shown pools. */
-  citedBy: number;
 }
 
 /** PUT /api/u/:userId/admin/passphrase → AdminStatus. Saves (with the passphrase) or forgets the self.db passphrase. A wrong passphrase is 401 and counts on the per-address limiter, as a change's does. */
@@ -2770,7 +2771,7 @@ export interface ProposalDecision { approve: boolean; overwrite?: boolean }
 // stored form, with mention tokens: render it with `users`, as in the memory browser.
 
 export type SleepMode = "scheduled" | "manual";
-export type SleepPhase = "consolidate" | "dream" | "wake";
+export type SleepPhase = "tidy" | "dream" | "wake";
 /** `undone`: a person took the night back. */
 export type SkipReason = "no-key" | "endpoint-down" | "no-activity" | "plan-limit" | "undone";
 
@@ -2823,10 +2824,10 @@ export interface SleepPoolChange { mode?: SleepMode; time?: string | null; fallb
 
 /** GET /api/u/:userId/sleep/:pool/runs/:runId → SleepRunDetail */
 export interface SleepRunDetail extends SleepRunInfo {
-  /** Notes sleep wrote that were missed in conversation. */
-  notes: { id: string; text: string }[];
-  /** Pages created or changed, each with its text before (absent for a new page) and after. */
-  pages: { id: string; title?: string; before?: string; after: string }[];
+  /** Lines Tidy added (`added`) or changed (corrected, merged, moved), each with its page. */
+  lines: { id: string; page: string; text: string; added: boolean }[];
+  /** Pages made or changed. */
+  pages: { id: string; title: string }[];
   questions: SleepItemInfo[];
   /** Everything else the agent would like to raise from this run. */
   items: SleepItemInfo[];

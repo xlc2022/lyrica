@@ -8,8 +8,8 @@ import { settingsHeader } from "./Backup.tsx";
 import { ConfirmDialog, Dialog, ErrorText } from "./ui.tsx";
 import { Icon } from "./icons.tsx";
 
-/** The newest file format this build reads (core's BUNDLE_FORMAT). */
-const FORMAT = 1;
+/** The one file format this build reads (core's BUNDLE_FORMAT). */
+const FORMAT = 2;
 /** How much of a file the browser reads to find its first line. */
 const HEADER_LIMIT = 64 * 1024;
 const POLL_MS = 700;
@@ -146,6 +146,7 @@ function headerOf(line: Record<string, unknown>): LyricaFileHeader {
   const h = line as Partial<LyricaFileHeader>;
   if (typeof h.format !== "number" || (h.pool !== "general" && h.pool !== "private")) throw new Error("Not a Lyrica file.");
   if (h.format > FORMAT) throw new Error("File from a newer release.");
+  if (h.format < FORMAT) throw new Error("File from an older release.");
   return h as LyricaFileHeader;
 }
 

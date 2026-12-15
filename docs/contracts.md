@@ -34,12 +34,12 @@ evals/       continuity and tool-use scenarios, run with `npm run evals`
 | **Interface** | Where a thread lives: `web`, `cli`, `matrix`, `forum` or `sleep`. |
 | **Thread** | One conversation. It belongs to one user, one pool and one interface. |
 | **Entry** | One stored Pi session entry in a thread. |
-| **Note, page, WAKE, journal** | Memory layers (see [memory.md](memory.md)). |
+| **Page, line, WAKE, journal** | Memory (see [memory.md](memory.md)). A page is one subject; a line is one fact on a page. |
 
 IDs and citations:
-- An entry is `e:<thread>#<n>`, a whole thread is `t:<thread>`, a note is
-  `n:<ulid>`, and a page is `p:<slug>`.
-- A citation into the other pool carries its pool: `[general/n:…]`. Only
+- An entry is `e:<thread>#<n>`, a whole thread is `t:<thread>`, a line is
+  `l:<hex>`, and a page is `p:<slug>`.
+- A citation into the other pool carries its pool: `[general/p:…]`. Only
   private memory may cite general memory, never the reverse.
 
 ## core/keyring
@@ -191,12 +191,12 @@ renderThreadMentions(text, titleOf: (id, pool?) => string | undefined): string  
   through `renderThreadMentions`. A mention in a general thread never
   resolves a private thread.
 
-- Every write of a note or page goes through `toStored`, and every read path
+- Every write of a line or page goes through `toStored`, and every read path
   goes through `render`. See [memory.md](memory.md#names-and-pronouns).
 - **Search must keep the literal words.** A user's name in a query (current or
   previous) adds that user's token as an *alternative*. It never replaces the
   word.
-  - Example: with a user named Al, "Al-ion battery" must still match notes that say "Al-ion".
+  - Example: with a user named Al, "Al-ion battery" must still match lines that say "Al-ion".
   - `queryTokens` returns the name matches found in the query, as names and
     user IDs. The Memory thread builds the full-text query from them, as
     word OR token.
@@ -223,27 +223,27 @@ nothing else. No code path gives a general view a private handle.
 
 | Area | Methods |
 |---|---|
-| Threads | `createThread({ interface, parent?, subagent?, child?, unlogged?, title?, project? })` (a child of a child is refused), `setProject`, `foldThread(projectId, threadId, childrenOnly?)` (existing children become project siblings, preserving entries, steps and wake-ups), `detachThread(id)` (a child thread that is not a subagent or a project's thread loses its parent and `child`, its entries kept), `projectOf`, `projectThreads`, `listThreads({ includeHidden?, parent?, children? })` (`children: true` lists the non-subagent child threads), `getThread` (`Thread.child`), `setHidden`, `setUnlogged`, `appendEntry(threadId, { piId, role, data, text }, at?, { unlogged? })` (`unlogged` stores one entry unlogged in a logged thread, for an imported share), `loadEntries`, `lastPiId(threadId)` (the last entry's Pi ID after the session header, a new entry's parent, read without loading the thread), `entryWindow`, `entryPage({ before?, from?, roles?, limit })` (entries carry `pinned`; each row is read whole, images and all, so a caller asks for the few entries it needs), `setTitle`, `exportThread`, `forgetThread(id, author, { children?, keepMemories? })` (forgets its subagents' threads; other child threads go too with `children`, else they are kept with no parent and `child` cleared; `keepMemories` removes no notes or project page and leaves a text-free thread tombstone `t:<thread>` in each forgotten thread's place), `forgetThreads(ids, author, opts)` (the same for several, deepest first, in one transaction, their search rows dropped in one pass and the index merged once; a thread already gone is skipped), `getThreadTombstone(id)` → `{ deletedAt } \| undefined`, `citingThread(id)` → the IDs of the notes and pages citing the thread or its entries, `branchThread(threadId, n, { title? })`, `truncateThread(threadId, fromN, author)` → `{ removed, pins, subagents }`, `subagentsSince(threadId, fromN)`, `copyEntries(from, to, { upTo? })` (a thread's entries into another, for forks and branches), `exportEntries(threadId)` → `ExportedEntry[]` (the conversation alone, for Share with: `conversationOnly` drops the agent's context, memory tool calls and results and thinking, and strips citations; `MEMORY_TOOLS` names the tools; each entry keeps its `unlogged` flag, and a Pi `parentId` left out is replaced by its nearest ancestor that travels), `importEntries(threadId, entries)` (into an empty thread of this pool, as its own entries, indexed unless written unlogged; an entry without the flag, from a share stored before it existed, is unlogged, and a parent missing from the entries before it becomes the entry just before), `entriesMentioning(needle)` → `{ thread, n }[]` (where an upload is still mentioned), `threadsMentioning(needles)` → thread IDs whose entries or draft hold one, `pathsMentioned(threadId)` → the `/workspace` and `/shared` paths its entries (but reasoning and image bytes) and draft name (`workspacePaths`; the files a child thread takes when detached), `rewriteMentions(threadId, needles, rewrite)` → `{ entries, draft }` (a renamed file's mentions: every string of the matching entries but reasoning and image bytes, and the draft, in one transaction, re-indexing changed entries; docs/workspace.md "Renaming keeps links"), `recordRename({ thread \| null, swaps }[])`, `pendingRenames()` and `applyRenames()` → memory IDs (pool step 13's `renames`, respelled into citing notes, pages and journal by sleep as author `sleep`; docs/sleep.md step 0), `countEntries(threadId, role)` (such as its compactions) |
+| Threads | `createThread({ interface, parent?, subagent?, child?, unlogged?, title?, project? })` (a child of a child is refused), `setProject`, `foldThread(projectId, threadId, childrenOnly?)` (existing children become project siblings, preserving entries, steps and wake-ups), `detachThread(id)` (a child thread that is not a subagent or a project's thread loses its parent and `child`, its entries kept), `setGoal`, `projectOf`, `projectThreads`, `listThreads({ includeHidden?, parent?, children? })` (`children: true` lists the non-subagent child threads), `getThread` (`Thread.child`), `setHidden`, `setUnlogged`, `appendEntry(threadId, { piId, role, data, text }, at?, { unlogged? })` (`unlogged` stores one entry unlogged in a logged thread, for an imported share), `loadEntries`, `lastPiId(threadId)` (the last entry's Pi ID after the session header, a new entry's parent, read without loading the thread), `entryWindow`, `entryPage({ before?, from?, roles?, limit })` (entries carry `pinned`; each row is read whole, images and all, so a caller asks for the few entries it needs), `setTitle`, `exportThread`, `forgetThread(id, author, { children?, keepMemories? })` (forgets its subagents' threads; other child threads go too with `children`, else they are kept with no parent and `child` cleared; without `keepMemories`, every line citing the thread or its entries goes, each page left empty with no words of a user, a project's pages with the project, and the dreams that read any of it; `keepMemories`, for sleep's own threads, removes no line and leaves a text-free thread tombstone `t:<thread>`), `forgetThreads(ids, author, opts)` (the same for several, deepest first, in one transaction, their search rows dropped in one pass and the index merged once; a thread already gone is skipped), `getThreadTombstone(id)` → `{ deletedAt } \| undefined`, `branchThread(threadId, n, { title? })`, `truncateThread(threadId, fromN, author)` → `{ removed, pins, subagents }`, `subagentsSince(threadId, fromN)`, `copyEntries(from, to, { upTo? })` (a thread's entries into another, for forks and branches), `exportEntries(threadId)` → `ExportedEntry[]` (the conversation alone, for Share with: `conversationOnly` drops the agent's context, memory tool calls and results and thinking, and strips citations; `MEMORY_TOOLS` names the tools; each entry keeps its `unlogged` flag, and a Pi `parentId` left out is replaced by its nearest ancestor that travels), `importEntries(threadId, entries)` (into an empty thread of this pool, as its own entries, indexed unless written unlogged; an entry without the flag, from a share stored before it existed, is unlogged, and a parent missing from the entries before it becomes the entry just before), `entriesMentioning(needle)` → `{ thread, n }[]` (where an upload is still mentioned), `threadsMentioning(needles)` → thread IDs whose entries or draft hold one, `pathsMentioned(threadId)` → the `/workspace` and `/shared` paths its entries (but reasoning and image bytes) and draft name (`workspacePaths`; the files a child thread takes when detached), `rewriteMentions(threadId, needles, rewrite)` → `{ entries, draft }` (a renamed file's mentions: every string of the matching entries but reasoning and image bytes, and the draft, in one transaction, re-indexing changed entries; docs/workspace.md "Renaming keeps links"), `recordRename({ thread \| null, swaps }[])`, `pendingRenames()` and `applyRenames()` → memory IDs (`renames`, respelled into the citing lines by sleep as author `sleep`; docs/sleep.md "Renamed files"), `countEntries(threadId, role)` (such as its compactions) |
 | Pins | `pinEntry(threadId, n, pinned)`, `pins(threadId?)` → `PinnedEntry[]` (one thread's, or the pool's), oldest first |
 | Reactions | `react(threadId, n, emoji, by, on)` → `Reaction[]` (`{ emoji, by: string[] }`, `by` user IDs or `LYRICA_REACTS`); `entryPage` entries carry `reactions`. Pool schema step 2 (`entries.reactions`, JSON) |
 | Skills | `skills` → `SkillLibrary` for this pool (core/src/skills.ts): `all()` (active and waiting; declined drafts stay out), `declinedCalls()` (their save_skill calls, for the cards), `active()`, `read(name)`, `byCall(call)`; a store's also `put(input)` (the person's, active at once), `propose(input, thread, call, autoApprove)` (agent proposals: active with auto-approve, else waiting beside the active one), `approve(name)`, `decline(name)`, `remove(name)`, `importSkill(draft)` (theirs and active; `{ name, duplicate }`, renaming to `name-2` rather than replacing anything). `exportSkills(skills)`, `parseSkills(text)` and `importSkills({ general, private }, texts, pool?)` move them as Markdown (DESIGN.md, "Export, import and wipe"); lyricad's `GET …/skills` → `Skills` (with `declined`, those calls), `POST …/skills` (`SkillChange`) → `SkillInfo`, `PUT …/skills/auto-approve` (`SkillsAutoApprove`), `POST …/skills/:pool/:name/approve|decline` and `DELETE …/skills/:pool/:name` (each → `Skills`) reach a shown pool's store through its thread view (docs/daemon.md, "Memory browser and settings"); `POST …/skills/export` → `SkillsExport` and `POST …/skills/import` (`SkillsImport`) → `SkillsImportResult` use them through the owner view. `checkSkill` and `SKILL_LIMITS` (name 64, description 200, body 8000, 100 per pool). Pool step 10 adds `skills` |
 | Artifacts | `artifacts` → `ArtifactLibrary` for this pool (core/src/store/artifacts.ts; pool step 17's `artifacts` and `artifact_versions`): `list({ threads? })` → `Artifact[]` (`id`, `pool`, `title`, `kind`: `html`, `svg`, `markdown` or `react`, `thread?`, `path?`, `version`, `size`, `createdAt`, `updatedAt`), newest change first; `get(id)`; `byPath(thread, path)`; `versions(id)` → `{ n, author, size, createdAt }[]`, newest first; `read(id, n?)` → `{ kind, n, bytes, built? }`; a store's also `create({ title, kind, thread?, path?, bytes, built?, author })`, `addVersion(id, { bytes, built?, author, path?, title? })`, `publish({ thread, threads?, path, kind, title?, artifact?, bytes, built?, author })` → `{ artifact, created }` (a version of `artifact` when it belongs to `thread` or one of `threads`, else of the artifact `thread` published from `path`, else a new one; the same bytes add no version; another kind is refused), `restore(id, n, author)` (that version again as a new one), `rename(id, title)`, `delete(id)`, `forgetThread(thread)`. `author` is `lyrica` or `user`. A version is at most `ARTIFACT_LIMIT` (16 MiB), a title at most 120 characters, and a version never changes once written. `forgetThread` deletes a thread's artifacts with it, its memories kept or not. `artifactKind(name)`, `artifactExtension(kind)` and `titleFromName(name)` map file names; `ArtifactError` is a problem with what was given. |
 | Command output | `outputs` → `CommandOutputs` for this pool (core/src/store/outputs.ts; pool step 18's `command_outputs`, deleted with the thread): `save(thread, CommandOutput, output)` (replaces; then empties the thread's oldest outputs past `OUTPUT_LIMITS.threadBytes`, 256 MiB), `get(thread, id)`, `text(thread, id)`, `byCall(thread, call)`, `list(thread, kind, q?)`, `lastNumber(thread, "c" \| "j")`. `CommandOutput` is `{ id, call?, kind: "call" \| "job", name?, place, command, cwd, startedAt, endedAt?, state, exitCode?, reason?, bytes, dropped }`. `KeptOutput` keeps one command's first `headBytes` (1 MiB) and its end within `keepBytes` (16 MiB), `cutMarker` marking the cut; `sortOutputs`, `outputPage`. Reached by `Workspace` through `WorkspaceOptions.outputs(t, fn)`, which lyricad gives the thread's own view |
 | Drafts | `draft(threadId)` → `{ text, updatedAt }` or undefined, `setDraft(threadId, text)` (empty deletes it); one per thread, gone with the thread. Pool schema step 3 (`drafts`) |
-| Projects | `pageForProject(threadId)`, `projectNotes(threadId, since?)` |
-| Current notes | `notesSince(since)`: notes not superseded or archived, written at or after `since`, oldest first (the wake phase's notes since the last WAKE) |
-| Writing memories | `addNotes(notes, { author, thread?, run? })`, `supersede(old, by, author, run?)` (`run`: the sleep run doing it, which records each replaced note and what replaced it before in `sleep_runs.superseded`, for Undo; marks existing notes replaced by a current note and flags pages citing them; deletes nothing, so no tombstone; never a user's note unless a user does it), `archiveAbsorbed(notes, page, run)` (sleep archives the agent's current notes that `page` cites, recorded on the run for Undo and on the note as `absorbed`, pool step 23; unarchived when no current page cites them any more; archiving or unarchiving a note by `archive` clears `absorbed`), `pruneSuperseded(before)` → count (sleep removes superseded notes, not a user's, edited by one or archived, that nothing but their replacement cites, whose replacement was written before `before`; no tombstone), `putPage` (sleep and user pages), `putWake`, `addJournal(text, author, read?)` (`read`: the IDs of what the dream was shown, kept in pool step 22's `dream_reads`; a deletion removes the journal entries whose dream read what went, docs/memory.md "Dreams"), `forgetDreams(ids, author)` → count (plain code, for a private pool's dreams that read deleted general memory; `dreamReads(prefix)` and `forgotSince(id, at)` are what `dreamsOnDeleted(view)` reads). Every write (notes, pages and edits, WAKE, journal, sleep items, project instructions) passes text, title, summary and tags through `removeSecrets` (core/src/secrets.ts) first; matches become `[secret removed]` |
-| Any memory, by ID | `get`, `edit`, `restore`, `archive`, `delete`, `deleteMany` |
-| Reading for the prompt | `getWake`, `pageIndex`, `forFolders(paths)`, `listJournal`, `journalHistory({ limit, offset, q })` → `{ entries, total }`, `userIntroduced` |
-| Search | `search(query, { kinds, limit, current, excludeThread, fromThread, only, skip, minWords, said, shortUser, vector, text, pages, hide })`, returning `{ id, kind, snippet, score, at, origin }` (`pages: true`: a note hit that a current page cites, a page written since the note last changed and not `hide`n, comes up as that page, once, at the note's rank; never with `only`; docs/memory.md "Pages before notes"; `text: true`: each hit also carries its whole searched text as `text`, for automatic recall's reranker, docs/memory.md "Reranking"; `vector: { model, values }`: the query's vector; hits by meaning from `nearest(model, values, limit)`, cosine at or above `VECTOR_FLOOR`, scanned in memory with the same results as a scan of the table (`store/vector-cache.ts`; `forgetVectors(pathPrefix)` lets go of what is held under a user's folder), join the keyword hits by reciprocal rank fusion, `RRF_K`, docs/memory.md "Recall by meaning"; `origin`: who wrote a memory, or `user` or `lyrica` for a user or assistant entry, unset for a tool result; a user-role entry lyricad wrote, such as a message from another agent thread, a watch, a wake-up or a routine, is `lyrica`; `at`: when an entry was said or a memory last changed; `skip`: words left out of the query; `minWords`: when the query has more words than that, a hit holds at least that many of them, each as the same word, its stem or a longer word starting with it (`sameWord`), a user's name counting once, and enough of its words that aren't common in the index, a word in more than 2% of it and 20 items being common; `said`: leave out tool results and match a message on its text, not its tool calls; `shortUser`: leave out the user's own messages of at most that many characters that don't end in "?" or "？", by words and by meaning);  a store's `unembedded(model, limit, excludeThreads?)` → `{ id, kind, text, seen, row }[]` (indexed items with no vector from `model`, never sleep's entries nor those of `excludeThreads` or the notes citing them; a message by its spoken words, empty for one with none; `seen`, `row`: the index text and row as read), `putVectors(model, [{ id, kind, vec?, refused?, seen?, row? }])` (float32 vectors; `vec` left out marks an item skipped, `refused` one whose text the model refused (pool step 24's column); a row with `seen` is stored only if the index row `row` still holds that id and text; another model's rows are dropped), `vectorCount(model)` → `{ done, refused, left }` (items the model has been through, a vector or skipped, of those the ones it refused, and those left, never counting sleep's entries); `searchMessages(query, { limit, before?, threads? })` → `MessageHit[]` (`thread`, `n`, `role`, `text`, `createdAt`): the user's messages and the agent's replies from the same index, every word of `query` as a word or a word's start (`searchWords`), newest first, before `before`, in `threads`; an entry a rewind removed while a branch keeps its copy is found at the copy |
+| Projects and scope | `projectFor(threadId)` (the project chat a thread belongs to), `mainPageOf(projectId)`, `mainPage(projectId, author, run?)` (`p:project-<id>`, made if it isn't there), `setProjectInstructions(projectId, text, author)` (on the main page, apart from its lines; a user only), `outsideMemory(projectId)` / `setOutsideMemory(projectId, on)` (`threads.outside_memory`, off for a new project), `inAreas(id, areas)`. `Areas` is a list of project IDs and `null` (outside projects). `scopeOf(view, threadId)` → `Scope { project?, stores: { prefix, store, areas }[] }` is what a thread may read: its project's area, plus `null` in each readable pool when it is outside projects or its project's Outside memory is on (docs/memory.md, "What a conversation is given") |
+| Lines since | `linesSince(since, areas, limit?)`: lines written at or after `since` in `areas`, oldest first (the wake phase's lines since the last WAKE) |
+| Writing memories | `createPage({ title, summary, project?, slug? }, author, run?)` → page ID, `editPage(id, { title?, summary? }, author, run?)`, `aboutPage(author, run?)` (`p:about-user`, made if it isn't there), `addLine(pageId, text, { author, thread?, sources?, replaces?, run? })` → line ID (`replaces` puts the words in that line's place, its ID kept and the old words a revision; `thread` is recorded on the revision), `mergeLines(ids, text, author, run?)` (sleep: one line in the first one's place with every source the lines had; a user's line is refused), `moveLines(ids, toPage, author, run?)`, `putWake(text, author, run?)`, `addJournal(text, author, read?)` (`read`: the IDs of what the dream was shown, kept in `dream_reads`; a deletion removes the journal entries whose dream read what went, docs/memory.md "Deletion"), `forgetDreams(ids, author)` → count (plain code, for a private pool's dreams that read deleted general memory; `dreamReads(prefix)` is what `dreamsOnDeleted(view)` reads). A line or page a user wrote or edited (`user`) is changed only by a user. Every write obeys `MEMORY_CAPS` (`core/src/store/caps.ts`: line 300, page 4,000, about 3,000, index 3,000 characters): one past a cap throws, saying what to merge or shorten, and nothing is cut. `run` records how the memory was before, in `sleep_runs.undo`, for Undo. Every write (lines, pages and edits, WAKE, journal, sleep items, project instructions) passes text, title and summary through `removeSecrets` (core/src/secrets.ts) first; matches become `[secret removed]`. Nothing carries a tag (docs/memory.md, "No tags") |
+| Any memory, by ID | `get(id, { raw? })` (a page comes with its `lines`, each `{ id, text, origin, author, user, sources, createdAt, updatedAt }`, and its `text` is the lines rendered; a line comes with its `page` and `sources`), `edit` (a page's title, summary and lines, one line per row: an unchanged row stays its line, a new row is the user's line, a missing line is deleted), `restore`, `delete`, `deleteMany` (a line the user deletes leaves a text-free tombstone; a page takes its lines; any user deletion clears every run's `undo`) |
+| Reading for the prompt | `getWake`, `pageIndex(areas)` → `{ id, title, summary, project?, updatedAt }[]`, `projectsIndex()` → each project's main page title and summary, `pageSection(lineId, radius)` → the line with its neighbours and its page's title, `counts(areas?)` → `{ pages, lines }`, `listJournal`, `journalHistory({ limit, offset, q })` → `{ entries, total }`, `userIntroduced` |
+| Search | `search(query, { kinds, limit, areas, excludeThread, keepBefore, vector, text, hide })`, returning `{ id, kind, snippet, score, at, origin, page?, title? }` over lines and logged entries, never the journal (`areas`: only pages and conversations of those projects, or outside projects for `null`; `searchView(scope, query, opts)` runs it over each store of a thread's scope with that store's areas; `text: true`: each hit also carries its whole searched text as `text`, for automatic recall's reranker, docs/memory.md "Reranking"; `vector: { model, values }`: the query's vector; hits by meaning from `nearest(model, values, limit)`, cosine at or above `VECTOR_FLOOR`, scanned in memory with the same results as a scan of the table (`store/vector-cache.ts`; `forgetVectors(pathPrefix)` lets go of what is held under a user's folder), join the keyword hits by reciprocal rank fusion, `RRF_K`, docs/memory.md "Recall by meaning"; `origin`: who wrote a memory, or `user` or `lyrica` for a user or assistant entry, unset for a tool result; a user-role entry lyricad wrote, such as a message from another agent thread, a watch, a wake-up or a routine, is `lyrica`; `at`: when an entry was said or a line last changed);  a store's `unembedded(model, limit, excludeThreads?)` → `{ id, kind, text, seen, row }[]` (indexed items with no vector from `model`, never sleep's entries nor those of `excludeThreads` or the lines citing them; a message by its spoken words, empty for one with none; `seen`, `row`: the index text and row as read), `putVectors(model, [{ id, kind, vec?, refused?, seen?, row? }])` (float32 vectors; `vec` left out marks an item skipped, `refused` one whose text the model refused; a row with `seen` is stored only if the index row `row` still holds that id and text; another model's rows are dropped), `vectorCount(model)` → `{ done, refused, left }` (items the model has been through, a vector or skipped, of those the ones it refused, and those left, never counting sleep's entries); `searchMessages(query, { limit, before?, threads? })` → `MessageHit[]` (`thread`, `n`, `role`, `text`, `createdAt`): the user's messages and the agent's replies from the same index, every word of `query` as a word or a word's start (`searchWords`), newest first, before `before`, in `threads`; an entry a rewind removed while a branch keeps its copy is found at the copy |
 | Lineage | `cameFrom`, `usedIn`, `revisions`, `revisionHistory(id, { limit, offset, q })` → `{ entries, total }` (newest first), `isTombstoned(entryId)`, `editedSince(since)` |
-| Recall counts | `countRecalls(ids, how, at?)` (a store's; `how` is `"recalled" \| "searched" \| "opened"`; notes and pages only, per UTC hour, rows older than `RECALL_DAYS` (31) dropped), `recallCounts(since)` → `RecallCount[]` (`{ id, hour, recalled, searched, opened }`, oldest first), `citationCounts()` → `{ id, n }[]` (notes and pages by how many memories cite them). Pool step 16 adds `recalls`; deleting a memory deletes its rows. IDs and numbers only (docs/memory.md, "Recall counts") |
-| Sleep runs | `startSleepRun`, `updateSleepRun`, `recordSleepRun` (a skip), `listSleepRuns`, `sleepRunHistory({ limit, offset, q })` → `{ entries, total }`, `getSleepRun`, `watermark`, `sleepMaterial(since, until)` (its `flagged`: pages a supersede flagged; `deleted`: pages resting on deleted memory), `restingOnDeleted({ inUse? })` → the IDs of pages resting on deleted memory, archived ones too unless `inUse`, which no sleep session is shown, `holds(id)` (whether a cited ID still leads to a memory, a thread or an entry), `userWords(id)` (the words a user wrote on a page, if any) and `deletedSince(at)` (a note, page or journal entry was deleted after `at`, or a page resting on deleted memory was written again; `staleWake(view)` uses it to keep such a WAKE from sleep; docs/memory.md, "A page resting on deleted memory"), `sleepChanges(from, to)` → `{ notes (made), edited (notes it edited), pages, journal, wake? }`; `startSleepRun(reason, until, startedAt?)` and `recordSleepRun(reason, skip, at?, startedAt?)` take the time the run began, before its renamed-files step; `undoableRun()` (the newest run not skipped, once ended), `sleepUndoBlock(runId)` → why not, in words, and `undoSleepRun(runId, author)` → `{ removed, restored }` (a person only; docs/sleep.md "Undo"; the run becomes skipped as `undone`); `sleepFocus()` → `{ text, setAt }`, `setSleepFocus(text, author)` (a person only, at most `SLEEP_FOCUS_LIMIT` 300 characters, empty clears) and `clearSleepFocus(before)` (pool step 14's `sleep_focus`; docs/sleep.md "Focus") |
+| Recall counts | `countRecalls(ids, how, at?)` (a store's; `how` is `"recalled" \| "searched" \| "opened"`; lines and pages only, per UTC hour, rows older than `RECALL_DAYS` (31) dropped), `recallCounts(since)` → `RecallCount[]` (`{ id, hour, recalled, searched, opened }`, oldest first). Deleting a memory deletes its rows. IDs and numbers only (docs/memory.md, "Recall counts") |
+| Sleep runs | `startSleepRun`, `updateSleepRun`, `recordSleepRun` (a skip), `listSleepRuns`, `sleepRunHistory({ limit, offset, q })` → `{ entries, total }`, `getSleepRun`, `watermark`, `sleepMaterial(since, until)` → `{ threads (each with its `project`), edited, changed (pages) }`, `holds(id)` (whether a cited ID still leads to a memory, a thread or an entry), `sleepChanges(from, to)` → `{ lines (made), edited (lines it rewrote, merged or moved), pages, journal, wake? }`; `startSleepRun(reason, until, startedAt?)` and `recordSleepRun(reason, skip, at?, startedAt?)` take the time the run began, before its renamed-files step; `undoableRun()` (the newest run not skipped, once ended), `sleepUndoBlock(runId)` → why not, in words, and `undoSleepRun(runId, author)` → `{ removed, restored }` (a person only; docs/sleep.md "Undo"; the run becomes skipped as `undone`); `sleepFocus()` → `{ text, setAt }`, `setSleepFocus(text, author)` (a person only, at most `SLEEP_FOCUS_LIMIT` 300 characters, empty clears) and `clearSleepFocus(before)` (`sleep_focus`; docs/sleep.md "Focus") |
 | Sleep items | `addItem`, `listItems`, `getItem`, `startItem(id, threadId)`, `dismissItem`, `itemForThread`. Items, like the journal and WAKE, store `{user}` as a mention token, and the readers give it back as the name |
 
 IDs:
 - `e:<thread>#<n>` for an entry, `t:<thread>` for a thread;
-- `n:<ulid>` for a note, `p:<slug>` for a page;
+- `l:<hex>` for a line, `p:<slug>` for a page;
 - `j:<date>-<hex>` for a journal entry, `wake` for WAKE;
 - from a private view, general memories carry `general/`.
 
@@ -263,31 +263,28 @@ brings back an earlier version as a new revision. Each edit:
 Sleep reads `editedSince(watermark)` so it can treat user edits as
 authoritative.
 
-**User-introduced memories.** Through the owner view, `notes.add` and
-`pages.add` accept `author: user:<id>` and text with any inline links (`t:`,
-`e:`, `n:`, `p:`) or none. Each memory records its origin (`lyrica`, `sleep`
-or `user`), and the browser filters on it. Sleep may cite user memories but
-never edits or deletes them. On a page a user wrote or edited, the store
-refuses a sleep edit that doesn't keep the latest user-written text word for
-word: sleep can only add around it. The one exception is `applyRenames`
-(`edit(id, change, "sleep", renamed)`): a renamed file's paths are respelled in
-user memories too, and the revision keeps the renames (`renamed`, stripped
-from what `revisions` returns), so the user-written text is known in its new
-spelling afterwards.
+**User-introduced memories.** Through the owner view, a user adds pages and
+lines (`createPage`, `addLine`, `edit` with `author: user:<id>`), with any
+inline links (`t:`, `e:`, `p:`) or none. Each line and page records its
+origin (`lyrica`, `sleep` or `user`) and whether a user wrote or edited it
+(`user`), and the browser filters on it. The agent and sleep never change,
+merge, move or delete a user's line or a user's page fields: the store
+refuses. The one exception is `applyRenames`: a renamed file's paths are
+respelled in a user's lines too, as a revision by sleep that keeps the
+renames, and the line stays the user's.
 
 **Owner view.** `openOwnerView(userId)` gives the signed-in user read and write
 access to both of their own pools, for the memory browser.
 It is never passed to the extension, a Pi session or sleep.
 `exportMemories(owner, refs)` and `importMemories(owner, files, { pool?,
-author })` move notes and pages in and out as Markdown, only through it;
-`PoolStore.importMemory(id, body, author, createdAt?, origin?)` refuses a
-thread view and a taken ID. `exportBundle(owner, pool, threadId, { children,
+author, keepOrigin?, arriving?, rename? })` move pages with their lines in
+and out as Markdown, only through it (docs/memory.md, "Export and import"). `exportBundle(owner, pool, threadId, { children,
 memories })` and `importBundle(owner, pool, file, { ids, memories, author,
 attachTo? })` (`core/src/store/bundle.ts`) move a thread or project with its
 child threads (`bundleThreads` lists them, `bundledMemories` gives the
 memories a file of them carries, `ArtifactLibrary.bundledBytes` the size of
-a thread's artifacts), entries as stored (`wholeEntries`, `importThread`), the notes
-that cite them (`notesFrom`) and its artifacts, the import in one
+a thread's artifacts), entries as stored (`wholeEntries`, `importThread`), the lines
+that cite them, on their pages, and its artifacts, the import in one
 transaction; with `memories` off the entries are `conversationEntries`. Only
 the owner view does either. The caller sets local-only before it calls
 `importBundle` (daemon/src/transfer.ts). A thread's files travel as tar
@@ -306,19 +303,19 @@ are enforced in the store:
 - Entries record whether they were written while unlogged. Search, sleep and
   catch-up never see those entries.
 - **Removing turns.** `truncateThread` deletes entries from `fromN` on the
-  way forgetting does: index rows go, notes whose sources are all gone (in
-  those turns or the subagent threads started in them) are deleted with
-  tombstones, pages citing them are flagged, subagent threads started in
+  way forgetting does: index rows go, each line with one of those entries
+  (or of the subagent threads started in them) as a source goes, with a page
+  left empty, subagent threads started in
   those turns are forgotten, and the turns' command output and the artifact
   versions published since go. An entry that still has a
-  copy in a branch keeps its notes and search rows, and `entryWindow` finds
+  copy in a branch keeps its lines and search rows, and `entryWindow` finds
   it through the copy. Entry numbers are never reused: `threads.cut` holds
   the highest removed number and `appendEntry` numbers past it.
 - **Branches.** `branchThread` makes a child thread (not a subagent) holding
   the entries up to and including `n`, plus that reply's tool results,
   copied as an export copies them (`orig` keeps the source ID). The source
   is unchanged; a branch of an unlogged thread is unlogged.
-- Notes can't be written from an unlogged thread.
+- Lines can't be saved from an unlogged thread.
 
 **Pins** are a column on the entry (`entries.pinned`), so they live in the
 thread's pool: a branch's `copyEntries` copies them, `truncateThread`
@@ -331,38 +328,31 @@ is refused; a branch of a plain thread counts as top-level, as it does in the
 thread list; there is no way back). `Thread.project` marks it. A project's threads are its child threads; `projectOf(id)`
 gives the project chat for the chat or any of its threads, and
 `projectThreads(id)` the chat and its threads.
-- `projectSlug(projectId)` names the project's page, `p:project-<id>`;
-  `pageForProject(threadId)` returns it once it exists. A page's
-  `instructions` (at most 5,000 characters) are kept apart from its text:
-  they change only through `setProjectInstructions(id, text, author)`
+- `projectSlug(projectId)` names the project's main page, `p:project-<id>`;
+  `mainPageOf(projectId)` returns it once it exists, and `mainPage` makes
+  it. Its `instructions` (at most 5,000 characters) are kept apart from its
+  lines: they change only through `setProjectInstructions(id, text, author)`
   (makes the page if needed), by the user or `lyrica` (the `threads
-  instructions`; refused for `sleep`), and any other edit by `lyrica` or
-  `sleep` that changes them is refused. The user-text
-  rule counts only user revisions that changed the text.
-- `projectNotes(threadId, since?)`: current notes that cite the project chat
-  or one of its threads, oldest first. Found by citation, never stored apart.
+  instructions`; refused for `sleep`).
+- A page's `project` is stored on it. A project's threads read and write its
+  pages only (`scopeOf`); `foldThread` moves the lines citing only the
+  folded thread to a page of the project with the same title.
 - `branchThread` of the project chat or one of its threads makes a thread of
   the project (`child`, parent the project chat), so depth stays 1.
-- `forgetThread` on a project with `children` also forgets the project page
-  and the notes that came only from it, unless `keepMemories` is set.
+- `forgetThread` on a project with `children` also forgets the project's
+  pages, a user's words on them too, unless `keepMemories` is set. A project
+  forgotten any other way loses its instructions, and its pages become pages
+  outside projects in the same pool (`project` NULL).
 - `sleepMaterial` marks each thread of a logged project with `project`.
 
 `lyricad` anchors such a branch where its source hangs, or for a branch of
 the project chat where it branched (anchors live in `user.db`).
 
-`SearchOptions.only: { project?: boolean; about?: string }` keeps the union
-of project items (using `fromThread` and the same membership as the project
-boost) and notes with the whole `about` tag, as `listMemories` matches it.
-Filtering precedes the `limit * 4` candidate cut; batches widen past unrelated
-hits. No caller passes it since Code mode went; the memory rebuild (docs/briefs/project-memory.md) removes it.
-An empty project membership matches nothing, including in the other pool
-read through `searchView`; only matching notes then pass.
-
 ## core/models: the cloud boundary lives here
 
 ```ts
 type Task = "chat" | "subagent.cheap" | "subagent.strong" | "compaction" | "title" | "watching"
-          | "embedding" | "rerank" | "sleep.consolidate" | "sleep.dream" | "sleep.wake" | "vision" | "image.fast" | "image.create" | "image.edit" | "image.translate" | "image.upscale" | "video"
+          | "embedding" | "rerank" | "sleep.tidy" | "sleep.dream" | "sleep.wake" | "vision" | "image.fast" | "image.create" | "image.edit" | "image.translate" | "image.upscale" | "video"
           | "speech.transcribe" | "speech.speak";
 // vision (Look at images): its own list only, of models with vision; no task follows it. The look tool (extension/src/look.ts)
 // calls it for a thread's or subagent's model without vision: the images and the agent's question in, words out.
@@ -1408,6 +1398,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   - `budgets`;
   - `memoryTools`: `"read"` gives `recall` and `read_memory` without
     `remember` (sleep). The default is `"full"`;
+  - `scope`: sleep's sessions only, the scope a Tidy works in, in place of
+    the thread's own; `autoRecall: false` (sleep): nothing is recalled for a
+    message; `reached(ids)`: told what the thread is shown of memory (the
+    dream keeps it with its journal entry);
   - `hide(id)`: memories this thread must not see, in recall and
     `read_memory` alike. The wake phase hides the old WAKE (the journal and
     sleep's own threads are out of every thread's reach: not indexed, and
@@ -1428,10 +1422,9 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     extension/src/<name>.md) unless a library skill takes the name: `add-machine` and `pdf` in every thread, and
     `model-host`, `secrets`, `gentoo` and `nixos` while the thread has an SSH machine; then `repoSkills(target, checkouts, cache?)`, cached per thread by checkout and HEAD.
     `read(name)` falls back to a built-in skill's body;
-  - `name()`: the persona's name for this deployment, read every turn. Automatic
-    recall leaves it out of the query (`skip`), asks for two shared
-    words (`minWords: 2`), finds only what was said (`said`) and leaves out
-    the user's short messages that aren't questions (`shortUser: 120`); `lyricad` passes `selfName`.
+  - `autoRecall` runs on a thread's first user message and the first after a
+    compaction (`firstMessage`), over the lines of its scope, and shows page
+    sections (docs/memory.md, "Recall").
 - Every thread's and subagent's session registers `registerVisionGuard`:
   when its model has no vision (`sees(model)` is false), a tool result
   holding an image (or a `read` of an image carrying Pi's "does not support
@@ -1955,8 +1948,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     workflow, changes }` and `restore_workflow { host, workflow, revision
     }`, in general threads only (Context stretching; see
     [models.md](models.md), "Stretch and recommended settings");
-  - in sleep sessions only: `supersede`, `archive_notes`, `write_page`, `write_journal`, `write_wake`,
-    `raise` (consolidate and wake) and `propose_persona` (dream) (Sleep thread; see [sleep.md](sleep.md)).
+  - in sleep sessions only: `remember` with a `source`, `merge_lines`, `move_lines`, `write_page` (Tidy), `write_journal`, `write_wake`,
+    `raise` (Tidy and Wake) and `propose_persona` (dream) (Sleep thread; see [sleep.md](sleep.md)).
   - `tool_search`, Pi's, in a thread with a granted MCP server: it loads
     the servers' deferred tools, which don't count against the budget
     (MCP servers; see [workspace.md](workspace.md#mcp-servers));
@@ -2230,11 +2223,11 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   compaction and titles included. A change of a thread's model, or of a
   project's New threads model, drops its strengths.
 - **Projects:** a `project` section in `assemble` (`projectSection`), with
-  its own `DEFAULT_BUDGETS.project` (11,000 characters, about 2,750 tokens):
-  the project's instructions (at most 5,000 characters), project
-  notes since the last sleep, (in the project chat only) its threads with
-  their state from `LyricaOptions.projectThreads`, and last the project
-  page, so a long page is what the budget cuts. Filled for a project chat
+  its own `DEFAULT_BUDGETS.project` (13,000 characters, about 3,250 tokens):
+  the project's instructions (at most 5,000 characters), (in the
+  project chat only) its threads with their state from
+  `LyricaOptions.projectThreads`, and last the project's main page, whole
+  (`MEMORY_CAPS.page`). Filled for a project chat
   and each of its threads; empty elsewhere.
 
 ## daemon
@@ -2778,38 +2771,39 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
       message.
   - users and admin;
   - memory browser ([memory.md](memory.md), "The memory browser"):
-    `GET …/memory` → `MemoryOverview` (pages and notes counted over the
+    `GET …/memory` → `MemoryOverview` (`pages` and `lines` counted over the
     pools the display shows, when sleep last ran, and `embedded`: per shown
     pool the model its Embeddings list resolves to now, if any,
     `done` of `total` from its `vectorCount`, `refused` when the model
     refused any, and `reranker`, the model its
-    Reranking list resolves to, if any); `GET …/memory/about`
-    → `MemoryTag[]`, the pool's distinct `about` words with counts
-    (`current=1` counts only notes not superseded);
+    Reranking list resolves to, if any);
+    `POST …/memory/:pool/pages` (`NewPage { title, summary, text?, slug?,
+    project? }`) → `MemoryDetail`, a page of the user's with `text` as its
+    lines, one per row;
     `GET …/memory/search` without `q` lists one layer when `kinds` names
     exactly one (last changed first, `limit` and `before` paging by
     `updatedAt`; `sort=added|oldest|used|title` orders it otherwise, paged
     by `offset`: `used` by the last 31 days of recall counts
     (`useCounts` in daemon/src/memory-use.ts), `title` for pages only;
-    anything else is a 400), takes `about=` to filter notes by a tag and `current=1` (with or
-    without `q`) to leave out superseded notes, and its hits carry `title`,
-    `about`, `updatedAt` and, listing a layer, `createdAt`; `kinds=entry` is the Recent layer, the logged
+    anything else is a 400), takes `origin=` (`user`: the pages a user wrote or wrote on), and its hits carry `title`,
+    `updatedAt` and, listing a layer, `createdAt`; a line hit carries its `page`; `kinds=entry` is the Recent layer, the logged
     messages written since sleep's watermark (`PoolStore.recentEntries`),
     the user's and the agent's only (an agent turn that only calls tools is left out, and one
     with words and calls lists only the words), newest first or with `sort=oldest` oldest
     first, paged forwards by `after`. `GET …/memory/:pool/e:<thread>#<n>` reads one
     such message as a `MemoryDetail` of kind `entry` (origin `user` or
-    `lyrica`, `cameFrom` its thread, no revisions); PATCH, archive, restore
+    `lyrica`, `cameFrom` its thread, no revisions); PATCH, restore
     and DELETE answer 405 for it, since a message changes only in its
     thread. `MemoryDetail.links: Record<ref, MemoryLink>`
     gives every memory and thread the text and the lineage cite its kind,
     pool, title, a snippet of its first words and its date; `usedIn` is
-    `MemoryUse[]` (`{ id, sentence? }`), the sentence of each memory that
-    cites this one. Titles, snippets and sentences come only from pools the
+    `MemoryUse[]` (`{ id, sentence? }`): each page with a line that cites
+    this one, once, with that line as the sentence. A page's `cameFrom` is
+    the sources of its lines, and its `item.lines` carry each line's own. Titles, snippets and sentences come only from pools the
     display shows: a hidden pool's ref keeps its id and gets no link, and a
     general memory's detail never carries a private ref's title, snippet or
     sentence (a private citer is listed by id with no sentence), whatever
-    the display. A thread forgotten with `keepMemories` still resolves: its link has `deleted: true`, no title, an empty snippet and `updatedAt` its deletion time. `GET …/threads/:pool/:threadId/tombstone` → `ThreadTombstone` (`{ id: "t:<thread>", deletedAt, memories: MemoryUse[], links, users }`, the notes and pages citing the thread, with their links) is `404` when the thread has no tombstone.
+    the display. A thread forgotten with `keepMemories` still resolves: its link has `deleted: true`, no title, an empty snippet and `updatedAt` its deletion time. `GET …/threads/:pool/:threadId/tombstone` → `ThreadTombstone` (`{ id: "t:<thread>", deletedAt, memories: MemoryUse[], links, users }`, the lines citing the thread, with their links) is `404` when the thread has no tombstone.
     `MemoryDetail.revisions` contains the current and newest earlier revision.
     A project's page carries its `instructions` on `item` and on each
     revision's `body` (PATCH never changes them; restoring a revision puts
@@ -2822,11 +2816,11 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     in the browser against the current text; Restore keeps its existing
     contract;
     `POST …/memory/export` (`MemoryExportRequest { items: { pool, id }[] }`)
-    → `MemoryExport { name, markdown, count, skipped }`: the notes and pages
-    as one Markdown file, built in memory for the browser to save (other
+    → `MemoryExport { name, markdown, count, skipped }`: the pages (a line
+    under its page's header) as one Markdown file, built in memory for the browser to save (other
     kinds counted in `skipped`, a hidden pool 404). `POST …/memory/import`
     (`MemoryImport { files: { name?, text }[], pool? }`, up to 16 MiB) →
-    `MemoryImportResult { imported, duplicates, renamed, linksKept,
+    `MemoryImportResult { imported, lines, duplicates, renamed, linksKept,
     linksWorded, skipped }`, through `importMemories` (memory.md, "Export
     and import");
   - speech: `POST …/threads/:pool/:threadId/transcribe` and `POST
@@ -2950,10 +2944,9 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   `GET …/admin/memory-use?days=7|30` (`AdminMemoryUse`, default 30) reads the
   authenticated administrator's own shown pools through their owner view
   (`memory-use.ts`): `since`, `days`, `pools`, `hours` (summed counts per
-  hour), `memories` (how many were reached), `top` (the ten reached most) and
-  `cited` (the ten cited most now), each a `MemoryUseRow { pool, id, kind,
-  label, recalled, searched, opened, citedBy }` whose `label` is a page's
-  title or a note's first line (120 characters). A private pool's rows for
+  hour), `memories` (how many were reached), and `top` (the ten reached most), each a `MemoryUseRow { pool, id, kind,
+  label, recalled, searched, opened }` whose `label` is a page's
+  title or a line's first words (120 characters). A private pool's rows for
   general memories count only when both pools are shown; deleted memories are
   left out. Never another user's memory.
 - **Schema versions** (`core/migrations`): each encrypted database records
@@ -3008,7 +3001,7 @@ sleep.events                       // started, phase, finished: IDs only, never 
   first calls `pruneSleepRuns(before?)` → count (default 90 days ago,
   `SLEEP_HISTORY_DAYS`): runs that began earlier go with their dismissed,
   chatless items, except the newest run, the newest not skipped, and the
-  newest earlier one whose consolidate finished (the watermark after Undo).
+  newest earlier one whose Tidy finished (the watermark after Undo).
   `undoSleepRun` refuses a night that began more than 90 days ago. A
   `no-key` skip is recorded once the key is back, since the pool can't be
   written without it. `Sleep.catchUp(userId, sinceFor)` runs when the key comes
@@ -3027,11 +3020,10 @@ sleep.events                       // started, phase, finished: IDs only, never 
   appending another; after the agent's reply it sends nothing. `409` means the linked
   thread is gone. Opening a thread never re-sends the opening.
 - Full details: [sleep.md](sleep.md).
-- Consolidate keeps each project's page (`p:${projectSlug(id)}`) for every
-  project with new conversation, from its notes and threads; the user's
-  instructions on it are kept by the store. `write_page` refuses a
-  `project-…` slug that names no project in the pool (unless the page
-  exists) or an unlogged project's.
+- Tidy runs one session for memory outside projects and one for each
+  project with something new (`tidyScopes`), each given its scope
+  (`tidyScope`), so it reads and writes that scope alone. The user's
+  instructions on a project's main page are kept by the store.
 
 ## core/workspace
 

@@ -62,8 +62,8 @@ async function setup() {
   dirs.push(cwd);
   const view = memory.openThreadView(m.ada.id, "general");
   view.own.putWake(WAKE, "sleep");
-  view.own.putPage({ slug: "about-user", title: "About Ada", summary: "who Ada is", text: ABOUT }, "sleep");
-  view.own.putPage(PAGE, "sleep");
+  view.own.addLine(view.own.aboutPage("sleep"), ABOUT, { author: "sleep" });
+  view.own.addLine(view.own.createPage({ slug: PAGE.slug, title: PAGE.title, summary: PAGE.summary }, "sleep"), PAGE.text, { author: "sleep" });
   const { id } = view.own.createThread({ interface: "web" });
   const thread: ThreadContext = { user: m.ada, pool: "general", interface: "web", threadId: id, view, call: m.models.callContext(m.ada.id, "general", id) };
   const opened = await openThreadSession({ thread, models: m.models, cwd, extensions: [

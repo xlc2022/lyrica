@@ -3,7 +3,7 @@
 // conversation alone.
 import { describe, expect, it } from "vitest";
 import { exportBundle, importBundle, Memory, Users, type BundleContents, type OwnerView } from "../src/index.ts";
-import { freshKeyring, profile } from "./helpers.ts";
+import { freshKeyring, lineOn, profile } from "./helpers.ts";
 
 async function setup() {
   const keyring = await freshKeyring();
@@ -18,7 +18,7 @@ const msg = (role: string, text: string, id: string, parentId: string | null) =>
 const viaFile = (c: BundleContents): BundleContents => ({ ...JSON.parse(JSON.stringify({ threads: c.threads, memories: c.memories })), entries: new Map(JSON.parse(JSON.stringify([...c.entries]))) });
 const same = (c: BundleContents) => new Map(c.threads.map((t) => [t.thread.id, t.thread.id]));
 
-/** A project with one thread: a logged message, one written while "Do not log" was on, a recall, and a note from the first. */
+/** A project with one thread: a logged message, one written while "Do not log" was on, a recall, and a line from the first. */
 function project(memory: Memory, userId: string) {
   const view = memory.openThreadView(userId, "general");
   const own = view.own;
@@ -30,21 +30,21 @@ function project(memory: Memory, userId: string) {
   own.setUnlogged(work.id, true);
   own.appendEntry(work.id, msg("user", "The neighbour's fence is rotten.", "u2", "r1"));
   own.setUnlogged(work.id, false);
-  const [note] = own.addNotes([{ text: "The greenhouse slab is four metres by three", source: first }], { author: "lyrica", thread: work.id });
+  const note = lineOn(own, "Slab", "The greenhouse slab is four metres by three", { thread: work.id, entry: first });
   own.appendEntry(work.id, msg("assistant", `Noted the slab [${note}].`, "a1", "u2"));
   own.pinEntry(work.id, 1, true);
-  own.putPage({ slug: `project-${chat.id.replace("/", "-")}`, title: "Greenhouse", summary: "the build", text: `A slab of four by three [${note}].` }, "sleep");
+  own.addLine(own.mainPage(chat.id, "sleep"), "The build starts with the slab", { author: "sleep", sources: [first] });
   view.close();
   const o = memory.openOwnerView(userId);
   o.general.setProjectInstructions(chat.id, "Ask {user} before buying glass.", `user:${userId}`);
   o.close();
-  return { chat: chat.id, work: work.id, note: note! };
+  return { chat: chat.id, work: work.id, note };
 }
 
 const flags = (o: OwnerView, thread: string) => o.general.wholeEntries(thread).map((e) => [e.n, e.unlogged, !!e.pinned]);
 
 describe("a thread or project as a Lyrica file", () => {
-  it("comes back as it was after a delete: each message's flag, the pin, the notes and the project page", async () => {
+  it("comes back as it was after a delete: each message's flag, the pin, the lines and the project's pages", async () => {
     const { memory, ada } = await setup();
     const p = project(memory, ada.id);
     const o = memory.openOwnerView(ada.id);
@@ -54,7 +54,6 @@ describe("a thread or project as a Lyrica file", () => {
     expect(file.memories!.count).toBe(2);
     const before = flags(o, p.work);
     expect(before).toEqual([[1, false, true], [2, false, false], [3, false, false], [4, true, false], [5, false, false]]);
-    o.general.forgetProjectMemory(p.chat, `user:${ada.id}`);
     o.general.forgetThread(p.chat, `user:${ada.id}`, { children: true });
     expect(o.general.getThread(p.work)).toBeUndefined();
     expect(o.general.get(p.note)).toBeUndefined();
@@ -67,12 +66,11 @@ describe("a thread or project as a Lyrica file", () => {
     // What was said while "Do not log" was on is never searchable; the rest is.
     expect(o.general.search("fence").length).toBe(0);
     expect(o.general.search("slab metres").some((h) => h.id === `e:${p.work}#1`)).toBe(true);
-    // The note came back as the agent's, still citing the message; the page is sleep's, with the user's instructions.
-    const note = o.general.listMemories("note", { limit: 10 })[0]!;
-    expect(note).toMatchObject({ origin: "lyrica" });
-    expect(o.general.cameFrom(note.id)).toContain(`e:${p.work}#1`);
-    const page = o.general.pageForProject(p.chat)!;
-    expect(page).toMatchObject({ origin: "sleep" });
+    // The line came back as the agent's, on its page in the project, still citing the message; the main page has the user's instructions.
+    const slab = o.general.pageIndex([p.chat]).find((x) => x.title === "Slab")!;
+    expect(o.general.get(slab.id)!.lines).toMatchObject([{ text: "The greenhouse slab is four metres by three", origin: "lyrica", user: false, sources: [`e:${p.work}#1`] }]);
+    const page = o.general.mainPageOf(p.chat)!;
+    expect(page.lines).toMatchObject([{ text: "The build starts with the slab", origin: "sleep" }]);
     expect(page.instructions).toContain("before buying glass");
     expect(back.memories).toMatchObject({ linksWorded: 0 });
     o.close();
@@ -87,15 +85,17 @@ describe("a thread or project as a Lyrica file", () => {
     expect(() => importBundle(o, "general", file, { ids: same(file), memories: true, author: `user:${ada.id}` })).toThrow(/already taken/);
     const copy = importBundle(o, "general", file, { ids, memories: true, author: `user:${ada.id}` });
     expect(copy.threads.map((t) => t.id)).toEqual(["web/00000001", "web/00000002"]);
-    // The same notes are already here, so none is written twice; the copy's project gets its own page.
-    expect(copy.memories).toMatchObject({ duplicates: 1 });
-    expect(o.general.pageForProject("web/00000001")?.text).toContain("four by three");
+    // The copy is its own project, so it gets its own pages with the same lines, citing the copy's messages.
+    expect(o.general.mainPageOf("web/00000001")?.text).toContain("starts with the slab");
+    const slab = o.general.pageIndex(["web/00000001"]).find((x) => x.title === "Slab")!;
+    expect(o.general.get(slab.id)!.lines).toMatchObject([{ sources: ["e:web/00000002#1"] }]);
+    expect(o.general.counts([p.chat])).toEqual({ pages: 2, lines: 2 });
     // The first import refused left nothing behind.
     expect(o.general.listThreads({ includeHidden: true }).length).toBe(4);
     o.close();
   });
 
-  it("without memories is the conversation alone: no lookups, no citations, no notes, the chain whole", async () => {
+  it("without memories is the conversation alone: no lookups, no citations, no lines, the chain whole", async () => {
     const { memory, ada } = await setup();
     const p = project(memory, ada.id);
     const o = memory.openOwnerView(ada.id);
@@ -122,7 +122,7 @@ describe("a thread or project as a Lyrica file", () => {
     const { root } = importBundle(o, "general", file, { ids: new Map([[p.work, "web/00000004"]]), memories: false, author: `user:${ada.id}` });
     expect(root.id).toBe("web/00000004");
     expect(JSON.stringify(o.general.wholeEntries(root.id))).not.toContain("recall");
-    expect(o.general.listMemories("note", { limit: 10 }).length).toBe(1);
+    expect(o.general.counts()).toEqual({ pages: 2, lines: 2 });
     o.close();
   });
 });

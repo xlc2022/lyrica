@@ -408,6 +408,7 @@ export async function importLyricaFile(d: Lyricad, user: User, body: Readable, o
       if (!header) {
         if (line.t !== "lyrica" || !Number.isInteger(line.format)) throw notOne();
         if (line.format > BUNDLE_FORMAT) throw new HttpError(400, "File from a newer release.");
+        if (line.format < BUNDLE_FORMAT) throw new HttpError(400, "File from an older release.");
         if (line.pool !== "general" && line.pool !== "private") throw notOne();
         header = line;
         pool = opts.pool ?? line.pool;

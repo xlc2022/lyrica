@@ -854,7 +854,7 @@ thread files of each user go at the next unlock of that user.
   administrator.
 - **Work in progress.** The harness first stops work of the user that
   runs.
-- **No export.** A user who wants to keep notes, pages or skills must
+- **No export.** A user who wants to keep memory pages or skills must
   export them from Memory or Settings, Skills before the deletion.
 - **Backups.** Backups and update snapshots keep the encrypted data of the
   user until they become too old and are removed.

@@ -12,7 +12,8 @@ import { render, toStored, type UserId } from "../mentions.ts";
 import type { Profile } from "../profile.ts";
 import type { Interface, Pool } from "../types.ts";
 import { askOfCall, isQuestionCall, type Ask, FROM_PARENT, ROUTINE, WAKEUP, WATCHING, type ThreadStep } from "../threads.ts";
-import { citationsIn, ftsQuery, holdsEnough, indexText, kindOf, queryTerms, queryWords, searchWords, snippet, stripCitations, withoutWords, type Kind } from "./refs.ts";
+import { citationsIn, ftsQuery, indexText, kindOf, queryWords, searchWords, snippet, stripCitations, type Kind } from "./refs.ts";
+import { MEMORY_CAPS } from "./caps.ts";
 
 /** A user-role entry lyricad wrote: a message from another of the agent's threads (a parent's or sibling's), a watch, a wake-up or a routine. The agent's, not the person's. */
 const isMarked = (text: string) => [FROM_PARENT, WATCHING, WAKEUP, ROUTINE].some((m) => m.test(text));
@@ -62,7 +63,7 @@ export interface BundledThread extends Thread { cut: number }
 export interface BundledEntry extends ExportedEntry { n: number; orig?: string; pinned?: boolean; reactions?: Reaction[] }
 
 /** Memory tools, sleep's included: what they read or wrote belongs to the pool, and a copy that leaves it carries none of it. */
-export const MEMORY_TOOLS: ReadonlySet<string> = new Set(["remember", "recall", "read_memory", "write_page", "write_journal", "write_wake", "raise", "propose_persona"]);
+export const MEMORY_TOOLS: ReadonlySet<string> = new Set(["remember", "recall", "read_memory", "merge_lines", "move_lines", "write_page", "write_journal", "write_wake", "raise", "propose_persona"]);
 
 interface Part { type: string; text?: string; name?: string; toolName?: string }
 
@@ -180,32 +181,42 @@ export interface PinnedEntry extends StoredEntry {
   n: number;
 }
 
-export interface NoteInput {
-  text: string;
-  about?: string[];
-  /** Notes this one corrects. They stay, but drop out of automatic recall. */
-  supersedes?: string[];
-  /** The entry it came from; cited inline unless the text already cites it. */
-  source?: string;
-}
-
+/** A new page: its subject's title and a one-line summary for the page index. */
 export interface PageInput {
-  slug: string;
   title: string;
   summary: string;
-  text: string;
-  folders?: string[];
+  /** The project chat whose page it is; none (or null) outside projects. */
+  project?: string | null;
+  /** A fixed slug (`about-user`, a project's main page); otherwise one is made from the title. */
+  slug?: string;
 }
 
 /** The editable fields of a memory. One version of it is a revision. */
 export interface Body {
+  /** A line's words; a page's lines as one text (rendered, never stored); a journal entry's or WAKE's text. */
   text: string;
   title?: string;
   summary?: string;
-  folders?: string[];
-  about?: string[];
-  /** A page's instructions, kept apart from its text. Only the user changes them, and Lyrica through setProjectInstructions. */
+  /** A line's sources: the entries it came from. */
+  sources?: string[];
+  /** A project's main page's instructions, the user's own. */
   instructions?: string;
+  /** A line's revision: the thread whose conversation wrote it, when one did. */
+  thread?: string;
+}
+
+/** One line of a page, as a page lists it. */
+export interface Line {
+  id: string;
+  text: string;
+  origin: Origin;
+  author: string;
+  /** A user wrote or edited it: only a user changes it. */
+  user: boolean;
+  /** What it cites: the entries it came from, and IDs its words mention. */
+  sources: string[];
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface Item extends Body {
@@ -213,9 +224,14 @@ export interface Item extends Body {
   kind: Kind;
   origin?: Origin;
   author?: string;
-  supersededBy?: string;
-  archived?: boolean;
-  flagged?: boolean;
+  /** A page's or a line's page's project chat; none outside projects. */
+  project?: string;
+  /** A line's page. */
+  page?: string;
+  /** A page's lines, in order. */
+  lines?: Line[];
+  /** A page or line a user wrote or edited. */
+  user?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -234,12 +250,14 @@ export interface Hit {
   id: string;
   kind: Kind;
   snippet: string;
-  /** Higher is better (negated BM25). */
+  /** Higher is better. */
   score: number;
   origin?: Origin;
   author?: string;
-  supersededBy?: string;
-  /** When it was said (an entry) or last changed (a memory). */
+  /** A line's page, and that page's title. */
+  page?: string;
+  title?: string;
+  /** When it was said (an entry) or last changed (a line). */
   at?: string;
   /** With `SearchOptions.text`: what was searched, whole. Never logged or stored. */
   text?: string;
@@ -254,45 +272,27 @@ export interface MessageHit {
   createdAt: string;
 }
 
+/**
+ * Where a search or a read may look in one pool (docs/memory.md, "Projects"): the projects whose pages and threads it
+ * reads, by their project chat's ID, and `null` for memory outside projects. Only `openThreadView` makes one for a
+ * conversation; the owner view reads everything.
+ */
+export type Areas = readonly (string | null)[];
+
 export interface SearchOptions {
   kinds?: Kind[];
   limit?: number;
-  /** Leave out superseded notes (automatic recall does). */
-  current?: boolean;
+  /** Where to look; every area when absent (the owner view). */
+  areas?: Areas;
   /** Leave out entries of this thread (already in context). */
   excludeThread?: string;
   /** With `excludeThread`: keep its entries numbered below this, which a compaction took out of context. */
   keepBefore?: number;
-  /** The thread searching. In a project, what belongs to it (notes citing its threads, its page, its threads' entries) ranks higher. */
-  fromThread?: string;
-  /** Keep only project items (fromThread) or notes with this whole about tag. Empty project membership matches nothing. */
-  only?: { project?: boolean; about?: string };
-  includeArchived?: boolean;
-  /** Words left out of the query: automatic recall leaves out the agent's name, which nearly everything mentions. */
-  skip?: string[];
-  /**
-   * A hit holds at least this many of the query's words, when the query has more than this many,
-   * and enough of its uncommon ones (`COMMON_SHARE`): a query of only common words finds nothing.
-   */
-  minWords?: number;
-  /** Only what was said: no tool results, and a message matches on its text, not its tool calls (automatic recall). */
-  said?: boolean;
-  /**
-   * Leave out the user's own messages of at most this many characters that aren't questions (automatic recall). A short
-   * one ("Continue", "Your job was accidentally killed.") is a direction about its own thread: recalled into another,
-   * it reads as one there. What lasts in it reaches memory as sleep's notes; a question opens its own topic.
-   */
-  shortUser?: number;
   /** The query's vector from `model`: hits by meaning join the keyword hits by rank fusion (docs/memory.md, "Recall by meaning"). */
   vector?: { model: string; values: Float32Array };
   /** Each hit carries its whole text (`Hit.text`), for a reranker to read. */
   text?: boolean;
-  /**
-   * A note a current page cites comes up as that page, once, at the note's rank, so recall brings the consolidated
-   * understanding rather than its pieces (docs/memory.md, "Pages before notes"). Automatic recall and `recall` set it.
-   */
-  pages?: boolean;
-  /** With `pages`: a page the searching thread must not see, which a note doesn't come up as. */
+  /** A hit the searching thread must not see. */
   hide?: (id: string) => boolean;
 }
 
@@ -313,7 +313,7 @@ export interface Edited {
 export type SleepStatus = "running" | "complete" | "partial" | "skipped";
 /** `undone`: a person took the night back (`undoSleepRun`), so it counts as a skip. */
 export type SkipReason = "no-key" | "endpoint-down" | "no-activity" | "plan-limit" | "undone";
-export type SleepPhase = "consolidate" | "dream" | "wake";
+export type SleepPhase = "tidy" | "dream" | "wake";
 /** The limit a sleep phase stopped at. */
 export type SleepLimit = "turns" | "tokens" | "time";
 
@@ -336,10 +336,12 @@ export interface SleepItem {
   run: string;
   kind: "thought" | "question" | "persona";
   text: string;
-  /** What it came from: a journal entry, a page, a note, or `proposal:<id>`. */
+  /** What it came from: a journal entry, a page, or `proposal:<id>`. */
   source?: string;
   /** The chat started from it. */
   thread?: string;
+  /** The project whose Tidy raised it: it stays in that project (never WAKE, never a chat outside it). */
+  project?: string;
   dismissed: boolean;
   createdAt: string;
 }
@@ -348,16 +350,10 @@ export interface SleepItem {
 export interface SleepMaterial {
   /** Logged threads with new entries (not sleep's own threads, not exported copies), which of them the user pinned, and the project chat of a project's thread. */
   threads: { id: string; title?: string; entries: number; first: string; last: string; pinned?: string[]; project?: string }[];
-  /** Current notes written in conversation or by a user. */
-  notes: Item[];
-  /** Memories a user changed or added. */
+  /** Lines and pages a user changed or added. */
   edited: Edited[];
-  /** Pages that cited a note since replaced. */
-  flagged: string[];
-  /** Pages resting on deleted memory: written again from what they still rest on, their old text never shown. */
-  deleted: string[];
-  /** Groups of current notes that read much the same, found before consolidation; each holds one of tonight's notes. */
-  similar?: string[][];
+  /** Pages whose lines changed in that time, in conversation or by a user. */
+  changed: string[];
 }
 
 export interface Question { n: number; asked: string; closed?: string; answer?: number | "words" | "withdrawn" }
@@ -386,8 +382,8 @@ function unit(v: Float32Array): Float32Array {
 }
 const json = <T>(s: string): T => JSON.parse(s) as T;
 const entryId = (thread: string, n: number) => `e:${thread}#${n}`;
-/** A revision's body as a memory's: without the renames a respelling revision keeps for userText. */
-const revisionBody = (raw: string): Body => { const { renamed: _, theirs: _t, forgot: _f, ...body } = JSON.parse(raw) as Body & { renamed?: unknown; theirs?: unknown; forgot?: unknown }; return body; };
+/** A revision's body as a memory's: without the renames a respelling revision keeps. */
+const revisionBody = (raw: string): Body => { const { renamed: _, ...body } = JSON.parse(raw) as Body & { renamed?: unknown }; return body; };
 /** Renames applied in order, oldest first, each as one rewriter. */
 const respeller = (renames: Respelling[][]) => { const fs = renames.map(pathRewriter); return (s: string) => fs.reduce((t, f) => f(t), s); };
 const TOOL_TEXT_LIMIT = 2000;
@@ -396,24 +392,16 @@ export const SLEEP_FOCUS_LIMIT = 300;
 /** Days of sleep runs Sleep History keeps (docs/sleep.md, "History"). */
 export const SLEEP_HISTORY_DAYS = 90;
 const sleepHistoryCutoff = () => new Date(Date.now() - SLEEP_HISTORY_DAYS * 24 * 3600_000).toISOString();
-/** Well under the project section's budget, so the notes and threads after them always fit. */
+/** The most a project's instructions hold. */
 export const INSTRUCTIONS_LIMIT = 5000;
-/** How much more a project's own memories weigh in recall from inside that project. A boost, never a filter. */
-export const PROJECT_BOOST = 1.5;
-/** The most candidates a filtered search scans per query. */
-const ONLY_SCAN = 2000;
+/** The most candidates a search scans per query for hits in its areas. */
+const SCAN = 2000;
 /** The most of an item's text that is embedded. */
 const EMBED_CHARS = 1500;
 /** Rank fusion: a hit scores 1 / (RRF_K + rank) from each list it is in; a hit on both lists outranks one on either. */
 export const RRF_K = 60;
 /** The least cosine similarity a vector hit needs: below it, a nearest neighbour is only the nearest, not related. */
 export const VECTOR_FLOOR = 0.5;
-/**
- * A word in more than this share of the index (and in more than COMMON_MIN items) is common:
- * it still finds and ranks hits, but doesn't count toward `minWords` ("create", "one", "another").
- */
-const COMMON_SHARE = 0.02;
-const COMMON_MIN = 20;
 
 /** The slug of a project's page: thread IDs hold '/', which slugs don't. */
 export const projectSlug = (projectId: string) => `project-${projectId.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
@@ -471,33 +459,6 @@ export class PoolReader {
     if (!project) return [];
     const children = this.db.prepare("SELECT id FROM threads WHERE parent = ? AND child = 1 ORDER BY created_at").all(project) as { id: string }[];
     return [project, ...children.map((r) => r.id)];
-  }
-
-  /** The page of the project a thread belongs to, `p:project-<id>`, if there is one yet. */
-  pageForProject(threadId: string): Item | undefined {
-    const project = this.projectOf(threadId);
-    return project ? this.get(`p:${projectSlug(project)}`) : undefined;
-  }
-
-  /**
-   * Current notes that cite the project chat or one of its threads, oldest
-   * first, written at or after `since`. Found by citation: a project's notes
-   * are never stored apart.
-   */
-  projectNotes(threadId: string, since?: string): Item[] {
-    const threads = this.projectThreads(threadId);
-    if (!threads.length) return [];
-    const rows = this.db.prepare(`SELECT n.id FROM notes n WHERE n.superseded_by IS NULL AND n.archived = 0 AND n.created_at >= @since
-      AND EXISTS (SELECT 1 FROM citations c, json_each(@threads) t WHERE c.src = n.id AND (c.dst = 't:' || t.value OR c.dst LIKE 'e:' || t.value || '#%'))
-      ORDER BY n.created_at, n.rowid`).all({ threads: JSON.stringify(threads), since: since ?? "" }) as { id: string }[];
-    return rows.map((r) => this.get(r.id)!);
-  }
-
-  /** Current notes that cite one of the threads or its messages, oldest first: what a Lyrica file takes with them. */
-  notesFrom(threads: string[]): string[] {
-    return (this.db.prepare(`SELECT n.id FROM notes n WHERE n.superseded_by IS NULL AND n.archived = 0
-      AND EXISTS (SELECT 1 FROM citations c, json_each(@threads) t WHERE c.src = n.id AND (c.dst = 't:' || t.value OR c.dst LIKE 'e:' || t.value || '#%'))
-      ORDER BY n.created_at, n.rowid`).all({ threads: JSON.stringify(threads) }) as { id: string }[]).map((r) => r.id);
   }
 
   /** With `parent`, only that thread's subagents, or with `children` its other daughters (child threads, branches, copies). */
@@ -730,29 +691,68 @@ export class PoolReader {
     return Array.isArray(content) ? content.filter((p) => p?.type === "text" && typeof p.text === "string").map((p) => p.text as string).join("\n") : "";
   }
 
-  // Memories
+  // Memories (docs/memory.md): pages of lines, WAKE and the journal
 
-  /** A note, page, journal entry or WAKE, with mentions rendered (or raw, for an editor). */
+  /** The project chat whose memory a thread uses: its project's, or, for a subagent, its nearest ordinary ancestor's. */
+  projectFor(threadId: string): string | undefined {
+    let thread = this.getThread(threadId);
+    for (let hop = 0; thread?.subagent && thread.parent && hop < 64; hop++) thread = this.getThread(thread.parent);
+    return thread ? this.projectOf(thread.id) : undefined;
+  }
+
+  /** The lines in `areas` written or changed after `since`, oldest change first, each with its page. */
+  linesSince(since: string, areas: Areas, limit = 500): { id: string; page: string; text: string; user: boolean }[] {
+    const { sql, params } = areaSql(areas);
+    return (this.db.prepare(`SELECT l.id, l.page, l.text, l.user FROM lines l JOIN pages ON pages.slug = l.page WHERE l.updated_at > @since AND ${sql} ORDER BY l.updated_at, l.rowid LIMIT @limit`)
+      .all({ ...params, since, limit }) as { id: string; page: string; text: string; user: number }[])
+      .map((r) => ({ id: r.id, page: `p:${r.page}`, text: this.render(r.text), user: r.user === 1 }));
+  }
+
+  /** A project's main page (`p:project-<id>`), with its lines and the user's instructions, if it has been made. */
+  mainPageOf(projectId: string): Item | undefined {
+    return this.get(`p:${projectSlug(projectId)}`);
+  }
+
+  /** The lines citing any of `threads` (the thread, or one of its entries), oldest first. */
+  linesFrom(threads: string[]): string[] {
+    const out = new Set<string>();
+    const cite = this.db.prepare("SELECT DISTINCT src FROM citations WHERE src GLOB 'l:*' AND ((dst >= ? AND dst < ?) OR dst = ?)");
+    for (const t of threads) for (const r of cite.all(`e:${t}#`, `e:${t}$`, `t:${t}`) as { src: string }[]) out.add(r.src);
+    return (this.db.prepare("SELECT id FROM lines WHERE id IN (SELECT value FROM json_each(?)) ORDER BY created_at, rowid").all(JSON.stringify([...out])) as { id: string }[]).map((r) => r.id);
+  }
+
+  /** A project's Outside memory setting: whether its threads also read memory from outside projects. Off for a new project. */
+  outsideMemory(projectId: string): boolean {
+    return (this.db.prepare("SELECT outside_memory AS o FROM threads WHERE id = ? AND project = 1").get(projectId) as { o: number } | undefined)?.o === 1;
+  }
+
+  /** A memory or a logged entry, with mentions rendered (or raw, for an editor). */
   get(id: string, opts: { raw?: boolean } = {}): Item | undefined {
     const item = this.load(id);
     if (!item || opts.raw) return item;
-    return { ...item, text: this.render(item.text), title: item.title && this.render(item.title), summary: item.summary && this.render(item.summary), ...(item.instructions ? { instructions: this.render(item.instructions) } : {}) };
+    const r = (t: string) => this.render(t);
+    return {
+      ...item, text: r(item.text), ...(item.title !== undefined ? { title: r(item.title) } : {}), ...(item.summary !== undefined ? { summary: r(item.summary) } : {}),
+      ...(item.instructions ? { instructions: r(item.instructions) } : {}), ...(item.lines ? { lines: item.lines.map((l) => ({ ...l, text: r(l.text) })) } : {}),
+    };
   }
 
   protected load(id: string): Item | undefined {
     switch (kindOf(id)) {
-      case "note": {
-        const r = this.db.prepare("SELECT * FROM notes WHERE id = ?").get(id) as NoteRow | undefined;
-        return r && {
-          id, kind: "note", text: r.text, about: r.about ? r.about.split(", ") : [], origin: r.origin as Origin, author: r.author,
-          supersededBy: r.superseded_by ?? undefined, archived: r.archived === 1, createdAt: r.created_at, updatedAt: r.updated_at,
-        };
-      }
       case "page": {
         const r = this.db.prepare("SELECT * FROM pages WHERE slug = ?").get(id.slice(2)) as PageRow | undefined;
+        if (!r) return undefined;
+        const lines = this.linesOf(r.slug);
+        return {
+          id, kind: "page", text: pageText(lines), title: r.title, summary: r.summary, lines, ...(r.project ? { project: r.project } : {}),
+          ...(r.instructions ? { instructions: r.instructions } : {}), origin: r.origin as Origin, author: r.author, user: r.user === 1, createdAt: r.created_at, updatedAt: r.updated_at,
+        };
+      }
+      case "line": {
+        const r = this.db.prepare("SELECT l.*, p.project FROM lines l JOIN pages p ON p.slug = l.page WHERE l.id = ?").get(id) as (LineRow & { project: string | null }) | undefined;
         return r && {
-          id, kind: "page", text: r.text, title: r.title, summary: r.summary, folders: json(r.folders), ...(r.instructions ? { instructions: r.instructions } : {}), origin: r.origin as Origin,
-          author: r.author, archived: r.archived === 1, flagged: r.flagged !== 0, createdAt: r.created_at, updatedAt: r.updated_at,
+          id, kind: "line", text: r.text, page: `p:${r.page}`, sources: this.sourcesOf(id, r.text), ...(r.project ? { project: r.project } : {}),
+          origin: r.origin as Origin, author: r.author, user: r.user === 1, createdAt: r.created_at, updatedAt: r.updated_at,
         };
       }
       case "journal": {
@@ -764,7 +764,7 @@ export class PoolReader {
         return r && { id, kind: "wake", text: r.text, createdAt: r.updated_at, updatedAt: r.updated_at };
       }
       case "entry": {
-        // A logged message read as a memory of its own: what recall found before sleep consolidated it. Never one written unlogged.
+        // A logged message read on its own. Never one written unlogged.
         const [e] = this.entryWindow(id, 0);
         return e && !e.unlogged ? { id, kind: "entry", text: e.text, origin: e.role === "user" && !isMarked(e.text) ? "user" : "lyrica", createdAt: e.createdAt, updatedAt: e.createdAt } : undefined;
       }
@@ -773,34 +773,71 @@ export class PoolReader {
     }
   }
 
+  /** A page's lines, in order, with their sources. */
+  protected linesOf(slug: string): Line[] {
+    const rows = this.db.prepare("SELECT * FROM lines WHERE page = ? ORDER BY pos, rowid").all(slug) as LineRow[];
+    return rows.map((r) => ({ id: r.id, text: r.text, origin: r.origin as Origin, author: r.author, user: r.user === 1, sources: this.sourcesOf(r.id, r.text), createdAt: r.created_at, updatedAt: r.updated_at }));
+  }
+
   getWake(): string | undefined {
     const text = this.load("wake")?.text;
     return text === undefined ? undefined : this.render(text);
   }
 
-  /** Titles and one-line summaries of every page the agent uses, newest first. */
-  pageIndex(): { id: string; title: string; summary: string; updatedAt: string }[] {
-    return (this.db.prepare("SELECT slug, title, summary, updated_at FROM pages WHERE archived = 0 ORDER BY updated_at DESC").all() as PageRow[])
-      .map((r) => ({ id: `p:${r.slug}`, title: this.render(r.title), summary: this.render(r.summary), updatedAt: r.updated_at }));
+  /**
+   * The pages in `areas` (a project's ID, or null for outside projects), title and one-line summary, newest change first.
+   * A project's main page is in its project's index.
+   */
+  pageIndex(areas: Areas): { id: string; title: string; summary: string; project?: string; updatedAt: string }[] {
+    const { sql, params } = areaSql(areas);
+    return (this.db.prepare(`SELECT slug, project, title, summary, updated_at FROM pages WHERE ${sql} ORDER BY updated_at DESC, slug`).all(params) as PageRow[])
+      .map((r) => ({ id: `p:${r.slug}`, title: this.render(r.title), summary: this.render(r.summary), ...(r.project ? { project: r.project } : {}), updatedAt: r.updated_at }));
   }
 
   /**
-   * Pages resting on deleted memory (`flagged = 2`, docs/memory.md, "A page resting on deleted memory"), archived
-   * ones too: sleep is never shown their text, and writes those in use again from what they still rest on.
+   * Each logged project of this pool with a main page: its title and one-line summary only, which a thread outside
+   * projects sees in its page index (docs/memory.md, "Projects"). Nothing else of a project leaves it.
    */
-  restingOnDeleted(opts: { inUse?: boolean } = {}): string[] {
-    return (this.db.prepare(`SELECT slug FROM pages WHERE flagged = 2 ${opts.inUse ? "AND archived = 0" : ""} ORDER BY slug`).all() as { slug: string }[]).map((r) => `p:${r.slug}`);
+  projectsIndex(): { project: string; title: string; summary: string }[] {
+    return (this.db.prepare(`SELECT p.slug, p.project, p.title, p.summary FROM pages p JOIN threads t ON t.id = p.project
+      WHERE t.unlogged = 0 ORDER BY p.updated_at DESC, p.slug`).all() as PageRow[])
+      .filter((r) => r.slug === projectSlug(r.project!))
+      .map((r) => ({ project: r.project!, title: this.render(r.title), summary: this.render(r.summary) }));
   }
 
-  /** What each dream read from another pool (IDs under `prefix`, such as `general/`), with when its entry was written. */
-  dreamReads(prefix: string): { journal: string; id: string; at: string }[] {
-    return this.db.prepare("SELECT d.journal, d.id, j.created_at AS at FROM dream_reads d JOIN journal j ON j.id = d.journal WHERE d.id >= ? AND d.id < ? ORDER BY d.journal, d.id")
-      .all(prefix, `${prefix}\uffff`) as { journal: string; id: string; at: string }[];
+  /** The page index as a thread of `areas` reads it, one line per page, and its size against MEMORY_CAPS.index. */
+  indexText(areas: Areas): string {
+    const own = this.pageIndex(areas).map((p) => `- [${p.id}] ${p.title}: ${p.summary}`);
+    const projects = areas.includes(null) ? this.projectsIndex().map((p) => `- Project "${p.title}": ${p.summary}`) : [];
+    return [...own, ...projects].join("\n");
   }
 
-  /** Whether the memory was written again after `at` because it rested on deleted memory. */
-  forgotSince(id: string, at: string): boolean {
-    return !!this.db.prepare("SELECT 1 FROM revisions WHERE item = ? AND created_at > ? AND json_valid(body) AND json_extract(body, '$.forgot') = 1 LIMIT 1").get(id, at);
+  /** The lines around `lineId` on its page, `radius` each way, with the page: what a search hit on a line shows. */
+  pageSection(lineId: string, radius = 2): { page: string; title: string; lines: Line[] } | undefined {
+    const line = this.db.prepare("SELECT page FROM lines WHERE id = ?").get(lineId) as { page: string } | undefined;
+    if (!line) return undefined;
+    const page = this.db.prepare("SELECT title FROM pages WHERE slug = ?").get(line.page) as { title: string };
+    const lines = this.linesOf(line.page).map((l) => ({ ...l, text: this.render(l.text) }));
+    const at = lines.findIndex((l) => l.id === lineId);
+    return { page: `p:${line.page}`, title: this.render(page.title), lines: lines.slice(Math.max(0, at - radius), at + radius + 1) };
+  }
+
+  /** Whether an item is in `areas`: a page or line by its page's project, an entry or thread by its thread's. Undefined areas hold everything. */
+  inAreas(id: string, areas: Areas | undefined): boolean {
+    if (!areas) return true;
+    const kind = kindOf(id);
+    if (kind === "page" || kind === "line") {
+      const r = (kind === "page" ? this.db.prepare("SELECT project FROM pages WHERE slug = ?").get(id.slice(2))
+        : this.db.prepare("SELECT p.project FROM lines l JOIN pages p ON p.slug = l.page WHERE l.id = ?").get(id)) as { project: string | null } | undefined;
+      return !!r && areas.includes(r.project);
+    }
+    if (kind === "entry" || kind === "thread") {
+      const thread = kind === "thread" ? id.slice(2) : id.slice(2, id.lastIndexOf("#"));
+      // Sleep's own threads are in no area.
+      if (thread.startsWith("sleep/") || !this.getThread(thread)) return false;
+      return areas.includes(this.projectFor(thread) ?? null);
+    }
+    return areas.includes(null) && (kind === "wake" || kind === "journal");
   }
 
   /** Whether a cited ID of this pool still leads somewhere: a memory, a thread, or an entry that wasn't removed. */
@@ -812,29 +849,61 @@ export class PoolReader {
   }
 
   /**
-   * Whether memory was deleted here after `at` (an ISO time): a note or page went (a thread forgotten with its
-   * memories kept doesn't count, nor a journal entry, which nothing else reads), or a page resting on deleted memory
-   * was written again. A thread or entries forgotten with no note leave no tombstone, so the second half is how a
-   * deletion that only flagged a page shows.
+   * One layer for the memory browser's browse pane, newest change first unless `sort` says otherwise
+   * (MEMORY_SORTS; `title` orders pages only). `before` is an `updatedAt` to page from in the default
+   * order, `offset` pages any order; `uses` maps an ID to how often the agent reached it, for `used`.
    */
-  deletedSince(at: string): boolean {
-    return !!this.db.prepare("SELECT 1 FROM tombstones WHERE kind NOT IN ('thread', 'journal') AND deleted_at > ? LIMIT 1").get(at)
-      || !!this.db.prepare("SELECT 1 FROM revisions WHERE created_at > ? AND json_valid(body) AND json_extract(body, '$.forgot') = 1 LIMIT 1").get(at);
+  listMemories(kind: "page" | "journal" | "wake", opts: { limit: number; before?: string; offset?: number; sort?: MemorySort; uses?: Record<string, number>; origin?: Origin }): Item[] {
+    const limit = Math.max(1, opts.limit);
+    const sort = opts.sort ?? "changed";
+    const before = sort === "changed" ? opts.before ?? null : null;
+    const offset = Math.max(0, opts.offset ?? 0);
+    const order = (id: string, title?: string) => ({
+      changed: "updated_at DESC", added: "created_at DESC", oldest: "created_at", used: "coalesce(u.value, 0) DESC, updated_at DESC",
+      title: title ? `lower(${title}), ${id}` : "updated_at DESC",
+    })[sort] + `, ${id}`;
+    const uses = JSON.stringify(opts.uses ?? {});
+    let rows: { id: string }[];
+    switch (kind) {
+      case "page":
+        rows = this.db.prepare(`SELECT 'p:' || slug AS id FROM pages LEFT JOIN json_each(@uses) u ON u.key = 'p:' || pages.slug WHERE (@before IS NULL OR updated_at < @before)
+          AND (@origin IS NULL OR origin = @origin) ORDER BY ${order("slug", "title")} LIMIT @limit OFFSET @offset`).all({ uses, before, origin: opts.origin ?? null, limit, offset }) as { id: string }[];
+        break;
+      case "journal":
+        rows = opts.origin && opts.origin !== "sleep" ? [] : this.db.prepare("SELECT id FROM journal WHERE (@before IS NULL OR updated_at < @before) ORDER BY updated_at DESC LIMIT @limit OFFSET @offset")
+          .all({ before, limit, offset }) as { id: string }[];
+        break;
+      case "wake":
+        rows = opts.origin && opts.origin !== "sleep" ? [] : this.db.prepare("SELECT 'wake' AS id FROM wake WHERE (@before IS NULL OR updated_at < @before)").all({ before }) as { id: string }[];
+        break;
+    }
+    return rows.map((r) => this.get(r.id)!).filter(Boolean);
   }
 
-  /** Pages whose folders contain or equal any of the paths. */
-  forFolders(paths: string[]): Item[] {
-    const norm = (p: string) => p.replace(/\/+$/, "");
-    const wanted = paths.map(norm).filter(Boolean);
-    if (!wanted.length) return [];
-    const rows = this.db.prepare("SELECT slug, folders FROM pages WHERE archived = 0 AND folders != '[]' ORDER BY updated_at DESC").all() as PageRow[];
-    return rows
-      .filter((r) => json<string[]>(r.folders).map(norm).some((f) => wanted.some((p) => p === f || p.startsWith(`${f}/`))))
-      .map((r) => this.get(`p:${r.slug}`)!);
+  /** How many pages and lines there are. */
+  counts(areas?: Areas): { pages: number; lines: number } {
+    const area = areas ? areaSql(areas) : { sql: "1", params: {} };
+    const n = (sql: string) => (this.db.prepare(sql).get(area.params) as { n: number }).n;
+    return {
+      pages: n(`SELECT count(*) AS n FROM pages WHERE ${area.sql}`),
+      lines: n(`SELECT count(*) AS n FROM lines WHERE page IN (SELECT slug FROM pages WHERE ${area.sql})`),
+    };
+  }
+
+  /** Pages a user wrote or wrote on, newest change first. */
+  userIntroduced(): string[] {
+    return (this.db.prepare(`SELECT 'p:' || slug AS id FROM pages p WHERE p.user = 1 OR EXISTS (SELECT 1 FROM lines l WHERE l.page = p.slug AND l.user = 1)
+      ORDER BY p.updated_at DESC`).all() as { id: string }[]).map((r) => r.id);
+  }
+
+  /** What each dream read from another pool (IDs under `prefix`, such as `general/`), with when its entry was written. */
+  dreamReads(prefix: string): { journal: string; id: string; at: string }[] {
+    return this.db.prepare("SELECT d.journal, d.id, j.created_at AS at FROM dream_reads d JOIN journal j ON j.id = d.journal WHERE d.id >= ? AND d.id < ? ORDER BY d.journal, d.id")
+      .all(prefix, `${prefix}\uffff`) as { journal: string; id: string; at: string }[];
   }
 
   /**
-   * Logged messages sleep hasn't consolidated yet (written after its watermark), newest first or with
+   * Logged messages sleep hasn't covered yet (written after its watermark), newest first or with
    * `oldest` oldest first: the memory browser's Recent layer. `before` (newest first) or `after` (oldest
    * first) is a `createdAt` to page from. Only what a person or the agent said, never a tool's result, a turn of
    * the agent's that only calls tools (those calls stay searchable, just not listed here) or one of its looks at
@@ -872,91 +941,57 @@ export class PoolReader {
       .map((r) => this.get(r.id)!);
   }
 
-  /**
-   * One layer for the memory browser's browse pane, newest change first unless `sort` says otherwise
-   * (MEMORY_SORTS; `title` orders pages only). `before` is an `updatedAt` to page from in the default
-   * order, `offset` pages any order; `uses` maps an ID to how often the agent reached it, for `used`. `about`
-   * keeps notes with that tag, `origin` those of one origin and `current` leaves out superseded ones.
-   * Archived memories are left out.
-   */
-  listMemories(kind: "note" | "page" | "journal" | "wake", opts: { limit: number; before?: string; offset?: number; sort?: MemorySort; uses?: Record<string, number>; about?: string; origin?: Origin; current?: boolean }): Item[] {
-    const limit = Math.max(1, opts.limit);
-    const sort = opts.sort ?? "changed";
-    const before = sort === "changed" ? opts.before ?? null : null;
-    const offset = Math.max(0, opts.offset ?? 0);
-    const order = (id: string, title?: string) => ({
-      changed: "updated_at DESC", added: "created_at DESC", oldest: "created_at", used: "coalesce(u.value, 0) DESC, updated_at DESC",
-      title: title ? `lower(${title}), ${id}` : "updated_at DESC",
-    })[sort] + `, ${id}`;
-    const uses = JSON.stringify(opts.uses ?? {});
-    let rows: { id: string }[];
-    switch (kind) {
-      case "note":
-        rows = this.db.prepare(`SELECT notes.id AS id FROM notes LEFT JOIN json_each(@uses) u ON u.key = notes.id WHERE archived = 0 AND (@before IS NULL OR updated_at < @before)
-          AND (@current = 0 OR superseded_by IS NULL)
-          AND (@origin IS NULL OR origin = @origin) AND (@about IS NULL OR (', ' || about || ', ') LIKE ('%, ' || @about || ', %') ESCAPE '\\')
-          ORDER BY ${order("notes.id")} LIMIT @limit OFFSET @offset`).all({ uses, before, current: opts.current ? 1 : 0, origin: opts.origin ?? null, about: opts.about?.replace(/[\\%_]/g, "\\$&") ?? null, limit, offset }) as { id: string }[];
-        break;
-      case "page":
-        rows = this.db.prepare(`SELECT 'p:' || slug AS id FROM pages LEFT JOIN json_each(@uses) u ON u.key = 'p:' || pages.slug WHERE archived = 0 AND (@before IS NULL OR updated_at < @before)
-          AND (@origin IS NULL OR origin = @origin) ORDER BY ${order("slug", "title")} LIMIT @limit OFFSET @offset`).all({ uses, before, origin: opts.origin ?? null, limit, offset }) as { id: string }[];
-        break;
-      case "journal":
-        rows = opts.origin && opts.origin !== "sleep" ? [] : this.db.prepare("SELECT id FROM journal WHERE (@before IS NULL OR updated_at < @before) ORDER BY updated_at DESC LIMIT @limit OFFSET @offset")
-          .all({ before, limit, offset }) as { id: string }[];
-        break;
-      case "wake":
-        rows = opts.origin && opts.origin !== "sleep" ? [] : this.db.prepare("SELECT 'wake' AS id FROM wake WHERE (@before IS NULL OR updated_at < @before)").all({ before }) as { id: string }[];
-        break;
-    }
-    return rows.map((r) => this.get(r.id)!).filter(Boolean);
-  }
-
-  /** The tags (`about` words) of the pool's notes, most used first; `current` counts only notes not superseded. */
-  aboutWords(opts: { current?: boolean } = {}): { about: string; count: number }[] {
-    const counts = new Map<string, number>();
-    for (const r of this.db.prepare(`SELECT about FROM notes WHERE archived = 0 AND about != ''${opts.current ? " AND superseded_by IS NULL" : ""}`).all() as { about: string }[]) {
-      for (const a of r.about.split(", ")) if (a) counts.set(a, (counts.get(a) ?? 0) + 1);
-    }
-    return [...counts].map(([about, count]) => ({ about, count })).sort((a, b) => b.count - a.count || a.about.localeCompare(b.about));
-  }
-
-  /**
-   * Tags as they will be saved: each spelled as the most used tag already in use when the two differ only in case, spaces,
-   * hyphens or underscores ("ui-review" becomes "UI review"), blanks and repeats dropped. Note `except`'s own
-   * tags don't count as in use, so its only user can still respell one.
-   */
-  protected foldAbout(about: string[], except?: string): string[] {
-    const counts = new Map<string, number>();
-    for (const r of this.db.prepare("SELECT about FROM notes WHERE archived = 0 AND about != '' AND id != ?").all(except ?? "") as { about: string }[]) {
-      for (const a of r.about.split(", ")) if (a) counts.set(a, (counts.get(a) ?? 0) + 1);
-    }
-    const known = new Map<string, string>();
-    for (const [a, n] of counts) if (n > (counts.get(known.get(tagKey(a)) ?? "") ?? 0)) known.set(tagKey(a), a);
-    const out = new Map<string, string>();
-    for (const a of about.map((x) => x.trim())) if (tagKey(a) && !out.has(tagKey(a))) out.set(tagKey(a), known.get(tagKey(a)) ?? a);
-    return [...out.values()];
-  }
-
-  /** How many pages and notes the agent uses (archived ones left out). */
-  counts(): { pages: number; notes: number } {
-    const n = (sql: string) => (this.db.prepare(sql).get() as { n: number }).n;
-    return { pages: n("SELECT count(*) AS n FROM pages WHERE archived = 0"), notes: n("SELECT count(*) AS n FROM notes WHERE archived = 0") };
-  }
-
-  /** Notes and pages a user added. */
-  userIntroduced(): string[] {
-    return (this.db.prepare(
-      "SELECT id, updated_at FROM notes WHERE origin = 'user' UNION ALL SELECT 'p:' || slug, updated_at FROM pages WHERE origin = 'user' ORDER BY 2 DESC",
-    ).all() as { id: string }[]).map((r) => r.id);
-  }
-
   // Sleep
 
-  /** Entries before this time have been slept: the latest run whose consolidate finished. */
+  /** Entries before this time have been slept: the latest run whose tidy finished. */
   watermark(): string | undefined {
     const rows = this.db.prepare("SELECT until, phases FROM sleep_runs WHERE status != 'skipped' ORDER BY until DESC").all() as { until: string; phases: string }[];
-    return rows.find((r) => json<SleepRunRecord["phases"]>(r.phases).consolidate?.done)?.until;
+    return rows.find((r) => json<SleepRunRecord["phases"]>(r.phases).tidy?.done)?.until;
+  }
+
+  /** Everything after `since` and before `until` that sleep should look at. */
+  sleepMaterial(since: string | undefined, until: string): SleepMaterial {
+    const from = since ?? "";
+    const threads = (this.db.prepare(`SELECT e.thread AS id, t.title, count(*) AS entries, min(e.n) AS first, max(e.n) AS last
+      FROM entries e JOIN threads t ON t.id = e.thread
+      WHERE e.unlogged = 0 AND e.orig IS NULL AND t.interface != 'sleep' AND e.text != '' AND e.created_at >= ? AND e.created_at < ?
+      GROUP BY e.thread ORDER BY min(e.created_at)`).all(from, until) as { id: string; title: string | null; entries: number; first: number; last: number }[])
+      .map((r) => {
+        const pinned = (this.db.prepare("SELECT n FROM entries WHERE thread = ? AND pinned = 1 AND unlogged = 0 AND n BETWEEN ? AND ? ORDER BY n")
+          .all(r.id, r.first, r.last) as { n: number }[]).map((p) => entryId(r.id, p.n));
+        const project = this.projectFor(r.id);
+        return {
+          id: r.id, ...(r.title ? { title: r.title } : {}), entries: r.entries, first: entryId(r.id, r.first), last: entryId(r.id, r.last),
+          ...(pinned.length ? { pinned } : {}), ...(project ? { project } : {}),
+        };
+      });
+    const edited = this.editedSince(from).filter((e) => e.at < until);
+    // A page changed when a line on it was written or rewritten, or its own fields were.
+    const changed = (this.db.prepare(`SELECT 'p:' || page AS id FROM lines WHERE updated_at >= @from AND updated_at < @until
+      UNION SELECT 'p:' || slug FROM pages WHERE updated_at >= @from AND updated_at < @until ORDER BY 1`).all({ from, until }) as { id: string }[]).map((r) => r.id);
+    return { threads, edited, changed };
+  }
+
+  /** What sleep wrote between two times: lines it added, lines it rewrote, merged or moved, pages it changed, journal entries and WAKE. */
+  sleepChanges(from: string, to: string): { lines: string[]; edited: string[]; pages: string[]; journal: string[]; wake?: string } {
+    const revs = this.db.prepare("SELECT * FROM revisions WHERE author = 'sleep' AND created_at >= ? AND created_at <= ? ORDER BY id").all(from, to) as RevisionRow[];
+    const latest = new Map<string, RevisionRow>();
+    for (const r of revs) latest.set(r.item, r);
+    const firstId = new Map<string, number>();
+    for (const r of revs) if (!firstId.has(r.item)) firstId.set(r.item, r.id);
+    const ids = [...latest.keys()].filter((id) => this.load(id) || kindOf(id) === "wake");
+    const created = (id: string) => !this.db.prepare("SELECT 1 FROM revisions WHERE item = ? AND id < ?").get(id, firstId.get(id));
+    const lines = ids.filter((id) => kindOf(id) === "line");
+    const pages = new Set(ids.filter((id) => kindOf(id) === "page"));
+    for (const id of lines) { const page = this.load(id)?.page; if (page) pages.add(page); }
+    const wake = latest.get("wake");
+    return {
+      lines: lines.filter(created),
+      edited: lines.filter((id) => !created(id)),
+      pages: [...pages].sort(),
+      journal: ids.filter((id) => kindOf(id) === "journal"),
+      ...(wake ? { wake: json<Body>(wake.body).text } : {}),
+    };
   }
 
   listSleepRuns(limit = 30): SleepRunRecord[] {
@@ -974,59 +1009,6 @@ export class PoolReader {
   getSleepRun(id: string): SleepRunRecord | undefined {
     const row = this.db.prepare("SELECT * FROM sleep_runs WHERE id = ?").get(id) as SleepRunRow | undefined;
     return row && toRun(row);
-  }
-
-  /** Everything after `since` and before `until` that sleep should look at. */
-  sleepMaterial(since: string | undefined, until: string): SleepMaterial {
-    const from = since ?? "";
-    const threads = (this.db.prepare(`SELECT e.thread AS id, t.title, count(*) AS entries, min(e.n) AS first, max(e.n) AS last
-      FROM entries e JOIN threads t ON t.id = e.thread
-      WHERE e.unlogged = 0 AND e.orig IS NULL AND t.interface != 'sleep' AND e.text != '' AND e.created_at >= ? AND e.created_at < ?
-      GROUP BY e.thread ORDER BY min(e.created_at)`).all(from, until) as { id: string; title: string | null; entries: number; first: number; last: number }[])
-      .map((r) => {
-        const pinned = (this.db.prepare("SELECT n FROM entries WHERE thread = ? AND pinned = 1 AND unlogged = 0 AND n BETWEEN ? AND ? ORDER BY n")
-          .all(r.id, r.first, r.last) as { n: number }[]).map((p) => entryId(r.id, p.n));
-        // An unlogged project gets no page, so its logged threads are consolidated as ordinary threads.
-        const chat = this.projectOf(r.id);
-        const project = chat && !this.getThread(chat)!.unlogged ? chat : undefined;
-        return {
-          id: r.id, ...(r.title ? { title: r.title } : {}), entries: r.entries, first: entryId(r.id, r.first), last: entryId(r.id, r.last),
-          ...(pinned.length ? { pinned } : {}), ...(project ? { project } : {}),
-        };
-      });
-    const notes = (this.db.prepare("SELECT id FROM notes WHERE origin != 'sleep' AND archived = 0 AND superseded_by IS NULL AND created_at >= ? AND created_at < ? ORDER BY created_at")
-      .all(from, until) as { id: string }[]).map((r) => this.get(r.id)!);
-    const edited = this.editedSince(from).filter((e) => e.at < until);
-    const flagged = (this.db.prepare("SELECT slug FROM pages WHERE flagged = 1 AND archived = 0").all() as { slug: string }[]).map((r) => `p:${r.slug}`);
-    const deleted = (this.db.prepare("SELECT slug FROM pages WHERE flagged = 2 AND archived = 0").all() as { slug: string }[]).map((r) => `p:${r.slug}`);
-    return { threads, notes, edited, flagged, deleted };
-  }
-
-  /**
-   * What sleep wrote between two times, newest version of each: notes it made, notes it edited (as its renamed-files
-   * step does), pages (with the version before), journal, WAKE.
-   */
-  sleepChanges(from: string, to: string): { notes: string[]; edited: string[]; pages: { id: string; before?: Body; after: Body }[]; journal: string[]; wake?: string } {
-    const revs = this.db.prepare("SELECT * FROM revisions WHERE author = 'sleep' AND created_at >= ? AND created_at <= ? ORDER BY id")
-      .all(from, to) as RevisionRow[];
-    const latest = new Map<string, RevisionRow>();
-    for (const r of revs) latest.set(r.item, r);
-    const firstId = new Map<string, number>();
-    for (const r of revs) if (!firstId.has(r.item)) firstId.set(r.item, r.id);
-    const ids = [...latest.keys()];
-    const pages = ids.filter((id) => kindOf(id) === "page").map((id) => {
-      const before = this.db.prepare("SELECT body FROM revisions WHERE item = ? AND id < ? ORDER BY id DESC LIMIT 1").get(id, firstId.get(id)) as { body: string } | undefined;
-      return { id, ...(before ? { before: revisionBody(before.body) } : {}), after: revisionBody(latest.get(id)!.body) };
-    });
-    const created = (id: string) => !this.db.prepare("SELECT 1 FROM revisions WHERE item = ? AND id < ?").get(id, firstId.get(id));
-    const wake = latest.get("wake");
-    return {
-      notes: ids.filter((id) => kindOf(id) === "note" && created(id)),
-      edited: ids.filter((id) => kindOf(id) === "note" && !created(id)),
-      pages,
-      journal: ids.filter((id) => kindOf(id) === "journal"),
-      ...(wake ? { wake: json<Body>(wake.body).text } : {}),
-    };
   }
 
   /** Items from sleep, newest first. Dismissed ones are left out unless asked for. */
@@ -1055,61 +1037,6 @@ export class PoolReader {
 
   // Search
 
-  search(query: string, opts: SearchOptions = {}): Hit[] {
-    if (opts.skip?.length) query = withoutWords(query, opts.skip);
-    const fts = ftsQuery(query, this.c.profiles(), !!opts.minWords);
-    if (!fts) return [];
-    const limit = opts.limit ?? 8;
-    if (limit <= 0) return [];
-    const threads = opts.fromThread ? this.projectThreads(opts.fromThread) : [];
-    type Row = { id: string; kind: Kind; rank: number };
-    const queryRows = this.db.prepare("SELECT id, kind, bm25(search) AS rank FROM search WHERE search MATCH ? ORDER BY rank LIMIT ? OFFSET ?");
-    const tagged = opts.only?.about === undefined ? undefined : this.db.prepare(`SELECT id FROM notes
-      WHERE (', ' || about || ', ') LIKE ('%, ' || ? || ', %') ESCAPE '\\'`);
-    const about = opts.only?.about?.replace(/[\\%_]/g, "\\$&");
-    const working = new Set(tagged?.all(about).map(r => (r as { id: string }).id));
-    const words = queryWords(query);
-    const terms = opts.minWords ? queryTerms(query, this.c.profiles()) : [];
-    const common = opts.minWords ? this.commonTerms(terms) : undefined;
-    // Inside a project its own hits are boosted, so a whole batch is ranked before the cut.
-    const want = threads.length ? limit * 4 : limit;
-    const hits: Hit[] = [];
-    // Filter before the cut: unrelated high-ranked candidates cannot crowd out eligible ones.
-    // Batches double, so a deep hit costs about log n queries, and the scan stops at ONLY_SCAN candidates.
-    for (let offset = 0, size = limit * 4; ; ) {
-      const candidates = queryRows.all(fts, size, offset) as Row[];
-      const ours = threads.length ? this.inProject(candidates.map((r) => r.id), threads) : undefined;
-      for (const r of candidates) {
-        if (opts.only && !((opts.only.project && ours?.has(r.id)) || (r.kind === "note" && working.has(r.id)))) continue;
-        if (opts.kinds && !opts.kinds.includes(r.kind)) continue;
-        const found = this.hit(r.id, r.kind, words, terms, -r.rank * (ours?.has(r.id) ? PROJECT_BOOST : 1), opts, common);
-        const hit = found && this.asPage(found, words, opts);
-        if (hit && !hits.some((h) => h.id === hit.id)) hits.push(hit);
-        if (hits.length >= want) break;
-      }
-      offset += candidates.length;
-      if (hits.length >= want || candidates.length < size || offset >= ONLY_SCAN) break;
-      size = Math.min(size * 2, ONLY_SCAN - offset);
-    }
-    const byWords = threads.length ? hits.sort((a, b) => b.score - a.score).slice(0, limit) : hits;
-    if (!opts.vector) return byWords;
-    // Rank fusion: each list's ranks count, so an item found both ways rises, and one found only by meaning still comes up.
-    const near = this.nearest(opts.vector.model, opts.vector.values, limit * 4);
-    const nearOurs = threads.length ? this.inProject(near.map((n) => n.id), threads) : undefined;
-    const byMeaning = near
-      .filter((n) => !(opts.only && !((opts.only.project && nearOurs?.has(n.id)) || (n.kind === "note" && working.has(n.id)))) && !(opts.kinds && !opts.kinds.includes(n.kind)))
-      .map((n) => { const h = this.hit(n.id, n.kind, words, [], n.score, { ...opts, minWords: undefined }, undefined); return h && this.asPage(h, words, opts); })
-      .filter((h, i, all): h is Hit => !!h && all.findIndex((o) => o?.id === h.id) === i).slice(0, limit);
-    const fused = new Map<string, Hit>();
-    for (const list of [byWords, byMeaning]) {
-      list.forEach((h, rank) => {
-        const seen = fused.get(h.id);
-        fused.set(h.id, { ...(seen ?? h), score: (seen?.score ?? 0) + 1 / (RRF_K + rank + 1) });
-      });
-    }
-    return [...fused.values()].sort((a, b) => b.score - a.score).slice(0, limit);
-  }
-
   /**
    * The `limit` items nearest the vector by cosine, from `model`'s vectors, at or above VECTOR_FLOOR; `score` is the similarity.
    * From memory when the pool's vectors fit the cache (vector-cache.ts), else read whole from disk.
@@ -1123,14 +1050,64 @@ export class PoolReader {
     return exactScores(rows, q, VECTOR_FLOOR).slice(0, limit);
   }
 
-  /** Which of the query's terms are common in this pool's index (COMMON_SHARE); a user's name never is. */
-  private commonTerms(terms: string[][]): boolean[] {
-    if (!terms.length) return [];
-    this.db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS temp.search_vocab USING fts5vocab(main, search, row)");
-    const total = (this.db.prepare("SELECT count(*) AS c FROM search").get() as { c: number }).c;
-    const cut = Math.max(COMMON_MIN, total * COMMON_SHARE);
-    const doc = this.db.prepare("SELECT doc FROM temp.search_vocab WHERE term = ?");
-    return terms.map((t) => t.length === 1 && ((doc.get(t[0]!) as { doc: number } | undefined)?.doc ?? 0) > cut);
+  /**
+   * Lines and logged messages matching `query`, best first: by words (FTS5, BM25) and, with `vector`, by meaning, the
+   * two merged by rank (RRF_K). Only what is in `areas` comes up, and what `hide` hides never does.
+   */
+  search(query: string, opts: SearchOptions = {}): Hit[] {
+    const limit = opts.limit ?? 8;
+    if (limit <= 0) return [];
+    const words = queryWords(query);
+    const fts = ftsQuery(query, this.c.profiles());
+    const fits = (id: string, kind: Kind) => (!opts.kinds || opts.kinds.includes(kind)) && !opts.hide?.(id) && this.inAreas(id, opts.areas);
+    const byWords: Hit[] = [];
+    if (fts) {
+      const rows = this.db.prepare("SELECT id, kind, bm25(search) AS rank FROM search WHERE search MATCH ? ORDER BY rank LIMIT ? OFFSET ?");
+      // Out-of-area candidates are skipped before the cut; batches double, and the scan stops at SCAN candidates.
+      for (let offset = 0, size = limit * 4; ; ) {
+        const batch = rows.all(fts, size, offset) as { id: string; kind: Kind; rank: number }[];
+        for (const r of batch) {
+          if (!fits(r.id, r.kind)) continue;
+          const hit = this.hit(r.id, r.kind, words, -r.rank, opts);
+          if (hit && !byWords.some((h) => h.id === hit.id)) byWords.push(hit);
+          if (byWords.length >= limit) break;
+        }
+        offset += batch.length;
+        if (byWords.length >= limit || batch.length < size || offset >= SCAN) break;
+        size = Math.min(size * 2, SCAN - offset);
+      }
+    }
+    if (!opts.vector) return byWords;
+    // Rank fusion: each list's ranks count, so an item found both ways rises, and one found only by meaning still comes up.
+    const byMeaning = this.nearest(opts.vector.model, opts.vector.values, Math.min(SCAN, limit * 8))
+      .filter((n) => fits(n.id, n.kind))
+      .map((n) => this.hit(n.id, n.kind, words, n.score, opts))
+      .filter((h, i, all): h is Hit => !!h && all.findIndex((o) => o?.id === h.id) === i).slice(0, limit);
+    const fused = new Map<string, Hit>();
+    for (const list of [byWords, byMeaning]) {
+      list.forEach((h, rank) => {
+        const seen = fused.get(h.id);
+        fused.set(h.id, { ...(seen ?? h), score: (seen?.score ?? 0) + 1 / (RRF_K + rank + 1) });
+      });
+    }
+    return [...fused.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+  }
+
+  private hit(id: string, kind: Kind, words: string[], score: number, opts: SearchOptions): Hit | undefined {
+    if (kind === "entry") {
+      if (opts.excludeThread && id.startsWith(`e:${opts.excludeThread}#`) && !(Number(id.slice(opts.excludeThread.length + 3)) < (opts.keepBefore ?? 0))) return undefined;
+      if (id.startsWith("e:sleep/")) return undefined;
+      const [entry] = this.entryWindow(id, 0);
+      if (!entry?.text.trim()) return undefined;
+      const text = entry.text;
+      const origin = entry.role === "user" && isMarked(entry.text) ? "lyrica" : ENTRY_ORIGIN[entry.role];
+      return { id, kind, score, snippet: snippet(text, words), origin, at: entry.createdAt, ...(opts.text ? { text } : {}) };
+    }
+    if (kind !== "line") return undefined;
+    const line = this.get(id);
+    if (!line) return undefined;
+    const title = this.render((this.db.prepare("SELECT title FROM pages WHERE slug = ?").get(line.page!.slice(2)) as { title: string }).title);
+    return { id, kind, score, snippet: snippet(line.text, words), origin: line.origin, author: line.author, page: line.page, title, at: line.updatedAt, ...(opts.text ? { text: `${title}: ${line.text}` } : {}) };
   }
 
   /**
@@ -1170,53 +1147,6 @@ export class PoolReader {
     return rows.slice(0, opts.limit).map((r) => ({ thread: r.thread, n: r.n, role: r.role, text: r.text, createdAt: r.created_at }));
   }
 
-  /** Which of `ids` belong to the project made of `threads`: its page, its threads' entries, and memories citing them. */
-  private inProject(ids: string[], threads: string[]): Set<string> {
-    const page = `p:${projectSlug(threads[0]!)}`;
-    const ours = new Set(ids.filter((id) => id === page || threads.some((t) => id.startsWith(`e:${t}#`))));
-    const citing = this.db.prepare(`SELECT DISTINCT c.src FROM citations c, json_each(@ids) i, json_each(@threads) t
-      WHERE c.src = i.value AND (c.dst = 't:' || t.value OR c.dst LIKE 'e:' || t.value || '#%')`)
-      .all({ ids: JSON.stringify(ids), threads: JSON.stringify(threads) }) as { src: string }[];
-    for (const r of citing) ours.add(r.src);
-    return ours;
-  }
-
-  /**
-   * With `pages`, a note hit as the current page that cites it (the latest written, when several do), with the note's
-   * score. A note changed since that page was written stays itself: the page may not say what it says now.
-   */
-  private asPage(hit: Hit, words: string[], opts: SearchOptions): Hit {
-    // A narrowed search (`only`) keeps its own notes: a page citing one may be outside it.
-    if (!opts.pages || opts.only || hit.kind !== "note") return hit;
-    const note = hit.at ?? "";
-    const page = (this.db.prepare(`SELECT 'p:' || p.slug AS id FROM citations c JOIN pages p ON 'p:' || p.slug = c.src
-      WHERE c.dst = ? AND p.archived = 0 AND p.updated_at >= ? ORDER BY p.updated_at DESC`).all(hit.id, note) as { id: string }[])
-      .find((p) => !opts.hide?.(p.id));
-    const shown = page && this.hit(page.id, "page", words, [], hit.score, { ...opts, minWords: undefined });
-    return shown ?? hit;
-  }
-
-  private hit(id: string, kind: Kind, words: string[], terms: string[][], score: number, opts: SearchOptions, common?: boolean[]): Hit | undefined {
-    if (kind === "entry") {
-      if (opts.excludeThread && id.startsWith(`e:${opts.excludeThread}#`) && !(Number(id.slice(opts.excludeThread.length + 3)) < (opts.keepBefore ?? 0))) return undefined;
-      // Indexed before sleep's threads weren't.
-      if (id.startsWith("e:sleep/")) return undefined;
-      const [entry] = this.entryWindow(id, 0);
-      if (!entry || (opts.said && !ENTRY_ORIGIN[entry.role])) return undefined;
-      const text = opts.said ? this.saidText(id) : entry.text;
-      const origin = entry.role === "user" && isMarked(entry.text) ? "lyrica" : ENTRY_ORIGIN[entry.role];
-      const said = text.trim();
-      if (!said || (opts.shortUser && origin === "user" && said.length <= opts.shortUser && !/[?？]$/.test(said))) return undefined;
-      if (!holdsEnough(text, terms, opts.minWords, common)) return undefined;
-      return { id, kind, score, snippet: snippet(text, words), origin, at: entry.createdAt, ...(opts.text ? { text } : {}) };
-    }
-    const item = this.get(id);
-    if (!item || (item.archived && !opts.includeArchived) || (item.supersededBy && opts.current)) return undefined;
-    const text = item.kind === "page" ? `${item.title}: ${item.summary}\n${item.text}` : item.text;
-    if (!holdsEnough(text, terms, opts.minWords, common)) return undefined;
-    return { id, kind, score, snippet: snippet(text, words), origin: item.origin, author: item.author, supersededBy: item.supersededBy, at: item.updatedAt, ...(opts.text ? { text } : {}) };
-  }
-
   // Lineage
 
   /** Journal entries as a history, newest update first; versions use revisionHistory. */
@@ -1225,6 +1155,12 @@ export class PoolReader {
     const total = (this.db.prepare(`SELECT count(*) AS n FROM journal WHERE ${where}`).get({ q }) as { n: number }).n;
     const rows = this.db.prepare(`SELECT id FROM journal WHERE ${where} ORDER BY updated_at DESC, id DESC LIMIT @limit OFFSET @offset`).all({ q, limit, offset }) as { id: string }[];
     return { total, entries: rows.map((r) => this.get(r.id)!) };
+  }
+
+  /** The messages and threads a line came from: what it cites apart from the citations written in its text. */
+  private sourcesOf(id: string, text: string): string[] {
+    const inline = new Set(citationsIn(text, this.pool));
+    return this.cameFrom(id).filter((c) => !inline.has(c));
   }
 
   /** What the item cites (its sources, or what a user memory is connected to). */
@@ -1243,12 +1179,6 @@ export class PoolReader {
    */
   recallCounts(since: string): RecallCount[] {
     return this.db.prepare("SELECT id, hour, recalled, searched, opened FROM recalls WHERE hour >= ? ORDER BY hour, id").all(since.slice(0, 13)) as RecallCount[];
-  }
-
-  /** How many notes, pages and journal entries cite each note or page (`general/…` from a private store), most first. */
-  citationCounts(): { id: string; n: number }[] {
-    return this.db.prepare(`SELECT dst AS id, count(*) AS n FROM citations
-      WHERE dst GLOB 'n:*' OR dst GLOB 'p:*' OR dst GLOB '*/n:*' OR dst GLOB '*/p:*' GROUP BY dst ORDER BY n DESC, dst`).all() as { id: string; n: number }[];
   }
 
   revisions(id: string): MemoryRevision[] {
@@ -1317,6 +1247,8 @@ export class PoolStore extends PoolReader {
     this.tx(() => {
       for (const id of ids) this.db.prepare("UPDATE threads SET parent = ?, child = 1 WHERE id = ?").run(projectId, id);
       if (project.unlogged) for (const id of ids) this.setUnlogged(id, true);
+      // What was remembered from them alone is the project's now (docs/memory.md, "Projects").
+      else this.moveLinesWith(ids, projectId);
     });
     return ids;
   }
@@ -1333,28 +1265,6 @@ export class PoolStore extends PoolReader {
     if (thread.child && this.getThread(thread.parent)?.project) throw new Error("a project's thread can't be detached");
     this.db.prepare("UPDATE threads SET parent = NULL, child = 0 WHERE id = ?").run(threadId);
   }
-
-  /**
-   * A project's instructions, kept on its page apart from what sleep writes.
-   * The user sets them, and so may the agent (with `threads instructions`, which the
-   * daemon turns into a draft while the project's Ask first is on); never sleep.
-   * The page is made, empty, if it isn't there yet.
-   */
-  setProjectInstructions(id: string, instructions: string, author: Author): void {
-    const thread = this.mustThread(id);
-    if (!thread.project) throw new Error("only a project has instructions");
-    if (author === "sleep") throw new Error("a project's instructions can't be changed by sleep");
-    if (instructions.length > INSTRUCTIONS_LIMIT) throw new Error(`instructions have at most ${INSTRUCTIONS_LIMIT} characters`);
-    const page = `p:${projectSlug(id)}`;
-    this.tx(() => {
-      if (!this.load(page)) this.putPage({ slug: projectSlug(id), title: thread.title ?? "Project", summary: "", text: "" }, author);
-      this.instructionsBy = author;
-      try { this.edit(page, { instructions }, author); } finally { this.instructionsBy = undefined; }
-    });
-  }
-
-  /** Set only inside setProjectInstructions: the one path on which Lyrica may change a page's instructions. */
-  private instructionsBy: Author | undefined;
 
   setTitle(id: string, title: string): void {
     this.mustThread(id);
@@ -1401,7 +1311,7 @@ export class PoolStore extends PoolReader {
    * indexed: recall would find copies of memories deleted since (docs/sleep.md).
    */
   private indexEntry(iface: Interface, id: string, role: string, text: string, unlogged: boolean): void {
-    if (!unlogged && iface !== "sleep" && text.trim() && !WATCHING.test(text)) this.index(id, "entry", role === "toolResult" ? text.slice(0, TOOL_TEXT_LIMIT) : text);
+    if (!unlogged && iface !== "sleep" && text.trim() && !WATCHING.test(text)) this.indexEntryText(id, role === "toolResult" ? text.slice(0, TOOL_TEXT_LIMIT) : text);
   }
 
   /**
@@ -1604,7 +1514,7 @@ export class PoolStore extends PoolReader {
         const id = entryId(threadId, r.n);
         if (text !== r.text && this.db.prepare("SELECT 1 FROM search WHERE id = ?").get(id)) {
           this.db.prepare("DELETE FROM search WHERE id = ?").run(id);
-          this.index(id, "entry", r.role === "toolResult" ? text.slice(0, TOOL_TEXT_LIMIT) : text);
+          this.indexEntryText(id, r.role === "toolResult" ? text.slice(0, TOOL_TEXT_LIMIT) : text);
         }
       }
       const draft = this.db.prepare("SELECT text FROM drafts WHERE thread = ?").get(threadId) as { text: string } | undefined;
@@ -1627,60 +1537,6 @@ export class PoolStore extends PoolReader {
   /** How many renames wait for sleep. */
   pendingRenames(): number {
     return (this.db.prepare("SELECT count(*) AS n FROM renames").get() as { n: number }).n;
-  }
-
-  /**
-   * Sleep's first step (docs/sleep.md, "Renamed files"): the notes and pages that cite a thread with
-   * a waiting rename (by one of its messages or the thread itself, or through a note that does) get its new paths,
-   * oldest rename first, as an edit by sleep, so the old text stays a revision. A grant's rename reaches every one.
-   * A user's own notes, words and instructions follow too: the user renamed the file, or approved it (decided
-   * 2026-11-01). The renames are cleared. Returns the memories changed.
-   */
-  applyRenames(): string[] {
-    const rows = this.db.prepare("SELECT id, thread, swaps FROM renames ORDER BY id").all() as { id: number; thread: string | null; swaps: string }[];
-    if (!rows.length) return [];
-    const threadOf = (dst: string): string | undefined => {
-      if (dst.startsWith("t:")) return dst.slice(2);
-      if (dst.startsWith("e:") && dst.includes("#")) return dst.slice(2, dst.lastIndexOf("#"));
-      return undefined;
-    };
-    // Each memory's threads: what it cites, and what the notes it cites cite.
-    const cites = new Map<string, Set<string>>();
-    for (const c of this.db.prepare("SELECT src, dst FROM citations").all() as { src: string; dst: string }[]) {
-      const set = cites.get(c.src) ?? new Set<string>();
-      set.add(c.dst);
-      cites.set(c.src, set);
-    }
-    const threads = (id: string): Set<string> => {
-      const out = new Set<string>();
-      for (const dst of cites.get(id) ?? []) {
-        const t = threadOf(dst);
-        if (t) out.add(t);
-        else if (dst.startsWith("n:")) for (const d of cites.get(dst) ?? []) { const tt = threadOf(d); if (tt) out.add(tt); }
-      }
-      return out;
-    };
-    const ids = [
-      ...(this.db.prepare("SELECT id FROM notes WHERE superseded_by IS NULL").all() as { id: string }[]).map((r) => r.id),
-      ...(this.db.prepare("SELECT 'p:' || slug AS id FROM pages").all() as { id: string }[]).map((r) => r.id),
-    ];
-    const changed: string[] = [];
-    for (const id of ids) {
-      const mine = threads(id);
-      const renames = rows.filter((r) => r.thread === null || mine.has(r.thread)).map((r) => JSON.parse(r.swaps) as Respelling[]);
-      if (!renames.length) continue;
-      const item = this.load(id);
-      if (!item) continue;
-      const respell = respeller(renames);
-      const change: Partial<Body> = { text: respell(item.text) };
-      if (item.summary !== undefined) change.summary = respell(item.summary);
-      if (item.instructions !== undefined) change.instructions = respell(item.instructions);
-      if (change.text === item.text && change.summary === item.summary && change.instructions === item.instructions) continue;
-      this.edit(id, change, "sleep", renames);
-      changed.push(id);
-    }
-    this.db.prepare("DELETE FROM renames WHERE id <= ?").run(rows.at(-1)!.id);
-    return changed;
   }
 
   /**
@@ -1776,47 +1632,6 @@ export class PoolStore extends PoolReader {
     if (!from) return [];
     return (this.db.prepare("SELECT id FROM threads WHERE parent = ? AND subagent = 1 AND created_at >= ? ORDER BY created_at").all(threadId, from.created_at) as { id: string }[])
       .map((r) => r.id);
-  }
-
-  /**
-   * Rewinds a thread: removes entry `fromN` and everything after it, as
-   * forgetting does. Their index rows go; notes whose only sources were in
-   * them are deleted (each leaves a tombstone, and pages citing them are
-   * flagged), as are pages citing the entries directly; subagent threads
-   * started in them are forgotten. Entry numbers are never reused. An entry a
-   * branch still holds a copy of keeps its notes and search row, and reading
-   * it opens the copy. Returns how many entries went, how many of them were
-   * pinned, and the subagent threads.
-   */
-  truncateThread(threadId: string, fromN: number, author: Author): { removed: number; pins: number; subagents: string[] } {
-    this.checkAuthor(author);
-    this.mustThread(threadId);
-    return this.questionChange(threadId, () => this.deletingHistory(() => {
-      const subagents = this.subagentsSince(threadId, fromN);
-      const rows = this.db.prepare("SELECT n, pinned, created_at, unlogged, orig FROM entries WHERE thread = ? AND n >= ? ORDER BY n").all(threadId, fromN) as { n: number; pinned: number; created_at: string; unlogged: number; orig: string | null }[];
-      // An entry a branch still holds a copy of keeps its notes and search row: the copy still says it.
-      const removed = rows.map((r) => entryId(threadId, r.n));
-      const copied = new Set((this.db.prepare("SELECT DISTINCT orig FROM entries WHERE orig IN (SELECT value FROM json_each(?))")
-        .all(JSON.stringify(removed)) as { orig: string }[]).map((r) => r.orig));
-      const gone = JSON.stringify(removed.filter((id) => !copied.has(id)));
-      const candidates = this.db.prepare("SELECT DISTINCT src FROM citations WHERE src LIKE 'n:%' AND dst IN (SELECT value FROM json_each(?))").all(gone) as { src: string }[];
-      // The subagents and the removed entries are weighed together: a note from both goes.
-      this.forgetSet(subagents, author, {}, new Set(JSON.parse(gone) as string[]), new Set(candidates.map((c) => c.src)));
-      if (!rows.length) { this.optimize(); return { removed: 0, pins: 0, subagents }; }
-      // Dreams written since the first logged message that really went (no branch holds a copy) may hold what it said.
-      this.forgotten(JSON.parse(gone) as string[], [], rows.find((r) => !r.unlogged && !r.orig && !copied.has(entryId(threadId, r.n)))?.created_at, author);
-      this.db.prepare("DELETE FROM search WHERE kind = 'entry' AND id IN (SELECT value FROM json_each(?))").run(gone);
-      this.db.prepare("DELETE FROM vectors WHERE id IN (SELECT value FROM json_each(?))").run(gone);
-      this.db.prepare("DELETE FROM questions WHERE thread = ? AND n >= ?").run(threadId, fromN);
-      // What the removed turns' commands printed and the artifact versions they published go with them.
-      const since = (this.db.prepare("SELECT created_at FROM entries WHERE thread = ? AND n = ?").get(threadId, rows[0]!.n) as { created_at: string }).created_at;
-      this.outputs.forgetCalls(threadId, this.callsSince(threadId, fromN), since);
-      this.artifacts.forgetSince(threadId, since);
-      this.db.prepare("DELETE FROM entries WHERE thread = ? AND n >= ?").run(threadId, fromN);
-      this.db.prepare("UPDATE threads SET cut = max(cut, ?) WHERE id = ?").run(rows.at(-1)!.n, threadId);
-      this.optimize();
-      return { removed: rows.length, pins: rows.filter((r) => r.pinned).length, subagents };
-    }));
   }
 
   /** The tool call IDs of the thread's assistant entries from `fromN` on. */
@@ -1939,76 +1754,396 @@ export class PoolStore extends PoolReader {
     });
   }
 
+  /** What a thread deleted with its memories kept leaves behind: when it went. No text. */
+  getThreadTombstone(threadId: string): { deletedAt: string } | undefined {
+    const row = this.db.prepare("SELECT deleted_at FROM tombstones WHERE id = ? AND kind = 'thread'").get(`t:${threadId}`) as { deleted_at: string } | undefined;
+    return row ? { deletedAt: row.deleted_at } : undefined;
+  }
+
+  // Pages and lines (docs/memory.md, "Pages and lines")
+
+  /** Sets a project's Outside memory: its threads then also read memory from outside projects, as a thread outside projects in this pool does. */
+  setOutsideMemory(projectId: string, on: boolean): void {
+    if (!this.mustThread(projectId).project) throw new Error("only a project has Outside memory");
+    this.db.prepare("UPDATE threads SET outside_memory = ? WHERE id = ?").run(on ? 1 : 0, projectId);
+  }
+
   /**
-   * Deletes the thread and its entries, and the notes whose only sources were
-   * in it (each leaves a tombstone, and pages citing them, or the thread
-   * directly, are flagged). Its
-   * subagents' threads hold its tasks and results, so they go first. Its
-   * other daughters (child threads, branches, copies) go too with `children`;
-   * otherwise they are kept as threads of their own, with the settings they
-   * have (a kept child thread is no longer a child). A project forgotten with
-   * `children` also takes its page and the notes that came only from it.
-   * The search index is merged once at the end (`optimize`). A caller
-   * forgetting several threads uses forgetThreads, since each merge and each
-   * pass over the search rows reads the whole index.
+   * A new page: one subject, outside projects or in `project`. Its slug is made from the title unless given; a slug in
+   * use gets a number. The page index it joins must stay within MEMORY_CAPS.index.
+   */
+  createPage(input: PageInput, author: Author, run?: string): string {
+    this.checkAuthor(author);
+    const project = input.project ?? null;
+    if (project !== null && !this.mustThread(project).project) throw new Error(`${project} isn't a project`);
+    const title = this.storedText(input.title.trim()), summary = this.storedText(input.summary.trim());
+    if (!title) throw new Error("a page needs a title");
+    let slug = input.slug ?? (slugOf(input.title) || "page");
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) throw new Error("page slugs use lowercase letters, digits and '-'");
+    if (input.slug) {
+      if (this.db.prepare("SELECT 1 FROM pages WHERE slug = ?").get(slug)) throw new Error(`a page p:${slug} already exists`);
+    } else {
+      const base = slug;
+      for (let n = 2; this.db.prepare("SELECT 1 FROM pages WHERE slug = ?").get(slug); n++) slug = `${base}-${n}`;
+    }
+    const id = `p:${slug}`;
+    return this.tx(() => {
+      this.snapshot(run, id);
+      const at = now();
+      this.db.prepare("INSERT INTO pages (slug, project, title, summary, origin, author, user, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(slug, project, title, summary, originOf(author), author, author.startsWith("user:") ? 1 : 0, at, at);
+      this.written(id, { text: "", title, summary }, author, at);
+      this.checkIndex(project);
+      return id;
+    });
+  }
+
+  /** A page's title or summary. A page a user wrote or edited keeps them: only a user changes them. */
+  editPage(id: string, change: { title?: string; summary?: string }, author: Author, run?: string): void {
+    this.checkAuthor(author);
+    const page = this.mustPage(id);
+    const user = author.startsWith("user:");
+    if (page.user && !user) throw new Error(`${id}'s title and summary are a user's: leave them`);
+    const title = change.title === undefined ? page.title : this.storedText(change.title.trim());
+    const summary = change.summary === undefined ? page.summary : this.storedText(change.summary.trim());
+    if (!title) throw new Error("a page needs a title");
+    if (title === page.title && summary === page.summary) return;
+    this.tx(() => {
+      this.snapshot(run, id);
+      const at = now();
+      this.db.prepare("UPDATE pages SET title = ?, summary = ?, user = max(user, ?), updated_at = ? WHERE slug = ?").run(title, summary, user ? 1 : 0, at, id.slice(2));
+      this.written(id, { text: "", title, summary, ...(page.instructions ? { instructions: page.instructions } : {}) }, author, at);
+      // A line is indexed with its page's title.
+      if (title !== page.title) for (const l of this.linesOf(id.slice(2))) this.indexLine(l.id, l.text, title);
+      this.checkIndex(page.project ?? null);
+    });
+  }
+
+  /**
+   * Adds one line to a page, or with `replaces` rewrites that line in its place (a correction: the old words stay in
+   * its revisions, and it keeps its sources as well as the new ones). From a thread the line cites the entry it came
+   * from (`sources`); a user's line cites nothing. A user's line is changed only by a user. The page must stay within
+   * its cap (MEMORY_CAPS.page, or .about for the page about the user), and the line within MEMORY_CAPS.line.
+   */
+  addLine(pageId: string, text: string, opts: { author: Author; thread?: string; sources?: string[]; replaces?: string; run?: string }): string {
+    this.checkAuthor(opts.author);
+    if (opts.thread !== undefined && this.mustThread(opts.thread).unlogged) throw new Error("this thread isn't logged in memory, so nothing can be remembered from it");
+    const page = this.mustPage(pageId);
+    const user = opts.author.startsWith("user:");
+    const stored = this.storedText(text.replace(/\s+/g, " ").trim());
+    if (!stored) throw new Error("a line needs words");
+    if (stored.length > MEMORY_CAPS.line) throw new Error(`a line holds at most ${MEMORY_CAPS.line} characters; this one has ${stored.length}. Say one fact, shorter, or split it into two lines`);
+    const sources = [...new Set(opts.sources ?? [])];
+    for (const s of sources) if (!/^e:.+#\d+$/.test(s) || !this.holds(s)) throw new Error(`${s} isn't a message here to cite`);
+    return this.tx(() => {
+      const at = now();
+      let id: string;
+      if (opts.replaces) {
+        const old = this.db.prepare("SELECT * FROM lines WHERE id = ?").get(opts.replaces) as LineRow | undefined;
+        if (!old) throw new Error(`no line ${opts.replaces} to replace`);
+        if (old.user && !user) throw new Error(`${opts.replaces} is a user's line: leave it, or ask them`);
+        if (`p:${old.page}` !== pageId) throw new Error(`${opts.replaces} is on p:${old.page}, not ${pageId}`);
+        id = old.id;
+        this.snapshot(opts.run, id);
+        const kept = [...new Set([...this.cameFrom(id).filter((c) => /^e:/.test(c)), ...sources])];
+        this.db.prepare("UPDATE lines SET text = ?, user = max(user, ?), author = ?, updated_at = ? WHERE id = ?").run(stored, user ? 1 : 0, opts.author, at, id);
+        this.written(id, { text: stored, sources: kept, ...(opts.thread ? { thread: opts.thread } : {}) }, opts.author, at);
+      } else {
+        id = this.newLineId();
+        this.snapshot(opts.run, id);
+        const pos = ((this.db.prepare("SELECT max(pos) AS p FROM lines WHERE page = ?").get(pageId.slice(2)) as { p: number | null }).p ?? 0) + 1;
+        this.db.prepare("INSERT INTO lines (id, page, pos, text, origin, author, user, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(id, pageId.slice(2), pos, stored, originOf(opts.author), opts.author, user ? 1 : 0, at, at);
+        this.written(id, { text: stored, sources, ...(opts.thread ? { thread: opts.thread } : {}) }, opts.author, at);
+      }
+      this.touchPage(pageId, at);
+      this.checkPage(pageId);
+      return id;
+    });
+  }
+
+  /**
+   * An import's line (transfer.ts): written unless `skip` already holds its stored words, which then gain them. With
+   * `origin` (a Lyrica file's line) it stays the agent's or sleep's and keeps its sources; otherwise it is the importer's.
+   * Returns its ID, or undefined for a duplicate.
+   */
+  importLine(pageId: string, text: string, opts: { author: Author; sources?: string[]; origin?: Origin; skip: Set<string> }): string | undefined {
+    const stored = this.storedText(text.replace(/\s+/g, " ").trim());
+    if (!stored || opts.skip.has(stored)) return undefined;
+    opts.skip.add(stored);
+    return this.tx(() => {
+      const id = this.addLine(pageId, text, { author: opts.author, sources: opts.sources ?? [] });
+      if (opts.origin && opts.origin !== "user") this.db.prepare("UPDATE lines SET origin = ?, author = ?, user = 0 WHERE id = ?").run(opts.origin, opts.origin, id);
+      return id;
+    });
+  }
+
+  /**
+   * Sleep folds lines that say the same thing, or follow one subject step by step, into one line, in the first one's
+   * place on its page. It cites every source the lines had, so forgetting any of them forgets it. A user's line can't
+   * be folded. The lines it replaced go, without a tombstone: nothing was forgotten.
+   */
+  mergeLines(ids: string[], text: string, author: Author, run?: string): string {
+    this.checkAuthor(author);
+    const rows = [...new Set(ids)].map((id) => {
+      const r = this.db.prepare("SELECT * FROM lines WHERE id = ?").get(id) as LineRow | undefined;
+      if (!r) throw new Error(`no line ${id}`);
+      if (r.user) throw new Error(`${id} is a user's line: leave it`);
+      return r;
+    });
+    if (rows.length < 2) throw new Error("merging needs two lines or more");
+    if (new Set(rows.map((r) => r.page)).size > 1) throw new Error("merged lines are on one page: move them together first");
+    const sources = [...new Set(rows.flatMap((r) => this.cameFrom(r.id).filter((c) => /^e:/.test(c))))];
+    const [first, ...rest] = rows.sort((a, b) => a.pos - b.pos);
+    return this.tx(() => {
+      for (const r of rest) { this.snapshot(run, r.id, true); this.dropLine(r.id); }
+      // The first line's sources are added to, never cut: addLine keeps them.
+      return this.addLine(`p:${first!.page}`, text, { author, sources, replaces: first!.id, run });
+    });
+  }
+
+  /** Sleep divides a page near its cap: the lines go, in order, to the end of another page (made first with createPage). */
+  moveLines(ids: string[], toPage: string, author: Author, run?: string): void {
+    this.checkAuthor(author);
+    this.placeLines(ids, toPage, run, false);
+  }
+
+  /** `across`: the lines follow their thread into a project (moveLinesWith); otherwise a line never changes project. */
+  private placeLines(ids: string[], toPage: string, run: string | undefined, across: boolean): void {
+    const target = this.mustPage(toPage);
+    this.tx(() => {
+      const at = now();
+      let pos = ((this.db.prepare("SELECT max(pos) AS p FROM lines WHERE page = ?").get(toPage.slice(2)) as { p: number | null }).p ?? 0);
+      const from = new Set<string>();
+      for (const id of ids) {
+        const r = this.db.prepare("SELECT * FROM lines WHERE id = ?").get(id) as LineRow | undefined;
+        if (!r) throw new Error(`no line ${id}`);
+        const source = this.mustPage(`p:${r.page}`);
+        if (!across && (source.project ?? null) !== (target.project ?? null)) throw new Error("a line moves only between pages of the same project, or both outside projects");
+        this.snapshot(run, id);
+        this.db.prepare("UPDATE lines SET page = ?, pos = ?, updated_at = ? WHERE id = ?").run(toPage.slice(2), ++pos, at, id);
+        this.indexLine(id, r.text, target.title);
+        from.add(`p:${r.page}`);
+      }
+      this.touchPage(toPage, at);
+      this.checkPage(toPage);
+      for (const p of from) { this.touchPage(p, at); this.dropIfEmpty(p, run); }
+    });
+  }
+
+  /** A line a user deletes: its text and history go, and a tombstone of its sources stays, so sleep doesn't write it again. */
+  deleteLine(id: string, author: Author): void {
+    this.checkAuthor(author);
+    if (!author.startsWith("user:")) throw new Error("only a user deletes a line");
+    const row = this.db.prepare("SELECT page FROM lines WHERE id = ?").get(id) as { page: string } | undefined;
+    if (!row) throw new Error(`no such line: ${id}`);
+    this.tx(() => {
+      this.tombstone(id, author);
+      this.forgetLines([id]);
+      this.dropIfEmpty(`p:${row.page}`);
+      this.optimize();
+    });
+  }
+
+  /** A page a user deletes, with every line on it. */
+  deletePage(id: string, author: Author): void {
+    this.checkAuthor(author);
+    if (!author.startsWith("user:")) throw new Error("only a user deletes a page");
+    this.mustPage(id);
+    this.tx(() => {
+      const lines = this.linesOf(id.slice(2)).map((l) => l.id);
+      for (const l of lines) this.tombstone(l, author);
+      this.forgetLines(lines);
+      this.forgetPage(id);
+      this.optimize();
+    });
+  }
+
+  /**
+   * A project's instructions, kept on its main page apart from its lines. The user sets them, and so may the agent (the
+   * `threads instructions`, which the daemon turns into a draft while the project's Ask first is on); never sleep.
+   * The main page is made, empty, if it isn't there yet.
+   */
+  setProjectInstructions(id: string, instructions: string, author: Author): void {
+    this.checkAuthor(author);
+    const thread = this.mustThread(id);
+    if (!thread.project) throw new Error("only a project has instructions");
+    if (author === "sleep") throw new Error("a project's instructions can't be changed by sleep");
+    if (instructions.length > INSTRUCTIONS_LIMIT) throw new Error(`instructions have at most ${INSTRUCTIONS_LIMIT} characters`);
+    this.tx(() => {
+      const page = this.mainPage(id, author);
+      const text = instructions.trim() ? this.storedText(instructions.trim()) : null;
+      const at = now();
+      const row = this.mustPage(page);
+      this.db.prepare("UPDATE pages SET instructions = ?, updated_at = ? WHERE slug = ?").run(text, at, page.slice(2));
+      this.written(page, { text: "", title: row.title, summary: row.summary, ...(text ? { instructions: text } : {}) }, author, at);
+    });
+  }
+
+  /** A project's main page, `p:project-<id>`, made (titled as the project) if it isn't there yet. */
+  mainPage(projectId: string, author: Author, run?: string): string {
+    const id = `p:${projectSlug(projectId)}`;
+    if (this.db.prepare("SELECT 1 FROM pages WHERE slug = ?").get(id.slice(2))) return id;
+    const thread = this.mustThread(projectId);
+    // A project chat that isn't logged keeps its title out of memory.
+    const made = this.createPage({ title: (!thread.unlogged && thread.title) || "Project", summary: "", project: projectId, slug: projectSlug(projectId) }, author, run);
+    // Its title is the project's and its summary is empty: neither is a user's own words yet, whoever made it.
+    this.db.prepare("UPDATE pages SET user = 0 WHERE slug = ?").run(made.slice(2));
+    return made;
+  }
+
+  /** The page about the user, `p:about-user`, made if it isn't there yet: every conversation outside a project reads it whole. */
+  aboutPage(author: Author, run?: string): string {
+    if (this.db.prepare("SELECT 1 FROM pages WHERE slug = ?").get(ABOUT_USER.slice(2))) return ABOUT_USER;
+    const made = this.createPage({ title: "About {user}", summary: "What {user} is like, prefers, dislikes and cares about", slug: ABOUT_USER.slice(2) }, author, run);
+    // Its title and summary are the harness's words, not a user's own, whoever made it.
+    this.db.prepare("UPDATE pages SET user = 0 WHERE slug = ?").run(made.slice(2));
+    return made;
+  }
+
+  /**
+   * Changes a memory from the memory browser: a page's title, summary or lines (its text, one line per line: a line
+   * whose words are unchanged stays as it was, a new one is the user's, a missing one is deleted), a line's words, a
+   * journal entry or WAKE. A user's edit makes it theirs.
+   */
+  edit(id: string, change: Partial<Body>, author: Author): void {
+    this.checkAuthor(author);
+    const kind = kindOf(id);
+    if (kind === "page") {
+      const page = this.mustPage(id);
+      this.tx(() => {
+        if (change.title !== undefined || change.summary !== undefined) this.editPage(id, { title: change.title, summary: change.summary }, author);
+        if (change.instructions !== undefined && page.project && id === `p:${projectSlug(page.project)}`) this.setProjectInstructions(page.project, change.instructions, author);
+        if (change.text !== undefined) this.rewriteLines(id, change.text, author);
+      });
+      return;
+    }
+    if (kind === "line") {
+      const line = this.load(id);
+      if (!line) throw new Error(`no such memory: ${id}`);
+      if (change.text !== undefined) this.addLine(line.page!, change.text, { author, replaces: id });
+      return;
+    }
+    if (kind !== "journal" && kind !== "wake") throw new Error(`no such memory: ${id}`);
+    const item = this.load(id);
+    if (!item) throw new Error(`no such memory: ${id}`);
+    const text = this.storedText(change.text ?? item.text);
+    const at = now();
+    this.tx(() => {
+      if (kind === "journal") this.db.prepare("UPDATE journal SET text = ?, updated_at = ? WHERE id = ?").run(text, at, id);
+      else this.db.prepare("UPDATE wake SET text = ?, updated_at = ? WHERE id = 1").run(text, at);
+      this.written(id, { text }, author, at);
+    });
+  }
+
+  /** A page's lines as the user wrote them in one text: unchanged ones kept, new ones the user's, missing ones deleted. */
+  private rewriteLines(id: string, text: string, author: Author): void {
+    const wanted = text.split("\n").map((l) => l.replace(/^\s*[-*]\s+/, "").replace(/\s+/g, " ").trim()).filter(Boolean);
+    const lines = this.linesOf(id.slice(2));
+    const used = new Set<string>();
+    const order: string[] = [];
+    for (const w of wanted) {
+      const stored = this.storedText(w);
+      const same = lines.find((l) => !used.has(l.id) && l.text === stored);
+      if (same) { used.add(same.id); order.push(same.id); continue; }
+      order.push(this.addLine(id, w, { author }));
+    }
+    const gone = lines.filter((l) => !used.has(l.id)).map((l) => l.id);
+    for (const l of gone) this.tombstone(l, author);
+    this.forgetLines(gone);
+    order.forEach((l, i) => this.db.prepare("UPDATE lines SET pos = ? WHERE id = ?").run(i + 1, l));
+    this.touchPage(id, now());
+  }
+
+  /** Brings back an earlier version of a line, page, journal entry or WAKE, as a new revision. */
+  restore(id: string, revisionId: number, author: Author): void {
+    const rev = this.revisions(id).find((r) => r.id === revisionId);
+    if (!rev) throw new Error(`no revision ${revisionId} of ${id}`);
+    if (kindOf(id) === "page") return this.edit(id, { title: rev.body.title, summary: rev.body.summary, ...(rev.body.instructions !== undefined || this.load(id)?.instructions ? { instructions: rev.body.instructions ?? "" } : {}) }, author);
+    this.edit(id, { text: rev.body.text }, author);
+  }
+
+  /** A memory the memory browser deletes: a line or a page (with its lines), a journal entry, or WAKE. */
+  delete(id: string, author: Author): void {
+    this.deleteMany([id], author);
+  }
+
+  /** Forgetting a topic: deletes every memory the user picked, at once. */
+  deleteMany(ids: string[], author: Author): void {
+    this.checkAuthor(author);
+    if (!author.startsWith("user:")) throw new Error("only a user deletes memories");
+    this.tx(() => {
+      for (const id of ids) {
+        const kind = kindOf(id);
+        if (!this.load(id)) continue;
+        if (kind === "line") this.deleteLine(id, author);
+        else if (kind === "page") this.deletePage(id, author);
+        else if (kind === "journal") this.forgetJournal([id]);
+        else if (kind === "wake") { this.db.prepare("DELETE FROM wake").run(); this.db.prepare("DELETE FROM revisions WHERE item = 'wake'").run(); this.clearUndo(); }
+      }
+      this.optimize();
+    });
+  }
+
+  putWake(text: string, author: Author, run?: string): void {
+    this.checkAuthor(author);
+    const stored = this.storedText(text);
+    this.tx(() => {
+      this.snapshot(run, "wake");
+      const at = now();
+      if (this.load("wake")) this.db.prepare("UPDATE wake SET text = ?, updated_at = ? WHERE id = 1").run(stored, at);
+      else this.db.prepare("INSERT INTO wake (id, text, updated_at) VALUES (1, ?, ?)").run(stored, at);
+      this.written("wake", { text: stored }, author, at);
+    });
+  }
+
+  // Forgetting (docs/memory.md, "Deletion"): plain code, no model
+
+  /**
+   * Forgets a thread: its entries, search rows and vectors, its subagents (and with `children` its child threads), and,
+   * unless `keepMemories`, every line citing it or one of its entries, each page left with no lines and no words of a
+   * user, and the dreams that read any of it. With `keepMemories` (sleep's own threads) a text-free tombstone stays.
+   * A project forgotten with `children` and without `keepMemories` takes its pages; forgotten any other way, its pages
+   * become memory outside projects.
    */
   forgetThread(threadId: string, author: Author, opts: { children?: boolean; keepMemories?: boolean; optimize?: boolean } = {}): void {
     this.forgetThreads([threadId], author, opts);
   }
 
-  /**
-   * forgetThread for several threads, deepest first, in one transaction. Their
-   * search rows go in one pass at the end: the index can't look rows up by
-   * ID, so each pass reads all of it, and forgetting a thread with many
-   * subagents one pass each took seconds. A thread already gone is skipped.
-   */
+  /** forgetThread for several threads, in one transaction, with one pass over the search rows. A thread already gone is skipped. */
   forgetThreads(threadIds: string[], author: Author, opts: { children?: boolean; keepMemories?: boolean; optimize?: boolean } = {}): void {
     this.checkAuthor(author);
-    this.tx(() => this.deletingHistory(() => {
-      this.forgetSet(threadIds, author, opts);
+    this.tx(() => {
+      const gone: string[] = [];
+      for (const id of threadIds) if (this.getThread(id)) this.forgetOne(id, author, opts, gone);
+      if (gone.length) this.db.prepare("DELETE FROM search WHERE kind = 'entry' AND substr(id, 3, instr(id, '#') - 3) IN (SELECT value FROM json_each(?))").run(JSON.stringify(gone));
+      if (!opts.keepMemories && gone.length) this.forgetCiting(gone.map((t) => `t:${t}`), gone);
       if (opts.optimize !== false) this.optimize();
-    }));
+    });
   }
 
-  /**
-   * forgetThreads without the merge: forgets the threads, drops their search
-   * rows, and, unless memories are kept, the notes whose every source was in
-   * what went (`also` adds entries going with them, as a rewind's are). A note
-   * is weighed against the whole set, not one thread at a time, so a note
-   * from a thread and its subagent, or from two threads deleted together,
-   * goes too. `candidates` starts with notes citing what `also` holds.
-   */
-  private forgetSet(threadIds: string[], author: Author, opts: { children?: boolean; keepMemories?: boolean }, also = new Set<string>(), candidates = new Set<string>()): void {
-    const gone: string[] = [];
-    for (const id of threadIds) if (this.getThread(id)) this.forgetOne(id, author, opts, gone, candidates);
-    if (gone.length) this.db.prepare("DELETE FROM search WHERE kind = 'entry' AND substr(id, 3, instr(id, '#') - 3) IN (SELECT value FROM json_each(?))").run(JSON.stringify(gone));
-    if (!opts.keepMemories) {
-      const threads = new Set(gone);
-      const went = (dst: string) => also.has(dst) || (dst.startsWith("t:") && threads.has(dst.slice(2)))
-        || (dst.startsWith("e:") && threads.has(dst.slice(2, dst.lastIndexOf("#"))));
-      for (const src of candidates) if (this.load(src) && this.cameFrom(src).every(went)) this.remove(src, author, true);
-    }
-  }
-
-  /** One thread of forgetSet; its search rows and notes are left to the caller, which `gone` names it to and `candidates` collects the notes citing it in. */
-  private forgetOne(threadId: string, author: Author, opts: { children?: boolean; keepMemories?: boolean }, gone: string[], candidates: Set<string>): void {
+  private forgetOne(threadId: string, author: Author, opts: { children?: boolean; keepMemories?: boolean }, gone: string[]): void {
     const thread = this.mustThread(threadId);
     const keep = !!opts.keepMemories;
-    if (thread.project && opts.children && !keep) this.forgetProjectMemory(threadId, author);
-    for (const sub of this.listThreads({ includeHidden: true, parent: threadId })) this.forgetOne(sub.id, author, { keepMemories: keep }, gone, candidates);
-    if (opts.children) for (const child of this.listThreads({ includeHidden: true, parent: threadId, children: true })) this.forgetOne(child.id, author, opts, gone, candidates);
+    // A project forgotten with its threads takes its pages, the user's words on them too.
+    if (thread.project && opts.children && !keep) for (const r of this.db.prepare("SELECT slug FROM pages WHERE project = ?").all(threadId) as { slug: string }[]) {
+      const lines = this.linesOf(r.slug).map((l) => l.id);
+      this.forgetLines(lines);
+      this.forgetPage(`p:${r.slug}`);
+    }
+    // A project that goes while its threads or its memories stay: its pages become memory outside projects, in this
+    // pool, so a scope still reads them. Its instructions were the project's and go with it.
+    else if (thread.project) {
+      const pages = this.db.prepare("SELECT slug FROM pages WHERE project = ?").all(threadId) as { slug: string }[];
+      this.db.prepare("UPDATE pages SET project = NULL, instructions = NULL WHERE project = ?").run(threadId);
+      for (const r of pages) this.dropIfEmpty(`p:${r.slug}`);
+      if (pages.length) this.clearUndo();
+    }
+    for (const sub of this.listThreads({ includeHidden: true, parent: threadId })) this.forgetOne(sub.id, author, { keepMemories: keep }, gone);
+    if (opts.children) for (const child of this.listThreads({ includeHidden: true, parent: threadId, children: true })) this.forgetOne(child.id, author, opts, gone);
     // A kept daughter is a thread of its own: a kept child thread is no longer a child, so it may start its own.
     this.db.prepare("UPDATE threads SET parent = NULL, child = 0 WHERE parent = ? AND subagent = 0").run(threadId);
-    if (!keep) for (const { src } of this.db.prepare("SELECT DISTINCT src FROM citations WHERE src LIKE 'n:%' AND (dst = ? OR (dst >= ? AND dst < ?))")
-      .all(`t:${threadId}`, `e:${threadId}#`, `e:${threadId}$`) as { src: string }[]) candidates.add(src);
-    // Pages citing the thread or its entries directly are flagged, as a rewind flags them, so the next sleep rewrites them without it.
-    // Dreams written since its first logged message of its own (not a branch's copy) may hold what it said.
-    if (!keep) this.forgotten([], [threadId], (this.db.prepare("SELECT min(created_at) AS at FROM entries WHERE thread = ? AND unlogged = 0 AND orig IS NULL").get(threadId) as { at: string | null }).at ?? undefined, author);
-    // A thread deleted with its memories kept leaves a text-free tombstone: its ID and deletion time, so a citation of it still leads somewhere.
-    if (keep) {
-      this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, sources, deleted_by, deleted_at) VALUES (?, 'thread', '[]', ?, ?)")
-        .run(`t:${threadId}`, author, now());
-    }
+    if (keep) this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, sources, deleted_by, deleted_at) VALUES (?, 'thread', '[]', ?, ?)").run(`t:${threadId}`, author, now());
     // Entry IDs are `e:<thread>#<n>`, and '$' sorts right after '#': a range the primary key finds, where LIKE reads every row.
     this.db.prepare("DELETE FROM vectors WHERE id >= ? AND id < ?").run(`e:${threadId}#`, `e:${threadId}$`);
     this.db.prepare("DELETE FROM entries WHERE thread = ?").run(threadId);
@@ -2019,254 +2154,154 @@ export class PoolStore extends PoolReader {
     gone.push(threadId);
   }
 
-  /** What a thread deleted with its memories kept leaves behind: when it went. No text. */
-  getThreadTombstone(threadId: string): { deletedAt: string } | undefined {
-    const row = this.db.prepare("SELECT deleted_at FROM tombstones WHERE id = ? AND kind = 'thread'").get(`t:${threadId}`) as { deleted_at: string } | undefined;
-    return row ? { deletedAt: row.deleted_at } : undefined;
-  }
-
-  /** Notes and pages citing a thread or one of its entries, including after it was deleted. */
-  citingThread(threadId: string): string[] {
-    return (this.db.prepare("SELECT DISTINCT src FROM citations WHERE dst = ? OR dst LIKE ? ORDER BY src").all(`t:${threadId}`, `e:${threadId}#%`) as { src: string }[]).map((r) => r.src);
-  }
-
-  /** A project's page, and the notes whose every source is in the project chat or its threads. */
-  forgetProjectMemory(projectId: string, author: Author): void {
-    this.checkAuthor(author);
-    const threads = this.projectThreads(projectId);
-    const inProject = (dst: string) => threads.some((t) => dst === `t:${t}` || dst.startsWith(`e:${t}#`));
-    this.tx(() => this.deletingHistory(() => {
-      for (const note of this.projectNotesAll(threads)) if (this.cameFrom(note).every(inProject)) this.remove(note, author, true);
-      const page = `p:${projectSlug(projectId)}`;
-      if (this.load(page)) this.remove(page, author, true);
-    }));
-  }
-
-  /** Every note citing one of the threads, superseded and archived ones too. */
-  private projectNotesAll(threads: string[]): string[] {
-    return (this.db.prepare(`SELECT DISTINCT c.src AS id FROM citations c, json_each(?) t
-      WHERE c.src LIKE 'n:%' AND (c.dst = 't:' || t.value OR c.dst LIKE 'e:' || t.value || '#%')`).all(JSON.stringify(threads)) as { id: string }[]).map((r) => r.id);
-  }
-
-  // Notes
-
   /**
-   * Saves notes. `{user}` mentions become tokens. From a thread view the
-   * thread must be logged, and each note cites its source entry.
+   * Removes a thread's entries from `fromN` on (a rewind), with what they made: the lines citing them, the subagents
+   * they started, their questions, command output and artifact versions. An entry a branch still holds a copy of keeps
+   * its lines and search row: the copy still says it.
    */
-  /** `run`: the sleep run saving them, which records the notes they replace, so the night can be undone. */
-  addNotes(notes: NoteInput[], opts: { author: Author; thread?: string; run?: string }): string[] {
-    this.checkAuthor(opts.author);
-    if (opts.thread !== undefined && this.mustThread(opts.thread).unlogged) {
-      throw new Error("this thread isn't logged in memory, so notes can't be written from it");
-    }
-    return this.tx(() => notes.map((note) => {
-      let text = toStored(removeSecrets(note.text.trim()), this.c.owner);
-      if (!text) throw new Error("a note needs text");
-      if (note.source && !citationsIn(text, this.pool).includes(note.source)) text = `${text} [${note.source}]`;
-      text = removeSecrets(text);
-      const id = this.newId("n", "notes");
-      const at = now();
-      const about = this.foldAbout((note.about ?? []).map((a) => removeSecrets(a.trim())));
-      this.db.prepare("INSERT INTO notes (id, text, about, origin, author, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-        .run(id, text, about.join(", "), originOf(opts.author), opts.author, at, at);
-      this.written(id, { text, about }, opts.author, at);
-      for (const old of note.supersedes ?? []) {
-        const was = this.load(old);
-        if (!was || was.kind !== "note") throw new Error(`no such note to supersede: ${old}`);
-        if (opts.run) this.recordSuperseded(opts.run, old, was.supersededBy);
-        this.db.prepare("UPDATE notes SET superseded_by = ? WHERE id = ?").run(id, old);
-      }
-      return id;
+  truncateThread(threadId: string, fromN: number, author: Author): { removed: number; pins: number; subagents: string[] } {
+    this.checkAuthor(author);
+    this.mustThread(threadId);
+    return this.questionChange(threadId, () => this.tx(() => {
+      const subagents = this.subagentsSince(threadId, fromN);
+      if (subagents.length) this.forgetThreads(subagents, author, { optimize: false });
+      const rows = this.db.prepare("SELECT n, pinned FROM entries WHERE thread = ? AND n >= ? ORDER BY n").all(threadId, fromN) as { n: number; pinned: number }[];
+      if (!rows.length) { this.optimize(); return { removed: 0, pins: 0, subagents }; }
+      const removed = rows.map((r) => entryId(threadId, r.n));
+      const copied = new Set((this.db.prepare("SELECT DISTINCT orig FROM entries WHERE orig IN (SELECT value FROM json_each(?))")
+        .all(JSON.stringify(removed)) as { orig: string }[]).map((r) => r.orig));
+      const went = removed.filter((id) => !copied.has(id));
+      this.forgetCiting(went, []);
+      const gone = JSON.stringify(went);
+      this.db.prepare("DELETE FROM search WHERE kind = 'entry' AND id IN (SELECT value FROM json_each(?))").run(gone);
+      this.db.prepare("DELETE FROM vectors WHERE id IN (SELECT value FROM json_each(?))").run(gone);
+      this.db.prepare("DELETE FROM questions WHERE thread = ? AND n >= ?").run(threadId, fromN);
+      // What the removed turns' commands printed and the artifact versions they published go with them.
+      const since = (this.db.prepare("SELECT created_at FROM entries WHERE thread = ? AND n = ?").get(threadId, rows[0]!.n) as { created_at: string }).created_at;
+      this.outputs.forgetCalls(threadId, this.callsSince(threadId, fromN), since);
+      this.artifacts.forgetSince(threadId, since);
+      this.db.prepare("DELETE FROM entries WHERE thread = ? AND n >= ?").run(threadId, fromN);
+      this.db.prepare("UPDATE threads SET cut = max(cut, ?) WHERE id = ?").run(rows.at(-1)!.n, threadId);
+      this.optimize();
+      return { removed: rows.length, pins: rows.filter((r) => r.pinned).length, subagents };
     }));
   }
 
   /**
-   * Marks older notes as replaced by a newer one that is already saved. They
-   * stay readable and citable; pages citing them are flagged for a rewrite.
-   * Only a user replaces a note a user added.
+   * The lines citing any of `ids` (entries, or `t:` threads) or an entry of `threads` go, then the pages left empty, and
+   * the dreams that read any of it. A line merged from several sources goes when any one of them does.
    */
-  supersede(old: string[], by: string, author: Author, run?: string): void {
-    this.checkAuthor(author);
-    const newer = this.load(by);
-    if (!newer || newer.kind !== "note" || newer.supersededBy) throw new Error(`no current note ${by} to replace them with`);
-    this.tx(() => {
-      for (const id of old) {
-        const note = this.load(id);
-        if (!note || note.kind !== "note") throw new Error(`no such note to supersede: ${id}`);
-        if (id === by) throw new Error("a note can't replace itself");
-        if (note.origin === "user" && !author.startsWith("user:")) throw new Error(`${id} was added by a user: raise a question instead`);
-        if (run) this.recordSuperseded(run, id, note.supersededBy);
-        this.db.prepare("UPDATE notes SET superseded_by = ? WHERE id = ?").run(by, id);
-        this.db.prepare("UPDATE pages SET flagged = max(flagged, 1) WHERE 'p:' || slug IN (SELECT src FROM citations WHERE dst = ?)").run(id);
-      }
-    });
+  private forgetCiting(ids: string[], threads: string[]): void {
+    const lines = new Set<string>();
+    const cite = this.db.prepare("SELECT DISTINCT src FROM citations WHERE src GLOB 'l:*' AND dst = ?");
+    for (const id of ids) for (const r of cite.all(id) as { src: string }[]) lines.add(r.src);
+    const range = this.db.prepare("SELECT DISTINCT src FROM citations WHERE src GLOB 'l:*' AND dst >= ? AND dst < ?");
+    for (const t of threads) for (const r of range.all(`e:${t}#`, `e:${t}$`) as { src: string }[]) lines.add(r.src);
+    const pages = new Set((this.db.prepare("SELECT DISTINCT 'p:' || page AS p FROM lines WHERE id IN (SELECT value FROM json_each(?))").all(JSON.stringify([...lines])) as { p: string }[]).map((r) => r.p));
+    this.forgetLines([...lines], [...ids, ...threads.map((t) => `t:${t}`)]);
+    for (const p of pages) this.dropIfEmpty(p);
   }
 
-  /**
-   * Sleep archives notes that `page` cites and fully states, so recall finds the page rather than each note. They
-   * stay readable by ID, and come back if no current page cites them any more (`releaseAbsorbed`) or the night is undone.
-   * Only notes the agent wrote, still current.
-   */
-  archiveAbsorbed(notes: string[], page: string, run: string): void {
-    this.checkAuthor("sleep");
-    const p = this.load(page);
-    if (!p || p.kind !== "page" || p.archived) throw new Error(`no current page ${page}`);
-    this.tx(() => {
-      for (const id of notes) {
-        const note = this.load(id);
-        if (!note || note.kind !== "note" || note.archived) throw new Error(`no current note ${id}`);
-        if (note.origin === "user") throw new Error(`${id} was added by a user: leave it`);
-        if (note.supersededBy) throw new Error(`${id} is already superseded`);
-        if (!this.db.prepare("SELECT 1 FROM citations WHERE src = ? AND dst = ?").get(page, id)) throw new Error(`${page} doesn't cite ${id}: cite it there first`);
-        this.db.prepare("UPDATE sleep_runs SET superseded = json_insert(superseded, '$[#]', json(?)) WHERE id = ? AND superseded IS NOT NULL").run(JSON.stringify({ note: id, was: null, archived: true }), run);
-        this.db.prepare("UPDATE notes SET archived = 1, absorbed = 1 WHERE id = ?").run(id);
-      }
-    });
+  /** Lines gone for good: their text, revisions, citations, index rows, vectors and counts, and the dreams that read them (or `also`). */
+  private forgetLines(ids: string[], also: string[] = []): void {
+    for (const id of ids) this.dropLine(id);
+    this.forgetDreamsReading([...ids, ...also]);
+    if (ids.length || also.length) this.clearUndo();
   }
 
-  /** Notes sleep archived as absorbed by a page that no current page cites any more: in use again. */
-  private releaseAbsorbed(ids: string[]): void {
+  private dropLine(id: string): void {
+    this.db.prepare("DELETE FROM lines WHERE id = ?").run(id);
+    for (const sql of ["DELETE FROM revisions WHERE item = ?", "DELETE FROM citations WHERE src = ?", "DELETE FROM search WHERE id = ?", "DELETE FROM vectors WHERE id = ?", "DELETE FROM recalls WHERE id = ?"]) this.db.prepare(sql).run(id);
+  }
+
+  /** A page with no lines left, no words of a user (its title or summary) and no instructions goes, as its lines did. */
+  private dropIfEmpty(page: string, run?: string): void {
+    const r = this.db.prepare("SELECT user, instructions FROM pages WHERE slug = ?").get(page.slice(2)) as { user: number; instructions: string | null } | undefined;
+    if (!r || r.user || r.instructions || this.db.prepare("SELECT 1 FROM lines WHERE page = ?").get(page.slice(2))) return;
+    this.snapshot(run, page);
+    this.forgetPage(page, !!run);
+  }
+
+  /** `bySleep`: a night's own change, kept in its undo record, so it doesn't end what can be undone. */
+  private forgetPage(page: string, bySleep = false): void {
+    this.db.prepare("DELETE FROM pages WHERE slug = ?").run(page.slice(2));
+    for (const sql of ["DELETE FROM revisions WHERE item = ?", "DELETE FROM citations WHERE src = ?", "DELETE FROM recalls WHERE id = ?"]) this.db.prepare(sql).run(page);
+    this.forgetDreamsReading([page]);
+    if (!bySleep) this.clearUndo();
+  }
+
+  /** The journal entries whose dream read any of `ids` (`dream_reads`): a dream cites nothing, so it goes with what it read. */
+  private forgetDreamsReading(ids: string[]): void {
+    if (!ids.length) return;
+    const own = ids.map((id) => (kindOf(id) === "entry" ? `t:${id.slice(2, id.lastIndexOf("#"))}` : id));
+    const dreams = (this.db.prepare("SELECT DISTINCT journal FROM dream_reads WHERE id IN (SELECT value FROM json_each(?))").all(JSON.stringify(own)) as { journal: string }[]).map((r) => r.journal);
+    this.forgetJournal(dreams);
+  }
+
+  private forgetJournal(ids: string[]): void {
     for (const id of ids) {
-      if (kindOf(id) !== "note") continue;
-      const absorbed = this.db.prepare(`SELECT 1 FROM notes n WHERE n.id = ? AND n.archived = 1 AND n.absorbed = 1
-        AND NOT EXISTS (SELECT 1 FROM citations c JOIN pages p ON 'p:' || p.slug = c.src WHERE c.dst = n.id AND p.archived = 0)`).get(id);
-      if (absorbed) this.db.prepare("UPDATE notes SET archived = 0, absorbed = 0 WHERE id = ?").run(id);
+      this.db.prepare("DELETE FROM journal WHERE id = ?").run(id);
+      this.db.prepare("DELETE FROM dream_reads WHERE journal = ?").run(id);
+      for (const sql of ["DELETE FROM revisions WHERE item = ?", "DELETE FROM citations WHERE src = ?", "DELETE FROM search WHERE id = ?", "DELETE FROM vectors WHERE id = ?"]) this.db.prepare(sql).run(id);
     }
+    if (ids.length) this.clearUndo();
+  }
+
+  /** Deletes journal entries by plain code: a private pool's dreams that read general memory since deleted. Returns how many went. */
+  forgetDreams(ids: string[], author: Author): number {
+    this.checkAuthor(author);
+    const there = ids.filter((id) => kindOf(id) === "journal" && this.load(id));
+    if (there.length) this.tx(() => { this.forgetJournal(there); this.optimize(); });
+    return there.length;
+  }
+
+  /** A text-free tombstone for a line a user deleted: its sources, so sleep doesn't write it again from them. */
+  private tombstone(id: string, author: Author): void {
+    const sources = this.cameFrom(id).filter((c) => /^e:/.test(c));
+    this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, sources, deleted_by, deleted_at) VALUES (?, 'line', ?, ?, ?)").run(id, JSON.stringify(sources), author, now());
+  }
+
+  /** Undo data may hold what was just deleted: no night before now can be undone. */
+  private clearUndo(): void {
+    this.db.prepare("UPDATE sleep_runs SET undo = NULL WHERE undo IS NOT NULL").run();
   }
 
   /**
-   * Removes notes superseded before `before` (by when the replacing note was
-   * written) that nothing cites but that note: no page or other note points
-   * at them, so what they said lives on in the note that replaced them. No
-   * tombstone, since nothing was forgotten on purpose. A user's own notes,
-   * and notes a user edited or archived, stay. Returns how many went.
+   * Lines that cite only `threads` (moved into a project) follow them: each to the project's page of the same title,
+   * made for it if there is none. A page left empty goes.
    */
-  pruneSuperseded(before: string): number {
-    this.checkAuthor("sleep");
-    const ids = (this.db.prepare(`SELECT n.id, n.superseded_by AS by FROM notes n JOIN notes r ON r.id = n.superseded_by
-      WHERE r.created_at < ? AND n.origin != 'user' AND n.archived = 0
-      AND NOT EXISTS (SELECT 1 FROM citations c WHERE (c.dst = n.id OR c.dst = ?||n.id) AND c.src != n.superseded_by)
-      AND NOT EXISTS (SELECT 1 FROM revisions v WHERE v.item = n.id AND v.author LIKE 'user:%')`).all(before, `${this.pool}/`) as { id: string; by: string }[]);
-    this.tx(() => {
-      for (const { id, by } of ids) {
-        // A note this one had replaced now points at what replaced it.
-        this.db.prepare("UPDATE notes SET superseded_by = ? WHERE superseded_by = ?").run(by, id);
-        this.db.prepare("DELETE FROM notes WHERE id = ?").run(id);
-        this.db.prepare("DELETE FROM revisions WHERE item = ?").run(id);
-        this.db.prepare("DELETE FROM citations WHERE src = ?").run(id);
-        this.db.prepare("DELETE FROM search WHERE id = ?").run(id);
-        this.db.prepare("DELETE FROM vectors WHERE id = ?").run(id);
-      }
-    });
-    return ids.length;
-  }
-
-  /** Current notes (not superseded or archived) written at or after `since`, oldest first. */
-  notesSince(since: string): Item[] {
-    return (this.db.prepare("SELECT id FROM notes WHERE superseded_by IS NULL AND archived = 0 AND created_at >= ? ORDER BY created_at, rowid").all(since) as { id: string }[])
-      .map((r) => this.get(r.id)!);
-  }
-
-  // Pages, WAKE and journal
-
-  /** Creates or rewrites a page. Sleep may add to a user's page; only the user may change who it belongs to. */
-  putPage(page: PageInput, author: Author): string {
-    this.checkAuthor(author);
-    if (!/^[a-z0-9][a-z0-9-]*$/.test(page.slug)) throw new Error("page slugs use lowercase letters, digits and '-'");
-    const id = `p:${page.slug}`;
-    const body: Body = { text: page.text, title: page.title, summary: page.summary, folders: page.folders ?? [] };
-    if (this.load(id)) {
-      this.edit(id, body, author);
-      return id;
+  private moveLinesWith(threads: string[], project: string): void {
+    const inMoved = (dst: string) => threads.some((t) => dst === `t:${t}` || dst.startsWith(`e:${t}#`));
+    const candidates = new Set<string>();
+    const range = this.db.prepare("SELECT DISTINCT src FROM citations WHERE src GLOB 'l:*' AND ((dst >= ? AND dst < ?) OR dst = ?)");
+    for (const t of threads) for (const r of range.all(`e:${t}#`, `e:${t}$`, `t:${t}`) as { src: string }[]) candidates.add(r.src);
+    const byPage = new Map<string, string[]>();
+    for (const id of candidates) {
+      const line = this.load(id);
+      if (!line || line.project === project || !this.cameFrom(id).every(inMoved)) continue;
+      byPage.set(line.page!, [...(byPage.get(line.page!) ?? []), id]);
     }
-    const at = now();
-    return this.tx(() => {
-      const stored = this.stored(body);
-      this.db.prepare(`INSERT INTO pages (slug, title, summary, text, folders, origin, author, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(page.slug, stored.title, stored.summary, stored.text, JSON.stringify(stored.folders), originOf(author), author, at, at);
-      this.written(id, stored, author, at);
-      return id;
-    });
-  }
-
-  /** Whether `id` can name a new note or page here: nothing holds it, and no note was deleted under it. */
-  isFree(id: string): boolean {
-    if (this.load(id)) return false;
-    return kindOf(id) !== "note" || !this.db.prepare("SELECT 1 FROM tombstones WHERE id = ?").get(id);
-  }
-
-  /** An unused note ID, as `addNotes` makes them. */
-  unusedNoteId(): string {
-    return this.newId("n", "notes");
-  }
-
-  /** The note whose stored text is exactly what `text` would be stored as, if there is one: an import's duplicate. */
-  noteWithText(text: string): string | undefined {
-    const stored = removeSecrets(toStored(removeSecrets(text.trim()), this.c.owner));
-    return (this.db.prepare("SELECT id FROM notes WHERE text = ?").get(stored) as { id: string } | undefined)?.id;
-  }
-
-  /** Whether page `slug` already holds `text`, as it would be stored. */
-  pageHolds(slug: string, text: string): boolean {
-    const r = this.db.prepare("SELECT text FROM pages WHERE slug = ?").get(slug) as { text: string } | undefined;
-    return !!r && r.text === toStored(removeSecrets(text), this.c.owner);
-  }
-
-  /**
-   * Writes an imported note or page under `id`, which must be free, as a
-   * memory the user added, keeping its original creation time. `origin`
-   * keeps one that came with a thread's or project's file as the agent's or
-   * sleep's, so sleep goes on keeping it.
-   */
-  importMemory(id: string, body: Body, author: Author, createdAt?: string, origin: Origin = "user"): void {
-    this.checkAuthor(author);
-    if (this.c.mode !== "owner") throw new Error("only the memory browser imports memories");
-    if (!this.isFree(id)) throw new Error(`${id} is already taken`);
-    const at = now();
-    const created = createdAt && !Number.isNaN(Date.parse(createdAt)) && createdAt < at ? new Date(createdAt).toISOString() : at;
-    this.tx(() => {
-      const stored = this.stored(body);
-      if (!stored.text.trim()) throw new Error("an imported memory needs text");
-      if (kindOf(id) === "note") {
-        const about = this.foldAbout(stored.about ?? []);
-        this.db.prepare("INSERT INTO notes (id, text, about, origin, author, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-          .run(id, stored.text, about.join(", "), origin, author, created, at);
-        this.written(id, { text: stored.text, about }, author, at);
-      } else if (kindOf(id) === "page") {
-        const slug = id.slice(2);
-        if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) throw new Error("page slugs use lowercase letters, digits and '-'");
-        const page = { ...stored, title: stored.title || slug, summary: stored.summary ?? "", folders: stored.folders ?? [] };
-        this.db.prepare(`INSERT INTO pages (slug, title, summary, text, folders, origin, author, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-          .run(slug, page.title, page.summary, page.text, JSON.stringify(page.folders), origin, author, created, at);
-        this.written(id, { text: page.text, title: page.title, summary: page.summary, folders: page.folders }, author, at);
-      } else {
-        throw new Error("only notes and pages can be imported");
+    for (const [page, ids] of byPage) {
+      const from = this.mustPage(page);
+      const there = this.db.prepare("SELECT slug FROM pages WHERE project = ? AND title = ?").get(project, from.title) as { slug: string } | undefined;
+      let to = there && `p:${there.slug}`;
+      if (!to) {
+        // The project's copy of the page is whose the page was: its title and summary are the same words.
+        to = this.createPage({ title: from.title, summary: from.summary, project }, this.c.mode === "owner" ? `user:${this.c.owner}` : "lyrica");
+        this.db.prepare("UPDATE pages SET (origin, author, user) = (SELECT origin, author, user FROM pages WHERE slug = ?) WHERE slug = ?").run(page.slice(2), to.slice(2));
       }
-    });
-  }
-
-  putWake(text: string, author: Author): void {
-    text = toStored(removeSecrets(text), this.c.owner);
-    this.checkAuthor(author);
-    if (this.load("wake")) return this.edit("wake", { text }, author);
-    const at = now();
-    this.tx(() => {
-      this.db.prepare("INSERT INTO wake (id, text, updated_at) VALUES (1, ?, ?)").run(text, at);
-      this.written("wake", { text }, author, at);
-    });
+      this.placeLines(ids, to, undefined, true);
+    }
   }
 
   /** `read`: the memories and conversations the dream was shown (IDs only, `dream_reads`), so it goes when one of them is deleted. */
   addJournal(text: string, author: Author, read: Iterable<string> = []): string {
-    text = toStored(removeSecrets(text), this.c.owner);
     this.checkAuthor(author);
+    const stored = this.storedText(text);
     return this.tx(() => {
-      const id = this.newId("j", "journal");
+      const id = this.newJournalId();
       const at = now();
-      this.db.prepare("INSERT INTO journal (id, text, created_at, updated_at) VALUES (?, ?, ?, ?)").run(id, text, at, at);
+      this.db.prepare("INSERT INTO journal (id, text, created_at, updated_at) VALUES (?, ?, ?, ?)").run(id, stored, at, at);
       const reads = new Set<string>();
       for (const raw of read) {
         // The thread's own pool's memories by their bare ID; a message as its thread.
@@ -2276,7 +2311,7 @@ export class PoolStore extends PoolReader {
         if (kindOf(bare)) reads.add(prefix + (kindOf(bare) === "entry" ? `t:${bare.slice(2, bare.lastIndexOf("#"))}` : bare));
       }
       for (const r of reads) this.db.prepare("INSERT OR IGNORE INTO dream_reads (journal, id) VALUES (?, ?)").run(id, r);
-      this.written(id, { text }, author, at);
+      this.written(id, { text: stored }, author, at);
       return id;
     });
   }
@@ -2286,7 +2321,7 @@ export class PoolStore extends PoolReader {
   /** `startedAt`: when the run began, before its renamed-files step, so the night's changes include those edits. */
   startSleepRun(reason: SleepRunRecord["reason"], until: string, startedAt = now()): string {
     const id = this.newSleepId("s", "sleep_runs");
-    this.db.prepare("INSERT INTO sleep_runs (id, reason, status, until, started_at, superseded) VALUES (?, ?, 'running', ?, ?, '[]')").run(id, reason, until, startedAt);
+    this.db.prepare("INSERT INTO sleep_runs (id, reason, status, until, started_at, undo) VALUES (?, ?, 'running', ?, ?, '{}')").run(id, reason, until, startedAt);
     return id;
   }
 
@@ -2302,13 +2337,13 @@ export class PoolStore extends PoolReader {
    * before `before` go, with their dismissed items that started no chat. Kept
    * whatever their age: the newest run (catching up a missed night), the
    * newest that wasn't skipped (resuming, Undo), and the newest whose
-   * consolidate finished and that began before `before` (the watermark, also
+   * tidy finished and that began before `before` (the watermark, also
    * after the newer ones are undone). Returns how many runs went.
    */
   pruneSleepRuns(before = sleepHistoryCutoff()): number {
     const id = (sql: string, ...args: string[]) => (this.db.prepare(sql).get(...args) as { id: string } | undefined)?.id;
     const floor = (this.db.prepare("SELECT id, phases FROM sleep_runs WHERE status != 'skipped' AND started_at < ? ORDER BY until DESC").all(before) as { id: string; phases: string }[])
-      .find((r) => json<SleepRunRecord["phases"]>(r.phases).consolidate?.done)?.id;
+      .find((r) => json<SleepRunRecord["phases"]>(r.phases).tidy?.done)?.id;
     const keep = [
       id("SELECT id FROM sleep_runs ORDER BY started_at DESC, rowid DESC LIMIT 1"),
       id("SELECT id FROM sleep_runs WHERE status != 'skipped' ORDER BY started_at DESC, rowid DESC LIMIT 1"),
@@ -2328,17 +2363,17 @@ export class PoolStore extends PoolReader {
   /** `startedAt`: earlier than `at` only when the skipped run still respelled renamed files, which its changes then list. */
   recordSleepRun(reason: SleepRunRecord["reason"], skipReason: SkipReason, at = now(), startedAt = at): string {
     const id = this.newSleepId("s", "sleep_runs");
-    this.db.prepare("INSERT INTO sleep_runs (id, reason, status, skip_reason, until, started_at, finished_at, superseded) VALUES (?, ?, 'skipped', ?, ?, ?, ?, '[]')")
+    this.db.prepare("INSERT INTO sleep_runs (id, reason, status, skip_reason, until, started_at, finished_at) VALUES (?, ?, 'skipped', ?, ?, ?, ?)")
       .run(id, reason, skipReason, at, startedAt, at);
     return id;
   }
 
-  addItem(run: string, item: { kind: SleepItem["kind"]; text: string; source?: string }): string {
+  addItem(run: string, item: { kind: SleepItem["kind"]; text: string; source?: string; project?: string }): string {
     const text = toStored(removeSecrets(item.text.trim()), this.c.owner);
     if (!text) throw new Error("an item needs text");
     const id = this.newSleepId("i", "sleep_items");
-    this.db.prepare("INSERT INTO sleep_items (id, run, kind, text, source, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(id, run, item.kind, text, item.source ?? null, now());
+    this.db.prepare("INSERT INTO sleep_items (id, run, kind, text, source, project, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(id, run, item.kind, text, item.source ?? null, item.project ?? null, now());
     return id;
   }
 
@@ -2391,11 +2426,8 @@ export class PoolStore extends PoolReader {
   }
 
   /**
-   * Takes a night back: every revision sleep wrote in the run but its
-   * renamed-files respellings goes, a memory with none left goes without a
-   * tombstone, the rest get their newest remaining revision back as their
-   * text; the notes it marked replaced get back what replaced them before; its
-   * items are dismissed. The run becomes skipped as `undone`, so the next sleep
+   * Takes a night back: each line, page and WAKE it changed is put back as it was before (one it made goes), the
+   * journal entries it wrote go, and its items are dismissed. The run becomes skipped as `undone`, so the next sleep
    * covers its time again. Throws with the reason when it can't.
    */
   undoSleepRun(runId: string, author: Author): { removed: string[]; restored: string[] } {
@@ -2403,208 +2435,119 @@ export class PoolStore extends PoolReader {
     if (!author.startsWith("user:")) throw new Error("only a person undoes a night");
     const plan = this.undoPlan(runId);
     if (plan.block) throw new Error(plan.block);
-    const removed: string[] = [];
-    const restored: string[] = [];
+    const removed: string[] = [], restored: string[] = [];
     this.tx(() => {
-      const drop = this.db.prepare("DELETE FROM revisions WHERE id = ?");
-      for (const [id, revs] of plan.items) {
-        for (const r of revs) drop.run(r);
-        const left = this.db.prepare("SELECT * FROM revisions WHERE item = ? ORDER BY id DESC LIMIT 1").get(id) as RevisionRow | undefined;
-        if (left) {
-          this.putBack(id, revisionBody(left.body), left.created_at);
-          restored.push(id);
-        } else {
-          this.drop(id);
-          removed.push(id);
-        }
+      // Lines before pages: a line goes back onto its page before an emptied page is weighed.
+      const ids = Object.keys(plan.undo).sort((a, b) => Number(kindOf(b) === "line") - Number(kindOf(a) === "line"));
+      for (const id of ids.filter((i) => kindOf(i) === "page" && plan.undo[i])) this.putBack(id, plan.undo[id] as Record<string, unknown>);
+      for (const id of ids) {
+        const was = plan.undo[id];
+        if (was) { if (kindOf(id) !== "page") this.putBack(id, was as Record<string, unknown>); restored.push(id); continue; }
+        if (kindOf(id) === "line") this.dropLine(id);
+        else if (kindOf(id) === "wake") { this.db.prepare("DELETE FROM wake").run(); this.db.prepare("DELETE FROM revisions WHERE item = 'wake'").run(); }
+        removed.push(id);
       }
-      // What the night replaced gets back what replaced it before, newest change first; a note replaced by one that went is current again.
-      for (const s of [...plan.superseded].reverse()) {
-        if (s.archived) { this.db.prepare("UPDATE notes SET archived = 0, absorbed = 0 WHERE id = ?").run(s.note); continue; }
-        const by = s.was && this.load(s.was) ? s.was : null;
-        this.db.prepare("UPDATE notes SET superseded_by = ? WHERE id = ?").run(by, s.note);
+      for (const id of ids.filter((i) => kindOf(i) === "page" && !plan.undo[i])) {
+        if (this.db.prepare("SELECT 1 FROM lines WHERE page = ?").get(id.slice(2))) continue;
+        this.forgetPage(id, true);
       }
-      for (const id of removed) if (kindOf(id) === "note") this.db.prepare("UPDATE notes SET superseded_by = NULL WHERE superseded_by = ?").run(id);
-      // A page back at a version citing something since deleted or replaced comes up for a rewrite.
-      for (const id of restored) {
-        if (kindOf(id) !== "page") continue;
-        // Citing something deleted is 2, as a deletion flags it, so the rewrite drops this version; only replaced, 1.
-        const cites = (this.db.prepare("SELECT dst FROM citations WHERE src = ?").all(id) as { dst: string }[]).map((r) => r.dst);
-        const flag = cites.some((dst) => this.db.prepare("SELECT 1 FROM tombstones WHERE id = ?").get(dst)) ? 2
-          : cites.some((dst) => this.db.prepare("SELECT 1 FROM notes WHERE id = ? AND superseded_by IS NOT NULL").get(dst)) ? 1 : 0;
-        this.db.prepare("UPDATE pages SET flagged = ? WHERE slug = ?").run(flag, id.slice(2));
+      const run = this.getSleepRun(runId)!;
+      for (const { id } of this.db.prepare("SELECT id FROM journal WHERE created_at >= ? AND created_at <= ?").all(run.startedAt, run.finishedAt) as { id: string }[]) {
+        this.forgetJournal([id]);
+        removed.push(id);
       }
       this.db.prepare("UPDATE sleep_items SET dismissed = 1 WHERE run = ?").run(runId);
-      this.db.prepare("UPDATE sleep_runs SET status = 'skipped', skip_reason = 'undone', superseded = '[]' WHERE id = ?").run(runId);
+      this.db.prepare("UPDATE sleep_runs SET status = 'skipped', skip_reason = 'undone', undo = NULL WHERE id = ?").run(runId);
       this.optimize();
     });
     return { removed, restored };
   }
 
-  /** What undoing `runId` would take back, per memory, and why it can't be, if it can't. */
-  private undoPlan(runId: string): { block?: string; items: Map<string, number[]>; superseded: { note: string; was: string | null; archived?: boolean }[] } {
-    const items = new Map<string, number[]>();
-    const run = this.db.prepare("SELECT * FROM sleep_runs WHERE id = ?").get(runId) as (SleepRunRow & { superseded: string | null }) | undefined;
-    if (!run) return { block: "There's no such night.", items, superseded: [] };
-    if (this.undoableRun()?.id !== runId) {
-      return { block: run.status === "running" ? "Sleep is still running." : "Only the newest night can be undone.", items, superseded: [] };
-    }
-    // A run from before pool step 14, or made under a rollback, never recorded what it replaced.
-    if (run.superseded === null) return { block: "That night was before nights could be undone.", items, superseded: [] };
+  /** What undoing `runId` would put back, and why it can't be, if it can't. */
+  private undoPlan(runId: string): { block?: string; undo: Record<string, unknown> } {
+    const run = this.db.prepare("SELECT * FROM sleep_runs WHERE id = ?").get(runId) as (SleepRunRow & { undo: string | null }) | undefined;
+    if (!run) return { block: "There's no such night.", undo: {} };
+    if (this.undoableRun()?.id !== runId) return { block: run.status === "running" ? "Sleep is still running." : "Only the newest night can be undone.", undo: {} };
+    if (run.undo === null) return { block: "Memory was deleted after that night, so it can't be undone.", undo: {} };
     // The runs before it may be pruned, so undoing it could leave no watermark and the next sleep would cover everything.
-    if (run.started_at < sleepHistoryCutoff()) return { block: `That night is more than ${SLEEP_HISTORY_DAYS} days old.`, items, superseded: [] };
-    const superseded = json<{ note: string; was: string | null; archived?: boolean }[]>(run.superseded);
-    const revs = this.db.prepare("SELECT * FROM revisions WHERE author = 'sleep' AND created_at >= ? AND created_at <= ? ORDER BY id")
-      .all(run.started_at, run.finished_at) as RevisionRow[];
-    // The renamed-files step's respellings record files the person renamed: they stay.
-    // So does a rewrite that left deleted memory out: the version before it is gone, and held what was deleted.
-    for (const r of revs) {
-      const body = json<{ renamed?: unknown; forgot?: unknown }>(r.body);
-      if (!body.renamed && !body.forgot) items.set(r.item, [...(items.get(r.item) ?? []), r.id]);
+    if (run.started_at < sleepHistoryCutoff()) return { block: `That night is more than ${SLEEP_HISTORY_DAYS} days old.`, undo: {} };
+    const undo = json<Record<string, unknown>>(run.undo);
+    for (const id of Object.keys(undo)) {
+      const at = kindOf(id) === "line" ? this.db.prepare("SELECT updated_at AS at FROM lines WHERE id = ?").get(id)
+        : kindOf(id) === "page" ? this.db.prepare("SELECT updated_at AS at FROM pages WHERE slug = ?").get(id.slice(2))
+          : this.db.prepare("SELECT updated_at AS at FROM wake").get();
+      const changed = (at as { at: string } | undefined)?.at;
+      // A page's own time moves with its lines; only its lines and WAKE say whether something changed since.
+      if (kindOf(id) !== "page" && changed && run.finished_at && changed > run.finished_at) return { block: `${id} changed after that night: restore it from its History instead.`, undo };
     }
-    for (const [id, ids] of items) {
-      if (this.db.prepare("SELECT 1 FROM revisions WHERE item = ? AND id > ?").get(id, ids[ids.length - 1])) {
-        return { block: `${id} changed after that night: restore it from its History instead.`, items, superseded };
-      }
-    }
-    // A memory the night made that something else cites can't go quietly.
-    for (const [id, ids] of items) {
-      const total = (this.db.prepare("SELECT count(*) AS n FROM revisions WHERE item = ?").get(id) as { n: number }).n;
-      if (total > ids.length) continue;
-      const by = (this.db.prepare("SELECT src FROM citations WHERE dst = ? OR dst = ?").all(id, `${this.pool}/${id}`) as { src: string }[]).find((c) => !items.has(c.src));
-      if (by) return { block: `${by.src} cites ${id}, which that night wrote.`, items, superseded };
-    }
-    return { items, superseded };
+    return { undo };
   }
 
-  private recordSuperseded(run: string, note: string, was: string | undefined): void {
-    // A run that began before pool step 14 stays unrecorded (NULL), so a resumed one can't look complete.
-    this.db.prepare("UPDATE sleep_runs SET superseded = json_insert(superseded, '$[#]', json(?)) WHERE id = ? AND superseded IS NOT NULL").run(JSON.stringify({ note, was: was ?? null }), run);
+  /** An undone night: a line, page or WAKE holds what it held before, with no new revision. */
+  private putBack(id: string, was: Record<string, unknown>): void {
+    const kind = kindOf(id);
+    const { rev, revisions } = was as { rev?: number; revisions?: RevisionRow[] };
+    this.db.prepare("DELETE FROM revisions WHERE item = ? AND id > ?").run(id, rev ?? 0);
+    for (const r of revisions ?? []) this.db.prepare("INSERT OR IGNORE INTO revisions (id, item, body, author, created_at) VALUES (@id, @item, @body, @author, @created_at)").run(r);
+    if (kind === "line") {
+      const r = was as unknown as LineRow & { sources: string[] };
+      this.db.prepare(`INSERT INTO lines (id, page, pos, text, origin, author, user, created_at, updated_at) VALUES (@id, @page, @pos, @text, @origin, @author, @user, @created_at, @updated_at)
+        ON CONFLICT (id) DO UPDATE SET page = @page, pos = @pos, text = @text, origin = @origin, author = @author, user = @user, updated_at = @updated_at`).run(r);
+      this.db.prepare("DELETE FROM citations WHERE src = ?").run(id);
+      for (const dst of r.sources) this.db.prepare("INSERT OR IGNORE INTO citations (src, dst) VALUES (?, ?)").run(id, dst);
+      const title = (this.db.prepare("SELECT title FROM pages WHERE slug = ?").get(r.page) as { title: string }).title;
+      this.indexLine(id, r.text, title);
+    } else if (kind === "page") {
+      const r = was as unknown as PageRow;
+      this.db.prepare(`INSERT INTO pages (slug, project, title, summary, origin, author, user, instructions, created_at, updated_at)
+        VALUES (@slug, @project, @title, @summary, @origin, @author, @user, @instructions, @created_at, @updated_at)
+        ON CONFLICT (slug) DO UPDATE SET title = @title, summary = @summary, updated_at = @updated_at`).run({ ...r, instructions: r.instructions ?? null });
+    } else {
+      const r = was as { text: string; updated_at: string };
+      this.db.prepare("INSERT INTO wake (id, text, updated_at) VALUES (1, ?, ?) ON CONFLICT (id) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at").run(r.text, r.updated_at);
+    }
   }
 
-  // Editing
+  // Renamed files
 
   /**
-   * Changes a memory. The new version is a revision; mention tokens are kept
-   * and `{user}` is accepted; citations and the search index update with it.
-   * Only the user may change what a user wrote.
+   * Sleep's first step (docs/sleep.md, "Renamed files"): the lines that cite a thread with a
+   * waiting rename (by one of its messages or the thread itself) get its new paths, oldest rename first, as an edit by
+   * sleep, so the old text stays a revision. A grant's rename reaches every one. A user's own lines follow too: the
+   * user renamed the file, or approved it (decided 2026-11-01). The renames are cleared. Returns the memories changed.
    */
-  /**
-   * `renamed`: sleep respelling renamed files (applyRenames), which may change a user's words, since the user renamed
-   * the file; the revision keeps the renames, so a user's words are known in their new spelling after it.
-   */
-  edit(id: string, change: Partial<Body>, author: Author, renamed?: Respelling[][]): void {
-    this.checkAuthor(author);
-    const item = this.load(id);
-    if (!item) throw new Error(`no such memory: ${id}`);
-    if (item.origin === "user" && item.kind === "note" && !author.startsWith("user:") && !renamed) {
-      throw new Error("a memory a user added can only be changed by the user");
+  applyRenames(): string[] {
+    const rows = this.db.prepare("SELECT id, thread, swaps FROM renames ORDER BY id").all() as { id: number; thread: string | null; swaps: string }[];
+    if (!rows.length) return [];
+    const threadOf = (dst: string): string | undefined => {
+      if (dst.startsWith("t:")) return dst.slice(2);
+      if (dst.startsWith("e:") && dst.includes("#")) return dst.slice(2, dst.lastIndexOf("#"));
+      return undefined;
+    };
+    const cites = new Map<string, Set<string>>();
+    for (const c of this.db.prepare("SELECT src, dst FROM citations").all() as { src: string; dst: string }[]) {
+      const t = threadOf(c.dst);
+      if (!t) continue;
+      cites.set(c.src, (cites.get(c.src) ?? new Set()).add(t));
     }
-    const body = this.stored({ ...bodyOf(item), ...change, ...(item.kind === "note" && change.about ? { about: this.foldAbout(change.about, id) } : {}) });
-    // The renamed-files exception holds only for sleep, and only for exactly the respelling: no other word changes.
-    if (renamed) {
-      const respell = respeller(renamed);
-      const old = bodyOf(item);
-      const expected = this.stored({ ...old, text: respell(old.text), ...(old.summary !== undefined ? { summary: respell(old.summary) } : {}), ...(old.instructions !== undefined ? { instructions: respell(old.instructions) } : {}) });
-      if (author !== "sleep" || JSON.stringify(body) !== JSON.stringify(expected)) throw new Error(`a renamed-files edit of ${id} may only respell its paths`);
-    }
-    if (item.kind === "page" && !author.startsWith("user:") && !renamed && this.instructionsBy !== author && (body.instructions ?? "") !== (item.instructions ?? "")) {
-      throw new Error("a page's instructions can only be changed by the user");
-    }
-    // A page a user wrote or edited keeps their words: sleep may only add around them.
-    const theirs = item.kind === "page" && !author.startsWith("user:") && !renamed ? this.userText(id) : undefined;
-    if (theirs && !body.text.includes(theirs)) {
-      throw new Error(`${id} has text a user wrote; keep it word for word and add around it, or ask about it instead`);
-    }
-    const at = now();
-    const flag = item.kind === "page" ? (this.db.prepare("SELECT flagged FROM pages WHERE slug = ?").get(id.slice(2)) as { flagged: number }).flagged : 0;
-    const forgot = flag === 2 && !renamed;
+    const items = this.db.prepare("SELECT id, text FROM lines").all() as { id: string; text: string }[];
+    const changed: string[] = [];
     this.tx(() => {
-      switch (item.kind) {
-        case "note":
-          this.db.prepare("UPDATE notes SET text = ?, about = ?, updated_at = ? WHERE id = ?").run(body.text, (body.about ?? []).join(", "), at, id);
-          break;
-        case "page":
-          // A respelling isn't a rewrite: a flagged page stays flagged.
-          this.db.prepare("UPDATE pages SET text = ?, title = ?, summary = ?, folders = ?, instructions = ?, flagged = ?, updated_at = ? WHERE slug = ?")
-            .run(body.text, body.title, body.summary, JSON.stringify(body.folders ?? []), body.instructions || null, renamed ? flag : 0, at, id.slice(2));
-          break;
-        case "journal":
-          this.db.prepare("UPDATE journal SET text = ?, updated_at = ? WHERE id = ?").run(body.text, at, id);
-          break;
-        case "wake":
-          this.db.prepare("UPDATE wake SET text = ?, updated_at = ? WHERE id = 1").run(body.text, at);
-          break;
+      for (const { id, text } of items) {
+        const mine = cites.get(id) ?? new Set<string>();
+        const renames = rows.filter((r) => r.thread === null || mine.has(r.thread)).map((r) => JSON.parse(r.swaps) as Respelling[]);
+        if (!renames.length) continue;
+        const next = respeller(renames)(text);
+        if (next === text) continue;
+        this.respell(id, next, renames);
+        changed.push(id);
       }
-      this.written(id, body, author, at, renamed);
-      // The first version after a deletion flag replaces the one that held what was deleted: that one goes.
-      if (forgot) this.keepOnlyNewest(id, true);
+      this.db.prepare("DELETE FROM renames WHERE id <= ?").run(rows.at(-1)!.id);
     });
-  }
-
-  /** Brings back an earlier version, as a new revision. */
-  restore(id: string, revisionId: number, author: Author): void {
-    const rev = this.revisions(id).find((r) => r.id === revisionId);
-    if (!rev) throw new Error(`no revision ${revisionId} of ${id}`);
-    // A page's version from before it had instructions has none: restoring it clears them, as the History showed.
-    this.edit(id, kindOf(id) === "page" ? { ...rev.body, instructions: rev.body.instructions ?? "" } : rev.body, author);
-  }
-
-  /** The agent stops using it; it is kept, and can be brought back. */
-  archive(id: string, archived: boolean, author: Author): void {
-    this.checkAuthor(author);
-    const table = { note: "notes", page: "pages" }[kindOf(id) as "note"];
-    if (!table || !this.load(id)) throw new Error(`no such note or page: ${id}`);
-    // A note archived or brought back by hand is no longer one sleep archived as absorbed.
-    this.db.prepare(`UPDATE ${table} SET archived = ?${table === "notes" ? ", absorbed = 0" : ""} WHERE ${table === "pages" ? "slug" : "id"} = ?`)
-      .run(archived ? 1 : 0, table === "pages" ? id.slice(2) : id);
-    if (archived && table === "pages") this.releaseAbsorbed(this.cameFrom(id));
-  }
-
-  /** Removes the text and every revision, leaves a text-free tombstone, and flags pages that cited it. */
-  delete(id: string, author: Author): void {
-    this.checkAuthor(author);
-    if (!this.load(id)) throw new Error(`no such memory: ${id}`);
-    this.tx(() => this.deletingHistory(() => {
-      this.remove(id, author, false);
-      this.optimize();
-    }));
-  }
-
-  /** Forgetting a topic: delete every memory the user picked from a search, at once. */
-  deleteMany(ids: string[], author: Author): void {
-    this.checkAuthor(author);
-    this.tx(() => this.deletingHistory(() => {
-      for (const id of ids) if (this.load(id)) this.remove(id, author, false);
-      this.optimize();
-    }));
+    return changed;
   }
 
   // Internals
-
-  /** The words a user wrote on a page, which sleep keeps word for word; undefined when no user wrote on it. */
-  userWords(id: string): string | undefined {
-    const theirs = this.userText(id);
-    return theirs === undefined ? undefined : this.render(theirs);
-  }
-
-  /** The text of the latest version in which a user changed the text, if any. */
-  private userText(id: string): string | undefined {
-    const revs = this.db.prepare("SELECT body, author FROM revisions WHERE item = ? ORDER BY id").all(id) as { body: string; author: string }[];
-    let theirs: string | undefined;
-    let before: string | undefined;
-    for (const r of revs) {
-      const body = json<Body & { renamed?: Respelling[][]; theirs?: string }>(r.body);
-      const text = body.text.trim();
-      // A version whose older ones went for a deletion carries the user's words they protected.
-      if (body.theirs !== undefined) theirs = body.theirs;
-      if (r.author.startsWith("user:") && text !== before) theirs = text;
-      // A renamed file respelled their words too: they stand in the new spelling from then on.
-      else if (body.renamed && theirs !== undefined) theirs = respeller(body.renamed)(theirs).trim();
-      before = text;
-    }
-    return theirs;
-  }
 
   private newSleepId(prefix: "s" | "i", table: "sleep_runs" | "sleep_items"): string {
     let id: string;
@@ -2613,221 +2556,123 @@ export class PoolStore extends PoolReader {
     return id;
   }
 
-  /**
-   * What goes when memories (`ids`) or whole threads (`threads`, with their
-   * entries) are deleted. A page whose current version cites one rests on
-   * deleted memory: it is flagged for sleep to rewrite (2, which a supersede
-   * never lowers), and its earlier versions go now; its current version stays
-   * in use until the rewrite, which drops it (edit). Any other memory with an
-   * earlier version citing one keeps only its newest version, unflagged, so no
-   * History holds what was deleted.
-   */
-  private forgotten(ids: string[], threads: string[], since: string | undefined, author: Author): void {
-    const flagged = new Set<string>();
-    if (ids.length) for (const r of this.db.prepare("SELECT DISTINCT src FROM citations WHERE src LIKE 'p:%' AND dst IN (SELECT value FROM json_each(?))").all(JSON.stringify(ids)) as { src: string }[]) flagged.add(r.src);
-    for (const t of threads) {
-      for (const r of this.db.prepare("SELECT DISTINCT src FROM citations WHERE src LIKE 'p:%' AND (dst = ? OR (dst >= ? AND dst < ?))").all(`t:${t}`, `e:${t}#`, `e:${t}$`) as { src: string }[]) flagged.add(r.src);
-    }
-    for (const src of flagged) {
-      if (!this.db.prepare("UPDATE pages SET flagged = 2 WHERE slug = ?").run(src.slice(2)).changes) continue;
-      this.keepOnlyNewest(src, false);
-    }
-    // What a dream may have read of it, from `since` on (nothing, when nothing logged went). A dream is kept by thread, not
-    // by entry: one that read any of a thread counts as having read what went from it. A page that rested on it counts too.
-    if (since !== undefined && this.reached) {
-      this.reached.author = author;
-      for (const id of [...ids.map((i) => (kindOf(i) === "entry" ? `t:${i.slice(2, i.lastIndexOf("#"))}` : i)), ...threads.map((t) => `t:${t}`), ...flagged]) {
-        const had = this.reached.ids.get(id);
-        if (had === undefined || since < had) this.reached.ids.set(id, since);
-      }
-    }
-    if (this.history) { this.history.ids.push(...ids); this.history.threads.push(...threads); }
-    else this.dropHistory(ids, threads);
+  /** A page's row, or a throw. */
+  private mustPage(id: string): { slug: string; project?: string; title: string; summary: string; user: boolean; instructions?: string } {
+    const r = kindOf(id) === "page" ? this.db.prepare("SELECT * FROM pages WHERE slug = ?").get(id.slice(2)) as PageRow | undefined : undefined;
+    if (!r) throw new Error(`no page ${id}: pick one from the page index, or make a new one`);
+    return { slug: r.slug, ...(r.project ? { project: r.project } : {}), title: r.title, summary: r.summary, user: r.user === 1, ...(r.instructions ? { instructions: r.instructions } : {}) };
   }
 
-  /** What a deletion in progress (`deletingHistory`) has removed so far, for one pass over the revisions at its end. */
-  private history: { ids: string[]; threads: string[] } | undefined;
-  /** How many passes over the revisions deletions have made: a test's count. */
-  private historyScans = 0;
+  /** Stored form: secrets removed, `{user}` as a token; existing tokens are kept as they are. */
+  private storedText(text: string): string {
+    return toStored(removeSecrets(text), this.c.owner);
+  }
 
-  /** Runs `fn`, a deletion, reading the stored revisions once at its end for every memory and thread it removed. */
-  private deletingHistory<T>(fn: () => T): T {
-    if (this.history) return fn();
-    this.history = { ids: [], threads: [] };
-    this.reached = { ids: new Map() };
-    try {
-      const out = fn();
-      // The dreams that read what went go too. Each is a deleted memory in turn, with its own older versions and the
-      // dreams that read it, so this repeats until none is found: every round deletes at least one journal entry.
-      for (;;) {
-        this.dropHistory(this.history.ids, this.history.threads);
-        const dreams = this.dreamsThatRead(this.reached);
-        if (!dreams.length) break;
-        const author = this.reached.author!;
-        this.history = { ids: [], threads: [] };
-        this.reached = { ids: new Map() };
-        for (const id of dreams) this.remove(id, author, true);
-      }
-      return out;
-    } finally {
-      this.history = undefined;
-      this.reached = undefined;
-    }
+  private touchPage(page: string, at: string): void {
+    this.db.prepare("UPDATE pages SET updated_at = ? WHERE slug = ?").run(at, page.slice(2));
+  }
+
+  /** Refuses a page past its cap, saying what to do instead. Nothing is ever cut to fit. */
+  private checkPage(page: string): void {
+    const size = pageText(this.linesOf(page.slice(2))).length;
+    const about = page === ABOUT_USER;
+    const cap = about ? MEMORY_CAPS.about : MEMORY_CAPS.page;
+    if (size <= cap) return;
+    throw new Error(`${page} would hold ${size} characters, over its ${cap}. ${about
+      ? "Fold lines about the user that say much the same into one, or shorten them, then try again"
+      : "Fold lines that say much the same into one, shorten some, or put this on a new page for a narrower subject"}`);
+  }
+
+  /** Refuses a page index past MEMORY_CAPS.index: outside projects (with the projects' main pages), or a project's. */
+  private checkIndex(project: string | null): void {
+    const sizes = [project === null ? this.indexText([null]).length : this.indexText([project]).length];
+    // A project's main page is listed in the index outside projects too.
+    if (project !== null) sizes.push(this.indexText([null]).length);
+    const size = Math.max(...sizes);
+    if (size > MEMORY_CAPS.index) throw new Error(`the page index would hold ${size} characters, over its ${MEMORY_CAPS.index}: shorten page summaries, or put this on a page that exists`);
+  }
+
+  private newLineId(): string {
+    let id: string;
+    do id = `l:${randomBytes(4).toString("hex")}`;
+    while (this.db.prepare("SELECT 1 FROM lines WHERE id = ?").get(id) || this.db.prepare("SELECT 1 FROM tombstones WHERE id = ?").get(id));
+    return id;
+  }
+
+  private newJournalId(): string {
+    const day = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+    let id: string;
+    do id = `j:${day}-${randomBytes(4).toString("hex")}`;
+    while (this.db.prepare("SELECT 1 FROM journal WHERE id = ?").get(id));
+    return id;
   }
 
   /**
-   * What a deletion in progress takes from a dream's point of view: each memory and thread that went, and each page
-   * that rested on one (now or in an earlier version), with the time from which a dream may have read it there
-   * ("" for any time), and who deletes it.
+   * Records a new version: a revision and, for a line, its citations and search row. A journal entry gets neither:
+   * the dream is for the user to read, and no search or recall reaches it (docs/sleep.md, "Dream").
    */
-  private reached: { ids: Map<string, string>; author?: Author } | undefined;
-
-  /**
-   * The journal entries whose dream read any of what a deletion took (`dream_reads`), written since it first
-   * existed: a dream cites nothing and can't be written again from what is left, so it goes with what it read.
-   */
-  private dreamsThatRead(r: { ids: Map<string, string>; author?: Author }): string[] {
-    if (!r.ids.size || !r.author) return [];
-    return (this.db.prepare(`SELECT DISTINCT d.journal AS id FROM dream_reads d JOIN journal j ON j.id = d.journal
-      JOIN json_each(?) took ON took.key = d.id WHERE j.created_at >= took.value`).all(JSON.stringify(Object.fromEntries(r.ids))) as { id: string }[]).map((x) => x.id);
-  }
-
-  /** Deletes journal entries by plain code: a private pool's dreams that read general memory since deleted. Returns how many went. */
-  forgetDreams(ids: string[], author: Author): number {
-    this.checkAuthor(author);
-    const there = ids.filter((id) => kindOf(id) === "journal" && this.load(id));
-    if (there.length) this.tx(() => this.deletingHistory(() => { for (const id of there) this.remove(id, author, true); this.optimize(); }));
-    return there.length;
-  }
-
-  /** Older versions citing what went: the citations table holds only current ones, so the stored bodies are read, narrowed by text first. */
-  private dropHistory(ids: string[], threads: string[]): void {
-    const gone = new Set(ids), inThreads = new Set(threads);
-    const went = (dst: string) => gone.has(dst) || (dst.startsWith("t:") && inThreads.has(dst.slice(2)))
-      || (dst.startsWith("e:") && inThreads.has(dst.slice(2, dst.lastIndexOf("#"))));
-    if (!ids.length && !threads.length) return;
-    this.historyScans++;
-    // One pass over every body that cites anything, each read once for its citations: linear in their size, however many went.
-    const items = new Set<string>();
-    for (const r of this.db.prepare("SELECT item, body FROM revisions WHERE instr(body, '[') > 0").iterate() as Iterable<{ item: string; body: string }>) {
-      if (!items.has(r.item) && citationsIn(revisionBody(r.body).text, this.pool).some(went)) items.add(r.item);
-    }
-    // A dream that read one of these read a version that rested on what went: from the earliest time any of it existed.
-    const since = this.reached?.ids.size ? [...this.reached.ids.values()].sort()[0]! : undefined;
-    for (const item of items) {
-      this.keepOnlyNewest(item, false);
-      if (since !== undefined && this.reached && (this.reached.ids.get(item) ?? "\uffff") > since) this.reached.ids.set(item, since);
-    }
-  }
-
-  /**
-   * Drops every revision of `id` but its newest, which carries the user's
-   * protected words forward (`theirs`, read by userText) and, after a rewrite
-   * that left deleted memory out, `forgot`, so undoing the night keeps it.
-   */
-  private keepOnlyNewest(id: string, forgot: boolean): void {
-    const theirs = this.userText(id);
-    const newest = this.db.prepare("SELECT id, body FROM revisions WHERE item = ? ORDER BY id DESC LIMIT 1").get(id) as { id: number; body: string } | undefined;
-    if (!newest) return;
-    this.db.prepare("DELETE FROM revisions WHERE item = ? AND id < ?").run(id, newest.id);
-    const body = { ...json<Record<string, unknown>>(newest.body), ...(theirs !== undefined ? { theirs } : {}), ...(forgot ? { forgot: true } : {}) };
-    this.db.prepare("UPDATE revisions SET body = ? WHERE id = ?").run(JSON.stringify(body), newest.id);
-  }
-
-  private remove(id: string, author: Author, forgettingThread: boolean): void {
-    const item = this.load(id)!;
-    if (item.origin === "user" && !author.startsWith("user:") && !forgettingThread) {
-      throw new Error("a memory a user added can only be deleted by the user");
-    }
-    // Every source any version cited, so an edit that dropped a citation can't let the fact back in.
-    const sources = [...new Set([...this.cameFrom(id), ...this.revisions(id).flatMap((r) => citationsIn(r.body.text, this.pool))])].sort();
-    this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, sources, deleted_by, deleted_at) VALUES (?, ?, ?, ?, ?)")
-      .run(id, item.kind, JSON.stringify(sources), author, now());
-    // A note or a dream said what it says from when it was written; a page or WAKE may have said it at any time.
-    this.forgotten([id], [], item.kind === "note" || item.kind === "journal" ? item.createdAt : "", author);
-    if (item.kind === "note") this.db.prepare("DELETE FROM notes WHERE id = ?").run(id);
-    if (item.kind === "page") this.db.prepare("DELETE FROM pages WHERE slug = ?").run(id.slice(2));
-    if (item.kind === "journal") { this.db.prepare("DELETE FROM journal WHERE id = ?").run(id); this.db.prepare("DELETE FROM dream_reads WHERE journal = ?").run(id); }
-    if (item.kind === "wake") this.db.prepare("DELETE FROM wake").run();
-    this.db.prepare("DELETE FROM revisions WHERE item = ?").run(id);
-    const cited = this.cameFrom(id);
-    this.db.prepare("DELETE FROM citations WHERE src = ?").run(id);
-    if (item.kind === "page") this.releaseAbsorbed(cited);
-    this.db.prepare("DELETE FROM search WHERE id = ?").run(id);
-    this.db.prepare("DELETE FROM vectors WHERE id = ?").run(id);
-    this.db.prepare("DELETE FROM recalls WHERE id = ?").run(id);
-  }
-
-  /** An undone night: the memory holds `body` again, as of `at`, with no new revision. */
-  private putBack(id: string, body: Body, at: string): void {
-    switch (kindOf(id)) {
-      case "note":
-        this.db.prepare("UPDATE notes SET text = ?, about = ?, updated_at = ? WHERE id = ?").run(body.text, (body.about ?? []).join(", "), at, id);
-        break;
-      case "page":
-        this.db.prepare("UPDATE pages SET text = ?, title = ?, summary = ?, folders = ?, instructions = ?, updated_at = ? WHERE slug = ?")
-          .run(body.text, body.title, body.summary, JSON.stringify(body.folders ?? []), body.instructions || null, at, id.slice(2));
-        break;
-      case "journal":
-        this.db.prepare("UPDATE journal SET text = ?, updated_at = ? WHERE id = ?").run(body.text, at, id);
-        break;
-      case "wake":
-        this.db.prepare("UPDATE wake SET text = ?, updated_at = ? WHERE id = 1").run(body.text, at);
-        break;
-    }
-    this.reindexed(id, body);
-  }
-
-  /** An undone night's own memory goes without a tombstone: nothing was forgotten on purpose. */
-  private drop(id: string): void {
-    if (kindOf(id) === "note") this.db.prepare("DELETE FROM notes WHERE id = ?").run(id);
-    if (kindOf(id) === "page") this.db.prepare("DELETE FROM pages WHERE slug = ?").run(id.slice(2));
-    if (kindOf(id) === "journal") { this.db.prepare("DELETE FROM journal WHERE id = ?").run(id); this.db.prepare("DELETE FROM dream_reads WHERE journal = ?").run(id); }
-    if (kindOf(id) === "wake") this.db.prepare("DELETE FROM wake").run();
-    this.db.prepare("DELETE FROM citations WHERE src = ?").run(id);
-    this.db.prepare("DELETE FROM search WHERE id = ?").run(id);
-    this.db.prepare("DELETE FROM vectors WHERE id = ?").run(id);
-    this.db.prepare("DELETE FROM recalls WHERE id = ?").run(id);
-  }
-
-  /** Records a new version: a revision, its citations and its search row. */
   private written(id: string, body: Body, author: Author, at: string, renamed?: Respelling[][]): void {
     this.db.prepare("INSERT INTO revisions (item, body, author, created_at) VALUES (?, ?, ?, ?)").run(id, JSON.stringify(renamed ? { ...body, renamed } : body), author, at);
-    this.reindexed(id, body);
+    if (kindOf(id) !== "line") return;
+    this.db.prepare("DELETE FROM citations WHERE src = ?").run(id);
+    const cite = this.db.prepare("INSERT OR IGNORE INTO citations (src, dst) VALUES (?, ?)");
+    for (const dst of [...(body.sources ?? []), ...citationsIn(body.text, this.pool)]) if (dst !== id) cite.run(id, dst);
+    const page = (this.db.prepare("SELECT p.title FROM lines l JOIN pages p ON p.slug = l.page WHERE l.id = ?").get(id) as { title: string }).title;
+    this.indexLine(id, body.text, page);
+  }
+
+  private indexEntryText(id: string, text: string): void {
+    this.db.prepare("INSERT INTO search (id, kind, text) VALUES (?, 'entry', ?)").run(id, indexText(text));
+    this.db.prepare("DELETE FROM vectors WHERE id = ?").run(id);
+  }
+
+  /** A line's search row, with its page's title, so a search for the subject finds it; a vector it had goes, so the embedder makes one from the new text. */
+  private indexLine(id: string, text: string, title: string): void {
+    this.db.prepare("DELETE FROM search WHERE id = ?").run(id);
+    this.db.prepare("INSERT INTO search (id, kind, text) VALUES (?, 'line', ?)").run(id, indexText(`${title}: ${text}`));
+    this.db.prepare("DELETE FROM vectors WHERE id = ?").run(id);
   }
 
   /**
-   * A memory's citations and search row, from its current text. A journal entry gets neither: the dream is for the
-   * user to read on the Sleep page, and no search, recall or project filter reaches it (docs/sleep.md, "Dream").
+   * Before a sleep run first changes a line, a page or WAKE, what it was (null: it didn't exist), so Undo can put it
+   * back. Nothing without a run.
    */
-  private reindexed(id: string, body: Body): void {
-    if (kindOf(id) === "journal") return;
-    const before = (this.db.prepare("SELECT dst FROM citations WHERE src = ?").all(id) as { dst: string }[]).map((r) => r.dst);
-    this.db.prepare("DELETE FROM citations WHERE src = ?").run(id);
-    const cite = this.db.prepare("INSERT OR IGNORE INTO citations (src, dst) VALUES (?, ?)");
-    for (const dst of citationsIn(body.text, this.pool)) if (dst !== id) cite.run(id, dst);
-    const kind = kindOf(id)!;
-    if (kind === "page") this.releaseAbsorbed(before);
-    if (kind === "wake") return;
-    const text = [body.title, body.summary, body.text, body.about?.join(" ")].filter(Boolean).join("\n");
-    this.db.prepare("DELETE FROM search WHERE id = ?").run(id);
-    this.index(id, kind, text);
+  private snapshot(run: string | undefined, id: string, dropped = false): void {
+    if (!run) return;
+    const row = this.db.prepare("SELECT undo FROM sleep_runs WHERE id = ?").get(run) as { undo: string | null } | undefined;
+    if (!row?.undo) return;
+    const undo = json<Record<string, unknown>>(row.undo);
+    if (id in undo) return;
+    const kind = kindOf(id);
+    const was = kind === "line" ? this.db.prepare("SELECT * FROM lines WHERE id = ?").get(id) ?? null
+      : kind === "page" ? this.db.prepare("SELECT * FROM pages WHERE slug = ?").get(id.slice(2)) ?? null
+        : this.db.prepare("SELECT * FROM wake WHERE id = 1").get() ?? null;
+    // `rev`: its newest revision then, so the night's own go with the undo. A line the night folds away loses its
+    // history with it, so that is kept whole.
+    const rev = (this.db.prepare("SELECT max(id) AS n FROM revisions WHERE item = ?").get(id) as { n: number | null }).n ?? 0;
+    undo[id] = !was ? was : {
+      ...(was as object), rev,
+      ...(kind === "line" ? { sources: this.cameFrom(id) } : {}),
+      ...(dropped ? { revisions: this.db.prepare("SELECT * FROM revisions WHERE item = ? ORDER BY id").all(id) } : {}),
+    };
+    this.db.prepare("UPDATE sleep_runs SET undo = ? WHERE id = ?").run(JSON.stringify(undo), run);
   }
 
-  /** A search row; a vector it had goes, so the embedder makes one from the new text. */
-  private index(id: string, kind: Kind, text: string): void {
-    this.db.prepare("INSERT INTO search (id, kind, text) VALUES (?, ?, ?)").run(id, kind, indexText(text));
-    this.db.prepare("DELETE FROM vectors WHERE id = ?").run(id);
+  /** The renamed-files step's respelling of one line, as an edit by sleep, so the old text stays a revision. */
+  private respell(id: string, text: string, renames: Respelling[][]): void {
+    const at = now();
+    this.db.prepare("UPDATE lines SET text = ?, updated_at = ? WHERE id = ?").run(text, at, id);
+    this.written(id, { text, sources: this.cameFrom(id).filter((c) => /^e:/.test(c)) }, "sleep", at, renames);
   }
 
   // Recall counts (docs/memory.md, "Recall counts")
 
   /**
-   * Counts each note or page in `ids` once more for this hour, by how the agent reached it; other kinds are left out, and
+   * Counts each line or page in `ids` once more for this hour, by how the agent reached it; other kinds are left out, and
    * rows older than 31 days go. IDs and numbers only: never a query or a memory's text.
    */
   countRecalls(ids: readonly string[], how: RecallHow, at = now()): void {
-    const keep = [...new Set(ids)].filter((id) => { const k = kindOf(id.replace(/^(general|private)\//, "")); return k === "note" || k === "page"; });
+    const keep = [...new Set(ids)].filter((id) => { const k = kindOf(id.replace(/^(general|private)\//, "")); return k === "line" || k === "page"; });
     if (!keep.length) return;
     const hour = at.slice(0, 13);
     const add = this.db.prepare(`INSERT INTO recalls (id, hour, ${how}) VALUES (?, ?, 1) ON CONFLICT (id, hour) DO UPDATE SET ${how} = ${how} + 1`);
@@ -2840,19 +2685,17 @@ export class PoolStore extends PoolReader {
   // Vectors (docs/memory.md, "Recall by meaning")
 
   /**
-   * Indexed items with no vector from `model`: a message by its spoken words
-   * (a tool result or a message with none is listed with empty text, to be
-   * marked skipped), a note, page or journal entry by its indexed text. The
-   * entries of `excludeThreads` (local-only threads, when the model is a
-   * cloud one) and the notes citing them are left out, as are sleep's
-   * threads, which recall never shows.
-   * `seen` and `row` are the index's text and row as read, for putVectors to check the item hasn't changed meanwhile.
+   * Indexed items with no vector from `model`: a message by its spoken words (a tool result or a message with none is
+   * listed with empty text, to be marked skipped), a line by its indexed text. The entries of `excludeThreads`
+   * (local-only threads, when the model is a cloud one) and the lines citing them are left out, as are sleep's
+   * threads, which recall never shows. `seen` and `row` are the index's text and row as read, for putVectors to check
+   * the item hasn't changed meanwhile.
    */
   unembedded(model: string, limit: number, excludeThreads: string[] = []): { id: string; kind: Kind; text: string; seen: string; row: number }[] {
     // json_each has an `id` column of its own, so the index's is named.
     const rows = this.db.prepare(`SELECT s.rowid AS row, s.id, s.kind, s.text FROM search s WHERE s.id NOT IN (SELECT id FROM vectors WHERE model = @model)
       AND s.id NOT LIKE 'e:sleep/%' AND NOT EXISTS (SELECT 1 FROM json_each(@threads) t WHERE s.id LIKE 'e:' || t.value || '#%')
-      AND NOT (s.kind = 'note' AND EXISTS (SELECT 1 FROM citations c, json_each(@threads) t WHERE c.src = s.id AND (c.dst LIKE 'e:' || t.value || '#%' OR c.dst = 't:' || t.value))) LIMIT @limit`)
+      AND NOT (s.kind = 'line' AND EXISTS (SELECT 1 FROM citations c, json_each(@threads) t WHERE c.src = s.id AND (c.dst LIKE 'e:' || t.value || '#%' OR c.dst = 't:' || t.value))) LIMIT @limit`)
       .all({ model, threads: JSON.stringify(excludeThreads), limit }) as { row: number; id: string; kind: Kind; text: string }[];
     return rows.map((r) => {
       if (r.kind !== "entry") return { id: r.id, kind: r.kind, text: r.text.slice(0, EMBED_CHARS), seen: r.text, row: r.row };
@@ -2891,13 +2734,6 @@ export class PoolStore extends PoolReader {
     return { done, refused, left: Math.max(0, total - done) };
   }
 
-  /** Stored form: `{user}` becomes a token; existing tokens are kept as they are. */
-  private stored(body: Body): Body {
-    const s = (t: string | undefined) => (t === undefined ? undefined : toStored(removeSecrets(t), this.c.owner));
-    citationsIn(body.text, this.pool); // general refuses to cite private
-    return { ...body, text: s(body.text)!, title: s(body.title), summary: s(body.summary), about: body.about?.map(removeSecrets), folders: body.folders?.map(removeSecrets), ...(body.instructions ? { instructions: s(body.instructions.trim()) } : { instructions: undefined }) };
-  }
-
   /** Merges old segments so deleted text doesn't linger in the index. */
   private optimize(): void {
     this.db.prepare("INSERT INTO search (search) VALUES ('optimize')").run();
@@ -2914,14 +2750,6 @@ export class PoolStore extends PoolReader {
     return thread;
   }
 
-  private newId(prefix: "n" | "j", table: "notes" | "journal"): string {
-    const day = new Date().toISOString().slice(0, 10).replaceAll("-", "");
-    let id: string;
-    do id = `${prefix}:${day}-${randomBytes(4).toString("hex")}`;
-    while (this.db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id) || this.db.prepare("SELECT 1 FROM tombstones WHERE id = ?").get(id));
-    return id;
-  }
-
   /** Runs `fn` in one transaction: all of what it writes here, or none. */
   atomic<T>(fn: () => T): T {
     return this.tx(fn);
@@ -2934,19 +2762,12 @@ export class PoolStore extends PoolReader {
 
 const originOf = (author: Author): Origin => (author.startsWith("user:") ? "user" : (author as Origin));
 
-function bodyOf(item: Item): Body {
-  const body: Body = { text: item.text };
-  if (item.kind === "page") Object.assign(body, { title: item.title, summary: item.summary, folders: item.folders, ...(item.instructions ? { instructions: item.instructions } : {}) });
-  if (item.kind === "note") body.about = item.about;
-  return body;
-}
-
 interface ThreadRow { id: string; interface: Interface; parent: string | null; subagent?: number; child?: number; project?: number; title: string | null; hidden: number; unlogged: number; created_at: string }
 interface EntryRow { thread: string; n: number; role: string; text: string; unlogged: number; orig: string | null; created_at: string }
-interface NoteRow { text: string; about: string; origin: string; author: string; superseded_by: string | null; archived: number; created_at: string; updated_at: string }
-interface PageRow { slug: string; title: string; summary: string; text: string; folders: string; instructions?: string | null; origin: string; author: string; archived: number; flagged: number; created_at: string; updated_at: string }
+interface LineRow { id: string; page: string; pos: number; text: string; origin: string; author: string; user: number; created_at: string; updated_at: string }
+interface PageRow { slug: string; project: string | null; title: string; summary: string; instructions?: string | null; origin: string; author: string; user: number; created_at: string; updated_at: string }
 interface SleepRunRow { id: string; reason: string; status: string; skip_reason: string | null; until: string; phases: string; started_at: string; finished_at: string | null }
-interface ItemRow { id: string; run: string; kind: string; text: string; source: string | null; thread: string | null; dismissed: number; created_at: string }
+interface ItemRow { id: string; run: string; kind: string; text: string; source: string | null; thread: string | null; project: string | null; dismissed: number; created_at: string }
 interface RevisionRow { id: number; item: string; body: string; author: string; created_at: string }
 interface WatchRow { id: number; thread: string; repo: string; kind: ForgeKind; host: string; account: string; number: number; head: string | null; head_since: string; notified_heads: string; seen_reviews: string; webhook_at: string | null; created_at: string }
 
@@ -2968,7 +2789,7 @@ function toRun(r: SleepRunRow): SleepRunRecord {
 function toItem(r: ItemRow): SleepItem {
   return {
     id: r.id, run: r.run, kind: r.kind as SleepItem["kind"], text: r.text, ...(r.source ? { source: r.source } : {}),
-    ...(r.thread ? { thread: r.thread } : {}), dismissed: r.dismissed === 1, createdAt: r.created_at,
+    ...(r.thread ? { thread: r.thread } : {}), ...(r.project ? { project: r.project } : {}), dismissed: r.dismissed === 1, createdAt: r.created_at,
   };
 }
 
@@ -2990,5 +2811,25 @@ function toWatch(r: WatchRow): Watch {
   };
 }
 
-/** A tag with case, spaces, hyphens and underscores folded away: "UI review" and "ui-review" are one tag. */
-export const tagKey = (tag: string) => tag.toLowerCase().replace(/[\s_-]+/g, "");
+/** The page about the user: every conversation outside projects reads it whole, so it has a cap of its own (MEMORY_CAPS.about). */
+export const ABOUT_USER = "p:about-user";
+
+/** A page's lines as one text, one line each: what a reader sees, and what a page's cap counts. */
+export const pageText = (lines: readonly { text: string }[]) => lines.map((l) => `- ${l.text}`).join("\n");
+
+/** A slug from a title: lowercase letters and digits, the rest as '-'. Empty when the title has neither. */
+function slugOf(title: string): string {
+  let out = "";
+  for (const ch of title.toLowerCase().slice(0, 80)) out += /[a-z0-9]/.test(ch) ? ch : out.endsWith("-") || !out ? "" : "-";
+  while (out.endsWith("-")) out = out.slice(0, -1);
+  return out.slice(0, 48);
+}
+
+/** The SQL test for a page's project being in `areas`. */
+function areaSql(areas: Areas): { sql: string; params: Record<string, string> } {
+  const projects = areas.filter((a): a is string => a !== null);
+  return {
+    sql: `(${areas.includes(null) ? "project IS NULL OR " : ""}project IN (SELECT value FROM json_each(@areas)))`,
+    params: { areas: JSON.stringify(projects) },
+  };
+}

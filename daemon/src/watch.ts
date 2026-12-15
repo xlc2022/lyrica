@@ -330,7 +330,7 @@ export class Watcher {
       }
       if (!quoted.length) return undefined;
       const chat = own.getThread(project);
-      const instructions = own.pageForProject(project)?.instructions;
+      const instructions = own.mainPageOf(project)?.instructions;
       const { lines } = this.o.threads(userId, pool, project);
       const before = lastTold(own.entryPage(project, { limit: 200 }).entries.map((e) => e.data));
       const prompt = [

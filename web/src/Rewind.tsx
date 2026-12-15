@@ -1,4 +1,4 @@
-// Each message's actions: the row of icon buttons under it (copy, regenerate, edit, branch) and its ⋯ menu (pin, remember,
+// Each message's actions: the row of icon buttons under it (copy, regenerate, edit, branch) and its ⋯ menu (pin,
 // regenerate with another model, delete). Deleting waits a few seconds, so it can be undone.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ModelRef, Pins, Pool, RemovalPlan, RewindRequest, ThreadSettings } from "./api.ts";
@@ -34,9 +34,9 @@ export interface Rewinder {
  * rare actions stay behind ⋯ (`MessageMenu`). `text` is what Copy puts on the clipboard; `readAloud` and `react` are
  * the buttons the conversation supplies, since it holds their state.
  */
-export function MessageActions({ n, role, rewinder, text, model, onEdit, onRemember, readAloud, react }: {
-  n: number; role: "user" | "assistant"; rewinder: Rewinder; text: string; /** The model that wrote the agent's reply. */ model?: string;
-  onEdit?: () => void; onRemember?: () => void; readAloud?: ReactNode; react?: ReactNode;
+export function MessageActions({ n, role, rewinder, text, model, onEdit, readAloud, react }: {
+  n: number; role: "user" | "assistant"; rewinder: Rewinder; text: string; /** The model that wrote the reply. */ model?: string;
+  onEdit?: () => void; readAloud?: ReactNode; react?: ReactNode;
 }) {
   const { busy } = rewinder;
   return (
@@ -50,19 +50,19 @@ export function MessageActions({ n, role, rewinder, text, model, onEdit, onRemem
       <button type="button" className="icon-btn quiet" aria-label="Branch" title="Branch" onClick={() => rewinder.branch(n)}><Icon name="branch" /></button>
       {readAloud}
       {react}
-      <MessageMenu n={n} role={role} rewinder={rewinder} model={model} onRemember={onRemember} />
+      <MessageMenu n={n} role={role} rewinder={rewinder} model={model} />
     </div>
   );
 }
 
 /**
- * The rare actions behind a message's ⋯ (More actions): Pin or Unpin, Remember this, Regenerate with… (the chat models
+ * The rare actions behind a message's ⋯ (More actions): Pin or Unpin, Regenerate with… (the chat models
  * the thread may use under a search, the model that wrote the reply, `model`, first), Start a thread in a project chat,
  * and Delete. Branch, Regenerate and Edit are buttons in the row; a marker that opens to a message written elsewhere
- * (`FromThread`, the look and scheduled markers) uses this menu alone, with Branch in it, since it has no row. `onRemember`: Remember this, a note from the message's first line (docs/ux.md §6).
+ * (`FromThread`, the look and scheduled markers) uses this menu alone, with Branch in it, since it has no row.
  */
-export function MessageMenu({ n, role, rewinder, model, onRemember, branch }: {
-  n: number; role: "user" | "assistant"; rewinder: Rewinder; model?: string; onRemember?: () => void;
+export function MessageMenu({ n, role, rewinder, model, branch }: {
+  n: number; role: "user" | "assistant"; rewinder: Rewinder; model?: string;
   /** Branch as a menu item, for a marker without the row. */ branch?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -122,7 +122,6 @@ export function MessageMenu({ n, role, rewinder, model, onRemember, branch }: {
           {rewinder.pinned.has(n)
             ? <button type="button" role="menuitem" onClick={act(() => rewinder.pin(n, false))}>Unpin</button>
             : <button type="button" role="menuitem" onClick={act(() => rewinder.pin(n, true))}>Pin</button>}
-          {onRemember && <button type="button" role="menuitem" onClick={act(onRemember)}>Remember this</button>}
           {branch && <button type="button" role="menuitem" onClick={act(() => rewinder.branch(n))}>Branch from here</button>}
           {rewinder.startThread && <button type="button" role="menuitem" disabled={busy} onClick={act(() => rewinder.startThread!(n))}>Start a thread</button>}
           {role === "assistant" && (

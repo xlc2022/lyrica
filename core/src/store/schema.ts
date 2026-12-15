@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS threads (
   unlogged   INTEGER NOT NULL DEFAULT 0,
   cut        INTEGER NOT NULL DEFAULT 0,
   project    INTEGER NOT NULL DEFAULT 0,
+  outside_memory INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
 -- Pi session entries, as Pi wrote them. unlogged: written while the thread wasn't logged;
@@ -34,39 +35,36 @@ CREATE TABLE IF NOT EXISTS entries (
   PRIMARY KEY (thread, n),
   UNIQUE (thread, pi_id)
 );
--- Small facts, one per note. origin: lyrica, sleep or user. absorbed: sleep archived it as absorbed by a page,
--- so it comes back when no page cites it (docs/sleep.md, "History").
-CREATE TABLE IF NOT EXISTS notes (
-  id            TEXT PRIMARY KEY,
-  text          TEXT NOT NULL,
-  about         TEXT NOT NULL DEFAULT '',
-  origin        TEXT NOT NULL,
-  author        TEXT NOT NULL,
-  superseded_by TEXT,
-  archived      INTEGER NOT NULL DEFAULT 0,
-  created_at    TEXT NOT NULL,
-  updated_at    TEXT NOT NULL,
-  absorbed      INTEGER NOT NULL DEFAULT 0
-);
--- The agent's understanding of one subject. folders: JSON list of paths it describes;
--- flagged: something it cited was replaced (1) or deleted (2), so the next sleep
--- rewrites it; at 2 its older revisions are gone, and the next write drops the one
--- current when it was flagged. instructions: a project page's, the user's own.
+-- What the agent knows: one subject per page. project: the project chat whose page it is, NULL outside projects
+-- (docs/memory.md, "Projects"). user: a user wrote or edited its title or summary, so only a user changes them.
+-- instructions: a project's main page's, the user's own.
 CREATE TABLE IF NOT EXISTS pages (
-  slug       TEXT PRIMARY KEY,
-  title      TEXT NOT NULL,
-  summary    TEXT NOT NULL,
+  slug         TEXT PRIMARY KEY,
+  project      TEXT,
+  title        TEXT NOT NULL,
+  summary      TEXT NOT NULL,
+  origin       TEXT NOT NULL,
+  author       TEXT NOT NULL,
+  user         INTEGER NOT NULL DEFAULT 0,
+  instructions TEXT,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pages_project ON pages (project);
+-- One short fact on one page, in order. Its sources are its citations. user: a user wrote or edited it.
+CREATE TABLE IF NOT EXISTS lines (
+  id         TEXT PRIMARY KEY,
+  page       TEXT NOT NULL REFERENCES pages (slug),
+  pos        REAL NOT NULL,
   text       TEXT NOT NULL,
-  folders    TEXT NOT NULL DEFAULT '[]',
   origin     TEXT NOT NULL,
   author     TEXT NOT NULL,
-  archived   INTEGER NOT NULL DEFAULT 0,
-  flagged    INTEGER NOT NULL DEFAULT 0,
+  user       INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  instructions TEXT
+  updated_at TEXT NOT NULL
 );
--- The agent's orientation, rewritten by sleep. One row.
+CREATE INDEX IF NOT EXISTS lines_page ON lines (page, pos);
+-- WAKE: the orientation sleep writes. One row.
 CREATE TABLE IF NOT EXISTS wake (
   id         INTEGER PRIMARY KEY CHECK (id = 1),
   text       TEXT NOT NULL,
@@ -79,7 +77,7 @@ CREATE TABLE IF NOT EXISTS journal (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
--- Every version of every note, page, WAKE and journal entry, with who wrote it.
+-- Every version of every line, page, WAKE and journal entry, with who wrote it.
 CREATE TABLE IF NOT EXISTS revisions (
   id         INTEGER PRIMARY KEY,
   item       TEXT NOT NULL,
@@ -88,14 +86,14 @@ CREATE TABLE IF NOT EXISTS revisions (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS revisions_item ON revisions (item, id);
--- Derived from the inline citations in the text; rebuilt on every write.
+-- A line's sources (the entries it came from) and the IDs its text cites; rebuilt on every write.
 CREATE TABLE IF NOT EXISTS citations (
   src TEXT NOT NULL,
   dst TEXT NOT NULL,
   PRIMARY KEY (src, dst)
 );
 CREATE INDEX IF NOT EXISTS citations_dst ON citations (dst);
--- A deleted memory, without its text, so sleep doesn't extract it again.
+-- A line a user deleted, without its text, so sleep doesn't write it again from its sources.
 CREATE TABLE IF NOT EXISTS tombstones (
   id         TEXT PRIMARY KEY,
   kind       TEXT NOT NULL,
@@ -104,9 +102,9 @@ CREATE TABLE IF NOT EXISTS tombstones (
   deleted_at TEXT NOT NULL
 );
 -- One sleep run. until: entries written before it are covered; phases: JSON of each phase's thread and
--- whether it finished. The watermark is the latest until whose consolidate finished. Kept 90 days (pruneSleepRuns).
--- superseded: the notes it marked replaced and what replaced them before, so Undo can put them back; NULL on
--- a run that didn't record it (made under a rollback), so Undo knows.
+-- whether it finished. The watermark is the latest until whose tidy finished. Kept 90 days (pruneSleepRuns).
+-- undo: each line and page the run changed, as it was before (null: it didn't exist), so Undo can put them
+-- back; NULL once memory was deleted after it, since it may hold what went.
 CREATE TABLE IF NOT EXISTS sleep_runs (
   id          TEXT PRIMARY KEY,
   reason      TEXT NOT NULL,
@@ -116,7 +114,7 @@ CREATE TABLE IF NOT EXISTS sleep_runs (
   phases      TEXT NOT NULL DEFAULT '{}',
   started_at  TEXT NOT NULL,
   finished_at TEXT,
-  superseded  TEXT
+  undo        TEXT
 );
 -- A person's line for tonight's dream (docs/sleep.md, "Focus").
 CREATE TABLE IF NOT EXISTS sleep_focus (
@@ -125,7 +123,8 @@ CREATE TABLE IF NOT EXISTS sleep_focus (
   set_at TEXT NOT NULL
 );
 -- What the agent would like to raise after a night: a thought, a question or a persona suggestion. source: what
--- it came from (a journal entry, a page, a proposal); thread: the chat started from it.
+-- it came from (a journal entry, a page, a proposal); thread: the chat started from it; project: the
+-- project whose Tidy raised it (NULL outside projects), so it never reaches WAKE or a chat outside that project.
 CREATE TABLE IF NOT EXISTS sleep_items (
   id         TEXT PRIMARY KEY,
   run        TEXT NOT NULL,
@@ -133,6 +132,7 @@ CREATE TABLE IF NOT EXISTS sleep_items (
   text       TEXT NOT NULL,
   source     TEXT,
   thread     TEXT,
+  project    TEXT,
   dismissed  INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
@@ -155,7 +155,7 @@ CREATE TABLE IF NOT EXISTS questions (
   PRIMARY KEY (thread, n)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS questions_open ON questions(thread) WHERE closed IS NULL;
--- Full-text index (derived) over notes, pages and logged entries; never the journal.
+-- Full-text index (derived) over lines and logged entries; never the journal.
 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5 (
   id UNINDEXED, kind UNINDEXED, text, tokenize = 'unicode61 remove_diacritics 2'
 );
@@ -164,22 +164,23 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5 (
 /**
  * Vectors (derived) over what the search index holds, for recall by meaning
  * (docs/memory.md, "Recall by meaning"): one row per indexed item and the model that
- * made it; `vec` is float32 little-endian, NULL for an item the model skips.
- * Pool step 24 adds `refused` (1 where the model refused the item's text).
+ * made it; `vec` is float32 little-endian, NULL for an item the model skips;
+ * `refused` is 1 where the model refused the item's text.
  */
 export const VECTORS_SCHEMA = `
 CREATE TABLE IF NOT EXISTS vectors (
   id    TEXT PRIMARY KEY,
   kind  TEXT NOT NULL,
   model TEXT NOT NULL,
-  vec   BLOB
+  vec   BLOB,
+  refused INTEGER NOT NULL DEFAULT 0
 );
 `;
 
 /**
- * How often the agent reached each note and page, per hour (docs/memory.md, "Recall counts"): automatic recall, a `recall`
+ * How often the agent reached each line and page, per hour (docs/memory.md, "Recall counts"): automatic recall, a `recall`
  * tool hit or `read_memory`. IDs and numbers only, kept 31 days, for Status's Memory use card. A row for another pool's
- * memory carries its prefix (`general/n:…`), counted where the thread ran.
+ * memory carries its prefix (`general/l:…`), counted where the thread ran.
  */
 export const RECALLS_SCHEMA = `
 CREATE TABLE IF NOT EXISTS recalls (
@@ -223,7 +224,7 @@ CREATE TABLE IF NOT EXISTS tones (
 `;
 
 /**
- * What each dream read (docs/memory.md, "Dreams"): the IDs of the notes, pages and threads its session was shown,
+ * What each dream read (docs/memory.md, "Dreams"): the IDs of the lines, pages and threads its session was shown,
  * another pool's with its prefix. IDs only. A dream goes when something it read is deleted.
  */
 export const DREAM_READS_SCHEMA = `

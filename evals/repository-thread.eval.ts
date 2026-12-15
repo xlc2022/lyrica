@@ -49,8 +49,10 @@ describe("a thread with a repository, scripted", () => {
     const own = t.view.own;
     own.setProject(t.threadId);
     own.setProjectInstructions(t.threadId, "INSTRUCTIONS-SENTINEL", "lyrica");
+    // A project's thread reads the page about the user with Outside memory on; it gets no WAKE.
+    own.setOutsideMemory(t.threadId, true);
     own.putWake("WAKE-SENTINEL", "sleep");
-    own.putPage({ slug: "about-user", title: "About user", summary: "PAGE-INDEX-SENTINEL", text: "ABOUT-SENTINEL" }, "sleep");
+    own.addLine(own.aboutPage("lyrica"), "ABOUT-SENTINEL", { author: "lyrica" });
     let repository = true;
     let repoReads = 0;
     const f = fakePi();
@@ -60,7 +62,7 @@ describe("a thread with a repository, scripted", () => {
 
     const first = await f.turn("fixture");
     for (const part of ["SOUL-SENTINEL", "STYLE-SENTINEL", "REGISTER-SENTINEL"]) expect(first.options.customPrompt).toContain(part);
-    for (const present of ["TOPIC-SENTINEL", "WAKE-SENTINEL", "ABOUT-SENTINEL", "INSTRUCTIONS-SENTINEL", "RULES-SENTINEL", "fixture: feature/fix"]) expect(first.text).toContain(present);
+    for (const present of ["TOPIC-SENTINEL", "ABOUT-SENTINEL", "INSTRUCTIONS-SENTINEL", "RULES-SENTINEL", "fixture: feature/fix"]) expect(first.text).toContain(present);
     expect(first.text).toContain("check that a library is already used");
     expect(first.text).toContain("never end a reply on a plan or a promise");
     expect(first.text).toContain(CODING_GUIDELINE);

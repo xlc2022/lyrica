@@ -448,7 +448,8 @@ Each active thread is one Pi session from `openThreadSession`, with
   each first taking copies of the files it names or wrote there
   (`keepDaughterFiles`). `POST …/detach` does the same for one child thread of
   a living parent (`detachThread` in `routes.ts`; docs/delegation.md, Detaching).
-  With `{ keepMemories: true }` no note or project page is removed, each
+  With `{ keepMemories: true }` no line or project page is removed (a
+  project's pages become pages outside projects, docs/memory.md, Deletion), each
   forgotten thread leaves a text-free tombstone, and `GET …/threads/:pool/:threadId/tombstone`
   (`ThreadTombstone`: ID, deletion time, the memories citing it; `404` when
   none) answers where the thread was. `linkFor` gives a citation of it
@@ -572,7 +573,7 @@ Each active thread is one Pi session from `openThreadSession`, with
   this same sum of retained calls, folded totals and nested subagent runs. A project's thread's
   summary has `state`, `anchor` and `needsYou`; the project chat's stream
   gets a `child` event when one of them changes. Deleting a project with its
-  threads forgets its page and the notes that came only from it first.
+  threads forgets its pages and their lines first.
 - **Pins:** `PUT` and `DELETE …/pin` pin a thread for the user (`user.db`
   `pinned_threads`), and `ThreadSummary.pinned` says so.
 - Thread lists are per interface (`web` by default), filtered by the user's
@@ -1296,7 +1297,7 @@ The memory browser goes through `openOwnerView`, opened and closed per
 request. Memories are sent in stored form, with mention tokens, plus a map of
 users, so the UI renders current names and edits keep the tokens. It covers
 search, lineage, edit, restore, the four deletion levels, user-introduced
-notes and pages, and export and import (Markdown held in memory and sent to
+lines and pages, and export and import (Markdown held in memory and sent to
 the browser, never written to disk or logged). The settings API covers profiles (with accent and monogram),
 display settings (in `user.db`), passwords, endpoints, model hosts (pair,
 pair again, addresses, status, pause, resume, restart, update to the daemon's
@@ -1349,9 +1350,9 @@ model request is added; the page re-reads Status every minute while in view.
 
 GET `…/admin/memory-use` (`memory-use.ts`, `?days=7|30`) sums the recall
 counts the administrator's own shown pools keep (docs/memory.md, "Recall
-counts") per hour and per note or page, and counts citations, for Status's
-Memory use card. It opens the owner view and gives a page's title or a note's
-first line for each of the top ten; no other user's memory, and no hidden
+counts") per hour and per line or page, for Status's
+Memory use card. It opens the owner view and gives a page's title or a line's
+first words for each of the top ten; no other user's memory, and no hidden
 pool, enters it.
 
 **Persona proposals** come from one user's conversation or dream, so they
@@ -1384,7 +1385,7 @@ so is one the model refuses (after the batch is retried one item at a
 time), so one bad item doesn't hold up the pool. The cloud boundary holds
 in the background as in a turn: when the general pool's model is on a cloud
 endpoint (`embeddingModel(ctx).local` is false), the entries of the
-user's local-only threads (`models.localOnlyThreads`) and the notes citing
+user's local-only threads (`models.localOnlyThreads`) and the lines citing
 them are left out of `unembedded` until the list resolves to a local model. A pool with nothing
 to do, no model, or a model that can't be reached rests a minute. Nothing
 is recorded as a call and only counts are logged.
@@ -1415,9 +1416,10 @@ is recorded as a call and only counts are logged.
   `PATCH …/sleep/:pool` (a time
   equal to `sleep.time` is cleared, so the pool follows the server's again),
   the server's time, open items and recent runs of both pools.
-  `GET …/sleep/:pool/runs/:runId` gives one run: notes it caught up on,
-  pages with their text before and after, questions, the dream,
+  `GET …/sleep/:pool/runs/:runId` gives one run: the lines Tidy added or changed,
+  the pages it made or changed, questions, the dream,
   WAKE and items. `POST …/sleep/:pool/items/:itemId/chat` starts a web thread
+  (a thread of the project, for a question from a project's Tidy)
   from an item and has the agent speak first. Retrying returns the same
   thread; if it has no assistant message with text and is idle, it retries
   the opening. A stored unanswered hidden opening is answered without
@@ -1879,8 +1881,8 @@ may use it, else `<runtime>/lyricad.sock`.
   Ctrl-D or `/exit` leaves. Terminal control characters are stripped from
   everything printed.
 - **`lyrica mem`** maps to the memory browser's routes: `search`, `show`,
-  `history`, `edit`, `restore`, `archive`/`unarchive`, `delete` (y/N),
-  `note`, `forget <words>` (lists the note and page matches, the user picks
+  `history`, `edit`, `restore`, `delete` (y/N),
+  `forget <words>` (lists the line and page matches, the user picks
   all, none or numbers, confirms once, then `POST …/memory/:pool/forget`
   per pool) and `export`.
 

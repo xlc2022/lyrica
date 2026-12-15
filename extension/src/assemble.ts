@@ -1,4 +1,4 @@
-import { CORE_LIMIT, coreText, pronounLabel, zoneOf, type Persona, type Profile } from "@lyrica/core";
+import { CORE_LIMIT, MEMORY_CAPS, coreText, pronounLabel, zoneOf, type Persona, type Profile } from "@lyrica/core";
 import type { MemorySections } from "./memory.ts";
 import type { RoutedTopic } from "./routing.ts";
 
@@ -11,7 +11,6 @@ export interface Budgets {
   wake: number;
   about: number;
   pages: number;
-  folders: number;
   project: number;
   pinned: number;
   user: number;
@@ -25,15 +24,17 @@ export const DEFAULT_BUDGETS: Budgets = {
   notice: 400,
   opening: 1500,
   wake: 4000,
-  about: 1500,
-  pages: 3000,
-  folders: 4000,
-  // About 2,750 tokens: instructions may take 5,000 characters of it.
-  project: 11000,
+  // Memory's caps are enforced where it is written (MEMORY_CAPS), so what fits a cap is given whole: a private thread
+  // reads its own page about the user and general's; a project's thread with Outside memory on reads three indexes.
+  about: 2 * MEMORY_CAPS.about,
+  pages: 3 * MEMORY_CAPS.index,
+  // Instructions (INSTRUCTIONS_LIMIT, 5,000), the main page (MEMORY_CAPS.page) and the project's threads.
+  project: 13000,
   // About 2,000 tokens.
   pinned: 8000,
   user: 600,
-  recall: 4000,
+  // Five lines, each with the line before and after it, at MEMORY_CAPS.line each.
+  recall: 5000,
   time: 300,
 };
 
@@ -58,7 +59,7 @@ export interface Section {
 export interface Assembled {
   /** The persona core: Pi's `customPrompt`. */
   customPrompt: string;
-  /** Stable sections for Pi's `sections`, in order: notice, wake, about, pages, folders, project, pinned, user. Pi adds the tags. */
+  /** Stable sections for Pi's `sections`, in order: notice, wake, about, pages, project, pinned, user. Pi adds the tags. */
   sections: Record<string, string>;
   /** The topics routed for this message, each a `<topic>` block: they go in a turn's message once, when first routed. */
   topics: { id: string; text: string }[];
@@ -69,7 +70,7 @@ export interface Assembled {
 
 /**
  * Splits the agent's context into a stable system prompt (persona core, an unlogged
- * notice, WAKE, the page about the user, page index, folder pages, who it is
+ * notice, WAKE, the page about the user, page index, who the agent is
  * talking with), the routed topics, and a per-turn message (opening, recall, time).
  */
 export function assemble(input: PromptInput, budgets: Budgets = DEFAULT_BUDGETS): Assembled {
@@ -91,7 +92,6 @@ export function assemble(input: PromptInput, budgets: Budgets = DEFAULT_BUDGETS)
     ["wake", input.memory.wake],
     ["about", input.memory.about],
     ["pages", input.memory.pageIndex],
-    ["folders", input.memory.folders],
     ["project", input.memory.project],
     ["pinned", input.memory.pinned && pinnedBlock(input.memory.pinned, budgets.pinned).text],
     ["user", whoLine(input.profile)],

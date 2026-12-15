@@ -1,8 +1,10 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { PRONOUN_PRESETS, type Persona, type Profile } from "@lyrica/core";
+import { ABOUT_USER, MEMORY_CAPS, PRONOUN_PRESETS, scopeOf, type Author, type Persona, type PoolStore, type Profile } from "@lyrica/core";
 import { describe, expect, it } from "vitest";
 import { CONTINUATION_GUIDELINES, WORK_GUIDELINES, createLyricaExtension, DEFAULT_BUDGETS, toolGuidance, type Budgets, UNLOGGED_NOTICE, type ThreadContext } from "../src/index.ts";
 import { readMemory } from "../src/memory.ts";
+import { registerMemoryTools, saveLine } from "../src/tools.ts";
+import { lineOn } from "../../core/test/helpers.ts";
 import { withMemory } from "./helpers.ts";
 
 const persona: Persona = {
@@ -12,7 +14,9 @@ const persona: Persona = {
 const profile: Profile = { displayName: "Ada", pronouns: PRONOUN_PRESETS.she, previousNames: [] };
 
 /** Loads the extension against a fake Pi API and returns a function that runs one turn. */
-function load(thread: ThreadContext, folders: string[] = [], budgets?: Budgets, recentWork?: () => string | undefined) {
+function load(thread: ThreadContext, budgets?: Budgets, recentWork?: () => string | undefined) {
+  /** What the session holds before the next message: Pi appends the message after the start event. */
+  const branch: { type: string; message?: { role: string } }[] = [];
   const handlers = new Map<string, Function>();
   const tools: string[] = [];
   let active: string[] = [];
@@ -23,22 +27,23 @@ function load(thread: ThreadContext, folders: string[] = [], budgets?: Budgets, 
     getAllTools: () => tools.map((name) => ({ name })),
     setActiveTools: (names: string[]) => { active = names; },
   } as unknown as ExtensionAPI;
-  void createLyricaExtension(thread, { persona: () => persona, profile: () => profile, folders: () => folders, budgets, recentWork })(pi);
+  void createLyricaExtension(thread, { persona: () => persona, profile: () => profile, budgets, recentWork })(pi);
   /** A run started by the user's prompt, or by a hidden message (`custom`) when one is given. */
   const turn = async (prompt: string, custom?: { customType: string; content: string }) => {
     // Pi builds fresh options from its base for every turn.
     const options = { cwd: "/", selectedTools: [], sections: {} as Record<string, string> };
     const start = custom ? { messageType: "custom", message: { role: "custom", display: false, timestamp: 1, ...custom } } : { messageType: "user", prompt };
-    const result = await handlers.get("before_agent_start")!({ type: "before_agent_start", ...start, systemPrompt: "", systemPromptOptions: options }, { hasUI: false });
+    const result = await handlers.get("before_agent_start")!({ type: "before_agent_start", ...start, systemPrompt: "", systemPromptOptions: options }, { hasUI: false, sessionManager: { getBranch: () => branch } });
+    if (!custom) branch.push({ type: "message", message: { role: "user" } }, { type: "message", message: { role: "assistant" } });
     return { options, result, active: [...active] };
   };
-  return Object.assign(turn, { tools, request: (messages: unknown[]) => handlers.get("context_with_system")!({ type: "context_with_system", messages }) });
+  return Object.assign(turn, { tools, compact: () => { branch.push({ type: "compaction" }); }, request: (messages: unknown[]) => handlers.get("context_with_system")!({ type: "context_with_system", messages }) });
 }
 
 describe("extension", () => {
   it("adds selected work only to the current request without retaining it in prompt state", async () => {
     let selected: string | undefined = "SELECTED-WORK";
-    const turn = load((await withMemory()).thread().context, [], undefined, () => selected);
+    const turn = load((await withMemory()).thread().context, undefined, () => selected);
     const messages = [{ role: "user", content: "Set up the project", timestamp: 1 }];
     // After the conversation, not in the top a model without later system messages would fold it into.
     expect(turn.request(messages).messages).toEqual([...messages, { role: "user", content: "Selected recent work for this turn:\n\nSELECTED-WORK", timestamp: expect.any(Number) }]);
@@ -87,29 +92,35 @@ describe("extension", () => {
     expect(load(context).tools).toEqual(["remember", "recall", "read_memory"]);
   });
 
-  it("puts WAKE, the page index and folder pages in the prompt, and recall in the turn", async () => {
+  it("puts WAKE and the page index in the prompt, and recall in the turn of the first message and the first after a compaction", async () => {
     const m = await withMemory();
     const { context, view, threadId } = m.thread();
     const past = view.own.createThread({ interface: "web" });
     const entry = view.own.appendEntry(past.id, { piId: "x", role: "user", data: {}, text: "my sourdough starter died" });
-    view.own.addNotes([{ text: "{user}'s sourdough starter is called Gerald", source: entry }], { author: "lyrica", thread: past.id });
+    const line = lineOn(view.own, "Sourdough", "{user}'s sourdough starter is called Gerald", { thread: past.id, entry });
     view.own.putWake("Ada is baking again.", "sleep");
-    view.own.putPage({ slug: "site", title: "Website", summary: "{user}'s site", text: "Built with Astro.", folders: ["/srv/site"] }, "sleep");
     const owner = m.memory.openOwnerView(m.user.id);
-    owner.general.addNotes([{ text: "Rye flour works best for my starter" }], { author: `user:${m.user.id}` });
+    owner.general.edit("p:sourdough", { text: `${owner.general.get("p:sourdough", { raw: true })!.text}\n- Rye flour works best for my starter` }, `user:${m.user.id}`);
 
-    const { options, result, active } = await load(context, ["/srv/site"])("how is the sourdough starter?");
+    const turn = load(context);
+    const { options, result, active } = await turn("how is the sourdough starter?");
     expect(options.sections.wake).toBe("Ada is baking again.");
-    expect(options.sections.pages).toBe("- [p:site] Website: Ada's site");
-    expect(options.sections.folders).toContain("Built with Astro.");
+    expect(options.sections.pages).toBe("- [p:sourdough] Sourdough: About Sourdough");
     expect(options.sections.notice).toBeUndefined();
     expect(active).toContain("remember");
-    const turn = result.message.content as string;
-    expect(turn).toMatch(/<recall>[\s\S]*Ada's sourdough starter is called Gerald/);
-    expect(turn).toMatch(/\(note, \d{4}-\d{2}-\d{2}, added by Ada\) Rye flour/);
-    expect(turn).toContain("You last talked");
+    const first = result.message.content as string;
+    expect(first).toMatch(new RegExp(`<recall>[\\s\\S]*\\[p:sourdough\\] "Sourdough"\\n- \\[${line}\\] Ada's sourdough starter is called Gerald\\n- \\[l:[0-9a-f]+\\] Rye flour works best`));
+    expect(first).toContain("You last talked");
     expect(JSON.stringify(options.sections)).not.toContain("Gerald");
     expect(threadId).not.toBe(past.id);
+    // A later message of the thread brings no recall: the agent calls `recall` when the subject changes.
+    expect(JSON.stringify((await turn("and the sourdough starter's name?")).result ?? "")).not.toContain("<recall>");
+    // A hidden run never recalls, even as a thread's first.
+    expect(JSON.stringify((await load(m.thread().context)("", { customType: "lyrica-report", content: "the sourdough starter report" })).result ?? "")).not.toContain("<recall>");
+    // After a compaction the next message recalls once more, and only that one.
+    turn.compact();
+    expect((await turn("what was the sourdough starter called?")).result.message.content).toContain("called Gerald");
+    expect(JSON.stringify((await turn("the sourdough starter again")).result ?? "")).not.toContain("<recall>");
     owner.close();
   });
 
@@ -137,45 +148,89 @@ describe("extension", () => {
     expect(readMemory(general.view, `private/e:${secret.id}#1`, generalCtx).id).toBeUndefined();
   });
 
-  describe("the page about the user", () => {
-    const about = (text: string) => ({ slug: "about-user", title: "About Ada", summary: "who Ada is", text });
+  it("offers remember no field for a tag: a line has a page and its text, nothing else", async () => {
+    const m = await withMemory();
+    const t = m.thread();
+    let remember: { parameters: { properties: { lines: { items: { properties: object } } } } } | undefined;
+    const pi = { registerTool: (tool: { name: string }) => { if (tool.name === "remember") remember = tool as never; } } as unknown as ExtensionAPI;
+    registerMemoryTools(pi, t.view, () => ({ threadId: t.threadId, user: { id: m.user.id, profile } }) as never);
+    expect(Object.keys(remember!.parameters.properties.lines.items.properties)).toEqual(["page", "summary", "text", "replaces"]);
+  });
 
-    it("is in the prompt when it exists, and absent otherwise", async () => {
+  describe("the page about the user", () => {
+    const about = (store: PoolStore, text: string, by: Author) => store.addLine(store.get(ABOUT_USER)?.id ?? store.createPage({ slug: "about-user", title: "About Ada", summary: "who Ada is" }, by), text, { author: by });
+
+    it("is in the prompt when it has lines, and absent otherwise", async () => {
       const m = await withMemory();
       expect((await load(m.thread().context)("hi")).options.sections.about).toBeUndefined();
       const owner = m.memory.openOwnerView(m.user.id);
-      owner.general.putPage(about("{user} can't stand being called sweetie."), `user:${m.user.id}`);
-      expect((await load(m.thread().context)("hi")).options.sections.about).toBe("Ada can't stand being called sweetie.");
-      owner.general.archive("p:about-user", true, `user:${m.user.id}`);
-      expect((await load(m.thread().context)("hi")).options.sections.about).toBeUndefined();
+      about(owner.general, "{user} can't stand being called sweetie.", `user:${m.user.id}`);
+      expect((await load(m.thread().context)("hi")).options.sections.about).toBe("- Ada can't stand being called sweetie.");
+      // In a project it is there only with the project's Outside memory on.
+      const { view } = m.thread();
+      const project = view.own.createThread({ interface: "web", project: true, title: "Boat" });
+      const inProject = { ...m.thread().context, view, threadId: view.own.createThread({ interface: "web", parent: project.id, child: true }).id };
+      const off = (await load(inProject)("hi")).options.sections;
+      expect([off.about, off.wake]).toEqual([undefined, undefined]);
+      view.own.setOutsideMemory(project.id, true);
+      expect((await load(inProject)("hi")).options.sections.about).toContain("sweetie");
       owner.close();
     });
 
-    it("puts the private page before the general one, within its budget", async () => {
+    it("is there to save on before it has a line, by its ID, outside a project only", async () => {
+      const m = await withMemory();
+      const t = m.thread();
+      const at = scopeOf(t.view, t.threadId);
+      expect(saveLine(t.view, at, { page: ABOUT_USER, text: "{user} can't stand being called sweetie." }, { author: "lyrica", thread: t.threadId }).said).toContain(`on [${ABOUT_USER}]`);
+      expect((await load(m.thread().context)("hi")).options.sections.about).toBe("- Ada can't stand being called sweetie.");
+      // The agent made it, so sleep may tidy it: it isn't the user's own words.
+      expect(t.view.own.get(ABOUT_USER)).toMatchObject({ title: "About Ada", user: false });
+      const project = t.view.own.createThread({ interface: "web", project: true, title: "Boat" });
+      const child = t.view.own.createThread({ interface: "web", parent: project.id, child: true }).id;
+      expect(() => saveLine(t.view, scopeOf(t.view, child), { page: ABOUT_USER, text: "{user} sails." }, { author: "lyrica", thread: child })).toThrow(/no page p:about-user here/);
+    });
+
+    it("replaces a line only where the thread writes: never an outside line from a project, nor a project's from outside", async () => {
+      const m = await withMemory();
+      const t = m.thread();
+      const own = t.view.own;
+      const outside = saveLine(t.view, scopeOf(t.view, t.threadId), { page: ABOUT_USER, text: "{user} drinks tea." }, { author: "lyrica", thread: t.threadId }).id!;
+      const project = own.createThread({ interface: "web", project: true, title: "Boat" });
+      own.setOutsideMemory(project.id, true);
+      const child = own.createThread({ interface: "web", parent: project.id, child: true }).id;
+      const inside = saveLine(t.view, scopeOf(t.view, child), { page: "Hull", summary: "the hull", text: "The hull is oak." }, { author: "lyrica", thread: child }).id!;
+      // With or without a page named, the line of the other scope is not there to replace.
+      for (const page of ["Some new title", "Hull"]) expect(() => saveLine(t.view, scopeOf(t.view, child), { page, summary: "s", text: "{user} drinks coffee.", replaces: outside }, { author: "lyrica", thread: child })).toThrow(/no line .* here to replace/);
+      expect(() => saveLine(t.view, scopeOf(t.view, t.threadId), { page: "Boats", summary: "s", text: "The hull is pine.", replaces: inside }, { author: "lyrica", thread: t.threadId })).toThrow(/no line .* here to replace/);
+      expect(own.get(outside)!.text).toBe("Ada drinks tea.");
+      expect(own.get(inside)!.text).toBe("The hull is oak.");
+      // In its own scope a line is replaced as before.
+      expect(saveLine(t.view, scopeOf(t.view, child), { page: "Hull", text: "The hull is larch.", replaces: inside }, { author: "lyrica", thread: child }).said).toContain("Saved");
+    });
+
+    it("puts the private page before the general one, both whole", async () => {
       const m = await withMemory();
       const owner = m.memory.openOwnerView(m.user.id);
-      owner.general.putPage(about("General: {user} likes rye bread."), `user:${m.user.id}`);
-      owner.private.putPage(about("Private: {user} is seeing a therapist on Tuesdays."), `user:${m.user.id}`);
+      about(owner.general, "General: {user} likes rye bread.", `user:${m.user.id}`);
+      about(owner.private, "Private: {user} is seeing a therapist on Tuesdays.", `user:${m.user.id}`);
+      // Each page at its cap: the section holds both, so nothing is cut.
+      const fill = (store: PoolStore) => { for (let i = 0; store.get(ABOUT_USER)!.text.length + 203 <= MEMORY_CAPS.about; i++) about(store, `${i} `.padEnd(200, "x"), `user:${m.user.id}`); };
+      fill(owner.general); fill(owner.private);
       const both = (await load(m.thread("private").context)("hi")).options.sections.about!;
-      expect(both).toBe("Private: Ada is seeing a therapist on Tuesdays.\n\nGeneral: Ada likes rye bread.");
-
-      owner.private.putPage(about(`Private: ${"x".repeat(60)}\nmore`), `user:${m.user.id}`);
-      const tight = (await load(m.thread("private").context, [], { ...DEFAULT_BUDGETS, about: 70 })("hi")).options.sections.about!;
-      expect(tight.length).toBeLessThanOrEqual(70);
-      expect(tight.startsWith("Private:")).toBe(true);
-      expect(tight).not.toContain("General");
+      expect(both).toBe(`${owner.private.get(ABOUT_USER)!.text}\n\n${owner.general.get(ABOUT_USER)!.text}`);
+      expect(both.startsWith("- Private: Ada is seeing a therapist on Tuesdays.")).toBe(true);
       owner.close();
     });
 
     it("never gives a general thread the private page", async () => {
       const m = await withMemory();
       const owner = m.memory.openOwnerView(m.user.id);
-      owner.private.putPage(about("Private: {user} is seeing a therapist on Tuesdays."), `user:${m.user.id}`);
-      const { options } = await load(m.thread("general").context)("therapist on Tuesdays?");
+      about(owner.private, "Private: {user} is seeing a therapist on Tuesdays.", `user:${m.user.id}`);
+      const { options, result } = await load(m.thread("general").context)("therapist on Tuesdays?");
       expect(options.sections.about).toBeUndefined();
-      expect(JSON.stringify(options)).not.toContain("therapist");
-      owner.general.putPage(about("General: {user} likes rye bread."), `user:${m.user.id}`);
-      expect((await load(m.thread("general").context)("hi")).options.sections.about).toBe("General: Ada likes rye bread.");
+      expect(JSON.stringify([options, result])).not.toContain("therapist");
+      about(owner.general, "General: {user} likes rye bread.", `user:${m.user.id}`);
+      expect((await load(m.thread("general").context)("hi")).options.sections.about).toBe("- General: Ada likes rye bread.");
       owner.close();
     });
   });

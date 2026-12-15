@@ -2,7 +2,7 @@
 // Around a chat's messages: the composer and header, search, memory, settings, accounts, machines and users,
 // project threads and subagents, and the sources and pictures a reply links to. Split from web-chat.spec.ts so
 // that the two run side by side in CI (docs/ci.md). Tests run in order on this file's own lyricad per size.
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { phone, enter, newThread, send, openSettings, togglePrivate, threadIdOf, sendTo, hitHeight, noHorizontalScroll, needsSandbox } from "./helpers.ts";
 
 test.describe.configure({ mode: "serial" });
@@ -421,44 +421,31 @@ test("Search closes when another page is opened, a second page of one area too, 
   await expect(side.getByText("Nothing matches.")).toHaveCount(0);
 });
 
-test("the Notes layer hides superseded notes until asked", async ({ page, baseURL, request }) => {
-  const userId = await enter(page, baseURL!);
-  const fixture = await request.post(`http://127.0.0.1:${Number(new URL(baseURL!).port) + 10}/superseded-fixture`, { data: { userId } });
-  expect(fixture.ok()).toBe(true);
+/** Adds a page from the Memory screen and waits for it to open. */
+async function addPage(page: Page, userId: string, title: string, lines: string, pool?: "private"): Promise<string> {
   await page.goto(`/#/u/${userId}/memory`);
-  const filter = page.getByRole("checkbox", { name: "Hide superseded" });
-  // Only where notes are listed.
-  await expect(filter).toHaveCount(0);
-  await page.getByRole("group", { name: "Layer" }).getByRole("button", { name: "Notes" }).click();
-  await expect(filter).toBeChecked();
-  const list = page.getByRole("region", { name: "Browse memory" }).locator(".mem-list");
-  await expect(list.getByText("Fixture flat is in Graz now")).toBeVisible();
-  await expect(list.getByText("Fixture flat is in Vienna")).toHaveCount(0);
-  const tag = page.getByRole("group", { name: "Tags" }).getByRole("button", { name: /^fixture-flat/ });
-  await expect(tag).toHaveText("fixture-flat 1");
-  await filter.uncheck();
-  await expect(list.getByText("Fixture flat is in Vienna")).toBeVisible();
-  await expect(list.locator("a", { hasText: "Fixture flat is in Vienna" })).toContainText("superseded");
-  await expect(tag).toHaveText("fixture-flat 2");
-  await noHorizontalScroll(page);
-});
+  await page.getByRole("button", { name: "Add a memory" }).click();
+  const form = page.locator("form.add-memory");
+  if (pool) await form.getByLabel("Pool").selectOption(pool);
+  await form.getByLabel("Title").fill(title);
+  await form.getByLabel("Summary").fill("A fixture page.");
+  await form.getByLabel("Lines").fill(lines);
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.locator("article.mem-item")).toContainText(lines.split("\n")[0]!.slice(0, 20));
+  return page.url();
+}
 
 test("each layer keeps its own order, remembered in this browser", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
-  await page.goto(`/#/u/${userId}/memory`);
-  for (const text of ["Fixture kettle one", "Fixture kettle two"]) {
-    await page.getByRole("button", { name: "Add a memory" }).click();
-    await page.getByLabel("Text").fill(text);
-    await page.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.locator("article.mem-item")).toContainText(text);
-  }
+  await addPage(page, userId, "Fixture kettle one", "The kettle whistles.");
+  await addPage(page, userId, "Fixture kettle two", "The kettle is copper.");
   await page.goto(`/#/u/${userId}/memory`);
   const layers = page.getByRole("group", { name: "Layer" });
+  await expect(layers.getByRole("button")).toHaveText(["Pages", "WAKE", "Journal", "Recent"]);
   const sort = page.getByRole("combobox", { name: "Sort" });
   await expect(sort).toHaveValue("changed");
   await expect(sort.locator("option")).toHaveText(["Last changed", "Newest", "Oldest", "Most used", "Title"]);
-  await layers.getByRole("button", { name: "Notes" }).click();
-  // Other tests' notes share this lyricad: only the two added here are compared.
+  // Other tests' pages share this lyricad: only the two added here are compared.
   const rows = page.getByRole("region", { name: "Browse memory" }).locator(".mem-list a", { hasText: "Fixture kettle" });
   await expect(rows.first()).toContainText("Fixture kettle two");
   await sort.selectOption("oldest");
@@ -466,62 +453,44 @@ test("each layer keeps its own order, remembered in this browser", async ({ page
   // WAKE is one memory: no order to pick.
   await layers.getByRole("button", { name: "WAKE" }).click();
   await expect(sort).toHaveCount(0);
-  await layers.getByRole("button", { name: "Pages" }).click();
+  await layers.getByRole("button", { name: "Recent" }).click();
   await expect(sort).toHaveValue("changed");
   await page.reload();
-  await layers.getByRole("button", { name: "Notes" }).click();
   await expect(sort).toHaveValue("oldest");
   await noHorizontalScroll(page);
 });
 
-test("a memory can be added, edited and restored", async ({ page, baseURL }) => {
+test("a page can be added and its lines edited", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
-  // A thread mention in a memory shows as a link to that thread.
+  // A thread mention in a line shows as a link to that thread.
   await newThread(page, "General");
   const threadId = decodeURIComponent(page.url().split("/t/general/")[1]!);
-  await page.goto(`/#/u/${userId}/memory`);
-  await page.getByRole("button", { name: "Add a memory" }).click();
-  await page.getByLabel("Text").fill(`The backup job on node 2 runs at night, see [t:${threadId}].`);
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await addPage(page, userId, "Backups", `The backup job on node 2 runs at night, see [t:${threadId}].`);
   const article = page.locator("article.mem-item");
-  await expect(article).toContainText("runs at night");
   await expect(article.locator(".prose a").first()).toHaveAttribute("href", new RegExp(encodeURIComponent(threadId).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 
   await article.getByRole("button", { name: "Edit" }).click();
-  await article.getByLabel("Text").fill("The backup job on node 2 runs at noon.");
+  await article.getByLabel("Lines").fill("The backup job on node 2 runs at noon.");
   await article.getByRole("button", { name: "Save" }).click();
   await expect(article.locator(".prose").first()).toContainText("runs at noon");
 
-  // The older version opens to its word differences and a Restore button.
-  await expect(article.locator(".hist details")).toHaveCount(1);
-  await expect(article.locator(".hist details")).toHaveAttribute("open", "");
-  await expect(article.locator(".hist .wdiff")).toContainText("night");
-  await article.getByRole("button", { name: "Restore" }).first().click();
-  await expect(article.locator(".prose").first()).toContainText("runs at night");
+  // The line it replaced is gone from the page; its earlier words stay in the line's own history.
+  await expect(article.locator(".prose").first()).not.toContainText("runs at night");
   await noHorizontalScroll(page);
 });
 
-test("a deleted memory leaves the list at once, from this tab or another", async ({ page, baseURL, context }) => {
+test("a deleted page leaves the list at once, from this tab or another", async ({ page, baseURL, context }) => {
   const userId = await enter(page, baseURL!);
   const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/memory-${name}-${page.viewportSize()!.width}.png` }); };
-  const add = async (text: string) => {
-    await page.goto(`/#/u/${userId}/memory`);
-    await page.getByRole("button", { name: "Add a memory" }).click();
-    await page.getByLabel("Text").fill(text);
-    await page.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.locator("article.mem-item")).toContainText(text);
-    return page.url();
-  };
-  await add("Fern pots go on the north sill.");
-  const other = await add("Quince jam wants more lemon.");
+  await addPage(page, userId, "Fern pots", "Fern pots go on the north sill.");
+  const other = await addPage(page, userId, "Quince jam", "Quince jam wants more lemon.");
   await page.goto(`/#/u/${userId}/memory`);
   const list = page.getByRole("region", { name: "Browse memory" }).locator(".mem-list");
-  await page.getByRole("group", { name: "Layer" }).getByRole("button", { name: "Notes" }).click();
-  // A memory added here shows in the list without a reload.
+  // A page added here shows in the list without a reload.
   await expect(list.getByText("Fern pots")).toBeVisible();
   await expect(list.getByText("Quince jam")).toBeVisible();
 
-  // Deleted from its own page: gone from the list, and the count drops.
+  // Deleted from its own page: gone from the list.
   await list.getByText("Fern pots").click();
   const article = page.locator("article.mem-item");
   await article.getByRole("button", { name: "More actions" }).click();
@@ -533,7 +502,7 @@ test("a deleted memory leaves the list at once, from this tab or another", async
 
   // Deleted in another tab: this tab's list follows, and the reading pane says it is gone.
   await list.getByText("Quince jam").click();
-  await expect(article).toContainText("Quince jam");
+  await expect(article).toContainText("more lemon");
   const tab = await context.newPage();
   await tab.goto(other);
   const there = tab.locator("article.mem-item");
@@ -550,16 +519,12 @@ test("a deleted memory leaves the list at once, from this tab or another", async
   await noHorizontalScroll(page);
 });
 
-test("memories export as Markdown and import back, skipping what is already there", async ({ page, baseURL }) => {
+test("a page exports as Markdown and imports back, skipping lines already there", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
-  await page.goto(`/#/u/${userId}/memory`);
-  await page.getByRole("button", { name: "Add a memory" }).click();
-  await page.getByLabel("Text").fill("Marigold seeds keep in a tin.");
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await addPage(page, userId, "Marigold seeds", "Marigold seeds keep in a tin.");
   const article = page.locator("article.mem-item");
-  await expect(article).toContainText("Marigold seeds");
 
-  // The memory's ⋯ downloads it as a Markdown file.
+  // The page's ⋯ downloads it as a Markdown file.
   await article.getByRole("button", { name: "More actions" }).click();
   // The menu opens inside the reading pane rather than under the list beside it.
   const menu = await article.getByRole("menu").boundingBox();
@@ -572,7 +537,7 @@ test("memories export as Markdown and import back, skipping what is already ther
   expect(file.suggestedFilename()).toMatch(/^marigold-seeds.*\.md$/);
   const path = await file.path();
 
-  // Importing it again finds it already there.
+  // Importing it again finds its line already there.
   await page.goto(`/#/u/${userId}/memory`);
   await page.getByRole("button", { name: "Add a memory" }).click();
   await page.getByRole("button", { name: "Import", exact: true }).click();
@@ -587,13 +552,7 @@ test("memories export as Markdown and import back, skipping what is already ther
 
 test("turning Show private off hides an open private thread and private memory", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
-  await page.goto(`/#/u/${userId}/memory`);
-  await page.getByRole("button", { name: "Add a memory" }).click();
-  await page.locator("form.add-memory").getByLabel("Pool").selectOption("private");
-  await page.getByLabel("Text").fill("A private note about the garden.");
-  await page.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(page.locator("article.mem-item")).toContainText("about the garden");
-  const memoryUrl = page.url();
+  const memoryUrl = await addPage(page, userId, "Garden", "A private line about the garden.", "private");
 
   await newThread(page, "Private");
   await send(page, "A private hello");

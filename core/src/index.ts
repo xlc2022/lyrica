@@ -19,6 +19,7 @@ export * from "./store/transfer.ts";
 export * from "./store/bundle.ts";
 export * from "./backup.ts";
 export * from "./store/sleep-prompt.ts";
+export * from "./store/caps.ts";
 export { forgetVectors, VECTOR_CACHE_BYTES } from "./store/vector-cache.ts";
 export { citationsIn, firstLine, kindOf, searchWords, sentenceCiting, splitId, stripCitations, type Kind } from "./store/refs.ts";
 export * from "./models/index.ts";

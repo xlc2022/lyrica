@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
+import { lineOn } from "../../core/test/helpers.ts";
 import { CODING_GUIDELINE, CONTINUATION_GUIDELINES, MODEL_CHOICE_TEXT, RECALL_GUIDELINES, SKILL_TOOL_TEXT, THREAD_MODEL_TEXT, WORK_GUIDELINES } from "@lyrica/extension";
 import type { CallInfo, EndpointInfo, MessagePage, ThreadEvent, ThreadSettings, ThreadSummary } from "../src/api.ts";
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
@@ -130,9 +131,8 @@ describe("the agent's context", () => {
     say(open.id, "the zebra vet visit went well");
     const quiet = view.own.createThread({ interface: "web" });
     d.services!.models.setLocalOnly(rt.ada.id, "general", quiet.id, true);
-    // Longer than a short direction, which automatic recall leaves out whatever the thread (docs/memory.md, `shortUser`).
     const secret = say(quiet.id, "the zebra vet found a diagnosis after looking at the bloodwork twice, and wants another visit in spring to see whether the new food helps");
-    const [note] = view.own.addNotes([{ text: "{user} got a zebra diagnosis", source: secret }], { author: "lyrica", thread: quiet.id });
+    const note = lineOn(view.own, "The zebra", "{user} got a zebra diagnosis", { thread: quiet.id, entry: secret });
     view.close();
     const seen = () => JSON.stringify(model.requests.slice(asked));
     let asked = model.requests.length;
@@ -143,7 +143,7 @@ describe("the agent's context", () => {
     // The same thread made local-only may read them.
     expect((await ada.patch(`${path}/settings`, { localOnly: true })).status).toBe(200);
     asked = model.requests.length;
-    model.reply({ text: "I remember." });
+    model.reply({ tools: [{ name: "recall", args: { query: "zebra vet diagnosis" } }] }, { text: "I remember." });
     await turn("and the zebra vet's findings?");
     expect(seen()).toMatch(/diagnosis/);
     stream.close();

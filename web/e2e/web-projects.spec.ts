@@ -2637,7 +2637,6 @@ test("Sleep History and Came from: the sidebar link opens it empty, each pool's 
     await page.screenshot({ path: testInfo.outputPath(section === usedIn ? "used-in-expanded.png" : "came-from-expanded.png") });
     await section.getByRole("link", { name: "Show less", exact: true }).click();
     await expect(section.locator(".lk")).toHaveCount(4);
-    await expect(page.locator(".history")).toBeVisible();
     await expect(usedIn).toBeVisible();
   }
   // A short list needs no expansion link; navigating also resets expansion.

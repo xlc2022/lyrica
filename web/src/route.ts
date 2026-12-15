@@ -152,7 +152,7 @@ export function href(r: Route): string {
 
 /**
  * Where a cited ID leads: a thread or one of its messages opens the thread,
- * anything else the memory. An ID in the other pool carries it: `general/n:12`.
+ * anything else the memory. An ID in the other pool carries it: `general/l:1a2b3c4d`.
  */
 export function idHref(userId: string, pool: Pool, id: string): string {
   const [, other, bare = id] = /^(?:(general|private)\/)?(.*)$/s.exec(id) ?? [];

@@ -765,9 +765,6 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .mem-add > .seg { justify-self: start; }
 .import-memory .picked, .import-skills .picked { overflow-wrap: anywhere; }
 /* Remembering a message: a one-line box under it, prefilled with its first line. */
-.remember-box { display: grid; gap: 6px; max-width: 72ch; }
-.remember-box label { font-size: 13px; color: var(--muted); display: flex; gap: 8px; align-items: baseline; }
-.remember-box textarea { width: 100%; border: 1px solid var(--edge); border-radius: 10px; padding: 8px 10px; font: 14px/1.5 var(--ui); background: var(--bg); color: var(--fg); resize: vertical; }
 
 /* ---- Narrow screens: the sidebar and drawer become overlays, the section list a row ---- */
 @media (max-width: 760px) {
@@ -838,7 +835,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .sub-work > button { justify-self: start; }
 .transcript { display: grid; gap: 10px; border-left: 2px solid var(--line); padding-left: 10px; max-height: 60vh; overflow-y: auto; }
 .sub-composer { display: block; }
-/* A message's ⋯ menu (pin, remember, regenerate with another model, delete); its row is .msg-actions below. */
+/* A message's ⋯ menu (pin, regenerate with another model, delete); its row is .msg-actions below. */
 .msg-menu { position: relative; display: inline-flex; margin-left: 6px; vertical-align: middle; }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; min-height: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg); }
 .icon-btn:hover:not(:disabled), .icon-btn[aria-expanded="true"] { border-color: var(--accent); }

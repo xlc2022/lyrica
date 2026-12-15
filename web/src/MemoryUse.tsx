@@ -1,6 +1,5 @@
 // Principles 5 and 6: Administration → Status's Memory use card (docs/ux.md, Memory use): how often the agent reached the
-// administrator's own notes and pages, as uses per day and the most used, and which memories most others cite.
-import { useState } from "react";
+// administrator's own lines and pages, as uses per day and the most used.
 import type { AdminMemoryUse, MemoryUseRow } from "./api.ts";
 import { SERIES, tokens } from "./charts.ts";
 import { Chart, Legend, useHidden, wall } from "./ModelCallFacts.tsx";
@@ -14,8 +13,7 @@ const HOW = [
   { key: "searched", word: "Searched", why: "Times the recall tool found it." },
   { key: "opened", word: "Opened", why: "Times it was opened whole." },
 ] as const;
-const CITED_WHY = "Notes and pages that cite it now: how much else builds on it.";
-const HEAD_WHY = "How often own notes and pages in the shown pools were reached: brought up by automatic recall, found by the recall tool, or opened. Sleep and threads that aren't remembered don't count.";
+const HEAD_WHY = "How often the agent reached own lines and pages in the shown pools: brought up by automatic recall, found by the recall tool, or opened. Sleep and threads that aren't remembered don't count.";
 const KEPT_WHY = "Each pool keeps these counts per hour for 31 days: numbers and memory IDs only, never what was asked.";
 /** Where this browser keeps the kinds of use taken off Memory use's charts. */
 const HIDDEN_KEY = "lyrica.status.hiddenUses";
@@ -76,16 +74,15 @@ export function topSpec(rows: MemoryUseRow[], theme: "dark" | "light", panel: st
   };
 }
 
-/** The Memory use card: the window's uses per day and most used memories, then the most used or most cited as rows. */
+/** The Memory use card: the window's uses per day and most used memories, then the most used as rows. */
 export function MemoryUse({ use, userId, onDays }: { use: AdminMemoryUse; userId: string; onDays?: (days: 7 | 30) => void }) {
   const theme = useTheme();
-  const [list, setList] = useState<"top" | "cited">(() => use.top.length || !use.cited.length ? "top" : "cited");
   // No page (a test rendering to a string): the light tokens.
   const panel = typeof document === "undefined" ? "#ffffff" : tokens().panel;
   const uses = use.hours.reduce((n, h) => n + total(h), 0);
   const { off, toggle, showAll } = useHidden(HIDDEN_KEY, HOW.map((h) => h.word));
   const shownUses = use.hours.reduce((n, h) => n + HOW.reduce((m, w) => m + (off.has(w.word) ? 0 : h[w.key]), 0), 0);
-  const rows = list === "top" ? use.top : use.cited;
+  const rows = use.top;
   const both = use.pools.length > 1;
   return <section aria-label="Memory use" className="card model-calls memory-use">
     <div className="section-head">
@@ -103,23 +100,15 @@ export function MemoryUse({ use, userId, onDays }: { use: AdminMemoryUse; userId
         <Chart label="Most used" spec={topSpec(use.top, theme, panel, off)} />
       </div>
     </> : <p className="muted">Nothing used in the last <span className="num">{use.days}</span> days.</p>}
-    {(use.top.length > 0 || use.cited.length > 0) && <>
-      <div className="seg memory-use-list" role="group" aria-label="List">
-        <button type="button" aria-pressed={list === "top"} title={`The ${use.top.length || 10} most used in the window.`} onClick={() => setList("top")}>Most used</button>
-        <button type="button" aria-pressed={list === "cited"} title="The ten that most other memories cite now, whatever the window." onClick={() => setList("cited")}>Most cited</button>
+    {rows.length > 0 && <div className="model-table memory-use-table" role="table" aria-label="Most used memories">
+      <div role="row" className="mt-head muted">
+        <span role="columnheader">Memory</span>
+        {HOW.map((h) => <span key={h.key} role="columnheader" title={h.why}>{h.word}</span>)}
       </div>
-      {rows.length ? <div className="model-table memory-use-table" role="table" aria-label={list === "top" ? "Most used memories" : "Most cited memories"}>
-        <div role="row" className="mt-head muted">
-          <span role="columnheader">Memory</span>
-          {HOW.map((h) => <span key={h.key} role="columnheader" title={h.why}>{h.word}</span>)}
-          <span role="columnheader" title={CITED_WHY}>Cited by</span>
-        </div>
-        {rows.map((r) => <div role="row" key={`${r.pool}/${r.id}`}>
-          <span role="cell" className="mt-model"><a href={recalledHref(userId, r.pool, r.id)} title={r.id}>{r.label || r.id}</a> <span className="muted">· {r.kind}{both ? `, ${r.pool}` : ""}</span></span>
-          {HOW.map((h) => <span key={h.key} role="cell" className="num" data-label={h.word}>{r[h.key]}</span>)}
-          <span role="cell" className="num" data-label="Cited by">{r.citedBy}</span>
-        </div>)}
-      </div> : <p className="muted">{list === "top" ? <>Nothing used in the last <span className="num">{use.days}</span> days.</> : "No memory cites another yet."}</p>}
-    </>}
+      {rows.map((r) => <div role="row" key={`${r.pool}/${r.id}`}>
+        <span role="cell" className="mt-model"><a href={recalledHref(userId, r.pool, r.id)} title={r.id}>{r.label || r.id}</a> <span className="muted">· {r.kind}{both ? `, ${r.pool}` : ""}</span></span>
+        {HOW.map((h) => <span key={h.key} role="cell" className="num" data-label={h.word}>{r[h.key]}</span>)}
+      </div>)}
+    </div>}
   </section>;
 }
