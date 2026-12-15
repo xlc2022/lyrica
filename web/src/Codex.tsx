@@ -4,8 +4,8 @@ import { del, get, post, u, type CodexStatus } from "./api.ts";
 import type { ShellContext } from "./Shell.tsx";
 import { Confirm, ErrorText, useAction, useLoad } from "./ui.tsx";
 
-const CODEX_DESCRIPTION = "ChatGPT Images runs your own Codex, on your ChatGPT plan.";
-const NOT_INSTALLED = "ChatGPT Images can't work until Codex is installed on this server.";
+const CODEX_DESCRIPTION = "ChatGPT Images runs through Codex, on the signed-in ChatGPT plan.";
+const NOT_INSTALLED = "ChatGPT Images needs Codex installed on this server.";
 
 export function CodexSection({ ctx }: { ctx: ShellContext }) {
   const path = u(ctx.user.id, "codex");
@@ -27,7 +27,7 @@ export function CodexSection({ ctx }: { ctx: ShellContext }) {
       {s?.signedIn ? (
         <div className="row">
           <span className="state-word"><span className="dot up" aria-hidden="true" />Signed in</span>
-          <Confirm label="Sign out" danger question="ChatGPT Images stops working until you sign in again." confirm="Sign out"
+          <Confirm label="Sign out" danger question="ChatGPT Images stops until the next sign-in." confirm="Sign out"
             onConfirm={() => run(async () => { status.set(await del<CodexStatus>(path)); })} />
         </div>
       ) : s?.signIn ? (
@@ -39,7 +39,7 @@ export function CodexSection({ ctx }: { ctx: ShellContext }) {
       ) : s?.installed ? (
         <div className="row">
           <button type="button" disabled={busy} onClick={() => void run(async () => { status.set(await post<CodexStatus>(u(ctx.user.id, "codex", "sign-in"), {})); })}>Sign in</button>
-          <span className="muted">What you ask it for goes to OpenAI.</span>
+          <span className="muted">Requests go to OpenAI.</span>
         </div>
       ) : s && (
         <span className="state-word" title={NOT_INSTALLED}>

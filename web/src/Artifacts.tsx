@@ -71,7 +71,7 @@ function ArtifactViewer({ ctx, opened, onClose }: { ctx: ShellContext; opened: O
   const d = detail.data;
   // One that is gone (deleted, or its pool hidden) says so in a toast and shows nothing.
   const gone = !d && !!detail.error;
-  useEffect(() => { if (gone) { ctx.toast("That artifact is gone."); onClose(); } }, [gone]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (gone) { ctx.toast("Artifact no longer exists."); onClose(); } }, [gone]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!d) return null;
   const a = d.artifact;
   const version = d.versions.find((v) => v.n === picked) ?? d.versions[0]!;
@@ -97,9 +97,9 @@ function ArtifactViewer({ ctx, opened, onClose }: { ctx: ShellContext; opened: O
         ) : <>Version <span className="num">1</span></>,
         actions: <>
           <RowMenu label="Artifact actions" items={[
-            { label: "Open in new tab", onPick: () => { window.open(`${at}/view${q}`, "_blank", "noopener"); }, ...(a.kind === "markdown" ? { disabled: true, title: "Markdown opens only here." } : {}) },
+            { label: "Open in new tab", onPick: () => { window.open(`${at}/view${q}`, "_blank", "noopener"); }, ...(a.kind === "markdown" ? { disabled: true, title: "Unavailable for Markdown." } : {}) },
             { label: "Add version…", onPick: () => picker.current?.click() },
-            { label: "Restore this version", onPick: () => { void run(async () => took(await post<ArtifactDetail>(`${at}/restore`, { version: version.n }))); }, ...(newest ? { disabled: true, title: "This is the newest version." } : {}) },
+            { label: "Restore this version", onPick: () => { void run(async () => took(await post<ArtifactDetail>(`${at}/restore`, { version: version.n }))); }, ...(newest ? { disabled: true, title: "Already the newest version." } : {}) },
             { label: "Rename…", onPick: () => setRenaming(true) },
             { label: "Delete…", danger: true, onPick: () => setDeleting(true) },
           ]} />

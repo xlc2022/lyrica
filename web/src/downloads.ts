@@ -96,7 +96,7 @@ export function toSend(files: { name: string; size: number }[], downloads: HostD
 /** Why a file picked to resume a paused upload isn't the one it was sending, or "" when it is. */
 export function resumeProblem(d: HostDownload, file: { name: string; size: number }): string {
   const name = d.path.split("/").pop() || d.path;
-  if (file.name !== name || file.size !== d.size) return `That isn't ${name}${d.size ? ` (${size(d.size)})` : ""}. Choose the same file to carry on.`;
+  if (file.name !== name || file.size !== d.size) return `Not ${name}${d.size ? ` (${size(d.size)})` : ""}. Resumes with the same file.`;
   return "";
 }
 

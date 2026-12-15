@@ -57,7 +57,7 @@ export function RoutineRows({ userId, routines, linked, here, onChange }: {
         <div className="routine-facts">
           <RoutineTitle routine={r} />
           {(linked || (here !== undefined && r.threadId !== here)) && <a href={href({ page: "thread", userId, pool: r.pool, threadId: r.threadId })}>{r.threadTitle}</a>}
-          <span title={`In your time zone, ${timeZone()}`}><ScheduleText text={r.schedule} /></span>
+          <span title={`Time zone: ${timeZone()}`}><ScheduleText text={r.schedule} /></span>
           {r.paused ? <span className="muted">Paused</span> : <time className="num" dateTime={r.nextAt} title={fullTime(r.nextAt)}>{wakeTime(r.nextAt)}</time>}
         </div>
         <button type="button" className="sm" disabled={busy} onClick={() => void run(async () => { await patch(path, { paused: !r.paused }); onChange(); })}>{r.paused ? "Resume" : "Pause"}</button>

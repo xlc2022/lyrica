@@ -7,7 +7,7 @@ import { her } from "./name.ts";
 import type { ShellContext } from "./Shell.tsx";
 import { ConfirmDialog, ErrorText, useDismiss, useLoad } from "./ui.tsx";
 
-const cut = () => `This page is reached over the tailnet, so disconnecting would cut it off. Open ${her()}'s LAN address and do it there.`;
+const cut = () => `This page is reached over the tailnet, so disconnecting would cut it off. Possible from the server's LAN address.`;
 
 /** The 409 for a change asked over her own tailnet address, in the page's words; anything else as lyricad said it. */
 export function tailnetError(e: Error): string {
@@ -17,7 +17,7 @@ export function tailnetError(e: Error): string {
 /** The server's reason in the page's words (docs/ux.md §4: what happened and what to do). */
 export function tailnetReason(reason: string): string {
   if (/isn't installed|not installed|no tailscale/i.test(reason)) return "Tailscale isn't installed on this machine. Run install.sh again.";
-  if (/isn't running|not running/i.test(reason)) return "Her tailscaled isn't running: systemctl status lyrica-tailscaled.";
+  if (/isn't running|not running/i.test(reason)) return "The server's tailscaled isn't running: systemctl status lyrica-tailscaled.";
   if (/certificate/i.test(reason)) return "HTTPS certificates are off in this tailnet. Turn them on under DNS in the admin console, then turn Web access on.";
   return reason;
 }
@@ -70,11 +70,11 @@ export function TailnetSection({ ctx }: { ctx: ShellContext }) {
           onJoined={(t) => { tailnet.set(t); setDrawer(false); }} onClose={() => setDrawer(false)} />
       )}
       {dialog === "disconnect" && (
-        <ConfirmDialog title={`Disconnect from ${tn?.tailnet ?? "the tailnet"}?`} sentence="She can't be reached there until she connects again." confirm="Disconnect" cancel="Stay connected"
+        <ConfirmDialog title={`Disconnect from ${tn?.tailnet ?? "the tailnet"}?`} sentence="The server can't be reached there until it connects again." confirm="Disconnect" cancel="Stay connected"
           onCancel={() => setDialog(undefined)} onConfirm={() => { setDialog(undefined); void act(() => post<Tailnet>(`${path}/disconnect`, {})); }} />
       )}
       {dialog === "leave" && (
-        <ConfirmDialog title={`Leave ${tn?.tailnet ?? "the tailnet"}?`} sentence="Her key there is removed, Web access over the tailnet stops, and connecting again needs a new auth key." confirm="Leave" cancel="Stay" danger
+        <ConfirmDialog title={`Leave ${tn?.tailnet ?? "the tailnet"}?`} sentence="The server's key there is removed, Web access over the tailnet stops, and connecting again needs a new auth key." confirm="Leave" cancel="Stay" danger
           onCancel={() => setDialog(undefined)} onConfirm={() => { setDialog(undefined); void act(() => del<Tailnet>(path)); }} />
       )}
     </section>
@@ -140,7 +140,7 @@ function JoinDrawer({ path, another, tailnet, defaultHostname, onJoined, onClose
         <div className="row drawer-foot"><button type="submit" className="primary" disabled={busy || !join.authKey.trim()}>Connect</button></div>
       </form>
       {confirm && (
-        <ConfirmDialog title={`Leave ${tailnet ?? "the tailnet"}?`} sentence="Her key there is removed, Web access over the tailnet stops, and connecting again needs a new auth key, and she joins the new one with this key." confirm="Leave" cancel="Stay" danger
+        <ConfirmDialog title={`Leave ${tailnet ?? "the tailnet"}?`} sentence="The server's key there is removed, Web access over the tailnet stops, and connecting again needs a new auth key, and the server joins the new one with this key." confirm="Leave" cancel="Stay" danger
           onCancel={() => setConfirm(false)} onConfirm={() => { setConfirm(false); void go(true); }} />
       )}
     </aside>
