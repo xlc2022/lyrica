@@ -1341,10 +1341,12 @@ folder of the host.
 
 ### Recall by meaning
 
-Memory recall searches by words. It also searches by meaning when the
-**Embeddings** row of Models, Tasks has a model. Without a model, nothing
-fails: recall uses keywords only. The reference is
-[docs/memory.md](../memory.md), "Recall by meaning".
+Memory needs a model in the **Embeddings** row of Models, Tasks. With it,
+recall searches by words and by meaning. Without it, recall searches by
+words only and tells the agent that it can miss a memory with different
+words. Administration, Status then shows "No Embeddings model: words only"
+for the pool. The reference is [docs/memory.md](../memory.md), "Recall by
+meaning".
 
 1. Download the **Qwen3 Embedding 0.6B** starter (Q8_0). It is below
    Starters in Download text model, in Lyrica or on the dashboard of the
