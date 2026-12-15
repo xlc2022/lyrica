@@ -217,7 +217,7 @@ function DoneStep({ userId, login, unlocked, onDone }: { userId: string; login: 
         <dt>Administrator</dt><dd className="mono">{login}</dd>
         {tn?.state === "connected" && <><dt>Tailnet</dt><dd className="mono">{tn.tailnet}{tn.dnsName ? ` · ${tn.dnsName}` : ""}</dd></>}
       </dl>
-      {!unlocked && <p>Starts locked after each restart; the passphrase unlocks.</p>}
+      {!unlocked && <p>The server starts locked after each restart, until the passphrase is entered.</p>}
       <div className="row"><button type="button" className="primary" onClick={onDone}>Start a chat</button></div>
     </section>
   );

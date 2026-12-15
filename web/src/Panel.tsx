@@ -217,7 +217,7 @@ function UnlockSection({ ctx }: { ctx: ShellContext }) {
   const path = u(me.user.id, "me");
   return (
     <Section title="Unlock and lock">
-      <Switch label={"Unlock at start"} checked={me.savedCredentials}
+      <Switch label={"Unlock when the server starts"} checked={me.savedCredentials}
         hint="Saves the key with the server's credentials, sealed to its TPM where there is one, so sleep can run after a restart."
         onChange={(save) => run(async () => ctx.setMe(await put<Me>(`${path}/credentials`, { save })))} />
       <Switch label="Stay unlocked after logout" checked={me.stayUnlocked}
@@ -286,7 +286,7 @@ function PermissionsSection({ ctx }: { ctx: ShellContext }) {
         {mode.data && <Switch label="Allow bypass" hint={BYPASS_HINT} checked={mode.data.bypass} onChange={(bypass) => putMode({ bypass })} />}
       </div>
       <form className="perm-rules" aria-label="Command rules" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <div className="eyebrow" title="Apply to every thread of this user, in a project or not. A project's own rules add to these, and Forbid wins.">Command rules</div>
+        <div className="eyebrow" title="Apply to every own thread, in a project or not. A project's own rules add to these, and Forbid wins.">Command rules</div>
         <ErrorText error={saved.error} />
         {shown && <CommandRuleRows rules={shown} onChange={(r) => { setRules(r); setDone(false); }} />}
         <ErrorText error={saveError} />
@@ -683,7 +683,7 @@ function LinksSection({ ctx }: { ctx: ShellContext }) {
         {(links.data ?? []).map((x) => (
           <li key={x.id} className="row between">
             <span><b>{x.displayName}</b> <span className="muted">({x.login})</span></span>
-            <Confirm label="Unlink" danger confirm="Unlink" question={`Unlink ${x.displayName}? Browsers holding both keep only this user.`}
+            <Confirm label="Unlink" danger confirm="Unlink" question={`Unlink ${x.displayName}? Browsers holding both keep only the one logged in.`}
               onConfirm={() => run(async () => links.set(await del<UserCard[]>(u(userId, "links", x.id))))} />
           </li>
         ))}

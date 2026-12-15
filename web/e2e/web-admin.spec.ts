@@ -1720,7 +1720,7 @@ test("Image models: groups by architecture with Role and Where; a recipe opens t
   await block.getByRole("button", { name: "Delete model…" }).click();
   const del = page.getByRole("dialog", { name: "Delete Z-Image Turbo from box?" });
   await expect(del).toContainText("Deletes z_image_turbo_bf16.safetensors, qwen_3_4b.safetensors, ae.safetensors, which frees 20.6 GB.");
-  await expect(del).toContainText("No list of this user uses it.");
+  await expect(del).toContainText("No own list uses it.");
   await del.getByRole("button", { name: "Delete" }).click();
   await expect.poll(() => post(`recipes/${images.zi}`).at(-1)).toEqual({ do: "delete" });
 

@@ -464,7 +464,7 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
       <Row label="Watching">
         <Switch label="Check on threads" hint={`On: the chat looks in on working threads and tells the others what affects them. Off: the chat only hears their reports, for far fewer tokens.`} checked={checkIn} onChange={setCheckIn} />
       </Row>
-      <Row label="Thread starts" htmlFor="p-starts" hint={`Most threads started from one message, routine or wake-up. Thread reports don't count as messages. Default is 3, or 6 while this chat's model runs in the cloud.`}>
+      <Row label="Thread starts" htmlFor="p-starts" hint={`Limit on threads the agent starts from one message, routine or wake-up. Thread reports don't count as messages. Default is 3, or 6 while this chat's model runs in the cloud.`}>
         <span className="with-unit">
           <input id="p-starts" className="starts" type="number" min={1} max={STARTS_MAX} step={1} inputMode="numeric" placeholder={withDefault(String(ps?.startsDefault ?? 3))}
             value={starts} onChange={(e) => setStarts(e.target.value)} onBlur={() => setStarts(clampStarts(starts))} />
@@ -581,7 +581,7 @@ export function CodeSection({ base, summary, onSummary }: SectionProps) {
         <ErrorText error={checkError} />
         <button type="button" className="sm" disabled={checks.length >= 8} onClick={() => setChecks([...checks, ""])}>Add check</button>
       </Row>
-      <Row label="Command rules" hint="Added to the user's rules in Settings → Permissions.">
+      <Row label="Command rules" hint="Added to own rules in Settings → Permissions.">
         <CommandRuleRows rules={rules} onChange={setRules} />
       </Row>
       <ErrorText error={error} />

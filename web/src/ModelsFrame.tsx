@@ -112,7 +112,7 @@ export function useWords(ctx: MCtx) {
 /** Where a model is used, as the dialog that deletes it says: "Used in …. Those lists skip it from now on." */
 export function UsedIn({ ctx, usedIn, more = "" }: { ctx: MCtx; usedIn: ModelUse[]; more?: string }) {
   const words = useWords(ctx);
-  return usedIn.length ? <p>Used in {usedIn.map(words.use).join(", ")}. Those lists skip it from now on{more}.</p> : <p className="muted">No list of this user uses it.</p>;
+  return usedIn.length ? <p>Used in {usedIn.map(words.use).join(", ")}. Those lists skip it from now on{more}.</p> : <p className="muted">No own list uses it.</p>;
 }
 
 /* ---- A speaking model's Settings drawer (from an endpoint's models in Hosts and endpoints, and from Text models) ---- */

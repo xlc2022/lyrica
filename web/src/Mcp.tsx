@@ -18,8 +18,8 @@ const POOLS: Record<Pool, string> = { general: "General", private: "Private" };
 const PRIVATE_POOL = "A private server must be on your own network: LAN, this machine or the tailnet.";
 const COMMAND_TIP = "A local server: the program and its arguments, started in the thread's sandbox with the thread's folders and network. Give a URL or a command, not both.";
 const ENV_TIP = "The program's own variables, one KEY=value per line, such as its API keys. Never shown again.";
-const DAY_TIP = "Most tool calls a day, across all threads, for a service with a quota. Resets at midnight UTC. Empty: no limit.";
-const MINUTE_TIP = "Most tool calls in any minute, against runaway loops. Empty: no limit.";
+const DAY_TIP = "Tool calls allowed a day, across all threads, for a service with a quota. Resets at midnight UTC. Empty: no limit.";
+const MINUTE_TIP = "Tool calls allowed in any minute, against runaway loops. Empty: no limit.";
 const BYPASS_TIP = "In Bypass permissions, this server's tools run without asking.";
 /** The confirm before a server's Allow bypass goes on. */
 const bypassWarning = (name: string) => `In Bypass permissions, ${name}'s tools will run without asking, in subagents too. It can act on the agent's word alone, and text the agent reads could steer it.`;

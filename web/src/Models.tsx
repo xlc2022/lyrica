@@ -137,7 +137,7 @@ function folderFailure(step: string | undefined): string {
 /** How a host's models folder changes when Lyrica can't change it: the tooltip on its facts. */
 function folderHow(s: HostStatus): string | undefined {
   if (s.update?.available) return undefined;
-  return "Changed on the host: host/install.sh --models <folder>.";
+  return "Set on the host with host/install.sh --models <folder>.";
 }
 /** A release by its name: its update tag, or "the latest merge" for a commit with none (the updater labels it "main"). */
 const releaseName = (tag: string | undefined) => (tag?.startsWith("update/") ? tag : "the latest merge");
@@ -1042,7 +1042,7 @@ function Hosts({ ctx }: { ctx: MCtx }) {
   const [run, , error] = useAction();
   const facts = p && <>{plural(hosts.length, "paired host", "paired hosts")} · {plural(plain.length, "plain endpoint", "plain endpoints")}</>;
   const actions = <>
-    {p && <Switch label="Read model lists daily" hint={`Reads the model list of ${ctx.user.admin ? "every endpoint, shared ones included" : "each of this user's endpoints"} once a day, so new models appear and dropped ones go to Clean up. No model is called.`}
+    {p && <Switch label="Read model lists daily" hint={`Reads the model list of ${ctx.user.admin ? "every endpoint, shared ones included" : "each own endpoint"} once a day, so new models appear and dropped ones go to Clean up. No model is called.`}
       checked={p.presets.readDaily} onChange={(readDaily) => run(async () => { const next = await patch<Presets>(u(ctx.user.id, "presets"), { readDaily }); const cur = ctx.models.page; if (cur) ctx.models.set({ ...cur, presets: next }); })} />}
     <button type="button" onClick={() => setAdding(true)}>Add endpoint</button>
     <button type="button" className="primary" onClick={() => go({ page: "models", userId: ctx.user.id, tab: "hosts", add: "host" })}>Add model host</button>
@@ -1213,7 +1213,7 @@ function useEndpointActions(ctx: MCtx, ep: Endpoint, others: Endpoint[], onSignI
     )}
     <ErrorText error={error} />
     {asking === "reset" && (
-      <ConfirmDialog title={`Reset IDs of ${ep.name}?`} sentence="Its models get new IDs. This user's lists and groups follow at once; other users' follow at their next unlock."
+      <ConfirmDialog title={`Reset IDs of ${ep.name}?`} sentence="Its models get new IDs. Own lists and groups follow at once; other users' at their next unlock."
         confirm="Reset IDs" onCancel={() => setAsking(undefined)}
         onConfirm={() => { setAsking(undefined); void run(async () => { await post(`${path}/reset-ids`); done(); }); }} />
     )}

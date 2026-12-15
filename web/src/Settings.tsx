@@ -420,7 +420,7 @@ function NetSwitch({ label, hint, value, effective, disabled, onChange }: {
 }) {
   return (
     <div className="net-switch">
-      <Switch label={label} hint={value === null ? `${hint} Following your default.` : hint} checked={value ?? effective} disabled={disabled} onChange={onChange} />
+      <Switch label={label} hint={value === null ? `${hint} Following the default.` : hint} checked={value ?? effective} disabled={disabled} onChange={onChange} />
       {value !== null && !disabled && <button type="button" className="quiet small" onClick={() => onChange(null)}>Use default</button>}
     </div>
   );
@@ -504,7 +504,7 @@ export function Machines({ granted, machines, onChange }: { granted: string[]; m
           <div key={name} className="folder">
             <span className="path" title={m ? m.address : undefined}>{name}</span>
             <span className="muted small">{m ? `up to ${MODES[m.limit].label}` : "removed"}</span>
-            <button type="button" className="icon sm" aria-label={`Remove ${name}`} title={m ? undefined : "No longer one of your machines."}
+            <button type="button" className="icon sm" aria-label={`Remove ${name}`} title={m ? undefined : "Machine no longer exists."}
               onClick={() => onChange(granted.filter((n) => n !== name))}><Icon name="close" /></button>
           </div>
         );
