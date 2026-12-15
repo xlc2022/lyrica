@@ -69,25 +69,28 @@ export class Embedder {
           vectors = out.vectors;
         } catch (err) {
           if (err instanceof NoModel || isUnreachable(err)) return 0;
-          // The model refused the batch (an input it can't take): each item alone, and one it still refuses is marked skipped, so one bad item doesn't hold up the pool.
+          // The model refused the batch (an input it can't take): each item alone, and one it still refuses is marked
+          // refused, so one bad item doesn't hold up the pool and Status counts it (Memory line).
           vectors = await Promise.all(toEmbed.map(async (p) => {
             try {
               const one = await this.o.models.embed(ctx, [p.text]);
-              return one.model === model ? one.vectors[0] : undefined;
+              // The list moved to another model meanwhile: not a refusal; the next pass starts over with that model.
+              if (one.model !== model) throw new NoModel(`the embedding model is now ${one.model}`);
+              return one.vectors[0];
             } catch (e) {
               if (e instanceof NoModel || isUnreachable(e)) throw e;
               return undefined;
             }
           })).catch(() => undefined) ?? [];
           if (!vectors.length) return 0;
-          this.o.log(`embedding ${pool} memory: ${vectors.filter((v) => !v).length} of ${toEmbed.length} refused by the model, skipped`);
+          this.o.log(`embedding ${pool} memory: ${vectors.filter((v) => !v).length} of ${toEmbed.length} refused by the model, counted in Status`);
         }
       }
       const rows = pending.map((p) => {
         const at = toEmbed.indexOf(p);
         const vec = at >= 0 ? vectors[at] : undefined;
         // `seen`: an item deleted or rewritten while the model worked is left out, and the next pass embeds what's there now.
-        return { id: p.id, kind: p.kind, vec, seen: p.seen, row: p.row };
+        return { id: p.id, kind: p.kind, vec, ...(at >= 0 && !vec ? { refused: true } : {}), seen: p.seen, row: p.row };
       });
       view.own.putVectors(model, rows);
       return rows.length;

@@ -22,7 +22,7 @@ import { createToolServer } from "./mcp-server.ts";
 import { nonSystemMessages, toBridgeContext } from "./transcript.ts";
 import { updateUsage, type SdkUsage } from "./usage.ts";
 import { rateLimitResponse } from "./rate-limit.ts";
-import { bundledClaudeExecutable, ccChildEnv, CLAUDE_MD_EXCLUDES, errorMessage, REASONING_TO_EFFORT, resultErrorText, type ClaudePlanDirs } from "./cc-child.ts";
+import { ccChildEnv, claudeCodeProgram, CLAUDE_MD_EXCLUDES, errorMessage, REASONING_TO_EFFORT, resultErrorText, type ClaudePlanDirs } from "./cc-child.ts";
 
 // --- Constants ---
 
@@ -314,7 +314,7 @@ async function runIsolatedSummary(
 		const promptText = extractUserPrompt(context.messages);
 		if (!promptText) throw new Error("runIsolatedSummary: one-off summary without a user prompt (last message is not user?)");
 		const cwd = user.dirs.work;
-		const claudeExecutable = user.executable || bundledClaudeExecutable();
+		const claudeExecutable = claudeCodeProgram(user.executable);
 		const cliModel = claudeCodeModelId(model, longContextSettings);
 		// Honour the caller's reasoning level, same mapping as the provider path.
 		const effort = effortForReasoning(model, options?.reasoning);
@@ -341,7 +341,7 @@ async function runIsolatedSummary(
 				maxTurns: 1,
 				...(effort ? { effort } : {}),
 				...(thinking ? { thinking } : {}),
-				...(claudeExecutable ? { pathToClaudeCodeExecutable: claudeExecutable } : {}),
+				pathToClaudeCodeExecutable: claudeExecutable,
 			},
 		});
 
@@ -1583,7 +1583,7 @@ function streamClaudeAgentSdk(user: ClaudePlanUser, model: Model<any>, context: 
 		}
 
 		const claudeExecutable = user.executable;
-		const executable = claudeExecutable || bundledClaudeExecutable();
+		const executable = claudeCodeProgram(claudeExecutable);
 		// After a user or tool-result record, opening on stdin makes CC insert a
 		// synthetic "No response requested." assistant reply. Write the prompt into
 		// the transcript instead and let the bundled CC resume it (#274). An
@@ -1690,7 +1690,7 @@ function streamClaudeAgentSdk(user: ClaudePlanUser, model: Model<any>, context: 
 			// --session-id names a fresh launch or a fork's target; a prewritten
 			// import resumes its own id, and CC rejects --session-id beside it.
 			...(syncResult.created && (!resumeSessionId || syncResult.forkAt) ? { sessionId: syncResult.targetSessionId } : {}),
-			...(executable ? { pathToClaudeCodeExecutable: executable } : {}),
+			pathToClaudeCodeExecutable: executable,
 			spawnClaudeCodeProcess: childProcess.spawn,
 		};
 

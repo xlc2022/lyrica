@@ -388,7 +388,7 @@ describe("reading a GGUF's experts", () => {
       expect(scheduler.served(m).contextLength).toBe(contexts[1]);
     });
 
-    it("loads on the estimate when the server has no measurement", async () => {
+    it("loads on the estimate when the server doesn't measure before loading", async () => {
       const { llamacpp, state, scheduler, m } = await measuredSetup(() => null);
       await scheduler.run(m, "chat", async () => {});
       expect(llamacpp.placements.has("big")).toBe(true);

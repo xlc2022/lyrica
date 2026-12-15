@@ -3576,7 +3576,7 @@ test("Conversation model: thread drawer, project defaults and the Tasks row, wit
   const conversation = drawer.getByRole("combobox", { name: "Conversation", exact: true });
   await expect(conversation).toHaveValue(local);
   await expect(conversation).toHaveAccessibleDescription("no fallback");
-  await expect(drawer.getByRole("combobox", { name: "Main conversation" })).toHaveCount(0);
+  await expect(drawer.getByRole("combobox", { name: "Coding" })).toHaveCount(0);
   await expect(drawer.getByRole("group", { name: "Helpers" }).getByRole("combobox", { name: "Watching threads" })).toBeVisible();
   await expect(drawer.getByRole("group", { name: "Images and speech" }).getByRole("combobox", { name: "Dictation" })).toBeVisible();
   // Thinking: the user's default until the thread picks a level.

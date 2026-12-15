@@ -84,7 +84,8 @@ const koharuHere = backend === "cuda" && env.KOHARU !== "off" && (!computeCaps.s
 const minCompute = { llamacpp: 5.0, vllm: 7.5, images: sdcpp ? 7.0 : 7.5, speech: cmpGpus.size ? 7.0 : 7.5 };
 const gpuMonitor = vendor === "nvidia" ? nvidiaMonitor : vendor === "amd" ? amdMonitor("/sys", { order: backend === "vulkan" ? "pci" : "kfd" }) : noGpus;
 const scheduler = new Scheduler({
-  disk: diskReads(modelsDir) ?? undefined,
+  // Without the models folder's own device, loads show no progress, and the log says why at start.
+  disk: diskReads(modelsDir, undefined, (reason) => stdoutLog("no load progress", { reason })) ?? undefined,
   monitor: gpuMonitor,
   gpuBackend: backend,
   ...(vendor === "nvidia" ? { computeCap: (i: number) => computeCaps.get(i), minCompute } : {}),

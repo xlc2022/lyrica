@@ -355,7 +355,7 @@ principle 7 quotes the old guarantee); DESIGN.md (Memory, Threads with a reposit
 Projects, The floor); docs/contracts.md; docs/ux.md;
 docs/briefs/lyrica-project.md where the instructions of the agent name
 notes or the `working` tag; the briefs [code-mode.md](code-mode.md),
-[recall-rerank.md](recall-rerank.md) and [sleep.md](sleep.md), each with a line that this brief replaces the
+[recall-rerank.md](recall-rerank.md) and docs/sleep.md, each with a line that this brief replaces the
 part that changed.
 
 ## Handoff
