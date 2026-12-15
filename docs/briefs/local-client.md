@@ -74,17 +74,15 @@ persona, and principle 10 does not apply to it.
   Close, and the layout of sidebar, conversation and message box. A small
   `theme.rs` holds these values, each with the CSS variable it copies, so
   a change in the web's tokens is easy to follow.
-- **Pi's agent loop, from pi-rust** (MIT; github.com/yannelli/pi-rust,
-  read at f1bd8bd, 15 Dec 2026). Its `pi-agent` crate (about 4,000 lines)
-  is the loop: streaming, tool-call validation, steps and abort, with a
-  pluggable `StreamFn`. It depends on `pi-ai`, about 56,000 lines with
-  cloud providers, OAuth, a model catalogue fetched from pi-rust.com and
-  telemetry. So the build **vendors** `pi-agent` and only the parts of
-  `pi-ai` it uses (message types, stream events, transcript, JSON
-  schema), at that commit, into `local/vendor/` with its licence, and
-  leaves out every provider, OAuth, catalogue and telemetry module. Our
-  own `StreamFn` speaks OpenAI chat completions to the host over the
-  pinned connection. No cloud code is in the binary.
+- **Its own small chat loop, not pi-rust's.** pi-rust (MIT;
+  github.com/yannelli/pi-rust, read at f1bd8bd) was weighed: its
+  `pi-agent` crate is about 4,000 lines and needs about 4,000 more of
+  `pi-ai` (message types, streams, transcript, JSON schema) with the
+  cloud providers, OAuth, catalogue and telemetry cut out. The client
+  needs one thing from it: stream an OpenAI chat answer from the host,
+  run the tools it calls, send the results back, repeat. That is about
+  250 lines in `local/src/agent.rs`, so nothing is vendored. No cloud
+  code is in the binary.
 
 ## Scope
 
@@ -501,7 +499,6 @@ brief is deleted when the build merges.
 
 Done: this brief, reworked on the operator's asks: a native GUI (no
 browser engine), a settings drawer with a model per task, the existing
-design, one binary, everything in the binary's folder, pi-rust's loop
-where it helps. Next: the mockup, the operator's approval, then the
+design, one binary, everything in the binary's folder. Next: the mockup, the operator's approval, then the
 build on its own branch, then PR review (host boundary, security) and
 UI review.

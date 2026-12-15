@@ -54,9 +54,15 @@ pub enum Event {
     /// A finished message, already sealed into the chat.
     Saved(Record),
     /// A `run` waiting for the operator's answer.
-    Ask { command: String, answer: oneshot::Sender<bool> },
+    Ask {
+        command: String,
+        answer: oneshot::Sender<bool>,
+    },
     Progress(Option<f64>),
-    Usage { prompt: u64, completion: u64 },
+    Usage {
+        prompt: u64,
+        completion: u64,
+    },
     Done,
     Error(String),
 }

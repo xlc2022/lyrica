@@ -81,19 +81,44 @@ impl Tools {
     /// left out where they can't work, so the model isn't offered them.
     pub fn schema(&self) -> Value {
         let mut list = vec![
-            tool("list", "Files under a folder of the workspace, with sizes.", json!({
-                "path": { "type": "string", "description": "Folder; empty for all." } }), &[]),
-            tool("read", "A text file, or lines of it.", json!({
+            tool(
+                "list",
+                "Files under a folder of the workspace, with sizes.",
+                json!({
+                "path": { "type": "string", "description": "Folder; empty for all." } }),
+                &[],
+            ),
+            tool(
+                "read",
+                "A text file, or lines of it.",
+                json!({
                 "path": { "type": "string" },
                 "from": { "type": "integer", "description": "First line, from 1." },
-                "to": { "type": "integer", "description": "Last line." } }), &["path"]),
-            tool("search", "Lines matching a regular expression (Rust syntax) in files under a folder.", json!({
+                "to": { "type": "integer", "description": "Last line." } }),
+                &["path"],
+            ),
+            tool(
+                "search",
+                "Lines matching a regular expression (Rust syntax) in files under a folder.",
+                json!({
                 "pattern": { "type": "string" },
-                "path": { "type": "string", "description": "Folder; empty for all." } }), &["pattern"]),
-            tool("write", "Writes a whole file, replacing it if it exists.", json!({
-                "path": { "type": "string" }, "content": { "type": "string" } }), &["path", "content"]),
-            tool("edit", "Replaces one exact string in a file. Fails if it occurs zero or several times.", json!({
-                "path": { "type": "string" }, "old": { "type": "string" }, "new": { "type": "string" } }), &["path", "old", "new"]),
+                "path": { "type": "string", "description": "Folder; empty for all." } }),
+                &["pattern"],
+            ),
+            tool(
+                "write",
+                "Writes a whole file, replacing it if it exists.",
+                json!({
+                "path": { "type": "string" }, "content": { "type": "string" } }),
+                &["path", "content"],
+            ),
+            tool(
+                "edit",
+                "Replaces one exact string in a file. Fails if it occurs zero or several times.",
+                json!({
+                "path": { "type": "string" }, "old": { "type": "string" }, "new": { "type": "string" } }),
+                &["path", "old", "new"],
+            ),
         ];
         if self.can_run {
             list.push(tool("run", "Runs a shell command on a copy of a workspace folder, with no network, for at most 2 minutes. Files it makes or changes are saved back.", json!({
@@ -101,11 +126,16 @@ impl Tools {
                 "path": { "type": "string", "description": "Folder copied in as the working folder; empty for all." } }), &["command"]));
         }
         if self.fast_images.is_some() || self.quality_images.is_some() || self.image_edits.is_some() {
-            list.push(tool("image", "Makes a picture from a prompt, or edits a workspace picture.", json!({
+            list.push(tool(
+                "image",
+                "Makes a picture from a prompt, or edits a workspace picture.",
+                json!({
                 "prompt": { "type": "string" },
                 "source": { "type": "string", "description": "Picture to edit; leave out to make a new one." },
                 "quality": { "type": "boolean", "description": "Slower, better model." },
-                "width": { "type": "integer" }, "height": { "type": "integer" } }), &["prompt"]));
+                "width": { "type": "integer" }, "height": { "type": "integer" } }),
+                &["prompt"],
+            ));
         }
         Value::Array(list)
     }
@@ -175,14 +205,15 @@ impl Tools {
     }
 
     fn search(&self, args: &Value) -> Result<String> {
-        let re = regex::RegexBuilder::new(s(args, "pattern")?)
-            .size_limit(1 << 20)
-            .build()
-            .map_err(|_| anyhow!("Not a pattern."))?;
+        let re = regex::RegexBuilder::new(s(args, "pattern")?).size_limit(1 << 20).build().map_err(|_| anyhow!("Not a pattern."))?;
         let mut hits = Vec::new();
         for (path, _) in self.store.list(&Self::folder(args)?) {
-            let Ok(bytes) = self.store.read_file(&path) else { continue };
-            let Ok(text) = std::str::from_utf8(&bytes) else { continue };
+            let Ok(bytes) = self.store.read_file(&path) else {
+                continue;
+            };
+            let Ok(text) = std::str::from_utf8(&bytes) else {
+                continue;
+            };
             for (i, line) in text.lines().enumerate() {
                 if re.is_match(line) {
                     let line: String = line.chars().take(300).collect();
@@ -235,7 +266,9 @@ impl Tools {
             files.insert(rel, self.store.read_file(&path)?.to_vec());
         }
         let res = tokio::task::spawn_blocking(move || sandbox::run(&files, &command, &RunLimits::default())).await??;
-        let join = |rel: &str| if folder.is_empty() { rel.to_string() } else { format!("{folder}/{rel}") };
+        let join = |rel: &str| {
+            if folder.is_empty() { rel.to_string() } else { format!("{folder}/{rel}") }
+        };
         for (rel, bytes) in &res.changed {
             self.store.write_file(&join(rel), bytes)?;
         }
@@ -358,7 +391,8 @@ mod tests {
         assert_eq!(t.call("list", r#"{}"#, &ev, "").await.unwrap().text, "a/b.txt\t10");
         assert!(t.call("read", r#"{"path":"../x"}"#, &ev, "").await.is_err());
         assert!(t.call("run", r#"{"command":"true"}"#, &ev, "").await.is_err(), "no run without the sandbox");
-        let names: Vec<String> = t.schema().as_array().unwrap().iter().map(|v| v["function"]["name"].as_str().unwrap().to_string()).collect();
+        let names: Vec<String> =
+            t.schema().as_array().unwrap().iter().map(|v| v["function"]["name"].as_str().unwrap().to_string()).collect();
         assert_eq!(names, ["list", "read", "search", "write", "edit"]);
     }
 }

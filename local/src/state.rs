@@ -116,10 +116,7 @@ impl Store {
     /// The client's identity, made on first use.
     pub fn identity(&self) -> Result<Identity> {
         if let Some((c, k)) = self.state().identity.clone() {
-            return Ok(Identity {
-                cert: STANDARD.decode(c)?,
-                key: Zeroizing::new(STANDARD.decode(k)?),
-            });
+            return Ok(Identity { cert: STANDARD.decode(c)?, key: Zeroizing::new(STANDARD.decode(k)?) });
         }
         let id = Identity::generate()?;
         let saved = (STANDARD.encode(&id.cert), STANDARD.encode(&*id.key));
@@ -190,10 +187,7 @@ impl Store {
             if keys.is_empty() {
                 bail!("No file {from}");
             }
-            let moved: Vec<(String, FileEntry)> = keys
-                .iter()
-                .map(|k| (format!("{to}{}", &k[from.len()..]), s.files[k].clone()))
-                .collect();
+            let moved: Vec<(String, FileEntry)> = keys.iter().map(|k| (format!("{to}{}", &k[from.len()..]), s.files[k].clone())).collect();
             if moved.iter().any(|(k, _)| s.files.contains_key(k)) {
                 bail!("{to} already exists.");
             }

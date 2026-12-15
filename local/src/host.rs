@@ -90,12 +90,8 @@ async fn host_error(r: reqwest::Response) -> anyhow::Error {
     let status = r.status().as_u16();
     let v: Value = r.json().await.unwrap_or(Value::Null);
     let e = &v["error"];
-    HostError {
-        status,
-        code: e["code"].as_str().unwrap_or("error").to_string(),
-        message: e["message"].as_str().unwrap_or("").to_string(),
-    }
-    .into()
+    HostError { status, code: e["code"].as_str().unwrap_or("error").to_string(), message: e["message"].as_str().unwrap_or("").to_string() }
+        .into()
 }
 
 /// The machine's name, for the name the host's dashboard shows.
@@ -152,8 +148,16 @@ pub enum Delta {
     Text(String),
     Thinking(String),
     /// A tool call's piece: its index, and any of id, name, arguments.
-    Tool { index: usize, id: Option<String>, name: Option<String>, arguments: String },
-    Usage { prompt: u64, completion: u64 },
+    Tool {
+        index: usize,
+        id: Option<String>,
+        name: Option<String>,
+        arguments: String,
+    },
+    Usage {
+        prompt: u64,
+        completion: u64,
+    },
     Finish(String),
 }
 
@@ -230,9 +234,7 @@ impl Host {
     pub async fn chat(&self, mut body: Value, job: &str, mut on: impl FnMut(Delta)) -> Result<()> {
         body["stream"] = json!(true);
         body["stream_options"] = json!({ "include_usage": true });
-        let r = self
-            .send(|c, u| c.post(format!("{u}/v1/chat/completions")).header("X-Lyrica-Job", job).json(&body))
-            .await?;
+        let r = self.send(|c, u| c.post(format!("{u}/v1/chat/completions")).header("X-Lyrica-Job", job).json(&body)).await?;
         if !r.status().is_success() {
             return Err(host_error(r).await);
         }
@@ -243,12 +245,16 @@ impl Host {
             while let Some(end) = buf.iter().position(|&b| b == b'\n') {
                 let line: Vec<u8> = buf.drain(..=end).collect();
                 let line = String::from_utf8_lossy(&line);
-                let Some(data) = line.trim_end().strip_prefix("data:") else { continue };
+                let Some(data) = line.trim_end().strip_prefix("data:") else {
+                    continue;
+                };
                 let data = data.trim_start();
                 if data == "[DONE]" {
                     return Ok(());
                 }
-                let Ok(v) = serde_json::from_str::<Value>(data) else { continue };
+                let Ok(v) = serde_json::from_str::<Value>(data) else {
+                    continue;
+                };
                 if v.get("error").is_some() {
                     let e = &v["error"];
                     return Err(HostError {
@@ -292,9 +298,7 @@ impl Host {
     /// `POST /host/v1/koharu/letter`: the lettered PNG and the
     /// `Koharu-Lettered` report.
     pub async fn koharu_letter(&self, body: Value, job: &str) -> Result<(Vec<u8>, Value)> {
-        let r = self
-            .send(|c, u| c.post(format!("{u}/host/v1/koharu/letter")).header("X-Lyrica-Job", job).json(&body))
-            .await?;
+        let r = self.send(|c, u| c.post(format!("{u}/host/v1/koharu/letter")).header("X-Lyrica-Job", job).json(&body)).await?;
         if !r.status().is_success() {
             return Err(host_error(r).await);
         }
@@ -394,13 +398,28 @@ mod tests {
             fn root_hint_subjects(&self) -> &[DistinguishedName] {
                 &[]
             }
-            fn verify_client_cert(&self, _: &CertificateDer<'_>, _: &[CertificateDer<'_>], _: UnixTime) -> Result<ClientCertVerified, rustls::Error> {
+            fn verify_client_cert(
+                &self,
+                _: &CertificateDer<'_>,
+                _: &[CertificateDer<'_>],
+                _: UnixTime,
+            ) -> Result<ClientCertVerified, rustls::Error> {
                 Ok(ClientCertVerified::assertion())
             }
-            fn verify_tls12_signature(&self, _: &[u8], _: &CertificateDer<'_>, _: &DigitallySignedStruct) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+            fn verify_tls12_signature(
+                &self,
+                _: &[u8],
+                _: &CertificateDer<'_>,
+                _: &DigitallySignedStruct,
+            ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
                 Err(rustls::Error::General("tls12".into()))
             }
-            fn verify_tls13_signature(&self, m: &[u8], c: &CertificateDer<'_>, d: &DigitallySignedStruct) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+            fn verify_tls13_signature(
+                &self,
+                m: &[u8],
+                c: &CertificateDer<'_>,
+                d: &DigitallySignedStruct,
+            ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
                 rustls::crypto::verify_tls13_signature(m, c, d, &rustls::crypto::ring::default_provider().signature_verification_algorithms)
             }
             fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
@@ -425,8 +444,12 @@ mod tests {
             let pins = pinned.clone();
             tokio::spawn(async move {
                 loop {
-                    let Ok((tcp, _)) = listener.accept().await else { return };
-                    let Ok(mut tls) = acceptor.accept(tcp).await else { continue };
+                    let Ok((tcp, _)) = listener.accept().await else {
+                        return;
+                    };
+                    let Ok(mut tls) = acceptor.accept(tcp).await else {
+                        continue;
+                    };
                     let client_fp = spki_fingerprint(&tls.get_ref().1.peer_certificates().unwrap()[0]).unwrap();
                     let mut buf = Vec::new();
                     let mut chunk = [0u8; 4096];
@@ -461,7 +484,15 @@ mod tests {
                             (403, serde_json::json!({ "error": { "code": "pairing_failed" } }))
                         }
                     } else if pins.lock().unwrap().contains(&client_fp) {
-                        (200, serde_json::json!({ "name": "fake-host", "state": "running" }))
+                        let (status, kind, bytes) = routes(&head, &body);
+                        let reply = format!(
+                            "HTTP/1.1 {status} X\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                            bytes.len()
+                        );
+                        let _ = tls.write_all(reply.as_bytes()).await;
+                        let _ = tls.write_all(&bytes).await;
+                        let _ = tls.shutdown().await;
+                        continue;
                     } else {
                         (401, serde_json::json!({ "error": { "code": "unpaired", "message": "Not paired." } }))
                     };
@@ -476,6 +507,126 @@ mod tests {
             });
             (port, pinned)
         }
+
+        fn sse(chunks: &[serde_json::Value]) -> Vec<u8> {
+            let mut out = String::new();
+            for c in chunks {
+                out.push_str(&format!("data: {c}\n\n"));
+            }
+            out.push_str("data: [DONE]\n\n");
+            out.into_bytes()
+        }
+
+        /// What a paired client gets: a chat model, Headless Koharu, one
+        /// recipe, a streamed answer (a `list` call when tools are offered
+        /// and the last message is the user's), and a small picture.
+        pub fn routes(head: &str, body: &[u8]) -> (u16, &'static str, Vec<u8>) {
+            use serde_json::json;
+            let line = head.lines().next().unwrap_or("");
+            let json = |v: serde_json::Value| (200, "application/json", v.to_string().into_bytes());
+            if line.starts_with("GET /host/v1/status") {
+                json(json!({ "name": "fake-host", "state": "running" }))
+            } else if line.starts_with("GET /host/v1/models") {
+                json(json!({ "models": [
+                    { "id": "lyrica/huggingface/Qwen/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-Q4_K_M.gguf", "kind": "chat",
+                      "capabilities": { "tools": true, "vision": true, "reasoning": ["off", "low", "medium", "high"] } },
+                    { "id": "koharu", "kind": "translate", "capabilities": {} } ] }))
+            } else if line.starts_with("GET /host/v1/recipes") {
+                json(
+                    json!({ "recipes": [{ "id": "r1", "name": "Z-Image Turbo", "arch": "z-image", "ready": true, "does": ["create", "edit"] }] }),
+                )
+            } else if line.starts_with("POST /v1/chat/completions") {
+                let req: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+                let last = req["messages"].as_array().and_then(|m| m.last()).cloned().unwrap_or_default();
+                let chunk =
+                    |delta: serde_json::Value, finish: Option<&str>| json!({ "choices": [{ "delta": delta, "finish_reason": finish }] });
+                let chunks = if req["tools"].is_array() && last["role"] == "user" {
+                    vec![
+                        chunk(json!({ "reasoning_content": "Look at the files first." }), None),
+                        chunk(
+                            json!({ "tool_calls": [{ "index": 0, "id": "c1", "function": { "name": "list", "arguments": "{\"pa" } }] }),
+                            None,
+                        ),
+                        chunk(json!({ "tool_calls": [{ "index": 0, "function": { "arguments": "th\":\"\"}" } }] }), Some("tool_calls")),
+                    ]
+                } else {
+                    let text = if last["role"] == "tool" { "The folder holds those files." } else { "Hello." };
+                    vec![
+                        chunk(json!({ "content": text }), Some("stop")),
+                        json!({ "choices": [], "usage": { "prompt_tokens": 120, "completion_tokens": 8 } }),
+                    ]
+                };
+                (200, "text/event-stream", sse(&chunks))
+            } else if line.starts_with("POST /host/v1/images/") {
+                let mut png = Vec::new();
+                let img = image::RgbImage::from_fn(96, 64, |x, y| image::Rgb([(x * 2) as u8, (y * 3) as u8, 160]));
+                img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+                use base64::Engine;
+                json(
+                    json!({ "images": [{ "png": base64::engine::general_purpose::STANDARD.encode(&png), "width": 96, "height": 64, "seed": 1 }] }),
+                )
+            } else if line.starts_with("POST /host/v1/forget") {
+                json(json!({}))
+            } else {
+                (404, "application/json", json!({ "error": { "code": "not_found", "message": "No such route." } }).to_string().into_bytes())
+            }
+        }
+    }
+
+    /// A chat turn end to end: the model calls `list`, the result goes
+    /// back, and its answer ends the turn; all of it sealed in the chat.
+    #[tokio::test]
+    async fn a_turn_runs_a_tool_and_answers() {
+        use crate::agent::{self, Event, Record, Turn};
+        use crate::state::{RunApproval, Store};
+        let host_id = Identity::generate().unwrap();
+        let client_id = Identity::generate().unwrap();
+        let (port, _) = fake::start(&host_id, "7KQ2M9XD4RTBW1HZ").await;
+        let pin = pair(&client_id, &format!("127.0.0.1:{port}"), "7KQ2M9XD4RTBW1HZ", "t").await.unwrap();
+        let host = Host::new(&client_id, pin).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let store = std::sync::Arc::new(
+            Store::open(crate::store::Vault::create(crate::store::Vault::folder(dir.path()).unwrap(), "correct horse battery").unwrap())
+                .unwrap(),
+        );
+        store.write_file("src/main.rs", b"fn main() {}").unwrap();
+        let tools = crate::tools::Tools {
+            store: store.clone(),
+            hosts: Default::default(),
+            approval: RunApproval::Ask,
+            can_run: false,
+            fast_images: None,
+            quality_images: None,
+            image_edits: None,
+        };
+        let chat = crate::store::Vault::new_id();
+        let first = Record::user("What's in the folder?", vec![]);
+        store.vault.append_chat(&chat, &first).unwrap();
+        let turn = Turn { chat: chat.clone(), host, model: "m".into(), system: String::new(), effort: None, tools: true, vision: false };
+        let errors = std::sync::Mutex::new(Vec::new());
+        agent::run(turn, store.clone(), vec![first], tools, |e| {
+            if let Event::Error(e) = e {
+                errors.lock().unwrap().push(e);
+            }
+        })
+        .await;
+        assert!(errors.lock().unwrap().is_empty(), "{:?}", errors.lock().unwrap());
+        let saved: Vec<Record> = store.vault.read_chat(&chat).unwrap();
+        let roles: Vec<&str> = saved.iter().map(|r| r.role()).collect();
+        assert_eq!(roles, ["user", "assistant", "tool", "assistant"]);
+        assert_eq!(saved[1].msg["tool_calls"][0]["function"]["arguments"], "{\"path\":\"\"}");
+        assert_eq!(saved[1].thinking.as_deref(), Some("Look at the files first."));
+        assert_eq!(saved[2].text(), "src/main.rs\t12");
+        assert_eq!(saved[3].text(), "The folder holds those files.");
+    }
+
+    /// Serves the fake host for UI screenshots: `cargo test fake_host_for_screens -- --ignored --nocapture`.
+    #[tokio::test]
+    #[ignore]
+    async fn fake_host_for_screens() {
+        let (port, _) = fake::start(&Identity::generate().unwrap(), "7KQ2M9XD4RTBW1HZ").await;
+        println!("fake host on 127.0.0.1:{port}, code 7KQ2-M9XD-4RTB-W1HZ");
+        tokio::time::sleep(std::time::Duration::from_secs(1800)).await;
     }
 
     #[tokio::test]

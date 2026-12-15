@@ -159,12 +159,8 @@ impl Vault {
         let mut salt = [0u8; 16];
         rand::fill(&mut salt);
         let kek = derive(pass, &salt, KDF)?;
-        let header = Header {
-            v: 1,
-            kdf: KDF,
-            salt: B64.encode(salt),
-            wrapped: B64.encode(seal(&kek, "lyrica-local/store", self.key.as_ref())),
-        };
+        let header =
+            Header { v: 1, kdf: KDF, salt: B64.encode(salt), wrapped: B64.encode(seal(&kek, "lyrica-local/store", self.key.as_ref())) };
         write_atomic(&self.dir, "store", &serde_json::to_vec(&header)?)
     }
 
@@ -416,7 +412,11 @@ mod tests {
         let mut out = Vec::new();
         for e in std::fs::read_dir(p).unwrap() {
             let e = e.unwrap().path();
-            if e.is_dir() { out.extend(walk(&e)); } else { out.push(e); }
+            if e.is_dir() {
+                out.extend(walk(&e));
+            } else {
+                out.push(e);
+            }
         }
         out
     }

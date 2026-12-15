@@ -1,0 +1,387 @@
+//! The Translate view: a picture from the store, Comic | Picture, the
+//! language, then the original and the lettered result side by side, and
+//! the numbered lines with an editable translation each (the brief's
+//! "Images and translation").
+
+use egui::{Align, Layout, RichText, ScrollArea, Ui, vec2};
+use serde_json::{Value, json};
+
+use super::{Session, Waker, widgets as w};
+use crate::host::{Delta, Host, HostError};
+use crate::theme;
+
+pub const LANGUAGES: [(&str, &str); 8] = [
+    ("English", "en"),
+    ("Chinese", "zh"),
+    ("Japanese", "ja"),
+    ("Korean", "ko"),
+    ("Spanish", "es"),
+    ("French", "fr"),
+    ("German", "de"),
+    ("Italian", "it"),
+];
+
+#[derive(Clone, Debug)]
+pub struct Line {
+    pub line: u64,
+    pub text: String,
+    pub to: String,
+    pub edited: bool,
+}
+
+pub enum Msg {
+    Stage(&'static str),
+    Read { scan: String, lines: Vec<Line> },
+    Lettered(Result<String, String>),
+    Failed(String),
+}
+
+#[derive(Default)]
+pub struct TranslateView {
+    pub source: Option<String>,
+    pub picture: bool,
+    pub language: usize,
+    pub scan: Option<String>,
+    pub lines: Vec<Line>,
+    pub result: Option<String>,
+    pub stage: Option<&'static str>,
+    pub error: Option<String>,
+}
+
+pub fn handle(s: &mut Session, m: Msg) {
+    let v = &mut s.translate;
+    match m {
+        Msg::Stage(t) => v.stage = Some(t),
+        Msg::Read { scan, lines } => {
+            v.scan = Some(scan);
+            v.lines = lines;
+        }
+        Msg::Lettered(r) => {
+            v.stage = None;
+            match r {
+                Ok(p) => {
+                    v.result = Some(p);
+                    v.lines.iter_mut().for_each(|l| l.edited = false);
+                }
+                Err(e) => v.error = Some(e),
+            }
+        }
+        Msg::Failed(e) => {
+            v.stage = None;
+            v.error = Some(e);
+        }
+    }
+}
+
+/// One answer from a text model, gathered from its stream.
+async fn ask(host: &Host, model: &str, messages: Value) -> anyhow::Result<String> {
+    let mut out = String::new();
+    host.chat(json!({ "model": model, "messages": messages }), &token(), |d| {
+        if let Delta::Text(t) = d {
+            out.push_str(&t);
+        }
+    })
+    .await?;
+    Ok(out)
+}
+
+fn token() -> String {
+    let mut b = [0u8; 16];
+    rand::fill(&mut b);
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// `[{ "line": n, "to": "…" }]` from a model's answer.
+pub fn parse_translations(answer: &str) -> Vec<(u64, String)> {
+    let (Some(a), Some(b)) = (answer.find('['), answer.rfind(']')) else {
+        return vec![];
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&answer[a..=b]) else {
+        return vec![];
+    };
+    v.as_array().into_iter().flatten().filter_map(|x| Some((x["line"].as_u64()?, x["to"].as_str()?.to_string()))).collect()
+}
+
+async fn translate_lines(host: &Host, model: &str, lines: &[Line], language: &str, latin: bool) -> anyhow::Result<Vec<(u64, String)>> {
+    let numbered: String = lines.iter().map(|l| format!("{}. {}\n", l.line, l.text)).collect();
+    let mut rule = format!("Translate each numbered line into {language}. Keep each short enough for its speech balloon.");
+    if latin {
+        rule.push_str(" Use only Latin letters: romanise names.");
+    }
+    rule.push_str(" Answer only JSON: [{\"line\": 1, \"to\": \"…\"}], one entry per line.");
+    let answer = ask(host, model, json!([{ "role": "system", "content": rule }, { "role": "user", "content": numbered }])).await?;
+    let got = parse_translations(&answer);
+    if got.is_empty() {
+        anyhow::bail!("The translation model's answer wasn't the asked list.");
+    }
+    Ok(got)
+}
+
+struct Job {
+    koharu: Host,
+    reader: Option<(Host, String)>,
+    writer: (Host, String),
+    language: (String, String),
+}
+
+impl Session {
+    fn translate_job(&self) -> Result<Job, String> {
+        let pick = |task: &str, what: &str| -> Result<(Host, String), String> {
+            let r = self.task(task).ok_or_else(|| format!("No {what} model in Settings → Models."))?;
+            let h = self.hosts.get(&r.host).ok_or_else(|| format!("The {what} model's host isn't paired."))?;
+            Ok((h.host.clone(), r.model))
+        };
+        let (koharu, _) = pick("image_translation", "image translation")?;
+        let writer = pick("translation", "translation")?;
+        let reader = if self.translate.picture { Some(pick("vision", "Look at images")?) } else { None };
+        let (name, code) = LANGUAGES[self.translate.language];
+        Ok(Job { koharu, reader, writer, language: (name.into(), code.into()) })
+    }
+}
+
+fn result_path(source: &str, code: &str) -> String {
+    let stem = source.rsplit_once('.').map(|(s, _)| s).unwrap_or(source);
+    format!("{stem}.{code}.png")
+}
+
+fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: bool) {
+    let v = &mut s.translate;
+    v.error = None;
+    let Some(src) = v.source.clone() else { return };
+    let job = match s.translate_job() {
+        Ok(j) => j,
+        Err(e) => {
+            s.translate.error = Some(e);
+            return;
+        }
+    };
+    let v = &mut s.translate;
+    // Only the lines edited since the last lettering, on the scan the host keeps.
+    let again: Option<(String, Vec<Line>)> =
+        if reread { None } else { v.scan.clone().map(|scan| (scan, v.lines.iter().filter(|l| l.edited).cloned().collect())) };
+    let picture = v.picture;
+    v.stage = Some("Reading");
+    if reread {
+        v.lines.clear();
+        v.result = None;
+        v.scan = None;
+    }
+    let (store, waker) = (s.store.clone(), waker.clone());
+    rt.spawn(async move {
+        let r: anyhow::Result<String> = async {
+            use base64::Engine;
+            let b64 = base64::engine::general_purpose::STANDARD;
+            let (scan, mut lines, fresh) = match again {
+                Some((scan, lines)) => (scan, lines, false),
+                None => {
+                    let bytes = store.read_file(&src)?;
+                    let read = job
+                        .koharu
+                        .koharu_read(json!({ "image": b64.encode(&*bytes), "as": if picture { "picture" } else { "comic" } }), &token())
+                        .await?;
+                    let scan = read["scan"].as_str().unwrap_or("").to_string();
+                    let mut lines = Vec::new();
+                    for l in read["lines"].as_array().into_iter().flatten() {
+                        let n = l["line"].as_u64().unwrap_or(0);
+                        let text = match (l["text"].as_str(), l["crop"].as_str(), &job.reader) {
+                            (Some(t), _, _) => t.to_string(),
+                            (None, Some(crop), Some((h, m))) => {
+                                waker.send(super::Msg::Translate(Msg::Stage("Reading lines")));
+                                let msg = json!([{ "role": "user", "content": [
+                                    { "type": "text", "text": "Write out the text in this picture exactly. Answer with the text only." },
+                                    { "type": "image_url", "image_url": { "url": format!("data:image/png;base64,{crop}") } } ] }]);
+                                ask(h, m, msg).await?.trim().to_string()
+                            }
+                            _ => String::new(),
+                        };
+                        lines.push(Line { line: n, text, to: String::new(), edited: false });
+                    }
+                    (scan, lines, true)
+                }
+            };
+            if fresh {
+                waker.send(super::Msg::Translate(Msg::Stage("Translating")));
+                let got = translate_lines(&job.writer.0, &job.writer.1, &lines, &job.language.0, false).await?;
+                for l in lines.iter_mut() {
+                    if let Some((_, t)) = got.iter().find(|(n, _)| *n == l.line) {
+                        l.to = t.clone();
+                    }
+                }
+                waker.send(super::Msg::Translate(Msg::Read { scan: scan.clone(), lines: lines.clone() }));
+            }
+            waker.send(super::Msg::Translate(Msg::Stage("Lettering")));
+            let letter = |lines: &[Line]| {
+                let body = json!({ "scan": scan, "lines": lines.iter().filter(|l| !l.to.trim().is_empty()).map(|l| json!({ "line": l.line, "to": l.to })).collect::<Vec<_>>() });
+                let k = job.koharu.clone();
+                async move { k.koharu_letter(body, &token()).await }
+            };
+            let png = match letter(&lines).await {
+                Ok((png, _)) => png,
+                Err(e) if e.downcast_ref::<HostError>().is_some_and(|h| h.code == "invalid") && fresh => {
+                    // A glyph the font lacks: one retry with the lines romanised.
+                    let got = translate_lines(&job.writer.0, &job.writer.1, &lines, &job.language.0, true).await?;
+                    for l in lines.iter_mut() {
+                        if let Some((_, t)) = got.iter().find(|(n, _)| *n == l.line) {
+                            l.to = t.clone();
+                        }
+                    }
+                    waker.send(super::Msg::Translate(Msg::Read { scan: scan.clone(), lines: lines.clone() }));
+                    letter(&lines).await?.0
+                }
+                Err(e) if e.downcast_ref::<HostError>().is_some_and(|h| h.code == "not_found") => {
+                    anyhow::bail!("The host let go of the scan (15 minutes). Translate again.")
+                }
+                Err(e) => return Err(e),
+            };
+            let out = result_path(&src, &job.language.1);
+            store.write_file(&out, &png)?;
+            Ok(out)
+        }
+        .await;
+        waker.send(super::Msg::Translate(Msg::Lettered(r.map_err(|e| e.to_string()))));
+    });
+}
+
+fn panel(ui: &mut Ui, s: &Session, title: &str, path: Option<&str>, size: egui::Vec2, open: &mut Option<String>) {
+    let c = w::p(ui);
+    ui.allocate_ui(size, |ui| {
+        w::card(ui, |ui| {
+            ui.set_min_size(size - vec2(30.0, 30.0));
+            ui.horizontal(|ui| {
+                w::eyebrow(ui, title);
+                if let Some(p) = path {
+                    ui.label(w::mono(ui, p).color(c.muted));
+                }
+            });
+            match path.and_then(|p| super::viewer::image(ui, &s.store, p).map(|i| (p, i))) {
+                Some((p, img)) => {
+                    let r = ui.add(img.max_size(size - vec2(30.0, 60.0)).shrink_to_fit().sense(egui::Sense::click()));
+                    if r.clicked() {
+                        *open = Some(p.to_string());
+                    }
+                }
+                None => {
+                    ui.label(w::muted(ui, "Nothing yet."));
+                }
+            }
+        });
+    });
+}
+
+pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut Ui) {
+    let pictures: Vec<String> =
+        s.store.list("").into_iter().map(|(p, _)| p).filter(|p| crate::tools::mime(p).starts_with("image/")).collect();
+    let mut go: Option<bool> = None;
+    let mut open = None;
+    egui::Frame::new().inner_margin(egui::Margin::symmetric(24, 10)).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Translate").font(theme::semibold(theme::CHAT)));
+            ui.add_space(12.0);
+            let v = &mut s.translate;
+            let shown = v.source.clone().unwrap_or_else(|| "Picture…".into());
+            w::combo("tr-source")
+                .selected_text(RichText::new(shown).family(egui::FontFamily::Monospace).size(theme::META))
+                .width(260.0)
+                .show_ui(ui, |ui| {
+                    for p in &pictures {
+                        if ui
+                            .selectable_label(
+                                v.source.as_deref() == Some(p),
+                                RichText::new(p).family(egui::FontFamily::Monospace).size(theme::META),
+                            )
+                            .clicked()
+                        {
+                            v.source = Some(p.clone());
+                            v.scan = None;
+                            v.lines.clear();
+                            v.result = None;
+                        }
+                    }
+                    if pictures.is_empty() {
+                        ui.label(w::muted(ui, "No pictures in the store."));
+                    }
+                })
+                .response
+                .on_hover_text("Picture from the store");
+            if let Some(i) = w::segmented(ui, &["Comic", "Picture"], usize::from(v.picture)) {
+                v.picture = i == 1;
+                v.scan = None;
+            }
+            ui.label(w::muted(ui, "Into"));
+            w::combo("tr-lang").selected_text(LANGUAGES[v.language].0).show_ui(ui, |ui| {
+                for (i, (name, _)) in LANGUAGES.iter().enumerate() {
+                    ui.selectable_value(&mut v.language, i, *name);
+                }
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let busy = v.stage.is_some();
+                if w::primary(ui, if busy { v.stage.unwrap_or("") } else { "Translate" }, !busy && v.source.is_some()).clicked() {
+                    go = Some(true);
+                }
+            });
+        });
+        if let Some(e) = &s.translate.error {
+            w::error(ui, e);
+        }
+    });
+    ui.separator();
+    let v = &s.translate;
+    let half = vec2((ui.available_width() - 56.0) / 2.0, (ui.available_height() * 0.55).max(240.0));
+    ui.horizontal(|ui| {
+        ui.add_space(16.0);
+        panel(ui, s, "Original", v.source.as_deref(), half, &mut open);
+        panel(ui, s, "Translated", v.result.as_deref(), half, &mut open);
+    });
+    ui.add_space(8.0);
+    let v = &mut s.translate;
+    let edited = v.lines.iter().any(|l| l.edited);
+    ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin::symmetric(24, 0)).show(ui, |ui| {
+            if !v.lines.is_empty() {
+                ui.horizontal(|ui| {
+                    w::eyebrow(ui, "Lines");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if w::secondary(ui, None, "Letter", true).on_hover_text("Letters the edited lines again").clicked()
+                            && edited
+                            && v.stage.is_none()
+                        {
+                            go = Some(false);
+                        }
+                    });
+                });
+            }
+            for l in v.lines.iter_mut() {
+                ui.horizontal(|ui| {
+                    ui.add_sized([28.0, 20.0], egui::Label::new(w::mono(ui, l.line.to_string())));
+                    ui.add_sized(
+                        [ui.available_width() * 0.45, 20.0],
+                        egui::Label::new(RichText::new(&l.text).size(theme::BODY)).truncate(),
+                    )
+                    .on_hover_text(&l.text);
+                    if ui.add(egui::TextEdit::singleline(&mut l.to).desired_width(f32::INFINITY)).changed() {
+                        l.edited = true;
+                    }
+                });
+            }
+        });
+    });
+    if let Some(reread) = go {
+        start(s, rt, waker, reread);
+    }
+    if let Some(p) = open {
+        super::viewer::open(s, &p);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn translations_come_from_the_list_in_the_answer() {
+        let got = parse_translations("Here: [{\"line\": 1, \"to\": \"Hi\"}, {\"line\": 2, \"to\": \"Bye\"}] done");
+        assert_eq!(got, vec![(1, "Hi".to_string()), (2, "Bye".to_string())]);
+        assert!(parse_translations("no list").is_empty());
+        assert_eq!(result_path("photos/menu.jpg", "en"), "photos/menu.en.png");
+    }
+}

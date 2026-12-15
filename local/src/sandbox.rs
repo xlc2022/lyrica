@@ -6,28 +6,27 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use landlock::{
-    ABI, Access, AccessFs, AccessNet, CompatLevel, Compatible, NetPort, PathBeneath, PathFd, Ruleset, RulesetAttr,
-    RulesetCreatedAttr, RulesetStatus,
+    ABI, Access, AccessFs, AccessNet, CompatLevel, Compatible, NetPort, PathBeneath, PathFd, Ruleset, RulesetAttr, RulesetCreatedAttr,
+    RulesetStatus,
 };
 
 /// The only port the app may connect to: a model host's (host/PAIRING.md).
-pub const HOST_PORT: u16 = 7236;
+use crate::host::HOST_PORT;
 const ABI_NEEDED: ABI = ABI::V4;
 
 /// Folders the GUI and its libraries read: system files, fonts, devices,
 /// the display server's sockets and authority file.
 fn system_read_paths() -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> = [
-        "/usr", "/lib", "/lib64", "/bin", "/etc", "/nix/store", "/run/current-system", "/run/opengl-driver",
-        "/proc", "/sys", "/dev",
-    ]
-    .iter()
-    .map(PathBuf::from)
-    .collect();
+    let mut v: Vec<PathBuf> =
+        ["/usr", "/lib", "/lib64", "/bin", "/etc", "/nix/store", "/run/current-system", "/run/opengl-driver", "/proc", "/sys", "/dev"]
+            .iter()
+            .map(PathBuf::from)
+            .collect();
     if let Ok(home) = std::env::var("HOME") {
         for p in [".Xauthority", ".local/share/fonts", ".fonts", ".icons"] {
             v.push(Path::new(&home).join(p));
@@ -106,7 +105,7 @@ impl Default for RunLimits {
 }
 
 /// Whether this machine lets an unprivileged process make the namespaces.
-pub fn can_run_commands() -> bool {
+fn probe() -> bool {
     Command::new("/proc/self/exe")
         .arg("--sandbox-probe")
         .stdin(Stdio::null())
@@ -117,9 +116,62 @@ pub fn can_run_commands() -> bool {
         .unwrap_or(false)
 }
 
-/// Runs `command` with `sh -c` on a copy of `files` in a private tmpfs, in
-/// new user, mount, PID and network namespaces, under Landlock.
-pub fn run(files: &BTreeMap<String, Vec<u8>>, command: &str, limits: &RunLimits) -> Result<RunResult> {
+/// The helper that starts each command's sandbox. Landlock forbids a
+/// confined process to mount anything, so the app starts this helper
+/// before it confines itself; the helper only ever starts stage 1, which
+/// confines the command on its own.
+struct Runner {
+    io: Mutex<(std::process::ChildStdin, std::process::ChildStdout)>,
+    can_run: bool,
+}
+
+static RUNNER: OnceLock<Runner> = OnceLock::new();
+
+/// Starts the helper. Called first in `main`, before any thread and before
+/// `confine_app`.
+pub fn start_runner() -> Result<()> {
+    let mut child = Command::new("/proc/self/exe")
+        .arg("--sandbox-server")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("The command helper didn't start.")?;
+    let (input, mut output) = (child.stdin.take().expect("piped"), child.stdout.take().expect("piped"));
+    let mut ok = [0u8; 1];
+    output.read_exact(&mut ok)?;
+    let _ = RUNNER.set(Runner { io: Mutex::new((input, output)), can_run: ok[0] == 1 });
+    Ok(())
+}
+
+/// Whether commands can run: the helper is up and the namespaces work.
+pub fn can_run_commands() -> bool {
+    RUNNER.get().map(|r| r.can_run).unwrap_or_else(probe)
+}
+
+/// The helper's loop: one request in, stage 1's whole answer out.
+fn server() -> Result<i32> {
+    let mut stdout = std::io::stdout().lock();
+    stdout.write_all(&[u8::from(probe())])?;
+    stdout.flush()?;
+    let mut stdin = std::io::stdin().lock();
+    loop {
+        let mut len = [0u8; 8];
+        if stdin.read_exact(&mut len).is_err() {
+            return Ok(0);
+        }
+        let mut req = vec![0u8; u64::from_le_bytes(len) as usize];
+        stdin.read_exact(&mut req)?;
+        let (out, code) = stage1_child(req)?;
+        stdout.write_all(&(out.len() as u64).to_le_bytes())?;
+        stdout.write_all(&out)?;
+        stdout.write_all(&code.to_le_bytes())?;
+        stdout.flush()?;
+    }
+}
+
+/// Starts stage 1 with `req` on its stdin; its stdout and exit code.
+fn stage1_child(req: Vec<u8>) -> Result<(Vec<u8>, i32)> {
     let mut child = Command::new("/proc/self/exe")
         .arg("--sandbox-stage1")
         .stdin(Stdio::piped())
@@ -128,6 +180,18 @@ pub fn run(files: &BTreeMap<String, Vec<u8>>, command: &str, limits: &RunLimits)
         .spawn()
         .context("The command sandbox didn't start.")?;
     let mut input = child.stdin.take().expect("piped");
+    let writer = std::thread::spawn(move || {
+        let _ = input.write_all(&req);
+    });
+    let mut out = Vec::new();
+    child.stdout.take().expect("piped").read_to_end(&mut out)?;
+    let _ = writer.join();
+    Ok((out, child.wait()?.code().unwrap_or(-1)))
+}
+
+/// Runs `command` with `sh -c` on a copy of `files` in a private tmpfs, in
+/// new user, mount, PID and network namespaces, under Landlock.
+pub fn run(files: &BTreeMap<String, Vec<u8>>, command: &str, limits: &RunLimits) -> Result<RunResult> {
     let mut req = Vec::new();
     put(&mut req, b'C', command.as_bytes());
     put(&mut req, b'T', &limits.timeout.as_secs().to_le_bytes());
@@ -139,13 +203,23 @@ pub fn run(files: &BTreeMap<String, Vec<u8>>, command: &str, limits: &RunLimits)
         put(&mut req, b'D', data);
     }
     put(&mut req, b'E', b"");
-    let writer = std::thread::spawn(move || {
-        let _ = input.write_all(&req);
-    });
-    let mut out = Vec::new();
-    child.stdout.take().expect("piped").read_to_end(&mut out)?;
-    let _ = writer.join();
-    let status = child.wait()?;
+    let (out, code) = match RUNNER.get() {
+        Some(r) => {
+            let mut io = r.io.lock().unwrap_or_else(|p| p.into_inner());
+            io.0.write_all(&(req.len() as u64).to_le_bytes())?;
+            io.0.write_all(&req)?;
+            io.0.flush()?;
+            let mut len = [0u8; 8];
+            io.1.read_exact(&mut len).context("The command helper stopped.")?;
+            let mut out = vec![0u8; u64::from_le_bytes(len) as usize];
+            io.1.read_exact(&mut out)?;
+            let mut code = [0u8; 4];
+            io.1.read_exact(&mut code)?;
+            (out, i32::from_le_bytes(code))
+        }
+        // Only the self-test, which isn't confined, starts stage 1 itself.
+        None => stage1_child(req)?,
+    };
     let mut res = RunResult::default();
     let mut frames = Frames(&out[..]);
     let mut pending: Option<String> = None;
@@ -165,7 +239,7 @@ pub fn run(files: &BTreeMap<String, Vec<u8>>, command: &str, limits: &RunLimits)
             _ => {}
         }
     }
-    if !status.success() && res.code.is_none() {
+    if code != 0 && res.code.is_none() {
         bail!("The command sandbox stopped unexpectedly.");
     }
     Ok(res)
@@ -200,6 +274,7 @@ impl<'a> Frames<'a> {
 /// any thread starts (a process with threads can't enter a user namespace).
 pub fn helper_main(mode: &str) -> ! {
     let code = match mode {
+        "--sandbox-server" => server(),
         "--sandbox-probe" => stage1(true),
         "--sandbox-stage1" => stage1(false),
         "--sandbox-stage2" => stage2(),
@@ -222,10 +297,8 @@ fn stage1(probe: bool) -> Result<i32> {
     use rustix::thread::{UnshareFlags, unshare_unsafe};
     let (uid, gid) = (rustix::process::getuid().as_raw(), rustix::process::getgid().as_raw());
     // SAFETY: called before any other thread exists in this process.
-    unsafe {
-        unshare_unsafe(UnshareFlags::NEWUSER | UnshareFlags::NEWNS | UnshareFlags::NEWNET | UnshareFlags::NEWPID)
-    }
-    .context("This machine doesn't allow user namespaces, so commands can't run.")?;
+    unsafe { unshare_unsafe(UnshareFlags::NEWUSER | UnshareFlags::NEWNS | UnshareFlags::NEWNET | UnshareFlags::NEWPID) }
+        .context("This machine doesn't allow user namespaces, so commands can't run.")?;
     std::fs::write("/proc/self/setgroups", "deny")?;
     std::fs::write("/proc/self/uid_map", format!("0 {uid} 1"))?;
     std::fs::write("/proc/self/gid_map", format!("0 {gid} 1"))?;
@@ -300,24 +373,27 @@ fn stage2() -> Result<i32> {
         .stderr(Stdio::piped())
         .spawn()?;
     let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let readers: Vec<_> = [child.stdout.take().map(|s| Box::new(s) as Box<dyn Read + Send>), child.stderr.take().map(|s| Box::new(s) as Box<dyn Read + Send>)]
-        .into_iter()
-        .flatten()
-        .map(|mut r| {
-            let out = output.clone();
-            std::thread::spawn(move || {
-                let mut buf = [0u8; 8192];
-                while let Ok(n) = r.read(&mut buf) {
-                    if n == 0 {
-                        break;
-                    }
-                    let mut o = out.lock().unwrap_or_else(|p| p.into_inner());
-                    let room = cap.saturating_sub(o.len());
-                    o.extend_from_slice(&buf[..n.min(room)]);
+    let readers: Vec<_> = [
+        child.stdout.take().map(|s| Box::new(s) as Box<dyn Read + Send>),
+        child.stderr.take().map(|s| Box::new(s) as Box<dyn Read + Send>),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|mut r| {
+        let out = output.clone();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            while let Ok(n) = r.read(&mut buf) {
+                if n == 0 {
+                    break;
                 }
-            })
+                let mut o = out.lock().unwrap_or_else(|p| p.into_inner());
+                let room = cap.saturating_sub(o.len());
+                o.extend_from_slice(&buf[..n.min(room)]);
+            }
         })
-        .collect();
+    })
+    .collect();
     let start = Instant::now();
     let mut timed_out = false;
     let status = loop {
@@ -378,6 +454,11 @@ fn collect(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> Resu
 /// nothing outside the copy or on the network can be reached.
 #[cfg(debug_assertions)]
 pub fn selftest(outside: &str) -> Result<()> {
+    // As the app does: the helper first, then Landlock on this process with
+    // the outside file's folder as the app's folder.
+    start_runner()?;
+    anyhow::ensure!(can_run_commands(), "namespaces refused");
+    confine_app(Path::new(outside).parent().context("a folder")?)?;
     let mut files = BTreeMap::new();
     files.insert("src/a.txt".to_string(), b"one\n".to_vec());
     files.insert("gone.txt".to_string(), b"x".to_vec());
@@ -389,7 +470,11 @@ pub fn selftest(outside: &str) -> Result<()> {
     anyhow::ensure!(r.deleted == vec!["gone.txt".to_string()], "deleted {:?}", r.deleted);
     let r = run(&BTreeMap::new(), &format!("cat '{outside}' && echo READ"), &RunLimits::default())?;
     anyhow::ensure!(!r.output.contains("READ"), "read outside: {:?}", r.output);
-    let r = run(&BTreeMap::new(), "bash -c 'exec 3<>/dev/tcp/1.1.1.1/443' && echo NET; bash -c 'exec 3<>/dev/tcp/127.0.0.1/7236' && echo NET", &RunLimits::default())?;
+    let r = run(
+        &BTreeMap::new(),
+        "bash -c 'exec 3<>/dev/tcp/1.1.1.1/443' && echo NET; bash -c 'exec 3<>/dev/tcp/127.0.0.1/7236' && echo NET",
+        &RunLimits::default(),
+    )?;
     anyhow::ensure!(!r.output.contains("NET"), "network: {:?}", r.output);
     let r = run(&BTreeMap::new(), "sleep 5", &RunLimits { timeout: Duration::from_secs(1), ..Default::default() })?;
     anyhow::ensure!(r.timed_out, "timeout");

@@ -1,0 +1,247 @@
+//! The web's three looks of action (docs/ux.md §3: primary, borderless
+//! secondary, link), its fields and its small parts (eyebrow, status dot,
+//! muted facts), drawn with the theme's tokens.
+
+use egui::{Align, Color32, CornerRadius, Layout, Response, RichText, Sense, Stroke, Ui, Vec2, vec2};
+
+use crate::icons;
+use crate::theme::{self, Palette, palette};
+
+pub fn p(ui: &Ui) -> Palette {
+    palette(ui.ctx())
+}
+
+/// The filled accent button: one per view, for its main action.
+pub fn primary(ui: &mut Ui, text: &str, enabled: bool) -> Response {
+    let c = p(ui);
+    let b = egui::Button::new(RichText::new(text).font(theme::semibold(theme::BODY)).color(c.accent_fg))
+        .fill(c.accent)
+        .corner_radius(CornerRadius::same(theme::CONTROL_RADIUS as u8))
+        .min_size(vec2(0.0, theme::TAP.1));
+    ui.add_enabled(enabled, b)
+}
+
+/// A borderless secondary button, optionally with an icon before its text.
+pub fn secondary(ui: &mut Ui, icon: Option<&str>, text: &str, small: bool) -> Response {
+    let c = p(ui);
+    let h = if small { 30.0 } else { theme::TAP.1 };
+    let size = if small { theme::META } else { theme::BODY };
+    let galley = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(size), c.fg);
+    let icon_w = if icon.is_some() { 16.0 + if text.is_empty() { 0.0 } else { 6.0 } } else { 0.0 };
+    let pad = if text.is_empty() {
+        (h - 16.0) / 2.0
+    } else if small {
+        9.0
+    } else {
+        12.0
+    };
+    let w = pad * 2.0 + icon_w + galley.size().x;
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
+    let fill = if resp.is_pointer_button_down_on() {
+        c.selected
+    } else if resp.hovered() {
+        c.hover
+    } else {
+        Color32::TRANSPARENT
+    };
+    ui.painter().rect_filled(rect, CornerRadius::same(if small { 7 } else { 8 }), fill);
+    let mut x = rect.min.x + pad;
+    if let Some(name) = icon {
+        icons::paint(ui, egui::Rect::from_min_size(egui::pos2(x, rect.center().y - 8.0), Vec2::splat(16.0)), name, c.fg);
+        x += icon_w;
+    }
+    ui.painter().galley(egui::pos2(x, rect.center().y - galley.size().y / 2.0), galley, c.fg);
+    if resp.has_focus() {
+        ui.painter().rect_stroke(rect.expand(2.0), 8, Stroke::new(2.0, c.accent), egui::StrokeKind::Outside);
+    }
+    resp
+}
+
+/// An icon-only button; its tooltip names it.
+pub fn icon_button(ui: &mut Ui, icon: &str, tip: &str) -> Response {
+    secondary(ui, Some(icon), "", false).on_hover_text(tip)
+}
+
+pub fn icon_button_sm(ui: &mut Ui, icon: &str, tip: &str) -> Response {
+    secondary(ui, Some(icon), "", true).on_hover_text(tip)
+}
+
+/// Accent text that acts as a link.
+pub fn link(ui: &mut Ui, text: &str) -> Response {
+    let c = p(ui);
+    ui.add(egui::Label::new(RichText::new(text).color(c.accent)).sense(Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The 11 px upper-case section label.
+pub fn eyebrow(ui: &mut Ui, text: &str) {
+    let c = p(ui);
+    ui.label(RichText::new(text.to_uppercase()).font(theme::semibold(theme::EYEBROW)).color(c.muted).extra_letter_spacing(0.66));
+}
+
+pub fn muted(ui: &Ui, text: impl Into<String>) -> RichText {
+    RichText::new(text.into()).color(p(ui).muted).size(theme::META)
+}
+
+pub fn mono(ui: &Ui, text: impl Into<String>) -> RichText {
+    RichText::new(text.into()).family(egui::FontFamily::Monospace).size(theme::META).color(p(ui).fg)
+}
+
+pub fn heading(ui: &mut Ui, text: &str, size: f32) {
+    ui.label(RichText::new(text).font(theme::semibold(size)));
+}
+
+pub fn error(ui: &mut Ui, text: &str) {
+    let c = p(ui);
+    ui.add(egui::Label::new(RichText::new(text).color(c.danger)).wrap());
+}
+
+#[derive(Clone, Copy)]
+pub enum Dot {
+    Up,
+    Away,
+    Down,
+    Idle,
+}
+
+/// A status dot and its word.
+pub fn status(ui: &mut Ui, dot: Dot, word: &str) {
+    let c = p(ui);
+    let color = match dot {
+        Dot::Up => c.ok,
+        Dot::Away => c.warn,
+        Dot::Down => c.danger,
+        Dot::Idle => c.muted,
+    };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+        ui.painter().circle_filled(r.center(), 4.0, color);
+        ui.label(RichText::new(word).size(theme::META));
+    });
+}
+
+/// A single-line field with the web's edge.
+pub fn field(ui: &mut Ui, text: &mut String, hint: &str, password: bool, width: f32) -> Response {
+    let c = p(ui);
+    let frame = egui::Frame::new()
+        .fill(c.bg)
+        .stroke(Stroke::new(1.0, c.edge))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(egui::Margin::symmetric(10, 8));
+    ui.add(
+        egui::TextEdit::singleline(text)
+            .hint_text(hint)
+            .password(password)
+            .frame(frame)
+            .desired_width(width - 20.0)
+            .font(egui::FontId::proportional(theme::BODY)),
+    )
+}
+
+/// A dialog: the panel colour, the 12 px radius and room inside.
+pub fn modal(ui: &Ui, id: &str) -> egui::Modal {
+    let c = p(ui);
+    let frame = egui::Frame::new()
+        .fill(c.panel)
+        .stroke(Stroke::new(1.0, c.line))
+        .inner_margin(20)
+        .corner_radius(theme::RADIUS.1 as u8)
+        .shadow(egui::epaint::Shadow { offset: [0, 8], blur: 30, spread: 0, color: Color32::from_black_alpha(50) });
+    egui::Modal::new(egui::Id::new(id)).frame(frame)
+}
+
+/// A select as the web draws it: truncated text and the caret icon.
+pub fn combo<'a>(id: impl egui::AsIdSalt) -> egui::ComboBox<'a> {
+    egui::ComboBox::from_id_salt(id).truncate().icon(|ui, rect, _v, _open| {
+        let c = p(ui);
+        icons::paint(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(16.0)), "down", c.muted);
+    })
+}
+
+/// Enter in a single-line field: pressed while it had focus.
+pub fn submitted(ui: &Ui, r: &Response) -> bool {
+    (r.has_focus() || r.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter))
+}
+
+/// Focuses a field when nothing else has focus.
+pub fn autofocus(ui: &Ui, r: &Response) {
+    if ui.memory(|m| m.focused().is_none()) {
+        r.request_focus();
+    }
+}
+
+/// A dialog's row of actions, right-aligned, one control high.
+pub fn actions<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let width = ui.available_width();
+    ui.allocate_ui_with_layout(vec2(width, theme::TAP.1), Layout::right_to_left(Align::Center), add).inner
+}
+
+/// A labelled row of a drawer: label on the left, control on the right.
+pub fn row<R>(ui: &mut Ui, label: &str, tip: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.horizontal(|ui| {
+        let l = ui
+            .allocate_ui_with_layout(vec2(150.0, theme::TAP.1), Layout::left_to_right(Align::Center), |ui| {
+                ui.set_min_width(150.0);
+                ui.label(RichText::new(label).size(theme::BODY))
+            })
+            .inner;
+        if !tip.is_empty() {
+            l.on_hover_text(tip);
+        }
+        ui.with_layout(Layout::left_to_right(Align::Center), add).inner
+    })
+    .inner
+}
+
+/// The web's segmented control; returns the index chosen this frame.
+pub fn segmented(ui: &mut Ui, options: &[&str], current: usize) -> Option<usize> {
+    let c = p(ui);
+    let mut picked = None;
+    egui::Frame::new().fill(c.tool).corner_radius(CornerRadius::same(8)).inner_margin(2).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for (i, o) in options.iter().enumerate() {
+                let on = i == current;
+                let text = if on {
+                    RichText::new(*o).font(theme::semibold(theme::META)).color(c.accent)
+                } else {
+                    RichText::new(*o).size(theme::META)
+                };
+                let b = egui::Button::new(text)
+                    .fill(if on { c.panel } else { Color32::TRANSPARENT })
+                    .corner_radius(CornerRadius::same(6))
+                    .min_size(vec2(0.0, 32.0));
+                if ui.add(b).clicked() && !on {
+                    picked = Some(i);
+                }
+            }
+        });
+    });
+    picked
+}
+
+/// A card: the panel colour, a line edge and the 12 px radius.
+pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let c = p(ui);
+    egui::Frame::new()
+        .fill(c.panel)
+        .stroke(Stroke::new(1.0, c.line))
+        .corner_radius(CornerRadius::same(theme::RADIUS.1 as u8))
+        .inner_margin(14)
+        .show(ui, add)
+        .inner
+}
+
+/// Bytes as the web writes them (KB, MB, GB with one decimal).
+pub fn bytes(n: u64) -> String {
+    let n = n as f64;
+    if n < 1000.0 {
+        format!("{n} B")
+    } else if n < 1e6 {
+        format!("{:.1} KB", n / 1e3)
+    } else if n < 1e9 {
+        format!("{:.1} MB", n / 1e6)
+    } else {
+        format!("{:.1} GB", n / 1e9)
+    }
+}
