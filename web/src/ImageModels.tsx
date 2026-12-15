@@ -1138,7 +1138,7 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
     }
     if (source === "starters") {
       const s = starters.data?.[0].find((x) => x.id === starter);
-      if (!s) { setProblem("Choose a starter recipe."); return; }
+      if (!s) { setProblem("No starter recipe chosen."); return; }
       setProblem("");
       // Parts not on the host yet download only once the user says so.
       if (toFetch(s).parts.length) setConfirming(s); else install(s);
@@ -1151,8 +1151,8 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
       body = { source: "url", url: link.trim(), ...(sha.trim() ? { sha256: sha.trim() } : {}) };
     } else {
       const chosen = files.filter((f) => picked.has(f.path));
-      const why = !found ? "Look up the repository first." : !chosen.length ? "Choose a file."
-        : found.gated && !saved && !token.trim() ? "This repository needs a token."
+      const why = !found ? "Repository not looked up yet." : !chosen.length ? "No file chosen."
+        : found.gated && !saved && !token.trim() ? "Repository needs a token."
         : chosen.reduce((n, f) => n + f.size, 0) > found.free ? `Not enough space on ${host.ep.name}.` : "";
       if (why || !found) { setProblem(why); return; }
       body = { source: hub, repo: found.repo, files: chosen.map((f) => f.path) };
