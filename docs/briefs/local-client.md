@@ -379,8 +379,9 @@ main, and hosts must have run `install.sh` again.
 ## Interface
 
 The web interface's layout and look, drawn natively and cut down. The
-mockup (https://claude.ai/artifact/A7WCFP2RkUTX1TeeHMT4Db; four screens:
-a chat with a coding task, the Settings drawer, Translate and Images)
+mockup (https://claude.ai/artifact/A7WCFP2RkUTX1TeeHMT4Db; eight screens:
+a chat with a coding task, the Settings drawer, Translate, Images, Files
+with Import, the viewer, Unlock and First start)
 waits on the operator's approval and UI review.
 
 - **Sidebar** (as the web sidebar): the app's name, **New chat**, then
