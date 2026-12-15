@@ -456,8 +456,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   sends `threadsLoras: null`. Each
   select's empty choice is **Default**, with the project chat's own value
   in brackets. A Model pick seeds Conversation in new project threads
-  (including routines' new threads); its tooltip is "The model new threads
-  talk on. Default keeps the inherited model." Save patches `threadsModel`,
+  (including routines' new threads); its tooltip is "Conversation model for new
+  threads. Default keeps the inherited model." Save patches `threadsModel`,
   `threadsThinking`, `threadsLoras`, `threadsFallback`,
   the two watching fields and `threadsStarts`. **Access**: **Folders**, **Machines**,
   **Repositories** and **MCP servers**, the drawer's own controls; Save
