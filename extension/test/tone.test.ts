@@ -9,7 +9,7 @@ function scan(chunks: string[]) {
   return { text, notes };
 }
 
-describe("tone notes lifted out of her reply", () => {
+describe("tone notes lifted out of the agent's reply", () => {
   const reply = "<tone>gently amused</tone>\nHa, that is funny.\n\n<tone>quiet and tender</tone> I missed you. a < b <to be sure>.";
   const want = { text: "Ha, that is funny.\n\nI missed you. a < b <to be sure>.", notes: [{ at: 0, note: "gently amused" }, { at: 20, note: "quiet and tender" }] };
 

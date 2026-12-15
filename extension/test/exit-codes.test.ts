@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { exitMeaning, registerExitCodes } from "../src/index.ts";
 
-// She read rg's "no matches" and gh pr checks' "pending" as errors in the self-editing trial.
+// The agent read rg's "no matches" and gh pr checks' "pending" as errors in the self-editing trial.
 
 type Handler = (event: unknown) => unknown;
 function hook() {

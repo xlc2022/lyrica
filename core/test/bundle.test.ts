@@ -67,7 +67,7 @@ describe("a thread or project as a Lyrica file", () => {
     // What was said while "Do not log" was on is never searchable; the rest is.
     expect(o.general.search("fence").length).toBe(0);
     expect(o.general.search("slab metres").some((h) => h.id === `e:${p.work}#1`)).toBe(true);
-    // The note came back as hers, still citing the message; the page is sleep's, with the user's instructions.
+    // The note came back as the agent's, still citing the message; the page is sleep's, with the user's instructions.
     const note = o.general.listMemories("note", { limit: 10 })[0]!;
     expect(note).toMatchObject({ origin: "lyrica" });
     expect(o.general.cameFrom(note.id)).toContain(`e:${p.work}#1`);

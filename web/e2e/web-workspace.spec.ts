@@ -90,7 +90,7 @@ test("after a reply the header's Context shows the percent, and its popover list
   }
 });
 
-test("her compaction's card and the stored marker open to the summary, closed until tapped", async ({ page, baseURL }) => {
+test("the agent's compaction card and the stored marker open to the summary, closed until tapped", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   // Private, so the general threads of later tests don't recall these messages.
   await newThread(page, "Private");
@@ -99,7 +99,7 @@ test("her compaction's card and the stored marker open to the summary, closed un
   // Over the 20k tokens Pi keeps, so the first exchange is compacted.
   await send(page, `Notes on the beds. ${"The beds are by the fence. ".repeat(4500)}`);
   await expect(page.getByText("You said: Notes on the beds.")).toBeVisible();
-  // Long enough (400 characters) to be hers rather than notes for Pi's own.
+  // Long enough (400 characters) to be the agent's own summary rather than notes for Pi's own.
   const summary = `We are planning the garden. ${"The tomatoes go in the sunny bed by the fence, and the beans follow. ".repeat(7)}Open question: when to water.`;
   await send(page, `compact: ${summary}`);
   await expect(page.getByText("Compacting.")).toBeVisible();
@@ -132,7 +132,7 @@ test("a thread's checklist: Checklist and its count after Context, a popover of 
   const childUrl = `/#/u/${userId}/t/general/${encodeURIComponent(childId)}`;
   await expect(card.locator(".tcard-count")).toHaveCount(0);
 
-  // In the child: her checklist arrives on the stream and shows after Context, its count in mono; her call is a marker, not a card.
+  // In the child: the agent's checklist arrives on the stream and shows after Context, its count in mono; its call is a marker, not a card.
   await page.goto(childUrl);
   await expect(page.getByRole("heading", { level: 1, name: "Seed tray" })).toBeVisible();
   const facts = page.locator(".thread-head .tfacts");
@@ -214,7 +214,7 @@ test("a thread's checklist: Checklist and its count after Context, a popover of 
   await expect(fact).toHaveText(/^Checklist 2 of 3/);
 });
 
-test("coming back to a thread while she reasons shows her reasoning from its start", async ({ page, baseURL }) => {
+test("coming back to a thread while the agent reasons shows the reasoning from its start", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");
   // "think slowly:" reasons a sentence every 300 ms for about 4 s before the reply.
@@ -224,7 +224,7 @@ test("coming back to a thread while she reasons shows her reasoning from its sta
   await expect(page.locator(".thought")).toContainText("Step 2 of my reasoning.");
   const thread = page.url();
 
-  // She opens another page, and comes back while the reasoning goes on.
+  // The person opens another page, and comes back while the reasoning goes on.
   const side = page.getByRole("complementary", { name: "Threads" });
   if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
   await side.getByRole("link", { name: /^Notifications/ }).click();
@@ -234,7 +234,7 @@ test("coming back to a thread while she reasons shows her reasoning from its sta
   await page.getByRole("button", { name: "Show reasoning" }).click();
   const thought = page.locator(".thought");
   await expect(thought).toContainText("Step 5 of my reasoning.");
-  // From its first sentence, not from where she came back, and only once.
+  // From its first sentence, not from where the person came back, and only once.
   await expect(thought).toHaveText(/^Step 1 of my reasoning\. Step 2 of my reasoning\. /);
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/reasoning-back-${page.viewportSize()!.width}.png` });
   expect((await thought.textContent())!.match(/Step 1 of/g)).toHaveLength(1);
@@ -243,7 +243,7 @@ test("coming back to a thread while she reasons shows her reasoning from its sta
   await expect(page.getByRole("button", { name: "Hide reasoning" })).toBeVisible();
   await expect(page.locator(".thought")).toHaveText(/^Step 1 of my reasoning\. [\s\S]*Step 12 of my reasoning\.\s*$/);
 
-  // The next reply reasons in the same words, and stays closed: only the reasoning she opened is open, stored too.
+  // The next reply reasons in the same words, and stays closed: only the reasoning the person opened is open, stored too.
   await send(page, "think slowly: about the tea");
   const next = page.getByRole("region", { name: /^Lyrica/ }).filter({ hasText: "You said: think slowly: about the tea" });
   await expect(next.locator(".who time")).toBeVisible({ timeout: 15_000 });
@@ -277,22 +277,22 @@ test("open reasoning wraps inside its box, long paths and unbroken lines too", a
   await noHorizontalScroll(page);
 });
 
-test("each message shows when it was sent in mono after its name, her reply once it is stored, and on a phone the header line stays on one line", async ({ page, baseURL }) => {
+test("each message shows when it was sent in mono after its name, the agent's reply once it is stored, and on a phone the header line stays on one line", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");
-  // "slowly" keeps her reply streaming for about 6 s, long enough to look at it.
+  // "slowly" keeps the agent's reply streaming for about 6 s, long enough to look at it.
   await send(page, "What time is it, slowly, and take your time over the answer, because there is no hurry today and the roast still needs an hour in the oven before anyone sits down");
   await expect(page.getByText("You said: What time")).toBeVisible();
-  // While her reply streams it is the only turn and has no time yet (the writing dots show only after a non-text part); read in one go, so the turn can't end in between.
+  // While the agent's reply streams it is the only turn and has no time yet (the writing dots show only after a non-text part); read in one go, so the turn can't end in between.
   expect(await page.evaluate(() => {
     const turns = [...document.querySelectorAll(".turn")];
     return turns.length > 0 && turns.every((t) => !t.querySelector(".who time"));
   })).toBe(true);
 
   const mine = page.locator(".msg.user .who");
-  const hers = page.locator(".turn .who");
-  // Stored: both header lines have a time after the name, hers after the model, in mono, with the whole date as its tooltip.
-  for (const who of [mine, hers]) {
+  const agentWho = page.locator(".turn .who");
+  // Stored: both header lines have a time after the name, agentWho after the model, in mono, with the whole date as its tooltip.
+  for (const who of [mine, agentWho]) {
     const time = who.locator("time");
     await expect(time).toHaveText(/^\d\d:\d\d$/);
     await expect(time).toHaveClass(/\bnum\b/);
@@ -301,13 +301,13 @@ test("each message shows when it was sent in mono after its name, her reply once
     await expect(time).toHaveAttribute("title", /\d{4}.*\d\d:\d\d$/);
   }
   await expect(mine).toHaveText(/^[^·]+ · \d\d:\d\d$/);
-  await expect(hers).toHaveText(/^Lyrica · cloud-model · \d\d:\d\d$/);
+  await expect(agentWho).toHaveText(/^Lyrica · cloud-model · \d\d:\d\d$/);
 
   // Nothing wraps on a phone: the name and the time are on one row, today's time and another day's, the widest.
-  // Polled, because the header reflows while her stored reply and the mono font come in; a line that stays wrapped still fails.
+  // Polled, because the header reflows while the agent's stored reply and the mono font come in; a line that stays wrapped still fails.
   const oneLine = async () => {
     if (!phone(page)) return;
-    for (const who of [mine, hers]) {
+    for (const who of [mine, agentWho]) {
       await expect.poll(async () => {
         const [time, line] = await Promise.all([who.locator("time").boundingBox(), who.boundingBox()]);
         return !!time && !!line && Math.abs(time.y - line.y) < time.height && line.height < time.height * 2;
@@ -318,7 +318,7 @@ test("each message shows when it was sent in mono after its name, her reply once
   await noHorizontalScroll(page);
   await page.clock.setFixedTime(new Date(Date.now() + 3 * 864e5));
   await page.reload();
-  for (const who of [mine, hers]) await expect(who.locator("time")).toHaveText(/^(\d{1,2} [A-Z][a-z]{2}|[A-Z][a-z]{2} \d{1,2}) \d\d:\d\d$/);
+  for (const who of [mine, agentWho]) await expect(who.locator("time")).toHaveText(/^(\d{1,2} [A-Z][a-z]{2}|[A-Z][a-z]{2} \d{1,2}) \d\d:\d\d$/);
   await oneLine();
   await noHorizontalScroll(page);
 });
@@ -340,7 +340,7 @@ test("Search finds messages by a rare word, marks it, and a hit opens its thread
   const box = side.getByRole("searchbox", { name: "Search titles and messages" });
   await expect(box).toHaveAttribute("placeholder", "Search titles and messages");
   await box.fill(word);
-  // Her two replies and the user's two messages, newest first: three, then "1 more in this thread".
+  // The agent's two replies and the user's two messages, newest first: three, then "1 more in this thread".
   const hits = side.locator(".hit");
   await expect(hits).toHaveCount(3);
   await expect(hits.first().locator("mark")).toHaveText(word);
@@ -628,7 +628,7 @@ test("Machines lists none, and Add machine reaches a machine before anything is 
   await expect(page.getByRole("button", { name: "SSH" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "Copy" })).toHaveCount(0);
   await page.getByRole("textbox", { name: "Name" }).fill("nowhere");
-  // The account has its own box, starting as hers; an address pasted whole fills it from its account part.
+  // The account has its own box, starting as the agent's; an address pasted whole fills it from its account part.
   const user = page.getByRole("textbox", { name: "User" });
   await expect(user).toHaveValue("lyrica");
   await page.getByRole("textbox", { name: "Address" }).fill("sam@nowhere.invalid");
@@ -641,7 +641,7 @@ test("Machines lists none, and Add machine reaches a machine before anything is 
   // The key and its setup commands come even when the host can't be resolved; Test says why.
   await expect(page.getByRole("button", { name: "Copy", exact: true })).toBeVisible();
   await expect(page.getByText("/etc/ssh/authorized_keys").first()).toBeVisible();
-  // Her account is made first where the machine doesn't have it.
+  // The agent's account is made first where the machine doesn't have it.
   await expect(page.locator("pre.setup").first()).toContainText("sudo useradd --create-home --shell /bin/bash --password '*' lyrica");
   // Its long lines wrap, so nothing is hidden past the block's edge.
   const setup = page.locator("pre.setup");
@@ -704,7 +704,7 @@ test("Add machine on NixOS gives a module for the configuration, a rebuild, and 
   if (process.env.SCREENSHOTS) { await blocks.nth(0).scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SCREENSHOTS}/add-machine-nixos-${page.viewportSize()!.width}.png` }); }
 });
 
-test("A private machine she is refused for going off network is confirmed from its row, and then has nothing left to confirm", async ({ page, baseURL }) => {
+test("A private machine refused for going off network is confirmed from its row, and then has nothing left to confirm", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const vault = { name: "vault", kind: "ssh", address: "lyrica@vault.example", root: null, pool: "private", limit: "ask", keyLine: "", hostKey: `SHA256:${"A".repeat(43)}`, lastUsed: null };
   let accepted = false;
@@ -740,7 +740,7 @@ test("A private machine she is refused for going off network is confirmed from i
   expect((await saved).postDataJSON()).toEqual({ address: "lyrica@10.0.0.9:2222" });
 });
 
-test("Remove machine offers what she left there as optional commands, and removes without running them", async ({ page, baseURL }) => {
+test("Remove machine offers what the agent left there as optional commands, and removes without running them", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const box = { name: "box", kind: "ssh", address: "lyrica@box.lan", root: null, pool: "general", limit: "ask", keyLine: `restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${"x".repeat(43)}`, hostKey: `SHA256:${"A".repeat(43)}`, offNetwork: false, lastUsed: null };
   let removed = false;
@@ -751,7 +751,7 @@ test("Remove machine offers what she left there as optional commands, and remove
   await section.getByRole("button", { name: "Actions for box" }).click();
   await page.getByRole("menuitem", { name: "Remove" }).click();
   const dialog = page.getByRole("dialog", { name: "Remove machine" });
-  // Her key, her sudo lines and her account, each a block with its own Copy.
+  // The agent's key, its sudo lines and its account, each a block with its own Copy.
   const cleanup = dialog.getByRole("region", { name: "Clean up box" });
   await expect(cleanup.locator("pre")).toHaveCount(3);
   await expect(cleanup.locator("pre").nth(0)).toContainText("/etc/ssh/authorized_keys/lyrica");
@@ -770,7 +770,7 @@ test("Add machine for a Proxmox offers the user's own Proxmox user, with its war
   const userId = await enter(page, baseURL!);
   await page.goto(`/#/u/${userId}/settings/machines/new`);
   await page.getByRole("button", { name: "Proxmox" }).click();
-  // Her own account is the default: no User field, no warnings.
+  // The agent's own account is the default: no User field, no warnings.
   await expect(page.getByLabel("Account")).toHaveValue("agent");
   await expect(page.getByRole("textbox", { name: "User" })).toHaveCount(0);
   await page.getByRole("textbox", { name: "Name" }).fill("pve");
@@ -806,7 +806,7 @@ test("Replace key tries the machine as saved and shows what it answered", async 
   await page.getByRole("region", { name: "Machines", exact: true }).getByRole("button", { name: "Actions for garden-pi" }).click();
   const probed = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/machines/probe"));
   await page.getByRole("menuitem", { name: "Replace key" }).click();
-  // The probe names the machine as saved, not the page's empty form, and tries her own key rather than a new one.
+  // The probe names the machine as saved, not the page's empty form, and tries the agent's own key rather than a new one.
   expect((await probed).postDataJSON()).toEqual({ kind: "ssh", name: "garden-pi", address: "pi@127.0.0.1:1", replace: true });
   await expect(page.getByRole("heading", { level: 2, name: "Replace key" })).toBeVisible();
   await expect(page.getByText("garden-pi · pi@127.0.0.1:1")).toBeVisible();
@@ -816,31 +816,31 @@ test("Replace key tries the machine as saved and shows what it answered", async 
   await noHorizontalScroll(page);
 });
 
-test("Replace key shows her key's setup again when the machine answers but refuses her login", async ({ page, baseURL }) => {
+test("Replace key shows the agent's key setup again when the machine answers but refuses the login", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   await page.evaluate(async (userId) => {
     const call = async (path: string, body: unknown) => (await fetch(`/api/u/${userId}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json() as Promise<{ draft: unknown }>;
     const probe = await call("/machines/probe", { name: "garden-pi", address: "pi@127.0.0.1:1" });
     await call("/machines", { name: "garden-pi", address: "pi@127.0.0.1:1", pool: "general", draft: probe.draft, hostKey: `SHA256:${"A".repeat(43)}` });
   }, userId);
-  // A reinstalled machine: it shows a host key, but her key isn't in its keys file any more.
+  // A reinstalled machine: it shows a host key, but the agent's key isn't in its keys file any more.
   const probes: { replace?: boolean; draft?: string }[] = [];
   await page.route(/\/api\/u\/[^/]+\/machines\/probe$/, async (route) => {
     const body = route.request().postDataJSON() as { replace?: boolean; draft?: string };
     probes.push(body);
     const fingerprint = `SHA256:${"B".repeat(43)}`;
     if (body.replace) {
-      await route.fulfill({ json: { setup: "# 1. Her key, in a file only root can change, beside any key already there\ntouch /etc/ssh/authorized_keys/pi\ngrep -qxF -- 'restrict ssh-ed25519 AAAA' /etc/ssh/authorized_keys/pi || printf '%s\\n' 'restrict ssh-ed25519 AAAA' >> /etc/ssh/authorized_keys/pi", fingerprint, login: false, problem: "All configured authentication methods failed", offNetwork: false } });
+      await route.fulfill({ json: { setup: "# 1. The agent's key, in a file only root can change, beside any key already there\ntouch /etc/ssh/authorized_keys/pi\ngrep -qxF -- 'restrict ssh-ed25519 AAAA' /etc/ssh/authorized_keys/pi || printf '%s\\n' 'restrict ssh-ed25519 AAAA' >> /etc/ssh/authorized_keys/pi", fingerprint, login: false, problem: "All configured authentication methods failed", offNetwork: false } });
       return;
     }
     // New key pair: a fresh draft, which logs in once its line is on the machine (the Test step).
-    await route.fulfill({ json: { draft: "d1", keyLine: "restrict ssh-ed25519 NEWKEY", setup: "# 1. Her key\nprintf '%s\\n' 'restrict ssh-ed25519 NEWKEY' >> /etc/ssh/authorized_keys/pi", fingerprint, login: body.draft === "d1", ...(body.draft === "d1" ? {} : { problem: "All configured authentication methods failed" }), offNetwork: false } });
+    await route.fulfill({ json: { draft: "d1", keyLine: "restrict ssh-ed25519 NEWKEY", setup: "# 1. The agent's key\nprintf '%s\\n' 'restrict ssh-ed25519 NEWKEY' >> /etc/ssh/authorized_keys/pi", fingerprint, login: body.draft === "d1", ...(body.draft === "d1" ? {} : { problem: "All configured authentication methods failed" }), offNetwork: false } });
   });
   await page.goto(`/#/u/${userId}/settings/machines`);
   await page.getByRole("region", { name: "Machines", exact: true }).getByRole("button", { name: "Actions for garden-pi" }).click();
   await page.getByRole("menuitem", { name: "Replace key" }).click();
   await expect(page.getByRole("heading", { level: 2, name: "Replace key" })).toBeVisible();
-  // The Key step comes back with the setup for her existing key, Copy and Test; the Fingerprint step says why the login failed, and Confirm still works for the host key alone.
+  // The Key step comes back with the setup for the agent's existing key, Copy and Test; the Fingerprint step says why the login failed, and Confirm still works for the host key alone.
   const key = page.getByRole("region", { name: "Key" });
   await expect(key.getByText("is no longer accepted there")).toBeVisible();
   await expect(key.getByText("/etc/ssh/authorized_keys/pi").first()).toBeVisible();
@@ -901,7 +901,7 @@ test("Git accounts lists none, and Add account checks the token with the host be
 test("Git accounts show their state, and a thread's Repositories adds from what each account can see", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const since = new Date(Date.now() - 3 * 3600_000).toISOString();
-  // Away is a private account she is refused because its host left the network, until its Use anyway is confirmed.
+  // Away is a private account refused because its host left the network, until its Use anyway is confirmed.
   const away = { name: "Away", kind: "gitea", host: "git.example", account: "lyrica", pool: "private" };
   let accepted = false;
   await page.route("**/git-accounts", (r) => r.request().method() === "GET" ? r.fulfill({ json: [
@@ -1064,7 +1064,7 @@ test("an administrator sees how Lyrica is reached", async ({ page, baseURL }) =>
   await expect(section.getByRole("region", { name: "Web access status" })).toContainText("Only on this machine");
   await section.getByLabel("Built-in Caddy").check();
   await expect(section.getByLabel("DNS provider")).toBeVisible();
-  // Off while Tailnet is off: her ts.net name beside the hostname is a choice.
+  // Off while Tailnet is off: the server's ts.net name beside the hostname is a choice.
   await expect(section.getByLabel("Tailnet name", { exact: true })).not.toBeChecked();
   await section.getByLabel("A proxy elsewhere").check();
   await expect(section.getByLabel("Proxy addresses")).toBeVisible();
@@ -1085,7 +1085,7 @@ test("an administrator sees how Lyrica is reached", async ({ page, baseURL }) =>
     }
     await page.emulateMedia({ colorScheme: null });
   };
-  // A healthy certificate read at the address she serves on while the name points at another
+  // A healthy certificate read at the address the server serves on while the name points at another
   // device: both facts are on the card, so a good certificate can't hide a wrong address.
   const answer = (dns: unknown) => page.route("**/admin/web-access/status", (r) => r.fulfill({ json: {
     mode: "builtin", name: "lyrica.example.net",
@@ -1101,7 +1101,7 @@ test("an administrator sees how Lyrica is reached", async ({ page, baseURL }) =>
   await noHorizontalScroll(page);
   await shot("web-access-points-elsewhere");
   await page.unroute("**/admin/web-access/status");
-  // Her own tailnet address: forwarded to Caddy on loopback, beside her ts.net name or not.
+  // The server's own tailnet address: forwarded to Caddy on loopback, beside its ts.net name or not.
   await answer({ addresses: ["100.101.102.103"], served: true, tailnet: "forwarded" });
   await section.getByRole("button", { name: "Check again" }).click();
   await expect(status).toContainText("tailnet address");
@@ -1357,13 +1357,13 @@ test("a thread's subagents open in a drawer from the header: working ones first,
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
-test("the pages she read show under her reply as Sources, each opening in a new tab", async ({ page, baseURL }) => {
+test("the pages the agent read show under its reply as Sources, each opening in a new tab", async ({ page, baseURL }) => {
   needsSandbox(true);
   const userId = await enter(page, baseURL!);
   await newThread(page, "General");
   await send(page, "Hello there");
   await expect(page.getByText("You said: Hello there")).toBeVisible();
-  // Her fetches run in the thread's sandbox: the fake's pages are on this machine, so the thread needs local services.
+  // The agent's fetches run in the thread's sandbox: the fake's pages are on this machine, so the thread needs local services.
   const thread = threadIdOf(page.url());
   await page.evaluate(async (path) => {
     await fetch(path, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ services: true }) });
@@ -1371,7 +1371,7 @@ test("the pages she read show under her reply as Sources, each opening in a new 
   const fake = `http://127.0.0.1:${Number(new URL(baseURL!).port) + 10}`;
   await send(page, `fetch: ${fake}/page/moths-at-night, ${fake}/page/a-luna-moth-diary-of-seven-short-days-and-nights, ${fake}/page/moths-at-night`);
   await expect(page.getByText("Read them.")).toBeVisible();
-  // Under her words, in the turn that read them.
+  // Under the agent's words, in the turn that read them.
   const sources = page.locator(".turn").filter({ hasText: "Read them." }).getByRole("list", { name: "Sources" });
   await expect(sources.getByRole("link")).toHaveCount(2);
   const first = sources.getByRole("link").first();
@@ -1406,7 +1406,7 @@ test("a source read from the offline copy of Wikipedia opens in the app: the art
     await send(page, `fetch: https://en.wikipedia.org/wiki/Lute, ${lute}`);
     await expect(page.getByText("Read them.")).toBeVisible();
     const sources = page.locator(".turn").filter({ hasText: "Read them." }).getByRole("list", { name: "Sources" });
-    // Her marker says the offline copy answered, not wikipedia.org. Once her calls fold into a run, the run opens to show it.
+    // The agent's marker says the offline copy answered, not wikipedia.org. Once its calls fold into a run, the run opens to show it.
     const marker = page.locator(".marker[data-type='tool']").filter({ hasText: "web_fetch https://en.wikipedia.org/wiki/Lute" });
     await expect(async () => {
       const closed = page.locator(".marker.tool-run > button[aria-expanded='false']");
@@ -1443,7 +1443,7 @@ test("a source read from the offline copy of Wikipedia opens in the app: the art
   }
 });
 
-test("her pictures stay put while her reply streams and after it, so the page neither flashes nor jumps", async ({ page, baseURL }) => {
+test("the agent's pictures stay put while its reply streams and after it, so the page neither flashes nor jumps", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const fake = `http://127.0.0.1:${Number(new URL(baseURL!).port) + 10}`;
   const kiwix = (address: string) => page.evaluate(async ([path, a]) => {
@@ -1461,11 +1461,11 @@ test("her pictures stay put while her reply streams and after it, so the page ne
     const mark = () => picture.locator("img").evaluate((img) => { (img as HTMLImageElement & { kept?: boolean }).kept = true; });
     const kept = () => picture.locator("img").evaluate((img) => Boolean((img as HTMLImageElement & { kept?: boolean }).kept));
     await mark();
-    const hers = page.locator(".msg.agent");
-    await expect(hers.getByText("carried by traders", { exact: false })).toBeVisible();
+    const agentMessage = page.locator(".msg.agent");
+    await expect(agentMessage.getByText("carried by traders", { exact: false })).toBeVisible();
     expect(await kept()).toBe(true);
     if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/streaming-picture-${page.viewportSize()!.width}.png` });
-    await expect(hers.getByText("Players tuned it in courses of paired strings.")).toBeVisible();
+    await expect(agentMessage.getByText("Players tuned it in courses of paired strings.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
     // The stored copy replaces the live reply (a new element, by design) a moment after Stop goes: wait for it, its
     // section numbered, before marking, or the swap lands after the mark and reads as a remount.
@@ -1481,7 +1481,7 @@ test("her pictures stay put while her reply streams and after it, so the page ne
   }
 });
 
-test("a picture of the offline copy of Wikipedia shows in her reply through lyricad; another remote image stays a link", async ({ page, baseURL }) => {
+test("a picture of the offline copy of Wikipedia shows in the agent's reply through lyricad; another remote image stays a link", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const fake = `http://127.0.0.1:${Number(new URL(baseURL!).port) + 10}`;
   const kiwix = (address: string) => page.evaluate(async ([path, a]) => {
@@ -1520,7 +1520,7 @@ test("a picture of the offline copy of Wikipedia shows in her reply through lyri
   }
 });
 
-test("artifacts: import a page on the Files panel's Artifacts tab, open it in the viewer, add and restore versions, and open one from her reply's card", async ({ page, baseURL }) => {
+test("artifacts: import a page on the Files panel's Artifacts tab, open it in the viewer, add and restore versions, and open one from the agent's reply card", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const html = (word: string) => Buffer.from(`<!doctype html><title>Picker</title><body><h1>${word}</h1><script>console.log("ran ${word}")</script></body>`);
   // The thread's Files panel has an Artifacts tab, empty at first.
@@ -1569,7 +1569,7 @@ test("artifacts: import a page on the Files panel's Artifacts tab, open it in th
   await noHorizontalScroll(page);
   const id = (await row.getAttribute("data-artifact"))!;
 
-  // Her reply's card names the version her call made and opens that one.
+  // The agent's reply card names the version its call made and opens that one.
   await page.route(`**/api/u/${userId}/threads/general/${encodeURIComponent(threadId)}/messages`, (route) => route.fulfill({ json: {
     messages: [{ id: `e:${threadId}#1`, n: 1, role: "assistant", createdAt: "2026-11-11T12:00:00Z", parts: [
       { type: "tool", toolCallId: "p1", name: "page", args: { action: "publish", path: "picker.html" }, result: "Published.", isError: false },
@@ -1600,7 +1600,7 @@ test("a command's whole output scrolls in its row, and a named background job st
   needsSandbox();
   await enter(page, baseURL!);
   await newThread(page, "General");
-  // 3,000 lines: more than her result holds, all of it kept.
+  // 3,000 lines: more than the tool's result holds, all of it kept.
   await send(page, "run: seq -f 'line %g' 1 3000");
   await expect(page.getByText("The command finished.")).toBeVisible();
   await page.locator(".marker[data-type='tool']").getByRole("button", { name: /bash/ }).click();

@@ -1,5 +1,5 @@
 // The setup page (docs/daemon.md) against a lyricad with no self.db
-// (e2e/serve.ts … setup), then her name, Tailnet and Updates in Administration.
+// (e2e/serve.ts … setup), then the agent's name, Tailnet and Updates in Administration.
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +10,7 @@ const setupCodeFile = (port: number) => join(tmpdir(), `lyrica-e2e-setup-code-${
 
 test.describe.configure({ mode: "serial" });
 
-test("the setup page takes the code, her name and the first administrator, skips Tailnet and Models, and lands signed in", async ({ page, baseURL }) => {
+test("the setup page takes the code, the agent's name and the first administrator, skips Tailnet and Models, and lands signed in", async ({ page, baseURL }) => {
   const code = readFileSync(setupCodeFile(Number(new URL(baseURL!).port)), "utf8").trim();
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Set up Lyrica" })).toBeVisible();
@@ -44,15 +44,15 @@ test("the setup page takes the code, her name and the first administrator, skips
   await expect(done).toContainText("Administratorada");
   await done.getByRole("button", { name: "Start a chat" }).click();
   await expect(page.getByText("Switch user")).toBeAttached();
-  // Her name is on the page, and stays after a reload.
+  // The agent's name is on the page, and stays after a reload.
   await expect(page.locator(".brand")).toHaveText("Aria");
   await page.reload();
   await expect(page.locator(".brand")).toHaveText("Aria");
   await expect(page).toHaveTitle("Aria");
 });
 
-test("Administration: her name changes from Agent name, Tailnet says what's missing, and Updates says there is no updater", async ({ page }) => {
-  // A new browser: she is unlocked, so it goes straight to Log in.
+test("Administration: the agent's name changes from Agent name, Tailnet says what's missing, and Updates says there is no updater", async ({ page }) => {
+  // A new browser: the server is unlocked, so it goes straight to Log in.
   await page.goto("/");
   await page.getByLabel("Login name").fill("ada");
   await page.getByLabel("Password").fill("pw");

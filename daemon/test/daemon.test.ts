@@ -492,7 +492,7 @@ describe("the memory browser", () => {
       { pool: "general", done: 0, total: 3 }, { pool: "private", done: 0, total: 1 },
     ] });
   });
-  it("orders a layer by when it was added, how much she used it or title, across both pools, paged by offset", async () => {
+  it("orders a layer by when it was added, how much the agent used it or title, across both pools, paged by offset", async () => {
     const rt = await runtime();
     const { base, d } = await daemon(rt);
     await browser(base).post("/api/unlock", { passphrase: "passphrase" });

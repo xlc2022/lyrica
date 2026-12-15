@@ -198,7 +198,7 @@ describe("a night's sleep", () => {
     const plain = await memorySections(v, "what about the tomato idea?", { threadId: other.id, user, folders: [] });
     expect(JSON.stringify(plain)).not.toContain("Ask about the moonlit tomato idea");
     expect(plain.opening).toBeUndefined();
-    // A thread started from it has it, and she opens with it.
+    // A thread started from it has it, and the agent opens with it.
     const chat = v.own.createThread({ interface: "web" });
     v.own.startItem(item!.id, chat.id);
     const opened = await memorySections(v, "", { threadId: chat.id, user, folders: [] });
@@ -617,15 +617,15 @@ describe("consolidation that keeps to its job", () => {
     });
     await new Promise((r) => setTimeout(r, 2));
     expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
-    // Nothing any phase was sent holds what the thread said: not her context, the page index, read_memory, recall or the old WAKE.
+    // Nothing any phase was sent holds what the thread said: not the agent's context, the page index, read_memory, recall or the old WAKE.
     for (const c of [...seen.consolidate, ...seen.dream, ...seen.wake]) expect(said(c)).not.toContain("Miso");
     expect(seen.wake.length).toBeGreaterThan(0);
     expect(said(seen.wake[0]!)).not.toContain("Last WAKE");
-    // She is told what the page still rests on, and writes it again from that.
+    // Sleep is told what the page still rests on, and writes it again from that.
     expect(said(seen.consolidate[0]!)).toContain(`- [p:about-user]: [${lab.note}]`);
     expect(said(seen.consolidate[0]!)).not.toContain(cat.note!);
     expect(said(seen.consolidate[1]!)).toContain("Nothing found for p:about-user");
-    // Once written again it is hers to read.
+    // Once written again it is the agent's to read.
     expect(said(seen.consolidate.at(-1)!)).toContain(`Three nodes [${lab.note}].`);
     expect(v.own.get("p:about-user")).toMatchObject({ text: `Three nodes [${lab.note}].`, flagged: false });
     expect(v.own.revisions("p:about-user")).toHaveLength(1);
@@ -713,9 +713,9 @@ describe("consolidation that keeps to its job", () => {
     const seen = s.script({});
     await new Promise((r) => setTimeout(r, 2));
     expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
-    // Nothing else stood behind the pets page, so plain code removed it; the other waits, kept from her, to be written again.
+    // Nothing else stood behind the pets page, so plain code removed it; the other waits, kept from the agent, to be written again.
     expect(v.own.get("p:pets")).toBeUndefined();
-    // A project's page keeps the person's instructions, and loses only what she wrote.
+    // A project's page keeps the person's instructions, and loses only what sleep wrote.
     expect(v.own.get(`p:${projectSlug(chat.id)}`)).toMatchObject({ text: "", summary: "", instructions: "Use SQLite.", flagged: false });
     expect(said(seen.consolidate[0]!)).toContain("- [p:about-user]: nothing else\\n  Ada wrote this on it, and it stays word for word:\\nI prefer short answers");
     expect(said(seen.consolidate[0]!)).not.toContain("p:pets");
@@ -738,7 +738,7 @@ describe("consolidation that keeps to its job", () => {
     const prompt = said(seen.wake[0]!);
     expect(prompt).toContain("It is a draft, not a source");
     expect(prompt).toContain(`[${done.note}]`);
-    // The old WAKE comes once, in the instruction, not again as what she woke up with.
+    // The old WAKE comes once, in the instruction, not again as the WAKE sleep started from.
     expect(prompt.split(lastWake.slice(0, 40)).length).toBe(2);
     v.close();
   });
@@ -770,7 +770,7 @@ describe("consolidation that keeps to its job", () => {
     v.close();
   });
 
-  it("writes {user} for the name in the journal, WAKE and what she raises, and shows the name", async () => {
+  it("writes {user} for the name in the journal, WAKE and what the agent raises, and shows the name", async () => {
     const s = await setup();
     const v = s.view();
     s.talk(v, "I'm thinking about the garden.", "{user} is planning the garden");
@@ -803,7 +803,7 @@ describe("keeping notes tidy", () => {
       consolidate: [
         (c) => {
           const prompt = said(c);
-          // The older copy is folded into the newer one by code, so she never sees it; the near copy she judges.
+          // The older copy is folded into the newer one by code, so sleep never sees it; the near copy sleep judges.
           expect(prompt).not.toContain(first.note!);
           expect(prompt).toContain("Notes that read much the same");
           expect(prompt).toContain(`[${copy.note}], [${near.note}]`);
@@ -824,7 +824,7 @@ describe("keeping notes tidy", () => {
     expect(said(seen.consolidate[3]!)).toContain("Archived 1 note into p:tea");
     expect(said(seen.consolidate[4]!)).toContain(`p:tea doesn't cite ${near.note}`);
     expect(v.own.get(first.note!)!.supersededBy).toBe(copy.note);
-    // Archived, she reads it by ID but recall finds the page.
+    // Archived, the agent reads it by ID but recall finds the page.
     expect(v.own.get(copy.note!)!.archived).toBe(true);
     expect(v.own.search("green tea", { kinds: ["note", "page"] }).map((h) => h.id)).not.toContain(copy.note);
     expect(v.own.search("green tea", { kinds: ["note", "page"] }).map((h) => h.id)).toContain("p:tea");
@@ -881,7 +881,7 @@ describe("project pages", () => {
     v.close();
   });
 
-  it("keeps Ada's instructions on a project's page word for word, and still rewrites its own part after she edits them", async () => {
+  it("keeps Ada's instructions on a project's page word for word, and still rewrites its own part after Ada edits them", async () => {
     const s = await setup();
     const v = s.view();
     const p = project(v, "Write the changelog in German.", "{user} wants the garden app's changelog in German");
@@ -1050,7 +1050,7 @@ describe("undoing a night, and a line for tonight", () => {
     v.close();
   });
 
-  it("refuses when someone changed what the night wrote, naming it, and while she's still asleep", async () => {
+  it("refuses when someone changed what the night wrote, naming it, and while sleep is still running", async () => {
     const s = await setup();
     const v = s.view();
     const t = s.talk(v, "The garden has tomatoes.", "{user} grows tomatoes");
@@ -1065,12 +1065,12 @@ describe("undoing a night, and a line for tonight", () => {
     // A running night can't be undone at all.
     const running = owner.general.startSleepRun("manual", new Date().toISOString());
     expect(owner.general.undoableRun()).toBeUndefined();
-    expect(owner.general.sleepUndoBlock(running)).toBe("She's still asleep.");
+    expect(owner.general.sleepUndoBlock(running)).toBe("Sleep is still running.");
     owner.close();
     v.close();
   });
 
-  it("puts the person's line into that pool's dream only, sleeps for it alone, and clears it once she has dreamed", async () => {
+  it("puts the person's line into that pool's dream only, sleeps for it alone, and clears it once the dream has run", async () => {
     const s = await setup();
     const owner = s.memory.openOwnerView(s.ada.id);
     owner.general.setSleepFocus("  the trip to   Lisbon ", `user:${s.ada.id}`);

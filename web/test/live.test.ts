@@ -53,7 +53,7 @@ describe("the live view of a thread's stream", () => {
     expect(run([{ type: "hello", busy: false, queued: [], permissions: [], making: [], liveCall: { ms: 1 } }]).liveCall).toBeUndefined();
   });
 
-  it("shows a message she comes back to mid-reasoning from its start, and keeps adding to it", () => {
+  it("shows a message the person comes back to mid-reasoning from its start, and keeps adding to it", () => {
     // lyricad sends the message so far, joined, before hello; the stream then goes on.
     const s = run([
       { type: "message_start", model: "m" },
@@ -65,7 +65,7 @@ describe("the live view of a thread's stream", () => {
     expect(s.items).toEqual([{ role: "assistant", model: "m", parts: [{ type: "thinking", text: "First I weigh it. Then I answer." }] }]);
   });
 
-  it("builds her reply from deltas, markers and tool results, and drops it once the stored copy is loaded", () => {
+  it("builds the agent's reply from deltas, markers and tool results, and drops it once the stored copy is loaded", () => {
     const s = run([
       { type: "hello", busy: false, queued: [], permissions: [], making: [] },
       { type: "sent", text: "hi" },
@@ -173,7 +173,7 @@ describe("the live view of a thread's stream", () => {
     expect(run([{ type: "turn_end", aborted: false }, { type: "stored" }], s).items).toEqual([]);
   });
 
-  it("a steered follow-up leaves the queue but shows only when she takes it", () => {
+  it("a steered follow-up leaves the queue but shows only when the agent takes it", () => {
     const s = run([
       { type: "hello", busy: true, queued: [], permissions: [], making: [] },
       { type: "queue", queued: [{ id: "q1", text: "one" }, { id: "q2", text: "two" }] },
@@ -240,7 +240,7 @@ describe("the live view of a thread's stream", () => {
     expect(run([{ type: "stored" }], busy).items).toHaveLength(1);
   });
 
-  it("shows a clip made in the background as hers, under its call's marker", () => {
+  it("shows a clip made in the background as the agent's, under its call's marker", () => {
     const video = { type: "video" as const, path: "/workspace/videos/a.mp4", model: "box/Clip", width: 704, height: 704, duration: 5, audio: false };
     const call = { type: "tool" as const, name: "image", toolCallId: "c1:made", args: { action: "animate", prompt: "She waves" }, result: "The clip is ready.", isError: false };
     expect(run([{ type: "notice", text: "The clip is ready.", status: "clip", video, call }]).items).toEqual([{ role: "assistant", parts: [call, video] }]);
@@ -384,7 +384,7 @@ describe("stored user messages replacing live copies", () => {
   });
 });
 
-// Principle 1: a thread opened mid-turn shows her question card once, not its stored copy beside the live one.
+// Principle 1: a thread opened mid-turn shows the agent's question card once, not its stored copy beside the live one.
 describe("stored messages the stream is also showing", () => {
   const ask = (n: number, toolCallId: string): Message => ({
     id: `e:web/test#${n}`, n, role: "assistant", parts: [{ type: "tool", toolCallId, name: "threads", args: { action: "ask" } }], createdAt: "2026-10-12T10:00:00Z",
@@ -402,7 +402,7 @@ describe("stored messages the stream is also showing", () => {
   });
 });
 
-// An arrival is new tail content while scrolled up; the key follows the real ordered tail, not just her reply.
+// An arrival is new tail content while scrolled up; the key follows the real ordered tail, not just the agent's reply.
 describe("the conversation's tail key", () => {
   const assistant = (n: number, text: string): Message => ({ id: `e:web/test#${n}`, n, role: "assistant", parts: [{ type: "text", text }], createdAt: "2026-10-12T10:00:00Z" });
   const user = (n: number, text: string): Message => ({ id: `e:web/test#${n}`, n, role: "user", parts: [{ type: "text", text }], createdAt: "2026-10-12T10:00:00Z" });

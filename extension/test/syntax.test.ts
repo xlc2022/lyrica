@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import type { ExecutionTarget } from "@lyrica/core";
 import { createSyntaxExtension, syntaxCheck } from "../src/syntax.ts";
 
-/** She writes each file in turn; the fake target's checker fails for a path with "bad" in it, and is missing on `nonode`. */
+/** The agent writes each file in turn; the fake target's checker fails for a path with "bad" in it, and is missing on `nonode`. */
 async function scenario(writes: { path: string; machine?: string; fail?: boolean }[]) {
   const dir = mkdtempSync(join(tmpdir(), "lyrica-syntax-"));
   const faux = fauxProvider({ provider: "faux", models: [{ id: "coder" }] });

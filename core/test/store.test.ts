@@ -137,7 +137,7 @@ describe("notes", () => {
     expect(own.search("what does Al drink?").map((h) => h.id)).toContain(tea);
   });
 
-  it("automatic recall leaves out her name and needs more than one shared word", async () => {
+  it("automatic recall leaves out the agent's name and needs more than one shared word", async () => {
     const { memory, ada } = await setup();
     const { own } = memory.openThreadView(ada.id, "general");
     const s = said(own, "branches");
@@ -147,7 +147,7 @@ describe("notes", () => {
       { text: "{user} drinks green tea in the morning", source: s.entry },
     ], { author: "lyrica", thread: s.thread });
     const auto = { minWords: 2, skip: ["Lyrica"] };
-    // Before: her name alone brought up the branch.
+    // Before: the agent's name alone brought up the branch.
     expect(own.search("Hi Lyrica, do you have a body?").map((h) => h.id)).toContain(branch);
     expect(own.search("Hi Lyrica, do you have a body?", auto).map((h) => h.id)).toEqual([body]);
     // One shared word out of several isn't enough; a name counts once, by its mention token.
@@ -277,7 +277,7 @@ describe("notes", () => {
     expect(own.search(query, { ...auto, pages: true }).map((h) => h.id).sort()).toEqual([risotto, mushrooms].sort());
   });
 
-  it("automatic recall doesn't count words common in her memory", async () => {
+  it("automatic recall doesn't count words common in the agent's memory", async () => {
     const { memory, ada } = await setup();
     const { own } = memory.openThreadView(ada.id, "general");
     const s = said(own, "plans");
@@ -287,13 +287,13 @@ describe("notes", () => {
       { text: "{user} wants another picture of the red fox", source: s.entry },
     ], { author: "lyrica", thread: s.thread });
     const auto = { minWords: 2 };
-    // "create" and "one" are in most of her memory: they can't carry a match on their own.
+    // "create" and "one" are in most of the agent's memory: they can't carry a match on their own.
     expect(own.search("Create another one of a fox").map((h) => h.id)).toContain(brief);
     expect(own.search("Create another one of a fox", auto).map((h) => h.id)).toEqual([fox]);
     expect(own.search("Create one", auto)).toEqual([]);
   });
 
-  it("counts a message from another of her threads as hers, not the person's", async () => {
+  it("counts a message from another of the agent's threads as the agent's, not the person's", async () => {
     const { memory, ada } = await setup();
     const { own } = memory.openThreadView(ada.id, "general");
     const brief = said(own, "[From t:web/1a2b3c4d]\n\nImplement the zebra crossing fix");
@@ -938,7 +938,7 @@ describe("threads", () => {
     own.putPage({ slug: projectSlug(project.id), title: "Homelab", summary: "the move", text: "DNS is done; rack next." }, "sleep");
     expect(own.pageForProject(project.id)).toMatchObject({ instructions: "Ask before buying anything over $50.", text: "DNS is done; rack next." });
     expect(() => own.edit(page, { instructions: "Buy anything." }, "sleep")).toThrow(/only be changed by the user/);
-    // Lyrica changes them only through setProjectInstructions (her `threads instructions`), never by editing the page.
+    // Lyrica changes them only through setProjectInstructions (the agent's `threads instructions`), never by editing the page.
     expect(() => own.edit(page, { instructions: "Buy anything." }, "lyrica")).toThrow(/only be changed by the user/);
     own.setProjectInstructions(project.id, "Ask before buying anything over $100.", "lyrica");
     expect(own.pageForProject(project.id)).toMatchObject({ instructions: "Ask before buying anything over $100.", text: "DNS is done; rack next." });

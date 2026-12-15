@@ -12,13 +12,13 @@ import { withModels } from "../core/test/helpers.ts";
 
 // Scenario: Lyrica chooses between a subagent and a child thread the way Claude does.
 //
-// A subagent (delegate) when she needs a bounded answer to carry on; a child
+// A subagent (delegate) when the agent needs a bounded answer to carry on; a child
 // thread (threads start) when the work is a stream of its own that the person
 // may follow or steer. Three requests of each kind.
 //
-// Scripted (always): her prompt carries the rule and both tools. With a real
+// Scripted (always): the agent's prompt carries the rule and both tools. With a real
 // model (LYRICA_EVAL_BASE_URL, LYRICA_EVAL_MODEL, optional LYRICA_EVAL_API_KEY,
-// an OpenAI-compatible endpoint), each request goes to it and her first tool
+// an OpenAI-compatible endpoint), each request goes to it and the agent's first tool
 // call is recorded; the run stops there, so nothing is delegated or started.
 // A wrong pick is evidence about the guidance, not a broken build.
 
@@ -61,7 +61,7 @@ async function setup(real: boolean) {
   dirs.push(cwd);
   const delegation = new Delegation({ users: m.users, memory, models: m.models, cwd });
 
-  /** Her first tool call for the request, or "none". */
+  /** The agent's first tool call for the request, or "none". */
   const pick = async (request: string): Promise<string> => {
     const view = memory.openThreadView(m.ada.id, "general");
     const { id } = view.own.createThread({ interface: "web" });
@@ -94,7 +94,7 @@ async function setup(real: boolean) {
 }
 
 describe("a subagent or a child thread", () => {
-  it("her prompt carries the rule, and both tools", async () => {
+  it("the agent's prompt carries the rule, and both tools", async () => {
     const m = await setup(false);
     let seen: ChatRequest | undefined;
     m.cloud.respond((c) => { seen = c; return { text: "Sure." }; });
@@ -106,7 +106,7 @@ describe("a subagent or a child thread", () => {
     expect(prompt).toContain("Start a child thread (threads start) when the work is a stream of its own");
   });
 
-  it.skipIf(!process.env.LYRICA_EVAL_BASE_URL || !process.env.LYRICA_EVAL_MODEL)("with a real model, she picks a subagent for bounded answers and a child thread for streams of work", async () => {
+  it.skipIf(!process.env.LYRICA_EVAL_BASE_URL || !process.env.LYRICA_EVAL_MODEL)("with a real model, the agent picks a subagent for bounded answers and a child thread for streams of work", async () => {
     const m = await setup(true);
     const picks: string[] = [];
     for (const r of SUBAGENT) picks.push(`delegate <- ${await m.pick(r)}: ${r}`);

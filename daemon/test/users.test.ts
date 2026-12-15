@@ -147,12 +147,12 @@ describe("persona proposals", () => {
     const lt = threadOf(d, rt.ada.id);
     expect(proposals.propose(lt.view, lt.threadId, { path: "persona_topics/music.md", text: "x", reason: "y", author: "sleep" }).sent).toBe(true);
     expect((await ada.get<PersonaProposal[]>(`/api/u/${rt.ada.id}/admin/proposals`)).body.at(-1)).toMatchObject({ sentBy: `user:${rt.ada.id}`, edited: false });
-    // Notifications credit her with each, and name the sender only when it isn't the administrator reading them.
+    // Notifications credit the agent with each, and name the sender only when it isn't the administrator reading them.
     const titles = (await ada.get<NotificationPage>(`/api/u/${rt.ada.id}/notifications`)).body.items.filter((n) => n.type === "approval").map((n) => n.title).sort();
-    const her = d.name(), sender = d.services!.users.get(rt.sam.id)!.profile.displayName;
+    const agent = d.name(), sender = d.services!.users.get(rt.sam.id)!.profile.displayName;
     expect(titles).toEqual([
-      `${her}'s change to persona_topics/friends.md, sent on by ${sender}, waits for approval`,
-      `${her}'s change to persona_topics/music.md waits for approval`,
+      `${agent}'s change to persona_topics/friends.md, sent on by ${sender}, waits for approval`,
+      `${agent}'s change to persona_topics/music.md waits for approval`,
     ]);
     // A persona item from sleep isn't listed beside the approval that stands for it; a thought is.
     lt.view.own.addItem("s:test", { kind: "persona", text: "persona_topics/music.md: y" });

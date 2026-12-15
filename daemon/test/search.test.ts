@@ -23,7 +23,7 @@ const say = (d: Lyricad, userId: string, pool: Pool, thread: string, role: "user
 const marked = (h: SearchHit) => h.marks.map(([a, b]) => h.snippet.slice(a, b));
 
 describe("message search", () => {
-  it("finds the user's messages and her replies in the pools and threads the list shows, as marked sentences, and logs no text", async () => {
+  it("finds the user's messages and the agent's replies in the pools and threads the list shows, as marked sentences, and logs no text", async () => {
     const rt = await runtime();
     const { d, base, logs } = await daemon(rt);
     await browser(base).post("/api/unlock", { passphrase: "passphrase" });
@@ -58,7 +58,7 @@ describe("message search", () => {
     expect(where(hits)).toEqual(["private/Diary#1", "general/Garden#2", "general/Garden#1"]);
     expect(hits.map((h) => h.who)).toEqual(["you", "agent", "you"]);
     expect(hits[1]).toMatchObject({ threadId: garden.id, pool: "general", at: "2026-10-01T10:00:05.000Z" });
-    // Her reply: the sentence that holds the word, without the citation or the Markdown, marked where the word is.
+    // The agent's reply: the sentence that holds the word, without the citation or the Markdown, marked where the word is.
     expect(hits[1]!.snippet).toBe("Put the quokka hutch there, where it gets the morning sun.");
     for (const h of hits) expect(marked(h)).toEqual(["quokka"]);
 

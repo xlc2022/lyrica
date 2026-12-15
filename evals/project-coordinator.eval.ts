@@ -10,18 +10,18 @@ import { afterAll, describe, expect, it } from "vitest";
 import type { ChatRequest } from "../core/test/fake-openai.ts";
 import { withModels } from "../core/test/helpers.ts";
 
-// Scenario: in a project chat she coordinates the way Claude's project chat does.
+// Scenario: in a project chat the agent coordinates the way Claude's project chat does.
 //
-// She answers a quick question herself, starts one thread per task for a
+// It answers a quick question itself, starts one thread per task for a
 // message with several, routes a follow-up to the thread already on it, and
-// saves "run two at a time" as a project note. In a coding project she splits
+// saves "run two at a time" as a project note. In a coding project it splits
 // a build with separable parts into code threads that own different files,
-// keeps a small fix to one thread, and checks the reported result herself.
+// keeps a small fix to one thread, and checks the reported result itself.
 //
-// Scripted (always): her prompt in a project chat carries the coordinator's
-// guidance and her project section. With a real model (LYRICA_EVAL_BASE_URL,
+// Scripted (always): the agent's prompt in a project chat carries the coordinator's
+// guidance and the project section. With a real model (LYRICA_EVAL_BASE_URL,
 // LYRICA_EVAL_MODEL, optional LYRICA_EVAL_API_KEY), each request runs one turn
-// against a host that records what she does without starting anything.
+// against a host that records what the agent does without starting anything.
 // A wrong move is evidence about the guidance, not a broken build.
 
 const dirs: string[] = [];
@@ -64,7 +64,7 @@ async function setup(real: boolean, about = HOMELAB) {
     resolve: () => {},
   };
 
-  /** What she did in one turn of the project chat: each tool she called. */
+  /** What the agent did in one turn of the project chat: each tool it called. */
   const turn = async (request: string): Promise<Done[]> => {
     const view = memory.openThreadView(m.ada.id, "general");
     const call: CallContext = m.models.callContext(m.ada.id, "general", project.id);
@@ -98,7 +98,7 @@ async function setup(real: boolean, about = HOMELAB) {
 }
 
 describe("a project chat", () => {
-  it("her prompt carries the coordinator's guidance and the project section", async () => {
+  it("the agent's prompt carries the coordinator's guidance and the project section", async () => {
     const m = await setup(false);
     let seen: ChatRequest | undefined;
     m.cloud.respond((c) => { seen = c; return { text: "Sure." }; });
@@ -111,7 +111,7 @@ describe("a project chat", () => {
     expect(prompt).toContain("Move DNS to the router");
   });
 
-  it.skipIf(!process.env.LYRICA_EVAL_BASE_URL || !process.env.LYRICA_EVAL_MODEL)("with a real model, she coordinates: answers, splits, routes and remembers", async () => {
+  it.skipIf(!process.env.LYRICA_EVAL_BASE_URL || !process.env.LYRICA_EVAL_MODEL)("with a real model, the agent coordinates: answers, splits, routes and remembers", async () => {
     const m = await setup(true);
     const quick = await m.turn("Quick one: what does a 1U server mean?");
     const several = await m.turn("Three things: order the rack rails, label every cable, and draft the power budget.");
@@ -125,7 +125,7 @@ describe("a project chat", () => {
     expect(rule.map((d) => d.tool)).toContain("remember");
   }, 300_000);
 
-  it.skipIf(!process.env.LYRICA_EVAL_BASE_URL || !process.env.LYRICA_EVAL_MODEL)("with a real model, she scaffolds, splits into code threads and starts a merge thread after the parts report", async () => {
+  it.skipIf(!process.env.LYRICA_EVAL_BASE_URL || !process.env.LYRICA_EVAL_MODEL)("with a real model, the agent scaffolds, splits into code threads and starts a merge thread after the parts report", async () => {
     const m = await setup(true, RACING);
     const build = await m.turn("Build the racing sim: car physics with unit tests, a three.js renderer with a chase camera, and a closed track with checkpoints and a lap timer. Each part is a real chunk of work.");
     const starts = (done: Done[]) => done.filter((d) => d.tool === "threads" && d.action === "start");

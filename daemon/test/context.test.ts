@@ -23,8 +23,8 @@ async function setup(pool: "general" | "private" = "general", window = 16_384) {
     await stream.until((e) => e.type === "turn_end" && stream.events.filter((x) => x.event.type === "turn_end").length > ends, 0, 20_000);
   };
   /**
-   * After her first turn, sets the window to that turn's context plus `headroom`, so a boundary
-   * scenario holds whatever the machine adds to her prompt (paths, tools), which a fixed window doesn't.
+   * After the agent's first turn, sets the window to that turn's context plus `headroom`, so a boundary
+   * scenario holds whatever the machine adds to the agent's prompt (paths, tools), which a fixed window doesn't.
    */
   const fitAfterFirst = (headroom: number) => {
     const first = stream.events.find((e) => e.event.type === "context")!.event as Extract<ThreadEvent, { type: "context" }>;
@@ -33,24 +33,24 @@ async function setup(pool: "general" | "private" = "general", window = 16_384) {
   return { rt, ...dm, ada, model, ref, thread, path, stream, turn, fitAfterFirst };
 }
 
-// Keep these boundary scenarios at the same headroom over her first turn as before the new
+// Keep these boundary scenarios at the same headroom over the agent's first turn as before the new
 // operational guidance. The fake endpoint estimates one token per four chars;
 // allow for JSON/bullet formatting and Pi's 8% reserve at the window's edge.
 const guidanceTokens = Math.ceil((JSON.stringify([...CONTINUATION_GUIDELINES, ...WORK_GUIDELINES, CODING_GUIDELINE, ...MODEL_CHOICE_TEXT, ...THREAD_MODEL_TEXT, ...RECALL_GUIDELINES, ...Object.values(SKILL_TOOL_TEXT)]).length + 96) / (4 * 0.92));
-/** The window over her first turn's context (a long message on top of her prompt) where Pi compacts by the third. */
+/** The window over the agent's first turn context (a long message on top of its prompt) where Pi compacts by the third. */
 const TIGHT = 1406 + guidanceTokens;
 /**
- * The window over her first turn's context where three long turns and a short one still fit, with no compaction.
- * Pi's reserve is 8% of the whole window, which grows with her prompt while this headroom doesn't: 5090 had left
+ * The window over the agent's first turn context where three long turns and a short one still fit, with no compaction.
+ * Pi's reserve is 8% of the whole window, which grows with the agent's prompt while this headroom doesn't: 5090 had left
  * the short turn two tokens under Pi's edge, so a few more tokens of tool text compacted it early.
  */
 const ROOMY = 5600 + guidanceTokens;
 /**
- * The window over her first, medium turn's context where ten more medium turns and a short one fit. It stays above
+ * The window over the agent's first, medium turn context where ten more medium turns and a short one fit. It stays above
  * 20,480, where Pi's reserve is a flat 5,120: just under it the reserve is 8%, and a slightly longer prompt (CI's,
- * or a tool's new text) crossed the line, so Pi compacted on its own and hers had "Nothing to compact". Above it the
- * room for turns is this headroom less 5,120, whatever her prompt, while the newest quarter Pi keeps grows by only
- * a quarter of any growth in her prompt: the turns overrun it by about 2,000 tokens, which holds to roughly 8,000
+ * or a tool's new text) crossed the line, so Pi compacted on its own and the agent's had "Nothing to compact". Above it the
+ * room for turns is this headroom less 5,120, whatever the agent's prompt, while the newest quarter Pi keeps grows by only
+ * a quarter of any growth in the agent's prompt: the turns overrun it by about 2,000 tokens, which holds to roughly 8,000
  * more prompt tokens.
  */
 const MANY = 13500 + guidanceTokens;
@@ -60,7 +60,7 @@ const MORE = ["SECOND", "THIRD", "FOURTH", "FIFTH", "SIXTH", "SEVENTH", "EIGHTH"
 /**
  * Like ROOMY, for turns twice as long (13,400 was the edge; this leaves room). Compacting before a turn needs the newest
  * turns Pi keeps (a quarter of the window, keepRecentFor) to leave an older turn to summarise. Two turns must outweigh a
- * quarter of her prompt and three turns: with long turns that held only while her prompt stayed under about 11,000
+ * quarter of the agent's prompt and three turns: with long turns that held only while that prompt stayed under about 11,000
  * tokens, which the image tool's video fields crossed; with these it holds to about 22,000.
  */
 const ROOMY_LONGER = 15_000 + guidanceTokens;
@@ -76,21 +76,21 @@ const SUMMARY = (`SUMMARY-MARK. We are writing the migration guide for the offer
 const sent = (r: { messages: { content?: unknown }[] }) => JSON.stringify(r.messages);
 
 /**
- * The window the first test measures her prompt in. It was 16,384 until CI's sandbox prompt (every tool, browse
+ * The window the first test measures the agent's prompt in. It was 16,384 until CI's sandbox prompt (every tool, browse
  * included) reached 16,422 tokens; the owner chose to raise it by 1,024 (2026-12-13) rather than cut tool text. Raise
- * it again only by the same kind of agreed decision: the test fails when her prompt leaves Pi no reserve.
+ * it again only by the same kind of agreed decision: the test fails when the agent's prompt leaves Pi no reserve.
  */
 const MEASURED = 17_408;
 
-describe("her context", () => {
-  it("is measured each turn, carried in her status line, and recorded on the call with speeds and no text", async () => {
+describe("the agent's context", () => {
+  it("is measured each turn, carried in the agent's status line, and recorded on the call with speeds and no text", async () => {
     const { rt, ada, model, path, stream, turn } = await setup("general", MEASURED);
     model.reply({ text: "Here is a careful answer about Miso.", slowMs: 120 });
     await turn("tell me about Miso the cat");
     const context = stream.events.find((e) => e.event.type === "context")?.event as Extract<ThreadEvent, { type: "context" }>;
     expect(context.context).toMatchObject({ window: MEASURED, parts: expect.arrayContaining([{ name: "conversation", tokens: expect.any(Number) }]) });
     const settings = (await ada.get<ThreadSettings>(`${path}/settings`)).body;
-    // Pi's reserve, 8% of the window, or what her prompt leaves of it where the sandbox's tools (browse) make it longer.
+    // Pi's reserve, 8% of the window, or what the agent's prompt leaves of it where the sandbox's tools (browse) make it longer.
     // Some must be left: a prompt that fills the window is the growth this test is here to catch (principle 8).
     expect(settings.context).toMatchObject({ window: MEASURED, reserve: Math.min(Math.ceil(MEASURED * 0.08), MEASURED - settings.context!.tokens) });
     expect(settings.context!.reserve).toBeGreaterThan(0);
@@ -180,14 +180,14 @@ describe("her context", () => {
     stream.close();
   });
 
-  it("is compacted by Pi at the window's edge when she doesn't, with a marker", async () => {
+  it("is compacted by Pi at the window's edge when the agent doesn't, with a marker", async () => {
     // Principle 8: the window follows the seed persona and tool definitions; a turn must land between Pi's reserve and the window.
     const { ada, path, stream, turn, fitAfterFirst } = await setup("general", 16_384 + guidanceTokens);
     await turn(long("FIRST-MARK"));
     await fitAfterFirst(TIGHT);
     await turn(long("SECOND-MARK"));
     await turn(long("THIRD-MARK"));
-    // Pi keeps a quarter of the window, which grows with her prompt: where the sandbox has a browser, browse's text makes
+    // Pi keeps a quarter of the window, which grows with the agent's prompt: where the sandbox has a browser, browse's text makes
     // that just more than two long turns, so there is something to compact only once a fourth is in.
     await turn(long("FOURTH-MARK"));
     expect(stream.events.some((e) => e.event.type === "compacted")).toBe(true);
@@ -218,7 +218,7 @@ describe("her context", () => {
     stream.close();
   });
 
-  it("compacts with her summary when the turn ends: the old messages go, the recent ones stay, and a marker holds the summary", async () => {
+  it("compacts with the agent's summary when the turn ends: the old messages go, the recent ones stay, and a marker holds the summary", async () => {
     const { ada, model, path, stream, turn, fitAfterFirst } = await setup("general", 16_384 + guidanceTokens);
     await turn(medium("FIRST-MARK"));
     await fitAfterFirst(MANY);
@@ -229,16 +229,16 @@ describe("her context", () => {
     await turn("let's tidy up before the next part");
     const compacted = stream.events.find((e) => e.event.type === "compacted")?.event as Extract<ThreadEvent, { type: "compacted" }>;
     expect(stream.events.filter((e) => e.event.type === "compacted")).toHaveLength(1);
-    // Her summary needs no extra model request, even if the final reply crosses Pi’s threshold.
+    // The agent's summary needs no extra model request, even if the final reply crosses Pi’s threshold.
     expect(model.requests.length - requestsBefore).toBe(2);
     expect(compacted.summary).toBe(SUMMARY);
     expect(compacted.after).toBeLessThan(compacted.before);
 
-    // The marker stays in the thread, and expands to her summary.
+    // The marker stays in the thread, and expands to the agent's summary.
     const page = (await ada.get<MessagePage>(`${path}/messages`)).body;
     expect(page.messages.flatMap((m) => m.parts)).toContainEqual({ type: "compacted", before: compacted.before, after: compacted.after, summary: SUMMARY });
 
-    // The next request holds her summary and the recent messages, not the old ones.
+    // The next request holds the agent's summary and the recent messages, not the old ones.
     const before = model.requests.length;
     await turn("go on");
     const next = sent(model.requests[before]!);
@@ -252,7 +252,7 @@ describe("her context", () => {
     stream.close();
   });
 
-  it("in a private thread, compacts with its local model when her summary is too short to stand on its own", async () => {
+  it("in a private thread, compacts with its local model when the agent's summary is too short to stand on its own", async () => {
     const { ada, model, path, stream, turn, fitAfterFirst } = await setup("private", 16_384 + guidanceTokens);
     await turn(medium("FIRST-MARK"));
     await fitAfterFirst(MANY);
@@ -263,7 +263,7 @@ describe("her context", () => {
       { text: "PI-SUMMARY-MARK: the migration plan, decided and open points." },
     );
     await turn("tidy up");
-    // Pi wrote the summary, with her notes as its instructions, on the thread's own local model.
+    // Pi wrote the summary, with the agent's notes as its instructions, on the thread's own local model.
     const summarising = model.requests.find((r) => sent(r).includes("NOTES-MARK") && !r.tools?.length);
     expect(summarising).toBeDefined();
     const page = (await ada.get<MessagePage>(`${path}/messages`)).body;

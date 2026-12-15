@@ -71,12 +71,12 @@ describe("image tool: inputs (principle 2)", () => {
 });
 
 describe("image tool results (principles 1 and 4)", () => {
-  it("tries a model asked for by name first, lists her models in the tool, and stops when the name matches none", async () => {
+  it("tries a model asked for by name first, lists the thread's models in the tool, and stops when the name matches none", async () => {
     const s = await setup();
     const tool = (o: ImageTools) => { let t!: ToolDefinition; createImageExtension(o)({ on: () => {}, registerTool: (d: ToolDefinition) => { t = d; } } as unknown as ExtensionAPI); return t; };
     const model = (tool(s.options as ImageTools).parameters as { properties: { model: { description: string } } }).properties.model;
     expect(model.description).toMatch(/The image models here: gpt-image-1 \(create, edit\)/);
-    // A host's model off her lists is named too, so a name they ask for ("Max Realism") reads as a model, not a style.
+    // A host's model off the thread's lists is named too, so a name they ask for ("Max Realism") reads as a model, not a style.
     expect(model.description).toMatch(/Also here, only when they name one: Art\./);
     const named = await s.run({ action: "create", prompt: "A garden", model: "GPT Image" });
     const text = (named.content as { type: string; text?: string }[]).find(c => c.type === "text")!.text!;
@@ -200,7 +200,7 @@ describe("image tool results (principles 1 and 4)", () => {
     expect(s.models.recentCalls(s.ada.id)).toHaveLength(3);
     expect(JSON.stringify(s.models.recentCalls(s.ada.id))).not.toMatch(/garden|flowers/);
   });
-  it("makes a clip from a prompt or an image's first frame on the host, keeps it in videos/ with its poster, and shows her the poster", async () => {
+  it("makes a clip from a prompt or an image's first frame on the host, keeps it in videos/ with its poster, and shows the agent the poster", async () => {
     const s = await setup();
     s.models.setColumnTask(s.ada.id, "general", "video", [s.workstation.clip]);
     const out = await s.run({ action: "video", prompt: "A fox in the snow", aspectRatio: "16:9", duration: 5, steps: 20 });
@@ -260,7 +260,7 @@ describe("image tool results (principles 1 and 4)", () => {
     expect(duration(tool(s.options as ImageTools))).toMatchObject({ maximum: 60, description: expect.stringContaining("Long makes up to 60 s, joining clips into one") });
     s.models.setColumnTask(s.ada.id, "general", "video", [s.workstation.clip, s.workstation.long]);
     expect(duration(tool(s.options as ImageTools))).toMatchObject({ maximum: 8, description: expect.stringContaining("Clip makes up to 8 s.") });
-    // The prompt says whether that model renders sound, so she neither denies it nor leaves speech without words.
+    // The prompt says whether that model renders sound, so the agent neither denies it nor leaves speech without words.
     const prompt = (t: ToolDefinition) => (t.parameters as { properties: { prompt: { description: string } } }).properties.prompt.description;
     expect(prompt(tool(s.options as ImageTools))).toContain("Clip makes no sound.");
     s.models.setColumnTask(s.ada.id, "general", "video", [s.workstation.long]);
@@ -298,7 +298,7 @@ describe("image tool results (principles 1 and 4)", () => {
     expect(s.workstation.server.upscaled).toHaveLength(1);
     expect(s.heard).toEqual([]);
   });
-  it("hands a clip to the background when lyricad runs clips, so her turn ends, and the clip comes back when it's made", async () => {
+  it("hands a clip to the background when lyricad runs clips, so the agent's turn ends, and the clip comes back when it's made", async () => {
     const s = await setup();
     s.models.setColumnTask(s.ada.id, "general", "video", [s.workstation.clip]);
     const started: ((signal: AbortSignal, onProgress: (p: JobProgress) => void) => Promise<ClipMade>)[] = [];
@@ -331,7 +331,7 @@ describe("image tool results (principles 1 and 4)", () => {
     await s.tool.execute("call", { action: "create", prompt: "A garden", tier: "quality" }, undefined, (u: unknown) => updates.push(u), noUI);
     expect(updates).toEqual([{ content: [], details: { progress: { queued: false, progress: 0.5 } } }]);
   });
-  it("shows her a large result at most 2,000 pixels wide, so a stored thread stays small, and saves every pixel", async () => {
+  it("shows the agent a large result at most 2,000 pixels wide, so a stored thread stays small, and saves every pixel", async () => {
     const s = await setup();
     s.context({ localOnly: true });
     const big = pngOf(2400, 1200);
@@ -376,7 +376,7 @@ describe("image tool results (principles 1 and 4)", () => {
     await expect(s.run({ action: "edit", image: "/workspace/uploads/landscape.png" })).rejects.toThrow("edit needs instruction");
     expect(s.heard).toHaveLength(0);
   });
-  it("reads a picture's lines with the Image translation list's pipeline, letters her translations by number there, and nothing else stands in", async () => {
+  it("reads a picture's lines with the Image translation list's pipeline, letters the agent's translations by number there, and nothing else stands in", async () => {
     const s = await setup();
     const image = "/workspace/uploads/landscape.png";
     const text = (r: Awaited<ReturnType<typeof s.run>>) => (r.content as { type: string; text?: string }[]).find(c => c.type === "text")!.text!;
@@ -390,7 +390,7 @@ describe("image tool results (principles 1 and 4)", () => {
     s.models.setColumnTask(s.ada.id, "general", "image.translate", [reader.koharu!]);
     // Translating before reading has no lines to number.
     await expect(s.run({ action: "translate", image, lines: [{ line: 1, to: "Hello" }] })).rejects.toThrow(/Read \/workspace\/uploads\/landscape\.png first/);
-    // She says what the picture is; nothing guesses for her.
+    // The agent says what the picture is; nothing guesses for it.
     await expect(s.run({ action: "read", image })).rejects.toThrow(/read needs as/);
     const read = text(await s.run({ action: "read", image, as: "comic" }));
     expect(reader.server.reads).toEqual([png.toString("base64")]);
@@ -413,13 +413,13 @@ describe("image tool results (principles 1 and 4)", () => {
     const fixed = await s.run({ action: "translate", image, lines: [{ line: 2, to: "Kaboom", size: 14, fit: "shrink" }] });
     expect(reader.server.letters.at(-1)!.lines).toEqual([{ line: 2, to: "Kaboom", size: 14, fit: "shrink" }]);
     expect(text(fixed)).not.toContain("runs past");
-    // A line the host shrank under half its size to fit is named, for her to check it reads.
+    // A line the host shrank under half its size to fit is named, for the agent to check it reads.
     reader.server.shrink(1);
     expect(text(await s.run({ action: "translate", image, lines: [{ line: 1, to: "Hello there" }] })))
       .toContain("Line 1 (20 px) shrank under half its size to fit: check it reads, and translate it again shorter if not.");
     await expect(s.run({ action: "translate", image, lines: [{ line: 2, to: "Kaboom", size: 2 }] })).rejects.toThrow(/size is 4 to 400 pixels/);
     expect(s.workstation.server.images).toEqual([]);
-    // A host that let the scan go says so, and she reads again rather than lettering a guess.
+    // A host that let the scan go says so, and the agent reads again rather than lettering a guess.
     reader.server.forgetScans();
     await expect(s.run({ action: "translate", image, lines: [{ line: 1, to: "Hello" }] })).rejects.toThrow(/no longer holds the reading.*Read it again/);
     await expect(s.run({ action: "translate", image, lines: [{ line: 1, to: "Hello" }] })).rejects.toThrow(/Read .* first/);
@@ -539,7 +539,7 @@ describe("image tool: rejected attempts", () => {
 });
 
 describe("image tool: asking after a few rejects", () => {
-  it("nudges her to ask the person on the eighth rejected attempt in a turn, and starts over next turn", async () => {
+  it("nudges the agent to ask the person on the eighth rejected attempt in a turn, and starts over next turn", async () => {
     const s = await setup(); s.context({ localOnly: true });
     let turn = () => {};
     let tool!: ToolDefinition;

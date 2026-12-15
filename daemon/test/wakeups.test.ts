@@ -35,7 +35,7 @@ async function setup(rt?: Awaited<ReturnType<typeof runtime>>) {
 }
 
 describe("wake-ups", () => {
-  it("wake the thread at its time with her note, marked, shown in the facts and gone once fired", async () => {
+  it("wake the thread at its time with the agent's note, marked, shown in the facts and gone once fired", async () => {
     const { ada, replies, asked, path, stream, say, wakeups, tick } = await setup();
     replies.push(later({ minutes: 15, note: "Check CI on the branch." }), { text: "I'll look in 15 minutes." });
     const set = toolEnd(await say("open the PR and check CI later"));
@@ -60,7 +60,7 @@ describe("wake-ups", () => {
     expect(woke.parts).toEqual([{ type: "text", text: "Check CI on the branch." }]);
   });
 
-  it("hold the caps, clamp the time, and can be dropped by her or removed by the person", async () => {
+  it("hold the caps, clamp the time, and can be dropped by the agent or removed by the person", async () => {
     const { ada, replies, path, say, wakeups } = await setup();
     replies.push(later({ minutes: 0, note: "One." }), later({ minutes: 99_999, note: "Two." }), later({ minutes: 30, note: "Three." }), later({ minutes: 40, note: "Four." }), { text: "Set." });
     const events = await say("set four");
@@ -80,12 +80,12 @@ describe("wake-ups", () => {
     expect(await wakeups()).toEqual([]);
   });
 
-  it("keep CI and review wakes apart from her daily cap: they fire past it, she can't drop them, and they don't use hers up", async () => {
+  it("keep CI and review wakes apart from the agent's daily cap: they fire past it, the agent can't drop them, and they don't use its wake-ups up", async () => {
     const { d, rt, thread, replies, asked, stream, say } = await setup();
     const view = d.services!.memory.openThreadView(rt.ada.id, "general");
     let ci: number;
     try {
-      // Her 24 for the day are used up.
+      // The agent's 24 for the day are used up.
       for (let i = 0; i < 24; i++) view.own.fireWakeup(view.own.addWakeup(thread.id, new Date().toISOString(), "", new Date().toISOString()));
       ci = view.own.addWakeup(thread.id, new Date().toISOString(), "PR #12 (aaaaaaa): checks finished — build: passed.", new Date().toISOString(), "forge");
     } finally { view.close(); }
@@ -98,7 +98,7 @@ describe("wake-ups", () => {
     await stream.until((e) => e.type === "turn_end", from);
     expect(asked.at(-1)).toContain("PR #12 (aaaaaaa): checks finished");
 
-    // Her own cap still holds for her, unchanged by the CI wake.
+    // The agent's own cap still holds for it, unchanged by the CI wake.
     replies.push(later({ minutes: 5, note: "Again." }), { text: "Can't." });
     expect(toolEnd(await say("check again in five minutes"))).toMatchObject({ isError: true, result: expect.stringContaining("fired 24 times in the last day") });
   });

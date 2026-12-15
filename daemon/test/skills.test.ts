@@ -17,7 +17,7 @@ async function setup(pool: "general" | "private" = "general") {
   const path = `${u}/threads/${pool}/${enc(thread.id)}`;
   const stream = ada.events(`${path}/events`);
   await stream.ready;
-  /** She saves the draft with save_skill, then says so. */
+  /** The agent saves the draft with save_skill, then says so. */
   const save = async () => {
     const from = stream.events.length;
     model.reply({ tools: [{ id: "call_skill", name: "save_skill", args: draft }] });
@@ -25,7 +25,7 @@ async function setup(pool: "general" | "private" = "general") {
     expect((await ada.post(`${path}/messages`, { text: "Remember how you checked that." })).status).toBe(200);
     await stream.until((e) => e.type === "turn_end", from);
   };
-  /** One more turn: what her prompt carried. */
+  /** One more turn: what the agent's prompt carried. */
   const prompt = async () => {
     const from = stream.events.length;
     model.reply({ text: "Hello." });
@@ -37,7 +37,7 @@ async function setup(pool: "general" | "private" = "general") {
 }
 
 describe("skills", () => {
-  it("wait for the person's approval when she saves one, then show in every thread's prompt", async () => {
+  it("wait for the person's approval when the agent saves one, then show in every thread's prompt", async () => {
     const s = await setup();
     await s.save();
     const page = (await s.ada.get<Skills>(`${s.u}/skills`)).body;
@@ -55,7 +55,7 @@ describe("skills", () => {
     s.stream.close();
   });
 
-  it("leave Settings once declined, while her card still reads Declined", async () => {
+  it("leave Settings once declined, while the agent's card still reads Declined", async () => {
     const s = await setup();
     await s.save();
     const after = (await s.ada.post<Skills>(`${s.u}/skills/general/render-check/decline`)).body;
@@ -64,7 +64,7 @@ describe("skills", () => {
     s.stream.close();
   });
 
-  it("are the person's at once, refuse what doesn't fit, and make hers active at once with auto-approve", async () => {
+  it("are the person's at once, refuse what doesn't fit, and make the agent's active at once with auto-approve", async () => {
     const s = await setup();
     const mine = await s.ada.post<SkillInfo>(`${s.u}/skills`, { name: "release", description: "When cutting a release.", body: "Tag it." });
     expect(mine.body).toMatchObject({ name: "release", state: "active", author: "user", pool: "general" });
@@ -113,7 +113,7 @@ describe("the add-machine skill", () => {
     expect(turn).toContain('<skill name=\\"pdf\\" read_memory=\\"s:pdf\\">Read, search, pull tables from, OCR');
     // Translating a picture's text is the image tool's own guidance, not a skill.
     expect(turn).not.toContain("translate-image");
-    // She takes the person through the page, and never takes the key or token herself.
+    // The agent takes the person through the page, and never takes the key or token itself.
     expect(turn).toContain("the person adds it in **Settings**, **Machines**, **Add machine**");
     expect(turn).toContain("you never ask for one, or for a password, in chat");
 

@@ -57,7 +57,7 @@ describe("background commands", () => {
 });
 
 describe("a stopped background command", () => {
-  it("leaves no notice when she stopped it herself, and lyricad's stop leaves its notice without waking the thread", async () => {
+  it("leaves no notice when the agent stopped it itself, and lyricad's stop leaves its notice without waking the thread", async () => {
     const rt = await runtime();
     const dm = await daemon(rt);
     await browser(dm.base).post("/api/unlock", { passphrase: "passphrase" });
@@ -73,7 +73,7 @@ describe("a stopped background command", () => {
     expect(jobs.stop(t, "j1")).toBe(true);
     await new Promise((r) => setTimeout(r, 300));
     expect(model.requests).toHaveLength(0);
-    // Her jobs stop told her already: nothing lands in the thread.
+    // The agent's jobs stop already said so: nothing lands in the thread.
     expect((await ada.get<MessagePage>(`${path}/messages`)).body.messages.filter((m) => m.role === "notice")).toEqual([]);
     jobs.start(t, "box", slowTarget().target, "docker compose pull", "/home/lyrica");
     expect(jobs.stop(t, "j2", "the thread was forgotten")).toBe(true);
@@ -132,7 +132,7 @@ describe("a background command that ends late", () => {
     expect(s.children.resolved(s.t.userId, s.t.pool, s.t.threadId)).toBe(true);
   });
 
-  it("that ends mid-turn starts no further turn once she resolved the thread, and wakes an open one after the turn", async () => {
+  it("that ends mid-turn starts no further turn once the agent resolved the thread, and wakes an open one after the turn", async () => {
     for (const resolve of [true, false]) {
       const s = await setup({ text: "Merged and resolved." });
       await s.ada.post(`${s.path}/messages`, { text: "merge it" });
