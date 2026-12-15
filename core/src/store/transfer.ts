@@ -74,7 +74,7 @@ function describe(store: PoolStore, id: string): string {
 }
 
 /** Fields written as they are; the rest are JSON, so any title or summary reads back exactly. */
-const BARE = new Set(["kind", "pool", "id", "origin", "created", "updated"]);
+const BARE = new Set(["kind", "pool", "id", "origin", "created", "updated", "exported"]);
 const header = (fields: [string, unknown][]) => ["---", MARK, ...fields.filter(([, v]) => v !== undefined && !(Array.isArray(v) && !v.length) && v !== "")
   .map(([k, v]) => (k === "cites" ? `cites:\n${Object.entries(v as Record<string, string>).map(([id, w]) => `  ${id}: ${JSON.stringify(w)}`).join("\n")}` : `${k}: ${BARE.has(k) ? String(v) : JSON.stringify(v)}`)), "---"].join("\n");
 
@@ -112,7 +112,7 @@ export function exportMemories(o: OwnerView, refs: MemoryRef[], at = new Date())
     const title = store.portable(item.title ?? page.slice(2));
     blocks.push(`${header([
       ["kind", "page"], ["pool", pool], ["id", page], ["project", item.project], ["title", title], ["summary", item.summary && store.portable(item.summary)],
-      ["origin", item.origin], ["created", item.createdAt], ["updated", item.updatedAt], ["cites", Object.keys(cites).length ? cites : undefined],
+      ["origin", item.origin], ["created", item.createdAt], ["updated", item.updatedAt], ["exported", at.toISOString()], ["cites", Object.keys(cites).length ? cites : undefined],
     ])}\n\n${rows.map((l) => {
       const from = l.sources.filter((c) => /^e:/.test(c));
       return `- ${store.portable(l.text)}${from.length ? ` [${from.join(", ")}]` : ""}${l.origin !== "user" ? ` <${l.origin}>` : ""}`;
