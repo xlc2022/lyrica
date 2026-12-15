@@ -90,13 +90,13 @@ export class ThreadImages {
   /** home must check the key and mount on every access; thread names its relative folder in that home. */
   constructor(private readonly home: () => string, private readonly thread: () => string[],
     private readonly readWorkspace: (path: string) => Promise<{ stream: Readable; size: number }>,
-    /** Hears of the images saved, as she sees their paths. */
+    /** Hears of the images saved, as the agent sees their paths. */
     private readonly made: (paths: string[]) => void = () => {},
     /** Whether images go to the thread's shared/ (a project chat's, read by its threads at /shared) instead of images/. */
     private readonly shared: () => boolean = () => false,
-    /** Hears of an image moved by reject or pick, as she sees both paths, so its record of who made it moves along. */
+    /** Hears of an image moved by reject or pick, as the agent sees both paths, so its record of who made it moves along. */
     private readonly moved: (from: string, to: string) => void = () => {},
-    /** Hears of the rejects clearRejected deleted, as she saw their paths, so their records go too. */
+    /** Hears of the rejects clearRejected deleted, as the agent saw their paths, so their records go too. */
     private readonly removed: (paths: string[]) => void = () => {},
     /** The thread's files, whose sandbox runs ffmpeg to cut a clip's end and join the next seconds on. */
     private readonly clips?: () => Pick<ThreadFiles, "clipHead" | "clipTail" | "joinClips">) {}
@@ -104,7 +104,7 @@ export class ThreadImages {
   private folder(kind: "images" | "videos" = "images"): string[] { return this.shared() ? ["shared", kind] : [kind]; }
 
   /**
-   * One of her made images by the path she names, in the images folder or its rejected/: the file's name and
+   * One of the agent's images by the path it names, in the images folder or its rejected/: the file's name and
    * whether it is rejected now. A path given in the images folder that has since been rejected is found there.
    */
   private attempt(path: string): { name: string; rejected: boolean } {
@@ -148,7 +148,7 @@ export class ThreadImages {
   }
 
   /**
-   * Sets her attempts aside in the images folder's rejected/, all or none: each must carry the tool's own uuid name
+   * Sets the agent's attempts aside in the images folder's rejected/, all or none: each must carry the tool's own uuid name
    * in this thread's images folder. One already rejected stays where it is. Returns where each is now.
    */
   reject(paths: string[]): string[] {
@@ -167,7 +167,7 @@ export class ThreadImages {
 
   /**
    * Deletes, for good, every attempt in the images folder's rejected/ that the tool made, with its thumbnail, and the
-   * folder once empty. Anything else she put there stays. Returns the paths deleted.
+   * folder once empty. Anything else the agent put there stays. Returns the paths deleted.
    */
   clearRejected(): string[] {
     const base = [...this.thread(), ...this.folder()];
@@ -187,7 +187,7 @@ export class ThreadImages {
     return paths;
   }
 
-  /** Her pick among her attempts: a rejected one comes back to the images folder. Returns its path there. */
+  /** The agent's pick among its attempts: a rejected one comes back to the images folder. Returns its path there. */
   pick(path: string): string {
     const f = this.attempt(path);
     return f.rejected ? this.move(f.name, false) : posix.join(WORKDIR, ...this.folder(), f.name);

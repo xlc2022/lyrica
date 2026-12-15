@@ -21,9 +21,9 @@ const CHECK_MS = 30_000;
 // browser that is killed loses a fresh login. The cookies are kept here too, in the profile, after each action,
 // and given back at the next start.
 const COOKIES = `${profile}/lyrica-cookies.json`;
-// Files she attaches are copied here by lyricad, and stay until the browser starts again, so a form sends them.
+// Files the agent attaches are copied here by lyricad, and stay until the browser starts again, so a form sends them.
 const ATTACH = `${profile}/attach`;
-// A file a page offers is saved here under its download's id, then lyricad moves it into her folder. One that grows
+// A file a page offers is saved here under its download's id, then lyricad moves it into the thread's folder. One that grows
 // past DOWNLOAD_BYTES, would leave the disk less free room than it keeps, or gets no data for STALL_MS is cancelled.
 // An action waits up to DOWNLOAD_WAIT_MS for the downloads it started; one still going then is answered as going,
 // goes on, and is answered again after a later action.
@@ -59,7 +59,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let next = 1, session, target, frame;
 /**
  * Every frame of the page by id: the session that reaches it (the page's own, or a frame from another site's), its
- * parent, and our world in it with that world's generation. A number she sees is ours, mapped to a frame's world and
+ * parent, and our world in it with that world's generation. A number the agent sees is ours, mapped to a frame's world and
  * that world's own number for the element, so a number never comes to mean something else, in any frame.
  */
 const frames = new Map();
@@ -137,7 +137,7 @@ function onEvent(m) {
       else if (r && r.free - (total - p.receivedBytes) < r.keep) stopDownload(p.guid, d, `the disk would have less than ${gb(r.keep)} free`);
     } else { d.state = p.state; d.finish(); }
   } else if (m.method === "Page.javascriptDialogOpening") {
-    // A message is closed; a question is answered no, so nothing is confirmed that she didn't see.
+    // A message is closed; a question is answered no, so nothing is confirmed that the agent didn't see.
     const accept = p.type === "alert" || p.type === "beforeunload";
     if (p.type !== "beforeunload") notes.push(`The page showed a ${p.type === "alert" ? "message" : "question"} box, ${accept ? "closed" : "answered no"}: ${JSON.stringify(String(p.message).slice(0, 300))}`);
     quiet(send("Page.handleJavaScriptDialog", { accept }, sid));
@@ -145,7 +145,7 @@ function onEvent(m) {
     const method = String(p.request.method).toUpperCase();
     if (method === "GET" || method === "HEAD" || mayPost) return void quiet(send("Fetch.continueRequest", { requestId: p.requestId }, sid));
     try { heldPost = new URL(p.request.url).host; } catch { heldPost = "another page"; }
-    // Answered "no content", so nothing reaches the site and the page she was on stays.
+    // Answered "no content", so nothing reaches the site and the page the agent was on stays.
     quiet(send("Fetch.fulfillRequest", { requestId: p.requestId, responseCode: 204 }, sid));
   } else if (m.method === "Target.targetCreated" || m.method === "Target.targetInfoChanged") {
     // A link that opens a new tab: there is one tab, so its address opens here and the new tab goes.
@@ -447,7 +447,7 @@ async function settle() {
   await passCheck();
 }
 
-/** An Anubis check page goes on to the real page by itself: wait for that, so she reads the page and not the check. */
+/** An Anubis check page goes on to the real page by itself: wait for that, so the agent reads the page and not the check. */
 async function passCheck() {
   for (const end = Date.now() + CHECK_MS; Date.now() < end; await sleep(500)) {
     if (loading) { await Promise.race([new Promise((r) => stopped.push(r)), sleep(end - Date.now())]); await sleep(SETTLE_MS); continue; }

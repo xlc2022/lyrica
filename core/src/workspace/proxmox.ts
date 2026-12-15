@@ -74,7 +74,7 @@ export function proxmoxUser(user: string): string {
  * Proxmox's answer to `GET /access/permissions` (path → privilege →
  * propagate). A token on the user's own Proxmox user made without privilege
  * separation has everything that user has, and only the ACL would then limit
- * which VMs she powers.
+ * which VMs the agent powers.
  */
 export function beyondPower(permissions: Record<string, unknown>): string[] {
   const extra = new Set<string>();
@@ -87,7 +87,7 @@ export function beyondPower(permissions: Record<string, unknown>): string[] {
 /**
  * What the operator runs as root on the Proxmox node, for a token that can
  * see everything and power only the chosen VMs. With `user`, the token goes
- * on the user's own Proxmox user (Account: Mine) instead of one made for her;
+ * on the user's own Proxmox user (Account: Mine) instead of one made for the agent;
  * privilege separation keeps it to the roles given here.
  */
 export function proxmoxSetup(user?: string): string {
@@ -101,7 +101,7 @@ export function proxmoxSetup(user?: string): string {
         'pveum role add LyricaPower --privs "VM.Audit VM.PowerMgmt"',
         `pveum user token add ${user} lyrica --privsep 1`,
         "",
-        "# 2. Reads everywhere; power only on the VMs she may manage (repeat per VM, or use /pool/<name>).",
+        "# 2. Reads everywhere; power only on the VMs the agent may manage (repeat per VM, or use /pool/<name>).",
         "#    A separated token has only what both it and your user have.",
         `pveum acl modify / --roles PVEAuditor --tokens '${token}'`,
         `pveum acl modify /vms/101 --roles LyricaPower --tokens '${token}'`,
@@ -114,7 +114,7 @@ export function proxmoxSetup(user?: string): string {
         'pveum role add LyricaPower --privs "VM.Audit VM.PowerMgmt"',
         `pveum user token add ${who} agent --privsep 1`,
         "",
-        "# 2. Reads everywhere; power only on the VMs she may manage (repeat per VM, or use /pool/<name>).",
+        "# 2. Reads everywhere; power only on the VMs the agent may manage (repeat per VM, or use /pool/<name>).",
         "#    A separated token has only what both it and its user have, so both get each role.",
         `pveum acl modify / --roles PVEAuditor --users ${who} --tokens '${token}'`,
         `pveum acl modify /vms/101 --roles LyricaPower --users ${who} --tokens '${token}'`,
@@ -146,7 +146,7 @@ export interface ProxmoxTransport {
 }
 
 /** A TLS connection whose certificate is read by fingerprint, not by a CA: Proxmox's own certificate is self-signed. */
-/** One in her tailnet goes through her tailscaled's tunnel, with TLS inside it. */
+/** One in the harness's tailnet goes through its tailscaled tunnel, with TLS inside it. */
 async function open(host: string, port: number): Promise<TLSSocket> {
   const tunnel = await tailnetSocket(host, port);
   return new Promise((resolve, reject) => {
@@ -268,7 +268,7 @@ function defaultGateways(): string[] {
 }
 
 const MAC = /(?:[0-9a-f]{2}:){5}[0-9a-f]{2}/gi;
-/** Looking further than this many guests for her own VM isn't worth the wait; the name check still covers them. */
+/** Looking further than this many guests for Lyrica's own VM isn't worth the wait; the name check still covers them. */
 const MAX_CONFIGS = 300;
 
 /**

@@ -13,7 +13,7 @@ import { ArtifactsTab, importArtifacts } from "./Artifacts.tsx";
 import { AutoNameDrawer, IMAGE_NAME, VIDEO_NAME, SortSelect, sortMedia, useMediaSort, type MediaSort } from "./MediaTools.tsx";
 import { Viewer } from "./Viewer.tsx";
 import { Icon } from "./icons.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { go } from "./route.ts";
 import { Crumbs, Main, PanelButtons, usePanel, type ShellContext } from "./Shell.tsx";
 import { SEARCH_TIP } from "./CommandOutput.tsx";
@@ -715,7 +715,7 @@ function MediaGrid({ kind, entries, filter, onFilter, sort, onSort, links, sel, 
     <>
       <div className="ifilter">
         <div className="seg" role="group" aria-label="Show">
-          {([["all", "All"], ["uploaded", "Uploaded"], ["made", `Made by ${her()}`]] as const).map(([k, l]) => (
+          {([["all", "All"], ["uploaded", "Uploaded"], ["made", `Made by ${agentName()}`]] as const).map(([k, l]) => (
             <button key={k} type="button" aria-pressed={filter === k} onClick={() => onFilter(k)}>{l}</button>
           ))}
         </div>

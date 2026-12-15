@@ -524,7 +524,7 @@ export class Runtime {
     this.count(model.id, { requests: 1, seconds: (Date.now() - started) / 1000, audioSeconds: wavSeconds(Buffer.from(await file.arrayBuffer())) });
   }
 
-  /** Her voice: the speech server's audio, streamed back as it is made. */
+  /** Read aloud: the speech server's audio, streamed back as it is made. */
   private async speak(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = await readJson(req, 128 * 1024);
     onlyFields(body, ["model", "input", "voice", "speed", "instruct", "response_format"]);

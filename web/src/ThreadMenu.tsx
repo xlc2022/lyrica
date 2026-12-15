@@ -9,7 +9,7 @@ import { createPortal } from "react-dom";
 import { del, get, patch, post, put, threadPath, u, type Person, type ThreadDeleting, type ThreadGroup, type ThreadSettings, type ThreadSummary } from "./api.ts";
 import { FoldConfirm, type FoldRow } from "./FoldConfirm.tsx";
 import { go, type Route } from "./route.ts";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { Flyout, useCanHover, useFlyout } from "./flyout.tsx";
 import { ConfirmDialog, ErrorText, menuArrows } from "./ui.tsx";
 import { Icon } from "./icons.tsx";
@@ -205,7 +205,7 @@ export function ThreadMenu({ at, userId, route, groups, onGroups, onChange, onTo
   if (sub === "project") {
     return (
       <ConfirmDialog title="Make this a project?" confirm="Make project" onCancel={onClose} onConfirm={() => change({ project: true })}
-        sentence={`This thread becomes the project chat, and threads ${her()} starts from it become the project's threads. There is no way back.`} />
+        sentence={`This thread becomes the project chat, and threads ${agentName()} starts from it become the project's threads. There is no way back.`} />
     );
   }
   if (sub === "detach") {
@@ -228,8 +228,8 @@ export function ThreadMenu({ at, userId, route, groups, onGroups, onChange, onTo
       <ConfirmDialog title="Delete this thread?" danger confirm="Delete" onCancel={onClose} onConfirm={([keep, kids]) => void forget(!!kids, !!keep)}
         error={error} working={deleting && { title: `Deleting ${t.title || "this thread"}`, body: <DeleteProgress now={deleting} /> }}
         sentence={([keep]) => keep
-          ? `Its messages are deleted. What ${her()} learned from it stays in memory. This can't be undone.`
-          : `Its messages are deleted, and so is what ${her()} learned only from it. This can't be undone.`}
+          ? `Its messages are deleted. What ${agentName()} learned from it stays in memory. This can't be undone.`
+          : `Its messages are deleted, and so is what ${agentName()} learned only from it. This can't be undone.`}
         options={[{ label: "Keep memories", ticked: false }, ...(children > 0 ? [{ label: `Also delete its ${children === 1 ? "child thread" : `${children} child threads`}`, ticked: true }] : [])]} />
     );
   }

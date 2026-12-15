@@ -8,7 +8,7 @@ import { get, post, u } from "./api.ts";
 import { CopyButton } from "./CopyButton.tsx";
 import { Frame, type MCtx } from "./ModelsFrame.tsx";
 import { loaderWords, type HostPart, type HostRecipe } from "./images.ts";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { go, href } from "./route.ts";
 import { clock, dateText, dayNumber, Dialog, ErrorText, useAction, useLoad } from "./ui.tsx";
 
@@ -492,7 +492,7 @@ export function EditWorkflow({ ctx, hostId, recipeId }: { ctx: MCtx; hostId?: st
                     {r.saved && <>{dateText(r.saved, { day: "numeric", month: "long" })}
                       {revisions.data!.revisions.some((o) => o !== r && o.saved && dayNumber(o.saved) === dayNumber(r.saved!)) && <> at <span className="num">{clock(r.saved)}</span></>}
                       {" · "}</>}
-                    {r.by === "lyrica" ? `by ${her()}` : "in the app"}
+                    {r.by === "lyrica" ? `by ${agentName()}` : "in the app"}
                   </span>
                   {r.revision === revisions.data!.current
                     ? <span className="pill">current</span>
@@ -527,7 +527,7 @@ export function EditWorkflow({ ctx, hostId, recipeId }: { ctx: MCtx; hostId?: st
       {resetting && info?.base && (
         <Dialog labelledBy="wf-reset-title" onCancel={() => setResetting(false)} onSubmit={reset}>
           <h2 id="wf-reset-title">Reset to template?</h2>
-          <p>{label} goes back to the {info.base} template as {her()} ships it. Its {info.revision === 1 ? "revision is" : `${info.revision} revisions are`} deleted.</p>
+          <p>{label} goes back to the {info.base} template as {agentName()} ships it. Its {info.revision === 1 ? "revision is" : `${info.revision} revisions are`} deleted.</p>
           <div className="dlg-actions">
             <button type="button" onClick={() => setResetting(false)}>Cancel</button>
             <button type="submit" className="danger" disabled={busy} autoFocus>Reset</button>

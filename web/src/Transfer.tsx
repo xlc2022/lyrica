@@ -3,7 +3,7 @@
 // is imported after its own. The browser reads only the file's first line; lyricad reads the rest.
 import { useEffect, useState } from "react";
 import { get, HttpError, post, sentence, threadPath, u, type LyricaFileHeader, type Pool, type SettingsFileHeader, type ThreadExportCounting, type ThreadExportInfo, type ThreadImported, type ThreadImporting, type ThreadMarkdown, type ThreadSettings, type ThreadSummary } from "./api.ts";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { settingsHeader } from "./Backup.tsx";
 import { ConfirmDialog, Dialog, ErrorText } from "./ui.tsx";
 import { Icon } from "./icons.tsx";
@@ -94,7 +94,7 @@ export function ExportDialog({ userId, thread, onClose }: { userId: string; thre
     <Dialog labelledBy="export-title" onCancel={onClose} onSubmit={() => { if (info) start(); }}>
       <h2 id="export-title">Export {nameOf(thread)}?</h2>
       <p>{PLAINTEXT}</p>
-      <label className="check" title={`What ${her()} learned from it, and what she looked up in it.`}>
+      <label className="check" title={`What ${agentName()} learned from it, and what she looked up in it.`}>
         <input type="checkbox" checked={memories} onChange={(e) => setMemories(e.target.checked)} /> Memories
       </label>
       <label className="check" title={info && !info.files ? "Its files can't be read now." : "Uploads, images, clips and artifacts."}>
@@ -241,7 +241,7 @@ export function ImportDialog({ userId, file, onDone, onSettings, onClose }: { us
             </select>
           </label>
           {ready.whole && ready.memories > 0 && (
-            <label className="check" title={`What ${her()} learned from it, and what she looked up in it.`}>
+            <label className="check" title={`What ${agentName()} learned from it, and what she looked up in it.`}>
               <input type="checkbox" checked={memories} onChange={(e) => setMemories(e.target.checked)} /> Memories
             </label>
           )}

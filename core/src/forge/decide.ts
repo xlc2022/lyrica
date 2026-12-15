@@ -13,7 +13,7 @@ const NOTIFIED_KEEP = 50;
 
 /**
  * What a finished CI wake was about: the head and its finished checks. A re-run on the same head gives its checks
- * new IDs (GitHub) or new results (statuses), so it is new and wakes her again; the same finished set never does.
+ * new IDs (GitHub) or new results (statuses), so it is new and wakes the thread again; the same finished set never does.
  */
 function finishedKey(head: string, checks: { id: string; result: string }[]): string {
   let h = 0x811c9dc5;
@@ -28,7 +28,7 @@ export const decideWatch: ForgeDecide = ({ number, account, now, last, poll }) =
   }
 
   const pull = poll.pull;
-  // Merged or closed ends the watch with one note, unless she merged it herself.
+  // Merged or closed ends the watch with one note, unless the agent merged it.
   if (pull.state !== "open") {
     const own = pull.state === "merged" && pull.mergedBy?.toLowerCase() === account.toLowerCase();
     return { next: last, stop: true, note: own ? null : { number, head: pull.head, ci: null, reviews: [], tokenUnreadable: false, ended: pull.state } };
@@ -53,9 +53,9 @@ export const decideWatch: ForgeDecide = ({ number, account, now, last, poll }) =
     notified = `${pull.head}:none`;
   }
 
-  // Everything new since the last poll is one wake; her own events never are
+  // Everything new since the last poll is one wake; the agent's own events never are
   // (forge logins are case-insensitive). Counts group by author and kind —
-  // comment text stays on the forge, for her to read there.
+  // comment text stays on the forge, for the agent to read there.
   const own = account.toLowerCase();
   const seen = new Set(last.seenReviews);
   const reviews: ForgeWakeNote["reviews"] = [];
@@ -71,7 +71,7 @@ export const decideWatch: ForgeDecide = ({ number, account, now, last, poll }) =
     head: pull.head,
     headSince,
     notifiedHeads: notified === undefined ? last.notifiedHeads : [...last.notifiedHeads, notified].slice(-NOTIFIED_KEEP),
-    // Every id in the snapshot is now handled, her own events included (types.ts).
+    // Every id in the snapshot is now handled, the agent's own events included (types.ts).
     seenReviews: [...last.seenReviews, ...pull.reviews.map((r) => r.id).filter((id) => !seen.has(id))],
   };
   return { next, stop: false, note };

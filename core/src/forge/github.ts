@@ -34,7 +34,7 @@ function loginOf(o: Obj, what: string): string {
 }
 
 /** A check run's conclusion; null means still waiting. Unknown values throw —
- * guessing here could compute a false "all finished" and wake her too early. */
+ * guessing here could compute a false "all finished" and wake the thread too early. */
 function runResult(conclusion: string): CheckResult | null {
   switch (conclusion) {
     case "success": return "passed";
@@ -58,7 +58,7 @@ function statusResult(state: string): CheckResult | null {
 }
 
 /** A submitted review's kind, or null to skip it. Dismissed and pending reviews
- * are not a fresh opinion, so they don't wake her; an unknown state is skipped
+ * are not a fresh opinion, so they don't wake the thread; an unknown state is skipped
  * too — one odd review must not block the whole snapshot the way an unknown
  * check result would (it can only miss a wake, never invent one). */
 function reviewKind(state: string): ForgeReview["kind"] | null {
@@ -76,7 +76,7 @@ function comment(entry: unknown, kind: ForgeReview["kind"], idPrefix: string): F
 }
 
 /** The common shape for one GitHub pull (brief step 3): checks from both the
- * check runs and the combined status, reviews and comments with her own kept —
+ * check runs and the combined status, reviews and comments with the agent's own kept —
  * decide is what excludes them by account. */
 export function githubPullRequest(answers: GitHubAnswers): ForgePullRequest {
   const pull = asObj(answers.pull, "pull");

@@ -9,7 +9,7 @@ import { del, get, HttpError, patch, post, u, type McpServerChange, type McpServ
 import { DrawerMenu } from "./Git.tsx";
 import { Icon } from "./icons.tsx";
 import { duration } from "./Machines.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { href } from "./route.ts";
 import type { ShellContext } from "./Shell.tsx";
 import { ConfirmDialog, ErrorText, Switch, useAction, useDismiss, useLoad } from "./ui.tsx";
@@ -22,7 +22,7 @@ const DAY_TIP = "At most this many tool calls a day, across all your threads, fo
 const MINUTE_TIP = "At most this many tool calls in any minute, so a runaway loop can't hammer the service. Empty means no limit.";
 const BYPASS_TIP = "In Bypass permissions, this server's tools run without asking.";
 /** The confirm before a server's Allow bypass goes on. */
-const bypassWarning = (name: string) => `In Bypass permissions, ${name}'s tools will run without asking, in subagents too. It can act on ${her()}'s word alone, and text she reads could steer it.`;
+const bypassWarning = (name: string) => `In Bypass permissions, ${name}'s tools will run without asking, in subagents too. It can act on ${agentName()}'s word alone, and text she reads could steer it.`;
 /** A limit as the form holds it: digits, or empty for none. */
 const limitText = (n: number | null | undefined) => (n === null || n === undefined ? "" : String(n));
 const limitValue = (text: string): number | null => (text.trim() ? Number(text) : null);

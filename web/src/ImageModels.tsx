@@ -17,7 +17,7 @@ import {
 } from "./images.ts";
 import { RowMenu } from "./Machines.tsx";
 import { canEdit, Frame, plural, UsedIn, type MCtx } from "./ModelsFrame.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { go, href } from "./route.ts";
 import { ConfirmDialog, Dialog, ErrorText, useAction, useLoad, useLongPress, useSelection } from "./ui.tsx";
 import { WorkflowImport } from "./Workflows.tsx";
@@ -514,7 +514,7 @@ function CopyBlock({ L, c, details }: { L: Lib; c: RecipeCopy; details?: boolean
     if (!x) return "Not on this host yet";
     const others = (x?.usedBy ?? []).filter((id) => id !== r.id).map((id) => nameOf(L, c.hostId, id)).filter(Boolean);
     return [
-      precisionWord(x?.precision ?? null), x ? (x.downloaded ? `downloaded by ${her()}` : "shared folder") : "",
+      precisionWord(x?.precision ?? null), x ? (x.downloaded ? `downloaded by ${agentName()}` : "shared folder") : "",
       others.length ? `also used by ${others.join(", ")}` : "", instead ? `used instead of the checkpoint's own ${roleWord(instead)}` : "",
     ].filter(Boolean).join(" · ");
   };
@@ -541,7 +541,7 @@ function CopyBlock({ L, c, details }: { L: Lib; c: RecipeCopy; details?: boolean
   const cfg = !details && !proposed && typeof r.defaults.cfg === "number" && !r.unbound?.includes("cfg") && (
     <NumberField key={`${r.id}-cfg`} label="CFG" value={r.defaults.cfg} min={0} max={30} step={0.1} disabled={!editable || L.busy} onSave={(n) => change({ op: "defaults", defaults: { cfg: n } })} />
   );
-  const where = mainPart?.downloaded ? `${her()}'s downloads` : "the shared folder";
+  const where = mainPart?.downloaded ? `${agentName()}'s downloads` : "the shared folder";
   return (
     <section className="copyblock" aria-label={`${r.name} on ${c.host}`} data-recipe={r.id}>
       <div className="copyhead">
@@ -551,8 +551,8 @@ function CopyBlock({ L, c, details }: { L: Lib; c: RecipeCopy; details?: boolean
       </div>
       {proposed && !details && (
         <p className="meta copy-note">{miss.count
-          ? `${her()} found the ${roleWord(main?.role ?? "diffusion")} in ${where}. It needs these parts before it can run.`
-          : `${her()} found these files in ${where} and matched them. Nothing runs until you confirm.`}</p>
+          ? `${agentName()} found the ${roleWord(main?.role ?? "diffusion")} in ${where}. It needs these parts before it can run.`
+          : `${agentName()} found these files in ${where} and matched them. Nothing runs until you confirm.`}</p>
       )}
       <ul className="partrows" aria-label={`Parts of ${r.name}`}>
         {r.parts.map((x, i) => x.file ? (
@@ -639,7 +639,7 @@ function Parts({ libs, type, arch, needle, reviewHref, reveal }: {
             <span className="mono pname">{fileName(part.file)}</span>
             <span className="meta">
               {[l.host, type === "unused" ? ROLE_WORD[part.role] : "", part.arch ? archWord(part.arch) : "", precisionWord(part.precision)].filter(Boolean).join(" · ")}
-              {" · "}<Size text={size(part.size)} />{" · "}{part.downloaded ? `downloaded by ${her()}` : "shared folder"}
+              {" · "}<Size text={size(part.size)} />{" · "}{part.downloaded ? `downloaded by ${agentName()}` : "shared folder"}
             </span>
             <span className="cap">{users.length ? <>Used by {users.map((r, i) => (
               <Fragment key={r.id}>{i > 0 && ", "}{r.state === "confirmed"
@@ -1369,7 +1369,7 @@ function Translation({ ctx, hosts, filtered }: { ctx: MCtx; hosts: Endpoint[]; f
       </ul>}
       <ErrorText error={error} />
       {deleting && <ConfirmDialog title={`Delete Headless Koharu on ${deleting.name}?`} danger confirm="Delete"
-        sentence={`Its files on ${deleting.name} that ${her()} downloaded are deleted, and Image translation skips it there until it is downloaded again.`}
+        sentence={`Its files on ${deleting.name} that ${agentName()} downloaded are deleted, and Image translation skips it there until it is downloaded again.`}
         onCancel={() => setDeleting(undefined)} onConfirm={remove} />}
     </section>
   );

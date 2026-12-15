@@ -8,7 +8,7 @@ export const MAX_LORAS = 4;
 
 const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 const stem = (file: string) => (file.split("/").pop() ?? file).replace(/\.(safetensors|gguf)$/i, "");
-/** A LoRA's name as she reads it: its file name without the extension, separators as spaces ("pixel art v2"). */
+/** A LoRA's name as the agent reads it: its file name without the extension, separators as spaces ("pixel art v2"). */
 export const loraName = (file: string) => stem(file).replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
 /** A Wan 2.2 LoRA comes as a pair, one file for each expert. */
 const unpaired = (file: string) => flat(stem(file).replace(/(high|low)[_-]?noise/gi, ""));

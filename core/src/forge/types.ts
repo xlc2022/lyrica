@@ -88,7 +88,7 @@ export interface ForgeWakeNote {
 /** Save next state and queue the note together; wake-up guards may defer delivery. */
 export interface ForgeDecideOutput {
   next: ForgeWatchState;
-  /** Closed/merged pulls and unreadable tokens stop with one note; her own merge stops silently. */
+  /** Closed/merged pulls and unreadable tokens stop with one note; a merge by the agent stops silently. */
   stop: boolean;
   note: ForgeWakeNote | null;
 }

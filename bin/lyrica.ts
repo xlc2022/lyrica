@@ -98,7 +98,7 @@ async function run(argv: string[]): Promise<void> {
  * passphrase); run by hand in a terminal, it asks for the passphrase instead.
  */
 async function serve(home: string, port: number): Promise<void> {
-  // Her tailscaled's proxy (lyrica-tailscaled.service): calls to tailnet hosts go through it.
+  // The harness's own tailscaled proxy (lyrica-tailscaled.service): calls to tailnet hosts go through it.
   // SearXNG's way out (searxng-settings.yml's outgoing proxy): direct, or through Mullvad while its switch is on.
   const daemon = new Lyricad({ home, port, tailnet: { proxy: "127.0.0.1:1056" }, mullvad: { egressPort: EGRESS_PORT }, clientSocket: process.env.LYRICA_CLIENT_SOCKET || undefined });
   let stopping = false;
@@ -131,7 +131,7 @@ async function admin(args: string[], home: string): Promise<void> {
   if (sub === "init") {
     if (keyring.selfExists()) throw new Error(`${keyring.selfPath} already exists`);
     const passphrase = await askNew("New self.db passphrase: ");
-    const name = await ask("Her name [Lyrica]: ") || "Lyrica";
+    const name = await ask("Agent name [Lyrica]: ") || "Lyrica";
     const first = await ask("First administrator's login name [admin]: ") || "admin";
     const profile = await askProfile({ displayName: first });
     const password = await askNew(`Password for ${first}: `);
@@ -282,10 +282,10 @@ async function workspaceAdmin(users: Users, keyring: Keyring, kind: "grants" | "
     probe = await workspace.probeMachine(target.id, login, { name, address, draft: probe.draft });
     if (!probe.fingerprint) throw new Error(`couldn't reach ${address}: ${probe.problem ?? "no answer"}`);
     console.log(`The machine's host key: ${probe.fingerprint}`);
-    console.log(probe.login ? "Her key was accepted." : `Her key wasn't accepted (${probe.problem ?? "refused"}); it will be once the setup is done.`);
+    console.log(probe.login ? "Key accepted." : `Key not accepted yet (${probe.problem ?? "refused"}); it will be once the setup is done.`);
     if ((await ask("Is that the fingerprint the machine prints? (yes/no) ")).trim().toLowerCase() !== "yes") throw new Error("not added: the fingerprint wasn't confirmed");
     if (probe.offNetwork && machinePool === "private"
-      && (await ask("It resolves outside your network: what she reads and writes there, and the thread's private memory, can leave it. Add anyway? (yes/no) ")).trim().toLowerCase() !== "yes") {
+      && (await ask("It resolves outside your network: what the agent reads and writes there, and the thread's private memory, can leave it. Add anyway? (yes/no) ")).trim().toLowerCase() !== "yes") {
       throw new Error("not added");
     }
     await workspace.addMachine(target.id, {
@@ -298,13 +298,13 @@ async function workspaceAdmin(users: Users, keyring: Keyring, kind: "grants" | "
     if (!isPool(machinePool)) throw new Error(USAGE);
     if (limit !== undefined && !MACHINE_LIMITS.includes(limit as MachineLimit)) throw new Error("--limit is ask, acceptEdits or auto");
     const probe = await workspace.probeMachine(target.id, login, { kind: "proxmox", name, address });
-    console.log(`Run this on the Proxmox node as root, for each VM she may manage:\n\n${probe.setup}\n`);
+    console.log(`Run this on the Proxmox node as root, for each VM the agent may manage:\n\n${probe.setup}\n`);
     if (!probe.fingerprint) throw new Error(`couldn't reach ${address}: ${probe.problem ?? "no answer"}`);
     console.log(`Its certificate's fingerprint: ${probe.fingerprint}`);
     if ((await ask("Is that the fingerprint the node prints? (yes/no) ")).trim().toLowerCase() !== "yes") throw new Error("not added: the fingerprint wasn't confirmed");
     const token = await ask("The token, as lyrica@pve!agent=<secret>: ", true);
     if (probe.offNetwork && machinePool === "private"
-      && (await ask("It resolves outside your network: what she reads there, and the thread's private memory, can leave it. Add anyway? (yes/no) ")).trim().toLowerCase() !== "yes") {
+      && (await ask("It resolves outside your network: what the agent reads there, and the thread's private memory, can leave it. Add anyway? (yes/no) ")).trim().toLowerCase() !== "yes") {
       throw new Error("not added");
     }
     await workspace.addMachine(target.id, {

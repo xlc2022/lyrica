@@ -1,27 +1,27 @@
-# The tools her sandboxes have by default on NixOS, mounted as their /usr
+# The tools the sandboxes have by default on NixOS, mounted as their /usr
 # (LYRICA_SANDBOX_TOOLS, core/src/workspace/sandbox.ts). bubblewrap, passt,
 # nftables, bash, coreutils and util-linux must stay: lyricad and its
 # self-test use them. imagemagick makes the Files panel's thumbnails; ffmpeg (with
-# ffprobe) lets her check and cut her own clips; git,
+# ffprobe) lets the agent check and cut its own clips; git,
 # gh and tea are for threads with repositories (docs/workspace.md, "Git
-# accounts and repositories"), nodejs_24 and openssl for her own code
+# accounts and repositories"), nodejs_24 and openssl for the agent's own code
 # and its tests, and codex for ChatGPT Images, in a sandbox of its own (docs/models.md).
 # chromium and the fonts render HTML/SVG diagrams offline (principle 1)
 # (Noto Sans CJK, the variable font, for Chinese, Japanese and Korean),
-# and take screenshots of her web UI (web/e2e/shot.ts). gnumake and gcc,
+# and take screenshots of the web UI (web/e2e/shot.ts). gnumake and gcc,
 # with python3, build native npm modules (node-gyp) when no prebuilt binary
 # fits, as Debian's build-essential does there. python3 comes with a baseline
 # for scraping and data work (beautifulsoup4, lxml, requests, html5lib,
-# PyYAML), the same as install.sh's python3-* packages; her prompt names the
+# PyYAML), the same as install.sh's python3-* packages; the agent's prompt names the
 # ones present (sandboxTools in core/src/workspace/sandbox.ts). shellcheck
-# is on lyricad's PATH from here, to check her bash calls before they run
+# is on lyricad's PATH from here, to check the agent's bash calls before they run
 # (core/src/workspace/shellcheck.ts). nix is for flakes and `nix develop`
-# in her pool's own Nix store at /nix (docs/workspace.md, "Nix"); without it
+# in the pool's own Nix store at /nix (docs/workspace.md, "Nix"); without it
 # the sandbox has no /nix. xxd (tinyxxd), bc, zip, tree, fd, sqlite, yq (the
 # jq wrapper, with xq and tomlq), poppler-utils (pdftotext), rsync, wget, lsof,
 # strace and pandoc match install.sh's everyday tools; util-linux brings
 # hexdump and column. qpdf, Tesseract with OCRmyPDF, and pypdf, pdfplumber,
-# Pillow, reportlab, pandas, NumPy and pypdfium2 are for her pdf skill
+# Pillow, reportlab, pandas, NumPy and pypdfium2 are for the pdf skill
 # (extension/src/pdf.md). Tesseract keeps English, Simplified and Traditional
 # Chinese and page orientation, from the large tessdata files (nixpkgs'
 # default would bring every language, about 1 GiB); OCRmyPDF is built against

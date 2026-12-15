@@ -11,7 +11,7 @@ import { Repositories } from "./Git.tsx";
 import { McpServers } from "./Mcp.tsx";
 import { mullvadHint } from "./WebSearch.tsx";
 import { Icon } from "./icons.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { aboveParent, modeOrder, MODES, parentLine } from "./Modes.tsx";
 import { LANGUAGES, VoiceDrawer } from "./ModelsFrame.tsx";
 import type { ShellContext } from "./Shell.tsx";
@@ -249,7 +249,7 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
             disabled={!settings.network.internet || (!ctx.me.mullvad && !settings.network.mullvad)} onChange={(v) => change({ mullvad: v })} />
           <NetSwitch label="Page reader" hint="On: when she fetches a web page, the Cheap subagents model reads it and she gets only its answer to her question, so less of a page can reach her. Her browser, commands and MCP tools still see pages whole." value={settings.pageReader ?? null} effective={!!settings.network.pageReader}
             onChange={(v) => change({ pageReader: v })} />
-          <NetSwitch label="Local services (localhost)" hint={`Programs running on ${her()}'s own server, such as a database. Never ${her()}'s own page.`} value={settings.services} effective={settings.network.services}
+          <NetSwitch label="Local services (localhost)" hint={`Programs running on ${agentName()}'s own server, such as a database. Never ${agentName()}'s own page.`} value={settings.services} effective={settings.network.services}
             onChange={(v) => change({ services: v })} />
           <Hosts hosts={settings.hosts ?? settings.network.hosts} overridden={settings.hosts !== null} onChange={(hosts) => change({ hosts })} />
         </fieldset>

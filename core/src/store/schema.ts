@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS threads (
 );
 -- Pi session entries, as Pi wrote them. unlogged: written while the thread wasn't logged;
 -- orig: the entry this one was copied from by an export; pinned: the user pinned it, so it stays in
--- her context word for word; reactions: the emoji and who reacted, as JSON, null for none.
+-- the agent's context word for word; reactions: the emoji and who reacted, as JSON, null for none.
 CREATE TABLE IF NOT EXISTS entries (
   thread     TEXT NOT NULL REFERENCES threads (id) ON DELETE CASCADE,
   n          INTEGER NOT NULL,
@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS notes (
   updated_at    TEXT NOT NULL,
   absorbed      INTEGER NOT NULL DEFAULT 0
 );
--- Her understanding of one subject. folders: JSON list of paths it describes;
+-- The agent's understanding of one subject. folders: JSON list of paths it describes;
 -- flagged: something it cited was replaced (1) or deleted (2), so the next sleep
 -- rewrites it; at 2 its older revisions are gone, and the next write drops the one
 -- current when it was flagged. instructions: a project page's, the user's own.
@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS pages (
   updated_at TEXT NOT NULL,
   instructions TEXT
 );
--- Her orientation, rewritten by sleep. One row.
+-- The agent's orientation, rewritten by sleep. One row.
 CREATE TABLE IF NOT EXISTS wake (
   id         INTEGER PRIMARY KEY CHECK (id = 1),
   text       TEXT NOT NULL,
@@ -124,7 +124,7 @@ CREATE TABLE IF NOT EXISTS sleep_focus (
   text   TEXT NOT NULL,
   set_at TEXT NOT NULL
 );
--- What she'd like to raise after a night: a thought, a question or a persona suggestion. source: what
+-- What the agent would like to raise after a night: a thought, a question or a persona suggestion. source: what
 -- it came from (a journal entry, a page, a proposal); thread: the chat started from it.
 CREATE TABLE IF NOT EXISTS sleep_items (
   id         TEXT PRIMARY KEY,
@@ -142,7 +142,7 @@ CREATE TABLE IF NOT EXISTS drafts (
   text       TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
--- A thread's checklist (DESIGN.md, Projects): the steps she keeps, as JSON.
+-- A thread's checklist (DESIGN.md, Projects): the steps the agent keeps, as JSON.
 CREATE TABLE IF NOT EXISTS thread_steps (
   thread     TEXT PRIMARY KEY REFERENCES threads (id) ON DELETE CASCADE,
   steps      TEXT NOT NULL,
@@ -177,7 +177,7 @@ CREATE TABLE IF NOT EXISTS vectors (
 `;
 
 /**
- * How often she reached each note and page, per hour (docs/memory.md, "Recall counts"): automatic recall, a `recall`
+ * How often the agent reached each note and page, per hour (docs/memory.md, "Recall counts"): automatic recall, a `recall`
  * tool hit or `read_memory`. IDs and numbers only, kept 31 days, for Status's Memory use card. A row for another pool's
  * memory carries its prefix (`general/n:…`), counted where the thread ran.
  */
@@ -207,8 +207,8 @@ CREATE TABLE IF NOT EXISTS renames (
 `;
 
 /**
- * Tone notes (docs/memory.md, "Tone notes are not memory"): how she meant each paragraph of a
- * reply to sound, kept apart from its entry so no reader of entries (her
+ * Tone notes (docs/memory.md, "Tone notes are not memory"): how the agent meant each paragraph of a
+ * reply to sound, kept apart from its entry so no reader of entries (the agent's
  * context, sleep, recall, search, export, the web UI) ever sees one. Only
  * Read aloud reads them, by entry. They go with their entry.
  */
@@ -237,7 +237,7 @@ CREATE INDEX IF NOT EXISTS dream_reads_id ON dream_reads (id);
 
 /**
  * Wake-ups (DESIGN.md, Projects): a thread's note to itself for later. Fired ones stay a day, for the daily cap.
- * `source` marks CI and review wakes, so her own wake-up cap doesn't hold them back (DESIGN.md, CI wakes).
+ * `source` marks CI and review wakes, so the agent's own wake-up cap doesn't hold them back (DESIGN.md, CI wakes).
  */
 export const WAKEUPS_SCHEMA = `
 CREATE TABLE IF NOT EXISTS wakeups (

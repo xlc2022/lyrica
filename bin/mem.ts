@@ -1,4 +1,4 @@
-// `lyrica mem`: her memory at the prompt, as the web's memory browser has it.
+// `lyrica mem`: the agent's memory at the prompt, as the web's memory browser has it.
 // A client of lyricad over its socket. Text passes through this process and
 // the terminal only: editing is a line editor here, never $EDITOR and a temp
 // file, and export prints to standard output (docs/daemon.md, "Terminal clients").
@@ -7,7 +7,7 @@ import { type Client, Interrupted, type Io, printable, signIn, socketPath, take,
 
 export const MEM_USAGE = `  lyrica mem search <words> | show <id> | history <id> | edit <id> | restore <id> <revision>
   lyrica mem archive <id> | unarchive <id> | delete <id> | note [<text>] | forget <words> | export <id>…
-      [--private] [--login <login>]   (her memories at the prompt; an id is pool/id as search shows it)`;
+      [--private] [--login <login>]   (memory at the prompt; an id is pool/id as search shows it)`;
 
 /** Entry point for `lyrica mem`. */
 export async function mem(args: string[], opts: { socket?: string; runtime?: string }, io: Io = terminalIo()): Promise<void> {
@@ -131,7 +131,7 @@ async function detail(client: Client, r: { pool: Pool; id: string }): Promise<Me
 async function archive({ io, client, pool, rest }: Ctx, archived: boolean): Promise<void> {
   const r = ref(rest[0], pool);
   await client.post(memPath(client, r, "/archive"), { archived });
-  io.err(archived ? "Archived: she stops using it until it's unarchived." : "Unarchived.");
+  io.err(archived ? "Archived: out of use until unarchived." : "Unarchived.");
 }
 
 function hitLine(h: MemoryHit): string {

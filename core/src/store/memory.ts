@@ -69,7 +69,7 @@ export class Memory {
 
   /**
    * After a wipe that kept skills (`wipePools` with `keepSkills`): copies each set-aside pool's active skills into
-   * the fresh pool, then deletes the set-aside files. Waiting and declined drafts, and links to her threads, go.
+   * the fresh pool, then deletes the set-aside files. Waiting and declined drafts, and links to the agent's threads, go.
    */
   carrySkills(userId: UserId): void {
     const dir = this.users.userDir(userId);

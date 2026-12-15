@@ -8,7 +8,7 @@ import { Users, type User } from "./users.ts";
 export interface BootstrapInput {
   /** The self.db passphrase. */
   passphrase: string;
-  /** Her name, default Lyrica. */
+  /** The agent's name, default Lyrica. */
   name?: string;
   /** The persona seed directory (`persona/` in the repository). */
   seed: string;
@@ -16,7 +16,7 @@ export interface BootstrapInput {
 }
 
 /**
- * First run, in one step: self.db, the persona seed, her name and the first
+ * First run, in one step: self.db, the persona seed, the agent's name and the first
  * administrator. `lyrica admin init` and `POST /api/setup` both call it.
  * If anything fails, self.db and the users' folder are removed, so the next
  * attempt starts clean. Leaves self.db open (unlocked) and the administrator's key in memory.

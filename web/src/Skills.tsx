@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { del, get, post, put, u, type Pool, type SkillInfo, type Skills, type SkillsExport, type SkillsImportResult } from "./api.ts";
 import { Icon } from "./icons.tsx";
 import { RowMenu } from "./Machines.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { Section } from "./Panel.tsx";
 import type { ShellContext } from "./Shell.tsx";
 import { Confirm, ErrorText, Switch, useAction, useLoad } from "./ui.tsx";
@@ -27,8 +27,8 @@ export function SkillsSection({ ctx }: { ctx: ShellContext }) {
   const [adding, setAdding] = useState<"" | "skill" | "import">("");
   const act = (fn: () => Promise<Skills>) => run(async () => page.set(await fn()));
   return (
-    <Section title="Skills" hint={`Procedures for jobs that come up again. ${her()} sees each one's name and description in every thread, and reads the steps when a job calls for them.`}>
-      {page.data && <Switch label={`Approve ${her()}'s skills automatically`} hint={`When off, a skill ${her()} saves waits for you on a card in her thread and here.`}
+    <Section title="Skills" hint={`Procedures for jobs that come up again. ${agentName()} sees each one's name and description in every thread, and reads the steps when a job calls for them.`}>
+      {page.data && <Switch label={`Approve ${agentName()}'s skills automatically`} hint={`When off, a skill ${agentName()} saves waits for you on a card in her thread and here.`}
         checked={page.data.autoApprove} disabled={busy} onChange={(on) => act(() => put<Skills>(u(userId, "skills", "auto-approve"), { autoApprove: on }))} />}
       <ErrorText error={page.error || error} />
       {page.data && !page.data.skills.length && <p className="muted">No skills yet.</p>}
@@ -43,7 +43,7 @@ export function SkillsSection({ ctx }: { ctx: ShellContext }) {
                 <button type="button" disabled={busy} onClick={() => act(() => post<Skills>(`${skillPath(userId, s)}/approve`))}>Approve</button>
                 <button type="button" disabled={busy} onClick={() => act(() => post<Skills>(`${skillPath(userId, s)}/decline`))}>Decline</button>
               </>}
-              {s.state !== "waiting" && <Confirm label="Remove" danger confirm="Remove" question={`Remove ${s.name}? ${her()} won't see it any more.`}
+              {s.state !== "waiting" && <Confirm label="Remove" danger confirm="Remove" question={`Remove ${s.name}? ${agentName()} won't see it any more.`}
                 onConfirm={() => act(() => del<Skills>(skillPath(userId, s)))} />}
             </div>
           </li>
@@ -147,7 +147,7 @@ function SkillHead({ skill: s }: { skill: SkillInfo }) {
     <div className="row skill-head">
       <b className="mono">{s.name}</b>
       {s.state === "waiting" && <span className="status-word"><span className="dot away" aria-hidden="true" />Waiting</span>}
-      <span className="muted small">{s.author === "user" ? "Yours" : her()}{s.pool === "private" ? " · Private" : ""}</span>
+      <span className="muted small">{s.author === "user" ? "Yours" : agentName()}{s.pool === "private" ? " · Private" : ""}</span>
     </div>
   );
 }
@@ -196,7 +196,7 @@ export function SkillCard({ args, call, userId }: { args: unknown; call: string;
   const skill = page.data?.skills.find((s) => s.call === call);
   if (!a.name) return null;
   const waiting = skill?.state === "waiting";
-  const outcome = !page.data ? "" : skill ? (skill.state === "active" ? `In ${her()}'s skills` : "") : page.data.declined.includes(call) ? "Declined" : "Replaced or removed";
+  const outcome = !page.data ? "" : skill ? (skill.state === "active" ? `In ${agentName()}'s skills` : "") : page.data.declined.includes(call) ? "Declined" : "Replaced or removed";
   return (
     <div className={waiting ? "permission skill-card" : "subagent delivered skill-card"} role="group" aria-label={`Skill ${a.name}`} {...(waiting ? { "data-pending": "Skill" } : {})}>
       <div className="sub-head">

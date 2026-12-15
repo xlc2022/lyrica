@@ -1,11 +1,11 @@
-// `lyrica chat`: her threads in the terminal, the `cli` interface. A client
+// `lyrica chat`: the agent's threads in the terminal, the `cli` interface. A client
 // of lyricad over its socket; it keeps nothing (docs/daemon.md, "Terminal clients").
 import type { MessagePage, PermissionRequest, Pool, ThreadEvent, ThreadSummary } from "@lyrica/daemon/api";
 import { type Client, Interrupted, type Io, printable, signIn, socketPath, take, terminalIo, value } from "./client.ts";
 
-export const CHAT_USAGE = `  lyrica chat [--private] [--login <login>] [<thread id>]   (talk with her in a terminal thread)`;
+export const CHAT_USAGE = `  lyrica chat [--private] [--login <login>] [<thread id>]   (a thread at the terminal)`;
 
-const HELP = "Type to talk. /exit or Ctrl-D leaves; Ctrl-C stops her reply.";
+const HELP = "Type to talk. /exit or Ctrl-D leaves; Ctrl-C stops the reply.";
 
 /** Entry point for `lyrica chat`. */
 export async function chat(args: string[], opts: { socket?: string; runtime?: string }, io: Io = terminalIo()): Promise<void> {
@@ -21,7 +21,7 @@ export async function chat(args: string[], opts: { socket?: string; runtime?: st
   }
 }
 
-/** The thread to talk in: the one named, or one picked from her recent terminal threads, or a new one. */
+/** The thread to talk in: the one named, or one picked from the recent terminal threads, or a new one. */
 async function pick(io: Io, client: Client, pool: Pool, id?: string): Promise<ThreadSummary | undefined> {
   const threads = (await client.get<ThreadSummary[]>(client.u("/threads?interface=cli"))).filter((t) => t.pool === pool && !t.subagent);
   if (id) {
@@ -46,7 +46,7 @@ async function pick(io: Io, client: Client, pool: Pool, id?: string): Promise<Th
 
 interface Ask { question: string; options: { label: string; consequence?: string }[] }
 
-/** The conversation loop: a line in, her reply streamed out, until /exit. */
+/** The conversation loop: a line in, the reply streamed out, until /exit. */
 async function converse(io: Io, client: Client, pool: Pool, thread: ThreadSummary): Promise<void> {
   const path = client.u(`/threads/${pool}/${encodeURIComponent(thread.id)}`);
   io.err(`${printable(thread.title ?? "New thread")} (${thread.id}). ${HELP}`);
@@ -111,7 +111,7 @@ async function converse(io: Io, client: Client, pool: Pool, thread: ThreadSummar
       if (trimmed === "/exit" || trimmed === "/quit") break;
       if (trimmed === "/help") { io.err(HELP); continue; }
       await runTurn(() => client.post(`${path}/messages`, { text }));
-      // Her question card: a pick starts her next turn, as on the web.
+      // The agent's question card: a pick starts the next turn, as on the web.
       while (lastAsk) {
         const ask: Ask = lastAsk;
         const option = await pickOption(io, client, path, ask);
@@ -127,7 +127,7 @@ async function converse(io: Io, client: Client, pool: Pool, thread: ThreadSummar
 /** A permission card at the prompt. Anything but y denies it. */
 async function answerPermission(io: Io, client: Client, path: string, req: PermissionRequest): Promise<void> {
   const what = req.tool === "bash" ? String((req.args as { command?: string })?.command ?? "") : JSON.stringify(req.args);
-  io.err(printable(`She asks to run ${req.tool}${req.machine ? ` on ${req.machine}` : ""}${req.cwd ? ` in ${req.cwd}` : ""}:\n  ${what.slice(0, 2000)}`));
+  io.err(printable(`Asks to run ${req.tool}${req.machine ? ` on ${req.machine}` : ""}${req.cwd ? ` in ${req.cwd}` : ""}:\n  ${what.slice(0, 2000)}`));
   if (req.warning) io.err(printable(`  ${req.warning}`));
   let answer = "";
   try { answer = (await io.ask("Allow? [y/N] ")).trim().toLowerCase(); } catch (err) { if (!(err instanceof Interrupted)) throw err; }
@@ -138,7 +138,7 @@ async function answerPermission(io: Io, client: Client, path: string, req: Permi
   }
 }
 
-/** Her question card, if it is still open: a numbered pick, or Enter to answer in words at the next prompt. */
+/** The agent's question card, if it is still open: a numbered pick, or Enter to answer in words at the next prompt. */
 async function pickOption(io: Io, client: Client, path: string, ask: Ask): Promise<{ n: number; index: number } | undefined> {
   const page = await client.get<MessagePage>(`${path}/messages?limit=1`);
   const open = (page.questions ?? []).filter((q) => !q.closed).at(-1);

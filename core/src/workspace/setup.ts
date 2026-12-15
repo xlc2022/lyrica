@@ -1,7 +1,7 @@
 /**
  * Installing a clone's dependencies (docs/workspace.md, "Dependencies"): after
  * `cloneFor` clones or fetches a repository, this runs in the thread's sandbox
- * in the clone, so her checks find the packages they need. The project's setup
+ * in the clone, so the agent's checks find the packages they need. The project's setup
  * command wins; without one the lockfile picks the install. It runs again only
  * when the command or a lockfile changes: `.git/lyrica-setup` holds a hash of
  * both from the last install that succeeded.
@@ -60,7 +60,7 @@ if [ "$key" = "$3" ]; then echo lyrica-setup-same >&2; exit 0; fi
 if [ "$(cat .git/lyrica-setup 2>/dev/null)" = "$key" ] && { [ -n "$2" ] || [ -d node_modules ] || [ -d .venv ] || [ -f .pnp.cjs ]; }; then exit 0; fi
 # A project chat's HOME (the read-only /workspace) can't hold npm's, pnpm's, yarn's, uv's or pip's cache, so they go under its /tmp, which lasts.
 [ -w "$HOME" ] || { export HOME="\${TMPDIR:-/tmp}/lyrica-home"; mkdir -p "$HOME" || exit $?; }
-# What the install makes stays out of git status and her commits, without changing the repository.
+# What the install makes stays out of git status and the agent's commits, without changing the repository.
 mkdir -p .git/info && for d in /node_modules/ /.venv/; do grep -qxF "$d" .git/info/exclude 2>/dev/null || echo "$d" >> .git/info/exclude; done
 sh -c "$cmd" >&2 || exit $?
 ${REBUILD}
@@ -74,7 +74,7 @@ export type SetupOutcome =
   | { kind: "failed"; key: string; problem: string };
 
 /**
- * Reads a run of SETUP_SCRIPT: a failure is one plain line for her prompt,
+ * Reads a run of SETUP_SCRIPT: a failure is one plain line for the agent's prompt,
  * naming the command, its exit code and its last lines, with the run's secrets masked.
  */
 export function setupOutcome(repo: string, out: { code: number | null; stderr: string }, mask: (s: string) => string): SetupOutcome {

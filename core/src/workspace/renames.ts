@@ -81,7 +81,7 @@ export function needles(swaps: Respelling[]): string[] {
 }
 
 /**
- * Every string in a stored Pi message, rewritten. An image's bytes and her reasoning are left as they are: one is
+ * Every string in a stored Pi message, rewritten. An image's bytes and the agent's reasoning are left as they are: one is
  * not text, and a provider checks the other against its signature.
  */
 export function rewriteStrings(value: unknown, rewrite: (s: string) => string): unknown {

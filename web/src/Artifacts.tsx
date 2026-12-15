@@ -6,7 +6,7 @@ import { del, errorFrom, get, patch, post, u, type ArtifactDetail, type Artifact
 import { Icon } from "./icons.tsx";
 import { RowMenu } from "./Machines.tsx";
 import type { ShellContext } from "./Shell.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { ConfirmDialog, ErrorText, fullTime, InlineRename, shortTime, useAction, useLoad } from "./ui.tsx";
 import { Viewer, type ViewKind } from "./Viewer.tsx";
 
@@ -92,7 +92,7 @@ function ArtifactViewer({ ctx, opened, onClose }: { ctx: ShellContext; opened: O
           : <span className="fname artifact-heading" title={a.title} onDoubleClick={() => setRenaming(true)}>{a.title}</span>,
         facts: d.versions.length > 1 ? (
           <select className="artifact-version" aria-label="Version" value={version.n} onChange={(e) => setPicked(Number(e.target.value))}>
-            {d.versions.map((v) => <option key={v.n} value={v.n}>Version {v.n} · {v.author === "user" ? "you" : her()} · {shortTime(v.createdAt)}</option>)}
+            {d.versions.map((v) => <option key={v.n} value={v.n}>Version {v.n} · {v.author === "user" ? "you" : agentName()} · {shortTime(v.createdAt)}</option>)}
           </select>
         ) : <>Version <span className="num">1</span></>,
         actions: <>

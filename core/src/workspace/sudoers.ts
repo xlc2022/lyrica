@@ -1,13 +1,13 @@
 // Sudoers lines: checking an offered line, and the command that adds lines
-// to her sudoers file. Free of Node modules, so the web interface builds the
+// to the agent's sudoers file. Free of Node modules, so the web interface builds the
 // Add machine page's Sudo, exact commands block from the same code.
 
-/** A script's size, her reason's length, and how many sudoers lines one card offers. */
+/** A script's size, the reason's length, and how many sudoers lines one card offers. */
 export const ROOT_LIMITS = { scriptBytes: 16 * 1024, why: 600, sudoers: 8, line: 300 };
 
 export interface SudoersLine { line: string; warning?: string }
 
-/** The file her offered lines go to, and what the card's command does with them. */
+/** The file the offered lines go to, and what the card's command does with them. */
 export const SUDOERS_FILE = "/etc/sudoers.d/lyrica";
 export const SUDOERS_HOW = "it keeps the lines the file already has, checks the result with visudo -c and installs it only when that passes";
 
@@ -52,8 +52,8 @@ const NEVER = new Set(["bash", "sh", "dash", "zsh", "fish", "ksh", "csh", "tcsh"
 const NIXOS_DIRS = ["/run/current-system/sw/bin/", "/run/current-system/sw/sbin/"];
 export const SYSTEM_DIRS = ["/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/", "/usr/local/bin/", "/usr/local/sbin/", ...NIXOS_DIRS];
 
-/** Folders where she can write, so a file there given to a root command is hers to change. */
-const HERS = /^\/(home|tmp|var\/tmp|dev\/shm|run\/user)(\/|$)/;
+/** Folders the agent can write in, so a file there given to a root command is one the agent can change. */
+const AGENT_WRITABLE = /^\/(home|tmp|var\/tmp|dev\/shm|run\/user)(\/|$)/;
 
 /** Programs that can reach root anyway, with the reason the card gives. */
 const REACHES_ROOT: Record<string, string> = {
@@ -61,20 +61,20 @@ const REACHES_ROOT: Record<string, string> = {
   yum: "a package can run any script as root", pacman: "a package can run any script as root", zypper: "a package can run any script as root", snap: "a package can run any script as root",
   pip: "a package can run any code as root", pip3: "a package can run any code as root", npm: "a package can run any script as root",
   docker: "a container can mount the whole disk", podman: "a container can mount the whole disk", ctr: "a container can mount the whole disk", nerdctl: "a container can mount the whole disk",
-  chmod: "it can make any file writable", chown: "it can give her any file", chgrp: "it can give her any file", cp: "it can overwrite any file", mv: "it can replace any file",
+  chmod: "it can make any file writable", chown: "it can take over any file", chgrp: "it can take over any file", cp: "it can overwrite any file", mv: "it can replace any file",
   tee: "it can overwrite any file", dd: "it can overwrite any file or disk", install: "it can place any file", rsync: "it can overwrite any file", tar: "it can overwrite any file",
   mount: "it can mount over any folder", ln: "it can redirect any file", sed: "it can rewrite any file", crontab: "a job runs as root", visudo: "it edits sudo's own rules",
-  usermod: "it can add her to any group", passwd: "it can change any password", kill: "it can stop anything", pkill: "it can stop anything",
+  usermod: "it can join any group", passwd: "it can change any password", kill: "it can stop anything", pkill: "it can stop anything",
 };
 
 /** systemctl subcommands that change what runs as root. */
 const SYSTEMCTL_ROOT = new Set(["edit", "link", "enable", "set-property", "import-environment", "set-environment", "daemon-reload", "revert", "preset"]);
 
 /**
- * Checks sudoers lines she offers for `account`: each is `<account>
+ * Checks sudoers lines the agent offers for `account`: each is `<account>
  * ALL=(root) NOPASSWD: /system/folder/program <fixed arguments>`, or `""`
  * for a program run with none (a bare program allows any arguments), with
- * no wildcard, comment, `ALL`, path she can write, or shell, editor,
+ * no wildcard, comment, `ALL`, path the agent can write, or shell, editor,
  * interpreter or wrapper. Refuses the first bad line, with why; warns where
  * the program can reach root anyway. On NixOS (`nixos`) the program must be
  * under /run/current-system/sw: /usr/bin there holds only env, so a rule for
@@ -94,16 +94,16 @@ export function checkSudoers(lines: unknown, account: string, nixos = false): Su
     // `""` alone after the program means no arguments; any other quote, a comment (#) or an alias (@) is refused.
     const none = words.length === 2 && words[1] === '""';
     if (/[*?[\]\\,:=!"'`$;&|<>(){}~#@]/.test((none ? words.slice(0, 1) : words).join(" "))) bad("wildcards, quotes, comments, commas and shell characters aren't allowed: name one command with fixed arguments");
-    if (program === "ALL" || words.includes("ALL")) bad("ALL would let her run anything as root");
+    if (program === "ALL" || words.includes("ALL")) bad("ALL would allow anything as root");
     if (!/^\/[\w./+-]+$/.test(program) || program.includes("/../") || program.includes("/./") || program.endsWith("/")) bad("the program must be an absolute path such as /usr/bin/systemctl");
     const dirs = nixos ? NIXOS_DIRS : SYSTEM_DIRS;
-    if (!dirs.some((d) => program.startsWith(d) && !program.slice(d.length).includes("/"))) bad(`the program must be in ${dirs.join(", ")}, where she can't change it${nixos ? " (NixOS keeps its programs there)" : ""}`);
+    if (!dirs.some((d) => program.startsWith(d) && !program.slice(d.length).includes("/"))) bad(`the program must be in ${dirs.join(", ")}, where the agent can't change it${nixos ? " (NixOS keeps its programs there)" : ""}`);
     const name = program.split("/").at(-1)!;
     // vim.basic, python3.12, bash.static: the name without a version or variant.
     const base = name.replace(/\..*$/, "").replace(/\d+$/, "");
     if (NEVER.has(name) || NEVER.has(base)) bad(`${name} runs anything, so it can't be allowed`);
     if (words.length === 1) bad('a program alone allows any arguments: give its fixed arguments, or "" for none');
-    if (words.slice(1).some((w) => HERS.test(w) || /(^|\/)\.\.(\/|$)/.test(w))) bad("it runs or changes a file she can change");
+    if (words.slice(1).some((w) => AGENT_WRITABLE.test(w) || /(^|\/)\.\.(\/|$)/.test(w))) bad("it runs or changes a file the agent can change");
     if (words.some((w, j) => j > 0 && w.startsWith("-") && name === "systemctl" && w !== "--no-block")) bad("give systemctl a fixed subcommand and unit, without options");
     const warning = REACHES_ROOT[name] ?? REACHES_ROOT[base]
       ?? (name === "systemctl" && SYSTEMCTL_ROOT.has(words[1] ?? "") ? "it changes what runs as root" : undefined);
@@ -114,7 +114,7 @@ export function checkSudoers(lines: unknown, account: string, nixos = false): Su
 /** A Nix string literal: `"`, `\` and `${` escaped. */
 export const nixString = (s: string) => `"${s.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("${", "\\${")}"`;
 
-/** NixOS sudo rules for her account, for the configuration's `security.sudo.extraRules`: each command, as root only (as the sudoers lines' `(root)`), with or without a password. */
+/** NixOS sudo rules for the agent's account, for the configuration's `security.sudo.extraRules`: each command, as root only (as the sudoers lines' `(root)`), with or without a password. */
 export function nixosSudo(account: string, commands: string[], nopasswd = true): string {
   const each = commands.map((c) => nopasswd ? `{ command = ${nixString(c)}; options = [ "NOPASSWD" ]; }` : nixString(c));
   return ["security.sudo.extraRules = [{", `  users = [ ${nixString(account)} ];`, '  runAs = "root";', `  commands = [ ${each.join(" ")} ];`, "}];"].join("\n");
@@ -123,7 +123,7 @@ export function nixosSudo(account: string, commands: string[], nopasswd = true):
 /**
  * A run-as-root card's offered lines on NixOS, whose sudo reads no sudoers.d:
  * a module of its own holding the `security.sudo.extraRules` rule, then the
- * rebuild that applies it. Its own file, listed in `imports`, because her
+ * rebuild that applies it. Its own file, listed in `imports`, because the agent's
  * module may already define `extraRules` (Add machine's sudo, an earlier
  * card), and a second definition in one attribute set is an error; lists
  * from separate modules merge. `lines` are checked lines (`checkSudoers`),
@@ -132,5 +132,5 @@ export function nixosSudo(account: string, commands: string[], nopasswd = true):
 export function nixosSudoers(account: string, lines: string[]): string {
   const head = `${account} ALL=(root) NOPASSWD: `;
   const rule = nixosSudo(account, lines.map((l) => l.slice(head.length))).split("\n").map((l) => `  ${l}`);
-  return ["# A file of its own (her module may already set extraRules), added to the configuration's imports", "{", ...rule, "}", "", "# Then:", "sudo nixos-rebuild switch"].join("\n");
+  return ["# A file of its own (the agent's module may already set extraRules), added to the configuration's imports", "{", ...rule, "}", "", "# Then:", "sudo nixos-rebuild switch"].join("\n");
 }
