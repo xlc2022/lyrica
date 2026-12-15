@@ -729,7 +729,7 @@ memory, found by its source:
   that came only from it are also forgotten.
 
 **The project section.** Each thread of a project gets a **project
-section** in its context (`projectSection`, approximately 2,500 tokens). It
+section** in its context (`projectSection`, approximately 2,750 tokens). It
 contains, in sequence:
 
 1. the instructions of the user

@@ -120,7 +120,7 @@ release passed probation there.
    saves for recurring jobs (a CI fix, a release) wait for approval in
    Settings → Skills unless auto-approve is on (DESIGN.md, "Skills").
 2. Paste the **Project instructions** below into Project settings →
-   Project → Instructions (the count shows it is under 4,000), and turn on
+   Project → Instructions (the count shows it is under 5,000), and turn on
    **Ask first** there, so the agent's changes wait as drafts for the
    owner to save (only the owner turns it off).
 3. Start two standing threads in the project chat (**Start a thread**
@@ -197,7 +197,7 @@ This is separate from child-thread repository inheritance.
 
 Kept current by every PR that changes how Lyrica builds the harness
 (AGENTS.md). Every thread in the project reads these instructions, not
-only the project chat, so each line names who it is for. The text between the quote marks must stay under 4,000
+only the project chat, so each line names who it is for. The text between the quote marks must stay under 5,000
 characters, the limit on project instructions.
 
 > You work on your own code in xlc2022/lyrica, as its main builder: any
@@ -410,7 +410,7 @@ project chat again (#988). Its reply reaches the thread and settles that
 status, so the chat can say who should ask; a card (the thread's own
 question, or an approval) still waits for the owner alone, and nothing
 relays an answer into it. The block above lost "or a wait on them", and
-stays under 4,000 characters; the project chat sends the new text as a
+stays under 5,000 characters; the project chat sends the new text as a
 draft.
 
 2026-11-12, lighter process (the owner): a review of the production project's work
@@ -446,3 +446,9 @@ filled the shared disk. A build thread removes its regenerable artifacts
 and clean, merged worktree before it reports. GitHub deletes the remote
 branch; the thread uses `gh pr merge <number> --merge` without a branch
 deletion flag. See [close-out steps](../workflow.md#lyricas-project).
+
+2026-12-15, the limit: project instructions hold 5,000 characters, up
+from 4,000 (the owner), and the project section's budget grew by 1,000
+(10,000 to 11,000 characters) so notes, threads and the page keep their
+room. A deployment needs this release before text over 4,000 characters
+can be pasted.

@@ -333,7 +333,7 @@ gives the project chat for the chat or any of its threads, and
 `projectThreads(id)` the chat and its threads.
 - `projectSlug(projectId)` names the project's page, `p:project-<id>`;
   `pageForProject(threadId)` returns it once it exists. A page's
-  `instructions` (at most 4,000 characters) are kept apart from its text:
+  `instructions` (at most 5,000 characters) are kept apart from its text:
   they change only through `setProjectInstructions(id, text, author)`
   (makes the page if needed), by the user or `lyrica` (the `threads
   instructions`; refused for `sleep`), and any other edit by `lyrica` or
@@ -2216,8 +2216,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   compaction and titles included. A change of a thread's model, or of a
   project's New threads model, drops its strengths.
 - **Projects:** a `project` section in `assemble` (`projectSection`), with
-  its own `DEFAULT_BUDGETS.project` (10,000 characters, about 2,500 tokens):
-  the project's instructions (at most 4,000 characters), project
+  its own `DEFAULT_BUDGETS.project` (11,000 characters, about 2,750 tokens):
+  the project's instructions (at most 5,000 characters), project
   notes since the last sleep, (in the project chat only) its threads with
   their state from `LyricaOptions.projectThreads`, and last the project
   page, so a long page is what the budget cuts. Filled for a project chat
@@ -2589,7 +2589,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     and sends a first linked message asking for drafts with a selected
     read of the source. That turn asks for drafts without fold-suggesting directions: the source stays in place. An unlogged source is refused.
     `threads draft { instructions }` keeps unsaved instructions (at most
-    4,000 characters) in `project_settings.draft_instructions`.
+    5,000 characters) in `project_settings.draft_instructions`.
     `ThreadSummary.projectSettings.draftInstructions` exposes them; other
     settings changes preserve them. A user `PATCH` saving `instructions`
     clears the draft; `discardDraft: true` clears it without applying it. `WorkspaceSettings.reparent(threadId, projectId, pool)` narrows
