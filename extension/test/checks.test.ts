@@ -31,7 +31,7 @@ async function scenario(o: { passFrom?: number; edit?: boolean; thinking?: boole
     () => fauxAssistantMessage(o.edit === false ? "Nothing to change." : fauxToolCall("write", { path: "a.ts" }), { stopReason: o.edit === false ? "stop" : "toolUse" }),
     ...Array.from({ length: 6 }, () => done),
   ]);
-  const options: ChecksOptions = { checks: () => ["npm test"], code: () => true, plan: () => false, checkouts: () => ["/workspace/repos/game"], target: () => target, ...o.options };
+  const options: ChecksOptions = { checks: () => ["npm test"], repository: async () => true, plan: () => false, checkouts: () => ["/workspace/repos/game"], target: () => target, ...o.options };
   const loader = new DefaultResourceLoader({ cwd: dir, agentDir: dir, noContextFiles: true, noSkills: true, noExtensions: true, noPromptTemplates: true,
     extensionFactories: [createChecksExtension(options), pi => {
       pi.registerProvider(faux.provider);
@@ -74,8 +74,8 @@ describe("project checks", () => {
     expect(reports).toEqual(["$ npm test (in /workspace/repos/game, at abc1234)\nFAIL track.test.ts\nexpected surface"]);
   });
 
-  it("don't run without a change, outside code mode, in Plan mode or without checks", async () => {
-    for (const o of [{ edit: false }, { options: { code: () => false } }, { options: { plan: () => true } }, { options: { checks: () => [] } }]) {
+  it("don't run without a change, without a repository, in Plan mode or without checks", async () => {
+    for (const o of [{ edit: false }, { options: { repository: async () => false } }, { options: { plan: () => true } }, { options: { checks: () => [] } }]) {
       const r = await scenario({ passFrom: 1, ...o });
       expect(r.runs).toEqual([]);
       expect(r.notices).toEqual([]);

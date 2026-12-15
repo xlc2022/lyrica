@@ -16,21 +16,19 @@ async function setup() {
 }
 
 describe("project welcome encrypted state", () => {
-  it("keeps command rules through draft writes and discard without applying Goal or Instructions", async () => {
+  it("keeps command rules through draft writes and discard without applying Instructions", async () => {
     const s = await setup();
     try {
-      const chat = s.view.own.createThread({ interface: "web", project: true, goal: "Grow herbs" });
+      const chat = s.view.own.createThread({ interface: "web", project: true });
       const rules = [{ prefix: "npm test", decision: "ask" as const }];
       s.ws.setCommandRules("general", chat.id, rules);
-      s.projects.set(s.user.id, "general", chat.id, { draftGoal: "Grow roses", draftInstructions: "Measure rainfall" });
+      s.projects.set(s.user.id, "general", chat.id, { draftInstructions: "Measure rainfall" });
       s.projects.set(s.user.id, "general", chat.id, { paused: true, watch: false });
-      expect(new Projects(s.users).settings(s.user.id, "general", chat.id)).toMatchObject({ draftGoal: "Grow roses", draftInstructions: "Measure rainfall", paused: true, watch: false });
-      expect(s.view.own.getThread(chat.id)?.goal).toBe("Grow herbs");
+      expect(new Projects(s.users).settings(s.user.id, "general", chat.id)).toMatchObject({ draftInstructions: "Measure rainfall", paused: true, watch: false });
       expect(s.view.own.mainPageOf(chat.id)?.instructions).toBeUndefined();
-      s.projects.set(s.user.id, "general", chat.id, { draftGoal: null, draftInstructions: null });
-      expect(s.projects.settings(s.user.id, "general", chat.id).draftGoal).toBeUndefined();
+      s.projects.set(s.user.id, "general", chat.id, { draftInstructions: null });
+      expect(s.projects.settings(s.user.id, "general", chat.id).draftInstructions).toBeUndefined();
       expect(s.ws.commandRules("general", chat.id)).toEqual(rules);
-      expect(s.view.own.getThread(chat.id)?.goal).toBe("Grow herbs");
     } finally { s.close(); }
   });
 

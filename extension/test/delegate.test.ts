@@ -68,19 +68,19 @@ async function setup(o: { limits?: Partial<Limits>; workspace?: (m: Awaited<Retu
 }
 
 describe("delegate", () => {
-  it("routes an implicit repository writer in a project's thread through code, with project memory and the inherited context limit", async () => {
+  it("runs an implicit repository writer in a project's thread on the Strong subagents list, with the project's instructions and the inherited context limit", async () => {
     let ws!: Workspace;
     const s = await setup({ workspace: m => (ws = new Workspace(m.keyring, m.users, { excludePorts: [], threadTmp: "home" })) });
     const chat = s.thread();
     chat.view.own.setProject(chat.threadId);
-    chat.view.own.setGoal(chat.threadId, "CODE-PROJECT");
+    chat.view.own.setProjectInstructions(chat.threadId, "CODE-PROJECT", "lyrica");
     // The project chat's own clones are read-only to it; its threads make the changes.
     const { id } = chat.view.own.createThread({ interface: "cli", parent: chat.threadId, child: true });
     const parent: ThreadContext = { ...chat, threadId: id, call: s.models.callContext(s.ada.id, "general", id) };
     const settings = ws.settings(s.ada.id);
     settings.addGitAccount({ name: "forge", kind: "other", host: "forge.example", account: "ada", token: "fake", pool: "general", offNetwork: false });
     settings.setThread(parent.threadId, "general", { repositories: [{ name: "garden/controller", account: "forge" }] });
-    s.models.setColumnTask(s.ada.id, "general", "code", s.localRef);
+    s.models.setColumnTask(s.ada.id, "general", "subagent.strong", s.localRef);
     s.models.setThreadModel(s.ada.id, "general", parent.threadId, "chat", s.cloudRef);
     s.models.setContextLimit(s.ada.id, parent.threadId, 8192);
     const summary = "Fix the fixture.".padEnd(600, " Check the examples.");
@@ -88,16 +88,16 @@ describe("delegate", () => {
     s.local.respond(request => {
       const system = request.messages.filter(m => m.role === "system").map(said).join("\n");
       expect(system).toContain("CODE-PROJECT");
-      expect(system).toContain(`${task}\n\nDone so far\nPrior decisions`);
+      expect(system).not.toContain("Code task");
+      expect(request.messages.filter(m => m.role === "user").map(said).join("\n")).toContain(task);
       return { text: "verified fixture" };
     });
-    const run = await s.run(parent, { task, done: "Prior decisions" });
+    const run = await s.run(parent, { task });
     expect(run.status).toBe("finished");
     expect(s.delegation.status(parent)[0]).toMatchObject({ role: "coder", model: "gpu/qwen3.8-27b" });
     const child = parent.view.own.listThreads({ parent: parent.threadId })[0]!;
-    expect(parent.view.own.codeTask(child.id)).toMatchObject({ task: summary, done: "Prior decisions" });
     expect(s.models.callContext(s.ada.id, "general", child.id).contextLimit).toBe(8192);
-    expect(s.models.recentCalls(s.ada.id, { threadId: child.id })[0]).toMatchObject({ task: "code" });
+    expect(s.models.recentCalls(s.ada.id, { threadId: child.id })[0]).toMatchObject({ task: "chat" });
     // Its turn is measured on its call record, so its endpoint's speed counts it.
     expect(s.models.recentCalls(s.ada.id, { threadId: child.id })[0]!.pace?.outputTokens).toBeGreaterThan(0);
     expect(s.cloud.requests).toHaveLength(0);

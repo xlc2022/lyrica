@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "../types.ts";
-import { cleanSteps, CODE_TASK_LIMITS, type ThreadStep } from "../threads.ts";
+import { cleanSteps, type ThreadStep } from "../threads.ts";
 import type { BundledArtifact } from "./artifacts.ts";
 import type { OwnerView } from "./memory.ts";
 import { conversationEntries, projectSlug, type Author, type BundledEntry, type BundledThread, type PoolStore, type Thread } from "./pool.ts";
@@ -18,11 +18,10 @@ export const BUNDLE_FORMAT = 1;
 /** The most threads one file holds. */
 export const BUNDLE_THREADS = 2000;
 
-/** One thread in a file: its row, its checklist and Code task, and for a project its instructions. */
+/** One thread in a file: its row, its checklist, and for a project its instructions. */
 export interface ThreadRecord {
   thread: BundledThread;
   steps?: ThreadStep[];
-  codeTask?: { task: string; done: string };
   /** A project's instructions, the owner's mentions as `{user}`. */
   instructions?: string;
 }
@@ -73,12 +72,11 @@ export function exportBundle(o: OwnerView, pool: Pool, rootId: string, opts: { c
   }
   const records = threads.map((t): ThreadRecord => {
     const steps = store.steps(t.id);
-    const task = store.codeTask(t.id);
     const instructions = opts.memories && t.project ? store.get(`p:${projectSlug(t.id)}`, { raw: true })?.instructions : undefined;
     return {
       // Without memories the entries are renumbered, so the rewind mark means nothing.
       thread: { ...store.bundledThread(t.id), ...(opts.memories ? {} : { cut: 0 }) },
-      ...(steps.length ? { steps } : {}), ...(task ? { codeTask: { task: task.task, done: task.done } } : {}),
+      ...(steps.length ? { steps } : {}),
       ...(instructions ? { instructions: store.portable(instructions) } : {}),
     };
   });
@@ -141,7 +139,6 @@ export function importBundle(o: OwnerView, pool: Pool, file: BundleContents, opt
       const entries = kept.map((e): BundledEntry => ({ ...e, data: JSON.parse(rename(JSON.stringify(e.data ?? null))) as unknown, text: rename(e.text), ...(e.orig ? { orig: rename(e.orig) } : {}) }));
       made.push(store.importThread({ ...thread, ...(opts.memories ? {} : { cut: 0 }) }, entries));
       if (rec.steps?.length) store.setSteps(thread.id, cleanSteps(rec.steps));
-      if (rec.codeTask) store.setCodeTask(thread.id, String(rec.codeTask.task).slice(0, CODE_TASK_LIMITS.task), String(rec.codeTask.done ?? "").slice(0, CODE_TASK_LIMITS.done));
     }
     for (const a of file.artifacts ?? []) store.artifacts.importArtifact({ ...a, id: artifactIds.get(a.id)!, thread: idOf(a.thread) });
     const arriving = new Set(made.map((t) => t.id));

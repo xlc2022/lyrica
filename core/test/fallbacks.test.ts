@@ -208,7 +208,7 @@ describe("a general column's table", () => {
     s.models.setColumnTask(s.ada.id, "general", "chat", [s.router2.ref, s.blackwell.ref]);
     expect(s.models.resolveModel("chat", s.models.callContext(s.ada.id, "general", "web/g"))).toEqual(s.router2.ref);
     for (const call of [s.models.callContext(s.ada.id, "private", "web/p"), (s.models.setLocalOnly(s.ada.id, "general", "web/lo", true), s.models.callContext(s.ada.id, "general", "web/lo"))]) {
-      expect(() => s.models.resolve("chat", call)).toThrow(/no model is set for Main conversation in Local/);
+      expect(() => s.models.resolve("chat", call)).toThrow(/no model is set for Conversation in Local/);
     }
     expect(() => s.models.setThreadPreset(s.ada.id, "private", "web/p", "builtin.cloud")).toThrow(CloudModelForbidden);
     // A general thread can switch back to the Cloud preset.

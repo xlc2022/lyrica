@@ -46,7 +46,7 @@ export function PushSection({ userId }: { userId: string }) {
         saved.set(await savePush(userId, { url: url.trim(), ...(token ? { token } : {}), link: link ?? info.link, origin: location.origin } satisfies PushSettings));
         clearDraft();
       }); }}>
-        <label className="field" title={info.set ? "Enter the full URL and optional token again to replace the saved settings." : undefined}><span>URL</span>
+        <label className="field" title={info.set ? "Replacing the saved settings needs the full URL and optional token again." : undefined}><span>URL</span>
           <input className="mono" type="url" required autoComplete="off" placeholder={info.set ? `${info.host}${info.path}` : "https://ntfy.sh/<topic>"} value={url} onChange={(e) => setUrl(e.target.value)} disabled={busy} />
         </label>
         <label className="field"><span>Token <span className="muted">(optional)</span></span>

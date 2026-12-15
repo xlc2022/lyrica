@@ -1127,7 +1127,7 @@ export function apiRoutes(d: Lyricad): Route[] {
       return owner(d, user, (o) => {
         const thread = o[pool].createThread({
           interface: input.interface === "cli" ? "cli" : "web", title: input.title?.trim() || undefined,
-          ...(input.project ? { project: true, ...(typeof input.goal === "string" && input.goal.trim() ? { goal: input.goal } : {}) } : {}),
+          ...(input.project ? { project: true } : {}),
         });
         s().workspace.settings(user.id).startThread(thread.id, pool);
         // A new project starts pinned, with the default command rules.
@@ -1224,16 +1224,15 @@ export function apiRoutes(d: Lyricad): Route[] {
           s().workspace.settings(user.id).seedCommandRules(pool, thread.id);
         }
         const project = !!store.getThread(thread.id)!.project;
-        const settings = change.threadsCode !== undefined || change.paused !== undefined || change.threadsModel !== undefined || change.threadsThinking !== undefined || change.threadsLoras !== undefined || change.threadsFallback !== undefined || change.watchThreads !== undefined || change.checkInOnThreads !== undefined || change.askFirstInstructions !== undefined || change.outsideMemory !== undefined || change.threadsStarts !== undefined || change.commandRules !== undefined || change.checks !== undefined || change.setup !== undefined;
-        if ((change.goal !== undefined || change.instructions !== undefined || change.discardDraft !== undefined || settings) && !project) {
-          throw new HttpError(400, "only a project has a goal, instructions and project settings");
+        const settings = change.paused !== undefined || change.threadsModel !== undefined || change.threadsThinking !== undefined || change.threadsLoras !== undefined || change.threadsFallback !== undefined || change.watchThreads !== undefined || change.checkInOnThreads !== undefined || change.askFirstInstructions !== undefined || change.threadsStarts !== undefined || change.commandRules !== undefined || change.checks !== undefined || change.setup !== undefined;
+        if ((change.instructions !== undefined || change.discardDraft !== undefined || settings) && !project) {
+          throw new HttpError(400, "only a project has instructions and project settings");
         }
         if (change.title !== undefined) store.setTitle(thread.id, String(change.title));
         if (change.hidden !== undefined) store.setHidden(thread.id, !!change.hidden);
         // The user's own view of the thread, in user.db.
         if (change.group !== undefined) s().prefs.setGroup(user.id, pool, thread.id, change.group === null ? null : String(change.group));
         if (change.unread !== undefined) s().prefs.setUnread(user.id, pool, thread.id, !!change.unread);
-        if (change.goal !== undefined) store.setGoal(thread.id, String(change.goal));
         if (change.outsideMemory !== undefined) {
           if (typeof change.outsideMemory !== "boolean") throw new HttpError(400, "outsideMemory is true or false");
           store.setOutsideMemory(thread.id, change.outsideMemory);
@@ -1241,12 +1240,7 @@ export function apiRoutes(d: Lyricad): Route[] {
         if (change.instructions !== undefined) {
           try { store.setProjectInstructions(thread.id, String(change.instructions), `user:${user.id}`); } catch (err) { throw new HttpError(400, (err as Error).message); }
         }
-        if (change.goal !== undefined || change.instructions !== undefined || change.discardDraft === true) {
-          s().projects.set(user.id, pool, thread.id, {
-            ...(change.goal !== undefined || change.discardDraft === true ? { draftGoal: null } : {}),
-            ...(change.instructions !== undefined || change.discardDraft === true ? { draftInstructions: null } : {}),
-          });
-        }
+        if (change.instructions !== undefined || change.discardDraft === true) s().projects.set(user.id, pool, thread.id, { draftInstructions: null });
         if (change.commandRules !== undefined) s().workspace.settings(user.id).setCommandRules(pool, thread.id, change.commandRules);
         if (change.checks !== undefined) {
           try { s().workspace.settings(user.id).setChecks(pool, thread.id, change.checks); } catch (err) { throw new HttpError(400, (err as Error).message); }
@@ -1274,7 +1268,6 @@ export function apiRoutes(d: Lyricad): Route[] {
           s().projects.set(user.id, pool, thread.id, {
             ...(change.paused !== undefined ? { paused: !!change.paused } : {}),
             ...(change.threadsModel !== undefined ? { model: change.threadsModel } : {}),
-            ...(change.threadsCode !== undefined ? { code: change.threadsCode } : {}),
             ...(change.threadsThinking !== undefined ? { thinking: change.threadsThinking } : {}),
             ...(threadsLoras !== undefined ? { loras: threadsLoras } : {}),
             ...(change.threadsFallback !== undefined ? { fallback: change.threadsFallback } : {}),
@@ -1663,15 +1656,15 @@ export function apiRoutes(d: Lyricad): Route[] {
     route("POST", `${t}/plan`, async (r): Promise<Api.StartPlanResult> => {
       const user = d.userFor(r);
       const pool = poolOf(r);
-      const { project, goal } = owner(d, user, (o) => {
+      const project = owner(d, user, (o) => {
         const thread = threadOf(o, r);
         if (!thread.project) throw new HttpError(400, "a plan is started from a project chat");
-        return { project: thread.id, goal: thread.goal?.trim() };
+        return thread.id;
       });
       if (s().children.stopped(user.id, pool, project)) throw new HttpError(409, "this project is paused or hidden; resume it to start threads");
       d.refuseWhileDraining();
-      // It starts in Plan mode, where propose_plan is; a project thread can't read its project chat, so the goal comes with the task.
-      const task = (goal ? `Make a plan for this project's goal: ${/[.!?]$/.test(goal) ? goal : `${goal}.`}` : "This project has no goal yet. Ask the person what it is for, then make a plan for it.")
+      // It starts in Plan mode, where propose_plan is; the project's instructions are in its prompt.
+      const task = "Make a plan for this project from its instructions. If they don't say what the project is for, ask the person first."
         + " Propose the plan with propose_plan. Once the person approves it, suggest the threads it needs with threads suggest; they start them from that card.";
       let id: string;
       try { id = await s().children.startFrom(user.id, pool, project, undefined, { title: "Plan", task, plan: true }); } catch (err) { throw new HttpError(409, (err as Error).message); }
@@ -3138,11 +3131,10 @@ function summary(d: Lyricad, user: User, pool: Pool, store: PoolStore, th: Threa
     busy: d.services!.host.busy(user.id, pool, th.id), ...(d.services!.host.makingClip(user.id, pool, th.id) ? { making: true as const } : {}), children, pinned: look.pinned().has(`${pool}/${th.id}`),
     ...(th.child ? childInfo(d, user, pool, th.id) : {}),
     ...(pref?.group ? { group: pref.group } : {}), ...(pref?.unread ? { unread: true } : {}),
-    ...(th.project ? { project: true as const, ...(th.goal ? { goal: th.goal } : {}), ...instructionsOf(store, th.id) } : {}),
+    ...(th.project ? { project: true as const, ...instructionsOf(store, th.id) } : {}),
     ...(settings ? { projectSettings: {
-      ...(settings.draftGoal !== undefined ? { draftGoal: settings.draftGoal } : {}),
       ...(settings.draftInstructions !== undefined ? { draftInstructions: settings.draftInstructions } : {}),
-      commandRules: d.services!.workspace.settings(user.id).commandRules(pool, th.id), checks: d.services!.workspace.settings(user.id).checks(pool, th.id), setup: d.services!.workspace.settings(user.id).setup(pool, th.id), pageId: `p:${projectSlug(th.id)}`, outsideMemory: store.outsideMemory(th.id), paused: settings.paused, threadsCode: settings.code, watchThreads: settings.watch, checkInOnThreads: settings.checkIn, askFirstInstructions: settings.askFirst, ...(settings.model ? { threadsModel: settings.model } : {}), ...(settings.thinking ? { threadsThinking: settings.thinking } : {}), ...newThreadsLoras(d, user, pool, th.id, settings),
+      commandRules: d.services!.workspace.settings(user.id).commandRules(pool, th.id), checks: d.services!.workspace.settings(user.id).checks(pool, th.id), setup: d.services!.workspace.settings(user.id).setup(pool, th.id), pageId: `p:${projectSlug(th.id)}`, outsideMemory: store.outsideMemory(th.id), paused: settings.paused, watchThreads: settings.watch, checkInOnThreads: settings.checkIn, askFirstInstructions: settings.askFirst, ...(settings.model ? { threadsModel: settings.model } : {}), ...(settings.thinking ? { threadsThinking: settings.thinking } : {}), ...newThreadsLoras(d, user, pool, th.id, settings),
       ...(settings.fallback !== undefined ? { threadsFallback: settings.fallback } : {}),
       ...(settings.starts !== undefined ? { threadsStarts: settings.starts } : {}), startsDefault: d.services!.children.defaultPerRequest(user.id, pool, th.id),
     } } : {}),
@@ -3325,7 +3317,7 @@ function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): A
       // evenIfDown: the drawer names what is set here; whether its machine answers now is speechState's and the status panel's to say.
       // Each create list names the model its tier takes, past one tagged for the other tier only.
       const r = models.resolve(task, task === "speech.transcribe" ? models.dictationContext(ctx) : ctx, task === "image.create" ? { imageTier: "quality" } : task === "image.fast" ? { imageTier: "fast" } : {}, { evenIfDown: true });
-      if (task === (applies.code ? "code" : "chat")) {
+      if (task === "chat") {
         const levels = r.offering.reasoning ?? [];
         // Off only where the model can stop thinking; each level by the name the model is given it under.
         thinkingLevels = [...(r.offering.alwaysThinks && levels.length ? [] : ["off" as const]), ...levels];
@@ -3341,7 +3333,7 @@ function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): A
       if (!(err instanceof NoModel) && !(err instanceof CloudModelForbidden)) throw err;
       const label = override?.[0] && models.label(user.id, refId(override[0]));
       // An optional task nobody set says "nothing set" in its select; only the thread's own model, a choice made here, or a refusal is a problem.
-      const quiet = err instanceof NoModel && !override?.length && task !== (applies.code ? "code" : "chat");
+      const quiet = err instanceof NoModel && !override?.length && task !== "chat";
       return { ...list, ...(label ? { label } : {}), source: override?.length ? "thread" : "none", ...(quiet ? {} : { problem: (err as Error).message }) };
     }
   };
@@ -3356,7 +3348,7 @@ function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): A
     ...(loras ? { loras } : {}),
     ...(answered ? { answered } : {}),
     ...(threadId ? contextOf(d, user, pool, threadId, answered) ?? {} : {}),
-    code: applies.code, localOnly: ctx.localOnly,
+    localOnly: ctx.localOnly,
     internet: tw.internet, services: tw.services, hosts: tw.hosts, uploads: tw.uploads ?? null, pageReader: tw.pageReader ?? null, mullvad: tw.mullvad ?? null,
     network: workspace.network({ userId: user.id, pool, threadId }),
     grants: applies.grants, machines: applies.machines, repositories: applies.repositories, mcpServers: applies.mcpServers, mode: applies.mode, bypassAllowed: workspace.settings(user.id).bypassAllowed(), webSearch: applies.webSearch,
@@ -3379,7 +3371,7 @@ function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): A
  */
 const sendsOut = (net: { internet: boolean; uploads?: boolean; mullvad?: boolean }) => net.internet && net.uploads !== false && !net.mullvad;
 
-const WORKSPACE_KEYS = ["grants", "internet", "services", "hosts", "uploads", "pageReader", "mullvad", "mode", "code", "webSearch", "images", "machines", "repositories", "mcpServers"] as const;
+const WORKSPACE_KEYS = ["grants", "internet", "services", "hosts", "uploads", "pageReader", "mullvad", "mode", "webSearch", "images", "machines", "repositories", "mcpServers"] as const;
 
 /** A thread's subagents and child threads, and theirs, hidden ones included. */
 function descendants(d: Lyricad, user: User, pool: Pool, threadId: string): string[] {
@@ -3443,14 +3435,14 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
   const preset = change.preset === undefined ? current.preset : change.preset;
   const next = { ...current, localOnly, overrides, ...(preset ? { preset } : {}) };
   for (const [task, list] of Object.entries(overrides)) overrides[task as Api.ThreadTask] = models.checkThreadList(next, task as Api.ThreadTask, list);
-  // LoRA strengths are for the model it will talk on, this change's model and Code switch applied: checked before anything is written.
+  // LoRA strengths are for the model it will talk on, this change's model applied: checked before anything is written.
   const loras = change.loras === undefined ? undefined
-    : chosenLoras(models.resolve((change.code ?? ws.effective(thread.id).code) ? "code" : "chat", next, {}, { evenIfDown: true }).offering, change.loras);
+    : chosenLoras(models.resolve("chat", next, {}, { evenIfDown: true }).offering, change.loras);
   if (change.unlogged === false && thread.parent) {
     owner(d, user, (o) => { if (o[pool].getThread(thread.parent!)?.unlogged) throw new Error("this thread's parent isn't logged, so it can't be logged either"); });
   }
 
-  for (const k of ["code", "webSearch", "images"] as const) if (change[k] !== undefined && typeof change[k] !== "boolean") throw new Error(`${k} is true or false`);
+  for (const k of ["webSearch", "images"] as const) if (change[k] !== undefined && typeof change[k] !== "boolean") throw new Error(`${k} is true or false`);
   if (change.fallback !== undefined && change.fallback !== null && typeof change.fallback !== "boolean") throw new Error("fallback is true, false or null");
   // The workspace checks grants, hosts, mode, switches, machines and the parent's limits, and writes only if all pass.
   const wsChange = pick(change, [...WORKSPACE_KEYS]);
@@ -3469,11 +3461,10 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
   if (change.fallback !== undefined) models.setThreadFallback(user.id, thread.id, change.fallback);
   if (loras !== undefined) models.setThreadLoras(user.id, thread.id, loras);
   // A new conversation model drops strengths set for the one before.
-  else if (current.loras && (change.models || change.preset !== undefined || change.code !== undefined)) {
-    const talk = ws.effective(thread.id).code ? "code" : "chat";
+  else if (current.loras && (change.models || change.preset !== undefined)) {
     let now: string | undefined;
     // No model it may use leaves the strengths for none; any other failure goes through rather than dropping them.
-    try { now = models.resolve(talk, models.callContext(user.id, pool, thread.id), {}, { evenIfDown: true }).offering.id; } catch (e) { if (!(e instanceof NoModel) && !(e instanceof CloudModelForbidden)) throw e; }
+    try { now = models.resolve("chat", models.callContext(user.id, pool, thread.id), {}, { evenIfDown: true }).offering.id; } catch (e) { if (!(e instanceof NoModel) && !(e instanceof CloudModelForbidden)) throw e; }
     if (now !== current.loras.offering) models.setThreadLoras(user.id, thread.id, null);
   }
 }
@@ -3647,7 +3638,7 @@ async function rewind(d: Lyricad, user: User, r: Request, req: Api.RewindRequest
     return { from: asked.n, then: userText(asked.data)! };
   });
   // Regenerate with…: the router checks the model before anything is removed, and a preview only checks it. It is
-  // saved as the thread's conversation model (chat and code) in the held turn, so a cancelled or refused rewind leaves the thread's model alone.
+  // saved as the thread's conversation model in the held turn, so a cancelled or refused rewind leaves the thread's model alone.
   const m = req.action === "regenerate" && req.model ? req.model as { offeringId?: unknown; groupId?: unknown } : undefined;
   const chosen = m && (m.groupId !== undefined ? { groupId: String(m.groupId) } : { offeringId: String(m.offeringId) });
   if (chosen) models.checkThreadList(models.callContext(user.id, pool, thread.id), "chat", [chosen]);
@@ -3658,8 +3649,7 @@ async function rewind(d: Lyricad, user: User, r: Request, req: Api.RewindRequest
   const hosted = host.get(user.id, pool, thread.id);
   try {
     await hosted.rewind(async () => {
-      // Both conversation tasks: the regenerated turn runs on Coding in Code mode, and a later switch keeps it (#1451).
-      if (chosen) for (const task of ["chat", "code"] as const) models.setThreadModel(user.id, pool, thread.id, task, chosen);
+      if (chosen) models.setThreadModel(user.id, pool, thread.id, "chat", chosen);
       // Read before the subagents go; undo files after they've stopped writing.
       const gathered = gather(d, user, pool, thread.id, from);
       const subagents = gathered.subagents.map((s) => s.thread);

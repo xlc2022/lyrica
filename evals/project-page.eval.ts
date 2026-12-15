@@ -58,7 +58,7 @@ describe("a project's decision carries over to its main page", () => {
     m.models.setColumnTask(m.ada.id, "general", "chat", m.cloudRef);
     const memory = new Memory(m.keyring, m.users);
     const view = memory.openThreadView(m.ada.id, "general");
-    const chat = view.own.createThread({ interface: "web", project: true, title: "Garden app", goal: "Ship the garden app" });
+    const chat = view.own.createThread({ interface: "web", project: true, title: "Garden app" });
     const { id } = view.own.createThread({ interface: "web", parent: chat.id, child: true });
     const first: ThreadContext = { user: m.ada, pool: "general", interface: "web", threadId: id, view, call: m.models.callContext(m.ada.id, "general", id) };
     // Saved under a title, so it lands on a page of the project that only recall would bring up.

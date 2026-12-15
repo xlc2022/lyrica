@@ -28,7 +28,7 @@ const SAMPLING_WHY = "Median sampling time per image on its host, from ComfyUI's
 const NO_PROMPT = "An image model reads no prompt tokens.";
 const MADE_WHY = "Images (or clips) its calls made, in place of output tokens.";
 const AUDIO_WHY = "Seconds of audio its calls heard (Dictation) or spoke (Read aloud), in place of output tokens.";
-const RESET_WHY = "Count calls from now on. Call records stay: thread usage, speeds and history still use them.";
+const RESET_WHY = "Counts calls from now on. Call records stay: thread usage, speeds and history still use them.";
 const KEPT_WHY = "Nightly cleanup keeps every call record from the last 31 days, at least the latest 500 and at most 20,000 per user, across both pools.";
 const SORT_WHY = "Click to sort. Click again to reverse.";
 /** The columns the Model calls table sorts by: its six heads. */
@@ -488,7 +488,7 @@ export function ModelCallFacts({ facts, window = { days: 1 }, onWindow, onReset 
   const per = barWord(size);
   return <section aria-label="Model calls" className="card model-calls">
     <div className="section-head">
-      <h2 title="Your own retained call records in displayed pools, across all recorded tasks. A turn's retries replace its record; tool requests update its pace. Deleted and pruned records are excluded.">Model calls · {window.span
+      <h2 title="Own retained call records in displayed pools, across all recorded tasks. A turn's retries replace its record; tool requests update its pace. Deleted and pruned records are excluded.">Model calls · {window.span
         ? <><Stamp at={facts.since} /> – <Stamp at={facts.until} /></>
         : reset ? <>since <Stamp at={facts.since} today /></>
         : <>last <span className="num">{last.n}</span> {last.unit}</>}</h2>

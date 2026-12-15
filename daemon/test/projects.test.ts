@@ -45,8 +45,9 @@ async function setup(opts: Parameters<typeof daemon>[1] = {}) {
     return typeof next === "function" ? next(c) : next;
   });
   const u = `/api/u/${rt.ada.id}`;
-  const project = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "Homelab", project: true, goal: "Move the homelab to the new rack" })).body;
+  const project = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "Homelab", project: true })).body;
   const path = `${u}/threads/general/${enc(project.id)}`;
+  await ada.patch(path, { instructions: "Move the homelab to the new rack." });
   const stream = ada.events(`${path}/events`);
   await stream.ready;
   const say = async (text: string, at = path) => {
@@ -77,43 +78,7 @@ async function until<T>(fn: () => Promise<T>, ok: (t: T) => boolean, ms = 8000):
 }
 
 describe("projects", () => {
-  it("accepts a 600-character task through threads code and applies it from the next turn, preserving Mode", async () => {
-    const s = await setup();
-    const settings = () => s.ada.get<ThreadSettings>(`${s.path}/settings`);
-    const task = "Fix addition in the fixture.".padEnd(600, " Check the examples.");
-    const done = "Read the failure.".padEnd(1_200, " Reviewed another example.");
-    expect((await settings()).body.code).toBe(false);
-    await s.ada.patch(`${s.path}/settings`, { mode: "ask" });
-    s.script("chat").push(tool({ action: "code", on: true, task, done }), { text: "Enabled." });
-    const enabled = await s.say("Use code mode");
-    expect(ends(enabled.events)).toMatchObject([{ isError: false }]);
-    expect((await settings()).body).toMatchObject({ code: true, mode: "ask" });
-    const offered = s.requests.find(c => c.tools?.some(t => t.function.name === "threads"));
-    expect(offered?.tools?.find(t => t.function.name === "threads")?.function).toMatchObject({
-      parameters: { properties: { task: { description: expect.stringContaining("at most 600 characters") } } },
-    });
-    s.script("chat").push({ text: "Checked." });
-    await s.say("Check the fixture");
-    const request = s.requests.filter(c => c.tools?.length).at(-1)!;
-    const system = JSON.stringify(request.messages.filter(m => m.role === "system"));
-    expect(system).toContain("Code task");
-    expect(system).toContain(task);
-    expect(system).toContain(done);
-    expect(request.tools!.map(t => t.function.name)).not.toContain("react");
-    expect(s.d.services!.models.recentCalls(s.rt.ada.id, { threadId: s.project.id, limit: 10 }).filter(c => c.task === "code")).toHaveLength(1);
-    s.script("chat").push(tool({ action: "code", on: false, task: task + "." }), { text: "Still enabled." });
-    const tooLong = ends((await s.say("Try an oversized task")).events);
-    expect(tooLong).toMatchObject([{ isError: true }]);
-    expect(JSON.stringify(tooLong)).toContain("task is 601 characters; the limit is 600");
-    expect((await settings()).body.code).toBe(true);
-    await s.ada.patch(`${s.path}/settings`, { code: false });
-    expect((await settings()).body).toMatchObject({ code: false, mode: "ask" });
-    s.script("chat").push({ text: "Restored." });
-    await s.say("Continue normally");
-    const restored = s.requests.filter(c => c.tools?.length).at(-1)!;
-    expect(said(restored)).not.toContain("<code_task>");
-    expect(restored.tools!.map(t => t.function.name)).toContain("react");
-  });
+
 
   it("asks before switching to a paid Claude named only in words, and switches once the person names it", async () => {
     const s = await setup();
@@ -162,45 +127,22 @@ describe("projects", () => {
     // Its own switch back is saved, but no turn runs it until the person writes, and it is told so.
     expect(said(other.requests[1]!)).toContain("from the person's next message");
     expect((await settings()).models.chat).toMatchObject({ label: expect.stringContaining("qwen3.8-27b"), source: "thread" });
-    // Its Coding model follows, so Code mode turned on later doesn't move it off the model it chose (#1451).
-    expect((await settings()).models.code).toMatchObject({ label: expect.stringContaining("qwen3.8-27b"), source: "thread" });
     const before = s.requests.length;
     await new Promise((r) => setTimeout(r, 300));
     expect(s.requests).toHaveLength(before);
-    // The model it already runs on: no turn follows, but a Coding list it inherited takes the model too.
-    await s.ada.patch(`${s.path}/settings`, { code: true });
-    expect((await s.ada.patch(`${s.path}/settings`, { models: { code: null } })).status).toBe(200);
-    await s.ada.patch(`${s.path}/settings`, { code: false });
-    expect((await settings()).models.code.source).not.toBe("thread");
+    // The model it already runs on: no turn follows.
     s.script("chat").push(tool({ action: "model", model: "qwen3.8-27b" }), { text: "Still qwen." });
     const again = ends((await s.say("Use qwen")).events);
     expect(JSON.stringify(again)).toContain("already runs on");
-    expect((await settings()).models.code).toMatchObject({ label: expect.stringContaining("qwen3.8-27b"), source: "thread" });
+    expect((await settings()).models.chat).toMatchObject({ label: expect.stringContaining("qwen3.8-27b"), source: "thread" });
     const after = s.requests.length;
     await new Promise((r) => setTimeout(r, 300));
     expect(s.requests).toHaveLength(after);
   });
 
-  it("uses the project code default for new and routine threads while children keep independent choices", async () => {
-    const s = await setup();
-    expect((await s.ada.patch(s.path, { threadsCode: true })).status).toBe(200);
-    expect((await s.get(s.project.id)).projectSettings?.threadsCode).toBe(true);
-    s.script("chat").push(start(["Fixture", "fixture: fix addition"]), { text: "Started." });
-    const { events } = await s.say("Fix the fixture");
-    const child = ends(events).flatMap(e => e.threads ?? [])[0]!.id;
-    await until(() => s.messages(s.threadPath(child)), rows => rows.some(m => m.role === "assistant"));
-    const settings = () => s.ada.get<ThreadSettings>(`${s.threadPath(child)}/settings`);
-    expect((await settings()).body.code).toBe(true);
-    await s.ada.patch(`${s.threadPath(child)}/settings`, { code: false });
-    expect((await settings()).body.code).toBe(false);
-    const made = await s.d.services!.children.routineThread(s.rt.ada.id, "general", s.project.id, "Routine fixture");
-    expect(s.d.services!.workspace.settings(s.rt.ada.id).thread(made).code).toBe(true);
-    await s.ada.patch(s.path, { threadsCode: false });
-    const next = await s.d.services!.children.routineThread(s.rt.ada.id, "general", s.project.id, "Next fixture");
-    expect(s.d.services!.workspace.settings(s.rt.ada.id).thread(next).code).toBe(false);
-  });
 
-  it("keeps the New threads model after a child leaves Code mode", async () => {
+
+  it("starts new threads on the New threads model, and a follow-up stays on it", async () => {
     // Keep the production report delay so a parent check-in doesn't make a separate request here.
     const s = await setup({ childWakeMs: undefined });
     const chosen = await fakeOpenAI({ label: "project", models: [{ id: "project-model" }] });
@@ -222,15 +164,13 @@ describe("projects", () => {
     expect((await s.ada.patch(s.path, { threadsModel: "gemma" })).status).toBe(400);
     expect((await s.ada.patch(s.path, { threadsThinking: "max" })).status).toBe(400);
     expect((await s.ada.patch(s.path, { threadsFallback: "off" })).status).toBe(400);
-    expect((await s.ada.patch(s.path, { threadsCode: true, threadsModel: projectModel, watchThreads: false })).status).toBe(200);
+    expect((await s.ada.patch(s.path, { threadsModel: projectModel, watchThreads: false })).status).toBe(200);
     const child = await children.startFrom(uid, "general", s.project.id, undefined, { title: "Fixture", task: "Fix the addition fixture" });
     await until(() => s.messages(s.threadPath(child)), rows => rows.some(m => m.role === "assistant"));
-    expect((await settings(child)).code).toBe(true);
     expect(chosen.requests.some(c => c.model === "project-model" && said(c).includes("Fix the addition fixture"))).toBe(true);
-    expect(registry.recentCalls(uid, { threadId: child, limit: 10 })).toContainEqual(expect.objectContaining({ task: "code", ...projectModel }));
+    expect(registry.recentCalls(uid, { threadId: child, limit: 10 })).toContainEqual(expect.objectContaining({ task: "chat", ...projectModel }));
     await expect.poll(() => host.busy(uid, "general", child)).toBe(false);
 
-    expect((await s.ada.patch(`${s.threadPath(child)}/settings`, { code: false })).status).toBe(200);
     const childStream = s.ada.events(`${s.threadPath(child)}/events`);
     await childStream.ready;
     const followUp = "Explain the addition result without editing";
@@ -245,12 +185,11 @@ describe("projects", () => {
     const models = async (id: string) => (await settings(id)).models;
     const picked = { source: "thread", model: projectModel, fallbacks: 0 };
     const routine = await children.routineThread(uid, "general", s.project.id, "Routine fixture");
-    expect(await models(routine)).toMatchObject({ chat: picked, code: picked });
-    await s.ada.patch(s.path, { threadsCode: false });
+    expect(await models(routine)).toMatchObject({ chat: picked });
     const plain = await children.routineThread(uid, "general", s.project.id, "Plain fixture");
-    expect(await models(plain)).toMatchObject({ chat: picked, code: picked });
+    expect(await models(plain)).toMatchObject({ chat: picked });
     expect((await s.ada.patch(`${s.threadPath(child)}/settings`, { models: { chat: generalModel } })).status).toBe(200);
-    expect(await models(child)).toMatchObject({ chat: { model: generalModel }, code: picked });
+    expect(await models(child)).toMatchObject({ chat: { model: generalModel } });
 
     // Clearing the project pick restores inheritance for future threads only.
     await s.ada.patch(s.path, { threadsModel: null });
@@ -266,25 +205,7 @@ describe("projects", () => {
     expect((await models(s.project.id)).chat.fallbacks).toBe(0);
   });
 
-  it("keeps the New threads model when a thread started in Chat turns Code mode on later (#1451)", async () => {
-    const s = await setup();
-    const chosen = await fakeOpenAI({ label: "project", models: [{ id: "project-model" }] });
-    const endpoint = await s.ada.post<EndpointInfo>(`${s.u}/endpoints`, { name: "project", kind: "local", baseUrl: chosen.baseUrl });
-    const projectModel = { offeringId: endpoint.body.models[0]!.id };
-    const { children } = s.d.services!;
-    const uid = s.rt.ada.id;
-    const models = async (id: string) => (await s.ada.get<ThreadSettings>(`${s.threadPath(id)}/settings`)).body.models;
-    expect((await s.ada.patch(s.path, { threadsModel: projectModel, watchThreads: false })).status).toBe(200);
-    const picked = { source: "thread", model: projectModel };
-    const child = await children.startFrom(uid, "general", s.project.id, undefined, { title: "Fixture", task: "Fix the addition fixture" });
-    const routine = await children.routineThread(uid, "general", s.project.id, "Routine fixture");
-    for (const id of [child, routine]) {
-      expect(await models(id)).toMatchObject({ chat: picked, code: picked });
-      // The thread (or its agent, through threads code) turns Code mode on: it stays on the project's model.
-      expect((await s.ada.patch(`${s.threadPath(id)}/settings`, { code: true })).status).toBe(200);
-      expect((await models(id)).code).toMatchObject(picked);
-    }
-  });
+
 
   it("keeps New threads LoRA strengths for that model only, and drops them when the model changes", async () => {
     const s = await setup();
@@ -302,24 +223,7 @@ describe("projects", () => {
     await host.stop();
   });
 
-  it("starts a child in code mode, with the Coding model and its task as the Code task, when she asks", async () => {
-    const s = await setup();
-    const summary = "Build the racing sim in the repository.".padEnd(600, " Describe the fixture.");
-    const task = `${summary} The child must read this final detail in the full brief.`;
-    s.script("chat").push(tool({ action: "start", title: "Racing sim", task, code: true }), { text: "Started." });
-    const { events } = await s.say("Build a racing sim");
-    const child = ends(events).flatMap(e => e.threads ?? [])[0]!.id;
-    await until(() => s.messages(s.threadPath(child)), rows => rows.some(m => m.role === "assistant"));
-    expect((await s.ada.get<ThreadSettings>(`${s.threadPath(child)}/settings`)).body.code).toBe(true);
-    const first = s.requests.find(c => who(c) === "Build" && said(c).includes("Code task"));
-    expect(first).toBeDefined();
-    expect(JSON.stringify(first!.messages.filter(m => m.role === "system"))).toContain(`${summary}\\n\\nDone so far`);
-    expect(JSON.stringify(first!.messages.filter(m => m.role === "user"))).toContain(task);
-    // Its check output stays out of the repository (a project code thread once committed its screenshot).
-    expect(said(first!)).toContain("check output in your scratch folder (/workspace, outside worktrees/), never in a repository");
-    expect(said(first!)).toContain("run git status in each repository or worktree you changed");
-    expect(s.d.services!.models.recentCalls(s.rt.ada.id, { threadId: child, limit: 10 }).some(c => c.task === "code")).toBe(true);
-  });
+
 
   it("folds work and its children without losing checklists, wake-ups or child state", async () => {
     const { ada, d, rt, u, project, path, threadPath, overview } = await setup();
@@ -423,21 +327,21 @@ describe("projects", () => {
     const { ada, script, say, path } = await setup();
     const commandRules = [{ prefix: "npm test", decision: "ask" }];
     await ada.patch(path, { commandRules });
-    script("chat").push(tool({ action: "draft", goal: "Grow herbs", instructions: "Keep a diary" }), { text: "Edit in Project settings." });
+    script("chat").push(tool({ action: "draft", instructions: "Keep a diary" }), { text: "Edit in Project settings." });
     await say("Draft project settings");
     const get = async () => (await ada.get<ThreadSummary>(path)).body;
-    expect(await get()).toMatchObject({ goal: "Move the homelab to the new rack", projectSettings: { draftGoal: "Grow herbs", draftInstructions: "Keep a diary" } });
-    expect((await get()).instructions).toBeUndefined();
+    expect(await get()).toMatchObject({ projectSettings: { draftInstructions: "Keep a diary" } });
+    expect((await get()).instructions).toBe("Move the homelab to the new rack.");
     await ada.patch(path, { watchThreads: false });
-    expect((await get()).projectSettings?.draftGoal).toBe("Grow herbs");
-    await ada.patch(path, { goal: "Grow herbs", instructions: "Keep a diary" });
-    expect(await get()).toMatchObject({ goal: "Grow herbs", instructions: "Keep a diary" });
-    expect((await get()).projectSettings?.draftGoal).toBeUndefined();
-    script("chat").push(tool({ action: "draft", goal: "Grow roses" }), { text: "Drafted." });
+    expect((await get()).projectSettings?.draftInstructions).toBe("Keep a diary");
+    await ada.patch(path, { instructions: "Keep a diary" });
+    expect(await get()).toMatchObject({ instructions: "Keep a diary" });
+    expect((await get()).projectSettings?.draftInstructions).toBeUndefined();
+    script("chat").push(tool({ action: "draft", instructions: "Water at dawn" }), { text: "Drafted." });
     await say("Another draft");
     await ada.patch(path, { discardDraft: true });
-    expect((await get()).projectSettings?.draftGoal).toBeUndefined();
-    expect((await get()).goal).toBe("Grow herbs");
+    expect((await get()).projectSettings?.draftInstructions).toBeUndefined();
+    expect((await get()).instructions).toBe("Keep a diary");
     expect((await get()).projectSettings?.commandRules).toEqual(commandRules);
   });
 
@@ -522,7 +426,7 @@ describe("projects", () => {
 
   it("start pinned, filter in the thread list, and can't be undone", async () => {
     const { ada, u, project, path } = await setup();
-    expect(project).toMatchObject({ project: true, goal: "Move the homelab to the new rack", pinned: true, projectSettings: { paused: false } });
+    expect(project).toMatchObject({ project: true, pinned: true, projectSettings: { paused: false } });
     const plain = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "Taxes" })).body;
     expect(plain.pinned).toBe(false);
     const ids = async () => (await ada.get<ThreadSummary[]>(`${u}/threads`)).body.map((t) => t.id);
@@ -540,7 +444,6 @@ describe("projects", () => {
     expect((await ada.patch(`${u}/threads/general/${enc(plain.id)}`, { project: false })).status).toBe(400);
     expect((await ada.del(`${u}/threads/general/${enc(plain.id)}/pin`)).status).toBe(200);
     expect((await ada.get<ThreadSummary>(`${u}/threads/general/${enc(plain.id)}`)).body.pinned).toBe(false);
-    expect((await ada.patch<ThreadSummary>(path, { goal: "Rack by Friday" })).body.goal).toBe("Rack by Friday");
     expect((await ada.patch<ThreadSummary>(path, { instructions: "Ask before buying anything." })).body.instructions).toBe("Ask before buying anything.");
     // The project page, where the instructions are kept, opens by the ID the summary gives.
     expect((await ada.get(`${u}/memory/general/${enc(project.projectSettings!.pageId)}`)).status).toBe(200);
@@ -901,7 +804,7 @@ describe("projects", () => {
     expect((await ada.put(`${u}/columns/general/watching`, { model: deepseek })).status).toBe(200);
     const asked = () => requests.filter((c) => who(c) === "watching");
     const watchIn = async (pool: "general" | "private") => {
-      const project = (await ada.post<ThreadSummary>(`${u}/threads`, { pool, title: "Garden", project: true, goal: "Plant the beds" })).body;
+      const project = (await ada.post<ThreadSummary>(`${u}/threads`, { pool, title: "Garden", project: true })).body;
       const at = `${u}/threads/${pool}/${enc(project.id)}`;
       const stream = ada.events(`${at}/events`);
       await stream.ready;
@@ -1150,7 +1053,7 @@ describe("projects", () => {
     } finally { view.close(); }
   });
 
-  it("makes a plan in one call: a Plan thread in Plan mode with the goal, which suggests the threads, and nothing while paused", async () => {
+  it("makes a plan in one call: a Plan thread in Plan mode from the instructions, which suggests the threads, and nothing while paused", async () => {
     const { ada, path, script, get, overview, messages, threadPath, requests } = await setup();
     script("Make").push(tool({ action: "suggest", threads: [{ title: "Rack", task: "rack: mount the rack" }] }), { text: "Planning." });
     expect((await ada.patch(path, { paused: true })).status).toBe(200);
@@ -1165,10 +1068,12 @@ describe("projects", () => {
     expect(rows[0]!.anchor).toBeUndefined();
     expect((await get(plan.body.id)).title).toBe("Plan");
     await until(() => messages(threadPath(plan.body.id)), m => JSON.stringify(m).includes("Planning."));
-    // It plans in Plan mode, where propose_plan is, and is given the goal it can't read from the project chat.
+    // It plans in Plan mode, where propose_plan is, from the project's instructions in its prompt.
     expect((await ada.get<{ mode: string }>(`${threadPath(plan.body.id)}/settings`)).body.mode).toBe("plan");
     const asked = requests.find((c) => who(c) === "Make" && !!c.tools?.length)!;
-    expect(said(asked)).toContain("Make a plan for this project's goal: Move the homelab to the new rack");
+    expect(said(asked)).toContain("Make a plan for this project from its instructions.");
+    expect(JSON.stringify(asked.messages)).toContain("Move the homelab to the new rack.");
+    expect(JSON.stringify(asked.messages)).not.toContain("Goal, in the person's words");
     expect(asked.tools!.map((t) => t.function.name)).toEqual(expect.arrayContaining(["propose_plan", "threads"]));
     // Its Suggested threads card starts them in the project.
     const call = (await messages(threadPath(plan.body.id))).flatMap((m) => m.parts).find((p) => p.type === "tool" && p.name === "threads")!;

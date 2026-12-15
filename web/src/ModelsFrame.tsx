@@ -32,7 +32,7 @@ const TABS: { tab: ModelsTab; label: string }[] = [
 ];
 
 export const TASK_WORD: Record<Task, string> = {
-  chat: "Chat", code: "Coding", "subagent.cheap": "Cheap subagents", "subagent.strong": "Strong subagents", compaction: "Compaction",
+  chat: "Conversation", "subagent.cheap": "Cheap subagents", "subagent.strong": "Strong subagents", compaction: "Compaction",
   title: "Titles", watching: "Watching threads", embedding: "Embeddings", rerank: "Reranking", "sleep.tidy": "Sleep: tidy", "sleep.dream": "Sleep: dream", "sleep.wake": "Sleep: wake",
   vision: "Look at images", "image.fast": "Fast images", "image.create": "Quality images", "image.edit": "Image edits", "image.translate": "Image translation", "image.upscale": "Image upscaling", video: "Videos", "speech.transcribe": "Dictation", "speech.speak": "Read aloud",
 };
@@ -112,7 +112,7 @@ export function useWords(ctx: MCtx) {
 /** Where a model is used, as the dialog that deletes it says: "Used in …. Those lists skip it from now on." */
 export function UsedIn({ ctx, usedIn, more = "" }: { ctx: MCtx; usedIn: ModelUse[]; more?: string }) {
   const words = useWords(ctx);
-  return usedIn.length ? <p>Used in {usedIn.map(words.use).join(", ")}. Those lists skip it from now on{more}.</p> : <p className="muted">Nothing of yours uses it.</p>;
+  return usedIn.length ? <p>Used in {usedIn.map(words.use).join(", ")}. Those lists skip it from now on{more}.</p> : <p className="muted">No own list uses it.</p>;
 }
 
 /* ---- A speaking model's Settings drawer (from an endpoint's models in Hosts and endpoints, and from Text models) ---- */

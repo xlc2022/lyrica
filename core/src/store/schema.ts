@@ -14,7 +14,6 @@ CREATE TABLE IF NOT EXISTS threads (
   unlogged   INTEGER NOT NULL DEFAULT 0,
   cut        INTEGER NOT NULL DEFAULT 0,
   project    INTEGER NOT NULL DEFAULT 0,
-  goal       TEXT,
   outside_memory INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
@@ -154,11 +153,6 @@ CREATE TABLE IF NOT EXISTS questions (
   PRIMARY KEY (thread, n)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS questions_open ON questions(thread) WHERE closed IS NULL;
--- A code turn's task and what is done of it.
-CREATE TABLE IF NOT EXISTS code_tasks (
-  thread TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
-  task TEXT NOT NULL, done TEXT NOT NULL, at TEXT NOT NULL
-);
 -- Full-text index (derived) over lines and logged entries; never the journal.
 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5 (
   id UNINDEXED, kind UNINDEXED, text, tokenize = 'unicode61 remove_diacritics 2'

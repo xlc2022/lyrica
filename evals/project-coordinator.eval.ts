@@ -29,8 +29,8 @@ afterAll(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, fo
 
 interface Done { tool: string; action?: string; to?: string; code?: boolean; base?: boolean; task?: string }
 
-const HOMELAB = { title: "Homelab", goal: "Move the homelab to the new rack", dns: true };
-const RACING = { title: "Racing sim", goal: "A browser racing sim in the git repository at /srv/race", dns: false };
+const HOMELAB = { title: "Homelab", instructions: "Move the homelab to the new rack", dns: true };
+const RACING = { title: "Racing sim", instructions: "A browser racing sim in the git repository at /srv/race", dns: false };
 
 async function setup(real: boolean, about = HOMELAB) {
   const m = await withModels();
@@ -51,7 +51,8 @@ async function setup(real: boolean, about = HOMELAB) {
 
   // One project, with a thread already on DNS.
   const setupView = memory.openThreadView(m.ada.id, "general");
-  const project = setupView.own.createThread({ interface: "web", project: true, title: about.title, goal: about.goal });
+  const project = setupView.own.createThread({ interface: "web", project: true, title: about.title });
+  setupView.own.setProjectInstructions(project.id, about.instructions, "lyrica");
   const dns = setupView.own.createThread({ interface: "web", parent: project.id, child: true, title: "Move DNS to the router" });
   setupView.close();
   let made = 0;

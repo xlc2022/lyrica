@@ -674,7 +674,7 @@ describe("Tidy that keeps to its job", () => {
 describe("a project's memory", () => {
   /** A project chat with one thread, where Ada says something and the agent saves a line on the project's page `title`. */
   const project = (v: PoolView, said: string, note: string, opts: { unlogged?: boolean; title?: string } = {}) => {
-    const chat = v.own.createThread({ interface: "web", project: true, goal: "Ship the garden app", title: "Garden app", unlogged: opts.unlogged });
+    const chat = v.own.createThread({ interface: "web", project: true, title: "Garden app", unlogged: opts.unlogged });
     const thread = v.own.createThread({ interface: "web", parent: chat.id, child: true });
     const e = v.own.appendEntry(thread.id, { piId: `p${Math.random()}`, role: "user", data: {}, text: said });
     const n = note ? lineOn(v.own, opts.title ?? "Decisions", note, { thread: thread.id, entry: e }) : undefined;

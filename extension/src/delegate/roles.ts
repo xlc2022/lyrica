@@ -17,7 +17,7 @@ export function subagentPrompt(role: Role, name = "Lyrica"): string {
   return `${SUBAGENT_PREAMBLE}\n\n${role.prompt}`.replace(/\bLyrica\b/g, () => name);
 }
 
-/** The coder's prompt: the code-mode guidelines, and the worker's rules on decisions, honesty and the final report. */
+/** The coder's prompt: the coding guidelines, and the worker's rules on decisions, honesty and the final report. */
 export const CODER_PROMPT = `${CODE_GUIDELINES}
 If the work needs a product or design decision you weren't given, ask with ask_parent rather than deciding it yourself.
 If the task expects changes and you made none, say so; never report success you didn't achieve.
