@@ -2405,8 +2405,17 @@ export function apiRoutes(d: Lyricad): Route[] {
     // Export and import (docs/memory.md): Markdown built in memory and sent to the browser, never written here.
     route("POST", `${u}/memory/export`, async (r): Promise<Api.MemoryExport> => {
       const user = d.userFor(r);
-      const pool = checkPool((await r.json<Api.MemoryExportRequest>()).pool);
-      if (!shownPools(display(d, user.id)).includes(pool)) throw new HttpError(404, "no such memory");
+      const body = await r.json<Api.MemoryExportRequest>();
+      const shown = shownPools(display(d, user.id));
+      // Picked pages and lines (`lyrica mem export`).
+      if ("items" in body) {
+        if (!Array.isArray(body.items) || !body.items.length) throw new HttpError(400, "items lists the pages and lines to export");
+        const items = body.items.map((i) => ({ pool: checkPool(i?.pool), id: String(i?.id ?? "") }));
+        if (items.some((i) => !shown.includes(i.pool))) throw new HttpError(404, "no such memory");
+        return owner(d, user, (o) => exportMemories(o, items));
+      }
+      const pool = checkPool(body.pool);
+      if (!shown.includes(pool)) throw new HttpError(404, "no such memory");
       // The pool's pages outside projects: a project's travel in its own Lyrica file.
       return owner(d, user, (o) => exportMemories(o, o[pool].pageIndex([null]).map((p) => ({ pool, id: p.id }))));
     }),

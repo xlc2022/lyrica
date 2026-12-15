@@ -396,8 +396,9 @@ lists the items with no vector.
   words only" for the pool. Nothing hides the missing model.
 - The embedder of lyricad fills the table in the background
   (docs/daemon.md, "The embedder").
-- The search of the memory browser stays keyword-only. The `recall` of
-  sleep uses vectors as a conversation does.
+- The search of the memory browser (`GET memory/find`) embeds its query
+  as `recall` does, and says when it searched by words only. The `recall`
+  of sleep uses vectors as a conversation does.
 
 ### Reranking
 
@@ -696,12 +697,13 @@ Not even the title of the thread is kept.
 The user edits memory in the memory browser, through the owner view
 (`openOwnerView`), which never serves a model.
 
-- **A page.** The user changes the title, the summary and the lines. In
-  the editor, each row is one line. A row whose words are the same stays
-  the line that it was. A row with new words is a new line of the user. A
-  line whose row is gone is deleted, with a tombstone.
-- **A new page** (`POST /memory/:pool/pages`) is a page of the user, with
-  its lines.
+- **A page.** The user changes its title and summary, and its lines one
+  at a time: an edited line (`PATCH /memory/:pool/l:…`) becomes the
+  user's; **Add line** (`POST /memory/:pool/:page/lines`) adds a line of
+  the user at the end; a deleted line leaves a tombstone. A write past a
+  cap is refused with the store's sentence.
+- **A new page** (`POST /memory/:pool/pages`) is a page of the user, empty
+  or with its lines.
 - **History.** Each write of a line, a page, WAKE or a journal entry is a
   revision with its author and, for a line, the thread that wrote it
   (`revisions`). `POST /memory/:pool/:id/restore` brings back an earlier
@@ -714,13 +716,21 @@ The user edits memory in the memory browser, through the owner view
 The Memory page of the web UI reads through the owner view. Its layout is
 in [ux.md](ux.md), and its routes are in [daemon.md](daemon.md).
 
-- **Layers.** Pages, WAKE, Journal and Recent (the messages that sleep has
-  not tidied yet).
-- **Search** finds lines and messages by words, in the pools that the user
-  shows. A line hit opens its page.
-- **A page** shows its lines, each with the messages that it came from,
-  then where the page came from (the sources of its lines) and what uses it
-  (the pages with a line that names it).
+- **Scope.** General, Private, or one project. The counts, the list and
+  the search are of the scope (`?pool=&project=`). A project has pages
+  only.
+- **Layers.** Pages, WAKE and Journal. Pages are in two groups: **Always
+  read** (the page about the user, or the project's main page, which
+  each prompt of the scope holds whole) and the others.
+- **Search** finds lines and messages in the scope, by meaning and words
+  (`GET memory/find`). A line hit opens its page at the line; a message
+  hit opens its thread at the message.
+- **A page** shows its lines, each with the messages that it came from as
+  dated source marks (or "yours"), its count of revisions, and its own
+  history and Restore.
+- **Markers.** A thread's recall and remember markers read their lines
+  and pages through `GET memory/:pool/marked`; Undo on a remembered line
+  deletes it as Delete… does.
 - **The Journal** layer shows the newest dream, with a link to the full
   history. This is the only place that reads the journal.
 - **Private.** With Show private off, nothing of the private pool shows.
@@ -734,8 +744,10 @@ their own memory or the memory of a different user
 
 ### Export
 
-Export (Export in the selection bar, or the ⋯ of a page) builds one `.md`
-file in memory and sends it to the browser, which saves it.
+Export (Export… in the Memory page's ⋯) builds one `.md` file of every
+page of the pool outside projects (`POST /memory/export {pool}`) in memory
+and sends it to the browser, which saves it. A project's pages travel in
+its Lyrica file.
 
 - The file is not encrypted: the user decided to take it out.
 - Nothing is written or logged on the server.
@@ -754,6 +766,7 @@ file in memory and sends it to the browser, which saves it.
   origin: lyrica
   created: 2026-10-09T14:02:00.000Z
   updated: 2026-10-12T09:30:00.000Z
+  exported: 2026-12-15T10:00:00.000Z
   ---
 
   - The cluster has three nodes. [e:web/3f7a2c#41] <lyrica>
@@ -776,8 +789,9 @@ file in memory and sends it to the browser, which saves it.
 Import writes each line through the owner view as a line that the user
 added, with no source.
 
-- The page goes into the selected pool: As exported, General or Private.
-  A file with no header goes to Private. A page from a private pool goes
+- The page goes into the selected pool, General or Private; the dialog
+  starts at the file's own. A file with no header goes to Private.
+  Import… on the Memory page and in the thread list reads the same file. A page from a private pool goes
   only into Private: an import of it into General is refused.
 - A file with the header of a different version (`lyrica: memory 1`) is
   refused with "File from an older release." It is not read as rows.
