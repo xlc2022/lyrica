@@ -231,7 +231,7 @@ export function apiRoutes(d: Lyricad): Route[] {
       } finally {
         db.close();
       }
-      // Her sessions offer `threads steps` by this switch: each reopens at its next turn.
+      // The agent's sessions offer `threads steps` by this switch: each reopens at its next turn.
       if (next.checklists !== before) s().host.reloadUser(user.id);
       return me(d, user);
     }),
@@ -588,7 +588,7 @@ export function apiRoutes(d: Lyricad): Route[] {
     }),
     route("POST", `${u}/hosts/:endpointId/update`, async (r) => {
       const release = runningRelease(d);
-      if (!release) throw new HttpError(409, "Lyrica isn't running a release from her updater: update her first, from Administration → Updates.");
+      if (!release) throw new HttpError(409, "Not running a release from the updater: update first, in Administration → Updates.");
       return (await s().models.hostUpdate(d.userFor(r), r.params.endpointId!, release)) as Api.HostStatus;
     }),
     route("POST", `${u}/hosts/:endpointId/models-folder`, async (r) => {
@@ -2054,7 +2054,7 @@ export function apiRoutes(d: Lyricad): Route[] {
           tones: live.tones, done: live.done, more: live.more,
         };
       } else {
-        // Live with nothing being written (she finished as it was pressed) reads her last message.
+        // Live with nothing being written (the agent finished as it was pressed) reads the agent's last message.
         const n = r.params.n === "live" ? undefined : entryN(r);
         const { text, notes } = owner(d, user, (o) => {
           const message = n === undefined
@@ -2062,7 +2062,7 @@ export function apiRoutes(d: Lyricad): Route[] {
             : toMessages(thread.id, pool, o[pool].entryPage(thread.id, { before: n + 1, limit: 1 }).entries.filter((e) => e.n === n))[0];
           if (!message) throw new HttpError(404, n === undefined ? `${d.name()} hasn't written a message here` : "no such message");
           if (message.role !== "assistant") throw new HttpError(400, `only ${d.name()}'s messages are read aloud`);
-          // Her tone notes, kept apart from the message: Read aloud is the only reader (docs/memory.md, "Tone notes are not memory").
+          // The agent's tone notes, kept apart from the message: Read aloud is the only reader (docs/memory.md, "Tone notes are not memory").
           const notes = o[pool].tones(thread.id, message.n);
           return { text: messageText(message.parts, titlesIn(o, pool), notes), notes };
         });
@@ -2183,8 +2183,8 @@ export function apiRoutes(d: Lyricad): Route[] {
         o[pool].startItem(item.id, th.id);
         return th;
       });
-      // She speaks first, with the item in her context (and in no other thread's).
-      // She has answered when an assistant entry with text is stored (an aborted, empty one doesn't count).
+      // The agent speaks first, with the item in its context (and in no other thread's).
+      // It has answered when an assistant entry with text is stored (an aborted, empty one doesn't count).
       const replied = owner(d, user, (o) => !!o[pool].lastEntry(thread.id, ["assistant"])?.text?.trim());
       if (!replied && !s().host.busy(user.id, pool, thread.id)) {
         await s().host.get(user.id, pool, thread.id).send(OPENING, { generated: true });
@@ -2202,7 +2202,7 @@ export function apiRoutes(d: Lyricad): Route[] {
     }),
     route("POST", `${u}/sleep/:pool/runs/:runId/undo`, (r) => {
       const user = d.userFor(r);
-      if (s().sleep.working().includes(user.id)) throw new HttpError(409, `${d.name()} is asleep now. Undo once she wakes.`);
+      if (s().sleep.working().includes(user.id)) throw new HttpError(409, "Sleep is running. Undo once it ends.");
       return owner(d, user, (o) => {
         try { o[poolOf(r)].undoSleepRun(r.params.runId!, `user:${user.id}`); } catch (err) { throw new HttpError(409, (err as Error).message); }
         return sleepRunDetail(d, o, poolOf(r), r.params.runId!);
@@ -2667,7 +2667,7 @@ async function limited<T>(d: Lyricad, keys: string[], attempt: () => Promise<T>,
   }
 }
 
-/** A change that would cut off the request asking for it, when it came through her own tailnet address. */
+/** A change that would cut off the request asking for it, when it came through the server's own tailnet address. */
 function notOverTailnet(d: Lyricad, r: Request, what: string): void {
   if (r.via === "tailnet") throw new HttpError(409, `${what} from ${d.name()}'s tailnet address would cut this connection; do it over the LAN or on the machine`);
 }
@@ -2964,7 +2964,7 @@ async function gitAccountInfo(d: Lyricad, a: GitAccountConfig): Promise<Api.GitA
     if (!(await d.services!.workspace.forgeHostPrivate(a))) return info;
     const { dnsName } = await d.tailnet.serveName();
     info.webhook = { url: `https://${dnsName}/hooks/forge/${encodeURIComponent(a.name)}`, secret: a.webhookSecret };
-  } catch { /* not on her network, or no tailnet name: no webhook */ }
+  } catch { /* not on the operator's network, or no tailnet name: no webhook */ }
   return info;
 }
 
@@ -3094,7 +3094,7 @@ function sleepRunDetail(d: Lyricad, o: OwnerView, pool: Pool, runId: string): Ap
   // An undone night's items went with it.
   const items = run.skipReason === "undone" ? [] : store.listItems({ run: run.id, includeDismissed: true }).map((i) => sleepItemInfo(pool, i));
   const undoable = store.undoableRun()?.id === run.id;
-  const blocked = undoable ? store.sleepUndoBlock(run.id) ?? (d.services!.sleep.working().includes(o.userId) ? `${d.name()} is asleep now. Undo once she wakes.` : undefined) : undefined;
+  const blocked = undoable ? store.sleepUndoBlock(run.id) ?? (d.services!.sleep.working().includes(o.userId) ? "Sleep is running. Undo once it ends." : undefined) : undefined;
   return {
     ...sleepRunInfo(pool, run),
     // Notes it made, then notes it edited (a renamed file respelled).
@@ -3283,7 +3283,7 @@ function anchorOfCall(entries: { n: number; data: unknown }[], callId: string): 
   return undefined;
 }
 
-/** The text of one of her stored replies. */
+/** The text of one of the agent's stored replies. */
 function assistantText(data: unknown): string | undefined {
   const m = (data as { type?: string; message?: { role?: string; content?: unknown } }).message;
   if ((data as { type?: string }).type !== "message" || m?.role !== "assistant") return undefined;
@@ -3319,7 +3319,7 @@ function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): A
   const { models, workspace } = d.services!;
   const ctx = models.callContext(user.id, pool, threadId);
   const tw = workspace.settings(user.id).thread(threadId);
-  // The mode, switches, folders and machines her tools follow: a parent's later narrowing included.
+  // The mode, switches, folders and machines the agent's tools follow: a parent's later narrowing included.
   const applies = { ...workspace.settings(user.id).effective(threadId), ...(threadId ? {} : workspace.settings(user.id).newThread(pool)) };
   const isUnlogged = owner(d, user, (o) => o[pool].getThread(threadId)?.unlogged ?? false);
   let thinkingLevels: Api.ThinkingLevel[] = ["off"];
@@ -3578,7 +3578,7 @@ function userText(data: unknown): string | undefined {
   return Array.isArray(m.content) ? m.content.filter((p: { type: string }) => p.type === "text").map((p: { text: string }) => p.text).join("") : "";
 }
 
-/** Pins or unpins one of the user's messages or her replies. */
+/** Pins or unpins one of the user's messages or the agent's replies. */
 function pin(d: Lyricad, user: User, r: Request, pinned: boolean): Api.Ok {
   const pool = poolOf(r);
   const n = entryN(r);
@@ -3594,7 +3594,7 @@ function pin(d: Lyricad, user: User, r: Request, pinned: boolean): Api.Ok {
   });
 }
 
-/** The user's reaction on a message. She hears of it in her next turn, and every open tab sees it at once. */
+/** The user's reaction on a message. The agent hears of it in its next turn, and every open tab sees it at once. */
 function react(d: Lyricad, user: User, r: Request, on: boolean): Api.Reactions {
   const pool = poolOf(r);
   const n = entryN(r);
@@ -3680,7 +3680,7 @@ async function rewind(d: Lyricad, user: User, r: Request, req: Api.RewindRequest
       hosted.dropMarked(ids);
       d.services!.children.dropWakes(user.id, pool, thread.id, ids);
       const done = owner(d, user, (o) => o[pool].truncateThread(thread.id, from, author(user)));
-      // What the Files panel did since her last turn was after the removed turns began: a note of it would tell her about
+      // What the Files panel did since the agent's last turn was after the removed turns began: a note of it would tell the agent about
       // the branch the rewind took away (a folder a removed command made, which the user then deleted).
       d.services!.workspace.settings(user.id).takeFileNotes(thread.id);
       // A project's threads hanging off removed messages that were kept (unticked) stay, unanchored.
@@ -3914,7 +3914,7 @@ function pushInfo(d: Lyricad, user: User): Api.PushInfo {
 }
 
 /**
- * The user's skills: list, add their own, approve or decline hers, remove, and auto-approve. Each pool's skills live
+ * The user's skills: list, add their own, approve or decline the agent's, remove, and auto-approve. Each pool's skills live
  * in that pool's database and are reached through its view; only the pools the display shows are listed or changed.
  */
 function skillRoutes(d: Lyricad, u: string): Route[] {

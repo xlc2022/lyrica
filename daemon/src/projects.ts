@@ -22,7 +22,7 @@ export interface ProjectSettings {
   checkIn: boolean;
   /** Child threads the project chat may start in one request; none: the default (`ThreadsLimits.perRequest`). */
   starts?: number;
-  /** Her `threads instructions` stores a draft for the user to save instead of saving. Off unless turned on; only the user turns it off. */
+  /** The agent's `threads instructions` stores a draft for the user to save instead of saving. Off unless turned on; only the user turns it off. */
   askFirst: boolean;
 }
 

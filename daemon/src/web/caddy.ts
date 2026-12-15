@@ -23,10 +23,10 @@ export interface CaddySite {
 }
 
 /**
- * Her ts.net name beside the custom name (Tailnet name on): Caddy serves it
- * on the same listeners with her tailnet certificate, to lyricad's serve port,
+ * The server's ts.net name beside the custom name (Tailnet name on): Caddy serves it
+ * on the same listeners with its tailnet certificate, to lyricad's serve port,
  * as `tailscale serve` does in the Tailnet mode. Both names then share 443 on
- * her tailnet address, which her tailscaled hands to Caddy on 127.0.0.1.
+ * the server's tailnet address, which the harness's tailscaled hands to Caddy on 127.0.0.1.
  */
 export interface CaddyTailnet {
   name: string;
@@ -93,9 +93,9 @@ export function caddyConfig(site: CaddySite, paths: CaddyPaths, also: CaddySite[
       http: {
         servers: {
           lyrica: {
-            // 127.0.0.1 too: her userspace tailscaled hands a connection to her own tailnet address,
+            // 127.0.0.1 too: the userspace tailscaled hands a connection to the server's own tailnet address,
             // on a port it doesn't serve itself, to the same port here, so a name whose DNS record
-            // points at her tailnet address reaches Caddy. Never a wildcard: that would be every interface.
+            // points at the server's tailnet address reaches Caddy. Never a wildcard: that would be every interface.
             listen: [...new Set(sites.flatMap((s) => [...s.addresses, "127.0.0.1"].map((a) => `${a}:${s.port}`)))],
             // No HTTP/3. Caddy's QUIC finds its packet size on the loopback leg and grows to about
             // 1450 bytes, which the deployment's userspace tailscaled splits into IP fragments to fit
@@ -104,7 +104,7 @@ export function caddyConfig(site: CaddySite, paths: CaddyPaths, also: CaddySite[
             // segments already fit 1280, so HTTP/2 doesn't stall.
             protocols: ["h1", "h2"],
             routes: [...sites.map((s) => proxy(s.name, s.upstream)), ...(tailnet ? [proxy(tailnet.name, tailnet.upstream)] : [])],
-            // HTTPS only: no listener on port 80 for redirects. Her ts.net name's certificate comes from her tailscaled, never ACME.
+            // HTTPS only: no listener on port 80 for redirects. The ts.net name's certificate comes from the harness's tailscaled, never ACME.
             automatic_https: { disable_redirects: true, ...(tailnet ? { skip_certificates: [tailnet.name] } : {}) },
           },
         },

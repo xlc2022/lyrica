@@ -32,7 +32,7 @@ export function searchMessages(o: OwnerView, pools: Pool[], query: string, opts:
 }
 
 function toHit(pool: Pool, title: string | undefined, m: MessageHit, words: string[]): SearchHit {
-  // What she sent from another thread, and her wake-up and routine notes, are user entries she wrote.
+  // What the agent sent from another thread, and its wake-up and routine notes, are user entries it wrote.
   const mark = m.role === "user" ? FROM_PARENT.exec(m.text) ?? WAKEUP.exec(m.text) ?? ROUTINE.exec(m.text) : null;
   const text = plain(stripCitations(mark ? m.text.slice(mark[0].length) : m.text));
   return {
@@ -42,7 +42,7 @@ function toHit(pool: Pool, title: string | undefined, m: MessageHit, words: stri
   };
 }
 
-/** Her Markdown as one reads it: no emphasis, code ticks, or heading, quote and list marks. */
+/** The agent's Markdown as one reads it: no emphasis, code ticks, or heading, quote and list marks. */
 function plain(text: string): string {
   return text.replace(/^[ \t]*(?:#{1,6}|>|[-*+]|\d+[.)])[ \t]+/gm, "").replace(/(\*\*|__|`+)/g, "");
 }

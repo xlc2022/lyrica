@@ -103,7 +103,7 @@ function renderNote(n: ForgeWakeNote): string {
   if (n.ci?.kind === "finished") parts.push(`checks finished — ${n.ci.checks.map((c) => `${c.name}: ${c.result}`).join(", ")}`);
   else if (n.ci?.kind === "noChecks") parts.push("no checks reported 15 minutes after the head commit");
   if (n.reviews.length) parts.push(n.reviews.map((g) => `${g.author} ${kindWord(g.kind)}${g.count > 1 ? ` (${g.count})` : ""}`).join(", "));
-  // Principle 6: a red run is hers to fix before she calls it blocked.
+  // Principle 6: a red run is the agent's to fix before it calls the work blocked.
   const red = n.ci?.kind === "finished" && n.ci.checks.some((c) => c.result !== "passed");
   return `${pr}: ${parts.join("; ")}.${red ? ` ${CI_RED}` : ""}`;
 }
@@ -187,8 +187,8 @@ export class ForgeWatcher {
   }
 
   /**
-   * Her `threads watch`: watch a pull request on one of the thread's repositories that her relay didn't see opened
-   * (opened by hand, elsewhere, before its watch existed, or after its watch ended). Returns what she is told.
+   * The agent's `threads watch`: watch a pull request on one of the thread's repositories that its relay didn't see opened
+   * (opened by hand, elsewhere, before its watch existed, or after its watch ended). Returns what the agent is told.
    */
   async watch(userId: string, pool: Pool, threadId: string, repo: string, number: number): Promise<string> {
     const thread = this.ownerOf(userId, pool, threadId);
@@ -213,7 +213,7 @@ export class ForgeWatcher {
 
   /**
    * Whether `threads watch` is offered: the user has a Git account whose pull requests can be watched. It doesn't
-   * follow the thread's repositories, so adding or removing one leaves her tools, and a local model's prompt cache,
+   * follow the thread's repositories, so adding or removing one leaves the agent's tools, and a local model's prompt cache,
    * as they were; watch says when a repository isn't the thread's.
    */
   watchable(userId: string, _threadId: string): boolean {
@@ -340,7 +340,7 @@ export class ForgeWatcher {
       });
     } else this.codeState.delete(id);
     // The chip in the thread header and on its project card shows what the last poll saw; without this it waited for
-    // the thread's next tool call, and stayed on "running" once she merged in the same turn the checks finished.
+    // the thread's next tool call, and stayed on "running" once the agent merged in the same turn the checks finished.
     const after = this.codeState.get(id);
     if (JSON.stringify(before?.pull) !== JSON.stringify(after?.pull)) this.o.changed?.(userId, pool, w.thread);
     const lastState: ForgeWatchState = { head: w.head, headSince: w.headSince, notifiedHeads: w.notifiedHeads, seenReviews: w.seenReviews };

@@ -1,10 +1,10 @@
 #!/bin/bash
-# Removes what install.sh put on a Debian or Ubuntu host: her units, the
+# Removes what install.sh put on a Debian or Ubuntu host: the harness's units, the
 # code and tool prefix under /opt/lyrica (every program installed there for
-# her sandboxes, eBay's MCP server included), the updater, the CLI, Caddy
+# the sandboxes, eBay's MCP server included), the updater, the CLI, Caddy
 # and the kiwix start script under /usr/local, /etc/lyrica, the caches and
-# the SearXNG container. It keeps her data: /var/lib/lyrica (every user's
-# memories and threads), the update snapshots, Caddy's certificates, her
+# the SearXNG container. It keeps the data: /var/lib/lyrica (every user's
+# memories and threads), the update snapshots, Caddy's certificates, the
 # Tailscale node, the Wikipedia ZIM files and the three service users, and
 # says so. `--purge` deletes those too, for good. It never removes an apt
 # package (bubblewrap, Node, tailscale, kiwix-tools and the rest), since
@@ -25,7 +25,7 @@ say() { printf '%s\n' "$*"; }
 
 UNITS="lyricad lyrica-caddy lyrica-tailscaled lyrica-searxng lyrica-kiwix lyrica-update.path lyrica-update lyrica-probation lyrica-rollback"
 if [ -d /run/systemd/system ]; then
-  say "Stopping her services..."
+  say "Stopping Lyrica's services..."
   # shellcheck disable=SC2086
   systemctl disable --now --quiet $UNITS 2>/dev/null || true
 fi
@@ -40,9 +40,9 @@ if command -v docker >/dev/null 2>&1; then
   docker rm -f lyrica-searxng >/dev/null 2>&1 || true
 fi
 
-say "Removing her code, tools, updater, CLI and Caddy..."
+say "Removing Lyrica's code, tools, updater, CLI and Caddy..."
 # The whole prefix: releases, the bare repository, and tools/ with every
-# program an operator installed there for her sandboxes.
+# program an operator installed there for the sandboxes.
 rm -rf "$PREFIX" /etc/lyrica \
   /usr/local/lib/lyrica-update /usr/local/lib/lyrica-caddy.stamp /usr/local/lib/lyrica-wireproxy.stamp \
   /usr/local/bin/lyrica /usr/local/bin/lyrica-caddy /usr/local/bin/wireproxy \
@@ -52,14 +52,14 @@ rm -rf "$PREFIX" /etc/lyrica \
 
 DATA="/var/lib/lyrica /var/lib/lyrica-snapshots /var/lib/lyrica-update /var/lib/lyrica-caddy /var/lib/lyrica-tailscale /var/lib/lyrica-kiwix"
 if [ "$PURGE" = yes ]; then
-  say "Deleting her data, the snapshots, Caddy's certificates, her Tailscale node and the ZIM files..."
+  say "Deleting Lyrica's data, the snapshots, Caddy's certificates, its Tailscale node and the ZIM files..."
   # shellcheck disable=SC2086
   rm -rf $DATA
   for u in lyrica lyrica-build lyrica-caddy; do userdel "$u" 2>/dev/null || true; done
   for g in lyrica-caddy lyrica-clients; do groupdel "$g" 2>/dev/null || true; done
-  say "Done. Her node is still listed in your tailnet's admin console, and the deploy key in the repository on GitHub if you added one: remove those by hand."
+  say "Done. Lyrica's node is still listed in your tailnet's admin console, and the deploy key in the repository on GitHub if you added one: remove those by hand."
 else
-  say "Done. Kept, since they hold her data or were not installed by install.sh:"
+  say "Done. Kept, since they hold Lyrica's data or were not installed by install.sh:"
   for d in $DATA; do [ -e "$d" ] && say "  $d"; done
   say "  the lyrica, lyrica-build and lyrica-caddy users, and the lyrica-clients group"
   say "Run $0 --purge to delete those too; copy /var/lib/lyrica first if anyone may want their memories back."

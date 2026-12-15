@@ -65,15 +65,15 @@ const isMessage = (e: BundledEntry) => e.role === "user" || e.role === "assistan
 
 // --- Markdown ---
 
-/** One line for a tool she used: what a reader needs, never its arguments or its output. */
+/** One line for a tool the agent used: what a reader needs, never its arguments or its output. */
 const TOOL_WORDS: Record<string, string> = {
   bash: "Ran a command", read: "Read a file", write: "Wrote a file", edit: "Edited a file", web_search: "Searched the web", web_fetch: "Read a web page", browse: "Used the browser",
-  image: "Made an image", look: "Looked at an image", delegate: "Handed work to a subagent", threads: "Worked with her threads", page: "Published a page", ask: "Asked a question",
+  image: "Made an image", look: "Looked at an image", delegate: "Handed work to a subagent", threads: "Worked with other threads", page: "Published a page", ask: "Asked a question",
 };
 
 /**
- * A thread as Markdown: the conversation alone, as a share sends it (her thinking, her per-turn context, memory
- * lookups and citations stay behind), each message under who spoke and when, her tools as one line each, and
+ * A thread as Markdown: the conversation alone, as a share sends it (the agent's thinking, its per-turn context, memory
+ * lookups and citations stay behind), each message under who spoke and when, the agent's tools as one line each, and
  * images, clips and artifacts by name.
  */
 export function threadMarkdown(d: Lyricad, user: User, pool: Pool, threadId: string, at = new Date()): Api.ThreadMarkdown {
