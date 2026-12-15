@@ -91,6 +91,15 @@ reading them whole.
   If a doc and the code disagree, the PR isn't done, and a missing doc
   update blocks review. Whoever notices drift anywhere fixes it in a small
   docs PR or tells the thread that owns the doc.
+- **Keep Lyrica Local in step.** Lyrica Local is a desktop client that
+  talks to model hosts without lyricad
+  ([docs/briefs/local-client.md](docs/briefs/local-client.md)). A PR that
+  changes pairing, a host route or field the client uses, the shared look
+  (the tokens in `web/src/app.css`, `web/src/icons.tsx`, docs/ux.md §§2–4
+  and §7), a model task or its name, or a web control that the client
+  also has, updates the client in the same PR (until `local/` exists, the
+  brief), or says in its body why the client needs nothing. Review checks
+  it as it checks docs.
 - **Tests protect what the user would notice:** context assembly, memory
   round trips, the privacy and cloud boundaries, and sleep output. Don't add
   a test for every hypothetical. A test feeds the changed code what its
