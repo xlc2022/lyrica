@@ -361,7 +361,7 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
   const showInThread = (path: string) => {
     setBig(false);
     const req: ShowRequest = { base: thread, path };
-    if (ask(SHOW_EVENT, req)) { if (!req.found) setError("That file isn't named in the messages shown."); return; }
+    if (ask(SHOW_EVENT, req)) { if (!req.found) setError("File not named in the messages shown."); return; }
     keep(SHOW_KEY, req);
     go({ page: "thread", userId, pool, threadId });
   };
@@ -409,7 +409,7 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
       // These guard the user's own paste, as download-then-upload would be refused nowhere; they are not a boundary (docs/workspace.md).
       if (c.pool === "private" && pool !== "private") throw new Error("Files from a private thread can't be pasted into a general one.");
       if (await c.localOnly && !await localOnlyOf(userId, pool, threadId, false)) throw new Error("Files from a local-only thread can't be pasted into one that uses cloud models.");
-      if (c.folders.length) throw new Error("A folder pastes only within its own thread; copy the files in it instead.");
+      if (c.folders.length) throw new Error("A folder pastes only within its own thread. Its files paste anywhere.");
       for (const p of c.paths) {
         const r = await fetch(`${c.base}/content?path=${encodeURIComponent(p)}`, { credentials: "same-origin" });
         if (!r.ok) throw new Error(`${basename(p)} couldn't be read.`);
@@ -424,7 +424,7 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
   const rename = async (from: string, name: string) => {
     const to = `${parent(from)}/${name}`;
     const target = editTarget(from);
-    if (!target) throw new Error("That file is read-only.");
+    if (!target) throw new Error("File is read-only.");
     await post(`${target.base}/rename`, { from: target.path, to: `${parent(target.path)}/${name}` });
     if (current && under(current.path, from)) setCurrent(undefined);
     setSel((s) => (s.has(from) ? new Set([...s].filter((p) => p !== from)) : s));
@@ -896,8 +896,8 @@ function FileMenu({ at, writable, canEdit, inGrant, shownName, onClose, onAttach
     const one = paths.length === 1 ? shownName(paths[0]!) : undefined;
     const what = one ?? `${paths.length} items`;
     const sentence = one
-      ? hasGrant ? `${one} is one of your own files, not a copy. It is deleted for good; this can't be undone.` : `${one} is deleted for good. This can't be undone.`
-      : hasGrant ? `These ${paths.length} items are your own files, not copies. They are deleted for good; this can't be undone.` : `These ${paths.length} items are deleted for good. This can't be undone.`;
+      ? hasGrant ? `${one} is the original file, not a copy. It is deleted for good; this can't be undone.` : `${one} is deleted for good. This can't be undone.`
+      : hasGrant ? `These ${paths.length} items are original files, not copies. They are deleted for good; this can't be undone.` : `These ${paths.length} items are deleted for good. This can't be undone.`;
     return (
       <ConfirmDialog title={`Delete ${what}?`} danger confirm="Delete" onCancel={onClose} onConfirm={() => void run(onDelete(paths))} sentence={sentence} />
     );

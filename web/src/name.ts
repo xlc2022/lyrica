@@ -4,7 +4,7 @@
 let name = "Lyrica";
 
 /** Her name, as the interface says it. */
-export const her = (): string => name;
+export const agentName = (): string => name;
 
 export function setAgentName(n: string): void {
   name = n.trim() || "Lyrica";

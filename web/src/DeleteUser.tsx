@@ -42,7 +42,7 @@ function DeleteUserDialog({ userId, target, onCancel, onDeleted }: { userId: str
       else setStopping(r.busy);
     } catch (e) {
       const err = e as Error;
-      if (err instanceof HttpError && err.status === 401) setError("That isn't your password.");
+      if (err instanceof HttpError && err.status === 401) setError("Wrong password.");
       else if (err instanceof HttpError && err.status === 429) setError(`Too many tries. Try again in ${retryMinutes(err.message)} min.`);
       else setError(err.message);
     } finally {

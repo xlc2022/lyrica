@@ -18,11 +18,15 @@ const POOLS: Record<Pool, string> = { general: "General", private: "Private" };
 const PRIVATE_POOL = "A private server must be on your own network: LAN, this machine or the tailnet.";
 const COMMAND_TIP = "A local server: the program and its arguments, started in the thread's sandbox with the thread's folders and network. Give a URL or a command, not both.";
 const ENV_TIP = "The program's own variables, one KEY=value per line, such as its API keys. Never shown again.";
-const DAY_TIP = "At most this many tool calls a day, across all your threads, for a service with a quota. The day resets at midnight UTC. Empty means no limit.";
-const MINUTE_TIP = "At most this many tool calls in any minute, so a runaway loop can't hammer the service. Empty means no limit.";
+const DAY_TIP = "Tool calls allowed a day, across all threads, for a service with a quota. Resets at midnight UTC. Empty: no limit.";
+const MINUTE_TIP = "Tool calls allowed in any minute, against runaway loops. Empty: no limit.";
 const BYPASS_TIP = "In Bypass permissions, this server's tools run without asking.";
 /** The confirm before a server's Allow bypass goes on. */
+<<<<<<< HEAD
 const bypassWarning = (name: string) => `In Bypass permissions, ${name}'s tools will run without asking, in subagents too. It can act on ${agentName()}'s word alone, and text she reads could steer it.`;
+=======
+const bypassWarning = (name: string) => `In Bypass permissions, ${name}'s tools will run without asking, in subagents too. It can act on the agent's word alone, and text the agent reads could steer it.`;
+>>>>>>> origin/main
 /** A limit as the form holds it: digits, or empty for none. */
 const limitText = (n: number | null | undefined) => (n === null || n === undefined ? "" : String(n));
 const limitValue = (text: string): number | null => (text.trim() ? Number(text) : null);
@@ -186,7 +190,7 @@ function McpDrawer({ userId, server, bypassAllowed, onSaved, onChanged, onClose 
           {(adding || replacing) && !(local || server?.command) && (
             <label className="field"><span>Token</span>
               <input className="mono" type="password" value={form.token} autoComplete="off" spellCheck={false} autoFocus={replacing}
-                placeholder="Optional" title="Sent as a bearer token. Leave it empty for a server that takes none." onChange={(e) => set("token", e.target.value)} />
+                placeholder="Optional" title="Sent as a bearer token. Empty for a server that takes none." onChange={(e) => set("token", e.target.value)} />
             </label>
           )}
           {(adding || replacing) && (local || server?.command) && (

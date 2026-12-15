@@ -38,7 +38,7 @@ describe("a download in words", () => {
     expect(toSend([{ name: "mine.gguf", size: 30 * GB }, { name: "new.gguf", size: 2 * GB }], [up])).toBe(10 * GB);
     expect(toSend([{ name: "mine.gguf", size: 29 * GB }], [up])).toBe(29 * GB);
     expect(resumeProblem(up, { name: "mine.gguf", size: 30 * GB })).toBe("");
-    expect(resumeProblem(up, { name: "other.gguf", size: 30 * GB })).toBe("That isn't mine.gguf (30.0 GB). Choose the same file to carry on.");
+    expect(resumeProblem(up, { name: "other.gguf", size: 30 * GB })).toBe("Not mine.gguf (30.0 GB). Resumes with the same file.");
   });
 
   it("says how it ended", () => {

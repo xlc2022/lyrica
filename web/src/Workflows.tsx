@@ -172,15 +172,15 @@ export function WorkflowImport({ ctx, hostId, onCancel }: { ctx: MCtx; hostId: s
   const [run, busy, error] = useAction();
   const choose = async (f: File | undefined) => {
     if (!f) return;
-    if (f.size > 2 * 1024 * 1024) { setProblem("That file is larger than 2 MB."); return; }
+    if (f.size > 2 * 1024 * 1024) { setProblem("File larger than 2 MB."); return; }
     setText(await f.text());
     if (!name.trim()) setName(f.name.replace(/\.json$/i, "").replace(/[_-]+/g, " "));
     setProblem("");
   };
   const submit = () => {
     let workflow: unknown;
-    try { workflow = JSON.parse(text); } catch { setProblem(text.trim() ? "That isn't JSON. In ComfyUI, use Export (API)." : "Paste the workflow or choose its file."); return; }
-    if (!name.trim()) { setProblem("Give it a name."); return; }
+    try { workflow = JSON.parse(text); } catch { setProblem(text.trim() ? "Not JSON. ComfyUI's Export (API) makes the file." : "No workflow pasted or chosen."); return; }
+    if (!name.trim()) { setProblem("Name missing."); return; }
     setProblem("");
     void run(async () => {
       const r = await manage<{ draft: Draft; problems: string[]; missingNodes: string[] | null }>(userId, hostId, "POST", "/host/v1/workflows/import", { workflow, name: name.trim(), does });
@@ -370,12 +370,12 @@ export function EditWorkflow({ ctx, hostId, recipeId }: { ctx: MCtx; hostId?: st
   const toJson = (g?: Graph) => JSON.stringify(g ?? {}, null, 2);
   const current = (): Graph | null => {
     if (view !== "json") return graph ?? null;
-    try { return JSON.parse(json) as Graph; } catch { setJsonProblem("That isn't JSON."); return null; }
+    try { return JSON.parse(json) as Graph; } catch { setJsonProblem("Not JSON."); return null; }
   };
   const save = () => {
     const g = current();
     if (!g) return;
-    if (!label.trim()) { setJsonProblem("Give it a name."); return; }
+    if (!label.trim()) { setJsonProblem("Name missing."); return; }
     setJsonProblem("");
     void run(async () => {
       if (draft) {
@@ -527,7 +527,11 @@ export function EditWorkflow({ ctx, hostId, recipeId }: { ctx: MCtx; hostId?: st
       {resetting && info?.base && (
         <Dialog labelledBy="wf-reset-title" onCancel={() => setResetting(false)} onSubmit={reset}>
           <h2 id="wf-reset-title">Reset to template?</h2>
+<<<<<<< HEAD
           <p>{label} goes back to the {info.base} template as {agentName()} ships it. Its {info.revision === 1 ? "revision is" : `${info.revision} revisions are`} deleted.</p>
+=======
+          <p>{label} goes back to the {info.base} template as shipped. Its {info.revision === 1 ? "revision is" : `${info.revision} revisions are`} deleted.</p>
+>>>>>>> origin/main
           <div className="dlg-actions">
             <button type="button" onClick={() => setResetting(false)}>Cancel</button>
             <button type="submit" className="danger" disabled={busy} autoFocus>Reset</button>

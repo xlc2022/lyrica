@@ -32,7 +32,7 @@ test("the setup page takes the code, her name and the first administrator, skips
   await page.getByLabel("Password").fill("pw");
   await page.getByRole("form", { name: "Administrator" }).getByRole("textbox", { name: "Name", exact: true }).fill("Ada");
   await page.getByRole("button", { name: "Create" }).click();
-  await expect(page.getByText("The code doesn't match.")).toBeVisible();
+  await expect(page.getByText("Wrong code.")).toBeVisible();
   await page.getByRole("textbox", { name: "Code" }).fill(code);
   await page.getByRole("button", { name: "Create" }).click();
   // Tailnet: Tailscale isn't installed here, so Skip; Models: Skip.

@@ -38,7 +38,7 @@ describe("commands in the message box", () => {
     expect(list.find((c) => c.name === "web")!.run("")).toBe("Web search: Off");
     expect(list.find((c) => c.name === "images")!.run("on")).toBe("Images: On");
     expect(e.onSettings).toHaveBeenCalledWith({ webSearch: false });
-    expect(() => list.find((c) => c.name === "web")!.run("maybe")).toThrow(/on or off/);
+    expect(() => list.find((c) => c.name === "web")!.run("maybe")).toThrow(/on, off/);
   });
 
   it("shows a command's choices after its name, and runs the one picked", () => {
