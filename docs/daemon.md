@@ -699,7 +699,8 @@ things are".
   (never its arguments or output), no memory lookups, citations or
   thinking.
 - **The Lyrica file.** `GET …/export` says what the Export dialog shows
-  (`ThreadExportInfo`). It reads no messages. It counts the memories, then
+  (`ThreadExportInfo`). It reads no messages. It counts the memories (a
+  thread's lines, a project's pages), then
   measures the artifacts and files of each thread in turn, and gives the
   event loop back between threads. While it runs, `GET …/export/counting`
   gives how many threads it measured (`ThreadExportCounting`, `done` of
@@ -726,7 +727,13 @@ things are".
   One import per user at a time (409). A thread keeps its ID where free in
   both pools, else gets a new one; a project's thread exported alone goes
   back into its project when that is here, with a folder of its own when
-  files came with it.
+  files came with it. A file of pages only is refused here (400).
+- **A pool's memory.** `GET …/memory/export/lyrica?pool=` streams a Lyrica
+  file of pages only (header `kind: "memory"`, one `memories` record);
+  `POST …/memory/import?pool=` takes such a file as the body, checks its
+  count and hash, then imports the pages through the owner view
+  (docs/memory.md, "Export and import"); a thread's or project's file is
+  refused there (400).
 - **What a thread carries besides its entries:** its title, steps
   and project instructions; local-only, its own folder, pinned,
   resolved; its Internet, Services, hosts, uploads, page reader, Mullvad,
@@ -1296,8 +1303,10 @@ Dictation and Read aloud (see [models.md](models.md) Speech). Types are in
 The memory browser goes through `openOwnerView`, opened and closed per
 request. Memories are sent in stored form, with mention tokens, plus a map of
 users, so the UI renders current names and edits keep the tokens. It covers
-search, lineage, edit, restore, the four deletion levels, user-introduced
-lines and pages, and export and import (Markdown held in memory and sent to
+one scope at a time (a pool, or a project), search by meaning and words,
+lines edited and added one at a time, each line's history and restore,
+the four deletion levels, the lines and pages a thread's markers show, and
+export and import (Markdown held in memory and sent to
 the browser, never written to disk or logged). The settings API covers profiles (with accent and monogram),
 display settings (in `user.db`), passwords, endpoints, model hosts (pair,
 pair again, addresses, status, pause, resume, restart, update to the daemon's

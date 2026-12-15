@@ -1,5 +1,5 @@
 import { callArgs, FROM_PARENT, unmarked, LYRICA_REACTS, ROOT_TOOL, SECRET_TOOL, ROUTINE, WAKEUP, WATCHING, type Reaction as StoredReaction } from "@lyrica/core";
-import { type ChecksResult, CHECKS_NOTICE, DELEGATE_MESSAGE, EMPTY_REPLY_NOTICE, INTERRUPTED_NOTICE, TURN_TOOL_NOTICE, OPENING, PAID_FALLBACK, type PaidFallback, USER_MESSAGE } from "@lyrica/extension";
+import { type ChecksResult, CHECKS_NOTICE, DELEGATE_MESSAGE, EMPTY_REPLY_NOTICE, INTERRUPTED_NOTICE, TURN_TOOL_NOTICE, OPENING, PAID_FALLBACK, type PaidFallback, USER_MESSAGE, WORDS_ONLY } from "@lyrica/extension";
 import type { Message, MessagePart, Pool, Reaction, RootStep, ThreadRef, Told } from "./api.ts";
 
 // Stored Pi entries as the web UI shows them, and the memory markers that both
@@ -115,37 +115,49 @@ function textOf(content: Content | undefined): string {
 
 /** Memory IDs recalled: the ids at the start of each line of a `<recall>` section or a recall result. */
 export function recalledIds(text: string): string[] {
-  const ids = text.split("\n").map((l) => /^\[((?:general\/)?(?:[ntpej]:[^\]\s]+|wake))\] \(/.exec(l.trim())?.[1]).filter((x): x is string => !!x);
+  const ids = text.split("\n").map((l) => /^\[((?:general\/)?(?:[ltpej]:[^\]\s]+|wake))\] \(/.exec(l.trim())?.[1]).filter((x): x is string => !!x);
   return [...new Set(ids)];
 }
 
 export type Marker = Extract<MessagePart, { type: "recall" | "remember" }>;
 
-/** The memory markers a finished tool call makes: notes saved, memories found or read. */
+/** The pages a recall reached: each hit line's page (`line on [p:…]`, as formatHit writes it) and each page read whole. */
+function pagesIn(ids: string[], text: string): number {
+  const pages = new Set([...text.matchAll(/^\[(?:general\/)?l:[^\]\s]+\] \(line on \[((?:general\/)?p:[^\]\s]+)\]/gm)].map((m) => m[1]!));
+  for (const id of ids) if (/^(?:general\/)?p:/.test(id)) pages.add(id);
+  return pages.size;
+}
+
+/** A recall marker for `ids`, with how many pages they are on, saying when the search ran by words only. */
+const recallMarker = (ids: string[], text: string): Marker[] => {
+  if (!ids.length) return [];
+  const pages = pagesIn(ids, text);
+  return [{ type: "recall", ids, ...(pages ? { pages } : {}), ...(text.includes(WORDS_ONLY) ? { words: true as const } : {}) }];
+};
+
+/** The memory markers a finished tool call makes: lines saved, memories found or read. */
 export function markersFor(tool: string, args: unknown, result: string): Marker[] {
   if (tool === "remember") {
-    const ids = [...(/^Saved (.*)\.$/.exec(result.trim())?.[1] ?? "").matchAll(/n:[\w-]+/g)].map((m) => m[0]);
+    // One row per line asked for: "Saved [l:…] on [p:…]." or "Not saved (…): why.".
+    const ids = [...result.matchAll(/^Saved \[(l:[\w-]+)\]/gm)].map((m) => m[1]!);
     return ids.length ? [{ type: "remember", ids }] : [];
   }
-  if (tool === "recall") {
-    const ids = recalledIds(result);
-    return ids.length ? [{ type: "recall", ids }] : [];
-  }
+  if (tool === "recall") return recallMarker(recalledIds(result), result);
   if (tool === "read_memory") {
     const id = (args as { id?: unknown })?.id;
     if (typeof id !== "string" || result.startsWith("Nothing found")) return [];
     // A bare ID found in the general pool reads back as `[general/…]`: the marker links there, not to the thread's own pool.
     const pool = /^(?:general|private)\//.test(id) ? "" : /^\[((?:general|private)\/)/.exec(result)?.[1] ?? "";
-    return [{ type: "recall", ids: [pool + id.trim()] }];
+    return recallMarker([pool + id.trim()], "");
   }
   return [];
 }
 
-/** The ids in the per-turn context message (`lyrica-turn`), which holds automatic recall. */
-export function turnRecall(content: unknown): string[] {
+/** The recall marker of the per-turn context message (`lyrica-turn`), which holds automatic recall; none when it recalled nothing. */
+export function turnRecall(content: unknown): Marker | undefined {
   const text = textOf(content as Content);
   const recall = /<recall>([\s\S]*?)<\/recall>/.exec(text)?.[1] ?? "";
-  return recalledIds(recall);
+  return recallMarker(recalledIds(recall), recall)[0];
 }
 
 /** In a subagent's thread, who sent its "user" messages: Lyrica, or a user by their current name. */
@@ -166,7 +178,7 @@ export function toReactions(raw: StoredReaction[] | undefined, userId: string): 
 export function toMessages(threadId: string, pool: Pool, entries: { n: number; data: unknown; createdAt: string; pinned?: boolean; reactions?: StoredReaction[] }[], started?: Started[], subagent?: SubagentThread, opts: { parent?: string; userId?: string; userName?: string } = {}): Message[] {
   const out: Message[] = [];
   const calls = new Map<string, { part: Extract<MessagePart, { type: "tool" }>; owner: Message }>();
-  let pendingRecall: string[] = [];
+  let pendingRecall: Marker | undefined;
   // A paid fallback's line, recorded before the turn's user message (or before a retry's reply), goes under the
   // turn's last reply; `fresh` until a reply carries it, so the next turn's user message drops only a delivered one.
   let paid: string | undefined;
@@ -306,8 +318,8 @@ export function toMessages(threadId: string, pool: Pool, entries: { n: number; d
       out.push({ ...base, role: "user", ...(subagent ? { from: { kind: "lyrica" as const } } : {}), parts: [{ type: "text", text: textOf(m.content) }] });
     } else if (m.role === "assistant") {
       const msg: Message = { ...base, role: "assistant", parts: [], ...(m.model ? { model: m.model } : {}) };
-      if (pendingRecall.length) msg.parts.push({ type: "recall", ids: pendingRecall });
-      pendingRecall = [];
+      if (pendingRecall) msg.parts.push(pendingRecall);
+      pendingRecall = undefined;
       for (const p of Array.isArray(m.content) ? m.content : [{ type: "text", text: m.content ?? "" }]) {
         if (p.type === "text" && p.text) msg.parts.push({ type: "text", text: p.text });
         if (p.type === "thinking" && p.thinking) msg.parts.push({ type: "thinking", text: p.thinking });

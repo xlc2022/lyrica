@@ -1225,7 +1225,7 @@ export interface ThreadExportInfo {
   localOnly: boolean;
   /** Its child threads (not its subagents'): the dialog's third checkbox shows when it has any. */
   children: number;
-  /** The notes and pages that would travel. */
+  /** The memory that would travel: a thread's lines, or a project's pages. */
   memories: number;
   /** Its folders can be read. False while the home workspace isn't mounted: an export that asks for Files is refused (409). */
   files: boolean;
@@ -1240,7 +1240,8 @@ export interface ThreadMarkdown { name: string; markdown: string }
 export interface LyricaFileHeader {
   /** The format's version; a reader refuses a newer one. */
   format: number;
-  kind: "thread" | "project";
+  /** `memory`: a pool's pages outside projects only (no threads; `root` empty, `memories` its lines, `pages` its pages). */
+  kind: "thread" | "project" | "memory";
   /** The pool it came from: a private file is imported only into Private. */
   pool: Pool;
   /** The exported thread's ID, which it keeps where that is free. */
@@ -1257,6 +1258,8 @@ export interface LyricaFileHeader {
   threads: number;
   messages: number;
   memories: number;
+  /** A memory file's pages. */
+  pages?: number;
   artifacts: number;
   bytes: number;
 }
@@ -1650,7 +1653,9 @@ export type MessagePart =
   | { type: "thinking"; text: string }
   /** `root`: a run_as_root card's script, hash and command, as the tool read them on the machine. */
   | { type: "tool"; toolCallId: string; name: string; args: unknown; /** Live only: its arguments as written so far, until it runs. */ draft?: unknown; result?: string; isError?: boolean; threads?: ThreadRef[]; imageRefusal?: ImageRefusal; root?: RootStep; /** Live only: a question card's state from its tool_end, until the stored copy brings it. */ question?: QuestionState }
-  | { type: "recall"; ids: string[] }
+  /** `pages`: how many pages its lines are on, or were read whole. `words`: the search ran by words only, without the Embeddings model. */
+  | { type: "recall"; ids: string[]; pages?: number; words?: true }
+  /** The lines the agent saved (`l:…`). */
   | { type: "remember"; ids: string[] }
   /**
    * Something a subagent run delivered into the thread: a background run's
@@ -2109,9 +2114,9 @@ export type ThreadEvent =
   | { type: "made"; toolCallId: string }
   /** `result` is short: the first lines of the tool's output. */
   | { type: "tool_end"; toolCallId: string; name: string; result: string; isError: boolean; threads?: ThreadRef[]; image?: ImagePart; video?: VideoPart; artifact?: ArtifactPart; imageRefusal?: ImageRefusal; root?: RootStep; /** A question card's state once its tool has opened it, so it can be answered while the turn runs. */ question?: QuestionState }
-  /** Memories recalled for this turn, automatically or with recall/read_memory. */
-  | { type: "recall"; ids: string[] }
-  /** Notes the agent saved. */
+  /** Memories recalled for this turn, automatically or with recall/read_memory; `pages` they are on; `words`: by words only. */
+  | { type: "recall"; ids: string[]; pages?: number; words?: true }
+  /** The lines the agent saved. */
   | { type: "remember"; ids: string[] }
   | ({ type: "permission" } & PermissionRequest)
   | { type: "permission_end"; requestId: string; allowed: boolean; reason: "answered" | "timeout" | "stopped" | "withdrawn" }
@@ -2298,6 +2303,8 @@ export interface MemoryHit {
   updatedAt?: string;
   /** When it was written, in a layer's list; the row's date when the list is ordered by it. */
   createdAt?: string;
+  /** A page every prompt of its scope holds whole: the page about the user, or a project's main page. */
+  always?: true;
 }
 
 /**
@@ -2308,12 +2315,25 @@ export interface MemoryHit {
  * otherwise: `added` (newest first), `oldest`, `used` (most reached in the last 31 days, Recall counts) or
  * `title` (pages; elsewhere it reads as `changed`), paged by `offset`. Recent (`entry`) takes `sort=oldest`
  * with `after`, a `createdAt`, to page. With `origin=user` and no single layer, the pages users wrote on.
+ * `project` keeps the page layer to one scope: a project's ID, or empty (`project=`) for the pages outside projects.
  */
 
-/** GET /api/u/:userId/memory → MemoryOverview, over the pools the display shows. */
+/**
+ * GET /api/u/:userId/memory/find?q=&pool=&project= → MemoryFind. The Memory page's search, in one scope: the lines of
+ * the pool's pages outside projects (no `project`) or of one project, and the messages of its threads, by words and,
+ * when the pool's Embeddings model answers, by meaning. An entry hit's `title` is its thread's.
+ */
+export interface MemoryFind { lines: MemoryHit[]; threads: MemoryHit[]; /** No Embeddings model answered: by words only. */ wordsOnly: boolean }
+
+/**
+ * GET /api/u/:userId/memory?pool=&project= → MemoryOverview, over the pools the display shows. With `pool`, `pages`
+ * and `lines` count one scope: that pool outside projects, or the project `project` (docs/memory.md, "Projects").
+ */
 export interface MemoryOverview {
   pages: number;
   lines: number;
+  /** MEMORY_CAPS, in characters (docs/memory.md, "Caps"). */
+  caps: { line: number; page: number; about: number; index: number };
   /** When sleep last finished, if ever. */
   slept?: string;
   /**
@@ -2336,20 +2356,23 @@ export interface MemoryItem {
   /** A project's main page's instructions, in the user's words, kept apart from its lines (Project settings → Project changes them). */
   instructions?: string;
   /** A page's lines, in order; `sources` are the messages each came from. */
-  lines?: { id: string; text: string; origin: Origin; author: string; user: boolean; sources: string[]; createdAt: string; updatedAt: string }[];
+  lines?: { id: string; text: string; origin: Origin; author: string; user: boolean; sources: string[]; /** Saved versions, the first writing included. */ revisions: number; createdAt: string; updatedAt: string }[];
   /** A line's page. */
   page?: string;
   /** The project chat a page, or a line's page, belongs to; none outside projects. */
   project?: string;
   /** A page or line a user wrote or edited: only a user changes it. */
   user?: boolean;
+  /** A page every prompt of its scope reads whole: the page about the user, or a project's main page, which keeps the project's instructions. */
+  always?: true;
   origin?: Origin;
   author?: string;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface MemoryRevision { id: number; body: Pick<MemoryItem, "text" | "title" | "summary" | "instructions">; author: string; createdAt: string }
+/** `body.thread`: the thread a line's version was written from. */
+export interface MemoryRevision { id: number; body: Pick<MemoryItem, "text" | "title" | "summary" | "instructions"> & { thread?: string }; author: string; createdAt: string }
 
 /**
  * What a memory's text or lineage points at, so the browser can show a title
@@ -2409,19 +2432,34 @@ export interface ForgetTopic { ids: string[] }
 export interface NewPage { slug?: string; title: string; summary: string; text: string; project?: string }
 
 /**
- * POST /api/u/:userId/memory/export → MemoryExport. The pages (whole) and lines (each under its page)
- * as one Markdown file for the browser to download; `count` is the lines written, other kinds are
- * counted in `skipped`. Only pools the display shows.
+ * POST /api/u/:userId/memory/:pool/:pageId/lines → MemoryDetail (the page). A line the user adds at the end of the
+ * page, citing nothing. A line or page past its cap is a 409 that says what to shorten.
+ */
+export interface NewLine { text: string }
+
+/**
+ * GET /api/u/:userId/memory/:pool/marked?ids=l:a,e:t#3,p:x → MemoryMarked[]: what a thread's recall and remember
+ * markers show. Each memory still there: a line with its page and the page's title, a page by its
+ * title, a message with its thread's title and its first line, a thread by its title. At most 50 IDs; the gone ones are left out.
+ */
+export interface MemoryMarked { id: string; kind: "line" | "page" | "entry" | "thread"; /** A line's page. */ page?: string; title: string; text: string }
+
+/**
+ * GET /api/u/:userId/memory/export/lyrica?pool= → a Lyrica file of pages only (`LyricaFileHeader.kind` `memory`) as a
+ * download: every page of `pool` outside projects. A project's pages travel in its own Lyrica file. Only a pool the
+ * display shows.
+ * POST /api/u/:userId/memory/export → MemoryExport (`lyrica mem export`): the pages, whole, and lines in `items` as
+ * Markdown, each line under its page's header; other kinds are counted in `skipped`. Only pools the display shows.
  */
 export interface MemoryExportRequest { items: { pool: Pool; id: string }[] }
-export interface MemoryExport { name: string; markdown: string; count: number; skipped: number }
+export interface MemoryExport { name: string; markdown: string; count: number; pages: number; skipped: number }
 /**
- * POST /api/u/:userId/memory/import → MemoryImportResult. Files as read in the
- * browser (16 MiB in all), into `pool`, or each page's exported pool when
- * left out (a file without headers goes to private, as one page). Each line is one the
- * user added; a line a page already holds is a duplicate. A cap passed refuses the whole import.
+ * POST /api/u/:userId/memory/import?pool= → MemoryImportResult. The body is a Lyrica file of pages only
+ * (application/octet-stream), read as a stream and checked whole first; into `pool`, or the file's when left out (a
+ * private file only into Private, 409). Each line is one the user added; a line a page already holds is a duplicate.
+ * 400 with a sentence for a file that is cut off, isn't one, is a thread's or project's, or is from another release;
+ * a cap passed refuses the whole import.
  */
-export interface MemoryImport { files: { name?: string; text: string }[]; pool?: Pool }
 export interface MemoryImportResult {
   imported: { pool: Pool; id: string }[];
   lines: number;

@@ -2772,7 +2772,9 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   - users and admin;
   - memory browser ([memory.md](memory.md), "The memory browser"):
     `GET …/memory` → `MemoryOverview` (`pages` and `lines` counted over the
-    pools the display shows, when sleep last ran, and `embedded`: per shown
+    pools the display shows, or with `?pool=&project=` over one scope
+    (`project=` empty is outside projects, an ID that project), `caps`
+    (`MEMORY_CAPS`), when sleep last ran, and `embedded`: per shown
     pool the model its Embeddings list resolves to now, if any,
     `done` of `total` from its `vectorCount`, `refused` when the model
     refused any, and `reranker`, the model its
@@ -2780,13 +2782,24 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `POST …/memory/:pool/pages` (`NewPage { title, summary, text?, slug?,
     project? }`) → `MemoryDetail`, a page of the user's with `text` as its
     lines, one per row;
+    `POST …/memory/:pool/:page/lines` (`NewLine { text }`) → `MemoryDetail`
+    of the page, a line of the user's added at its end (409 with the
+    store's sentence past a cap);
+    `GET …/memory/find?q=&pool=&project=` → `MemoryFind { lines, threads,
+    wordsOnly }`: lines and messages of that scope (all of the pool when
+    `project` is absent), the query embedded as recall's is (8 s at most),
+    `wordsOnly` when it went by words alone; a message hit carries its
+    thread's title;
+    `GET …/memory/:pool/marked?ids=` → `MemoryMarked[]` (`{ id, kind:
+    line|page|entry|thread, page?, title, text }`, at most 50 IDs, the gone
+    ones left out): what a thread's recall and remember markers show;
     `GET …/memory/search` without `q` lists one layer when `kinds` names
     exactly one (last changed first, `limit` and `before` paging by
     `updatedAt`; `sort=added|oldest|used|title` orders it otherwise, paged
     by `offset`: `used` by the last 31 days of recall counts
     (`useCounts` in daemon/src/memory-use.ts), `title` for pages only;
     anything else is a 400), takes `origin=` (`user`: the pages a user wrote or wrote on), and its hits carry `title`,
-    `updatedAt` and, listing a layer, `createdAt`; a line hit carries its `page`; `kinds=entry` is the Recent layer, the logged
+    `updatedAt` and, listing a layer, `createdAt`; a line hit carries its `page`, and the page each prompt of its scope holds whole (the about-user page, a project's main page) `always: true`; `project=` (empty: outside projects) narrows a page list to one scope; `kinds=entry` is the Recent layer, the logged
     messages written since sleep's watermark (`PoolStore.recentEntries`),
     the user's and the agent's only (an agent turn that only calls tools is left out, and one
     with words and calls lists only the words), newest first or with `sort=oldest` oldest
@@ -2804,7 +2817,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     general memory's detail never carries a private ref's title, snippet or
     sentence (a private citer is listed by id with no sentence), whatever
     the display. A thread forgotten with `keepMemories` still resolves: its link has `deleted: true`, no title, an empty snippet and `updatedAt` its deletion time. `GET …/threads/:pool/:threadId/tombstone` → `ThreadTombstone` (`{ id: "t:<thread>", deletedAt, memories: MemoryUse[], links, users }`, the lines citing the thread, with their links) is `404` when the thread has no tombstone.
-    `MemoryDetail.revisions` contains the current and newest earlier revision.
+    `MemoryDetail.revisions` contains the current and newest earlier revision;
+    each of `item.lines` carries `revisions`, its count of revisions, and
+    `item.always` marks a page read whole; a line's revision `body.thread`
+    is the thread that wrote it, linked in its history's `links`.
     A project's page carries its `instructions` on `item` and on each
     revision's `body` (PATCH never changes them; restoring a revision puts
     them back with the rest).
@@ -2815,14 +2831,19 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     summary, author and date, case-insensitively. Differences are computed
     in the browser against the current text; Restore keeps its existing
     contract;
-    `POST …/memory/export` (`MemoryExportRequest { items: { pool, id }[] }`)
-    → `MemoryExport { name, markdown, count, skipped }`: the pages (a line
-    under its page's header) as one Markdown file, built in memory for the browser to save (other
-    kinds counted in `skipped`, a hidden pool 404). `POST …/memory/import`
-    (`MemoryImport { files: { name?, text }[], pool? }`, up to 16 MiB) →
-    `MemoryImportResult { imported, lines, duplicates, renamed, linksKept,
-    linksWorded, skipped }`, through `importMemories` (memory.md, "Export
-    and import");
+    `GET …/memory/export/lyrica?pool=` → a Lyrica file of pages only
+    (`LyricaFileHeader.kind` `memory`, `memories` its lines, `pages` its
+    pages; one `memories` record), every page of the pool outside
+    projects, streamed as a download; `POST …/memory/export`
+    (`MemoryExportRequest { items: { pool, id }[] }`, `lyrica mem export`)
+    → `MemoryExport { name, markdown, count, pages, skipped }`: those pages
+    and lines as Markdown (a line under its page's header, other kinds
+    counted in `skipped`); a hidden pool 404. `POST …/memory/import?pool=` (the
+    body a Lyrica file of pages only, `application/octet-stream`, read as a
+    stream and checked whole first; a private file only into Private, 409;
+    a thread's or project's file 400) → `MemoryImportResult { imported,
+    lines, duplicates, renamed, linksKept, linksWorded, skipped }`, through
+    `importMemories` (memory.md, "Export and import");
   - speech: `POST …/threads/:pool/:threadId/transcribe` and `POST
     /api/u/:userId/transcribe?pool=` (an `audio/wav` body, `?language=`) →
     `Transcription { text, seconds, model }`; `GET

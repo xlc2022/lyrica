@@ -1,11 +1,12 @@
 import { existsSync, mkdirSync, writeFileSync, statSync } from "node:fs";
 import { spawn } from "node:child_process";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fakeHost } from "../../core/test/fake-host.ts";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
 import { lineOn } from "../../core/test/helpers.ts";
-import type { CleanupItem, EndpointInfo, HostDownload, HostStatus, HubTokenInfo, ModelsPage, LoginResponse, Me, ModelsNotice, OfferingInfo, Presets, MemoryDetail, MemoryHit, MemoryOverview, State, ThreadSettings, ThreadSummary } from "../src/api.ts";
+import type { CleanupItem, EndpointInfo, HostDownload, HostStatus, HubTokenInfo, ModelsPage, LoginResponse, Me, ModelsNotice, OfferingInfo, Presets, MemoryDetail, MemoryFind, MemoryHit, MemoryMarked, MemoryOverview, State, ThreadSettings, ThreadSummary } from "../src/api.ts";
 import { BUILD } from "../src/build.ts";
+import { MEMORY_CAPS } from "@lyrica/core";
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
 
 describe("lyricad, locked", () => {
@@ -507,9 +508,69 @@ describe("the memory browser", () => {
     expect(older.map((h) => h.id)).toEqual(["p:the-garden"]);
     expect((await ada.get<MemoryHit[]>(`${m}/search?kinds=page&origin=user`)).body.map((h) => h.id)).toEqual(["p:the-shed"]);
     // No Embeddings model: each shown pool says so, with what an embedder would have to do.
-    expect((await ada.get<MemoryOverview>(m)).body).toEqual({ pages: 3, lines: 3, embedded: [
+    expect((await ada.get<MemoryOverview>(m)).body).toEqual({ pages: 3, lines: 3, caps: { ...MEMORY_CAPS }, embedded: [
       { pool: "general", done: 0, total: 3 }, { pool: "private", done: 0, total: 1 },
     ] });
+  });
+  it("keeps the Memory page to one scope: counts, pages, a line added at the end, search and the markers' lines", async () => {
+    const rt = await runtime();
+    const { base, d } = await daemon(rt);
+    await browser(base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(base, "ada", "pw");
+    const m = `/api/u/${rt.ada.id}/memory`;
+    const g = d.services!.memory.openThreadView(rt.ada.id, "general");
+    const project = g.own.createThread({ interface: "web", title: "Homelab move", project: true });
+    const talk = g.own.createThread({ interface: "web", title: "Backups talk" });
+    g.own.appendEntry(talk.id, { piId: "u1", role: "user", data: { type: "message", message: { role: "user", content: "The quince backup runs at night." } }, text: "The quince backup runs at night." });
+    const about = g.own.aboutPage("lyrica");
+    g.own.addLine(about, "{user} likes quince jam", { author: "lyrica" });
+    const main = g.own.mainPage(project.id, "lyrica");
+    g.own.addLine(main, "The quince server moves first", { author: "lyrica" });
+    g.close();
+    const shed = (await ada.post<MemoryDetail>(`${m}/general/pages`, { title: "The shed", summary: "It leaks.", text: "- The shed leaks" })).body.item;
+
+    // Counts, and the page layer, of one scope; the page each prompt of the scope reads whole is marked.
+    expect((await ada.get<MemoryOverview>(`${m}?pool=general`)).body).toMatchObject({ pages: 2, lines: 2 });
+    expect((await ada.get<MemoryOverview>(`${m}?pool=general&project=${enc(project.id)}`)).body).toMatchObject({ pages: 1, lines: 1 });
+    const outside = (await ada.get<MemoryHit[]>(`${m}/search?kinds=page&pool=general&project=`)).body;
+    expect(outside.map((h) => [h.id, h.always ?? false])).toEqual([[shed.id, false], [about, true]]);
+    const inProject = (await ada.get<MemoryHit[]>(`${m}/search?kinds=page&pool=general&project=${enc(project.id)}`)).body;
+    expect(inProject.map((h) => [h.id, h.always])).toEqual([[main, true]]);
+
+    // Add line: the user's, at the end; each line counts its saved versions.
+    const added = await ada.post<MemoryDetail>(`${m}/general/${enc(shed.id)}/lines`, { text: "The shed roof is felt" });
+    expect(added.body.item.lines!.map((l) => [l.text, l.user, l.revisions])).toEqual([["The shed leaks", true, 1], ["The shed roof is felt", true, 1]]);
+    const long = await ada.post<{ error: string }>(`${m}/general/${enc(shed.id)}/lines`, { text: "x".repeat(MEMORY_CAPS.line + 1) });
+    expect([long.status, long.body.error]).toEqual([409, expect.stringContaining(`at most ${MEMORY_CAPS.line} characters`)]);
+    const [leaks] = added.body.item.lines!;
+    await ada.patch(`${m}/general/${enc(leaks!.id)}`, { text: "The shed leaks at the back" });
+    expect((await ada.get<MemoryDetail>(`${m}/general/${enc(shed.id)}`)).body.item.lines![0]!.revisions).toBe(2);
+
+    // Search in a scope: its lines and its threads' messages; with no Embeddings model, by words only.
+    const found = (await ada.get<MemoryFind>(`${m}/find?q=quince&pool=general`)).body;
+    expect(found.wordsOnly).toBe(true);
+    expect(found.lines.map((h) => [h.page, h.title])).toEqual([[about, "About Ada"]]);
+    expect(found.threads.map((h) => [h.id, h.title])).toEqual([[`e:${talk.id}#1`, "Backups talk"]]);
+    const there = (await ada.get<MemoryFind>(`${m}/find?q=quince&pool=general&project=${enc(project.id)}`)).body;
+    expect(there.lines.map((h) => h.page)).toEqual([main]);
+    expect(there.threads).toEqual([]);
+    // Private's query goes to a local model only, and a pool the display hides is refused.
+    const embed = vi.spyOn(d.services!.models, "embed").mockRejectedValue(new Error("no model"));
+    expect((await ada.get<MemoryFind>(`${m}/find?q=quince&pool=private`)).body.wordsOnly).toBe(true);
+    expect(embed.mock.calls.map(([ctx]) => [ctx.pool, ctx.localOnly])).toEqual([["private", true]]);
+    embed.mockRestore();
+    await ada.patch(`/api/u/${rt.ada.id}/me/display`, { showPrivate: false });
+    expect((await ada.get(`${m}/find?q=quince&pool=private`)).status).toBe(404);
+    expect((await ada.get(`${m}/private/marked?ids=l:00000000`)).status).toBe(404);
+    await ada.patch(`/api/u/${rt.ada.id}/me/display`, { showPrivate: true });
+
+    // What a marker opens: each memory still there, a line with its page's title, a message with its thread's; a deleted one drops out.
+    const ids = [leaks!.id, "l:00000000", `e:${talk.id}#1`, shed.id].join(",");
+    expect((await ada.get<MemoryMarked[]>(`${m}/general/marked?ids=${enc(ids)}`)).body).toEqual([
+      { id: leaks!.id, kind: "line", page: shed.id, title: "The shed", text: "The shed leaks at the back" },
+      { id: `e:${talk.id}#1`, kind: "entry", title: "Backups talk", text: "The quince backup runs at night." },
+      { id: shed.id, kind: "page", title: "The shed", text: "It leaks." },
+    ]);
   });
   it("orders the pages by when each was added, how much the agent used it or title, across both pools, paged by offset", async () => {
     const rt = await runtime();

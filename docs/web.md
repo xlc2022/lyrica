@@ -540,53 +540,40 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   its `delegate` card is loaded (`delegateTasks` in `src/Messages.tsx`),
   then the model's short name, start time and tokens in mono.
 - **Memory** (`src/Memory.tsx`, `src/memory.ts`; [memory.md](memory.md), The
-  memory browser): a notebook. The browse pane lists one layer (Pages,
-  WAKE, Journal, Recent) last changed first, or in the order its Sort select picks
-  (Pages and Recent; kept per layer in `localStorage` as
-  `lyrica.memory.sort`) (Journal previews one entry with Show all
-  beside its History eyebrow), filtered by pool and User introduced; a search replaces the list
-  and shows a line under its page's title. A memory without a title is
-  named by its first words (`firstWords`), with citations and Markdown's
-  marks taken off; past its width the name ends with the first sentence when
-  that fits, else at the last whole word (mid-word only when the first half
-  has no space, such as a long path). The memory at the right shows
-  its citations as titles with a hover preview (`linkCitations` turns each
-  citation into a link whose word comes from `MemoryDetail.links`, its title's
-  mention tokens rendered first by `readableLinks`; the raw ID is never shown), Came from and Used in with the citing sentence. Each
-  previews four cards; a right-aligned Show all link expands longer lists
-  in place with their own scroll (maximum height 320 px), becoming Show less.
-  Either expansion hides History; Came from expansion also hides Used in.
-  The memory and earlier sections stay visible; collapsing restores the
-  hidden sections. History shows
-  the newest earlier version open, with **Show all** at the right of its eyebrow.
-  `…/history/memory/<pool>/<id>` lists versions newest first, with
-  word differences (`wordDiff`, computed in the browser) and Restore, and
-  Edit in place with a `[[` popover of pages and people (a page shows as
-  `[[Title]]` and saves as `[p:<slug>]`; the title, summary and text show
-  users as `[[Name]]` and save them as tokens). A page is edited as its lines, one
-  for each fact; a line the user changes or adds is the user's, and a cap
-  refused by the store shows as the error. Delete, Export and Forget… on a
-  selection, and Add a memory with a Write | Import segment (export and
-  import in [memory.md](memory.md#export-and-import); the downloaded file
-  is made from the response in the browser and kept nowhere else). The page's
-  counts, list (every page More has opened) and open memory read again
-  after its own changes and on `ShellContext.changed`, so a memory deleted
-  here, in another tab or by the agent leaves the list at once; an open one deleted
-  elsewhere reads "This memory is gone." The **Recent** layer (`kinds=entry`) lists
-  the logged messages written since sleep last ran
-  (`PoolStore.recentEntries`), newest first and paged by `before`; one
-  opens as a memory of kind `entry` (`GET …/memory/<pool>/e:…`), read-only
-  (no Edit or ⋯; the API answers 405 to a change), with its thread under
-  Came from. `…/memory/<pool>/<id>` is a memory on the
-  page; `…/t/<pool>/<thread>/panel/memory/<pool>/<id>` is the same memory in
-  the panel beside a conversation, where recall markers and citations open
-  it (a recall marker's `e:` entry opens the message as a memory,
-  `recalledHref`; a citation of a message in the agent's reply opens its thread,
-  `idHref`); the panel is named Memory, and a memory followed from it adds its title
-  to the breadcrumbs. The lineage names the memory being read as itself, never
-  as gone. Mention tokens show as current names; the editor shows them as
-  `[[Name]]` or `[[Name:obj]]` and saves them back as tokens. Nothing of a
-  memory's text is kept in the browser's storage.
+  memory browser): one scope at a time, General, Private or a project
+  (`#/u/<user>/memory/<pool>?project=<id>`; an open page names its own
+  scope). The header counts the scope (`GET memory?pool=&project=`, which
+  also returns the caps the counters use); its ⋯ has Export… and Import…
+  outside projects. The browse pane: the Scope select, the search
+  (`GET memory/find`, 250 ms after typing stops; "<n> lines" and
+  "<n> threads", the query's words marked without a pattern over the text,
+  and the by-words-only warning line), the Pages | WAKE | Journal segment
+  (Journal previews one entry with Show all beside its History eyebrow),
+  Sort (Last changed, Title) and the list under Always read and Pages
+  (`MemoryHit.always`). A page shows its facts (size of `pageText` against
+  `caps.page`, or `caps.about` for the about-user page) and its lines
+  (`LineRow`): text with citations as titles and hover previews
+  (`linkCitations`, words from `MemoryDetail.links`, mention tokens
+  rendered by `readableLinks`), source marks that open the thread at the
+  message (the `JUMP_KEY` jump), "yours", History <n> (`revisions`) opening
+  the line's versions with `wordDiff` and Restore, and the Line actions ⋯.
+  Edit and Add line share `LineBox` (count against `caps.line`, the
+  store's refusal shown under it). A line address opens its page focused
+  on it. WAKE and a journal entry are text with Edit and a History preview;
+  `…/history/memory/<pool>/<id>` lists all versions. The list, counts and
+  open page read again after their own changes and on
+  `ShellContext.changed`, so a page deleted here, in another tab or by the
+  agent leaves the list at once; an open one reads "Deleted.". Export
+  is a download of `GET memory/export/lyrica`, a Lyrica file of pages
+  only, kept nowhere by the browser; Import (`ImportMemory` in
+  `src/Transfer.tsx`, also opened by the thread list's Import… for a file
+  whose header has `kind: "memory"`) reads the file's first line for its
+  facts and sends the file as it is.
+  `…/t/<pool>/<thread>/panel/memory/<pool>/<id>` is the same page in the
+  panel beside a conversation. The thread's **Recalled** and **Remembered**
+  markers (`src/Messages.tsx`) read their IDs through
+  `GET memory/:pool/marked`; Undo deletes the line. Nothing of a memory's
+  text is kept in the browser's storage.
 - **Sleep** (`src/Sleep.tsx`; [sleep.md](sleep.md) "Sleep in the UI";
   docs/ux.md §6 "Sleep runs and items"): `#/u/<user>/sleep`, from the
   sidebar's Sleep link, whose badge counts new sleep items (`GET …/sleep`,
