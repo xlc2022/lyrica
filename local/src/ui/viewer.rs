@@ -1,7 +1,8 @@
 //! The file viewer (docs/ux.md, "A file opened from a library"), drawn
 //! natively because files stay sealed: a file is decrypted into memory only
 //! while it is shown. Text with line numbers and colour, Markdown as prose,
-//! pictures fitted or at actual size with Previous and Next, SVG, PDF.
+//! pictures fitted or at actual size with Previous and Next, SVG, PDF,
+//! HTML through Blitz.
 
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -41,6 +42,7 @@ pub enum Kind {
     Text,
     Markdown,
     Pdf,
+    Html,
     Picture,
     Svg,
 }
@@ -52,6 +54,7 @@ pub fn kind(path: &str) -> Kind {
         "svg" => Kind::Svg,
         "md" | "markdown" => Kind::Markdown,
         "pdf" => Kind::Pdf,
+        "html" | "htm" => Kind::Html,
         _ => Kind::Text,
     }
 }
@@ -70,6 +73,7 @@ pub struct Viewer {
     pub find: String,
     pub finding: bool,
     pub pdf: Option<super::pdf::Doc>,
+    pub html: Option<super::html::Page>,
 }
 
 pub fn open(s: &mut Session, path: &str) {
@@ -82,6 +86,7 @@ pub fn open(s: &mut Session, path: &str) {
         find: String::new(),
         finding: false,
         pdf: None,
+        html: None,
     });
 }
 
@@ -123,6 +128,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                         Kind::Picture | Kind::Svg => "Image".to_string(),
                         Kind::Markdown => "Markdown".into(),
                         Kind::Pdf => "PDF".into(),
+                        Kind::Html => "HTML".into(),
                         Kind::Text => "Text".into(),
                     },
                     w::bytes(entry.size),
@@ -155,7 +161,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                 if w::secondary(ui, Some("download"), "Export…", true).on_hover_text("Plain copy into the app's folder").clicked() {
                     export = true;
                 }
-                if matches!(k, Kind::Text | Kind::Markdown)
+                if matches!(k, Kind::Text | Kind::Markdown | Kind::Html)
                     && entry.size <= 512 * 1024
                     && w::secondary(ui, Some("copy"), "Copy", true).clicked()
                     && let Some(Ok(t)) = &v.text
@@ -172,7 +178,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                         v.actual = on;
                     }
                 }
-                if matches!(k, Kind::Markdown | Kind::Svg)
+                if matches!(k, Kind::Markdown | Kind::Svg | Kind::Html)
                     && let Some(i) = w::segmented(ui, &["Preview", "Source"], usize::from(v.source))
                 {
                     v.source = i == 1;
@@ -182,7 +188,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
     });
     ui.separator();
 
-    if (matches!(k, Kind::Text | Kind::Markdown) || (k == Kind::Svg && v.source)) && v.text.is_none() {
+    if matches!(k, Kind::Text | Kind::Markdown | Kind::Html | Kind::Svg) && (k != Kind::Svg || v.source) && v.text.is_none() {
         v.text = Some(match store.read_file(&path) {
             Ok(b) => String::from_utf8(b.to_vec()).map_err(|_| "No preview for this kind of file.".to_string()),
             Err(e) => Err(e.to_string()),
@@ -196,8 +202,37 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
         }
     }
 
+    if k == Kind::Html
+        && !v.source
+        && v.html.is_none()
+        && let Some(Ok(t)) = &v.text
+    {
+        v.html = Some(super::html::Page::open(ui.ctx(), store.clone(), &path, t.clone()));
+    }
+    if let Some(p) = v.html.as_mut().and_then(|h| h.follow.take())
+        && store.state().files.contains_key(&p)
+    {
+        go = Some(p);
+    }
+
     let room = ui.available_size();
     match (k, v.source) {
+        (Kind::Html, false) => match v.html.as_mut() {
+            Some(h) => {
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(16.0);
+                    ui.label(w::muted(ui, "Preview without scripts; some layouts differ."));
+                });
+                ui.add_space(6.0);
+                super::html::ui(ui, &c, h);
+            }
+            None => {
+                if let Some(Err(e)) = &v.text {
+                    ui.label(w::muted(ui, e));
+                }
+            }
+        },
         (Kind::Pdf, _) => match v.pdf.as_mut() {
             Some(d) => super::pdf::ui(ui, &c, d, v.actual),
             None => {

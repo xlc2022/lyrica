@@ -32,6 +32,15 @@ tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "sync", "
 x509-parser = "0.18.1"
 zeroize = "1.9.2"
 hayro = "0.10.0"
+blitz-dom = { version = "0.3.0-beta.7", default-features = false, features = ["svg"] }
+blitz-html = "0.3.0-beta.7"
+blitz-paint = { version = "0.3.0-beta.7", default-features = false, features = ["svg"] }
+blitz-traits = "0.3.0-beta.7"
+anyrender_vello_cpu = "0.20.0"
+anyrender = "0.16.0"
+parley = { version = "0.14.0", default-features = false, features = ["std"] }
+url = "2"
+bytes = "1"
 
 [dev-dependencies]
 tempfile = "3.27.0"

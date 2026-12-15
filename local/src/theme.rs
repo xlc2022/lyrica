@@ -176,9 +176,9 @@ pub fn fonts() -> FontDefinitions {
     let add = |f: &mut FontDefinitions, name: &str, bytes: &'static [u8]| {
         f.font_data.insert(name.into(), std::sync::Arc::new(FontData::from_static(bytes)));
     };
-    add(&mut f, "sans", include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf"));
-    add(&mut f, "sans-semibold", include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf"));
-    add(&mut f, "mono", include_bytes!("../assets/fonts/IBMPlexMono-Regular.ttf"));
+    add(&mut f, "sans", PLEX_SANS);
+    add(&mut f, "sans-semibold", PLEX_SANS_SEMIBOLD);
+    add(&mut f, "mono", PLEX_MONO);
     let mut tail: Vec<String> = Vec::new();
     // Plex has no Chinese, Japanese or Korean: as a browser does, the
     // system's CJK font draws those characters.
@@ -193,6 +193,10 @@ pub fn fonts() -> FontDefinitions {
     f.families.insert(FontFamily::Name("semibold".into()), family(&["sans-semibold", "sans"]));
     f
 }
+
+pub const PLEX_SANS: &[u8] = include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf");
+pub const PLEX_SANS_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf");
+pub const PLEX_MONO: &[u8] = include_bytes!("../assets/fonts/IBMPlexMono-Regular.ttf");
 
 /// The system's CJK font, read once (the PDF viewer uses it too).
 pub fn cjk_font() -> Option<std::sync::Arc<Vec<u8>>> {
