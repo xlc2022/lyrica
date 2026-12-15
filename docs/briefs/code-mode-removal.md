@@ -1,6 +1,7 @@
 # Brief: Remove Code mode
 
-**Status:** Agreed by the owner, 2026-12-14. Not built. It replaces
+**Status:** Agreed by the owner, 2026-12-14. Built on
+`claude/project-thread-doh2o3`; in review. It replaces
 [code-mode.md](code-mode.md).
 
 **Branch:** `feature/code-mode-removal`. **Area:** the agent loop, models and
@@ -208,9 +209,33 @@ what a first line of Instructions does. Its name suggests `/goal`.
 
 ## Handoff note
 
-2026-12-14. The design is agreed and the screens are approved. Nothing is
-built. A web-only mock of section 5 (without the rename) is commit 5c4f81f
-on `claude/project-thread-rfhdmf`, reverted on that branch; use it as a
-start for the web part. The owner saw no screenshot of Project settings →
-Project without the Goal box; UI review judges it. Nothing is open with
-the owner. A `/goal` command is later work with its own design.
+2026-12-14, build. Everything in sections 1 to 6 is built on
+`claude/project-thread-doh2o3` (the session's branch, not
+`feature/code-mode-removal`), with the docs. Notes for review:
+
+- `hasRepository` (extension/src/code-repositories.ts) needs the target's
+  `run` to test a writable grant; a target without it counts only
+  worktrees and clones.
+- Child threads now get worktrees whenever they have writable folders or
+  repositories and are not base threads, since `code: true` no longer
+  marks them.
+- The memory store's `only` filter and the `working` tag are left to the
+  memory rebuild (project-memory.md); nothing calls `only` now.
+- `evals/code-mode.eval.ts` is now `evals/repository-thread.eval.ts`, with
+  the fixture in `evals/fixtures/repository-thread/`.
+- When the execution target can't be built (for example, the home
+  workspace isn't mounted) and a writable folder must be looked at, the
+  thread gets a notice saying so and `lyricad` logs the reason; that turn
+  has no coding context. The persona, memory and project sections never
+  depend on it. A thread with no writable folder never builds the target
+  for this check.
+- The baseline schemas no longer create `threads.goal`, `code_tasks`,
+  `thread_workspaces.code` or `project_settings.draft_goal`. A database
+  made before this change keeps those columns unused, and it still works
+  because every INSERT names its columns.
+- Every non-base child with a writable folder or repository gets
+  worktrees (the owner chose this, 2026-12-14). A worktree shares `.git`
+  and gets no dependency install.
+
+Nothing is open with the owner. A `/goal` command is later work with its
+own design.

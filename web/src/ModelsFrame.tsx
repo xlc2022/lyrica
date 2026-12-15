@@ -32,7 +32,7 @@ const TABS: { tab: ModelsTab; label: string }[] = [
 ];
 
 export const TASK_WORD: Record<Task, string> = {
-  chat: "Chat", code: "Coding", "subagent.cheap": "Cheap subagents", "subagent.strong": "Strong subagents", compaction: "Compaction",
+  chat: "Conversation", "subagent.cheap": "Cheap subagents", "subagent.strong": "Strong subagents", compaction: "Compaction",
   title: "Titles", watching: "Watching threads", embedding: "Embeddings", rerank: "Reranking", "sleep.consolidate": "Sleep: consolidate", "sleep.dream": "Sleep: dream", "sleep.wake": "Sleep: wake",
   vision: "Look at images", "image.fast": "Fast images", "image.create": "Quality images", "image.edit": "Image edits", "image.translate": "Image translation", "image.upscale": "Image upscaling", video: "Videos", "speech.transcribe": "Dictation", "speech.speak": "Read aloud",
 };

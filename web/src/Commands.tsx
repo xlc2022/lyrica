@@ -1,7 +1,7 @@
 // Commands in the message box (docs/ux.md §6, Commands in the message box): "/" as the box's first character opens
 // a popover of commands, as "[[" does in the memory editor. Each command works a control that already has a home
-// (the header's model picker and Context, the drawer's Thinking and Code mode, the mode menu, the "+" switches, the
-// title, New thread), or compacts the thread. Ten, with the terminal's /sleep, within the budget of twelve
+// (the header's model picker and Context, the drawer's Thinking, the mode menu, the "+" switches, the title, New
+// thread), or compacts the thread. Nine; ten with the terminal's /sleep, within the budget of twelve
 // (PRINCIPLES.md, 8). A line that names no command is sent as a message.
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { ModelRef, PermissionMode, ThinkingLevel, ThreadSettings, ThreadSettingsChange } from "./api.ts";
@@ -12,7 +12,7 @@ import { aboveParent, MODES } from "./Modes.tsx";
 export interface CommandEnv {
   settings: ThreadSettings;
   onSettings: (change: ThreadSettingsChange) => void;
-  /** Picks the model she talks on (Conversation, or Coding in Code mode), as the header's picker does. */
+  /** Picks the thread's Conversation model, as the header's picker does. */
   setModel: (model: ModelRef) => Promise<unknown>;
   openModel: () => void;
   /** Absent before the first measured turn, when the header has no Context. */
@@ -63,8 +63,7 @@ const fromChoices = (choices: Choice[], arg: string, what: string) => {
 /** The commands this thread offers, in the menu's order. */
 export function commandList(env: CommandEnv): Command[] {
   const s = env.settings;
-  const talk = s.code ? "code" : "chat";
-  const current = s.models[talk];
+  const current = s.models.chat;
   const levelName = (l: ThinkingLevel) => cap(s.thinkingNames?.[l] ?? l);
   const levels = (): Choice[] => [
     { label: s.thinkingSet ? "Default" : `Default (${levelName(s.thinking)})`, value: "default", on: !s.thinkingSet },
@@ -88,8 +87,8 @@ export function commandList(env: CommandEnv): Command[] {
       tip: "What fills the context window.", run: () => { env.openContext!(); return ""; },
     },
     {
-      name: "model", arg: "[name]", label: s.code ? "Coding" : "Conversation", value: current.modelId ? shortModel(current.modelId) : current.name, bare: "run",
-      tip: "The model she talks on in this thread (Coding in Code mode). With a name, the first model that matches.",
+      name: "model", arg: "[name]", label: "Conversation", value: current.modelId ? shortModel(current.modelId) : current.name, bare: "run",
+      tip: "The model this thread talks on. With a name, the first model that matches.",
       choices: models,
       run: async (arg) => {
         if (!arg) { env.openModel(); return ""; }
@@ -116,10 +115,6 @@ export function commandList(env: CommandEnv): Command[] {
         env.onSettings({ mode: hit.value as PermissionMode });
         return `Mode: ${hit.label}`;
       },
-    },
-    {
-      name: "code", label: "Code mode", value: onOff(s.code), bare: "run", tip: "Turns Code mode on or off.",
-      run: (arg) => { const on = toggled(arg, s.code); env.onSettings({ code: on }); return `Code mode: ${onOff(on)}`; },
     },
     {
       name: "web", label: "Web search", value: onOff(s.webSearch), bare: "run", tip: "Turns web search on or off in this thread.",

@@ -1,7 +1,7 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { maskSecrets, type ExecutionTarget } from "@lyrica/core";
 
-// Principles 2 and 6: a project's checks run when a code turn ends, whatever the model decides,
+// Principles 2 and 6: a project's checks run when a turn in a thread with a repository ends, whatever the model decides,
 // so "done" means the person's own commands passed (docs/workspace.md, "Project checks").
 
 /** Shown in the thread: which checks passed or failed. */
@@ -21,8 +21,8 @@ const REPORT_CHARS = 1500;
 export interface ChecksOptions {
   /** The project's checks now; none outside a project or in its chat. */
   checks(): string[];
-  /** Whether the thread is in code mode now. */
-  code(): boolean;
+  /** Whether the thread has a repository now (hasRepository). */
+  repository(): Promise<boolean>;
   /** Whether it is in Plan mode, where nothing changes. */
   plan(): boolean;
   /** Where its code lives (checkoutsOf); none runs each check once in its folder. */
@@ -79,9 +79,9 @@ export function createChecksExtension(o: ChecksOptions): ExtensionFactory {
       // A reply with only thinking isn't one: turn-tools asks her to carry on.
       if (!e.message.content.some((c) => c.type === "text" && c.text.trim())) return;
       if (!pi.getActiveTools().length) return;
-      if (!o.code() || o.plan()) return;
+      if (o.plan()) return;
       const checks = o.checks();
-      if (!checks.length) { changed = false; return; }
+      if (!checks.length || !(await o.repository())) { changed = false; return; }
       const target = o.target();
       const dirs: (string | undefined)[] = o.checkouts();
       if (!dirs.length) dirs.push(undefined);

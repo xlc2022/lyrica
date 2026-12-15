@@ -965,7 +965,7 @@ the reference.
 
 - Each user has two columns: **Private threads** and **General threads**.
 - Each column follows a preset. The preset gives an ordered list of models
-  to each task. Tasks are, for example, the main conversation, subagents,
+  to each task. Tasks are, for example, the conversation, subagents,
   titles, sleep, dictation and read aloud.
 - The harness uses the first model in the list that answers.
 - Private threads and local-only threads use only the Private column.
@@ -1425,10 +1425,10 @@ program it needs isn't installed in the sandbox".
 
 ### Checks
 
-In code mode, the agent reads the `AGENTS.md` (or `CLAUDE.md`) of each
-checkout and obeys its rules.
+In a thread with a repository, the agent reads the `AGENTS.md` (or
+`CLAUDE.md`) of each checkout and obeys its rules.
 
-To make the code threads of a project prove their work, list the commands
+To make the threads of a project prove their work, list the commands
 of the project below **Checks** in Project settings → Code. Examples are
 `npm run typecheck` and `npm test`. The maximum is 8 commands.
 

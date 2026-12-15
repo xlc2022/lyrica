@@ -192,20 +192,10 @@ const stepsNote = (steps: ThreadStep[]) => {
   return `${done} of ${steps.length} steps done${now ? `, ${now.state === "doing" ? "now" : "next"}: ${JSON.stringify(now.text)}` : ""}`;
 };
 
-/** Bounds for the persisted Code task, not for a child or subagent's full brief. */
-export const CODE_TASK_LIMITS = { task: 600, done: 1200 };
-
-export function checkCodeTaskLengths(task: string, done: string): void {
-  for (const [field, text] of [["task", task], ["done", done]] as const) {
-    const limit = CODE_TASK_LIMITS[field];
-    if (text.length > limit) throw new Error(`Code mode ${field} is ${text.length} characters; the limit is ${limit}. Shorten ${field} and try again.`);
-  }
-}
-
 /** `plan`: the thread starts in Plan mode (Make a plan); only the daemon asks for it. */
 /** `preset` names a model preset (by name or ID) the child follows instead of its parent's preset and model picks. */
 /** `request`: the person's own words for the work, quoted from their messages in the project chat; the thread gets them as its own, apart from the brief (below). */
-export interface StartRequest { title: string; task: string; request?: string; folders?: string[]; readOnly?: boolean; internet?: false; code?: boolean; base?: boolean; plan?: true; preset?: string; model?: string }
+export interface StartRequest { title: string; task: string; request?: string; folders?: string[]; readOnly?: boolean; internet?: false; base?: boolean; plan?: true; preset?: string; model?: string }
 
 export interface Suggestion { title: string; task: string; request?: string }
 
@@ -295,13 +285,13 @@ export const PROJECT_CHAT_GUIDELINES = [
   "A task for a fix or feature carries a short brief — the problem, what done looks like, what is out of bounds — and the person's own words go in `request`, quoted exactly from their message or messages here, attachment paths and all: the thread gets the request as its own, apart from your brief, and can tell what was asked from what you make of it. Don't diagnose it first; the thread investigates and proposes its scope.",
   "A follow-up about work a thread is already on goes to that thread (threads message); say which thread you sent it to.",
   "A coding build with several parts (say physics and its tests, rendering, track and lap logic) splits even when the parts fit together: "
-    + "first one code: true, base: true thread sets up the repository and the interfaces the parts share (stubs, conventions) and reports and resolves, then one code: true thread per part starts, together, each in its own worktree. "
+    + "first one base: true thread sets up the repository and the interfaces the parts share (stubs, conventions) and reports and resolves, then one thread per part starts, together, each in its own worktree. "
     + "Each brief names the files that part owns, what is done and what it depends on. A small job (one feature or fix) keeps one thread. "
-    + "When the parts report their branches, start one code: true, base: true merge thread. It merges each branch in turn, runs tests after each merge, and messages the owning thread about conflicts or red tests rather than fixing that thread's files. It deletes each branch after merging it with git branch -d, which asks nothing (never git push --delete, which asks the person). A small job that works in the original checkout uses base: true too. When a thread's report names the check that tests the ask and what it showed, a light look is enough; check fully yourself only when that evidence is missing or doesn't match the ask.",
+    + "When the parts report their branches, start one base: true merge thread. It merges each branch in turn, runs tests after each merge, and messages the owning thread about conflicts or red tests rather than fixing that thread's files. It deletes each branch after merging it with git branch -d, which asks nothing (never git push --delete, which asks the person). A small job that works in the original checkout uses base: true too. When a thread's report names the check that tests the ask and what it showed, a light look is enough; check fully yourself only when that evidence is missing or doesn't match the ask.",
   "A thread's last message wakes you here, so after starting or messaging threads you can end your turn; there's no need to wait and read again.",
   "A thread with a card open (its question, or an approval) waits for the person's answer, never yours: your message waits there until they answer, so tell them what it asks rather than asking it twice. A thread that only says `needsYou` is telling you where it stands: answer it, including who asks.",
   "When the person asks you to propose first, suggest threads (threads suggest) instead of starting them.",
-  "When setting up from recent work supplied in this turn, draft Goal and Instructions with threads draft for the person to edit in Project settings; never apply them yourself. Suggest existing threads to bring in with threads fold and their ids; the person applies the Fold in card.",
+  "When setting up from recent work supplied in this turn, draft Instructions with threads draft for the person to edit in Project settings; never apply them yourself. Suggest existing threads to bring in with threads fold and their ids; the person applies the Fold in card.",
   "Later, keep the project's instructions current yourself with threads instructions. While the project's Ask first is on, that leaves a draft: tell the person it waits in Project settings. When the person wants to approve changes first, turn it on (askFirst: true).",
   "When the person says how they want the project run (how many threads at once, who to ask, what to avoid), save it as a note with remember.",
   "A message starting [Watching threads] isn't from the person: it is a look at the project's threads, saying which threads it was about and why, "
@@ -358,7 +348,7 @@ export function pickThread(ref: string, rows: { id: string; title?: string }[]):
 export const threadLine = (r: ChildInfo) =>
   `[t:${r.id}] ${r.title ? JSON.stringify(r.title) : "(untitled)"}: ${r.state ?? r.status}${r.approval ? ` (for an approval: ${r.approval})` : ""}${r.needsYou ? " (waiting on the person)" : ""}${r.waitsOn?.length ? `, waiting on ${r.waitsOn.join(", ")}` : ""}, last ${r.updatedAt}${r.worktrees?.length ? `; works on ${r.worktrees.map((w) => `${w.branch} in ${w.path}`).join(", ")} (readable to you: git status there shows what isn't committed or pushed)` : ""}${r.steps?.length ? `; ${stepsNote(r.steps)}` : ""}`
 /**
- * The project section: the goal, the user's instructions, the project's
+ * The project section: the user's instructions, the project's
  * notes since the last sleep, in the project chat its threads, then the
  * project page. Empty outside a project.
  */
@@ -371,7 +361,6 @@ export function projectSection(own: PoolView["own"], threadId: string, projectTh
   const threads = id === threadId ? projectThreads?.() : undefined;
   return [
     `Project [t:${id}]${chat.title ? ` "${chat.title}"` : ""}${id === threadId ? ": this is its project chat." : ": this thread is one of its threads."}`,
-    chat.goal && `Goal, in the person's words: ${chat.goal}`,
     page?.instructions && `The person's instructions for this project:\n${page.instructions}`,
     // Before the page, so a long page is what the section budget cuts, not today's notes.
     notes.length ? `Notes since the last sleep:\n${notes.map((n) => `- [${n.id}] ${n.text}`).join("\n")}` : undefined,
