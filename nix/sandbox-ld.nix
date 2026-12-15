@@ -1,4 +1,4 @@
-# Lets her sandboxes run the ordinary Linux programs that tools ship
+# Lets the sandboxes run the ordinary Linux programs that tools ship
 # unpatched (a 7zz inside an npm or NuGet package, a downloaded release),
 # which ask for the usual ELF loader, /lib64/ld-linux-x86-64.so.2 on x86_64.
 # NixOS has none, and the sandbox's /usr is a store path. As NixOS's own

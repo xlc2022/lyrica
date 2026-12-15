@@ -3,7 +3,7 @@ import { connect, createServer as createTcpServer, type AddressInfo, type Server
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { egress, MULLVAD_DNS, openRelay, parseWireGuard, socksConnect, wireproxyConfig, type Dialer } from "../src/index.ts";
 
-// Her browsing through Mullvad (docs/workspace.md, "Mullvad"): a run with the switch on goes out only through the
+// The agent's browsing through Mullvad (docs/workspace.md, "Mullvad"): a run with the switch on goes out only through the
 // tunnel's dialer, and when the tunnel is down nothing goes direct.
 
 const KEY_A = "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=";

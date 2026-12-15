@@ -219,13 +219,13 @@ describe("web access, built-in Caddy", () => {
     expect(refused.body.error).not.toContain(TOKEN);
     expect((await ada.get<WebAccess>(url)).body.mode).toBe("off");
     expect(logs.join("\n")).not.toContain(TOKEN);
-    // Something else holds loopback's port, where her tailnet address reaches Caddy: the refusal names it.
+    // Something else holds loopback's port, where the server's tailnet address reaches Caddy: the refusal names it.
     caddy.state.refuse = "loading new config: http app module: start: listening on 127.0.0.1:443: listen tcp 127.0.0.1:443: bind: address already in use";
     expect((await ada.put<{ error: string }>(url, builtin())).body.error).toMatch(/^something else on this machine listens on 127\.0\.0\.1:\d+/);
   });
 
   it("says when the name points at an address Caddy doesn't serve on", async () => {
-    // As when the DNS record was set to her own tailnet address: the certificate is fine, the name lands elsewhere.
+    // As when the DNS record was set to the server's own tailnet address: the certificate is fine, the name lands elsewhere.
     const { tls, ada, url } = await setup(undefined, undefined, {}, async () => ["100.91.57.112"]);
     tls.add("lyrica.example.net");
     expect((await ada.put(url, builtin())).status).toBe(200);
@@ -422,10 +422,10 @@ describe("web access, Tailnet beside built-in Caddy", () => {
     return { ...s, ts, serves: () => ts.calls().map((c) => c.args.slice(2).join(" ")).filter((c) => c.startsWith("serve")) };
   }
 
-  it("serves her ts.net name and the hostname together, and only the hostname once Tailnet is off", async () => {
+  it("serves the server's ts.net name and the hostname together, and only the hostname once Tailnet is off", async () => {
     const { d, ada, url, rt, serves, httpsPort, caddy } = await both();
     expect((await ada.put(url, { mode: "tailnet" })).status).toBe(200);
-    // From Tailnet to Built-in: Caddy takes her ts.net name over, then tailscale serve resets, freeing 443 for Caddy.
+    // From Tailnet to Built-in: Caddy takes the ts.net name over, then tailscale serve resets, freeing 443 for Caddy.
     const on = await ada.put<WebAccess>(url, { ...builtin(), tailnet: true });
     expect(on.status).toBe(200);
     expect(on.body).toMatchObject({ mode: "builtin", name: "lyrica.example.net", tailnet: { dnsName: "lyrica.example.ts.net" } });
@@ -433,7 +433,7 @@ describe("web access, Tailnet beside built-in Caddy", () => {
     expect(readFileSync(join(rt.home, "web-front"), "utf8").trim()).toBe("both");
     expect(readFileSync(join(rt.home, "web-front-names"), "utf8").split("\n").filter(Boolean)).toEqual(["lyrica.example.net", "lyrica.example.ts.net", "100.101.102.103"]);
 
-    // Caddy on the main port for its name and on the serve port for her ts.net name: both log in.
+    // Caddy on the main port for its name and on the serve port for the ts.net name: both log in.
     const login = JSON.stringify({ login: "ada", password: "pw" });
     expect(await raw(d.port, "POST", "/api/login", { host: "lyrica.example.net", "x-forwarded-proto": "https", "x-forwarded-host": "lyrica.example.net", origin: "https://lyrica.example.net" }, login)).toBe(200);
     expect(await raw(d.servePort, "POST", "/api/login", { host: "lyrica.example.ts.net", "x-forwarded-proto": "https", "x-forwarded-host": "lyrica.example.ts.net", origin: "https://lyrica.example.ts.net" }, login)).toBe(200);
@@ -453,8 +453,8 @@ describe("web access, Tailnet beside built-in Caddy", () => {
     expect(await raw(d.servePort, "GET", "/api/state", { host: "lyrica.example.ts.net", "x-forwarded-proto": "https" })).toBe(403);
   });
 
-  it("serves a name that points at her own tailnet address through loopback, beside her ts.net name too", async () => {
-    // Her userspace tailscaled hands 443 on her address to 127.0.0.1:443, so Caddy listens there too, never on a wildcard.
+  it("serves a name that points at the server's own tailnet address through loopback, beside its ts.net name too", async () => {
+    // The userspace tailscaled hands 443 on the server's address to 127.0.0.1:443, so Caddy listens there too, never on a wildcard.
     const dir = mkdtempSync(join(tmpdir(), "lyrica-ts-"));
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
     const ts = fakeTailscale(KEY, dir);
@@ -468,8 +468,8 @@ describe("web access, Tailnet beside built-in Caddy", () => {
     expect(server.listen).toEqual([`127.0.0.1:${httpsPort}`, `10.0.0.5:${httpsPort}`]);
     expect((await ada.get<WebAccessStatus>(`${url}/status`)).body.dns).toEqual({ addresses: ["100.101.102.103"], served: true, tailnet: "forwarded" });
 
-    // Tailnet name on: Caddy serves her ts.net name too, to the serve port, with her tailnet's certificate,
-    // and tailscale serve is reset so 443 on her address reaches Caddy for both names.
+    // Tailnet name on: Caddy serves the ts.net name too, to the serve port, with the tailnet's certificate,
+    // and tailscale serve is reset so 443 on the server's address reaches Caddy for both names.
     expect((await ada.put(url, { ...both, tailnet: true })).status).toBe(200);
     const cfg = caddy.state.config as any;
     server = cfg.apps.http.servers.lyrica;
@@ -486,7 +486,7 @@ describe("web access, Tailnet beside built-in Caddy", () => {
     expect(JSON.stringify((await ada.get(url)).body)).not.toContain("TEST-KEY");
   });
 
-  it("after unlock, puts back a Caddy config that lost her tailnet name", async () => {
+  it("after unlock, puts back a Caddy config that lost the tailnet name", async () => {
     const { d, ada, url, caddy } = await both();
     expect((await ada.put(url, { ...builtin(), tailnet: true })).status).toBe(200);
     const current = caddy.state.config as any;
@@ -504,7 +504,7 @@ describe("web access, Tailnet beside built-in Caddy", () => {
     expect(caddy.state.loads.length).toBe(loads);
   });
 
-  it("reads her certificate again on a timer once a change turns Tailnet name on, and reloads Caddy when it renewed", async () => {
+  it("reads the server's certificate again on a timer once a change turns Tailnet name on, and reloads Caddy when it renewed", async () => {
     const rt = await runtime();
     const dir = mkdtempSync(join(tmpdir(), "lyrica-ts-"));
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }));

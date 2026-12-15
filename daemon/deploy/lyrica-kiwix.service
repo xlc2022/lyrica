@@ -1,4 +1,4 @@
-# The kiwix-serve with her offline copy of Wikipedia, on 127.0.0.1 only.
+# The kiwix-serve with the agent's offline copy of Wikipedia, on 127.0.0.1 only.
 # daemon/deploy/install.sh installs it as /etc/systemd/system/lyrica-kiwix.service
 # when ZIM files are in the ZIM folder; /etc/lyrica/kiwix.env holds that
 # folder and the port, and /usr/local/sbin/lyrica-kiwix-start builds the

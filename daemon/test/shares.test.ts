@@ -80,7 +80,7 @@ describe("Share with", () => {
     expect(lis).toHaveLength(3);
   });
 
-  it("sends the conversation alone: none of her memory, its IDs or her thinking, and a local-only thread stays off the cloud", async () => {
+  it("sends the conversation alone: none of the agent's memory, its IDs or its thinking, and a local-only thread stays off the cloud", async () => {
     const rt = await runtime();
     const { d, base } = await daemon(rt);
     await browser(base).post("/api/unlock", { passphrase: "passphrase" });
@@ -90,7 +90,7 @@ describe("Share with", () => {
     const su = `/api/u/${rt.sam.id}`;
     const t = (await ada.post<ThreadSummary>(`${lu}/threads`, { pool: "general", title: "Bees" })).body;
     expect((await ada.patch(`${lu}/threads/general/${enc(t.id)}/settings`, { localOnly: true })).status).toBe(200);
-    // What a turn leaves in the thread: her context, a memory tool's call and result, a reply with citations and thinking, a shell call.
+    // What a turn leaves in the thread: the agent's context, a memory tool's call and result, a reply with citations and thinking, a shell call.
     const o = d.services!.memory.openOwnerView(rt.ada.id);
     try {
       const add = (role: string, data: unknown, text: string) => o.general.appendEntry(t.id, { piId: `${role}-${Math.random()}`, role, data, text });
@@ -143,7 +143,7 @@ describe("Share with", () => {
     const su = `/api/u/${rt.sam.id}`;
     const t = (await ada.post<ThreadSummary>(`${lu}/threads`, { pool: "general", title: "Kites" })).body;
     // Pi chains each entry to the one before it. The first exchange is written with Do not log on;
-    // the second after it is turned off, with her context and a memory lookup between (left out of a share).
+    // the second after it is turned off, with the agent's context and a memory lookup between (left out of a share).
     const o = d.services!.memory.openOwnerView(rt.ada.id);
     try {
       let parent: string | null = null;

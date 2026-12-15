@@ -1,5 +1,5 @@
 // Background commands (docs/workspace.md, "Background commands"): a `bash`
-// call that returns at once and runs on while her turn goes on or ends. A
+// call that returns at once and runs on while the agent's turn goes on or ends. A
 // running job lives in lyricad's memory, so it outlives the thread's session;
 // a restart stops it. Its output is kept as it comes (KeptOutput) and, once it
 // ends, with its thread (`JobHooks.save`), encrypted like the rest of it.
@@ -14,17 +14,17 @@ export const JOB_LIMITS = { running: 4, kept: 10, timeoutS: 4 * 3600, maxTimeout
 
 export type JobState = "running" | "exited" | "failed" | "timed out" | "stopped";
 
-/** The reason on a job she stopped with `jobs stop`: its result told her, so the end leaves no notice. */
-export const STOPPED_BY_HER = "stopped by her";
+/** The reason on a job the agent stopped with `jobs stop`: its result already said so, so the end leaves no notice. */
+export const STOPPED_BY_AGENT = "stopped by the agent";
 
 export interface JobInfo {
   /** `j<n>`, counted per thread. */
   id: string;
-  /** What it does, in her words ("Pull the host images"); the command's first words when she gave none. */
+  /** What it does, in the agent's words ("Pull the host images"); the command's first words when it gave none. */
   name?: string;
   /** The tool call that started it. */
   call?: string;
-  /** A process that isn't a command of hers but holds a running slot: a local MCP server (docs/workspace.md, "MCP servers"), or the `browse` tool's browser. */
+  /** A process that isn't one of the agent's commands but holds a running slot: a local MCP server (docs/workspace.md, "MCP servers"), or the `browse` tool's browser. */
   kind?: "mcp" | "browser";
   /** "sandbox" or the machine's name. */
   place: string;
@@ -133,9 +133,9 @@ export interface JobHooks {
   save?(thread: JobThread, job: CommandOutput, output: Buffer): void;
 }
 
-/** A job's name: hers, on one line without parentheses and cut to JOB_LIMITS.nameChars, or else the command's first words. */
+/** A job's name: the agent's, on one line without parentheses and cut to JOB_LIMITS.nameChars, or else the command's first words. */
 export function jobName(name: string | undefined, command: string): string {
-  // No parentheses: her notice names it in them (jobLine), and the web reads it back from there.
+  // No parentheses: the agent's notice names it in them (jobLine), and the web reads it back from there.
   const own = name?.replace(/[()]/g, "").replace(/\s+/g, " ").trim();
   const words = own || command.replace(/\s+/g, " ").trim();
   return words.length > JOB_LIMITS.nameChars ? `${words.slice(0, JOB_LIMITS.nameChars - 1).trimEnd()}…` : words;
@@ -151,7 +151,7 @@ export function jobDuration(from: string, to: string): string {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
-/** One line about a job, for `jobs list` and her notices. */
+/** One line about a job, for `jobs list` and the agent's notices. */
 export function jobLine(j: JobInfo, now = new Date().toISOString()): string {
   const how = j.state === "running" ? `${j.waiting ? `waiting for ${j.place} to answer` : "running"} for ${jobDuration(j.startedAt, now)}`
     : `${j.state}${j.exitCode !== undefined && j.exitCode !== null ? ` with code ${j.exitCode}` : ""} after ${jobDuration(j.startedAt, j.endedAt ?? now)}${j.reason ? ` (${j.reason})` : ""}`;
@@ -265,7 +265,7 @@ export class Jobs {
     const timer = setTimeout(() => this.end(job, "timed out", null), timeout * 1000);
     timer.unref();
     const signal = job.controller.signal;
-    // The whole output is kept from onRaw, as a foreground call's is: onData gets only the cut her result would (capOutput).
+    // The whole output is kept from onRaw, as a foreground call's is: onData gets only the cut the agent's result would (capOutput).
     const run = (dir: string) => target.ops().bash.exec(command, dir, { onData: () => {}, onRaw: (d) => this.keep(job, d), signal, ...(o.stdin ? { stdin: o.stdin, ...(o.handOff ? { handOff: o.handOff } : {}) } : {}) });
     const waited = async () => {
       for (;;) {
@@ -336,7 +336,7 @@ export class Jobs {
   }
 
   /** Stops a running job. False if it had already ended. */
-  stop(thread: JobThread, id: string, reason: string = STOPPED_BY_HER): boolean {
+  stop(thread: JobThread, id: string, reason: string = STOPPED_BY_AGENT): boolean {
     const job = this.find(thread, id);
     if (job.state !== "running") return false;
     this.end(job, "stopped", null, reason);
@@ -391,7 +391,7 @@ export class Jobs {
       const ended = list.filter((j) => j.state !== "running");
       for (const old of ended.slice(0, Math.max(0, ended.length - JOB_LIMITS.kept))) list.splice(list.indexOf(old), 1);
     }
-    // Kept before her notice goes, so the notice's id is one she can read.
+    // Kept before the agent's notice goes, so the notice's id is one the agent can read.
     if (!job.kind) try { this.hooks.save?.(job.thread, kept(job), job.kept.buffer()); } catch { /* the thread is gone or locked: memory alone */ }
     this.changed(job.thread);
     try { this.onEnd(job.thread, info(job), text(job)); } catch { /* the thread is gone or locked */ }
@@ -413,7 +413,7 @@ const kept = (j: Job): CommandOutput => ({
   ...(j.exitCode !== undefined ? { exitCode: j.exitCode } : {}), ...(j.reason ? { reason: j.reason } : {}), bytes: j.kept.bytes, dropped: j.kept.dropped,
 });
 
-/** Waiting with `sleep`: a fixed wait this long or longer, or a loop that sleeps this long or longer between checks in her turn, is refused (`sleepWait`). */
+/** Waiting with `sleep`: a fixed wait this long or longer, or a loop that sleeps this long or longer between checks in the agent's turn, is refused (`sleepWait`). */
 export const SLEEP_LIMITS = { fixedS: 60, loopS: 10 };
 
 /** One `sleep` argument in seconds (`90`, `2.5`, `5m`, `1h`, `infinity`), or undefined when it can't be told (`$N`). */
@@ -442,7 +442,7 @@ function sleeps(command: string, depth = 0): { seconds: number[]; loop: boolean 
 
 const inWords = (s: number) => (s === Infinity ? "forever" : s < 120 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`);
 
-/** How to wait instead: on the thing itself, so she hears the moment it's done and her turn isn't held. */
+/** How to wait instead: on the thing itself, so the agent hears the moment it's done and the turn isn't held. */
 export const WAIT_WAYS = [
   "Wait on the thing itself, and end your turn:",
   "- A long command: run it with bash background: true. You're told the moment it ends.",
@@ -452,7 +452,7 @@ export const WAIT_WAYS = [
 ].join("\n");
 
 /**
- * Why a `bash` command that waits by sleeping isn't run, or undefined. In her
+ * Why a `bash` command that waits by sleeping isn't run, or undefined. In the agent's
  * turn, a fixed sleep of `SLEEP_LIMITS.fixedS` or more (all its sleeps
  * together) or a loop that sleeps `SLEEP_LIMITS.loopS` or more between
  * checks holds the thread on a guess at how long something takes. In the

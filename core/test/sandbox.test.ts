@@ -92,7 +92,7 @@ describe("the offline libraries", () => {
 });
 
 describe("the sandbox's Python libraries", () => {
-  it("names only the listed ones its folders hold, by the names her prompt uses", () => {
+  it("names only the listed ones its folders hold, by the names the agent's prompt uses", () => {
     const dir = mkdtempSync(join(tmpdir(), "pylibs-"));
     try {
       for (const m of ["bs4", "yaml", "numpy"]) mkdirSync(join(dir, m));
@@ -153,7 +153,7 @@ describe("the sandbox's Nix", () => {
 });
 
 describe.skipIf(!runnable)("the sandbox", () => {
-  it("starts a local MCP server in her folder with the server's own environment inside only, under the sandbox's, and nothing of lyricad's", async () => {
+  it("starts a local MCP server in the thread's folder with the server's own environment inside only, under the sandbox's, and nothing of lyricad's", async () => {
     writeFileSync(p("work", "mcp.cjs"), readFileSync(new URL("./mcp-stdio.cjs", import.meta.url)));
     process.env.MCP_TEST_SECRET = "lyricad's own";
     try {
@@ -179,7 +179,7 @@ describe.skipIf(!runnable)("the sandbox", () => {
     }
   });
 
-  it("lets her work in her folder and her grants", async () => {
+  it("lets the agent work in the thread's folder and grants", async () => {
     const ops = box().ops();
     await ops.write.writeFile("/workspace/draft.md", "hello");
     expect(readFileSync(p("work", "draft.md"), "utf8")).toBe("hello");
@@ -191,11 +191,11 @@ describe.skipIf(!runnable)("the sandbox", () => {
     expect(r).toEqual({ code: 0, out: "hellosong.txt\n" });
     // Marked, so tests that would nest a sandbox skip in here.
     expect(await sh("echo $LYRICA_SANDBOX")).toEqual({ code: 0, out: "1\n" });
-    // Her tool prefix is first on the PATH whether or not the host has one (ro-bind-try).
+    // The sandbox tool prefix is first on the PATH whether or not the host has one (ro-bind-try).
     expect((await sh("echo $PATH")).out.startsWith(nixTools ? `${nixTools}/bin:` : "/opt/lyrica/tools/bin:/usr/local/bin:")).toBe(true);
   });
 
-  it("commits in a fresh clone as the repository's account, without a git config of her own", async () => {
+  it("commits in a fresh clone as the repository's account, without a git config of the agent's own", async () => {
     const git = new Sandbox({ workdir: p("work"), grants: grants(), network: OFF, self: [], credentials: {
       forge: [{ name: "ada/home", account: { kind: "forgejo", host: "forge.lan", account: "ada", token: "forge-token" } }],
       identity: { name: "ada", email: "ada@noreply.forge.lan" },
@@ -215,7 +215,7 @@ describe.skipIf(!runnable)("the sandbox", () => {
     // tea answers at once, through the relay or not at all: never the wrapper again, wherever a profile put it on PATH.
     expect(r.out).toMatch(/TEA=\d+ \d{1,4}ms\n/);
     expect(r.out).toContain("HAS-PLACEHOLDER");
-    // What she sees never shows even the placeholder, and the token is nowhere in the run.
+    // What the agent sees never shows even the placeholder, and the token is nowhere in the run.
     expect(r.out).toContain("token: '[credential hidden]'");
     expect((await sh("env; echo \"$LYRICA_GIT_TOKEN_0\"; cat /run/lyrica/certs/run.pem", git)).out).not.toContain("forge-token");
     expect((await sh("ls /run/lyrica/tmp/forge 2>&1 || true", git)).out).toContain("No such file");
@@ -415,7 +415,7 @@ describe.skipIf(!runnable)("the sandbox", () => {
     const r = await sh(`cat ${p("rw", "..", "outside", "secret.txt")} ${p("rw", "abs-link")} rw-link 2>&1; cd ${p("rw")}/../.. && ls`);
     expect(r.out).not.toContain("s3cr3t");
     expect(readFileSync(p("outside", "secret.txt"), "utf8")).toBe("s3cr3t");
-    // A symlink she makes in her own folder resolves inside the sandbox too.
+    // A symlink the agent makes in the thread's own folder resolves inside the sandbox too.
     await sh(`ln -s ${p("outside")} /workspace/out`);
     await expect(ops.read.readFile("/workspace/out/secret.txt")).rejects.toThrow(/No such file/);
   });
@@ -710,7 +710,7 @@ describe.skipIf(!runnable || !nixTools)("the sandbox with the NixOS tools", () =
   });
 });
 
-// Her screenshots (web/e2e/shot.ts) need a headless Chromium in the sandbox's
+// The agent's screenshots (web/e2e/shot.ts) need a headless Chromium in the sandbox's
 // /usr: the NixOS tools' chromium, or the one install.sh links. Skipped where
 // neither is installed.
 const chromium = nixTools ? `${nixTools}/bin/chromium` : ["/usr/local/bin/chromium-headless-shell", "/usr/bin/chromium"].find((f) => existsSync(f));
@@ -763,7 +763,7 @@ describe.skipIf(!homeRunnable)("the home workspace", () => {
       expect((await ops.read.readFile("/workspace/downloads/report-2.pdf")).toString()).toBe("secret report d2");
       expect(readdirSync(join(workspace.browserDir(thread), "downloads"))).toEqual([]);
       await expect(workspace.saveDownload(thread, "../x", "x")).rejects.toThrow("malformed");
-      // A file of hers for a page's file field is copied into the browser's profile, at a path its run sees.
+      // A thread file for a page's file field is copied into the browser's profile, at a path its run sees.
       const staged = await workspace.stageAttachment(thread, "uploads/letter.txt");
       expect(staged).toMatch(/^\/run\/lyrica\/browser\/attach\/[0-9a-f]{12}\/letter\.txt$/);
       expect(readFileSync(join(workspace.browserDir(thread), staged.slice("/run/lyrica/browser/".length)), "utf8")).toBe("Dear Ada, a secret plan");
@@ -852,7 +852,7 @@ describe.skipIf(!homeRunnable)("a project chat's uploads", () => {
       expect((await files.list("/shared/uploads")).entries.map((e) => e.name)).toEqual(["mockup.txt"]);
       expect(workspace.files(chat).roots().map((r) => r.path)).toEqual(["/workspace"]);
       expect(workspace.files({ userId: ada.id, pool: "general", threadId: "c1" }).roots().map((r) => r.path)).toEqual(["/workspace"]);
-      // A link to a /shared file in the chat's reply still opens: its panel reaches /shared as her tools do.
+      // A link to a /shared file in the chat's reply still opens: its panel reaches /shared as the agent's tools do.
       expect((await workspace.files(chat).list("/shared/uploads")).entries.map((e) => e.path)).toEqual(["/shared/uploads/mockup.txt"]);
     } finally {
       await workspace.unmountHome(ada.id);

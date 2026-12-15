@@ -1,15 +1,15 @@
 #!/bin/bash
 # Installs or upgrades Lyrica on Debian or Ubuntu (in the LXC container or VM):
-# the service users, her own tailscaled, the built-in Caddy (built from
+# the service users, the harness's own tailscaled, the built-in Caddy (built from
 # pinned versions with the DNS plugins in daemon/src/web/providers.ts) and
 # lyricad. Run as root from a git checkout of the repository (not inside
 # /opt/lyrica). Each run builds the checkout's commit into its own release,
-# /opt/lyrica/releases/<commit>, snapshots her databases and switches
+# /opt/lyrica/releases/<commit>, snapshots the databases and switches
 # /opt/lyrica/current to it, as an update does; Caddy is rebuilt only if a pin
 # changed. It also installs the updater (lyrica-update and its units), which
-# no update replaces. It asks whether to run SearXNG for her web search in
+# no update replaces. It asks whether to run SearXNG for the agent's web search in
 # Docker (LYRICA_SEARXNG=yes or no answers ahead), and runs kiwix-serve for
-# her offline Wikipedia when ZIM files are in $LYRICA_ZIM_DIR
+# the agent's offline Wikipedia when ZIM files are in $LYRICA_ZIM_DIR
 # (/var/lib/lyrica-kiwix unless set). A first install ends with the setup page's addresses,
 # certificate fingerprint and code. See docs/daemon.md, "Deployment" and "Updates".
 set -euo pipefail
@@ -54,7 +54,7 @@ ARCH=$(dpkg --print-architecture)
 case "$ARCH" in amd64) GO_SHA256=$GO_SHA256_amd64 ;; arm64) GO_SHA256=$GO_SHA256_arm64 ;; *) die "no pinned Go for $ARCH" ;; esac
 
 # --- Asked first, so the rest runs unattended ---
-# SearXNG for her web search (docs/guides/searxng.md). Once set up, every run
+# SearXNG for the agent's web search (docs/guides/searxng.md). Once set up, every run
 # keeps it at this script's pin; nothing here installs Docker.
 if [ -f /etc/lyrica/searxng/settings.yml ]; then
   SEARXNG=yes
@@ -63,7 +63,7 @@ else
     yes|no) SEARXNG=$LYRICA_SEARXNG ;;
     "")
       if [ -t 0 ]; then
-        read -r -p "Run SearXNG in Docker on this machine for her web search? [Y/n] " answer
+        read -r -p "Run SearXNG in Docker on this machine for web search? [Y/n] " answer
         case "$answer" in [nN]*) SEARXNG=no ;; *) SEARXNG=yes ;; esac
       else
         SEARXNG=no
@@ -89,13 +89,13 @@ apt-get install -y -qq --no-install-recommends \
   python3-bs4 python3-lxml python3-requests python3-html5lib python3-yaml \
   fonts-noto-cjk qpdf tesseract-ocr ocrmypdf python3-pil python3-reportlab python3-pandas python3-numpy \
   python3-cryptography python3-charset-normalizer >/dev/null
-# shellcheck checks her bash calls before they run (core/src/workspace/shellcheck.ts).
+# shellcheck checks the agent's bash calls before they run (core/src/workspace/shellcheck.ts).
 # ripgrep, file, bc, xxd, bsdextrautils (hexdump, column), zip, tree, fd,
 # sqlite3, yq, poppler-utils (pdftotext), wget, lsof, strace and pandoc are
-# everyday tools her sandbox would otherwise lack on a minimal install
+# everyday tools the sandbox would otherwise lack on a minimal install
 # (nix/sandbox-tools.nix gives NixOS the same).
 # The python3-* line is the sandbox's Python baseline for scraping and data work
-# (beautifulsoup4, lxml, requests, html5lib, PyYAML); her prompt names the ones
+# (beautifulsoup4, lxml, requests, html5lib, PyYAML); the agent's prompt names the ones
 # present (sandboxTools in core/src/workspace/sandbox.ts). nix/sandbox-tools.nix
 # gives NixOS the same.
 # tea, Gitea's and Forgejo's client, isn't packaged everywhere; git alone still works with those accounts.
@@ -107,25 +107,25 @@ command -v node >/dev/null || die "install Node.js 24.15 or later (22.22.2 or la
 node -e 'const [a, b, c] = process.versions.node.split(".").map(Number); process.exit((a === 22 && (b > 22 || (b === 22 && c >= 2))) || (a === 24 && b >= 15) || a >= 26 ? 0 : 1)' \
   || die "Node.js $(node -v) is too old: lyricad needs 24.15 or later (22.22.2 or later on 22)"
 
-# --- Her tool prefix ---
-# Programs installed only for her sandboxes go in $TOOLS, root-owned, which
+# --- The sandbox tool prefix ---
+# Programs installed only for the sandboxes go in $TOOLS, root-owned, which
 # every sandbox mounts read-only with its bin first on the PATH
-# (TOOLS_PREFIX in core/src/workspace/sandbox.ts): nothing of hers lands
+# (TOOLS_PREFIX in core/src/workspace/sandbox.ts): nothing of the sandboxes' lands
 # in the host's own /usr or /usr/local. uninstall.sh removes the prefix whole.
 TOOLS=$PREFIX/tools
 install -d -m 0755 "$TOOLS" "$TOOLS/bin" "$TOOLS/lib"
-# Debian names fd's program fdfind; she calls it fd, as on NixOS.
+# Debian names fd's program fdfind; the agent calls it fd, as on NixOS.
 ln -sfn /usr/bin/fdfind "$TOOLS/bin/fd"
 
-# --- A browser for her screenshots ---
+# --- A browser for the agent's screenshots ---
 # Principle 1: render HTML/SVG diagrams offline in the thread sandbox.
 # Playwright's headless Chromium, at the version this checkout's Playwright
-# expects, with the libraries it needs; her sandbox sees it as
+# expects, with the libraries it needs; the sandbox sees it as
 # chromium-headless-shell on its PATH (web/e2e/shot.ts). Ubuntu ships
 # Chromium only as a snap, so Debian and Ubuntu both get this one. IBM Plex is
 # the web UI's font.
 apt-get install -y -qq --no-install-recommends fonts-ibm-plex >/dev/null 2>&1 \
-  || say "fonts-ibm-plex isn't packaged here: her screenshots use a fallback font."
+  || say "fonts-ibm-plex isn't packaged here: screenshots use a fallback font."
 BROWSERS=$TOOLS/lib/chromium
 PW_VERSION=$(jq -r '.devDependencies["@playwright/test"]' "$SRC/web/package.json")
 if [ "$(cat "$BROWSERS/version" 2>/dev/null)" != "$PW_VERSION" ]; then
@@ -140,7 +140,7 @@ fi
 
 # --- Codex ---
 # OpenAI's `codex` program, which makes ChatGPT Images with the user's own
-# Codex sign-in (docs/models.md, "Image canvases"), in her tool prefix. An
+# Codex sign-in (docs/models.md, "Image canvases"), in the sandbox tool prefix. An
 # update leaves it as it is.
 CODEX_VERSION=0.171.0
 if [ "$("$TOOLS/bin/codex" --version 2>/dev/null | awk '{print $NF}')" != "$CODEX_VERSION" ]; then
@@ -150,18 +150,18 @@ if [ "$("$TOOLS/bin/codex" --version 2>/dev/null | awk '{print $NF}')" != "$CODE
 fi
 
 # --- PDF tools ---
-# fonts-noto-cjk lets the PDFs and pictures she makes show Chinese, Japanese
-# and Korean. Her pdf skill (extension/src/pdf.md) uses qpdf, Tesseract with OCRmyPDF,
+# fonts-noto-cjk lets the PDFs and pictures the agent makes show Chinese, Japanese
+# and Korean. The pdf skill (extension/src/pdf.md) uses qpdf, Tesseract with OCRmyPDF,
 # Pillow, reportlab, pandas and NumPy from the packages above, and two
-# things in her tool prefix:
+# things in the sandbox tool prefix:
 # - pdfplumber (with pdfminer.six and pypdfium2), which Debian doesn't
 #   package, and pypdf, whose Debian 12 version lacks what the skill uses,
-#   wheels pinned by hash, in $TOOLS/lib/python (her sandbox's PYTHONPATH;
+#   wheels pinned by hash, in $TOOLS/lib/python (the sandbox's PYTHONPATH;
 #   toolEnv in core/src/workspace/sandbox.ts). Their other needs,
 #   cryptography and charset-normalizer, are Debian's.
 # - Tesseract's large language files (tessdata 4.1.0, the ones nixpkgs ships)
 #   for English, Simplified and Traditional Chinese and page orientation, in
-#   $TOOLS/share/tessdata (her sandbox's TESSDATA_PREFIX). Debian's own are
+#   $TOOLS/share/tessdata (the sandbox's TESSDATA_PREFIX). Debian's own are
 #   the small, faster ones.
 PDF_PYTHON=$TOOLS/lib/python
 PDF_WHEELS='pdfplumber==0.11.9 --hash=sha256:33ec5580959ba524e9100138746e090879504c42955df1b8a997604dd326c443
@@ -169,7 +169,7 @@ pdfminer.six==20251230 --hash=sha256:9ff2e3466a7dfc6de6fd779478850b6b7c2d9e9405a
 pypdfium2==5.14.0 --hash=sha256:11f281613fa22313d9c7ab89947665e84eccf8ebe40e1198a84a88352305648d --hash=sha256:f1b696e6901e16f114a2ec6332e5e3f8f5033a901614ead28499ab18ca6024f5
 pypdf==6.21.4 --hash=sha256:33e4fb41ca352810eb4e9838aa0d82d6888a5f8bf682f43e99cce5faa666255c'
 if [ "$(cat "$PDF_PYTHON/.requirements" 2>/dev/null)" != "$PDF_WHEELS" ]; then
-  say "Installing pdfplumber and pypdf for her sandbox..."
+  say "Installing pdfplumber and pypdf for the sandbox..."
   PDF_TMP=$(mktemp -d)
   printf '%s\n' "$PDF_WHEELS" >"$PDF_TMP/requirements.txt"
   if python3 -m venv "$PDF_TMP/venv" \
@@ -180,7 +180,7 @@ if [ "$(cat "$PDF_PYTHON/.requirements" 2>/dev/null)" != "$PDF_WHEELS" ]; then
     printf '%s\n' "$PDF_WHEELS" >"$PDF_PYTHON/.requirements"
     chmod -R a+rX "$PDF_PYTHON"
   else
-    say "installing pdfplumber and pypdf failed: her pdf skill can't read tables or fill in forms until they're installed."
+    say "installing pdfplumber and pypdf failed: the pdf skill can't read tables or fill in forms until they're installed."
   fi
   rm -rf "$PDF_TMP"
 fi
@@ -207,20 +207,20 @@ for lang in eng:daa0c97d651c19fba3b25e81317cd697e9908c8208090c94c3905381c23fc047
     chmod 0644 "$TESSDATA/$name.traineddata"
   else
     rm -f "$TESSDATA/$name.traineddata.part"
-    say "downloading Tesseract's $name language file failed: her OCR can't read that language until it's there."
+    say "downloading Tesseract's $name language file failed: OCR can't read that language until it's there."
   fi
 done
 
 # --- Nix ---
-# The official Nix binary tarball, unpacked into her tool prefix, for flakes
-# and `nix develop` in her sandbox (docs/workspace.md, "Nix"): each run mounts
+# The official Nix binary tarball, unpacked into the sandbox tool prefix, for flakes
+# and `nix develop` in the sandbox (docs/workspace.md, "Nix"): each run mounts
 # its store paths read-only into the pool's own Nix store at /nix. Nothing
 # goes into the host's /nix. NixOS gets Nix from nix/sandbox-tools.nix instead.
 NIX_VERSION=2.34.6
 NIX_SHA256_amd64=311b9f406f0239ef640a1e3fbea1df1bac9d3a7c316c4def30df3206dd964960
 NIX_SHA256_arm64=09edae3ed146b1a47de84eda6135ef12ee74783d409e7a207c912cb94e14aa35
 if [ "$(cat "$TOOLS/lib/nix/version" 2>/dev/null)" != "$NIX_VERSION" ]; then
-  say "Installing Nix for her sandbox..."
+  say "Installing Nix for the sandbox..."
   case "$ARCH" in amd64) NIX_ARCH=x86_64; NIX_SHA256=$NIX_SHA256_amd64 ;; arm64) NIX_ARCH=aarch64; NIX_SHA256=$NIX_SHA256_arm64 ;; esac
   NIX_TMP=$(mktemp -d)
   if curl -fsSL "https://releases.nixos.org/nix/nix-$NIX_VERSION/nix-$NIX_VERSION-$NIX_ARCH-linux.tar.xz" -o "$NIX_TMP/nix.tar.xz" \
@@ -233,13 +233,13 @@ if [ "$(cat "$TOOLS/lib/nix/version" 2>/dev/null)" != "$NIX_VERSION" ]; then
     mv "$NIX_TMP/nix-$NIX_VERSION-$NIX_ARCH-linux" "$TOOLS/lib/nix"
     rm -rf "$TOOLS/lib/nix.old"
   else
-    say "installing Nix failed: her sandbox has no Nix until it's installed."
+    say "installing Nix failed: the sandbox has no Nix until it's installed."
   fi
   rm -rf "$NIX_TMP"
 fi
 
 # --- Tailscale ---
-# Her own tailscaled (lyrica-tailscaled.service, below) runs the package's
+# The harness's own tailscaled (lyrica-tailscaled.service, below) runs the package's
 # binaries. Installed from Tailscale's repository only when they're missing; a
 # host's own tailscaled.service is left as it is.
 if ! command -v tailscale >/dev/null || [ ! -x /usr/sbin/tailscaled ]; then
@@ -265,7 +265,7 @@ getent group lyrica-caddy >/dev/null || groupadd --system lyrica-caddy
 getent group lyrica-clients >/dev/null || groupadd --system lyrica-clients
 id lyrica-caddy >/dev/null 2>&1 || useradd --system --gid lyrica-caddy --home-dir /var/lib/lyrica-caddy --no-create-home --shell /usr/sbin/nologin lyrica-caddy
 id lyrica >/dev/null 2>&1 || useradd --system --user-group --home-dir "$STATE" --no-create-home --shell /usr/sbin/nologin lyrica
-# lyrica-build builds releases and runs their smoke tests: no access to her data.
+# lyrica-build builds releases and runs their smoke tests: no access to user data.
 id lyrica-build >/dev/null 2>&1 || useradd --system --user-group --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin lyrica-build
 # lyricad gets the lyrica-caddy group from its unit (SupplementaryGroups), not from /etc/group.
 
@@ -336,7 +336,7 @@ fi
 prune_releases
 prune_snapshots
 install -d -o lyrica -g lyrica -m 0700 "$STATE"
-# `lyrica` on the PATH runs the CLI as the lyrica user with her state folder.
+# `lyrica` on the PATH runs the CLI as the lyrica user with its state folder.
 sed -e "s|@CLI@|$PREFIX/current/bin/lyrica|" -e "s|@STATE@|$STATE|" "$REL/daemon/deploy/lyrica" >/usr/local/bin/lyrica
 chmod 0755 /usr/local/bin/lyrica
 # The folder of the socket those clients use, kept across reboots.
@@ -482,7 +482,7 @@ if [ -d /run/systemd/system ]; then
     if [ "$ANSWERED" = yes ]; then say "kiwix-serve answers on 127.0.0.1:$KIWIX_PORT with the ZIM files in $ZIM_DIR."
     else say "kiwix-serve hasn't answered yet (journalctl -u lyrica-kiwix); Administration → Web search will say when it does."; fi
   fi
-  systemctl start lyrica-tailscaled || say "Her tailscaled didn't start (journalctl -u lyrica-tailscaled); Administration → Tailnet will say so."
+  systemctl start lyrica-tailscaled || say "lyrica-tailscaled didn't start (journalctl -u lyrica-tailscaled); Administration → Tailnet will say so."
   if [ -f "$STATE/self.db" ]; then
     systemctl restart lyricad
     say "lyricad restarted."

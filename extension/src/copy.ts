@@ -1,6 +1,6 @@
-// Principles 8 and 6: a file on one of her machines reaches the person through her thread's folder, never through her
+// Principles 8 and 6: a file on one of the agent's machines reaches the person through the thread's folder, never through the agent's
 // context. The bytes go machine → sandbox inside lyricad, piece by piece, so even a large clip only ever holds one
-// piece in memory; she gets one line, and links the path, which the file viewer shows whatever it is (Markdown, code,
+// piece in memory; the agent gets one line, and links the path, which the file viewer shows whatever it is (Markdown, code,
 // an image, a clip, a PDF).
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { WORKDIR } from "@lyrica/core";
@@ -12,7 +12,7 @@ import { ORDERED, recording, type ThreadTools } from "./workspace.ts";
 export const COPY_LIMIT = 2 * 1024 * 1024 * 1024;
 /** One piece of a copy: what is in memory at a time. A copy of one piece is undone with its turn. */
 export const COPY_CHUNK = 8 * 1024 * 1024;
-/** Where copies go in her folder, by machine (the user asked, 2026-11-17). */
+/** Where copies go in the thread's folder, by machine (the user asked, 2026-11-17). */
 export const COPIED = `${WORKDIR}/copied`;
 
 export const copyParameters = Type.Object({

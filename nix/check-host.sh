@@ -15,7 +15,7 @@ if systemctl cat lyrica-tailscaled >/dev/null 2>&1; then
   ts=$(systemctl show -p Environment --value lyricad | tr ' ' '\n' | sed -n 's/^PATH=//p' | tr ':' '\n' | while read -r d; do [ -x "$d/tailscale" ] && echo "$d/tailscale" && break; done)
   [ -n "$ts" ] || bad "tailscale isn't on lyricad's PATH"
   runuser -u lyrica -- "$ts" --socket /run/lyrica-tailscale/tailscaled.sock status --json --peers=false >/dev/null 2>&1 \
-    && ok "her tailscaled answers lyrica on its socket" || bad "her tailscaled doesn't answer: journalctl -u lyrica-tailscaled"
+    && ok "lyrica-tailscaled answers lyrica on its socket" || bad "lyrica-tailscaled doesn't answer: journalctl -u lyrica-tailscaled"
 fi
 pid=$(systemctl show -p MainPID --value lyricad)
 grep -q '^NoNewPrivs:[[:space:]]*0' "/proc/$pid/status" && ok "lyricad has NoNewPrivs 0" || bad "lyricad has NoNewPrivs set: homes and sandboxes won't work"
@@ -35,10 +35,10 @@ fi
 ok "the self-test hasn't refused network (it runs at unlock)"
 "$tools/bin/curl" -fsS -o /dev/null http://127.0.0.1:7340/ && ok "lyricad answers on 127.0.0.1:7340" || bad "nothing answers on 127.0.0.1:7340"
 if [ -f /var/lib/lyrica/searxng-address ]; then
-  "$tools/bin/curl" -fsS -o /dev/null "$(cat /var/lib/lyrica/searxng-address)/healthz" && ok "SearXNG answers for her web search" || bad "SearXNG doesn't answer: journalctl -u uwsgi -u searx-init"
+  "$tools/bin/curl" -fsS -o /dev/null "$(cat /var/lib/lyrica/searxng-address)/healthz" && ok "SearXNG answers for web search" || bad "SearXNG doesn't answer: journalctl -u uwsgi -u searx-init"
 fi
 if [ -f /var/lib/lyrica/kiwix-address ]; then
-  "$tools/bin/curl" -fsS -o /dev/null "$(cat /var/lib/lyrica/kiwix-address)/catalog/v2/entries" && ok "kiwix-serve answers for her offline Wikipedia" || bad "kiwix-serve doesn't answer: journalctl -u lyrica-kiwix"
+  "$tools/bin/curl" -fsS -o /dev/null "$(cat /var/lib/lyrica/kiwix-address)/catalog/v2/entries" && ok "kiwix-serve answers for offline Wikipedia" || bad "kiwix-serve doesn't answer: journalctl -u lyrica-kiwix"
 fi
 if systemctl cat lyrica-mcp-nixos >/dev/null 2>&1; then
   env=$(systemctl show -p Environment --value lyrica-mcp-nixos | tr ' ' '\n')

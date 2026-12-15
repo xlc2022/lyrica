@@ -4,13 +4,13 @@ import { join } from "node:path";
 import type { Db } from "../db.ts";
 import type { Pool } from "../types.ts";
 
-// What her write and edit calls did to files, so removing the turns that made
+// What the agent's write and edit calls did to files, so removing the turns that made
 // them can undo them. One row per call and file in user.db (paths and hashes,
 // no content); the content a file had before is a snapshot in the user's
 // encrypted home workspace, outside every thread's folder.
 
 export const CHANGES_SCHEMA = `
--- A file her write or edit tool created or changed: which call, where, and the hash it left.
+-- A file the agent's write or edit tool created or changed: which call, where, and the hash it left.
 -- snapshot: the file's earlier content, kept in the home workspace's snapshots/ folder.
 CREATE TABLE IF NOT EXISTS file_changes (
   id         TEXT PRIMARY KEY,

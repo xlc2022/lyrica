@@ -11,7 +11,7 @@ import { Repositories } from "./Git.tsx";
 import { McpServers } from "./Mcp.tsx";
 import { mullvadHint } from "./WebSearch.tsx";
 import { Icon } from "./icons.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { aboveParent, modeOrder, MODES, parentLine } from "./Modes.tsx";
 import { LANGUAGES, VoiceDrawer } from "./ModelsFrame.tsx";
 import type { ShellContext } from "./Shell.tsx";
@@ -213,7 +213,7 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
               {usablePresets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </label>
-          {/* One select for what she talks on, as the header's badge. */}
+          {/* One select for the model the thread talks on, as the header's badge. */}
           <TaskSelect task={talk} label="Conversation" value={settings.models[talk]} allowed={settings.allowed} onChange={(m) => change({ models: { [talk]: m } })} />
           <label className="field" title="Thinking time before each answer.">
             <span>Thinking</span>

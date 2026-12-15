@@ -21,7 +21,7 @@ export interface WatchOptions {
   memory: Memory;
   models: Models;
   host: () => ThreadHost;
-  /** Her name, for the prompt. */
+  /** The agent's name, for the prompt. */
   name: () => string;
   /** Whether the project wants watching now: the setting on, and not paused or hidden. */
   wanted: (userId: string, pool: Pool, project: string) => boolean;
@@ -253,7 +253,7 @@ export class Watcher {
       ...(answer.raise && !raise ? [`Not raised, since ${changed.join(" and ")}: ${JSON.stringify(answer.raise)}`] : []),
     ].join("\n")].join("\n\n");
     try {
-      // A raise is her turn, on the chat's own model; otherwise the look is only kept, as a delivery is.
+      // A raise is the agent's turn, on the chat's own model; otherwise the look is only kept, as a delivery is.
       if (raise) await this.o.host().get(userId, pool, project).send(text, { watching: true });
       else {
         // A turn the person started during the call: a delivery to a busy chat would start another, so the look waits for it to end.
@@ -396,7 +396,7 @@ export function parseAnswer(raw: string): { tell: Tell[]; raise?: string } | und
 type Raw = { type?: string; customType?: string; content?: unknown; details?: { status?: unknown; threads?: unknown }; message?: { role?: string; content?: unknown } };
 const textOf = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.filter((p) => p?.type === "text").map((p) => p.text ?? "").join("\n") : "");
 
-/** A stored look's text after the mark: a look kept as a delivery, or one that raised (her turn's message). */
+/** A stored look's text after the mark: a look kept as a delivery, or one that raised (the agent's turn message). */
 function lookText(e: Raw): string | undefined {
   const text = e.type === "custom_message" && e.customType === DELEGATE_MESSAGE && e.details?.status === "watching" ? textOf(e.content)
     : e.type === "message" && e.message?.role === "user" ? textOf(e.message.content) : "";

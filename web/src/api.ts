@@ -1,5 +1,5 @@
 // Talking to lyricad. The types all come from daemon/src/api.ts.
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import type { DraftChange, DraftInfo, NameSetting, Pool } from "@lyrica/daemon/api";
 
 export type * from "@lyrica/daemon/api";
@@ -21,8 +21,8 @@ const PLAIN: Record<number, string> = {
   413: "File too large.",
   429: "Too many attempts. Wait a little and try again.",
 };
-/** The plain sentence for a status with no reason of its own; 503 says her name. */
-const plain = (status: number): string | undefined => (status === 503 ? `${her()} is locked.` : PLAIN[status]);
+/** The plain sentence for a status with no reason of its own; 503 says the agent's name. */
+const plain = (status: number): string | undefined => (status === 503 ? `${agentName()} is locked.` : PLAIN[status]);
 
 /** Called on 401 and 503, so the app can go back to login or unlock. */
 let onAuthLost: (status: number) => void = () => {};
@@ -81,7 +81,7 @@ export const del = <T>(path: string, body?: unknown) => request<T>("DELETE", pat
 const enc = encodeURIComponent;
 /** `/api/u/:userId` plus the rest, each segment encoded. */
 export const u = (userId: string, ...rest: string[]) => ["/api/u", userId, ...rest].map((s, i) => (i ? enc(s) : s)).join("/");
-/** Changes her deployment name, for administrators. */
+/** Changes the agent's name on this deployment, for administrators. */
 export const saveName = (userId: string, name: string) => put<NameSetting>(u(userId, "admin", "name"), { name });
 export const threadPath = (userId: string, pool: Pool, threadId: string, ...rest: string[]) => u(userId, "threads", pool, threadId, ...rest);
 

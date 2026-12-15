@@ -1,4 +1,4 @@
-// Principles 5 and 6: Administration → Status's Memory use card (docs/ux.md, Memory use): how often she reached the
+// Principles 5 and 6: Administration → Status's Memory use card (docs/ux.md, Memory use): how often the agent reached the
 // administrator's own lines and pages, as uses per day and the most used.
 import type { AdminMemoryUse, MemoryUseRow } from "./api.ts";
 import { SERIES, tokens } from "./charts.ts";
@@ -7,7 +7,7 @@ import { recalledHref } from "./route.ts";
 import { useTheme } from "./ui.tsx";
 
 const DAY = 86_400_000;
-/** The three ways she reaches a memory, in the one categorical order. */
+/** The three ways the agent reaches a memory, in the one categorical order. */
 const HOW = [
   { key: "recalled", word: "Recalled", why: "Times automatic recall brought it into a turn." },
   { key: "searched", word: "Searched", why: "Times the recall tool found it." },
@@ -28,7 +28,7 @@ function colour(theme: "dark" | "light") {
   return { field: "how", type: "nominal", title: null, scale: { domain: HOW.map((h) => h.word), range: SERIES[theme].slice(0, HOW.length) }, legend: null };
 }
 
-/** Uses per day on the user's clock, stacked by how she reached them, a bar for every day of the window. */
+/** Uses per day on the user's clock, stacked by how the agent reached them, a bar for every day of the window. */
 export function perDaySpec(use: AdminMemoryUse, theme: "dark" | "light", panel: string, now = Date.now(), off: ReadonlySet<string> = new Set()) {
   const first = wall(use.since) - (wall(use.since) % DAY), last = wall(now) - (wall(now) % DAY);
   const days = new Map<number, Record<string, number>>();

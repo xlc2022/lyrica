@@ -3,9 +3,9 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 /**
- * Nix in her sandbox (docs/workspace.md, "Nix"). Each user's pool keeps a
+ * Nix in the agent's sandbox (docs/workspace.md, "Nix"). Each user's pool keeps a
  * Nix store in the home workspace, mounted read-write at /nix in every run
- * of that pool's threads, so what she builds or downloads lasts between
+ * of that pool's threads, so what the agent builds or downloads lasts between
  * commands. The `nix` program and its closure come with the sandbox's
  * tools: on NixOS in their closure, already mounted read-only at their
  * /nix/store paths; on Debian and Ubuntu as the official binary tarball
@@ -31,7 +31,7 @@ export const NIX_TARBALL = "lib/nix";
 const STORE = /^[0-9a-z]{32}-[^/]+$/;
 
 /**
- * The Nix this host gives her sandboxes, or undefined when it has none. On
+ * The Nix this host gives the sandboxes, or undefined when it has none. On
  * NixOS: `nix` among the sandbox tools, with the closure's registration
  * beside its store-paths file. On Debian: the tarball in `prefix/lib/nix`
  * (its `.reginfo`, its `store` and the Nix its `install` script names).

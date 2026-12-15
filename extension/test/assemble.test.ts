@@ -35,7 +35,7 @@ describe("prompt assembly", () => {
     expect(a.turn).toMatch(/^<opening>\nBring up the garden\.\n<\/opening>\n\n<recall>\na recall hit\n<\/recall>\n\n<time>\nIt is Friday, 9 October 2026 at .*You last talked 2 days ago\.\n<\/time>$/s);
   });
 
-  it("tells her the user's own date and time, in their zone", () => {
+  it("tells the agent the user's own date and time, in their zone", () => {
     // 23:30 UTC on Friday is already Saturday morning in Tokyo, and still Friday afternoon in Los Angeles.
     const late = new Date("2026-10-09T23:30:00Z");
     const tokyo = assemble({ persona, topics: [], memory: {}, profile: { ...ada, timeZone: "Asia/Tokyo" }, now: late });
@@ -54,7 +54,7 @@ describe("prompt assembly", () => {
     expect(b.turn).not.toBe(a.turn);
   });
 
-  it("tells her who she's talking with, including previous names", () => {
+  it("tells the agent who it is talking with, including previous names", () => {
     const renamed: Profile = { ...ada, displayName: "Lin", previousNames: [{ name: "Ada", until: "2026-10-09" }] };
     const { sections } = assemble({ persona, topics: [], memory: {}, profile: renamed, now });
     expect(sections.user).toContain("You are talking with Lin (pronouns: they/them).");

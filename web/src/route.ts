@@ -164,7 +164,7 @@ export function idHref(userId: string, pool: Pool, id: string): string {
 /**
  * Where a recalled ID leads (a recall marker's list): a message is read in the memory browser as
  * short-term memory, with its thread under Came from; a whole thread opens itself. Citations in
- * her prose keep `idHref`, which opens a message's thread.
+ * the agent's prose keep `idHref`, which opens a message's thread.
  */
 export function recalledHref(userId: string, pool: Pool, id: string): string {
   const [, other, bare = id] = /^(?:(general|private)\/)?(.*)$/s.exec(id) ?? [];

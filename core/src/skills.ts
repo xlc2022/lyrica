@@ -4,7 +4,7 @@ import type { Pool } from "./types.ts";
 
 // Skills (DESIGN.md, "Skills"): named procedures, kept in each pool's own database like the
 // rest of its memory, so a Private thread's skill can't reach a General thread. The person's are active at once;
-// hers wait for the person's approval unless the person turned on auto-approve (a user.db setting).
+// the agent's wait for the person's approval unless the person turned on auto-approve (a user.db setting).
 
 export const SKILLS_SCHEMA = `
 CREATE TABLE skills (
@@ -34,7 +34,7 @@ export interface Skill extends SkillDraft {
   pool: Pool;
   state: SkillState;
   author: SkillAuthor;
-  /** Where she saved it: her thread and the save_skill call. */
+  /** Where the agent saved it: its thread and the save_skill call. */
   thread?: string;
   call?: string;
   at: string;
@@ -72,7 +72,7 @@ export class SkillLibrary {
 
   /**
    * The skills Settings lists, active and waiting: waiting first, then by name. A declined draft stays out; its row is
-   * kept only so her card can say Declined (`declinedCalls`) until Remove, a later declined draft or an import of
+   * kept only so the agent's card can say Declined (`declinedCalls`) until Remove, a later declined draft or an import of
    * that name.
    */
   all(): ListedSkill[] {
@@ -95,7 +95,7 @@ export class SkillLibrary {
     return row && this.toSkill(row);
   }
 
-  /** The skill her save_skill call made, in whatever state it is now. */
+  /** The skill the agent's save_skill call made, in whatever state it is now. */
   byCall(call: string): Skill | undefined {
     const row = this.db.prepare("SELECT * FROM skills WHERE call = ?").get(call) as Row | undefined;
     return row && this.toSkill(row);
@@ -111,7 +111,7 @@ export class SkillLibrary {
     })();
   }
 
-  /** Her draft: active at once with auto-approve, otherwise waiting beside the active one it would replace. */
+  /** The agent's draft: active at once with auto-approve, otherwise waiting beside the active one it would replace. */
   propose(input: unknown, thread: string, call: string, autoApprove: boolean): Skill {
     const draft = checkSkill(input);
     return this.db.transaction(() => {
@@ -122,7 +122,7 @@ export class SkillLibrary {
     })();
   }
 
-  /** Approves her waiting draft: it replaces the active skill of that name. */
+  /** Approves the agent's waiting draft: it replaces the active skill of that name. */
   approve(name: string): Skill {
     return this.db.transaction(() => {
       if (!this.db.prepare("SELECT 1 FROM skills WHERE name = ? AND state = 'waiting'").get(name)) throw new Error("No skill of that name is waiting.");
@@ -132,7 +132,7 @@ export class SkillLibrary {
     })();
   }
 
-  /** Declines her waiting draft; the active skill of that name, if any, stays. */
+  /** Declines the agent's waiting draft; the active skill of that name, if any, stays. */
   decline(name: string): void {
     this.db.transaction(() => {
       if (!this.db.prepare("SELECT 1 FROM skills WHERE name = ? AND state = 'waiting'").get(name)) throw new Error("No skill of that name is waiting.");
@@ -153,7 +153,7 @@ export class SkillLibrary {
 
   /**
    * An imported skill (Settings → Skills → Import), the person's and active. A name already holding the same
-   * description and steps is a duplicate; one held by anything else, her waiting draft included, takes the first free
+   * description and steps is a duplicate; one held by anything else, the agent's waiting draft included, takes the first free
    * `name-2`, `name-3`… so nothing here is replaced.
    */
   importSkill(draft: SkillDraft): { name: string; duplicate: boolean } {

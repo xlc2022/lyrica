@@ -6,7 +6,7 @@ export interface Told { threads: ThreadRef[]; text: string }
 
 /**
  * Pairs each look (`from.kind === "watching"`) with what it told. A look made by one model call says so itself
- * (`from.told`); her next turn after it is her own. An older look was a turn: the marker names the threads she told in
+ * (`from.told`); the agent's next turn after it is its own. An older look was a turn: the marker names the threads it told in
  * the turn after it, and that turn's `threads message` cards fold into it rather than showing twice.
  */
 export function foldLooks(messages: Message[], pool: Pool): { told: Map<string, Told[]>; folded: Set<string> } {

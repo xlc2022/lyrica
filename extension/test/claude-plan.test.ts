@@ -67,7 +67,7 @@ describe("Claude Code's environment on the Claude plan", () => {
     const before = files(outside);
     const plan = claudePlanModels()[0]!;
     const model = { ...plan, api: "claude-plan", provider: "plan-1", baseUrl: "https://api.anthropic.com", reasoning: true, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, maxTokens: 32_000, contextWindow: 200_000 } as unknown as Model<Api>;
-    const stream = claudePlanProvider("ada", () => false)(model, { systemPrompt: "Her prompt.", messages: [{ role: "user", content: "Hello", timestamp: Date.now() }] }, { sessionId: "t-test-session" });
+    const stream = claudePlanProvider("ada", () => false)(model, { systemPrompt: "The agent's prompt.", messages: [{ role: "user", content: "Hello", timestamp: Date.now() }] }, { sessionId: "t-test-session" });
     const events = [];
     for await (const e of stream) events.push(e.type);
     // The stand-in can't answer, so the call fails; what matters is how it was run.
@@ -85,22 +85,22 @@ describe("Claude Code's environment on the Claude plan", () => {
 });
 
 describe("Plain prompt", () => {
-  it("sends Claude Code her prompt only while it is off", async () => {
+  it("sends Claude Code the agent's prompt only while it is off", async () => {
     const d = planDirs(tempDir());
     const record = join(tempDir(), "record.jsonl");
     useClaudePlanHome(() => d, fakeClaude(record));
     const plan = claudePlanModels()[0]!;
     const model = { ...plan, api: "claude-plan", provider: "plan-1", baseUrl: "https://api.anthropic.com", reasoning: true, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, maxTokens: 32_000, contextWindow: 200_000 } as unknown as Model<Api>;
     const sent = async (plain: boolean, session: string) => {
-      const stream = claudePlanProvider("ada", () => plain)(model, { systemPrompt: "HER-PROMPT-SENTINEL", messages: [{ role: "user", content: "Hello", timestamp: Date.now() }] }, { sessionId: session });
+      const stream = claudePlanProvider("ada", () => plain)(model, { systemPrompt: "AGENT-PROMPT-SENTINEL", messages: [{ role: "user", content: "Hello", timestamp: Date.now() }] }, { sessionId: session });
       for await (const _ of stream) { /* to its end */ }
       return recorded(record).filter((r) => r.stdin).map((r) => r.stdin!).join("\n");
     };
-    expect(await sent(false, "t-plain-off")).toContain("HER-PROMPT-SENTINEL");
+    expect(await sent(false, "t-plain-off")).toContain("AGENT-PROMPT-SENTINEL");
     rmSync(record);
     const plainSent = await sent(true, "t-plain-on");
     expect(plainSent).toContain("initialize");
-    expect(plainSent).not.toContain("HER-PROMPT-SENTINEL");
+    expect(plainSent).not.toContain("AGENT-PROMPT-SENTINEL");
   });
 });
 

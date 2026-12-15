@@ -14,7 +14,7 @@ import { provider, PROVIDERS } from "./providers.ts";
 import type { TailnetControl } from "../tailnet.ts";
 
 // How Lyrica is reached from other machines: lyricad's own HTTPS on the
-// machine's addresses (Direct, the mode she starts in), her tailscaled's
+// machine's addresses (Direct, the mode lyricad starts in), the harness's tailscaled
 // `tailscale serve` (Tailnet), a built-in Caddy that lyricad configures, or an
 // external proxy that reaches an extra listener. The mode, name and built-in
 // settings (with the DNS credentials) live in self.db under `web.access`. The
@@ -28,9 +28,9 @@ interface Stored {
   name: string;
   builtin?: Builtin;
   /**
-   * Tailnet: her DNS name and address when it was turned on, and whether its
+   * Tailnet: the server's DNS name and address when it was turned on, and whether its
    * certificate answered. `beside`: in Built-in mode, Tailnet stays on beside
-   * Caddy, so her ts.net name and the custom name both work.
+   * Caddy, so the server's ts.net name and the custom name both work.
    */
   tailnet?: { dnsName: string; address?: string; certificates: boolean; beside?: boolean };
   /** When the setup last changed (ms). Caddy's TLS errors from before don't count. */
@@ -75,7 +75,7 @@ const KEY = "web.access";
  * Which plain loopback listeners have a proxy in front of them: the built-in
  * Caddy on lyricad's main port, `tailscale serve` on its serve port, both
  * (Built-in with Tailnet beside it), or neither. Only those listeners believe
- * loopback's forwarded headers, since her userspace tailscaled hands every
+ * loopback's forwarded headers, since the userspace tailscaled hands every
  * tailnet peer to loopback too. The mode is in self.db, so this is also kept
  * in a plain file in lyricad's state directory, for the listeners before
  * unlock. A fresh install has neither file and believes no proxy until setup.
@@ -240,7 +240,7 @@ export class ExternalListener {
   }
 }
 
-/** How often Tailnet beside Built-in asks her tailscaled for her certificate again (it renews it itself). */
+/** How often Tailnet beside Built-in asks the harness's tailscaled for its certificate again (it renews it itself). */
 const RENEW_MS = 12 * 60 * 60 * 1000;
 
 /** How long a replaced listener's open requests may take to finish. */
@@ -263,7 +263,7 @@ export async function directFor(addresses: string[], port: number, prev?: Direct
 
 export interface WebAccessOptions {
   self: () => Db;
-  /** Her tailscaled, for the Tailnet mode. */
+  /** The harness's tailscaled, for the Tailnet mode. */
   tailnet?: TailnetControl;
   /** lyricad's loopback listener that only `tailscale serve` targets. */
   servePort?: number;
@@ -285,7 +285,7 @@ export interface WebAccessOptions {
   frontFile?: string;
   /** How long to wait for a new name's certificate. */
   certWaitMs?: number;
-  /** How often Tailnet beside Built-in asks her tailscaled for her certificate again (12 hours outside tests). */
+  /** How often Tailnet beside Built-in asks the harness's tailscaled for its certificate again (12 hours outside tests). */
   renewMs?: number;
   /** Extra CA to trust when checking the certificate (tests). */
   trustCa?: string;
@@ -475,7 +475,7 @@ export class WebAccess {
       }
       const email = b.email?.trim();
       if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("that ACME email doesn't look like an email address");
-      // Tailnet beside Caddy: her ts.net name keeps working too, with no change while it was already on.
+      // Tailnet beside Caddy: the server's ts.net name keeps working too, with no change while it was already on.
       const tailnet = (c.tailnet ?? tailnetOn(prev)) ? { ...(tailnetOn(prev) ? prev.tailnet! : await this.tailnetFor(prev)), beside: true } : prev.tailnet && { ...prev.tailnet, beside: false };
       return { next: { ...prev, mode: "builtin", name, builtin: { addresses, provider: p.id, credentials, staging: !!b.staging, ...(email ? { email } : {}) }, ...(tailnet ? { tailnet } : {}) } };
     }
@@ -500,12 +500,12 @@ export class WebAccess {
     return { next: { ...prev, mode: "external", name }, external: { address, port, proxies, proxyPort, ...(tls ? { tls } : {}) } };
   }
 
-  /** Her tailnet name and address for `tailscale serve`, once MagicDNS and HTTPS certificates are on. */
+  /** The server's tailnet name and address for `tailscale serve`, once MagicDNS and HTTPS certificates are on. */
   private async tailnetFor(prev: Stored): Promise<NonNullable<Stored["tailnet"]>> {
     if (!this.o.tailnet || this.o.servePort === undefined) throw new Error("the tailnet isn't available here");
     const t = await this.o.tailnet.serveName();
-    if (!t.magicDns) throw new Error("MagicDNS is off in her tailnet; turn it on in the tailnet's DNS settings");
-    if (!t.certificates) throw new Error("HTTPS certificates are off in her tailnet; turn them on in the tailnet's DNS settings");
+    if (!t.magicDns) throw new Error("MagicDNS is off in the tailnet; turn it on in the tailnet's DNS settings");
+    if (!t.certificates) throw new Error("HTTPS certificates are off in the tailnet; turn them on in the tailnet's DNS settings");
     // The same name keeps what its certificate check found.
     const certificates = tailnetOn(prev) && prev.tailnet!.dnsName === t.dnsName && prev.tailnet!.certificates;
     return { dnsName: t.dnsName, ...(t.address ? { address: t.address } : {}), certificates };
@@ -529,7 +529,7 @@ export class WebAccess {
       const why = await answers(t.dnsName, this.o.certWaitMs ?? CERT_WAIT_MS);
       t.certificates = !why;
       if (why) {
-        // This machine may not be on her tailnet, so it can't always check: Direct, if on, stays on
+        // This machine may not be on the server's tailnet, so it can't always check: Direct, if on, stays on
         // beside it, so nobody is locked out, until a later switch to Tailnet is confirmed.
         this.o.log(`couldn't check https://${t.dnsName} from this machine (${why}); Direct stays on if it was`);
         if (!this.o.external.direct()) await this.o.external.set(undefined);
@@ -547,8 +547,8 @@ export class WebAccess {
     if (next.mode === "builtin") {
       const before = await this.caddy.config();
       if (before === undefined) throw new Error(`Caddy doesn't answer on ${this.o.caddy.socket}; is lyrica-caddy running?`);
-      // Tailnet beside it: Caddy serves her ts.net name too, with her tailnet certificate, so both
-      // names share 443 on her tailnet address. No certificate, no change: the previous setup stays.
+      // Tailnet beside it: Caddy serves the server's ts.net name too, with its tailnet certificate, so both
+      // names share 443 on the server's tailnet address. No certificate, no change: the previous setup stays.
       const ts = await this.tailnetSite(next);
       // The old name keeps its route until the new one has a certificate that verifies.
       const keep = prev.mode === "builtin" && prev.name !== next.name ? [this.site(prev)] : [];
@@ -556,7 +556,7 @@ export class WebAccess {
       await this.caddy.load(caddyConfig(this.site(next), this.o.caddy, keep, ts)).catch((err: Error) => {
         // Another service on this machine holds loopback's port: say whose door it is.
         if (/127\.0\.0\.1:\d+.*address already in use/.test(err.message)) {
-          throw new Error(`something else on this machine listens on 127.0.0.1:${this.o.httpsPort}, where her tailnet address reaches Caddy; stop it or move it, then try again`);
+          throw new Error(`something else on this machine listens on 127.0.0.1:${this.o.httpsPort}, where the server's tailnet address reaches Caddy; stop it or move it, then try again`);
         }
         throw err;
       });
@@ -569,7 +569,7 @@ export class WebAccess {
       if (keep.length) await this.caddy.load(caddyConfig(this.site(next), this.o.caddy, [], ts));
       await this.o.external.set(undefined);
       if (ts) {
-        // `tailscale serve` (the Tailnet mode) may hold 443 on her address; with it reset, her tailscaled hands 443 to Caddy on 127.0.0.1, which now has both names.
+        // `tailscale serve` (the Tailnet mode) may hold 443 on the server's address; with it reset, the harness's tailscaled hands 443 to Caddy on 127.0.0.1, which now has both names.
         await this.o.tailnet!.serveReset().catch((err: Error) => this.o.log(`tailscale serve didn't reset: ${err.message}`));
         next.tailnet!.certificates = !(await answers(next.tailnet!.dnsName, 5000));
       }
@@ -580,7 +580,7 @@ export class WebAccess {
     if (prev.mode === "builtin") await this.caddy.load(adminOnly(this.o.caddy)).catch(() => {});
   }
 
-  /** Her ts.net name for Caddy while Tailnet is on beside it, with her tailnet certificate as her tailscaled has it now. */
+  /** The server's ts.net name for Caddy while Tailnet is on beside it, with its tailnet certificate as tailscaled has it now. */
   private async tailnetSite(s: Stored): Promise<CaddyTailnet | undefined> {
     if (!tailnetOn(s)) return undefined;
     const name = s.tailnet!.dnsName;
@@ -591,7 +591,7 @@ export class WebAccess {
     return { name, upstream: this.o.servePort!, ...pair };
   }
 
-  /** Stops asking her tailscaled for the certificate (lyricad stopping or locking). */
+  /** Stops asking the harness's tailscaled for the certificate (lyricad stopping or locking). */
   close(): void {
     clearInterval(this.renewal);
     this.renewal = undefined;
@@ -604,7 +604,7 @@ export class WebAccess {
     return tailnetOn(s) && p?.name === s.tailnet!.dnsName ? { ...p, upstream: this.o.servePort! } : undefined;
   }
 
-  /** Tailscale renews her certificate well before it expires; this picks the new one up. */
+  /** Tailscale renews the server's certificate well before it expires; this picks the new one up. */
   private renewal: NodeJS.Timeout | undefined;
 
   private site(s: Stored): CaddySite {
@@ -626,7 +626,7 @@ export class WebAccess {
       list = await (this.o.resolve ?? lookup)(s.name);
     } catch (err) {
       // Nothing answers at all (no record) is worth saying; a resolver that
-      // didn't reply is this machine's, not her name's, problem.
+      // didn't reply is this machine's, not the name's, problem.
       const code = (err as { code?: string }).code;
       if (code === "EAI_AGAIN") return { error: `this machine's resolver didn't answer about ${s.name}` };
       if (code === "ENOTFOUND") return { error: `this machine can't resolve ${s.name}` };
@@ -635,13 +635,13 @@ export class WebAccess {
     if (!list.length) return { error: `this machine can't resolve ${s.name}` };
     const served = new Set(s.builtin!.addresses);
     if (list.some((a) => served.has(a))) return { addresses: list, served: true };
-    // Her own tailnet address: her tailscaled hands 443 there to Caddy on 127.0.0.1.
-    const hers = await this.tailnetAddress(s);
-    if (hers && list.includes(hers)) return { addresses: list, served: true, tailnet: "forwarded" };
+    // The server's own tailnet address: the harness's tailscaled hands 443 there to Caddy on 127.0.0.1.
+    const own = await this.tailnetAddress(s);
+    if (own && list.includes(own)) return { addresses: list, served: true, tailnet: "forwarded" };
     return { addresses: list, served: false };
   }
 
-  /** Her own tailnet address, if she is on a tailnet. */
+  /** The server's own tailnet address, if it is on a tailnet. */
   private async tailnetAddress(s: Stored): Promise<string | undefined> {
     if (tailnetOn(s) && s.tailnet!.address) return s.tailnet!.address;
     return (await this.o.tailnet?.serveName().catch(() => undefined))?.address;
@@ -670,7 +670,7 @@ export class WebAccess {
     try {
       let ts: CaddyTailnet | undefined;
       if (tailnetOn(s)) {
-        ts = await this.tailnetSite(s).catch((err: Error) => { this.o.log(`her tailnet certificate didn't come (${err.message}); Caddy keeps what it has`); return undefined; });
+        ts = await this.tailnetSite(s).catch((err: Error) => { this.o.log(`the tailnet certificate didn't come (${err.message}); Caddy keeps what it has`); return undefined; });
         if (!ts) return;
       }
       const want = caddyConfig(this.site(s), this.o.caddy, [], ts);
@@ -726,7 +726,7 @@ export class WebAccess {
     return `${s.name} {\n${tls}${upstream}\n}\n`;
   }
 
-  /** Her tailnet DNS name and address while `tailscale serve` is on: where a plain request at her tailnet address is sent. */
+  /** The server's tailnet DNS name and address while `tailscale serve` is on: where a plain request at that address is sent. */
   tailnetHosts(): { dnsName: string; address?: string } | undefined {
     const s = this.load();
     return tailnetOn(s) && s.tailnet ? { dnsName: s.tailnet.dnsName, ...(s.tailnet.address ? { address: s.tailnet.address } : {}) } : undefined;
@@ -741,7 +741,7 @@ export class WebAccess {
     const run = this.queue.then(async () => {
       const s = this.load();
       if (s.mode !== "builtin" || !tailnetOn(s)) return false;
-      await this.caddy.load(caddyConfig(this.site(s), this.o.caddy)).catch((err: Error) => this.o.log(`Caddy kept her ts.net name: ${this.redact(err.message, s).split("\n")[0]}`));
+      await this.caddy.load(caddyConfig(this.site(s), this.o.caddy)).catch((err: Error) => this.o.log(`Caddy kept the ts.net name: ${this.redact(err.message, s).split("\n")[0]}`));
       this.save({ ...s, tailnet: { ...s.tailnet!, beside: false } });
       this.rememberFront();
       return true;
@@ -755,7 +755,7 @@ export class WebAccess {
     const s = this.load();
     const e = this.o.external.config();
     if (s.mode === "builtin") {
-      // With Tailnet beside it, her Tailscale address too, standing for her MagicDNS name (below).
+      // With Tailnet beside it, the server's Tailscale address too, standing for its MagicDNS name (below).
       const t = tailnetOn(s) ? s.tailnet! : undefined;
       return { ports: [...new Set([this.o.httpsPort, ...(t ? [443] : [])])], hosts: [s.name, ...(t ? [t.address ?? t.dnsName] : [])], exclude: [] };
     }
@@ -764,8 +764,8 @@ export class WebAccess {
     const dir = this.o.external.direct();
     const ports = dir ? [443, dir.port] : [443];
     if (s.mode === "tailnet" && s.tailnet) {
-      // Her name is a MagicDNS name this machine's resolver needn't know (her tailscaled is
-      // userspace, so the host has no MagicDNS). Her tailscaled said what it stands for when
+      // The server's name is a MagicDNS name this machine's resolver needn't know (the harness's tailscaled is
+      // userspace, so the host has no MagicDNS). That tailscaled said what it stands for when
       // the mode was switched on, so that address is the front door; the name would only
       // fail to resolve and take every sandbox offline.
       return { ports, hosts: [s.tailnet.address ?? s.tailnet.dnsName], exclude: [] };
@@ -812,7 +812,7 @@ async function answers(name: string, waitMs: number): Promise<string | undefined
     } catch (err) {
       const cause = (err as { cause?: { code?: string; message?: string } }).cause;
       why = cause?.code ?? cause?.message ?? (err as Error).message;
-      // The name doesn't resolve here: this machine isn't on her tailnet, and waiting won't change it.
+      // The name doesn't resolve here: this machine isn't on the server's tailnet, and waiting won't change it.
       if (why === "ENOTFOUND" || why === "EAI_AGAIN") return `this machine can't resolve ${name}`;
     }
     if (Date.now() >= deadline) return why;

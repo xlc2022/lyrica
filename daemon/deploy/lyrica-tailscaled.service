@@ -1,10 +1,10 @@
-# Her own tailscaled: she is a device of her own on the tailnet, with her own
+# The harness's own tailscaled: the server is a device of its own on the tailnet, with its own
 # address and name, whatever the host does. Userspace networking, so no root
 # and no TUN device; the host's own Tailscale, if any, is untouched.
 # daemon/deploy/install.sh installs it as /etc/systemd/system/lyrica-tailscaled.service.
 # lyricad drives it with `tailscale --socket /run/lyrica-tailscale/tailscaled.sock`.
 [Unit]
-Description=Tailscale for Lyrica (her own device, userspace networking)
+Description=Tailscale for Lyrica (a device of its own, userspace networking)
 After=network-online.target
 Wants=network-online.target
 

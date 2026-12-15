@@ -77,7 +77,7 @@ describe("command output as a terminal shows it", () => {
     expect(foldOutput(got.join(""))).toBe("red%\n");
   });
 
-  it("gives her job notice the latest state", () => {
+  it("gives the agent's job notice the latest state", () => {
     const job = { id: "j1", command: "curl -O x", place: "sandbox", state: "exited" as const, exitCode: 0, startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-01-01T00:00:05Z", cwd: "/" };
     expect(jobNotice(job as never, " 1%\r 50%\r100%\n")).toMatch(/Last output:\n100%$/);
   });

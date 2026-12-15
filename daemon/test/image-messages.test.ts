@@ -43,7 +43,7 @@ describe("image message metadata (principle 1)", () => {
     expect(videoPart("image", { video: { ...video, path: 17 } })).toBeUndefined();
     expect(videoPart("read", { video })).toBeUndefined();
   });
-  it("shows a clip made in the background as hers under its call's marker, stored and live, and a failed one as a notice", () => {
+  it("shows a clip made in the background as the agent's under its call's marker, stored and live, and a failed one as a notice", () => {
     const video = { type: "video" as const, path: "/workspace/videos/clip.mp4", model: "workstation/Clip", width: 1280, height: 704, duration: 5.04, audio: false };
     const args = { action: "animate", image: "/workspace/uploads/a.png", prompt: "She waves" };
     const call = { type: "tool", name: "image", toolCallId: "c1:made", args, result: "The clip is ready.", isError: false };

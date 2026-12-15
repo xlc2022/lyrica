@@ -22,7 +22,7 @@ export interface ThreadSessionOptions {
   models: Models;
   /** Working directory for Pi. Nothing is discovered from it. */
   cwd: string;
-  /** Lyrica herself (createLyricaExtension) or a subagent's worker, plus tools such as the workspace's. */
+  /** The agent itself (createLyricaExtension) or a subagent's worker, plus tools such as the workspace's. */
   extensions: ExtensionFactory[];
   settings?: Settings;
   task?: () => Task;
@@ -34,7 +34,7 @@ export interface ThreadSessionOptions {
   beforeDispatch?: () => void;
   holdEntries?: () => boolean;
   /**
-   * For her own threads: tone tags are lifted out of every reply, and the notes kept while this is true (the
+   * For the agent's own threads: tone tags are lifted out of every reply, and the notes kept while this is true (the
    * Read aloud model takes a tone; docs/memory.md, "Tone notes are not memory"). Without it replies stream as written.
    */
   tones?: () => boolean;
@@ -53,7 +53,7 @@ export interface ThreadSession {
   runtime: ModelRuntime;
   /** The chat model it opened with. */
   chat: { offeringId: string };
-  /** Her replies' tone notes, in memory until each reply is stored apart (only Read aloud reads them). */
+  /** The agent's reply tone notes, in memory until each reply is stored apart (only Read aloud reads them). */
   tones: Tones;
   /** Before each turn: the chat model again, with fallbacks and the thinking level, recorded as a call. */
   prepare(opts?: PrepareOptions): Promise<Resolution>;
@@ -85,7 +85,7 @@ export async function openThreadSession(o: ThreadSessionOptions): Promise<Thread
   const task = o.task?.() ?? "chat";
   const { ref: chat, model } = piModelFor(runtime, o.models, task, thread.call, o.models.resolve(task, thread.call, {}, { evenIfDown: true }));
   // Pi's compaction reserve and kept tail follow the window of the model as it is when compaction runs
-  // (prepareRequest keeps it current), and her two lines follow that edge (linesFor).
+  // (prepareRequest keeps it current), and the agent's two lines follow that edge (linesFor).
   // Pi's install telemetry off: it also tags every OpenRouter request as Pi's (HTTP-Referer pi.dev, X-OpenRouter-Title).
   // Cache warming off: since Pi 1.6 it replays the last request between turns, a model call with no call record.
   const settingsManager = SettingsManager.inMemory({ enableInstallTelemetry: false, cacheWarming: "off", ...o.settings });

@@ -1,4 +1,4 @@
-// An image a command made, named in her prose by a link or a bare path, shows its thumbnail under the paragraph
+// An image a command made, named in the agent's prose by a link or a bare path, shows its thumbnail under the paragraph
 // (web/src/ui.tsx, linkedImages; docs/ux.md §6, "A file or image named in a message").
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -14,7 +14,7 @@ const files: FileLinks = {
 const render = (text: string, skipImages?: ReadonlySet<string>) => renderToStaticMarkup(createElement(Prose, { text, files, skipImages }));
 const thumbs = (html: string) => [...html.matchAll(/class="inline-img"[^>]*>(?:<img[^>]*src="([^"]+)")/g)].map((m) => decodeURIComponent(m[1]!.replace(/^\/thumb\?path=/, "")));
 
-describe("an image named by a link in her prose", () => {
+describe("an image named by a link in the agent's prose", () => {
   it("keeps the link and shows the image's thumbnail under the paragraph", () => {
     const html = render("Done — [ecee7342-8x.png](/workspace/images/ecee7342-8x.png), 7295×9216, 46 MB.");
     expect(html).toContain('<p>Done — <a href="#/files/workspace/images/ecee7342-8x.png" title="/workspace/images/ecee7342-8x.png">ecee7342-8x.png</a>, 7295×9216, 46 MB.</p>');

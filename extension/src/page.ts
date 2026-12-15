@@ -26,7 +26,7 @@ export function bundleOut(path: string, out?: string): string {
   return posix.join(dir, `${name}.single.html`);
 }
 
-/** One line for an artifact in her results. */
+/** One line for an artifact in the agent's results. */
 const artifactLine = (a: ThreadArtifact) => `${a.id} "${a.title}" (${a.kind}, version ${a.version}${a.path ? `, from ${a.path}` : ""})`;
 
 /** How long a page may take to fire its load event before the screenshot is taken anyway. */

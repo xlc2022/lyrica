@@ -12,7 +12,7 @@ import {
 } from "./api.ts";
 import { HistoryHead, HistoryList } from "./History.tsx";
 import { Icon } from "./icons.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { CITATION_GROUP, dateWord, firstWords, KIND_WORD, linkCitations, longDate, parseRef, plainCitations, plainWords, poolWord, wordDiff, wordFor, type Word } from "./memory.ts";
 import { fromEditable, readable, readableLinks, toEditable } from "./mentions.ts";
 import { go, href, idHref, parse, type Route } from "./route.ts";
@@ -32,7 +32,7 @@ const SORTS: Partial<Record<Layer, { sort: Sort; label: string }[]>> = {
   page: [{ sort: "changed", label: "Last changed" }, { sort: "added", label: "Newest" }, { sort: "oldest", label: "Oldest" }, { sort: "used", label: "Most used" }, { sort: "title", label: "Title" }],
   entry: [{ sort: "changed", label: "Newest" }, { sort: "oldest", label: "Oldest" }],
 };
-const SORT_TIP = "Most used counts how often she reached it in the last 31 days.";
+const SORT_TIP = "Most used: times reached in the last 31 days.";
 /** The order picked for each layer, kept in this browser: a word per layer, nothing of memory. */
 const SORT_KEY = "lyrica.memory.sort";
 function storedSorts(): Partial<Record<Layer, Sort>> {
@@ -62,17 +62,17 @@ const POOL_TIP: Record<Pool, string> = {
 const KIND_TIP: Partial<Record<MemoryKind, string>> = {
   page: "What the agent knows about one subject, one short line for each fact.",
   line: "One fact the agent learned, on its page, with the message behind it.",
-  wake: "WAKE is what she reads first in every conversation.",
-  journal: "A journal entry is what she wrote about one day.",
+  wake: "WAKE is read first in every conversation.",
+  journal: "What the agent wrote about one day.",
   entry: "A message not yet slept on.",
 };
-const INSTRUCTIONS_TIP = "Yours: every thread of the project reads them. Sleep never changes them.";
+const INSTRUCTIONS_TIP = "Read by every thread of the project. Never changed by sleep.";
 
-/** Who wrote a version: you, another user by name, sleep, or her. */
+/** Who wrote a version: you, another user by name, sleep, or the agent. */
 function authorWord(author: string, userId: string, users: UserMap): string {
   const who = /^user:(.+)$/.exec(author)?.[1];
   if (who) return who === userId ? "you" : users[who]?.displayName ?? "another user";
-  return author === "sleep" ? "sleep" : author === "lyrica" ? her() : author;
+  return author === "sleep" ? "sleep" : author === "lyrica" ? agentName() : author;
 }
 
 /** The project whose page `id` is (`p:project-<id>`, as the store names it), from the thread list. */
@@ -193,7 +193,7 @@ function Browse({ ctx, current, edits, browsing, onBrowse, onPick, onEdited }: {
   params.set("limit", String(journalPreview ? 2 : PAGE_SIZE));
   const search = params.toString();
   const pages = paged.search === search ? paged.pages : 1;
-  // Every page opened so far is read again when anything changes (here, in another tab, or by her), so a deleted
+  // Every page opened so far is read again when anything changes (here, in another tab, or by the agent), so a deleted
   // memory leaves the list at once wherever it was. `more` says whether a further page may exist. Last changed and
   // Recent page on from the last row's time (Recent's Oldest forwards from it), the other orders by count.
   const hits = useLoad(async () => {
@@ -315,7 +315,7 @@ function Detail({ ctx, pool, id, onTitle, onEdited }: { ctx: ShellContext; pool:
   const item = d.data?.item;
   const name = item && nameOf(item.kind, item.title && readable(item.title, d.data!.users), readable(item.text, d.data!.users), item.updatedAt);
   useEffect(() => { if (name) { TITLES.set(`${pool}/${id}`, name); onTitle(name); } }, [name, pool, id, onTitle]);
-  // Deleted while open, here or in another tab or by her: the reading pane says so rather than keeping the old text.
+  // Deleted while open, here or in another tab or by the agent: the reading pane says so rather than keeping the old text.
   if (/^no such memory/i.test(d.error)) return <p className="muted empty">This memory is gone.</p>;
   if (!d.data || !item) return <ErrorText error={d.error} />;
   const { users } = d.data;
@@ -333,7 +333,7 @@ function Detail({ ctx, pool, id, onTitle, onEdited }: { ctx: ShellContext; pool:
   // A project's main page holds the project's instructions apart from its lines; it says so, and links to where they change.
   const project = item.kind === "page" ? findProject(ctx.threads, item.pool, item.id) : undefined;
   const projectPage = item.kind === "page" && (!!project || item.instructions !== undefined);
-  const addedBy = item.origin === "user" ? "Added by you" : item.origin === "sleep" ? "Written by sleep" : item.origin === "lyrica" ? `Written by ${her()}` : undefined;
+  const addedBy = item.origin === "user" ? "Added by you" : item.origin === "sleep" ? "Written by sleep" : item.origin === "lyrica" ? `Written by ${agentName()}` : undefined;
   const changedBy = d.data.revisions[0] && authorWord(d.data.revisions[0].author, userId, users);
 
   return (
@@ -342,7 +342,7 @@ function Detail({ ctx, pool, id, onTitle, onEdited }: { ctx: ShellContext; pool:
       <div className="tfacts">
         <span className={`kind ${item.pool}`} title={POOL_TIP[item.pool]}>{poolWord(item.pool)}</span>
         {projectPage
-          ? <span title={`A project's page: your instructions for it, and what ${her()} knows about it.`}>Project page{project && <> for <a href={href({ page: "thread", userId, pool: project.pool, threadId: project.id })}>{project.title || "New project"}</a></>}</span>
+          ? <span title={`A project's page: its instructions, and what ${agentName()} knows about the project.`}>Project page{project && <> for <a href={href({ page: "thread", userId, pool: project.pool, threadId: project.id })}>{project.title || "New project"}</a></>}</span>
           : <span title={KIND_TIP[item.kind]}>{cap(KIND_WORD[item.kind])}</span>}
         {addedBy && <span>{addedBy}</span>}
         <span>Changed <span className="num">{fullTime(item.updatedAt)}</span>{changedBy && <> by {changedBy}</>}</span>
@@ -367,7 +367,7 @@ function Detail({ ctx, pool, id, onTitle, onEdited }: { ctx: ShellContext; pool:
             )}
             {projectPage
               ? <section className="learned" aria-labelledby="mem-learned">
-                  <h3 id="mem-learned" className="eyebrow" title="Saved by the agent in the project's threads. Editable.">What {her()} knows</h3>
+                  <h3 id="mem-learned" className="eyebrow" title="Saved by the agent in the project's threads. Editable.">What {agentName()} knows</h3>
                   {item.text.trim()
                     ? <div className="prose"><MemoryProse text={shownText} pool={item.pool} userId={userId} links={links} users={users} display={display} /></div>
                     : <p className="muted">Nothing yet.</p>}
@@ -376,7 +376,7 @@ function Detail({ ctx, pool, id, onTitle, onEdited }: { ctx: ShellContext; pool:
                 ? <div className="prose"><MemoryProse text={shownText} pool={item.pool} userId={userId} links={links} users={users} display={display} /></div>
                 : <p className="muted">{item.kind === "page" ? "No lines yet." : "No text."}</p>}
             {canEdit && <div className="row">
-              <button type="button" className="sm" title={projectPage ? `Edit the title, summary and what ${her()} knows. Instructions change in Project settings.` : undefined} onClick={() => setEditing(true)}>Edit</button>
+              <button type="button" className="sm" title={projectPage ? `Edit the title, summary and what ${agentName()} knows. Instructions change in Project settings.` : undefined} onClick={() => setEditing(true)}>Edit</button>
               <MoreMenu>
                 {canDelete && <button type="button" role="menuitem" title={EXPORT_TIP} disabled={busy} onClick={() => run(() => download(userId, [{ pool: item.pool, id: item.id }]))}>Export</button>}
                 {canDelete && <button type="button" role="menuitem" className="danger" disabled={busy} onClick={() => setDeleting(true)}>Delete…</button>}

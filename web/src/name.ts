@@ -1,12 +1,12 @@
-// Her name for this deployment (DESIGN.md "Her name"): from GET /api/state, in every state, default Lyrica.
-// One helper in place of literals; App sets it before anything that says her name renders, and a rename
+// The agent's name for this deployment (docs/daemon.md, "The agent's name"): from GET /api/state, in every state, default Lyrica.
+// One helper in place of literals; App sets it before anything that says the name renders, and a rename
 // (Administration → Agent name) refreshes the state and remounts the shell, so every label follows.
 let name = "Lyrica";
 
-/** Her name, as the interface says it. */
-export const her = (): string => name;
+/** The agent's name, as the interface says it. */
+export const agentName = (): string => name;
 
-export function setHer(n: string): void {
+export function setAgentName(n: string): void {
   name = n.trim() || "Lyrica";
   document.title = name;
 }

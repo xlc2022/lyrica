@@ -1230,7 +1230,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   its own **Reset**: **Wipe my memory…** opens the same dialog, "Wipe your
   memory?", with **Keep my skills**, on `POST`/`GET …/me/wipe`, which wipes and lists only the user's
   own; its stopping state is titled **Stopping your work**. The web UI uses
-  the configured agent name (`her()` in `src/name.ts`) wherever it names
+  the configured agent name (`agentName()` in `src/name.ts`) wherever it names
   the agent, including in the tab title. **Tailnet** (`src/Tailnet.tsx`; docs/ux.md §6 "The tailnet"): a
   facts line in mono (tailnet, address, MagicDNS name, control server) and
   one state (Connected, Disconnected, Not installed with the reason, Not
@@ -1959,7 +1959,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   recommended, disabled until something is typed or a password is kept; it
   posts the field's text as a `Blob` (raw bytes) to `…/questions/:n/run`
   with `?keep=`, then clears the field. The consequences name the agent with
-  `her()` and use no pronouns.
+  `agentName()` and use no pronouns.
 - **The plan card:** a `propose_plan` request shows "Plan", its step count
   when it has numbered or bulleted steps, the plan as prose, a primary
   "Go ahead in…" whose menu offers Ask, Accept edits or Auto, Keep planning,

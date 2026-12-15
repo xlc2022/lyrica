@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # lyrica-host-update [--request | --tag update/<name> [--commit <sha>] | --commit <sha> | --models DIR]
-# Updates this model host to one of Lyrica's releases or her latest merge (a
+# Updates this model host to a Lyrica release or the latest merge (a
 # commit on main with no tag), or moves it to another
 # models folder, run as root by lyrica-host-update.service when host-api
 # writes a request (Lyrica's Models page: Update, or the host's models
@@ -198,7 +198,7 @@ else
   if [ -z "$LATEST" ]; then
     [ "$(rgit cat-file -t "refs/tags/$TAG" 2>/dev/null)" = tag ] || fail "not an annotated update tag"
     COMMIT=$(rgit rev-parse "$TAG^{commit}")
-    # Lyrica named the commit she runs: the tag must still point at it.
+    # lyricad named the commit it runs: the tag must still point at it.
     [ -z "$WANT" ] || [ "$COMMIT" = "$WANT" ] || fail "not the tag's commit"
     VERSION=${TAG#update/}
   else

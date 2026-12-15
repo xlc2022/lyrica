@@ -200,7 +200,7 @@ describe("Jobs", () => {
 });
 
 describe("sleepWait", () => {
-  it("refuses a fixed sleep of a minute or more in her turn, and names the ways to wait", () => {
+  it("refuses a fixed sleep of a minute or more in the agent's turn, and names the ways to wait", () => {
     const why = sleepWait('sleep 200; cat /workspace/scratch/ab4.log 2>/dev/null; echo "---"', false);
     expect(why).toMatch(/^Not run: this sleeps 3 min/);
     expect(why).toContain("background: true");
@@ -208,7 +208,7 @@ describe("sleepWait", () => {
     expect(sleepWait("sleep 30 && sleep 30; gh run list", false)).toMatch(/sleeps 60 s/);
     expect(sleepWait("sleep 2m", false)).toBeDefined();
   });
-  it("refuses a polling loop in her turn, but not in the background", () => {
+  it("refuses a polling loop in the agent's turn, but not in the background", () => {
     const loop = "until gh run view 12 --json status | grep -q completed; do sleep 30; done";
     expect(sleepWait(loop, false)).toMatch(/polls in a loop that sleeps 30 s/);
     expect(sleepWait(loop, true)).toBeUndefined();
@@ -235,7 +235,7 @@ describe("cutOutput", () => {
     expect(cutOutput("make |& head -n 20", true)).toMatch(/head keeps only the first lines and then exits/);
     expect(cutOutput("make | tail --lines=40", true)).toBeDefined();
   });
-  it("lets the same line run in her turn, a followed log, and pipes that aren't last", () => {
+  it("lets the same line run in the agent's turn, a followed log, and pipes that aren't last", () => {
     expect(cutOutput("docker compose build 2>&1 | tail -40", false)).toBeUndefined();
     expect(cutOutput("tail -f /var/log/syslog | grep error", true)).toBeUndefined();
     expect(cutOutput("journalctl -u x | tail -F", true)).toBeUndefined();

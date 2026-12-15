@@ -202,7 +202,7 @@ describe("dictation", () => {
 });
 
 describe("read aloud", () => {
-  it("reads her stored message a paragraph at a time in each language's voice, skipping code, and records seconds only", async () => {
+  it("reads the agent's stored message a paragraph at a time in each language's voice, skipping code, and records seconds only", async () => {
     const s = await setup();
     await s.turn(REPLY);
     const n = await s.nOf("assistant");
@@ -218,13 +218,13 @@ describe("read aloud", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]!.audioSeconds).toBe(0.8);
     expect(JSON.stringify(calls)).not.toMatch(/plan|吃饭/);
-    // Her context meter still reads the chat call.
+    // The agent's context meter still reads the chat call.
     expect((await s.ada.get<ThreadSettings>(`${s.path}/settings`)).body.answered?.task).toBe("chat");
 
-    // Only her messages, and only ones that exist.
+    // Only the agent's messages, and only ones that exist.
     expect((await s.audio(`${s.path}/messages/${await s.nOf("user")}/speech`)).status).toBe(400);
     expect((await s.audio(`${s.path}/messages/99/speech`)).status).toBe(404);
-    // Live with nothing being written reads her last message: pressed just as she finished.
+    // Live with nothing being written reads the agent's last message: pressed just as it finished.
     const late = await s.audio(`${s.path}/messages/live/speech`);
     expect(late.status).toBe(200);
     expect((await late.arrayBuffer()).byteLength).toBeGreaterThan(0);
@@ -246,7 +246,7 @@ describe("read aloud", () => {
     expect(s.speech.heard.length).toBeLessThanOrEqual(2);
   });
 
-  it("follows her message while it is still being written, to its end", async () => {
+  it("follows the agent's message while it is still being written, to its end", async () => {
     const s = await setup();
     // A reply that streams slowly: the first word, a pause, then the rest.
     s.model.reply({ text: "First part. Second part follows here.", slowMs: 600 });
@@ -264,7 +264,7 @@ describe("tone notes", () => {
 
   it("asks for none, and keeps none, while the Read aloud model takes no tone, yet never shows a tag", async () => {
     const s = await setup();
-    // As after Read aloud was switched off mid-turn: she still writes a tag.
+    // As after Read aloud was switched off mid-turn: the agent still writes a tag.
     await s.turn("Plain <tone>warm</tone>words stay.");
     expect(system(s)).not.toContain("<tone>");
     const page = (await s.ada.get<MessagePage>(`${s.path}/messages`)).body;
@@ -273,7 +273,7 @@ describe("tone notes", () => {
     expect(s.speech.heard.every((h) => h.instruct === undefined)).toBe(true);
   });
 
-  it("are asked for, lifted out as she writes, shown to no one, and read aloud with each paragraph", async () => {
+  it("are asked for, lifted out as the agent writes, shown to no one, and read aloud with each paragraph", async () => {
     const s = await setup();
     await s.ada.patch(`${s.u}/offerings/${s.id("kokoro")}`, { speak: { voices: VOICES, instruct: true } });
     const ends = s.stream.events.filter((e) => e.event.type === "turn_end").length;
@@ -286,12 +286,12 @@ describe("tone notes", () => {
     await s.stream.until((e) => e.type === "turn_end" && s.stream.events.filter((x) => x.event.type === "turn_end").length > ends, 0, 20_000);
     expect(system(s)).toContain("<tone>gently amused</tone>");
 
-    // Never in her text: not live, not stored, not in what any reader of the thread gets.
+    // Never in the agent's text: not live, not stored, not in what any reader of the thread gets.
     const page = (await s.ada.get<MessagePage>(`${s.path}/messages`)).body;
     expect(page.messages.at(-1)!.parts).toEqual([{ type: "text", text: "Ha, that is funny. It really is.\n\nI missed you.\n\nSee you soon." }]);
     expect(JSON.stringify(s.stream.events)).not.toMatch(/amused|tender|<tone|<to/);
     expect(JSON.stringify(page)).not.toMatch(/amused|tender/);
-    // Her next turn's context doesn't carry them either.
+    // The agent's next turn context doesn't carry them either.
     await s.turn("Again.");
     expect(JSON.stringify(s.model.requests.at(-1)!.messages.filter((m) => m.role !== "system"))).not.toMatch(/amused|tender/);
 
@@ -305,7 +305,7 @@ describe("tone notes", () => {
   });
 
   it("are read by Read aloud alone", () => {
-    // Every reader of a thread (her context, sleep, recall, search, export, the web UI) reads entries, which never hold a
+    // Every reader of a thread (the agent's context, sleep, recall, search, export, the web UI) reads entries, which never hold a
     // note; the notes' own table is read in one place.
     const readers = execFileSync("git", ["grep", "-l", "-E", "\\.tones\\(", "--", "core/src", "daemon/src", "extension/src", "web/src"], { cwd: join(import.meta.dirname, "..", ".."), encoding: "utf8" });
     expect(readers.trim().split("\n")).toEqual(["daemon/src/routes.ts", "daemon/src/speech.ts"]);
@@ -317,7 +317,7 @@ describe("tone notes", () => {
     const read = unmarkTones(speakable(markTones([text], notes).join("")), notes);
     expect(read.text).toBe("Intro line.\nItem one\nHead");
     expect(read.tones).toEqual(["warm", "bright", "low"]);
-    // A mark-like character of her own is never taken for a note.
+    // A mark-like character of the agent's own is never taken for a note.
     expect(unmarkTones(speakable(markTones(["A\ue000b."], []).join("")), []).text).toBe("A b.");
   });
 });

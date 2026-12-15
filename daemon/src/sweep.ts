@@ -119,7 +119,7 @@ export async function sweepPackages(s: Services, userId: string, now: Date, coun
 
 /**
  * Removes the files of threads just forgotten, at once rather than at the next
- * sweep: the records of which thread wrote each file, the records of what her calls changed and their snapshots, each
+ * sweep: the records of which thread wrote each file, the records of what the agent's calls changed and their snapshots, each
  * thread's folder under `threads/` (its run worktrees forgotten by git first)
  * its browser profile and its Claude plan session (Claude Code's transcript of it). Their background commands, browsers and clips stop. Only while the home is mounted; otherwise the
  * sweep takes the folders later. The folders are removed without holding up lyricad, since a thread's packages can
@@ -250,7 +250,7 @@ export async function forgetFiles(home: string, changes: FileChanges, pool: Pool
 }
 
 /**
- * After a memory wipe, everything her threads left in a mounted home: every
+ * After a memory wipe, everything the agent's threads left in a mounted home: every
  * thread folder (run worktrees forgotten by git first, branches kept), every
  * Claude plan transcript, browser profile and snapshot. Returns false while the home isn't
  * mounted, so the wipe finishes at the next unlock.

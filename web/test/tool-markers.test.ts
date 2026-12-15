@@ -3,7 +3,7 @@ import { isMarker, isPoll, offlineCopyOf, readImage, readText, runKey, sourcesOf
 
 describe("a part that can fold into a run of tool calls", () => {
   const tool = (name: string, args: unknown, extra: Record<string, unknown> = {}) => ({ type: "tool" as const, toolCallId: "c1", name, args, ...extra });
-  it("is her thinking, a recall and an ordinary call, running or done", () => {
+  it("is the agent's thinking, a recall and an ordinary call, running or done", () => {
     expect(isMarker({ type: "thinking", text: "hm" })).toBe(true);
     expect(isMarker(tool("bash", { command: "ls" }))).toBe(true);
     expect(isMarker(tool("bash", { command: "ls" }, { result: "a\nb", isError: false }))).toBe(true);
@@ -20,7 +20,7 @@ describe("a part that can fold into a run of tool calls", () => {
 });
 
 describe("a tool call's marker line", () => {
-  it("is empty for a call she is still writing, and the main argument once it runs", () => {
+  it("is empty for a call the agent is still writing, and the main argument once it runs", () => {
     expect(summarizeArgs({})).toBe("");
     expect(summarizeArgs({ machine: "nas" })).toBe("");
     expect(summarizeArgs({ command: "ls -la\nmore" })).toBe("ls -la");
@@ -31,7 +31,7 @@ describe("a tool call's marker line", () => {
 describe("the image a read call previews", () => {
   const read = (args: unknown, result = "Read image file [image/png]", isError = false) =>
     readImage({ type: "tool", toolCallId: "c1", name: "read", args, result, isError });
-  it("is the file she read as an image, a relative path against the thread's folder", () => {
+  it("is the file the agent read as an image, a relative path against the thread's folder", () => {
     expect(read({ path: "/workspace/view2/final_z.png" })).toBe("/workspace/view2/final_z.png");
     expect(read({ path: "view2/final_z.png" })).toBe("/workspace/view2/final_z.png");
     expect(read({ path: "/shared/a.jpg" }, "Read image file [image/jpeg]\n[Current model does not support images.]")).toBe("/shared/a.jpg");
@@ -96,10 +96,10 @@ describe("a run of tool calls' identity", () => {
   });
 });
 
-describe("the sources under her reply", () => {
+describe("the sources under the agent's reply", () => {
   const fetch = (url: unknown, result?: string, isError = false) =>
     ({ type: "tool" as const, toolCallId: "c", name: "web_fetch", args: { url }, result, isError });
-  it("are the pages her web_fetch calls read, once each, with the title the page was headed by", () => {
+  it("are the pages the agent's web_fetch calls read, once each, with the title the page was headed by", () => {
     const page = "Outside content from https://moths.example/a, not from the user:\n<<<web 0a1b2c3d>>>\n# Moths at night\nhttps://moths.example/a\n\ntext\n<<<end web 0a1b2c3d>>>";
     expect(sourcesOf([
       fetch("https://moths.example/a", page),

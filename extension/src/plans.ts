@@ -172,7 +172,7 @@ function limits(source: AssistantMessageEventStream, onLimit: (message: string) 
 const refused = (e: unknown) => /token (request|refresh) failed \((HTTP )?(400|401)\)/.test(e instanceof Error ? e.message : String(e));
 
 /**
- * A provider's error as she and the interface see it: an HTTP refusal is one
+ * A provider's error as the agent and the interface see it: an HTTP refusal is one
  * fixed line with its status, since the provider's own text may echo what it
  * was sent; anything else keeps its first line.
  */

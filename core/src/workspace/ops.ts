@@ -41,7 +41,7 @@ export interface ToolOps {
   };
 }
 
-/** Where her tools run: "sandbox" or "ssh:<name>". */
+/** Where the agent's tools run: "sandbox" or "ssh:<name>". */
 export interface ExecutionTarget {
   readonly name: string;
   /** The directory relative paths resolve against, as the target sees it. */

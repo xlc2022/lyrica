@@ -146,7 +146,7 @@ describe("the look tool", () => {
     const image = { type: "image", data: "aGk=", mimeType: "image/png" };
     const guarded = (await s.fire("tool_result", blind, { toolName: "image", content: [image], isError: false })).find(Boolean);
     expect(guarded).toMatchObject({ content: [image, { text: USE_LOOK }] });
-    // With no look tool, she says she couldn't look.
+    // With no look tool, the agent says it couldn't look.
     await s.fire("session_start", seeing);
     const plain = (await s.fire("tool_result", blind, { toolName: "image", content: [image], isError: false })).find(Boolean);
     expect(plain).toMatchObject({ content: [image, { text: NO_VISION }] });

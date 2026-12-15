@@ -1223,7 +1223,7 @@ is false. A recipe that was discovered before hosts reported this is tried.
 accepts.
 
 - A create or an edit with more references than that skips the recipe.
-- Krea 2, Z-Image and FLUX accept none. Thus a call with a reference photo
+- Krea 2, Z-Image and SDXL accept none. Thus a call with a reference photo
   continues to a recipe that accepts one, such as Qwen-Image 2.1.
 - A cloud provider whose adapter declares no references is skipped in the
   same manner.

@@ -65,7 +65,7 @@ describe("delegation in lyricad", () => {
     expect(list.map((t) => t.id)).toEqual([thread.id]);
     expect(list[0]!.children.map((c) => c.id)).toEqual([fork.id]);
 
-    // Her next turn sees the result.
+    // The agent's next turn sees the result.
     parent.reply({ text: "It's in the shed." });
     const next = ada.events(`${path}/events`);
     await ada.post(`${path}/messages`, { text: "so?" });

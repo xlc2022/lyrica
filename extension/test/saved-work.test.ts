@@ -23,7 +23,7 @@ describe("saved before discarding", () => {
     expect(git(d, "status", "--porcelain")).toBe(status);
     const [ref] = saved(d);
     expect(ref).toMatch(/^refs\/lyrica\/saved\/\d{8}T\d{6}Z-[0-9a-f]{7}$/);
-    // What she is told: the ref, and how to bring the work back.
+    // What the agent is told: the ref, and how to bring the work back.
     expect(saves).toEqual([{ dir: d, ref }]);
     expect(savedNote(saves)).toContain(`git checkout ${ref} -- .`);
     expect(git(d, "show", `${ref}:a.txt`)).toBe("two");

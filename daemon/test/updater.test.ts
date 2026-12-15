@@ -45,7 +45,7 @@ esac
   for (const f of ["systemctl", "node", "build"]) chmodSync(join(fake, f), 0o755);
   writeFileSync(join(fake, "lyricad"), "active\n");
 
-  // Her data: two databases, and the update socket's fake lyricad.
+  // The data: two databases, and the update socket's fake lyricad.
   mkdirSync(join(state, "users", "u1"), { recursive: true });
   writeFileSync(join(state, "self.db"), "self v0");
   writeFileSync(join(state, "users", "u1", "user.db"), "user v0");

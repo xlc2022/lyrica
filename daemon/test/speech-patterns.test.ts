@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sentences, speakable } from "../src/speech.ts";
 
-// Read aloud runs on lyricad's thread over her reply, which may quote a page;
+// Read aloud runs on lyricad's thread over the agent's reply, which may quote a page;
 // each crafted 64 KB line here took seconds before its patterns were made linear.
 
 const fill = (unit: string, end = "") => unit.repeat(Math.ceil(65536 / unit.length)) + end;

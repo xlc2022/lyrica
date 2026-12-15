@@ -75,7 +75,7 @@ describe("command output", () => {
     expect(outputs.text("web/t1", "c3")).toHaveLength(big.length);
   });
 
-  it("gives her a numbered page, the next line to go on from, and matches for a pattern", async () => {
+  it("gives the agent a numbered page, the next line to go on from, and matches for a pattern", async () => {
     const text = Array.from({ length: 500 }, (_, i) => (i === 420 ? "E: Unable to locate package nvidia-driver" : `line ${i + 1}`)).join("\n");
     const page = await outputPage(text, { from: 1, lines: 3 });
     expect(page).toBe("Lines 1-3 of 500; from: 4 goes on:\n  1  line 1\n  2  line 2\n  3  line 3");
@@ -98,7 +98,7 @@ describe("command output", () => {
     expect(matchingLines(text, "^$")).toEqual([]);
     expect(matchingLines("a\n\nb", "^$")).toEqual([1]);
     expect(matchingLines("x\n".repeat(1000), "x", 3)).toEqual([0, 1, 2]);
-    // Her page stops counting past the matches it can show.
+    // The page stops counting past the matches it can show.
     expect(outputPage("e: x\n".repeat(5000), { pattern: "e:" })).toMatch(/^200 or more of 5,000 lines match; the first 200:/);
   });
 

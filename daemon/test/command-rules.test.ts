@@ -14,7 +14,7 @@ async function setup(runCommand = (_command: string) => Buffer.from("ran")) {
   vi.spyOn(Workspace.prototype, "targetFor").mockImplementation(() => ({
     name: "sandbox", cwd: async () => "/workspace", folders: () => [],
     run: async (argv: string[]) => { runs.push(argv); return { code: 0, stdout: Buffer.from("ok"), stderr: Buffer.alloc(0) }; },
-    ops: () => ({ bash: { exec: async (command: string, _cwd: string, opts: { onData: (b: Buffer) => void }) => { // A save before a command that throws work away (extension/src/workspace.ts) isn't one of hers.
+    ops: () => ({ bash: { exec: async (command: string, _cwd: string, opts: { onData: (b: Buffer) => void }) => { // A save before a command that throws work away (extension/src/workspace.ts) isn't one of the agent's.
       if (!command.includes("refs/lyrica/saved")) commands.push(command); opts.onData(runCommand(command)); return { exitCode: 0 }; } } }),
   } as unknown as ExecutionTarget));
   const rt = await runtime();
@@ -282,7 +282,7 @@ describe("project checks through lyricad", () => {
     await stream.until(e => e.type === "turn_end");
     stream.close();
     const notices = async () => (await s.ada.get<MessagePage>(`${s.childPath}/messages`)).body.messages.filter((m) => m.role === "notice").map((m) => m.parts[0]);
-    // The checks ran once on her reply, and passed.
+    // The checks ran once on the agent's reply, and passed.
     await vi.waitFor(async () => expect(await notices()).toEqual([{ type: "delegation", text: "`npm test`", status: "checks-passed" }]));
     expect(s.runs.filter((r) => r.some((a) => a.includes("npm test")))).toEqual([["sh", "-c", "cd \"$1\" && sh -c \"$2\" 2>&1", "sh", "/workspace/repos/garden", "npm test"]]);
   });

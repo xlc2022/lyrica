@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   adoptLocalKiwix, adoptLocalSearxng, bootstrap, botChecks, kiwixAddress, isMounted, isTmpfs, codexImage, DEFAULT_NAME, HostRefused, isRestricted, WebTally, Keyring, Memory, Models, Offline, PersonaProposals, PersonaStore, PRONOUN_PRESETS, searxngAddress, selfName, setSelfName,
-  SystemdCredentials, ThreadPrefs, ThreadShares, Users, WrongPassword, Workspace, finishWipe, jobNotice, STOPPED_BY_HER, homeWiped, homeWipePending, useTailnetProxy, wipePending, wipePools, forgetVectors,
+  SystemdCredentials, ThreadPrefs, ThreadShares, Users, WrongPassword, Workspace, finishWipe, jobNotice, STOPPED_BY_AGENT, homeWiped, homeWipePending, useTailnetProxy, wipePending, wipePools, forgetVectors,
   localDate, localTime, serverZone, wall, zonedTime, zoneOf,
   type Argon2Params, type CredentialStore, type Pool, type ThreadsLimits, type User,
 } from "@lyrica/core";
@@ -40,7 +40,7 @@ const POOLS = ["general", "private"] as const satisfies readonly Pool[];
 /** One user's pool, due its scheduled sleep. */
 export interface Sleeper { userId: string; pool: Pool }
 const JOB_WAKE = "A background command ended: its notice is above (and any others that ended with it). Carry on with what it was for, or say what it found.";
-/** What an idle thread is woken with when a clip she started is made, or fails. */
+/** What an idle thread is woken with when a clip the agent started is made, or fails. */
 const CLIP_WAKE = "A clip you started in the background is done: its notice is above, and the chat shows the clip. Tell them it's ready, or why it failed.";
 import {
   checkOrigin, fromLoopback, HttpError, makeRequest, match, plainAddress, readBody, secureServer, SECURITY_HEADERS, sendJson, serveStatic, statusOf, Updating, wrongDoor,
@@ -75,7 +75,7 @@ export interface LyricadOptions {
     resolve?: (name: string) => Promise<string[]>;
     /** How long a new name may take to get its certificate (default 90 s). */
     certWaitMs?: number;
-    /** How often her tailnet certificate is read again for Caddy (tests). */
+    /** How often the server's tailnet certificate is read again for Caddy (tests). */
     renewMs?: number;
     /** An extra CA trusted when checking that certificate (tests). */
     trustCa?: string;
@@ -85,7 +85,7 @@ export interface LyricadOptions {
     servePort?: number;
   };
   /**
-   * Her tailscaled: the `tailscale` binary (default: on PATH), her socket, and
+   * The harness's tailscaled: the `tailscale` binary (default: on PATH), its socket, and
    * its loopback proxy (`host:port`, `--outbound-http-proxy-listen`), through
    * which calls to tailnet hosts go. No proxy: tailnet hosts are dialled directly.
    */
@@ -153,7 +153,7 @@ export interface Services {
   routines: Routines;
   /** CI wakes: polls each thread's open pull requests and hands the notes to the wake-up path. */
   forge: ForgeWatcher;
-  /** Clips her image tool makes in the background. */
+  /** Clips the agent's image tool makes in the background. */
   clips: ClipJobs;
   users: Users;
   memory: Memory;
@@ -173,7 +173,7 @@ export interface Services {
   sleep: Sleep;
   host: ThreadHost;
   web: WebAccess;
-  /** Her own tailscaled. */
+  /** The harness's own tailscaled. */
   tailnet: TailnetControl;
   /** The user's own groups and unread marks on threads, in user.db. */
   prefs: ThreadPrefs;
@@ -191,7 +191,7 @@ const SERVE_PORT = 7342;
 
 
 /**
- * A listener behind a proxy (Caddy, or her tailscaled's serve), which keeps idle connections to it: Caddy keeps them
+ * A listener behind a proxy (Caddy, or the harness's tailscaled serve), which keeps idle connections to it: Caddy keeps them
  * two minutes, and Node closes them after five seconds. Whenever lyricad's one thread was busy past those five seconds, the closing timers
  * fired before the requests that had arrived on those connections were read, so each was reset and Caddy answered
  * 502. Held open past the proxy's two minutes, such a request is answered as soon as the thread is free.
@@ -231,13 +231,13 @@ export class Lyricad implements Drainable {
   /** Whether SearXNG goes through Mullvad, as last read from self.db; while locked SearXNG's way out is shut. */
   private searxngMullvad = false;
   port = 0;
-  /** The loopback port only `tailscale serve` targets: requests on it came through her tailnet address. */
+  /** The loopback port only `tailscale serve` targets: requests on it came through the server's tailnet address. */
   servePort = 0;
   /** While setting up: the one-time code the setup page asks for. */
   private setupCode: string | undefined;
   /** Names plain-HTTP requests were addressed to, each logged once. */
   private readonly wrongDoors = new Set<string>();
-  /** Her name, as last read or set: answered while locked, from a copy beside self.db. */
+  /** The agent's name, as last read or set: answered while locked, from a copy beside self.db. */
   private nameSeen: string | undefined;
   private readonly nightly: NodeJS.Timeout;
   /** The server's date the night's chores last ran, so they run once a night. */
@@ -289,9 +289,9 @@ export class Lyricad implements Drainable {
   get locked(): boolean { return !this.services; }
 
   /**
-   * Loopback ports a sandbox never reaches, even with Local services on: hers,
-   * and her tailscaled's proxy, which would carry her commands to any peer on
-   * her tailnet past the network switches.
+   * Loopback ports a sandbox never reaches, even with Local services on: lyricad's own,
+   * and its tailscaled proxy, which would carry the agent's commands to any peer on
+   * the tailnet past the network switches.
    */
   get sandboxExcluded(): number[] {
     const proxy = this.opts.tailnet?.proxy;
@@ -341,7 +341,7 @@ export class Lyricad implements Drainable {
     if (this.opts.clientSocket) this.servers.push(await this.listenLocal(this.opts.clientSocket, 0o660));
     const updateSocket = this.opts.update?.socket === false ? undefined : this.opts.update?.socket ?? join(this.opts.home, "update.sock");
     if (updateSocket) this.servers.push(await listenUpdateSocket(updateSocket, this, this.log));
-    // Only her tailscaled's `serve` targets this one, so a request on it came through her tailnet address.
+    // Only the harness's tailscaled `serve` targets this one, so a request on it came through the server's tailnet address.
     const serve = proxied(createServer((req, res) => void this.handle(req, res, this.behind("tailnet"), "tailnet", true)));
     await new Promise<void>((resolve, reject) => { serve.once("error", reject); serve.listen(this.opts.web?.servePort ?? (this.opts.port === 0 ? 0 : SERVE_PORT), "127.0.0.1", resolve); });
     this.servePort = (serve.address() as AddressInfo).port;
@@ -352,7 +352,7 @@ export class Lyricad implements Drainable {
       await egress(() => (!this.services ? REFUSE : this.searxngMullvad ? this.mullvad.dial : undefined), egressPort).then((s) => this.servers.push(s),
         (err: Error) => this.log(`SearXNG's way out (127.0.0.1:${egressPort}) didn't open: ${firstLine(err)}`));
     }
-    this.log(`lyricad listening on 127.0.0.1:${this.port}${socket ? ` and ${socket}` : ""}, and on 127.0.0.1:${this.servePort} for her tailnet`);
+    this.log(`lyricad listening on 127.0.0.1:${this.port}${socket ? ` and ${socket}` : ""}, and on 127.0.0.1:${this.servePort} for the tailnet`);
     mkdirSync(this.opts.home, { recursive: true, mode: 0o700 });
     if (this.settingUp) await this.beginSetup();
     await this.directAddresses();
@@ -482,7 +482,7 @@ export class Lyricad implements Drainable {
   }
   private mullvadConf: WireGuardConf | undefined;
 
-  /** Her name: from self.db once unlocked, else the copy beside it. */
+  /** The agent's name: from self.db once unlocked, else the copy beside it. */
   name(): string {
     if (this.services) return selfName(this.keyring.self());
     if (this.nameSeen === undefined) {
@@ -491,14 +491,14 @@ export class Lyricad implements Drainable {
     return this.nameSeen;
   }
 
-  /** Sets her name (administrators). Nothing already written is rewritten. */
+  /** Sets the agent's name (administrators). Nothing already written is rewritten. */
   setName(name: string): string {
     const n = setSelfName(this.keyring.self(), name);
     this.rememberName(n);
     return n;
   }
 
-  /** Her name isn't memory: a copy beside self.db lets the unlock page say it. */
+  /** The agent's name isn't memory: a copy beside self.db lets the unlock page say it. */
   private rememberName(name: string): void {
     this.nameSeen = name;
     writeFileSync(this.namePath, `${name}\n`, { mode: 0o600 });
@@ -554,7 +554,7 @@ export class Lyricad implements Drainable {
     const jobWakes = new Map<string, NodeJS.Timeout>();
     /**
      * Wakes the thread once, a few seconds after the first of the endings `kind` names, with all their notices.
-     * A turn running then is waited out, and the thread wakes after it only if it is still open and her last
+     * A turn running then is waited out, and the thread wakes after it only if it is still open and the agent's last
      * reply came before a notice: one that landed mid-turn was read there. A resolved thread keeps its notices
      * as cards and is neither reopened nor woken (late test results after a merge would only cost a turn).
      */
@@ -573,7 +573,7 @@ export class Lyricad implements Drainable {
       };
       jobWakes.set(k, setTimeout(check, ms).unref());
     };
-    /** Whether a notice came after her last reply in the thread. */
+    /** Whether a notice came after the agent's last reply in the thread. */
     const unread = (t: { userId: string; pool: Pool; threadId: string }): boolean => {
       const view = memory.openThreadView(t.userId, t.pool);
       try { return view.own.lastEntry(t.threadId, ["assistant", "custom_message"])?.role === "custom_message"; } finally { view.close(); }
@@ -584,7 +584,7 @@ export class Lyricad implements Drainable {
       delegation.deliver({ user: { id: t.userId }, pool: t.pool, threadId: t.threadId } as Parameters<Delegation["deliver"]>[0], content, withId);
       host.delivered(t.userId, t.pool, t.threadId, content, withId);
     };
-    // Clips she makes in the background: the thread gets the clip, or why there is none, and wakes to say so.
+    // Clips the agent makes in the background: the thread gets the clip, or why there is none, and wakes to say so.
     const clips = new ClipJobs({
       // The call goes with it, so the clip keeps its prompt's marker (docs/ux.md, "A clip the agent made").
       done: (t, made, toolCallId) => { notify(t, made.text, { status: "clip", video: made.video, call: { toolCallId, args: made.args } }); wakeSoon(t, "clip", CLIP_WAKE); },
@@ -627,8 +627,8 @@ export class Lyricad implements Drainable {
       onJobs: (t) => { host.peek(t.userId, t.pool, t.threadId)?.unbuffered({ type: "jobs" }); const parent = children.parentOf(t.userId, t.pool, t.threadId); if (parent) host.changed(t.userId, t.pool, parent, t.threadId); },
       // A background command ended: its thread gets a notice, as a background subagent's result, and an idle thread wakes once.
       onJobEnd: (t, job, output) => {
-        // A job she stopped herself: her jobs stop already told her, and a notice would only cost her a turn each.
-        if (job.state === "stopped" && job.reason === STOPPED_BY_HER) return;
+        // A job the agent stopped itself: its jobs stop already said so, and a notice would only cost a turn each.
+        if (job.state === "stopped" && job.reason === STOPPED_BY_AGENT) return;
         const content = jobNotice(job, output);
         const details = { status: "job", quiet: true, id: randomBytes(8).toString("hex") };
         try {
@@ -661,7 +661,7 @@ export class Lyricad implements Drainable {
     // A subagent's approvals are asked in its thread and its parent's, through the host built next.
     let host!: ThreadHost;
     let forge!: ForgeWatcher;
-    // How often sites turn her web tools away, by status and bot check only; logged once a day.
+    // How often sites turn the agent's web tools away, by status and bot check only; logged once a day.
     const webTally = new WebTally(() => keyring.self(), this.log);
     const tally = webTally.count.bind(webTally);
     const delegation = new Delegation({ users, memory, models, workspace, cwd, limits: this.opts.delegation, approve: (r, signal) => host.approveSubagent(r, signal), name: () => selfName(keyring.self()), searxng: () => searxngAddress(keyring.self()), kiwix: () => kiwixAddress(keyring.self()), botChecks: () => botChecks(keyring.self()), tally });
@@ -710,7 +710,7 @@ export class Lyricad implements Drainable {
       wakeups: (): Wakeups => wakeups,
       watch: (u, p, t, repo, n) => forge.watch(u, p, t, repo, n),
       watchable: (u, t) => forge.watchable(u, t),
-      // What will wake an idle thread (docs/delegation.md, "Told when a child ends"): her running commands, CI not yet reported, wake-ups.
+      // What will wake an idle thread (docs/delegation.md, "Told when a child ends"): the agent's running commands, CI not yet reported, wake-ups.
       waits: (u, p, t, since) => [
         ...workspace.jobs.list({ userId: u, pool: p, threadId: t }).filter((j) => j.state === "running" && !j.kind).map((j) => `background command ${j.id}${j.name ? ` (${j.name})` : ""}`),
         ...forge.pending(u, p, t, since).map((w) => `CI on ${w.repo}#${w.number}`),
@@ -860,7 +860,7 @@ export class Lyricad implements Drainable {
     this.sessions.dropUser(userId);
     await this.stopWork(userId);
     this.keyring.lockUser(userId);
-    // Recall's vectors held in memory are hers too: they go with the key.
+    // Recall's vectors held in memory belong to the user too: they go with the key.
     forgetVectors(this.services!.users.userDir(userId) + "/");
     await this.services!.host.close(userId);
     await this.services!.workspace.unmountHome(userId).catch((err: Error) => this.log(`unmounting a home workspace failed: ${firstLine(err)}`));
@@ -1275,7 +1275,7 @@ export class Lyricad implements Drainable {
   /**
    * `plain`: one of the two plain-HTTP loopback listeners. A request there
    * addressed to a name that isn't this machine came through a forwarder to
-   * loopback (her userspace tailscaled hands every port on her tailnet
+   * loopback (the userspace tailscaled hands every port on the server's tailnet
    * address to the same port here), where the Secure login cookie can never
    * be set: it is sent to the HTTPS front door, or told why it can't log in.
    */
@@ -1294,7 +1294,7 @@ export class Lyricad implements Drainable {
         this.wrongDoor(name, path, url.search, method, res);
         return;
       }
-      // The Forgejo/Gitea webhook answers only on her tailnet listener: a signed nudge to poll at once.
+      // The Forgejo/Gitea webhook answers only on the tailnet listener: a signed nudge to poll at once.
       if (method === "POST" && path.startsWith("/hooks/forge/")) {
         routeName = "/hooks/forge/:account";
         if (via !== "tailnet") throw new HttpError(404, "not found");
@@ -1339,7 +1339,7 @@ export class Lyricad implements Drainable {
   /**
    * Whose forwarded headers a plain listener believes: loopback's, but only
    * while that listener's proxy is in front of it (the built-in Caddy on the
-   * main port, `tailscale serve` on the serve port). Her userspace tailscaled
+   * main port, `tailscale serve` on the serve port). The userspace tailscaled
    * hands every tailnet peer to loopback too, and those must not pick their
    * own address, host or scheme. The front comes from self.db once unlocked,
    * and before that from the file WebAccess keeps beside it; an install from
@@ -1349,7 +1349,7 @@ export class Lyricad implements Drainable {
     return (remote) => fromLoopback(remote) && fronts(this.services?.web.front() ?? this.frontSaved, proxy);
   }
 
-  /** Her tailnet DNS name and address while `tailscale serve` is on, which a page it serves may name as its origin. */
+  /** The server's tailnet DNS name and address while `tailscale serve` is on, which a page it serves may name as its origin. */
   private tailnetNames(): string[] {
     const t = this.services?.web.tailnetHosts();
     return t ? [t.dnsName, ...(t.address ? [t.address] : [])] : [];

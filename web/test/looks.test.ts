@@ -9,7 +9,7 @@ const turn = (id: string, ...texts: string[]): Message => ({
 });
 
 describe("a look at the project's threads", () => {
-  it("counts what it told from its own record, and leaves her next turn's messages as her own", () => {
+  it("counts what it told from its own record, and leaves the agent's next turn messages as its own", () => {
     const l = look("l", { kind: "watching", told: [{ threadId: "a", text: "Add tulips." }, { threadId: "b", text: "Stop." }] });
     const { told, folded } = foldLooks([l, turn("t", "Another thing.")], "general");
     expect(told.get("l")).toEqual([
@@ -19,13 +19,13 @@ describe("a look at the project's threads", () => {
     expect(folded.size).toBe(0);
   });
 
-  it("shows no told when the look told no thread, even if her next turn messaged one", () => {
+  it("shows no told when the look told no thread, even if the agent's next turn messaged one", () => {
     const { told, folded } = foldLooks([look("l", { kind: "watching", told: [] }), turn("t", "Hello.")], "general");
     expect(told.get("l")).toEqual([]);
     expect(folded.size).toBe(0);
   });
 
-  it("counts an older look by her next turn's messages, and folds that turn into it", () => {
+  it("counts an older look by the agent's next turn messages, and folds that turn into it", () => {
     const { told, folded } = foldLooks([look("l", { kind: "watching" }), turn("t", "One.", "Two.")], "general");
     expect(told.get("l")?.map((t) => t.text)).toEqual(["One.", "Two."]);
     expect([...folded]).toEqual(["t"]);

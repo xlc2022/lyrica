@@ -15,7 +15,7 @@ afterEach(() => { vi.restoreAllMocks(); for (const folder of welcomeFolders.spli
 // Projects: a project chat whose child threads are the project's threads.
 
 const said = (c: ChatRequest) => JSON.stringify(c.messages);
-/** What started this request's run: the messages after her last reply (a wake is followed by her turn message). */
+/** What started this request's run: the messages after the agent's last reply (a wake is followed by its turn message). */
 const started = (c: ChatRequest) => JSON.stringify(c.messages.slice(c.messages.findLastIndex((m) => m.role === "assistant") + 1));
 /** Which thread a request is from: its first user message's text says so in these tests. */
 const who = (c: ChatRequest) => (JSON.stringify(c.messages[0]?.content ?? "").includes("Reply with JSON only") ? "watching"
@@ -105,7 +105,7 @@ describe("projects", () => {
     expect(JSON.stringify(local)).toContain("box/qwen4-claude-opus-distill");
   });
 
-  it("switches her own model when asked, and Thread settings and the model pill follow at once", async () => {
+  it("switches the chat's own model when asked, and Thread settings and the model pill follow at once", async () => {
     const s = await setup();
     const other = await fakeOpenAI({ label: "box", models: [{ id: "gemma-5-12b" }] });
     // The go-on turn switches again: that switch waits for the person, so switches can't chain unattended.
@@ -345,7 +345,7 @@ describe("projects", () => {
     expect((await get()).projectSettings?.commandRules).toEqual(commandRules);
   });
 
-  it("saves her instructions, leaves a draft while Ask first is on, and only the user turns Ask first off", async () => {
+  it("saves the agent's instructions, leaves a draft while Ask first is on, and only the user turns Ask first off", async () => {
     const { ada, script, say, path } = await setup();
     const get = async () => (await ada.get<ThreadSummary>(path)).body;
     script("chat").push(tool({ action: "instructions", instructions: "Water at dawn" }), { text: "Saved." });
@@ -361,7 +361,7 @@ describe("projects", () => {
     await ada.patch(path, { instructions: "Water at dusk" });
     expect(await get()).toMatchObject({ instructions: "Water at dusk", projectSettings: { askFirstInstructions: true } });
 
-    // She can turn Ask first on, never off: the action has no way to.
+    // The agent can turn Ask first on, never off: the action has no way to.
     await ada.patch(path, { askFirstInstructions: false });
     script("chat").push(tool({ action: "instructions", askFirst: true }), { text: "Asking first now." });
     await say("Check with me before changing them");
@@ -657,7 +657,7 @@ describe("projects", () => {
     expect(requests.filter((c) => who(c) === "watching")).toHaveLength(0);
   });
 
-  it("drop a wake-up she set before resolving the thread, rather than reopening it", async () => {
+  it("drop a wake-up the agent set before resolving the thread, rather than reopening it", async () => {
     const { d, rt, script, requests, say, threadPath, messages } = await setup({ threads: { concurrency: 5 } });
     script("chat").push(start(["DNS", "dns: move DNS to the router"]), { text: "Started." });
     script("dns").push(tool({ action: "later", minutes: 5, note: "Check the leases." }), tool({ action: "resolve" }), { text: "Done." });
@@ -724,7 +724,7 @@ describe("projects", () => {
     expect(look).toHaveLength(1);
     expect(look[0]!.from).toEqual({ kind: "watching", told: [] });
     expect(look[0]!.parts[0]).toEqual({ type: "text", text: `In [t:${dns}]: the person wrote there.\n\nTold no thread.\nRaised: "Moving DNS to the router breaks the NAS leases: which first?"` });
-    // Her turn saw the marked look and the line raised; the quotes went only to the Watching model.
+    // The agent's turn saw the marked look and the line raised; the quotes went only to the Watching model.
     const turn = requests.filter((c) => who(c) === "chat").at(-1)!;
     expect(JSON.stringify(turn.messages)).toContain("[Watching threads]");
     expect(JSON.stringify(turn.messages)).toContain("breaks the NAS leases");
@@ -1109,12 +1109,12 @@ describe("projects", () => {
     expect((await get(started.id)).anchor).toBe(first);
   });
 
-  it("delete what removed turns told their threads, so it can't come back to her", async () => {
+  it("delete what removed turns told their threads, so it can't come back to the agent", async () => {
     const { ada, script, say, path, threadPath, messages, requests, stream, overview } = await setup();
     script("chat").push(start(["DNS", "dns: move DNS"]), { text: "Started." });
     const dns = ends((await say("move DNS")).events)[0]!.threads![0]!.id;
     await until(() => messages(threadPath(dns)), (m) => m.some((x) => x.role === "assistant"));
-    // In the turn that goes, she tells DNS a secret and starts a second thread; DNS reports it back only after the delete.
+    // In the turn that goes, the agent tells DNS a secret and starts a second thread; DNS reports it back only after the delete.
     let report!: () => void;
     const reported = new Promise<void>((r) => (report = r));
     script("dns").push(async () => { await reported; return tool({ action: "message", to: "parent", text: "dns heard SECRET-B" }); }, { text: "dns done" });
@@ -1140,7 +1140,7 @@ describe("projects", () => {
     expect(left).toContain("move DNS");
     expect((await ada.get(threadPath(vault))).status).toBe(404);
     expect((await overview()).threads.map((t) => t.id)).toEqual([dns]);
-    // Nothing wakes her with it, and her next turn doesn't see it.
+    // Nothing wakes the agent with it, and its next turn doesn't see it.
     const k = requests.length;
     await new Promise((go) => setTimeout(go, 500));
     script("chat").push({ text: "ok" });

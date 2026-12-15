@@ -69,7 +69,7 @@ function describe(store: PoolStore, id: string): string {
   if (!item) return `a deleted ${KIND_WORD[kind ?? "line"]}`;
   if (kind === "page") return `the page ${quoted(store.portable(item.title || id.slice(2)))}`;
   if (kind === "wake") return "WAKE";
-  if (kind === "journal") return `her journal, ${day(item.createdAt)}`;
+  if (kind === "journal") return `journal, ${day(item.createdAt)}`;
   return `a memory, ${day(item.createdAt)}: ${quoted(firstLine(store.portable(item.text), 80))}`;
 }
 
@@ -201,7 +201,7 @@ function exists(store: PoolStore, id: string): boolean {
  * new page; a project's page whose project isn't here is skipped, so nothing
  * of a project lands outside it. Every line is written as one the user
  * added, citing nothing, unless `keepOrigin`: a Lyrica file's lines stay
- * hers, sleep's or the user's, and keep the messages they came from when
+ * the agent's, sleep's or the user's, and keep the messages they came from when
  * `arriving` says the same import brings those threads into the target pool
  * (`rename` respells the IDs of threads that arrive under another ID). The
  * caps hold: an import that would pass one is refused whole, saying which page.

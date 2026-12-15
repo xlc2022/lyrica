@@ -38,7 +38,7 @@ beforeAll(async () => {
 });
 afterAll(() => { upstream.close(); rmSync(dir, { recursive: true, force: true }); });
 
-// Her tailscaled's proxy, as a stand-in (core/test/tailnet.test.ts): every CONNECT goes to the same port on loopback, and the targets are kept.
+// The harness's tailscaled proxy, as a stand-in (core/test/tailnet.test.ts): every CONNECT goes to the same port on loopback, and the targets are kept.
 const targets: string[] = [];
 const proxy = createTcpServer((client: Socket) => {
   client.once("data", (head) => {
@@ -161,7 +161,7 @@ describe("a run's relay for Git", () => {
     }
   });
 
-  it("reaches a forge on her tailnet through her tailscaled's proxy, and every other host as before", async () => {
+  it("reaches a forge on the tailnet through the harness's tailscaled proxy, and every other host as before", async () => {
     const port = new URL(base).port;
     const relay = await openRelay({
       forge: [credential({}), credential({ repo: "ada/notes", kind: "forgejo", host: "forge.tail1234.ts.net", token: FORGE_TOKEN, placeholder: "lyrica_placeholder_forge" })],

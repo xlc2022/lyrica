@@ -1,5 +1,5 @@
 // Code coloured by language (docs/ux.md §6, "Lyrica's inner workings" and "Code in a message"): a tool call's
-// arguments, a read's file text and fenced code in her messages. The grammars load the first time code shows, so a
+// arguments, a read's file text and fenced code in the agent's messages. The grammars load the first time code shows, so a
 // page with none never fetches them; until then, and for a language with none, the text shows uncoloured.
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Root, RootContent } from "hast";
@@ -156,7 +156,7 @@ function colour(ll: Lowlight | undefined, lang: string | undefined, text: string
 
 /**
  * `text` coloured as `lang`; a shell script's heredocs as the program they feed, each set off by a faint rule.
- * `plain` (a field she is still writing) shows it uncoloured, so a half-written string can't colour the rest.
+ * `plain` (a field the agent is still writing) shows it uncoloured, so a half-written string can't colour the rest.
  */
 export function Highlighted({ text, lang, plain }: { text: string; lang?: string; plain?: boolean }) {
   const ll = useGrammars(Boolean(lang) && !plain);

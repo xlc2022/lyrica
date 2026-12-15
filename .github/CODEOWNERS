@@ -1,6 +1,6 @@
 # Boundary code (DESIGN.md, "Updates and self-editing"): GitHub asks the operator to
 # review any pull request that touches these paths. It isn't required for
-# merging; Lyrica waits for the operator's approval on such a pull request of hers.
+# merging; a pull request the agent opens there waits for the operator's approval.
 /core/src/keyring.ts      @xlc2022
 /core/src/users.ts        @xlc2022
 /core/src/migrations.ts   @xlc2022

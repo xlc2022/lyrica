@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-// Principle 5: a non-zero exit isn't always a failure. She read rg's "no
+// Principle 5: a non-zero exit isn't always a failure. The agent read rg's "no
 // matches" and gh pr checks' "still pending" as errors, so a bash result
 // says what a well-known exit code means.
 

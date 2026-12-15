@@ -4,7 +4,7 @@ import {
   get, put, u,
   type WebAccess, type WebAccessChange, type WebAccessSnippet, type WebAccessStatus, type WebMode,
 } from "./api.ts";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { ErrorText, Switch, useAction, useLoad } from "./ui.tsx";
 
 const MODES: { mode: WebMode; label: string; hint: () => string }[] = [
@@ -43,7 +43,7 @@ function WebAccessForm({ path, access, onSaved }: { path: string; access: WebAcc
     Object.fromEntries(Object.entries(b?.credentials ?? {}).flatMap(([k, v]) => (v.value !== undefined ? [[k, v.value]] : []))));
   const [email, setEmail] = useState(b?.email ?? "");
   const [staging, setStaging] = useState(b?.staging ?? false);
-  // On while Tailnet is: switching from Tailnet to Built-in keeps her ts.net name unless it's turned off.
+  // On while Tailnet is: switching from Tailnet to Built-in keeps the server's ts.net name unless it's turned off.
   const [tailnet, setTailnet] = useState(access.tailnet !== null);
   const e = access.external;
   const [extAddress, setExtAddress] = useState(e?.address ?? access.addresses[0]?.address ?? "");
@@ -75,7 +75,7 @@ function WebAccessForm({ path, access, onSaved }: { path: string; access: WebAcc
   return (
     <form className="stack" onSubmit={(ev) => { ev.preventDefault(); void save(); }}>
       <fieldset className="group" disabled={busy}>
-        <legend>How {her()} is reached</legend>
+        <legend>How {agentName()} is reached</legend>
         {MODES.map((m) => (
           <label key={m.mode} className="switch">
             <input type="radio" name="web-mode" checked={mode === m.mode} onChange={() => setMode(m.mode)} />

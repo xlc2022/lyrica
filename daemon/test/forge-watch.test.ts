@@ -212,9 +212,9 @@ describe("the forge watcher", () => {
     expect(pending(at(3).getTime())).toEqual([]);
   });
 
-  it("shares one wake between a finished check and a new review in the same poll, and her own review adds nothing", async () => {
+  it("shares one wake between a finished check and a new review in the same poll, and the agent's own review adds nothing", async () => {
     const s = await setupForge();
-    // Her own review beside sam's adds nothing to the note.
+    // The agent's own review beside sam's adds nothing to the note.
     routeForgejo(s.fake, { status: statusBody(finishedChecks()), reviews: [
       { id: 1, reviewer: { login: "sam" }, state: "APPROVED", submitted_at: "2026-01-01T00:01:00Z" },
       { id: 2, reviewer: { login: "lyrica-bot" }, state: "APPROVED", submitted_at: "2026-01-01T00:02:00Z" },
@@ -296,12 +296,12 @@ describe("the forge watcher", () => {
     expect(s.logs).toContain("a forge poll of ada/lyrica#12 failed: GitHub answered 403");
   });
 
-  it("watches an open pull request her relay didn't see opened, once, and refuses one it can't watch", async () => {
+  it("watches an open pull request the agent's relay didn't see opened, once, and refuses one it can't watch", async () => {
     const s = await setupForge();
     const p = forgejoPaths(FORGEJO_PREFIX);
     const watch = (repo: string, n: number) => s.forge.watch(s.user.id, "general", s.thread.id, repo, n);
     expect(s.forge.watchable(s.user.id, s.thread.id)).toBe(true);
-    // Offered whatever the thread's repositories are now, so removing one and adding it back leaves her tools alone.
+    // Offered whatever the thread's repositories are now, so removing one and adding it back leaves the agent's tools alone.
     s.settings.setThread(s.thread.id, "general", { repositories: [] });
     expect(s.forge.watchable(s.user.id, s.thread.id)).toBe(true);
     await expect(watch("ada/lyrica", 12)).rejects.toThrow("isn't one of this thread's repositories");
@@ -376,7 +376,7 @@ describe("the forge watcher", () => {
     expect(s.fake.asked).toHaveLength(asked); // within the ten-minute ease
   });
 
-  it("ends the watch with one note when the pull is merged or closed, silently when she merged it, and with one note on a 403", async () => {
+  it("ends the watch with one note when the pull is merged or closed, silently when the agent merged it, and with one note on a 403", async () => {
     const ends: [Record<string, unknown>, string | undefined][] = [
       [{ state: "closed", merged: true, merged_at: "2026-01-01T00:00:00Z", merged_by: { login: "sam" } }, `PR #12 (${HEAD_A.slice(0, 7)}): merged, so I've stopped watching.`],
       [{ state: "closed", merged: false, merged_at: null }, `PR #12 (${HEAD_A.slice(0, 7)}): closed without merging, so I've stopped watching.`],
@@ -415,7 +415,7 @@ describe("the forge watcher", () => {
     expect(s.sent).toHaveLength(1);
   });
 
-  it("wakes past her own spent daily cap, and holds only past its own", async () => {
+  it("wakes past the agent's own spent daily cap, and holds only past its own", async () => {
     const s = await setupForge();
     s.own(o => {
       for (let n = 0; n < WAKEUP_LIMITS.perDay; n++) o.fireWakeup(o.addWakeup(s.thread.id, at(0).toISOString(), "", at(0).toISOString()), at(0).toISOString());
@@ -467,7 +467,7 @@ describe("forgeHostPrivate", () => {
     expect(await workspace.forgeHostPrivate({ host: "8.8.8.8" })).toBe(false);
   });
 
-  it("treats loopback and the locally-assigned ULA half of fc00::/7 as her own network", () => {
+  it("treats loopback and the locally-assigned ULA half of fc00::/7 as the operator's own network", () => {
     expect(inOwnNetwork("127.0.0.1")).toBe(true);
     expect(inOwnNetwork("fd00::1")).toBe(true); // fd00::/8, the assigned half of fc00::/7
     expect(inOwnNetwork("8.8.8.8")).toBe(false);

@@ -94,7 +94,7 @@ function collect(d: Lyricad, user: User, show: Api.Display): Api.Notification[] 
       const ask = o[pool].readAsk(th.id, q.n);
       if (!ask) continue;
       const order = [ask.recommended, ...ask.options.map((_, i) => i).filter(i => i !== ask.recommended)];
-      // The row says what the card says: her reason, never one answer's consequence standing in as a statement of fact. An
+      // The row says what the card says: the agent's reason, never one answer's consequence standing in as a statement of fact. An
       // answer button's tooltip carries its consequence. A Run that needs what the person types offers the card in place
       // (GET …/question/card) instead of answering; its answer buttons answer without input, as on the card.
       const reason = ask.context?.trim() ?? "";
@@ -144,7 +144,7 @@ function collect(d: Lyricad, user: User, show: Api.Display): Api.Notification[] 
         out.push({ id: `limit:${w.endpointId}/sleep/${pool}`, type: "limit", title: `Sleep waits for ${w.name}'s usage limit`, scope: pool, decision: true, until: w.until, at: w.until, actions: [fall] });
       }
     }
-    // Her items from the night, in the pools the display shows.
+    // The agent's items from the night, in the pools the display shows.
     for (const pool of pools) {
       for (const i of o[pool].listItems()) {
         // A persona item has its own suggestion or approval above, with the actions that count.
@@ -159,7 +159,7 @@ function collect(d: Lyricad, user: User, show: Api.Display): Api.Notification[] 
         });
       }
     }
-    // Her suggested persona changes, for the user to send on; one from Private only where the display shows Private.
+    // Suggested persona changes, for the user to send on; one from Private only where the display shows Private.
     for (const dr of s.proposals.drafts(user.id)) {
       if (dr.private && !pools.includes("private")) continue;
       out.push({
@@ -168,7 +168,7 @@ function collect(d: Lyricad, user: User, show: Api.Display): Api.Notification[] 
         actions: [{ label: "Drop", method: "DELETE", path: `${u}/proposals/${dr.id}`, danger: true }],
       });
     }
-    // Her skills waiting for approval, in the pools the display shows.
+    // The agent's skills waiting for approval, in the pools the display shows.
     for (const sk of pools.flatMap((p) => o[p].skills.all())) {
       if (sk.state !== "waiting") continue;
       const path = `${u}/skills/${sk.pool}/${encodeURIComponent(sk.name)}`;
@@ -192,7 +192,7 @@ function collect(d: Lyricad, user: User, show: Api.Display): Api.Notification[] 
     // Persona changes sent on by users, for administrators to approve.
     if (user.admin) {
       for (const p of s.persona.proposals()) {
-        // She writes every proposal (in her sleep); the user only sends it on, and an administrator's own goes straight here.
+        // Sleep writes every proposal; the user only sends it on, and an administrator's own goes straight here.
         const senderId = p.sentBy.replace(/^user:/, "");
         const by = senderId === user.id ? undefined : s.users.get(senderId)?.profile.displayName ?? "a user";
         const path = `${u}/admin/proposals/${p.id}`;

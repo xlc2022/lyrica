@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts kiwix-serve for her offline Wikipedia (docs/guides/wikipedia.md):
+# Starts kiwix-serve for the agent's offline Wikipedia (docs/guides/wikipedia.md):
 # every readable .zim in $ZIM_DIR, on 127.0.0.1:$KIWIX_PORT. The files go
 # through kiwix-manage into a library first, so a file kiwix-serve can't
 # open (a download still in progress under its final name, a cut-off copy)

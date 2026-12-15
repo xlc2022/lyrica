@@ -1,4 +1,4 @@
-# The SearXNG her web search uses, in Docker, on 127.0.0.1 only.
+# The SearXNG the agent's web search uses, in Docker, on 127.0.0.1 only.
 # daemon/deploy/install.sh installs it as /etc/systemd/system/lyrica-searxng.service
 # when the operator says yes to SearXNG; /etc/lyrica/searxng.env holds the
 # pinned image and the port. See docs/guides/searxng.md.

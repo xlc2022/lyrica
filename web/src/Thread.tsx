@@ -151,7 +151,7 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
   // Leaving the thread stops anything being read aloud.
   useEffect(() => stopReading, [base]);
 
-  // Show in thread, from the Files panel: the first message that names the file (the upload, or her call that wrote it).
+  // Show in thread, from the Files panel: the first message that names the file (the upload, or the agent's call that wrote it).
   const messages = t.messages;
   const showFile = useCallback((path: string) => {
     const names = (m: typeof messages[number]) => m.parts.some((p) => (p.type === "text" || p.type === "delegation") ? p.text.includes(path) : p.type === "tool" ? JSON.stringify(p.args ?? "").includes(path) : false);
@@ -290,7 +290,7 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
   } : undefined;
   function removeTurns(n: number, req: RewindRequest, hide: number) {
     const last = t.messages.findLast((m) => m.role === "user")?.n;
-    // What is sent again: the edited text, or the question her reply answered.
+    // What is sent again: the edited text, or the question the agent's reply answered.
     const resend = req.action === "edit" ? req.text : req.action === "regenerate"
       ? t.messages.filter((m) => m.n < n && m.role === "user" && !m.from).at(-1)?.parts.map((p) => (p.type === "text" ? p.text : "")).join("") : undefined;
     const go = () => { t.willResend(resend); void rewind(n, req); };
@@ -311,7 +311,7 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
   const phone = usePhone();
   // The stream's reading after a turn, or the one the settings brought (the open session's, else the last call's).
   const context = newerContext(t.live.context, settings.data?.context);
-  // Her checklist: the stream's, once a `steps` event came, else the summary's; none while Checklists is off.
+  // The agent's checklist: the stream's, once a `steps` event came, else the summary's; none while Checklists is off.
   const steps = ctx.me.display.checklists ? t.live.steps ?? s?.steps : undefined;
   // The thread's menu from the header's ⋯, the sidebar's own (docs/ux.md §6), under the button.
   const panel = usePanel();
@@ -329,7 +329,7 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
     ...(context ? { openContext: () => setOpenContext((n) => n + 1) } : {}),
     rename: (title) => patch<ThreadSummary>(base, { title }).then((x) => { summary.set(x); refreshThreads(); }),
     compact: (notes) => post(`${base}/compact`, { notes }),
-    // A project's threads are hers to start.
+    // In a project, the agent starts the threads.
     ...(!s.project && !inProject?.project ? { newThread: () => void post<ThreadSummary>(u(userId, "threads"), { pool }).then((x) => { refreshThreads(); go({ page: "thread", userId, pool, threadId: x.id }); }, (e: Error) => setSendError(e.message)) } : {}),
   } : undefined, [settings.data, settings.set, s, changeSettings, base, context, summary.set, refreshThreads, inProject, userId, pool]);
   if (!s && summary.error && gone.data) return <Tombstone userId={userId} pool={pool} data={gone.data} />;
@@ -503,8 +503,8 @@ function GroupPicker({ ctx, base, summary, onChange }: { ctx: ShellContext; base
 }
 
 /**
- * Her wake-ups waiting in this thread (docs/ux.md §6): Wake-up and the next time in the facts line,
- * a popover listing each by its time with Remove. Never her note.
+ * The agent's wake-ups waiting in this thread (docs/ux.md §6): Wake-up and the next time in the facts line,
+ * a popover listing each by its time with Remove. Never the agent's note.
  */
 function WakeupsFact({ base, wakeups, onChange }: { base: string; wakeups: WakeupInfo[]; onChange: (w: WakeupInfo[]) => void }) {
   const [open, setOpen] = useState(false);
@@ -569,7 +569,7 @@ export function findThread(list: ThreadSummary[], pool: Pool, id: string): Threa
 }
 
 /**
- * When the latest card waiting for her answer (a plan, an approval) has
+ * When the latest card waiting for the person's answer (a plan, an approval) has
  * scrolled out of view, a thin bar across the top of the conversation names
  * it and jumps to it.
  */
@@ -606,17 +606,17 @@ function PendingBar({ scroller }: { scroller: React.RefObject<HTMLDivElement | n
 }
 
 /**
- * Opens the conversation at its latest message and keeps it there while anything grows, unless she has scrolled up.
- * Whether she follows the bottom is decided only by her scrolling (`stuck`), never re-measured when the content or the
+ * Opens the conversation at its latest message and keeps it there while anything grows, unless the reader has scrolled up.
+ * Whether the reader follows the bottom is decided only by the reader's scrolling (`stuck`), never re-measured when the content or the
  * box changes size: a header that grows while the messages load, or a picture that loads after them, would otherwise
- * read as her having scrolled up, and leave a thread opened at its top. A ResizeObserver on the box and on each of its
- * children brings the bottom back into view whenever either changes size while she follows it, except right after she
- * presses a control in the conversation: scrolled up, what she opened stays where she opened it; at the bottom, the view
+ * read as the reader having scrolled up, and leave a thread opened at its top. A ResizeObserver on the box and on each of its
+ * children brings the bottom back into view whenever either changes size while the reader follows it, except right after the reader
+ * presses a control in the conversation: scrolled up, what was opened stays where it was opened; at the bottom, the view
  * follows what it opened down, but never so far that the control leaves the top.
- * Reports whether new tail content arrived while she was scrolled up, for the jump-to-latest control:
- * only a tail that grew counts, so opening older history above her isn't an arrival.
+ * Reports whether new tail content arrived while the reader was scrolled up, for the jump-to-latest control:
+ * only a tail that grew counts, so opening older history above the reader isn't an arrival.
  */
-/** How long after she presses a control in the conversation its place holds while what it opened lays out. */
+/** How long after the reader presses a control in the conversation its place holds while what it opened lays out. */
 const PRESS_HOLD_MS = 1000;
 
 function useStickyScroll(messages: Message[], live: Live) {
@@ -630,13 +630,13 @@ function useStickyScroll(messages: Message[], live: Live) {
   // Where the box was last scrolled to, by this hook or by a scroll event: a scroll up since, whose event hasn't fired
   // yet when an update lands right after it, still counts as leaving the bottom.
   const lastTop = useRef(0);
-  // A control she just pressed inside the conversation (a marker, a run, Show more): what it opens grows under it, and
+  // A control the reader just pressed inside the conversation (a marker, a run, Show more): what it opens grows under it, and
   // following the bottom without limit could pull it up out of view. For a moment after the press, sizes change around
-  // it instead (or, pressed at the bottom, the view follows only as far as keeps it in view), and whether she still
+  // it instead (or, pressed at the bottom, the view follows only as far as keeps it in view), and whether the reader still
   // follows the bottom is measured afresh.
   const pressed = useRef<{ el: Element; top: number; at: number; bottom: boolean }>(undefined);
   // The hold is this hook's alone: the browser's own scroll anchoring would move the view first, and its scroll event
-  // would end the hold and read her as scrolled up (#986). Anchoring stays on otherwise, for growth above her.
+  // would end the hold and read the reader as scrolled up (#986). Anchoring stays on otherwise, for growth above the reader.
   const release = (el: HTMLDivElement) => { pressed.current = undefined; el.style.overflowAnchor = ""; };
   const follow = (el: HTMLDivElement) => {
     const p = pressed.current;
@@ -677,10 +677,10 @@ function useStickyScroll(messages: Message[], live: Live) {
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    // Only scrolling changes whether she follows the bottom: hers, Jump to latest, a jump to a message, or the browser
+    // Only scrolling changes whether the reader follows the bottom: the reader's own, Jump to latest, a jump to a message, or the browser
     // clamping it when the content shrinks.
     const on = () => {
-      // Her own scrolling ends the hold on a control she pressed.
+      // The reader's own scrolling ends the hold on a pressed control.
       if (pressed.current && Math.abs(el.scrollTop - lastTop.current) > 1) release(el);
       const at = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
       stuck.current = at;
@@ -693,7 +693,7 @@ function useStickyScroll(messages: Message[], live: Live) {
       const c = (e.target as Element | null)?.closest("button, a, summary, [role='button']");
       if (!c || !el.contains(c) || c.matches(".jump-latest, .older, .pending-bar")) return;
       pressed.current = { el: c, top: c.getBoundingClientRect().top, at: performance.now(), bottom: stuck.current };
-      // Where she had scrolled to before pressing, whose event may land after the press, isn't a scroll that ends the hold.
+      // Where the reader had scrolled to before pressing, whose event may land after the press, isn't a scroll that ends the hold.
       lastTop.current = el.scrollTop;
       el.style.overflowAnchor = "none";
       // Nothing may resize after the press to end the hold: let anchoring back once it is over.

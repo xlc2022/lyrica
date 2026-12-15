@@ -81,7 +81,7 @@ describe("a Proxmox machine", () => {
     await expect(workspace.setHostKey(ada.id, "pve", pve.fingerprint, TOKEN)).rejects.toThrow("the token is lyrica@pve's, not ada@pam's");
     await expect(workspace.setHostKey(ada.id, "pve", pve.fingerprint, WIDE)).rejects.toThrow(/can do more than see and power VMs/);
     expect(workspace.settings(ada.id).machine("pve")).toMatchObject({ username: "ada@pam!lyrica", asUser: true });
-    // One made for her says nothing of the kind.
+    // One made for the agent says nothing of the kind.
     expect(await add({ name: "pve2" })).toMatchObject({ username: "lyrica@pve!agent", asUser: false });
   });
 
@@ -116,12 +116,12 @@ describe("a Proxmox machine", () => {
     expect(await workspace.proxmox(t, "pve", "list")).toContain("101 web");
   });
 
-  it("records how her last call went for its row, as an SSH connection does", async () => {
+  it("records how the agent's last call went for its row, as an SSH connection does", async () => {
     const { ada, workspace, pve, add, t } = await setup();
     await add();
     workspace.settings(ada.id).setThread("t1", "general", { machines: ["pve"] });
     const state = () => workspace.settings(ada.id).machine("pve")!.state?.kind;
-    // Adding it wasn't a call of hers: no state yet.
+    // Adding it wasn't a call of the agent's: no state yet.
     expect(state()).toBeUndefined();
     await workspace.proxmox(t, "pve", "list");
     expect(state()).toBe("online");
@@ -136,7 +136,7 @@ describe("a Proxmox machine", () => {
     const next = pve.swapCert();
     await expect(workspace.proxmox(t, "pve", "list")).rejects.toThrow(/certificate isn't the one you confirmed/);
     expect(state()).toBe("keyChanged");
-    // Confirming the new certificate clears it, and her next call says online again.
+    // Confirming the new certificate clears it, and the agent's next call says online again.
     await workspace.setHostKey(ada.id, "pve", next);
     expect(state()).toBeUndefined();
     await workspace.proxmox(t, "pve", "status", "web");
@@ -154,10 +154,10 @@ describe("a Proxmox machine", () => {
     self.gateways.push("127.0.0.2");
     await expect(workspace.updateMachine(ada.id, "pve", { address: `https://127.0.0.2:${pve.port}` })).rejects.toThrow(/127.0.0.2 is this computer's default gateway/);
     expect(workspace.settings(ada.id).machine("pve")!.host).toBe("127.0.0.1");
-    // An address that has come to be her gateway (a DHCP or DNS change) is refused before the token is sent.
+    // An address that has come to be Lyrica's gateway (a DHCP or DNS change) is refused before the token is sent.
     self.gateways.push("127.0.0.1");
     pve.requests.length = 0;
-    await expect(workspace.proxmox(t, "pve", "list")).rejects.toThrow(/Stopping it would stop her/);
+    await expect(workspace.proxmox(t, "pve", "list")).rejects.toThrow(/Stopping it would stop Lyrica itself/);
     expect(pve.requests).toEqual([]);
   });
 
@@ -169,7 +169,7 @@ describe("a Proxmox machine", () => {
     ] as [Self, RegExp][]) {
       const { ada, workspace, add } = await setup(self);
       await expect(add()).rejects.toThrow(why);
-      await expect(add()).rejects.toThrow(/Stopping it would stop her/);
+      await expect(add()).rejects.toThrow(/Stopping it would stop Lyrica itself/);
       expect(workspace.settings(ada.id).machines()).toEqual([]);
     }
   });

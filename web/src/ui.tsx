@@ -298,12 +298,12 @@ export function fullTime(iso: string): string {
 }
 
 /**
- * Links open in a new tab, except Lyrica's own (a mentioned thread, a file she can reach). A link to a file, by its
+ * Links open in a new tab, except Lyrica's own (a mentioned thread, a file the agent can reach). A link to a file, by its
  * absolute path or relative to the thread's folder, opens it in the Files panel. A remote image is linked by its alt
  * text, never loaded from its host; the offline copy of Wikipedia's shows through lyricad. A file's shows in the
- * message and opens large (docs/ux.md §6). A paragraph or list item whose links name images she can reach (a
+ * message and opens large (docs/ux.md §6). A paragraph or list item whose links name images the agent can reach (a
  * markdown link, or a bare path as a command's result names one) keeps its links and shows those images under it,
- * each once, so an image a command made gets its thumbnail like one her image tool made.
+ * each once, so an image a command made gets its thumbnail like one the agent's image tool made.
  */
 function markdown(files: FileLinks | undefined, large: (path: string) => void, skipped: () => ReadonlySet<string> | undefined = () => undefined): Components {
   const linked = (node: HastElement | undefined) => {

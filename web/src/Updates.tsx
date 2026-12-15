@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { get, post, u, type BusyItem, type KeptRelease, type Updates, type UpdaterState, type UpdateStep } from "./api.ts";
 import { CopyButton } from "./CopyButton.tsx";
 import { Icon } from "./icons.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { href } from "./route.ts";
 import type { ShellContext } from "./Shell.tsx";
 import { clock, ConfirmDialog, dateText, ErrorText, useAction, useDismiss, useLoad } from "./ui.tsx";

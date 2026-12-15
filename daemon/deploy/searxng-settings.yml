@@ -25,7 +25,7 @@ outgoing:
     all://:
       - socks5h://127.0.0.1:1058
 
-# General search asks five engines, so one resting after a CAPTCHA doesn't end her search.
+# General search asks five engines, so one resting after a CAPTCHA doesn't end the search.
 engines:
   - name: bing
     disabled: false

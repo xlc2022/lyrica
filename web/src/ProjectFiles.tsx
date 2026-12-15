@@ -6,7 +6,7 @@ import { get, post, threadPath, upload, type FileEntry, type FileListing, type I
 import { FileSize, withSizes, ZipDialog } from "./Files.tsx";
 import { Icon } from "./icons.tsx";
 import { RowMenu } from "./Machines.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { clipLength, sharedTitle, threadTree, Thumb, useFileLinks, VideoThumb, WORKDIR } from "./paths.tsx";
 import { Viewer } from "./Viewer.tsx";
 import { AutoNameDrawer, IMAGE_NAME, VIDEO_NAME, SortSelect, sortMedia, useMediaSort } from "./MediaTools.tsx";
@@ -186,7 +186,7 @@ export function FilesSection({ ctx, pool, threadId }: { ctx: ShellContext; pool:
         <>
           <div className="pfiles-filters">
             <div className="seg" role="group" aria-label="Show">
-              {([["all", "All"], ["uploaded", "Uploaded"], ["made", `Made by ${her()}`]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}>{l}</button>)}
+              {([["all", "All"], ["uploaded", "Uploaded"], ["made", `Made by ${agentName()}`]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}>{l}</button>)}
             </div>
             <SortSelect sort={sort} onSort={setSort} />
           </div>
