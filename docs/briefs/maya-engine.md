@@ -133,9 +133,12 @@ Maya's setup pins), served by Maya's `maya` engine with the run config its
 setup writes on CUDA. Maya's figures: every expert stays in memory from
 about 176 GB, plus 64,352 bytes a token of cache, so the Blackwell host
 (two 102.6 GB cards) holds it whole in VRAM at a 256K context. Unsloth's
-UD-IQ2_M (238.6 GB, closer to the original) would need about 245 GB of VRAM
-and RAM: left out, as the host's starter list doesn't plan Maya's own RAM.
-Not run on a GPU yet.
+UD-IQ2_M (238.6 GB, closer to the original) is the second variant (operator,
+12/15): it needs about 245 GB of VRAM and RAM, so on that host about 57 GB of
+experts stay in Maya's own RAM; the starter list compares a Maya starter
+with the GPUs and the machine's memory together, as Maya's setup does.
+Neither is run on a GPU yet, and Maya publishes no speed for either on
+similar cards: measure both.
 
 Next: when `peasantsmith`'s repository (or a new one) lists 1214 files, add
 the starter, run `host/install.sh --maya` on the Blackwell host, load it and

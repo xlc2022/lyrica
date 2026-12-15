@@ -109,10 +109,18 @@ export const TEXT_STARTERS: TextStarter[] = [
   // repo). Needs: Maya's 176 GB that keep every expert in memory, plus its INT8 attention cache at the 256K context
   // the host starts it with (64,352 bytes a token, docs/GLM53.md).
   { id: "glm-5.3-maya-xs", model: "lyrica/huggingface/peasantsmith/GLM-5.3-Maya-GGUF/Maya-XS/GLM-5.3-Maya-XS-00001-of-00004.gguf", name: "GLM 5.3 Maya-XS",
-    kind: "chat", server: "llamacpp", engine: "maya",
+    variantOf: "GLM 5.3", variant: "Maya-XS", kind: "chat", server: "llamacpp", engine: "maya",
     repo: "peasantsmith/GLM-5.3-Maya-GGUF", revision: "2fb34fe0d9398f33782b6ece7dca1bb798f8b168",
     files: [1, 2, 3, 4].map((n) => `Maya-XS/GLM-5.3-Maya-XS-0000${n}-of-00004.gguf`),
     size: 47_680_896_576 + 47_406_972_992 + 47_620_593_024 + 27_281_804_864, needs: 180 * GiB },
+  // Unsloth's UD-IQ2_M of the same model, closer to the original, at the revision Maya's setup pins (G53_MODELS): its 6
+  // shards. Needs: Maya's 245 GB of VRAM and RAM together that keep every expert in memory (glm_dsa_product.py
+  // MEMORY_GB), plus the same cache at 256K. On two 96 GB cards about 57 GB of experts stay in Maya's own RAM.
+  { id: "glm-5.3-iq2-m", model: "lyrica/huggingface/unsloth/GLM-5.3-GGUF/UD-IQ2_M/GLM-5.3-UD-IQ2_M-00001-of-00006.gguf", name: "GLM 5.3 IQ2_M",
+    variantOf: "GLM 5.3", variant: "IQ2_M", kind: "chat", server: "llamacpp", engine: "maya",
+    repo: "unsloth/GLM-5.3-GGUF", revision: "346b3591c7f28d1a23716f97a065ecf12ec14771",
+    files: [1, 2, 3, 4, 5, 6].map((n) => `UD-IQ2_M/GLM-5.3-UD-IQ2_M-0000${n}-of-00006.gguf`),
+    size: 9_428_677 + 49_223_976_800 + 3 * 49_143_176_640 + 41_914_650_304, needs: 244 * GiB },
   { id: "deepseek-v4-flash", model: "lyrica/huggingface/unsloth/DeepSeek-V4-Flash-GGUF/UD-Q4_K_XL/DeepSeek-V4-Flash-UD-Q4_K_XL-00001-of-00005.gguf", name: "DeepSeek V4 Flash", kind: "chat", server: "llamacpp",
     repo: "unsloth/DeepSeek-V4-Flash-GGUF", revision: "e3aa0d6a5fa4f820d9e132ac1fd1d01e1b2b49e0",
     files: [1, 2, 3, 4, 5].map((n) => `UD-Q4_K_XL/DeepSeek-V4-Flash-UD-Q4_K_XL-0000${n}-of-00005.gguf`),
@@ -175,6 +183,7 @@ export interface StarterHost {
   engines?: string[];
   gpus: { vram: { total: number }; settings: { servers: string[]; keepFree: number; excluded: boolean } }[];
   systemRam?: { allowance: number } | null;
+  machine?: { memory: number } | null;
 }
 
 /** A starter as the API lists it. */
@@ -216,8 +225,10 @@ export function listStarters(host: StarterHost, models: Set<string>, inFlight: S
     const prefix = `lyrica/huggingface/${s.repo}/`;
     const state = models.has(s.model) ? "here" : [...inFlight].some((p) => p.startsWith(prefix)) ? "downloading" : "available";
     const fits = host.cpuServers.includes(s.server) ? "cpu" : s.needs <= room(s) ? "gpu"
-      // Maya keeps what its GPUs don't hold in its own RAM, outside the allowance (host/README.md, "Project Maya").
-      : s.server === "llamacpp" && !s.engine && s.needs <= room(s) + ram ? "ram" : "too_big";
+      : s.server === "llamacpp" && !s.engine && s.needs <= room(s) + ram ? "ram"
+      // Maya keeps what its GPUs don't hold in its own RAM, outside the allowance (host/README.md, "Project Maya"),
+      // and measures what it needs against VRAM and RAM together, as its setup does.
+      : s.engine === "maya" && s.needs <= room(s) + (host.machine?.memory ?? 0) ? "ram" : "too_big";
     return {
       id: s.id, model: s.model, name: s.name, ...(s.variantOf ? { variantOf: s.variantOf, variant: s.variant } : {}),
       kind: s.kind, server: s.server, ...(s.engine ? { engine: s.engine } : {}), vision: s.vision ?? s.files.some((f) => f.includes("mmproj")), repo: s.repo, size: s.size, needs: s.needs, state, fits,

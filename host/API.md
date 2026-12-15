@@ -928,8 +928,9 @@ read the same list.
   engine?, vision, repo, size, needs, state, fits }`. A starter with
   `engine` `sglang` is listed only where SGLang runs, and fits across the
   GPUs that allow vLLM together; one with `engine` `maya` only where Maya
-  runs, across the GPUs that allow llama.cpp, never `ram` (Maya keeps what they
-  don't hold in its own RAM). A model's sizes share
+  runs, across the GPUs that allow llama.cpp, or `ram` when it fits in them and
+  the machine's memory together (Maya keeps what they don't hold in its own
+  RAM, outside the allowance). A model's sizes share
   `variantOf`, each with its `variant` label (`Q3`, `9B`). `size` is the
   bytes to download, `needs` the GPU memory it wants loaded. `state` is
   `here` once its model is in the folder, `downloading` while one of its

@@ -304,7 +304,11 @@ SGLang omits such a model from its lists.
 ### Project Maya
 
 This is optional, for DeepSeek V4.1 Flash and GLM-5.3 (744B) on NVIDIA
-cards (`docs/briefs/maya-engine.md`). Its starter is "GLM 5.3 Maya-XS".
+cards (`docs/briefs/maya-engine.md`). Its starter is "GLM 5.3", in two
+variants: Maya-XS (Maya's own quant, 170.0 GB) and IQ2_M (unsloth's,
+238.6 GB, closer to the original). On two 96 GB cards Maya-XS stays in
+VRAM, and IQ2_M keeps about 57 GB of its experts in Maya's own RAM, which is
+slower.
 
 **Install.**
 
