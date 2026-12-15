@@ -242,17 +242,15 @@ const isVideo = (a: string): a is "video" | "animate" | "motion" | "edit_video" 
 
 /**
  * The tool's fields, its duration saying the thread's Videos model's longest, its model the image models on her
- * lists and its loras the LoRAs her models take; the static schema if those can't be read.
+ * lists and its loras the LoRAs her models take. A failure to read those lists goes through: a bare schema would
+ * hide it, and the agent would ask for models it can't name.
  */
 function videoModelParameters(o: ImageTools) {
-  let model, names: string[], images: ImageModel[], unlisted: string[];
-  try {
-    const call = o.call();
-    model = o.models.firstVideoModel(call);
-    names = [...new Set((["image.fast", "image.create", "image.edit", "video"] as const).flatMap(t => o.models.loraModels(call, t, []).names))].sort();
-    images = o.models.imageModels(call);
-    unlisted = o.models.unlistedImageModels(call);
-  } catch { return imageParameters; }
+  const call = o.call();
+  const model = o.models.firstVideoModel(call);
+  const names = [...new Set((["image.fast", "image.create", "image.edit", "video"] as const).flatMap(t => o.models.loraModels(call, t, []).names))].sort();
+  const images = o.models.imageModels(call);
+  const unlisted = o.models.unlistedImageModels(call);
   return model || names.length || images.length || unlisted.length ? Type.Object({ ...imageParameters.properties, ...(model ? { prompt: videoPrompt(model), duration: videoDuration(model) } : {}),
     ...(images.length || unlisted.length ? { model: modelParameter(images, unlisted), host: hostParameter([...new Set(images.flatMap(m => m.hosts))]) } : {}), ...(names.length ? { loras: loraParameter(names) } : {}) }) : imageParameters;
 }

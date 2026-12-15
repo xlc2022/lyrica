@@ -224,7 +224,7 @@ describe("notes", () => {
       { id: recipe!, kind: "note", vec: food }, { id: s.entry, kind: "entry" },
     ]);
     expect(own.unembedded(model, 10)).toEqual([]);
-    expect(own.vectorCount(model)).toEqual({ done: 5, left: 0 });
+    expect(own.vectorCount(model)).toEqual({ done: 5, refused: 0, left: 0 });
     const auto = { minWords: 2, said: true, current: true, limit: 5 };
     const query = "Hi! What are some interesting recipes I should try?";
     // Words alone: "recipes" and "interesting". With the vector: the recipe first, found both ways, then the food notes that share no word with the question beside the trains.
@@ -238,7 +238,7 @@ describe("notes", () => {
     // Another model's vector finds nothing in this index; storing its vectors replaces the index.
     expect(own.search(query, { ...auto, vector: { model: "other-embed", values: food } }).map((h) => h.id).sort()).toEqual([recipe, trains].sort());
     own.putVectors("other-embed", [{ id: trains!, kind: "note", vec: rail }]);
-    expect(own.vectorCount("other-embed")).toEqual({ done: 1, left: 4 });
+    expect(own.vectorCount("other-embed")).toEqual({ done: 1, refused: 0, left: 4 });
     expect(own.unembedded(model, 10)).toHaveLength(5);
     // A deleted or rewritten memory loses its vector.
     own.putVectors(model, [{ id: cilantro!, kind: "note", vec: food }, { id: thyme!, kind: "note", vec: food }]);
@@ -559,7 +559,7 @@ describe("deletion", () => {
     const v = (id: string) => ({ id, kind: "entry" as const, vec: new Float32Array([1, 0]) });
     own.putVectors("m", [v(a.entry), v(subEntry), v(b.entry), v(other.entry)]);
     own.forgetThreads([sub.id, a.thread, b.thread, "cli/gone"], "lyrica");
-    expect(own.vectorCount("m")).toEqual({ done: 1, left: 0 });
+    expect(own.vectorCount("m")).toEqual({ done: 1, refused: 0, left: 0 });
     expect([a.thread, sub.id, b.thread].map((id) => own.getThread(id))).toEqual([undefined, undefined, undefined]);
     expect(own.search("lighthouse").map((h) => h.id)).toEqual([other.entry]);
     expect(own.search("lamp")).toEqual([]);

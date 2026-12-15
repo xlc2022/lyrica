@@ -662,8 +662,10 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   **Pair**, then the fingerprint in mono; with `?host=<id>`, **Pair again…**
   for that host: "Pair <host> again", only the Pairing code, `POST …/pair`). A
   host card: name (its ID as the tooltip), state (Online, Paused, Pausing,
-  Restarting, Unreachable with the duration, Moving, Updating, or Unpaired
-  when the host has revoked this server), an "update available" pill while
+  Restarting, Unreachable with the duration, Moving, Updating, Unpaired
+  when the host has revoked this server, or List not read in place of
+  Online when its model list couldn't be read again after a change, the
+  error in its tooltip, from `EndpointInfo.listError`), an "update available" pill while
   it runs a different commit from the daemon, then Pause or Resume
   (administrators on a shared host; disabled with "Nothing is loaded"), or
   **Pair again…** in its place while Unpaired, **Edit** and the ⋯ (Update
@@ -702,7 +704,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   a plan's kind, only you and explicit account label in mono if supplied,
   hiding its placeholder URL; a keyed endpoint's URL, masked key suffix in
   mono, shared or only you and ID. Short keys show the mask alone. Local rows
-  keep unencrypted and stale pills. State, "N models", **Edit** (the same
+  keep unencrypted and stale pills. State (List not read in place of Up,
+  as on a host card, while `listError` is set), "N models", **Edit** (the same
   drawer; API key "leave blank to keep",
   Remove key; a plan's drawer has Name only, under its facts line, and a Claude plan's adds the
   **Plain prompt** switch, saved with Name as `plainPrompt`). Add endpoint suggests ChatGPT

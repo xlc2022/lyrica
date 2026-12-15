@@ -4,8 +4,9 @@
 // before anything is gone. Everything else ShellCheck says is left out:
 // on a one-line command most of it is style. The command goes to
 // ShellCheck on its standard input, never to a file, and nothing of it is
-// logged. Without ShellCheck on lyricad's PATH the check is skipped; the
-// suspect-command card still asks.
+// logged. A command that deletes or moves files is refused when ShellCheck
+// can't check it (not installed, too slow, or no answer it can read), with
+// the reason: the check is never skipped quietly.
 
 import { spawn } from "node:child_process";
 import { simpleCommands, unwrapped } from "./machines.ts";
@@ -18,30 +19,35 @@ export interface ShellFinding {
   message: string;
 }
 
-/** Runs ShellCheck on a command; undefined when it isn't installed, fails or takes too long. */
-export type ShellcheckRun = (command: string) => Promise<ShellFinding[] | undefined>;
+/** Runs ShellCheck on a command; rejects, saying why, when it isn't installed, fails or takes too long. */
+export type ShellcheckRun = (command: string) => Promise<ShellFinding[]>;
 
 const TIMEOUT_MS = 3000;
 
 /** ShellCheck from lyricad's PATH, as bash, ignoring any .shellcheckrc, the command on its standard input. */
-export const runShellcheck: ShellcheckRun = (command) => new Promise((resolve) => {
+export const runShellcheck: ShellcheckRun = (command) => new Promise((resolve, reject) => {
   let out = "";
   let child: ReturnType<typeof spawn>;
   try {
     child = spawn("shellcheck", ["--norc", "--shell=bash", "--format=json1", "-"], { stdio: ["pipe", "pipe", "ignore"] });
-  } catch { resolve(undefined); return; }
-  const timer = setTimeout(() => child.kill("SIGKILL"), TIMEOUT_MS);
-  child.on("error", () => { clearTimeout(timer); resolve(undefined); });
+  } catch (e) { reject(new Error(`ShellCheck couldn't start (${(e as NodeJS.ErrnoException).code ?? "error"})`)); return; }
+  let killed = false;
+  const timer = setTimeout(() => { killed = true; child.kill("SIGKILL"); }, TIMEOUT_MS);
+  child.on("error", (e: NodeJS.ErrnoException) => {
+    clearTimeout(timer);
+    reject(new Error(e.code === "ENOENT" ? "ShellCheck isn't installed on this server" : `ShellCheck couldn't start (${e.code ?? "error"})`));
+  });
   child.stdout!.on("data", (d: Buffer) => { out += d.toString("utf8"); });
   child.stdin!.on("error", () => {});
   child.on("close", (code) => {
     clearTimeout(timer);
     // 0: nothing found; 1: findings. Anything else (a bad option, a kill) means no answer.
-    if (code !== 0 && code !== 1) { resolve(undefined); return; }
+    if (killed) { reject(new Error(`ShellCheck took longer than ${TIMEOUT_MS / 1000} s`)); return; }
+    if (code !== 0 && code !== 1) { reject(new Error(`ShellCheck exited with code ${code}`)); return; }
     try {
       const comments = (JSON.parse(out) as { comments: ShellFinding[] }).comments;
       resolve(comments.map(({ code, level, line, column, message }) => ({ code, level, line, column, message })));
-    } catch { resolve(undefined); }
+    } catch { reject(new Error("ShellCheck's answer couldn't be read")); }
   });
   child.stdin!.end(command);
 });
@@ -154,10 +160,20 @@ export function blocking(command: string, findings: ShellFinding[]): ShellFindin
   });
 }
 
-/** The refusal for a command ShellCheck finds malformed where it deletes, or undefined to let it go on. */
+/**
+ * The refusal for a command ShellCheck finds malformed where it deletes, or
+ * that deletes or moves files when ShellCheck can't check it; undefined to let
+ * it go on.
+ */
 export async function malformedCommand(command: string, run: ShellcheckRun = runShellcheck): Promise<string | undefined> {
-  const findings = await run(command).catch(() => undefined);
-  if (!findings?.length) return undefined;
+  let findings: ShellFinding[];
+  try {
+    findings = await run(command);
+  } catch (e) {
+    const deleting = segments(command).some(([s, , h]) => simpleCommands(command.slice(s, h)).some(deletes));
+    return deleting ? `Not run: this command deletes or moves files, and ${(e as Error).message}, so it couldn't be checked first. Tell the user; the operator installs ShellCheck (it comes with Lyrica's install).` : undefined;
+  }
+  if (!findings.length) return undefined;
   const hits = blocking(command, findings);
   if (!hits.length) return undefined;
   const lines = hits.map((f) => `line ${f.line}, column ${f.column}: ${f.message} (SC${f.code})`);

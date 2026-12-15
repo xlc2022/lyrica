@@ -472,8 +472,9 @@ lists the items with no vector.
 - It never lists the entries of the named threads or the notes that cite
   them. The embedder uses this to keep the words of a local-only thread
   from a cloud model.
-- `vectorCount(model)` gives the progress. Administration → Status shows it
-  for each pool on its Memory line.
+- `vectorCount(model)` gives the progress, and how many items the model
+  refused. Administration → Status shows both for each pool on its Memory
+  line ("· 3 refused" in warn colour), so a refusal is not hidden.
 
 **Embedding calls.**
 

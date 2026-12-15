@@ -25,7 +25,7 @@ afterEach(async () => {
 async function stack(opts: Parameters<typeof fakeHub>[0] = {}) {
   const hub = await fakeHub(opts);
   // The hub serves a real GGUF header, so the scan finds a model.
-  hub.files["model-Q4_K_M.gguf"] = Buffer.concat([ggufBytes({ "general.architecture": "llama", "general.basename": "Tiny", "tokenizer.ggml.model": "gpt2" }), Buffer.alloc(1000)]);
+  hub.files["model-Q4_K_M.gguf"] = Buffer.concat([ggufBytes({ "general.architecture": "llama", "llama.context_length": 4096, "general.basename": "Tiny", "tokenizer.ggml.model": "gpt2" }), Buffer.alloc(1000)]);
   open.push(hub);
   const models = mkdtempSync(join(tmpdir(), "lyrica-dl-models-"));
   const lines: string[] = [];

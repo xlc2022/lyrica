@@ -152,8 +152,9 @@ export function maxContextOf(model: TextModel, s: ModelSettings): number | null 
  * GPUs and that RAM hold together (`allowance`: what is left of the host's
  * allowance for it, within the model's own limit); it keeps nothing there
  * when its GPUs hold its maximum. An embedding table kept in RAM takes from
- * the allowance either way. With no maximum, or when nothing fits, 32k
- * (never past its maximum), so a load that can't work fails with the usual reason.
+ * the allowance either way. When nothing fits, 32k (never past its maximum),
+ * so the load fails with the usual reason. With no maximum, 32k for the
+ * status only: the scheduler refuses to load it (context_unknown).
  */
 export function autoContext(model: TextModel, s: ModelSettings, gpus: Gpu[], settings: (i: number) => GpuSettings, allowance = 0, overhead?: Overhead): number {
   const max = maxContextOf(model, s);
