@@ -3,7 +3,7 @@
 //! (3 for `more`), round caps and joins. A test checks every path here
 //! against icons.tsx.
 
-use egui::{Color32, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2};
+use egui::{Color32, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
 pub const PATHS: &[(&str, &str)] = &[
     ("plus", "M12 5v14M5 12h14"),
@@ -220,15 +220,25 @@ pub fn paint(ui: &Ui, rect: Rect, name: &str, color: Color32) {
     let painter = ui.painter();
     let map = |p: Pos2| rect.min + p.to_vec2() * scale;
     for (pts, closed) in polylines(path(name)) {
-        let pts: Vec<Pos2> = pts.into_iter().map(map).collect();
+        // Points that nearly coincide add nothing but work.
+        let mut pts: Vec<Pos2> = pts.into_iter().map(map).collect();
+        pts.dedup_by(|b, a| a.distance(*b) < 0.05);
+        if closed && pts.len() > 2 && pts[0].distance(pts[pts.len() - 1]) < 0.05 {
+            pts.pop();
+        }
         // Round caps and joins, as the web's stroke-linecap/linejoin.
         for p in &pts {
             painter.circle_filled(*p, width / 2.0, color);
         }
-        if pts.len() > 1 {
-            let shape =
-                if closed { Shape::closed_line(pts, Stroke::new(width, color)) } else { Shape::line(pts, Stroke::new(width, color)) };
-            painter.add(shape);
+        // Each segment on its own, joined by the circles above: a polyline
+        // would mitre, and a path that turns back on itself (the copy
+        // icon's corner) mitres into a long spike.
+        let stroke = Stroke::new(width, color);
+        for pair in pts.windows(2) {
+            painter.line_segment([pair[0], pair[1]], stroke);
+        }
+        if closed && pts.len() > 2 {
+            painter.line_segment([pts[pts.len() - 1], pts[0]], stroke);
         }
     }
 }

@@ -179,10 +179,47 @@ pub fn fonts() -> FontDefinitions {
     add(&mut f, "sans", include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf"));
     add(&mut f, "sans-semibold", include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf"));
     add(&mut f, "mono", include_bytes!("../assets/fonts/IBMPlexMono-Regular.ttf"));
-    f.families.insert(FontFamily::Proportional, vec!["sans".into(), "mono".into()]);
-    f.families.insert(FontFamily::Monospace, vec!["mono".into(), "sans".into()]);
-    f.families.insert(FontFamily::Name("semibold".into()), vec!["sans-semibold".into(), "sans".into()]);
+    let mut tail: Vec<String> = Vec::new();
+    // Plex has no Chinese, Japanese or Korean: as a browser does, the
+    // system's CJK font draws those characters.
+    if let Some((bytes, index)) = cjk_font() {
+        let mut data = FontData::from_owned(bytes);
+        data.index = index;
+        f.font_data.insert("cjk".into(), std::sync::Arc::new(data));
+        tail.push("cjk".into());
+    }
+    let family = |first: &[&str]| first.iter().map(|s| s.to_string()).chain(tail.iter().cloned()).collect::<Vec<_>>();
+    f.families.insert(FontFamily::Proportional, family(&["sans", "mono"]));
+    f.families.insert(FontFamily::Monospace, family(&["mono", "sans"]));
+    f.families.insert(FontFamily::Name("semibold".into()), family(&["sans-semibold", "sans"]));
     f
+}
+
+/// The system's CJK font, by file name, first match in this order.
+fn cjk_font() -> Option<(Vec<u8>, u32)> {
+    const WANT: [&str; 7] =
+        ["NotoSansCJK-Regular", "NotoSansCJK", "SourceHanSans", "NotoSansJP", "NotoSansSC", "wqy-microhei", "unifont_jp"];
+    // Only system folders: the app may read nothing else outside its own.
+    let roots =
+        [std::path::PathBuf::from("/usr/share/fonts"), "/run/current-system/sw/share/X11/fonts".into(), "/usr/local/share/fonts".into()];
+    let mut found: Vec<std::path::PathBuf> = Vec::new();
+    fn walk(dir: &std::path::Path, depth: u8, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() && depth < 6 {
+                walk(&p, depth + 1, out);
+            } else if matches!(p.extension().and_then(|e| e.to_str()), Some("ttf" | "otf" | "ttc")) {
+                out.push(p);
+            }
+        }
+    }
+    for r in &roots {
+        walk(r, 0, &mut found);
+    }
+    let name = |p: &std::path::Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let pick = WANT.iter().find_map(|w| found.iter().find(|p| name(p).starts_with(w)))?;
+    Some((std::fs::read(pick).ok()?, 0))
 }
 
 pub fn semibold(size: f32) -> FontId {
@@ -220,10 +257,12 @@ pub fn style(p: &Palette, base: &egui::Style) -> egui::Style {
     let r = egui::CornerRadius::same(CONTROL_RADIUS as u8);
     // Secondary actions are borderless (docs/ux.md §3); fields have a 3:1 edge.
     for (w, fill, stroke) in [
-        (&mut v.widgets.inactive, Color32::TRANSPARENT, Color32::TRANSPARENT),
-        (&mut v.widgets.hovered, p.hover, Color32::TRANSPARENT),
-        (&mut v.widgets.active, p.selected, Color32::TRANSPARENT),
-        (&mut v.widgets.open, p.selected, Color32::TRANSPARENT),
+        // egui's own frames (selects, checkboxes) take the field edge;
+        // buttons drawn here set no stroke of their own.
+        (&mut v.widgets.inactive, Color32::TRANSPARENT, p.edge),
+        (&mut v.widgets.hovered, p.hover, p.edge),
+        (&mut v.widgets.active, p.selected, p.edge),
+        (&mut v.widgets.open, p.selected, p.edge),
     ] {
         w.bg_fill = fill;
         w.weak_bg_fill = fill;

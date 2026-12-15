@@ -56,7 +56,7 @@ fn seal(key: &[u8; 32], ad: &str, plain: &[u8]) -> Vec<u8> {
     let mut nonce = [0u8; NONCE];
     rand::fill(&mut nonce);
     let ct = cipher
-        .encrypt(XNonce::from_slice(&nonce), Payload { msg: plain, aad: ad.as_bytes() })
+        .encrypt(&XNonce::from(nonce), Payload { msg: plain, aad: ad.as_bytes() })
         .expect("XChaCha20-Poly1305 seals any length this store writes");
     let mut out = Vec::with_capacity(NONCE + ct.len());
     out.extend_from_slice(&nonce);
@@ -70,7 +70,10 @@ fn open(key: &[u8; 32], ad: &str, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
     }
     let cipher = XChaCha20Poly1305::new(key.into());
     let plain = cipher
-        .decrypt(XNonce::from_slice(&sealed[..NONCE]), Payload { msg: &sealed[NONCE..], aad: ad.as_bytes() })
+        .decrypt(
+            &XNonce::try_from(&sealed[..NONCE]).map_err(|_| anyhow::anyhow!("short record"))?,
+            Payload { msg: &sealed[NONCE..], aad: ad.as_bytes() },
+        )
         .map_err(|_| anyhow!("A sealed record doesn't open: damaged or moved."))?;
     Ok(Zeroizing::new(plain))
 }

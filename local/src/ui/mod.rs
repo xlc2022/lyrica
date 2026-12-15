@@ -38,7 +38,6 @@ pub enum Msg {
     Images(images::Msg),
     Translate(translate::Msg),
     PassChanged(Result<(), String>),
-    Toast(String),
 }
 
 /// Sends a `Msg` and wakes the window.
@@ -107,7 +106,6 @@ pub struct App {
     landlock_off: bool,
     gate: Gate,
     session: Option<Session>,
-    toast: Option<(String, Instant)>,
 }
 
 /// A choice in a model picker: what it points at and how it reads.
@@ -120,6 +118,9 @@ pub struct Choice {
 
 /// A model's short name: its file or folder name without `.gguf`.
 pub fn short(id: &str) -> String {
+    if id == "koharu" {
+        return "Headless Koharu".into();
+    }
     let last = id.rsplit('/').next().unwrap_or(id);
     last.strip_suffix(".gguf").unwrap_or(last).to_string()
 }
@@ -187,16 +188,7 @@ impl App {
         egui_extras::install_image_loaders(&cc.egui_ctx);
         let (tx, rx) = channel();
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("a runtime");
-        Self {
-            folder,
-            rt,
-            rx,
-            waker: Waker { tx, ctx: cc.egui_ctx.clone() },
-            landlock_off,
-            gate: Gate::default(),
-            session: None,
-            toast: None,
-        }
+        Self { folder, rt, rx, waker: Waker { tx, ctx: cc.egui_ctx.clone() }, landlock_off, gate: Gate::default(), session: None }
     }
 
     fn open(&mut self, create: bool) {
@@ -292,10 +284,6 @@ impl App {
             }
             return;
         }
-        if let Msg::Toast(t) = m {
-            self.toast = Some((t, Instant::now()));
-            return;
-        }
         let Some(s) = self.session.as_mut() else {
             return;
         };
@@ -320,7 +308,7 @@ impl App {
             Msg::Images(m) => images::handle(s, m),
             Msg::Translate(m) => translate::handle(s, m),
             Msg::PassChanged(r) => settings::pass_changed(s, r),
-            Msg::Opened(_) | Msg::Toast(_) => {}
+            Msg::Opened(_) => {}
         }
     }
 
@@ -511,6 +499,7 @@ impl App {
                 ui.label(w::muted(ui, "Its messages are erased from the store. Files stay."));
                 w::actions(ui, |ui| {
                     let b = egui::Button::new(RichText::new("Delete").color(egui::Color32::WHITE).font(theme::semibold(theme::BODY)))
+                        .stroke(egui::Stroke::NONE)
                         .fill(c.danger)
                         .min_size(vec2(0.0, theme::TAP.1));
                     if ui.add(b).clicked() {
@@ -616,19 +605,6 @@ impl eframe::App for App {
             }
         });
         self.dialogs(ui);
-        if let Some((t, at)) = &self.toast {
-            if at.elapsed() > Duration::from_secs(5) {
-                self.toast = None;
-            } else {
-                let t = t.clone();
-                egui::Area::new(egui::Id::new("toast")).anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -16.0)).show(&ctx, |ui| {
-                    egui::Frame::new().fill(c.fg).corner_radius(10).inner_margin(egui::Margin::symmetric(14, 8)).show(ui, |ui| {
-                        ui.label(RichText::new(t).color(c.bg).size(theme::META));
-                    });
-                });
-                ctx.request_repaint_after(Duration::from_millis(500));
-            }
-        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

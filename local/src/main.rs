@@ -63,11 +63,9 @@ fn main() {
         eprintln!("{e}");
     }
     let landlock_off = std::env::args().any(|a| a == "--no-landlock");
-    if !landlock_off {
-        if let Err(e) = sandbox::confine_app(&folder) {
-            eprintln!("{e} Start with --no-landlock to run without folder confinement.");
-            std::process::exit(1);
-        }
+    if !landlock_off && let Err(e) = sandbox::confine_app(&folder) {
+        eprintln!("{e} Start with --no-landlock to run without folder confinement.");
+        std::process::exit(1);
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()

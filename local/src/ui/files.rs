@@ -69,6 +69,14 @@ fn import(store: &Store, folder: &Path, files: &[String], into: &str, delete: bo
         store.write_file(&target, &bytes)?;
         if delete {
             dir.remove_file(f)?;
+            // Folders the import emptied go too.
+            let mut p = f.as_str();
+            while let Some((parent, _)) = p.rsplit_once('/') {
+                if dir.remove_dir(parent).is_err() {
+                    break;
+                }
+                p = parent;
+            }
         }
     }
     Ok(files.len())
@@ -295,10 +303,8 @@ fn dialogs(s: &mut Session, ui: &mut Ui, folder: &Path) {
             });
         });
         if let Some(ok) = done {
-            if ok {
-                if let Err(e) = store.rename(from, to.trim().trim_matches('/')) {
-                    v.notice = Some(e.to_string());
-                }
+            if ok && let Err(e) = store.rename(from, to.trim().trim_matches('/')) {
+                v.notice = Some(e.to_string());
             }
             v.rename = None;
         }
@@ -311,6 +317,7 @@ fn dialogs(s: &mut Session, ui: &mut Ui, folder: &Path) {
             ui.label(w::mono(ui, &p));
             w::actions(ui, |ui| {
                 let b = egui::Button::new(RichText::new("Delete").color(egui::Color32::WHITE).font(theme::semibold(theme::BODY)))
+                    .stroke(egui::Stroke::NONE)
                     .fill(c.danger)
                     .min_size(vec2(0.0, theme::TAP.1));
                 if ui.add(b).clicked() {
@@ -347,6 +354,7 @@ mod tests {
         assert_eq!(found.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["notes.txt", "sub/a.rs"], "the store is left out");
         import(&store, dir.path(), &["notes.txt".into(), "sub/a.rs".into()], "in", true).unwrap();
         assert!(!dir.path().join("notes.txt").exists(), "originals deleted");
+        assert!(!dir.path().join("sub").exists(), "emptied folders deleted");
         assert_eq!(&*store.read_file("in/sub/a.rs").unwrap(), b"fn a() {}");
         assert_eq!(entries(&store, "", false), vec![("in".to_string(), true, 14)]);
         assert_eq!(export(&store, dir.path(), "in").unwrap(), "in");

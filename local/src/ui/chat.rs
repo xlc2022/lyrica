@@ -41,10 +41,10 @@ pub fn new_chat(s: &mut Session) {
 }
 
 pub fn delete(s: &mut Session, rt: &tokio::runtime::Runtime, id: &str) {
-    if let Some(v) = s.chats.remove(id) {
-        if let Some(l) = v.live {
-            l.task.abort();
-        }
+    if let Some(v) = s.chats.remove(id)
+        && let Some(l) = v.live
+    {
+        l.task.abort();
     }
     let _ = s.store.vault.delete_chat(id);
     let _ = s.store.update(|st| st.chats.retain(|m| m.id != id));
@@ -76,11 +76,11 @@ pub fn event(s: &mut Session, id: &str, e: Event) {
             }
         }
         Event::Saved(r) => {
-            if r.role() == "assistant" {
-                if let Some(l) = v.live.as_mut() {
-                    l.text.clear();
-                    l.thinking.clear();
-                }
+            if r.role() == "assistant"
+                && let Some(l) = v.live.as_mut()
+            {
+                l.text.clear();
+                l.thinking.clear();
             }
             v.records.push(r);
         }
@@ -179,7 +179,7 @@ fn send(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str) 
         m.updated = now();
     });
     // Newest first.
-    let _ = s.store.update(|st| st.chats.sort_by(|a, b| b.updated.cmp(&a.updated)));
+    let _ = s.store.update(|st| st.chats.sort_by_key(|b| std::cmp::Reverse(b.updated)));
 }
 
 /// Stops the answer and keeps what came, marked as stopped.
@@ -388,10 +388,10 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
             });
             ui.add_space(16.0);
         });
-    if let (Some(a), Some(l)) = (answer, v.live.as_mut()) {
-        if let Some((_, tx)) = l.ask.take() {
-            let _ = tx.send(a);
-        }
+    if let (Some(a), Some(l)) = (answer, v.live.as_mut())
+        && let Some((_, tx)) = l.ask.take()
+    {
+        let _ = tx.send(a);
     }
     if let Some(p) = open_image {
         super::viewer::open(s, &p);
@@ -541,6 +541,7 @@ fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &m
                             } else {
                                 let ready = !v.input.trim().is_empty();
                                 let b = egui::Button::new("")
+                                    .stroke(egui::Stroke::NONE)
                                     .fill(if ready { c.accent } else { c.hover })
                                     .corner_radius(16)
                                     .min_size(vec2(32.0, 32.0));

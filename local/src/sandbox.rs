@@ -395,13 +395,11 @@ fn stage2() -> Result<i32> {
     })
     .collect();
     let start = Instant::now();
-    let mut timed_out = false;
     let status = loop {
         if let Some(s) = child.try_wait()? {
             break Some(s);
         }
         if start.elapsed() > Duration::from_secs(timeout) {
-            timed_out = true;
             let _ = child.kill();
             let _ = child.wait();
             break None;

@@ -102,7 +102,7 @@ impl ServerCertVerifier for PinVerifier {
 }
 
 fn provider() -> Arc<CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }
 
 /// A rustls client config: TLS 1.3 only, the client certificate always

@@ -91,7 +91,9 @@ fn task_picker(ui: &mut Ui, s: &Session, task: &str, current: &Option<ModelRef>)
         })
         .unwrap_or_else(|| "None".into());
     let mut picked = None;
-    w::combo(("task", task)).selected_text(RichText::new(shown).size(theme::META)).width(220.0).show_ui(ui, |ui| {
+    // Min and max width the same: every task's picker lines up.
+    ui.set_max_width(234.0);
+    w::combo(("task", task)).selected_text(RichText::new(shown).size(theme::META)).width(234.0).show_ui(ui, |ui| {
         if ui.selectable_label(current.is_none(), "None").clicked() {
             picked = Some(None);
         }
@@ -336,6 +338,7 @@ fn dialogs(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mu
             ui.label(w::muted(ui, "Pairing again needs a new code."));
             w::actions(ui, |ui| {
                 let b = egui::Button::new(RichText::new("Unpair").color(egui::Color32::WHITE).font(theme::semibold(theme::BODY)))
+                    .stroke(egui::Stroke::NONE)
                     .fill(c.danger)
                     .min_size(egui::vec2(0.0, theme::TAP.1));
                 if ui.add(b).clicked() {

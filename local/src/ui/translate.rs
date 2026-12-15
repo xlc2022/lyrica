@@ -33,7 +33,6 @@ pub enum Msg {
     Stage(&'static str),
     Read { scan: String, lines: Vec<Line> },
     Lettered(Result<String, String>),
-    Failed(String),
 }
 
 #[derive(Default)]
@@ -65,10 +64,6 @@ pub fn handle(s: &mut Session, m: Msg) {
                 }
                 Err(e) => v.error = Some(e),
             }
-        }
-        Msg::Failed(e) => {
-            v.stage = None;
-            v.error = Some(e);
         }
     }
 }
@@ -247,23 +242,25 @@ fn panel(ui: &mut Ui, s: &Session, title: &str, path: Option<&str>, size: egui::
     ui.allocate_ui(size, |ui| {
         w::card(ui, |ui| {
             ui.set_min_size(size - vec2(30.0, 30.0));
-            ui.horizontal(|ui| {
-                w::eyebrow(ui, title);
-                if let Some(p) = path {
-                    ui.label(w::mono(ui, p).color(c.muted));
-                }
-            });
-            match path.and_then(|p| super::viewer::image(ui, &s.store, p).map(|i| (p, i))) {
-                Some((p, img)) => {
-                    let r = ui.add(img.max_size(size - vec2(30.0, 60.0)).shrink_to_fit().sense(egui::Sense::click()));
-                    if r.clicked() {
-                        *open = Some(p.to_string());
+            ui.vertical(|ui| {
+                ui.horizontal(|ui| {
+                    w::eyebrow(ui, title);
+                    if let Some(p) = path {
+                        ui.label(w::mono(ui, p).color(c.muted));
+                    }
+                });
+                match path.and_then(|p| super::viewer::image(ui, &s.store, p).map(|i| (p, i))) {
+                    Some((p, img)) => {
+                        let r = ui.add(img.max_size(size - vec2(30.0, 60.0)).fit_to_original_size(1.0).sense(egui::Sense::click()));
+                        if r.clicked() {
+                            *open = Some(p.to_string());
+                        }
+                    }
+                    None => {
+                        ui.label(w::muted(ui, "Nothing yet."));
                     }
                 }
-                None => {
-                    ui.label(w::muted(ui, "Nothing yet."));
-                }
-            }
+            });
         });
     });
 }
@@ -353,12 +350,13 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
             for l in v.lines.iter_mut() {
                 ui.horizontal(|ui| {
                     ui.add_sized([28.0, 20.0], egui::Label::new(w::mono(ui, l.line.to_string())));
-                    ui.add_sized(
-                        [ui.available_width() * 0.45, 20.0],
-                        egui::Label::new(RichText::new(&l.text).size(theme::BODY)).truncate(),
-                    )
-                    .on_hover_text(&l.text);
-                    if ui.add(egui::TextEdit::singleline(&mut l.to).desired_width(f32::INFINITY)).changed() {
+                    let half = (ui.available_width() * 0.45).max(80.0);
+                    ui.allocate_ui_with_layout(egui::vec2(half, 20.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.set_width(half);
+                        ui.add(egui::Label::new(RichText::new(&l.text).size(theme::BODY)).truncate()).on_hover_text(&l.text);
+                    });
+                    let rest = ui.available_width() - 20.0;
+                    if ui.add(egui::TextEdit::singleline(&mut l.to).desired_width(rest.max(60.0))).changed() {
                         l.edited = true;
                     }
                 });

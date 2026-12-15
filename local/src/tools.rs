@@ -323,27 +323,35 @@ impl Tools {
     }
 }
 
-/// An image job with its progress polled every second.
+/// An image job, its progress polled every second beside it.
 pub async fn image_job(host: &Host, edit: bool, body: Value, events: &(impl Fn(Event) + Send + Sync)) -> Result<Vec<Vec<u8>>> {
     let mut b = [0u8; 16];
     rand::fill(&mut b);
     let token: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    let job = host.image(edit, body, &token);
-    tokio::pin!(job);
-    let mut tick = tokio::time::interval(Duration::from_secs(1));
-    loop {
-        tokio::select! {
-            r = &mut job => {
-                events(Event::Progress(None));
-                return r;
-            }
-            _ = tick.tick() => {
-                if let Some((_, p)) = host.job(&token).await {
-                    events(Event::Progress(p));
-                }
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let (poll_host, poll_token) = (host.clone(), token.clone());
+    // Polled on its own task, so a slow poll never holds up the job.
+    let poller = tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if let Some((_, p)) = poll_host.job(&poll_token).await
+                && tx.send(p).is_err()
+            {
+                return;
             }
         }
-    }
+    });
+    let job = host.image(edit, body, &token);
+    tokio::pin!(job);
+    let r = loop {
+        tokio::select! {
+            r = &mut job => break r,
+            Some(p) = rx.recv() => events(Event::Progress(p)),
+        }
+    };
+    poller.abort();
+    events(Event::Progress(None));
+    r
 }
 
 fn tool(name: &str, description: &str, props: Value, required: &[&str]) -> Value {

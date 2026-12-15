@@ -15,6 +15,7 @@ pub fn p(ui: &Ui) -> Palette {
 pub fn primary(ui: &mut Ui, text: &str, enabled: bool) -> Response {
     let c = p(ui);
     let b = egui::Button::new(RichText::new(text).font(theme::semibold(theme::BODY)).color(c.accent_fg))
+        .stroke(egui::Stroke::NONE)
         .fill(c.accent)
         .corner_radius(CornerRadius::same(theme::CONTROL_RADIUS as u8))
         .min_size(vec2(0.0, theme::TAP.1));
@@ -147,7 +148,7 @@ pub fn modal(ui: &Ui, id: &str) -> egui::Modal {
         .inner_margin(20)
         .corner_radius(theme::RADIUS.1 as u8)
         .shadow(egui::epaint::Shadow { offset: [0, 8], blur: 30, spread: 0, color: Color32::from_black_alpha(50) });
-    egui::Modal::new(egui::Id::new(id)).frame(frame)
+    egui::Modal::new(egui::Id::unique(id)).frame(frame)
 }
 
 /// A select as the web draws it: truncated text and the caret icon.
@@ -200,7 +201,12 @@ pub fn segmented(ui: &mut Ui, options: &[&str], current: usize) -> Option<usize>
     egui::Frame::new().fill(c.tool).corner_radius(CornerRadius::same(8)).inner_margin(2).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            for (i, o) in options.iter().enumerate() {
+            // In a right-to-left row the first option still comes first.
+            let mut order: Vec<(usize, &&str)> = options.iter().enumerate().collect();
+            if ui.layout().main_dir() == egui::Direction::RightToLeft {
+                order.reverse();
+            }
+            for (i, o) in order {
                 let on = i == current;
                 let text = if on {
                     RichText::new(*o).font(theme::semibold(theme::META)).color(c.accent)
@@ -208,6 +214,7 @@ pub fn segmented(ui: &mut Ui, options: &[&str], current: usize) -> Option<usize>
                     RichText::new(*o).size(theme::META)
                 };
                 let b = egui::Button::new(text)
+                    .stroke(egui::Stroke::NONE)
                     .fill(if on { c.panel } else { Color32::TRANSPARENT })
                     .corner_radius(CornerRadius::same(6))
                     .min_size(vec2(0.0, 32.0));
@@ -230,6 +237,12 @@ pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
         .inner_margin(14)
         .show(ui, add)
         .inner
+}
+
+/// A time as `2026-12-15 14:02` (UTC).
+pub fn when(secs: u64) -> String {
+    let s = crate::tools::stamp(secs);
+    format!("{}-{}-{} {}:{}", &s[0..4], &s[4..6], &s[6..8], &s[9..11], &s[11..13])
 }
 
 /// Bytes as the web writes them (KB, MB, GB with one decimal).

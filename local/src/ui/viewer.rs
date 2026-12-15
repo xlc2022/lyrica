@@ -42,7 +42,6 @@ pub enum Kind {
     Markdown,
     Picture,
     Svg,
-    Other,
 }
 
 pub fn kind(path: &str) -> Kind {
@@ -120,15 +119,23 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                         Kind::Picture | Kind::Svg => "Image".to_string(),
                         Kind::Markdown => "Markdown".into(),
                         Kind::Text => "Text".into(),
-                        Kind::Other => "File".into(),
                     },
                     w::bytes(entry.size),
-                    crate::tools::stamp(entry.modified).replace('-', " ").chars().take(13).collect(),
+                    w::when(entry.modified),
                 ];
-                if let (Some(i), n) = (at, pics.len()) {
-                    if n > 1 {
-                        facts.push(format!("Image {} of {n}", i + 1));
+                if k == Kind::Picture {
+                    // Pixel size, as the web viewer shows it ("1536×1024").
+                    if let Some(img) = image(ui, &store, &path)
+                        && let Ok(egui::load::TexturePoll::Ready { texture }) =
+                            img.load_for_size(ui.ctx(), egui::Vec2::splat(f32::INFINITY))
+                    {
+                        facts.insert(1, format!("{}×{}", texture.size.x as u32, texture.size.y as u32));
                     }
+                }
+                if let (Some(i), n) = (at, pics.len())
+                    && n > 1
+                {
+                    facts.push(format!("Image {} of {n}", i + 1));
                 }
                 ui.label(w::muted(ui, facts.join(" · ")));
             });
@@ -142,10 +149,9 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                 if matches!(k, Kind::Text | Kind::Markdown)
                     && entry.size <= 512 * 1024
                     && w::secondary(ui, Some("copy"), "Copy", true).clicked()
+                    && let Some(Ok(t)) = &v.text
                 {
-                    if let Some(Ok(t)) = &v.text {
-                        ui.ctx().copy_text(t.clone());
-                    }
+                    ui.ctx().copy_text(t.clone());
                 }
                 if matches!(k, Kind::Picture | Kind::Svg) {
                     let mut on = v.actual;
@@ -157,23 +163,21 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                         v.actual = on;
                     }
                 }
-                if matches!(k, Kind::Markdown | Kind::Svg) {
-                    if let Some(i) = w::segmented(ui, &["Preview", "Source"], usize::from(v.source)) {
-                        v.source = i == 1;
-                    }
+                if matches!(k, Kind::Markdown | Kind::Svg)
+                    && let Some(i) = w::segmented(ui, &["Preview", "Source"], usize::from(v.source))
+                {
+                    v.source = i == 1;
                 }
             });
         });
     });
     ui.separator();
 
-    if matches!(k, Kind::Text | Kind::Markdown) || (k == Kind::Svg && v.source) {
-        if v.text.is_none() {
-            v.text = Some(match store.read_file(&path) {
-                Ok(b) => String::from_utf8(b.to_vec()).map_err(|_| "No preview for this kind of file.".to_string()),
-                Err(e) => Err(e.to_string()),
-            });
-        }
+    if (matches!(k, Kind::Text | Kind::Markdown) || (k == Kind::Svg && v.source)) && v.text.is_none() {
+        v.text = Some(match store.read_file(&path) {
+            Ok(b) => String::from_utf8(b.to_vec()).map_err(|_| "No preview.".to_string()),
+            Err(e) => Err(e.to_string()),
+        });
     }
 
     let room = ui.available_size();
@@ -190,12 +194,23 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                     ui.allocate_ui(vec2(side, room.y - 8.0), |ui| {
                         if v.actual {
                             ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-                                ui.add(img.fit_to_original_size(1.0));
+                                // Centred while smaller than the room, scrolled when larger.
+                                let room = ui.available_size();
+                                let size = match img.load_for_size(ui.ctx(), egui::Vec2::splat(f32::INFINITY)) {
+                                    Ok(egui::load::TexturePoll::Ready { texture }) => texture.size,
+                                    _ => egui::Vec2::ZERO,
+                                };
+                                ui.add_space(((room.y - size.y) / 2.0).max(0.0));
+                                ui.horizontal(|ui| {
+                                    ui.add_space(((room.x - size.x) / 2.0).max(0.0));
+                                    ui.add(img.fit_to_original_size(1.0));
+                                });
                             });
                         } else {
                             ui.centered_and_justified(|ui| {
                                 // Fitted, never enlarged; a click on a picture larger than its room shows its own pixels.
-                                let r = ui.add(img.max_size(vec2(side, room.y - 8.0)).shrink_to_fit().sense(egui::Sense::click()));
+                                let r =
+                                    ui.add(img.max_size(vec2(side, room.y - 8.0)).fit_to_original_size(1.0).sense(egui::Sense::click()));
                                 if r.clicked() {
                                     v.actual = true;
                                 }
@@ -209,7 +224,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                     }
                 });
             } else {
-                ui.label(w::muted(ui, "No preview for this kind of file."));
+                ui.label(w::muted(ui, "No preview."));
             }
         }
         (Kind::Markdown, false) => {
@@ -291,8 +306,30 @@ fn strip_images(md: &str) -> String {
     out
 }
 
+/// The web's code colors (`--hl-*` in app.css) on egui's highlighter.
+fn code_theme(ui: &Ui, c: &crate::theme::Palette) -> egui_extras::syntax_highlighting::CodeTheme {
+    use egui_extras::syntax_highlighting::{CodeTheme, TokenType};
+    let mut t = CodeTheme::from_style(ui.style());
+    let [kw, string, comment, _number, function] = c.hl;
+    for (k, color) in [
+        (TokenType::Keyword, kw),
+        (TokenType::StringLiteral, string),
+        (TokenType::Comment, comment),
+        (TokenType::Function, function),
+        (TokenType::Literal, c.fg),
+        (TokenType::Punctuation, c.fg),
+        (TokenType::Whitespace, c.fg),
+    ] {
+        let f = t.format_mut(k);
+        f.color = color;
+        f.font_id = egui::FontId::monospace(theme::META);
+    }
+    t.format_mut(TokenType::Comment).italics = true;
+    t
+}
+
 fn text_view(ui: &mut Ui, c: &crate::theme::Palette, text: &str, lang: &str, find: &str) {
-    let theme = egui_extras::syntax_highlighting::CodeTheme::from_style(ui.style());
+    let theme = code_theme(ui, c);
     let lines = text.lines().count().max(1);
     let digits = lines.to_string().len();
     ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {

@@ -102,10 +102,10 @@ pub fn messages(store: &Store, system: &str, records: &[Record], vision: bool) -
             m["content"] = Value::Array(parts);
         }
         // An answer that was stopped mid tool call can't be sent as is.
-        if r.stopped {
-            if let Some(o) = m.as_object_mut() {
-                o.remove("tool_calls");
-            }
+        if r.stopped
+            && let Some(o) = m.as_object_mut()
+        {
+            o.remove("tool_calls");
         }
         out.push(m);
     }

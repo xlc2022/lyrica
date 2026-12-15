@@ -420,17 +420,22 @@ mod tests {
                 c: &CertificateDer<'_>,
                 d: &DigitallySignedStruct,
             ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-                rustls::crypto::verify_tls13_signature(m, c, d, &rustls::crypto::ring::default_provider().signature_verification_algorithms)
+                rustls::crypto::verify_tls13_signature(
+                    m,
+                    c,
+                    d,
+                    &rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms,
+                )
             }
             fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-                rustls::crypto::ring::default_provider().signature_verification_algorithms.supported_schemes()
+                rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms.supported_schemes()
             }
         }
 
         /// Starts the host; returns its port and the pinned client prints.
         pub async fn start(id: &Identity, code: &'static str) -> (u16, Arc<Mutex<Vec<String>>>) {
             let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(id.key.to_vec()));
-            let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
                 .with_protocol_versions(&[&rustls::version::TLS13])
                 .unwrap()
                 .with_client_cert_verifier(Arc::new(AnyClient))
@@ -447,62 +452,66 @@ mod tests {
                     let Ok((tcp, _)) = listener.accept().await else {
                         return;
                     };
-                    let Ok(mut tls) = acceptor.accept(tcp).await else {
-                        continue;
-                    };
-                    let client_fp = spki_fingerprint(&tls.get_ref().1.peer_certificates().unwrap()[0]).unwrap();
-                    let mut buf = Vec::new();
-                    let mut chunk = [0u8; 4096];
-                    let (head, body) = loop {
-                        let n = tls.read(&mut chunk).await.unwrap_or(0);
-                        if n == 0 {
-                            break (String::new(), Vec::new());
-                        }
-                        buf.extend_from_slice(&chunk[..n]);
-                        if let Some(at) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-                            let head = String::from_utf8_lossy(&buf[..at]).to_string();
-                            let len: usize = head
-                                .lines()
-                                .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap()))
-                                .unwrap_or(0);
-                            while buf.len() < at + 4 + len {
-                                let n = tls.read(&mut chunk).await.unwrap();
-                                buf.extend_from_slice(&chunk[..n]);
+                    let (acceptor, pins, host_fp) = (acceptor.clone(), pins.clone(), host_fp.clone());
+                    // Each connection on its own task, as a real host serves them.
+                    tokio::spawn(async move {
+                        let Ok(mut tls) = acceptor.accept(tcp).await else {
+                            return;
+                        };
+                        let client_fp = spki_fingerprint(&tls.get_ref().1.peer_certificates().unwrap()[0]).unwrap();
+                        let mut buf = Vec::new();
+                        let mut chunk = [0u8; 4096];
+                        let (head, body) = loop {
+                            let n = tls.read(&mut chunk).await.unwrap_or(0);
+                            if n == 0 {
+                                break (String::new(), Vec::new());
                             }
-                            break (head, buf[at + 4..at + 4 + len].to_vec());
-                        }
-                    };
-                    let (status, answer) = if head.starts_with("POST /pair/v1") {
-                        let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                        let nonce = v["clientNonce"].as_str().unwrap();
-                        let want = crate::pairing::client_proof(code, &host_fp, &client_fp, nonce);
-                        if v["proof"].as_str() == Some(want.as_str()) {
-                            pins.lock().unwrap().push(client_fp.clone());
-                            let proof = crate::pairing::host_proof_for_tests(code, &host_fp, &client_fp, nonce);
-                            (200, serde_json::json!({ "host": { "name": "fake-host", "fingerprint": host_fp }, "proof": proof }))
+                            buf.extend_from_slice(&chunk[..n]);
+                            if let Some(at) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                                let head = String::from_utf8_lossy(&buf[..at]).to_string();
+                                let len: usize = head
+                                    .lines()
+                                    .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap()))
+                                    .unwrap_or(0);
+                                while buf.len() < at + 4 + len {
+                                    let n = tls.read(&mut chunk).await.unwrap();
+                                    buf.extend_from_slice(&chunk[..n]);
+                                }
+                                break (head, buf[at + 4..at + 4 + len].to_vec());
+                            }
+                        };
+                        let (status, answer) = if head.starts_with("POST /pair/v1") {
+                            let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                            let nonce = v["clientNonce"].as_str().unwrap();
+                            let want = crate::pairing::client_proof(code, &host_fp, &client_fp, nonce);
+                            if v["proof"].as_str() == Some(want.as_str()) {
+                                pins.lock().unwrap().push(client_fp.clone());
+                                let proof = crate::pairing::host_proof_for_tests(code, &host_fp, &client_fp, nonce);
+                                (200, serde_json::json!({ "host": { "name": "fake-host", "fingerprint": host_fp }, "proof": proof }))
+                            } else {
+                                (403, serde_json::json!({ "error": { "code": "pairing_failed" } }))
+                            }
+                        } else if pins.lock().unwrap().contains(&client_fp) {
+                            let (status, kind, bytes) = routes(&head, &body);
+                            let reply = format!(
+                                "HTTP/1.1 {status} X\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                                bytes.len()
+                            );
+                            let _ = tls.write_all(reply.as_bytes()).await;
+                            let _ = tls.write_all(&bytes).await;
+                            let _ = tls.shutdown().await;
+                            return;
                         } else {
-                            (403, serde_json::json!({ "error": { "code": "pairing_failed" } }))
-                        }
-                    } else if pins.lock().unwrap().contains(&client_fp) {
-                        let (status, kind, bytes) = routes(&head, &body);
+                            (401, serde_json::json!({ "error": { "code": "unpaired", "message": "Not paired." } }))
+                        };
+                        let body = answer.to_string();
                         let reply = format!(
-                            "HTTP/1.1 {status} X\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-                            bytes.len()
+                            "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                            body.len()
                         );
                         let _ = tls.write_all(reply.as_bytes()).await;
-                        let _ = tls.write_all(&bytes).await;
                         let _ = tls.shutdown().await;
-                        continue;
-                    } else {
-                        (401, serde_json::json!({ "error": { "code": "unpaired", "message": "Not paired." } }))
-                    };
-                    let body = answer.to_string();
-                    let reply = format!(
-                        "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                        body.len()
-                    );
-                    let _ = tls.write_all(reply.as_bytes()).await;
-                    let _ = tls.shutdown().await;
+                    });
                 }
             });
             (port, pinned)
@@ -540,7 +549,13 @@ mod tests {
                 let last = req["messages"].as_array().and_then(|m| m.last()).cloned().unwrap_or_default();
                 let chunk =
                     |delta: serde_json::Value, finish: Option<&str>| json!({ "choices": [{ "delta": delta, "finish_reason": finish }] });
-                let chunks = if req["tools"].is_array() && last["role"] == "user" {
+                let system = req["messages"][0]["content"].as_str().unwrap_or("");
+                let chunks = if system.starts_with("Translate") {
+                    vec![chunk(
+                        json!({ "content": "[{\"line\": 1, \"to\": \"Lighthouse\"}, {\"line\": 2, \"to\": \"Dusk\"}]" }),
+                        Some("stop"),
+                    )]
+                } else if req["tools"].is_array() && last["role"] == "user" {
                     vec![
                         chunk(json!({ "reasoning_content": "Look at the files first." }), None),
                         chunk(
@@ -565,6 +580,15 @@ mod tests {
                 json(
                     json!({ "images": [{ "png": base64::engine::general_purpose::STANDARD.encode(&png), "width": 96, "height": 64, "seed": 1 }] }),
                 )
+            } else if line.starts_with("POST /host/v1/koharu/read") {
+                json(json!({ "scan": "s1", "width": 640, "height": 400, "lines": [
+                    { "line": 1, "box": [10, 10, 80, 30], "vertical": false, "kind": "text", "text": "灯台", "language": "ja" },
+                    { "line": 2, "box": [10, 60, 80, 30], "vertical": false, "kind": "text", "text": "夕暮れ", "language": "ja" } ] }))
+            } else if line.starts_with("POST /host/v1/koharu/letter") {
+                let mut png = Vec::new();
+                let img = image::RgbImage::from_fn(96, 64, |x, _| image::Rgb([200, (x * 2) as u8, 90]));
+                img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+                (200, "image/png", png)
             } else if line.starts_with("POST /host/v1/forget") {
                 json(json!({}))
             } else {

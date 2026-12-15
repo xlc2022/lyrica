@@ -11,7 +11,7 @@ cap-std = "4.0.3"
 chacha20poly1305 = { version = "0.11.0", features = ["alloc"] }
 egui = "0.38.1"
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "x11", "wayland", "accesskit", "clipboard"] }
-egui_extras = { version = "0.38.1", default-features = false, features = ["image", "gif", "webp", "svg", "syntect"] }
+egui_extras = { version = "0.38.1", default-features = false, features = ["image", "gif", "webp", "svg"] }
 egui_commonmark = { version = "0.27.0", default-features = false, features = ["pulldown_cmark"] }
 futures = "0.3.34"
 hkdf = "0.13.0"
@@ -19,11 +19,11 @@ hmac = "0.13.0"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 landlock = "0.4.8"
 rand = "0.10.5"
-rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pem"] }
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 regex = "1.13.2"
-reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls-manual-roots", "multipart"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls-manual-roots-no-provider", "multipart"] }
 rustix = { version = "1.1.6", features = ["mount", "thread", "process", "fs", "system"] }
-rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
@@ -34,4 +34,4 @@ zeroize = "1.9.2"
 
 [dev-dependencies]
 tempfile = "3.27.0"
-tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs"] }
