@@ -530,17 +530,25 @@ const SORTS: { sort: ThreadSort; label: string }[] = [
 /** The drag data's type for a sidebar row on its way to a group. */
 const THREAD_DRAG = "application/x-lyrica-thread";
 
-type Section = { label: string; threads: ThreadSummary[]; group?: string };
+type Section = { label: string; threads: ThreadSummary[]; group?: string; pinned?: boolean };
 
-/** The sidebar's sections of threads for one sort: the user's groups first, each in the sort's order, then the rest in the sort's own sections. */
+/** Pins and user groups take precedence. Each remaining project stays with its children above the standalone conversations. */
 function sections(threads: ThreadSummary[], sort: ThreadSort, groups: ThreadGroup[], now: Date): Section[] {
   const byActivity = (a: ThreadSummary, b: ThreadSummary) => b.updatedAt.localeCompare(a.updatedAt);
   const order = (list: ThreadSummary[]) => [...list].sort(
     sort === "title" ? (a, b) => (a.title ?? "").localeCompare(b.title ?? "") || byActivity(a, b)
       : sort === "started" ? (a, b) => b.createdAt.localeCompare(a.createdAt) : byActivity);
-  const inGroups: Section[] = groups.map((g) => ({ label: g.name, group: g.id, threads: order(threads.filter((t) => t.group === g.id)) }));
-  const rest = threads.filter((t) => !groups.some((g) => g.id === t.group));
-  return [...inGroups, ...bySort(rest, sort, order, now)];
+  const pinned = threads.filter((t) => t.pinned).sort(byActivity);
+  const others = threads.filter((t) => !t.pinned);
+  const inGroups: Section[] = groups.map((g) => ({ label: g.name, group: g.id, threads: order(others.filter((t) => t.group === g.id)) }));
+  const rest = others.filter((t) => !groups.some((g) => g.id === t.group));
+  return [
+    { label: "Pinned projects", pinned: true, threads: pinned.filter((t) => t.project) },
+    { label: "Pinned", pinned: true, threads: pinned.filter((t) => !t.project) },
+    ...inGroups,
+    { label: "Projects", threads: order(rest.filter((t) => t.project)) },
+    ...bySort(rest.filter((t) => !t.project), sort, order, now),
+  ].filter((s) => s.group || s.threads.length);
 }
 
 /** Whether a row waits on the user: a question, a project thread's state, or one of a project's threads. */
@@ -651,10 +659,8 @@ function Sidebar({ ctx, users, route, trail, threads, error, checkedAt, onAuthCh
   const projects = me.display.projects;
   const shown = useMemo(() => {
     const visible = threads.filter((t) => (projects === "only" ? t.project : projects === "none" ? !t.project : true)).filter(matches);
-    const pinned = visible.filter((t) => t.pinned).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     // While search narrows the list, a group with no match drops out with its threads.
-    const rest = sections(visible.filter((t) => !t.pinned), sort, ctx.groups, now).filter((s) => !q || s.threads.length);
-    return pinned.length ? [{ label: "Pinned", threads: pinned }, ...rest] : rest;
+    return sections(visible, sort, ctx.groups, now).filter((s) => !q || s.threads.length);
   }, [threads, sort, projects, ctx.groups, now, q]); // eslint-disable-line react-hooks/exhaustive-deps
   // With the hits here: the threads whose own title matches, for the rows after the hits' groups.
   const flat = (t: ThreadSummary): ThreadSummary[] => [t, ...t.children.flatMap(flat)];
@@ -781,7 +787,7 @@ function Sidebar({ ctx, users, route, trail, threads, error, checkedAt, onAuthCh
           <SearchGroups hits={hits.hits} titled={titled} threads={threads} userId={user.id} current={current} menu={menu.handlers} onOpen={openHit}
             more={hits.more ? () => void moreRun(search.more) : undefined} />
         ) : shown.map((s) => {
-          const rows = s.threads.map((t) => <ThreadRow key={`${t.pool}/${t.id}`} t={t} userId={user.id} current={current} beside={beside} menu={menu.handlers} openBeside={openBeside} onRename={rename} drag={s.label === "Pinned" && !s.group ? undefined : drag} />);
+          const rows = s.threads.map((t) => <ThreadRow key={`${t.pool}/${t.id}`} t={t} userId={user.id} current={current} beside={beside} menu={menu.handlers} openBeside={openBeside} onRename={rename} drag={s.pinned ? undefined : drag} />);
           if (s.group) {
             const open = !folded.includes(s.group);
             const waits = !open && s.threads.some(waitsOnYou);
@@ -797,8 +803,8 @@ function Sidebar({ ctx, users, route, trail, threads, error, checkedAt, onAuthCh
             );
           }
           return (
-            <li key={s.label} className="group-rows" data-zone={s.label === "Pinned" ? "pinned" : undefined}>
-              {(shown.length > 1 || s.label === "Pinned") && <span className="eyebrow">{s.label}</span>}
+            <li key={s.label} className="group-rows" data-zone={s.pinned ? "pinned" : undefined}>
+              {(shown.length > 1 || s.pinned || s.label === "Projects") && <span className="eyebrow">{s.label}</span>}
               <ul className="threads-in">{rows}</ul>
             </li>
           );
@@ -1054,7 +1060,7 @@ export function ThreadLink({ t, userId, on, shown, menu, child, openBeside, besi
     t.hidden && <span key="h" className="flag">hidden</span>,
   ].filter(Boolean).slice(0, 2);
   // A project row: the project icon in the pool dot's place, amber when one of its threads waits on the person.
-  const waiting = t.project && t.children.some((c) => c.state === "waiting");
+  const waiting = t.project && t.children.some(waitsOnYou);
   const handlers = menu(t);
   // Shift+click and Shift+Enter on a child row open it beside the conversation (Open beside). Below 1180 px, or with no thread open, they navigate itself: without preventDefault the browser would open a new window.
   const shiftTo = (e: React.MouseEvent | React.KeyboardEvent): boolean => {
@@ -1260,7 +1266,6 @@ function HomeBox({ ctx }: { ctx: ShellContext }) {
             if (mic.state !== "idle" && e.key === "Escape") { e.preventDefault(); mic.discard(); return; }
             if (sendsOnEnter(e)) { e.preventDefault(); void start(); }
           }} />
-        <button type="submit" className="icon send" aria-label="Send" title="Send" disabled={busy || mic.state !== "idle" || !draft.trim()}><Icon name="up" /></button>
       </div>
       <ComposerRow settings={settings} onSettings={change} onAttach={attach}
         mic={{ state: mic.state, seconds: mic.seconds, speech: settings?.speech, onStart: () => void mic.start(), onStop: () => void mic.stop() }}>
@@ -1268,6 +1273,7 @@ function HomeBox({ ctx }: { ctx: ShellContext }) {
           {(["general", "private"] as const).map((p) => <button key={p} type="button" className={p === "private" ? "private" : undefined} disabled={busy || mic.state !== "idle"} aria-pressed={pool === p}
             onClick={() => { mic.discard(); setPool(p); setDraft(texts.current[p]); }}>{p === "general" ? "General" : "Private"}</button>)}
         </div>
+        <button type="submit" className="icon send" aria-label="Send" title="Send" disabled={busy || mic.state !== "idle" || !draft.trim()}><Icon name="up" /></button>
       </ComposerRow>
       <ErrorText error={defaults.error} />
       <ErrorText error={problem} />

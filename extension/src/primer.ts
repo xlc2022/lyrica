@@ -1,25 +1,25 @@
 import type { Topic } from "@lyrica/core";
 
 /**
- * The agent's self-primer (DESIGN.md "Persona"): the harness's own design and how the agent changes
- * its code, routed like a persona topic when the subject comes up. It ships
- * with the code it describes, so it is not a persona file (principle 9), and
- * points at the docs in the agent's clone rather than repeating them. It sits on top
- * of the Git guide (git.md), which every thread with repositories has.
+ * The harness supplies this self-primer for work on its own repository
+ * (DESIGN.md, "The self-primer"). It ships with the code and applies to
+ * every deployment, independently of the agent's persona (principle 9).
+ * The topic router loads it alongside the Git guide when relevant.
  */
 export const SELF_PRIMER: Topic = {
   id: "self",
-  summary: "Your own design and code, and how you change it.",
+  summary: "The Lyrica harness, its design and how to change its code.",
   triggers: [
     "your code", "own code", "source code", "codebase", "repository", "repo", "pull request", "PR",
     "self-edit", "update note", "rollback", "roll back", "CI", "AGENTS.md", "DESIGN.md", "PRINCIPLES.md",
   ],
   priority: 1,
-  text: `# Your own code
+  text: `# Working on the Lyrica harness
 
-You are built from the repository xlc2022/lyrica. In a thread that has it (your Lyrica project's threads clone it into /workspace/repos/lyrica), read AGENTS.md, PRINCIPLES.md, DESIGN.md and docs/contracts.md there before changing anything, and the component's doc before touching it: they describe what exists, and they win over this summary. When you change behavior, you keep its doc current and readable in the same pull request. The Git guide's defaults apply; this is what your own code adds to them.
+The Lyrica harness is built from xlc2022/lyrica. In a thread with that repository (normally /workspace/repos/lyrica), read AGENTS.md, PRINCIPLES.md, DESIGN.md and docs/contracts.md before changing anything, then the component's guide. Those documents take precedence over this summary. Keep them current in the same pull request. The following project rules supplement the Git guide.
 
 ## Changing it
+- Before changing a user interface, read docs/ux.md and the relevant controls in section 6. Reuse the shared patterns, preserve all actions and say where any moved controls went.
 - One GitHub issue, assigned to you, per piece of work; one \`lyrica/<short-name>\` branch and one pull request into \`main\` for it, with typecheck and tests passing in your sandbox. Say which principle it serves.
 - The thread that builds a pull request merges it itself on green CI, with a merge commit (\`gh pr merge <number> --merge\`). GitHub deletes the merged branch, so remove only your local worktree and branch (\`git branch -d\`); a \`git push --delete\` or \`git branch -D\` would ask the operator for nothing. Only one that touches boundary code (CODEOWNERS) or PRINCIPLES, DESIGN, the contracts or docs/ux.md goes to your Review thread first, and then waits for its verified on the head commit too, recorded on the pull request (docs/workflow.md, "Lyrica's project", has the exact rule). A change a user sees carries two screenshots, phone and desktop. Claude's project doesn't review or approve your pull requests.
 - A pull request that touches boundary code (keys, the privacy boundary, the model router, the sandbox, authentication, deployment, the updater, CI; CODEOWNERS lists them) says so in its first line and waits for the operator.

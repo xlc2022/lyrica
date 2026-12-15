@@ -421,6 +421,8 @@ export interface Recommended {
 /** A host's custom workflow routes, and a recipe's workflow (host/API.md, "Custom workflows"): a change to one changes its recipes, so discovery runs after. */
 /** The most of a file lyricad holds at once while carrying it between hosts: one piece. */
 const CARRY_PIECE = 32 * 1024 * 1024;
+// Removing a model reads its full checksum, sometimes hundreds of GB. Keep ordinary management calls short.
+const DELETE_TIMEOUT = 30 * 60_000;
 const WORKFLOWS = /^\/host\/v1\/(workflows(\/(import|copy|nodes|custom-[0-9a-f]{8}(\/revisions(\/\d{1,6}(\/restore)?)?)?))?|recipes\/[0-9a-f-]{36}\/workflow)$/;
 const MANAGE = [/^\/host\/v1\/models\/(load|unload|pin|reload)$/, /^\/host\/v1\/gpus\/\d+$/, /^\/host\/v1\/memory$/, /^\/host\/v1\/scan$/, /^\/host\/v1\/usage$/, /^\/host\/v1\/starters\/headless-koharu$/, WORKFLOWS];
 
@@ -693,6 +695,10 @@ interface Catalog {
  * replacements and removals made while they were locked.
  */
 export class Models {
+  /** An in-flight discovery may have read the host before a deletion. Discard that snapshot. */
+  private readonly hostRemovals = new Map<string, number>();
+  /** Only while a confirmed copy deletion is running. Sizes come from the host's download record. */
+  private readonly deletingCopies = new Map<string, { path: string; file: number; files: number; read: number; of: number }>();
   /** Users whose user.db was migrated and indexed since this process started. */
   private readonly ready = new Set<string>();
   /** Endpoint ID → whether it answered lately, from probes and calls. */
@@ -1104,6 +1110,7 @@ export class Models {
   async discover(actor: User, endpointId: string): Promise<Offering[]> {
     const ep = this.endpoint(actor.id, endpointId);
     if (!ep) throw new Error(`no endpoint ${endpointId}`);
+    const before = this.hostRemovals.get(endpointId);
     let found: DiscoveredModel[];
     // A router's models it wasn't asked about (not loaded): they keep what /props said of them last time.
     const unasked = new Set<string>();
@@ -1156,6 +1163,7 @@ export class Models {
       this.seen(ep, false, actor.id);
       throw err;
     }
+    if (before !== this.hostRemovals.get(endpointId)) return this.discover(actor, endpointId);
     return this.saveDiscovery(actor, ep, found, unasked);
   }
 
@@ -1424,24 +1432,46 @@ export class Models {
     const ep = this.manageable(actor, o.endpoint.id);
     const usedIn = [...(this.uses(actor.id).get(offeringId) ?? []), ...(collectRefs(this.self()).get(offeringId) ?? [])];
     if (!opts.confirm) return { usedIn };
-    const record = listIn<{ path: string }>(await this.hostCall(ep, "GET", "/host/v1/files"), "files") ?? [];
-    const files = record.map((f) => f.path).filter((p) => copyFile(o.offering.modelId, p));
+    const record = listIn<{ path: string; size: number }>(await this.hostCall(ep, "GET", "/host/v1/files"), "files") ?? [];
+    const files = record.filter((f) => copyFile(o.offering.modelId, f.path));
     if (!files.length) throw new HostRefused("refused", "Only files Lyrica downloaded can be deleted.");
+    if (this.deletingCopies.has(offeringId)) throw new HostRefused("in_use", "Deletion already in progress.");
     // A split GGUF is offered as its first shard; every shard goes. If one can't, the copy is gone anyway: say what's left.
+    // Check the first shard for active requests before touching any other shard, regardless of download order.
+    const first = files.findIndex((f) => f.path === o.offering.modelId);
+    if (first > 0) files.unshift(...files.splice(first, 1));
+    const of = files.reduce((n, f) => n + f.size, 0);
+    let read = 0;
     const deleted: string[] = [];
     let left: { files: string[]; reason: string } | undefined;
-    for (const path of files) {
+    for (const [i, { path, size }] of files.entries()) {
+      this.deletingCopies.set(offeringId, { path, file: i + 1, files: files.length, read, of });
       try {
-        await this.hostCall(ep, "DELETE", `/host/v1/files?${new URLSearchParams({ path })}`);
+        await this.hostCall(ep, "DELETE", `/host/v1/files?${new URLSearchParams({ path })}`, undefined, undefined, DELETE_TIMEOUT);
         deleted.push(path);
+        read += size;
       } catch (e) {
         if (!deleted.length) throw e;
-        left = { files: files.filter((f) => !deleted.includes(f)), reason: (e as Error).message };
+        left = { files: files.slice(i).map((f) => f.path), reason: (e as Error).message };
         break;
+      } finally {
+        this.deletingCopies.delete(offeringId);
       }
     }
     this.removeOffering(actor, offeringId);
     return { usedIn, deleted, ...(left ? { left } : {}) };
+  }
+
+  /** Bytes already deleted plus the host's progress verifying the current file. Older hosts give file counts only. */
+  async deletingCopy(actor: User, offeringId: string) {
+    const current = this.deletingCopies.get(offeringId);
+    const o = current && this.offeringOrOff(actor.id, offeringId);
+    if (!current || !o) return {};
+    const ep = this.manageable(actor, o.endpoint.id);
+    const checks = await this.hostCall(ep, "GET", "/host/v1/files/deleting", undefined, undefined, 3000).catch(() => null);
+    const checking = listIn<{ path: string; read: number }>(checks, "files")?.find((f) => f.path === current.path);
+    const { file, files, read, of } = current;
+    return { file, files, ...(checking && of > 0 ? { read: read + checking.read, of } : {}) };
   }
 
   /** A host's image library: its recipes (with proposals and missing parts) and its parts by role. */
@@ -1501,7 +1531,7 @@ export class Models {
     if (action.do === "copy-to") return this.copyRecipe(actor, hostId, recipeId, String(action.host ?? ""), { check: action.check === true });
     const ep = this.manageable(actor, hostId);
     const path = `/host/v1/recipes/${encodeURIComponent(recipeId)}`;
-    const result = action.do === "delete" ? await this.hostCall(ep, "DELETE", path)
+    const result = action.do === "delete" ? await this.hostCall(ep, "DELETE", path, undefined, undefined, DELETE_TIMEOUT)
       : action.do === "change" ? await this.hostCall(ep, "PATCH", path, action.change)
         : action.do === "copy" ? await this.hostCall(ep, "POST", `${path}/copy`, { name: action.name })
           : action.do === "download-parts" ? await this.hostCall(ep, "POST", `${path}/download-parts`, undefined, await this.partsHeader(actor.id, ep, path))
@@ -1592,7 +1622,13 @@ export class Models {
    */
   async manageHost(actor: User, hostId: string, method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<unknown> {
     if (!MANAGE.some((re) => re.test(path.split("?")[0]!))) throw new Error(`${path} isn't host management Lyrica passes on`);
-    const result = await this.hostCall(this.manageable(actor, hostId), method, path, body);
+    const removeTranslation = method === "DELETE" && path.split("?")[0] === "/host/v1/starters/headless-koharu";
+    const result = await this.hostCall(this.manageable(actor, hostId), method, path, body, undefined, removeTranslation ? DELETE_TIMEOUT : undefined);
+    // Koharu requires every part. If the host kept all of them (e.g. installed by hand), it still serves the model.
+    if (removeTranslation && listIn<string>(result, "deleted")?.length) {
+      const removed = this.offerings(actor.id, hostId).find((o) => o.modelId === "koharu");
+      if (removed) this.removeOffering(actor, removed.id);
+    }
     // A saved, changed or restored workflow changes its recipes: the image lists read them again.
     if (method !== "GET" && WORKFLOWS.test(path.split("?")[0]!) && !path.endsWith("/import")) await this.rediscover(actor, hostId);
     return result;
@@ -2439,6 +2475,7 @@ export class Models {
     const o = this.offeringOrOff(actor.id, offeringId);
     if (!o) throw new NoModel(`no model ${offeringId}`);
     this.retire(actor, o.endpoint.shared, () => [[offeringId, null]], (db) => { db.prepare("DELETE FROM offerings WHERE id = ?").run(offeringId); });
+    if (o.endpoint.api === "host") this.hostRemovals.set(o.endpoint.id, (this.hostRemovals.get(o.endpoint.id) ?? 0) + 1);
   }
 
   /** Gives an endpoint and its models fresh IDs, for a server to be treated as new. Redirects keep every list working. */

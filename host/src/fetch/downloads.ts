@@ -108,6 +108,13 @@ const SLOW_WINDOW = 30_000;
 const SLOW_SHARE = 0.1;
 
 export class Downloader {
+  /** Live checksum readers, never written to the download record. */
+  private readonly checking = new Map<string, { stream: ReturnType<typeof createReadStream>; of: number }>();
+
+  deleting() {
+    return [...this.checking].map(([path, { stream, of }]) => ({ path, read: stream.bytesRead, of }));
+  }
+
   private readonly o: DownloaderOptions;
   private readonly root: string; // <models>/lyrica
   private downloads: Download[];
@@ -745,8 +752,15 @@ export class Downloader {
     const entry = this.record().find((r) => r.path === path);
     if (!entry) throw refuse("Only files the host downloaded can be deleted.");
     if (!statSync(full).isFile() || statSync(full).size !== entry.size) throw refuse("This file changed since it was downloaded.");
+    if (this.checking.has(path)) throw new DownloadError("Deletion already in progress.", 409);
     const hash = createHash("sha256");
-    await pipeline(createReadStream(full), hash);
+    const stream = createReadStream(full);
+    this.checking.set(path, { stream, of: entry.size });
+    try {
+      await pipeline(stream, hash);
+    } finally {
+      this.checking.delete(path);
+    }
     if (hash.digest("hex") !== entry.sha256) throw refuse("This file changed since it was downloaded.");
     unlinkSync(full);
     this.writeJson("record.json", this.record().filter((r) => r.path !== path));

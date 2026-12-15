@@ -856,6 +856,15 @@ test("Git accounts lists none, and Add account checks the token with the host be
   await expect(section).toContainText("None yet.");
   await section.getByRole("button", { name: "Add account" }).click();
   const drawer = page.getByRole("complementary", { name: "Add account" });
+  const add = drawer.getByRole("button", { name: "Add account" });
+  // A short viewport (for example, with the phone keyboard up) scrolls the fields alone.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ ...size, height: 420 });
+  await expect(add).toBeInViewport({ ratio: 1 });
+  await drawer.getByLabel("Token").scrollIntoViewIfNeeded();
+  await expect(drawer.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
+  await expect(add).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize(size);
   // A GitHub account is general only.
   await expect(drawer.getByLabel("Kind")).toHaveValue("github");
   await expect(drawer.getByLabel("Host")).toHaveValue("github.com");
@@ -863,15 +872,16 @@ test("Git accounts lists none, and Add account checks the token with the host be
   await expect(drawer.locator(".field-fact")).toHaveAttribute("title", /A GitHub account is general/);
   await drawer.getByLabel("Kind").selectOption("gitea");
   await expect(drawer.getByLabel("Pool")).toBeEnabled();
-  await expect(drawer.getByRole("button", { name: "Add account" })).toBeDisabled();
+  await expect(add).toBeDisabled();
   await drawer.getByLabel("Name", { exact: true }).fill("forge");
   // Nothing listens on port 2 (9 is one fetch never calls).
   await drawer.getByLabel("Host").fill("127.0.0.1:2");
   await drawer.getByLabel("Account", { exact: true }).fill("lyrica");
   await drawer.getByLabel("Token").fill("not-a-real-token");
-  await drawer.getByRole("button", { name: "Add account" }).click();
+  await add.click();
   // The reason names the cause, and the host keeps its case.
   await expect(drawer.getByRole("alert")).toHaveText("127.0.0.1:2 refused the connection on port 2.");
+  await expect(drawer.getByRole("alert")).toBeInViewport();
   await noHorizontalScroll(page);
   await drawer.getByRole("button", { name: "Cancel" }).click();
   await expect(section).toContainText("None yet.");
@@ -918,7 +928,10 @@ test("Git accounts show their state, and a thread's Repositories adds from what 
   await awayDrawer.getByRole("button", { name: "Actions for Away" }).click();
   await expect(page.getByRole("menuitem", { name: "Replace token" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Use anyway" })).toHaveCount(0);
-  // Escape closes the menu and the drawer under it.
+  // Escape backs out one level and returns focus to the menu trigger.
+  await page.keyboard.press("Escape");
+  await expect(awayDrawer.getByRole("menu")).toHaveCount(0);
+  await expect(awayDrawer.getByRole("button", { name: "Actions for Away" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(awayDrawer).toHaveCount(0);
 
@@ -927,6 +940,7 @@ test("Git accounts show their state, and a thread's Repositories adds from what 
   await expect(page.getByText("You said: Hello")).toBeVisible(); // the reply's end no longer moves the focus
   const settings = await openSettings(page);
   const repos = settings.getByRole("group", { name: "Repositories" });
+  await repos.locator("summary").click();
   await repos.getByRole("button", { name: "Add repository" }).click();
   const pick = page.getByRole("dialog", { name: "Add repository" });
   await expect(pick.getByPlaceholder("Search, or paste a URL")).toBeFocused();
@@ -1013,6 +1027,7 @@ test("MCP servers: one is checked before it's saved, granted in a thread's drawe
   await expect(page.getByText("You said: Hello")).toBeVisible();
   const settings = await openSettings(page);
   const servers = settings.getByRole("group", { name: "MCP servers" });
+  await servers.locator("summary").click();
   await servers.getByRole("button", { name: "Add server" }).click();
   const pick = page.getByRole("dialog", { name: "Add server" });
   await expect(pick.getByRole("button", { name: /house/ })).toBeVisible();
@@ -1136,7 +1151,7 @@ test("linked users share a browser; logging in as anyone else signs this browser
   expect(state.users.map((x) => x.login)).toEqual(["sam"]);
 });
 
-test("Fallback is on by default and turns off per thread, with Use default to follow the default again", async ({ page, baseURL }) => {
+test("Fallback follows its default again from the drawer's Restore defaults menu", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");
   const drawer = await openSettings(page);
@@ -1144,7 +1159,7 @@ test("Fallback is on by default and turns off per thread, with Use default to fo
   await expect(fallback).toBeChecked();
   await fallback.click();
   await expect(fallback).not.toBeChecked();
-  const back = drawer.getByRole("button", { name: "Use default" });
+  const back = drawer.getByRole("button", { name: "Restore defaults" });
   if (process.env.SCREENSHOTS) {
     await fallback.scrollIntoViewIfNeeded();
     for (const colorScheme of ["light", "dark"] as const) {
@@ -1153,8 +1168,54 @@ test("Fallback is on by default and turns off per thread, with Use default to fo
     }
     await page.emulateMedia({ colorScheme: null });
   }
-  await back.first().click();
+  await back.click();
+  await drawer.getByRole("menuitem", { name: /^Fallback/ }).click();
   await expect(fallback).toBeChecked();
+  await expect(back).toHaveCount(0);
+});
+
+test("Restore preset clears every model pick together and leaves the preset, Fallback and network alone", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  await newThread(page, "General");
+  const drawer = await openSettings(page);
+  const restore = drawer.getByRole("button", { name: "Restore defaults" });
+  await expect(restore).toHaveCount(0);
+  const preset = drawer.getByRole("combobox", { name: "Preset", exact: true });
+  await expect(preset.locator("option").nth(1)).toBeAttached();
+  const [selected] = await preset.selectOption({ index: 1 });
+  const chat = drawer.getByRole("combobox", { name: "Conversation", exact: true });
+  await chat.selectOption({ index: 1 });
+  const helpers = drawer.getByRole("group", { name: "Helpers" });
+  await helpers.locator("summary").click();
+  const titles = helpers.getByRole("combobox", { name: "Titles", exact: true });
+  await titles.selectOption({ index: 1 });
+  await helpers.locator("summary").click();
+  const internet = drawer.getByLabel("Internet", { exact: true });
+  await internet.click();
+  await expect(internet).not.toBeChecked();
+  const fallback = drawer.getByLabel("Fallback", { exact: true });
+  await fallback.click();
+  await expect(fallback).not.toBeChecked();
+  await restore.click();
+  await expect(drawer.getByRole("menuitem", { name: /^Restore preset/ })).toBeVisible();
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/restore-${page.viewportSize()!.width}.png`, scale: "css" });
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByRole("menu")).toHaveCount(0);
+  await restore.click();
+  const request = page.waitForRequest((r) => r.method() === "PATCH" && r.url().endsWith("/settings"));
+  await drawer.getByRole("menuitem", { name: /^Restore preset/ }).click();
+  expect((await request).postDataJSON()).toEqual({ models: { chat: null, title: null } });
+  await expect(chat).toHaveValue("");
+  await helpers.locator("summary").click();
+  await expect(titles).toHaveValue("");
+  await expect(preset).toHaveValue(selected!);
+  await expect(internet).not.toBeChecked();
+  await expect(fallback).not.toBeChecked();
+  await restore.click();
+  await expect(drawer.getByRole("menuitem", { name: /^Restore preset/ })).toHaveCount(0);
+  await expect(drawer.getByRole("menuitem", { name: /^Internet/ })).toBeVisible();
 });
 
 // The changes view (docs/ux.md §6): the daemon's git reads need a sandbox, so the routes are answered here with a
@@ -1693,12 +1754,15 @@ test("Uploads and Page reader: a pool's defaults sit under Internet, and a threa
   await noHorizontalScroll(page);
   await uploads.scrollIntoViewIfNeeded();
   await shot("uploads-thread");
-  await settings.locator(".net-switch", { has: page.getByLabel("Uploads") }).getByRole("button", { name: "Use default" }).click();
+  const restore = settings.getByRole("button", { name: "Restore defaults" });
+  await restore.click();
+  await settings.getByRole("menuitem", { name: /^Uploads/ }).click();
   await expect(uploads).not.toBeChecked();
   const reader = settings.getByLabel("Page reader");
   await expect(reader).toBeChecked();
   await reader.click();
   await expect(reader).not.toBeChecked();
-  await settings.locator(".net-switch", { has: page.getByLabel("Page reader") }).getByRole("button", { name: "Use default" }).click();
+  await restore.click();
+  await settings.getByRole("menuitem", { name: /^Page reader/ }).click();
   await expect(reader).toBeChecked();
 });

@@ -139,8 +139,9 @@ tools and the persona tools. See [docs/sleep.md](../docs/sleep.md).
 
 ### `primer.ts`
 
-`primer.ts` is the self-primer of Lyrica. It is routed as a persona topic
-is.
+The harness ships its repository guidance in `primer.ts`. The topic
+router can select it for repository work regardless of the deployment's
+persona. Its UI guidance points to [the design rules](../docs/ux.md).
 
 ### Checks of the factory
 

@@ -150,19 +150,28 @@ not:
 
 ### How the web UI looks
 
-[docs/ux.md](docs/ux.md) is the rule book for each interface change. This
-is a summary:
+**Keep the conversation in view (principle 1).** Someone switching
+between projects should be able to find a waiting thread, make a decision
+and return to the conversation without losing a draft or a place in the
+tree. Keep several projects open together. On a wide screen a child thread
+or Files can open alongside the conversation. On a phone the same tree
+slides in and the destination gets the full screen.
 
-- The conversation comes first. All other items are quiet, familiar and in
-  their one location.
-- IBM Plex, five type sizes and one icon set.
-- Three button styles.
-- Labels are nouns, and explanations are tooltips.
-- Badges show state only.
-- Numbers are typed, with their maximum shown.
-- An edit in context occurs in the drawer.
-- The header of a thread is its title, one line of facts and two actions.
-- All functions operate at phone width.
+Give a common action a stable place beside its subject. Keep Send and
+Stop in the message box. Use spacing and alignment to separate groups.
+Secondary actions are borderless, links use the accent, and a solid fill
+identifies the main action. Use short, effect-first wording. Keep the
+installed agent's name separate from the harness.
+
+A drawer edits one thing. Keep Close in view and explicit saves at the
+bottom right. Group occasional settings under names with counts or
+warnings. Immediate changes still apply individually. Restoring a model
+preset clears every task pick together and leaves independent network
+and access decisions alone.
+
+The [interface guide](docs/ux.md) defines the controls, copy and review
+checks for the web app and standalone model host dashboard. Its
+[index](docs/ux.md#6-where-things-live) records where each action lives.
 
 ### Where things are
 
@@ -170,11 +179,12 @@ is a summary:
 
 The sidebar has these items, from the top:
 
-1. New thread, Search (with a Pinned messages view), **Notifications** with
+1. New thread, New project, Search (with a Pinned messages view), **Notifications** with
    its count (in orange), Memory and Sleep (with a count).
 2. The items from the sleep of last night.
-3. The threads. Child threads are below their parent, and the threads of a
-   project are below the project (see [Projects](#projects)).
+3. The project tree and standalone threads. Several projects can stay
+   open at once, each with its own threads and their states. A child can
+   open beside the conversation on desktop (see [Projects](#projects)).
 4. A line of host status.
 5. The button of the user.
 
@@ -182,14 +192,14 @@ The sidebar has these items, from the top:
 
 **Sort.** The user can sort threads in four ways: by date (the default), by
 last activity, by start date or by title. The date sort has the groups
-Today, Yesterday, Previous 7 days and Previous 30 days.
+Today, Yesterday, Previous 7 days, Previous 30 days and Older.
 
 **Groups of the user.**
 
-- The groups of the user show in all sorts, at the top of the list (below
-  Pinned). They are sections that the user can fold. Each section uses the
-  selected sort.
-- Threads in no group follow, in the sections of the sort.
+- Custom groups appear below the pinned sections in all sorts. Each
+  group folds independently and follows the selected sort.
+- Ungrouped projects follow in **Projects**, then standalone conversations
+  in the sections of the sort. Each row appears once.
 - The user makes groups, gives them names and moves threads into them. The
   controls are the header of a thread, the thread menu, the Sort menu and a
   right-click on empty space in the thread list (**New group**).
@@ -198,8 +208,8 @@ Today, Yesterday, Previous 7 days and Previous 30 days.
 - A group can contain general and private threads. If the user hides a
   pool, its threads are still hidden.
 
-**Pins.** Pinned threads (Pin in the thread menu) are at the top of the
-list in all sorts. The pin of a thread is a setting of the user. It is in
+**Pins.** **Pinned projects** and **Pinned** head the list in all sorts,
+each ordered by last activity. The pin of a thread is a setting of the user. It is in
 `user.db`, as the group is, and never in the pool.
 
 **The Sort menu.** One Sort menu above the threads contains these items:
@@ -1485,7 +1495,13 @@ accepts requests from its owner.
   deletes only a file in that record that did not change since. It never
   deletes a file that a person put in the `lyrica` subfolder, or anything
   in other parts of the shared folder, for example the files of LM Studio.
-  It unloads a loaded model first.
+  It unloads a loaded model first. In the host dashboard, **Text models
+  → ⋯ → Delete from host…** lists the recorded files and their combined
+  size before confirmation. A split model starts with the first shard so
+  a model in use can refuse the operation before any file is removed.
+  Both interfaces show progress as the host checks files. Deleting a copy
+  in the harness retires its entry on that endpoint. Only an unexplained
+  disappearance needs a Missing entry.
 - **Other rules.** The host checks the free space first. A paused host
   still downloads. A completed model gets its offering ID immediately, and
   the harness suggests that the user adds it to a group of the same model.
@@ -2601,7 +2617,8 @@ project.
   with their state and their count of unseen items.
 - Resolved threads are folded below one **Resolved** row.
 - The project shows an amber dot when a thread waits for the user.
-- Projects are in the thread list, sorted and grouped as all threads are.
+- The sidebar keeps projects together above standalone conversations.
+  Pins and the user's own groups take precedence.
 - A project is **pinned** when it is made (New project or Make project).
   Thus it stays at the top. Unpin operates as for all threads.
 - **New project** is on the context menu of the empty space of the thread
@@ -3746,13 +3763,11 @@ dream of one user. Thus it can contain details of that user.
 
 ### The self-primer
 
-The agent has a **self-primer** on the design, the architecture and the
-goals of the system.
-
-- It is loaded when the topic occurs, not always.
-- It is supplied with the code that it describes, not as a persona file.
-- It points the agent to the docs in its clone. It tells the agent to keep
-  the docs current and readable when the agent edits the code of Lyrica.
+The harness ships repository guidance in `extension/src/primer.ts`.
+The topic router selects this **self-primer** when repository work comes
+up. It points to the design, interface rules and component guides in the
+checkout, and asks the agent to keep them current. It applies independently
+of the deployed persona, name and pronouns.
 
 Lyrica starts new, with no v1 memories imported.
 
@@ -4886,6 +4901,14 @@ services, 37 slash commands, 14 model tools and 48 SQL tables.
     and the DNS token for the common case.
   - The agent also gets a name for each deployment. Thus two installs are
     not confused.
+
+### Interface
+
+- **Project tree and quiet controls (2026-12-14, principle 1).** Working
+  across projects made a mixed date list hard to scan. Outlining every
+  action and showing every model picker made common controls hard to find.
+  The owner chose the project tree, borderless secondary actions and
+  expandable groups in drawers. Preserve access to every function.
 
 ### Scope
 
