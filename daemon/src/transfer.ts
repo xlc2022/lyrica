@@ -400,7 +400,7 @@ export async function importLyricaFile(d: Lyricad, user: User, body: Readable, o
       if (line.t === "chunk") {
         if (!unpack || typeof line.data !== "string") throw notOne();
         const bytes = Buffer.from(line.data, "base64");
-        if ((fileBytes += bytes.length) > FILES_LIMIT) throw new HttpError(413, "The file's files are too large.");
+        if ((fileBytes += bytes.length) > FILES_LIMIT) throw new HttpError(413, "Files in the export are too large.");
         if (!unpack.stdin.write(bytes)) await Promise.race([new Promise((go) => unpack!.stdin.once("drain", go)), unpack.done]);
         continue;
       }

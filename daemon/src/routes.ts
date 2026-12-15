@@ -3643,7 +3643,7 @@ async function rewind(d: Lyricad, user: User, r: Request, req: Api.RewindRequest
     if (req.action === "delete") return { from: n, then: undefined };
     if (req.action === "edit") {
       const text = String(req.text ?? "");
-      if (userText(at.data) === undefined) throw new HttpError(400, "only own messages can be edited");
+      if (userText(at.data) === undefined) throw new HttpError(400, "only the user's own messages can be edited");
       if (!text.trim()) throw new HttpError(400, "the message is empty");
       return { from: n, then: unmarked(text) };
     }
