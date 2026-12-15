@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Lyricad } from "../src/lyricad.ts";
 import type { LyricaFileHeader, ThreadExportInfo, ThreadImported, ThreadMarkdown, ThreadSummary } from "../src/api.ts";
 import { browser, daemon, enc, login, runtime } from "./helpers.ts";
+import { lineOn } from "../../core/test/helpers.ts";
 
 type Pool = "general" | "private";
 const octets = { "content-type": "application/octet-stream" };
@@ -40,7 +41,7 @@ describe("thread export and import", () => {
     owner(rt.ada.id, (o) => o.general.setUnlogged(t.id, false));
     say("general", t.id, "assistant", "South bed it is.", "a1", "u2");
     const view = d.services!.memory.openThreadView(rt.ada.id, "general");
-    const [note] = view.own.addNotes([{ text: "Tomatoes go in the south bed", source: first }], { author: "lyrica", thread: t.id });
+    const note = lineOn(view.own, "Garden", "Tomatoes go in the south bed", { thread: t.id, entry: first });
     view.close();
     d.services!.models.setLocalOnly(rt.ada.id, "general", t.id, true);
 
@@ -59,7 +60,7 @@ describe("thread export and import", () => {
     owner(rt.ada.id, (o) => {
       expect(o.general.wholeEntries(t.id).map((e) => [e.n, e.unlogged])).toEqual([[1, false], [2, true], [3, false]]);
       expect(o.general.search("neighbour password").length).toBe(0);
-      expect(o.general.listMemories("note", { limit: 5 })[0]).toMatchObject({ origin: "lyrica", text: expect.stringContaining("south bed") });
+      expect(o.general.get("p:garden")!.lines).toMatchObject([{ origin: "lyrica", text: "Tomatoes go in the south bed" }]);
     });
     // Kept off the cloud as it was, and nothing of it was logged on the way.
     expect(d.services!.models.callContext(rt.ada.id, "general", t.id).localOnly).toBe(true);
@@ -169,14 +170,14 @@ describe("thread export and import", () => {
     const t = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "Garden: plans/2026" })).body;
     say("general", t.id, "user", "Where do the tomatoes go?", "u1", null);
     owner(rt.ada.id, (o) => o.general.appendEntry(t.id, { piId: "c1", role: "assistant", data: { type: "message", id: "c1", parentId: "u1", message: { role: "assistant", content: [{ type: "thinking", thinking: "secret reasoning" }, { type: "toolCall", id: "t1", name: "recall", arguments: { query: "tomatoes" } }] } }, text: "recall({})" }));
-    say("general", t.id, "assistant", "The south bed [n:20261009-k3f9].", "a1", "c1");
+    say("general", t.id, "assistant", "The south bed [l:0a1b2c3d].", "a1", "c1");
     const md = (await ada.post<ThreadMarkdown>(`${u}/threads/general/${enc(t.id)}/export/markdown`)).body;
     expect(md.name).toBe("Garden plans 2026.md");
     expect(md.markdown).toMatch(/^# Garden: plans\/2026\n/);
     expect(md.markdown).toContain("## You · ");
     expect(md.markdown).toContain("Where do the tomatoes go?");
     expect(md.markdown).toMatch(/The south bed\.\n/);
-    expect(md.markdown).not.toMatch(/recall|secret reasoning|n:2026/);
+    expect(md.markdown).not.toMatch(/recall|secret reasoning|l:0a1b/);
   });
 });
 

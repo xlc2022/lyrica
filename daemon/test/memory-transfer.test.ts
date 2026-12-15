@@ -15,7 +15,7 @@ describe("export and import", () => {
     const ada = await login(dm.base, "ada", "pw");
     const sam = await login(dm.base, "sam", "pw2");
     const a = `/api/u/${rt.ada.id}`, s = `/api/u/${rt.sam.id}`;
-    const note = (await ada.post<MemoryDetail>(`${a}/memory/private/notes`, { text: "{user} keeps marigold seeds in a tin" })).body;
+    const note = (await ada.post<MemoryDetail>(`${a}/memory/private/pages`, { title: "Seeds", summary: "Where the seeds are", text: "- {user} keeps marigold seeds in a tin" })).body;
 
     const out = await ada.post<MemoryExport>(`${a}/memory/export`, { items: [{ pool: "private", id: note.item.id }] });
     expect(out.status).toBe(200);
@@ -29,10 +29,10 @@ describe("export and import", () => {
     const imported = await sam.post<MemoryImportResult>(`${s}/memory/import`, { files: [{ name: "seeds.md", text: out.body.markdown }] });
     expect(imported.body).toMatchObject({ imported: [{ pool: "private", id: note.item.id }], duplicates: 0 });
     const theirs = (await sam.get<MemoryDetail>(`${s}/memory/private/${encodeURIComponent(note.item.id)}`)).body;
-    expect(theirs.item).toMatchObject({ origin: "user", text: `[[u:${rt.sam.id}]] keeps marigold seeds in a tin` });
+    expect(theirs.item).toMatchObject({ origin: "user", text: `- [[u:${rt.sam.id}]] keeps marigold seeds in a tin` });
     // Again is a duplicate, and Ada's own memory is untouched.
     expect((await sam.post<MemoryImportResult>(`${s}/memory/import`, { files: [{ text: out.body.markdown }] })).body).toMatchObject({ imported: [], duplicates: 1 });
-    expect((await ada.get<MemoryDetail>(`${a}/memory/private/${encodeURIComponent(note.item.id)}`)).body.item.text).toBe(`[[u:${rt.ada.id}]] keeps marigold seeds in a tin`);
+    expect((await ada.get<MemoryDetail>(`${a}/memory/private/${encodeURIComponent(note.item.id)}`)).body.item.text).toBe(`- [[u:${rt.ada.id}]] keeps marigold seeds in a tin`);
     expect(dm.logs.join("\n")).not.toContain("marigold");
   });
 

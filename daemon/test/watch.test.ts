@@ -56,7 +56,7 @@ describe("a look checks the threads' state before it says anything", () => {
     const stored: string[] = [];
     const own = {
       projectOf: () => "p", getThread: (id: string) => ({ id, title: id === "p" ? "Garden" : "Beds", unlogged: false, subagent: false }),
-      lastEntry: () => ({ text: "Dig." }), entryPage: () => ({ entries: [] }), pageForProject: () => undefined,
+      lastEntry: () => ({ text: "Dig." }), entryPage: () => ({ entries: [] }), mainPageOf: () => undefined,
     };
     const host = {
       busy: (_u: string, _p: string, t: string) => busy.has(t), draining: false,
