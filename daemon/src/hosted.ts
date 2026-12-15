@@ -1191,19 +1191,23 @@ export class HostedThread {
     return this.queued.length > 0 || this.steering.length > 0 || this.heldWake !== undefined;
   }
 
+  /** What waits goes now: the messages in one turn, or a held wake alone as a wake. */
+  private sendHeld(): void {
+    const wake = this.heldWake;
+    this.heldWake = undefined;
+    if (!this.queued.length && !this.steering.length && wake) return void this.wakeChild(wake).catch(() => {});
+    const held = this.queued.splice(0);
+    if (held.length) this.emit({ type: "queue", queued: [] });
+    void this.start(joinPending(held)).catch(() => {});
+  }
+
   private waitForModel(ms = this.o.offlineRetryMs ?? HEALTH_MS): void {
     this.unhold();
     this.held = setTimeout(() => {
       this.held = undefined;
       const waiting = () => !this.closed && !this.busy && this.hasHeldInput();
       if (!waiting()) return;
-      const send = () => {
-        if (!waiting()) return;
-        const wake = this.heldWake;
-        this.heldWake = undefined;
-        if (!this.queued.length && !this.steering.length && wake) return void this.wakeChild(wake).catch(() => {});
-        void this.start(joinPending(this.queued.splice(0))).catch(() => {});
-      };
+      const send = () => { if (waiting()) this.sendHeld(); };
       // Anything but Offline (the list was changed to one that can't work, say) is said by the turn itself.
       this.o.models.resolveLive(this.chatTask(), this.o.models.callContext(this.userId, this.pool, this.threadId))
         .then(send, (err) => {
@@ -1232,10 +1236,7 @@ export class HostedThread {
     }
     this.contextAsk = undefined;
     this.emit({ type: "context_unknown", answered: tokens });
-    if (this.busy || this.closed || !this.hasHeldInput()) return;
-    const held = this.queued.splice(0);
-    if (held.length) this.emit({ type: "queue", queued: [] });
-    void this.start(joinPending(held)).catch(() => {});
+    if (!this.busy && !this.closed && this.hasHeldInput()) this.sendHeld();
   }
 
   private dropContextAsk(): void {
