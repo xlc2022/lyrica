@@ -171,8 +171,8 @@ describe("API access", () => {
 });
 
 describe("the body it sends on", () => {
-  const model = (server: TextModel["server"] | "sglang", kind: TextModel["kind"] = "chat") =>
-    (server === "sglang" ? { id: "m", server: "vllm", engine: "sglang", kind, capabilities: {} } : { id: "m", server, kind, capabilities: {} }) as unknown as TextModel;
+  const model = (server: TextModel["server"] | "maya", kind: TextModel["kind"] = "chat") =>
+    (server === "maya" ? { id: "m", server: "llamacpp", engine: "maya", kind, capabilities: {} } : { id: "m", server, kind, capabilities: {} }) as unknown as TextModel;
   const msg = { model: "m", messages: [{ role: "user", content: "x" }] };
 
   it("salts vLLM's cache and refuses a server that can't keep caches apart", () => {
@@ -180,7 +180,7 @@ describe("the body it sends on", () => {
     // vLLM too, until a run against its real server shows cache_salt keeps Lyrica's cache apart.
     expect(() => rebuild(msg, model("vllm"), { shareCache: false, salt: "s1" })).toThrow(/keep its cache apart/);
     expect(rebuild(msg, model("vllm"), { shareCache: true, salt: "s1" })).not.toHaveProperty("cache_salt");
-    expect(() => rebuild(msg, model("sglang"), { shareCache: false, salt: "s1" })).toThrow(/keep its cache apart/);
+    expect(() => rebuild(msg, model("maya"), { shareCache: false, salt: "s1" })).toThrow(/keep its cache apart/);
     // Embeddings too, until a real server shows cache_prompt or cache_salt reaches /v1/embeddings.
     for (const server of ["llamacpp", "vllm"] as const) expect(() => rebuild({ model: "m", input: "x" }, model(server, "embedding"), { shareCache: false, salt: "s1" })).toThrow(/keep its cache apart/);
     expect(rebuild({ model: "m", input: "x", truncate: true }, model("llamacpp", "embedding"), { shareCache: true, salt: "" })).toEqual({ model: "m", input: "x" });

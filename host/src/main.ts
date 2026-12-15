@@ -100,11 +100,8 @@ const scheduler = new Scheduler({
   backends: {
     llamacpp: new LlamaCpp({ url: env.LLAMACPP_URL || "http://llamacpp:8080", serving, models: modelsDir, device: (i) => `${backend === "vulkan" ? "Vulkan" : backend === "rocm" ? "ROCm" : "CUDA"}${i}`, cmp: (i) => cmpGpus.has(i), log: stdoutLog, gpus: () => gpuMonitor.read() }),
     vllm: new Vllm({ url: env.VLLM_URL || "http://vllm:{port}", serving, models: modelsDir }),
-    // GLM 5.3 Flash in ModelOpt's mixed format, on the SGLang install.sh --glm5.3f-sglang adds (compose.sglang.yaml). Its first
-    // start compiles kernels for 10 to 20 minutes besides reading 178 GB, so it gets an hour.
-    ...(env.SGLANG === "on" ? { sglang: new Vllm({ url: env.SGLANG_URL || "http://sglang:{port}", serving, models: modelsDir, engine: "sglang", loadTimeoutMs: 60 * 60_000 }) } : {}),
     // DeepSeek V4.1 Flash's GGUFs, on the Project Maya install.sh --maya adds (compose.maya.yaml). A first start builds the
-    // model's pack (about a minute) and reads its experts into the GPUs and RAM, so it gets an hour too.
+    // model's pack (about a minute) and reads its experts into the GPUs and RAM, so it gets an hour.
     ...(env.MAYA === "on" ? { maya: new Vllm({ url: env.MAYA_URL || "http://maya:{port}", serving, models: modelsDir, engine: "maya", loadTimeoutMs: 60 * 60_000 }) } : {}),
     comfyui: sdcpp ?? comfy,
     // Qwen3-TTS voices: their own server, on NVIDIA GPUs only (compose.nvidia.yaml).
