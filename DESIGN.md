@@ -3383,7 +3383,7 @@ barrier (principle 2).
 
 A thread with a repository is a coding thread. This serves principles 1, 2,
 6 and 8. There is no Code mode, no Coding task and no switch: the owner
-removed them on 2026-12-14 (docs/briefs/code-mode-removal.md), because a
+removed them on 2026-12-14 (#1529), because a
 switch that changed the model, persona and tools in the middle of a
 conversation made changes nobody asked for.
 
