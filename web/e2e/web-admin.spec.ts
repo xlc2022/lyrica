@@ -979,7 +979,7 @@ test("Upload sends a model file from this computer in pieces, and Downloads show
   Object.assign(downloads.find((x) => String(x.id).endsWith("aa"))!, { size: 6000, received: 2000 });
   await page.reload();
   await old.locator("input[type=file]").setInputFiles([{ name: "other.safetensors", mimeType: "application/octet-stream", buffer: Buffer.alloc(6000) }]);
-  await expect(page.getByRole("alert").filter({ hasText: "That isn't old-lora.safetensors" })).toHaveText("That isn't old-lora.safetensors (1 MB). Resumes with the same file.");
+  await expect(page.getByRole("alert").filter({ hasText: "Not old-lora.safetensors" })).toHaveText("Not old-lora.safetensors (1 MB). Resumes with the same file.");
   await old.locator("input[type=file]").setInputFiles([{ name: "old-lora.safetensors", mimeType: "application/octet-stream", buffer: Buffer.alloc(6000) }]);
   await expect.poll(() => pieces.at(-1)).toEqual({ offset: "2000", bytes: 4000 });
   await expect(old.getByRole("button", { name: /^Resume/ })).toHaveCount(0);
