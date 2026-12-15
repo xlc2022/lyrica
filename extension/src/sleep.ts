@@ -471,10 +471,10 @@ export class Sleep {
       const window = this.o.models.offering(userId, ref.offeringId)?.offering.contextWindow ?? 0;
       const budget = Math.max(this.limits.tokens, this.limits.windows * window);
       const ctx: ThreadContext = { user, pool, interface: "sleep", threadId: thread.id, view, call };
-      // What sleep is never shown: pages resting on deleted memory until she has written them again, and a WAKE that may still say what was deleted.
+      // What sleep is never shown: pages resting on deleted memory until sleep has written them again, and a WAKE that may still say what was deleted.
       const withheld = new Set(restingOnDeleted(view));
       const stale = staleWake(view);
-      // Her own pool's memories answer to their bare IDs and to the pool's prefix alike.
+      // The pool's own memories answer to their bare IDs and to the pool's prefix alike.
       const bare = (id: string) => (id.trim().startsWith(`${pool}/`) ? id.trim().slice(pool.length + 1) : id.trim());
       const forgotten = (id: string): boolean => withheld.has(bare(id)) || (stale && bare(id) === "wake");
       // What the dream is shown of memory, kept with its journal entry so it goes when any of it is deleted.
@@ -577,7 +577,7 @@ interface SleepTools {
   done: { journal?: string; wake: boolean };
   /** The person's display name, written as {user} wherever sleep writes it. */
   user: string;
-  /** Pages resting on deleted memory, kept from her until she writes them again (the phase's hide reads this set). */
+  /** Pages resting on deleted memory, kept from the agent until sleep writes them again (the phase's hide reads this set). */
   withheld: Set<string>;
   /** The IDs of what the dream phase was shown of memory. */
   read: Set<string>;
@@ -783,7 +783,7 @@ export function sleepTools(phase: SleepPhase, s: SleepTools): ExtensionFactory {
       async execute(_id, params) {
         const kind: SleepItem["kind"] = phase === "consolidate" ? "question" : "thought";
         const source = params.source?.trim() || `t:${s.threadId}`;
-        // One item per subject: what she raised before and the person hasn't answered still stands.
+        // One item per subject: what the agent raised before and the person hasn't answered still stands.
         const same = own.listItems().find((i) => !i.thread && nearCopy(params.text, i.text));
         if (same) return text(`You already raised that (${same.id}); it still waits for the person.`);
         own.addItem(s.runId, { kind, text: asUserToken(params.text, s.user), source });

@@ -8,15 +8,15 @@ import { setToolsOff } from "./gate.ts";
 export const MAX_TURN_TOOL_CALLS = 2500;
 export const MAX_IDENTICAL_TOOL_CALLS = 3;
 export const TURN_TOOL_NOTICE = "lyrica-tool-limit";
-/** Told to her, unseen, once the limit stops her tools: the person gets a reply, never only the notice. */
+/** Told to the agent, unseen, once the limit stops its tools: the person gets a reply, never only the notice. */
 export const TURN_TOOL_WRAP_UP = "lyrica-tool-limit-wrap-up";
-/** Told to her, unseen, when her wrap-up came back as a tool call written as text: her tools are off, so it said nothing. */
+/** Told to the agent, unseen, when its wrap-up came back as a tool call written as text: its tools are off, so it said nothing. */
 export const PLAIN_WRAP_UP = "Your tools are off for the rest of this turn, so the tool call you wrote as text didn't run and the person can't read it. Reply in plain words: what you did, where things stand, and what's left.";
 export const WRAP_UP = "You reached this turn's tool limit, so your tools are off for the rest of this turn. Reply now in a few lines: what you did, where things stand, and what's left.";
 /** Shown when two replies in a row were cut off at the reply limit with a tool call in them: re-issued, it would only be cut again. */
 export const CUT_OFF = "Turn stopped: two replies in a row were cut off at the reply limit, so their tool calls didn't run.";
 export const CUT_WRAP_UP = "Your last two replies were cut off at the reply limit, so your tools are off for the rest of this turn. Reply now in a line or two: where things stand.";
-/** Told to her, unseen, after a reply with only thinking in it: no text and no tool call. */
+/** Told to the agent, unseen, after a reply with only thinking in it: no text and no tool call. */
 export const EMPTY_REPLY_RETRY = "lyrica-empty-reply-retry";
 export const CARRY_ON = "Your last reply had only thinking in it: no text and no tool call. Carry on from there: make the tool call you meant to, or write your reply.";
 /** Shown, and reported as the turn's error, when the retry came back empty too. */
@@ -24,7 +24,7 @@ export const EMPTY_REPLY_NOTICE = "lyrica-empty-reply";
 export const EMPTY_REPLY = "The model replied with only its thinking, twice: no answer and no tool call.";
 /** The same when the second reply ran into the reply limit while thinking: the context window is too full to answer in. */
 export const NO_ROOM = "The model ran out of room while thinking, twice: the conversation fills its context window. Start a new thread, or load the model with a larger context.";
-/** Told to her, unseen, after a reply whose tool call came through as text, so nothing ran. */
+/** Told to the agent, unseen, after a reply whose tool call came through as text, so nothing ran. */
 export const TEXT_TOOL_CALL_RETRY = "lyrica-text-tool-call-retry";
 export const CALL_THE_TOOL = "Your last reply wrote a tool call as text, so it didn't run. Make that call as a tool call, or write your reply without it.";
 /** Shown, as a `lyrica-empty-reply` notice, when the retry wrote its call as text too. */
@@ -40,7 +40,7 @@ const TEXT_CALL = new RegExp([
   /<tool_call>\s*(?:\{|<function=)/,
   /<function=[\w.-]+>\s*<parameter=/,
 ].map((r) => r.source).join("|"));
-/** Text outside code: a call she quotes in a fenced block or an inline span is meant as text. */
+/** Text outside code: a call the agent quotes in a fenced block or an inline span is meant as text. */
 const outsideCode = (text: string) => text.replace(/```[\s\S]*?(```|$)/g, "").replace(/`[^`\n]*`/g, "");
 /** Written into a thread whose turn a restart cut off, shown as that turn's error. */
 export const INTERRUPTED_NOTICE = "lyrica-interrupted";
@@ -63,15 +63,15 @@ function normalized(value: unknown): string {
   return JSON.stringify(value) ?? "null";
 }
 
-/** Told to her when she saves the same notes a third time in one turn. */
+/** Told to the agent when it saves the same notes a third time in one turn. */
 export const SAVED_TWICE = "You already saved these notes twice this turn, so they weren't saved again. Answer or try something different.";
 
-/** Told to her when a project chat that waits for its threads' reports tries to wait in its turn instead. */
+/** Told to the agent when a project chat that waits for its threads' reports tries to wait in its turn instead. */
 export const WAIT_FOR_REPORTS = "This project waits for its threads' reports instead of checking in on them: end your turn now. A thread's report, question or error wakes you.";
 
 /**
  * In a project chat whose Check on threads is off (`off`), a bare sleep is refused: each one would
- * be followed by another request rereading her whole context, while a thread's report wakes her anyway.
+ * be followed by another request rereading the agent's whole context, while a thread's report wakes it anyway.
  */
 export function createWaitForReportsExtension(off: () => boolean): ExtensionFactory {
   return pi => {
@@ -111,7 +111,7 @@ export function createTurnToolsExtension(max = MAX_TURN_TOOL_CALLS): ExtensionFa
       // The caps on calls still bound a loop of them.
       if (isSleep(e.toolName, e.args)) repeats.clear();
       // A call made again whose last results were all the same would only return that again; one whose result changed
-      // (a running job's output, a log that grows) can still tell her something.
+      // (a running job's output, a log that grows) can still tell the agent something.
       // Identical calls in one batch run at the same moment, so they count as the same result.
       const seen = repeats.get(key) ?? [];
       const last = seen.slice(-(MAX_IDENTICAL_TOOL_CALLS - 1));
@@ -138,7 +138,7 @@ export function createTurnToolsExtension(max = MAX_TURN_TOOL_CALLS): ExtensionFa
       repeats.set(key, [...(repeats.get(key) ?? []), digest]);
     });
     pi.on("turn_end", (e, ctx) => {
-      // A reply with only thinking ends the run with nothing said or done: once, she carries on; again, the turn fails visibly.
+      // A reply with only thinking ends the run with nothing said or done: once, the agent carries on; again, the turn fails visibly.
       const m = e.message;
       if (m.role === "assistant" && m.stopReason !== "error" && m.stopReason !== "aborted"
         && !m.content.some((c) => c.type === "toolCall" || (c.type === "text" && c.text.trim()))) {
@@ -156,7 +156,7 @@ export function createTurnToolsExtension(max = MAX_TURN_TOOL_CALLS): ExtensionFa
         // A reply that said or did something ends the streak: a later empty one, many calls on, gets its own carry-on.
         empty = 0;
       }
-      // A tool call left in the text would end the run as her reply: once, she makes it as a call; again, the turn fails visibly.
+      // A tool call left in the text would end the run as the agent's reply: once, it makes it as a call; again, the turn fails visibly.
       if (m.role === "assistant" && m.stopReason !== "error" && m.stopReason !== "aborted" && !stopped
         && !m.content.some((c) => c.type === "toolCall") && m.content.some((c) => c.type === "text" && TEXT_CALL.test(outsideCode(c.text)))) {
         if (++asText === 1) {
@@ -165,14 +165,14 @@ export function createTurnToolsExtension(max = MAX_TURN_TOOL_CALLS): ExtensionFa
         }
         if (asText === 2) return { entries: [{ type: "custom_message", customType: EMPTY_REPLY_NOTICE, content: TEXT_TOOL_CALL, display: true }] };
       }
-      // A tool call cut off at the reply limit doesn't run, and Pi tells her to re-issue it: once is a retry; twice, the turn stops.
+      // A tool call cut off at the reply limit doesn't run, and Pi tells the agent to re-issue it: once is a retry; twice, the turn stops.
       if (m.role === "assistant") cut = m.stopReason === "length" && m.content.some((c) => c.type === "toolCall") ? cut + 1 : 0;
       if (cut >= 2 && !stopped) { stopped = true; why = CUT_OFF; }
       if (!stopped) return;
-      // Her wrap-up came back with tool calls anyway: end there.
+      // The agent's wrap-up came back with tool calls anyway: end there.
       if (notified) {
         if (!wrapped && e.message.role === "assistant" && e.message.content.some((c) => c.type === "toolCall")) { wrapped = true; ctx.abort(); }
-        // Her wrap-up came back as a call written as text, which tells the person nothing: once, she says it in plain words.
+        // The agent's wrap-up came back as a call written as text, which tells the person nothing: once, it says it in plain words.
         else if (m.role === "assistant" && m.stopReason !== "error" && m.stopReason !== "aborted"
           && m.content.some((c) => c.type === "text" && TEXT_CALL.test(outsideCode(c.text)))) {
           if (++plain === 1) pi.sendMessage({ customType: TURN_TOOL_WRAP_UP, content: PLAIN_WRAP_UP, display: false }, { deliverAs: "followUp", triggerTurn: true });

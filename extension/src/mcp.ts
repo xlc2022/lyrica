@@ -24,10 +24,10 @@ export interface McpServersHost {
   mcpBudget?(name: string): McpBudget;
 }
 
-/** The section that tells her about a server held back this turn. */
+/** The section that tells the agent about a server held back this turn. */
 const SECTION = "mcp_problems";
 
-/** How long a turn waits for a server to list the tools she loaded earlier: Pi's own wait for servers with direct tools. */
+/** How long a turn waits for a server to list the tools the agent loaded earlier: Pi's own wait for servers with direct tools. */
 export const LOADED_WAIT_MS = 10_000;
 
 interface Entry { type?: string; message?: { role?: string; toolName?: string; details?: { loaded?: unknown } } }
@@ -80,12 +80,12 @@ export function createMcpServersExtension(host: McpServersHost): ExtensionFactor
     });
     /** Servers whose last connection failed, which aren't waited for. */
     const failed = new Set<string>();
-    /** The tools she loaded earlier that belong to the thread's servers now. */
+    /** The tools the agent loaded earlier that belong to the thread's servers now. */
     const loaded = (ctx: ExtensionContext) => {
       const spaces = host.mcpServers().map((s) => `${mcpNamespace(s.name)}__`);
       return loadedTools(ctx.sessionManager.getBranch()).filter((n) => spaces.some((p) => n.startsWith(p)));
     };
-    /** Brings back what she loaded, once each server holding one has listed its tools, failed, or the wait is over. */
+    /** Brings back what the agent loaded, once each server holding one has listed its tools, failed, or the wait is over. */
     const restore = async (ctx: ExtensionContext) => {
       const want = loaded(ctx);
       if (!want.length) return;
@@ -114,7 +114,7 @@ export function createMcpServersExtension(host: McpServersHost): ExtensionFactor
       for (const name of registered.keys()) if (!now.has(name)) { pi.unregisterMcpServer(name); registered.delete(name); }
       return undefined;
     });
-    // A server that lists its tools late, after the wait: they come back before her next step.
+    // A server that lists its tools late, after the wait: they come back before the agent's next step.
     pi.on("turn_end", (_event, ctx) => bringBack(pi, ctx, loaded(ctx)));
     const tokenOf = (name: string) => host.mcpServers().find((s) => s.name === name);
     await createMcpExtension({

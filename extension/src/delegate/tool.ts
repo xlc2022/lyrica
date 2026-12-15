@@ -22,7 +22,7 @@ const WORKERS = "Subagents at once, only when the person asked; default 2.";
 const MODELS_GUIDELINE = "Give a step a model only when the person named one, in their words (if it fits none, ask which they meant). A person asking for Claude (Claude, Opus, Sonnet, Haiku) means the Claude plan where this thread has it, for any job: give the step that name and it runs there in its role. A Claude on a paid endpoint runs only when the person singled it out by name; if a name is refused as one, ask them which they meant before naming it by its whole label. Set workers only when they ask for more or fewer than 2 at once.";
 /** The text checking on runs, naming models and setting workers adds to every thread's tool definitions, for tests that size a window around them. */
 export const MODEL_CHOICE_TEXT = [CHECK_IN, STEP_MODEL, WORKERS, MODELS_GUIDELINE, "models", "models lists the models a step may name; "];
-// She picks a tier; a model only when the person named one (a saved workflow, which a user writes, may name one too).
+// The agent picks a tier; a model only when the person named one (a saved workflow, which a user writes, may name one too).
 const Step = Type.Object({
   task: Type.String({ description: "What to do, with everything the subagent needs: it sees none of this conversation." }),
   title: Type.Optional(Type.String({ maxLength: 60, description: "Three to six words naming the task, shown to the user after the role." })),
@@ -80,7 +80,7 @@ function formatStatus(rows: SubagentRecord[], live: (id: string) => Run | undefi
   }).join("\n");
 }
 
-/** Delivers into a live parent: appended now if she's idle, as a follow-up if she's busy (a quiet or child delivery waits for the step instead). False once the session has gone. */
+/** Delivers into a live parent: appended now if the parent is idle, as a follow-up if it is busy (a quiet or child delivery waits for the step instead). False once the session has gone. */
 function deliverVia(pi: ExtensionAPI, ctx: ExtensionContext, thread: ThreadContext): Deliver {
   return ({ content, details }) => {
     try {
@@ -222,7 +222,7 @@ export function createDelegateExtension(thread: ThreadContext, delegation: Deleg
 
 /** For a subagent left without its parent's machines: which they are, and that the parent runs a command there if asked. */
 export function parentMachinesText(machines: string[], name = "Lyrica"): string {
-  return `${name}'s machines, which you can't reach: ${machines.join(", ")}. If you need a command run on one, call ask_parent with the machine and the exact command; she decides whether to run it, and her answer brings its output.`;
+  return `${name}'s machines, which you can't reach: ${machines.join(", ")}. If you need a command run on one, call ask_parent with the machine and the exact command; ${name} decides whether to run it, and the answer brings its output.`;
 }
 
 /**
@@ -239,12 +239,12 @@ export function createSubagentExtension(thread: ThreadContext, role: Role, hooks
     pi.registerTool({
       name: "ask_parent",
       label: `Ask ${name}`,
-      description: `Stop and ask ${name} one question you can't go on without; her answer arrives as your next message. `
-        + "With wait: false, send her a short note instead and keep working.",
-      promptSnippet: `ask ${name} a question you can't go on without, then stop; or send her a note and keep working`,
+      description: `Stop and ask ${name} one question you can't go on without; the answer arrives as your next message. `
+        + "With wait: false, send a short note instead and keep working.",
+      promptSnippet: `ask ${name} a question you can't go on without, then stop; or send a note and keep working`,
       parameters: Type.Object({
         question: Type.String({ description: "The question, or the note." }),
-        wait: Type.Optional(Type.Boolean({ description: "true (the default) stops until she answers; false sends a note and you keep working." })),
+        wait: Type.Optional(Type.Boolean({ description: "true (the default) stops until the answer comes; false sends a note and you keep working." })),
       }),
       async execute(_id, p) {
         if (p.wait === false) {

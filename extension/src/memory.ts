@@ -3,7 +3,7 @@ import { kindOf, lookPointer, projectSection, readView, resolve, searchView, typ
 
 /** What memory contributes to the prompt. Every field is optional. */
 export interface MemorySections {
-  /** Said when the thread isn't logged, so she doesn't promise to remember. */
+  /** Said when the thread isn't logged, so the agent doesn't promise to remember. */
   notice?: string;
   wake?: string;
   /** The person's own page, `p:about-user`: private first, then general. */
@@ -16,21 +16,21 @@ export interface MemorySections {
   /** In a project chat or one of its threads: the instructions, the project page, notes since the last sleep, and (in the chat) its threads. */
   project?: string;
   recall?: string;
-  /** The item from sleep this thread was started from: she opens with it. No other thread sees items. */
+  /** The item from sleep this thread was started from: the agent opens with it. No other thread sees items. */
   opening?: string;
   lastTalk?: Date;
 }
 
 export interface MemoryContext {
   threadId: string;
-  /** The person she's talking with, for "added by" labels. */
+  /** The person the agent is talking with, for "added by" labels. */
   user: { id: string; profile: Profile };
   folders: string[];
   /** Memories this thread must not see (sleep's wake phase never sees the old WAKE or sleep's own threads). */
   hide?: (id: string) => boolean;
   /** In a project chat: its threads, one line each, from lyricad. */
   projectThreads?: () => string | undefined;
-  /** Her name, left out of automatic recall: nearly everything mentions it. */
+  /** The agent's name, left out of automatic recall: nearly everything mentions it. */
   name?: string;
   /** The user's message or a recall query as a vector, for hits by meaning; undefined (or a throw) means keywords alone. */
   embed?: (text: string) => Promise<{ model: string; values: Float32Array } | undefined>;
@@ -39,21 +39,21 @@ export interface MemoryContext {
    * undefined or a throw means no reranker now, and recall shows its hits as found.
    */
   rerank?: (message: string, texts: string[]) => Promise<number[] | undefined>;
-  /** Count the notes and pages she reaches, for Status's Memory use card. Off for sleep's threads. */
+  /** Count the notes and pages the agent reaches, for Status's Memory use card. Off for sleep's threads. */
   countRecalls?: boolean;
   /** Told the IDs of every memory and message this thread is shown (recall, read_memory, its own page about the user): a dream keeps them. */
   reached?: (ids: string[]) => void;
 }
 
 /**
- * Counts the notes and pages she reached (docs/memory.md, "Recall counts"): IDs and numbers only, never in an unlogged
+ * Counts the notes and pages the agent reached (docs/memory.md, "Recall counts"): IDs and numbers only, never in an unlogged
  * thread, and a failed count never holds up a turn.
  */
 export function countRecalls(view: PoolView, ids: readonly string[], how: RecallHow, ctx: Pick<MemoryContext, "threadId" | "countRecalls">): void {
   if (!ctx.countRecalls || !ids.length) return;
   try {
     if (view.own.getThread(ctx.threadId)?.unlogged) return;
-    // Her own pool's memories are counted by their bare ID.
+    // The thread's own pool's memories are counted by their bare ID.
     view.own.countRecalls(ids.map((id) => { const t = id.trim(); return t.startsWith(`${view.pool}/`) ? t.slice(view.pool.length + 1) : t; }), how);
   } catch {
     // A count is telemetry: the turn goes on without it.
@@ -102,7 +102,7 @@ export async function aboutMessage<H extends Hit>(ctx: Pick<MemoryContext, "rera
   const sure = scores;
   return plain(found.map((h, i) => ({ h, score: sure[i]! })).filter((x) => x.score >= RERANK_BAR).sort((a, b) => b.score - a.score).map((x) => x.h));
 }
-/** In a message of three words or more, an automatic recall hit holds two of them, and words common in her memory don't count, so filler doesn't bring up an unrelated conversation. */
+/** In a message of three words or more, an automatic recall hit holds two of them, and words common in the agent's memory don't count, so filler doesn't bring up an unrelated conversation. */
 const RECALL_WORDS = 2;
 
 const words = (t: string) => new Set(t.toLowerCase().replace(/\[[^[\]]*\]/g, " ").replace(/\{user[^{}]*\}/g, " user ").match(/[\p{L}\p{N}]+/gu) ?? []);
@@ -122,7 +122,7 @@ export function nearCopy(a: string, b: string): boolean {
   return both / (x.size + y.size - both) >= 0.6;
 }
 
-/** The page about the person she's talking with. A user can write it; sleep keeps it up. */
+/** The page about the person the agent is talking with. A user can write it; sleep keeps it up. */
 export const ABOUT_USER_PAGE = "p:about-user";
 
 /** Reads WAKE, the about-user page, the page index, folder pages and this message's recall hits from the view. */
@@ -133,7 +133,7 @@ export async function memorySections(view: PoolView, prompt: string, ctx: Memory
   const folderPages = stores.flatMap(({ prefix, store }) => store.forFolders(ctx.folders).map((p) => ({ ...p, id: prefix + p.id }))).filter((p) => !ctx.hide?.(p.id));
   const vector = await queryVector(ctx, prompt);
   const found = prompt.trim() ? search(view, prompt, { current: true, said: true, pages: true, limit: ctx.rerank ? RERANK_FROM : RECALL_HITS, text: !!ctx.rerank, minWords: RECALL_WORDS, shortUser: SHORT_SAID, skip: ctx.name ? [ctx.name] : undefined, excludeThread: ctx.threadId, fromThread: ctx.threadId, ...(vector ? { vector } : {}) }, ctx.hide) : [];
-  // The reranker reads a past message with its thread and what it answered, as she will.
+  // The reranker reads a past message with its thread and what it answered, as the agent will.
   const hits = await aboutMessage(ctx, prompt, inContext(view, found, ctx.hide).map((h) => ({ ...h, ...(h.text !== undefined ? { text: contextText(h) } : {}) })));
   countRecalls(view, hits.map((h) => h.id), "recalled", ctx);
   const aboutPages = stores.filter(({ prefix, store }) => !ctx.hide?.(prefix + ABOUT_USER_PAGE) && store.get(ABOUT_USER_PAGE)?.archived === false).map(({ prefix }) => prefix + ABOUT_USER_PAGE);
@@ -155,7 +155,7 @@ export async function memorySections(view: PoolView, prompt: string, ctx: Memory
   };
 }
 
-/** A thread's pinned messages, for the pinned section: only the user's messages and her replies. */
+/** A thread's pinned messages, for the pinned section: only the user's messages and the agent's replies. */
 export function pinnedOf(store: Pick<PoolView["own"], "pins">, threadId: string): PinnedText[] | undefined {
   const pins = store.pins(threadId).filter((p) => (p.role === "user" || p.role === "assistant") && p.text.trim())
     .map((p) => ({ id: p.id, role: p.role, text: p.text }));
@@ -260,7 +260,7 @@ function authorLabel(author: string | undefined, user: MemoryContext["user"]): s
 
 /**
  * A memory or a stretch of a past thread, as `read_memory` shows it, with the ID it was found under
- * (`general/…` when her own pool didn't hold the bare ID); no ID when nothing was found.
+ * (`general/…` when the thread's own pool didn't hold the bare ID); no ID when nothing was found.
  */
 export function readMemory(view: PoolView, asked: string, ctx: Pick<MemoryContext, "threadId" | "user" | "hide">, page?: "back" | "on"): { id?: string; text: string } {
   const { id, found } = readAnywhere(view, asked.trim(), ctx.threadId, page);
@@ -269,7 +269,7 @@ export function readMemory(view: PoolView, asked: string, ctx: Pick<MemoryContex
 }
 
 function shown(view: PoolView, id: string, found: NonNullable<ReturnType<typeof readView>>, ctx: Pick<MemoryContext, "user" | "hide">): string | undefined {
-  // Entries read from another pool keep its prefix, so an ID she copies from them opens again.
+  // Entries read from another pool keep its prefix, so an ID the agent copies from them opens again.
   const prefix = /^(?:general|private)\//.exec(id)?.[0] ?? "";
   if (found.entries) return found.entries.filter((e) => !ctx.hide?.(prefix + e.id)).map((e) => formatEntry({ ...e, id: prefix + e.id })).join("\n\n") || undefined;
   const item = found.item as Item;
@@ -286,7 +286,7 @@ function shown(view: PoolView, id: string, found: NonNullable<ReturnType<typeof 
 }
 
 /**
- * `readView`, and for a bare ID her own pool doesn't hold, the pools her view also reads: recall shows
+ * `readView`, and for a bare ID the thread's own pool doesn't hold, the pools its view also reads: recall shows
  * a general memory in a private thread as `general/…`, and a model often drops the prefix when it opens one.
  * Only the view's own reads are tried, so this reaches nothing recall couldn't. The ID it was found under is returned.
  */
@@ -314,7 +314,7 @@ export function ancestorThread(view: PoolView, threadId: string): string {
 }
 
 /**
- * The first of this thread's stored entries still in her context: entries
+ * The first of this thread's stored entries still in the agent's context: entries
  * before it went into a compaction's summary. Undefined before any compaction.
  */
 export function keptFrom(view: PoolView, branch: { type: string; firstKeptEntryId?: string }[], threadId: string): number | undefined {
@@ -322,6 +322,6 @@ export function keptFrom(view: PoolView, branch: { type: string; firstKeptEntryI
   return compaction?.firstKeptEntryId ? view.own.entryNumber(threadId, compaction.firstKeptEntryId) : undefined;
 }
 
-/** Her pointer to what a compaction took out of context, in her prompt until the next one. */
+/** The agent's pointer to what a compaction took out of context, in its prompt until the next one. */
 export const earlierText = (threadId: string, kept: number) =>
   `This thread's messages before the summary are stored as e:${threadId}#1 to e:${threadId}#${kept - 1}. recall searches them; read_memory opens one with what was said around it, and pages back or on from it.`;

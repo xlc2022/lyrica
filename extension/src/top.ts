@@ -1,5 +1,5 @@
 // Principle 8: a local model re-reads the whole conversation whenever the top of
-// her prompt changes, so the top stays as the model has it until a compaction
+// the agent's prompt changes, so the top stays as the model has it until a compaction
 // rebuilds it; what changed since goes in the turn's messages.
 import { createHash } from "node:crypto";
 import { getCurrentSystemMessage, getCurrentTools, type Tool } from "@earendil-works/pi-ai";
@@ -7,13 +7,13 @@ import { buildSessionContext, type ExtensionContext, type ExtensionFactory } fro
 
 /** Each turn's message: opening, recall, time and the topics routed for the first time. */
 export const TURN_MESSAGE = "lyrica-turn";
-/** A turn's message with the sections of the top that changed since she was last told. */
+/** A turn's message with the sections of the top that changed since the agent was last told. */
 export const TOP_MESSAGE = "lyrica-top";
 
 /** Pi's own sections, which follow its options rather than ours. */
 const PI_SECTIONS = new Set(["preamble", "cwd", "project_context", "addendum", "rules", "docs"]);
 
-/** What each section or topic held when she was last told it, by a short hash: kept on the turn's messages, so a reopened session knows. */
+/** What each section or topic held when the agent was last told it, by a short hash: kept on the turn's messages, so a reopened session knows. */
 export type Told = Record<string, string | null>;
 
 const hash = (text: string) => createHash("sha256").update(text).digest("base64url").slice(0, 16);
@@ -62,7 +62,7 @@ function heldTop(ctx: ExtensionContext): { preamble?: string; tools: Tool[]; sec
   return { ...(system.sections.preamble ? { preamble: system.sections.preamble } : {}), tools: getCurrentTools(messages), sections };
 }
 
-/** What changed since she was last told: each section that differs, in full, and a line for each that went. */
+/** What changed since the agent was last told: each section that differs, in full, and a line for each that went. */
 export function topUpdates(told: Told, sections: Record<string, string>): { text: string; told: Told } {
   const next: Told = { ...told };
   const parts: string[] = [];
@@ -96,7 +96,7 @@ export const toolOff = (name: string) => `${name} is off in this conversation fo
 
 /**
  * Holds the top: registered after every extension that sets sections, it puts
- * back the sections the model has, so Pi sends no change, and tells her what
+ * back the sections the model has, so Pi sends no change, and tells the agent what
  * changed. A tool switched off since stays declared, so the top stays too: a
  * call to it is refused, and the turn says it is off and later back on. With
  * nothing held (a new thread, or after a compaction), or when the persona core
@@ -124,7 +124,7 @@ export function createTopExtension(plainPrompt?: (provider: string | undefined) 
       const same = !!top && [...active].every((n) => held.has(n) && held.get(n) === registered.get(n))
         && [...held].every(([n, s]) => registered.get(n) === s);
       if (!last || !top || !same || top.preamble !== options.customPrompt) {
-        // Pi sends the sections as they are now: note that she has them, so they aren't sent again as updates.
+        // Pi sends the sections as they are now: note that the agent has them, so they aren't sent again as updates.
         if (ctx.sessionManager) pi.appendEntry(TOP_MESSAGE, { told: toldOf(options.sections ?? {}), off: [] });
         return undefined;
       }

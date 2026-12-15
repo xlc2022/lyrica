@@ -2,7 +2,7 @@ import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { outside } from "@lyrica/core";
 
 // Prompt injection (principle 6; docs/workspace.md, "Outside content"): what
-// an outsider can shape reaches her between markers, so injected text is easy
+// an outsider can shape reaches the agent between markers, so injected text is easy
 // to recognise. The web tools mark their own results; this marks an MCP
 // server's answer and a command's output. It runs after every other
 // extension, so the notes Lyrica adds to a result stay outside the markers.

@@ -393,7 +393,7 @@ export function piModelFor(runtime: ModelRuntime, models: Models, task: Task, ct
   return { ref: r.ref, model, resolution: r };
 }
 
-/** A turn a model that costs money answered because a free one earlier in its list couldn't: a session entry kept out of her context, shown under the reply. */
+/** A turn a model that costs money answered because a free one earlier in its list couldn't: a session entry kept out of the agent's context, shown under the reply. */
 export const PAID_FALLBACK = "lyrica-paid-fallback";
 /** `cleared`: Pi retried the turn and a model that isn't a paid fallback answered, so the turn has no line. */
 export type PaidFallback = { model: string; from: string; reason: string } | { cleared: true };

@@ -1,6 +1,6 @@
-// Principle 2: the boundary is structural. With a thread's Page reader on, web_fetch doesn't give her the page: one
-// plain call to the thread's Cheap subagents model (task `subagent.cheap`) reads it with her question and answers,
-// and she gets only the answer (docs/workspace.md, "Page reader"). The reader has no tools, no memory, no
+// Principle 2: the boundary is structural. With a thread's Page reader on, web_fetch doesn't give the agent the page: one
+// plain call to the thread's Cheap subagents model (task `subagent.cheap`) reads it with the agent's question and answers,
+// and the agent gets only the answer (docs/workspace.md, "Page reader"). The reader has no tools, no memory, no
 // conversation and no credentials, so a page that talks it round can only change its answer, which stays short and
 // stays marked as outside content. The call goes through core/models with the thread's own CallContext, so a private
 // or local-only thread's page stays local.
@@ -8,7 +8,7 @@ import { CloudModelForbidden, isRestricted, type CallContext, type Models } from
 import { timedReply } from "./context.ts";
 import { modelRuntimeFor, piModelFor } from "./models.ts";
 
-/** The most of the reader's answer she gets: a page can't hand her more than this through it. */
+/** The most of the reader's answer the agent gets: a page can't hand it more than this through it. */
 export const READER_CHARS = 2_000;
 const TASK = "subagent.cheap" as const;
 const REPLY_TOKENS = 2048;
