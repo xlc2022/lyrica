@@ -257,7 +257,7 @@ export function liveReducer(s: Live, e: LiveAction): Live {
   }
 }
 
-/** A message she sent that no model took waits in the queue, so its live copy goes: it isn't shown twice. */
+/** A message the user sent that no model took waits in the queue, so its live copy goes: it isn't shown twice. */
 function heldShownOnce(s: Live): LiveItem[] {
   // Held messages may have been joined into one, so a message matches the whole text or a blank-line-bounded piece of it.
   return s.items.filter((i, n) => n < s.ended || i.role !== "user" || !s.queued.some((q) => `\n\n${q.text}\n\n`.includes(`\n\n${i.text}\n\n`)));
