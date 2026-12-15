@@ -763,10 +763,10 @@ describe("a model with no known context window", () => {
     expect(stream.events.map(({ event }) => event).findLast((e) => e.type === "context_unknown")).toEqual({ type: "context_unknown", ask: { offeringId, model: "quiet-model", canSet: true } });
     expect(quiet.requests).toHaveLength(0);
     expect(await waiting(stream, 1)).toMatchObject([{ text: "tidy the intro" }]);
-    // Not now: the question goes, the message stays.
+    // Not now: the message stays, and so does the question, dismissed.
     expect((await ada.post(`${path}/context`, {})).status).toBe(200);
-    await stream.until((e) => e.type === "context_unknown" && !e.ask && !e.answered);
-    expect((await ada.post(`${path}/context`, { contextWindow: 4096 })).status).toBe(409);
+    await stream.until((e) => e.type === "context_unknown" && !!e.ask?.dismissed);
+    expect(quiet.requests).toHaveLength(0);
     // The next message asks again, and both wait.
     await ada.post(`${path}/messages`, { text: "and the outro" });
     await stream.until(() => asked() === 2);

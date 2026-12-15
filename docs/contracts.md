@@ -1224,8 +1224,9 @@ Custom roles override built-ins by name.
   with no question waiting) sets the offering's `contextWindow` by hand
   through `setCapabilities` (403 for a non-administrator on a shared
   endpoint), emits `context_unknown { answered }` and sends what waits;
-  with no `contextWindow` it is Not now: `context_unknown {}` and the
-  messages keep waiting. A new message or Stop drops the question.
+  with no `contextWindow` it is Not now: the question stays, marked
+  `dismissed`, in `context_unknown { ask }` and `hello`, and the messages
+  keep waiting; a later Save still answers it. A new message or Stop drops the question.
 - **Modes:** a thread in Plan mode starts only read-only roles; anything
   else is refused before a thread is made. A read-only subagent there runs
   in Plan mode itself.

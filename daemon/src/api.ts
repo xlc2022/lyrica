@@ -2037,7 +2037,7 @@ export interface GpuWait { busyWith?: string; loading?: true }
  * thread's waiting messages go once the person sets one (POST `/context`).
  * `canSet` is false on a shared endpoint for someone who isn't an administrator.
  */
-export interface ContextAsk { offeringId: string; model: string; canSet: boolean }
+export interface ContextAsk { offeringId: string; model: string; canSet: boolean; /** Not now: shown as a line, and Save still answers it. */ dismissed?: true }
 
 /**
  * The model request a turn waits on, as counts and times only, never text (extension `LiveCall`): `ms` since it went out
@@ -2159,7 +2159,7 @@ export type ThreadEvent =
   | { type: "context"; context: ContextInfo }
   /** A reply waiting for a model host's GPU: what holds it, or its model loading; null once it no longer waits (and at `turn_end`). */
   | { type: "gpu_wait"; wait: GpuWait | null }
-  /** The context window question: asked (`ask`), answered with the window set (`answered`, in tokens), or gone (neither). */
+  /** The context window question: asked or dismissed (`ask`), answered with the window set (`answered`, in tokens), or gone (neither). */
   | { type: "context_unknown"; ask?: ContextAsk; answered?: number }
   /** The model request a turn waits on, at most every 500 ms while it changes; null once it ends (and at `turn_end`). Not replayed. */
   | { type: "live_call"; call: LiveCall | null }

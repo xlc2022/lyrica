@@ -2413,3 +2413,4 @@ dialog .eyebrow { margin: 10px 0 4px; }
 .mode-why { margin: -4px 0 0; font-size: 13px; }
 /* The context window question (docs/ux.md): a field wide enough for 10,000,000. */
 .context-card .card-keep input { width: 8em; }
+.context-line { margin: 4px 0 12px; font-size: 13px; }

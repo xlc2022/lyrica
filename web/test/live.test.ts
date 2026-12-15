@@ -279,9 +279,9 @@ describe("the live view of a thread's stream", () => {
     expect(run([{ type: "hello", busy: false, queued: [{ id: "q1", text: "hi" }], permissions: [], making: [], contextAsk: ask }]).contextAsk).toEqual(ask);
     const saved = run([{ type: "context_unknown", answered: 262_144 }, { type: "queue", queued: [] }, { type: "turn_start" }], s);
     expect([saved.items, saved.contextAsk, saved.contextAnswered]).toEqual([[{ role: "user", text: "hi" }, { role: "context", model: "Qwen3-Coder-Next", tokens: 262_144 }], undefined, undefined]);
-    // Not now: the question goes and the message keeps waiting.
-    const later = run([{ type: "context_unknown" }], s);
-    expect([later.contextAsk, later.queued, later.items]).toEqual([undefined, [{ id: "q1", text: "hi" }], []]);
+    // Not now: the question stays, dismissed, and the message keeps waiting.
+    const later = run([{ type: "context_unknown", ask: { ...ask, dismissed: true } }], s);
+    expect([later.contextAsk, later.queued, later.items]).toEqual([{ ...ask, dismissed: true }, [{ id: "q1", text: "hi" }], []]);
   });
 
   it("drops the offline notice once a model answers, as a retry that got through does", () => {

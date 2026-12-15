@@ -2339,8 +2339,8 @@ request or a call record. A plan's models (and Claude on a plan) take their
 window from the plan's catalogue, so they never ask. The hosted thread holds
 the messages in its queue and shows the context window question; no timer
 retries it. Save sets the copy's `contextWindow` by hand (for every thread)
-and sends what waits; Not now leaves it waiting, and the next message asks
-again. `canSet` is false on a shared endpoint for a user who isn't an
+and sends what waits; Not now leaves it waiting (the question stays,
+dismissed), and the next message asks again. `canSet` is false on a shared endpoint for a user who isn't an
 administrator, who sees the error instead. A turn retrying within itself
 that meets it stops, with the error.
 

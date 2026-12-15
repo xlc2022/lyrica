@@ -898,7 +898,13 @@ test("a model with no known context window asks for it under the message, and th
     await field.fill("99999999");
     await field.blur();
     await expect(field).toHaveValue("10000000");
-    await field.fill("262144");
+    // Not now leaves a line saying why it waits; Set it brings the card back.
+    await card.getByRole("button", { name: "Not now" }).click();
+    await expect(page.getByText("Not sent: bare-model's context window is unknown.")).toBeVisible();
+    await expect(card).toHaveCount(0);
+    await shot("context-not-now");
+    await page.getByRole("button", { name: "Set it" }).click();
+    await card.getByLabel("Context window").fill("262144");
     await shot("context-question");
     await card.getByRole("button", { name: "Save" }).click();
     await expect(page.getByText("You said: Can you tidy up the README intro?")).toBeVisible();

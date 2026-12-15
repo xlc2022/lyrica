@@ -1219,14 +1219,20 @@ export class HostedThread {
 
   /**
    * The person answered the context window question: with the window now set
-   * (`tokens`), the waiting messages go; with Not now, they keep waiting and
-   * go with the next message, which asks again if the window is still unknown.
+   * (`tokens`), the waiting messages go; with Not now, they keep waiting (the
+   * question stays, dismissed, so the thread still says why) and go with the
+   * next message, which asks again if the window is still unknown.
    */
   answerContext(tokens?: number): void {
     if (!this.contextAsk) return;
+    if (tokens === undefined) {
+      this.contextAsk = { ...this.contextAsk, dismissed: true };
+      this.emit({ type: "context_unknown", ask: this.contextAsk });
+      return;
+    }
     this.contextAsk = undefined;
-    this.emit({ type: "context_unknown", ...(tokens ? { answered: tokens } : {}) });
-    if (tokens === undefined || this.busy || this.closed || !this.hasHeldInput()) return;
+    this.emit({ type: "context_unknown", answered: tokens });
+    if (this.busy || this.closed || !this.hasHeldInput()) return;
     const held = this.queued.splice(0);
     if (held.length) this.emit({ type: "queue", queued: [] });
     void this.start(joinPending(held)).catch(() => {});
