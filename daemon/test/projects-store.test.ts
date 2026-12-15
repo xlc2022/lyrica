@@ -25,7 +25,7 @@ describe("project welcome encrypted state", () => {
       s.projects.set(s.user.id, "general", chat.id, { draftInstructions: "Measure rainfall" });
       s.projects.set(s.user.id, "general", chat.id, { paused: true, watch: false });
       expect(new Projects(s.users).settings(s.user.id, "general", chat.id)).toMatchObject({ draftInstructions: "Measure rainfall", paused: true, watch: false });
-      expect(s.view.own.pageForProject(chat.id)?.instructions).toBeUndefined();
+      expect(s.view.own.mainPageOf(chat.id)?.instructions).toBeUndefined();
       s.projects.set(s.user.id, "general", chat.id, { draftInstructions: null });
       expect(s.projects.settings(s.user.id, "general", chat.id).draftInstructions).toBeUndefined();
       expect(s.ws.commandRules("general", chat.id)).toEqual(rules);

@@ -130,9 +130,9 @@ describe("rewinding a thread", () => {
     expect(d.services!.workspace.settings(rt.ada.id).takeFileNotes(thread.id)).toMatchObject({ added: [], removed: [] });
   });
 
-  it("removes a note written in a removed turn, flags a page citing it, and stops its subagent", async () => {
+  it("removes a line written in a removed turn, with the page it left empty, and stops its subagent", async () => {
     const { rt, d, ada, model, sub, path, thread, stream, say, messages, said } = await setup();
-    model.reply({ tools: [{ name: "remember", args: { notes: [{ text: "{user} keeps bees" }] } }] }, { text: "Noted." });
+    model.reply({ tools: [{ name: "remember", args: { lines: [{ page: "Bees", summary: "{user}'s bees", text: "{user} keeps bees" }] } }] }, { text: "Noted." });
     await say("I keep bees");
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
@@ -146,8 +146,8 @@ describe("rewinding a thread", () => {
     expect(d.services!.delegation.store.liveCounts(rt.ada.id, "private").size).toBe(0);
 
     const view = d.services!.memory.openThreadView(rt.ada.id, "general");
-    const note = view.own.search("bees", { kinds: ["note"] })[0]!.id;
-    view.own.putPage({ slug: "bees", title: "Bees", summary: "x", text: `Ada keeps bees [${note}].` }, "sleep");
+    const note = view.own.search("bees", { kinds: ["line"] })[0]!.id;
+    expect(view.own.get("p:bees")!.lines).toHaveLength(1);
     view.close();
 
     const first = (await messages()).find((m) => m.role === "user")!;
@@ -157,7 +157,8 @@ describe("rewinding a thread", () => {
     expect(await said()).toEqual([]);
     const after = d.services!.memory.openThreadView(rt.ada.id, "general");
     expect(after.own.get(note)).toBeUndefined();
-    expect(after.own.get("p:bees")!.flagged).toBe(true);
+    // Its page held nothing else, so the page went with it.
+    expect(after.own.get("p:bees")).toBeUndefined();
     expect(after.own.getThread(child)).toBeUndefined();
     expect(after.own.getThread(thread.id)).toBeDefined();
     after.close();

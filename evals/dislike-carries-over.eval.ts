@@ -22,10 +22,11 @@ import { withMemory } from "../extension/test/helpers.ts";
 // start a new session, ask the second, and see whether `--debug-prompt` shows it.
 //
 // Scripted: pi-ai's fake model plays the agent's part, so this checks what reaches
-// the agent's context, not what a real model does with it. The baseline (recall alone)
-// misses it; the page about the user (p:about-user) carries it, whether Ada
-// wrote it or sleep did. In the sleep case a scripted model plays the night:
-// it checks that the note reaches consolidation, not how well a model writes.
+// its context, not what a real model does with it. A line on the page about the
+// user (p:about-user) carries it, whether the agent saved it there in the
+// conversation or Tidy moved it there at night. A line on any other page doesn't:
+// the new message shares none of its words. In the sleep case a scripted model
+// plays the night: it checks that the line reaches Tidy, not how well a model tidies.
 
 const persona: Persona = { core: [{ path: "SOUL.md", text: "She is Lyrica." }], topics: [] };
 const profile: Profile = { displayName: "Ada", pronouns: PRONOUN_PRESETS.she, previousNames: [] };
@@ -59,28 +60,24 @@ async function converse(thread: ThreadContext, prompt: string, steps: Step[]): P
   }
 }
 
-/** Thread 1 notes the dislike; thread 2, on another topic, returns everything the model saw. */
-async function scenario(opts: { aboutPage: boolean }) {
+const LINE = "{user} can't stand being called sweetie";
+
+/** Thread 1 saves the dislike on `page`; thread 2, on another topic, returns everything the model saw. */
+async function scenario(page: { page: string; summary?: string }) {
   const m = await withMemory();
   const first = m.thread();
   await converse(first.context, "Please don't call me sweetie, I can't stand it.", [
-    () => fauxAssistantMessage(fauxToolCall("remember", { notes: [{ text: "{user} can't stand being called sweetie", about: ["names"] }] }), { stopReason: "toolUse" }),
+    () => fauxAssistantMessage(fauxToolCall("remember", { lines: [{ ...page, text: LINE }] }), { stopReason: "toolUse" }),
     () => fauxAssistantMessage("Understood, I won't."),
   ]);
-  if (opts.aboutPage) {
-    // Ada writes her own page in the memory browser (sleep will keep it up later).
-    const owner = m.memory.openOwnerView(m.user.id);
-    owner.general.putPage({ slug: "about-user", title: "About Ada", summary: "who Ada is", text: "{user} can't stand being called sweetie." }, `user:${m.user.id}`);
-    owner.close();
-  }
   let seen = "";
   await converse(m.thread().context, "Can you help me plan dinner for Saturday?", [
     (context) => { seen = context; return fauxAssistantMessage("Of course."); },
   ]);
-  return { noted: first.view.own.search("sweetie", { kinds: ["note"] }).length, seen };
+  return { saved: first.view.own.search("sweetie", { kinds: ["line"] }).length, seen };
 }
 
-/** Thread 1 notes the dislike; a night's sleep writes p:about-user from the note; thread 2 returns what the model saw. */
+/** Thread 1 saves the dislike on a page of its own; a night's Tidy moves it to p:about-user; thread 2 returns what the model saw. */
 async function afterSleep() {
   const m = await withModels();
   m.models.setColumnTask(m.ada.id, "general", "chat", m.cloudRef);
@@ -92,18 +89,16 @@ async function afterSleep() {
   };
   const first = thread();
   await converse(first, "Please don't call me sweetie, I can't stand it.", [
-    () => fauxAssistantMessage(fauxToolCall("remember", { notes: [{ text: "{user} can't stand being called sweetie", about: ["names"] }] }), { stopReason: "toolUse" }),
+    () => fauxAssistantMessage(fauxToolCall("remember", { lines: [{ page: "Names", summary: "what to call people", text: LINE }] }), { stopReason: "toolUse" }),
     () => fauxAssistantMessage("Understood, I won't."),
   ]);
-  const note = first.view.own.search("sweetie", { kinds: ["note"] })[0]!.id;
+  const line = first.view.own.search("sweetie", { kinds: ["line"] })[0]!.id;
   const night = (c: ChatRequest): Reply => {
     const tools = (c.tools ?? []).map((t) => t.function.name);
     if (c.messages.at(-1)?.role === "tool") return { text: "Done." };
-    if (tools.includes("write_page") && JSON.stringify(c.messages).includes(note)) {
-      return { tools: [{ name: "write_page", args: { slug: "about-user", title: "About {user}", summary: "who {user} is", text: `{user} can't stand being called sweetie [${note}].` } }] };
-    }
+    if (tools.includes("move_lines") && JSON.stringify(c.messages).includes(line)) return { tools: [{ name: "move_lines", args: { lines: [line], page: "p:about-user" } }] };
     if (tools.includes("write_journal")) return { tools: [{ name: "write_journal", args: { text: "A quiet night." } }] };
-    if (tools.includes("write_wake")) return { tools: [{ name: "write_wake", args: { text: "Ada and I talked about names." } }] };
+    if (tools.includes("write_wake")) return { tools: [{ name: "write_wake", args: { text: "Ada and I talked about dinner." } }] };
     return { text: "Done." };
   };
   m.cloud.respond(night);
@@ -124,20 +119,20 @@ async function afterSleep() {
 }
 
 describe("a dislike carries over to an unrelated conversation", () => {
-  it("baseline, recall alone: noted, but not in the agent's context later", async () => {
-    const { noted, seen } = await scenario({ aboutPage: false });
-    expect(noted).toBe(1);
-    // Lexical recall only finds the note when the new message shares its words.
-    // If this starts passing, recall got better: turn it into a plain expectation.
-    expect(() => expect(seen).toContain("can't stand being called sweetie")).toThrow();
+  it("baseline, a line on a page of its own: saved, but not in the agent's context later", async () => {
+    const { saved, seen } = await scenario({ page: "Names", summary: "what to call people" });
+    expect(saved).toBe(1);
+    // The page index shows the page's title and summary, not its lines, and recall finds a line only when the new
+    // message is about it.
+    expect(seen).not.toContain("can't stand being called sweetie");
   });
 
-  it("with the page about the user, it is in the agent's context later", async () => {
-    const { seen } = await scenario({ aboutPage: true });
+  it("saved on the page about the user, it is in the agent's context later", async () => {
+    const { seen } = await scenario({ page: "p:about-user" });
     expect(seen).toContain("can't stand being called sweetie");
   });
 
-  it("after a sleep, which puts it in the page about the user, it is in the agent's context later", async () => {
+  it("after a sleep, which moves it to the page about the user, it is in the agent's context later", async () => {
     const { status, seen } = await afterSleep();
     expect(status).toBe("complete");
     expect(seen).toContain("can't stand being called sweetie");

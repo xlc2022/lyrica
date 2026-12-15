@@ -3942,8 +3942,8 @@ test("Status model facts preserve existing facts and render empty, measured and 
   } finally { await show(original); }
 });
 
-// Memory use: synthetic notes reached through the last weeks. Near the end of the file, since its fixture adds memories.
-test("Status's Memory use card shows the most used and most cited memories, each a link into the memory browser", async ({ page, baseURL }) => {
+// Memory use: synthetic lines reached through the last weeks. Near the end of the file, since its fixture adds memories.
+test("Status's Memory use card shows the most used memories, each a link into the memory browser", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   expect((await page.request.post(`http://127.0.0.1:${Number(new URL(baseURL!).port) + 10}/memory-use-fixture`, { data: { userId } })).ok()).toBe(true);
   await page.goto(`/#/u/${userId}/admin/status`);
@@ -3963,18 +3963,13 @@ test("Status's Memory use card shows the most used and most cited memories, each
   await expect(opened).toHaveAttribute("aria-pressed", "true");
   await how.getByRole("button", { name: "Show all", exact: true }).click();
   await expect(card).not.toContainText(/ of \d+ uses/);
-  // Five notes and a page; a phone hides the header row.
+  // Five lines and a page; a phone hides the header row.
   await expect(card.getByRole("table", { name: "Most used memories" }).getByRole("row").filter({ has: page.getByRole("cell") })).toHaveCount(6);
   await noHorizontalScroll(page);
   const width = page.viewportSize()!.width;
   await card.screenshot({ path: `shots/memory-use-${width}.png` });
-  await card.getByRole("button", { name: "Most cited" }).click();
-  const cited = card.getByRole("table", { name: "Most cited memories" }).getByRole("row").filter({ hasText: "rye starter" });
-  await expect(cited.getByRole("cell").last()).toHaveText(/2$/);
-  await card.getByRole("table").screenshot({ path: `shots/memory-use-cited-${width}.png` });
   await card.getByRole("button", { name: "Last 7 days" }).click();
   await expect(card.getByRole("heading")).toHaveText("Memory use · last 7 days");
-  await card.getByRole("button", { name: "Most used" }).click();
   await card.getByRole("link", { name: /rye starter/ }).first().click();
   await expect(page).toHaveURL(/\/memory\//);
 });

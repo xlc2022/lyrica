@@ -463,7 +463,7 @@ const TASK_ROWS = (): { group: string; tasks: { task: Task; hint: string }[] }[]
   ] },
   { group: "Memory", tasks: [{ task: "embedding", hint: "Recall and search" }, { task: "rerank", hint: "What recall shows" }] },
   { group: "Sleep", tasks: [
-    { task: "sleep.consolidate", hint: "The day into memory" },
+    { task: "sleep.tidy", hint: "The day into memory" },
     { task: "sleep.dream", hint: `${agentName()}'s own time` },
     { task: "sleep.wake", hint: "Writing WAKE" },
   ] },

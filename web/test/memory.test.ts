@@ -5,11 +5,11 @@ import { linkCitations, plainWords, wordDiff, firstWords } from "../src/memory.t
 const show: Display = { theme: "device", sort: "date", showGeneral: true, showPrivate: true, showHidden: false, projects: "all" } as Display;
 const links: Record<string, MemoryLink> = {
   "p:garden": { kind: "page", pool: "general", title: "The garden", snippet: "Four beds.", updatedAt: "2026-10-09T10:00:00Z" },
-  "n:20261009-k3f9": { kind: "note", pool: "general", snippet: "Seeds arrive Friday.", updatedAt: "2026-10-09T10:00:00Z", origin: "lyrica" },
+  "l:0a1b2c3d": { kind: "line", pool: "general", snippet: "Seeds arrive Friday.", updatedAt: "2026-10-09T10:00:00Z", origin: "lyrica" },
   "t:web/3f7a2c": { kind: "thread", pool: "general", title: "Garden bed plan", snippet: "", updatedAt: "2026-10-09T10:00:00Z" },
 };
 const hidePrivate: Display = { ...show, showPrivate: false };
-const text = "Seeds arrive Friday [n:20261009-k3f9]. The beds are in [p:garden], planned in [t:web/3f7a2c]; the rest is in [n:gone] and [private/n:secret].";
+const text = "Seeds arrive Friday [l:0a1b2c3d]. The beds are in [p:garden], planned in [t:web/3f7a2c]; the rest is in [l:00000000] and [private/l:11111111].";
 
 describe("citations in a memory's text", () => {
   it("read as titles and dated marks, never as IDs, and say when a pool is hidden", () => {
@@ -17,14 +17,14 @@ describe("citations in a memory's text", () => {
     expect(markdown).not.toMatch(/\[[a-z]+:[^\]]+\]\(/);
     expect(markdown).toContain("[The garden](#/u/u1/memory/general/p%3Agarden)");
     expect(markdown).toContain("[Garden bed plan](#/u/u1/t/general/web%2F3f7a2c)");
-    expect(markdown).toContain("in a deleted note and a deleted note.");
+    expect(markdown).toContain("in a deleted line and a deleted line.");
     expect([...words.values()].find((w) => w.cite)!.text).toMatch(/\d/);
     const hiddenPrivate = linkCitations(text, "general", "u1", links, hidePrivate);
     expect(hiddenPrivate.markdown).toContain("and Private is hidden.");
     expect(hiddenPrivate.markdown).toContain("The garden");
   });
   it("read plainly for a sentence or a difference, with the source marks dropped", () => {
-    expect(plainWords(text, "general", links, hidePrivate, "u1")).toBe("Seeds arrive Friday. The beds are in The garden, planned in Garden bed plan; the rest is in a deleted note and Private is hidden.");
+    expect(plainWords(text, "general", links, hidePrivate, "u1")).toBe("Seeds arrive Friday. The beds are in The garden, planned in Garden bed plan; the rest is in a deleted line and Private is hidden.");
     expect(firstWords("Ada wants the cluster off the old NAS. [e:web/3f7a2c#41]")).toBe("Ada wants the cluster off the old NAS.");
     // A page's Markdown reads as plain words: no heading marks, emphasis, ticks or link targets; snake_case stays.
     expect(firstWords("# Ada\n## Food and drink\n- Likes **strong** `oolong` from [the shop](https://x.example) and tea_cakes", 80))

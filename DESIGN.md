@@ -124,7 +124,7 @@ not:
   keeps them out of all work that can call a cloud model. This work is
   recall and `read_memory` in a thread that is not local-only (subagents
   included), general sleep with any models, and a cloud Embeddings model.
-- The words of the thread are its entries and the notes that cite them.
+- The words of the thread are its entries and the lines that cite them.
 - You set local-only on a top thread or a project chat. The setting applies
   to the threads that start from it. Thus no thread that sends messages to
   it, or reads it, can call a cloud model.
@@ -414,9 +414,9 @@ contained the old path then contains the new path. The alternative was a
 fixed ID with a displayed name. It was rejected because the tools operate
 by path.
 
-- Memories that cite those threads follow at the next sleep. This is an
-  edit by sleep and never an edit by the user. It includes the notes and
-  the words of the user.
+- Lines that cite those threads follow at the next sleep. This is an edit
+  by sleep and never an edit by the user. It includes the lines of the
+  user.
 - The contents of files do not change.
 
 #### Artifacts
@@ -833,9 +833,8 @@ long coding work, and a loop that does not stop still ends.
   a background command are an exception, because each is its own job. But
   the harness still refuses the repeated result of such a call (the refusal
   from the limit of jobs that run).
-- The harness compares a `remember` result without the note IDs in it. Thus
-  it refuses a third save of the same notes, although each save makes a new
-  note.
+- The harness compares a `remember` result without the line IDs in it. Thus
+  it refuses a third save of the same lines.
 - The harness rejects invalid arguments before execution.
 - The turn of each subagent counts separately.
 - A stopped turn shows a plain notice with the number of calls. The runtime
@@ -900,8 +899,7 @@ the agent.
 - The section has a budget of 2,000 tokens. Above the budget, the harness
   cuts the oldest pins to their first line, then omits them. The header of
   the thread says so.
-- Sleep reads a pin as a sign that the message is important when it
-  consolidates.
+- Tidy is shown the pins as a sign that the message is important.
 - Pins are stored with the thread, in its pool. A branch keeps the pins in
   the turns that it copies. If the user removes turns that contain a pin,
   the confirmation says so.
@@ -2538,9 +2536,9 @@ budget.
 
 | Part | Contents |
 |---|---|
-| **Instructions** | Text on the page of the project in memory |
-| **Project knowledge** | The other parts of the project page. Sleep keeps them from the notes and threads of the project, and cites them. |
-| **Project notes** | Notes that the agent wrote in any thread of the project since the last sleep |
+| **Instructions** | Text on the main page of the project in memory, apart from its lines |
+| **Main page** | The lines of the main page of the project (`p:project-<id>`), whole: what each thread of the project must know. The agent saves on it in any thread of the project, and Tidy keeps it short. |
+| **Page index** | The other pages of the project, one line each |
 | Thread list (project chat only) | The threads with their state, what each waits for, and the first line of its last update |
 
 **Instructions.**
@@ -2554,13 +2552,15 @@ budget.
 - The agent can set **Ask first** to on when the user asks. Only the user
   sets it to off.
 
-**Project notes.** The harness finds the notes by their citations. It does
-not store them separately. Thus a decision that is remembered at noon is
-available to a thread that starts at one.
+**The memory of a project.** A thread of a project reads and writes the
+pages of that project only ("Memory", "Projects and scope"). A line is
+readable from the moment it is saved. Thus a decision that is remembered at
+noon is available to a thread that starts at one. With **Outside memory**
+on, the thread also reads the memory outside projects.
 
 **Privacy.** All of this context is in the pool of the project. Thus the
 memory of a private project never goes to a general context or to a cloud
-model. A project that is not logged keeps no notes and no page from sleep.
+model. A project that is not logged keeps no lines and no pages.
 Its instructions still apply.
 
 ### Files of a project
@@ -2650,8 +2650,8 @@ the chat stays the quick view.
 - **Paused** stops the working threads of the project and starts nothing
   new.
 - **Hide** also stops it.
-- **Delete** forgets the project chat, its threads, its page, the notes
-  that came only from it, and its folder.
+- **Delete** forgets the project chat, its threads, its pages and its
+  folder.
 
 **Waiting on you** is a type in Notifications.
 
@@ -3457,24 +3457,52 @@ They use their role prompt without the persona, and the task of their step
 as their first message. They read memory through their existing thread
 view, as any subagent does.
 
-### Layers and lineage
+### Pages and lines
 
-**Layers:** threads → notes (small facts that the agent saves when
-necessary) → pages (synthesis by subject) → WAKE (orientation). The journal
-is apart: sleep's dream, for the user to read, which cites nothing and which
-no thread reads (decided 2026-12-14).
+Decided 2026-12-14 (the owner), with a complete reinstall of each
+deployment.
 
-**Lineage:** each layer cites the layer below it by ID, inline. These
-citations answer two questions: "where did this come from" and "what was it
-consolidated into".
+**Memory is the conversations and pages of short lines.** A page is one
+subject. A line is one fact, preference or decision, with the message that
+it came from as its source. WAKE is the orientation that sleep writes. The
+journal is apart: sleep's dream, for the user to read, which no thread
+reads.
+
+- **The agent writes lines during conversation** (`remember`), on the page
+  where each belongs. A correction replaces the line in place. Sleep
+  tidies. It does not build memory.
+- **A fact is in one place.** There is no layer of notes below the pages,
+  and no second copy of a fact that can disagree with the first.
+- **No tags.** A page is the only way to group memory. A line and a page
+  have no tag, category or folder (docs/memory.md, "No tags").
+- **Caps, enforced at the write.** A line, a page, the page about the user
+  and a page index each have a size (docs/memory.md, "Caps"). A write past
+  one is refused with what to merge or shorten. Nothing is cut to fit.
+- **Lineage:** a line names its sources. A deletion follows them.
+
+### Projects and scope
+
+- **A project has its own memory**, in each pool: its pages, with its main
+  page `p:project-<id>`, and its conversations. The mark is stored on the
+  page.
+- **The view enforces the scope.** `openThreadView` opens a thread with its
+  pool, its project and the setting of the project. Search, `read_memory`,
+  the page index and the prompt sections take only that scope. The model
+  has no parameter that widens it.
+- **Outside memory** is one switch for each project, off for a new
+  project. When it is on, the threads of the project also read what a
+  thread outside projects of the same pool reads, except WAKE.
+- A thread outside projects sees one line for each project and nothing
+  else of it.
 
 ### Recall
 
-**Pages before notes** (the owner, 2026-12-06). When a current page cites a
-note, automatic recall and `recall` show the note as that page, one time.
-Thus the consolidated page has priority over its pieces. The harness keeps
-notes for provenance, for deletion and for the rewrites of sleep. The
-memory browser still shows them.
+**Recall once** (the owner, 2026-12-14). Automatic recall runs on the first
+message of the user in a thread and on the first message after a
+compaction, and at no other time. It shows the sections of pages that match
+the message, never a past message. After that, the agent uses `recall` and
+`read_memory`. Recall on each message cost context and brought up what was
+not about the message.
 
 **Reranking** (the owner, 2026-12-01;
 [briefs/recall-rerank.md](docs/briefs/recall-rerank.md)).
@@ -3486,7 +3514,7 @@ memory browser still shows them.
   Qwen3-Reranker on a model host). Recall then asks the model which of its
   ten best hits are about the message. It shows only those, a maximum of
   five, or none.
-- Without such a model, recall operates as before.
+- Without such a model, recall shows the first five lines as found.
 - Private threads and local-only threads use a local reranker only.
 
 **Recall by meaning** (the owner, 2026-11-01;
@@ -3497,8 +3525,9 @@ docs/memory.md, "Recall by meaning").
   pool database. Rank fusion merges the two results.
 - The Embeddings list contains the fallback: first a copy on a GPU, then a
   copy of the same model on a CPU.
-- If no copy is reachable, recall is by words only, and the embedder makes
-  the missing vectors later.
+- Memory needs an Embeddings model. If no copy is reachable, the search is
+  by words only and says so, to the agent in the result and to the
+  operator on Status. The embedder makes the missing vectors later.
 - Each index has one model. A changed model embeds the pool again.
 - There is no index server and no native extension. The daemon scans
   vectors that it holds in memory at one byte for each number, and scores
@@ -3510,281 +3539,124 @@ docs/memory.md, "Recall by meaning").
 
 Each pool has one page about its user, `p:about-user`. The page says who
 they are, what they prefer, what they do not like, and what is important to
-them. It cites the notes that support it.
+them.
 
-- The page is loaded in each turn as its own section adjacent to WAKE, with
-  its own budget. Thus a stated dislike is not forgotten in an unrelated
-  conversation.
-- A private thread loads the private page first, then the general page if
-  there is room. A general thread loads only the general page.
+- Each thread outside a project gets the page whole, as its own section
+  adjacent to WAKE. Thus a stated dislike is not forgotten in an unrelated
+  conversation. A thread of a project gets it only with Outside memory on.
+- The page has its own cap, so it is never cut.
+- A private thread gets the private page first, then the general page. A
+  general thread gets only the general page.
 - The private page contains only what the general page does not say.
-  Private sleep removes repeats.
-- Sleep keeps the page up to date. Until Sleep exists, the user can write
-  the page in the memory browser. Edits of the user are authoritative, as
-  for all memories.
+- The agent saves on the page during conversation, and Tidy keeps it
+  current. Edits of the user are authoritative, as for all memory.
 
 ### Writes
 
-- The agent saves notes without a question, one fact for each note. It is
-  told to save liberally.
-- Sleep reports how many notes it had to add. This shows if the agent saves
-  too few.
-- Pages change only during sleep.
-- Each edit keeps the previous text as a revision.
+- The agent saves lines without a question, one fact for each line, on the
+  page where it belongs. It does not save what a repository already
+  records, or what matters only in the conversation.
+- Sleep adds what a conversation did not save, folds repeats and divides
+  large pages.
+- Each write keeps the previous text as a revision.
 
 ### Review and editing
 
-Users can search, edit, restore and delete all of their memories (notes,
-pages, WAKE, journal) in a memory browser in the web UI.
+Users can search, edit, restore and delete all of their memories (pages and
+their lines, WAKE, journal) in a memory browser in the web UI.
 
 - Each edit is a revision. There is one exception (agreed 2026-11-08). An
   undo of the newest night removes the revisions that sleep wrote that
   night, because they were its own draft without a review (docs/sleep.md,
   "Undo").
 - Name tokens stay through edits.
-- Sleep treats the edits of the user as authoritative. It asks, and does
-  not overwrite them.
+- A line or a page that the user wrote or edited is authoritative. The
+  agent and sleep can't change, merge, move or delete it. Sleep raises a
+  question if a conversation contradicts it.
 - A memory that is opened from a conversation (a recall marker, a citation)
   shows in the panel adjacent to it, as a thread does.
 
 #### The memory browser
 
 **The browser reads as a notebook** (2026-10-11, after Obsidian;
-docs/memory.md, "The memory browser").
+docs/memory.md, "The memory browser"). The screens of the redesign
+(a page list by scope, lines with their history) are in
+[briefs/project-memory.md](docs/briefs/project-memory.md), "Part 5". Until
+they are built, the browser is this:
 
-- **Browse pane.** A browse pane lists memory by layer (Pages, Notes, WAKE,
-  Journal), with search above it. Thus the user can read memory without a
-  search.
-- **Links.** In the text of a memory, a page link reads as the title of the
-  page. A note citation reads as a small dated source mark. A thread
+- **Browse pane.** A browse pane lists memory by layer (Pages, WAKE,
+  Journal, Recent), with search above it. Thus the user can read memory
+  without a search.
+- **Links.** In the text of a page, a page link reads as the title of the
+  page. The source of a line reads as a small dated source mark. A thread
   citation reads as the title of the thread. Each shows a preview on hover
   or focus. The stored text keeps its IDs.
-- **Came from** and **Used in** show the sentence that cites. They show a
-  preview of four cards. Show all expands longer lists where they are, with
-  their own scroll. Show less collapses them.
-- **Expansion.** An expansion hides History. An expansion of Came from also
-  hides Used in. The memory and the earlier sections stay visible.
-- **History.** History shows the newest earlier version. Show all, adjacent
-  to its eyebrow, opens numbered history pages with search and with the
-  word differences between versions.
-- **Tags.** The `about` words of a note are its tags.
-- **Edits.** The user edits text where it is. `[[` offers pages and people.
-- **No graph.** Lineage is layers. Thus a graph would only draw Came from
-  and Used in again (principle 5).
-- There are no tags on pages, no live-preview editor, and no draft kept in
-  the browser.
+- **Came from** and **Used in** show a preview of four cards. Show all
+  expands longer lists where they are, with their own scroll. Show less
+  collapses them.
+- **History.** History shows the newest earlier version of WAKE or of the
+  fields of a page. Show all, adjacent to its eyebrow, opens numbered
+  history pages with search and with the word differences between versions.
+- **Edits.** The user edits a page where it is, one row for each line. `[[`
+  offers pages and people.
+- **No graph and no tags** (principle 5).
 
 ### Memories that the user adds
 
-**Users can add their own memories**, notes or pages, in each pool.
+**Users can add their own pages and lines**, in each pool.
 
-- A memory can link to threads, to specific messages or to other memories.
-  It can also have no links.
 - All that a user adds is in the **User introduced** collection. The agent
   treats it as authoritative and never writes it again.
 
 **Workspace activity is also memory.** File reads, edits and commands are
-thread entries. Sleep makes pages about each project or folder from them.
-When the user opens a folder, the harness recalls what is known about it.
+thread entries, which `recall` finds. The agent saves what the work
+settled as lines.
 
 ### Do not log
 
 **Do not log thread in memory** is a checkbox on each thread.
 
-- An unlogged thread is not indexed, sleep does not read it, and no notes
+- An unlogged thread is not indexed, sleep does not read it, and no lines
   come from it. But the agent can still read existing memory in it.
 - Derived threads (subagents, forks, exports) inherit the setting and
   cannot set it to off.
 
 ### Deletion
 
-**Deletion has four levels:** archive, delete a memory, forget a thread,
-and forget a topic.
+**Deletion is plain code** (the owner, 2026-12-14). No model writes memory
+again after a deletion, and nothing waits for the next sleep.
 
-- **Tombstones.** A deleted memory leaves a **tombstone** that contains no
-  text, only IDs. Thus sleep does not extract the same fact again from a
-  thread that still exists.
-- **Pages.** A page that used the deleted item stays in use until the next
-  sleep. Sleep then writes the page again from what still supports it,
-  without a read of the old text. Thus the deleted fact does not continue.
-  WAKE is also written new that night.
+- **A line or a page** that the user deletes goes with its history, its
+  index row and its vector.
+- **A thread** that the user forgets takes each line that has it, or one of
+  its messages, as a source. A rewind does the same for the messages that
+  it removes. A line that sleep merged from more than one conversation goes
+  when any of them goes.
+- **Tombstones.** A line that the user deletes leaves a **tombstone** that
+  contains no text, only IDs. Thus sleep does not write the same fact again
+  from a thread that still exists.
 - **Dreams.** A dream goes with what it read. Each journal entry keeps the
-  IDs of the memories and threads that its dream was shown. When one of
-  them is deleted, the entry is deleted.
-- **Threads.** When the user forgets a thread, its memories can stay. The
-  notes stay. The thread leaves a tombstone without text (its ID and the
-  deletion time), to which the citations of the notes lead.
+  IDs of the lines and threads that its dream was shown. When one of them
+  is deleted, the entry is deleted.
+- **Undo.** A night can't be undone after a deletion. Thus an undo never
+  brings deleted words back.
 - **Sleep threads.** The threads of sleep are never indexed. The harness
   forgets them 36 hours after each run. Thus a deleted memory does not stay
   in a sleep transcript.
-
-### Wiping memory
-
-Decided 2026-10-20.
-
-**For all users.** An administrator can start all users again from
-Administration → **Reset**, or with `lyrica admin wipe` while `lyricad` is
-stopped. The administrator must select a confirm box, which is clear by
-default, and give their own password.
-
-The wipe deletes:
-
-- the threads, projects and memories of each user in the two pools (WAKE,
-  journal, pages, notes, wake-ups, routines, checklists, questions, skills)
-- what user.db keeps about those threads (the models selected for each
-  thread, call records, pins, groups, workspace grants for each thread,
-  child threads, persona drafts, which thread wrote each file)
-- threads in transit between users
-- persona suggestions that wait for administrators
-- the folder of each thread, Claude plan transcripts, the browser profile
-  and the file snapshots in the home workspace
-
-These items stay: users, passwords and keys, endpoints, models, presets,
-machines, Git accounts, MCP servers, delegate roles, settings, and the
-persona and name of Lyrica. Nobody is logged out.
-
-- The harness first sends a stop to all work that runs. The wipe waits
-  until all work stopped.
-- The pools of a locked user go immediately. Their user.db rows and thread
-  folders go at their next unlock.
-- The wipe does not include backups, update snapshots, branches, and
-  anything that was already sent to a model provider.
-
-**For one user.** Each user can do the same to their own memory only, from
-Settings → **Reset** (**Wipe my memory…**, with their own password and the
-box).
-
-- It deletes their threads, projects and memories in the two pools, those
-  user.db rows and folders, threads that they sent or received, and persona
-  suggestions that they sent.
-- The memory of other users, and all the items that stay in the wipe for
-  all users, stay.
-- Only the running work of that user is stopped first.
-
-**Keep skills.** The two dialogs have **Keep skills**, selected by default
-(the owner, 2026-10-20).
-
-- Each active skill stays in its pool, without links to the threads that
-  made it. Drafts that still wait are deleted.
-- The pools of a locked user are then set aside, still encrypted. The next
-  unlock of that user copies the skills out and deletes the pools.
-
-### Deleting a user
-
-The owner, 2026-10-26. An administrator removes a different user from
-Administration → Users (**Delete user…**), or with `lyrica admin user
-remove` while `lyricad` is stopped. The administrator must select a confirm
-box, which is clear by default, and give their own password.
-
-- Nobody deletes themself. Thus one administrator always stays.
-- The harness first stops the running work of the user and signs the user
-  out in all locations.
-- The row of the user in self.db goes, with the only copies of their key.
-  Thus all that is in `users/<id>/` (the two pools, user.db, the home with
-  thread folders, uploads and images) is unreadable immediately. The
-  harness then removes it.
-- Each other self.db row that names the user goes in the same transaction:
-  links, threads in transit, persona suggestions, folder grants, model-list
-  records, and the mark of a password that they set for a different user.
-  The date of that mark stays, thus that user is still told.
-- The revision history of the persona keeps who wrote each revision.
-- Copies of threads that a different user already accepted belong to that
-  user and stay.
-- There is no administrator export. An export of the memory of a person
-  would need a read of it. Thus a user who wants to keep notes, pages or
-  skills exports them first.
-- The deletion does not include backups, update snapshots, remote accounts
-  on machines, and anything that was already sent to a model provider.
-
-### Skills
-
-Skills serve principles 3, 6 and 8 (2026-10-20, roadmap item 4). A skill is
-a named procedure for a job that occurs again. It has a name, a one-line
-description of when to use it, and steps in Markdown (a maximum of 8,000
-characters).
-
-#### Where skills come from
-
-- **Granted repositories:** `.claude/skills/*/SKILL.md` and
-  `.agents/skills/*/SKILL.md` in each checkout, with a maximum of 20 for
-  each repository.
-- **The person:** written in **Settings → Skills**.
-- **The agent:** it saves a skill with `save_skill` after a job was
-  successful, or when it is asked to remember how to do something.
-- **Built in:** the skills in the table below. A library skill with the
-  same name replaces a built-in skill.
-
-| Skill | What it does | Listed |
-|---|---|---|
-| `add-machine` | Guides the person through the Add machine page for an SSH machine or a Proxmox: what its setup block does, the fingerprint, and how to give the machine to a thread. The agent never adds a machine and never takes its key or token. | In each thread |
-| `pdf` | Reads PDFs, does OCR, tables, forms and pages, and makes PDFs with the tools of the sandbox. | In each thread |
-| `model-host` | Installs a model host on one of the SSH machines of the thread: root steps on a card, the image pull in the background, the pairing code. | Only while the thread has an SSH machine |
-| `secrets` | Gets a key, a token or a sudo password into the input of one script on a card (`run_with_secret`, Run on a root step). | Only while the thread has an SSH machine |
-| `gentoo` | Installs Gentoo onto a disk from a live Linux by the Handbook, and keeps a Gentoo machine updated. It shows the plan before each `emerge` and needs a yes that names the disk or the package. | Only while the thread has an SSH machine |
-| `nixos` | Installs NixOS from its installer ISO by the manual. It changes, updates, rolls back and cleans a NixOS machine through its configuration. It does a build and shows its diff before each switch. It looks up options through the NixOS MCP server. | Only while the thread has an SSH machine |
-
-The translation of the text in a picture is not a skill. It is the guidance
-of the image tool: `read`, then `translate`.
-
-#### Storage
-
-- Skills of the user and of the agent are in the pool to which they belong,
-  in the encrypted database of that pool (`skills`, pool step 10).
-- Each pool has a maximum of 100 skills. They are reached only through the
-  view of the pool.
-- A skill that the agent saves from a Private thread is in private.db. Thus
-  only Private threads list it.
-- The skills of the person are General unless they select Private.
-
-#### Approval
-
-- Skills that the agent saves wait for the approval of the person. The
-  approval is on a card in the thread, in Notifications and in Settings →
-  Skills.
-- The exception is when the person sets **Approve `<name>`'s skills
-  automatically** to on.
-- A new version of a skill waits adjacent to the active version. The active
-  version stays until the new one is approved.
-- A repository and the agent cannot approve a skill, and cannot set
-  auto-approve to on.
-
-#### In each thread
-
-- A stable `skills` section lists each skill by its name and description.
-  The cap is 40 skills and 4,000 characters.
-- The agent reads the steps on demand. For a library skill, it uses
-  `read_memory` with `s:<name>`. For a repository skill, it uses `read` at
-  the path of the skill.
-- Subagents do not get the list.
-
-#### Export, import and wipe
-
-- Settings → Skills exports the active skills as one Markdown file that the
-  browser saves.
-- It imports such files into the pools of the person, as their own skills
-  and active. An import replaces nothing that is already there:
-  - It takes at most 200 skills at once (`SKILL_IMPORT_LIMIT`); a larger
-    batch is refused as a whole.
-  - Each skill goes into the pool the person picked (As exported, General
-    or Private). A file that names no pool goes to Private.
-  - A name that already holds the same description and steps is skipped
-    as a duplicate. A name that holds anything else, the agent's waiting
-    draft included, gives the skill the first free `name-2`, `name-3`.
-  - An invalid block or a full pool is skipped and counted.
-- Export writes only the active skills of the pools that the page shows,
-  never waiting or declined drafts, and removes credentials
-  (`removeSecrets`).
-- Skills are memory. Thus a wipe removes them with the pools, unless **Keep
-  skills** stays selected ("Wiping memory").
-- The auto-approve switch is a user.db setting. It always stays.
 
 ## Sleep
 
 Details are in [docs/sleep.md](docs/sleep.md).
 
-- **Cycle:** consolidate → dream → wake, adapted from Monika. Each phase is
-  an agentic session in the voice of the persona, with access only to
-  memory tools.
+- **Cycle:** Tidy → Dream → Wake, adapted from Monika. Each phase is an
+  agentic session in the voice of the persona, with access only to memory
+  tools.
+- **Tidy** is one session for the memory outside projects and one for each
+  project, each in its own scope. It adds what conversation did not save,
+  folds repeats, corrects what changed and divides large pages. A night
+  that fails costs tidiness, not memory.
+- **Wake** writes WAKE for the pool outside projects. A project has no
+  WAKE: its open work is on its main page.
 - **Schedule:** each pool has its own schedule. By default, sleep runs each
   night at 04:00 (or at the time of the pool), when the pool has new
   activity. `/sleep` runs it manually. A pool in **manual** mode operates
@@ -3803,7 +3675,7 @@ Details are in [docs/sleep.md](docs/sleep.md).
 
 ### Items from sleep
 
-**Items from sleep** are consolidation questions, thoughts from wake and
+**Items from sleep** are questions from Tidy, thoughts from Wake and
 persona suggestions from the dream. They never open a conversation by
 themselves.
 
@@ -4392,7 +4264,7 @@ parts of the project are:
 | `lyrica version` | The build, and each database's schema version and oldest reader. |
 | `lyrica smoke-test` | The updater's check of a release, with test data only. |
 | `lyrica chat` | Chat threads in a terminal: the `cli` interface, kept apart from the web's. |
-| `lyrica mem` | Search, read, correct, archive, delete, note, forget and export memories at the prompt. |
+| `lyrica mem` | Search, read, correct, restore, delete, forget and export memories at the prompt. |
 
 - `chat` and `mem` are clients of a running `lyricad` through its Unix
   socket.
@@ -4556,11 +4428,12 @@ floor (`FLOOR` in `core/src/migrations.ts`).
   the floor.
 - A database older than the floor is refused (`SchemaTooOld`, as
   `SchemaTooNew`). It is not migrated.
-- The floor is the release of 2026-12-14 (self 5, user 31, pool 23). All
+- The floor is the release of 2026-12-14 (self 5, user 31, pool 25). All
   deployments are installed again from empty databases with this
   release. Do not apply it in place: a database below the floor is refused.
-  Each kind starts from its baseline step; later steps (pool 24) only
-  add to it.
+  Each kind starts from its baseline step. The baseline of a pool is memory
+  as pages of lines; a pool database from before it is refused, not
+  migrated.
 
 ### Update notes
 

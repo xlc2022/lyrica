@@ -43,7 +43,7 @@ describe("patterns over crafted text", () => {
   it("previews a memory with long spacing quickly", () => {
     quick(() => firstLine(fill("\t", "\0\t!")));
     quick(() => firstLine(fill(" ", "x")));
-    expect(firstLine("Ada likes tea  [n:abc, t:def] .  Then more")).toBe("Ada likes tea. Then more");
+    expect(firstLine("Ada likes tea  [l:abc, t:def] .  Then more")).toBe("Ada likes tea. Then more");
   });
 
   it("reads a command's redirections quickly", () => {

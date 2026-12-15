@@ -570,7 +570,7 @@ const OWN_LIST_ONLY: readonly Task[] = ["embedding", "rerank", "vision", "image.
 /** A new preset starts with these following other tasks. */
 const NEW_PRESET: Partial<Record<Task, { same: Task }>> = {
   title: { same: "subagent.cheap" }, compaction: { same: "subagent.cheap" }, watching: { same: "subagent.cheap" },
-  "sleep.consolidate": { same: "subagent.strong" }, "sleep.dream": { same: "subagent.strong" }, "sleep.wake": { same: "subagent.strong" },
+  "sleep.tidy": { same: "subagent.strong" }, "sleep.dream": { same: "subagent.strong" }, "sleep.wake": { same: "subagent.strong" },
 };
 
 

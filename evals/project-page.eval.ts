@@ -11,20 +11,19 @@ import type { ChatRequest, Reply } from "../core/test/fake-openai.ts";
 import { withModels } from "../core/test/helpers.ts";
 
 // Scenario: a decision made in one thread of a project is on the project's
-// page the next morning.
+// main page the next morning.
 //
 // Thread 1 of the "Garden app" project: Ada says "Let's use SQLite, not
-// Postgres." The agent notes it. That night, sleep keeps the project's page.
-// Expected: the page states the decision, citing the note, and a later
-// thread of the project has it in context.
+// Postgres." The agent saves it on a page of the project. That night, Tidy
+// moves it to the project's main page. Expected: the main page states the
+// decision, and a later thread of the project has it in context.
 //
-// By hand: in a project, say the first line in a thread, check the agent noted it,
+// By hand: in a project, say the first line in a thread, check it was saved,
 // run /sleep, and open the project's page in the memory browser.
 //
 // Scripted: pi-ai's fake model plays the conversation and a scripted model
-// plays the night, writing the page only if the note and the page's slug
-// reached consolidation. It checks what reaches the agent, not how well a model
-// writes.
+// plays the night, moving the line only if it and the main page's ID reached
+// Tidy. It checks what reaches the agent, not how well a model tidies.
 
 const persona: Persona = { core: [{ path: "SOUL.md", text: "She is Lyrica." }], topics: [] };
 const profile: Profile = { displayName: "Ada", pronouns: PRONOUN_PRESETS.she, previousNames: [] };
@@ -53,8 +52,8 @@ async function converse(thread: ThreadContext, prompt: string, steps: ((context:
   }
 }
 
-describe("a project's decision carries over to its page", () => {
-  it("after a night's sleep, the project's page states a decision noted in one of its threads", async () => {
+describe("a project's decision carries over to its main page", () => {
+  it("after a night's sleep, the project's main page states a decision saved in one of its threads", async () => {
     const m = await withModels();
     m.models.setColumnTask(m.ada.id, "general", "chat", m.cloudRef);
     const memory = new Memory(m.keyring, m.users);
@@ -62,20 +61,20 @@ describe("a project's decision carries over to its page", () => {
     const chat = view.own.createThread({ interface: "web", project: true, title: "Garden app" });
     const { id } = view.own.createThread({ interface: "web", parent: chat.id, child: true });
     const first: ThreadContext = { user: m.ada, pool: "general", interface: "web", threadId: id, view, call: m.models.callContext(m.ada.id, "general", id) };
+    // Saved under a title, so it lands on a page of the project that only recall would bring up.
     await converse(first, "Let's use SQLite, not Postgres.", [
-      () => fauxAssistantMessage(fauxToolCall("remember", { notes: [{ text: "{user} decided the garden app uses SQLite, not Postgres" }] }), { stopReason: "toolUse" }),
+      () => fauxAssistantMessage(fauxToolCall("remember", { lines: [{ page: "Storage", summary: "where the garden app keeps data", text: "{user} decided the garden app uses SQLite, not Postgres" }] }), { stopReason: "toolUse" }),
       () => fauxAssistantMessage("SQLite it is."),
     ]);
-    const note = view.own.projectNotes(chat.id)[0]!.id;
-    const slug = projectSlug(chat.id);
+    const line = view.own.search("SQLite", { kinds: ["line"] })[0]!.id;
+    const main = `p:${projectSlug(chat.id)}`;
 
+    // Tidy, in the project's own session, moves the decision to the project's main page, which every thread starts with.
     const night = (c: ChatRequest): Reply => {
       const tools = (c.tools ?? []).map((t) => t.function.name);
       const seen = JSON.stringify(c.messages);
       if (c.messages.at(-1)?.role === "tool") return { text: "Done." };
-      if (tools.includes("write_page") && seen.includes(note) && seen.includes(slug)) {
-        return { tools: [{ name: "write_page", args: { slug, title: "Garden app", summary: "the garden app project", text: `Decided: SQLite, not Postgres [${note}].` } }] };
-      }
+      if (tools.includes("move_lines") && seen.includes(line) && seen.includes(main)) return { tools: [{ name: "move_lines", args: { lines: [line], page: main } }] };
       if (tools.includes("write_journal")) return { tools: [{ name: "write_journal", args: { text: "A quiet night." } }] };
       if (tools.includes("write_wake")) return { tools: [{ name: "write_wake", args: { text: "The garden app is moving." } }] };
       return { text: "Done." };
@@ -90,14 +89,12 @@ describe("a project's decision carries over to its page", () => {
     expect((await sleep.run(m.ada.id, "general", "scheduled")).status).toBe("complete");
 
     const next = view.own.createThread({ interface: "web", parent: chat.id, child: true });
-    expect(view.own.pageForProject(next.id)?.text).toContain("SQLite, not Postgres");
-    // After the night the note is past the watermark: it reaches the next thread through the page.
-    expect(view.own.projectNotes(chat.id, view.own.watermark())).toHaveLength(0);
+    expect(view.own.get(main)?.text).toContain("SQLite, not Postgres");
     let seen = "";
     await converse({ ...first, threadId: next.id, call: m.models.callContext(m.ada.id, "general", next.id) }, "Which database are we on?", [
       (context) => { seen = context; return fauxAssistantMessage("SQLite."); },
     ]);
-    expect(seen).toContain("Decided: SQLite, not Postgres");
+    expect(seen).toContain("decided the garden app uses SQLite, not Postgres");
     view.close();
   });
 });

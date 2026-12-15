@@ -8,27 +8,62 @@ The requirements are:
 2. The agent gets a memory when it is relevant, without an instruction to
    look.
 3. The user can search and edit the memories of the agent.
-4. For each memory, you can see its source and what it was consolidated
-   into.
+4. For each memory, you can see its source.
+5. A project keeps its memory apart from the memory outside projects.
 
-## Layers
+## Pages and lines
 
-Each layer cites the layer below it by ID, inline in its text. If you read
-the citations downward, you get the sources of a memory. Reverse lookups
-("what was this consolidated into?") are calculated from the same
-citations. Thus there is only one source of truth.
+Memory is the conversations and **pages** made of short **lines**.
 
-| Layer | What it is | Written by | Cites |
+| | What it is | Written by | Sources |
 |---|---|---|---|
 | **Threads** | Pi session entries: what was actually said | Pi, stored by `lyricad` | none |
-| **Notes** | Small, dated observations: one fact, event, preference or decision each | Lyrica in conversation (`remember`), or sleep for anything important not yet saved | Thread entries |
-| **Pages** | The agent's current understanding of one subject (a project, a person, an area of the user's life, or the persona) | Sleep | Notes |
-| **WAKE** | First-person orientation: what's in motion, what's unresolved, what to bring up | Sleep | Pages and notes |
-| **Journal** | Sleep's dreams, for the user to read. Disconnected: no recall, search, `read_memory`, prompt or WAKE contains it ([sleep.md](sleep.md), "Step 2: dream") | Sleep | Nothing |
+| **Lines** | One fact, preference or decision each, in a sentence or two | The agent in conversation (`remember`), sleep's Tidy for what a conversation did not save, or the user in the memory browser | The message that it came from |
+| **Pages** | One subject each: a title, a one-line summary and its lines, in order | Whoever writes the first line | none: a page is its lines |
+| **WAKE** | First-person orientation outside projects: what is in motion and what is unresolved | Sleep | none |
+| **Journal** | The dreams of sleep, for the user to read. Disconnected: no recall, search, `read_memory`, prompt or WAKE contains it ([sleep.md](sleep.md), "Dream") | Sleep | none |
 
-Pages replace the single `FACTS.md` of Monika. One large file cannot show
-the source of each sentence. Pages divide the same content by subject and
-keep citations.
+- **A fact is in one place.** A line is written one time, on the page of
+  its subject. There is no second layer that repeats it.
+- **A correction is in place.** `remember` with `replaces` puts the new
+  words in the place of the old line. The line keeps its ID, and the old
+  words stay in its history.
+- **What the user wrote is authoritative.** A line or a page that the user
+  wrote or edited is marked (`user`). The agent and sleep can't change,
+  merge, move or delete it. If a conversation contradicts it, Tidy raises
+  a question.
+- **Two pages are special.** `p:about-user` is the page about the user.
+  `p:project-<id>` is the main page of a project. Each is made when the
+  first line is saved on it by its ID.
+
+### No tags
+
+A page is the only way to group memory. A line has its page and its text,
+and nothing else: no tag, no category, no folder. `remember` has no
+parameter for one, and the schema has no column for one (the tests of
+`core/test/pages.test.ts` and `extension/test/extension.test.ts` fail if
+either comes back).
+
+The earlier store let each note carry free-form tags. They grew into
+hundreds of near-duplicates that nothing kept in order. The subjects of
+memory are now the page index, which has a cap and which Tidy keeps short.
+
+### Caps
+
+Each cap is in characters, in `core/src/store/caps.ts` (`MEMORY_CAPS`). The
+store enforces each where memory is written. A write that would pass a cap
+is refused, and the refusal says what to merge or shorten. Nothing is cut
+to fit, in storage or in the prompt.
+
+| Cap | Value | Why this value |
+|---|---|---|
+| One line | 300 | One fact in a sentence or two. It is the length at which the earlier sleep prompt cut a note, so a full line is always read whole. |
+| One page | 4,000 | Approximately 1,000 tokens: a page is small enough to read whole with `read_memory`, and Tidy divides a page before it holds two subjects. It is a quarter of the 16,000 characters at which the memory tool of Claude cuts a file view. |
+| The page about the user | 3,000 | Each conversation outside a project gets it whole. The earlier budget was 1,500 characters, and a page of 5,500 was cut without a notice. |
+| One page index | 3,000 | The earlier budget of the page index. One index is the pages outside projects with one line for each project, or the pages of one project. |
+
+The eval `evals/memory-continuity.eval.ts` is the measure for a change of
+these values.
 
 ## Storage
 
@@ -41,7 +76,7 @@ runtime/
                                index (login, admin flag, profile, password-wrapped key, recovery copy)
   users/<user-id>/
     user.db                    endpoint and model settings
-    general.db                 threads, entries, notes, pages, WAKE, journal, index
+    general.db                 threads, entries, pages, lines, WAKE, journal, index
     private.db                 same tables, private pool
 ```
 
@@ -94,37 +129,20 @@ entry. They are never in the entry.
 - Read aloud is the one reader (`PoolStore.tones`).
 - A note goes when its entry goes.
 
+
 ### Tables
 
 The tables in a pool database are in `core/src/store/schema.ts`, with one
-line of reason each: `threads`, `entries`, `notes`, `pages`, `wake`,
+line of reason each: `threads`, `entries`, `pages`, `lines`, `wake`,
 `journal`, `revisions`, `citations`, `tombstones`, `sleep_runs`,
-`sleep_items` and the FTS5 table `search`.
+`sleep_items`, `sleep_focus`, the FTS5 table `search`, and the tables of
+the other features of a pool (`wakeups`, `routines`, `watches`, `skills`,
+`vectors`, `renames`, `recalls`, `artifacts`, `command_outputs`, `tones`,
+`dream_reads`).
 
-That file is step 1. Each later change is a numbered pool step in
-`core/src/migrations.ts`, never DDL in the memory module:
-
-| Step | Change |
-|---|---|
-| 2 | Adds `entries.reactions` |
-| 3 | The table `drafts`: the unsent text of the composer, one row for each thread |
-| 4 | The table `wakeups` |
-| 5 | `thread_steps` for checklists |
-| 6 | `routines` for recurring turns |
-| 7 | `watches` |
-| 8 | `questions` |
-| 10 | `skills` |
-| 12 | `vectors` |
-| 13 | `renames`: files renamed in the Files panel, kept until sleep respells the memories that cite their threads |
-| 14 | `sleep_runs.superseded`: the notes that a run marked as replaced and what replaced them before, so the night can be undone. Also `sleep_focus`: the line of the person for the dream of tonight |
-| 15 | Adds nullable `routines.title` and `routines.description` |
-| 16 | `recalls`: the Recall counts below |
-| 17 | `artifacts`: the title, type, thread and path of a published or imported page. Also `artifact_versions`: the bytes of each version and who made it |
-| 18 | `command_outputs`: the kept output of each bash call and background job (docs/workspace.md "Command output") |
-| 20 | `tones`: the tone notes of a reply for Read aloud, above |
-| 21 | Flags, one time, the pages that sleep wrote again after a deletion while it could still read them ("A page resting on deleted memory" below) |
-| 22 | `dream_reads`: what each dream read ("Dreams" below) |
-| 23 | `notes.absorbed`: a note that sleep archived as absorbed by a page, so its run can be pruned (docs/sleep.md "History") |
+A new pool database gets all of them in one baseline step of
+`core/src/migrations.ts`. Each later change is a numbered pool step there,
+never DDL in the memory module.
 
 **Routine labels.** Routine labels stay encrypted in their own pool: an
 optional one-line title (80 characters) and a description (300 characters),
@@ -134,17 +152,14 @@ checked after credential removal.
   empty.
 - Metadata edits never change execution notes, schedules, destinations, the
   paused state or firing times.
-- Existing routines keep absent labels. Labels are never extracted from
-  their notes.
-- Step 15 only expands the schema. The minimum reader does not change.
 
 **Derived tables and deletion.** `citations` and `search` are derived from
-the text. A deletion runs with `secure_delete` on and merges the index.
-Thus removed text does not stay in free pages.
+the lines and the entries. A deletion runs with `secure_delete` on and
+merges the index. Thus removed text does not stay in free pages.
 
 ### IDs
 
-IDs are `t:<thread>`, `e:<thread>#<n>`, `n:<date>-<hex>`, `p:<slug>`,
+IDs are `t:<thread>`, `e:<thread>#<n>`, `l:<hex>`, `p:<slug>`,
 `j:<date>-<hex>` and `wake`. A thread ID is, for example, `web/3f7a2c9b`.
 
 - **Subagents and children.** The thread of a subagent is created with its
@@ -155,47 +170,38 @@ IDs are `t:<thread>`, `e:<thread>#<n>`, `n:<date>-<hex>`, `p:<slug>`,
   store refuses a child of a child.
 - **Entry numbers** are never used again. After a rewind removes the last
   entries, the next entry gets a number above them (`threads.cut`). Thus a
-  tombstone or a citation for a removed entry can never refer to a new
+  tombstone or a source for a removed entry can never refer to a new
   entry.
+- **Line IDs** are never used again. The tombstone of a deleted line holds
+  its ID.
 
-### Citations in text
+### Sources and citations
 
-The text of a note contains inline citations such as `[e:web/3f7a2c#41]`.
-The text of a page contains citations such as `[n:20261009-k3f9]`. The
-`citations` table is derived from the text. Thus "came from" and "used in"
-are cheap queries.
+The **sources** of a line are the messages that it came from
+(`e:web/3f7a2c#41`). `remember` sets the source to the message of the turn.
+The text of a line can also name a page, a thread or a message inline
+(`[p:homelab]`, `[t:web/3f7a2c9b]`). The `citations` table holds both.
+Thus "came from" and "used in" are cheap queries, and a deletion finds each
+line that rests on what was deleted.
 
-Example note:
-
-```text
-id: n:20261009-k3f9   created: 2026-10-09T14:02Z   about: proxmox, backups
-[[u:7c1e]] wants the Proxmox cluster off the old NAS before winter, and
-[[u:7c1e]] is worried about the backup job on node 2. [e:web/3f7a2c#41]
-```
-
-- **Tags.** Sometimes the `about` tags of a note are different from an
-  existing tag only in case, spaces, hyphens or underscores. The tags are
-  then saved in the spelling that the pool already uses most ("ui-review"
-  is saved as "UI review"). Thus one tag does not become many.
-- **User tokens.** The note is stored with a user token (see
-  [Names and pronouns](#names-and-pronouns)). Each reader, the agent
-  included, sees it with the current name: "Sam wants the Proxmox
-  cluster…".
-
-Example page ("Proxmox homelab"):
+Example page ("Proxmox homelab", `p:proxmox-homelab`):
 
 ```text
-The cluster has three nodes [n:20261002-a81c]. Migration off the old NAS
-should finish before winter [n:20261009-k3f9]; the node-2 backup job is the
-open risk [n:20261009-k3f9].
+- [l:5c1e02aa] The cluster has three nodes.
+- [l:9f3b77d1] [[u:7c1e]] wants the cluster off the old NAS before winter.
+- [l:a81c4e20] The backup job on node 2 is the open risk.
 ```
+
+The lines are stored with a user token (see
+[Names and pronouns](#names-and-pronouns)). Each reader, the agent
+included, sees them with the current name: "Sam wants the cluster…".
 
 ## Names and pronouns
 
 Users can change their display name and pronouns at all times in settings.
 Stored memory never needs a rewrite when they do.
 
-**In storage**, notes and pages refer to users by token, never by name:
+**In storage**, lines and pages refer to users by token, never by name:
 
 | Token | Renders as (for she/her) | Renders as (for they/them) |
 |---|---|---|
@@ -237,172 +243,75 @@ again.
 
 Search operates on the stored text. Before a search, each user name in the
 query (current or previous) is changed into the token of that user. Thus a
-search for "Sam" finds notes that are stored as `[[u:7c1e]]`.
+search for "Sam" finds lines that are stored as `[[u:7c1e]]`.
 
 <a id="retrieval-how-she-knows-to-look"></a>
 
-## Retrieval: how the agent knows to look
 
-The cheapest mechanism comes first.
+## What a conversation is given
 
-### 1. Always in context
+`openThreadView` opens a thread with its **scope**: its pool, its project
+and the Outside memory setting of the project (`scopeOf` in
+`core/src/store/memory.ts`). Search, `read_memory`, the page index and the
+prompt sections take only that scope. The model has no parameter that
+widens it.
 
-These items are always in the context for the pool of the thread:
+| | Always in the prompt | On the first message | On demand |
+|---|---|---|---|
+| Outside projects | The persona, the page about the user (complete), WAKE, the page index | The sections of pages that match the message | `recall`, `read_memory` |
+| In a project | The persona, the instructions of the project, its main page (complete), its page index. With **Outside memory** on: also the page about the user and the page index from outside | The same, in the scope of the thread | The same, in the scope of the thread |
 
-**The persona, WAKE, and a page index.** The index has the title and a
-one-line summary of each page. It lets the agent see that there are notes
-on a topic without a prompt to look. The index lists pages with the newest
-first. It is cut at its budget (3,000 characters), thus the oldest pages
-are omitted first.
+- **The page index** has one line for each page: its ID, its title and its
+  summary. The index outside projects also has one line for each project,
+  with the title and the summary of its main page and no ID.
+- **A private thread** also gets the page about the user and the page index
+  of general memory, with the prefix `general/`. The private page about
+  the user comes first.
+- **Nothing is cut.** The caps above are smaller than the budgets of the
+  prompt sections (`extension/src/assemble.ts`).
 
-**The page about the user**, `p:about-user` (who they are, what they like
-and what they do not accept). Thus a preference does not depend on shared
-words in the next message.
+### Recall
 
-- A private thread loads the private page first, then the general page if
-  the budget of the section (1,500 characters) has room. A general thread
-  loads only the general page.
-- No page means no section.
-- Sleep creates the page and keeps it, with citations of notes.
-- A user can also write the page in the memory browser (a page with the
-  short name `about-user`). What the user writes is authoritative, and
-  sleep only adds text around it.
-- Private sleep keeps out of the private page what the general page already
-  says ([sleep.md](sleep.md#memory-pools)).
+Automatic recall runs on the first message of the user in a thread, and on
+the first message of the user after a compaction. It runs at no other
+time. A turn that a hidden message starts (a report of a child thread, a
+delegate result) never runs it. The prompt of a routine or of a wake-up is
+a message as that of the user is: in a thread that a routine started, it is
+the first message, so recall runs for it and not for the first message that
+the user sends there later. The agent uses `recall` then.
 
-**The pinned messages of the thread**, word for word, with the oldest first
-(`pins(threadId)`, a `pinned` section of approximately 2,000 tokens).
+1. It searches the lines of the scope for the message, by words and by
+   meaning (below). Past messages are not searched.
+2. With a Reranking model, the model selects the lines that are about the
+   message ("Reranking" below).
+3. Each line is shown as its section of its page: the line, and the line
+   before and after it. Lines of one page come as one section, under the
+   title of the page.
 
-- They are read from the store, not from what Pi keeps. Thus compaction
-  cannot summarise them. The context meter counts them as its `pinned`
-  part.
-- Above the budget, the oldest pins are cut to their first line. If that is
-  not sufficient, the oldest pins are omitted.
-- Pins are on the entry (`pinned`), in the pool of the thread. A branch
-  copies them. The removal of the entry removes the pin, and the rewind
-  counts it.
-- The material of sleep lists which new entries were pinned, as a sign that
-  they are important.
+After that, the agent looks with its tools. The prompt tells the agent to
+use `recall` before it says that it does not remember.
 
-### 2. Automatic recall on each user turn
+### The tools
 
-The harness searches notes, pages and past threads in the pool with the
-message of the user. It searches by the words of the message and, with an
-Embeddings model set, by its meaning (below).
+| Tool | What it does |
+|---|---|
+| `remember` | Saves lines. Each has its page (an ID from the page index, or a title and a summary for a new page) and its text. `replaces` corrects a line in place. See "Writing" below. |
+| `recall` | Searches the lines and the past conversations of the scope, by words and by meaning. A line hit shows its page. A message hit shows who said it, the date, the title of its thread and, for a short reply, the message that it answered. |
+| `read_memory` | Opens a page or a line by ID, or reads the conversation around a message (`e:…`) or the start of a thread (`t:…`). `page` reads the messages before or after. |
 
-- It injects a maximum of five hits as short snippets with their IDs and
-  dates (a maximum of 4,000 characters).
-- With a Reranking model set, it injects only the hits that the model says
-  are about the message. Thus there are fewer hits or none ("Reranking"
-  below).
+A subagent gets `recall` and `read_memory` only.
 
-**How hits are labelled.**
+### Search
 
-- A message hit says who said it (`entry by Ada` or `entry by you`). In
-  the `recall` tool, a tool result says `tool result`. Thus the model does
-  not mix what the user asked with the replies of the agent.
-- A thread that a different user shared belongs to the recipient from then.
-  Thus its messages read as those of the recipient.
-- A message hit also names its thread (`thread "Fixing the bike"`).
-- A short hit that is not a question (a maximum of 120 characters) contains
-  the message that it answered, as its last 200 characters
-  (`replying to you: "…"`). Thus "Yes, it is completely clean." from a
-  different conversation is not read as a statement about this one.
-- This is `inContext` in `extension/src/memory.ts`. The `recall` tool shows
-  hits in the same manner.
+`search` on the full-text index (FTS5) matches the words of the query
+against the lines and the logged entries. The row of a line also contains
+the title of its page. Thus a search for the subject finds its lines.
 
-**Short messages of the user.** Automatic recall omits the short messages
-of the user (the same 120 characters) that are not questions, found by
-words or by meaning (`shortUser`).
-
-- "Continue" or "Your job was accidentally killed." directs the thread in
-  which it was said. If it is recalled into a different thread, it reads as
-  a direction there.
-- What is durable in such a message goes into memory as the notes of sleep.
-- The `recall` tool and the memory browser still find the message.
-
-**Which words count.**
-
-- The search omits the name of the agent, which almost all text mentions.
-  It also omits the filler of a question ("some", "should", "try",
-  "something"), which says nothing about the subject.
-- When the message has three words or more (after stopwords), a hit must
-  contain a minimum of two of them.
-- A word counts as the same word, as its stem, or as a longer word that
-  starts with it. A word of fewer than five letters can grow by a maximum
-  of two letters. Thus "drink" counts in "drinks" and "recipes" in
-  "recipe", but "some" does not count in "sometimes".
-- The name of a user counts one time, written or as a mention.
-- A word that is in more than 2% of the index (and in more than 20 items)
-  is common. It still finds and ranks hits, but it does not count. Thus a
-  hit must contain two of the other words of the message (or all of them,
-  or one for a short message).
-- A message of only common words ("create another one") recalls nothing.
-- One shared word in a longer message does not bring up an unrelated
-  conversation.
-
-**What is searched.** Automatic recall finds only what was said. It omits
-tool results. It matches a message on its text, never on its tool calls.
-The `recall` tool still finds the two.
-
-**How the agent uses it.** The instructions of the agent treat recall and
-WAKE as background.
-
-- The request of the user has priority.
-- The agent raises other work only when the message is about that work.
-- The agent leaves a topic that the person asked to drop, and does not name
-  it. The topic stays dropped (and unread) until the person brings it back.
-- `evals/drop-topic.eval.ts` checks this with a real model.
-
-### 3. Deliberate lookup through tools
-
-- `recall(query)` searches.
-- `read_memory(id)` opens a page, a note, or a window of a past thread
-  around an entry (four entries on each side). With `page: "back"` or
-  `"on"`, it reads the nine entries immediately before or after that
-  window.
-- In a private thread, recall shows general memory as `general/…`.
-- A bare ID that the pool of the thread does not hold is tried in the other
-  pools that the thread can read. Thus the ID still opens without the
-  prefix, and the entries that it shows give the pool. A general thread has
-  no other pool to try.
-- The memory marker of the thread links to the location of the hit. A read
-  that found nothing leaves no marker.
-
-**After a compaction.** The entries in the current thread before the first
-entry that the compaction kept are out of context. Thus `recall` also
-searches them (`keepBefore`). The prompt gets an `earlier` section that
-names them (`e:<thread>#1` to the last summarized entry) until the next
-compaction.
-
-### Keyword search
-
-Search is FTS5 (BM25).
-
-- A query is its words, less common stopwords, greetings and filler,
-  combined with OR.
-- A deliberate search of only such words, in the browser or the `recall`
-  tool, searches them as they are. Automatic recall finds nothing for such
-  a query.
-- A word with an English ending ("recipes", "interesting") adds its stem as
-  a prefix ("recipe*", "interest*"), because the index has no stemmer.
-- The name of a user in the query adds the token of that user as one more
-  alternative.
-
-**Indexed:** notes, pages, and logged thread entries (what was
-said, tool calls, and the first 2,000 characters of each tool result).
-
-**Not indexed:**
-
-- entries that were written unlogged
-- copied entries (exports and forks, `copyEntries`)
-- the context message of each turn
-- calls to the memory tools. Thus recall never finds its own echoes.
-- the journal. The dream is for the user to read (decided 2026-12-14).
-
-Automatic recall omits superseded notes and the current thread. The
-`recall` tool omits the entries of the current thread that are still in
-context.
+- A thread never finds its own entries that are still in its context
+  (`excludeThread`, `keepBefore`).
+- The entries of sleep's own threads and of unlogged threads are never
+  indexed.
+- The journal is never indexed.
 
 ### Recall by meaning
 
@@ -441,10 +350,8 @@ keeps those at or above `VECTOR_FLOOR` (0.5). The scan runs in memory
 rank (`RRF_K` 60). Thus an item that is found by the two methods comes
 first, and an item that shares no word with the question is still found.
 
-- The keyword rules (`minWords`, common words, `said`, `current`, project
-  boost) apply to the keyword side.
-- `said`, `shortUser`, `current`, `kinds` and `only` apply to the two
-  sides.
+- `kinds`, the areas of the scope, `excludeThread` and `hide` apply to the
+  two sides.
 
 **One model for each index.** Vectors are compared only in one model.
 `putVectors(model, rows)` removes the rows of all other models. Thus a
@@ -459,9 +366,6 @@ FTS5 uses a row number again.
 - Thus an item that is deleted or written again while the model works gets
   no vector. It does not get a vector that stays after it or that describes
   its old words.
-- Pool step 19 removed, one time, the vectors that this race left before:
-  each vector with no index row, and the vectors of each note, page or
-  journal entry that was edited after it was written.
 
 **What has no vector yet.** `unembedded(model, limit, excludeThreads)`
 lists the items with no vector.
@@ -469,7 +373,7 @@ lists the items with no vector.
 - For a message, it uses the spoken words. For all items, it uses a maximum
   of 1,500 characters.
 - It never lists the entries of sleep.
-- It never lists the entries of the named threads or the notes that cite
+- It never lists the entries of the named threads or the lines that cite
   them. The embedder uses this to keep the words of a local-only thread
   from a cloud model.
 - `vectorCount(model)` gives the progress, and how many items the model
@@ -485,12 +389,15 @@ lists the items with no vector.
   `embed` of the thread (in lyricad:
   `models.embed(call, [text], { query: true })`, with a maximum of eight
   seconds).
-- If the embedding model is away, slow or not set, recall uses keywords
-  only.
+- Memory needs an Embeddings model. If it is away, slow or not set, the
+  search uses words only and says so: the result ends with a line that
+  tells the agent that a memory with different words can be missed
+  (`WORDS_ONLY`), and Administration → Status shows "No Embeddings model:
+  words only" for the pool. Nothing hides the missing model.
 - The embedder of lyricad fills the table in the background
   (docs/daemon.md, "The embedder").
-- The search of the memory browser stays keyword-only. Sleep does not use
-  vectors.
+- The search of the memory browser stays keyword-only. The `recall` of
+  sleep uses vectors as a conversation does.
 
 ### Reranking
 
@@ -502,10 +409,9 @@ no cut-off on their scores separated the two types.
 
 **How it operates.** With a model in the list of the **Reranking** task:
 
-1. Automatic recall gets the ten best hits (`RERANK_FROM`) with their full
-   text (the `text` option of `search`; the text is never stored or
-   logged). The text of a message comes after the title of its thread and
-   the message that it answered, as above.
+1. Automatic recall gets the ten best lines (`RERANK_FROM`) with their
+   full text (the `text` option of `search`; the text is never stored or
+   logged).
 2. Recall asks the model about each hit (`aboutMessage` in
    `extension/src/memory.ts`, through the `rerank` of the thread:
    `models.rerank(call, message, texts)` in lyricad).
@@ -540,52 +446,11 @@ cases:
 - The `recall` tool and the memory browser do not rerank. Those are
   deliberate searches by the agent or the user.
 
-### Pages before notes
-
-A page is the consolidated understanding of a subject and cites the notes
-from which it was built. Thus a note and its page frequently match the same
-message, and the pieces would push out the full page.
-
-- Automatic recall and the `recall` tool search with `pages: true`. A note
-  hit that a current page cites is shown as that page, one time, at the
-  rank of the note. If two or more pages cite it, the page that was written
-  latest is shown.
-- A note that changed after the page was last written is shown as the note,
-  because the page possibly does not say what the note says now.
-- A note whose page the thread must not see is also shown as the note.
-- Notes stay. They hold the source of each fact, which the forgetting of a
-  thread and the deletion rules follow. Sleep writes pages again from them.
-- Sleep also archives a note after a page states all of it (docs/sleep.md).
-  The rule above applies to the many notes that a page only summarizes.
-- The narrowed search (`only`, below) and the memory browser show notes as
-  notes.
-
-### Narrowed search
-
-Core search accepts `only: { project: true, about: "working" }`. It keeps
-project items, or notes with the full `working` tag. It uses project
-membership and the full-tag match of the memory browser.
-
-- The filter is applied before the candidate cut. Thus unrelated hits with
-  a high rank cannot push out project memory.
-- It scans candidates in batches that double, to a maximum of 2,000 for
-  each search.
-- Each search filters by this method. Thus the hits that automatic recall
-  omits (tool calls, common words) do not push out the hits that it keeps.
-- Without project membership, only notes with the tag pass. This includes
-  the general pool that a private view reads.
-- If `only` is omitted, ordinary search does not change.
-
-No caller passes `only` since Code mode was removed (2026-12-14). Every
-thread, a thread with a repository included, recalls as an ordinary thread,
-with the complete persona and the project boost below. Consolidation still
-keeps a `working` tag on notes. The memory rebuild
-([project-memory.md](briefs/project-memory.md)) removes `only` and the tag.
 
 ### Recall counts
 
 The counts are for the Memory use card of Status and the Most used order of
-the Memory page. Each pool keeps how frequently the agent reached each note
+the Memory page. Each pool keeps how frequently the agent reached each line
 and page, for each hour, in `recalls`:
 
 | Count | When |
@@ -597,7 +462,7 @@ and page, for each hour, in `recalls`:
 - The table contains IDs and numbers only. It never contains the message,
   the query or the text of the memory.
 - The count of a private thread for a general memory stays in the private
-  pool, as `general/n:…`. Thus the general pool learns nothing about
+  pool, as `general/l:…`. Thus the general pool learns nothing about
   private threads.
 - Messages, journal entries and WAKE are not counted. The threads of sleep
   and a thread that is not remembered are also not counted.
@@ -605,21 +470,18 @@ and page, for each hour, in `recalls`:
   at the next write.
 - Nothing reads the counts back into recall or sleep. They are telemetry
   for the person, not a ranking signal.
-- **Cited by** is related. It is a count from the citations table: the
-  notes and pages that cite a memory at this time. A journal entry has no
-  citations.
 
 ## Writing
 
 ### Credentials are removed
 
-Before the store saves notes, pages, WAKE, journal entries, sleep items or
+Before the store saves lines, pages, WAKE, journal entries, sleep items or
 memory edits, it replaces recognized credentials with `[secret removed]`.
 
 - This includes private-key blocks, known provider tokens, JWTs,
   authorization values, and assignments with a secret name. A value in
   Markdown backticks is included (password: `x`).
-- This also applies to titles, summaries, tags, project instructions,
+- This also applies to titles, summaries, project instructions,
   revisions and search text.
 - Account names and the names of environment variables stay.
 - Conversation entries are not changed.
@@ -634,49 +496,27 @@ memory edits, it replaces recognized credentials with `[secret removed]`.
 
 ### The `remember` tool
 
-`remember(notes: [{ text, about?, supersedes? }])` writes notes. Their
-source is the current thread entry.
+`remember({ lines: [{ page, summary?, text, replaces? }] })` saves each
+line on its page (`saveLine` in `extension/src/tools.ts`).
 
-- Superseded notes stay, but they leave automatic recall.
-- A note with the same words as a current note (case, citations and spacing
-  are ignored) is not saved again, also when it sets `supersedes`. The
-  notes that it names are pointed to the existing copy. Thus a repeated
-  correction cannot make many current copies.
-- A note that is only almost the same (`nearCopy`) can change the meaning.
-  Thus it is saved, and the result names the near match. The agent can then
-  set `supersedes`.
-- The instructions of the agent say to keep the progress on work in
-  progress with the work, and to note what the work decided.
-- Notes are Markdown. The instructions say to put paths, commands, settings
-  and their values in backticks. Thus they read as code.
+- `page` is an ID from the page index, or a title. A title that is not in
+  the index makes a new page, and then `summary` is necessary.
+- The source of the line is the message of the turn. The model does not
+  give it.
+- A line whose words are already on the page is not saved again. A line
+  that reads much like one that is there is saved, and the answer names
+  that line, so the agent can save again with `replaces`.
+- A write past a cap is refused with what to do ("Caps" above).
+- A thread writes only its own pool, and only where it is: a thread of a
+  project writes the pages of that project, and a thread outside projects
+  writes the pages outside projects.
+- The prompt tells the agent what to save: what the person would otherwise
+  have to say again. It tells the agent not to save what a repository
+  already records, or what matters only in this conversation.
 
-**One fact for each note, and many notes.** Small notes keep lineage and
-deletion precise. Small notes must never cause fewer notes. Thus:
-
-- One `remember` call can save two or more notes. Thus the division of a
-  moment into facts needs no extra calls.
-- The instructions of the agent say to save liberally: if in doubt, note
-  it. Notes are cheap, and sleep consolidates and prunes.
-- The catch-up of sleep writes notes for what was not saved, and reports
-  how many. A count that stays high shows that the agent notes too little
-  in conversation. This is a signal to adjust the instructions.
-- The continuity evals include "was it noted at all?" scenarios.
-
-**More rules.**
-
-- **A note that something does not operate** (a tool, a token, an access)
-  says what failed and why. Before the agent relies on the note, it tries
-  the thing one time. It corrects the note if the thing operates now.
-- In conversation, the agent writes only notes. Pages change during sleep,
-  or when a user edits them. See [sleep.md](sleep.md) and
-  [Editing memories](#editing-memories).
-- Each change to a note, a page, WAKE or a journal entry keeps the previous
-  text in `revisions`, with an author of `lyrica`, `sleep` or `user:<id>`.
-
-**Tools.** The memory tools that the model sees are `remember`, `recall`
-and `read_memory`. That is three of the 50-tool budget. `read_memory` also
-opens a skill by `s:<name>` (DESIGN.md, "Skills"), and `save_skill` saves
-one. Skills are in the database of their pool, as notes are.
+Sleep's Tidy has the same tool with a `source` for each line, and
+`merge_lines`, `move_lines` and `write_page` ([sleep.md](sleep.md),
+"Tidy").
 
 ## Workspace activity is memory too
 
@@ -689,65 +529,48 @@ Workspace activity is remembered with conversation:
   `read_memory` show why a turn stopped.
 - Large outputs are indexed in a cut form. The full text stays in the
   thread entry, encrypted with all other text.
-- **Notes can be about work.** The agent notes what is important, for
-  example "Changed the node-2 backup job to keep 14 days [e:…]". Each note
-  cites the tool-call entry from which it came.
-- **Sleep consolidates work.** It makes pages about each project or folder
-  from what occurred in workspaces: what it is, its current state, recent
-  changes, and what is not complete. Work that is not complete goes into
-  WAKE.
-- **A folder brings its page into context.** When a thread is granted a
-  folder that a page describes, that page is loaded with the context of the
-  thread, as a relevant page is in conversation.
+- **Lines can be about work.** The agent saves what the work settled, for
+  example "The node-2 backup job keeps 14 days". The line has the message
+  from which it came as its source.
+- **What a repository records is not saved.** Its code, its history, its
+  docs and a fix that is committed stay in the repository. Progress on
+  work that is not complete stays in the thread.
 - A folder on an SSH machine is written `<name>:<path>`. Thus it never
   matches the same path on the host or on a different machine.
 - **Copies of files are not memory.** File contents stay in the thread
-  entry for the read. Notes and pages contain the conclusions of the agent,
-  with citations.
+  entry for the read. Lines contain the conclusions of the agent, each
+  with its source.
 
 ## Projects
 
-A project chat has a mark in the store (`threads.project`). Its threads are its child threads. Its memory is ordinary
-memory, found by its source:
+A project has its own memory, apart from the memory outside projects. This
+is the same in the two pools.
 
-- **Project notes** are the notes that cite the project chat or one of its
-  threads (`projectNotes`). Nothing stores them separately.
-- **The project page** is `p:project-<id>` (`pageForProject`). The
-  instructions of the user are a separate part of it that only the user
-  changes. Sleep keeps the other part: the understanding of the project by
-  the agent, with citations of its notes and threads
-  ([sleep.md](sleep.md#projects)). The notes of a project stay notes after
-  they are on the page.
-- **Recall from a project prefers the project.** A search from one of its
-  threads (automatic recall and `recall`) gives 1.5 times more weight
-  (`PROJECT_BOOST`) to its notes, its page and the entries of its threads
-  among the nearest matches. This is a boost, not a filter. The other parts
-  of the pool are still found, and nothing crosses pools.
-- A branch of the project chat or of one of its threads is a thread of the
-  project.
-- When the user forgets a project with its threads, its page and the notes
-  that came only from it are also forgotten.
-
-**The project section.** Each thread of a project gets a **project
-section** in its context (`projectSection`, approximately 2,750 tokens). It
-contains, in sequence:
-
-1. the instructions of the user
-2. the notes of the project since the last sleep
-3. in the project chat, its threads with their state
-4. the project page, last. Thus a long page is the part that is cut.
-
-The section of a private project comes only from the private pool.
-
-**Looks.** A **look** of a project chat at its threads
-([delegation.md](delegation.md#child-threads)) only quotes them.
-
-- Thus it is not indexed, and it does not count as speech of the user
-  (`lastUserMessage`).
-- `read_memory` shows it as a pointer to the threads at which it looked
-  (`lookPointer`).
-- Recall and sleep get the words of the user from the thread where they
-  were said.
+- **The mark.** A page has a `project` (the ID of the project chat) or
+  none. The lines of a page belong where the page belongs. The membership
+  is stored, not calculated from citations.
+- **The main page** of a project is `p:project-<id>`. It holds the
+  instructions of the project, which only the user changes (Project
+  settings), apart from its lines. Each thread of the project starts with
+  it whole.
+- **Each thread of a project uses the scope of its project**: the pages of
+  the project and the conversations of the project. It finds nothing from
+  outside the project or from a different project, as if those were not
+  there.
+- **Outside memory** is one setting for each project
+  (`threads.outside_memory`), off for a new project. When it is on, the
+  threads of the project also read what a thread outside projects of the
+  same pool reads: the page about the user, the page index and the search
+  of the lines and conversations outside projects. They do not get WAKE.
+  They still write only the pages of the project.
+- **A thread outside projects** sees one line for each project in its page
+  index. It does not read the pages or the conversations of a project.
+- **A move of a thread into a project** (`foldThread`) moves the lines
+  that cite only that thread to a page of the project with the same title.
+- **An unlogged project** keeps no memory. Its main page has the title
+  "Project" and holds only the instructions.
+- **Forgetting a project with its threads** deletes its pages, the words
+  of the user on them included.
 
 ## Threads that aren't logged
 
@@ -756,8 +579,8 @@ selected:
 
 - The thread is not indexed. Thus no other thread can recall anything from
   it.
-- Sleep skips it. Catch-up never extracts notes from it.
-- The agent cannot write notes in it. `remember` is not offered. The prompt
+- Sleep skips it. Tidy never reads it.
+- The agent cannot save lines in it. `remember` is not offered. The prompt
   says that the thread is not remembered, thus the agent does not promise
   to save it.
 - The agent can still *read* existing memory in it.
@@ -778,20 +601,21 @@ the copy are new material.
 **A change of the setting during a thread** affects only what comes after
 it:
 
-- **When it is selected:** what is already consolidated stays in memory.
+- **When it is selected:** what is already saved stays in memory.
   Use "forget thread" to remove it.
 - **When it is cleared:** entries that were written while it was selected
   are never logged, also later. Each entry records whether it was written
   while unlogged. A copy that is shared with a different user keeps that
   record (docs/daemon.md, "Share with").
 
+
 ## Local-only threads
 
 A General thread that is set to **local-only** keeps its words from all
 cloud models, for any purpose, also later (DESIGN.md, "Pools").
 
-Its words are its entries and the notes that cite them. (A note that is
-saved there cites its message.) The test is
+Its words are its entries, the lines that cite them, and a page that has
+only such lines. (A line that is saved there cites its message.) The test is
 `localOnlyWords(view, models.localOnlyThreads(user))`.
 
 These words are indexed as all other General memory is, but:
@@ -800,9 +624,9 @@ These words are indexed as all other General memory is, but:
   local-only omit them. Its subagents do the same. This is the `keepOut` of
   lyricad, read at each use. Thus a change of the switch during a thread
   applies immediately.
-- General sleep never sees them, with any models. Its material omits those
-  threads and notes, and its tools hide them. Thus no page, WAKE or journal
-  entry contains them.
+- General sleep never sees them, with any models. Its material and its
+  prompts omit those threads and lines, and its tools hide them. Thus no
+  page, WAKE or journal entry contains them.
 - A cloud Embeddings model never embeds them (`unembedded`, above).
 
 Local-only threads, private threads and their subagents can recall them.
@@ -810,164 +634,38 @@ When the switch is set to off, the words can go to cloud models from then.
 
 ## Deletion
 
-| Level | Effect |
+Deletion is plain code. No model writes memory again after a deletion, and
+nothing waits for the next sleep.
+
+| What the user deletes | What goes |
 |---|---|
-| **Archive** | The agent stops using the memory. The memory is kept, and the archive can be undone. |
-| **Delete a memory** | The text and its revisions are removed, and also the dreams that read it ("Dreams" below). A tombstone stays. Pages that cited it are flagged, and the next sleep writes them again (see "A page resting on deleted memory" below). |
-| **Forget a thread** | The thread and its entries are deleted. See "Forget a thread" below. |
-| **Forget a topic** | Search, review the matches, then delete them together. |
-| **Sleep's transcripts** | Not a level that the user selects. The threads of sleep are never indexed, thus recall cannot find the copy of a deleted memory in one. Each is forgotten 36 hours after it was made, and what it wrote is kept ([sleep.md](sleep.md#in-code)). |
-| **Remove turns** | A rewind (Delete from here, Regenerate, Edit) removes entries from one entry on. See "Remove turns" below. |
+| **A line** | Its text, its history, its search row and its vector. A tombstone stays. |
+| **A page** | The page and each line on it, as above. |
+| **A thread** ("Forget") | The thread, its entries and its subagents. Each line that has the thread or one of its messages as a source goes too, with its history. |
+| **Turns** (a rewind: Delete from here, Regenerate, Edit) | The entries from one entry on, and each line that has one of them as a source. |
+| **A project with its threads** | The above for each thread, and each page of the project. |
+| **A project, with its threads or its memories kept** | The project chat, as a thread above, and the instructions of the project. The pages of the project become pages outside projects in the same pool, with their lines. A page that then has no line goes. |
 
-### Forget a thread
-
-- The thread and its entries are deleted. The notes whose only sources were
-  in it, and the dreams that read it, are also deleted. The threads of its
-  subagents are deleted by the same method.
-- A note is compared against all that one delete removes (`forgetThreads`:
-  the named threads, their subagents and, with `children`, their child
-  threads). Thus a note whose sources were all in that set goes, also when
-  the sources are in two of its threads.
-- Each deleted note leaves a tombstone. Pages that cited those notes, or
-  the thread and its entries directly, are flagged.
-- Its child threads (those of the agent, branches, copies) also go with
-  `forgetThread(id, author, { children: true })`. Without that option, they
-  are kept, with no parent.
-- With `keepMemories`, no note goes. With `children`, the page and the
-  notes of the project also stay. The threads of its subagents and its
-  child threads are forgotten by the same method. Each forgotten thread
-  leaves a thread tombstone.
-- Its files also go: its folder in the home workspace, and the snapshots
-  that are kept to undo its changes. Its rows in user.db go too (its
-  settings, model choices, call records, pins).
-
-### Remove turns
-
-A rewind removes entries as forgetting does (`truncateThread`, which also
-counts the pins that it removes). What the turns did outside memory is in
-daemon.md, "What removed turns did".
-
-- Notes whose only sources were in the removed turns go, with tombstones.
-  This includes notes whose sources were in those turns and in the subagent
-  threads that started in them.
-- Pages that cite those notes or the entries are flagged.
-- Subagent threads that started in the turns are forgotten.
-- The command output of their calls goes. The versions of the artifacts of
-  the thread that were published since the first removed turn also go.
-- Child threads that the turns started are also forgotten. Child threads
-  that the turns only sent messages to are cut from that message on
-  (docs/delegation.md). The user can keep each of them.
-- An entry of which a branch still holds a copy keeps its notes and its
-  search row. Its citations resolve through the copy.
-
-### A page resting on deleted memory
-
-A page that cites a deleted note, or a forgotten thread or entry, is
-flagged as resting on deleted memory (`flagged = 2`). The flag of a
-supersede is 1 and never decreases this flag.
-
-**The page until the rewrite.**
-
-- The earlier versions of the page are removed immediately.
-- The version that is current then is removed by the next write of the page
-  (the rewrite of sleep, or an edit or a restore by the user). Thus its
-  History never contains what was deleted.
-- Until that write, the page stays in use as it is, with or without a sleep
-  run that night. The user can edit or delete it earlier from Memory.
-- The words of the user on the page stay protected during this (the kept
-  version contains them, `theirs`).
-- An undo of the night of that rewrite leaves the page as it was written
-  again.
-- Sometimes an earlier version of a different memory cited what went (a
-  page that removed the citation since, or a note). That memory keeps only
-  its newest version, without a flag.
-- An undo of a night that brings back a version that cites deleted memory
-  also flags the page 2.
-
-**The rewrite.** Sleep writes such a page again and never reads it. Thus
-nothing that was deleted can continue.
-
-- While a page rests on deleted memory, no sleep session of the two pools
-  is shown its text, title or summary. This applies to the context of the
-  agent (the page about the user, the page index, the pages of a folder),
-  to `read_memory` and `recall`, and to the general page about the user in
-  private sleep (`restingOnDeleted`, the `hide` of the phase).
-- Consolidation gets only what still supports the page (`standing`: its
-  citations that still lead to something, with a replaced note shown as the
-  note that replaced it).
-- Consolidation also gets the words that a user wrote on the page
-  (`userWords`), which stay word for word. The version of a page by a user
-  belongs to the user, independently of its contents, and only the user can
-  change it.
-- Plain code deletes a page with no remaining support and no words of a
-  user before consolidation starts, with a tombstone. The page of a project
-  with instructions is emptied and keeps the instructions.
-- The agent can read the page again after sleep wrote it again.
-
-**WAKE.** WAKE cites nothing, thus it cannot be flagged. It can still say
-what was deleted (`staleWake`) in these cases:
-
-- A note or a page was deleted after WAKE was written, in its pool or in a
-  pool that its pool reads. A deleted journal entry does not count: WAKE
-  never sees the journal. A thread that was forgotten
-  with its memories kept does not count.
-- A page in use still rests on deleted memory.
-- Such a page was written again since (`deletedSince`). A thread or entries
-  that were forgotten with no note leave no tombstone, only the flagged
-  page.
-
-Such a WAKE stays in use in conversation until the next sleep. But no sleep
-session reads it. The WAKE of that night is written from the pages and the
-notes since, with no draft.
-
-Pool step 21 flagged, one time, each page that sleep wrote again after a
-deletion before this rule applied (a revision by sleep with the `forgot`
-mark). It also flagged each page whose text names the ID of a deleted note.
-
-### Dreams
-
-A dream cites nothing and cannot be written again from what stays. Thus a
-journal entry goes with what its dream read.
-
-**The record.** The entry of each dream keeps the IDs of the memory that
-its session was shown (`dream_reads`, pool step 22, IDs only): its recall
-hits, what `recall` and `read_memory` returned, and the folder pages and
-the page about the user in its context. A message counts as its thread.
-
-**What a deletion removes.** A deletion (a memory, a thread, a rewind)
-deletes journal entries in the same transaction and leaves tombstones. It
-deletes an entry when the two conditions that follow are true:
-
-1. The dream read a memory or a thread that went, or a page that rested on
-   one, at this time or in an earlier version.
-2. The entry was written after the item that it read first existed.
-
-The time at which an item first existed is:
-
-| Item | Time |
-|---|---|
-| A thread | Its first logged message of its own |
-| A rewind | The first removed message |
-| A note or a dream | Its creation |
-| A page or WAKE | Any time |
-| A page that rested on what went | The time of what went |
-
-- Each deleted memory keeps its own time. Thus a page and a newer note that
-  are deleted together each remove their own dreams.
-- A thread with nothing logged removes no dreams.
-- A private dream that read general memory goes at the next sleep of the
-  private pool, before a phase runs (`dreamsOnDeleted`). This occurs when
-  the note, the page or the thread is gone, or when the page rests on
-  deleted memory or was written again for that reason since.
-
-**Not included.** These limits are stated here one time:
-
-- A dream that was written before step 22, or that was imported, has no
-  record and stays.
-- What a dream got only through WAKE, or through the one-line summary of a
-  page in the page index, is not recorded.
-- A private dream that read a general thread stays when that thread is only
-  rewound.
+- **A merged line** has the sources of each line that Tidy merged into it.
+  It goes when any of its sources goes. A fact that was merged from two
+  conversations is thus forgotten when one of them is forgotten. This is
+  deliberate: the store cannot tell which words came from which source.
+- **A page with no lines left** goes, unless it holds words of the user (a
+  title or summary that the user wrote, or instructions).
+- **A line that the user wrote or edited** has no source, so the deletion
+  of a thread does not take it. The user deletes it in the memory browser.
+- **Dreams.** `dream_reads` records which lines and threads each dream
+  read. A dream that read what was deleted is deleted too. A private dream
+  that read general memory goes at the next unlock of the private pool
+  (`dreamsOnDeleted`).
+- **Words copied between pools.** A private thread outside projects reads
+  general lines. It can thus save the words of a general line as a private
+  line that cites a private message. That private line stays when the
+  general line is deleted. Only the prompt guards against this.
+- **The undo of a night** is not possible after a deletion, so an undo can
+  never bring deleted words back ([sleep.md](sleep.md), "Undo").
+- **Sleep's own threads** are never indexed. Each is forgotten 36 hours
+  after it was made, and what it wrote is kept.
 
 ### Branches
 
@@ -984,346 +682,173 @@ source.
 ### Tombstones
 
 A **tombstone** contains no text. It contains only the ID of the deleted
-item, its type, the time of the deletion, who deleted it, and the IDs of
-its source entries. Its one function is to stop a second extraction by
-sleep of a deleted fact from a thread that still exists.
+line, the time of the deletion, who deleted it, and the IDs of its source
+messages. A line that the user deletes leaves one. Its function is to stop
+sleep from writing the fact again from a thread that still exists: Tidy's
+`remember` refuses a source that a tombstone holds.
 
-A **thread tombstone** (`t:<thread>`, type `thread`, no sources) is left by
-a thread that was forgotten with `keepMemories`. Not even the title of the
-thread is kept. With its ID, the user finds the memories that came from the
-thread:
+A **thread tombstone** (`t:<thread>`, no sources) is left by a thread that
+was forgotten with `keepMemories`: sleep's own threads, whose lines stay.
+Not even the title of the thread is kept.
 
-- The memories still cite `t:<thread>` and `e:<thread>#…`.
-- `getThreadTombstone(id)` gives `{ deletedAt }`.
-- `citingThread(id)` lists the notes and pages that cite the thread.
+## Editing
 
-## Editing memories
+The user edits memory in the memory browser, through the owner view
+(`openOwnerView`), which never serves a model.
 
-Users can edit all of their memories: notes, pages, WAKE and the journal,
-in the two pools.
-
-- **Each edit is a revision.** The previous text is kept, with the author
-  (`user:<id>`, `lyrica` or `sleep`) and the time. Each earlier version can
-  be restored, and the restore is recorded as a new revision. The deletion
-  of a memory still removes all of its revisions.
-- **The one exception** is the undo of a night (docs/sleep.md, "Undo"). It
-  removes the revisions of that night and puts back the version before
-  them, as if the night never wrote.
-- **Edits keep name tokens.** The editor shows each mention of a user as a
-  chip with the current name, and saves it as the token. `{user}` can also
-  be typed. A save never changes a token into plain text. Thus a later
-  rename still applies.
-- **A terminal is a second method.** `lyrica mem` searches, shows, edits,
-  restores, archives, deletes, notes, forgets a topic and exports through
-  the same routes (docs/daemon.md, "Terminal clients"). Its editor operates
-  on the text in the process, with each mention as `{Name}`, and writes no
-  file.
-- **Lineage follows the text.** Citations are read from the edited text.
-  Thus a citation that is added or removed updates "came from" and "used
-  in". The search index is updated at the same time.
-- **Sleep respects edits.** At the next sleep, the agent sees which pages
-  and notes a user edited since the previous sleep. The agent treats those
-  edits as authoritative:
-  - The agent builds on them and does not revert them.
-  - If newer conversation contradicts an edit, the agent asks and does not
-    overwrite it.
-- **The corrections of the agent** go through `remember` with `supersedes`.
-  Thus the old note stays in history. The agent edits pages during sleep,
-  not in conversation.
-
-## Memories users add themselves
-
-Users can write their own notes and pages, and not only edit those of the
-agent.
-
-- **Select a pool.** A memory that a user adds goes into their general pool
-  or their private pool, selected when the memory is added. Thus the
-  privacy rules apply as usual.
-- **Connect it, or do not.** A user memory can link to any mixture of:
-  - **threads**: a full thread (`[t:THREAD]`) or one message in it
-    (`[e:THREAD#N]`)
-  - **other memories**: notes (`[n:ID]`) or pages (`[p:SLUG]`)
-  - **nothing**: the memory then has no links
-
-  Links are inline references, as the citations in the notes of the agent
-  are. Thus "Connected to" and "used in" operate in the same manner for the
-  two.
-- **"User introduced"** is a collection, not a separate privacy pool. Each
-  memory that a user adds has that origin, and the browser can filter on
-  it, in each pool. User memories with no links are there and in no other
-  location.
-- **The agent knows who wrote it.** When a user memory is recalled, it has
-  the label "added by Sam" (with the current name).
-  - The agent treats it as authoritative, as it treats a user edit. If
-    newer conversation contradicts it, the agent asks and does not override
-    it.
-  - Sleep folds user notes into pages, but it never deletes a memory of a
-    user and never writes one again. Only the user can do that.
-- **Pages too.** A user can write a full page, for example a reference page
-  about their homelab. Sleep can add to it, with citations of its own
-  sources, but it keeps what the user wrote.
+- **A page.** The user changes the title, the summary and the lines. In
+  the editor, each row is one line. A row whose words are the same stays
+  the line that it was. A row with new words is a new line of the user. A
+  line whose row is gone is deleted, with a tombstone.
+- **A new page** (`POST /memory/:pool/pages`) is a page of the user, with
+  its lines.
+- **History.** Each write of a line, a page, WAKE or a journal entry is a
+  revision with its author and, for a line, the thread that wrote it
+  (`revisions`). `POST /memory/:pool/:id/restore` brings back an earlier
+  version as a new revision.
+- **Counts.** `counts(areas)` gives the number of pages and lines of a
+  scope.
 
 ## The memory browser
 
-The **Memory** page of the web UI (`web/src/Memory.tsx`, [web.md](web.md))
-reads as a notebook. It has a browse pane and the memory that is read, in
-the layout of the Files panel.
+The Memory page of the web UI reads through the owner view. Its layout is
+in [ux.md](ux.md), and its routes are in [daemon.md](daemon.md).
 
-### Browsing
-
-The browse pane has these controls:
-
-- a search box
-- a segmented control of the layers (Pages, Notes, WAKE, Journal, Recent)
-- a pool select
-- a **Sort** select on Pages, Notes and Recent
-- **User introduced**
-- **Hide superseded**, on Notes or a search. It is on by default: notes
-  that a later note replaced stay out of the list and the tag counts.
-
-**The list.**
-
-- Without a search, the list is one layer, with the last changed first
-  unless Sort says differently. More shows the next page of the list.
-- A search replaces the list with hits across layers.
-- The Notes layer shows the `about` words of the pool as tags above its
-  list. A tap on a tag filters the list.
-- The **Show general** and **Show private** display filters also apply
-  here. A hidden pool is omitted from the lists, the facts and the lineage.
-- The header gives the number of pages and notes and the time of the last
-  sleep. It contains **Add a memory**.
-
-**Sort.**
-
-| Order | Meaning |
-|---|---|
-| Newest, Oldest | By the time of writing |
-| Most used | By the Recall counts above. The count of a private thread for a general memory is added only while the two pools are shown. |
-| Title | For pages |
-
-Recent offers Newest and Oldest. The order is kept for each layer in the
-storage of the browser. It is one word and contains no memory.
-
-**Recent.** **Recent** is short-term memory: the logged messages from users
-and from the agent that were written since sleep last completed
-consolidation. Automatic recall can still find these messages before they
-become notes and pages.
-
-- Recent never shows a tool result, a turn that only calls tools, a message
-  of an unlogged thread, a watch, a wake-up, the turn of a routine, or the
-  message of a different thread to this one.
-- A turn with words and calls shows only the words.
-- A message that is read there is a memory of the type `entry`. It shows
-  its text, who said it as its origin, its thread below Came from, and the
-  notes that cite it below Used in.
-- It cannot be edited, archived or deleted here, only in its thread.
-
-### Journal
-
-The browse pane of the Journal shows a preview of only the latest entry.
-Show all, adjacent to the History eyebrow, opens Journal history. It keeps
-the pool choice, and has server-side search and numbered pages. Each entry
-links back to its memory page, whose versions use the same history pattern.
-
-### Reading
-
-**Citations.** The citations of a memory read as titles, never as IDs:
-
-- a page link reads as the title of the page
-- a thread citation reads as the title of the thread
-- a note reads as a small dated source mark (notes have no title)
-
-Each opens the cited memory in the same location, with a breadcrumb trail.
-Each shows a preview of its first lines on hover or focus. The stored text
-keeps the IDs.
-
-**Came from and Used in.** **Came from** and **Used in** show one card for
-each memory, with its title or first words, its date and the sentence that
-cites it.
-
-- Each shows a preview of four cards.
-- Longer lists have Show all adjacent to the eyebrow. It expands the list
-  in the same location, with its own scroll (a maximum of 320 px). Show
-  less collapses it.
-- An expansion hides History. An expansion of Came from also hides Used in.
-  The memory and the earlier sections stay visible. A collapse restores the
-  hidden sections.
-
-**History.** **History** shows only the newest earlier version, open.
-**Show all**, adjacent to the eyebrow, opens a history page with
-server-side search and numbered pages. An older version shows its word
-differences against the current text, calculated in the browser, with
-**Restore**.
-
-### Editing
-
-- The user edits a memory where it is: an Edit | Preview segment, the
-  textarea, Save and Cancel.
-- `[[` offers pages and people. A page shows as `[[Title]]` in the editor
-  and is saved as `[p:<slug>]`. A person is saved as their name token.
-- No draft is kept in the browser.
-- Edit, Archive and Delete are recorded as the user who made the change.
-- Ctrl-click or Cmd-click selects two or more list rows. **Forget…**
-  removes them as a topic.
-
-### From a conversation
-
-- A recall marker or a citation in the reply of the agent opens the memory
-  in the panel adjacent to the thread. Below the split width, it opens the
-  Memory page at that memory.
-- The message of a recall marker opens as a Recent memory. Thus the
-  recalled message reads there, and not only in its thread.
-- **Remember this** in the menu of a message opens a labelled field below
-  the message. Its **Remember** button writes a one-line user-introduced
-  note that cites the message.
-
-### Privacy and views
-
-- Titles, snippets and citing sentences come only from the pools that the
-  display shows.
-- The detail of a general memory never contains the words of a private
-  memory. A private citer of a general memory is listed as "Private page"
-  or "Private note" with no sentence. A private link in a general text
-  reads "Private is hidden".
-- The browser operates through an **owner view**: the general pool and the
-  private pool of the signed-in user, read and write. An owner view never
-  goes into a conversation or the context of a model. Those use thread
-  views only.
-
-Users can also ask the agent to correct a memory in conversation, or use
-`lyrica mem` in a terminal (above).
+- **Layers.** Pages, WAKE, Journal and Recent (the messages that sleep has
+  not tidied yet).
+- **Search** finds lines and messages by words, in the pools that the user
+  shows. A line hit opens its page.
+- **A page** shows its lines, each with the messages that it came from,
+  then where the page came from (the sources of its lines) and what uses it
+  (the pages with a line that names it).
+- **The Journal** layer shows the newest dream, with a link to the full
+  history. This is the only place that reads the journal.
+- **Private.** With Show private off, nothing of the private pool shows.
+  A general page never shows the words of a private line that names it.
 
 ## Export and import
 
-A user can export notes and pages as Markdown and import such a file back,
-into their own memory or the memory of a different user
-(`core/src/store/transfer.ts`).
+A user can export pages as Markdown and import such a file back, into
+their own memory or the memory of a different user
+(`core/src/store/transfer.ts`). There is one format.
 
 ### Export
 
-Export (Export in the selection bar, or the ⋯ of a memory) builds one `.md`
+Export (Export in the selection bar, or the ⋯ of a page) builds one `.md`
 file in memory and sends it to the browser, which saves it.
 
 - The file is not encrypted: the user decided to take it out.
 - Nothing is written or logged on the server.
 - WAKE, the journal and messages are not included.
 
-**The file.** Each memory is a header, then its text:
+**The file.** Each page is a header, then one row for each line:
 
   ```text
   ---
-  lyrica: memory 1
-  kind: note
+  lyrica: memory 2
+  kind: page
   pool: general
-  id: n:20261009-k3f9
+  id: p:proxmox-homelab
+  title: Proxmox homelab
+  summary: the three-node cluster and its backups
   origin: lyrica
-  about: ["proxmox"]
   created: 2026-10-09T14:02:00.000Z
-  cites:
-    e:web/3f7a2c#41: "a message in the conversation “Homelab”, 9 Oct 2026"
+  updated: 2026-10-12T09:30:00.000Z
   ---
 
-  {user} wants the cluster off the old NAS. [e:web/3f7a2c#41]
+  - The cluster has three nodes. [e:web/3f7a2c#41] <lyrica>
+  - {user} wants the cluster off the old NAS before winter.
   ```
 
+- A row ends with the messages that the line came from, then who wrote it
+  (`<lyrica>` or `<sleep>`; a line of the user has no mark).
 - The mentions of the user who exports are written `{user}`. Mentions of
   other people are written as their name.
-- `cites` says in words what each link points to, from the pool of the
-  link. Thus the words of a private memory show only in the export of a
-  private memory.
-- `origin` says who made the memory (`user` or `lyrica`). Only the import
-  of a Lyrica file reads it.
-- A file with no header imports as one note.
+- `cites` says in words what each inline link points to, from the pool of
+  the link. Thus the words of a private memory show only in the export of
+  a private memory.
+- A page of a project has `project`.
+- A file with no header imports as one page that is named after the file,
+  with its rows as the lines.
 
 ### Import
 
-Import writes each memory through the owner view as a memory that the user
-added (origin `user`, with its creation time kept).
+Import writes each line through the owner view as a line that the user
+added, with no source.
 
-- The memory goes into the selected pool: As exported, General or Private.
-  A file with no header goes to Private.
+- The page goes into the selected pool: As exported, General or Private.
+  A file with no header goes to Private. A page from a private pool goes
+  only into Private: an import of it into General is refused.
+- A file with the header of a different version (`lyrica: memory 1`) is
+  refused with "File from an older release." It is not read as rows.
 - Credentials are removed, and `{user}` becomes the token of the user who
   imports, as on each write.
+- **Pages that exist.** The lines join the page with the same ID in the
+  same project (or both outside projects). If there is none, they join the
+  page with the same title there. If there is none, a new page is made.
+  Only the lines whose words the page does not have are added.
+- The page of a project whose project is not in the target is skipped.
+  Thus nothing of a project lands outside it.
+- The caps hold. An import that would pass a cap is refused as a whole,
+  and the refusal says which page.
 
-**IDs and duplicates.**
+**With a thread or a project.** A Lyrica file (docs/daemon.md, "Export and
+import of threads and projects") contains, in this same format, the pages
+with the lines that cite the exported threads and, for a project, its
+pages.
 
-- A note keeps its ID, and a page keeps its short name, when these are
-  free. A note ID that the tombstone of a deletion holds is not used again.
-- A duplicate is skipped. A duplicate is a note whose text is already in
-  the pool, or a page whose short name already holds the same text. The
-  text is compared as written, or with its links resolved as an earlier
-  import of the file stored them.
-- A clash with different text gets a new ID (for a page, `garden-2`).
-
-**With a thread or a project.** A Lyrica file
-(docs/daemon.md, "Export and import of threads and projects") contains, in this same format, the notes
-that cite the exported threads and, for a project, its page.
-
-- When they are imported with Memories selected, they keep their origin.
-  Thus sleep still owns what it wrote. Their links to the threads that
-  arrive with them stay, and follow a thread that gets a new ID.
-- Sleep does not extract from the imported messages again. The messages
-  keep their times, which are before its watermark.
+- When they are imported with Memories selected, the lines keep who wrote
+  them (`keepOrigin`), and keep as sources the messages of the threads
+  that arrive with them. They follow a thread that gets a new ID.
 - With Memories cleared, at export or at import, the thread is the
   conversation only, as a share is.
 
 **Links.**
 
-- A link to a memory in the same import follows the memory to its new ID.
-- A link to something that exists in the target (a memory, a thread or a
+- A link to something that exists in the target (a page, a thread or a
   message) stays. From private, it is written `general/…`.
 - All other links become words, `(from the page “Proxmox homelab”)`.
-- A link from a memory that is imported into general to a private memory
-  reads `(from a private note)`, with no words from the private memory.
+- A link from a page that is imported into general to a private memory
+  reads `(from a private page)`, with no words from the private memory.
   General never cites private.
 
 ## In code
 
 ### `core/src/store/`
 
-`Memory` opens the pool databases with `keyring.subkey(userId, "pool:…")`.
+| File | What it holds |
+|---|---|
+| `schema.ts` | The tables of a pool database. |
+| `caps.ts` | `MEMORY_CAPS`. |
+| `pool.ts` | `PoolReader` (read: `get`, `search`, `pageIndex`, `pageSection`, `counts`) and `PoolStore` (write: `createPage`, `addLine`, `mergeLines`, `moveLines`, `editPage`, `forget…`, `undoSleepRun`). |
+| `memory.ts` | `Memory`: `openThreadView` and `openOwnerView`. `scopeOf`, `searchView`, `readView`, `resolve`: what a thread may read. |
+| `transfer.ts` | Export and import. |
+| `sleep-prompt.ts` | The instructions of Tidy, Dream and Wake. |
+| `vector-cache.ts` | The scan by meaning. |
+| `refs.ts` | IDs and citations in text. |
 
-- `openThreadView(userId, pool)` returns a `PoolView`. `own` is a
-  `PoolStore` for the pool of the thread. In a private view, `reads` holds
-  general memory as a read-only `PoolReader` (a read-only SQLite
-  connection). In a general view, `reads` holds nothing.
-- `searchView`, `resolve` and `readView` read across the pools of a view,
-  with `general/` on IDs from the other pool.
-- `openOwnerView(userId)` returns the two pools for the user. The extension
-  refuses each view that `openThreadView` did not make (`isThreadView`).
-- A thread view writes only as `lyrica` or `sleep`. An owner view writes
-  only as `user:<id>`.
-- `lyrica` and `sleep` cannot change or delete notes and pages that a user
-  added. Sleep can extend a page that a user wrote or edited. But an edit
-  that removes the latest text of the user is refused.
-- The tombstone of a deletion keeps each source that any revision cited.
-- A deletion of general memory from the owner view flags general pages
-  only, not the private pages that cite it.
+Private memory is reached only through `openThreadView`. The owner view
+throws if it is given to a session (`isThreadView`).
 
 ### `extension/src/`
 
-- `tools.ts` registers the three tools. With `memoryTools: "read"`, it
-  registers only `recall` and `read_memory`. It omits what `hide` and
-  `keepOut` hide.
-- `memory.ts` builds the prompt sections (an unlogged notice, WAKE, the
-  about-user page, the page index, the pages for `folders()`, each less
-  what `hide` hides) and the recall hits.
-- `countRecalls` counts the notes and pages that recall, `recall` and
-  `read_memory` reached. It is off for sleep (`countRecalls` in the
-  context). `reached` is told their IDs; the dream of sleep keeps them.
-- `record.ts` copies Pi entries into the thread at the end of each turn
-  (`recordEntries`). Pi entry IDs make the copy idempotent.
+| File | What it holds |
+|---|---|
+| `memory.ts` | `memorySections` (what a turn is given), automatic recall, `formatHit`, `localOnlyWords`. |
+| `tools.ts` | `remember`, `recall`, `read_memory`, and `saveLine`. |
+| `assemble.ts` | The prompt sections and their budgets. |
+| `sleep.ts` | The sleep cycle. |
 
 ## Guarantees, in one sentence
 
-The deletion of a memory removes its text and revisions from the live
-database, and the next sleep writes again the pages that cited it.
-Encrypted backups keep it until they expire. We cannot control what was
-already sent to a model provider.
+Private memory never reaches a general context or a cloud model; a thread
+reads only its scope; a deletion removes the text, its history, its index
+rows and each line that rests on it, by plain code; and no write is ever
+cut to fit.
 
 ## Not doing
 
-- Relation graphs, receipts or audit logs.
-- Code that detects contradictions. Sleep (the model) finds contradictions
-  and asks.
-- Memory tiers by model route.
+- A tag, a category or a folder on a line or a page ("No tags" above).
+- A layer of notes below the pages, or a second copy of a fact.
+- Recall on each message.
+- A model that writes memory again after a deletion.

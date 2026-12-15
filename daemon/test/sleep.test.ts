@@ -13,18 +13,18 @@ const call = (name: string, args: unknown): Reply => ({ tools: [{ name, args }] 
 const said = (c: ChatRequest) => JSON.stringify(c.messages);
 const lastIsTool = (c: ChatRequest) => c.messages.at(-1)?.role === "tool";
 
-/** Answers a phase once with its tool call, then "Done."; a conversation with a note; anything else with text. */
+/** Answers a phase once with its tool call, then "Done."; a conversation with a line saved; anything else with text. */
 function night(c: ChatRequest, o: { note?: () => string | undefined; hold?: Promise<void> } = {}): Reply | Promise<Reply> {
   const tools = (c.tools ?? []).map((t) => t.function.name);
   if (lastIsTool(c)) return { text: "Done." };
   if (tools.includes("write_page")) {
     const note = o.note?.();
     if (o.hold) return o.hold.then(() => call("recall", { query: "anything" }));
-    return note ? call("write_page", { slug: "birds", title: "Birds", summary: "{user} and birds", text: `{user} likes pelicans [${note}].` }) : { text: "Done." };
+    return note ? call("write_page", { page: "p:birds", summary: "What {user} thinks of birds" }) : { text: "Done." };
   }
   if (tools.includes("write_journal")) return call("write_journal", { text: "I dreamt of pelicans over a harbour." });
   if (tools.includes("write_wake")) return call("write_wake", { text: `Waking up. ${"word ".repeat(420)}` });
-  if (tools.includes("remember") && said(c).includes(MARKER)) return call("remember", { notes: [{ text: `{user} loves pelicans (${MARKER})` }] });
+  if (tools.includes("remember") && said(c).includes(MARKER)) return call("remember", { lines: [{ page: "Birds", summary: "{user} and birds", text: `{user} loves pelicans (${MARKER})` }] });
   return { text: "Lovely." };
 }
 
@@ -38,10 +38,10 @@ async function setup() {
   const u = `/api/u/${rt.ada.id}`;
   const note = () => {
     const o = dm.d.services!.memory.openOwnerView(rt.ada.id);
-    try { return o.general.search("pelicans", { kinds: ["note"] })[0]?.id; } finally { o.close(); }
+    try { return o.general.search("pelicans", { kinds: ["line"] })[0]?.id; } finally { o.close(); }
   };
   model.respond((c) => night(c, { note }));
-  /** A conversation where Ada mentions the marker and the agent notes it. */
+  /** A conversation where Ada mentions the marker and the agent saves a line. */
   const talk = async () => {
     const thread = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general" })).body;
     const path = `${u}/threads/general/${enc(thread.id)}`;
@@ -69,13 +69,14 @@ describe("sleep in lyricad", () => {
     ]));
     const run = overview.runs.find((r) => r.pool === "general")!;
     const detail = (await s.ada.get<SleepRunDetail>(`${s.u}/sleep/general/runs/${enc(run.id)}`)).body;
-    expect(detail.pages).toEqual([{ id: "p:birds", title: "Birds", after: `[[u:${s.rt.ada.id}]] likes pelicans [${s.note()}].` }]);
+    expect(detail.pages).toEqual([{ id: "p:birds", title: "Birds" }]);
+    expect(detail.lines).toEqual([]);
     expect(detail.dream[0]!.text).toContain("pelicans over a harbour");
     expect(detail.wake).toMatch(/^Waking up/);
     expect(detail.users[s.rt.ada.id]!.displayName).toBe("Ada");
     // The phases are threads of the sleep interface.
     const sleepThreads = (await s.ada.get<ThreadSummary[]>(`${s.u}/threads?interface=sleep&all=1`)).body;
-    expect(sleepThreads.map((t) => t.title).sort()).toEqual(["Sleep: consolidate", "Sleep: dream", "Sleep: wake"]);
+    expect(sleepThreads.map((t) => t.title).sort()).toEqual(["Sleep: dream", "Sleep: tidy", "Sleep: wake"]);
   });
 
   it("sleeps each user at the sleep time in their own time zone, once a night", async () => {
@@ -216,8 +217,9 @@ describe("sleep in lyricad", () => {
     await s.talk();
     s.model.respond((c) => {
       const tools = (c.tools ?? []).map((t) => t.function.name);
-      if (tools.includes("write_wake") && !lastIsTool(c)) {
-        return { tools: [{ name: "write_wake", args: { text: `Waking up. ${"word ".repeat(420)}` }, id: "a" }, { name: "raise", args: { text: "Ask whether the pelicans came back" }, id: "b" }, { name: "raise", args: { text: "A second thought" }, id: "c" }] };
+      // Only Tidy raises a question: the dream is for the person to read, and brings nothing up.
+      if (tools.includes("merge_lines") && !lastIsTool(c)) {
+        return { tools: [{ name: "raise", args: { text: "Ask whether the pelicans came back" }, id: "b" }, { name: "raise", args: { text: "A second thought" }, id: "c" }] };
       }
       if (said(c).includes("Ask whether the pelicans came back") && !tools.includes("raise")) return { text: "Did the pelicans come back?" };
       return night(c, { note: s.note });
@@ -252,6 +254,24 @@ describe("sleep in lyricad", () => {
     expect((await s.ada.post(`${s.u}/sleep/general/items/${enc(item.id)}/chat`)).status).toBe(409);
   });
 
+  it("starts the chat of a project's question in that project", async () => {
+    const s = await setup();
+    s.model.respond(() => ({ text: "About the migration." }));
+    const o = s.d.services!.memory.openOwnerView(s.rt.ada.id);
+    let project: string, item: string;
+    try {
+      project = o.general.createThread({ interface: "web", project: true, title: "Garden app" }).id;
+      item = o.general.addItem("s:fixture", { kind: "question", text: "Should the migration drop the old table?", project });
+    } finally { o.close(); }
+    const thread = (await s.ada.post<ThreadSummary>(`${s.u}/sleep/general/items/${enc(item)}/chat`)).body;
+    await s.d.services!.host.get(s.rt.ada.id, "general", thread.id).settled();
+    const after = s.d.services!.memory.openOwnerView(s.rt.ada.id);
+    try {
+      expect(after.general.getThread(thread.id)).toMatchObject({ parent: project, child: true });
+      expect(after.general.projectFor(thread.id)).toBe(project);
+    } finally { after.close(); }
+  });
+
   it("keeps a line for tonight per pool, and undoes the newest night through the Sleep section's API", async () => {
     const s = await setup();
     const set = await s.ada.put<SleepOverview>(`${s.u}/sleep/general/focus`, { text: "the harbour" });
@@ -271,7 +291,8 @@ describe("sleep in lyricad", () => {
     expect(undone.body.undo).toBeUndefined();
     expect((await s.ada.post(`${s.u}/sleep/general/runs/${enc(run.id)}/undo`)).status).toBe(409);
     const o = s.d.services!.memory.openOwnerView(s.rt.ada.id);
-    try { expect(o.general.get("p:birds")).toBeUndefined(); } finally { o.close(); }
+    // The page was made in conversation before the night: it is back as it was.
+    try { expect(o.general.get("p:birds")).toMatchObject({ summary: "Ada and birds" }); } finally { o.close(); }
   });
 
   it("retries an interrupted item opening after restart", async () => {

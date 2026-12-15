@@ -1225,7 +1225,7 @@ export function apiRoutes(d: Lyricad): Route[] {
         }
         const project = !!store.getThread(thread.id)!.project;
         const settings = change.paused !== undefined || change.threadsModel !== undefined || change.threadsThinking !== undefined || change.threadsLoras !== undefined || change.threadsFallback !== undefined || change.watchThreads !== undefined || change.checkInOnThreads !== undefined || change.askFirstInstructions !== undefined || change.threadsStarts !== undefined || change.commandRules !== undefined || change.checks !== undefined || change.setup !== undefined;
-        if ((change.instructions !== undefined || change.discardDraft !== undefined || settings) && !project) {
+        if ((change.instructions !== undefined || change.discardDraft !== undefined || change.outsideMemory !== undefined || settings) && !project) {
           throw new HttpError(400, "only a project has instructions and project settings");
         }
         if (change.title !== undefined) store.setTitle(thread.id, String(change.title));
@@ -1233,6 +1233,10 @@ export function apiRoutes(d: Lyricad): Route[] {
         // The user's own view of the thread, in user.db.
         if (change.group !== undefined) s().prefs.setGroup(user.id, pool, thread.id, change.group === null ? null : String(change.group));
         if (change.unread !== undefined) s().prefs.setUnread(user.id, pool, thread.id, !!change.unread);
+        if (change.outsideMemory !== undefined) {
+          if (typeof change.outsideMemory !== "boolean") throw new HttpError(400, "outsideMemory is true or false");
+          store.setOutsideMemory(thread.id, change.outsideMemory);
+        }
         if (change.instructions !== undefined) {
           try { store.setProjectInstructions(thread.id, String(change.instructions), `user:${user.id}`); } catch (err) { throw new HttpError(400, (err as Error).message); }
         }
@@ -1313,7 +1317,7 @@ export function apiRoutes(d: Lyricad): Route[] {
         const gone = o[pool].getThreadTombstone(threadId);
         if (!gone || o[pool].getThread(threadId)) throw new HttpError(404, "no such tombstone");
         const show = display(d, user.id);
-        const memories: Api.MemoryUse[] = o[pool].citingThread(threadId).map((id) => ({ id }));
+        const memories: Api.MemoryUse[] = o[pool].linesFrom([threadId]).map((id) => ({ id }));
         const links: Record<string, Api.MemoryLink> = {};
         for (const m of memories) { const link = linkFor(o, pool, m.id, show); if (link) links[m.id] = link; }
         const users: Api.UserMap = Object.fromEntries(d.services!.users.all().map((u) => [u.id, { displayName: u.profile.displayName, pronouns: u.profile.pronouns }]));
@@ -2187,17 +2191,22 @@ export function apiRoutes(d: Lyricad): Route[] {
       const user = d.userFor(r);
       d.refuseWhileDraining();
       const pool = poolOf(r);
-      const thread = owner(d, user, (o) => {
+      const found = owner(d, user, (o) => {
         const item = o[pool].getItem(r.params.itemId!);
         if (!item || item.dismissed) throw new HttpError(404, "no such item");
         if (item.thread) {
           const existing = o[pool].getThread(item.thread);
           if (!existing) throw new HttpError(409, "the chat started from this item is gone");
-          return existing;
+          return { existing };
         }
-        const th = o[pool].createThread({ interface: "web" });
-        s().workspace.settings(user.id).startThread(th.id, pool);
-        o[pool].startItem(item.id, th.id);
+        // A project's question is talked over in its project, while the project is there.
+        return { item, project: item.project && o[pool].getThread(item.project)?.project ? item.project : undefined };
+      });
+      const made = found.existing ? undefined : found.project ? await s().children.routineThread(user.id, pool, found.project) : undefined;
+      const thread = found.existing ?? owner(d, user, (o) => {
+        const th = made ? o[pool].getThread(made)! : o[pool].createThread({ interface: "web" });
+        if (!made) s().workspace.settings(user.id).startThread(th.id, pool);
+        o[pool].startItem(found.item!.id, th.id);
         return th;
       });
       // The agent speaks first, with the item in its context (and in no other thread's).
@@ -2235,11 +2244,11 @@ export function apiRoutes(d: Lyricad): Route[] {
       const user = d.userFor(r);
       const show = display(d, user.id);
       return owner(d, user, (o): Api.MemoryOverview => {
-        let pages = 0, notes = 0, slept: string | undefined;
+        let pages = 0, lines = 0, slept: string | undefined;
         const embedded: Api.MemoryOverview["embedded"] = [];
         for (const pool of shownPools(show)) {
           const c = o[pool].counts();
-          pages += c.pages; notes += c.notes;
+          pages += c.pages; lines += c.lines;
           const last = o[pool].listSleepRuns(10).find((run) => run.finishedAt && run.status !== "skipped")?.finishedAt;
           if (last && (!slept || last > slept)) slept = last;
           // Counts only, never text; the model as the embedder resolves it (Private: a local one).
@@ -2248,17 +2257,7 @@ export function apiRoutes(d: Lyricad): Route[] {
           const reranker = d.services!.models.rerankModel({ userId: user.id, pool, localOnly: pool === "private" });
           embedded.push({ pool, ...(model ? { model } : {}), done: model ? v.done : 0, total: v.done + v.left, ...(model && v.refused ? { refused: v.refused } : {}), ...(reranker ? { reranker } : {}) });
         }
-        return { pages, notes, ...(slept ? { slept } : {}), embedded };
-      });
-    }),
-    route("GET", `${u}/memory/about`, (r) => {
-      const user = d.userFor(r);
-      const pools = (r.query.get("pool") ? [checkPool(r.query.get("pool"))] : shownPools(display(d, user.id)));
-      const current = r.query.get("current") === "1";
-      return owner(d, user, (o): Api.MemoryTag[] => {
-        const counts = new Map<string, number>();
-        for (const pool of pools) for (const t of o[pool].aboutWords({ current })) counts.set(t.about, (counts.get(t.about) ?? 0) + t.count);
-        return [...counts].map(([about, count]) => ({ about, count })).sort((a, b) => b.count - a.count || a.about.localeCompare(b.about));
+        return { pages, lines, ...(slept ? { slept } : {}), embedded };
       });
     }),
     route("GET", `${u}/memory/search`, (r) => {
@@ -2269,9 +2268,6 @@ export function apiRoutes(d: Lyricad): Route[] {
         .filter((p) => (p === "general" ? show.showGeneral : show.showPrivate));
       const kinds = r.query.get("kinds")?.split(",").filter(Boolean) as Hit["kind"][] | undefined;
       const origin = (r.query.get("origin") ?? undefined) as Api.Origin | undefined;
-      const about = r.query.get("about")?.trim() || undefined;
-      // current=1 leaves out notes a later note superseded.
-      const current = r.query.get("current") === "1";
       const before = r.query.get("before") || undefined;
       const after = r.query.get("after") || undefined;
       const limit = Math.min(100, Number(r.query.get("limit") ?? 30) || 30);
@@ -2281,18 +2277,18 @@ export function apiRoutes(d: Lyricad): Route[] {
       const layerWord = !q && kinds?.length === 1 ? kinds[0] : undefined;
       // Only pages have titles: another layer ordered by title reads as last changed.
       const sort = (sortWord === "title" && layerWord !== "page" ? "changed" : sortWord) as MemorySort;
-      const layer = !q && kinds?.length === 1 && ["note", "page", "wake", "journal", "entry"].includes(kinds[0]!) ? kinds[0] as "note" | "page" | "wake" | "journal" | "entry" : undefined;
+      const layer = !q && kinds?.length === 1 && ["page", "wake", "journal", "entry"].includes(kinds[0]!) ? kinds[0] as "page" | "wake" | "journal" | "entry" : undefined;
       const toHit = (pool: Pool, h: Hit, item: Item | undefined): Api.MemoryHit => ({
-        pool, id: h.id, kind: h.kind, snippet: h.snippet, score: h.score,
-        ...(h.origin ? { origin: h.origin } : {}), ...(h.supersededBy ? { supersededBy: h.supersededBy } : {}),
-        ...(item?.title ? { title: item.title } : {}), ...(item?.about?.length ? { about: item.about } : {}), ...(item ? { updatedAt: item.updatedAt } : {}),
+        pool, id: h.id, kind: h.kind, snippet: h.snippet, score: h.score, ...(h.origin ? { origin: h.origin } : {}),
+        // A line is shown under its page's title.
+        ...(h.page ? { page: h.page } : {}), ...(h.title ?? item?.title ? { title: h.title ?? item!.title } : {}), ...(item ? { updatedAt: item.updatedAt } : {}),
       });
-      const listed = (pool: Pool, i: Item): Api.MemoryHit => ({ ...toHit(pool, { id: i.id, kind: i.kind, snippet: firstLine(i.text), score: 0, origin: i.origin, author: i.author, supersededBy: i.supersededBy }, i), createdAt: i.createdAt });
+      const listed = (pool: Pool, i: Item): Api.MemoryHit => ({ ...toHit(pool, { id: i.id, kind: i.kind, snippet: i.kind === "page" ? i.summary || firstLine(i.text) : firstLine(i.text), score: 0, origin: i.origin, author: i.author }, i), createdAt: i.createdAt });
       return owner(d, user, (o) => {
         // One layer in another order: each pool's first offset + limit, merged in the same order, then the page.
         if (layer && layer !== "entry" && (sort !== "changed" || offset)) {
           const uses = sort === "used" ? useCounts(o, pools) : undefined;
-          const items = pools.flatMap((pool) => o[pool].listMemories(layer, { limit: offset + limit, sort, ...(uses ? { uses: uses[pool] } : {}), about, origin, current }).map((i) => ({ pool, i })));
+          const items = pools.flatMap((pool) => o[pool].listMemories(layer, { limit: offset + limit, sort, ...(uses ? { uses: uses[pool] } : {}), origin }).map((i) => ({ pool, i })));
           const key = ({ pool, i }: { pool: Pool; i: Item }) => ({ changed: i.updatedAt, added: i.createdAt, oldest: i.createdAt, used: uses?.[pool][i.id] ?? 0, title: (i.title ?? "").toLowerCase() })[sort];
           const desc = sort === "changed" || sort === "added" || sort === "used";
           items.sort((a, b) => {
@@ -2304,14 +2300,14 @@ export function apiRoutes(d: Lyricad): Route[] {
         }
         const hits = pools.flatMap((pool): Api.MemoryHit[] => {
           const store = o[pool];
-          // The Recent layer: logged messages sleep hasn't consolidated yet, the browser's short-term memory.
+          // The Recent layer: logged messages sleep hasn't covered yet, the browser's short-term memory.
           if (layer === "entry") return store.recentEntries({ limit, before, after, oldest: sort === "oldest" }).map((i) => listed(pool, i));
-          if (layer) return store.listMemories(layer, { limit, before, about, origin, current }).map((i) => listed(pool, i));
-          if (!q) return store.userIntroduced().map((id) => store.get(id)).filter((x): x is Item => !!x).filter((i) => (!about || i.about?.includes(about)) && !(current && i.supersededBy)).map((i) => listed(pool, i));
-          return store.search(q, { kinds, limit: limit * 2, includeArchived: true, current })
+          if (layer) return store.listMemories(layer, { limit, before, origin }).map((i) => listed(pool, i));
+          if (!q) return store.userIntroduced().map((id) => store.get(id)).filter((x): x is Item => !!x).map((i) => listed(pool, i));
+          // The owner reads every area of the pool: lines and messages, by words.
+          return store.search(q, { kinds, limit: limit * 2 })
             .filter((h) => !origin || h.origin === origin)
-            .map((h) => { const item = h.kind === "entry" || h.kind === "thread" ? undefined : store.get(h.id); return about && !item?.about?.includes(about) ? undefined : toHit(pool, h, item); })
-            .filter((h): h is Api.MemoryHit => !!h);
+            .map((h) => toHit(pool, h, h.kind === "line" ? store.get(h.id) : undefined));
         });
         if (q) hits.sort((a, b) => b.score - a.score);
         else if (layer === "entry" && sort === "oldest") hits.sort((a, b) => (a.updatedAt ?? "").localeCompare(b.updatedAt ?? ""));
@@ -2319,23 +2315,23 @@ export function apiRoutes(d: Lyricad): Route[] {
         return hits.slice(0, limit);
       });
     }),
-    route("POST", `${u}/memory/:pool/notes`, async (r) => {
-      const user = d.userFor(r);
-      const input = await r.json<Api.NewNote>();
-      return owner(d, user, (o) => {
-        const store = o[poolOf(r)];
-        const [id] = store.addNotes([{ text: withLinks(String(input.text ?? ""), input.links), about: input.about }], { author: author(user) });
-        return memoryDetail(d, o, poolOf(r), id!);
-      });
-    }),
     route("POST", `${u}/memory/:pool/pages`, async (r) => {
       const user = d.userFor(r);
       const p = await r.json<Api.NewPage>();
       return owner(d, user, (o) => {
         const store = o[poolOf(r)];
-        if (store.get(`p:${p.slug}`)) throw new HttpError(409, `a page p:${p.slug} already exists`);
-        const id = store.putPage({ slug: String(p.slug ?? ""), title: String(p.title ?? ""), summary: String(p.summary ?? ""), text: withLinks(String(p.text ?? ""), p.links), folders: p.folders }, author(user));
-        return memoryDetail(d, o, poolOf(r), id);
+        try {
+          const id = store.atomic(() => {
+            const page = store.createPage({ title: String(p.title ?? ""), summary: String(p.summary ?? ""), ...(p.slug ? { slug: String(p.slug) } : {}), ...(p.project ? { project: String(p.project) } : {}) }, author(user));
+            if (String(p.text ?? "").trim()) store.edit(page, { text: String(p.text) }, author(user));
+            return page;
+          });
+          return memoryDetail(d, o, poolOf(r), id);
+        } catch (err) {
+          if (err instanceof HttpError) throw err;
+          // A taken slug, or a cap: said in the store's own words.
+          throw new HttpError(409, (err as Error).message);
+        }
       });
     }),
     // Export and import (docs/memory.md): Markdown built in memory and sent to the browser, never written here.
@@ -2399,9 +2395,10 @@ export function apiRoutes(d: Lyricad): Route[] {
     route("GET", `${u}/memory/:pool/:id`, (r) => { const user = d.userFor(r); return owner(d, user, (o) => memoryDetail(d, o, poolOf(r), r.params.id!, display(d, user.id))); }),
     route("PATCH", `${u}/memory/:pool/:id`, async (r) => {
       const user = d.userFor(r);
-      const change = pick(await r.json<Api.MemoryEdit>(), ["text", "title", "summary", "folders", "about"]);
+      const change = pick(await r.json<Api.MemoryEdit>(), ["text", "title", "summary"]);
       return owner(d, user, (o) => {
-        o[poolOf(r)].edit(memoryId(o, r), change, author(user));
+        // A refusal (a cap, with what to merge or shorten) is said in the store's own words.
+        try { o[poolOf(r)].edit(memoryId(o, r), change, author(user)); } catch (err) { if (err instanceof HttpError) throw err; throw new HttpError(409, (err as Error).message); }
         return memoryDetail(d, o, poolOf(r), r.params.id!);
       });
     }),
@@ -2410,14 +2407,6 @@ export function apiRoutes(d: Lyricad): Route[] {
       const { revision } = await r.json<Api.MemoryRestore>();
       return owner(d, user, (o) => {
         o[poolOf(r)].restore(memoryId(o, r), Number(revision), author(user));
-        return memoryDetail(d, o, poolOf(r), r.params.id!);
-      });
-    }),
-    route("POST", `${u}/memory/:pool/:id/archive`, async (r) => {
-      const user = d.userFor(r);
-      const { archived } = await r.json<Api.MemoryArchive>();
-      return owner(d, user, (o) => {
-        o[poolOf(r)].archive(memoryId(o, r), archived !== false, author(user));
         return memoryDetail(d, o, poolOf(r), r.params.id!);
       });
     }),
@@ -2771,11 +2760,6 @@ function target(d: Lyricad, r: Request): User {
   return user;
 }
 
-function withLinks(text: string, links: unknown): string {
-  const ids = Array.isArray(links) ? links.map(String).filter((l) => /^(general\/)?[tenp]:\S+$/.test(l)) : [];
-  return [text.trim(), ...ids.map((l) => `[${l}]`)].filter(Boolean).join(" ");
-}
-
 function toolList(tools: unknown): string[] {
   if (tools === undefined) return [];
   if (!Array.isArray(tools) || !tools.every((t) => typeof t === "string")) throw new Error("a role's tools are a list of tool names");
@@ -3070,7 +3054,7 @@ async function startSleep(d: Lyricad, user: User, pool: Pool, confirmed: boolean
   const manual = sleep.mode(user.id, pool) === "manual";
   // Already asked for, or sleeping now: a second press adds no run (it would only be skipped as nothing new).
   if (sleep.busy(user.id, pool)) return { started: true };
-  if (manual && !confirmed) return { confirm: `Sleep now? Consolidate, dream and wake for your ${pool} memory.` };
+  if (manual && !confirmed) return { confirm: `Sleep now? Tidy, dream and wake for the ${pool} memory.` };
   const { skip, reason } = await sleep.check(user.id, pool);
   const run = sleep.run(user.id, pool, "manual"); // records a skip too
   if (skip) {
@@ -3109,7 +3093,7 @@ function sleepRunDetail(d: Lyricad, o: OwnerView, pool: Pool, runId: string): Ap
   const run = store.getSleepRun(runId);
   if (!run) throw new HttpError(404, "no such sleep run");
   // A skipped run lists what its renamed-files step respelled (docs/sleep.md, step 0); otherwise it wrote nothing.
-  const changes = run.status === "skipped" && run.startedAt === run.finishedAt ? { notes: [], edited: [], pages: [], journal: [] } : store.sleepChanges(run.startedAt, run.finishedAt ?? new Date().toISOString());
+  const changes = run.status === "skipped" && run.startedAt === run.finishedAt ? { lines: [], edited: [], pages: [], journal: [] } : store.sleepChanges(run.startedAt, run.finishedAt ?? new Date().toISOString());
   const raw = (id: string) => store.get(id, { raw: true });
   // An undone night's items went with it.
   const items = run.skipReason === "undone" ? [] : store.listItems({ run: run.id, includeDismissed: true }).map((i) => sleepItemInfo(pool, i));
@@ -3117,9 +3101,10 @@ function sleepRunDetail(d: Lyricad, o: OwnerView, pool: Pool, runId: string): Ap
   const blocked = undoable ? store.sleepUndoBlock(run.id) ?? (d.services!.sleep.working().includes(o.userId) ? "Sleep is running. Undo after it ends." : undefined) : undefined;
   return {
     ...sleepRunInfo(pool, run),
-    // Notes it made, then notes it edited (a renamed file respelled).
-    notes: [...changes.notes, ...changes.edited].map((id) => ({ id, text: raw(id)?.text ?? "" })),
-    pages: changes.pages.map((p) => ({ id: p.id, ...(p.after.title ? { title: p.after.title } : {}), ...(p.before ? { before: p.before.text } : {}), after: p.after.text })),
+    // Lines it added, then lines it changed (corrected, merged, moved, or a renamed file respelled), each with its page.
+    lines: [...changes.lines.map((id) => ({ id, added: true })), ...changes.edited.map((id) => ({ id, added: false }))]
+      .map(({ id, added }) => ({ id, page: raw(id)?.page ?? "", text: raw(id)?.text ?? "", added })),
+    pages: changes.pages.map((id) => ({ id, title: raw(id)?.title ?? id.slice(2) })),
     questions: items.filter((i) => i.kind === "question"),
     items: items.filter((i) => i.kind !== "question"),
     dream: changes.journal.map((id) => ({ id, text: raw(id)?.text ?? "" })),
@@ -3148,7 +3133,7 @@ function tree(d: Lyricad, user: User, pool: Pool, store: PoolStore, threads: Thr
 const startingSuggestions = new Set<string>();
 
 function instructionsOf(store: PoolStore, project: string): { instructions?: string } {
-  const instructions = store.pageForProject(project)?.instructions;
+  const instructions = store.get(`p:${projectSlug(project)}`, { raw: true })?.instructions;
   return instructions ? { instructions } : {};
 }
 
@@ -3169,7 +3154,7 @@ function summary(d: Lyricad, user: User, pool: Pool, store: PoolStore, th: Threa
     ...(th.project ? { project: true as const, ...instructionsOf(store, th.id) } : {}),
     ...(settings ? { projectSettings: {
       ...(settings.draftInstructions !== undefined ? { draftInstructions: settings.draftInstructions } : {}),
-      commandRules: d.services!.workspace.settings(user.id).commandRules(pool, th.id), checks: d.services!.workspace.settings(user.id).checks(pool, th.id), setup: d.services!.workspace.settings(user.id).setup(pool, th.id), pageId: `p:${projectSlug(th.id)}`, paused: settings.paused, watchThreads: settings.watch, checkInOnThreads: settings.checkIn, askFirstInstructions: settings.askFirst, ...(settings.model ? { threadsModel: settings.model } : {}), ...(settings.thinking ? { threadsThinking: settings.thinking } : {}), ...newThreadsLoras(d, user, pool, th.id, settings),
+      commandRules: d.services!.workspace.settings(user.id).commandRules(pool, th.id), checks: d.services!.workspace.settings(user.id).checks(pool, th.id), setup: d.services!.workspace.settings(user.id).setup(pool, th.id), pageId: `p:${projectSlug(th.id)}`, outsideMemory: store.outsideMemory(th.id), paused: settings.paused, watchThreads: settings.watch, checkInOnThreads: settings.checkIn, askFirstInstructions: settings.askFirst, ...(settings.model ? { threadsModel: settings.model } : {}), ...(settings.thinking ? { threadsThinking: settings.thinking } : {}), ...newThreadsLoras(d, user, pool, th.id, settings),
       ...(settings.fallback !== undefined ? { threadsFallback: settings.fallback } : {}),
       ...(settings.starts !== undefined ? { threadsStarts: settings.starts } : {}), startsDefault: d.services!.children.defaultPerRequest(user.id, pool, th.id),
     } } : {}),
@@ -3746,8 +3731,6 @@ async function deleteThread(d: Lyricad, user: User, pool: Pool, threadId: string
     // A kept child takes copies of its files before its parent's folder, where it worked, goes; a failure stops the delete with nothing gone.
     for (const id of kept) await keepDaughterFiles(d, user, pool, id);
     step("stopping");
-    // A project's page and the notes that came only from it go before its threads do, while they still say where the notes came from.
-    if (all && !keep) owner(d, user, (o) => { if (o[pool].getThread(threadId)?.project) o[pool].forgetProjectMemory(threadId, author(user)); });
     // The live sessions stop side by side, then the store drops every thread in one owner view and one transaction.
     await Promise.all(doomed.map(async (id) => { await s().delegation.forget(user.id, pool, id); await s().host.forget(user.id, pool, id); }));
     for (const id of doomed) await s().children.cleanupWorktrees(user.id, pool, id, true);
@@ -3864,22 +3847,28 @@ function memoryDetail(d: Lyricad, o: OwnerView, pool: Pool, id: string, show: Ap
   const store: PoolStore = o[pool];
   const item = store.get(id, { raw: true });
   if (!item) throw new HttpError(404, `no such memory: ${id}`);
-  const own: Api.MemoryUse[] = store.usedIn(id).map((src) => {
+  // What cites it: a citing line shows as its page, once, with that line as the sentence.
+  const own: Api.MemoryUse[] = [];
+  for (const src of store.usedIn(id)) {
     const citer = store.get(src, { raw: true });
+    const at = citer?.kind === "line" && citer.page ? citer.page : src;
+    if (at === id || own.some((x) => x.id === at)) continue;
     const sentence = citer && sentenceCiting(citer.text, id);
-    return { id: src, ...(sentence ? { sentence } : {}) };
-  });
+    own.push({ id: at, ...(sentence ? { sentence } : {}) });
+  }
   const other: Api.MemoryUse[] = pool === "general" ? o.private.usedIn(`general/${id}`).map((x) => ({ id: `private/${x}` })) : [];
   // A message came from its thread: the thread is its one source, so the browser can open it there.
-  const cameFrom = item.kind === "entry" ? [`t:${id.slice(2, id.lastIndexOf("#"))}`] : store.cameFrom(id);
+  // A page's lines each show the messages they came from; together they are where the page came from.
+  const sources = (item.lines ?? []).flatMap((l) => [...l.sources, ...citationsIn(l.text, pool)]);
+  const cameFrom = item.kind === "entry" ? [`t:${id.slice(2, id.lastIndexOf("#"))}`] : item.kind === "page" ? [...new Set(sources)].filter((s) => s !== id) : store.cameFrom(id);
   const links: Record<string, Api.MemoryLink> = {};
-  for (const ref of new Set([...citationsIn(item.text, pool), ...cameFrom, ...own.map((x) => x.id)])) {
+  for (const ref of new Set([...citationsIn(item.text, pool), ...sources, ...cameFrom, ...own.map((x) => x.id)])) {
     const link = linkFor(o, pool, ref, show);
     if (link) links[ref] = link;
   }
   const users: Api.UserMap = Object.fromEntries(d.services!.users.all().map((u) => [u.id, { displayName: u.profile.displayName, pronouns: u.profile.pronouns }]));
   return {
-    item: { pool, ...item, kind: item.kind },
+    item: { pool, ...item, kind: item.kind as Api.MemoryKind },
     cameFrom,
     usedIn: [...own, ...other],
     links,
@@ -3909,7 +3898,7 @@ function linkFor(o: OwnerView, pool: Pool, ref: string, show: Api.Display): Api.
   }
   const it = store.get(bare, { raw: true });
   if (!it) return undefined;
-  return { kind: it.kind, pool: p, ...(it.title !== undefined ? { title: it.title } : {}), snippet: firstLine(it.text), updatedAt: it.updatedAt, ...(it.origin ? { origin: it.origin } : {}) };
+  return { kind: it.kind as Api.MemoryKind, pool: p, ...(it.title !== undefined ? { title: it.title } : {}), snippet: firstLine(it.text), updatedAt: it.updatedAt, ...(it.origin ? { origin: it.origin } : {}) };
 }
 
 /** No routine notes leave storage through a listing, including the user's private pool. */

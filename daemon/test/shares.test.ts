@@ -94,15 +94,15 @@ describe("Share with", () => {
     const o = d.services!.memory.openOwnerView(rt.ada.id);
     try {
       const add = (role: string, data: unknown, text: string) => o.general.appendEntry(t.id, { piId: `${role}-${Math.random()}`, role, data, text });
-      add("custom", { type: "custom", customType: "lyrica-context", data: { recall: "SECRETNOTE the hive is by the apple tree [n:hive1]" } }, "");
+      add("custom", { type: "custom", customType: "lyrica-context", data: { recall: "SECRETNOTE the hive is by the apple tree [l:0a1b2c3d]" } }, "");
       add("user", { type: "message", message: { role: "user", content: [{ type: "text", text: "Where is the hive?" }] } }, "Where is the hive?");
       add("assistant", { type: "message", message: { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "recall", arguments: { query: "hive" } }] } }, "");
-      add("toolResult", { type: "message", message: { role: "toolResult", toolCallId: "c1", toolName: "recall", content: [{ type: "text", text: "SECRETNOTE [n:hive1]" }] } }, "");
+      add("toolResult", { type: "message", message: { role: "toolResult", toolCallId: "c1", toolName: "recall", content: [{ type: "text", text: "SECRETNOTE [l:0a1b2c3d]" }] } }, "");
       add("assistant", { type: "message", message: { role: "assistant", content: [
-        { type: "thinking", thinking: "PRIVATETHOUGHT about n:hive1" },
-        { type: "text", text: "By the apple tree [n:hive1, general/p:garden], as you wrote [e:t1#3]." },
+        { type: "thinking", thinking: "PRIVATETHOUGHT about l:0a1b2c3d" },
+        { type: "text", text: "By the apple tree [l:0a1b2c3d, general/p:garden], as you wrote [e:t1#3]." },
         { type: "toolCall", id: "c2", name: "bash", arguments: { command: "date" } },
-      ] } }, "By the apple tree [n:hive1, general/p:garden], as you wrote [e:t1#3].\nbash({\"command\":\"date\"})");
+      ] } }, "By the apple tree [l:0a1b2c3d, general/p:garden], as you wrote [e:t1#3].\nbash({\"command\":\"date\"})");
       add("toolResult", { type: "message", message: { role: "toolResult", toolCallId: "c2", toolName: "bash", content: [{ type: "text", text: "Sun Oct 12" }] } }, "bash: Sun Oct 12");
     } finally {
       o.close();
@@ -119,7 +119,7 @@ describe("Share with", () => {
       const everything = JSON.stringify(entries);
       expect(everything).not.toContain("SECRETNOTE");
       expect(everything).not.toContain("PRIVATETHOUGHT");
-      expect(everything).not.toContain("n:hive1");
+      expect(everything).not.toContain("l:0a1b2c3d");
       expect(everything).not.toContain("p:garden");
       expect(everything).not.toContain("e:t1#3");
       expect(everything).not.toContain("recall");

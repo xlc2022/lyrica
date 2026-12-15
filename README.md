@@ -3,7 +3,7 @@
 Lyrica is an AI agent with long-term memory. It runs on a server that you
 control, and you use it from a web browser.
 
-- **Memory.** The agent keeps notes from each conversation. A new thread
+- **Memory.** The agent keeps pages of short lines about what it learns. A new thread
   can continue the work of an old thread.
 - **Code.** The agent edits a Git repository, runs the checks and gives
   work to subagents.
@@ -160,23 +160,19 @@ Memory has five layers ([docs/memory.md](docs/memory.md)):
 | Layer | Contents |
 | --- | --- |
 | Thread | The text of one conversation |
-| Note | One fact, event or decision |
-| Page | The current knowledge about one subject |
+| Page | One subject, as short lines. Each line is one fact with its source |
 | WAKE | A summary of the current situation |
 | Journal | Reflection and dreams |
 
 ```mermaid
 flowchart BT
   threads["Threads"]
-  notes["Notes"]
   pages["Pages"]
   wake["WAKE"]
   journal["Journal"]
 
-  threads -- "cited by" --> notes
-  notes -- "cited by" --> pages
+  threads -- "cited by" --> pages
   pages -- "cited by" --> wake
-  notes -- "cited by" --> wake
   pages -. "can cite all layers" .-> journal
 ```
 
@@ -184,8 +180,9 @@ Each layer cites the layer below it by ID. Thus you can trace each memory
 back to the conversation that it came from
 ([principle 5](PRINCIPLES.md#5-memory-is-reconstruction-invest-in-the-curator-not-the-ledger)).
 
-The agent writes notes during a conversation. Recall uses full-text search
-and search by meaning together. The two indexes are in the encrypted
+The agent writes lines during a conversation. Recall uses full-text search
+and search by meaning together, and runs on the first message of a thread.
+A project has its own memory. The two indexes are in the encrypted
 database.
 
 ### Sleep
@@ -194,9 +191,10 @@ Sleep keeps the memory of one pool in order
 ([docs/sleep.md](docs/sleep.md)). By default, it runs each night for each
 pool that has new activity. Sleep has three steps:
 
-1. **Consolidate.** Sleep puts the new notes into pages.
-2. **Dream.** Sleep writes the journal, questions for the user and proposals
-   to change the persona.
+1. **Tidy.** Sleep adds what the pages do not have, merges duplicate lines
+   and corrects lines that changed. It can ask the user a question.
+2. **Dream.** Sleep writes the journal and proposals to change the persona.
+   Nothing else reads the journal.
 3. **Wake.** Sleep writes WAKE again.
 
 Sleep does not start a conversation. Its results stay in the sidebar.

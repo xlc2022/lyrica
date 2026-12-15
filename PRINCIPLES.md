@@ -81,7 +81,7 @@ plus one shared database:
 
 - Threads: what was said.
 - Persona: the character of Lyrica.
-- Notes, pages, WAKE and journal: what the agent made of it.
+- Pages of lines, WAKE and journal: what the agent made of it.
 
 These rules apply:
 
@@ -97,10 +97,11 @@ These rules apply:
 Continuity comes from what the harness shows to the agent and how well that
 text is written (WAKE, recall, sleep). Bookkeeping adds nothing to it.
 
-- Lineage is citations. Each layer cites the layer below it by ID, written
-  inline in the text. "Consolidated into" is calculated from those
-  citations. It is never stored separately.
-- A correction is an edit. The previous text is kept as a revision.
+- A fact is one line on the page of its subject, with the message that it
+  came from as its source. There is no second layer that repeats it.
+- A page is the only way to group memory. There are no tags.
+- A correction is an edit in place. The previous text is kept as a
+  revision.
 - Tombstones contain no text. They exist only to prevent a second
   extraction of a deleted fact. There are no receipts and no relation
   graphs.
@@ -124,9 +125,9 @@ the harness must not treat the agent as an adversary.
 Say plainly, one time, what the system guarantees and what it does not
 guarantee.
 
-- Example: "Forgetting a session deletes its file, its index rows, and the notes
-  that cite it. Git history, backups, and anything already sent to a model
-  provider are not covered."
+- Example: "Forgetting a thread deletes its entries, its index rows, and the
+  lines that cite it. Git history, backups, and anything already sent to a
+  model provider are not covered."
 - Do not build machinery whose only function is to make a disclaimer more
   precise.
 

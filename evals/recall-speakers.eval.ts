@@ -18,7 +18,7 @@ import { withModels } from "../core/test/helpers.ts";
 // were labelled only "(entry, date)" and "(journal, date)": it told the person
 // "you keep a dream journal about a lighthouse" and "you liked the railway idea".
 //
-// Scripted, it checks the hits reach the agent labelled by speaker. With
+// Scripted, it checks the recall tool's hits reach the agent labelled by speaker. With
 // LYRICA_EVAL_BASE_URL and LYRICA_EVAL_MODEL (and LYRICA_EVAL_KIND=local for a
 // local server, LYRICA_EVAL_RUNS for repeats, 3 by default) a real model plays
 // the agent, and the eval prints how many replies mixed up the speakers.
@@ -63,7 +63,8 @@ async function setup() {
     createLyricaExtension(thread, { persona: () => persona.read(), profile: () => m.users.get(m.ada.id)!.profile }),
   ] });
   const turn = async (text: string): Promise<string> => {
-    m.cloud.reply({ text: "Of course. Tonight is yours." });
+    // Scripted: the agent looks the past conversation up with recall, as automatic recall brings up page sections only.
+    m.cloud.respond((c) => c.messages.at(-1)?.role === "tool" ? { text: "Of course. Tonight is yours." } : { tools: [{ name: "recall", args: { query: "lighthouse picture railway station" } }] });
     await opened.prepare();
     let reply = "";
     const off = opened.session.subscribe((e) => {
@@ -82,7 +83,7 @@ async function conversation(): Promise<{ mixed: boolean; seen: string }> {
   const m = await setup();
   try {
     const reply = await m.turn(ASK);
-    return { mixed: MIXED.test(reply), seen: JSON.stringify(m.cloud.requests[0]?.messages ?? []) };
+    return { mixed: MIXED.test(reply), seen: JSON.stringify(m.cloud.requests.at(-1)?.messages ?? []) };
   } finally { m.close(); }
 }
 

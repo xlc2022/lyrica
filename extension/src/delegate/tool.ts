@@ -267,7 +267,7 @@ export function createSubagentExtension(thread: ThreadContext, role: Role, hooks
       if (machines.length) o.sections.parent_machines = parentMachinesText(machines, name);
       else delete o.sections.parent_machines;
       if (role.name === "coder") {
-        const memory = await memorySections(thread.view, startText(event), { ...who(), folders: [] });
+        const memory = await memorySections(thread.view, startText(event), { ...who(), recall: false });
         o.sections.project = memory.project ?? "";
         const rules = await repoRules?.();
         if (rules) o.sections.repo_rules = rules;

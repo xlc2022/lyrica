@@ -72,8 +72,6 @@ export interface LyricaOptions {
   repoRules?: () => Promise<string | undefined>;
   /** The user's current profile; called every turn so a rename applies at once. */
   profile: () => Profile;
-  /** The thread's granted folders, read every turn. Workspace supplies them; defaults to none. */
-  folders?: () => string[];
   /** Show routed topics and the assembled prompt each turn. */
   debugPrompt?: boolean;
   budgets?: Budgets;
@@ -84,6 +82,10 @@ export interface LyricaOptions {
   hide?: (id: string) => boolean;
   /** Read at each recall and read_memory: what the thread must not see as it is now (lyricad: local-only threads' words while it may call a cloud model). */
   keepOut?: () => ((id: string) => boolean) | undefined;
+  /** Sleep's sessions only: the scope a Tidy works in, in place of the thread's own. */
+  scope?: MemoryContext["scope"];
+  /** False (sleep's sessions): nothing is recalled for a message; the session's instruction says what to read. */
+  autoRecall?: boolean;
   /** Told what the thread is shown of memory, by ID (sleep's dream keeps it with its journal entry). */
   reached?: (ids: string[]) => void;
   /** The /sleep command, where the host offers it (the bench). */
@@ -98,8 +100,6 @@ export interface LyricaOptions {
   tones?: () => boolean;
   /** The user's reactions since the agent's last turn, taken each turn: told to it in the turn message. */
   reactions?: () => UserReaction[];
-  /** The agent's name for this deployment, read every turn; automatic recall leaves it out. */
-  name?: () => string;
   /** The message or a recall query as a vector from the Embeddings model, for recall by meaning; absent or failing means keywords alone. */
   embed?: MemoryContext["embed"];
   /** How much each recall hit is about the message, from the Reranking model; absent or failing means recall shows its hits as found. */
@@ -122,7 +122,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
   if (!isThreadView(thread.view) || thread.view.pool !== thread.pool) throw new Error("the extension needs this thread's own view from openThreadView");
   const { view } = thread;
   // Sleep's own reading isn't the agent reaching for a memory: Memory use counts only conversation threads.
-  const who = () => ({ threadId: thread.threadId, user: { id: thread.user.id, profile: opts.profile() }, hide: hiddenBy(opts.hide, opts.keepOut?.()), embed: opts.embed, countRecalls: thread.interface !== "sleep", reached: opts.reached });
+  const who = () => ({ threadId: thread.threadId, user: { id: thread.user.id, profile: opts.profile() }, hide: hiddenBy(opts.hide, opts.keepOut?.()), embed: opts.embed, scope: opts.scope, countRecalls: thread.interface !== "sleep", reached: opts.reached });
   return (pi) => {
     const router = new TopicRouter();
     registerMemoryTools(pi, view, who, { readOnly: opts.memoryTools === "read", skill: opts.skills?.read });
@@ -142,7 +142,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
         execute: async () => ({ content: [{ type: "text" as const, text: `version: ${version}, build: ${build}` }], details: undefined }),
       });
     }
-    if (opts.sleep) pi.registerCommand("sleep", { description: "Sleep now: consolidate, dream and wake, for this pool", handler: (_args, ctx) => opts.sleep!(ctx) });
+    if (opts.sleep) pi.registerCommand("sleep", { description: "Sleep now: tidy, dream and wake, for this pool", handler: (_args, ctx) => opts.sleep!(ctx) });
     pi.on("context_with_system", (event, ctx) => {
       const messages = frameMidTurn(dropNudges(event.messages));
       const recentWork = opts.plainPrompt?.(ctx.model?.provider) ? undefined : opts.recentWork?.();
@@ -163,7 +163,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
       }
       // A thread with a repository gets the coding context from its first turn; lyricad decides, never the model.
       const code = await opts.repository?.() ?? false;
-      const memory = await memorySections(view, startText(event), { ...who(), folders: opts.folders?.() ?? [], projectThreads: opts.projectThreads, name: opts.name?.(), embed: opts.embed, rerank: opts.rerank });
+      const memory = await memorySections(view, startText(event), { ...who(), projectThreads: opts.projectThreads, rerank: opts.rerank, recall: opts.autoRecall !== false && firstMessage(event, ctx.sessionManager?.getBranch() ?? []) });
       // An unlogged thread isn't offered remember at all.
       if (opts.memoryTools !== "read") setToolsOff(pi, ctx, "unlogged", memory.notice ? ["remember", ...(saving ? ["save_skill"] : [])] : []);
       const { customPrompt, sections, topics: topicTexts, turn, report } = assemble(
@@ -235,6 +235,18 @@ export const WORK_GUIDELINES = [
   "Make independent tool calls together in one reply (several reads, searches or checks at once), not one per reply: every reply resends your whole context.",
   "A file you've read stays in your context; read it again only after it changes. In a large file read the part you need, and send long command output to a file, then read what matters.",
 ];
+
+/**
+ * Whether automatic recall runs for this start (docs/memory.md, "Recall"): only for a message (never a hidden run),
+ * and only the thread's first or the first after a compaction. A routine's or a wake-up's prompt is a message as the
+ * user's is, so in a thread that one started it is the first. Pi appends the message after this event, so the branch
+ * holds only what came before it.
+ */
+export function firstMessage(event: BeforeAgentStartEvent, branch: readonly { type: string; message?: { role?: string } }[]): boolean {
+  if (event.messageType !== "user") return false;
+  const from = branch.findLastIndex((e) => e.type === "compaction") + 1;
+  return !branch.slice(from).some((e) => e.type === "message" && e.message?.role === "user");
+}
 
 /**
  * What a run starts from, for routing topics and recalling memory: the user's

@@ -1,6 +1,6 @@
-// Sleep (docs/sleep.md "Sleep in the UI"): the agent's items from the night at the top, each with Start a chat
+// Sleep (docs/sleep.md "Sleep in the UI"): the items from the night at the top, each with Start a chat
 // and Dismiss; Focus, the line for the next dream per pool; then History, with Show all, and a card per pool:
-// its newest run, opening to its notes, pages with their word differences, questions, dream and WAKE, each
+// its newest run, opening to its lines by page, questions, dream and WAKE, each
 // linking into the memory browser, the newest with Undo this night…; under it the pool's Sleep now, Fallback
 // and schedule, changed in a dialog. Also the administrator's sleep time.
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
@@ -10,7 +10,7 @@ import {
 } from "./api.ts";
 import { HistoryHead, HistoryList } from "./History.tsx";
 import { Icon } from "./icons.tsx";
-import { plainCitations, poolWord, wordDiff } from "./memory.ts";
+import { plainCitations, poolWord } from "./memory.ts";
 import { readable } from "./mentions.ts";
 import { go, href, idHref, type Route } from "./route.ts";
 import { PageHead, PoolLock, type ShellContext } from "./Shell.tsx";
@@ -42,14 +42,14 @@ export function useSleepOverview(userId: string, display?: Display): SleepState 
 export const SKIPPED: Record<NonNullable<SleepRunInfo["skipReason"]>, string> = { "no-key": "Skipped: no key", "endpoint-down": "Skipped: the endpoint was down", "no-activity": "Skipped: nothing new", "plan-limit": "Waiting: the plan's usage limit", undone: "Undone" };
 /** The longest line for tonight the server takes (core's SLEEP_FOCUS_LIMIT). */
 const SLEEP_FOCUS_MAX = 300;
-const PHASE_WORD = { consolidate: "consolidating", dream: "dreaming", wake: "waking" } as const;
+const PHASE_WORD = { tidy: "tidying", dream: "dreaming", wake: "waking" } as const;
 const KIND_WORD: Record<SleepItemInfo["kind"], string> = { thought: "thought", question: "question", persona: "persona suggestion" };
 const plural = (n: number, one: string, many: string) => <><span className="num">{n}</span> {n === 1 ? one : many}</>;
 
 /** Stored text as it reads: names for mention tokens (someone, where the user isn't known here), no citation groups. */
 const plain = (text: string, users: UserMap) => plainCitations(readable(text, users)).replace(/\[\[u:[^\]]+\]\]/g, "someone");
 
-/** A memory's link: a page, a note or a journal entry in that pool; a persona suggestion has none. */
+/** A memory's link: a page, a line or a journal entry in that pool; a persona suggestion has none. */
 const memoryLink = (userId: string, pool: Pool, id?: string) => (id && !/^(draft|proposal):/.test(id) ? idHref(userId, pool, id) : undefined);
 
 function PoolName({ pool }: { pool: Pool }) {
@@ -96,20 +96,19 @@ export function SleepCard({ ctx }: { ctx: ShellContext }) {
 function runLine(run: SleepRunInfo, d?: SleepRunDetail): ReactNode {
   if (run.status === "skipped") return run.skipReason ? SKIPPED[run.skipReason] : "Skipped";
   if (run.status === "running") {
-    const order = ["consolidate", "dream", "wake"] as const;
-    const at = [...order].reverse().find((p) => run.phases[p]) ?? "consolidate";
+    const order = ["tidy", "dream", "wake"] as const;
+    const at = [...order].reverse().find((p) => run.phases[p]) ?? "tidy";
     return `Sleeping… ${PHASE_WORD[at]}`;
   }
   const early = run.status === "partial" ? "Stopped early" : "";
   if (!d) return early || "Complete";
-  const created = d.pages.filter((p) => p.before === undefined).length, changed = d.pages.length - created;
+  const added = d.lines.filter((l) => l.added).length, changed = d.lines.length - added;
   const thoughts = d.items.filter((i) => i.kind === "thought").length, persona = d.items.length - thoughts;
   const written = [d.dream.length > 0 && "dream", d.wake && "WAKE"].filter(Boolean).join(" and ");
   const parts: ReactNode[] = [
     early,
-    d.notes.length > 0 && <>{plural(d.notes.length, "note", "notes")} added</>,
-    created > 0 && <>{plural(created, "page", "pages")} created</>,
-    changed > 0 && <>{plural(changed, "page", "pages")} changed</>,
+    added > 0 && <>{plural(added, "line", "lines")} added</>,
+    changed > 0 && <>{plural(changed, "line", "lines")} changed</>,
     d.questions.length > 0 && plural(d.questions.length, "question", "questions"),
     thoughts > 0 && plural(thoughts, "thought", "thoughts"),
     persona > 0 && plural(persona, "persona suggestion", "persona suggestions"),
@@ -264,7 +263,7 @@ function RunRow({ run: listed, detail, userId, users, load, undone }: {
 function RunDetail({ d, userId, users, undone }: { d: SleepRunDetail; userId: string; users: UserMap; undone: (d: SleepRunDetail) => void }) {
   const all = { ...users, ...d.users };
   const text = (t: string) => plain(t, all);
-  const empty = !d.notes.length && !d.pages.length && !d.questions.length && !d.items.length && !d.dream.length && !d.wake;
+  const empty = !d.lines.length && !d.pages.length && !d.questions.length && !d.items.length && !d.dream.length && !d.wake;
   const itemList = (list: SleepItemInfo[]) => (
     <ul className="plain">
       {list.map((i) => {
@@ -280,18 +279,13 @@ function RunDetail({ d, userId, users, undone }: { d: SleepRunDetail; userId: st
   return (
     <>
       {empty && <p className="muted small">Nothing changed.</p>}
-      {d.notes.length > 0 && (
-        <div className="sleep-part"><div className="eyebrow">Notes</div>
-          <ul className="plain">{d.notes.map((n) => <li key={n.id}><a href={idHref(userId, d.pool, n.id)}>{text(n.text) || n.id}</a></li>)}</ul>
-        </div>
-      )}
       {d.pages.length > 0 && (
         <div className="sleep-part"><div className="eyebrow">Pages</div>
           <ul className="plain">
             {d.pages.map((p) => (
               <li key={p.id}>
-                <a href={idHref(userId, d.pool, p.id)}>{p.title ? readable(p.title, all) : p.id}</a>
-                <div className="wdiff">{wordDiff(p.before === undefined ? "" : text(p.before), text(p.after)).map((op, k) => (op.kind === "same" ? <span key={k}>{op.text}</span> : op.kind === "del" ? <del key={k}>{op.text}</del> : <ins key={k}>{op.text}</ins>))}</div>
+                <a href={idHref(userId, d.pool, p.id)}>{readable(p.title, all)}</a>
+                <ul className="plain">{d.lines.filter((l) => l.page === p.id).map((l) => <li key={l.id}>{l.added ? <ins>{text(l.text)}</ins> : text(l.text)}{!l.added && <span className="cap"> · changed</span>}</li>)}</ul>
               </li>
             ))}
           </ul>
@@ -314,7 +308,7 @@ function RunDetail({ d, userId, users, undone }: { d: SleepRunDetail; userId: st
   );
 }
 
-const UNDO_TIP = "Its notes, pages, dream and WAKE go back to how they were before it. Its questions and thoughts are dismissed; a persona suggestion stays.";
+const UNDO_TIP = "Its lines, pages, dream and WAKE go back to how they were before it. Its questions and thoughts are dismissed; a persona suggestion stays.";
 
 /** The newest night's Undo: confirmed in a dialog; greyed with the reason as its tooltip when it can't. */
 function UndoNight({ d, userId, undone }: { d: SleepRunDetail; userId: string; undone: (d: SleepRunDetail) => void }) {

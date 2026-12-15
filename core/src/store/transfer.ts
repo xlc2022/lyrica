@@ -4,16 +4,19 @@ import type { Author, Origin, PoolStore } from "./pool.ts";
 import { citationsIn, firstLine, kindOf, splitId, type Kind } from "./refs.ts";
 
 // Memory export and import (docs/memory.md, "Export and import"). An export
-// is Markdown the browser downloads: each note or page under a header with
-// its kind, pool, ID and, for every link in its text, words saying what the
-// link points at. Nothing here touches the disk. An import writes each
-// memory as one the user added, keeps links that still resolve, and turns
-// the rest into those words.
+// is Markdown the browser downloads: each page under a header with its pool,
+// ID, title and summary, then its lines, one per row, each with the messages
+// it came from. Nothing here touches the disk. An import adds each page's
+// lines to the page of that ID, or makes the page; a line already there
+// word for word is not written again. Lines are written as the user's own,
+// citing nothing, unless the same import brings their threads (a Lyrica file).
 
-/** The first line of each memory's header, with the format's version. */
-const MARK = "lyrica: memory 1";
-const BLOCK = /^---\r?\nlyrica: memory(?: \d+)?\r?\n/m;
-/** The most memories one import takes. */
+/** The first line of each page's header, with the format's version. */
+const MARK = "lyrica: memory 2";
+const BLOCK = /^---\r?\nlyrica: memory 2\r?\n/m;
+/** A header of any version: one that is not this release's is refused, never read as plain rows. */
+const ANY_BLOCK = /^---\r?\nlyrica: memory (\d+)/gm;
+/** The most pages one import takes. */
 export const IMPORT_LIMIT = 5000;
 
 export interface MemoryRef { pool: Pool; id: string }
@@ -22,31 +25,35 @@ export interface Exported {
   /** A file name for the download. */
   name: string;
   markdown: string;
+  /** Lines written. */
   count: number;
-  /** Selected memories that aren't notes or pages, or are gone. */
+  /** Selected memories that aren't pages or lines, or are gone. */
   skipped: number;
 }
 
 export interface ImportSource { name?: string; text: string }
 
 export interface ImportResult {
+  /** The pages that gained lines, or were made. */
   imported: MemoryRef[];
-  /** Memories already there, word for word, and not written again. */
+  /** Lines written. */
+  lines: number;
+  /** Lines already there, word for word, and not written again. */
   duplicates: number;
-  /** Imported under another ID because theirs was taken. */
+  /** Pages imported under another ID because theirs was taken by a page of another project. */
   renamed: number;
   /** Links that still resolve, kept as links. */
   linksKept: number;
   /** Links to memories that aren't there, or that the pool can't cite, written as words. */
   linksWorded: number;
-  /** Blocks that aren't notes or pages, or have no text. */
+  /** Blocks that aren't pages, have no lines, or belong to a project that isn't here. */
   skipped: number;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const day = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
 const quoted = (s: string) => `“${s}”`;
-const KIND_WORD: Record<Kind, string> = { note: "note", page: "page", journal: "journal entry", wake: "WAKE", thread: "conversation", entry: "message" };
+const KIND_WORD: Record<Kind, string> = { line: "memory", page: "page", journal: "journal entry", wake: "WAKE", thread: "conversation", entry: "message" };
 
 /** What a link points at, in words, from what the exporting install still has. */
 function describe(store: PoolStore, id: string): string {
@@ -59,11 +66,11 @@ function describe(store: PoolStore, id: string): string {
     return `${kind === "entry" ? `a message in ${where}` : where}, ${day(at)}`;
   }
   const item = store.get(id, { raw: true });
-  if (!item) return `a deleted ${KIND_WORD[kind ?? "note"]}`;
+  if (!item) return `a deleted ${KIND_WORD[kind ?? "line"]}`;
   if (kind === "page") return `the page ${quoted(store.portable(item.title || id.slice(2)))}`;
   if (kind === "wake") return "WAKE";
   if (kind === "journal") return `journal, ${day(item.createdAt)}`;
-  return `a note, ${day(item.createdAt)}: ${quoted(firstLine(store.portable(item.text), 80))}`;
+  return `a memory, ${day(item.createdAt)}: ${quoted(firstLine(store.portable(item.text), 80))}`;
 }
 
 /** Fields written as they are; the rest are JSON, so any title or summary reads back exactly. */
@@ -71,60 +78,92 @@ const BARE = new Set(["kind", "pool", "id", "origin", "created", "updated"]);
 const header = (fields: [string, unknown][]) => ["---", MARK, ...fields.filter(([, v]) => v !== undefined && !(Array.isArray(v) && !v.length) && v !== "")
   .map(([k, v]) => (k === "cites" ? `cites:\n${Object.entries(v as Record<string, string>).map(([id, w]) => `  ${id}: ${JSON.stringify(w)}`).join("\n")}` : `${k}: ${BARE.has(k) ? String(v) : JSON.stringify(v)}`)), "---"].join("\n");
 
-/** The selected notes and pages as one Markdown file. Other kinds are counted, not written. */
+/** A line's row: its words, then the messages it came from. */
+const SOURCES = / \[((?:e:[^\][,;\s]+#\d+)(?:, e:[^\][,;\s]+#\d+)*)\]$/;
+
+/** The selected pages (whole) and lines (each under its page's header) as one Markdown file. Other kinds are counted, not written. */
 export function exportMemories(o: OwnerView, refs: MemoryRef[], at = new Date()): Exported {
-  const blocks: string[] = [];
-  let skipped = 0, single = "";
+  // Page → the lines picked from it; undefined for the whole page.
+  const picked = new Map<string, { pool: Pool; page: string; lines?: Set<string> }>();
+  let skipped = 0;
   for (const { pool, id } of refs) {
-    const store = o[pool];
     const kind = kindOf(id);
-    const item = kind === "note" || kind === "page" ? store.get(id, { raw: true }) : undefined;
+    const item = kind === "page" || kind === "line" ? o[pool].get(id, { raw: true }) : undefined;
     if (!item) { skipped++; continue; }
+    const page = kind === "page" ? id : item.page!;
+    const key = `${pool}/${page}`;
+    const had = picked.get(key);
+    if (kind === "page") picked.set(key, { pool, page });
+    else if (!had) picked.set(key, { pool, page, lines: new Set([id]) });
+    else had.lines?.add(id);
+  }
+  const blocks: string[] = [];
+  let count = 0, single = "";
+  for (const { pool, page, lines } of picked.values()) {
+    const store = o[pool];
+    const item = store.get(page, { raw: true })!;
+    const rows = (item.lines ?? []).filter((l) => !lines || lines.has(l.id));
+    if (!rows.length) { skipped++; continue; }
     const cites: Record<string, string> = {};
-    for (const ref of citationsIn(item.text, pool)) {
+    for (const l of rows) for (const ref of citationsIn(l.text, pool)) {
       const s = splitId(ref)!;
       cites[ref] = describe(o[s.pool ?? pool], s.id);
     }
-    const title = item.title && store.portable(item.title);
+    const title = store.portable(item.title ?? page.slice(2));
     blocks.push(`${header([
-      ["kind", item.kind], ["pool", pool], ["id", id], ["title", title], ["summary", item.summary && store.portable(item.summary)],
-      ["about", item.about], ["folders", item.folders], ["origin", item.origin], ["created", item.createdAt], ["updated", item.updatedAt],
-      ["cites", Object.keys(cites).length ? cites : undefined],
-    ])}\n\n${store.portable(item.text).trim()}\n`);
-    single = title || firstLine(store.portable(item.text), 40);
+      ["kind", "page"], ["pool", pool], ["id", page], ["project", item.project], ["title", title], ["summary", item.summary && store.portable(item.summary)],
+      ["origin", item.origin], ["created", item.createdAt], ["updated", item.updatedAt], ["cites", Object.keys(cites).length ? cites : undefined],
+    ])}\n\n${rows.map((l) => {
+      const from = l.sources.filter((c) => /^e:/.test(c));
+      return `- ${store.portable(l.text)}${from.length ? ` [${from.join(", ")}]` : ""}${l.origin !== "user" ? ` <${l.origin}>` : ""}`;
+    }).join("\n")}\n`);
+    count += rows.length;
+    single = title;
   }
   const date = at.toISOString().slice(0, 10);
   const slug = single.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60);
   const name = blocks.length === 1 && slug ? `${slug}.md` : `lyrica-memories-${date}.md`;
-  return { name, markdown: blocks.join("\n"), count: blocks.length, skipped };
+  return { name, markdown: blocks.join("\n"), count, skipped };
 }
 
+interface ParsedLine { text: string; sources: string[]; origin?: Origin }
 interface Parsed {
-  kind: string;
   pool?: Pool;
   id?: string;
+  project?: string;
   title?: string;
   summary?: string;
-  about?: string[];
-  folders?: string[];
-  origin?: Origin;
-  created?: string;
   cites: Record<string, string>;
-  text: string;
+  lines: ParsedLine[];
 }
 
 const value = (raw: string): unknown => { try { return JSON.parse(raw); } catch { return raw; } };
 const str = (v: unknown) => (typeof v === "string" ? v : undefined);
-const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : typeof v === "string" ? v.split(/,\s*/).filter(Boolean) : undefined);
 
-/** The memories in one file: each header block, or the whole file as one note when it has none. */
-export function parseMemories(text: string): Parsed[] {
-  const parts = text.replace(/^﻿/, "").split(BLOCK);
-  const out: Parsed[] = [];
+/** One row of a page's body as a line: a leading "- " goes, trailing sources and who wrote it are read. */
+function parseLine(row: string): ParsedLine | undefined {
+  let text = row.trim();
+  if (text.startsWith("- ") || text.startsWith("* ")) text = text.slice(2).trim();
+  if (!text) return undefined;
+  let origin: Origin | undefined;
+  for (const o of ["lyrica", "sleep"] as const) if (text.endsWith(` <${o}>`)) { origin = o; text = text.slice(0, -o.length - 3); }
+  const from = SOURCES.exec(text);
+  if (from) text = text.slice(0, from.index);
+  return { text, sources: from ? from[1]!.split(", ") : [], ...(origin ? { origin } : {}) };
+}
+
+/** The pages in one file: each header block, or the whole file as one page (its rows the lines) when it has none. */
+export function parseMemories(text: string, name?: string): Parsed[] {
+  const clean = text.replace(/^\uFEFF/, "");
+  for (const m of clean.matchAll(ANY_BLOCK)) if (m[1] !== "2") throw new Error(Number(m[1]) < 2 ? "File from an older release." : "File from a newer release.");
+  const parts = clean.split(BLOCK);
+  const rows = (body: string) => body.split(/\r?\n/).flatMap((r) => parseLine(r) ?? []);
   if (parts.length === 1) {
-    const plain = text.trim();
-    return plain ? [{ kind: "note", cites: {}, text: plain }] : [];
+    const lines = rows(clean).map((l) => ({ text: l.text, sources: [] }));
+    const title = name?.replace(/\.[a-z0-9]+$/i, "").trim();
+    return lines.length ? [{ ...(title ? { title } : {}), cites: {}, lines }] : [];
   }
+  const out: Parsed[] = [];
   for (const part of parts.slice(1)) {
     const end = /^---[ \t]*$/m.exec(part);
     if (!end) continue;
@@ -139,12 +178,11 @@ export function parseMemories(text: string): Parsed[] {
       inCites = m[1] === "cites";
       if (!inCites) fields[m[1]!] = value(m[2]!.trim());
     }
+    if (fields.kind !== "page") { out.push({ cites: {}, lines: [] }); continue; }
     const pool = fields.pool === "general" || fields.pool === "private" ? fields.pool : undefined;
-    const origin = fields.origin === "lyrica" || fields.origin === "sleep" || fields.origin === "user" ? fields.origin : undefined;
     out.push({
-      kind: str(fields.kind) ?? "note", ...(pool ? { pool } : {}), id: str(fields.id), title: str(fields.title), summary: str(fields.summary),
-      about: strs(fields.about), folders: strs(fields.folders), ...(origin ? { origin } : {}), created: str(fields.created), cites,
-      text: part.slice(end.index + end[0].length).trim(),
+      ...(pool ? { pool } : {}), id: str(fields.id), project: str(fields.project), title: str(fields.title), summary: str(fields.summary), cites,
+      lines: rows(part.slice(end.index + end[0].length)),
     });
   }
   return out;
@@ -152,83 +190,71 @@ export function parseMemories(text: string): Parsed[] {
 
 /** Whether `id` names something in `store`: a memory, a thread, or a logged message. */
 function exists(store: PoolStore, id: string): boolean {
-  const kind = kindOf(id);
-  if (kind === "thread") return !!store.getThread(id.slice(2));
-  return !!store.get(id);
+  return store.holds(id);
 }
 
-const slugOf = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "imported";
-
 /**
- * Imports the memories in `sources` into the user's own pools: each to
- * `pool`, or the pool it was exported from (a file without headers goes to
- * private). Every memory is written as one the user added, unless
- * `keepOrigin`: a Lyrica file's memories stay the agent's, sleep's or the user's,
- * as they were (docs/memory.md, "With a thread or a project"). `arriving`
- * says which threads the same import brings into the target pool, so links
- * to them and their messages are kept, and `rename` respells the IDs of
- * those that arrive under another ID; a note already here word for word as
- * the file has it (its thread is here too, and this is a second copy) is a
- * duplicate before any respelling.
+ * Imports the pages in `sources` into the user's own pools: each to `pool`,
+ * or the pool it was exported from (a file without headers goes to private,
+ * as one page named after the file). A page's lines join the page of its ID
+ * when that page is in the same project (or both outside projects), else a
+ * new page; a project's page whose project isn't here is skipped, so nothing
+ * of a project lands outside it. Every line is written as one the user
+ * added, citing nothing, unless `keepOrigin`: a Lyrica file's lines stay
+ * the agent's, sleep's or the user's, and keep the messages they came from when
+ * `arriving` says the same import brings those threads into the target pool
+ * (`rename` respells the IDs of threads that arrive under another ID). The
+ * caps hold: an import that would pass one is refused whole, saying which page.
  */
 export function importMemories(o: OwnerView, sources: ImportSource[], opts: { pool?: Pool; author: Author; keepOrigin?: boolean; arriving?: (threadId: string) => boolean; rename?: (text: string) => string }): ImportResult {
-  const items = sources.flatMap((s) => parseMemories(s.text));
-  if (items.length > IMPORT_LIMIT) throw new Error(`an import takes at most ${IMPORT_LIMIT} memories`);
-  const result: ImportResult = { imported: [], duplicates: 0, renamed: 0, linksKept: 0, linksWorded: 0, skipped: 0 };
-  // Where each exported memory went: `<pool>/<id>` as exported → its pool and ID here.
-  const moved = new Map<string, MemoryRef>();
-  const taken = new Set<string>();
-  const seen = new Map<string, string>();
-  const plan: { item: Parsed; from: Pool; to: Pool; id: string }[] = [];
-  const find = (from: Pool) => (ref: string): MemoryRef | undefined => {
-    const s = splitId(ref);
-    if (!s) return undefined;
-    const pool = s.pool ?? from;
-    const kind = kindOf(s.id);
-    if (opts.arriving && (kind === "thread" || kind === "entry") && opts.arriving(s.id.slice(2).replace(/#\d+$/, ""))) return { pool: opts.pool ?? pool, id: s.id };
-    return moved.get(`${pool}/${s.id}`) ?? (exists(o[pool], s.id) ? { pool, id: s.id } : undefined);
-  };
-
-  for (const filed of items) {
-    if ((filed.kind !== "note" && filed.kind !== "page") || !filed.text) { result.skipped++; continue; }
-    const rename = opts.rename;
-    const item = rename ? { ...filed, text: rename(filed.text), ...(filed.id ? { id: rename(filed.id) } : {}), cites: Object.fromEntries(Object.entries(filed.cites).map(([k, v]) => [rename(k), v])) } : filed;
-    const to = opts.pool ?? item.pool ?? "private";
-    const from = item.pool ?? to;
-    const store = o[to];
-    // An ID edited by hand by someone who doesn't know the shapes gets a fresh one rather than one no link can name.
-    const was = item.id && kindOf(item.id) === item.kind && splitId(item.id)?.id === item.id
-      && (item.kind === "note" || /^p:[a-z0-9][a-z0-9-]*$/.test(item.id)) ? item.id : undefined;
-    const free = (id: string) => !taken.has(`${to}/${id}`) && store.isFree(id);
-    // An earlier import of the same file stored its links resolved: compare that form too.
-    const linked = relink(item, from, to, find(from), { ...result });
-    let id: string | undefined;
-    if (item.kind === "note") {
-      const same = store.noteWithText(filed.text) ?? store.noteWithText(item.text) ?? store.noteWithText(linked) ?? seen.get(`${to}\n${item.text}`);
-      if (same) { result.duplicates++; if (was) moved.set(`${from}/${was}`, { pool: to, id: same }); continue; }
-      id = was && free(was) ? was : store.unusedNoteId();
-      seen.set(`${to}\n${item.text}`, id);
-    } else {
-      const base = was ? was.slice(2) : slugOf(item.title ?? firstLine(item.text, 40));
-      let slug = base;
-      const holds = (x: string) => store.pageHolds(x, item.text) || store.pageHolds(x, linked);
-      for (let n = 2; !free(`p:${slug}`) && !holds(slug); n++) slug = `${base}-${n}`;
-      if (holds(slug)) { result.duplicates++; if (was) moved.set(`${from}/${was}`, { pool: to, id: `p:${slug}` }); continue; }
-      id = `p:${slug}`;
+  const items = sources.flatMap((s) => parseMemories(s.text, s.name));
+  if (items.length > IMPORT_LIMIT) throw new Error(`an import takes at most ${IMPORT_LIMIT} pages`);
+  const result: ImportResult = { imported: [], lines: 0, duplicates: 0, renamed: 0, linksKept: 0, linksWorded: 0, skipped: 0 };
+  const rename = opts.rename ?? ((t: string) => t);
+  const run = () => {
+    for (const filed of items) {
+      if (!filed.lines.length) { result.skipped++; continue; }
+      const to = opts.pool ?? filed.pool ?? "private";
+      // Private memory goes only into Private, as a private thread does.
+      if (filed.pool === "private" && to !== "private") throw new Error("A private page is imported only into Private.");
+      const from = filed.pool ?? to;
+      const store = o[to];
+      // A project's page goes to that project, or the project its thread is in now; never outside one.
+      let project: string | undefined;
+      if (filed.project) {
+        const thread = store.getThread(rename(filed.project));
+        project = thread?.project ? thread.id : thread && store.projectFor(thread.id);
+        if (!project) { result.skipped++; continue; }
+      }
+      const find = (ref: string): MemoryRef | undefined => {
+        const s = splitId(ref);
+        if (!s) return undefined;
+        const pool = s.pool ?? from;
+        const kind = kindOf(s.id);
+        if (opts.arriving && (kind === "thread" || kind === "entry") && opts.arriving(s.id.slice(2).replace(/#\d+$/, ""))) return { pool: opts.pool ?? pool, id: s.id };
+        return exists(o[pool], s.id) ? { pool, id: s.id } : undefined;
+      };
+      // An ID edited by hand by someone who doesn't know the shape gets a fresh one.
+      const was = filed.id && /^p:[a-z0-9][a-z0-9-]*$/.test(rename(filed.id)) ? rename(filed.id) : undefined;
+      const there = was ? store.get(was, { raw: true }) : undefined;
+      // The page with this ID in the same project, or else the one with the same title: it gets the lines it lacks.
+      const titled = () => store.pageIndex([project ?? null]).map((p) => store.get(p.id, { raw: true })!).find((p) => filed.title !== undefined && store.portable(p.title ?? "") === filed.title);
+      const same = (there && (there.project ?? undefined) === project ? there : undefined) ?? titled();
+      const page = same?.id ?? store.createPage({ title: filed.title ?? was?.slice(2) ?? "Imported", summary: filed.summary ?? "", ...(project ? { project } : {}), ...(was && !there ? { slug: was.slice(2) } : {}) }, opts.author);
+      if (was && page !== was) result.renamed++;
+      const held = new Set((same?.lines ?? []).map((l) => l.text));
+      let added = 0;
+      for (const line of filed.lines) {
+        const text = relink({ text: rename(line.text), cites: Object.fromEntries(Object.entries(filed.cites).map(([k, v]) => [rename(k), v])) }, from, to, find, result);
+        const sources = opts.keepOrigin ? line.sources.map(rename).filter((s) => to === (find(s)?.pool) && (opts.arriving?.(s.slice(2).replace(/#\d+$/, "")) || exists(store, s))) : [];
+        const id = store.importLine(page, text, { author: opts.author, sources, ...(opts.keepOrigin && line.origin ? { origin: line.origin } : {}), skip: held });
+        if (id) { added++; result.lines++; } else result.duplicates++;
+      }
+      if (added || !same) result.imported.push({ pool: to, id: page });
     }
-    if (was && was !== id) result.renamed++;
-    taken.add(`${to}/${id}`);
-    if (was) moved.set(`${from}/${was}`, { pool: to, id });
-    plan.push({ item, from, to, id });
-  }
-
-  for (const { item, from, to, id } of plan) {
-    const text = relink(item, from, to, find(from), result);
-    o[to].importMemory(id, {
-      text, ...(item.kind === "page" ? { title: item.title ?? id.slice(2), summary: item.summary ?? "", folders: item.folders ?? [] } : { about: item.about ?? [] }),
-    }, opts.author, item.created, opts.keepOrigin ? item.origin : undefined);
-    result.imported.push({ pool: to, id });
-  }
+  };
+  // One transaction per pool written: a refused cap leaves nothing half imported.
+  o.general.atomic(() => o.private.atomic(run));
   return result;
 }
 
@@ -238,7 +264,7 @@ export function importMemories(o: OwnerView, sources: ImportSource[], opts: { po
  * can't cite, replaced by words. Words from a private memory never land in a
  * general one.
  */
-function relink(item: Parsed, from: Pool, to: Pool, find: (ref: string) => MemoryRef | undefined, result: ImportResult): string {
+function relink(item: { text: string; cites: Record<string, string> }, from: Pool, to: Pool, find: (ref: string) => MemoryRef | undefined, result: ImportResult): string {
   return item.text.replace(/ ?(?<!\[)\[([^[\]]+)\](?!\])/g, (whole, inside: string) => {
     const parts = inside.split(/[,;]\s*/);
     if (!parts.every((p) => splitId(p))) return whole;
@@ -252,10 +278,10 @@ function relink(item: Parsed, from: Pool, to: Pool, find: (ref: string) => Memor
         kept.push(here.pool === to ? here.id : `general/${here.id}`);
         result.linksKept++;
       } else if (cited === "private" && to === "general") {
-        words.push(`a private ${KIND_WORD[kindOf(s.id) ?? "note"]}`);
+        words.push(`a private ${KIND_WORD[kindOf(s.id) ?? "line"]}`);
         result.linksWorded++;
       } else {
-        words.push(item.cites[ref] ?? `a ${KIND_WORD[kindOf(s.id) ?? "note"]} that isn't here`);
+        words.push(item.cites[ref] ?? `a ${KIND_WORD[kindOf(s.id) ?? "line"]} that isn't here`);
         result.linksWorded++;
       }
     }
