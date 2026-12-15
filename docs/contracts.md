@@ -578,7 +578,7 @@ class Models {                                              // new Models(keyrin
   // Settings
   offeringSettings(userId, offeringId): { values: AnswerSettings; sources: Partial<Record<keyof AnswerSettings, SettingSource>>;
                                           dropped: (keyof AnswerSettings)[]; defaults: ModelDefaults;   // the sampling the model reports as its own
-                                          contextWindow: { value; source: "host" | "hand" | "discovered" | "assumed" } }   // assumed: DEFAULT_CONTEXT, 131,072
+                                          contextWindow: { value; source: "host" | "hand" | "discovered" | "assumed" } }   // assumed: DEFAULT_CONTEXT, 131,072; a turn refuses it (ContextUnknown)
   refreshServed(userId, offeringId, timeoutMs = 1500): Promise<void>   // LM Studio's loaded context, parallel slots, vision and thinking, read again (before each turn, on Settings)
   rereadLocal(actor): Promise<void>   // the user's local endpoints discovered again, once per daemon run (lyricad, on the first unlock); shared ones as an administrator
   rereadDaily(now?): Promise<void>   // each endpoint not read for a day discovered again, for unlocked users with readDaily on; shared ones by an administrator (lyricad, hourly)
@@ -617,7 +617,7 @@ class Models {                                              // new Models(keyrin
   downloadHosts(actor, ctx): { id, name }[]                 // hosts model_files and download_model can reach; [] for a private or local-only ctx
   hostDashboard(userId, hostId): string                     // a direct link, at the address that last answered
 }
-// Also exported: CloudModelForbidden, NoModel, Offline (a NoModel: code "offline", task, tried), PlanWaiting (endpointId, until), isUnreachable(err),
+// Also exported: CloudModelForbidden, NoModel, Offline (a NoModel: code "offline", task, tried), PlanWaiting (endpointId, until), ContextUnknown (offeringId, model, canSet), isUnreachable(err),
 // HostRefused (with `code`), PairingFailed, HostIdentityChanged, namesTranscriber(modelId);
 // SPEECH_FORMAT (s16le, 24 kHz, mono), SPEECH_CONTENT_TYPE, MAX_CLIP_SECONDS (600), MAX_CLIP_BYTES, MAX_SPEAK_CHARS, wavData, wavSeconds, pcmSeconds, LANGUAGE;
 // STALE_DAYS, GONE_DAYS, HEALTH_MS, CAPABILITIES, ANSWER_SETTINGS, TASKS, TASK_NAMES (each task in words, for messages), THINKING_LEVELS; isRestricted,
@@ -1205,6 +1205,20 @@ Custom roles override built-ins by name.
   after `until`, and tells its parent through
   `ThreadsHost.planWaiting(userId, pool, thread, plan, until)`, once and
   with no wake.
+  A turn on a model whose context window nothing reports (no server
+  value, none by hand or from discovery; not a plan's) makes `prepareTurn`
+  throw `ContextUnknown(offeringId, model, canSet)` before any request;
+  `canSet` is `Models.mayChange(userId, endpointId)` (own endpoint, or an
+  administrator on a shared one). The hosted thread holds its messages,
+  emits `context_unknown { ask: ContextAsk }` (also in `hello.contextAsk`)
+  and waits with no retry. `POST …/threads/:pool/:id/context
+  { contextWindow }` (a whole number, 1 to 10,000,000; 400 otherwise, 409
+  with no question waiting) sets the offering's `contextWindow` by hand
+  through `setCapabilities` (403 for a non-administrator on a shared
+  endpoint), emits `context_unknown { answered }` and sends what waits;
+  with no `contextWindow` it is Not now: the question stays, marked
+  `dismissed`, in `context_unknown { ask }` and `hello`, and the messages
+  keep waiting; a later Save still answers it. A new message or Stop drops the question.
 - **Modes:** a thread in Plan mode starts only read-only roles; anything
   else is refused before a thread is made. A read-only subagent there runs
   in Plan mode itself.

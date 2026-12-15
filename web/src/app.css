@@ -2411,3 +2411,7 @@ dialog .eyebrow { margin: 10px 0 4px; }
 @media (pointer: coarse) { .command-rule .seg button, .perm-rules button.sm, .project-form .prow button.sm { min-height: var(--tap); } }
 /* The thread drawer's Mode: why some modes are refused, in view (a disabled option's tooltip never shows on a phone). */
 .mode-why { margin: -4px 0 0; font-size: 13px; }
+/* The context window question (docs/ux.md): a field wide enough for 10,000,000. */
+.context-card .card-keep input { width: 8em; }
+.context-line { margin: 4px 0 12px; font-size: 13px; }
+@media (pointer: coarse) { .context-line button { min-height: var(--tap); } }

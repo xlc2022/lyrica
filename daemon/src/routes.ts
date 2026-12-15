@@ -1786,6 +1786,23 @@ export function apiRoutes(d: Lyricad): Route[] {
       if (!s().host.get(user.id, poolOf(r), thread.id).editQueued(Number(r.params.i), String(id ?? ""), edited)) throw new HttpError(409, "Message already sent, or the queue moved. Nothing was edited.");
       return { ok: true };
     }),
+    // The context window question: `contextWindow` sets the model's window for every thread and sends what waits; none is Not now.
+    route("POST", `${t}/context`, async (r) => {
+      const user = d.userFor(r);
+      const thread = owner(d, user, (o) => threadOf(o, r));
+      const live = s().host.peek(user.id, poolOf(r), thread.id);
+      const ask = live?.contextQuestion;
+      if (!live || !ask) throw new HttpError(409, "No context window question is waiting.");
+      const { contextWindow } = await r.json<{ contextWindow?: unknown }>();
+      if (contextWindow === undefined) {
+        live.answerContext();
+        return { ok: true };
+      }
+      if (typeof contextWindow !== "number" || !Number.isInteger(contextWindow) || contextWindow < 1 || contextWindow > MAX_CONTEXT_WINDOW) throw new HttpError(400, `contextWindow is a whole number of tokens, 1 to ${MAX_CONTEXT_WINDOW}`);
+      s().models.setCapabilities(user, ask.offeringId, { contextWindow });
+      live.answerContext(contextWindow);
+      return { ok: true };
+    }),
     route("DELETE", `${t}/queue/:itemId`, (r) => {
       const user = d.userFor(r);
       const thread = owner(d, user, (o) => threadOf(o, r));
@@ -2883,6 +2900,9 @@ function offeringInfo(d: Lyricad, userId: string, id: string): Api.OfferingInfo 
   if (!o) throw new HttpError(404, `no model ${id}`);
   return toOfferingInfo(o.endpoint, o.offering);
 }
+
+/** The longest context window the context window question takes, in tokens (docs/ux.md). */
+const MAX_CONTEXT_WINDOW = 10_000_000;
 
 /** Only known capabilities, of the right types. With `clearing`, null clears one. */
 function capabilities(input: object, clearing = false): Record<string, number | boolean | string | string[] | { voices: Api.Voice[] } | null> {
