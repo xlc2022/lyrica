@@ -293,9 +293,10 @@ main, and hosts must have run `install.sh` again.
 
 ## Interface
 
-The web interface's layout and look, drawn natively and cut down. A
-mockup comes before the build; the operator approves it and UI review
-judges it.
+The web interface's layout and look, drawn natively and cut down. The
+mockup (https://claude.ai/artifact/A7WCFP2RkUTX1TeeHMT4Db; four screens:
+a chat with a coding task, the Settings drawer, Translate and Images)
+waits on the operator's approval and UI review.
 
 - **Sidebar** (as the web sidebar): the app's name, **New chat**, then
   **Images** and **Translate** as two views, then the chats, newest
