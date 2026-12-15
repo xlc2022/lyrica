@@ -1,8 +1,9 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { ABOUT_USER, MEMORY_CAPS, PRONOUN_PRESETS, type Author, type Persona, type PoolStore, type Profile } from "@lyrica/core";
+import { ABOUT_USER, MEMORY_CAPS, PRONOUN_PRESETS, scopeOf, type Author, type Persona, type PoolStore, type Profile } from "@lyrica/core";
 import { describe, expect, it } from "vitest";
 import { CONTINUATION_GUIDELINES, WORK_GUIDELINES, createLyricaExtension, DEFAULT_BUDGETS, toolGuidance, type Budgets, UNLOGGED_NOTICE, type ThreadContext } from "../src/index.ts";
 import { readMemory } from "../src/memory.ts";
+import { registerMemoryTools, saveLine } from "../src/tools.ts";
 import { lineOn } from "../../core/test/helpers.ts";
 import { withMemory } from "./helpers.ts";
 
@@ -147,6 +148,15 @@ describe("extension", () => {
     expect(readMemory(general.view, `private/e:${secret.id}#1`, generalCtx).id).toBeUndefined();
   });
 
+  it("offers remember no field for a tag: a line has a page and its text, nothing else", async () => {
+    const m = await withMemory();
+    const t = m.thread();
+    let remember: { parameters: { properties: { lines: { items: { properties: object } } } } } | undefined;
+    const pi = { registerTool: (tool: { name: string }) => { if (tool.name === "remember") remember = tool as never; } } as unknown as ExtensionAPI;
+    registerMemoryTools(pi, t.view, () => ({ threadId: t.threadId, user: { id: m.user.id, profile } }) as never);
+    expect(Object.keys(remember!.parameters.properties.lines.items.properties)).toEqual(["page", "summary", "text", "replaces"]);
+  });
+
   describe("the page about the user", () => {
     const about = (store: PoolStore, text: string, by: Author) => store.addLine(store.get(ABOUT_USER)?.id ?? store.createPage({ slug: "about-user", title: "About Ada", summary: "who Ada is" }, by), text, { author: by });
 
@@ -165,6 +175,19 @@ describe("extension", () => {
       view.own.setOutsideMemory(project.id, true);
       expect((await load(inProject)("hi")).options.sections.about).toContain("sweetie");
       owner.close();
+    });
+
+    it("is there to save on before it has a line, by its ID, outside a project only", async () => {
+      const m = await withMemory();
+      const t = m.thread();
+      const at = scopeOf(t.view, t.threadId);
+      expect(saveLine(t.view, at, { page: ABOUT_USER, text: "{user} can't stand being called sweetie." }, { author: "lyrica", thread: t.threadId }).said).toContain(`on [${ABOUT_USER}]`);
+      expect((await load(m.thread().context)("hi")).options.sections.about).toBe("- Ada can't stand being called sweetie.");
+      // The agent made it, so sleep may tidy it: it isn't the user's own words.
+      expect(t.view.own.get(ABOUT_USER)).toMatchObject({ title: "About Ada", user: false });
+      const project = t.view.own.createThread({ interface: "web", project: true, title: "Boat" });
+      const child = t.view.own.createThread({ interface: "web", parent: project.id, child: true }).id;
+      expect(() => saveLine(t.view, scopeOf(t.view, child), { page: ABOUT_USER, text: "{user} sails." }, { author: "lyrica", thread: child })).toThrow(/no page p:about-user here/);
     });
 
     it("puts the private page before the general one, both whole", async () => {

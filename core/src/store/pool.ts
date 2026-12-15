@@ -2052,6 +2052,15 @@ export class PoolStore extends PoolReader {
     return made;
   }
 
+  /** The page about the user, `p:about-user`, made if it isn't there yet: every conversation outside a project reads it whole. */
+  aboutPage(author: Author, run?: string): string {
+    if (this.db.prepare("SELECT 1 FROM pages WHERE slug = ?").get(ABOUT_USER.slice(2))) return ABOUT_USER;
+    const made = this.createPage({ title: "About {user}", summary: "What {user} is like, prefers, dislikes and cares about", slug: ABOUT_USER.slice(2) }, author, run);
+    // Its title and summary are the harness's words, not a user's own, whoever made it.
+    this.db.prepare("UPDATE pages SET user = 0 WHERE slug = ?").run(made.slice(2));
+    return made;
+  }
+
   /**
    * Changes a memory from the memory browser: a page's title, summary or lines (its text, one line per line: a line
    * whose words are unchanged stays as it was, a new one is the user's, a missing one is deleted), a line's words, a

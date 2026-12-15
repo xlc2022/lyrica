@@ -183,9 +183,8 @@ describe("a night's sleep", () => {
     // The wake phase never saw the dream: not in recall, not by reading it, not from the dream's thread.
     expect(seen.wake.length).toBeGreaterThan(2);
     for (const c of seen.wake) expect(said(c)).not.toMatch(/Moonlit tomatoes|ladder\./);
-    const journal = v.own.listJournal(1)[0]!;
     expect(v.own.search("moonlit tomatoes ladder")).toEqual([]);
-    expect(readView(scopeOf(v, t.thread), journal.id)).toBeUndefined();
+    expect(readView(scopeOf(v, t.thread), journal!.id)).toBeUndefined();
     expect(readView(scopeOf(v, t.thread), `t:${run.phases.dream!.thread}`)).toBeUndefined();
     // It is kept with what it read, so it goes when that does.
     expect(v.own.dreamReads("").map((d) => d.id)).toContain(t.note);

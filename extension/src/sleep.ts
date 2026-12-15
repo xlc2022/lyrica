@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { AgentSessionEvent, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import {
-  pronounLabel, CORE_LIMIT, emptySleepMaterial, dreamsOnDeleted, kindOf, NoModel, CloudModelForbidden, resolve, sleepInstruction, tidyScope, tidyScopes,
+  pronounLabel, ABOUT_USER, CORE_LIMIT, projectSlug, emptySleepMaterial, dreamsOnDeleted, kindOf, NoModel, CloudModelForbidden, resolve, sleepInstruction, tidyScope, tidyScopes,
   type CallContext, type Memory, type Models, type PersonaProposals, type PersonaStore, type Pool, type PoolView, type Scope,
   type SkipReason, type SleepItem, type SleepMaterial, type SleepLimit, type SleepPhase, type SleepRunRecord, type Users,
 } from "@lyrica/core";
@@ -613,7 +613,11 @@ export function sleepTools(phase: SleepPhase, s: SleepTools): ExtensionFactory {
           page: Type.String({ description: "The page they go to, like p:homelab." }),
         }),
         async execute(_id, params) {
-          const page = own.get(params.page.trim(), { raw: true });
+          const named = params.page.trim();
+          // The page about the user, and a project's main page, are there to move to even before they have a line.
+          const fixed = !s.scope.project && named === ABOUT_USER ? own.aboutPage("sleep", s.runId)
+            : s.scope.project && named === `p:${projectSlug(s.scope.project)}` ? own.mainPage(s.scope.project, "sleep", s.runId) : named;
+          const page = own.get(fixed, { raw: true });
           if (page?.kind !== "page" || (page.project ?? undefined) !== s.scope.project) throw new Error(`there is no page ${params.page} here`);
           own.moveLines(params.lines.map(mine), page.id, "sleep", s.runId);
           return text(`Moved to [${page.id}].`);
