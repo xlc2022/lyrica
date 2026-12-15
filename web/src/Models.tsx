@@ -93,7 +93,7 @@ export function stateOf(ep: Endpoint, host?: Host): { dot: string; word: string;
 }
 
 /** Up, but its model list wasn't read again after a change, so the list may be stale: the error is the tooltip. */
-const listNotRead = (error: string) => ({ dot: "away", word: "List not read", tip: `Its model list couldn't be read again after the last change: ${error}` });
+const listNotRead = (error: string) => ({ dot: "away", word: "List not read", tip: `Model list not read after the last change: ${error}` });
 
 /** A plan whose usage limit holds now. */
 const limited = (ep: Endpoint) => !!ep.limitedUntil && Date.parse(ep.limitedUntil) > Date.now();
