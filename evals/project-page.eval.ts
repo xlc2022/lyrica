@@ -14,16 +14,16 @@ import { withModels } from "../core/test/helpers.ts";
 // page the next morning.
 //
 // Thread 1 of the "Garden app" project: Ada says "Let's use SQLite, not
-// Postgres." She notes it. That night, sleep keeps the project's page.
+// Postgres." The agent notes it. That night, sleep keeps the project's page.
 // Expected: the page states the decision, citing the note, and a later
 // thread of the project has it in context.
 //
-// By hand: in a project, say the first line in a thread, check she noted it,
+// By hand: in a project, say the first line in a thread, check the agent noted it,
 // run /sleep, and open the project's page in the memory browser.
 //
 // Scripted: pi-ai's fake model plays the conversation and a scripted model
 // plays the night, writing the page only if the note and the page's slug
-// reached consolidation. It checks what reaches her, not how well a model
+// reached consolidation. It checks what reaches the agent, not how well a model
 // writes.
 
 const persona: Persona = { core: [{ path: "SOUL.md", text: "She is Lyrica." }], topics: [] };

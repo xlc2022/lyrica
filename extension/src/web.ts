@@ -30,7 +30,7 @@ export interface WebTools {
   reader?(): PageReader | undefined;
 }
 
-/** What web_fetch says when Page reader is on and she gave no question. */
+/** What web_fetch says when Page reader is on and the agent gave no question. */
 const ASK = "Page reader is on in this conversation: web_fetch needs a question, and another model reads the page and answers it.";
 
 /** Statuses that say the site turned the request away. */
@@ -39,7 +39,7 @@ const REFUSING = new Set([401, 403, 429]);
 /** How much of a page one browse action answers with; `read` with an offset goes on. */
 const BROWSE_CHARS = 12_000;
 
-/** A check box on a page that asks whether she is a person, as browse's page text shows it. */
+/** A check box on a page that asks whether the visitor is a person, as browse's page text shows it. */
 const BOT_BOX = /\[\d+\] checkbox "[^"\n]*\b(robot|human|bot)\b/i;
 /** What browse adds, outside the markers, when the administrator allows it and the page shows such a box. */
 const BOT_ALLOWED = "The administrator lets you tick a simple check box that asks whether you are a robot: click it, then read the page again.";
@@ -119,7 +119,7 @@ export function createWebExtension(web: WebTools): ExtensionFactory {
       async execute(_id, p, signal) {
         const reader = web.reader?.();
         if (reader && !p.question?.trim()) return text(ASK, true);
-        // With Page reader on she gets the reader's answer about this part of the page, still marked as outside content.
+        // With Page reader on the agent gets the reader's answer about this part of the page, still marked as outside content.
         const answer = async (from: string, part: { text: string; note?: string }) => {
           if (!reader) return text(`${outside(from, withSections(part))}${part.note ? `\n${part.note}` : ""}`);
           let read: Awaited<ReturnType<PageReader>>;
@@ -151,7 +151,7 @@ export function createWebExtension(web: WebTools): ExtensionFactory {
         const target = web.target();
         if (!target.run) return text("web_fetch runs only in the sandbox.", true);
         try {
-          // A page that echoes a request back never shows her the sandbox's credentials.
+          // A page that echoes a request back never shows the agent the sandbox's credentials.
           const secrets = target.secrets?.() ?? [];
           // The run's output is capped too: curl's own limit counts bytes on the wire, and a compressed body can inflate far past it.
           const run = async (argv: string[], timeoutMs: number) => {
@@ -172,7 +172,7 @@ export function createWebExtension(web: WebTools): ExtensionFactory {
             if (rendered) web.tally?.("render", rendered.check ? { check: rendered.check } : undefined);
             if (rendered && rendered.text.length > page.text.length) page = rendered;
           }
-          // A site that turns curl away often answers a browser: say so in the failure itself, where she reads it.
+          // A site that turns curl away often answers a browser: say so in the failure itself, where the agent reads it.
           if (page.isError) return text(page.refused && web.browser ? `${page.text} ${FETCH_REFUSED}` : page.text, true);
           // Again on the text, which a charset, Markdown or a PDF's streams may have spelled differently from the bytes.
           if (secrets.length) page = { text: maskSecrets(Buffer.from(page.text), secrets).toString("utf8") };

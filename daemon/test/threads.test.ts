@@ -97,7 +97,7 @@ describe("a conversation", () => {
     const { rt, ada, model, path, stop } = await setup();
     let started!: () => void;
     const called = new Promise<void>((resolve) => { started = resolve; });
-    // The model never answers: lyricad stops in the middle of her turn.
+    // The model never answers: lyricad stops in the middle of the agent's turn.
     model.reply(() => { started(); return new Promise<{ text: string }>(() => {}); });
     expect((await ada.post(`${path}/messages`, { text: "keep this through a crash" })).body).toEqual({ queued: false });
     await called;
@@ -107,7 +107,7 @@ describe("a conversation", () => {
     await browser(again.base).post("/api/unlock", { passphrase: "passphrase" });
     const ada2 = await login(again.base, "ada", "pw");
     const after = (await ada2.get<MessagePage>(`${path}/messages`)).body;
-    // Stopping mid-turn may leave her aborted, empty reply; the person's message is there exactly once.
+    // Stopping mid-turn may leave an aborted, empty reply; the person's message is there exactly once.
     expect(after.messages.filter((m) => m.role === "user").map((m) => m.parts)).toEqual([[{ type: "text", text: "keep this through a crash" }]]);
     // No automatic re-send: the person retries it.
     await new Promise((r) => setTimeout(r, 300));
@@ -171,7 +171,7 @@ describe("a conversation", () => {
     try {
       await ada.post(`${path}/messages`, { text: "think about it" });
       await first.until((e) => e.type === "text");
-      // She opens another thread and comes back: a new stream, with no Last-Event-ID.
+      // The person opens another thread and comes back: a new stream, with no Last-Event-ID.
       const back = ada.events(`${path}/events`);
       await back.until(is("hello"));
       expect(back.events.map((e) => e.event)).toEqual([
@@ -373,7 +373,7 @@ describe("permission prompts", () => {
     expect(asked[0]!.expiresAt).toBeUndefined();
     expect(asked.at(-1)).toMatchObject({ tool: "bash", args: { command: "echo hi" }, held: true });
     expect(stream.events.some((e) => e.event.type === "permission_end")).toBe(false);
-    // Her result says it waits on the person, and to end her turn.
+    // The agent's result says it waits on the person, and to end the turn.
     expect(JSON.stringify(model.requests[1]!.messages)).toContain("stays on the person's card");
     // A view that opens now, and Notifications, still show it.
     const late = ada.events(`${path}/events`);
@@ -383,7 +383,7 @@ describe("permission prompts", () => {
     const listed = (await ada.get<{ items: { id: string }[] }>(`/api/u/${rt.ada.id}/notifications`)).body.items;
     expect(listed.map((n) => n.id)).toContain(`permission:${asked[0]!.requestId}`);
 
-    // The yes wakes her; she makes the same call again, and it runs with no new card.
+    // The yes wakes the agent; it makes the same call again, and it runs with no new card.
     model.reply({ tools: [{ name: "bash", args: { command: "echo hi" } }] }, { text: "Done." });
     const from = stream.events.length;
     expect((await ada.post(`${path}/permissions/${asked[0]!.requestId}`, { allow: true })).status).toBe(200);
@@ -395,7 +395,7 @@ describe("permission prompts", () => {
     stream.close();
   });
 
-  it("ends a yes she doesn't use with the turn that told her, and the person's Stop takes an unused one", async () => {
+  it("ends a yes the agent doesn't use with the turn that told it, and the person's Stop takes an unused one", async () => {
     const { ada, model, path, thread, d, rt } = await setup({ permissionMs: 300 });
     const settings = () => d.services!.workspace.settings(rt.ada.id);
     await ada.patch(`${path}/settings`, { mode: "ask" });
@@ -404,7 +404,7 @@ describe("permission prompts", () => {
     await ada.post(`${path}/messages`, { text: "say hi" });
     await stream.until(is("turn_end"));
     const request = stream.events.find((e) => e.event.type === "permission")!.event as PermissionRequest;
-    // Woken by the yes, she doesn't make the call: the grant ends with that turn.
+    // Woken by the yes, the agent doesn't make the call: the grant ends with that turn.
     model.reply({ text: "Never mind." });
     const from = stream.events.length;
     await ada.post(`${path}/permissions/${request.requestId}`, { allow: true });
@@ -442,7 +442,7 @@ describe("permission prompts", () => {
     await again.stop();
   });
 
-  it("a command that waits with a long sleep goes back to her before anyone is asked", async () => {
+  it("a command that waits with a long sleep goes back to the agent before anyone is asked", async () => {
     const { ada, model, path } = await setup();
     await ada.patch(`${path}/settings`, { mode: "acceptEdits" });
     model.reply({ tools: [{ name: "bash", args: { command: "sleep 200; cat /workspace/scratch/run.log" } }] });
@@ -572,7 +572,7 @@ describe("a Proxmox machine", () => {
       await ada.post(`${otherPath}/permissions/${asked.requestId}`, { allow: false });
       await elsewhere.until(is("turn_end"));
 
-      // The token's secret is nowhere she, the API or the log can show.
+      // The token's secret is nowhere the agent, the API or the log can show.
       const secret = PVE_TOKEN.split("=")[1]!;
       const shown = JSON.stringify([
         (await ada.get(u)).body, (await ada.get(`${path}/messages`)).body, (await ada.get(`${otherPath}/messages`)).body,
@@ -581,14 +581,14 @@ describe("a Proxmox machine", () => {
       expect(shown).toContain("Asked pve1 to reboot 101 web");
       expect(shown).not.toContain(secret);
 
-      // Its row says how her last call went, and a token on Ada's own Proxmox user is marked as her account.
+      // Its row says how the agent's last call went, and a token on Ada's own Proxmox user is marked as Ada's account.
       expect((await ada.get<MachineInfo[]>(u)).body).toEqual([expect.objectContaining({ name: "pve", state: { kind: "online", since: expect.any(String) } })]);
       const OWN = "ada@pam!lyrica=7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f";
       pve.tokens.push(OWN);
       const mine = await ada.post<MachineInfo>(u, { kind: "proxmox", name: "pve-mine", address: pve.address, token: OWN, hostKey: pve.fingerprint, pool: "general", asUser: true, user: "ada@pam" });
       expect(mine.body).toMatchObject({ name: "pve-mine", tokenId: "ada@pam!lyrica", asUser: true });
       expect(mine.body.state).toBeUndefined();
-      // A private machine whose address leaves her network is refused, and the refusal is its row's state until Ada confirms it.
+      // A private machine whose address leaves the operator's network is refused, and the refusal is its row's state until Ada confirms it.
       await ada.patch(`${u}/pve-mine`, { pool: "private", address: "https://192.0.2.7:8006" });
       const refused = await ada.post<{ error: string }>(`${u}/pve-mine/key`, { hostKey: pve.fingerprint });
       expect(refused.status).toBe(400);
@@ -607,7 +607,7 @@ describe("a Proxmox machine", () => {
 });
 
 describe("modes and switches", () => {
-  it("shows a plan as a request any view can answer; approving it switches the mode and she carries on", async () => {
+  it("shows a plan as a request any view can answer; approving it switches the mode and the agent carries on", async () => {
     const { ada, model, path } = await setup({ permissionMs: 5_000 });
     await ada.patch(`${path}/settings`, { mode: "plan" });
     model.reply({ tools: [{ name: "propose_plan", args: { plan: "1. Run the tests" } }] }, { tools: [{ name: "bash", args: { command: "npm test" } }] }, { text: "ok" });
@@ -880,7 +880,7 @@ const has = (cmd: string) => { try { execFileSync("which", [cmd], { stdio: "igno
 const homeRunnable = process.getuid?.() !== 0 && has("bwrap") && has("gocryptfs") && has("fusermount3") && existsSync("/dev/fuse");
 
 describe.skipIf(!homeRunnable)("uploads", () => {
-  it("saves a file into uploads/, where her read can open it", async () => {
+  it("saves a file into uploads/, where the agent's read can open it", async () => {
     const { ada, model, path } = await setup();
     const up = await ada.call<UploadResponse>("POST", `${path}/uploads?name=notes.txt`, Buffer.from("seed list: tomatoes"), { "content-type": "application/octet-stream" });
     expect(up.body).toEqual({ path: "/workspace/uploads/notes.txt" });

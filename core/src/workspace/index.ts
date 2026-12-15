@@ -100,7 +100,7 @@ const ownGrants = (t: WorkspaceThread, grants: Grant[]): Grant[] => (t.coordinat
 export interface ClaudePlanDirs {
   /** CLAUDE_CONFIG_DIR: Claude Code's sign-in and its session transcripts. */
   config: string;
-  /** The pointers from her threads' sessions to Claude Code's sessions. */
+  /** The pointers from the agent's thread sessions to Claude Code's sessions. */
   sessions: string;
   /** The empty folder Claude Code runs in, the same for every thread, so their prompts share a prefix. */
   work: string;
@@ -186,14 +186,14 @@ export interface ThreadGitRepository extends ThreadRepository {
   host: string;
   /** Where the clone is, inside the sandbox: /workspace/repos/<last part of the name>. */
   path: string;
-  /** Whether this thread's sandbox gets the account's token now: its network reaches the host, and a private host hasn't left her network. */
+  /** Whether this thread's sandbox gets the account's token now: its network reaches the host, and a private host hasn't left the operator's network. */
   reachable: boolean;
 }
 
 /** One repository an account can see, for Add repository. */
 export interface GitRepositoryInfo { name: string; account: string }
 
-/** An MCP server as one thread's session registers it: granted, of its pool, and on her network if private. A local one has a command and no URL. */
+/** An MCP server as one thread's session registers it: granted, of its pool, and on the operator's network if private. A local one has a command and no URL. */
 export interface ThreadMcpServer { name: string; url: string; token: string; command?: string[]; description: string | null }
 
 /** What `Workspace.addMcpServer` and `probeMcpServer` take: a URL with an optional token, or a command with its environment. */
@@ -202,7 +202,7 @@ export interface McpServerInput { name: string; url?: string; token?: string; co
 /** A machine as one thread sees it: granted, of its pool, with its limit. */
 export interface ThreadMachine { name: string; kind: MachineKind; limit: MachineLimit; root: string | null; asUser?: boolean }
 
-/** What adding a machine needs before it is saved: the key she will use and what the machine showed. */
+/** What adding a machine needs before it is saved: the key the agent will use and what the machine showed. */
 export interface MachineProbe {
   /** SSH: refers to the key pair kept in memory for this machine until it is added. */
   draft?: string;
@@ -212,11 +212,11 @@ export interface MachineProbe {
   setup: string;
   /** NixOS: the rebuild that applies `setup`, a module for the configuration, then the fingerprint. */
   rebuild?: string;
-  /** SSH on her own account: sudo for everything, and sudo with a password, each a command to paste on its own (`machineSudo`). */
+  /** SSH on the agent's own account: sudo for everything, and sudo with a password, each a command to paste on its own (`machineSudo`). */
   sudo?: { everything: string; password: string };
   /** The host key the machine showed, or for Proxmox its certificate's, when it answered. */
   fingerprint?: string;
-  /** Whether her key was accepted. Always false for Proxmox: the token is tried only at Confirm, against the confirmed certificate. */
+  /** Whether the agent's key was accepted. Always false for Proxmox: the token is tried only at Confirm, against the confirmed certificate. */
   login: boolean;
   /** Why the test failed, in plain words. */
   problem?: string;
@@ -240,12 +240,12 @@ export function parseMachineAddress(address: string): { username: string; host: 
 
 /**
  * A host's addresses, and whether any is outside the operator's own network.
- * A resolver that never answers is no answer. A name in her tailnet is her
- * tailscaled's to resolve (this machine's resolver doesn't know MagicDNS
- * names), and is on her own network by definition.
+ * A resolver that never answers is no answer. A name in the harness's tailnet is for its
+ * tailscaled to resolve (this machine's resolver doesn't know MagicDNS
+ * names), and is on the operator's own network by definition.
  */
 export async function resolveHost(host: string): Promise<{ addresses: string[]; outside: boolean }> {
-  // The name itself stands for its address: the SSH and Proxmox connections take it through her tailscaled (models/tailnet.ts).
+  // The name itself stands for its address: the SSH and Proxmox connections take it through the harness's tailscaled (models/tailnet.ts).
   if (tailnetName(host)) return { addresses: [host], outside: false };
   const addresses = isIP(host) ? [host] : await Promise.race([
     lookup(host, { all: true }).then((all) => all.map((a) => a.address)),
@@ -273,7 +273,7 @@ export class Workspace {
   private readonly settingsByUser = new Map<string, WorkspaceSettings>();
   private readonly changesByUser = new Map<string, FileChanges>();
   private readonly sshTargets = new Map<string, SshTarget>();
-  /** Private Git accounts whose host has newly left her network, by `<userId>/<name>`: no token goes out until the user confirms. */
+  /** Private Git accounts whose host has newly left the operator's network, by `<userId>/<name>`: no token goes out until the user confirms. */
   private readonly gitRefused = new Set<string>();
   /** The email each account's commits carry, asked of its host once per daemon run, by `user/account/host/login`. */
   private readonly gitEmails = new Map<string, string>();
@@ -404,7 +404,7 @@ export class Workspace {
     return sortOutputs([...running, ...kept], sort);
   }
 
-  /** What her write and edit calls did to the user's files, with snapshots in their home workspace. */
+  /** What the agent's write and edit calls did to the user's files, with snapshots in their home workspace. */
   changes(userId: string): FileChanges {
     let c = this.changesByUser.get(userId);
     if (!c) {
@@ -480,7 +480,7 @@ export class Workspace {
    * paths as it sees them) or that it wrote there, copied to the same path in its own folder (its own shared/ for
    * /shared), with its thumbnail or a clip's poster, so its links still open. Nothing is moved, so the parent's
    * links still open too, and a file already at the new path is left. Runs in a sandbox with no network, the old
-   * folders read-only, so a symlink she left can't point a copy anywhere else. Call before its settings lose the
+   * folders read-only, so a symlink the agent left can't point a copy anywhere else. Call before its settings lose the
    * parent. Returns how many files it copied.
    */
   async keepFiles(t: WorkspaceThread, mentioned: string[]): Promise<number> {
@@ -527,7 +527,7 @@ export class Workspace {
    * folder; one working in a folder the file doesn't hold (`covered` says which threads it holds) gives the files
    * its messages name or it wrote there and in /shared, as Detach copies them; one whose folder the file holds
    * gives nothing more. Each part is read as a tar stream in a sandbox with no network and the folder read-only,
-   * regular files only, so nothing lands on disk and a symlink she left is never followed.
+   * regular files only, so nothing lands on disk and a symlink the agent left is never followed.
    */
   bundleFiles(t: WorkspaceThread, mentioned: string[], covered: (threadId: string) => boolean): BundledFiles[] {
     const s = this.settings(t.userId);
@@ -753,9 +753,9 @@ export class Workspace {
       repositories: () => this.repositoriesFor(t),
       /** Clones or fetches the thread's repositories, at the start of a turn: what failed, in plain words. */
       cloneRepositories: () => this.cloneFor(t),
-      /** She adds a repository to the thread, after the user approved it. */
+      /** The agent adds a repository to the thread, after the user approved it. */
       addRepository: (r: ThreadRepository) => this.addRepository(t, r),
-      /** What the thread's pool's Git accounts can see, for her to pick from. */
+      /** What the thread's pool's Git accounts can see, for the agent to pick from. */
       gitAccounts: () => this.settings(t.userId).gitAccounts().filter((a) => a.pool === t.pool).map((a) => ({ name: a.name, kind: a.kind, host: a.host })),
       /** One action on one of the thread's Proxmox machines. */
       proxmox: (machine: string, action: ProxmoxAction, vm?: string) => this.proxmox(t, machine, action, vm),
@@ -766,7 +766,7 @@ export class Workspace {
       takeGrant: (key: string) => { try { return this.settings(t.userId).takeGrant(t.threadId, key); } catch { return false; } },
       /** The MCP servers the thread may use now, read at every call. */
       mcpServers: () => this.mcpServersFor(t),
-      /** Checks each private server's host at the start of a turn: one that left her network is held back until the user confirms. */
+      /** Checks each private server's host at the start of a turn: one that left the operator's network is held back until the user confirms. */
       checkMcpServers: () => this.checkMcpServers(t),
       /** How a connection to one of its servers went, for Settings. */
       mcpServerState: (name: string, kind: McpStateKind) => { try { this.settings(t.userId).mcpServerState(name, kind); } catch { /* locked: shown only */ } },
@@ -787,21 +787,21 @@ export class Workspace {
       setMode: (mode: PermissionMode) => { this.settings(t.userId).setThread(t.threadId, t.pool, { mode }); },
       network: (): Network => this.network(t),
       folders: () => this.folders(t),
-      /** Called after her write or edit tool changed a file, so removing the turn can undo it. */
+      /** Called after the agent's write or edit tool changed a file, so removing the turn can undo it. */
       recordChange: (c: NewChange) => { this.changes(t.userId).record(t.pool, t.threadId, c); },
       /** A bash call starts: its whole output is kept as it comes, and with the thread once it ends (`c<n>`). */
       keepOutput: (o: { call: string; place: string; command: string; cwd: string }) => this.keepCall(t, o),
       /** The file whichever thread names it (`fileKey`). */
       fileKey: (path: string) => this.fileKey(t, path),
-      /** Her write or edit call wrote this file (as she sees it). */
+      /** The agent's write or edit call wrote this file (as it sees the path). */
       madeFiles: (paths: string[]) => { try { this.madeFiles(t, paths); } catch { /* locked: unrecorded */ } },
-      /** Her sandbox command starts: until it ends, another thread's sweep of the same folders can't tell whose a change is. */
+      /** The agent's sandbox command starts: until it ends, another thread's sweep of the same folders can't tell whose a change is. */
       commandStarted: (since: Date) => { this.commandStarted(t, since); },
       /** In the background, estimate file origins from mtimes within the command's run. */
       madeDuring: (since: Date, until: Date, found?: (paths: string[]) => void) => { this.sweepDuring(t, since, until, found); },
       /** A sandbox for page preview: no network or credentials, folders read-only (previewTargetFor). */
       previewTarget: () => this.previewTargetFor(t),
-      /** Files the panel added or removed since her last turn, names only; taking them clears them. */
+      /** Files the panel added or removed since the agent's last turn, names only; taking them clears them. */
       fileNotes: () => this.settings(t.userId).takeFileNotes(t.threadId),
       ...(this.opts.onJobEnd ? {
         /** Starts a background command in the sandbox or on one of the thread's machines; the call was approved already. */
@@ -809,14 +809,14 @@ export class Workspace {
           const target = this.targetFor(t, machine);
           // A machine's job connects in the background, so one started while the machine reboots waits for it.
           if (machine) return this.jobs.start(t, machine, target, command, machineReady(target), timeoutS, o);
-          // A sandbox job gets no sweep of its own, but it writes in her folders while it runs.
+          // A sandbox job gets no sweep of its own, but it writes in the thread's folders while it runs.
           const run = this.commandStarted(t, new Date());
           try {
             return this.jobs.start(t, "sandbox", target, command, await target.cwd(), timeoutS, { ...o, done: () => this.commandEnded(run, new Date()) });
           } catch (err) { this.commandEnded(run, new Date()); throw err; }
         },
         jobs: () => this.jobs.list(t),
-        // She reads what a terminal would have shown (foldOutput), not every frame of a progress bar.
+        // The agent reads what a terminal would have shown (foldOutput), not every frame of a progress bar.
         jobOutput: (id: string) => { const { job: { kind: _k, bytes: _b, dropped: _d, ...job }, output } = this.outputOf(t, id); return { job, output: foldOutput(output) }; },
         stopJob: (id: string) => this.jobs.stop(t, id),
       } : {}),
@@ -854,8 +854,8 @@ export class Workspace {
   }
 
   /**
-   * Where a path she sees lies among the thread folders, for the record of which thread wrote it: the thread whose
-   * folder holds it and the path inside that folder. /shared is `shared/` in her family's topmost folder. A grant's
+   * Where a path the agent sees lies among the thread folders, for the record of which thread wrote it: the thread whose
+   * folder holds it and the path inside that folder. /shared is `shared/` in the thread family's topmost folder. A grant's
    * path, or one outside every folder, has none.
    */
   originKey(t: WorkspaceThread, path: string): { folder: string; path: string } | undefined {
@@ -910,7 +910,7 @@ export class Workspace {
     return out;
   }
 
-  /** Thread `t` wrote these files (as she sees them). With `since`, estimated by the sweep over a command's run. */
+  /** Thread `t` wrote these files (as the agent sees them). With `since`, estimated by the sweep over a command's run. */
   madeFiles(t: WorkspaceThread, paths: string[], since?: Date): void {
     const s = this.settings(t.userId);
     const byFolder = new Map<string, string[]>();
@@ -1004,7 +1004,7 @@ export class Workspace {
 
   /**
    * Which thread wrote each entry of a listing, by its path; a whole listing of one folder (`dir`, not cut short)
-   * also drops the records of what it no longer holds, since her commands can delete files the panel never sees go.
+   * also drops the records of what it no longer holds, since the agent's commands can delete files the panel never sees go.
    */
   fileOrigins(t: WorkspaceThread, entries: FileEntry[], dir?: string): Map<string, string> {
     const s = this.settings(t.userId);
@@ -1028,10 +1028,10 @@ export class Workspace {
    * The thread's Files panel: its folder, its family's /shared (a root of its
    * own unless that is inside the folder it works in, as for the family's top
    * thread and those working in its folder, which still reach it at /shared,
-   * as her tools do) and grants, every operation in
+   * as the agent's tools do) and grants, every operation in
    * a fresh sandbox with no network. Grants are checked against the allowed
-   * paths as they are now, as for her tools. In a project chat each of its
-   * threads' folders she may read (familyFolders) is a read-only root too,
+   * paths as they are now, as for the agent's tools. In a project chat each of its
+   * threads' folders the agent may read (familyFolders) is a read-only root too,
    * so the person finds every thread's files from the chat.
    */
   files(t: WorkspaceThread): ThreadFiles {
@@ -1197,7 +1197,7 @@ export class Workspace {
    * The user's Claude plan's folders (docs/models.md, "Claude on the user's
    * plan"): `claude-plan/` in their encrypted home workspace, which no
    * thread's sandbox mounts. Claude Code's sign-in and transcripts are in
-   * `config`, the pointers from her threads to its sessions in `sessions`;
+   * `config`, the pointers from the agent's threads to its sessions in `sessions`;
    * it runs in the empty `work` and writes temporary files in `tmp`. Throws
    * while the home isn't mounted.
    */
@@ -1341,7 +1341,7 @@ export class Workspace {
 
   /**
    * Starts the thread's browser driver in a sandbox with the thread's
-   * network (its switches and allowed hosts, as her bash has them) and
+   * network (its switches and allowed hosts, as the agent's bash has them) and
    * the profile, and nothing else of the thread's: no folders, grants or
    * credentials, so a page has no file or token to reach. It holds one of
    * the thread's background-command slots while it runs, so Lock, a
@@ -1513,13 +1513,13 @@ export class Workspace {
    * The credentials the thread's sandbox runs may use, for their relay
    * (relay.ts), which keeps them in this process: the token of each
    * repository the thread has, of an account of its pool, whose host its
-   * network reaches (a private account whose host has left her network
+   * network reaches (a private account whose host has left the operator's network
    * gives nothing until the user confirms). Anywhere else none.
    */
   credentialsFor(t: WorkspaceThread): Credentials {
     const s = this.settings(t.userId);
     const forge = this.repositoriesFor(t).filter((r) => r.reachable).map((r) => ({ name: r.name, account: s.gitAccount(r.account)!, ...(r.readOnly ? { readOnly: true } : {}) }));
-    // Her commits carry the first repository's account, so a fresh clone can commit without her picking a name.
+    // The agent's commits carry the first repository's account, so a fresh clone can commit without picking a name.
     const a = forge[0]?.account;
     return {
       forge,
@@ -1532,7 +1532,7 @@ export class Workspace {
    * Clones each of the thread's repositories into its repos/ (or fetches it,
    * once cloned), in the thread's sandbox with that run's credentials, and
    * records how each account did. A private account's host is checked first:
-   * one that has left her network gets no token until the user confirms. Returns
+   * one that has left the operator's network gets no token until the user confirms. Returns
    * what failed, one plain line each; nothing failing returns none.
    */
   async cloneFor(t: WorkspaceThread): Promise<string[]> {
@@ -1581,7 +1581,7 @@ export class Workspace {
   /**
    * Installs a clone's dependencies, with the project's setup command or what
    * its lockfile names, when the clone hasn't got them for its lockfile yet
-   * (setup.ts). A failure is a line for her prompt; the same failure isn't
+   * (setup.ts). A failure is a line for the agent's prompt; the same failure isn't
    * tried again for an hour, unless the command or a lockfile changes.
    */
   private async setupClone(t: WorkspaceThread, box: Sandbox, repo: string, path: string): Promise<string | undefined> {
@@ -1601,7 +1601,7 @@ export class Workspace {
     return this.setupFailed.after(id, setupOutcome(repo, { code: out.code, stderr: out.stderr.toString() }, mask));
   }
 
-  /** She adds a repository to the thread, once the user approved it: checked like any change to the thread's settings. */
+  /** The agent adds a repository to the thread, once the user approved it: checked like any change to the thread's settings. */
   addRepository(t: WorkspaceThread, r: ThreadRepository): ThreadRepository[] {
     const s = this.settings(t.userId);
     const now = s.thread(t.threadId).repositories;
@@ -1620,13 +1620,13 @@ export class Workspace {
       const me = await this.forgeApi(a, "/user") as { id?: unknown };
       this.gitEmails.set(key, noReplyEmail(a, me));
     } catch {
-      // The guessed address still lets her commit.
+      // The guessed address still lets the agent commit.
     }
   }
 
   /**
    * Checks a Git account's host before it is used. A private account whose
-   * host has newly left her network is refused until the user confirms, so a DNS
+   * host has newly left the operator's network is refused until the user confirms, so a DNS
    * change can't get past the warning; a general one only records it. The
    * refusal is the account's state, which is where Settings offers Use anyway.
    */
@@ -1721,7 +1721,7 @@ export class Workspace {
 
   /**
    * Saves a Git account once its token works. A private account's host must
-   * resolve on her own network, or `offNetworkConfirmed` (the Add anyway
+   * resolve on the operator's own network, or `offNetworkConfirmed` (the Add anyway
    * dialog); a GitHub account is general only.
    */
   async addGitAccount(userId: string, input: Omit<GitAccountConfig, "offNetwork" | "state" | "webhookSecret"> & { offNetworkConfirmed?: boolean }): Promise<GitAccountConfig> {
@@ -1736,7 +1736,7 @@ export class Workspace {
     return s.addGitAccount({ ...a, host, offNetwork: outside }, "signedIn");
   }
 
-  /** Changes a Git account's name, host, account or pool; a private one moved to a host off her network needs `offNetworkConfirmed`. */
+  /** Changes a Git account's name, host, account or pool; a private one moved to a host off the operator's network needs `offNetworkConfirmed`. */
   async updateGitAccount(userId: string, name: string, change: Partial<Pick<GitAccountConfig, "name" | "host" | "account" | "pool">> & { offNetworkConfirmed?: boolean }): Promise<GitAccountConfig> {
     const s = this.settings(userId);
     const before = s.gitAccount(name);
@@ -1755,7 +1755,7 @@ export class Workspace {
     return s.gitAccount(a.name)!;
   }
 
-  /** Replace token: the new one is checked against the host before it replaces the old, and the host against her network before that. */
+  /** Replace token: the new one is checked against the host before it replaces the old, and the host against the operator's network before that. */
   async setGitToken(userId: string, name: string, token: string): Promise<GitAccountConfig> {
     const s = this.settings(userId);
     const a = s.gitAccount(name);
@@ -1819,7 +1819,7 @@ export class Workspace {
 
   /**
    * Starts one of the thread's local servers in its sandbox (its folders,
-   * grants and network, as her bash has them), with the server's own
+   * grants and network, as the agent's bash has them), with the server's own
    * environment under the sandbox's, holding one of the thread's
    * background-command slots while it runs (docs/workspace.md, "MCP servers").
    */
@@ -1898,7 +1898,7 @@ export class Workspace {
     return probeMcp(mcpUrl(input.url ?? ""), input.token?.trim() || undefined, this.opts.forgeFetch);
   }
 
-  /** Whether a server's host resolves outside her network; a private one needs the user's confirmation then. */
+  /** Whether a server's host resolves outside the operator's network; a private one needs the user's confirmation then. */
   private async mcpOutside(url: string, pool: Pool, confirmed: boolean | undefined): Promise<boolean> {
     const host = mcpHost(url);
     const { outside } = await resolveHost(parseHost(host).host);
@@ -1908,7 +1908,7 @@ export class Workspace {
 
   /**
    * Saves a server once it answers. A private remote server's host must
-   * resolve on her own network, or `offNetworkConfirmed` (the Add anyway
+   * resolve on the operator's own network, or `offNetworkConfirmed` (the Add anyway
    * dialog); a local server has no host to check.
    */
   async addMcpServer(userId: string, input: McpServerInput): Promise<McpServerConfig> {
@@ -1930,7 +1930,7 @@ export class Workspace {
     return s.addMcpServer({ name: input.name, url, token, command: [], env: {}, pool: input.pool, description: probe.description, tools: probe.tools, offNetwork: outside, ...limits }, "online");
   }
 
-  /** Changes a server's name, URL, command or pool. A new URL or command is checked again; a private one moved off her network needs `offNetworkConfirmed`. */
+  /** Changes a server's name, URL, command or pool. A new URL or command is checked again; a private one moved off the operator's network needs `offNetworkConfirmed`. */
   async updateMcpServer(userId: string, name: string, change: { name?: string; url?: string; command?: string[]; pool?: Pool; dailyLimit?: number | null; minuteLimit?: number | null; bypass?: boolean; offNetworkConfirmed?: boolean }): Promise<McpServerConfig> {
     const s = this.settings(userId);
     const before = s.mcpServer(name);
@@ -1958,7 +1958,7 @@ export class Workspace {
     return s.mcpServer(m.name)!;
   }
 
-  /** Replace token: the server is checked with the new one before it replaces the old, and its host against her network before that. An empty token sends none. */
+  /** Replace token: the server is checked with the new one before it replaces the old, and its host against the operator's network before that. An empty token sends none. */
   async setMcpToken(userId: string, name: string, token: string): Promise<McpServerConfig> {
     const s = this.settings(userId);
     const m = s.mcpServer(name);
@@ -2064,16 +2064,16 @@ export class Workspace {
     pair.expires = now + DRAFT_MS;
     const keyLine = authorizedKeysLine(pair.publicKey);
     const probe = await this.reach({ draft: draft!, keyLine, ...machineSetup(username, keyLine, input.asUser, input.nixos), ...(input.asUser ? {} : { sudo: machineSudo(username, input.nixos) }) }, { host, port, username, privateKey: pair.privateKey });
-    // Her own account's keys are read from the root-owned file, never ~/.ssh, so the same account added as the user's own can't log in: say why.
-    const hers = input.asUser && probe.fingerprint && !probe.login
+    // sshd reads the agent's own account keys from the root-owned file, never ~/.ssh, so the same account added as the user's own can't log in: say why.
+    const agents = input.asUser && probe.fingerprint && !probe.login
       ? this.settings(userId).machines().find((m) => m.kind === "ssh" && !m.asUser && !(m.nixos && input.nixos) && m.host === host && m.port === port && m.username === username) : undefined;
-    if (!hers) return probe;
-    return { ...probe, problem: `${username} is already her account on ${hers.name}: sshd reads its keys from /etc/ssh/authorized_keys/${username}, never ~/.ssh, so a key added as your own can't log in. Use your own account, or ${hers.name} as it is.` };
+    if (!agents) return probe;
+    return { ...probe, problem: `${username} is already the agent's account on ${agents.name}: sshd reads its keys from /etc/ssh/authorized_keys/${username}, never ~/.ssh, so a key added as your own can't log in. Use your own account, or ${agents.name} as it is.` };
   }
 
   /**
    * Replace key's test: a saved machine, tried with its own key, account and
-   * address, so the user sees the key it shows now and whether her login
+   * address, so the user sees the key it shows now and whether the agent's login
    * still works. No new pair is made.
    */
   private async probeSaved(userId: string, name: string): Promise<MachineProbe> {
@@ -2083,7 +2083,7 @@ export class Workspace {
     return this.reach({ keyLine, ...machineSetup(cfg.username, keyLine, cfg.asUser, cfg.nixos), ...(cfg.asUser ? {} : { sudo: machineSudo(cfg.username, cfg.nixos) }) }, cfg);
   }
 
-  /** Resolves the host and logs in. The key it shows is only reported: nothing runs, and the connection closes once she's in. */
+  /** Resolves the host and logs in. The key it shows is only reported: nothing runs, and the connection closes once logged in. */
   private async reach(base: { draft?: string; keyLine: string; setup: string; rebuild?: string; sudo?: MachineProbe["sudo"] }, to: { host: string; port: number; username: string; privateKey: string }): Promise<MachineProbe> {
     let resolved: { addresses: string[]; outside: boolean };
     try {
@@ -2103,7 +2103,7 @@ export class Workspace {
   }
 
   /** Proxmox's Test step: its certificate's fingerprint and the setup steps. The token isn't sent before the user confirms the certificate. */
-  /** `user` (Account: Mine): the setup puts the token on the user's own Proxmox user instead of one made for her. */
+  /** `user` (Account: Mine): the setup puts the token on the user's own Proxmox user instead of one made for the agent. */
   private async probeProxmox(address: string, user?: string): Promise<MachineProbe> {
     const { host, port } = parseProxmoxAddress(address);
     const base = { setup: proxmoxSetup(user), login: false };
@@ -2181,14 +2181,14 @@ export class Workspace {
   private self(): Self { return (this.opts.self ?? thisComputer)(); }
 
   private refuseOwn(why: string | undefined): void {
-    if (why) throw new Error(`this Proxmox can't be used: ${why}. Stopping it would stop her, so it stays off the list for now.`);
+    if (why) throw new Error(`this Proxmox can't be used: ${why}. Stopping it would stop Lyrica itself, so it stays off the list for now.`);
   }
 
   /** One action on a thread's Proxmox machine, after its address check, sent only to the certificate the user confirmed. */
   /**
-   * A script she wrote on one of the thread's machines, read as it is (key
+   * A script the agent wrote on one of the thread's machines, read as it is (key
    * blocks unmasked, so its hash is the file's), for a root step's card, with
-   * the account she logs in there as and whether the machine runs NixOS.
+   * the account the agent logs in as there and whether the machine runs NixOS.
    */
   async rootScript(t: WorkspaceThread, machine: string, path: string): Promise<{ bytes: Buffer; account: string; nixos?: boolean }> {
     if (!path.startsWith("/")) throw new Error("path must be the script's absolute path on the machine");
@@ -2268,7 +2268,7 @@ export class Workspace {
     const s = this.settings(t.userId);
     const cfg = s.machine(machine)!;
     const address = await this.checkAddress(t.userId, machine);
-    // A changed address or name can point at her own node later: checked on every call.
+    // A changed address or name can point at Lyrica's own node later: checked on every call.
     this.refuseOwn(ownAddress([address], this.self()));
     const result = await proxmoxAction(this.proxmoxApi(address, cfg.port, cfg.privateKey, cfg.hostKey, (kind) => s.machineState(machine, kind)), action, vm);
     s.usedMachine(machine);
@@ -2325,7 +2325,7 @@ export class Workspace {
     const address = change.address === undefined ? {} : kind === "proxmox" ? parseProxmoxAddress(change.address) : parseMachineAddress(change.address);
     // The account was chosen when adding, with its own setup (and for the user's own, its warnings): another one means adding it again.
     if ("username" in address && before && address.username !== before.username) throw new Error("the account can't change: remove the machine and add it again");
-    // A Proxmox moved onto her own node's address is refused, as when adding.
+    // A Proxmox moved onto Lyrica's own node's address is refused, as when adding.
     if (kind === "proxmox" && change.address !== undefined) this.refuseOwn(ownAddress((await resolveHost(parseProxmoxAddress(change.address).host)).addresses, this.self()));
     let m = s.updateMachine(name, { ...address, ...(change.root !== undefined ? { root: change.root || null } : {}), ...(change.limit ? { limit: change.limit } : {}) });
     if (change.pool) m = s.setMachinePool(name, change.pool);
@@ -2388,7 +2388,7 @@ export class Workspace {
    * ("plan-2.md"), so nothing is overwritten. An image gets a random name
    * instead (`uploads/3f9c2e4b1d7a.png`): pasted screenshots all arrive as
    * image.png, and the thread's own images in images/ are named the same way
-   * (docs/workspace.md, "The home workspace and uploads"). Returns the path she sees.
+   * (docs/workspace.md, "The home workspace and uploads"). Returns the path the agent sees.
    */
   async saveUpload(t: WorkspaceThread, name: string, bytes: Buffer): Promise<string> {
     return this.saveFile(t, "uploads", name, bytes, true);
@@ -2396,7 +2396,7 @@ export class Workspace {
 
   /**
    * Moves a file the thread's browser downloaded (its id in the profile's downloads/) into the thread's
-   * downloads/ folder, under the site's name cleaned as an upload's is, never overwriting. Returns the path she sees.
+   * downloads/ folder, under the site's name cleaned as an upload's is, never overwriting. Returns the path the agent sees.
    * Moved, never copied, so a large file never takes its room twice.
    */
   async saveDownload(t: WorkspaceThread, file: string, name: string): Promise<string> {
@@ -2410,7 +2410,7 @@ export class Workspace {
   }
 
   /**
-   * Copies a file of the thread's (a path she sees, read as her `read` tool reads it) into its browser's profile,
+   * Copies a file of the thread's (a path the agent sees, read as its `read` tool reads it) into its browser's profile,
    * for a file field, and answers its path in the browser's run. It stays there until the browser starts again.
    */
   async stageAttachment(t: WorkspaceThread, path: string): Promise<string> {
@@ -2437,7 +2437,7 @@ export class Workspace {
     mkdirSync(base, { recursive: true, mode: 0o700 });
     if (lstatSync(base).isSymbolicLink()) throw new Error(`could not save ${clean}: the folder is a link`);
     // A file on the host is renamed into the folder's top under a fresh name (the same encrypted home, so nothing is
-    // copied), then linked to a free name in the sandbox, so a link she made there is never followed outside it.
+    // copied), then linked to a free name in the sandbox, so a link the agent made there is never followed outside it.
     // noclobber, or a hard link, makes taking the name atomic: a file that appears meanwhile is never overwritten.
     const incoming = Buffer.isBuffer(from) ? undefined : `.lyrica-incoming-${randomBytes(6).toString("hex")}`;
     if (incoming) renameSync((from as { move: string }).move, join(base, incoming));
@@ -2458,7 +2458,7 @@ export class Workspace {
   }
 }
 
-/** The largest file she can attach to a page's form. */
+/** The largest file the agent can attach to a page's form. */
 const ATTACH_BYTES = 100_000_000;
 
 /** How many threads keep their Files panel's folder counts. */
@@ -2490,7 +2490,7 @@ const CERT_WORDS: [RegExp, string][] = [
 /**
  * Why a call to a Git host got no HTTP answer, in plain words, from the
  * error fetch threw and its cause: the name, the connection, the
- * certificate, the time, a redirect, or her tailscaled's own reason.
+ * certificate, the time, a redirect, or lyrica-tailscaled's own reason.
  */
 export function whyUnreachable(host: string, err: unknown): string {
   const cause = (err as { cause?: { code?: string; message?: string } })?.cause;
@@ -2498,7 +2498,7 @@ export function whyUnreachable(host: string, err: unknown): string {
   const message = String(cause?.message ?? (err as Error)?.message ?? "");
   const port = /:(\d+)$/.exec(host)?.[1] ?? "443";
   if ((err as Error)?.name === "TimeoutError" || code === "ETIMEDOUT" || code === "UND_ERR_CONNECT_TIMEOUT" || /^connect ETIMEDOUT/.test(message)) return `${host} didn't answer in time`;
-  const tailscaled = /her tailscaled couldn't reach it \((.*)\)$/.exec(message)?.[1];
+  const tailscaled = /lyrica-tailscaled couldn't reach it \((.*)\)$/.exec(message)?.[1];
   if (tailscaled) return `${host} is on your tailnet, and Lyrica's Tailscale couldn't reach it: ${tailscaled}`;
   if (code === "ENOTFOUND" || code === "EAI_AGAIN") return `${host} doesn't resolve from this server`;
   if (code === "ECONNREFUSED") return `${host} refused the connection on port ${port}`;
@@ -2536,9 +2536,9 @@ export function codexSandbox(home: string, o: Pick<SandboxSpec, "exclude" | "fro
   return { ...o, workdir: home, grants: [], network: { internet: true, services: false, hosts: [] } };
 }
 
-/** Root is never her account, a dedicated one's or the user's: root steps go to the user on a card. */
+/** Root is never the agent's account, a dedicated one's or the user's: root steps go to the user on a card. */
 function refuseRoot(username: string): void {
-  if (username === "root") throw new Error("she never logs in as root: use a dedicated account, or your own");
+  if (username === "root") throw new Error("never logs in as root: use a dedicated account, or your own");
 }
 
 /**

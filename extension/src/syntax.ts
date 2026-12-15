@@ -3,8 +3,8 @@ import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { maskSecrets, type ExecutionTarget } from "@lyrica/core";
 import { tail } from "./checks.ts";
 
-// Principle 2: a file she just wrote that doesn't parse is said in the write's
-// own result, so she fixes it before building on it (docs/workspace.md,
+// Principle 2: a file the agent just wrote that doesn't parse is said in the write's
+// own result, so the agent fixes it before building on it (docs/workspace.md,
 // "Syntax check after a write"; from hermes-agent's lint tier). One file-local check on the target
 // the file went to; TypeScript and the rest wait for the project's checks,
 // which know the project's own configuration.
@@ -24,7 +24,7 @@ export function syntaxCheck(path: string): string[] | undefined {
 }
 
 export interface SyntaxOptions {
-  /** Where her tools run: the sandbox, or one of the thread's machines by name. */
+  /** Where the agent's tools run: the sandbox, or one of the thread's machines by name. */
   target(machine?: string): ExecutionTarget;
 }
 

@@ -4,20 +4,20 @@ import { Type } from "typebox";
 import type { ThreadContext } from "./index.ts";
 import { syncEntries } from "./record.ts";
 
-// Reactions (DESIGN.md, Threads): her `react` tool, and the lines that tell
-// her of the user's reactions in her next turn.
+// Reactions (DESIGN.md, Threads): the agent's `react` tool, and the lines that tell
+// it of the user's reactions in its next turn.
 
 export interface ReactHost {
   /** Message n's reactions changed, as stored (who by: user IDs or "lyrica"). */
   reacted(n: number, reactions: Reaction[]): void;
 }
 
-/** A user's reaction since her last turn, as lyricad keeps it for the turn message. */
-export interface UserReaction { n: number; emoji: string; on: boolean; hers: boolean }
+/** A user's reaction since the agent's last turn, as lyricad keeps it for the turn message. */
+export interface UserReaction { n: number; emoji: string; on: boolean; onAgentMessage: boolean }
 
 const ENTRY = /^e:(.+)#(\d+)$/;
 
-/** The `react` tool: an emoji on a message, the one she is answering unless another is named. */
+/** The `react` tool: an emoji on a message, the one the agent is answering unless another is named. */
 export function createReactExtension(thread: ThreadContext, host: ReactHost): ExtensionFactory {
   const store = thread.view.own;
   return (pi: ExtensionAPI) => {
@@ -66,9 +66,9 @@ export function createReactExtension(thread: ThreadContext, host: ReactHost): Ex
 
 const fail = (text: string) => ({ content: [{ type: "text" as const, text }], details: undefined, isError: true });
 
-/** The user's reactions since her last turn, as a `<reactions>` block for the turn message; empty when none. */
+/** The user's reactions since the agent's last turn, as a `<reactions>` block for the turn message; empty when none. */
 export function reactionLines(reactions: UserReaction[], threadId: string, user: string): string {
   if (!reactions.length) return "";
-  const lines = reactions.map((r) => `${user} ${r.on ? "reacted" : "took back"} ${r.emoji} ${r.on ? "to" : "from"} ${r.hers ? "your message" : "their own message"} [e:${threadId}#${r.n}].`);
+  const lines = reactions.map((r) => `${user} ${r.on ? "reacted" : "took back"} ${r.emoji} ${r.on ? "to" : "from"} ${r.onAgentMessage ? "your message" : "their own message"} [e:${threadId}#${r.n}].`);
   return `<reactions>\n${lines.join("\n")}\n</reactions>`;
 }

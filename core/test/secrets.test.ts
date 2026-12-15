@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { maskSecrets, Sandbox, SECRET_HIDDEN, secretMasker } from "../src/index.ts";
 
-// What she sees of a sandbox run never shows the run's tokens (docs/workspace.md, "Credentials").
+// What the agent sees of a sandbox run never shows the run's tokens (docs/workspace.md, "Credentials").
 
 describe("hiding a sandbox run's credentials", () => {
   const token = "github_pat_FAKE_0123456789abcdef";

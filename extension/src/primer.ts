@@ -1,10 +1,10 @@
 import type { Topic } from "@lyrica/core";
 
 /**
- * Her self-primer (DESIGN.md "Persona"): her own design and how she changes
- * her code, routed like a persona topic when the subject comes up. It ships
+ * The agent's self-primer (DESIGN.md "Persona"): the harness's own design and how the agent changes
+ * its code, routed like a persona topic when the subject comes up. It ships
  * with the code it describes, so it is not a persona file (principle 9), and
- * points at the docs in her clone rather than repeating them. It sits on top
+ * points at the docs in the agent's clone rather than repeating them. It sits on top
  * of the Git guide (git.md), which every thread with repositories has.
  */
 export const SELF_PRIMER: Topic = {

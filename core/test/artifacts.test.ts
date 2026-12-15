@@ -47,7 +47,7 @@ describe("artifacts", () => {
     expect(() => a.restore(artifact.id, 9, "user")).toThrow(/No version 9/);
   });
 
-  it("let her add a version by an artifact's id only in her own thread or its project, and never change its kind", () => {
+  it("let the agent add a version by an artifact's id only in its own thread or that thread's project, and never change its kind", () => {
     const a = library();
     const { artifact } = a.publish({ thread: "web/t1", path: "/thread/a.html", kind: "html", bytes: page("one"), author: "lyrica" });
     expect(() => a.publish({ thread: "web/t9", path: "/thread/b.html", kind: "html", artifact: artifact.id, bytes: page("x"), author: "lyrica" })).toThrow(/No artifact/);

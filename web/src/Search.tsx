@@ -3,7 +3,7 @@
 // the list into one group per thread, its row then its hits.
 import { useCallback, useEffect, useState } from "react";
 import { get, u, type Display, type Pool, type SearchHit, type SearchResults, type ThreadSummary } from "./api.ts";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { href } from "./route.ts";
 import { PoolLock, ThreadLink, type MenuHandlers } from "./Shell.tsx";
 import { findThread } from "./Thread.tsx";
@@ -110,7 +110,7 @@ function HitGroup({ g, t, userId, current, menu, onOpen }: {
         {shown.map((h) => (
           <li key={h.n}>
             <a className="hit" href={to} onClick={() => onOpen(h)}>
-              <span className="by">{h.who === "you" ? "you" : h.who === "agent" ? her() : h.who}</span>
+              <span className="by">{h.who === "you" ? "you" : h.who === "agent" ? agentName() : h.who}</span>
               <span className="snip">{marked(h)}</span>
               <time className="when" dateTime={h.at} title={fullTime(h.at)}>{wakeTime(h.at)}</time>
             </a>

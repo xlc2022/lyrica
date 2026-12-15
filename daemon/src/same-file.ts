@@ -1,6 +1,6 @@
-// Principles 2 and 6: two of her threads that change one file agree who does
+// Principles 2 and 6: two of the agent's threads that change one file agree who does
 // what, as people's threads do, instead of writing over each other. The tool
-// holds the write; nothing relies on her remembering to check.
+// holds the write; nothing relies on the agent remembering to check.
 import type { Pool } from "@lyrica/core";
 
 /** How long a write marks a file as another thread's work. */

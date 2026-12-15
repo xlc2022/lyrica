@@ -52,7 +52,7 @@ export function registerMemoryTools(pi: ExtensionAPI, view: PoolView, ctx: () =>
       syncEntries(toolCtx.sessionManager, view.own, threadId);
       const source = view.own.lastEntry(threadId, ["user", "toolResult"])?.id;
       // A note word for word like a current one is that note: not saved again. One that only reads much the same may
-      // change it ("spaces over tabs"), so it's saved, and she's shown the near match to set supersedes if it does.
+      // change it ("spaces over tabs"), so it's saved, and the agent is shown the near match to set supersedes if it does.
       // A correction already saved word for word is that note too: the notes it corrects point at it instead.
       const copies: string[] = [];
       const similar: string[] = [];
@@ -89,7 +89,7 @@ export function registerMemoryTools(pi: ExtensionAPI, view: PoolView, ctx: () =>
     }),
     async execute(_id, params, _signal, _update, toolCtx) {
       const c = ctx();
-      // Her own thread's entries that a compaction took out of context are found like any other conversation's.
+      // The agent's own thread entries that a compaction took out of context are found like any other conversation's.
       const keepBefore = toolCtx?.sessionManager ? keptFrom(view, toolCtx.sessionManager.getBranch(), c.threadId) : undefined;
       const vector = await queryVector(c, params.query);
       const hits = search(view, params.query, { limit: params.limit ?? 8, pages: true, excludeThread: c.threadId, keepBefore, fromThread: c.threadId, ...(vector ? { vector } : {}) }, c.hide);

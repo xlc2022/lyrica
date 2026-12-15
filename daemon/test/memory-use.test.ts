@@ -8,7 +8,7 @@ const say = (own: Parameters<typeof memorySections>[0]["own"], thread: string, t
   own.appendEntry(thread, { piId: `u-${Math.random()}`, role: "user", data: { type: "message", message: { role: "user", content: [{ type: "text", text }] } }, text });
 
 describe("Memory use", () => {
-  it("counts the notes she reaches, by pool, and shows the administrator only the pools their display shows", async () => {
+  it("counts the notes the agent reaches, by pool, and shows the administrator only the pools their display shows", async () => {
     const m = await withMemory();
     const g = m.thread("general");
     const [sourdough] = g.view.own.addNotes([{ text: "Ada keeps a rye sourdough starter fed twice a day", source: say(g.view.own, g.threadId, "my rye starter") }], { author: "lyrica", thread: g.threadId });

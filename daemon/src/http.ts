@@ -28,7 +28,7 @@ export interface Request {
   /** The client's address: its proxy's X-Forwarded-For when the listener's own proxy is in front of it (Lyricad.behind), else the socket's. */
   ip: string;
   cookie: string | undefined;
-  /** "tailnet": it came through her own tailnet address (`tailscale serve` to its own loopback port). */
+  /** "tailnet": it came through the server's own tailnet address (`tailscale serve` to its own loopback port). */
   via?: "tailnet";
   /** The parsed JSON body. */
   json<T>(): Promise<T>;
@@ -150,8 +150,8 @@ const bareName = (host: string): string => host.trim().replace(/:\d+$/, "").toLo
 
 /**
  * Whether a plain-HTTP request was addressed to a name that isn't this
- * machine: it came through something that forwards to loopback, such as her
- * userspace tailscaled, which hands every port on her tailnet address to the
+ * machine: it came through something that forwards to loopback, such as the server's
+ * userspace tailscaled, which hands every port on its tailnet address to the
  * same port here. A trusted proxy that says `X-Forwarded-Proto: https`
  * (the built-in Caddy, `tailscale serve`) terminated TLS itself. A request
  * with no Host header (HTTP/1.0) names no door at all, so it is the wrong

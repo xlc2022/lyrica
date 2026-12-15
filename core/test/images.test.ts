@@ -134,7 +134,7 @@ describe("image calls through the router (principles 1 and 2)", () => {
     expect((await s.models.image(ctx, { action: "create", prompt: "A garden", tier: "quality" })).resolution.ref).toEqual(plain.ref);
     await expect(s.models.image(ctx, { action: "create", prompt: "A garden", tier: "quality", references: [input, input, input, input] })).rejects.toThrow(/doesn't take reference images/);
     expect(off.server.images).toEqual([]);
-    // What her tool lists: the models on her lists, what each does, and how many references it takes.
+    // What the agent's tool lists: the models on the thread's lists, what each does, and how many references it takes.
     expect(s.models.imageModels(ctx)).toEqual([{ name: "Art", actions: ["create", "edit", "upscale"], references: 3, hosts: ["workstation", "3090", "plain", "three"] }]);
   });
   it("creates and edits through the keyed OpenAI endpoint, including quality and references", async () => {
@@ -437,7 +437,7 @@ describe("LoRAs asked for by name (docs/models.md, \"LoRAs for one call\")", () 
     expect(made.resolution.ref).toEqual(styles.ref);
     expect(made.resolution.passedOver).toEqual([{ label: "shared.workstation/Art", reason: "it takes no LoRAs" }]);
     expect(styles.server.images.map(i => i.body)).toEqual([{ recipe: "art", prompt: "A garden", loras: [{ file: "l/pixel_art_v2.safetensors", strength: 0.7 }] }]);
-    // Off the list, it is still found and tried first; the names are what her tool lists.
+    // Off the list, it is still found and tried first; the names are what the agent's tool lists.
     s.models.setColumnTask(s.ada.id, "private", "image.create", [s.workstation.ref]);
     const found = s.models.loraModels(ctx, "image.create", asked);
     expect(found.ids).toEqual([styles.ref.offeringId]);

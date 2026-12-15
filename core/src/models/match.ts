@@ -1,7 +1,7 @@
 // Finding the model a person named in plain words ("use qwen flash") among
 // the ones a thread may use, or the closest few when no one model fits.
 
-/** A model as she sees it: its offering ID and its `endpoint/model` label. */
+/** A model as the agent sees it: its offering ID and its `endpoint/model` label. */
 export interface Named { id: string; label: string }
 
 export type Match = { model: Named } | { closest: Named[] };
@@ -70,7 +70,7 @@ export function singledOut(text: string, model: Named, models: Named[]): boolean
   return !!name && said.includes(name) && !models.some((m) => m.id !== model.id && own(m.label) === name);
 }
 
-/** What she's told when a name fits no one model: the closest, and to ask. */
+/** What the agent is told when a name fits no one model: the closest, and to ask. */
 export function unmatched(name: string, m: { closest: Named[] }): string {
   if (!m.closest.length) return `"${name}" isn't one of this thread's models, and none is close. Ask the person which model they meant.`;
   return `"${name}" isn't exactly one of this thread's models. Closest: ${m.closest.map((x) => x.label).join(", ")}. Ask the person which one they meant before going on.`;

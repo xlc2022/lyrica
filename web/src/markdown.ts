@@ -1,4 +1,4 @@
-// Her Markdown made ready to render (docs/ux.md §6, Tables in a message): a table a model wrote on one line put back
+// The agent's Markdown made ready to render (docs/ux.md §6, Tables in a message): a table a model wrote on one line put back
 // on its own lines, and math written between \( \) or \[ \] given the $$ marks the parser reads.
 
 /** A line's cells: split on each pipe a backslash doesn't escape, the outer pipes dropped. */
@@ -63,5 +63,5 @@ export function mathMarks(text: string): string {
     .replace(/\\\((.+?)\\\)/g, (_, tex: string) => `$$${tex.trim()}$$`))).join(""))).join("\n");
 }
 
-/** Her Markdown as the renderer reads it. */
+/** The agent's Markdown as the renderer reads it. */
 export const prepareMarkdown = (text: string) => mathMarks(unfoldTables(text));

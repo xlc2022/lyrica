@@ -1,4 +1,4 @@
-// Reactions (DESIGN.md, Threads): the user's on any message, hers through the
+// Reactions (DESIGN.md, Threads): the user's on any message, the agent's through the
 // `react` tool, both shown as one set of chips and told to every open tab.
 import { describe, expect, it } from "vitest";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
@@ -28,7 +28,7 @@ async function setup() {
 const reactionsOn = (n: number) => (e: ThreadEvent) => e.type === "reactions" && e.n === n;
 
 describe("reactions", () => {
-  it("the user's go on and off any message, every open tab hears, and she is told in her next turn", async () => {
+  it("the user's go on and off any message, every open tab hears, and the agent is told in its next turn", async () => {
     const { ada, model, path, stream, say, messages } = await setup();
     model.reply({ text: "Tulips, in bed two." }, { text: "Noted." });
     await say("what should I plant?");
@@ -36,20 +36,20 @@ describe("reactions", () => {
     const emoji = encodeURIComponent("🎉");
 
     let from = stream.events.length;
-    expect((await ada.put<Reactions>(`${path}/messages/${reply!.n}/reactions/${emoji}`, {})).body).toEqual({ reactions: [{ emoji: "🎉", you: true, her: false }] });
+    expect((await ada.put<Reactions>(`${path}/messages/${reply!.n}/reactions/${emoji}`, {})).body).toEqual({ reactions: [{ emoji: "🎉", you: true, agent: false }] });
     await stream.until(reactionsOn(reply!.n), from);
-    expect((await messages())[1]!.reactions).toEqual([{ emoji: "🎉", you: true, her: false }]);
-    // Her own message too, and the same emoji twice is one reaction.
+    expect((await messages())[1]!.reactions).toEqual([{ emoji: "🎉", you: true, agent: false }]);
+    // The agent's own message too, and the same emoji twice is one reaction.
     expect((await ada.put<Reactions>(`${path}/messages/${question!.n}/reactions/${encodeURIComponent("👀")}`, {})).status).toBe(200);
     expect((await ada.put<Reactions>(`${path}/messages/${reply!.n}/reactions/${emoji}`, {})).body.reactions).toHaveLength(1);
 
-    // Her next turn's message names them; the stored user message carries no mark.
+    // The agent's next turn message names them; the stored user message carries no mark.
     await say("thanks");
     const sent = JSON.stringify(model.requests.at(-1)!.messages);
     expect(sent).toContain(`Ada reacted 🎉 to your message [e:${reply!.id.slice(2)}]`);
     expect(sent).toContain(`Ada reacted 👀 to their own message [e:${question!.id.slice(2)}]`);
     expect((await messages()).at(-2)!.parts).toEqual([{ type: "text", text: "thanks" }]);
-    // Taken off: the chip goes, and she hears of that too, once.
+    // Taken off: the chip goes, and the agent hears of that too, once.
     from = stream.events.length;
     expect((await ada.del<Reactions>(`${path}/messages/${reply!.n}/reactions/${emoji}`)).body).toEqual({ reactions: [] });
     await stream.until(reactionsOn(reply!.n), from);
@@ -61,15 +61,15 @@ describe("reactions", () => {
     expect(last).not.toContain("reacted 👀");
   });
 
-  it("she reacts with her react tool, on the message she is answering, and both show as one chip", async () => {
+  it("the agent reacts with its react tool, on the message it is answering, and both show as one chip", async () => {
     const { ada, model, path, stream, say, messages } = await setup();
     model.reply({ tools: [{ name: "react", args: { emoji: "🎉" } }] }, { text: "Congratulations!" });
     const from = stream.events.length;
     await say("I got the job!");
     const [mine] = await messages();
     expect(stream.events.slice(from).some((e) => reactionsOn(mine!.n)(e.event))).toBe(true);
-    expect(mine!.reactions).toEqual([{ emoji: "🎉", you: false, her: true }]);
-    expect((await ada.put<Reactions>(`${path}/messages/${mine!.n}/reactions/${encodeURIComponent("🎉")}`, {})).body).toEqual({ reactions: [{ emoji: "🎉", you: true, her: true }] });
+    expect(mine!.reactions).toEqual([{ emoji: "🎉", you: false, agent: true }]);
+    expect((await ada.put<Reactions>(`${path}/messages/${mine!.n}/reactions/${encodeURIComponent("🎉")}`, {})).body).toEqual({ reactions: [{ emoji: "🎉", you: true, agent: true }] });
   });
 
   it("refuses what isn't a message, and an emoji that isn't one", async () => {

@@ -20,7 +20,7 @@ export interface CommandEnv {
   title: string;
   rename: (title: string) => Promise<unknown>;
   compact: (notes: string) => Promise<unknown>;
-  /** Absent in a project, whose threads she starts. */
+  /** Absent in a project, whose threads the agent starts. */
   newThread?: () => void;
 }
 
@@ -196,7 +196,7 @@ export function useCommands(draft: string, setDraft: (text: string) => void, env
     return false;
   };
 
-  /** On send: a line naming a command runs it instead of going to her. */
+  /** On send: a line naming a command runs it instead of going to the agent. */
   const runLine = (text: string): boolean => {
     const hit = parseCommand(text, commands);
     if (!hit) return false;

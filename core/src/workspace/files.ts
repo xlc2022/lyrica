@@ -13,7 +13,7 @@ import { looksLikeText, sniffImage } from "./ops.ts";
 import { OUTPUT_OVER, SHARED, Sandbox, SandboxDenied, WORKDIR } from "./sandbox.ts";
 import type { Grant } from "./settings.ts";
 
-/** One row of a listing: `path` is the file's path as she sees it. */
+/** One row of a listing: `path` is the file's path as the agent sees it. */
 export interface FileEntry {
   name: string;
   path: string;
@@ -34,7 +34,7 @@ export interface FileRoot { path: string; writable: boolean; kind: "thread" | "s
 export interface FileListing { entries: FileEntry[]; /** The listing stopped at the cap. */ more: boolean }
 
 /**
- * An image or a clip in the thread's folder: uploaded by the person, or made by her. A clip's `seconds` is its length,
+ * An image or a clip in the thread's folder: uploaded by the person, or made by the agent. A clip's `seconds` is its length,
  * absent while unknown (no ffprobe, a file it can't read, or one not probed yet).
  */
 export interface ImageEntry extends FileEntry { source: "uploaded" | "made"; seconds?: number }
@@ -105,7 +105,7 @@ const VIDEO_EXTENSIONS = ["mp4", "webm"];
 const PRINTF = String.raw`%y\t%s\t%T@\t%p\0`;
 const ZIP_PRINTF = String.raw`%s\t%p\0`;
 
-/** What the panel did to files, for the record of which thread wrote each (paths as she sees them). */
+/** What the panel did to files, for the record of which thread wrote each (paths as the agent sees them). */
 export interface OriginEvents { added?(paths: string[]): void; moved?(from: string, to: string): void; removed?(paths: string[]): void }
 
 /** Thrown for a path the panel may not touch: a root itself, or one outside the thread's folders. */
@@ -189,7 +189,7 @@ function tarNumber(field: Buffer): number {
 /** The panel's operations for one thread, each a fresh sandbox run. */
 export class ThreadFiles {
   /**
-   * `note` records what the panel added or removed, for her next turn; `origins` hears of each upload, rename and
+   * `note` records what the panel added or removed, for the agent's next turn; `origins` hears of each upload, rename and
    * delete, so the record of which thread wrote a file follows it. `workdir` is the thread's folder (a test's
    * stand-in may put it elsewhere). `shared`: the box mounts the family's /shared, a root of its own. `members`: the
    * family members' folders shown as roots of their own (a project chat's threads), each where the box mounts it.
@@ -223,7 +223,7 @@ export class ThreadFiles {
   /** One folder's entries, folders first, stopping at the cap. */
   async list(dir: string, sizes = false): Promise<FileListing> {
     const d = this.allow(dir, false);
-    // The panel lists the thread's folder again after each of her tool calls: the moment to drop what she deleted.
+    // The panel lists the thread's folder again after each of the agent's tool calls: the moment to drop what it deleted.
     if (d === WORKDIR) void this.pruneThumbs().catch(() => {});
     const out = await this.find(["find", d, "-mindepth", "1", "-maxdepth", "1", "!", "-name", PANEL_DIR, "-printf", PRINTF], LIST_LIMIT);
     out.entries.sort((a, b) => Number(b.kind === "folder") - Number(a.kind === "folder") || a.name.localeCompare(b.name));
@@ -302,10 +302,10 @@ export class ThreadFiles {
     return this.find(["find", r, "-mindepth", "1", "-name", PANEL_DIR, "-prune", "-o", "-iname", pattern, "-printf", PRINTF], SEARCH_LIMIT);
   }
 
-  /** Every image in the thread's folder, uploaded ones told from hers. */
+  /** Every image in the thread's folder, uploaded ones told from the agent's. */
   images(): Promise<ImageEntry[]> { return this.media(IMAGE_EXTENSIONS); }
 
-  /** Every clip in the thread's folder, uploaded ones told from hers. */
+  /** Every clip in the thread's folder, uploaded ones told from the agent's. */
   async videos(): Promise<ImageEntry[]> {
     const entries = await this.media(VIDEO_EXTENSIONS);
     const seconds = await this.lengths(entries.map((e) => e.path)).catch(() => []);
@@ -315,7 +315,7 @@ export class ThreadFiles {
   private async media(extensions: string[]): Promise<ImageEntry[]> {
     const names = extensions.flatMap((e, i) => [...(i ? ["-o"] : []), "-iname", `*.${e}`]);
     void this.pruneThumbs().catch(() => {});
-    // A checkout's history and installed packages hold no pictures of hers, and can hold hundreds of thousands of entries.
+    // A checkout's history and installed packages hold no pictures the agent made, and can hold hundreds of thousands of entries.
     const skip = [PANEL_DIR, ".git", "node_modules"].flatMap((n, i) => [...(i ? ["-o"] : []), "-name", n]);
     const { entries } = await this.find(["find", this.workdir, "(", ...skip, ")", "-prune", "-o", "-type", "f", "(", ...names, ")", "-printf", PRINTF], LIST_LIMIT);
     return entries.map((e) => ({ ...e, source: e.path.startsWith(`${this.workdir}/uploads/`) ? "uploaded" : "made" }));
@@ -499,7 +499,7 @@ export class ThreadFiles {
   }
 
   /**
-   * Deletes the thumbnails whose image is no longer in the thread's folder (she deleted or moved it with a command,
+   * Deletes the thumbnails whose image is no longer in the thread's folder (the agent deleted or moved it with a command,
    * which the panel never sees), and folders left empty for over a minute (a newer one may be a thumbnail being made).
    */
   async pruneThumbs(): Promise<void> {
@@ -516,7 +516,7 @@ export class ThreadFiles {
 
   /**
    * Saves `bytes` as `name` in `dir`, cleaned, under a free name (a taken one
-   * gets a suffix, never overwritten). Returns the path she sees.
+   * gets a suffix, never overwritten). Returns the path the agent sees.
    */
   async upload(dir: string, name: string, bytes: Buffer): Promise<string> {
     const d = this.allow(dir, true);
@@ -538,7 +538,7 @@ export class ThreadFiles {
     this.note("added", [p]);
   }
 
-  /** Moves a file or folder to a new path; a path already taken is refused. Returns both paths as she sees them. */
+  /** Moves a file or folder to a new path; a path already taken is refused. Returns both paths as the agent sees them. */
   async rename(from: string, to: string): Promise<{ from: string; to: string }> {
     const f = this.inside(from);
     const t = this.inside(to);
@@ -555,7 +555,7 @@ export class ThreadFiles {
   /**
    * Copies files and folders into `dir`, each under its own name or, where that is taken, a free one (`plan-2.md`, as
    * an upload gets). Symlinks are copied as links, never followed. A folder can't go into itself. Returns the new
-   * paths as she sees them.
+   * paths as the agent sees them.
    */
   async copy(paths: string[], dir: string): Promise<string[]> {
     if (!paths.length) return [];

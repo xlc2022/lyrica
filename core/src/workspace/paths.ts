@@ -8,7 +8,7 @@ import { cleanPath, overlaps } from "./settings.ts";
  * Never grantable: the built-in Caddy's runtime directory (sandboxes run as
  * lyricad's user, which is in its group, so a grant there would hand them
  * Caddy's admin socket), the folder of lyricad's socket for terminal
- * clients (lyrica owns it, and a sandbox there could reach her API), her
+ * clients (lyrica owns it, and a sandbox there could reach its API), the agent's
  * tailscaled's state and socket (lyrica's too: the node key and the LocalAPI),
  * the releases, and the updater's state and snapshots (root's;
  * docs/daemon.md, "Updates"). Update requests are written inside

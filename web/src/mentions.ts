@@ -30,7 +30,7 @@ export function fromEditable(text: string, users: UserMap): string {
   });
 }
 
-// Thread mentions in her text, `[t:<id>]` or `[e:<id>#<n>]` (`general/` for
+// Thread mentions in the agent's text, `[t:<id>]` or `[e:<id>#<n>]` (`general/` for
 // the other pool): each shows as the thread's current title, linked to it,
 // or "a forgotten thread" once it is gone. Titles are fetched once per thread
 // and kept briefly, so a rename shows on the next look.

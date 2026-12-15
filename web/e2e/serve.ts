@@ -21,7 +21,7 @@
 // of PCM; POST /speech/down and /speech/up make the whole server fail (503)
 // or answer again. An MCP server ("house", get_status and turn_on) listens on
 // the model port + 20, and "mcp: <tool>" searches for that tool and calls it.
-// "ask: <question>" asks on a card; "ask twice:" replaces it in one turn; with "slowly" in it, her words after the card stream slowly.
+// "ask: <question>" asks on a card; "ask twice:" replaces it in one turn; with "slowly" in it, the agent's words after the card stream slowly.
 // "need: <text>" says the thread waits on the person (a bare `needsYou` status, no card).
 // "start ask: <title>" starts a project thread whose task asks on a card;
 // "start need: <title>" one whose task posts that status.
@@ -294,7 +294,7 @@ function fakeModel() {
       // where the daemon is unlocked and its services exist).
       daemon.services!.workspace.rootScript = async () => ({ bytes: Buffer.from("#!/bin/bash\necho on\n"), account: "lyrica" });
       daemon.services!.workspace.runFromCard = () => ({ id: "j-fixture", place: "box", command: "", cwd: "", startedAt: "", state: "running" });
-      // Her extension adds context (the time) as separate user messages; skip those.
+      // The agent's extension adds context (the time) as separate user messages; skip those.
       const text = (m: Chat["messages"][number]) => typeof m.content === "string" ? m.content
         : Array.isArray(m.content) ? m.content.map((p: { text?: string }) => p.text ?? "").join("") : "";
       // A child's notice can join a running turn right after a tool result (an earlier child finishing while
@@ -316,7 +316,7 @@ function fakeModel() {
         const since = chat.messages.length - 1 - chat.messages.map((m) => m.role).lastIndexOf("user");
         const done = since ? chat.messages.slice(-since).filter((m) => m.role === "tool").length : 0;
         if (done < recalls) {
-          // "slowly" spaces the calls out, so a test can scroll the run's box while she works.
+          // "slowly" spaces the calls out, so a test can scroll the run's box while the agent works.
           if (/slowly/.test(said)) await new Promise((r) => setTimeout(r, 250));
           send({ role: "assistant", tool_calls: [{ index: 0, id: `call_${Date.now()}_${done}`, type: "function", function: { name: "recall", arguments: JSON.stringify({ query: `thing ${done + 1}` }) } }] });
           send({}, "tool_calls");
@@ -387,9 +387,9 @@ function fakeModel() {
         send({ role: "assistant", tool_calls: [{ index: 0, id: `call_${Date.now()}`, type: "function", function: { name: "threads", arguments: JSON.stringify(args) } }] });
         send({}, "tool_calls");
       } else if (ask || need || report || child || suggest || propose || badpropose || steps || fold || draft || tell || read || compact || rootCard) {
-        // Her words after a Fold in card come two seconds late, so the card's dialog is open when her reply ends.
+        // The agent's words after a Fold in card come two seconds late, so the card's dialog is open when the reply ends.
         if (fold) await new Promise((r) => setTimeout(r, 2000));
-        // "ask: … slowly" writes her words after the card in pieces, so the card can be answered while she still writes.
+        // "ask: … slowly" writes the agent's words after the card in pieces, so the card can be answered while the agent still writes.
         const words = ask && /slowly/.test(said) ? "The card says what this is about, so pick whenever you like. I'll carry on with the small bed meanwhile.".match(/.{1,12}/gs)! : [];
         for (const piece of words) {
           send({ role: "assistant", content: piece });
@@ -478,7 +478,7 @@ await new Promise<void>((r) => model.listen(modelPort, "127.0.0.1", r));
 const house = await testMcpServer({ port: modelPort + 20, instructions: "Home Assistant: lights and sensors." });
 const daemon = new Lyricad({
   home, port, argon2: ARGON2, kdfIter: KDF_ITER, selfTest: false, socket: false, permissionMs: 60_000, watchMs: 1500, threadTmp: "home",
-  // Two of these run side by side: her tailnet's loopback port picks a free one, not 7342.
+  // Two of these run side by side: the tailnet loopback port picks a free one, not 7342.
   // Setting up: Direct would listen on this machine's addresses, so it gets none; Tailscale isn't there.
   web: settingUp ? { servePort: 0, addresses: () => [], directPort: 0 } : { servePort: 0 },
   ...(settingUp ? { tailnet: { binary: join(home, "no-tailscale"), socket: join(home, "no-tailscaled.sock") } } : {}),

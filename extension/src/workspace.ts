@@ -14,7 +14,7 @@ import { bundleOut, pageTool } from "./page.ts";
 import { copyDestination, copyTool } from "./copy.ts";
 
 /** What the workspace tools need for one thread. `Workspace` from core provides it. */
-/** An artifact as her page tool says it (DESIGN.md, "Artifacts"). */
+/** An artifact as the agent's page tool says it (DESIGN.md, "Artifacts"). */
 export interface ThreadArtifact { id: string; title: string; kind: string; version: number; path?: string }
 
 export interface ThreadTools {
@@ -54,8 +54,8 @@ export interface ThreadTools {
    */
   /**
    * true runs it; false is the person's no; "timeout" is nobody answering in
-   * time; "held" is a request still on the person's card after her turn's
-   * wait, which her result says.
+   * time; "held" is a request still on the person's card after the agent's turn
+   * wait, which the tool's result says.
    */
   approve?(request: ApprovalRequest): Promise<Approval>;
   /** The thread's browser, for the gate on `browse`: what a call would send, and the user's yes to it. */
@@ -65,13 +65,13 @@ export interface ThreadTools {
   /**
    * Shows a plan and asks which mode to go ahead in; undefined keeps
    * planning. lyricad supplies it, through the same path as approve; without
-   * it, Pi's own UI asks, and with no UI she keeps planning.
+   * it, Pi's own UI asks, and with no UI the agent keeps planning.
    */
   proposePlan?(request: PlanRequest): Promise<GoAhead | undefined | "held">;
   /** Records what a write or edit call did to a file, so removing its turn can undo it. */
   recordChange?(change: NewChange): void;
   /**
-   * Called before her write or edit in the sandbox (the path as she sees it): a text when another thread changed the
+   * Called before the agent's write or edit in the sandbox (the path as the agent sees it): a text when another thread changed the
    * file lately and hasn't heard from this one, so the call is held once while the two agree who changes what.
    * `inserts`: an edit that only adds text beside text it keeps, which goes through with a notice instead.
    */
@@ -86,13 +86,13 @@ export interface ThreadTools {
     publish(p: { path: string; kind: "html" | "svg" | "markdown" | "react"; bytes: Buffer; built?: Buffer; title?: string; artifact?: string }): { artifact: ThreadArtifact; created: boolean };
     list(): ThreadArtifact[];
   };
-  /** Records that this thread wrote these files in the sandbox (paths as she sees them), for the file viewer's thread beside a file. */
+  /** Records that this thread wrote these files in the sandbox (paths as the agent sees them), for the file viewer's thread beside a file. */
   madeFiles?(paths: string[]): void;
   /** A sandbox command starts at `since`, so another thread's sweep of the same folders knows it ran. */
   commandStarted?(since: Date): void;
   /** The same for a command: its start and finish bound the background file sweep. */
   madeDuring?(since: Date, until: Date): void;
-  /** What the person's Files panel added or removed since her last turn, names only; taking them clears them. */
+  /** What the person's Files panel added or removed since the agent's last turn, names only; taking them clears them. */
   fileNotes?(): { added: string[]; removed: string[]; renamed?: { from: string; to: string }[] };
   /** Where its parent, children and (in a project) siblings read its folder, whether it has /shared, and its own part of it. Without it, none is said. */
   family?(): { folder: string; shared: boolean; handover?: string };
@@ -134,7 +134,7 @@ export const MODE_LABELS: Record<PermissionMode, string> = { bypass: "Bypass per
 
 type Create = (cwd: string, options: { operations: never }) => ToolDefinition;
 
-/** A command's time limit when she sets none, in seconds: a test that hangs (a browser that never closes) can't hold the thread forever. */
+/** A command's time limit when the agent sets none, in seconds: a test that hangs (a browser that never closes) can't hold the thread forever. */
 export const BASH_TIMEOUT_S = 600;
 
 /** A bash command that makes a commit. */
@@ -150,7 +150,7 @@ export const commits = (command: string) => command.split(/[;&|\n]/).some((part)
 const CHECK = /\b(test|tests|vitest|jest|playwright|pytest|tsc|typecheck|lint|eslint|check|e2e|build|cargo|go test)\b/;
 
 /**
- * The line she gets when an edit or a commit lands while a check runs as a
+ * The line the agent gets when an edit or a commit lands while a check runs as a
  * background job in the same place and folder: what it tests no longer
  * matches. A job's folder is its cwd, or where a leading `cd <dir> &&` goes.
  */
@@ -185,11 +185,11 @@ export function callEnd(err: unknown, result?: { structuredContent?: unknown }):
   return { state: "failed", reason: message.split("\n").pop()!.slice(0, 200) };
 }
 
-/** Under output that was cut, where the rest is: only when she has the jobs tool to read it. */
+/** Under output that was cut, where the rest is: only when the agent has the jobs tool to read it. */
 export const keptLine = (id: string) => `The whole output is kept as ${id}: jobs output with id ${id} reads it in pages (from, lines), or finds lines with pattern.`;
 const MIB = (n: number) => `${n / (1024 * 1024)} MiB`;
 /**
- * Her bash tool's description, in place of Pi's: Pi's says long output goes to a temp file, which in Lyrica it never
+ * The agent's bash tool description, in place of Pi's: Pi's says long output goes to a temp file, which in Lyrica it never
  * does (capOutput keeps it under Pi's limits), and says nothing of the output kept with the thread.
  */
 export const bashDescription = (jobs: boolean) =>
@@ -226,7 +226,7 @@ const ASKS: Record<PermissionMode, string[]> = {
 
 /**
  * The only tools Plan mode leaves on: the ones that read, read-only
- * delegation, her child threads (where compacting her own context is too),
+ * delegation, its child threads (where compacting its own context is too),
  * propose_plan, tool_search and look; of MCP tools, those their server marks read-only.
  */
 export const PLAN_TOOLS: ReadonlySet<string> = new Set(["read", "recall", "read_memory", "web_search", "web_fetch", "browse", "delegate", "ask_parent", "threads", "react", "propose_plan", "proxmox", "tool_search", "look"]);
@@ -272,7 +272,7 @@ export function sandboxReachesMachine(command: string, machines: string[]): stri
   return undefined;
 }
 
-/** Why a command that ssh'es to one of her machines didn't run, and the call that does it. */
+/** Why a command that ssh'es to one of the agent's machines didn't run, and the call that does it. */
 export function sshRefusal(machine: string, fromItself: boolean): string {
   const how = `Leave the ssh out and send only the command it wraps, with machine: "${machine}": bash runs it on ${machine} itself, as your account there.`;
   return fromItself
@@ -294,7 +294,7 @@ const SHOWN_BY_KEY = new Set(["bash", "proxmox", "read"]);
  * What a yes to a held approval covers: the call as its card showed it (the
  * machine and folder, and the exact command, the path read, or every other
  * tool's whole arguments, so a write's content too). lyricad stores it from
- * the request, and the gate checks it against the call she makes again.
+ * the request, and the gate checks it against the call the agent makes again.
  */
 export function grantKey(tool: string, input: Record<string, unknown>, machine?: string, cwd?: string): string {
   const { machine: _, ...rest } = input;
@@ -326,9 +326,9 @@ export function editArguments(input: unknown): unknown {
 export interface LastFile { verb: "read" | "edited" | "wrote"; path: string }
 
 /**
- * `edit` and `write` without `path` fail naming the file she last read or
+ * `edit` and `write` without `path` fail naming the file the agent last read or
  * changed this turn, rather than only "must have required properties path".
- * The path isn't filled in for her: the file she meant may be another one.
+ * The path isn't filled in for the agent: the file it meant may be another one.
  */
 export function pathArguments(tool: string, input: unknown, last?: LastFile): unknown {
   const args = input as { path?: unknown } | null;
@@ -338,7 +338,7 @@ export function pathArguments(tool: string, input: unknown, last?: LastFile): un
 
 /** An approval's answer: yes, the person's no, nobody answering in time, or held on the person's card past the turn. */
 export type Approval = boolean | "timeout" | "held";
-/** What a call she isn't allowed is told: the person said no, or nobody answered, and neither is a reason to do it another way. */
+/** What a call the agent isn't allowed is told: the person said no, or nobody answered, and neither is a reason to do it another way. */
 export const NOT_APPROVED = "Not approved: the person declined it. Don't do it another way or guess why; say they declined, and ask what to do instead.";
 export const NO_ANSWER = "Not approved: nobody answered in time. Don't do it another way or guess why; say the request timed out, and ask again when they're back.";
 export const PLAN_HELD = "Not approved yet: the plan stays on the person's card, and this thread waits for their answer. Don't propose it again: end your turn now, saying the plan waits for them. When they answer, you'll be told which mode to go ahead in, or to keep planning.";
@@ -377,7 +377,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
     };
     /** What was saved before each call that throws git work away, by tool call, for its result to say. */
     const saved = new Map<string, SavedWork[]>();
-    /** Where her tools ran this turn: "sandbox" or a machine. */
+    /** Where the agent's tools ran this turn: "sandbox" or a machine. */
     let places = new Set<string>();
     let last: LastFile | undefined;
 
@@ -424,7 +424,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
           const target = tools.target(machine);
           const cwd = await target.cwd();
           bound(id, name, rest, machine, machine ? cwd : undefined);
-          // A bash call's whole output is kept as it comes (tee'd before the cut her result gets), for her and the person to read.
+          // A bash call's whole output is kept as it comes (tee'd before the cut the result gets), for the agent and the person to read.
           const keep = name === "bash" ? tools.keepOutput?.({ call: id, place: machine ?? "sandbox", command: String(rest.command ?? ""), cwd }) : undefined;
           const ops = name === "write" || name === "edit" ? recording(target, target.ops()[name], id, tools.recordChange)
             : keep ? { exec: (c: string, dir: string, o: Parameters<ToolOps["bash"]["exec"]>[2]) => target.ops().bash.exec(c, dir, { ...o, onRaw: keep.push }) }
@@ -432,15 +432,15 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
           const tool = create(cwd, { operations: ops as never });
           // Pi resolves paths against the session's cwd, which is on the host; use the target's.
           const here = new Proxy(ctx, { get: (t, k) => (k === "cwd" ? cwd : Reflect.get(t, k)) });
-          // A file changed, or a commit made, under a check that is still running: she hears it isn't in what it tests.
+          // A file changed, or a commit made, under a check that is still running: the agent hears it isn't in what it tests.
           const checking = <R extends { content: unknown[] }>(result: R): R => {
             const what = name === "bash" ? (commits(String(rest.command ?? "")) ? "commit" : undefined) : name === "edit" || name === "write" ? "edit" : undefined;
             const line = what && checkUnder(tools.jobs?.() ?? [], machine || "sandbox", what === "edit" && typeof rest.path === "string" ? posix.resolve(cwd, rest.path) : cwd, what);
             return line ? { ...result, content: [...result.content, { type: "text" as const, text: line }] } : result;
           };
-          // The cut her result got (capOutput's marker) says where the whole output is, when she can read it.
+          // The cut the result got (capOutput's marker) says where the whole output is, when the agent can read it.
           const cut = (text: string) => !!keep && !!tools.jobOutput && /bytes of output left out …\]/.test(text);
-          // Her bash result as a terminal would show it (foldOutput): a progress bar's latest state, not its every frame.
+          // The agent's bash result as a terminal would show it (foldOutput): a progress bar's latest state, not its every frame.
           const execute = async () => {
             try {
               const result = await tool.execute(id, rest, signal, onUpdate, here);
@@ -555,9 +555,9 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
             // A branch can't be less strict than the thread it came from.
             return text(`Approved, but this thread can't leave Plan mode: ${(err as Error).message}.`);
           }
-          // Pi reads the active tools again before her next step, so she can carry on in this turn.
+          // Pi reads the active tools again before the agent's next step, so it can carry on in this turn.
           gate(ctx);
-          // A machine's limit still applies, so she doesn't promise to run unattended where calls ask.
+          // A machine's limit still applies, so the agent doesn't promise to run unattended where calls ask.
           const held = (tools.machines?.() ?? []).filter((m) => stricterMode(mode, m.limit) !== mode)
             .map((m) => ` Calls on ${m.name} still run in ${MODE_LABELS[m.limit]} mode, its limit.`).join("");
           return text(`Approved. The thread is in ${MODE_LABELS[mode]} mode now: go ahead with the plan.${held}`);
@@ -672,7 +672,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       }
       const named = place && place !== "sandbox" ? tools.machines?.().find((m) => m.name === place) : undefined;
       const machine = named && (named.kind === "proxmox") === pve ? named : undefined;
-      // A machine of the other kind is the thread's: the refusal names the tool that reaches it, so she doesn't ask for a machine she has.
+      // A machine of the other kind is the thread's: the refusal names the tool that reaches it, so the agent doesn't ask for a machine it has.
       if (place && place !== "sandbox" && !machine) return { block: true, reason: !named ? `${place} isn't one of this thread's ${pve ? "Proxmox " : ""}machines.${pve ? "" : " Leave machine out to run in the sandbox."}`
         : pve ? `${place} is an SSH machine: bash and the file tools reach it, not the proxmox tool.`
         : `${place} is a Proxmox machine, reached only with the proxmox tool: it has no shell and no files.` };
@@ -686,11 +686,11 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       if (machine && !pve && (as === "write" || as === "edit") && typeof input.path === "string" && onFloor(posix.resolve(await tools.target(machine.name).cwd(), input.path))) {
         return { block: true, reason: copy ? `${input.path} is SSH's or sudo's; copy never takes it from a machine.` : `${input.path} is SSH's or sudo's; write and edit never change it on a machine.` };
       }
-      // A delete or move ShellCheck finds malformed goes back to her to fix, before anyone is asked.
+      // A delete or move ShellCheck finds malformed goes back to the agent to fix, before anyone is asked.
       if (event.toolName === "bash") { const malformed = await malformedCommand(String(input.command)); if (malformed) return { block: true, reason: malformed }; }
-      // Waiting with a long sleep holds her turn on a guess: it goes back to her, naming the ways that wait on the thing itself.
+      // Waiting with a long sleep holds the agent's turn on a guess: it goes back to the agent, naming the ways that wait on the thing itself.
       if (event.toolName === "bash" && tools.startJob) { const wait = sleepWait(String(input.command), input.background === true); if (wait) return { block: true, reason: wait }; }
-      // A background command cut with tail or head shows nothing while it runs and keeps only the cut: it goes back to her without it.
+      // A background command cut with tail or head shows nothing while it runs and keeps only the cut: it goes back to the agent without it.
       if (event.toolName === "bash" && tools.startJob) { const cut = cutOutput(String(input.command), input.background === true); if (cut) return { block: true, reason: cut }; }
       // Anything that reaches outside and changes things there can't be undone from here: it always asks.
       const a = pi.getAllTools().find((t) => t.name === event.toolName)?.annotations;
@@ -698,7 +698,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       // Git about to throw away work in the sandbox saves it first, whoever allowed it (Bypass too), so starting over can always be undone.
       const discards = place === "sandbox" && event.toolName === "bash" ? discardingGit(String(input.command)) : [];
       const removes = place === "sandbox" && event.toolName === "bash" ? removedFolders(String(input.command)) : [];
-      // A suspect command asks in every mode, in the sandbox too (only the rules for work she can't undo there), until allowed in the thread.
+      // A suspect command asks in every mode, in the sandbox too (only the rules for work that can't be undone there), until allowed in the thread.
       const where = machine ? "machine" : "sandbox";
       const inScripts = event.toolName === "bash" ? allTexts(scripts).reduce<string | undefined>((found, text) => found ?? suspectCommand(text, where), undefined) : undefined;
       let warning = pve ? PROXMOX_SUSPECT[input.action as ProxmoxAction] : event.toolName === "bash" ? suspectCommand(String(input.command), where) ?? inScripts : undefined;
@@ -711,7 +711,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
         if (!discarded.some((s) => s.failed)) warning = undefined;
       }
       const suspect = !!warning && !tools.allowedInThread?.(machine?.name ?? SANDBOX_ALLOW, suspectKey(event.toolName, input));
-      // The first call on a machine in a turn asks if anything earlier ran somewhere else, so output from one place can't steer her onto another.
+      // The first call on a machine in a turn asks if anything earlier ran somewhere else, so output from one place can't steer the agent onto another.
       const moved = !!machine && !places.has(machine.name) && places.size > 0;
       const save = async () => {
         const saves = [...(discards.length ? discarded ?? await saveBeforeDiscard(tools.target(), discards) : []), ...(removes.length ? await saveBeforeRemove(tools.target(), removes) : [])];
@@ -743,7 +743,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       return undefined;
     });
 
-    // The command's result says what was saved before it ran, so she knows she can get it back.
+    // The command's result says what was saved before it ran, so the agent knows it can be got back.
     pi.on("tool_result", (event) => {
       const saves = saved.get(event.toolCallId);
       saved.delete(event.toolCallId);
@@ -751,7 +751,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       return { content: [...event.content, { type: "text" as const, text: savedNote(saves) }] };
     });
 
-    // Commands typed with "!" in the terminal run where her tools do.
+    // Commands typed with "!" in the terminal run where the agent's tools do.
     pi.on("user_bash", () => ({ operations: tools.target().ops().bash }));
 
     pi.on("before_agent_start", async (event, ctx) => {
@@ -764,7 +764,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       const options = event.systemPromptOptions;
       const git = gitSection(tools, problems);
       const start = await Promise.resolve().then(() => tools.target().cwd()).catch(() => WORKDIR);
-      // Pi's own <cwd> section is the session's folder, lyricad's on the host, which her tools never see: name theirs.
+      // Pi's own <cwd> section is the session's folder, lyricad's on the host, which the agent's tools never see: name theirs.
       options.cwd = start;
       options.sections = { ...options.sections, workspace: describe(tools, start), ...(git ? { git } : {}) };
     });
@@ -821,7 +821,7 @@ const SNAPSHOT = [
 const allTexts = (scripts: readonly (ScriptText | undefined)[]): string[] =>
   scripts.flatMap((s) => s === undefined ? [] : typeof s === "string" ? [s] : [s.text, ...allTexts(s.sourced)]);
 
-/** Why Bypass refuses an opaque command: the part the Forbid rules can't read, and the script it is in, so she rewrites only that. */
+/** Why Bypass refuses an opaque command: the part the Forbid rules can't read, and the script it is in, so the agent rewrites only that. */
 export function opaqueReason(rule: Verdict): string {
   const text = rule.part?.replaceAll("$substitution", "$(…)");
   const part = text && text.length > 120 ? `${text.slice(0, 119)}…` : text;
@@ -933,7 +933,7 @@ async function choose(ctx: ExtensionContext, plan: string): Promise<GoAhead | un
   return GO_AHEAD.find((m) => picked === `Go ahead in ${MODE_LABELS[m]}`);
 }
 
-/** A short, stable description of where she works, so the prompt stays cacheable. */
+/** A short, stable description of where the agent works, so the prompt stays cacheable. */
 export function describe(tools: ThreadTools, start = WORKDIR): string {
   const s = tools.settings();
   const grants = s.grants.map((g) => `${g.path} (${g.writable ? "read-write" : "read-only"})`);
@@ -970,10 +970,10 @@ export function describe(tools: ThreadTools, start = WORKDIR): string {
 /** A project chat builds nothing itself: a model building alone in its own folder, three runs running, is why. */
 export const READ_ONLY_CHAT = `Every folder here is read-only to you, ${WORKDIR} and ${SHARED} included, but /tmp is yours and lasts between commands (for drafts such as an issue body): a thread you start makes or changes every file, a report or document included, and you read its work in its folder. Uploads here land in ${WORKDIR}/shared/uploads and images you make in ${WORKDIR}/shared/images, which your threads see as ${SHARED}/uploads and ${SHARED}/images.`;
 
-/** What her messages render, so she uses it: GitHub's Markdown, and these fences and marks (docs/ux.md §6). */
+/** What the agent's messages render, so it uses it: GitHub's Markdown, and these fences and marks (docs/ux.md §6). */
 export const FORMATS_LINE = "Your messages render GitHub Markdown (each table row on its own line), a ```mermaid block as a diagram, a ```vega-lite block (JSON, its data inline as values, never a url) as a chart, and math between $$ marks or in \\( \\) and \\[ \\]. A single $ is a dollar sign, not math.";
 
-/** How she shows a file: a model once linked its deliverables relatively (./site/index.html), which opened nothing. */
+/** How the agent shows a file: a model once linked its deliverables relatively (./site/index.html), which opened nothing. */
 export const LINK_LINE = `A ${WORKDIR} or ${SHARED} path you write is a link the person can open, and an image you write as markdown (![what it shows](${WORKDIR}/plot.png)) shows in your message. Link a file by its absolute path ([the page](${SHARED}/site/index.html)), never a relative one.`;
 
 /**
@@ -984,7 +984,7 @@ export const familyLine = (f: { folder: string; shared: boolean; handover?: stri
 
 /** Each command is its own sandbox, network too: a model once started a server in one call and curled it from the next. */
 const SERVER_LINE = "Each command, and each background job, runs in its own sandbox with its own network, so a server you start answers only inside that command or job: start it in the background and whatever talks to it (curl, tests) in the same one, waiting until it answers (a short curl loop), as it refuses connections until it listens. page preview needs no server.";
-/** How she waits: a model once checked a job with `sleep 200; cat job.log`, holding its turn on a guess (sleepWait refuses that). */
+/** How the agent waits: a model once checked a job with `sleep 200; cat job.log`, holding its turn on a guess (sleepWait refuses that). */
 export const WAIT_LINE = "Never wait with sleep. To wait for something, wait on it: run the long command, or a loop that checks for the state you want, with background: true and you're told the moment it ends; where you have threads watch, a pull request's CI and reviews wake you through it. Then end your turn.";
 /** With a read-write folder given, work for it goes there: a model once built a whole project in the sandbox's own folder instead. */
 export const BUILD_THERE = `Build, edit and save the work in a read-write folder you were given (or a repository in ${WORKDIR}/repos), never as loose files in ${WORKDIR}, which is for scratch and things to show the person.`;
@@ -999,7 +999,7 @@ export function toolsLine(t: { programs: string[]; python?: string[]; browser?: 
   return parts.join(" ");
 }
 
-/** Nix in her sandbox (docs/workspace.md, "Nix"): she once unpacked Nix into every command and turned its build sandbox off, because /nix didn't last. */
+/** Nix in the agent's sandbox (docs/workspace.md, "Nix"): it once unpacked Nix into every command and turned its build sandbox off, because /nix didn't last. */
 export const NIX_LINE = "Nix is installed, with flakes on: nix develop, nix build and nix flake check work in any command, with Nix's own build sandbox, and what they build or download stays in /nix between commands and conversations. Don't install Nix yourself or copy anything into /nix/store. When /nix grows large, nix-collect-garbage removes what nothing uses.";
 
 /** With internet off, what can't be fetched stays unchecked rather than worked around. */
@@ -1016,7 +1016,7 @@ export function gitSection(tools: ThreadTools, problems: string[] = []): string 
   return [GIT_GUIDE, `Your repositories here:\n${repos.map(line).join("\n")}`, ...(problems.length ? [`At the start of this turn:\n${problems.map((p) => `- ${p}`).join("\n")}`] : [])].join("\n\n");
 }
 
-/** One line naming what the person added, removed or renamed in the Files panel since her last turn. */
+/** One line naming what the person added, removed or renamed in the Files panel since the agent's last turn. */
 function fileNotes(n?: { added: string[]; removed: string[]; renamed?: { from: string; to: string }[] }): string[] {
   const renamed = n?.renamed ?? [];
   if (!n || (!n.added.length && !n.removed.length && !renamed.length)) return [];

@@ -16,7 +16,7 @@ const GROUP_ZH = 100;
 export const languageOf = (text: string): "zh" | "en" => (/[㐀-鿿豈-﫿]/.test(text) ? "zh" : "en");
 
 /**
- * Her message as it reads aloud: code blocks, tables, images, links' URLs,
+ * The agent's message as it reads aloud: code blocks, tables, images, links' URLs,
  * HTML and markdown marks dropped, and each paragraph on its own line. A code
  * block still open (a message being written) drops everything after it.
  */
@@ -126,7 +126,7 @@ function cut(s: string): string[] {
 }
 
 /**
- * Her stored message's text, as it reads aloud: a thread she mentions reads
+ * The agent's stored message text, as it reads aloud: a thread it mentions reads
  * as its current title. Each of its tone notes (`notes`, by offset into the
  * text parts joined with nothing between) is a mark where it was written (`toneMarks`).
  */
@@ -146,7 +146,7 @@ const isMark = (code: number) => code >= MARK && code < MARK + MARKS;
 /**
  * `texts` with each note's mark at the end of the line it was written in
  * (a mark at a line's start would hide a heading's or a list's mark from
- * `speakable`). A mark-like character of her own reads as a space, so marks are only Lyrica's.
+ * `speakable`). A mark-like character of the agent's own reads as a space, so marks are only lyricad's.
  */
 export function markTones(texts: readonly string[], notes: readonly ToneNote[]): string[] {
   let base = 0;

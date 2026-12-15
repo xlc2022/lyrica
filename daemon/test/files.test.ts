@@ -138,7 +138,7 @@ describe("the Files panel's routes", () => {
     try {
       const [user, reply] = after.own.loadEntries(thread.id) as { message: { content: unknown } }[];
       expect(user!.message.content).toBe("Here: /workspace/uploads/tabby.png, and [the same](uploads/tabby.png). Not /workspace/uploads/cat.png.bak.");
-      // Her tool call follows the file; her reasoning is left word for word (a provider checks it against its signature).
+      // The agent's tool call follows the file; its reasoning is left word for word (a provider checks it against its signature).
       expect(reply!.message.content).toEqual([{ type: "thinking", thinking: "/workspace/uploads/cat.png", thinkingSignature: "sig" },
         { type: "toolCall", id: "c1", name: "bash", arguments: { command: "file /workspace/uploads/tabby.png" } }]);
       expect(after.own.draft(thread.id)?.text).toBe("/workspace/uploads/tabby.png\nlook");

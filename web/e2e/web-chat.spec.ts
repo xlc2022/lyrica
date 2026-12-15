@@ -23,7 +23,7 @@ test("unlock, log in, start a thread, and see a streamed reply that survives a r
   await noHorizontalScroll(page);
 });
 
-test("the request's counts take the dots' place while the prompt is read and she thinks, and leave with her words", async ({ page, baseURL }) => {
+test("the request's counts take the dots' place while the prompt is read and the agent thinks, and leave with the reply's words", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");
   // SHOTS=<dir> keeps a picture of each line, for a pull request.
@@ -48,7 +48,7 @@ test("the request's counts take the dots' place while the prompt is read and she
   await noHorizontalScroll(page);
 });
 
-test("a tool call's arguments fill in as she writes them, before it runs", async ({ page, baseURL }) => {
+test("a tool call's arguments fill in as the agent writes them, before it runs", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");
   await send(page, "write slowly: notes.md");
@@ -66,7 +66,7 @@ test("a tool call's arguments fill in as she writes them, before it runs", async
   await noHorizontalScroll(page);
 });
 
-test("under a closed run of tool calls, the request's counts show while she reads and thinks", async ({ page, baseURL }) => {
+test("under a closed run of tool calls, the request's counts show while the agent reads and thinks", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");
   await send(page, "recall: 3 then prefill slowly");
@@ -254,7 +254,7 @@ test("Settings → Codex shows Codex's own sign-in and then Signed in", async ({
   await noHorizontalScroll(page);
 });
 
-test("her saved skill waits on a card until Approve, then shows in Settings → Skills, where Add skill and Remove work, and a declined one doesn't", async ({ page, baseURL }) => {
+test("the agent's saved skill waits on a card until Approve, then shows in Settings → Skills, where Add skill and Remove work, and a declined one doesn't", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   // Private, so its words stay out of later General threads' automatic recall on this server.
   await newThread(page, "Private");
@@ -313,7 +313,7 @@ test("her saved skill waits on a card until Approve, then shows in Settings → 
   await noHorizontalScroll(page);
 });
 
-test("a message waiting behind her turn has Steer now while she works, and it sends it into the turn", async ({ page, baseURL }) => {
+test("a message waiting behind the agent's turn has Steer now while the agent works, and it sends it into the turn", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   await newThread(page, "General");
   await send(page, "Plan the garden");
@@ -342,7 +342,7 @@ test("a message waiting behind her turn has Steer now while she works, and it se
   await expect(page.getByRole("button", { name: "Steer now" })).toHaveCount(0);
 });
 
-test("a message waiting behind her turn can be edited where it waits", async ({ page, baseURL }) => {
+test("a message waiting behind the agent's turn can be edited where it waits", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   await newThread(page, "General");
   await send(page, "Plan the garden");
@@ -373,7 +373,7 @@ test("a message waiting behind her turn can be edited where it waits", async ({ 
   await expect(waiting).toContainText("Use the blue tiles instead");
 });
 
-test("Delete on a message waiting behind her turn removes only that row or reports that it went", async ({ page, baseURL }) => {
+test("Delete on a message waiting behind the agent's turn removes only that row or reports that it went", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   await newThread(page, "General");
   await send(page, "Plan the garden");
@@ -431,7 +431,7 @@ function solidPng(r: number, g: number, b: number, size = 96): Buffer {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(Buffer.concat(Array.from({ length: size }, () => row)))), chunk("IEND", Buffer.alloc(0))]);
 }
 
-test("her rejected attempts fold into one closed group, and her pick shows last on its own", async ({ page, baseURL }) => {
+test("the agent's rejected attempts fold into one closed group, and its pick shows last on its own", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   await newThread(page, "General");
   await send(page, "A lantern by a pond");
@@ -490,7 +490,7 @@ test("her rejected attempts fold into one closed group, and her pick shows last 
   if (process.env.SCREENSHOTS) await page.screenshot({ fullPage: true, path: `${process.env.SCREENSHOTS}/rejects-open-${page.viewportSize()!.width}.png` });
 });
 
-test("a clip she made shows its poster and facts, and plays in the browser's player", async ({ page, baseURL }) => {
+test("a clip the agent made shows its poster and facts, and plays in the browser's player", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   await newThread(page, "General");
   await send(page, "A fox in the snow");
@@ -742,7 +742,7 @@ test("an image tool result shows inline, opens large, starts an edit with Images
   await noHorizontalScroll(page);
 });
 
-test("an image a command made, named by a link in her words, shows its thumbnail under the paragraph and opens large", async ({ page, baseURL }) => {
+test("an image a command made, named by a link in the agent's words, shows its thumbnail under the paragraph and opens large", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   await newThread(page, "General");
   await send(page, "Upscale it 8x");

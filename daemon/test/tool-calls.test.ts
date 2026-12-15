@@ -42,7 +42,7 @@ describe("tool calls on the stream", () => {
       expect(events.filter((e) => e.type === "tool_call" && e.toolCallId === id)).toEqual([{ type: "tool_call", toolCallId: id, name: "threads" }]);
       expect(at("tool_call", id)).toBeLessThan(at("tool_start", id));
       expect(events[at("tool_start", id)]).toMatchObject({ args: { action: "steps" } });
-      // Its arguments reach the views as she writes them, before it runs.
+      // Its arguments reach the views as the agent writes them, before it runs.
       expect(at("tool_call", id)).toBeLessThan(at("tool_args", id));
       expect(at("tool_args", id)).toBeLessThan(at("tool_start", id));
       expect(events[at("tool_args", id)]).toMatchObject({ args: { action: "steps" } });

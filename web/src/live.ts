@@ -41,7 +41,7 @@ export interface Live {
   children: number;
   /** The wake-ups waiting, as the stream last said; the settings' list until then. */
   wakeups?: WakeupInfo[];
-  /** Her checklist for the thread, as the stream last said; the thread summary's until then. */
+  /** The agent's checklist for the thread, as the stream last said; the thread summary's until then. */
   steps?: ThreadStep[];
   /**
    * The context as the last turn left it, for the header's Context meter. Null once turns are rewound: nothing
@@ -81,7 +81,7 @@ function partKey(p: MessagePart): string {
 /**
  * The conversation's tail as one key: the last message in order, with what it holds. An arrival is a
  * different key from the last one seen, so a reply streaming into an existing tail counts, a message
- * another tab appended while she was scrolled up counts, and opening older history above the reader
+ * another tab appended while the reader was scrolled up counts, and opening older history above the reader
  * does not.
  */
 export function tailKey(messages: Message[], live: Live): string {
@@ -105,11 +105,11 @@ export type LiveAction =
    * user message it shows is replaced by its stored copy, as a send's is, if the stored messages reload mid-turn.
    */
   | (ThreadEvent & { afterN?: number })
-  /** She sent a message that started a turn. */
+  /** The person sent a message that started a turn. */
   | { type: "sent"; text: string; afterN?: number }
   /** The stored messages were reloaded, so the live copy can go. */
   | { type: "stored" }
-  /** She pressed Stop; lyricad drops the queue, and its text went back to the composer. */
+  /** The person pressed Stop; lyricad drops the queue, and its text went back to the composer. */
   | { type: "stopping" }
   /** The stored messages changed outside a turn, such as a subagent's work in its own thread. */
   | { type: "refresh" };
@@ -145,7 +145,7 @@ export function liveReducer(s: Live, e: LiveAction): Live {
       return withParts(s, (parts) => parts.some((p) => p.type === "tool" && p.toolCallId === e.toolCallId) ? parts
         : [...parts, { type: "tool", toolCallId: e.toolCallId, name: e.name, args: {} }]);
     case "tool_args":
-      // Its arguments as she writes them, kept apart from `args` so the cards that read those wait for the whole call.
+      // Its arguments as the agent writes them, kept apart from `args` so the cards that read those wait for the whole call.
       return withParts(s, (parts) => parts.map((p) => p.type === "tool" && p.toolCallId === e.toolCallId && p.result === undefined ? { ...p, draft: e.args } : p));
     case "tool_start":
       // A call already shown as written gets its arguments in place.
@@ -192,7 +192,7 @@ export function liveReducer(s: Live, e: LiveAction): Live {
       return { ...s, errors: [...s.errors, e.message] };
     }
     case "offline":
-      // A message she sent that no model took now waits in the queue, so it isn't shown twice.
+      // A message the person sent that no model took now waits in the queue, so it isn't shown twice.
       // Held messages may have been joined into one, so a message matches the whole text or a blank-line-bounded piece of it.
       return { ...s, offline: { task: e.task, tried: e.tried }, items: heldShownOnce(s) };
     case "context_unknown":
@@ -218,7 +218,7 @@ export function liveReducer(s: Live, e: LiveAction): Live {
     case "stopping":
       return { ...s, queued: [], offline: undefined, contextAsk: undefined };
     case "notice": {
-      // A clip made in the background shows as hers, as it does once the thread reloads.
+      // A clip made in the background shows as the agent's, as it does once the thread reloads.
       const items: LiveItem[] = [...s.items, e.video ? { role: "assistant", parts: e.call ? [e.call, e.video] : [e.video] }
         : { role: "notice", text: e.text, status: e.status, threads: e.threads, told: e.told }];
       // Between turns a delivery is stored before its event, so it reloads, and its live copy goes with that reload:
@@ -257,7 +257,7 @@ export function liveReducer(s: Live, e: LiveAction): Live {
   }
 }
 
-/** A message she sent that no model took waits in the queue, so its live copy goes: it isn't shown twice. */
+/** A message the user sent that no model took waits in the queue, so its live copy goes: it isn't shown twice. */
 function heldShownOnce(s: Live): LiveItem[] {
   // Held messages may have been joined into one, so a message matches the whole text or a blank-line-bounded piece of it.
   return s.items.filter((i, n) => n < s.ended || i.role !== "user" || !s.queued.some((q) => `\n\n${q.text}\n\n`.includes(`\n\n${i.text}\n\n`)));
@@ -291,7 +291,7 @@ export function storedUserItems(items: LiveItem[], messages: Message[]): Set<num
 
 /**
  * Stored messages the live stream is showing too. A view that opens while a turn runs (the first send from
- * New thread opens its thread mid-turn) can load her stored message and then stream it as well. A stored
+ * New thread opens its thread mid-turn) can load the agent's stored message and then stream it as well. A stored
  * message that shares a tool call with a live one is left to the live copy until the turn's end replaces it.
  */
 export function storedLiveCopies(items: LiveItem[], messages: Message[]): Set<number> {

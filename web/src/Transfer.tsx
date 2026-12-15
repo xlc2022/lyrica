@@ -3,7 +3,7 @@
 // is imported after its own. The browser reads only the file's first line; lyricad reads the rest.
 import { useEffect, useState } from "react";
 import { get, HttpError, post, sentence, threadPath, u, type LyricaFileHeader, type Pool, type SettingsFileHeader, type ThreadExportCounting, type ThreadExportInfo, type ThreadImported, type ThreadImporting, type ThreadMarkdown, type ThreadSettings, type ThreadSummary } from "./api.ts";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { settingsHeader } from "./Backup.tsx";
 import { ConfirmDialog, Dialog, ErrorText } from "./ui.tsx";
 import { Icon } from "./icons.tsx";

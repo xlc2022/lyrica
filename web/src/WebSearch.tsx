@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./icons.tsx";
 import { get, put, u, type WebSearch } from "./api.ts";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import type { ShellContext } from "./Shell.tsx";
 import { Dialog, ErrorText, Switch, useAction, useLoad } from "./ui.tsx";
 

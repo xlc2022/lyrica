@@ -72,7 +72,7 @@ describe("the Forgejo/Gitea module", () => {
       comments: [
         { id: 41, user: { login: "sam" }, created_at: "2026-10-12T09:15:00Z" },
         { id: 42, user: { login: "ada" }, created_at: "2026-10-12T09:20:00Z", pull_review_id: 3 },
-        { id: 43, user: { login: "lyrica-bot" }, created_at: "2026-10-12T09:25:00Z", pull_review_id: 0 }, // her own; kept here
+        { id: 43, user: { login: "lyrica-bot" }, created_at: "2026-10-12T09:25:00Z", pull_review_id: 0 }, // the agent's own; kept here
       ],
     }));
     expect(pull.reviews).toEqual([

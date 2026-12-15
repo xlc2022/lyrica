@@ -92,7 +92,7 @@ const upstreamCAs = () => typeof tls.getCACertificates !== "function" ? undefine
   : trusted ??= [...new Set([...tls.getCACertificates("default"), ...tls.getCACertificates("system")])];
 
 /**
- * How an upstream on her tailnet is reached: through her tailscaled's proxy,
+ * How an upstream on the harness's tailnet is reached: through its tailscaled proxy,
  * with TLS inside the tunnel, as a model host is (core/src/models/tailnet.ts).
  * Node's request takes its own connection for that one request, as does a
  * Git host's name while the proxy is in use (its lookup decides); every other

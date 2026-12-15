@@ -126,7 +126,7 @@ export function copyName(book: KiwixBook): string {
   return `the offline copy of ${book.title}${book.date ? ` (${book.date.slice(0, 7)})` : ""}`;
 }
 
-/** "wikipedia", "wikipedia's", or a site: filter on wikipedia.org, as she writes them into a search. */
+/** "wikipedia", "wikipedia's", or a site: filter on wikipedia.org, as the agent writes them into a search. */
 const NAMES_WIKIPEDIA = /(?:^|\s)(?:site:(?:[a-z-]+\.)*wikipedia\.org\S*|wikipedia(?:'s|’s)?)(?=\s|$)/giu;
 
 /**

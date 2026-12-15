@@ -4,7 +4,7 @@ import { NO_VISION, registerVisionGuard } from "../src/index.ts";
 import { IMAGE_BYTES, IMAGE_LEFT_OUT, leaveOutOldImages } from "../src/vision.ts";
 
 // A model without vision once reported a screenshot it never saw: Pi's read had
-// returned the image as a success with a note, and she described it anyway.
+// returned the image as a success with a note, and the agent described it anyway.
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
 function guard() {
@@ -19,13 +19,13 @@ function guard() {
   };
 }
 
-describe("an image her model can't see", () => {
-  it("fails a read and tells her plainly not to describe it", async () => {
+describe("an image the agent's model can't see", () => {
+  it("fails a read and tells the agent plainly not to describe it", async () => {
     const g = guard();
     const r = (await g.run(["text"], [g.note, g.image]))!;
     expect(r.isError).toBe(true);
     expect(r.content.at(-1)!.text).toBe(NO_VISION);
-    // Another tool's image (one she made, say) keeps its outcome, with the same warning.
+    // Another tool's image (one the agent made, say) keeps its outcome, with the same warning.
     expect(await g.run(["text"], [g.image], "image")).toMatchObject({ isError: false, content: [g.image, { text: NO_VISION }] });
   });
 
@@ -59,7 +59,7 @@ describe("images in a request", () => {
     expect(kinds.at(-1)).toBe("image");
     // Oldest first, never a gap: every image left out is older than every image kept.
     expect(kinds.lastIndexOf("text")).toBeLessThan(kinds.indexOf("image"));
-    // The path she can read again stays; the stored messages are untouched.
+    // The path the agent can read again stays; the stored messages are untouched.
     expect((out[0] as { content: { text?: string }[] }).content[0]!.text).toBe("images/0.png");
     expect(bytes(messages)).toBe(45 * 3 * MiB);
   });
@@ -82,7 +82,7 @@ describe("images in a request", () => {
     // Seven photos of about 4 MiB in one message, over the budget on their own: all go, and the 413 path handles a turn too big.
     const asked = { role: "user", content: [{ type: "text", text: "Which is best?" }, ...Array.from({ length: 7 }, photo)] };
     expect(leaveOutOldImages([asked])).toEqual([asked]);
-    // Earlier turns' images go, within the budget; this turn's photos and the image she just read stay.
+    // Earlier turns' images go, within the budget; this turn's photos and the image the agent just read stay.
     const earlier = Array.from({ length: 10 }, (_, i) => shot(3, i));
     const out = leaveOutOldImages([...earlier, asked, { role: "assistant", content: [] }, shot(3, 99)]);
     expect(imagesOf(out.slice(10))).toEqual(Array(8).fill("image"));

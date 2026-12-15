@@ -1,4 +1,4 @@
-// Artifacts (DESIGN.md, "Artifacts"): a page she published or the person imported, kept with every version it has
+// Artifacts (DESIGN.md, "Artifacts"): a page the agent published or the person imported, kept with every version it has
 // had. Principle 4: two tables in the pool's own database, so a version doesn't change when the file it came from
 // does, an imported page needs no thread folder, and the list is one query. The bytes are encrypted with the pool.
 import { randomUUID } from "node:crypto";
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS artifact_versions (
 
 /** What an artifact is: a page, a drawing, a document, or a React component built into a page. */
 export type ArtifactKind = "html" | "svg" | "markdown" | "react";
-/** Who made a version: her `page publish`, or the person's import or restore. */
+/** Who made a version: the agent's `page publish`, or the person's import or restore. */
 export type ArtifactAuthor = "lyrica" | "user";
 
 /** The largest version kept, the file viewer's own limit. */
@@ -182,7 +182,7 @@ export class ArtifactLibrary {
   }
 
   /**
-   * Her `page publish`: a version of `artifact` when she names one of this thread's (or its project's, `threads`),
+   * The agent's `page publish`: a version of `artifact` when the call names one of this thread's (or its project's, `threads`),
    * else of the artifact this thread published from the same path, else a new artifact.
    */
   publish(p: { thread: string; threads?: string[]; path: string; kind: ArtifactKind; title?: string; artifact?: string } & NewVersion): { artifact: Artifact; created: boolean } {

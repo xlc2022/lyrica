@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from "react";
 import { del, get, post, type MessagePage, type MessagePart, type QuestionCardData, type QuestionState, type RootStep } from "./api.ts";
 import { CopyButton } from "./CopyButton.tsx";
 import { Icon } from "./icons.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { ErrorText, useAction, useLoad } from "./ui.tsx";
 
 interface Question { question: string; context?: string; recommended: number; options: { label: string; consequence: string }[] }
@@ -18,7 +18,7 @@ const KEEP_MAX = 60;
 export const isQuestionPart = (p: MessagePart): boolean =>
   p.type === "tool" && !p.isError && ((p.name === "threads" && (p.args as { action?: string })?.action === "ask") || p.name === ROOT_TOOL || p.name === SECRET_TOOL);
 
-/** A root step's question, as core's rootAsk numbers its answers (Done 0, Not now 1, Run 2), in her name. */
+/** A root step's question, as core's rootAsk numbers its answers (Done 0, Not now 1, Run 2), in the agent's name. */
 function rootQuestion(args: unknown): Question | undefined {
   const a = args as { machine?: unknown; why?: unknown } | null;
   if (typeof a?.machine !== "string" || typeof a.why !== "string") return undefined;

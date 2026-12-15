@@ -1,4 +1,4 @@
-// A diagram, chart or equation in her Markdown (docs/ux.md §6, Diagrams, charts and math in a message), drawn here from
+// A diagram, chart or equation in the agent's Markdown (docs/ux.md §6, Diagrams, charts and math in a message), drawn here from
 // the message's own text. Mermaid, Vega-Lite and KaTeX ship with the UI and load only when a message holds one; nothing
 // they draw loads anything: Mermaid runs strict, a chart's loader refuses every URL, and the SVG is sanitized.
 import { Highlighted, langOfFence } from "./highlight.tsx";

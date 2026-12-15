@@ -9,7 +9,7 @@ import { tonesOf } from "./tone.ts";
 // copied at turn and agent boundaries. Pi entry IDs make copying idempotent.
 // Memory tools (MEMORY_TOOLS): what they wrote is indexed where it was written.
 
-/** What a thread started from a sleep item is prompted with, so she speaks first. Never shown or indexed. */
+/** What a thread started from a sleep item is prompted with, so the agent speaks first. Never shown or indexed. */
 export const OPENING = "(The conversation is starting. Speak first.)";
 /** The most of a reply's error kept as its searchable text. */
 const ERROR_CHARS = 1000;
@@ -53,7 +53,7 @@ export function recordEntries(session: AgentSession, store: PoolStore, threadId:
 
 /**
  * Appends a user message to a stored thread, after its last entry, as Pi
- * stores one: her next session on the thread loads it with the rest.
+ * stores one: the agent's next session on the thread loads it with the rest.
  */
 export function appendUserMessage(store: PoolStore, threadId: string, text: string): void {
   appendPiMessage(store, threadId, { role: "user", content: [{ type: "text", text }], timestamp: Date.now() });
@@ -83,7 +83,7 @@ export function appendNotice(store: PoolStore, threadId: string, customType: str
  * Searchable text for an entry: what was said, tool calls by name and
  * arguments, tool output, and the error a reply ended in, so another
  * thread's `threads read` and `read_memory` show why a turn stopped. Lyrica's own per-turn context (recall, time)
- * and her memory tools' calls and results are stored but not searchable, so
+ * and the agent's memory tool calls and results are stored but not searchable, so
  * recall never finds echoes of memory.
  */
 export function toStoredEntry(entry: SessionEntry): NewEntry {

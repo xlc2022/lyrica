@@ -1,9 +1,9 @@
-// Principles 3 and 6: her skills wait for the person unless they chose otherwise (DESIGN.md, "Skills").
+// Principles 3 and 6: the agent's skills wait for the person unless they chose otherwise (DESIGN.md, "Skills").
 import { useEffect, useRef, useState } from "react";
 import { del, get, post, put, u, type Pool, type SkillInfo, type Skills, type SkillsExport, type SkillsImportResult } from "./api.ts";
 import { Icon } from "./icons.tsx";
 import { RowMenu } from "./Machines.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { Section } from "./Panel.tsx";
 import type { ShellContext } from "./Shell.tsx";
 import { Confirm, ErrorText, Switch, useAction, useLoad } from "./ui.tsx";
@@ -124,7 +124,7 @@ function ImportSkills({ userId, onImported, onDone }: { userId: string; onImport
   );
 }
 
-// Which folds are open, by skill: the conversation remounts her card when her turn ends, and an open fold stays open.
+// Which folds are open, by skill: the conversation remounts the agent's card when its turn ends, and an open fold stays open.
 const openSteps = new Set<string>();
 
 /** A skill's steps, folded: the chevron turns down while open. */
@@ -147,7 +147,7 @@ function SkillHead({ skill: s }: { skill: SkillInfo }) {
     <div className="row skill-head">
       <b className="mono">{s.name}</b>
       {s.state === "waiting" && <span className="status-word"><span className="dot away" aria-hidden="true" />Waiting</span>}
-      <span className="muted small">{s.author === "user" ? "Yours" : her()}{s.pool === "private" ? " · Private" : ""}</span>
+      <span className="muted small">{s.author === "user" ? "Yours" : agentName()}{s.pool === "private" ? " · Private" : ""}</span>
     </div>
   );
 }
@@ -177,7 +177,7 @@ function AddSkill({ userId, onDone }: { userId: string; onDone: (saved: boolean)
   );
 }
 
-/** Her save_skill call in the conversation: the draft, and Approve or Decline while it waits. */
+/** The agent's save_skill call in the conversation: the draft, and Approve or Decline while it waits. */
 /** Sent once an Approve or Decline on a card is answered. */
 const SKILLS_CHANGED = "lyrica:skills-changed";
 
@@ -185,7 +185,7 @@ export function SkillCard({ args, call, userId }: { args: unknown; call: string;
   const a = (args ?? {}) as { name?: string; description?: string; body?: string };
   const page = useLoad(() => get<Skills>(u(userId, "skills")), [userId, call]);
   const [run, busy, error] = useAction();
-  // The stored copy of her turn replaces the live one, remounting this card, and the new one's first load can land
+  // The stored copy of the agent's turn replaces the live one, remounting this card, and the new one's first load can land
   // before an Approve pressed on the old one is answered: every card reloads once the answer comes.
   const { reload } = page;
   useEffect(() => { addEventListener(SKILLS_CHANGED, reload); return () => removeEventListener(SKILLS_CHANGED, reload); }, [reload]);

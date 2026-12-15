@@ -14,9 +14,9 @@ import { libraryDirs, LIBS } from "./page.ts";
 import { NIX_CONFIG, nixTools, registration, REGISTERED, SEED, type NixTools } from "./nix.ts";
 import { CACHE_DIR, CACHE_ENV } from "./packages.ts";
 
-/** The thread's folder in the home workspace, as she sees it. */
+/** The thread's folder in the home workspace, as the agent sees it. */
 export const WORKDIR = "/workspace";
-/** The folder a thread shares with its parent, children and (in a project) every thread of the project, as she sees it. */
+/** The folder a thread shares with its parent, children and (in a project) every thread of the project, as the agent sees it. */
 export const SHARED = "/shared";
 /** Where each family member's folder is mounted for the others, and a code thread's own alias: `${FAMILY_ROOT}/<id>`. */
 export const FAMILY_ROOT = "/thread-workspaces";
@@ -92,7 +92,7 @@ export interface SandboxSpec {
 /** Tokens a sandbox's runs may use: its repositories' accounts'. */
 export interface Credentials {
   forge: { name: string; account: Pick<GitAccountConfig, "kind" | "host" | "account" | "token">; readOnly?: boolean }[];
-  /** The name and email her commits carry, from the first repository's account. */
+  /** The name and email the agent's commits carry, from the first repository's account. */
   identity?: { name: string; email: string };
   /** Where the relay sends a host's requests instead of https://host: tests. */
   upstreams?: Record<string, string>;
@@ -110,7 +110,7 @@ const PATH = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 /**
  * Lyrica's own tool prefix on Debian and Ubuntu: root-owned, mounted
  * read-only into every sandbox with its `bin` first on the PATH, so what an
- * operator installs for her (install.sh's Codex and headless
+ * operator installs for the agent (install.sh's Codex and headless
  * Chromium; a local MCP server with `npm install -g --prefix`) never goes
  * into the host's own trees. Absent on NixOS, whose tools are a store path.
  */
@@ -190,11 +190,11 @@ export function relayEnv(relay: Pick<Relay, "port" | "capability" | "leafKey" | 
 }
 
 const BROWSERS = ["chromium", "chromium-headless-shell", "chromium-browser"];
-// Programs her prompt names when present, by the name it uses.
+// Programs the agent's prompt names when present, by the name it uses.
 const LISTED: [string[], string][] = [[["git"], "git"], [["curl"], "curl"], [["jq"], "jq"], [["rg"], "ripgrep"], [["node"], "Node"], [["npm"], "npm"], [["python3"], "Python 3"], [["magick", "convert"], "ImageMagick"], [["ffmpeg"], "ffmpeg"], [["ffprobe"], "ffprobe"]];
 const binDirs = () => (tools() ? [`${tools()}/bin`] : binPath().split(":"));
 const find = (names: string[]) => binDirs().flatMap((d) => names.map((n) => `${d}/${n}`)).find((p) => existsSync(p));
-// Python libraries her prompt names when present, by import name and the name it uses
+// Python libraries the agent's prompt names when present, by import name and the name it uses
 // (install.sh's python3-* packages; nix/sandbox-tools.nix's python3.withPackages).
 const PYTHON_LISTED: [string, string][] = [["bs4", "beautifulsoup4"], ["lxml", "lxml"], ["requests", "requests"], ["html5lib", "html5lib"], ["yaml", "PyYAML"]];
 /** The sandbox's Python library folders: Debian's dist-packages under /usr, or the Nix environment's site-packages. */
@@ -207,11 +207,11 @@ function pythonLibDirs(): string[] {
     return versions.flatMap((v) => ["site-packages", "dist-packages"].map((s) => `${root}/${v}/${s}`));
   });
 }
-/** The listed Python libraries the sandbox's Python can import, by the names her prompt uses. */
+/** The listed Python libraries the sandbox's Python can import, by the names the agent's prompt uses. */
 export function pythonLibraries(dirs = pythonLibDirs()): string[] {
   return PYTHON_LISTED.filter(([mod]) => dirs.some((d) => existsSync(`${d}/${mod}`))).map(([, label]) => label);
 }
-/** What the sandbox has on this host: the programs her prompt names, the Python libraries it names, and Chromium's path if there is one. */
+/** What the sandbox has on this host: the programs the agent's prompt names, the Python libraries it names, and Chromium's path if there is one. */
 export function sandboxTools(): { programs: string[]; python?: string[]; browser?: string } {
   const programs = LISTED.filter(([names]) => find(names)).map(([, label]) => label);
   const python = programs.includes("Python 3") ? pythonLibraries() : [];
@@ -222,7 +222,7 @@ export function toolEnv(): Record<string, string> {
   const env: Record<string, string> = {};
   const ca = caBundle();
   if (ca) Object.assign(env, { SSL_CERT_FILE: ca, NODE_EXTRA_CA_CERTS: ca, REQUESTS_CA_BUNDLE: ca });
-  // install.sh's PDF libraries Debian doesn't package, and Tesseract's large language files (her pdf skill).
+  // install.sh's PDF libraries Debian doesn't package, and Tesseract's large language files (the pdf skill).
   if (!tools()) {
     if (existsSync(`${TOOLS_PREFIX}/lib/python/pdfplumber`)) env.PYTHONPATH = `${TOOLS_PREFIX}/lib/python`;
     if (existsSync(`${TOOLS_PREFIX}/share/tessdata/eng.traineddata`)) env.TESSDATA_PREFIX = `${TOOLS_PREFIX}/share/tessdata`;
@@ -371,11 +371,11 @@ export class SandboxDenied extends Error {}
 export type Sandboxed = ChildProcess & { stdin: Writable; stdout: Readable; stderr: Readable };
 
 /**
- * Writes stdin to "$1". For a file she owns (or a new one), atomically: a
+ * Writes stdin to "$1". For a file the agent owns (or a new one), atomically: a
  * temp file in the same folder with the old file's mode and group (or the
  * usual mode for a new file), then a rename over the target, so a reader
  * sees the old content or the new, never a truncated file. A file someone
- * else owns, one whose group can't be kept, or one in a folder she can't
+ * else owns, one whose group can't be kept, or one in a folder the agent can't
  * create files in is written in place, so it keeps its owner, group and
  * permissions. A symlink at the target is refused rather than followed.
  */
@@ -453,7 +453,7 @@ export class Sandbox implements ExecutionTarget {
     return [`${WORKDIR}/shared`, ...workdirAlias ? [`${workdirAlias}/shared`] : []];
   }
 
-  /** Refuses paths outside the thread's folder and grants (SandboxDenied). The mounts confine her regardless. */
+  /** Refuses paths outside the thread's folder and grants (SandboxDenied). The mounts confine the agent regardless. */
   allow(path: string, write: boolean): string {
     const p = cleanPath(path);
     if (write && this.sharedInWorkdir().some((d) => within(p, d))) {
@@ -712,7 +712,7 @@ export class Sandbox implements ExecutionTarget {
       check?.();
       args.push(writable ? "--bind-fd" : "--ro-bind-fd", String(fds.length + 2), dest);
     };
-    // Her pool's Nix store first, so the tools' own store paths are mounted over it, read-only.
+    // The pool's Nix store first, so the tools' own store paths are mounted over it, read-only.
     if (this.spec.nix) {
       mount(cleanPath(this.spec.nix.dir), true, "/nix");
       for (const [host, dest] of this.spec.nix.tools.binds) args.push("--ro-bind", host, dest);
@@ -809,7 +809,7 @@ export class Sandbox implements ExecutionTarget {
       },
       bash: {
         exec: async (command, cwd, { onData, onRaw, signal, timeout }) => {
-          // The run's tokens are hidden before anything reaches her or is kept (a token split across chunks too).
+          // The run's tokens are hidden before anything reaches the agent or is kept (a token split across chunks too).
           const out = capOutput(onData);
           const masked = secretMasker(this.secrets(), (d) => { out.push(d); onRaw?.(d); });
           const r = await this.run(["bash", "-c", command], {

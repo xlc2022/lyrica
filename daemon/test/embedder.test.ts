@@ -66,7 +66,7 @@ describe("the embedder", () => {
     const message = (thread: string, text: string, piId: string) => general.own.appendEntry(thread, { piId, role: "user", data: { type: "message", message: { role: "user", content: text } }, text });
     message(open.id, "what should I cook tonight?", "a1");
     const secret = message(quiet.id, "the quiet diagnosis came back", "b1");
-    // A note she saved there cites its message, so it stays out too.
+    // A note the agent saved there cites its message, so it stays out too.
     const [noted] = general.own.addNotes([{ text: "{user} got a quiet diagnosis", source: secret }], { author: "lyrica", thread: quiet.id });
     const embedder = new Embedder({ users, memory, models, hasKey: (id) => keyring.hasUserKey(id), log: () => {} });
     await embedder.tick();

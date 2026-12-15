@@ -1,4 +1,4 @@
-// Principles 1 and 8: Administration → Status says what her models actually did in
+// Principles 1 and 8: Administration → Status says what the agent's models actually did in
 // facts that are already recorded — counts of retained call rows, medians of speeds
 // already measured, output tokens and recorded fallback markers, and each row's numbers
 // for its charts. Nothing new is tracked here; this only reads the rows it is handed.
@@ -61,7 +61,7 @@ function median(xs: number[]): number | undefined {
 }
 
 /**
- * What her models did in a window (the last 24 hours unless `window` says otherwise, see `factsWindow`), from call rows read for these pools.
+ * What the agent's models did in a window (the last 24 hours unless `window` says otherwise, see `factsWindow`), from call rows read for these pools.
  * Every retained row counts once, whatever its task, grouped by the permanent
  * offering ID, so two copies of one model name stay apart; each group shows the
  * label and endpoint of its newest row. Speed is the median of recorded

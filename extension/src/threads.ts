@@ -10,9 +10,9 @@ import { startsRequest, type ThreadContext } from "./index.ts";
 import { syncEntries } from "./record.ts";
 import { formatEntry } from "./memory.ts";
 
-// Child threads: streams of work Lyrica starts under the thread she's in. Each
+// Child threads: streams of work the agent starts under the thread it is in. Each
 // is a thread like any other, hosted by lyricad, which supplies `ThreadsHost`.
-// The same tool compacts the thread she's in, with her own summary.
+// The same tool compacts the thread the agent is in, with its own summary.
 
 /**
  * What became of a message: it started the thread's turn, joined its running
@@ -37,13 +37,13 @@ export interface ThreadsHost {
   model?(from: ThreadContext, name: string): { label: string; already?: boolean; goesOn?: boolean };
   asked?(from: ThreadContext): Promise<void>;
   /**
-   * A script she wrote on one of the thread's machines, for a root step's
-   * card, and the account she logs in there as. Without it, there is no
+   * A script the agent wrote on one of the thread's machines, for a root step's
+   * card, and the account it logs in as there. Without it, there is no
    * run_as_root tool.
    */
   rootScript?(from: ThreadContext, machine: string, path: string): Promise<{ bytes: Buffer; account: string; nixos?: boolean }>;
   questionsChanged?(userId: string, pool: ThreadContext["pool"], thread: string): void;
-  /** Her `threads watch`: watch an open pull request on one of the thread's repositories for CI and reviews. Returns what she is told. */
+  /** The agent's `threads watch`: watch an open pull request on one of the thread's repositories for CI and reviews. Returns what the agent is told. */
   watch?(from: ThreadContext, repo: string, number: number): Promise<string>;
   /** Whether watch is offered: the user has an account whose pull requests can be watched (GitHub, Forgejo or Gitea). */
   watchable?(from: ThreadContext): boolean;
@@ -53,7 +53,7 @@ export interface ThreadsHost {
   planWaiting?(userId: string, pool: ThreadContext["pool"], thread: string, plan: string, until: number): void;
   draft?(from: ThreadContext, change: { instructions: string }): void;
   /**
-   * Her `threads instructions` in a project chat: saves the project's instructions,
+   * The agent's `threads instructions` in a project chat: saves the project's instructions,
    * or leaves them as a draft for the person while the project's Ask first is on.
    * `askFirst` turns Ask first on; only the person turns it off.
    */
@@ -205,7 +205,7 @@ function paramsFor(actions: string[], drop: Field[]) {
 
 const text = (t: string, details?: unknown) => ({ content: [{ type: "text" as const, text: t }], details });
 
-/** What she is told became of a message, so she says no more than happened. */
+/** What the agent is told became of a message, so it says no more than happened. */
 function sentTo(id: string, d: Delivery): string {
   if (d === "running") return `Sent to [t:${id}]; it takes it into the turn it is running.`;
   if (d === "queued") return `Saved in [t:${id}]; as many threads as the limit allows are working, so it starts when one finishes.`;
@@ -237,7 +237,7 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
   const pickParent = (ref: string) => pickThread(ref, [{ id: self.parent!, title: store.getThread(self.parent!)?.title }]) === self.parent;
   const steps = !!host?.stepsChanged && host.checklistsOn?.(thread) !== false;
   // Only a user with an account on a forge it can watch is offered watch (principle 8), whatever the thread's repositories
-  // are now: adding or removing one then leaves her tools as they were, so a local model's cache stays.
+  // are now: adding or removing one then leaves the agent's tools as they were, so a local model's cache stays.
   const watching = !!host?.watch && !!host.watchable?.(thread);
   return (pi) => {
     let asked = false;
@@ -441,7 +441,7 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
         }
         if (p.action === "read") {
           if (!p.id) throw new Error("read needs the thread's id or title");
-          // Her own subagents' threads read like any other: delegate wait gives a run's result too.
+          // The agent's own subagents' threads read like any other: delegate wait gives a run's result too.
           const sub = store.getThread(pickThread(p.id, []));
           const own = sub?.subagent && sub.parent === thread.threadId;
           if (child && !inProject && !own) throw new Error("a child thread can't read other threads");
@@ -457,7 +457,7 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
           // Read as from another thread, so entries written unlogged are left out; so are tool results and empty tool calls.
           const entries = store.latestEntries(id, last);
           const read = entries.length ? entries.map(formatEntry).join("\n\n") : `[t:${id}] has no messages to read.`;
-          // Its parent is woken when it ends: say so, so she ends her turn rather than sleeping to read again.
+          // Its parent is woken when it ends: say so, so the agent ends its turn rather than sleeping to read again.
           const working = !child && !own && rows.find((r) => r.id === id && "status" in r && r.status === "working");
           return text(working ? `${read}\n\n[t:${id}] is still working. ${CHILD_WAKES}` : read, { threads: [id] });
         }

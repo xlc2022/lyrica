@@ -18,7 +18,7 @@ async function scenario(calls: { name: string; args: JsonObject }[], prompts = 1
   let executed = 0, requested = 0;
   const results: string[] = [];
   const asked: string[] = [];
-  /** The tools she's offered now: the transcript declares them on system messages. */
+  /** The tools the agent is offered now: the transcript declares them on system messages. */
   const offered = (ctx: { messages: unknown[] }) => {
     const on = new Set<string>();
     for (const m of ctx.messages as { role: string; toolsAdded?: { name: string }[]; toolsRemoved?: string[] }[]) {
@@ -28,7 +28,7 @@ async function scenario(calls: { name: string; args: JsonObject }[], prompts = 1
     }
     return on.size;
   };
-  /** Past the cap her tools are off, and she writes where things stand. */
+  /** Past the cap the agent's tools are off, and it writes where things stand. */
   const wrapUp = (ctx: { messages: unknown[] }) => (offered(ctx) ? undefined : (asked.push(JSON.stringify(ctx.messages.slice(-3))), fauxAssistantMessage(wrapUps.length > 1 ? wrapUps.shift()! : wrapUps[0]!)));
   const responses = calls.map(c => (ctx: { messages: unknown[] }) => { requested++; return wrapUp(ctx) ?? fauxAssistantMessage(fauxToolCall(c.name, c.args), { stopReason }); }).concat([() => { requested++; return fauxAssistantMessage("Done"); }]);
   faux.setResponses(batch ? [() => { requested++; return fauxAssistantMessage(calls.map(c => fauxToolCall(c.name, c.args)), { stopReason: "toolUse" }); }, (ctx: { messages: unknown[] }) => { requested++; return wrapUp(ctx) ?? fauxAssistantMessage("tools still on"); }] : responses);
@@ -64,10 +64,10 @@ async function scenario(calls: { name: string; args: JsonObject }[], prompts = 1
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-it("ends a looping model at the per-turn cap, shows the notice, and lets her say where things stand", async () => {
+it("ends a looping model at the per-turn cap, shows the notice, and lets the agent say where things stand", async () => {
   const r = await scenario(Array.from({ length: CAP + 10 }, (_, i) => ({ name: i % 2 ? "search" : "other", args: { query: String(i) } })));
   expect(r.executed).toBe(CAP);
-  // One more request, with no tools, for her reply.
+  // One more request, with no tools, for the agent's reply.
   expect(r.requested).toBe(CAP + 1);
   expect(r.asked).toHaveLength(1);
   expect(r.asked[0]).toContain(WRAP_UP);
@@ -118,7 +118,7 @@ it("refuses a third save of the same notes, though each save names a new note", 
   expect((await scenario([save, { name: "remember", args: { query: "another note" } }, save])).executed).toBe(3);
 });
 
-it("refuses a third identical threads read by saying the thread's end wakes her", async () => {
+it("refuses a third identical threads read by saying the thread's end wakes the parent", async () => {
   const read = { name: "threads", args: { query: "t:seeds", action: "read" } };
   const r = await scenario([read, read, read]);
   expect(r.executed).toBe(2);
@@ -176,7 +176,7 @@ it("blocks calls past the cap within a single batch", async () => {
 });
 
 it("resets the budget on the next prompt", async () => {
-  // The response after the cap is her wrap-up; the call after that runs on the next prompt.
+  // The response after the cap is the agent's wrap-up; the call after that runs on the next prompt.
   const r = await scenario(Array.from({ length: CAP + 2 }, (_, i) => ({ name: "search", args: { query: String(i) } })), 2);
   expect(r.executed).toBe(CAP + 1);
   expect(r.notices).toHaveLength(1);
@@ -201,7 +201,7 @@ it("a wrap-up written as a tool call twice ends with a notice", async () => {
   expect(JSON.stringify(r.shown)).toContain(TEXT_TOOL_CALL);
 });
 
-/** Her replies, in order, to one prompt: what each request asked and what the thread shows. */
+/** The agent's replies, in order, to one prompt: what each request asked and what the thread shows. */
 async function replies(responses: ReturnType<typeof fauxAssistantMessage>[]) {
   const dir = mkdtempSync(join(tmpdir(), "lyrica-empty-reply-"));
   const faux = fauxProvider({ provider: "faux", models: [{ id: "think", reasoning: true }] });
@@ -229,7 +229,7 @@ async function replies(responses: ReturnType<typeof fauxAssistantMessage>[]) {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-it("asks her once to carry on after a reply with only thinking", async () => {
+it("asks the agent once to carry on after a reply with only thinking", async () => {
   const r = await replies([fauxAssistantMessage(fauxThinking("I'll write the terrain module next.")), fauxAssistantMessage("Terrain done.")]);
   expect(r.asked).toHaveLength(2);
   expect(r.asked[1]).toContain(CARRY_ON);
@@ -278,7 +278,7 @@ it("says the context is too full when both replies ran into the reply limit whil
 
 const AS_TEXT = "Merging now.\n<tool_call>\n<function=bash>\n<parameter=command>\ngit merge main\n</parameter>\n</function>\n</tool_call>";
 
-it("asks her once to make a tool call she wrote as text, instead of ending the turn", async () => {
+it("asks the agent once to make a tool call it wrote as text, instead of ending the turn", async () => {
   const r = await replies([fauxAssistantMessage(AS_TEXT), fauxAssistantMessage("Merged.")]);
   expect(r.asked).toHaveLength(2);
   expect(r.asked[1]).toContain(CALL_THE_TOOL);
@@ -301,7 +301,7 @@ it.each([
   expect(r.asked[1]).toContain(CALL_THE_TOOL);
 });
 
-it("asks once about a call written as text after her thinking, in the shape one server sent", async () => {
+it("asks once about a call written as text after the agent's thinking, in the shape one server sent", async () => {
   const text = "<tool_call> <function=bash> <parameter=command> cd /workspace/repos/lyrica && git status </tool_call>";
   const r = await replies([fauxAssistantMessage([fauxThinking("Check the status first."), { type: "text", text }]), fauxAssistantMessage("Clean.")]);
   expect(r.asked).toHaveLength(2);
@@ -317,7 +317,7 @@ it("fails the turn visibly when the retry writes its call as text too, and leave
   // A tag named in prose, with no call after it, is text too.
   const prose = await replies([fauxAssistantMessage("Some servers leave a <tool_call> tag in the reply.")]);
   expect(prose.asked).toHaveLength(1);
-  // A call she quotes in code is her answer, not a call.
+  // A call the agent quotes in code is its answer, not a call.
   const quoted = await replies([fauxAssistantMessage(`The leak looks like this:\n\n\`\`\`\n${AS_TEXT}\n\`\`\`\n\nand \`<function=x><parameter=a>1</parameter></function>\` inline.`)]);
   expect(quoted.asked).toHaveLength(1);
   expect(quoted.shown.some((m) => m.error)).toBe(false);
