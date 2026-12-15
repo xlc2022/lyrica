@@ -26,7 +26,7 @@ describe("how a model answers", () => {
       { id: "vendor/chat", context_length: 200_000, default_parameters: { temperature: 0.6, top_p: 0.95, frequency_penalty: null } },
       { id: "bare" },
       { id: "served-by-vllm", max_model_len: 32_768 },
-    ] });
+    ], noContext: true });
     const ep = m.models.addEndpoint(m.ada, { name: "router", kind: "cloud", baseUrl: server.baseUrl, apiKey: "k" });
     const [bare, vllm, chat] = await m.models.discover(m.ada, ep.id);
     expect(m.models.offeringSettings(m.ada.id, vllm!.id).contextWindow).toEqual({ value: 32_768, source: "discovered" });

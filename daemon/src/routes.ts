@@ -588,7 +588,7 @@ export function apiRoutes(d: Lyricad): Route[] {
     }),
     route("POST", `${u}/hosts/:endpointId/update`, async (r) => {
       const release = runningRelease(d);
-      if (!release) throw new HttpError(409, "Not running a release from the updater: update first, in Administration → Updates.");
+      if (!release) throw new HttpError(409, "This server isn't running a release from its updater. Update it first, in Administration → Updates.");
       return (await s().models.hostUpdate(d.userFor(r), r.params.endpointId!, release)) as Api.HostStatus;
     }),
     route("POST", `${u}/hosts/:endpointId/models-folder`, async (r) => {
@@ -1451,7 +1451,7 @@ export function apiRoutes(d: Lyricad): Route[] {
         const ask = store.readAsk(thread.id, n);
         if (!ask) throw new HttpError(404, "no such question");
         if (!Number.isInteger(option) || option < 0 || option >= ask.options.length) throw new HttpError(400, "option is out of range");
-        if (ask.options[option]!.secret) throw new HttpError(400, "Run needs what you type on the card: open the thread");
+        if (ask.options[option]!.secret) throw new HttpError(400, "Run needs the text typed on the card: open the thread");
         if (!store.closeQuestion(thread.id, option, n)) throw new HttpError(409, "this question is closed");
         return ask.options[option]!.label;
       });
@@ -1783,13 +1783,30 @@ export function apiRoutes(d: Lyricad): Route[] {
       const { text, id } = await r.json<{ text?: string; id?: string }>();
       const edited = unmarked(String(text ?? ""));
       if (!edited.trim()) throw new HttpError(400, "the message is empty");
-      if (!s().host.get(user.id, poolOf(r), thread.id).editQueued(Number(r.params.i), String(id ?? ""), edited)) throw new HttpError(409, "That message already went, or the queue moved, so nothing was edited.");
+      if (!s().host.get(user.id, poolOf(r), thread.id).editQueued(Number(r.params.i), String(id ?? ""), edited)) throw new HttpError(409, "Message already sent, or the queue moved. Nothing was edited.");
+      return { ok: true };
+    }),
+    // The context window question: `contextWindow` sets the model's window for every thread and sends what waits; none is Not now.
+    route("POST", `${t}/context`, async (r) => {
+      const user = d.userFor(r);
+      const thread = owner(d, user, (o) => threadOf(o, r));
+      const live = s().host.peek(user.id, poolOf(r), thread.id);
+      const ask = live?.contextQuestion;
+      if (!live || !ask) throw new HttpError(409, "No context window question is waiting.");
+      const { contextWindow } = await r.json<{ contextWindow?: unknown }>();
+      if (contextWindow === undefined) {
+        live.answerContext();
+        return { ok: true };
+      }
+      if (typeof contextWindow !== "number" || !Number.isInteger(contextWindow) || contextWindow < 1 || contextWindow > MAX_CONTEXT_WINDOW) throw new HttpError(400, `contextWindow is a whole number of tokens, 1 to ${MAX_CONTEXT_WINDOW}`);
+      s().models.setCapabilities(user, ask.offeringId, { contextWindow });
+      live.answerContext(contextWindow);
       return { ok: true };
     }),
     route("DELETE", `${t}/queue/:itemId`, (r) => {
       const user = d.userFor(r);
       const thread = owner(d, user, (o) => threadOf(o, r));
-      if (!s().host.peek(user.id, poolOf(r), thread.id)?.deleteQueued(r.params.itemId!)) throw new HttpError(409, "That message is no longer waiting, so nothing was deleted.");
+      if (!s().host.peek(user.id, poolOf(r), thread.id)?.deleteQueued(r.params.itemId!)) throw new HttpError(409, "Message no longer waiting. Nothing was deleted.");
       return { ok: true };
     }),
     // The message box's /compact (docs/ux.md, Commands in the message box): Pi's compaction now, or when the running turn ends.
@@ -2202,7 +2219,7 @@ export function apiRoutes(d: Lyricad): Route[] {
     }),
     route("POST", `${u}/sleep/:pool/runs/:runId/undo`, (r) => {
       const user = d.userFor(r);
-      if (s().sleep.working().includes(user.id)) throw new HttpError(409, "Sleep is running. Undo once it ends.");
+      if (s().sleep.working().includes(user.id)) throw new HttpError(409, "Sleep is running. Undo after it ends.");
       return owner(d, user, (o) => {
         try { o[poolOf(r)].undoSleepRun(r.params.runId!, `user:${user.id}`); } catch (err) { throw new HttpError(409, (err as Error).message); }
         return sleepRunDetail(d, o, poolOf(r), r.params.runId!);
@@ -2884,6 +2901,9 @@ function offeringInfo(d: Lyricad, userId: string, id: string): Api.OfferingInfo 
   return toOfferingInfo(o.endpoint, o.offering);
 }
 
+/** The longest context window the context window question takes, in tokens (docs/ux.md). */
+const MAX_CONTEXT_WINDOW = 10_000_000;
+
 /** Only known capabilities, of the right types. With `clearing`, null clears one. */
 function capabilities(input: object, clearing = false): Record<string, number | boolean | string | string[] | { voices: Api.Voice[] } | null> {
   const out: Record<string, number | boolean | string | string[] | { voices: Api.Voice[] } | null> = {};
@@ -3094,7 +3114,7 @@ function sleepRunDetail(d: Lyricad, o: OwnerView, pool: Pool, runId: string): Ap
   // An undone night's items went with it.
   const items = run.skipReason === "undone" ? [] : store.listItems({ run: run.id, includeDismissed: true }).map((i) => sleepItemInfo(pool, i));
   const undoable = store.undoableRun()?.id === run.id;
-  const blocked = undoable ? store.sleepUndoBlock(run.id) ?? (d.services!.sleep.working().includes(o.userId) ? "Sleep is running. Undo once it ends." : undefined) : undefined;
+  const blocked = undoable ? store.sleepUndoBlock(run.id) ?? (d.services!.sleep.working().includes(o.userId) ? "Sleep is running. Undo after it ends." : undefined) : undefined;
   return {
     ...sleepRunInfo(pool, run),
     // Notes it made, then notes it edited (a renamed file respelled).
@@ -3588,7 +3608,7 @@ function pin(d: Lyricad, user: User, r: Request, pinned: boolean): Api.Ok {
     const at = o[pool].entryPage(thread.id, { before: n + 1, limit: 1 }).entries.find((e) => e.n === n);
     const role = (at?.data as { type?: string; message?: { role?: string } } | undefined)?.message?.role;
     if (!at) throw new HttpError(404, "no such message");
-    if (role !== "user" && role !== "assistant") throw new HttpError(400, `only your messages and ${d.name()}'s replies can be pinned`);
+    if (role !== "user" && role !== "assistant") throw new HttpError(400, "only user messages and agent replies can be pinned");
     o[pool].pinEntry(thread.id, n, pinned);
     return { ok: true };
   });
@@ -3606,7 +3626,7 @@ function react(d: Lyricad, user: User, r: Request, on: boolean): Api.Reactions {
     const at = o[pool].entryPage(thread.id, { before: n + 1, limit: 1 }).entries.find((e) => e.n === n);
     const role = (at?.data as { type?: string; message?: { role?: string } } | undefined)?.message?.role;
     if (!at) throw new HttpError(404, "no such message");
-    if (role !== "user" && role !== "assistant") throw new HttpError(400, `only your messages and ${d.name()}'s replies take reactions`);
+    if (role !== "user" && role !== "assistant") throw new HttpError(400, "only user messages and agent replies take reactions");
     const reactions = toReactions(o[pool].react(thread.id, n, emoji, user.id, on), user.id) ?? [];
     d.services!.host.get(user.id, pool, thread.id).reacted(n, reactions, { emoji, on, onAgentMessage: role === "assistant" });
     return { reactions };
@@ -3643,7 +3663,7 @@ async function rewind(d: Lyricad, user: User, r: Request, req: Api.RewindRequest
     if (req.action === "delete") return { from: n, then: undefined };
     if (req.action === "edit") {
       const text = String(req.text ?? "");
-      if (userText(at.data) === undefined) throw new HttpError(400, "only your own messages can be edited");
+      if (userText(at.data) === undefined) throw new HttpError(400, "only the user's own messages can be edited");
       if (!text.trim()) throw new HttpError(400, "the message is empty");
       return { from: n, then: unmarked(text) };
     }

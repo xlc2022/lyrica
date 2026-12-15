@@ -133,7 +133,7 @@ export function checkWords(text: string, max = Infinity, projectChat = false): v
 const Params = Type.Object({
   action: StringEnum(["model", "ask", "start", "message", "list", "read", "stop", "later", "watch", "routine", "steps", "suggest", "fold", "draft", "instructions", "resolve", "reopen", "compact"] as const),
   model: Type.Optional(Type.String({ description: MODEL_PARAM })),
-  instructions: Type.Optional(Type.String({ maxLength: 4000 })),
+  instructions: Type.Optional(Type.String({ maxLength: 5000 })),
   askFirst: Type.Optional(Type.Literal(true, { description: "For instructions: turns on Ask first, so your saves become drafts the person saves. Only the person turns it off." })),
   ids: Type.Optional(Type.Array(Type.String(), { maxItems: 10, description: "For fold: existing thread IDs to suggest bringing into this project. The person applies the card." })),
   title: Type.Optional(Type.String({ description: "For start: the child thread's title. For routine add or edit: the routine's short title for the person, one line, at most 80 characters; in edit, an empty string clears it." })),

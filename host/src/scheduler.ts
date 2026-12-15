@@ -10,7 +10,7 @@ import { totalmem } from "node:os";
 import { HostError, invalid } from "./http.ts";
 import { loadCancelled, type Backend, type LoadProgress, type Measured } from "./backends.ts";
 import { isCmp, type Gpu, type GpuMonitor } from "./gpus.ts";
-import { MAYA_ARCHITECTURE, type Engine, type TextModel } from "./library.ts";
+import { MAYA_ARCHITECTURES, type Engine, type TextModel } from "./library.ts";
 import type { Logger } from "./log.ts";
 import {
   autoContext, contextOf, CPU_OPTION, maxContextOf, defaultGpu, neverFits, options, OVERHEAD, overheadOn, placementKey, ramMost, servedContext, serverOf, sizes, SERVER_NAMES, SERVERS, usesMtp, usesVision,
@@ -211,9 +211,9 @@ export class Scheduler {
     return [...(this.o.backends.sglang ? ["sglang" as const] : []), ...(this.o.backends.maya ? ["maya" as const] : [])];
   }
 
-  /** The model as this host serves it: a DeepSeek V4.1 GGUF is Maya's where install.sh added Maya (docs/briefs/maya-engine.md), else llama.cpp's. */
+  /** The model as this host serves it: a DeepSeek V4.1 or GLM-5.3 GGUF is Maya's where install.sh added Maya (docs/briefs/maya-engine.md), else llama.cpp's. */
   withEngine(model: TextModel): TextModel {
-    return this.o.backends.maya && model.format === "gguf" && model.architecture === MAYA_ARCHITECTURE && model.kind === "chat" ? { ...model, engine: "maya" } : model;
+    return this.o.backends.maya && model.format === "gguf" && !!model.architecture && MAYA_ARCHITECTURES.includes(model.architecture) && model.kind === "chat" ? { ...model, engine: "maya" } : model;
   }
 
   onCpu(model: TextModel): boolean {
@@ -748,7 +748,7 @@ export class Scheduler {
     const model = job.model;
     // A chat model whose file gives no context length would be served at a guess: it waits for one set by hand.
     if (model.kind === "chat" && this.settings(model).contextLength === undefined && maxContextOf(model, this.settings(model)) === null)
-      return new HostError(409, "context_unknown", "This model's files don't say how long a context it takes, so the host didn't load it. Set its Context length.");
+      return new HostError(409, "context_unknown", "Model not loaded: its files give no context length. Set Context length.");
     const never = this.neverFits(job);
     if (never) return new HostError(507, "too_big", never);
     const opts = this.optionsFor(job);

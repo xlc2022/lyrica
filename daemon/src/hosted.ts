@@ -3,7 +3,7 @@ import { BUILD } from "./build.ts";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager, type AgentSession, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import {
-  ANSWER, answerMark, callArgs, recentWorkAllowed, WELCOME_LIMITS, alwaysAllowPrefix, CloudModelForbidden, FROM_PARENT, fromParent, HEALTH_MS, isPlan, isPlanLimit, isUnreachable, planLimitReset, NoModel, Offline, PlanWaiting, SANDBOX_ALLOW, suspectKey, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK,
+  ANSWER, answerMark, callArgs, recentWorkAllowed, WELCOME_LIMITS, alwaysAllowPrefix, CloudModelForbidden, ContextUnknown, FROM_PARENT, fromParent, HEALTH_MS, isPlan, isPlanLimit, isUnreachable, planLimitReset, NoModel, Offline, PlanWaiting, SANDBOX_ALLOW, suspectKey, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK,
   sandboxHas, sandboxTools, createTask, type ChildStatus, type JobProgress, type Memory, type Models, type PersonaStore, type Pool, type PoolView, type Skill, type Users, type Workspace,
 } from "@lyrica/core";
 import {
@@ -443,6 +443,8 @@ export class HostedThread {
   private idle: NodeJS.Timeout | undefined;
   /** No model could be reached: the queued messages wait, and this asks again until one answers. */
   private held: NodeJS.Timeout | undefined;
+  /** The turn's model has no known context window: the queued messages wait for the person to set one (`answerContext`). */
+  private contextAsk: Api.ContextAsk | undefined;
   /** A wake that came while nothing could answer: it goes, as a wake, once something can. */
   private heldWake: string | undefined;
   /** Settings changed during a turn: reopen the session once it ends. */
@@ -492,7 +494,7 @@ export class HostedThread {
   /** Subscribes a stream. Replays what came after `lastEventId`, or starts with `reset` if that's gone. */
   subscribe(client: Client, lastEventId?: string): () => void {
     const hello: ThreadEvent = { type: "hello", busy: this.busy, queued: [...this.queued], permissions: [...this.pending.values()].map((p) => p.request),
-      making: [...this.making.values(), ...this.o.clipsMaking?.(this.userId, this.pool, this.threadId) ?? []], ...(this.gpuWait ? { gpuWait: this.gpuWait } : {}), ...(this.liveCall ? { liveCall: { ...this.liveCall.call, ms: this.liveCall.call.ms + Date.now() - this.liveCall.at } } : {}) };
+      making: [...this.making.values(), ...this.o.clipsMaking?.(this.userId, this.pool, this.threadId) ?? []], ...(this.gpuWait ? { gpuWait: this.gpuWait } : {}), ...(this.contextAsk ? { contextAsk: this.contextAsk } : {}), ...(this.liveCall ? { liveCall: { ...this.liveCall.call, ms: this.liveCall.call.ms + Date.now() - this.liveCall.at } } : {}) };
     let replayed = false;
     if (lastEventId) {
       const [epoch, num] = lastEventId.split("-");
@@ -722,6 +724,7 @@ export class HostedThread {
     if (prompt === undefined) return { queued: false };
     if (first) first.prompt = true;
     this.unhold();
+    this.dropContextAsk();
     this.busy = true;
     try {
       await this.open();
@@ -1065,7 +1068,7 @@ export class HostedThread {
         try {
           opened = await this.promptTurn(next, wake);
         } catch (err) {
-          if (!(err instanceof Offline) && !(err instanceof PlanWaiting)) throw err;
+          if (!(err instanceof Offline) && !(err instanceof PlanWaiting) && !(err instanceof ContextUnknown)) throw err;
           // Nothing is stored yet: the messages wait, and go once a model answers again. Marked ones wait apart.
           const marked = this.steering.find((s) => s.prompt);
           if (marked) marked.prompt = false;
@@ -1158,9 +1161,15 @@ export class HostedThread {
    * HEALTH_MS (resolveLive); a plan at its usage limit says so once and waits
    * for its reset. Stop, or a new message (which goes with it), ends the wait.
    */
-  private hold(input: PendingText | undefined, err: Offline | PlanWaiting): void {
+  private hold(input: PendingText | undefined, err: Offline | PlanWaiting | ContextUnknown): void {
     this.queued = input !== undefined ? [this.queueItem(input)] : [];
     this.emit({ type: "queue", queued: [...this.queued] });
+    if (err instanceof ContextUnknown) {
+      // No retry: nothing changes until the person sets the window (or sends again, which asks again).
+      this.contextAsk = { offeringId: err.offeringId, model: err.model, canSet: err.canSet };
+      this.emit({ type: "context_unknown", ask: this.contextAsk });
+      return;
+    }
     if (err instanceof Offline) {
       this.emit({ type: "offline", task: err.task, tried: err.tried });
       return this.waitForModel();
@@ -1176,19 +1185,23 @@ export class HostedThread {
     return this.queued.length > 0 || this.steering.length > 0 || this.heldWake !== undefined;
   }
 
+  /** What waits goes now: the messages in one turn, or a held wake alone as a wake. */
+  private sendHeld(): void {
+    const wake = this.heldWake;
+    this.heldWake = undefined;
+    if (!this.queued.length && !this.steering.length && wake) return void this.wakeChild(wake).catch(() => {});
+    const held = this.queued.splice(0);
+    if (held.length) this.emit({ type: "queue", queued: [] });
+    void this.start(joinPending(held)).catch(() => {});
+  }
+
   private waitForModel(ms = this.o.offlineRetryMs ?? HEALTH_MS): void {
     this.unhold();
     this.held = setTimeout(() => {
       this.held = undefined;
       const waiting = () => !this.closed && !this.busy && this.hasHeldInput();
       if (!waiting()) return;
-      const send = () => {
-        if (!waiting()) return;
-        const wake = this.heldWake;
-        this.heldWake = undefined;
-        if (!this.queued.length && !this.steering.length && wake) return void this.wakeChild(wake).catch(() => {});
-        void this.start(joinPending(this.queued.splice(0))).catch(() => {});
-      };
+      const send = () => { if (waiting()) this.sendHeld(); };
       // Anything but Offline (the list was changed to one that can't work, say) is said by the turn itself.
       this.o.models.resolveLive("chat", this.o.models.callContext(this.userId, this.pool, this.threadId))
         .then(send, (err) => {
@@ -1197,6 +1210,33 @@ export class HostedThread {
         });
     }, ms);
     this.held.unref();
+  }
+
+  /** The context window question a turn is waiting on, if one is. */
+  get contextQuestion(): Api.ContextAsk | undefined { return this.contextAsk; }
+
+  /**
+   * The person answered the context window question: with the window now set
+   * (`tokens`), the waiting messages go; with Not now, they keep waiting (the
+   * question stays, dismissed, so the thread still says why) and go with the
+   * next message, which asks again if the window is still unknown.
+   */
+  answerContext(tokens?: number): void {
+    if (!this.contextAsk) return;
+    if (tokens === undefined) {
+      this.contextAsk = { ...this.contextAsk, dismissed: true };
+      this.emit({ type: "context_unknown", ask: this.contextAsk });
+      return;
+    }
+    this.contextAsk = undefined;
+    this.emit({ type: "context_unknown", answered: tokens });
+    if (!this.busy && !this.closed && this.hasHeldInput()) this.sendHeld();
+  }
+
+  private dropContextAsk(): void {
+    if (!this.contextAsk) return;
+    this.contextAsk = undefined;
+    this.emit({ type: "context_unknown" });
   }
 
   private unhold(): void {
@@ -1342,6 +1382,7 @@ export class HostedThread {
     }
 
     this.unhold();
+    this.dropContextAsk();
     this.heldWake = undefined;
     this.imageRetryAbort?.abort();
     // A held request stays for the person, unless it is the person's own Stop, which also takes any unused yes.
@@ -1872,7 +1913,7 @@ export class HostedThread {
           // With no model left to try, retrying the one that's away only keeps the agent waiting: the turn ends, and says so.
           const session = this.opened.session;
           this.retrying = this.opened.prepare({ retry: true, ...(d && !d.accepted ? { deferRecord: (record: () => void) => { d.record = record; } } : {}) })
-            .catch((err) => { if (err instanceof Offline) session.abortRetry(); });
+            .catch((err) => { if (err instanceof Offline || err instanceof ContextUnknown) session.abortRetry(); });
         }
         break;
       }

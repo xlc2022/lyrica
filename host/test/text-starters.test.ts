@@ -37,6 +37,19 @@ describe("text starters", () => {
     expect(byId(listStarters(host({ gpus: [gpu(96)], engines: ["sglang"] }), new Set(), new Set())).get("glm-5.3-flash-nvfp4")!.fits).toBe("too_big");
   });
 
+  it("lists the Maya starters only where Maya runs, fitting across the GPUs that allow llama.cpp, then Maya's own RAM", () => {
+    // Two 96 GB cards with 96 GB of RAM and a 32 GB allowance, as the two-card Blackwell host.
+    const two = { gpus: [gpu(96), gpu(96)], systemRam: { allowance: 32 * GiB }, machine: { memory: 96 * GiB } };
+    expect(listStarters(host(two), new Set(), new Set()).map((s) => s.id)).not.toContain("glm-5.3-maya-xs");
+    const maya = byId(listStarters(host({ ...two, engines: ["maya"] }), new Set(), new Set()));
+    expect(maya.get("glm-5.3-maya-xs")).toMatchObject({ variantOf: "GLM 5.3", server: "llamacpp", engine: "maya", vision: false, fits: "gpu", size: 169_990_267_456 });
+    // The allowance alone wouldn't hold IQ2_M's rest; Maya's RAM, the machine's, does.
+    expect(maya.get("glm-5.3-iq2-m")).toMatchObject({ variantOf: "GLM 5.3", variant: "IQ2_M", fits: "ram", size: 238_577_585_701 });
+    const small = byId(listStarters(host({ gpus: [gpu(96), gpu(48)], machine: { memory: 64 * GiB }, engines: ["maya"] }), new Set(), new Set()));
+    expect(small.get("glm-5.3-maya-xs")!.fits).toBe("ram");
+    expect(small.get("glm-5.3-iq2-m")!.fits).toBe("too_big");
+  });
+
   it("marks a starter here once its model is in the folder, and downloading while its files are on the way", () => {
     const qwen = TEXT_STARTERS.find((s) => s.id === "qwen3.5-9b")!;
     const list = byId(listStarters(host(), new Set([qwen.model]), new Set(["lyrica/huggingface/Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf"])));

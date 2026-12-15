@@ -398,7 +398,7 @@ test("Delete on a message waiting behind the agent's turn removes only that row 
   await page.route(`**${base}/queue/*`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     requests.push(`${route.request().method()} ${path}`);
-    if (path.endsWith("/q1")) return route.fulfill({ status: 409, json: { error: "That message is no longer waiting, so nothing was deleted." } });
+    if (path.endsWith("/q1")) return route.fulfill({ status: 409, json: { error: "Message no longer waiting. Nothing was deleted." } });
     await route.fulfill({ json: { ok: true } });
     deleted();
   });
@@ -411,7 +411,7 @@ test("Delete on a message waiting behind the agent's turn removes only that row 
   await noHorizontalScroll(page);
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/delete-queued-${page.viewportSize()!.width}.png` });
   await remove(first.text).click();
-  await expect(page.getByRole("alert").filter({ hasText: "That message is no longer waiting, so nothing was deleted." })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Message no longer waiting. Nothing was deleted." })).toBeVisible();
   await expect(waiting).toHaveCount(3);
   await remove(second.text).click();
   await expect(waiting).toHaveCount(2);
@@ -871,4 +871,51 @@ test("a read call's card lays out the file it read: code keeps its indentation, 
   await expect(page.getByRole("dialog", { name: "final_z.png" })).toBeVisible();
   await page.keyboard.press("Escape");
   await noHorizontalScroll(page);
+});
+
+test("a model with no known context window asks for it under the message, and the reply starts once it is saved", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const api = (method: string, path: string, data?: unknown) => page.evaluate(async ({ method, path, data }) => {
+    const r = await fetch(path, { method, headers: { "content-type": "application/json" }, body: data === undefined ? undefined : JSON.stringify(data) });
+    if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`);
+    return r.json();
+  }, { method, path, data });
+  const u = `/api/u/${userId}`;
+  const before = await api("GET", `${u}/presets`);
+  const ep = await api("POST", `${u}/endpoints`, { name: "bare", kind: "local", baseUrl: `http://127.0.0.1:${Number(new URL(baseURL!).port) + 10}/bare/v1` });
+  await api("PUT", `${u}/columns/general/chat`, { model: { offeringId: ep.models[0].id } });
+  // SHOTS=<dir> keeps a picture of each state, for a pull request.
+  const shot = async (name: string) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-${phone(page) ? 390 : 1280}.png` }); };
+  try {
+    await newThread(page, "General");
+    await send(page, "Can you tidy up the README intro?");
+    const card = page.getByRole("region", { name: "How long is bare-model's context window?" });
+    await expect(card).toBeVisible();
+    await expect(page.locator(".msg.user.queued").getByText("Can you tidy up the README intro?")).toBeVisible();
+    const field = card.getByLabel("Context window");
+    await expect(card.getByRole("button", { name: "Save" })).toBeDisabled();
+    // Typed and clamped to the most it takes.
+    await field.fill("99999999");
+    await field.blur();
+    await expect(field).toHaveValue("10000000");
+    // Not now leaves a line saying why it waits; Set it brings the card back.
+    await card.getByRole("button", { name: "Not now" }).click();
+    await expect(page.getByText("Not sent: bare-model's context window is unknown.")).toBeVisible();
+    await expect(card).toHaveCount(0);
+    await shot("context-not-now");
+    await page.getByRole("button", { name: "Set it" }).click();
+    await card.getByLabel("Context window").fill("262144");
+    await shot("context-question");
+    await card.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText("You said: Can you tidy up the README intro?")).toBeVisible();
+    await expect(card).toHaveCount(0);
+    await shot("context-answered");
+    const settings = await api("GET", `${u}/offerings/${ep.models[0].id}/settings`);
+    expect(settings.contextWindow).toEqual({ value: 262_144, source: "hand" });
+    await noHorizontalScroll(page);
+  } finally {
+    const prior = before.columns.general.entries.chat;
+    await api("PUT", `${u}/columns/general/chat`, prior === undefined ? { models: null } : Array.isArray(prior) ? { models: prior } : prior);
+    await api("DELETE", `${u}/endpoints/${ep.id}`);
+  }
 });
