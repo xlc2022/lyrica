@@ -44,7 +44,7 @@ async function scenario(calls: { name: string; args: JsonObject }[], prompts = 1
           // A background bash starts a new job each time, unless the running-jobs cap refuses it, the same way every time.
           if (name === "bash" && args.background) return args.query === "full" ? { content: [{ type: "text", text: "this thread already has 4 background commands running (j1, j2, j3, j4)" }], isError: true, details: {} }
             : { content: [{ type: "text", text: `started j${executed}` }], details: {} };
-          return { content: [{ type: "text", text: name === "log" ? `line ${executed}` : name === "remember" ? `Saved n:20261115-${executed.toString(16).padStart(8, "0")}.` : "result" }], details: {} };
+          return { content: [{ type: "text", text: name === "log" ? `line ${executed}` : name === "remember" ? `Saved [l:${executed.toString(16).padStart(8, "0")}] on [p:fixture].` : "result" }], details: {} };
         } });
     }, createImageExtension({ enabled: () => { executed++; throw new Error("must not execute"); }, call: () => ({}),
       models: { firstVideoModel: () => undefined, loraModels: () => ({ ids: [], names: [] }), imageModels: () => [], unlistedImageModels: () => [] } } as unknown as ImageTools)] });

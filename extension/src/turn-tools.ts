@@ -51,9 +51,9 @@ const isThreadRead = (tool: string, args: unknown) => tool === "threads" && (arg
 
 /** A bash call that only waits, as polling does (allowed: a wake is the main signal, polling its backup). */
 const isSleep = (tool: string, args: unknown) => tool === "bash" && /^\s*sleep\s+\d+(\.\d+)?[smh]?\s*;?\s*$/.test(String((args as { command?: unknown } | null)?.command ?? ""));
-/** A remember: each save names a new note ID, so the result is compared without the IDs, and saving the same notes again is a repeat. */
+/** A remember: each save names a new line ID, so the result is compared without the IDs, and saving the same lines again is a repeat. */
 const isRemember = (tool: string) => tool === "remember";
-const NOTE_ID = /\bn:\d{8}-[0-9a-f]{8}\b/g;
+const LINE_ID = /\bl:[0-9a-f]{8}\b/g;
 /** A command started in the background: each call is its own job, so the same command again isn't the same result (the running-jobs cap bounds them). */
 const isBackground = (tool: string, args: unknown) => tool === "bash" && !!(args as { background?: unknown } | null)?.background;
 
@@ -134,7 +134,7 @@ export function createTurnToolsExtension(max = MAX_TURN_TOOL_CALLS): ExtensionFa
       if (key === undefined) return;
       running.delete(e.toolCallId);
       const content = JSON.stringify((e.result as { content?: unknown } | undefined)?.content ?? null);
-      const digest = createHash("sha256").update(`${e.isError}:${isRemember(e.toolName) ? content.replace(NOTE_ID, "n:") : content}`).digest("base64");
+      const digest = createHash("sha256").update(`${e.isError}:${isRemember(e.toolName) ? content.replace(LINE_ID, "l:") : content}`).digest("base64");
       repeats.set(key, [...(repeats.get(key) ?? []), digest]);
     });
     pi.on("turn_end", (e, ctx) => {
