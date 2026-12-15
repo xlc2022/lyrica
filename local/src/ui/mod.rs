@@ -5,6 +5,7 @@
 pub mod chat;
 pub mod files;
 pub mod images;
+pub mod pdf;
 pub mod settings;
 pub mod translate;
 pub mod viewer;

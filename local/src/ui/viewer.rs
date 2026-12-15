@@ -1,7 +1,7 @@
 //! The file viewer (docs/ux.md, "A file opened from a library"), drawn
 //! natively because files stay sealed: a file is decrypted into memory only
 //! while it is shown. Text with line numbers and colour, Markdown as prose,
-//! pictures fitted or at actual size with Previous and Next, SVG.
+//! pictures fitted or at actual size with Previous and Next, SVG, PDF.
 
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -40,6 +40,7 @@ pub fn image(ui: &Ui, store: &Store, path: &str) -> Option<egui::Image<'static>>
 pub enum Kind {
     Text,
     Markdown,
+    Pdf,
     Picture,
     Svg,
 }
@@ -50,6 +51,7 @@ pub fn kind(path: &str) -> Kind {
         "png" | "jpg" | "jpeg" | "webp" | "gif" => Kind::Picture,
         "svg" => Kind::Svg,
         "md" | "markdown" => Kind::Markdown,
+        "pdf" => Kind::Pdf,
         _ => Kind::Text,
     }
 }
@@ -67,6 +69,7 @@ pub struct Viewer {
     pub md: egui_commonmark::CommonMarkCache,
     pub find: String,
     pub finding: bool,
+    pub pdf: Option<super::pdf::Doc>,
 }
 
 pub fn open(s: &mut Session, path: &str) {
@@ -78,6 +81,7 @@ pub fn open(s: &mut Session, path: &str) {
         md: Default::default(),
         find: String::new(),
         finding: false,
+        pdf: None,
     });
 }
 
@@ -118,6 +122,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                     match k {
                         Kind::Picture | Kind::Svg => "Image".to_string(),
                         Kind::Markdown => "Markdown".into(),
+                        Kind::Pdf => "PDF".into(),
                         Kind::Text => "Text".into(),
                     },
                     w::bytes(entry.size),
@@ -131,6 +136,10 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                     {
                         facts.insert(1, format!("{}×{}", texture.size.x as u32, texture.size.y as u32));
                     }
+                }
+                if let Some(n) = v.pdf.as_ref().and_then(|d| d.count()) {
+                    let at = v.pdf.as_ref().map_or(0, |d| d.at);
+                    facts.insert(1, if n == 1 { "1 page".into() } else { format!("Page {} of {n}", at + 1) });
                 }
                 if let (Some(i), n) = (at, pics.len())
                     && n > 1
@@ -153,7 +162,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                 {
                     ui.ctx().copy_text(t.clone());
                 }
-                if matches!(k, Kind::Picture | Kind::Svg) {
+                if matches!(k, Kind::Picture | Kind::Svg | Kind::Pdf) {
                     let mut on = v.actual;
                     if ui
                         .toggle_value(&mut on, RichText::new("Actual size").size(theme::META))
@@ -175,13 +184,28 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
 
     if (matches!(k, Kind::Text | Kind::Markdown) || (k == Kind::Svg && v.source)) && v.text.is_none() {
         v.text = Some(match store.read_file(&path) {
-            Ok(b) => String::from_utf8(b.to_vec()).map_err(|_| "No preview.".to_string()),
+            Ok(b) => String::from_utf8(b.to_vec()).map_err(|_| "No preview for this kind of file.".to_string()),
             Err(e) => Err(e.to_string()),
         });
     }
 
+    if k == Kind::Pdf && v.pdf.is_none() {
+        match store.read_file(&path) {
+            Ok(b) => v.pdf = Some(super::pdf::Doc::open(ui.ctx(), b)),
+            Err(e) => v.text = Some(Err(e.to_string())),
+        }
+    }
+
     let room = ui.available_size();
     match (k, v.source) {
+        (Kind::Pdf, _) => match v.pdf.as_mut() {
+            Some(d) => super::pdf::ui(ui, &c, d, v.actual),
+            None => {
+                if let Some(Err(e)) = &v.text {
+                    ui.label(w::muted(ui, e));
+                }
+            }
+        },
         (Kind::Picture, _) | (Kind::Svg, false) => {
             if let Some(img) = image(ui, &store, &path) {
                 ui.horizontal(|ui| {
@@ -224,7 +248,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                     }
                 });
             } else {
-                ui.label(w::muted(ui, "No preview."));
+                ui.label(w::muted(ui, "No preview for this kind of file."));
             }
         }
         (Kind::Markdown, false) => {

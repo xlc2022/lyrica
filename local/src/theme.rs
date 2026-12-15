@@ -182,9 +182,8 @@ pub fn fonts() -> FontDefinitions {
     let mut tail: Vec<String> = Vec::new();
     // Plex has no Chinese, Japanese or Korean: as a browser does, the
     // system's CJK font draws those characters.
-    if let Some((bytes, index)) = cjk_font() {
-        let mut data = FontData::from_owned(bytes);
-        data.index = index;
+    if let Some(bytes) = cjk_font() {
+        let data = FontData::from_owned(bytes.to_vec());
         f.font_data.insert("cjk".into(), std::sync::Arc::new(data));
         tail.push("cjk".into());
     }
@@ -195,8 +194,14 @@ pub fn fonts() -> FontDefinitions {
     f
 }
 
-/// The system's CJK font, by file name, first match in this order.
-fn cjk_font() -> Option<(Vec<u8>, u32)> {
+/// The system's CJK font, read once (the PDF viewer uses it too).
+pub fn cjk_font() -> Option<std::sync::Arc<Vec<u8>>> {
+    static FONT: std::sync::OnceLock<Option<std::sync::Arc<Vec<u8>>>> = std::sync::OnceLock::new();
+    FONT.get_or_init(|| find_cjk_font().map(std::sync::Arc::new)).clone()
+}
+
+/// The first CJK font file found, by file name, in this order.
+fn find_cjk_font() -> Option<Vec<u8>> {
     const WANT: [&str; 7] =
         ["NotoSansCJK-Regular", "NotoSansCJK", "SourceHanSans", "NotoSansJP", "NotoSansSC", "wqy-microhei", "unifont_jp"];
     // Only system folders: the app may read nothing else outside its own.
@@ -219,7 +224,7 @@ fn cjk_font() -> Option<(Vec<u8>, u32)> {
     }
     let name = |p: &std::path::Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let pick = WANT.iter().find_map(|w| found.iter().find(|p| name(p).starts_with(w)))?;
-    Some((std::fs::read(pick).ok()?, 0))
+    std::fs::read(pick).ok()
 }
 
 pub fn semibold(size: f32) -> FontId {
