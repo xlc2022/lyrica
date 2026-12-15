@@ -293,8 +293,12 @@ SGLang omits such a model from its lists.
 
 ### Project Maya
 
-This is optional, for DeepSeek V4.1 Flash on NVIDIA cards
-(`docs/briefs/maya-engine.md`). No starter uses it yet.
+This is optional, for DeepSeek V4.1 Flash and GLM-5.3 (744B) on NVIDIA
+cards (`docs/briefs/maya-engine.md`). Its starter is "GLM 5.3", in two
+variants: Maya-XS (Maya's own quant, 170.0 GB) and IQ2_M (unsloth's,
+238.6 GB, closer to the original). On two 96 GB cards Maya-XS stays in
+VRAM, and IQ2_M keeps about 57 GB of its experts in Maya's own RAM, which is
+slower.
 
 **Install.**
 
@@ -313,13 +317,21 @@ commit (v1.2.16), for the GPUs of this host. The image runs below
 dumps, the savings ledger off (`MAYA_SAVINGS_PATH=off`) and no update check.
 
 **Which models it serves.** On a host with Maya, a DeepSeek V4.1 GGUF
-(`general.architecture` `deepseek41`) is served by Maya, not by llama.cpp.
+(`general.architecture` `deepseek41`) and a GLM-5.3 GGUF (`glm-dsa`) are
+served by Maya, not by llama.cpp.
 
-- The first load packs the GGUF into the `maya-packs` volume with Maya's
-  `pack_gguf.py`. A later load reuses the pack while the files and the
-  Maya commit are unchanged.
-- It runs with `--tp 1` (layers split across the cards), vision and the
-  DSpark drafter off.
+- The first load packs the GGUF into the `maya-packs` volume. A later load
+  reuses the pack while the files and the Maya commit are unchanged.
+- DeepSeek V4.1 runs on Maya's `maya-ds4` engine, packed by its
+  `pack_gguf.py`, with `--tp 1` (layers split across the cards), vision and
+  the DSpark drafter off.
+- GLM-5.3 runs on Maya's `maya` engine, packed by its `iq_pack.py`. Maya
+  reads the shards from the pack's parent folder, so the pack sits in a
+  folder of links to them. The run config is the one Maya's setup writes
+  on CUDA: the whole attention cache in VRAM (INT8, 64,352 bytes a token),
+  drafting with the model's own NextN block, the model card's sampling
+  (temperature 1.0, top-p 0.95) and its default thinking level, Max. It
+  reads text only.
 - It takes the GPUs that allow llama.cpp, whole, and fits itself to their
   free memory. Thus nothing else loads beside it: load or pin the
   embedding and reranker models first, or a later one unloads it.

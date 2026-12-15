@@ -451,6 +451,8 @@ export class Vllm implements Backend {
     for (const { model: m, at, settings: s, port, attempt } of placed.values()) {
       servers[m.id] = {
         model: `${this.o.models}/${m.id}`, name: m.id, attempt, port, gpus: at.gpus, embedding: m.kind === "embedding",
+        // Maya picks its engine by it (deepseek41: maya-ds4; glm-dsa: maya).
+        architecture: m.architecture ?? null,
         toolCallParser: m.kind === "chat" ? m.toolCallParser ?? null : null,
         reasoningParser: m.kind === "chat" ? m.reasoningParser ?? null : null,
         tensorParallel: at.parallel === "tensor" ? at.gpus.length : 1,
