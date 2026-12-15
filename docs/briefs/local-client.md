@@ -47,9 +47,16 @@ persona, and principle 10 does not apply to it.
   the interface's fonts (IBM Plex Sans and Mono) and icons built in. At
   run time it loads only the system's display and GPU libraries (Wayland
   or X11, and OpenGL or Vulkan), as any native Linux program does.
-- **On NixOS** those libraries aren't on the usual paths, so a plain
-  binary can't find them. A Nix package (`nix/` flake output) wraps the
-  same binary with their paths, for the operator's NixOS machines.
+- **On NixOS** neither the program loader (`/lib64/ld-linux-x86-64.so.2`)
+  nor those libraries are on the usual paths, so a plain binary can't
+  start. NixOS's `programs.nix-ld` puts a loader there and lists the
+  libraries it may find; the flake's NixOS module gets an option
+  (`services.lyrica.localClient.enable`) that turns it on with exactly
+  the libraries the binary loads (glibc, libgcc, Wayland, libxkbcommon,
+  the X11 libraries, libGL/EGL, Vulkan's loader, fontconfig and
+  FreeType). The same binary then runs from any folder. A store-wrapped
+  package is not used: its binary would sit in the read-only `/nix/store`,
+  which can't be its folder.
 - An **AppImage** only if a distribution turns out to lack a library the
   binary needs; its folder is then the AppImage's own folder
   (`$APPIMAGE`), never its mount.
