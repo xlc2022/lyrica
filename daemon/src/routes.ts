@@ -5,7 +5,7 @@ import { autoNames } from "./auto-name.ts";
 import { randomUUID } from "node:crypto";
 import {
   ANSWER, CLOUD_IMAGE_PROVIDERS, Locked, recentWorkAllowed, WELCOME_LIMITS, describe, AuthError, isPlan, type PlanKind, WrongPassword, isEmoji, WORKDIR, CAPABILITIES, FilesRefused, checkTask, isRestricted, refId, THINKING_LEVELS, publicKeyOf, authorizedKeysLine, proxmoxAddress, CloudModelForbidden, FROM_PARENT, NoModel, WAKEUP, ROUTINE, WATCHING, PRONOUN_PRESETS, projectSlug,
-  citationsIn, exportMemories, importMemories, exportSkills, importSkills, firstLine, GIT_KINDS, kindOf, mcpCommand, mcpCommandLine, mcpEnv, mcpLimit, mcpPlace, sentenceCiting, splitId, HomeFileMissing, MAX_IMAGE_BYTES, MEMORY_SORTS, type MemorySort,
+  citationsIn, exportMemories, importMemories, exportSkills, importSkills, firstLine, GIT_KINDS, kindOf, mcpCommand, mcpCommandLine, mcpEnv, mcpLimit, mcpPlace, sentenceCiting, splitId, HomeFileMissing, MAX_IMAGE_BYTES, MEMORY_SORTS, type MemorySort, MEMORY_CAPS, ABOUT_USER,
   type Author, type Column, type Endpoint, type ModelRef, type Offering, type Hit, type Item, type GitAccountConfig, type MachineConfig, type McpServerConfig, type OwnerView, type Pool, type PoolStore, type SleepItem, type SleepRunRecord, type Thread, type ThreadPref, type User,
   botChecks, setBotChecks, mullvadConfig, setMullvadConfig, searxngThroughMullvad, setSearxngThroughMullvad, searxngAddress, searxngStatus, searxngView, setSearxngAddress, kiwixAddress, kiwixArticle, kiwixPicture, kiwixStatus, setKiwixAddress, forgetKiwixBooks, modelName,
   codexSignedIn, codexSignIn, codexSignOut, type CodexBox, type CodexSignIn, serverZone, zoneOf, imageTask,
@@ -2243,12 +2243,17 @@ export function apiRoutes(d: Lyricad): Route[] {
     route("GET", `${u}/memory`, (r) => {
       const user = d.userFor(r);
       const show = display(d, user.id);
+      // One scope's counts: a pool outside projects, or one of its projects.
+      const scope = r.query.get("pool") ? { pool: checkPool(r.query.get("pool")), areas: [r.query.get("project") || null] } : undefined;
+      if (scope && !shownPools(show).includes(scope.pool)) throw new HttpError(404, "no such memory");
       return owner(d, user, (o): Api.MemoryOverview => {
         let pages = 0, lines = 0, slept: string | undefined;
         const embedded: Api.MemoryOverview["embedded"] = [];
         for (const pool of shownPools(show)) {
-          const c = o[pool].counts();
-          pages += c.pages; lines += c.lines;
+          if (!scope || scope.pool === pool) {
+            const c = o[pool].counts(scope?.areas);
+            pages += c.pages; lines += c.lines;
+          }
           const last = o[pool].listSleepRuns(10).find((run) => run.finishedAt && run.status !== "skipped")?.finishedAt;
           if (last && (!slept || last > slept)) slept = last;
           // Counts only, never text; the model as the embedder resolves it (Private: a local one).
@@ -2257,7 +2262,7 @@ export function apiRoutes(d: Lyricad): Route[] {
           const reranker = d.services!.models.rerankModel({ userId: user.id, pool, localOnly: pool === "private" });
           embedded.push({ pool, ...(model ? { model } : {}), done: model ? v.done : 0, total: v.done + v.left, ...(model && v.refused ? { refused: v.refused } : {}), ...(reranker ? { reranker } : {}) });
         }
-        return { pages, lines, ...(slept ? { slept } : {}), embedded };
+        return { pages, lines, caps: { ...MEMORY_CAPS }, ...(slept ? { slept } : {}), embedded };
       });
     }),
     route("GET", `${u}/memory/search`, (r) => {
@@ -2283,12 +2288,16 @@ export function apiRoutes(d: Lyricad): Route[] {
         // A line is shown under its page's title.
         ...(h.page ? { page: h.page } : {}), ...(h.title ?? item?.title ? { title: h.title ?? item!.title } : {}), ...(item ? { updatedAt: item.updatedAt } : {}),
       });
-      const listed = (pool: Pool, i: Item): Api.MemoryHit => ({ ...toHit(pool, { id: i.id, kind: i.kind, snippet: i.kind === "page" ? i.summary || firstLine(i.text) : firstLine(i.text), score: 0, origin: i.origin, author: i.author }, i), createdAt: i.createdAt });
+      // A page every prompt of its scope reads whole: the page about the user, or a project's main page.
+      const always = (i: Item) => i.kind === "page" && (i.id === ABOUT_USER || (!!i.project && i.id === `p:${projectSlug(i.project)}`));
+      const listed = (pool: Pool, i: Item): Api.MemoryHit => ({ ...toHit(pool, { id: i.id, kind: i.kind, snippet: i.kind === "page" ? i.summary || firstLine(i.text) : firstLine(i.text), score: 0, origin: i.origin, author: i.author }, i), createdAt: i.createdAt, ...(always(i) ? { always: true as const } : {}) });
+      // `project=` (empty) is outside projects; a project's ID, that project; absent, every page.
+      const areas = r.query.has("project") ? [r.query.get("project") || null] : undefined;
       return owner(d, user, (o) => {
         // One layer in another order: each pool's first offset + limit, merged in the same order, then the page.
         if (layer && layer !== "entry" && (sort !== "changed" || offset)) {
           const uses = sort === "used" ? useCounts(o, pools) : undefined;
-          const items = pools.flatMap((pool) => o[pool].listMemories(layer, { limit: offset + limit, sort, ...(uses ? { uses: uses[pool] } : {}), origin }).map((i) => ({ pool, i })));
+          const items = pools.flatMap((pool) => o[pool].listMemories(layer, { limit: offset + limit, sort, ...(uses ? { uses: uses[pool] } : {}), origin, ...(areas ? { areas } : {}) }).map((i) => ({ pool, i })));
           const key = ({ pool, i }: { pool: Pool; i: Item }) => ({ changed: i.updatedAt, added: i.createdAt, oldest: i.createdAt, used: uses?.[pool][i.id] ?? 0, title: (i.title ?? "").toLowerCase() })[sort];
           const desc = sort === "changed" || sort === "added" || sort === "used";
           items.sort((a, b) => {
@@ -2302,7 +2311,7 @@ export function apiRoutes(d: Lyricad): Route[] {
           const store = o[pool];
           // The Recent layer: logged messages sleep hasn't covered yet, the browser's short-term memory.
           if (layer === "entry") return store.recentEntries({ limit, before, after, oldest: sort === "oldest" }).map((i) => listed(pool, i));
-          if (layer) return store.listMemories(layer, { limit, before, origin }).map((i) => listed(pool, i));
+          if (layer) return store.listMemories(layer, { limit, before, origin, ...(areas ? { areas } : {}) }).map((i) => listed(pool, i));
           if (!q) return store.userIntroduced().map((id) => store.get(id)).filter((x): x is Item => !!x).map((i) => listed(pool, i));
           // The owner reads every area of the pool: lines and messages, by words.
           return store.search(q, { kinds, limit: limit * 2 })
@@ -2313,6 +2322,52 @@ export function apiRoutes(d: Lyricad): Route[] {
         else if (layer === "entry" && sort === "oldest") hits.sort((a, b) => (a.updatedAt ?? "").localeCompare(b.updatedAt ?? ""));
         else hits.sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
         return hits.slice(0, limit);
+      });
+    }),
+    route("GET", `${u}/memory/find`, async (r): Promise<Api.MemoryFind> => {
+      const user = d.userFor(r);
+      const q = r.query.get("q")?.trim() ?? "";
+      const pool = checkPool(r.query.get("pool"));
+      if (!shownPools(display(d, user.id)).includes(pool)) throw new HttpError(404, "no such memory");
+      if (!q) return { lines: [], threads: [], wordsOnly: false };
+      const areas = [r.query.get("project") || null];
+      // By meaning too, when the pool's Embeddings model answers in a few seconds; Private's is a local one.
+      let vector: { model: string; values: Float32Array } | undefined;
+      try {
+        const { model, vectors } = await d.services!.models.embed({ userId: user.id, pool, localOnly: pool === "private" }, [q], { query: true, timeoutMs: 8_000 });
+        if (vectors[0]) vector = { model, values: vectors[0] };
+      } catch { /* searched by words only, and the page says so */ }
+      return owner(d, user, (o) => {
+        const store = o[pool];
+        const hits = store.search(q, { kinds: ["line", "entry"], areas, limit: 40, ...(vector ? { vector } : {}) });
+        const hit = (h: Hit): Api.MemoryHit => {
+          const thread = h.kind === "entry" ? store.getThread(h.id.slice(2, h.id.lastIndexOf("#"))) : undefined;
+          const title = h.kind === "line" ? h.title : thread?.title;
+          return { pool, id: h.id, kind: h.kind, snippet: h.snippet, score: h.score, ...(h.origin ? { origin: h.origin } : {}), ...(h.page ? { page: h.page } : {}), ...(title ? { title } : {}), ...(h.at ? { updatedAt: h.at } : {}) };
+        };
+        return { lines: hits.filter((h) => h.kind === "line").map(hit), threads: hits.filter((h) => h.kind === "entry").map(hit), wordsOnly: !vector };
+      });
+    }),
+    route("GET", `${u}/memory/:pool/lines`, (r): Api.MemoryLineInfo[] => {
+      const user = d.userFor(r), pool = poolOf(r);
+      if (!shownPools(display(d, user.id)).includes(pool)) throw new HttpError(404, "no such memory");
+      const ids = (r.query.get("ids") ?? "").split(",").map((x) => x.trim()).filter((x) => kindOf(x) === "line").slice(0, 50);
+      return owner(d, user, (o) => ids.flatMap((id) => {
+        const line = o[pool].get(id);
+        const page = line?.page ? o[pool].get(line.page) : undefined;
+        return line && page ? [{ id, page: page.id, title: page.title ?? "", text: line.text }] : [];
+      }));
+    }),
+    route("POST", `${u}/memory/:pool/:id/lines`, async (r) => {
+      const user = d.userFor(r);
+      const { text } = await r.json<Api.NewLine>();
+      if (typeof text !== "string") throw new HttpError(400, "text is the line's words");
+      return owner(d, user, (o) => {
+        const store = o[poolOf(r)], id = r.params.id!;
+        if (kindOf(id) !== "page" || !store.get(id, { raw: true })) throw new HttpError(404, "no such memory");
+        // A cap passed is said in the store's own words.
+        try { store.addLine(id, text, { author: author(user) }); } catch (err) { throw new HttpError(409, (err as Error).message); }
+        return memoryDetail(d, o, poolOf(r), id);
       });
     }),
     route("POST", `${u}/memory/:pool/pages`, async (r) => {
@@ -2337,12 +2392,10 @@ export function apiRoutes(d: Lyricad): Route[] {
     // Export and import (docs/memory.md): Markdown built in memory and sent to the browser, never written here.
     route("POST", `${u}/memory/export`, async (r): Promise<Api.MemoryExport> => {
       const user = d.userFor(r);
-      const { items } = await r.json<Api.MemoryExportRequest>();
-      if (!Array.isArray(items) || !items.length) throw new HttpError(400, "items lists the memories to export");
-      const shown = shownPools(display(d, user.id));
-      const refs = items.map((i) => ({ pool: checkPool(i?.pool), id: String(i?.id ?? "") }));
-      if (refs.some((x) => !shown.includes(x.pool))) throw new HttpError(404, "no such memory");
-      return owner(d, user, (o) => exportMemories(o, refs));
+      const pool = checkPool((await r.json<Api.MemoryExportRequest>()).pool);
+      if (!shownPools(display(d, user.id)).includes(pool)) throw new HttpError(404, "no such memory");
+      // The pool's pages outside projects: a project's travel in its own Lyrica file.
+      return owner(d, user, (o) => exportMemories(o, o[pool].pageIndex([null]).map((p) => ({ pool, id: p.id }))));
     }),
     route("POST", `${u}/memory/import`, async (r): Promise<Api.MemoryImportResult> => {
       const user = d.userFor(r);
@@ -2384,8 +2437,8 @@ export function apiRoutes(d: Lyricad): Route[] {
       return owner(d, user, (o) => {
         const detail = memoryDetail(d, o, pool, id, show);
         const page = o[pool].revisionHistory(id, opts);
-        // Older citations need the same pool/display restrictions as the current text.
-        for (const revision of page.entries) for (const ref of citationsIn(revision.body.text, pool)) {
+        // Older citations need the same pool/display restrictions as the current text; a line's version names its thread.
+        for (const revision of page.entries) for (const ref of [...citationsIn(revision.body.text, pool), ...(revision.body.thread ? [`t:${revision.body.thread}`] : [])]) {
           const link = linkFor(o, pool, ref, show);
           if (link) detail.links[ref] = link;
         }
@@ -3867,8 +3920,9 @@ function memoryDetail(d: Lyricad, o: OwnerView, pool: Pool, id: string, show: Ap
     if (link) links[ref] = link;
   }
   const users: Api.UserMap = Object.fromEntries(d.services!.users.all().map((u) => [u.id, { displayName: u.profile.displayName, pronouns: u.profile.pronouns }]));
+  const { lines, ...rest } = item;
   return {
-    item: { pool, ...item, kind: item.kind as Api.MemoryKind },
+    item: { pool, ...rest, kind: item.kind as Api.MemoryKind, ...(lines ? { lines: lines.map((l) => ({ ...l, revisions: store.revisionHistory(l.id, { limit: 0, offset: 0, q: "" }).total })) } : {}) },
     cameFrom,
     usedIn: [...own, ...other],
     links,
