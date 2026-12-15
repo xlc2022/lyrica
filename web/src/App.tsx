@@ -77,7 +77,7 @@ function Unlock({ onDone }: { onDone: (s: State) => void }) {
   const [run, busy, error] = useAction();
   return (
     <Gate title={`Unlock ${her()}`}>
-      <p className="muted">{her()} is locked. Enter the passphrase to unlock her.</p>
+      <p className="muted">{her()} is locked. Passphrase required.</p>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); run(() => post<State>("/api/unlock", { passphrase }).then(onDone)); }}>
         <label className="field"><span>Passphrase</span>
           <input type="password" autoComplete="off" autoFocus value={passphrase} onChange={(e) => setPassphrase(e.target.value)} />
@@ -104,7 +104,7 @@ function Login({ canCancel, onDone }: { canCancel: boolean; onDone: (r: LoginRes
         </label>
         <ErrorText error={error} />
         <button className="primary" disabled={busy || !login || !password}>Log in</button>
-        {canCancel && <p className="muted small">Logging in as anyone but a linked persona of yours signs the others out of this browser first.</p>}
+        {canCancel && <p className="muted small">Signs out every other user of this browser, except linked personas.</p>}
         {canCancel && <a className="link" href="#/">Cancel</a>}
       </form>
     </Gate>

@@ -196,7 +196,7 @@ test("a thread's checklist: Checklist and its count after Context, a popover of 
   await page.goto(`/#/u/${userId}/settings/appearance`);
   const on = page.getByRole("checkbox", { name: "Checklists" });
   await expect(on).toBeChecked();
-  await expect(page.locator("label.switch").filter({ has: on })).toHaveAttribute("title", "When off, no thread shows a checklist and the agent isn't offered one.");
+  await expect(page.locator("label.switch").filter({ has: on })).toHaveAttribute("title", "Off: no thread shows a checklist and the agent isn't offered one.");
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/checklist-switch-${page.viewportSize()!.width}.png` });
   // It saves at once: the box follows the saved setting.
   await on.click();
@@ -842,7 +842,7 @@ test("Replace key shows her key's setup again when the machine answers but refus
   await expect(page.getByRole("heading", { level: 2, name: "Replace key" })).toBeVisible();
   // The Key step comes back with the setup for her existing key, Copy and Test; the Fingerprint step says why the login failed, and Confirm still works for the host key alone.
   const key = page.getByRole("region", { name: "Key" });
-  await expect(key.getByText("isn't accepted there any more")).toBeVisible();
+  await expect(key.getByText("is no longer accepted there")).toBeVisible();
   await expect(key.getByText("/etc/ssh/authorized_keys/pi").first()).toBeVisible();
   await expect(key.getByRole("button", { name: "Copy" })).toBeVisible();
   await expect(page.getByRole("alert").first()).toHaveText(/authentication methods failed/);
@@ -1071,7 +1071,7 @@ test("an administrator sees how Lyrica is reached", async ({ page, baseURL }) =>
   // Each named mode says where its DNS record goes.
   await expect(section.getByText("Its DNS record should point at the proxy.")).toBeVisible();
   await section.getByLabel("Built-in Caddy").check();
-  await expect(section.getByText("Its DNS record should point at one of the addresses under Serve on, or at Lyrica's tailnet address")).toBeVisible();
+  await expect(section.getByText("Its DNS record should point at one of the addresses under Serve on, or at the server's tailnet address")).toBeVisible();
   await noHorizontalScroll(page);
 
   const status = section.getByRole("region", { name: "Web access status" });

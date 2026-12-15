@@ -147,7 +147,7 @@ function GitDrawer({ userId, account, onSaved, onRemoved, onChanged, onClose }: 
   const github = form.kind === "github";
   const name = form.name.trim() || "This account";
   // The webhook's explanation is Webhook's tooltip and its visually hidden description, as the Pool fact's is (docs/ux.md §4).
-  const webhookWhy = account?.webhook ? `When a pull request changes, ${KINDS[account.kind]} posts here and ${her()} checks it at once instead of waiting for the next poll.` : "";
+  const webhookWhy = account?.webhook ? `${KINDS[account.kind]} posts here when a pull request changes, so the check runs at once, not at the next poll.` : "";
   return (
     <aside ref={ref} tabIndex={-1} className="drawer" aria-label={adding ? "Add account" : account.name}>
       <div className="drawer-head">
@@ -173,7 +173,7 @@ function GitDrawer({ userId, account, onSaved, onRemoved, onChanged, onClose }: 
           {(adding || replacing) && (
             <label className="field"><span>Token</span>
               <input className="mono" type="password" value={form.token} autoComplete="off" spellCheck={false} autoFocus={replacing}
-                title={github ? `A fine-grained token for the repositories ${her()} works on, with Contents and Pull requests, and Actions read for CI logs.` : "An access token with read and write access to repositories."}
+                title={github ? `A fine-grained token for the agent's repositories, with Contents and Pull requests, and Actions read for CI logs.` : "An access token with read and write access to repositories."}
                 onChange={(e) => set("token", e.target.value)} />
             </label>
           )}
@@ -304,7 +304,7 @@ export function Repositories({ userId, pool, granted, onChange, starter }: { sta
           <div key={`${r.account}/${r.name}`} className="folder">
             <span className="path">{r.name}</span>
             <span className="muted small">{known ? label(r.account) : "removed"}</span>
-            <button type="button" className="icon sm" aria-label={`Remove ${r.name}`} title={known ? undefined : "Its Git account is gone."}
+            <button type="button" className="icon sm" aria-label={`Remove ${r.name}`} title={known ? undefined : "Git account no longer exists."}
               onClick={() => onChange(granted.filter((g) => !same(g, r)))}><Icon name="close" /></button>
           </div>
         );

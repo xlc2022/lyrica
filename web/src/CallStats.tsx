@@ -22,7 +22,7 @@ export function callLine(c: LiveCall, seconds: number): { text: string; tip: str
   if (c.output !== undefined) {
     const word = c.writing === "tool" ? "Writing a tool call" : c.writing === "thinking" ? "Thinking" : "Writing";
     const text = `${word} · ${c.counted ? "≈" : ""}${tokens(c.output)} tokens${c.outputRate !== undefined ? ` · ${perSecond(c.outputRate)}` : ""}`;
-    if (c.counted) parts.push("output counted from the text, as this server doesn't count it while it writes");
+    if (c.counted) parts.push("output counted from the text: the server reports no count while writing");
     return { text, tip: parts.join(" · ") };
   }
   if (c.prompt !== undefined && c.read !== undefined) {
@@ -30,7 +30,7 @@ export function callLine(c: LiveCall, seconds: number): { text: string; tip: str
     return { text: `Reading ${tokens(c.read)} of ${tokens(fresh)} new${c.readRate !== undefined ? ` · ${perSecond(c.readRate)}` : ""}`, tip: parts.join(" · ") };
   }
   if (c.prompt !== undefined) {
-    return { text: `Prompt ${tokens(c.prompt)} · ${seconds} s`, tip: [...parts, "this server doesn't say how far it has read"].join(" · ") };
+    return { text: `Prompt ${tokens(c.prompt)} · ${seconds} s`, tip: [...parts, "the server reports no reading progress"].join(" · ") };
   }
   return undefined;
 }

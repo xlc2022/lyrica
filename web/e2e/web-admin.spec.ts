@@ -773,7 +773,7 @@ test("Downloads History: the queue shows progress with Cancel and how each ended
   await expect(page.locator("li.dl")).toContainText("vae.safetensors");
   await page.locator(".head").getByRole("link", { name: "Downloads", exact: true }).click();
   await page.getByRole("button", { name: "Clear finished" }).click();
-  await expect(page.getByText("No downloads yet. Start one from a library's Download model button, or here.")).toBeVisible();
+  await expect(page.getByText("No downloads yet.")).toBeVisible();
 
   // Accounts: a token is a password field, and afterwards only its last four show.
   await expect(page.locator("li.acct[data-hub=civitai]")).toContainText("No token");
@@ -811,7 +811,7 @@ test("Downloads History: the queue shows progress with Cancel and how each ended
   await expect(starterList.locator("summary")).toHaveText([/^Chat\s*4 starters · 1 existing$/, /^Memory\s*1 starter · 1 existing$/, /^Voice\s*1 starter$/]);
   await expect(starterList.getByRole("radio")).toHaveCount(0);
   await page.getByRole("button", { name: "Download", exact: true }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Choose a starter." })).toHaveText("Choose a starter.");
+  await expect(page.getByRole("alert").filter({ hasText: "No starter chosen." })).toHaveText("No starter chosen.");
   await starterList.locator("summary").first().click();
   const chat = starterList.locator(".starter");
   await expect(chat).toHaveCount(3);
@@ -834,7 +834,7 @@ test("Downloads History: the queue shows progress with Cancel and how each ended
   await shot("starters");
   // Download starts it and stays, so another can be queued; the starter shows it is on its way.
   await page.getByRole("button", { name: "Download", exact: true }).click();
-  await expect(page.getByText("Downloading Small 4B to box. Downloads shows how it goes.")).toBeVisible();
+  await expect(page.getByText("Downloading Small 4B to box. Progress in Downloads.")).toBeVisible();
   await shot("starter-queued");
   await expect(page).toHaveURL(new RegExp(`#/u/${userId}/models/downloads/text$`));
   await expect(page.locator(".dl-foot .dl-picked")).toHaveText("No starter picked");
@@ -842,10 +842,10 @@ test("Downloads History: the queue shows progress with Cancel and how each ended
   await expect(starterList.locator(".starter").nth(2).locator(".pill")).toHaveText("existing");
   await page.getByRole("group", { name: "Source" }).getByRole("button", { name: "Hugging Face" }).click();
   await page.getByRole("button", { name: "Download", exact: true }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Look up the repository first." })).toHaveText("Look up the repository first.");
+  await expect(page.getByRole("alert").filter({ hasText: "Repository not looked up yet." })).toHaveText("Repository not looked up yet.");
   await page.getByLabel("Repository").fill("not a repository");
   await page.getByRole("button", { name: "Look up" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "That isn't a repository. Use owner/name, or paste the page's link." })).toHaveText("That isn't a repository. Use owner/name, or paste the page's link.");
+  await expect(page.getByRole("alert").filter({ hasText: "Not a repository. Takes owner/name or the page's link." })).toHaveText("Not a repository. Takes owner/name or the page's link.");
   await page.getByLabel("Repository").fill("https://huggingface.co/a/m-GGUF/tree/main");
   await page.getByRole("button", { name: "Look up" }).click();
   const files = page.getByRole("group", { name: "Files to download" });
@@ -854,7 +854,7 @@ test("Downloads History: the queue shows progress with Cancel and how each ended
   await expect(files.locator(".choice").nth(1)).toContainText("already on this host");
   await expect(files.getByRole("checkbox").nth(1)).toBeDisabled();
   await page.getByRole("button", { name: "Download", exact: true }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Choose a file." })).toHaveText("Choose a file.");
+  await expect(page.getByRole("alert").filter({ hasText: "No file chosen." })).toHaveText("No file chosen.");
   // Ticking a model ticks its vision projector; unticking the last model unticks it again.
   await files.getByRole("checkbox").first().check();
   await expect(files.getByRole("checkbox").nth(2)).toBeChecked();
@@ -864,7 +864,7 @@ test("Downloads History: the queue shows progress with Cancel and how each ended
   await noHorizontalScroll(page);
   await shot("text");
   await page.getByRole("button", { name: "Download", exact: true }).click();
-  await expect(page.getByText("Downloading a/m-GGUF to box. Downloads shows how it goes.")).toBeVisible();
+  await expect(page.getByText("Downloading a/m-GGUF to box. Progress in Downloads.")).toBeVisible();
   await expect(files.getByRole("checkbox").first()).not.toBeChecked();
   expect(started).toEqual([{ starter: "small-4b" }, { source: "huggingface", repo: "a/m-GGUF", files: ["m-Q4_K_M.gguf", "mmproj-F16.gguf"] }]);
   // A link must be https and name one model file.
@@ -872,7 +872,7 @@ test("Downloads History: the queue shows progress with Cancel and how each ended
   await page.getByRole("group", { name: "Source" }).getByRole("button", { name: "Link" }).click();
   await page.getByLabel("Link to the file").fill("http://example.org/m.bin");
   await page.getByRole("button", { name: "Download", exact: true }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Use an https link to one .gguf or .safetensors file." })).toHaveText("Use an https link to one .gguf or .safetensors file.");
+  await expect(page.getByRole("alert").filter({ hasText: "Needs an https link to one .gguf or .safetensors file." })).toHaveText("Needs an https link to one .gguf or .safetensors file.");
 });
 
 test("Downloads History previews the 20 newest finished entries, newest first, and Show all reaches the older ones", async ({ page, baseURL }) => {
@@ -950,7 +950,7 @@ test("Upload sends a model file from this computer in pieces, and Downloads show
   await page.goto(`/#/u/${userId}/models/downloads/text`);
   await page.getByRole("group", { name: "Source" }).getByRole("button", { name: "Upload" }).click();
   await page.getByRole("button", { name: "Upload", exact: true }).last().click();
-  await expect(page.getByRole("alert").filter({ hasText: "Choose a file." })).toHaveText("Choose a file.");
+  await expect(page.getByRole("alert").filter({ hasText: "No file chosen." })).toHaveText("No file chosen.");
   const file = Buffer.concat([Buffer.from("GGUF"), Buffer.alloc(5000)]);
   await page.locator("input[type=file]").setInputFiles([{ name: "mine-Q4_K_M.gguf", mimeType: "application/octet-stream", buffer: file }]);
   await expect(page.locator(".choice.plain")).toContainText("mine-Q4_K_M.gguf");
@@ -958,7 +958,7 @@ test("Upload sends a model file from this computer in pieces, and Downloads show
   await noHorizontalScroll(page);
   await shot("text");
   await page.getByRole("button", { name: "Upload", exact: true }).last().click();
-  await expect(page.getByText("Uploading mine-Q4_K_M.gguf to box. Downloads shows how it goes.")).toBeVisible();
+  await expect(page.getByText("Uploading mine-Q4_K_M.gguf to box. Progress in Downloads.")).toBeVisible();
   // The page stays; Downloads lists the upload while this tab sends it.
   await page.getByRole("navigation", { name: "Models pages" }).getByRole("link", { name: /^Downloads/ }).click();
   await expect.poll(() => pieces).toEqual([{ offset: "0", bytes: file.length }]);
@@ -969,7 +969,7 @@ test("Upload sends a model file from this computer in pieces, and Downloads show
   await expect(mine.locator(".dl-end")).toContainText("Uploaded");
   const old = page.locator("li.dl[data-download='00000000-0000-4000-8000-0000000000aa']");
   await expect(old).toContainText("Paused · 0.5 GB of 2.0 GB");
-  await expect(old.getByRole("button", { name: "Resume old-lora.safetensors" })).toHaveAttribute("title", "Choose the same file to carry on.");
+  await expect(old.getByRole("button", { name: "Resume old-lora.safetensors" })).toHaveAttribute("title", "Resumes with the same file.");
   await expect(mine.getByRole("button", { name: /^Resume/ })).toHaveCount(0);
   if (phone(page)) expect((await old.getByRole("button", { name: "Resume old-lora.safetensors" }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await noHorizontalScroll(page);
@@ -979,7 +979,7 @@ test("Upload sends a model file from this computer in pieces, and Downloads show
   Object.assign(downloads.find((x) => String(x.id).endsWith("aa"))!, { size: 6000, received: 2000 });
   await page.reload();
   await old.locator("input[type=file]").setInputFiles([{ name: "other.safetensors", mimeType: "application/octet-stream", buffer: Buffer.alloc(6000) }]);
-  await expect(page.getByRole("alert").filter({ hasText: "That isn't old-lora.safetensors" })).toHaveText("That isn't old-lora.safetensors (1 MB). Choose the same file to carry on.");
+  await expect(page.getByRole("alert").filter({ hasText: "Not old-lora.safetensors" })).toHaveText("Not old-lora.safetensors (1 MB). Resumes with the same file.");
   await old.locator("input[type=file]").setInputFiles([{ name: "old-lora.safetensors", mimeType: "application/octet-stream", buffer: Buffer.alloc(6000) }]);
   await expect.poll(() => pieces.at(-1)).toEqual({ offset: "2000", bytes: 4000 });
   await expect(old.getByRole("button", { name: /^Resume/ })).toHaveCount(0);
@@ -1126,7 +1126,7 @@ test("Copy to host… shows where each of a model's files would come from on the
   await noHorizontalScroll(page);
   await shot("dialog");
   await dialog.getByRole("button", { name: "Copy (20.3 GB)" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Copying Z-Image Turbo to studio. Downloads shows how it goes." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Copying Z-Image Turbo to studio. Progress in Downloads." })).toBeVisible();
   expect(copied.at(-1)).toEqual({ do: "copy-to", host: "ep-studio" });
   // The copy is there at once, its files not yet.
   const there = page.getByRole("region", { name: "Z-Image Turbo on studio" });
@@ -1227,10 +1227,10 @@ test("Remove on a host says it unpairs, and says so when the host couldn't unpai
   await page.getByRole("menuitem", { name: "Remove" }).click();
   const ask = page.getByRole("dialog");
   await expect(ask.getByRole("heading")).toHaveText("Remove box?");
-  await expect(ask).toContainText("this Lyrica unpairs from the host unless someone else here still uses it.");
+  await expect(ask).toContainText("this server unpairs from the host unless another user still uses it.");
   await shot("confirm");
   await ask.getByRole("button", { name: "Remove" }).click();
-  await expect(page.locator(".toast")).toHaveText("Removed box, but it couldn't unpair this server. Revoke it on the host's dashboard.");
+  await expect(page.locator(".toast")).toHaveText("Removed box, but this server is still paired. Revoke it on the host's dashboard.");
   expect(removed).toBe(true);
   await shot("toast");
   // It asks the person to act, so it stays until they close it.
@@ -1282,7 +1282,7 @@ test("Update… is always in a host's ⋯: greyed out with why until it can run,
   update = { available: true, state: "idle" };
   release = undefined;
   await page.reload();
-  await why("Lyrica isn't running a release from her updater. Update her first, in Administration → Updates.");
+  await why("This server isn't running a release from its updater. Update it first, in Administration → Updates.");
   // Her latest merge.
   release = { commit: "c".repeat(40) };
   await page.reload();
@@ -1311,7 +1311,7 @@ test("Update… is always in a host's ⋯: greyed out with why until it can run,
   await item.click();
   const ask = page.getByRole("dialog");
   await expect(ask.getByRole("heading")).toHaveText("Update box?");
-  await expect(ask).toContainText("It goes to update/2026-11-06, the release Lyrica runs.");
+  await expect(ask).toContainText("It goes to update/2026-11-06, the release this server runs.");
   await expect(ask).toContainText("goes back to update/2026-10-01-0-gaaaa");
   await shot("dialog");
   await ask.getByRole("button", { name: "Cancel" }).click();
@@ -1720,7 +1720,7 @@ test("Image models: groups by architecture with Role and Where; a recipe opens t
   await block.getByRole("button", { name: "Delete model…" }).click();
   const del = page.getByRole("dialog", { name: "Delete Z-Image Turbo from box?" });
   await expect(del).toContainText("Deletes z_image_turbo_bf16.safetensors, qwen_3_4b.safetensors, ae.safetensors, which frees 20.6 GB.");
-  await expect(del).toContainText("Nothing of yours uses it.");
+  await expect(del).toContainText("No own list uses it.");
   await del.getByRole("button", { name: "Delete" }).click();
   await expect.poll(() => post(`recipes/${images.zi}`).at(-1)).toEqual({ do: "delete" });
 
@@ -1808,7 +1808,7 @@ test("Image models: groups by architecture with Role and Where; a recipe opens t
   await page.getByRole("button", { name: "Add model" }).click();
   await ask.getByRole("button", { name: /^Download/ }).click();
   // The page stays, so another can be queued.
-  await expect(page.getByText("Downloading FLUX.1 schnell to box. Downloads shows how it goes.")).toBeVisible();
+  await expect(page.getByText("Downloading FLUX.1 schnell to box. Progress in Downloads.")).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`#/u/${userId}/models/images/download$`));
   expect(post("starters/flux-schnell/install")).toHaveLength(1);
   await page.getByRole("group", { name: "Source" }).getByRole("button", { name: "Scan folder" }).click();
@@ -1819,7 +1819,7 @@ test("Image models: groups by architecture with Role and Where; a recipe opens t
   await page.getByRole("group", { name: "Source" }).getByRole("button", { name: "Civitai" }).click();
   await page.getByLabel("Model", { exact: true }).fill("a/b");
   await page.getByRole("button", { name: "Look up" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "That isn't a Civitai model." })).toHaveText("That isn't a Civitai model. Use its number, or paste its page's link.");
+  await expect(page.getByRole("alert").filter({ hasText: "Not a Civitai model." })).toHaveText("Not a Civitai model. Takes a model number or its page's link.");
   await page.getByLabel("Model", { exact: true }).fill("https://civitai.com/models/2731465/krea2-uncensored");
   const asked = page.waitForRequest(/\/hub\/files\?/);
   await page.getByRole("button", { name: "Look up" }).click();
@@ -1833,11 +1833,11 @@ test("Image models: groups by architecture with Role and Where; a recipe opens t
   await expect(files.getByRole("checkbox")).toHaveCount(2);
   await expect(files.getByRole("checkbox").nth(1)).toBeDisabled();
   await page.getByRole("button", { name: "Download", exact: true }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Choose a file." })).toHaveText("Choose a file.");
+  await expect(page.getByRole("alert").filter({ hasText: "No file chosen." })).toHaveText("No file chosen.");
   await files.getByRole("checkbox").first().check();
   await noHorizontalScroll(page);
   await page.getByRole("button", { name: "Download", exact: true }).click();
-  await expect(page.getByText("Downloading Comfy-Org/Qwen-Image_ComfyUI to box. Downloads shows how it goes.")).toBeVisible();
+  await expect(page.getByText("Downloading Comfy-Org/Qwen-Image_ComfyUI to box. Progress in Downloads.")).toBeVisible();
   await expect(files.getByRole("checkbox").first()).not.toBeChecked();
   expect(started).toEqual([{ source: "huggingface", repo: "Comfy-Org/Qwen-Image_ComfyUI", files: ["m-Q4_K_M.gguf"] }]);
   // Downloads reads the page again as it opens; let that answer go unanswered.
@@ -1993,10 +1993,10 @@ test("Custom workflows: Workflow imports an export into a draft, Edit workflow s
   await page.goto(`/#/u/${userId}/models/images/download`);
   await page.getByRole("group", { name: "Source" }).getByRole("button", { name: "Workflow" }).click();
   await page.getByRole("button", { name: "Import" }).click();
-  await expect(page.getByRole("alert")).toHaveText("Paste the workflow or choose its file.");
+  await expect(page.getByRole("alert")).toHaveText("No workflow pasted or chosen.");
   await page.getByLabel("Workflow", { exact: true }).fill("{ not json");
   await page.getByRole("button", { name: "Import" }).click();
-  await expect(page.getByRole("alert")).toHaveText("That isn't JSON. In ComfyUI, use Export (API).");
+  await expect(page.getByRole("alert")).toHaveText("Not JSON. ComfyUI's Export (API) makes the file.");
   await page.getByLabel("Name").fill("Z styled");
   await page.getByLabel("Workflow", { exact: true }).fill(JSON.stringify({ "6": { class_type: "CLIPTextEncode", inputs: { text: "a cat" } } }));
   await shot("import");
@@ -2112,7 +2112,7 @@ test("Custom workflows: Workflow imports an export into a draft, Edit workflow s
   // Reset to template asks, then puts the model back on the built-in.
   await page.getByRole("button", { name: "Reset to template…" }).click();
   const resetAsk = page.getByRole("dialog", { name: "Reset to template?" });
-  await expect(resetAsk).toContainText("Z-Image Turbo goes back to the z-image template as Lyrica ships it. Its revision is deleted.");
+  await expect(resetAsk).toContainText("Z-Image Turbo goes back to the z-image template as shipped. Its revision is deleted.");
   await shot("reset");
   await resetAsk.getByRole("button", { name: "Reset" }).click();
   await expect(page.locator(".head .cap")).toHaveText("generate · box · template z-image");
@@ -2796,7 +2796,7 @@ test("a Claude plan signs in with Claude Code's code, signs out and sets Plain p
   await expect(code).toHaveValue("");
   await code.fill("late");
   await finish.click();
-  await expect(drawer.getByRole("alert")).toHaveText("This sign-in has ended; start again.");
+  await expect(drawer.getByRole("alert")).toHaveText("Sign-in ended. Start again.");
   await expect(code).toHaveCount(0);
 
   await signIn.click();
@@ -2822,7 +2822,7 @@ test("a Claude plan signs in with Claude Code's code, signs out and sets Plain p
   await row.getByRole("button", { name: "Actions for Claude" }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   const confirm = row.getByRole("group", { name: "Sign out of Claude" });
-  await expect(confirm).toContainText("Sign out of Claude? Its models stop answering until you sign in again.");
+  await expect(confirm).toContainText("Sign out of Claude? Its models stop answering until the next sign-in.");
   await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
   await row.scrollIntoViewIfNeeded();
   await noHorizontalScroll(page);
@@ -2935,7 +2935,7 @@ test("project welcome and fold in", async ({ page, baseURL }) => {
   await page.goto(`/#/u/${user.id}/t/general/${encodeURIComponent(p.id)}`);
   const width = page.viewportSize()!.width;
   await expect(page.getByRole("button", { name: "Set up from recent work" })).toBeVisible();
-  await expect(page.getByText("Let's get to work!", { exact: true })).toBeVisible();
+  await expect(page.getByText("First steps", { exact: true })).toBeVisible();
   if (process.env.LYRICA_PROJECT_SHOTS) await page.screenshot({ path: `../shots/welcome-${width}.png` });
   await page.getByRole("button", { name: "Set up from recent work" }).click();
   await expect(page.getByRole("dialog").getByLabel("Garden notes")).toBeChecked();
@@ -3247,8 +3247,8 @@ test("a run card's Notifications row opens the card in place and takes the passw
   await expect(row.getByRole("button", { name: "Hide card", exact: true })).toHaveAttribute("aria-expanded", "true");
   // The card itself: Run with the password field, Done with its own meaning only, each consequence in the open.
   await expect(shown.getByRole("button", { name: /^Done/ })).toBeVisible();
-  await expect(shown).toContainText("Already run by hand. Lyrica checks the result and carries on.");
-  await expect(shown).toContainText("Nothing runs. Lyrica says what waits on this.");
+  await expect(shown).toContainText("Already run by hand. The agent checks the result and carries on.");
+  await expect(shown).toContainText("Nothing runs. The agent reports what is blocked.");
   await noHorizontalScroll(page);
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/run-card-notifications-${width}.png` });
   await shown.locator("input[type=password]").fill("pw-for-the-fixture-run");
@@ -3656,7 +3656,7 @@ test("Users: Delete user… asks for the box and the password, waits for their w
   await noHorizontalScroll(page);
   await shot("confirm");
   await remove.click();
-  await expect(dialog.getByRole("alert")).toHaveText("That isn't your password.");
+  await expect(dialog.getByRole("alert")).toHaveText("Wrong password.");
   await dialog.getByLabel("Your password").fill("pw");
   // Their work is running (the server's side is in daemon/test/delete-user.test.ts): the dialog waits until it stops.
   const path = `**/api/u/${userId}/admin/users/*/delete`;
@@ -3734,7 +3734,7 @@ test("Reset: Wipe memory asks for the box and the password, stops what runs, the
   await noHorizontalScroll(page);
   await shot("confirm");
   await wipe.click();
-  await expect(dialog.getByRole("alert")).toHaveText("That isn't your password.");
+  await expect(dialog.getByRole("alert")).toHaveText("Wrong password.");
   await dialog.getByLabel("Your password").fill("pw");
   // Something is running (the server's side is in daemon/test/wipe.test.ts): until the polls say it stopped,
   // the dialog waits with a spinner and what it is stopping behind a disclosure.
@@ -3879,7 +3879,7 @@ test("Status model facts preserve existing facts and render empty, measured and 
     const read = statusReads();
     await page.getByRole("button", { name: "Refresh" }).click();
     await read;
-    await expect(page.getByText("Her tools' network", { exact: true })).toBeVisible();
+    await expect(page.getByText("Tool network", { exact: true })).toBeVisible();
     await expect(page.getByText("Sleep time", { exact: true })).toBeVisible();
     await expect(page.locator("dt").filter({ hasText: "Start unlocked" })).toBeVisible();
     await noHorizontalScroll(page);
@@ -4420,7 +4420,7 @@ test("Backup: Settings exports a sealed file after a passphrase and imports it a
   await card.getByRole("button", { name: "Export…" }).click();
   await expect(card.getByRole("checkbox", { name: "Profile and appearance" })).toBeChecked();
   await expect(card.getByRole("checkbox", { name: "Secrets" })).toBeChecked();
-  await expect(card.getByText("The file is encrypted with this passphrase. Without it the file can't be opened.")).toBeVisible();
+  await expect(card.getByText("Encrypts the file. Without the passphrase the file can't be opened.")).toBeVisible();
   await expect(card.getByRole("button", { name: "Export", exact: true })).toBeDisabled();
   // Why Export is disabled is in view: the rule under Passphrase, and a line while the two differ.
   await expect(card.getByText("At least 12 characters.")).toBeVisible();
@@ -4434,7 +4434,7 @@ test("Backup: Settings exports a sealed file after a passphrase and imports it a
   // Without Secrets there is no passphrase, and the sentence says the file is plaintext.
   await card.getByRole("checkbox", { name: "Secrets" }).uncheck();
   await expect(card.getByLabel("Passphrase", { exact: true })).toHaveCount(0);
-  await expect(card.getByText("Please note exported settings are plaintext. API keys, tokens, sign-ins and private keys are left out.")).toBeVisible();
+  await expect(card.getByText("Exported as plaintext. API keys, tokens, sign-ins and private keys are left out.")).toBeVisible();
   await card.getByRole("checkbox", { name: "Secrets" }).check();
   await card.getByLabel("Passphrase", { exact: true }).fill("correct horse battery");
   await card.getByLabel("Passphrase again").fill("correct horse battery");

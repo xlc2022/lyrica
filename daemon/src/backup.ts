@@ -124,7 +124,7 @@ const refused = (message: string) => new HttpError(400, message);
 /** A file's first line and its records, checked: the count and SHA-256 of its last line, its kind, its version, whose it is, and its seal. */
 async function read(file: Buffer, scope: Api.SettingsScope, passphrase: string | undefined): Promise<{ header: Api.SettingsFileHeader; records: BackupRecord[] }> {
   let text: string;
-  try { text = gunzipSync(file, { maxOutputLength: UNPACKED_LIMIT }).toString("utf8"); } catch { throw refused("This isn't a Lyrica file."); }
+  try { text = gunzipSync(file, { maxOutputLength: UNPACKED_LIMIT }).toString("utf8"); } catch { throw refused("Not a Lyrica file."); }
   const cut = refused("This file is cut off.");
   if (!text.endsWith("\n")) throw cut;
   const at = text.lastIndexOf("\n", text.length - 2);
@@ -134,12 +134,12 @@ async function read(file: Buffer, scope: Api.SettingsScope, passphrase: string |
   const end = parse<{ t?: string; lines?: number; sha256?: string }>(text.slice(at + 1), cut);
   const lines = before.slice(0, -1).split("\n");
   if (end?.t !== "end" || end.lines !== lines.length || end.sha256 !== createHash("sha256").update(before).digest("hex")) throw cut;
-  const header = parse<Api.SettingsFileHeader & { t?: string }>(lines[0]!, refused("This isn't a Lyrica file."));
-  if (!header || header.t !== "lyrica" || typeof header.format !== "number") throw refused("This isn't a Lyrica file.");
-  if (header.kind !== "settings") throw refused("This file holds a thread or project. Import it from the thread list.");
-  if (header.format > SETTINGS_FORMAT) throw refused("This file is from a newer Lyrica.");
+  const header = parse<Api.SettingsFileHeader & { t?: string }>(lines[0]!, refused("Not a Lyrica file."));
+  if (!header || header.t !== "lyrica" || typeof header.format !== "number") throw refused("Not a Lyrica file.");
+  if (header.kind !== "settings") throw refused("Thread or project file. Import from the thread list.");
+  if (header.format > SETTINGS_FORMAT) throw refused("File from a newer release.");
   if (header.scope !== scope) {
-    throw refused(header.scope === "server" ? "This is a server's settings file. An administrator imports it in Administration." : "This is a user's settings file. Import it in Settings.");
+    throw refused(header.scope === "server" ? "Server settings file. Imported by an administrator in Administration." : "User settings file. Import in Settings.");
   }
   let body = lines.slice(1);
   if (header.sealed) {

@@ -100,8 +100,8 @@ describe("thread export and import", () => {
     await refused(file.subarray(0, file.length - 20), /cut off/);
     await refused(gzipSync(text.split("\n").slice(0, -2).join("\n") + "\n"), /cut off/);
     await refused(gzipSync(text.replace('"one"', '"two"')), /cut off/);
-    await refused(Buffer.from("not a file"), /isn't a Lyrica file/);
-    await refused(gzipSync(text.replace('"format":1', '"format":2')), /newer Lyrica/);
+    await refused(Buffer.from("not a file"), /Not a Lyrica file/);
+    await refused(gzipSync(text.replace('"format":1', '"format":2')), /newer release/);
     expect(owner(rt.ada.id, (o) => o.general.listThreads({ includeHidden: true }).length)).toBe(0);
     expect((await ada.get(`${u}/threads/import`)).status).toBe(404);
   });

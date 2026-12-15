@@ -27,8 +27,8 @@ export function SkillsSection({ ctx }: { ctx: ShellContext }) {
   const [adding, setAdding] = useState<"" | "skill" | "import">("");
   const act = (fn: () => Promise<Skills>) => run(async () => page.set(await fn()));
   return (
-    <Section title="Skills" hint={`Procedures for jobs that come up again. ${her()} sees each one's name and description in every thread, and reads the steps when a job calls for them.`}>
-      {page.data && <Switch label={`Approve ${her()}'s skills automatically`} hint={`When off, a skill ${her()} saves waits for you on a card in her thread and here.`}
+    <Section title="Skills" hint={`Procedures for recurring jobs. Each name and description is in every thread's context; the steps are read when a job calls for them.`}>
+      {page.data && <Switch label={"Approve skills automatically"} hint={`Off: a skill the agent saves waits on a card in its thread and here.`}
         checked={page.data.autoApprove} disabled={busy} onChange={(on) => act(() => put<Skills>(u(userId, "skills", "auto-approve"), { autoApprove: on }))} />}
       <ErrorText error={page.error || error} />
       {page.data && !page.data.skills.length && <p className="muted">No skills yet.</p>}
@@ -43,7 +43,7 @@ export function SkillsSection({ ctx }: { ctx: ShellContext }) {
                 <button type="button" disabled={busy} onClick={() => act(() => post<Skills>(`${skillPath(userId, s)}/approve`))}>Approve</button>
                 <button type="button" disabled={busy} onClick={() => act(() => post<Skills>(`${skillPath(userId, s)}/decline`))}>Decline</button>
               </>}
-              {s.state !== "waiting" && <Confirm label="Remove" danger confirm="Remove" question={`Remove ${s.name}? ${her()} won't see it any more.`}
+              {s.state !== "waiting" && <Confirm label="Remove" danger confirm="Remove" question={`Remove ${s.name}? It leaves every thread's context.`}
                 onConfirm={() => act(() => del<Skills>(skillPath(userId, s)))} />}
             </div>
           </li>
@@ -54,7 +54,7 @@ export function SkillsSection({ ctx }: { ctx: ShellContext }) {
         : <div className="row">
           <button type="button" onClick={() => setAdding("skill")}>Add skill</button>
           <RowMenu label="More skill actions" items={[
-            ...(page.data?.skills.some((x) => x.state === "active") ? [{ label: "Export all", title: "Downloads a Markdown file. It isn't encrypted.", onPick: () => void run(() => exportAll(userId)) }] : []),
+            ...(page.data?.skills.some((x) => x.state === "active") ? [{ label: "Export all", title: "Downloads a Markdown file, unencrypted.", onPick: () => void run(() => exportAll(userId)) }] : []),
             { label: "Import…", onPick: () => setAdding("import") },
           ]} />
         </div>}
@@ -196,7 +196,7 @@ export function SkillCard({ args, call, userId }: { args: unknown; call: string;
   const skill = page.data?.skills.find((s) => s.call === call);
   if (!a.name) return null;
   const waiting = skill?.state === "waiting";
-  const outcome = !page.data ? "" : skill ? (skill.state === "active" ? `In ${her()}'s skills` : "") : page.data.declined.includes(call) ? "Declined" : "Replaced or removed";
+  const outcome = !page.data ? "" : skill ? (skill.state === "active" ? "Saved to skills" : "") : page.data.declined.includes(call) ? "Declined" : "Replaced or removed";
   return (
     <div className={waiting ? "permission skill-card" : "subagent delivered skill-card"} role="group" aria-label={`Skill ${a.name}`} {...(waiting ? { "data-pending": "Skill" } : {})}>
       <div className="sub-head">
