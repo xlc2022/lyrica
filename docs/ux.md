@@ -142,7 +142,9 @@ Rules:
   - What belonged to "you" is "own" ("Own lists and groups follow at
     once"), or is left unsaid. Labels and states that name the user as the
     thing shown stay: Your password, Your personas, only you, Shared with
-    you, Waiting on you.
+    you, Waiting on you. So do "your network" and "Outside your network",
+    and the Wipe memory and Delete user dialogs, which speak to the user
+    about the user's own data.
   - No "this", "that" or "it" pointing at the control or at anything outside
     the string. Name the thing, or leave it out. "This" before a noun is
     fine (this server, this thread), and so is "it" for the row or item the
