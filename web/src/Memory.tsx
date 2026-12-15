@@ -64,10 +64,10 @@ const KIND_TIP: Partial<Record<MemoryKind, string>> = {
   page: "A page gathers what the agent knows about one subject. Sleep rewrites it as more is learned.",
   note: "A note is one thing learned, with its source.",
   wake: "WAKE is read first in every conversation.",
-  journal: "A journal entry is the agent's writing about one day.",
+  journal: "What the agent wrote about one day.",
   entry: "A message not yet slept on. Sleep turns it into notes and pages.",
 };
-const INSTRUCTIONS_TIP = "Yours: every thread of the project reads them. Sleep never changes them.";
+const INSTRUCTIONS_TIP = "Read by every thread of the project. Never changed by sleep.";
 
 /** Who wrote a version: you, another user by name, sleep, or the agent. */
 function authorWord(author: string, userId: string, users: UserMap): string {
@@ -353,7 +353,7 @@ function Detail({ ctx, pool, id, onTitle, onEdited, onTag }: { ctx: ShellContext
       <div className="tfacts">
         <span className={`kind ${item.pool}`} title={POOL_TIP[item.pool]}>{poolWord(item.pool)}</span>
         {projectPage
-          ? <span title={`A project's page: your instructions for it, and what ${agentName()} knows about it.`}>Project page{project && <> for <a href={href({ page: "thread", userId, pool: project.pool, threadId: project.id })}>{project.title || "New project"}</a></>}</span>
+          ? <span title={`A project's page: its instructions, and what ${agentName()} knows about the project.`}>Project page{project && <> for <a href={href({ page: "thread", userId, pool: project.pool, threadId: project.id })}>{project.title || "New project"}</a></>}</span>
           : <span title={KIND_TIP[item.kind]}>{cap(KIND_WORD[item.kind])}</span>}
         {addedBy && <span>{addedBy}</span>}
         <span>Changed <span className="num">{fullTime(item.updatedAt)}</span>{changedBy && <> by {changedBy}</>}</span>
@@ -384,7 +384,7 @@ function Detail({ ctx, pool, id, onTitle, onEdited, onTag }: { ctx: ShellContext
             )}
             {projectPage
               ? <section className="learned" aria-labelledby="mem-learned">
-                  <h3 id="mem-learned" className="eyebrow" title={`Sleep writes this from the project's threads. You can edit it too.`}>What {agentName()} knows</h3>
+                  <h3 id="mem-learned" className="eyebrow" title={"Written by sleep from the project's threads. Editable."}>What {agentName()} knows</h3>
                   {item.text.trim()
                     ? <div className="prose"><MemoryProse text={item.text} pool={item.pool} userId={userId} links={links} users={users} display={display} /></div>
                     : <p className="muted">Nothing yet. Sleep writes here what {agentName()} learns from the project's threads.</p>}
