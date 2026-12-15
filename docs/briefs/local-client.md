@@ -113,8 +113,9 @@ any cloud model, and the host's API access listener.
 ## Pairing and auth without lyricad
 
 The client is one more paired client of the host, exactly as
-host/PAIRING.md describes. The host needs no change: `/v1` and
-`/host/v1` already answer any pinned client certificate.
+host/PAIRING.md describes. Pairing needs no host change: `/v1` and
+`/host/v1` already answer any pinned client certificate. The one host
+change is `forget` (What a host keeps).
 
 - **Its key.** At first start in a folder, the client makes an ECDSA
   P-256 key and a self-signed certificate (`rcgen`), sealed in its store
@@ -168,6 +169,43 @@ host/PAIRING.md describes. The host needs no change: `/v1` and
   the host's `error.code` and `message`, never a prompt or an answer.
 - The key stays in memory only while the app runs, zeroed on exit
   (`zeroize`).
+
+## What a host keeps
+
+The operator's rule: the harness's privacy and security rules apply to the
+client too, with nothing kept on the host side. What a host holds of
+the client's work today (host/API.md; host/src/comfy.ts, http.ts):
+
+- **On disk, nothing of the content.** Job forms are parsed in memory,
+  ComfyUI's input and output are on a tmpfs and blanked after each job,
+  results go back over the connection, and no host log holds prompt or
+  result text. The host keeps only the pairing record (the client's
+  fingerprint, its name, when paired and last seen) and usage counts
+  (requests, tokens, seconds, no text). The client's name carries the
+  machine's name; the operator can name it otherwise when pairing.
+- **In memory, for a while:**
+  - the model server's prompt cache (llama.cpp's KV slots and its RAM
+    cache, vLLM's prefix cache) holds the chat's tokens after a reply,
+    until other work overwrites it or the model unloads;
+  - Headless Koharu keeps a scan (the picture and its lines) for 15
+    minutes, at most 8;
+  - job progress is kept while a job runs, with no text.
+
+Proposed, a small host change in the build PR: **`POST /host/v1/forget`**
+for a paired client, which erases the prompt-cache slots that served
+that client's requests (llama.cpp's `POST /slots/<id>?action=erase`,
+the host tracking which slots its requests used) and lets go of the
+client's Headless Koharu scans. The client calls it when a chat is
+deleted, when the store locks and when the app quits. Until a request
+reaches the server, nothing is cached; after `forget`, nothing of the
+client's work stays in the host's memory except what other work has not
+yet replaced in GPU memory that no server reads. A vLLM model's prefix
+cache can't be erased per request, so a chat on a vLLM model says so in
+its model picker's tooltip.
+
+Stated plainly (principle 7): a host's memory can be swapped to disk if
+its machine has unencrypted swap; that is the host operator's to
+encrypt, as for the harness.
 
 ## How the folder is confined
 
@@ -247,6 +285,7 @@ Writes don't ask: the folder is the boundary, and the operator chose it.
 | `POST /host/v1/images/create`, `/edit` | Images. |
 | `POST /host/v1/koharu/read`, `/letter` | Image text translation. |
 | `GET /host/v1/jobs/<token>` | Progress of an image job or a waiting chat. |
+| `POST /host/v1/forget` (new) | Erases the client's prompt-cache slots and scans. |
 
 Nothing else. It sends no `X-Lyrica-Priority`, so it runs at `chat` like
 lyricad. Main is fresh-install only: the client targets the host API on
