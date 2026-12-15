@@ -1,23 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { countRecalls, memorySections } from "@lyrica/extension";
+import { lineOn } from "../../core/test/helpers.ts";
 import { withMemory } from "../../extension/test/helpers.ts";
 import { memoryUse, useCounts } from "../src/memory-use.ts";
 
-/** A logged user message, for a note to cite as its source. */
+/** A logged user message, for a line to cite as its source. */
 const say = (own: Parameters<typeof memorySections>[0]["own"], thread: string, text: string) =>
   own.appendEntry(thread, { piId: `u-${Math.random()}`, role: "user", data: { type: "message", message: { role: "user", content: [{ type: "text", text }] } }, text });
 
 describe("Memory use", () => {
-  it("counts the notes she reaches, by pool, and shows the administrator only the pools their display shows", async () => {
+  it("counts the lines the agent reaches, by pool, and shows the administrator only the pools their display shows", async () => {
     const m = await withMemory();
     const g = m.thread("general");
-    const [sourdough] = g.view.own.addNotes([{ text: "Ada keeps a rye sourdough starter fed twice a day", source: say(g.view.own, g.threadId, "my rye starter") }], { author: "lyrica", thread: g.threadId });
-    g.view.own.addNotes([{ text: `Ada bakes on Sundays with the starter [${sourdough}]` }], { author: "lyrica", thread: g.threadId });
+    const sourdough = lineOn(g.view.own, "Baking", "Ada keeps a rye sourdough starter fed twice a day", { thread: g.threadId, entry: say(g.view.own, g.threadId, "my rye starter") });
 
     const p = m.thread("private");
-    const [diagnosis] = p.view.own.addNotes([{ text: "Ada has a quiet diagnosis about sourdough allergies", source: say(p.view.own, p.threadId, "the allergy") }], { author: "lyrica", thread: p.threadId });
+    const diagnosis = lineOn(p.view.own, "Health", "Ada has a quiet diagnosis about sourdough allergies", { thread: p.threadId, entry: say(p.view.own, p.threadId, "the allergy") });
 
-    const ctx = (t: typeof g) => ({ threadId: t.threadId, user: { id: m.user.id, profile: m.user.profile }, folders: [], countRecalls: true });
+    const ctx = (t: typeof g) => ({ threadId: t.threadId, user: { id: m.user.id, profile: m.user.profile }, recall: true, countRecalls: true });
     // Automatic recall in a private thread reaches both pools: each count stays in the private pool.
     const recalled = await memorySections(p.view, "tell me about the rye sourdough starter allergies", ctx(p));
     expect(recalled.recall).toContain(`general/${sourdough}`);
@@ -27,14 +27,14 @@ describe("Memory use", () => {
     const o = m.memory.openOwnerView(m.user.id);
     const both = memoryUse(o, ["general", "private"], 30);
     const row = both.top.find((r) => r.id === sourdough && r.pool === "general")!;
-    expect(row).toMatchObject({ kind: "note", recalled: 1, searched: 1, opened: 1, citedBy: 1, label: "Ada keeps a rye sourdough starter fed twice a day" });
+    expect(row).toMatchObject({ kind: "line", recalled: 1, searched: 1, opened: 1, label: "Ada keeps a rye sourdough starter fed twice a day" });
     expect(both.top.some((r) => r.id === diagnosis && r.pool === "private")).toBe(true);
-    // The Memory page's Most used reads the same counts, a private thread's count of a general note only with both shown.
+    // The Memory page's Most used reads the same counts, a private thread's count of a general line only with both shown.
     expect(useCounts(o, ["general", "private"]).general[sourdough!]).toBe(3);
     expect(useCounts(o, ["general"]).general[sourdough!]).toBe(2);
     expect(useCounts(o, ["general"]).private).toEqual({});
-    // Only notes and pages are counted: a message hit isn't.
-    expect(both.top.every((r) => r.kind === "note" || r.kind === "page")).toBe(true);
+    // Only lines and pages are counted: a message hit isn't.
+    expect(both.top.every((r) => r.kind === "line" || r.kind === "page")).toBe(true);
 
     // General alone: no private memory, and no count made in a private thread.
     const general = memoryUse(o, ["general"], 30);
@@ -52,11 +52,11 @@ describe("Memory use", () => {
   it("counts nothing in an unlogged thread or where counting is off (sleep)", async () => {
     const m = await withMemory();
     const g = m.thread("general");
-    const [note] = g.view.own.addNotes([{ text: "Ada collects vintage typewriters", source: say(g.view.own, g.threadId, "typewriters") }], { author: "lyrica", thread: g.threadId });
+    const note = lineOn(g.view.own, "Typewriters", "Ada collects vintage typewriters", { thread: g.threadId, entry: say(g.view.own, g.threadId, "typewriters") });
     const quiet = m.thread("general", { unlogged: true });
     const user = { id: m.user.id, profile: m.user.profile };
-    await memorySections(quiet.view, "vintage typewriters collection", { threadId: quiet.threadId, user, folders: [], countRecalls: true });
-    await memorySections(g.view, "vintage typewriters collection", { threadId: "sleep/x", user, folders: [] });
+    await memorySections(quiet.view, "vintage typewriters collection", { threadId: quiet.threadId, user, recall: true, countRecalls: true });
+    await memorySections(g.view, "vintage typewriters collection", { threadId: "sleep/x", user, recall: true });
     expect(g.view.own.recallCounts("2000-01-01")).toEqual([]);
     expect(note).toBeDefined();
   });
@@ -64,7 +64,7 @@ describe("Memory use", () => {
   it("keeps 31 days of counts", async () => {
     const m = await withMemory();
     const g = m.thread("general");
-    const [note] = g.view.own.addNotes([{ text: "Ada swims at dawn" }], { author: "lyrica", thread: g.threadId });
+    const note = lineOn(g.view.own, "Swimming", "Ada swims at dawn", { thread: g.threadId });
     g.view.own.countRecalls([note!], "recalled", "2026-01-01T08:00:00.000Z");
     g.view.own.countRecalls([note!], "recalled", "2026-01-01T08:30:00.000Z");
     expect(g.view.own.recallCounts("2026-01-01T00")).toEqual([{ id: note, hour: "2026-01-01T08", recalled: 2, searched: 0, opened: 0 }]);

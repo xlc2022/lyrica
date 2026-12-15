@@ -3,7 +3,8 @@ import { spawn } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { fakeHost } from "../../core/test/fake-host.ts";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
-import type { CleanupItem, EndpointInfo, HostDownload, HostStatus, HubTokenInfo, ModelsPage, LoginResponse, Me, ModelsNotice, OfferingInfo, Presets, MemoryDetail, MemoryHit, MemoryOverview, MemoryTag, State, ThreadSettings, ThreadSummary } from "../src/api.ts";
+import { lineOn } from "../../core/test/helpers.ts";
+import type { CleanupItem, EndpointInfo, HostDownload, HostStatus, HubTokenInfo, ModelsPage, LoginResponse, Me, ModelsNotice, OfferingInfo, Presets, MemoryDetail, MemoryHit, MemoryOverview, State, ThreadSettings, ThreadSummary } from "../src/api.ts";
 import { BUILD } from "../src/build.ts";
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
 
@@ -413,29 +414,37 @@ describe("copying an image model to another host", () => {
 });
 
 describe("the memory browser", () => {
-  it("adds, edits and restores a user's memory, keeping mention tokens", async () => {
+  it("adds, edits and restores a user's page and lines, keeping mention tokens", async () => {
     const rt = await runtime();
     const { base } = await daemon(rt);
     await browser(base).post("/api/unlock", { passphrase: "passphrase" });
     const ada = await login(base, "ada", "pw");
     const m = `/api/u/${rt.ada.id}/memory`;
-    const added = await ada.post<MemoryDetail>(`${m}/general/notes`, { text: "{user} grows tomatoes" });
+    const added = await ada.post<MemoryDetail>(`${m}/general/pages`, { title: "The garden", summary: "What {user} grows", text: "- {user} grows tomatoes\n- The shed leaks" });
     expect(added.status).toBe(200);
-    const { item } = added.body;
-    expect(item).toMatchObject({ origin: "user", text: `[[u:${rt.ada.id}]] grows tomatoes` });
+    const page = added.body.item;
+    expect(page).toMatchObject({ id: "p:the-garden", origin: "user", user: true, summary: `What [[u:${rt.ada.id}]] grows`, text: `- [[u:${rt.ada.id}]] grows tomatoes\n- The shed leaks` });
+    const [line, shed] = page.lines!;
+    expect(line).toMatchObject({ text: `[[u:${rt.ada.id}]] grows tomatoes`, origin: "user", user: true, sources: [] });
     expect(added.body.users[rt.ada.id]!.displayName).toBe("Ada");
+    // A taken slug and a line past its size are refused in the store's words; nothing is half made.
+    expect((await ada.post(`${m}/general/pages`, { slug: "the-garden", title: "Again", summary: "", text: "" })).status).toBe(409);
+    const long = await ada.post<{ error: string }>(`${m}/general/pages`, { title: "Long", summary: "", text: "x".repeat(301) });
+    expect([long.status, long.body.error]).toEqual([409, expect.stringContaining("at most 300 characters")]);
+    expect((await ada.get(`${m}/general/${enc("p:long")}`)).status).toBe(404);
 
     const hits = (await ada.get<MemoryHit[]>(`${m}/search?q=tomatoes`)).body;
-    expect(hits.map((h) => [h.pool, h.id])).toEqual([["general", item.id]]);
+    expect(hits.map((h) => [h.pool, h.id, h.kind, h.page, h.title])).toEqual([["general", line!.id, "line", "p:the-garden", "The garden"]]);
     expect(hits[0]!.snippet).toContain("Ada");
     // Show general off hides the pool from search too, unless ?all=1.
     await ada.patch(`/api/u/${rt.ada.id}/me/display`, { showGeneral: false });
     expect((await ada.get<MemoryHit[]>(`${m}/search?q=tomatoes`)).body).toEqual([]);
     expect((await ada.get<MemoryHit[]>(`${m}/search?q=tomatoes&all=1`)).body).toHaveLength(1);
 
-    const url = `${m}/general/${enc(item.id)}`;
+    const url = `${m}/general/${enc(line!.id)}`;
     await ada.patch(url, { text: `[[u:${rt.ada.id}]] grows tomatoes and basil` });
     const edited = (await ada.get<MemoryDetail>(url)).body;
+    expect(edited.item).toMatchObject({ kind: "line", page: "p:the-garden" });
     // Details keep the current and newest earlier version for the History preview.
     expect(edited.revisions.map((r) => r.body.text)).toEqual([
       `[[u:${rt.ada.id}]] grows tomatoes and basil`,
@@ -445,72 +454,82 @@ describe("the memory browser", () => {
     const history = (await ada.get<{ entries: { id: number }[] }>(`${url}/history`)).body;
     await ada.post(`${url}/restore`, { revision: history.entries[1]!.id });
     expect((await ada.get<MemoryDetail>(url)).body.item.text).toBe(`[[u:${rt.ada.id}]] grows tomatoes`);
+    // The page's text edited: an unchanged row keeps its line, a new row is a new line, a missing one is deleted.
+    const pageUrl = `${m}/general/${enc(page.id)}`;
+    const after = (await ada.patch<MemoryDetail>(pageUrl, { summary: "The garden and the shed", text: `- [[u:${rt.ada.id}]] grows tomatoes\n- The shed is dry again` })).body.item;
+    expect(after.lines!.map((l) => [l.id === line!.id, l.text])).toEqual([[true, `[[u:${rt.ada.id}]] grows tomatoes`], [false, "The shed is dry again"]]);
+    expect((await ada.get(`${m}/general/${enc(shed!.id)}`)).status).toBe(404);
     expect((await ada.del(url)).status).toBe(200);
     expect((await ada.get(url)).status).toBe(404);
+    expect((await ada.del(pageUrl)).status).toBe(200);
+    expect((await ada.get(pageUrl)).status).toBe(404);
   });
-  it("links by title with the citing sentence, lists a layer with its tags, and keeps private words out of a general detail", async () => {
-    const rt = await runtime();
-    const { base } = await daemon(rt);
-    await browser(base).post("/api/unlock", { passphrase: "passphrase" });
-    const ada = await login(base, "ada", "pw");
-    const m = `/api/u/${rt.ada.id}/memory`;
-    const note = (await ada.post<MemoryDetail>(`${m}/general/notes`, { text: "{user} grows tomatoes.", about: ["garden", "food"] })).body.item;
-    const other = (await ada.post<MemoryDetail>(`${m}/general/notes`, { text: "The shed leaks.", about: ["garden"] })).body.item;
-    await ada.post<MemoryDetail>(`${m}/general/pages`, { slug: "garden", title: "The garden", summary: "Four beds.", text: `Four beds in all. {user} grows tomatoes in the north bed [n:${note.id.slice(2)}]. Nothing else yet.` });
-    const secret = (await ada.post<MemoryDetail>(`${m}/private/notes`, { text: `The tomatoes are a cover story [general/${note.id}].` })).body.item;
-
-    // The general note's detail: the page's title and sentence, the private citer as an ID alone.
-    const detail = (await ada.get<MemoryDetail>(`${m}/general/${enc(note.id)}`)).body;
-    expect(detail.usedIn).toEqual([
-      { id: "p:garden", sentence: `[[u:${rt.ada.id}]] grows tomatoes in the north bed [n:${note.id.slice(2)}].` },
-      { id: `private/${secret.id}` },
-    ]);
-    expect(detail.links["p:garden"]).toMatchObject({ kind: "page", pool: "general", title: "The garden", snippet: "Four beds in all. [[u:" + rt.ada.id + "]] grows tomatoes in the north bed. Nothing else yet." });
-    expect(JSON.stringify(detail)).not.toContain("cover story");
-    expect(Object.keys(detail.links)).toEqual(["p:garden"]);
-
-    // The private note's detail links the general note while General is shown, and drops it when hidden.
-    const priv = `${m}/private/${enc(secret.id)}`;
-    expect((await ada.get<MemoryDetail>(priv)).body.links[`general/${note.id}`]).toMatchObject({ kind: "note", pool: "general", snippet: `[[u:${rt.ada.id}]] grows tomatoes.` });
-    await ada.patch(`/api/u/${rt.ada.id}/me/display`, { showGeneral: false });
-    const hiddenGeneral = (await ada.get<MemoryDetail>(priv)).body;
-    expect(hiddenGeneral.cameFrom).toEqual([`general/${note.id}`]);
-    expect(hiddenGeneral.links).toEqual({});
-    await ada.patch(`/api/u/${rt.ada.id}/me/display`, { showGeneral: true });
-
-    // The Notes layer, newest first and paged; a tag narrows it; the tags themselves with counts; the overview.
-    const notes = (await ada.get<MemoryHit[]>(`${m}/search?kinds=note&pool=general&limit=1`)).body;
-    expect(notes.map((h) => h.id)).toEqual([other.id]);
-    expect(notes[0]).toMatchObject({ kind: "note", snippet: "The shed leaks.", about: ["garden"], origin: "user" });
-    const older = (await ada.get<MemoryHit[]>(`${m}/search?kinds=note&pool=general&limit=1&before=${enc(notes[0]!.updatedAt!)}`)).body;
-    expect(older.map((h) => h.id)).toEqual([note.id]);
-    expect((await ada.get<MemoryHit[]>(`${m}/search?kinds=note&about=food`)).body.map((h) => h.id)).toEqual([note.id]);
-    expect((await ada.get<MemoryHit[]>(`${m}/search?kinds=page`)).body.map((h) => [h.id, h.title])).toEqual([["p:garden", "The garden"]]);
-    expect((await ada.get<MemoryTag[]>(`${m}/about`)).body).toEqual([{ about: "garden", count: 2 }, { about: "food", count: 1 }]);
-    // No Embeddings model: each shown pool says so, with what an embedder would have to do.
-    expect((await ada.get<MemoryOverview>(m)).body).toEqual({ pages: 1, notes: 3, embedded: [
-      { pool: "general", done: 0, total: 3 }, { pool: "private", done: 0, total: 1 },
-    ] });
-  });
-  it("orders a layer by when it was added, how much she used it or title, across both pools, paged by offset", async () => {
+  it("shows a line's sources as links, lists the pages, and keeps private words out of a general detail", async () => {
     const rt = await runtime();
     const { base, d } = await daemon(rt);
     await browser(base).post("/api/unlock", { passphrase: "passphrase" });
     const ada = await login(base, "ada", "pw");
     const m = `/api/u/${rt.ada.id}/memory`;
-    const add = async (pool: string, text: string) => (await ada.post<MemoryDetail>(`${m}/${pool}/notes`, { text })).body.item.id;
-    const first = await add("general", "The kettle is blue.");
-    const second = await add("private", "The kettle whistles.");
-    const third = await add("general", "The kettle is new.");
-    // Changing the first note makes it the last changed, not the newest.
-    await ada.patch(`${m}/general/${enc(first)}`, { text: "The kettle is green." });
-    const ids = async (query: string) => (await ada.get<MemoryHit[]>(`${m}/search?kinds=note&${query}`)).body.map((h) => h.id);
+    // A line the agent saved from a conversation, and a private line that cites it.
+    const g = d.services!.memory.openThreadView(rt.ada.id, "general");
+    const t = g.own.createThread({ interface: "web", title: "Garden talk" });
+    const said = g.own.appendEntry(t.id, { piId: "u1", role: "user", data: { type: "message", message: { role: "user", content: "I grow tomatoes in the north bed." } }, text: "I grow tomatoes in the north bed." });
+    const line = lineOn(g.own, "The garden", "{user} grows tomatoes in the north bed", { thread: t.id, entry: said });
+    g.close();
+    const p = d.services!.memory.openThreadView(rt.ada.id, "private");
+    const secret = lineOn(p.own, "Cover stories", `The tomatoes are a cover story [general/${line}]`);
+    p.close();
+    await ada.post<MemoryDetail>(`${m}/general/pages`, { title: "The shed", summary: "It leaks.", text: "- The shed leaks" });
+
+    // The general page's detail: each line with its source, linked by the thread's title; the private citer never by its words.
+    const detail = (await ada.get<MemoryDetail>(`${m}/general/${enc("p:the-garden")}`)).body;
+    expect(detail.item.lines).toMatchObject([{ id: line, sources: [said], origin: "lyrica", user: false }]);
+    expect(detail.links[said]).toMatchObject({ kind: "entry", pool: "general" });
+    expect(JSON.stringify(detail)).not.toContain("cover story");
+    const lineDetail = (await ada.get<MemoryDetail>(`${m}/general/${enc(line)}`)).body;
+    expect(lineDetail.cameFrom).toEqual([said]);
+    expect(lineDetail.usedIn).toEqual([{ id: `private/${secret}` }]);
+    expect(JSON.stringify(lineDetail)).not.toContain("cover story");
+
+    // The private line's detail links the general line while General is shown, and drops it when hidden.
+    const priv = `${m}/private/${enc(secret)}`;
+    expect((await ada.get<MemoryDetail>(priv)).body.links[`general/${line}`]).toMatchObject({ kind: "line", pool: "general", snippet: `[[u:${rt.ada.id}]] grows tomatoes in the north bed` });
+    await ada.patch(`/api/u/${rt.ada.id}/me/display`, { showGeneral: false });
+    const hiddenGeneral = (await ada.get<MemoryDetail>(priv)).body;
+    expect(hiddenGeneral.cameFrom).toEqual([`general/${line}`]);
+    expect(hiddenGeneral.links).toEqual({});
+    await ada.patch(`/api/u/${rt.ada.id}/me/display`, { showGeneral: true });
+
+    // The Pages layer, newest change first and paged; the overview.
+    const pages = (await ada.get<MemoryHit[]>(`${m}/search?kinds=page&pool=general&limit=1`)).body;
+    expect(pages.map((h) => [h.id, h.title, h.snippet])).toEqual([["p:the-shed", "The shed", "It leaks."]]);
+    const older = (await ada.get<MemoryHit[]>(`${m}/search?kinds=page&pool=general&limit=1&before=${enc(pages[0]!.updatedAt!)}`)).body;
+    expect(older.map((h) => h.id)).toEqual(["p:the-garden"]);
+    expect((await ada.get<MemoryHit[]>(`${m}/search?kinds=page&origin=user`)).body.map((h) => h.id)).toEqual(["p:the-shed"]);
+    // No Embeddings model: each shown pool says so, with what an embedder would have to do.
+    expect((await ada.get<MemoryOverview>(m)).body).toEqual({ pages: 3, lines: 3, embedded: [
+      { pool: "general", done: 0, total: 3 }, { pool: "private", done: 0, total: 1 },
+    ] });
+  });
+  it("orders the pages by when each was added, how much the agent used it or title, across both pools, paged by offset", async () => {
+    const rt = await runtime();
+    const { base, d } = await daemon(rt);
+    await browser(base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(base, "ada", "pw");
+    const m = `/api/u/${rt.ada.id}/memory`;
+    const add = async (pool: string, title: string) => (await ada.post<MemoryDetail>(`${m}/${pool}/pages`, { title, summary: "", text: `- ${title} is here` })).body.item.id;
+    const first = await add("general", "Kettle");
+    const second = await add("private", "attic");
+    const third = await add("general", "Zinc roof");
+    // Changing the first page makes it the last changed, not the newest.
+    await ada.patch(`${m}/general/${enc(first)}`, { summary: "The kettle is green." });
+    const ids = async (query: string) => (await ada.get<MemoryHit[]>(`${m}/search?kinds=page&${query}`)).body.map((h) => h.id);
     expect(await ids("")).toEqual([first, third, second]);
     expect(await ids("sort=added")).toEqual([third, second, first]);
     expect(await ids("sort=oldest")).toEqual([first, second, third]);
     expect(await ids("sort=oldest&limit=1&offset=1")).toEqual([second]);
-    expect((await ada.get<MemoryHit[]>(`${m}/search?kinds=note&sort=oldest&limit=1`)).body[0]!.createdAt).toMatch(/^\d{4}-/);
-    // Most used: a private thread's count of a general note adds to it while both pools are shown.
+    expect((await ada.get<MemoryHit[]>(`${m}/search?kinds=page&sort=oldest&limit=1`)).body[0]!.createdAt).toMatch(/^\d{4}-/);
+    // Most used: a private thread's count of a general page adds to it while both pools are shown.
     const o = d.services!.memory.openOwnerView(rt.ada.id);
     o.private.countRecalls([`general/${third}`, second], "recalled");
     o.private.countRecalls([`general/${third}`], "searched");
@@ -521,12 +540,10 @@ describe("the memory browser", () => {
     await ada.patch(`/api/u/${rt.ada.id}/me/display`, { showPrivate: false });
     expect(await ids("sort=used")).toEqual([first, third]);
     await ada.patch(`/api/u/${rt.ada.id}/me/display`, { showPrivate: true });
-    // Title orders pages; on notes it reads as last changed. Anything else is refused.
-    await ada.post(`${m}/general/pages`, { slug: "zinc", title: "Zinc roof", summary: "", text: "" });
-    await ada.post(`${m}/private/pages`, { slug: "attic", title: "attic", summary: "", text: "" });
-    expect((await ada.get<MemoryHit[]>(`${m}/search?kinds=page&sort=title`)).body.map((h) => h.title)).toEqual(["attic", "Zinc roof"]);
-    expect(await ids("sort=title")).toEqual([first, third, second]);
-    expect((await ada.get(`${m}/search?kinds=note&sort=size`)).status).toBe(400);
+    // Title orders pages; on another layer it reads as last changed. Anything else is refused.
+    expect((await ada.get<MemoryHit[]>(`${m}/search?kinds=page&sort=title`)).body.map((h) => h.title)).toEqual(["attic", "Kettle", "Zinc roof"]);
+    expect((await ada.get(`${m}/search?kinds=journal&sort=title`)).status).toBe(200);
+    expect((await ada.get(`${m}/search?kinds=page&sort=size`)).status).toBe(400);
   });
 });
 

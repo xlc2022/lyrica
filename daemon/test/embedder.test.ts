@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Memory } from "@lyrica/core";
 import { fakeEmbed, toyVector } from "../../core/test/fake-embed.ts";
-import { withModels } from "../../core/test/helpers.ts";
+import { lineOn, withModels } from "../../core/test/helpers.ts";
 import { Embedder } from "../src/embedder.ts";
 
 describe("the embedder", () => {
@@ -20,10 +20,10 @@ describe("the embedder", () => {
     const said = general.own.appendEntry(thread.id, { piId: "p1", role: "user", data: { type: "message", message: { role: "user", content: "what should I cook tonight?" } }, text: "what should I cook tonight?" });
     // A tool result is indexed but has no spoken words: it is marked skipped without a call.
     general.own.appendEntry(thread.id, { piId: "p2", role: "toolResult", data: { type: "message" }, text: "bash: ok" });
-    const [note] = general.own.addNotes([{ text: "{user} doesn't like cilantro", source: said }], { author: "lyrica", thread: thread.id });
+    const note = lineOn(general.own, "Food", "{user} doesn't like cilantro", { thread: thread.id, entry: said });
     const priv = memory.openThreadView(ada.id, "private");
     const pt = priv.own.createThread({ interface: "cli" });
-    priv.own.addNotes([{ text: "{user} has a quiet diagnosis", source: priv.own.appendEntry(pt.id, { piId: "q1", role: "user", data: { type: "message" }, text: "private" }) }], { author: "lyrica", thread: pt.id });
+    lineOn(priv.own, "Health", "{user} has a quiet diagnosis", { thread: pt.id, entry: priv.own.appendEntry(pt.id, { piId: "q1", role: "user", data: { type: "message" }, text: "private" }) });
     const logs: string[] = [];
     const embedder = new Embedder({ users, memory, models, hasKey: (id) => keyring.hasUserKey(id), log: (l) => logs.push(l) });
     await embedder.tick();
@@ -35,8 +35,8 @@ describe("the embedder", () => {
     // Private memory never went anywhere: no model is set for it, and nothing private was in any request.
     expect(priv.own.vectorCount("Qwen3-Embedding-0.6B-Q8_0.gguf").done).toBe(0);
     expect(JSON.stringify(server.heard)).not.toMatch(/diagnosis/);
-    // Resting: a new note waits for the minute to pass; a later tick picks it up.
-    general.own.addNotes([{ text: "{user} grows thyme on the balcony", source: said }], { author: "lyrica", thread: thread.id });
+    // Resting: a new line waits for the minute to pass; a later tick picks it up.
+    lineOn(general.own, "Food", "{user} grows thyme on the balcony", { thread: thread.id, entry: said });
     await embedder.tick();
     expect(server.heard).toHaveLength(1);
     await embedder.tick(Date.now() + 61_000);
@@ -66,8 +66,8 @@ describe("the embedder", () => {
     const message = (thread: string, text: string, piId: string) => general.own.appendEntry(thread, { piId, role: "user", data: { type: "message", message: { role: "user", content: text } }, text });
     message(open.id, "what should I cook tonight?", "a1");
     const secret = message(quiet.id, "the quiet diagnosis came back", "b1");
-    // A note she saved there cites its message, so it stays out too.
-    const [noted] = general.own.addNotes([{ text: "{user} got a quiet diagnosis", source: secret }], { author: "lyrica", thread: quiet.id });
+    // A line saved there cites its message, so it stays out too.
+    const noted = lineOn(general.own, "Health", "{user} got a quiet diagnosis", { thread: quiet.id, entry: secret });
     const embedder = new Embedder({ users, memory, models, hasKey: (id) => keyring.hasUserKey(id), log: () => {} });
     await embedder.tick();
     expect(cloud.server.heard).toHaveLength(1);
@@ -93,7 +93,7 @@ describe("the embedder", () => {
     const general = memory.openThreadView(ada.id, "general");
     const t = general.own.createThread({ interface: "cli" });
     const said = general.own.appendEntry(t.id, { piId: "p1", role: "user", data: { type: "message", message: { role: "user", content: "what should I cook tonight?" } }, text: "what should I cook tonight?" });
-    const [bad] = general.own.addNotes([{ text: "{user} said REFUSE-ME once", source: said }], { author: "lyrica", thread: t.id });
+    const bad = lineOn(general.own, "Notes", "{user} said REFUSE-ME once", { thread: t.id, entry: said });
     server.refuse((text) => /REFUSE-ME/.test(text));
     const logs: string[] = [];
     const embedder = new Embedder({ users, memory, models, hasKey: (id) => keyring.hasUserKey(id), log: (l) => logs.push(l) });
@@ -117,18 +117,15 @@ describe("the embedder", () => {
     const general = memory.openThreadView(ada.id, "general");
     const t = general.own.createThread({ interface: "cli" });
     const said = general.own.appendEntry(t.id, { piId: "p1", role: "user", data: { type: "message" }, text: "notes" });
-    const [gone, kept, changed] = general.own.addNotes([
-      { text: "{user} doesn't like cilantro", source: said },
-      { text: "{user} likes mushroom risotto", source: said },
-      { text: "{user} grows thyme on the balcony", source: said },
-    ], { author: "lyrica", thread: t.id });
-    // While the batch is with the model, one note is forgotten and the newest rewritten to be about trains: its new
+    const [gone, kept, changed] = ["{user} doesn't like cilantro", "{user} likes mushroom risotto", "{user} grows thyme on the balcony"].map((text) => lineOn(general.own, "Notes", text, { thread: t.id, entry: said }));
+    const owner = memory.openOwnerView(ada.id);
+    // While the batch is with the model, one line is deleted and the newest rewritten to be about trains: its new
     // index row gets the same row number back, so only its text tells the two apart.
-    during = () => { general.own.delete(gone!, "lyrica"); general.own.edit(changed!, { text: "{user} likes the railway station" }, "lyrica"); };
+    during = () => { owner.general.delete(gone!, `user:${ada.id}`); general.own.addLine("p:notes", "{user} likes the railway station", { author: "lyrica", thread: t.id, replaces: changed! }); };
     const embedder = new Embedder({ users, memory, models, hasKey: (id) => keyring.hasUserKey(id), log: () => {} });
     await embedder.tick();
     const model = "Qwen3-Embedding-0.6B-Q8_0.gguf";
-    // The forgotten note has no vector; the rewritten one waits for its new text; the untouched one has its vector.
+    // The deleted line has no vector; the rewritten one waits for its new text; the untouched one has its vector.
     expect(general.own.nearest(model, Float32Array.from([1, 0, 0, 0]), 10).map((n) => n.id)).toEqual([kept]);
     expect(general.own.unembedded(model, 10).map((p) => p.id)).toEqual([changed]);
     expect(general.own.vectorCount(model)).toEqual({ done: 2, left: 1 });

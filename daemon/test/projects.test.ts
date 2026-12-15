@@ -1,3 +1,4 @@
+import { projectSlug } from "@lyrica/core";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1245,10 +1246,11 @@ describe("projects", () => {
     expect(JSON.stringify(await messages(path))).not.toContain("SECRET");
   });
 
-  it("carry a note from one thread into the next thread's project section, and forget it all with the project", async () => {
+  it("carry a line on the main page from one thread into the next thread's project section, and forget it all with the project", async () => {
     const { ada, d, rt, script, say, requests, path, threadPath, messages, logs } = await setup();
     script("chat").push(start(["DNS", "dns: move DNS"]), { text: "Started." });
-    script("dns").push({ tools: [{ name: "remember", args: { notes: [{ text: "The router serves DNS now (MARKER-7)" }] } }] }, { text: "Saved." });
+    const main = `p:${projectSlug(decodeURIComponent(path.split("/").pop()!))}`;
+    script("dns").push({ tools: [{ name: "remember", args: { lines: [{ page: main, text: "The router serves DNS now (MARKER-7)" }] } }] }, { text: "Saved." });
     const dns = ends((await say("move DNS")).events)[0]!.threads![0]!.id;
     await until(() => messages(threadPath(dns)), (m) => JSON.stringify(m).includes("Saved."));
     script("chat").push(start(["Backups", "backups: copy backups"]), { text: "Started." });
@@ -1264,11 +1266,12 @@ describe("projects", () => {
     expect(said(requests.at(-1)!)).toMatch(/Its threads:[^]*DNS/);
 
     const view = d.services!.memory.openThreadView(rt.ada.id, "general");
-    const note = view.own.projectNotes(dns)[0]!.id;
+    const note = view.own.mainPageOf(decodeURIComponent(path.split("/").pop()!))!.lines![0]!.id;
+    expect(view.own.linesFrom([dns])).toEqual([note]);
     view.close();
     expect((await ada.del(`${path}?children=1`, {})).status).toBe(200);
     const after = d.services!.memory.openThreadView(rt.ada.id, "general");
-    expect([after.own.get(note), after.own.getThread(dns), after.own.getThread(backups)]).toEqual([undefined, undefined, undefined]);
+    expect([after.own.get(note), after.own.get(main), after.own.getThread(dns), after.own.getThread(backups)]).toEqual([undefined, undefined, undefined, undefined]);
     after.close();
     expect(logs.join("\n")).not.toMatch(/MARKER-7|move DNS|copy backups/);
   });

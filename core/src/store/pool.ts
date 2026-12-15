@@ -1241,8 +1241,7 @@ export class PoolStore extends PoolReader {
   /** Moves existing work under a project, keeping entries, checklists and wake-ups.
    * Its child threads become siblings, so project depth stays one; subagents stay put.
    */
-  foldThread(projectId: string, threadId: string, author: Author, childrenOnly = false): string[] {
-    this.checkAuthor(author);
+  foldThread(projectId: string, threadId: string, childrenOnly = false): string[] {
     const project = this.mustThread(projectId), thread = this.mustThread(threadId);
     if (!project.project || projectId === threadId) throw new Error("fold needs a different project chat");
     if (thread.project || thread.child || thread.subagent) throw new Error("only a top-level non-project thread can be folded");
@@ -1251,7 +1250,7 @@ export class PoolStore extends PoolReader {
       for (const id of ids) this.db.prepare("UPDATE threads SET parent = ?, child = 1 WHERE id = ?").run(projectId, id);
       if (project.unlogged) for (const id of ids) this.setUnlogged(id, true);
       // What was remembered from them alone is the project's now (docs/memory.md, "Projects").
-      else this.moveLinesWith(ids, projectId, author);
+      else this.moveLinesWith(ids, projectId);
     });
     return ids;
   }
@@ -2307,7 +2306,7 @@ export class PoolStore extends PoolReader {
    * Lines that cite only `threads` (moved into a project) follow them: each to the project's page of the same title,
    * made for it if there is none. A page left empty goes.
    */
-  private moveLinesWith(threads: string[], project: string, author: Author): void {
+  private moveLinesWith(threads: string[], project: string): void {
     const inMoved = (dst: string) => threads.some((t) => dst === `t:${t}` || dst.startsWith(`e:${t}#`));
     const candidates = new Set<string>();
     const range = this.db.prepare("SELECT DISTINCT src FROM citations WHERE src GLOB 'l:*' AND ((dst >= ? AND dst < ?) OR dst = ?)");
@@ -2321,7 +2320,12 @@ export class PoolStore extends PoolReader {
     for (const [page, ids] of byPage) {
       const from = this.mustPage(page);
       const there = this.db.prepare("SELECT slug FROM pages WHERE project = ? AND title = ?").get(project, from.title) as { slug: string } | undefined;
-      const to = there ? `p:${there.slug}` : this.createPage({ title: from.title, summary: from.summary, project }, author);
+      let to = there && `p:${there.slug}`;
+      if (!to) {
+        // The project's copy of the page is whose the page was: its title and summary are the same words.
+        to = this.createPage({ title: from.title, summary: from.summary, project }, this.c.mode === "owner" ? `user:${this.c.owner}` : "lyrica");
+        this.db.prepare("UPDATE pages SET (origin, author, user) = (SELECT origin, author, user FROM pages WHERE slug = ?) WHERE slug = ?").run(page.slice(2), to.slice(2));
+      }
       this.placeLines(ids, to, undefined, true);
     }
   }
