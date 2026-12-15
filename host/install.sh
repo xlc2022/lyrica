@@ -28,16 +28,13 @@ Usage: host/install.sh [options]
   --no-gpu             No GPU and no model servers: host-api alone (for testing)
   --cmp-unlock         CMP 100-210 only: install its unlock (cmp-unlock.sh)
                        without asking
-  --glm5.3f-sglang     NVIDIA RTX PRO 6000 (sm_120) only: also run SGLang, for
-                       GLM 5.3 Flash NVFP4 (compose.sglang.yaml). Kept until
-                       --no-glm5.3f-sglang
   --maya               NVIDIA only, driver 580 or newer: also run Project Maya,
-                       which serves DeepSeek V4.1 Flash's GGUFs in llama.cpp's
-                       place (compose.maya.yaml). Builds its image here, which
+                       which serves DeepSeek V4.1 Flash's and GLM-5.3's GGUFs
+                       in llama.cpp's place (compose.maya.yaml). Builds its image here, which
                        takes 20 to 40 minutes the first time. Kept until
                        --no-maya
   --no-gpu-p2p         No direct transfers between GPUs for a model split
-                       across them (vLLM, SGLang), where they hang, as with
+                       across them (vLLM), where they hang, as with
                        the IOMMU translating; slower. Kept until --gpu-p2p
   --yes                Don't ask questions; use defaults and flags
   --no-start           Write .env only
@@ -75,7 +72,6 @@ COMFY_GPU=$(env_value COMFY_GPU)
 TS_HOSTNAME=$(env_value TS_HOSTNAME)
 TS_AUTHKEY=$(env_value TS_AUTHKEY)
 TS_SSH=$(env_value TS_SSH)
-SGLANG=$(env_value SGLANG)
 MAYA=$(env_value MAYA)
 P2P_OFF=$(env_value NCCL_P2P_DISABLE)
 WANT_LAN=1
@@ -97,8 +93,6 @@ while [[ $# -gt 0 ]]; do
     --no-tailscale-ssh) TS_SSH= ;;
     --no-gpu) CHECK_GPU=0; VENDOR=none ;;
     --cmp-unlock) CMP_UNLOCK=1 ;;
-    --glm5.3f-sglang) SGLANG=1 ;;
-    --no-glm5.3f-sglang) SGLANG= ;;
     --maya) MAYA=1 ;;
     --no-maya) MAYA= ;;
     --no-gpu-p2p) P2P_OFF=1 ;;
@@ -432,15 +426,6 @@ if [[ $VENDOR == nvidia ]]; then
     echo "Headless Koharu left out: it needs an NVIDIA card of compute capability 7.5 or newer."
   fi
 fi
-# SGLang for GLM 5.3 Flash NVFP4 (host/README.md, "SGLang"), when asked: its image runs on sm_120 cards only.
-if [[ $SGLANG == 1 ]]; then
-  if [[ $VENDOR == nvidia ]] && nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | tr -d ' ' | grep -qx '12.0'; then
-    FILES+=:compose.sglang.yaml
-    [[ $NVIDIA_CDI == 1 ]] && FILES+=:compose.sglang.cdi.yaml
-  else
-    say "SGLang runs on NVIDIA sm_120 cards (RTX PRO 6000) only, and this host has none: left out."
-  fi
-fi
 # Project Maya for DeepSeek V4.1 Flash (docs/briefs/maya-engine.md), when asked: its image is built here on
 # CUDA 13.0, which needs driver 580 or newer, for this host's cards (one architecture each, e.g. 120).
 MAYA_ARCHS=
@@ -510,7 +495,6 @@ WHISPER_IMAGE=$WHISPER_IMAGE
 SPEECH_QWEN_IMAGE=$SPEECH_QWEN_IMAGE
 SPEECH_QWEN_FLAVOUR=${QWEN_FLAVOUR:-}
 KOHARU_IMAGE=$KOHARU_IMAGE
-SGLANG=$SGLANG
 MAYA=$MAYA
 MAYA_ARCHS=$MAYA_ARCHS
 NCCL_P2P_DISABLE=$P2P_OFF
@@ -689,7 +673,7 @@ BEFORE_IMAGES=$(stack_images)
 # The model servers run as other users and read it: 755, whatever the umask made it.
 "${COMPOSE[@]}" run --rm --no-deps -T --entrypoint chmod fetch 755 /models/lyrica
 # A service the compose files now turn off (compose.novllm.yaml's vLLM,
-# compose.sdcpp.yaml's ComfyUI, SGLang after --no-glm5.3f-sglang) keeps its container from an earlier install:
+# compose.sdcpp.yaml's ComfyUI, SGLang, which the host no longer runs) keeps its container from an earlier install:
 # remove it, so its image goes with the others below.
 ACTIVE=$("${COMPOSE[@]}" config --services)
 for s in $(docker ps -a --filter label=com.docker.compose.project=lyrica-host --format '{{.Label "com.docker.compose.service"}}' | sort -u); do

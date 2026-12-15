@@ -102,7 +102,7 @@ function checkMessages(messages: unknown): void {
 /**
  * Whether the host can keep this model's prompt cache apart from Lyrica's: a llama.cpp chat model, with cache_prompt
  * false, which a run against llama.cpp's real server (b12973) showed keeps both the slot and the RAM prompt cache apart.
- * Not vLLM until a run against its real server shows cache_salt does (the salt is made and set below, ready for it), not SGLang or
+ * Not vLLM until a run against its real server shows cache_salt does (the salt is made and set below, ready for it), not
  * Maya (whose engine holds one conversation and reads no cache_prompt), and not an
  * embedding model: nothing yet shows cache_prompt or cache_salt reaches /v1/embeddings.
  */
@@ -346,7 +346,7 @@ export class ApiAccess {
     if (this.current) throw new HostError(409, "in_use", "API access is already on. Turn it off first.");
     const model = this.servable(modelId);
     const share = shareCache === true;
-    if (!share && !keepsApart(model)) throw invalid("vLLM, SGLang, Maya and embedding models need Share prompt cache.");
+    if (!share && !keepsApart(model)) throw invalid("vLLM, Maya and embedding models need Share prompt cache.");
     const key = newKey();
     this.o.state.update((s) => {
       s.apiAccess = { model: model.id, keyHash: hashKey(key), salt: randomBytes(24).toString("base64url"), shareCache: share, since: new Date(this.now()).toISOString(), requests: 0, tokens: 0, certChangedAt: null };
@@ -400,7 +400,7 @@ export class ApiAccess {
     if (!now) throw new HostError(409, "off", "API access is off.");
     if (typeof share !== "boolean") throw invalid("shareCache is true or false.");
     const model = this.o.runtime()?.models.find((m) => m.id === now.model);
-    if (!share && model && !keepsApart(model)) throw invalid("vLLM, SGLang, Maya and embedding models need Share prompt cache.");
+    if (!share && model && !keepsApart(model)) throw invalid("vLLM, Maya and embedding models need Share prompt cache.");
     this.o.state.update((s) => {
       if (s.apiAccess) s.apiAccess.shareCache = share;
     });

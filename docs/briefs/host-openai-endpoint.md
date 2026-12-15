@@ -177,7 +177,7 @@ operator chose (in the thread, 2026-12-06) to have a switch that lets them,
 off by default: **Share prompt cache** in the endpoint section. While it is
 on, the host leaves the cache fields as llama.cpp and vLLM default them
 (no `cache_prompt: false`, no salt), cached-token counts pass back as the
-server reports them, and an SGLang model can be chosen. Turning it on asks
+server reports them, and a vLLM or Maya model can be chosen. Turning it on asks
 first (part 7). While it is off:
 
 - **llama.cpp:** the host sets `cache_prompt: false` on every endpoint
@@ -190,11 +190,11 @@ first (part 7). While it is off:
 - **Embeddings:** the build checks whether llama.cpp's `cache_prompt`
   applies to `/v1/embeddings` and whether vLLM pooling requests take
   `cache_salt` with prefix caching. One that can't be isolated is held back
-  as SGLang is (chosen only while sharing is on) until the build shows it
+  (chosen only while sharing is on) until the build shows it
   can. The build holds both back for now (`keepsApart` is false for an
   embedding model).
-- **SGLang:** can't be chosen while sharing is off, until the build shows its pinned release
-  isolates a request's cache; the model's row says why.
+- **Maya:** can't be chosen while sharing is off: its engine holds one
+  conversation and reads no `cache_prompt`; the model's row says why.
 - **The build proves it** with a test against each real server: a Lyrica
   request with a long prefix, then an endpoint request with the same prefix,
   must report 0 cached tokens; and the RAM prompt cache must not restore
@@ -214,7 +214,7 @@ first (part 7). While it is off:
   3,323 tokens back from the RAM prompt cache in under 0.5 s. So
   `--cache-ram` stays on. The host passes no draft model or n-gram
   lookup settings today, so MTP is the only speculative mode there is to
-  check. vLLM has no run yet (no GPU here), so it is held back like SGLang
+  check. vLLM has no run yet (no GPU here), so it is held back
   until one shows `cache_salt` works; embeddings are held back on both.
 
 Cost of keeping them apart: on llama.cpp, a long endpoint chat reads its
@@ -272,8 +272,8 @@ calls) or **OpenAI endpoint**. This brief writes API access.
   model here through the OpenAI API, with a key." and "Anyone with the key
   can use this model. Treat it like the host's password."
 - **Off:** **Model** (a select of the chat and embedding models here, short
-  names), then, while an SGLang model is listed and sharing is off, a muted
-  line "vLLM, SGLang, Maya and embedding models need Share prompt cache." (their options disabled);
+  names), then, while a model that needs it is listed and sharing is off, a muted
+  line "vLLM, Maya and embedding models need Share prompt cache." (their options disabled);
   **Share prompt cache**; **Turn on** (primary).
 - **Turning on** loads and pins the model: the section head shows its state
   as the dashboard does elsewhere ("Loading 64%"), and a refusal (the

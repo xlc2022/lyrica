@@ -44,29 +44,6 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
     }
   });
 
-  it("runs SGLang with its measured profile from sglang.json, tensor parallel over the model's GPUs", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "lyrica-sglang-"));
-    const fake = join(dir, "fake-sglang");
-    writeFileSync(fake, `#!/bin/sh\necho "$CUDA_VISIBLE_DEVICES|$SGLANG_DRAFT_LM_HEAD_FP8 $NCCL_P2P_DISABLE $SGLANG_ENABLE_PCIE_IPC_ALLREDUCE|$*" >> ${dir}/runs\nexec sleep 1000\n`);
-    chmodSync(fake, 0o755);
-    const state = join(dir, "sglang.json");
-    writeFileSync(state, JSON.stringify({ generation: 0, servers: { glm: { model: "/models/glm", name: "glm", port: 8000, gpus: [0, 1], memoryShare: 0.99, maxModelLen: 65536, maxNumSeqs: 2 } } }));
-    const proc = spawn("python3", [SUPERVISOR], { env: { ...process.env, ENGINE: "sglang", NCCL_P2P_DISABLE: "1", VLLM_STATE: state, VLLM_COMMAND: fake, VLLM_STATUS: join(dir, "status.json") }, stdio: "ignore" });
-    try {
-      const runs = () => (existsSync(join(dir, "runs")) ? readFileSync(join(dir, "runs"), "utf8").trim().split("\n") : []);
-      await until(() => runs().length === 1);
-      const [gpus, env, args] = runs()[0]!.split("|");
-      // With the profile's environment; with install.sh --no-gpu-p2p, the image's PCIe all-reduce is off too.
-      expect([gpus, env]).toEqual(["0,1", "1 1 0"]);
-      expect(args).toMatch(/^serve --model-path \/models\/glm --served-model-name glm --tp 2 /);
-      for (const flag of ["--quantization modelopt_mixed", "--context-length 65536", "--max-total-tokens 65536", "--mem-fraction-static 0.99", "--max-running-requests 2", "--max-mamba-cache-size 14", "--cuda-graph-bs-decode 1 2 ", "--speculative-algorithm EAGLE", "--enable-cache-report", "--host 0.0.0.0 --port 8000"]) expect(args).toContain(flag);
-      expect(args).not.toMatch(/trust-remote-code|enable-metrics/);
-    } finally {
-      proc.kill("SIGTERM");
-      await new Promise((r) => proc.once("exit", r));
-    }
-  });
-
   it("gives a stretched model YaRN in its own RoPE settings, and allows the long context for that process only", async () => {
     const dir = mkdtempSync(join(tmpdir(), "lyrica-vllm-"));
     const fake = join(dir, "fake-vllm");
@@ -218,15 +195,19 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
     const root = join(dir, "maya");
     for (const d of ["tools/strata", "serve", "data/glm-dsa/templates"]) mkdirSync(join(root, d), { recursive: true });
     writeFileSync(join(root, "data/glm-dsa/templates/glm-5.3.official.jinja"), "z.ai template");
+    writeFileSync(join(root, "serve/glm5_chat_template.jinja"), "glm-5 template");
     // iq_pack.py's stand-in: records its arguments and what it sees, and writes a pack with no template.
     writeFileSync(join(root, "tools/iq_pack.py"), [
       "import sys, os, json",
       "a = sys.argv[1:]",
       "g = a[a.index('--gguf') + 1]",
       `open(${JSON.stringify(join(dir, "packs.log"))}, "a").write(json.dumps({"args": a, "gguf_py": os.environ.get("MAYA_GGUF_PY"), "links": sorted(os.listdir(os.path.dirname(g))), "real": os.path.realpath(g)}) + "\\n")`,
-      "os.makedirs(os.path.join(a[a.index('--out') + 1], 'tokenizer'))",
+      "out = a[a.index('--out') + 1]",
+      "os.makedirs(os.path.join(out, 'tokenizer'))",
+      // A glm-dsa pack says so in its index (glm_dsa_pack.py's header line); Maya's profile choice reads it.
+      "if 'Flash' not in g: open(os.path.join(out, 'index.txt'), 'w').write('# glm-dsa: trunk 78\\n')",
     ].join("\n"));
-    writeFileSync(join(root, "tools/strata/maya_sync.py"), "def profile_for(pack, shipped, shipped_dsa=None):\n    return shipped_dsa\n");
+    writeFileSync(join(root, "tools/strata/maya_sync.py"), "import os\ndef profile_for(pack, shipped, shipped_dsa=None):\n    return shipped_dsa if os.path.exists(os.path.join(pack, 'index.txt')) else shipped\n");
     writeFileSync(join(root, "serve/server.py"), [
       "import sys, json, time",
       "a = sys.argv[1:]",
@@ -262,6 +243,17 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
       });
       // The GGUF carried no template: Z.ai's, as maya.py's base_template adds.
       expect(readFileSync(join(cfg.tokenizer, "chat_template.jinja"), "utf8")).toBe("z.ai template");
+      // GLM-5.3-Flash (Maya's own quant): the same engine, its cache in RAM with a window in VRAM, GLM-5's template and Flash's profile.
+      for (const n of [1, 2]) writeFileSync(join(models, `glm/Maya-XS/GLM-5.3-Flash-Maya-L-IQ3_S-0000${n}-of-00002.gguf`), "x");
+      const flash = "glm/Maya-XS/GLM-5.3-Flash-Maya-L-IQ3_S-00001-of-00002.gguf";
+      writeFileSync(state, JSON.stringify({ generation: 1, servers: { [flash]: {
+        model: join(models, flash), name: flash, attempt: "f1", port: 8000, gpus: [0, 1], maxModelLen: 262144, maxNumSeqs: 1, architecture: "glm5-next" } } }));
+      await until(() => lines("runs").length === 2);
+      const fcfg = JSON.parse(lines("runs")[1]!);
+      expect(fcfg).toMatchObject({ exe: `${root}/build/maya`, model_name: flash,
+        args: ["--glm-pack", expect.stringMatching(/\/gguf\/pack$/), "--max-context", "262144", "--expert-cache", "auto", "--prefill", "auto",
+          "--kv-streaming", "on", "--expert-profile", `${root}/data/expert-profile-glm.bin`] });
+      expect(readFileSync(join(fcfg.tokenizer, "chat_template.jinja"), "utf8")).toBe("glm-5 template");
     } finally {
       proc.kill("SIGTERM");
       await new Promise((r) => proc.once("exit", r));

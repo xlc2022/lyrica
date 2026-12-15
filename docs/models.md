@@ -283,11 +283,9 @@ The own turns of a thread ask for live numbers:
   progress and its timings for each token (`return_progress`,
   `timings_per_token`).
 - From the vLLM model of a host: usage on each chunk
-  (`continuous_usage_stats`). The SGLang model of a host counts as vLLM
-  here.
+  (`continuous_usage_stats`).
 
-The host starts vLLM with `--enable-prompt-tokens-details` and SGLang with
-`--enable-cache-report`. Thus their usage contains the cached tokens of the
+The host starts vLLM with `--enable-prompt-tokens-details`. Thus its usage contains the cached tokens of the
 prompt (`prompt_tokens_details.cached_tokens`). Pi reads them as
 `cacheRead` (the Cached of Tokens, the prompt speed) and the meter reads
 them as `cached`. Neither server streams anything while it reads the

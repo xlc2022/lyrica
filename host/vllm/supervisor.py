@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Runs one vLLM server per model, as host-api asks in /serving/vllm.json;
-with ENGINE=sglang, SGLang servers from /serving/sglang.json instead, and
-with ENGINE=maya, Project Maya's servers from /serving/maya.json.
+with ENGINE=maya, Project Maya's servers from /serving/maya.json instead.
 
-The vLLM, SGLang and Maya images have only Python, so this small part of the
+The vLLM and Maya images have only Python, so this small part of the
 host is Python. host-api writes the file; this script starts, stops and restarts
 servers to match it. It has no listener of its own and never sees the Docker
 socket.
@@ -26,8 +25,7 @@ STATE = os.environ.get("VLLM_STATE", f"/serving/{ENGINE}.json")
 STATUS = os.environ.get("VLLM_STATUS", f"/status/{ENGINE}.json")
 COMMAND = os.environ.get("VLLM_COMMAND", ENGINE).split()
 # The server's line once it answers: after it, nothing a server prints is kept.
-# SGLang prints uvicorn's line before its warm-up, and this one after.
-READY = {"sglang": "The server is fired up and ready to roll", "maya": "ready: http://"}.get(ENGINE, "Application startup complete")
+READY = "ready: http://" if ENGINE == "maya" else "Application startup complete"
 # An exception's last line, such as "ImportError: soundfile is not installed".
 EXCEPTION = re.compile(r"\b([A-Za-z_][\w.]*(?:Error|Exception)): (\S.*)")
 
@@ -123,77 +121,13 @@ def argv(spec):
     return args
 
 
-# SGLang: the TP2 profile of ormandj/sglang-glm53-flash-sm120's examples/serve-glm53-flash.sh at v0.6.1,
-# the only one its image (built for GLM 5.3 Flash on sm_120) was measured with. Its environment, then its flags.
-SGLANG_ENV = {
-    "SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION": "0",
-    "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
-    "SGLANG_DRAFT_LM_HEAD_FP8": "1",
-    "SGLANG_PREFILL_MBO": "0",
-    "TORCHINDUCTOR_CACHE_DIR": "/root/.cache/torchinductor",
-    "TILELANG_CACHE_DIR": "/root/.cache/tilelang",
-    "TRITON_CACHE_DIR": "/root/.cache/triton",
-    "SGLANG_KDA_EXTEND_BLOCK_TOKENS": "2048",
-    "SGLANG_BCG_RAGGED_SHAPES": "1",
-    "SGLANG_BCG_RAGGED_MAX_BS": "1",
-    "SGLANG_BCG_SEPARATE_CAPTURE_SESSIONS": "1",
-}
-
 # install.sh --no-gpu-p2p: no direct transfers between the cards, for a board where they hang (with the
 # IOMMU translating, NCCL's setup stopped at "Init parallel begin"). The cards talk through host memory.
 P2P_OFF = os.environ.get("NCCL_P2P_DISABLE") == "1"
 
 
-def sglang_argv(spec):
-    # Requests at once; GLM's recurrent state takes up to five slots each (28 for the profile's four).
-    seqs = int(spec.get("maxNumSeqs") or 4)
-    context = int(spec.get("maxModelLen") or 32768)
-    return COMMAND + [
-        "serve",
-        "--model-path", spec["model"],
-        "--served-model-name", spec["name"],
-        "--tp", str(len(spec["gpus"])),
-        "--enable-multimodal",
-        "--warmups", "serving_coverage",
-        "--image-processor-backend", "torchvision",
-        "--mm-preprocessing-device", "cpu",
-        "--quantization", "modelopt_mixed",
-        "--moe-runner-backend", "flashinfer_cutlass",
-        "--disable-shared-experts-fusion",
-        "--disable-custom-all-reduce",
-        "--attention-backend", "dsa",
-        "--linear-attn-backend", "triton",
-        "--context-length", str(context),
-        "--max-total-tokens", str(context),
-        "--kv-cache-dtype", "fp8_e4m3",
-        "--mem-fraction-static", str(spec.get("memoryShare") or 0.99),
-        "--chunked-prefill-size", "4096", "--max-prefill-tokens", "4096",
-        "--max-running-requests", str(seqs),
-        "--max-mamba-cache-size", str(7 * seqs),
-        "--mamba-ssm-dtype", "bfloat16",
-        "--cuda-graph-backend-prefill", "breakable",
-        "--cuda-graph-bs-prefill", "64", "128",
-        "--cuda-graph-backend-decode", "full",
-        "--cuda-graph-bs-decode", *[str(n) for n in range(1, seqs + 1)],
-        "--dsa-prefill-backend", "flashinfer_sparse_mla",
-        "--dsa-decode-backend", "flashinfer_sparse_mla",
-        "--speculative-algorithm", "EAGLE",
-        "--speculative-num-steps", "3",
-        "--speculative-eagle-topk", "1",
-        "--speculative-num-draft-tokens", "4",
-        "--reasoning-parser", spec.get("reasoningParser") or "glm45",
-        "--tool-call-parser", spec.get("toolCallParser") or "glm47",
-        # The profile's, as above: the usage's prompt_tokens_details.cached_tokens, which SGLang leaves out
-        # otherwise. Its --enable-metrics (a Prometheus /metrics nothing here reads) stays off.
-        "--enable-cache-report",
-        *(["--chat-template", spec["chatTemplate"]] if spec.get("chatTemplate") else []),
-        "--host", "0.0.0.0",
-        "--port", str(spec["port"]),
-    ]
-
-
 # Project Maya (install.sh --maya; docs/briefs/maya-engine.md): its own servers for DeepSeek V4.1 Flash's GGUFs
-# (maya-ds4) and GLM-5.3's (maya, glm-dsa), built from mw00/project-maya at the commit compose.maya.yaml names. A model
+# (maya-ds4) and GLM-5.3's and GLM-5.3-Flash's (maya, glm-dsa and glm5-next), built from mw00/project-maya at the commit compose.maya.yaml names. A model
 # is the GGUF split host-api names by its first shard, with its architecture; Maya reads it through a pack, a small
 # index of the shards, kept in the maya-packs volume because the models folder is read-only here. The run configs are
 # the ones maya.py's write_config_ds4 and write_config write.
@@ -225,6 +159,8 @@ def maya_stamp(shards):
 
 
 GLM_DSA = "glm-dsa"
+# GLM-5.3-Flash (llama.cpp's spelling and unsloth's older one), on the same engine as GLM-5.3.
+GLM_FLASH = ("glm5-next", "glm5next")
 
 
 def maya_ds4_config(spec, pack):
@@ -252,9 +188,10 @@ def maya_glm_pack(pack):
     return os.path.join(pack, "gguf", "pack")
 
 
-def maya_glm_build(shards, pack):
+def maya_glm_build(shards, pack, dsa):
     """Links the shards into the pack's folder, then packs them as maya.py's pack_step does: tools/iq_pack.py with
-    --compat-bf16, and Z.ai's template when the GGUF carries none (its base_template)."""
+    --compat-bf16, and the model's own template when the GGUF carries none (its base_template: Z.ai's GLM-5.3 one,
+    or GLM-5's for GLM-5.3-Flash)."""
     folder = os.path.dirname(maya_glm_pack(pack))
     os.makedirs(folder)
     for f in shards:
@@ -264,17 +201,18 @@ def maya_glm_build(shards, pack):
                            "--out", maya_glm_pack(pack), "--compat-bf16"], cwd=MAYA, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     template = os.path.join(maya_glm_pack(pack), "tokenizer", "chat_template.jinja")
     if done.returncode == 0 and not os.path.isfile(template):
-        shutil.copyfile(f"{MAYA}/data/glm-dsa/templates/glm-5.3.official.jinja", template)
+        shutil.copyfile(f"{MAYA}/data/glm-dsa/templates/glm-5.3.official.jinja" if dsa else f"{MAYA}/serve/glm5_chat_template.jinja", template)
     return done
 
 
-def maya_glm_config(spec, pack):
-    """Maya's run config for GLM-5.3, as write_config writes it on CUDA: the expert pool and prompt chunk sized by the
-    engine, the whole attention cache in VRAM (its default, --kv-streaming off), the model card's sampling and its
-    default thinking level (Max), drafting with its own NextN block, and the expert profile Maya picks for the pack."""
+def maya_glm_config(spec, pack, dsa):
+    """Maya's run config for GLM-5.3 and GLM-5.3-Flash, as write_config writes it on CUDA: the expert pool and prompt
+    chunk sized by the engine, the attention cache wholly in VRAM for GLM-5.3 (--kv-streaming off, its default) and in
+    RAM with a window in VRAM for GLM-5.3-Flash (on, its default), the model cards' sampling and default thinking
+    level (Max), drafting with the model's own MTP block, the expert profile Maya picks for the pack, no vision."""
     glm = maya_glm_pack(pack)
     args = ["--glm-pack", glm, "--max-context", str(int(spec.get("maxModelLen") or 32768)),
-            "--expert-cache", "auto", "--prefill", "auto", "--kv-streaming", "off"]
+            "--expert-cache", "auto", "--prefill", "auto", "--kv-streaming", "off" if dsa else "on"]
     sys.path.insert(0, f"{MAYA}/tools/strata")
     import maya_sync  # noqa: E402 - Maya's own choice of profile (tools/strata/maya_sync.py)
     profile = maya_sync.profile_for(glm, f"{MAYA}/data/expert-profile-glm.bin", f"{MAYA}/data/expert-profile-glm53.bin")
@@ -287,7 +225,7 @@ def maya_glm_config(spec, pack):
         "exe": f"{MAYA}/build/maya", "args": args, "cwd": MAYA,
         "tokenizer": os.path.join(glm, "tokenizer"), "model_name": spec["name"],
         "gpu": list(spec["gpus"]), "port": int(spec["port"]),
-        # zai-org/GLM-5.3's card (maya_quants' "glm53"): temperature 1.0, top-p 0.95, Max its default level.
+        # zai-org/GLM-5.3's and GLM-5.3-Flash's cards (maya_quants' "glm53", "glm"): temperature 1.0, top-p 0.95, Max.
         "sampling": {"temperature": 1.0, "top_p": 0.95}, "reasoning_effort": "max", "lib_dirs": [],
         # An API server alone: no web page, no model management, no MCP.
         "web_ui": False, "model_management": False,
@@ -309,11 +247,12 @@ def maya_run(spec):
                 built = json.load(f) == stamp
         except (OSError, ValueError):
             built = False
-        glm = spec.get("architecture") == GLM_DSA
+        arch = spec.get("architecture")
+        glm, dsa = arch == GLM_DSA or arch in GLM_FLASH, arch == GLM_DSA
         if not built:
             shutil.rmtree(pack, ignore_errors=True)
             os.makedirs(pack)
-            done = maya_glm_build(shards, pack) if glm else subprocess.run(
+            done = maya_glm_build(shards, pack, dsa) if glm else subprocess.run(
                 [MAYA_PYTHON, f"{MAYA}/tools/ds4/pack_gguf.py", "--model", os.path.dirname(shards[0]),
                  "--out", os.path.join(pack, "maya-ds4"), "--shards", *[os.path.basename(f) for f in shards]],
                 cwd=MAYA, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -324,7 +263,7 @@ def maya_run(spec):
                 json.dump(stamp, f)
         config = os.path.join(pack, "run.json")
         with open(config, "w") as f:
-            json.dump(maya_glm_config(spec, pack) if glm else maya_ds4_config(spec, pack), f)
+            json.dump(maya_glm_config(spec, pack, dsa) if glm else maya_ds4_config(spec, pack), f)
     except Exception as e:  # noqa: BLE001 - said once, for host-api
         print(f"MayaError: {e}", flush=True)
         sys.exit(1)
@@ -339,11 +278,6 @@ def maya_argv(spec):
 
 def start(spec):
     env = dict(os.environ)
-    if ENGINE == "sglang":
-        env.update(SGLANG_ENV)
-        if P2P_OFF:
-            # The image's PCIe all-reduce copies between the cards directly.
-            env["SGLANG_ENABLE_PCIE_IPC_ALLREDUCE"] = "0"
     # Its lines as it prints them, not when a buffer fills or it exits.
     env["PYTHONUNBUFFERED"] = "1"
     gpus = ",".join(str(g) for g in spec["gpus"])
@@ -353,7 +287,7 @@ def start(spec):
     if spec.get("ropeOverride"):
         env["VLLM_ALLOW_LONG_MAX_MODEL_LEN"] = "1"
     # Its own process group, so stopping it also stops vLLM's engine processes.
-    command = sglang_argv(spec) if ENGINE == "sglang" else maya_argv(spec) if ENGINE == "maya" else argv(spec)
+    command = maya_argv(spec) if ENGINE == "maya" else argv(spec)
     proc = subprocess.Popen(command, env=env, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     proc.lyrica_ready = False
     proc.lyrica_cause = None

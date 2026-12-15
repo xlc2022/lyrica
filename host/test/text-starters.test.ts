@@ -29,19 +29,12 @@ describe("text starters", () => {
     expect(cpu.get("kokoro-82m")!.fits).toBe("cpu");
   });
 
-  it("lists the SGLang starter only where SGLang runs, fitting across the GPUs that allow vLLM", () => {
-    const two = { gpus: [gpu(96), gpu(96)] };
-    expect(listStarters(host(two), new Set(), new Set()).map((s) => s.id)).not.toContain("glm-5.3-flash-nvfp4");
-    const nvfp4 = byId(listStarters(host({ ...two, engines: ["sglang"] }), new Set(), new Set())).get("glm-5.3-flash-nvfp4")!;
-    expect(nvfp4).toMatchObject({ server: "vllm", engine: "sglang", vision: true, fits: "gpu" });
-    expect(byId(listStarters(host({ gpus: [gpu(96)], engines: ["sglang"] }), new Set(), new Set())).get("glm-5.3-flash-nvfp4")!.fits).toBe("too_big");
-  });
-
   it("lists the Maya starters only where Maya runs, fitting across the GPUs that allow llama.cpp, then Maya's own RAM", () => {
     // Two 96 GB cards with 96 GB of RAM and a 32 GB allowance, as the two-card Blackwell host.
     const two = { gpus: [gpu(96), gpu(96)], systemRam: { allowance: 32 * GiB }, machine: { memory: 96 * GiB } };
     expect(listStarters(host(two), new Set(), new Set()).map((s) => s.id)).not.toContain("glm-5.3-maya-xs");
     const maya = byId(listStarters(host({ ...two, engines: ["maya"] }), new Set(), new Set()));
+    expect(maya.get("glm-5.3-flash-maya-l")).toMatchObject({ variantOf: "GLM 5.3 Flash", engine: "maya", vision: false, fits: "gpu", size: 156_319_213_408 });
     expect(maya.get("glm-5.3-maya-xs")).toMatchObject({ variantOf: "GLM 5.3", server: "llamacpp", engine: "maya", vision: false, fits: "gpu", size: 169_990_267_456 });
     // The allowance alone wouldn't hold IQ2_M's rest; Maya's RAM, the machine's, does.
     expect(maya.get("glm-5.3-iq2-m")).toMatchObject({ variantOf: "GLM 5.3", variant: "IQ2_M", fits: "ram", size: 238_577_585_701 });

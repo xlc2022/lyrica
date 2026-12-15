@@ -61,7 +61,7 @@ export class FakeBackend implements Backend {
   /** Whether a load stops when its signal aborts, as llama.cpp and vLLM do; ComfyUI's finishes. */
   stoppable = true;
 
-  async load(model: TextModel, at: Option, _s?: unknown, _p?: unknown, signal?: AbortSignal): Promise<void | { holds?: number }> {
+  async load(model: TextModel, at: Option, _s?: unknown, _p?: unknown, signal?: AbortSignal): Promise<void> {
     this.calls.push(`load ${model.id}@${at.gpus.join("+")}`);
     await new Promise<void>((ok, fail) => {
       const t = setTimeout(ok, this.loadMs);

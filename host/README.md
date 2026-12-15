@@ -251,50 +251,12 @@ things:
 The two pin the same upstream commit (`nix/cmp-unlock.nix`). Change them
 together.
 
-### SGLang
-
-This is optional, for GLM 5.3 Flash NVFP4 on RTX PRO 6000 cards (sm_120).
-It is a trial.
-
-**Install.**
-
-- `host/install.sh --glm5.3f-sglang` adds `compose.sglang.yaml`.
-  `--no-glm5.3f-sglang` removes it again.
-- `.env` keeps the selection (`SGLANG=1`). Thus updates keep it.
-- On a host without an sm_120 card, the script says so and omits it.
-- On NixOS, run it one time by hand, as for the other flags.
-
-**The image.** It runs the image of
-[ormandj/sglang-glm53-flash-sm120](https://github.com/ormandj/sglang-glm53-flash-sm120)
-(v0.6.1, pinned by digest: SGLang with the patches of that author, built
-for this one model on these cards) below `vllm/supervisor.py`
-(`ENGINE=sglang`).
-
-- It uses the flags of its TP2 launcher, but not `--enable-metrics` (a
-  `/metrics` page that nothing here reads).
-- Its `--enable-cache-report` puts the cached tokens of the prompt in the
-  usage of each answer (`prompt_tokens_details`), as
-  `--enable-prompt-tokens-details` does for the chat models and the
-  dictation models of vLLM.
-- It compiles its kernels into the `sglang-cache` volume the first time (10
-  to 20 minutes). It compiles some into its `/tmp`, a tmpfs that permits
-  files to run, because it loads them from there.
-
-**Which models it serves.** It serves a safetensors model whose
-`quantization_config.quant_method` is `modelopt_mixed`. A host without
-SGLang omits such a model from its lists.
-
-- Such a model is in other respects a vLLM model: the GPUs that permit vLLM
-  permit it.
-- It uses tools through the parsers of GLM (`glm47` for tool calls, `glm45`
-  for thinking), as its launcher does. Its template gives the thinking
-  levels.
-- Lyrica and the dashboard name its server "GLM-SGLang".
-
 ### Project Maya
 
-This is optional, for DeepSeek V4.1 Flash and GLM-5.3 (744B) on NVIDIA
-cards (`docs/briefs/maya-engine.md`). Its starter is "GLM 5.3", in two
+This is optional, for DeepSeek V4.1 Flash, GLM-5.3 (744B) and GLM-5.3-Flash
+on NVIDIA cards (`docs/briefs/maya-engine.md`). Its starters are "GLM 5.3
+Flash Maya-L" (Maya's largest quant of GLM-5.3-Flash, 156.3 GB, which two
+96 GB cards hold whole) and "GLM 5.3", in two
 variants: Maya-XS (Maya's own quant, 170.0 GB) and IQ2_M (unsloth's,
 238.6 GB, closer to the original). On two 96 GB cards Maya-XS stays in
 VRAM, and IQ2_M keeps about 57 GB of its experts in Maya's own RAM, which is
@@ -317,8 +279,10 @@ commit (v1.2.16), for the GPUs of this host. The image runs below
 dumps, the savings ledger off (`MAYA_SAVINGS_PATH=off`) and no update check.
 
 **Which models it serves.** On a host with Maya, a DeepSeek V4.1 GGUF
-(`general.architecture` `deepseek41`) and a GLM-5.3 GGUF (`glm-dsa`) are
-served by Maya, not by llama.cpp.
+(`general.architecture` `deepseek41`), a GLM-5.3 GGUF (`glm-dsa`) and
+Maya's own quants of GLM-5.3-Flash (`glm5-next` with a `maya.recipe` key)
+are served by Maya, not by llama.cpp. Other GLM-5.3-Flash GGUFs stay on
+llama.cpp, which reads their vision projector.
 
 - The first load packs the GGUF into the `maya-packs` volume. A later load
   reuses the pack while the files and the Maya commit are unchanged.
@@ -332,6 +296,9 @@ served by Maya, not by llama.cpp.
   drafting with the model's own NextN block, the model card's sampling
   (temperature 1.0, top-p 0.95) and its default thinking level, Max. It
   reads text only.
+- GLM-5.3-Flash runs on the same engine and config, but with its cache in
+  RAM and a window of it in VRAM (`--kv-streaming on`, Maya's default for
+  it). It reads text only here: Maya's image encoder is not in its image.
 - It takes the GPUs that allow llama.cpp, whole, and fits itself to their
   free memory. Thus nothing else loads beside it: load or pin the
   embedding and reranker models first, or a later one unloads it.
@@ -348,7 +315,7 @@ served by Maya, not by llama.cpp.
 
 ### GPU P2P
 
-A model that is divided across GPUs (vLLM or SGLang, tensor parallel or
+A model that is divided across GPUs (vLLM, tensor parallel or
 pipeline parallel) has its cards copy to each other directly.
 
 On some machines those copies hang. An example is a desktop board whose
@@ -356,9 +323,8 @@ IOMMU translates ("Default domain type: Translated" in `dmesg`). A load
 then stops at "Init parallel begin".
 
 - `host/install.sh --no-gpu-p2p` sets the copies to off. `.env` keeps
-  `NCCL_P2P_DISABLE=1`. vLLM runs with `--disable-custom-all-reduce`, and
-  SGLang runs with its PCIe all-reduce off. The cards exchange data through
-  host memory, which is slower.
+  `NCCL_P2P_DISABLE=1`. vLLM runs with `--disable-custom-all-reduce`. The
+  cards exchange data through host memory, which is slower.
 - `--gpu-p2p` sets P2P to on again.
 - As an alternative, the kernel option `iommu=pt` frequently lets P2P
   operate.
@@ -529,7 +495,8 @@ Lyrica also shows it. Each starter is downloaded at a pinned revision.
 | Qwen4 35B-A3B Uncensored BF16 | That of bartowski, in four parts with the projector, approximately 114 GB. It needs 71 GiB, as the BF16 of Unsloth does. |
 | GLM 5.3 Flash Q3 | The UD-Q3_K_XL of Unsloth in four parts with its projector, approximately 149 GB, for two 96 GB GPUs. |
 | GLM 5.3 Flash Q4 | UD-Q4_K_XL in six parts, approximately 201 GB, for two 96 GB GPUs with a system RAM allowance. |
-| GLM 5.3 Flash NVFP4 | The NVFP4 build of ormandj in 90 parts, approximately 178 GB, for two RTX PRO 6000s. It is listed only where SGLang runs. |
+| GLM 5.3 Flash Maya-L | The largest quant of Project Maya, in four parts, approximately 156 GB, text only, for two 96 GB GPUs. It is listed only where Maya runs. |
+| GLM 5.3 Maya-XS and IQ2_M | GLM-5.3 (744B): the own quant of Project Maya in four parts, approximately 170 GB, and the UD-IQ2_M of Unsloth in six parts, approximately 239 GB, text only. They are listed only where Maya runs. IQ2_M keeps part of its experts in the RAM of Maya. |
 | DeepSeek V4 Flash | The UD-Q4_K_XL of Unsloth in five parts, approximately 155 GB, text only, for two 96 GB GPUs. |
 | Qwen3.5 9B | Q4_K_M with its projector. |
 | Qwen3.5 4B and 2B | Q4_K_M with their projectors, for Look at images. |
@@ -542,7 +509,7 @@ on the CPU. A starter that is too large says so:
 
 - For llama.cpp, it is too large for all the GPUs that permit it together,
   because llama.cpp divides a model across them. This also applies to
-  SGLang (tensor parallel).
+  Maya.
 - For the other servers, it is too large for each one of them.
 
 ## The models folder
@@ -1446,18 +1413,6 @@ Lyrica, it is also unpaired here, if the host can be reached.
 **Folders with a `config.json` and safetensors** are served by vLLM.
 
 - A model whose config asks for remote code is listed but never loaded.
-- A model in the mixed format of ModelOpt is served by SGLang where SGLang
-  is installed (SGLang, above). It runs tensor parallel across its GPUs,
-  whatever their names are.
-- Its memory share is 0.99 unless set (that of its launcher). It is less,
-  in whole percent, where the remainder would not be sufficient for
-  keep-free.
-- The `--mem-fraction-static` of SGLang is a share of what is free when it
-  starts, not of the card. Thus what other programs hold is not subtracted
-  from it again.
-- The host counts the model as that share of the free memory of each GPU.
-  It sizes an automatic context to fit what is left of the share after the
-  weights.
 
 **Voice models** (see above) are served by the speech server, on one GPU or
 the CPU. Qwen3-TTS voice models are served by the Qwen3-TTS speech server,
@@ -1788,7 +1743,7 @@ llama.cpp runs in router mode.
   for each physical core. The `machine` of the status names the CPU and
   counts the cores.
 
-#### vLLM and SGLang
+#### vLLM and Maya
 
 vLLM runs below `vllm/supervisor.py`. The supervisor starts one server for
 each vLLM model on its GPUs, as host-api asks in a file, each in its own
@@ -1804,11 +1759,9 @@ process group.
   cause above" of vLLM. After that, the output of the server is read and
   dropped.
 
-SGLang (`--glm5.3f-sglang`) runs below the same supervisor in its own
-container, from `sglang.json`. It reports to the `sglang-status` volume. It
-answers after it prints "The server is fired up and ready to roll".
-Maya (`--maya`) does the same from `maya.json`, to the `maya-status`
-volume: it packs the model first, then answers after it prints "ready:".
+Maya (`--maya`) runs below the same supervisor in its own container, from
+`maya.json`. It reports to the `maya-status` volume. It packs the model
+first, then answers after it prints "ready:".
 
 #### VRAM readings
 
