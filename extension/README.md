@@ -134,7 +134,7 @@ These files hold:
 
 ### `sleep.ts`
 
-`Sleep` runs consolidate, dream and wake as Pi sessions with the memory
+`Sleep` runs tidy, dream and wake as Pi sessions with the memory
 tools and the persona tools. See [docs/sleep.md](../docs/sleep.md).
 
 ### `primer.ts`

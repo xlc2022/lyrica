@@ -6,7 +6,9 @@
 choice for this thread); PR review reviews (core models, the host, the
 cloud boundary).
 
-**Read first:** AGENTS.md; docs/memory.md "Retrieval" and "Reranking";
+**Read first:** AGENTS.md; docs/memory.md "Recall by meaning" and "Reranking" (memory is now pages of
+lines, docs/briefs/project-memory.md; the measurements below are of the
+earlier store of notes);
 docs/models.md (the Reranking list); host/API.md (`/v1/completions`, kind
 `rerank`); docs/memory.md "Recall by meaning". The code:
 `core/src/models/rerank.ts`, `Models.rerank`, `aboutMessage` and

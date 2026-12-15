@@ -165,7 +165,7 @@ self.db                 users (login, admin, profile, wrapped key, recovery copy
                         user_links, shared endpoints
 users/<id>/user.db      settings (incl. network defaults), endpoints, model presets and thread models,
                         thread workspaces, machines (SSH and Proxmox), Git accounts
-users/<id>/general.db   general pool: threads, entries, notes, pages, WAKE, journal, index
+users/<id>/general.db   general pool: threads, entries, pages, lines, WAKE, journal, index
 users/<id>/private.db   private pool, same tables
 users/<id>/home.crypt/  the encrypted home workspace (gocryptfs)
 users/<id>/home/        where it is mounted while the user is unlocked

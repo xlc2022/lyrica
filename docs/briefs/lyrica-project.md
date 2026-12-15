@@ -297,7 +297,7 @@ outside worktrees/. Before reporting done it runs git status in each
 repository or worktree it changed and commits what belongs to the work or
 says what is left uncommitted. Coder is
 the default for a write step in a repository thread. Both use the `code`
-model task and project memory plus notes tagged `working`. Thread settings →
+model task, and read memory by the thread's scope as any thread does. Thread settings →
 Behaviour → **Code mode** turns it on in a conversation; Project settings →
 Threads sets it for new work, with Save. Choose **Coding**
 in Models → Tasks to change its preset or column default; permissions,

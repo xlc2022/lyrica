@@ -1143,8 +1143,8 @@ fixed actions, the token never shown to the agent.
   messages use the new one. Only the request's pool is touched. Memories
   follow at the next sleep: each thread's respellings are kept in the pool
   (`renames`, `PoolStore.recordRename`), and sleep's first step rewrites the
-  notes, pages and journal entries citing that thread (docs/sleep.md, "The
-  cycle", step 0). Text in other files keeps the old path. A move into
+  lines citing that thread (docs/sleep.md, "Renamed
+  files"). Text in other files keeps the old path. A move into
   another folder respells it only in the renaming thread.
 - **Which thread wrote each file** is recorded in `user.db` (`file_origins`:
   the folder's thread, the path in it, the thread, the time; never content),

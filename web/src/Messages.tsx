@@ -496,7 +496,6 @@ function LiveMessage({ item, env, you, streaming, shown, images, sources }: { it
 /** A message in the person's place; `hers` when Lyrica wrote it (a subagent's task), so the threads she mentions show by title. Its paths are links. */
 function UserMessage({ text, you, n, at, rewinder, env, hers, reactions }: { text: string; you: string; n?: number; at?: string; rewinder?: Rewinder; env: Pick<Env, "userId" | "pool" | "threadId" | "large">; hers?: boolean; reactions?: Reaction[] }) {
   const [editing, setEditing] = useState(false);
-  const [remembering, setRemembering] = useState(false);
   const files = useFileLinks(env.userId, env.pool, env.threadId);
   const menu = rewinder && n !== undefined;
   return (
@@ -513,38 +512,10 @@ function UserMessage({ text, you, n, at, rewinder, env, hers, reactions }: { tex
         : hers ? <div className="body prose"><HerProse text={text} env={env} /></div> : <div className="body"><PathText text={text} files={files} large={(p) => env.large(p, files)} /></div>}
       {n !== undefined && <ReactionChips n={n} reactions={reactions} reactor={rewinder} her={her()} />}
       {menu && !editing && (
-        <MessageActions n={n} role="user" rewinder={rewinder} text={text} onEdit={() => setEditing(true)} onRemember={() => setRemembering(true)}
+        <MessageActions n={n} role="user" rewinder={rewinder} text={text} onEdit={() => setEditing(true)}
           react={<ReactButton n={n} reactions={reactions} reactor={rewinder} />} />
       )}
-      {remembering && n !== undefined && <RememberBox text={text} n={n} env={env} onClose={() => setRemembering(false)} />}
     </div>
-  );
-}
-
-/**
- * Remember this: a note in the User introduced collection, in the thread's pool,
- * prefilled with the message's first line and citing the message.
- */
-function RememberBox({ text, n, env, onClose }: { text: string; n: number; env: Pick<Env, "userId" | "pool" | "threadId">; onClose: () => void }) {
-  const [value, setValue] = useState(() => text.split("\n").find((l) => l.trim()) ?? "");
-  const [saved, setSaved] = useState<MemoryDetail>();
-  const [run, busy, error] = useAction();
-  const save = () => run(async () => {
-    setSaved(await post<MemoryDetail>(u(env.userId, "memory", env.pool, "notes"), { text: value.trim(), links: [`e:${env.threadId}#${n}`] }));
-  });
-  if (saved) {
-    return <p className="cap remembered">Remembered as <a href={idHref(env.userId, saved.item.pool, saved.item.id)}>a note</a>.</p>;
-  }
-  return (
-    <form className="remember-box" onSubmit={(e) => { e.preventDefault(); if (value.trim()) void save(); }}>
-      <label htmlFor={`remember-${n}`}>Remember this as a note <span className="eyebrow">{env.pool}</span></label>
-      <textarea id={`remember-${n}`} rows={2} value={value} autoFocus onChange={(e) => setValue(e.target.value)} />
-      <ErrorText error={error} />
-      <div className="row">
-        <button type="submit" className="primary sm" disabled={busy || !value.trim()}>Remember</button>
-        <button type="button" className="sm" onClick={onClose}>Cancel</button>
-      </div>
-    </form>
   );
 }
 
@@ -670,7 +641,6 @@ function Sources({ sources, env }: { sources: Source[]; env: Pick<Env, "userId" 
 }
 
 function Parts({ parts, env, model, streaming, n, at, folded, reactions, bare, shown, images, sources = [] }: { parts: MessagePart[]; env: Env; model?: string; streaming?: boolean; n?: number; at?: string; folded?: boolean; reactions?: Reaction[]; bare?: boolean; shown?: ReadonlySet<string>; images?: SortedImages; sources?: Source[] }) {
-  const [remembering, setRemembering] = useState(false);
   const out: React.ReactNode[] = [];
   let prose: string[] = [];
   const flush = (key: number) => {
@@ -729,7 +699,7 @@ function Parts({ parts, env, model, streaming, n, at, folded, reactions, bare, s
       {sources.length > 0 && <Sources sources={sources} env={env} />}
       {n !== undefined && <ReactionChips n={n} reactions={reactions} reactor={env.rewinder} her={who} />}
       {env.rewinder && n !== undefined && (
-        <MessageActions n={n} role="assistant" rewinder={env.rewinder} model={model} text={parts.filter((p) => p.type === "text").map((p) => p.text).join("\n")} onRemember={() => setRemembering(true)}
+        <MessageActions n={n} role="assistant" rewinder={env.rewinder} model={model} text={parts.filter((p) => p.type === "text").map((p) => p.text).join("\n")}
           readAloud={worded && <ReadAloudButton url={`${env.base}/messages/${n}/speech`} also={n === env.lastHers ? `${env.base}/messages/live/speech` : undefined} speech={env.speech} onError={env.onError} />}
           react={<ReactButton n={n} reactions={reactions} reactor={env.rewinder} />} />
       )}
@@ -737,7 +707,6 @@ function Parts({ parts, env, model, streaming, n, at, folded, reactions, bare, s
       {env.rewinder && n === undefined && streaming && worded && env.speech?.readAloudLive && (
         <div className="msg-actions" role="group" aria-label="Message actions"><ReadAloudButton url={`${env.base}/messages/live/speech`} speech={env.speech} onError={env.onError} /></div>
       )}
-      {remembering && n !== undefined && <RememberBox text={parts.filter((p) => p.type === "text").map((p) => p.text).join("\n")} n={n} env={env} onClose={() => setRemembering(false)} />}
     </section>
   );
 }
