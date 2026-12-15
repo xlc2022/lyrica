@@ -46,7 +46,7 @@ const noiseToken = (t: string) => /^\d+$/.test(t)
  */
 export function machineName(name: string): boolean {
   const dot = name.lastIndexOf(".");
-  // A UUID's own parts are short, so it is taken whole: Lyrica names what she makes this way.
+  // A UUID's own parts are short, so it is taken whole: the agent names what it makes this way.
   const stem = (dot > 0 ? name.slice(0, dot) : name).toLowerCase().replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, " ");
   const tokens = stem.split(/[^a-z0-9]+/).filter(Boolean);
   return tokens.every((t) => MACHINE_WORDS.has(t) || noiseToken(t))

@@ -1,5 +1,5 @@
-// Clips made in the background (DESIGN.md, "Videos"): a clip holds a model host's GPU for minutes, so her
-// image tool hands it here and her turn ends. When it is made, or fails, its thread hears of it.
+// Clips made in the background (DESIGN.md, "Videos"): a clip holds a model host's GPU for minutes, so the agent's
+// image tool hands it here and the turn ends. When it is made, or fails, its thread hears of it.
 import type { ClipMade } from "@lyrica/extension";
 import type { JobProgress, Pool } from "@lyrica/core";
 import type { Making } from "./api.ts";

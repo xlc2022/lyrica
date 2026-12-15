@@ -74,7 +74,7 @@ export interface State {
   locked: boolean;
   /** Setting up: there is no self.db yet, and only this and POST /api/setup answer. `locked` is true too. */
   setup?: boolean;
-  /** Her name for this deployment (default Lyrica), in every state. */
+  /** The agent's name for this deployment (default Lyrica), in every state. */
   name: string;
   /** Setting up: whether this machine can save the passphrase (Start unlocked), and why not. */
   credentials?: { available: boolean; reason?: string };
@@ -89,7 +89,7 @@ export interface State {
 export interface UnlockRequest { passphrase: string }
 
 /**
- * POST /api/setup → LoginResponse. Only while setting up: creates self.db, the persona, her name and the
+ * POST /api/setup → LoginResponse. Only while setting up: creates self.db, the persona, the agent's name and the
  * first administrator, unlocks, and logs that administrator in. `code` is the one-time setup code
  * (`lyrica admin setup-code`); a wrong one is 403 and counts like a wrong passphrase. `saveCredentials`
  * saves the passphrase so lyricad starts unlocked ("Start unlocked").
@@ -98,7 +98,7 @@ export interface SetupRequest {
   code: string;
   passphrase: string;
   saveCredentials?: boolean;
-  /** Her name, default Lyrica. */
+  /** The agent's name, default Lyrica. */
   name?: string;
   admin: { login: string; password: string; displayName: string; pronouns?: Pronouns };
 }
@@ -144,7 +144,7 @@ export interface Display {
   folded: string[];
   /** The thread list's third part: every thread, only projects (with their threads), or none of them. */
   projects: "all" | "only" | "none";
-  /** Her threads keep a checklist the cards show (`threads steps`). Off, she isn't offered it and cards show none. */
+  /** Threads keep a checklist the cards show (`threads steps`). Off, the agent isn't offered it and cards show none. */
   checklists: boolean;
 }
 
@@ -157,7 +157,7 @@ export interface Me {
   savedCredentials: boolean;
   /** Whether logging out keeps the key in memory, so sleep can run. On by default; Lock always drops it. */
   stayUnlocked: boolean;
-  /** The user's own time zone (IANA), when set: every time she shows or is told is in it. The web sets the browser's when there is none. */
+  /** The user's own time zone (IANA), when set: every time the agent shows or is told is in it. The web sets the browser's when there is none. */
   timeZone?: string;
   /** The server's zone, which applies while the user has none. */
   serverTimeZone: string;
@@ -306,7 +306,7 @@ export interface EndpointInfo {
   pausedAt?: string;
   /** A Claude plan on a server where Claude Code doesn't run: Claude can't answer until it is installed. */
   notInstalled?: true;
-  /** A Claude plan that sends none of her own prompt: no persona, memory or tool guidance, only the time with each turn (docs/models.md). */
+  /** A Claude plan that sends none of the agent's own prompt: no persona, memory or tool guidance, only the time with each turn (docs/models.md). */
   plainPrompt?: true;
   models: OfferingInfo[];
 }
@@ -408,7 +408,7 @@ export interface HostStatus {
 }
 /** GET /api/u/:userId/hosts/:endpointId/status → HostStatus */
 /** POST /api/u/:userId/hosts/:endpointId/pause|resume|restart → HostStatus. A shared host needs an administrator. */
-/** POST /api/u/:userId/hosts/:endpointId/update → HostStatus. Asks the host to update to the release Lyrica runs (409 when she runs none). A shared host needs an administrator. */
+/** POST /api/u/:userId/hosts/:endpointId/update → HostStatus. Asks the host to update to the release Lyrica runs (409 when it runs none). A shared host needs an administrator. */
 /** POST /api/u/:userId/hosts/:endpointId/models-folder { path } → HostStatus. Asks the host's updater to move it to another models folder, a path on the host machine. A shared host needs an administrator. */
 
 /** A model host's updater (host/API.md, "POST /host/v1/update"). */
@@ -630,7 +630,7 @@ export interface ModelsPage {
   notice: string[];
   /** How many items Clean up lists. */
   cleanup: number;
-  /** What Lyrica runs, when it came from her updater: a tagged release, or her latest merge (no tag). A host whose commit differs can update to it. */
+  /** What Lyrica runs, when it came from its updater: a tagged release, or the latest merge (no tag). A host whose commit differs can update to it. */
   release?: { tag?: string; commit: string };
 }
 
@@ -712,7 +712,7 @@ export interface Presets {
   thinking: ThinkingLevel;
   /** Fallback, unless a thread chooses: whether a later model in a list may answer when the first can't. On by default. */
   fallback: boolean;
-  /** Read aloud while agent writes: Read aloud is offered on the reply she is still writing (`messages/live/speech`). Off by default. */
+  /** Read aloud while agent writes: Read aloud is offered on a reply still being written (`messages/live/speech`). Off by default. */
   readAloudLive: boolean;
   /** Free models only: every list skips a model whose price is known and isn't free. Off by default. */
   freeOnly: boolean;
@@ -790,7 +790,7 @@ export interface ModeDefault { mode: PermissionMode; bypass: boolean }
 /** GET /api/u/:userId/paths → AllowedPaths: the folders this user may grant, set by an administrator. */
 export type AllowedPaths = Record<Pool, string[]>;
 
-/** The loosest mode she may use on a machine. */
+/** The loosest mode the agent may use on a machine. */
 export type MachineLimit = "ask" | "acceptEdits" | "auto";
 
 export interface MachineInfo {
@@ -806,7 +806,7 @@ export interface MachineInfo {
   keyLine?: string;
   /** Proxmox: the token's id (user@realm!tokenid). The token itself is never shown. */
   tokenId?: string;
-  /** True when it logs in as the user's own account (SSH), or its token is on the user's own Proxmox user, not one made for her. */
+  /** True when it logs in as the user's own account (SSH), or its token is on the user's own Proxmox user, not one made for the agent. */
   asUser?: boolean;
   /** SSH: set up by a module in its NixOS configuration, so Replace key and Remove machine give NixOS steps. */
   nixos?: boolean;
@@ -819,13 +819,13 @@ export interface MachineInfo {
   offNetwork: boolean;
   lastUsed: string | null;
   /**
-   * How the last connection went, for the row's state: online (she got in),
+   * How the last connection went, for the row's state: online (the agent got in),
    * unreachable (it couldn't be reached or logged in to), keyChanged (it
-   * showed a host key other than the confirmed one), or offNetwork (she was
+   * showed a host key other than the confirmed one), or offNetwork (the agent was
    * refused: a private machine's address has left the user's network, until
    * `confirm-off-network`). `since` is when that
    * outcome began. Absent before the first connection, and after the address
-   * or host key changes. A Proxmox machine's is how her last API call went:
+   * or host key changes. A Proxmox machine's is how the agent's last API call went:
    * online on any answer but a refused token, keyChanged on another certificate.
    */
   state?: { kind: "online" | "unreachable" | "keyChanged" | "offNetwork"; since: string };
@@ -860,11 +860,11 @@ export interface MachineProbe {
   setup: string;
   /** NixOS: `nixos-rebuild switch`, then the fingerprint; `setup` is then the module, and `sudo` holds `security.sudo.extraRules` lines for it. */
   rebuild?: string;
-  /** SSH on her own account only: sudo for everything, and sudo with a password the user chooses (typed on each root step's card), each a command to paste on its own that adds its line to /etc/sudoers.d/lyrica, checked by visudo. */
+  /** SSH on the agent's own account only: sudo for everything, and sudo with a password the user chooses (typed on each root step's card), each a command to paste on its own that adds its line to /etc/sudoers.d/lyrica, checked by visudo. */
   sudo?: { everything: string; password: string };
   /** The host key, or for Proxmox the certificate's SHA-256 fingerprint. */
   fingerprint?: string;
-  /** Whether her key was accepted. Always false for Proxmox. */
+  /** Whether the agent's key was accepted. Always false for Proxmox. */
   login: boolean;
   problem?: string;
   offNetwork: boolean;
@@ -898,7 +898,7 @@ export interface MachineChange { address?: string; root?: string | null; pool?: 
  * may take a new `token`, tried against that certificate before saving. An SSH
  * machine may take the `draft` of a new key pair (New key pair: a probe of the
  * machine without `replace` made it, and the Test step logged in with it), which
- * replaces her key for the machine.
+ * replaces the agent's key for the machine.
  */
 export interface MachineKey { hostKey: string; token?: string; draft?: string }
 /** POST /api/u/:userId/machines/:name/confirm-off-network → MachineInfo. A private machine gone off network can be used again: its offNetwork state ends. */
@@ -925,16 +925,16 @@ export interface GitAccountInfo {
    */
   state?: { kind: "signedIn" | "rejected" | "unreachable" | "offNetwork"; since: string };
   /**
-   * A Forgejo/Gitea account whose host resolves into her own network gets the
+   * A Forgejo/Gitea account whose host resolves into the operator's own network gets the
    * tailnet webhook (DESIGN.md, "CI wakes"): where the forge POSTs,
    * and the secret that signs it. Absent for GitHub (which is polled) and for
-   * an account whose host is off her network.
+   * an account whose host is off the operator's network.
    */
   webhook?: { url: string; secret: string };
 }
 /**
  * POST /api/u/:userId/git-accounts (GitAccountInput) → GitAccountInfo. Checks
- * the token against the host (400 with why when it doesn't work), then saves it. A private account whose host resolves outside her
+ * the token against the host (400 with why when it doesn't work), then saves it. A private account whose host resolves outside the operator's
  * network needs `offNetworkConfirmed`; a GitHub account can't be private.
  */
 export interface GitAccountInput { name: string; kind: GitKind; host: string; account: string; token: string; pool: Pool; offNetworkConfirmed?: boolean }
@@ -942,14 +942,14 @@ export interface GitAccountInput { name: string; kind: GitKind; host: string; ac
 export interface GitAccountChange { name?: string; host?: string; account?: string; pool?: Pool; offNetworkConfirmed?: boolean }
 /**
  * POST /api/u/:userId/git-accounts/:name/token → GitAccountInfo. Replace token: checked against the host before it replaces the old
- * one. A private account whose host has left her network is refused first (400), its state then `offNetwork`.
+ * one. A private account whose host has left the operator's network is refused first (400), its state then `offNetwork`.
  */
 export interface GitToken { token: string }
 /** POST /api/u/:userId/git-accounts/:name/confirm-off-network → GitAccountInfo. A private account gone off network can be used again: its offNetwork state ends. */
 /** DELETE /api/u/:userId/git-accounts/:name → Ok. Every thread's repositories that use it go too. */
 /**
  * GET /api/u/:userId/git-accounts/:name/repositories?q= → GitRepository[]. What the account can see, from its forge; none for Other.
- * 400 with why when the token is rejected, the host doesn't answer, or a private account's host has left her network (nothing is asked then).
+ * 400 with why when the token is rejected, the host doesn't answer, or a private account's host has left the operator's network (nothing is asked then).
  */
 /** A repository a thread clones, and the Git account it uses. */
 export interface GitRepository { name: string; account: string }
@@ -970,11 +970,11 @@ export interface McpServerInfo {
   hasEnv: boolean;
   /** How many tools it offered at the last check. */
   tools: number;
-  /** The line she sees it listed with: the first line of its instructions, or its title. */
+  /** The line the agent sees it listed with: the first line of its instructions, or its title. */
   description: string | null;
   /** Its host resolved outside the LAN, loopback and tailnet at the last check; on a private server, the user accepted that. */
   offNetwork: boolean;
-  /** Calls per day (UTC) and per minute she may send it, across the user's threads; null for no limit (the default). */
+  /** Calls per day (UTC) and per minute the agent may send it, across the user's threads; null for no limit (the default). */
   dailyLimit: number | null;
   minuteLimit: number | null;
   /** Tool calls sent to it since midnight UTC. */
@@ -994,7 +994,7 @@ export interface McpServerInfo {
  * is a `url` (streamable HTTP, with an optional `token`) or a `command` (a
  * local server, one line: the program and its arguments, started in the
  * thread's sandbox with `env`, `KEY=value` lines), never both (DESIGN.md,
- * MCP servers). A private remote server whose host resolves outside her
+ * MCP servers). A private remote server whose host resolves outside the operator's
  * network needs `offNetworkConfirmed`.
  */
 export interface McpServerInput { name: string; url?: string; token?: string; command?: string; env?: string; pool: Pool; dailyLimit?: number | null; minuteLimit?: number | null; offNetworkConfirmed?: boolean }
@@ -1002,7 +1002,7 @@ export interface McpServerInput { name: string; url?: string; token?: string; co
 export interface McpServerChange { name?: string; url?: string; command?: string; pool?: Pool; dailyLimit?: number | null; minuteLimit?: number | null; bypass?: boolean; offNetworkConfirmed?: boolean }
 /**
  * POST /api/u/:userId/mcp-servers/:name/token → McpServerInfo. Replace token: the server is checked with it first; empty sends none.
- * A private server whose host has left her network is refused before that (400), its state then `offNetwork`.
+ * A private server whose host has left the operator's network is refused before that (400), its state then `offNetwork`.
  */
 export interface McpToken { token: string }
 /** POST /api/u/:userId/mcp-servers/:name/env → McpServerInfo. Replace environment, a local server's `KEY=value` lines: it is started with them first. */
@@ -1029,7 +1029,7 @@ export interface ThreadSummary {
   updatedAt: string;
   /** A turn is running. */
   busy: boolean;
-  /** A clip is being made for it in the background, after her turn ended. */
+  /** A clip is being made for it in the background, after the agent's turn ended. */
   making?: true;
   /** Started by Lyrica from its parent (`threads start`). */
   child: boolean;
@@ -1063,9 +1063,9 @@ export interface ThreadSummary {
   needsYou?: true;
   /** A project's thread waiting for an approval: what it is for, in one line (the tool and a gist of the call; daemon/src/approvals.ts). */
   approval?: string;
-  /** Its next wake-up, if one is waiting (her `threads later`). */
+  /** Its next wake-up, if one is waiting (from the agent's `threads later`). */
   wakeAt?: string;
-  /** Her checklist for it (`threads steps`), in order; absent when it has none or Checklists is off. */
+  /** The agent's checklist for it (`threads steps`), in order; absent when it has none or Checklists is off. */
   steps?: ThreadStep[];
   /** A project's thread: its open pull request as the forge watcher's last poll saw it (the first recorded, when it has several), for the chip on its card and rows. */
   pull?: OpenPull;
@@ -1109,7 +1109,7 @@ export interface ProjectSettingsInfo {
   watchThreads: boolean;
   /** The project chat may wait within a turn for its working threads; off, it ends its turn and their reports wake it. */
   checkInOnThreads: boolean;
-  /** Ask first: her `threads instructions` leaves a draft for the user to save instead of saving. She may turn it on, never off. */
+  /** Ask first: the agent's `threads instructions` leaves a draft for the user to save instead of saving. The agent may turn it on, never off. */
   askFirstInstructions: boolean;
 }
 
@@ -1345,7 +1345,7 @@ export interface ThreadTombstone {
 
 /** GET /api/u/:userId/people → Person[]: the other users on this server, to share with. */
 export interface Person { id: string; displayName: string; /** A linked persona of this user. */ linked: boolean }
-/** POST /api/u/:userId/threads/:pool/:threadId/share (ShareRequest) → Ok. Not a project chat or a subagent's thread. The copy is the conversation alone: her context, memory tools and citations stay behind, and so do the thread's files. */
+/** POST /api/u/:userId/threads/:pool/:threadId/share (ShareRequest) → Ok. Not a project chat or a subagent's thread. The copy is the conversation alone: the agent's context, memory tools and citations stay behind, and so do the thread's files. */
 export interface ShareRequest { to: string }
 /** POST /api/u/:userId/shares/:shareId/accept (AcceptShare) → ThreadSummary: the new thread in that pool. A private thread is added only to Private (409 otherwise); a local-only thread's copy is local-only. */
 export interface AcceptShare { pool: Pool }
@@ -1354,7 +1354,7 @@ export interface AcceptShare { pool: Pool }
 // --- Notifications ---
 // One list over everything waiting for the user (DESIGN.md, "Where things are"):
 // threads shared with them, approvals a thread waits for, child thread updates,
-// her items from the night, and, for administrators, persona changes to approve.
+// the agent's items from the night, and, for administrators, persona changes to approve.
 // Not yet in it: downloads, clean-up items, image models to review, host problems.
 
 export type NotificationType = "question" | "share" | "permission" | "update" | "sleep" | "suggestion" | "approval" | "rollback" | "limit";
@@ -1573,16 +1573,16 @@ export interface Transcription { text: string; seconds: number; model: string }
 
 /**
  * GET /api/u/:userId/threads/:pool/:threadId/messages/:n/speech → audio
- * GET /api/u/:userId/threads/:pool/:threadId/messages/live/speech → audio (her message still streaming)
+ * GET /api/u/:userId/threads/:pool/:threadId/messages/live/speech → audio (the agent's message still streaming)
  *
- * Reads one of her messages aloud: lyricad reads it from the store (the
+ * Reads one of the agent's messages aloud: lyricad reads it from the store (the
  * client never sends text), skips code, tables, links and markdown, and
  * speaks it sentence by sentence, one ahead. The body is raw PCM, signed
  * 16-bit little-endian mono at 24 kHz (`audio/pcm;rate=24000;encoding=s16le;channels=1`),
  * streamed as it is made; closing the connection stops it. `live` follows
  * the message being written to its end. Before any audio, refusals are JSON
  * as for transcribe (404 for no such message or no live message, 400 for
- * one that isn't hers or has nothing to read). A model that fails midway
+ * one the agent didn't write or one that has nothing to read). A model that fails midway
  * ends the stream early.
  */
 
@@ -1592,15 +1592,15 @@ export interface Transcription { text: string; seconds: number; model: string }
 export interface ImageRefusal { code: "image_refusal"; offeringId: string; endpointId: string }
 export interface ImageRetryOptions { next?: { offeringId: string; label: string }; userMessage?: { n: number; text: string }; canEdit: boolean }
 /** GET …/image-calls/:toolCallId: current retry choices. POST { next?: boolean }: retry the stored call. */
-/** `picked`: her pick among her attempts (the image tool's pick), shown again last; `model` is then empty, the earlier part has it. */
+/** `picked`: the agent's pick among its attempts (the image tool's pick), shown again last; `model` is then empty, the earlier part has it. */
 export interface ImagePart { type: "image"; paths: string[]; model: string; tier?: "fast" | "quality"; picked?: true }
-/** A clip she made, played from `path`; its poster is its thumbnail (`…/files/thumb`). `duration` is seconds. */
+/** A clip the agent made, played from `path`; its poster is its thumbnail (`…/files/thumb`). `duration` is seconds. */
 export interface VideoPart { type: "video"; path: string; model: string; width: number; height: number; duration: number; audio: boolean }
 
 export type ArtifactKind = "html" | "svg" | "markdown" | "react";
 
 /**
- * Artifacts (DESIGN.md, "Artifacts"): pages she published with `page publish` or the user imported, each kept with
+ * Artifacts (DESIGN.md, "Artifacts"): pages the agent published with `page publish` or the user imported, each kept with
  * every version. Only the pools the display shows are listed or reached (404 otherwise).
  *
  * GET /api/u/:userId/artifacts/:pool?thread=<id> → ArtifactInfo[]: that thread's, newest change first; a project
@@ -1635,7 +1635,7 @@ export interface ArtifactDetail { artifact: ArtifactInfo; versions: ArtifactVers
 export interface ArtifactRestore { version: number }
 export interface ArtifactRename { title: string }
 
-/** An artifact she published in this reply (DESIGN.md, "Artifacts"): its card names the version this call made. */
+/** An artifact the agent published in this reply (DESIGN.md, "Artifacts"): its card names the version this call made. */
 export interface ArtifactPart { type: "artifact"; id: string; title: string; kind: ArtifactKind; version: number }
 
 export type MessagePart =
@@ -1659,7 +1659,7 @@ export type MessagePart =
   /** The thread was compacted: tokens before and (estimated) after, and the summary that replaced the older messages. */
   | { type: "compacted"; before: number; after?: number; summary: string };
 
-/** A root step's card (core RootStep): the script she wrote on a machine, its hash, the command that checks it and runs it, and any sudoers lines offered with the command that adds them. */
+/** A root step's card (core RootStep): the script the agent wrote on a machine, its hash, the command that checks it and runs it, and any sudoers lines offered with the command that adds them. */
 export interface RootStep {
   machine: string; path: string; sha256: string; command: string; script: string; why: string;
   sudoers?: { line: string; warning?: string }[];
@@ -1694,9 +1694,9 @@ export interface Message {
    * `thread`: another thread of the same project wrote it (Lyrica, from there).
    * `watching`: in a project chat, a look at its threads (watch.ts): the text names the threads it was
    * about (`In [t:<id>]: …` lines) and who it told; `told` is those threads with the line each was sent.
-   * A look stored before looks were one model call has no `told`: her next turn's messages are what it led to.
-   * `routine`: her recurring note, with its schedule in describe() words.
-   * `wakeup`: her note to herself from `threads later`, set at `setAt`; `dueAt` when it fired late (the user was locked).
+   * A look stored before looks were one model call has no `told`: the agent's next turn's messages are what it led to.
+   * `routine`: the agent's recurring note, with its schedule in describe() words.
+   * `wakeup`: the agent's note to itself from `threads later`, set at `setAt`; `dueAt` when it fired late (the user was locked).
    */
   from?: { kind: "routine"; schedule: string } | { kind: "lyrica" } | { kind: "watching"; told?: Told[] } | { kind: "wakeup"; setAt: string; dueAt?: string } | { kind: "user"; userId: string; name: string } | { kind: "parent"; threadId: string } | { kind: "thread"; threadId: string };
   parts: MessagePart[];
@@ -1706,9 +1706,9 @@ export interface Message {
   /** A model that costs money wrote this turn because a free one earlier in the list couldn't: the line shown under its last reply. */
   paid?: string;
   error?: string;
-  /** The user pinned it: it stays in her context word for word. */
+  /** The user pinned it: it stays in the agent's context word for word. */
   pinned?: boolean;
-  /** Emoji on the message, in the order they first came, by the user (`you`), Lyrica (`her`) or both. */
+  /** Emoji on the message, in the order they first came, by the user (`you`), the agent (`agent`) or both. */
   reactions?: Reaction[];
 }
 
@@ -1716,8 +1716,8 @@ export interface Message {
 export interface Reaction { emoji: string; you: boolean; agent: boolean }
 /**
  * PUT /api/u/:userId/threads/:pool/:threadId/messages/:n/reactions/:emoji → Reactions puts the user's reaction on
- * message n, DELETE takes it off; `emoji` is URL-encoded. Any message, including her own; not in a subagent's thread.
- * She is told of it in her next turn, and she reacts herself with her `react` tool; every tab with the thread open
+ * message n, DELETE takes it off; `emoji` is URL-encoded. Any message, including the agent's own; not in a subagent's thread.
+ * The agent is told of it in its next turn, and reacts with its own `react` tool; every tab with the thread open
  * sees a `reactions` event.
  */
 export interface Reactions { reactions: Reaction[] }
@@ -1729,7 +1729,7 @@ export interface AnswerQuestion { option: number }
  * card (docs/workspace.md, "Secrets for one command"). The body is the secret or sudo password as raw bytes
  * (application/octet-stream, at most 16 KB), never JSON, so lyricad can wipe it; an empty body on a root step uses
  * the password kept for that machine. `keep` (root steps, 0 to 60) keeps the typed password that many minutes. The
- * card closes with Run, and the script runs as a background command of the thread, whose end tells her. 400 when
+ * card closes with Run, and the script runs as a background command of the thread, whose end tells the agent. 400 when
  * nothing was typed and none is kept, 404 unknown, 409 closed.
  * DELETE …/questions/:n/run → 204 forgets the password kept for that card's machine (Forget).
  */
@@ -1775,7 +1775,7 @@ export interface DraftInfo { text: string; updatedAt?: string }
 export interface DraftChange { text: string }
 
 /**
- * GET /api/u/:userId/search?q=&pool=&limit=&before= → SearchResults: the user's messages and her
+ * GET /api/u/:userId/search?q=&pool=&limit=&before= → SearchResults: the user's messages and the agent's
  * replies holding every word of `q` (2 characters at least), each as a word or a word's start, newest
  * first, 50 a page (`limit` lowers it; `before`, a hit's `at`, pages). Only the user's own pools, and
  * only what the thread list shows: a pool the display setting turns off is left out, hidden threads
@@ -1791,7 +1791,7 @@ export interface SearchHit {
   /** The message's number in its thread (`Message.n`), to open the thread there. */
   n: number;
   /**
-   * `you`, or `agent` for hers (what she sent from another thread and her wake-up notes too).
+   * `you`, or `agent` for the agent's (what it sent from another thread and its wake-up notes too).
    * Another user's display name is reserved for a message another user wrote, which no
    * indexed thread holds yet.
    */
@@ -1821,7 +1821,7 @@ export interface BranchRequest { title?: string }
 export interface RewindRequest {
   /**
    * "delete": message `n` and everything after it.
-   * "regenerate": `n` is her reply; its turn goes and its user message is sent again.
+   * "regenerate": `n` is the agent's reply; its turn goes and its user message is sent again.
    * "edit": `n` is the user's message; it and what followed go, and `text` is sent.
    */
   action: "delete" | "regenerate" | "edit";
@@ -1835,7 +1835,7 @@ export interface RewindRequest {
 }
 
 /**
- * What removing turns would undo, from `preview`. Files her write and edit
+ * What removing turns would undo, from `preview`. Files the agent's write and edit
  * calls made are deleted, files they changed are put back, and either is kept
  * if something changed it since. Uploads only the removed messages mention are
  * deleted. Git branches made in those turns are deleted when they hold no
@@ -1850,7 +1850,7 @@ export interface RemovalPlan {
   branches: PlanBranch[];
   /** The removed turns' commands, the first 20, each cut to 200 characters. */
   commands: string[];
-  /** Child threads the removed turns started or messaged, so what they were told doesn't come back to her. */
+  /** Child threads the removed turns started or messaged, so what they were told doesn't come back to the agent. */
   threads: PlanThread[];
 }
 export interface PlanFile {
@@ -1900,12 +1900,12 @@ export interface CommitChanges { files: ChangedFile[] }
 
 /**
  * PUT /api/u/:userId/threads/:pool/:threadId/messages/:n/pin → Pin, and DELETE to unpin.
- * Only the user's messages and her replies can be pinned; not in a subagent's thread.
+ * Only the user's messages and the agent's replies can be pinned; not in a subagent's thread.
  */
 /**
  * GET /api/u/:userId/threads/:pool/:threadId/pins → Pins: the thread's pinned
  * messages, oldest first. `shortened`: over the pinned budget, so the oldest
- * reach her as their first line only.
+ * reach the agent as their first line only.
  */
 export interface Pins { pins: Pin[]; shortened: boolean }
 export interface Pin { id: string; n: number; role: "user" | "assistant"; text: string; createdAt: string }
@@ -1933,9 +1933,9 @@ export interface UploadResponse { path: string }
 
 // --- The Files panel (DESIGN, "Files and images"): the thread's folder and its grants, through the sandbox ---
 
-/** One row of a listing; `path` is the file's path as she sees it. */
+/** One row of a listing; `path` is the file's path as the agent sees it. */
 /**
- * `madeBy`: the thread that last wrote the file, where one is recorded (her write, edit and command calls, the
+ * `madeBy`: the thread that last wrote the file, where one is recorded (the agent's write, edit and command calls, the
  * thread's uploads and images; a subagent's as its parent's): the file viewer shows that thread beside it.
  */
 export interface FileEntry { name: string; path: string; kind: "file" | "folder" | "link" | "other"; size: number; contentsSize?: number; modified: string; madeBy?: string }
@@ -1957,7 +1957,7 @@ export interface FileListing { roots: FileRoot[]; dir: string; entries: FileEntr
 /** GET …/files/search?root=<path>&q=<text> → FileSearch: names containing the text under that root, at most 200. */
 export interface FileSearch { entries: FileEntry[]; more: boolean }
 /**
- * GET …/files/images → ImageEntry[]: every image in the thread's folder; `uploaded` when it is in uploads/, else `made` by her.
+ * GET …/files/images → ImageEntry[]: every image in the thread's folder; `uploaded` when it is in uploads/, else `made` by the agent.
  * GET …/files/videos → ImageEntry[]: every clip (.mp4, .webm) there, told apart the same way, with `seconds`, its
  * length, where ffprobe read it (kept beside its poster until the clip changes; at most 100 clips probed per listing).
  */
@@ -1997,7 +1997,7 @@ export type AutoName = { path: string; name: string; kept?: true; error?: undefi
  * POST …/files/delete { paths } → Ok, for good. POST …/files/zip { paths } → application/zip, built as it streams, with
  * its exact Content-Length and the file count in `x-zip-files`; a request closed part way stops the read.
  * A root itself can't be renamed or deleted; a read-only grant refuses every change (403); a path outside the
- * thread's folders is 403. Her next turn is told, by name, what the panel added or removed.
+ * thread's folders is 403. The agent's next turn is told, by name, what the panel added or removed.
  */
 export interface FileFolderInput { path: string }
 export interface FileRenameInput { from: string; to: string }
@@ -2017,7 +2017,7 @@ export interface FileCopyResponse { paths: string[] }
  * the `type` below, and `data` is the JSON of the whole event.
  */
 /**
- * An image or clip being made (docs/ux.md, "An image the agent made"): from when her image call starts until it
+ * An image or clip being made (docs/ux.md, "An image the agent made"): from when the agent's image call starts until it
  * ends, or for a clip made in the background until it arrives. `queued`: waiting for the model host's GPU;
  * `progress`: 0 to 1, when the host reports it; `stage`: what it does once past sampling, when the host says.
  */
@@ -2101,7 +2101,7 @@ export type ThreadEvent =
   | { type: "tool_end"; toolCallId: string; name: string; result: string; isError: boolean; threads?: ThreadRef[]; image?: ImagePart; video?: VideoPart; artifact?: ArtifactPart; imageRefusal?: ImageRefusal; root?: RootStep; /** A question card's state once its tool has opened it, so it can be answered while the turn runs. */ question?: QuestionState }
   /** Memories recalled for this turn, automatically or with recall/read_memory. */
   | { type: "recall"; ids: string[] }
-  /** Notes she saved. */
+  /** Notes the agent saved. */
   | { type: "remember"; ids: string[] }
   | ({ type: "permission" } & PermissionRequest)
   | { type: "permission_end"; requestId: string; allowed: boolean; reason: "answered" | "timeout" | "stopped" | "withdrawn" }
@@ -2128,7 +2128,7 @@ export type ThreadEvent =
    */
   | { type: "offline"; task: Task; tried: { label: string; reason: string }[] }
   | { type: "title"; title: string }
-  /** Message n's reactions changed: hers, or the user's from another tab. */
+  /** Message n's reactions changed: the agent's reaction, or the user's from another tab. */
   | { type: "reactions"; n: number; reactions: Reaction[] }
   /** The thread's settings changed (an approved plan switched its mode, say): fetch them again. */
   | { type: "settings" }
@@ -2138,7 +2138,7 @@ export type ThreadEvent =
   | { type: "child"; threadId: string }
   /** The thread's pending wake-ups changed: set, removed or fired. Soonest first. */
   | { type: "wakeups"; wakeups: WakeupInfo[] }
-  /** Her checklist for the thread changed (`threads steps`): the whole list, empty when cleared. */
+  /** The agent's checklist for the thread changed (`threads steps`): the whole list, empty when cleared. */
   | { type: "steps"; steps: ThreadStep[] }
   /** The turn is over; the messages are stored. */
   | { type: "turn_end"; aborted: boolean }
@@ -2148,9 +2148,9 @@ export type ThreadEvent =
   | { type: "gpu_wait"; wait: GpuWait | null }
   /** The model request a turn waits on, at most every 500 ms while it changes; null once it ends (and at `turn_end`). Not replayed. */
   | { type: "live_call"; call: LiveCall | null }
-  /** A compaction (hers, the person's /compact, or Pi's at the window's edge) started (`running`), or ended either way. */
+  /** A compaction (the agent's, the person's /compact, or Pi's at the window's edge) started (`running`), or ended either way. */
   | { type: "compacting"; running: boolean }
-  /** The thread was compacted, by her or by Pi at the window's edge (also stored, as a `notice` message). */
+  /** The thread was compacted, by the agent or by Pi at the window's edge (also stored, as a `notice` message). */
   | { type: "compacted"; before: number; after?: number; summary: string }
   /**
    * A subagent run's event. It goes to the parent thread's stream and to the
@@ -2158,7 +2158,7 @@ export type ThreadEvent =
    */
   | { type: "delegation"; event: DelegationEvent }
   /** A background run's result or question, just delivered into this thread (also stored, as a `notice` message). */
-  | { type: "notice"; text: string; runId?: string; status?: string; threads?: ThreadRef[]; told?: Told[]; /** A clip made in the background: shown as hers, not as a notice. */ video?: VideoPart;
+  | { type: "notice"; text: string; runId?: string; status?: string; threads?: ThreadRef[]; told?: Told[]; /** A clip made in the background: shown as the agent's, not as a notice. */ video?: VideoPart;
     /** The image call that started that clip, shown above it as its marker. */ call?: Extract<MessagePart, { type: "tool" }> }
   /** Messages from entry `from` on were removed (a rewind): drop them, and reload. `resend`: a message is being sent in their place. */
   | { type: "rewound"; from: number; resend?: true };
@@ -2306,7 +2306,7 @@ export interface MemoryTag { about: string; count: number }
 export interface MemoryOverview {
   pages: number;
   notes: number;
-  /** When she last finished sleeping, if ever. */
+  /** When sleep last finished, if ever. */
   slept?: string;
   /**
    * Recall by meaning, per shown pool: the model its Embeddings list resolves to now and how many of its
@@ -2479,7 +2479,7 @@ export interface AdminStatus {
 }
 
 /**
- * GET /api/u/:userId/admin/memory-use[?days=7|30] → AdminMemoryUse (docs/memory.md, "Recall counts"): how often she
+ * GET /api/u/:userId/admin/memory-use[?days=7|30] → AdminMemoryUse (docs/memory.md, "Recall counts"): how often the agent
  * reached the administrator's own notes and pages in the pools their display shows, over the last 7 or 30 days
  * (default 30). Never another user's memory.
  */
@@ -2490,9 +2490,9 @@ export interface AdminMemoryUse {
   pools: Pool[];
   /** Counts per hour across every memory, oldest first, for the per-day chart. `hour` is ISO (`2026-11-11T06:00:00.000Z`). */
   hours: { hour: string; recalled: number; searched: number; opened: number }[];
-  /** How many memories she reached at least once in the window. */
+  /** How many memories the agent reached at least once in the window. */
   memories: number;
-  /** The ten she reached most in the window, most first. */
+  /** The ten the agent reached most in the window, most first. */
   top: MemoryUseRow[];
   /** The ten most cited now (not windowed), most first. */
   cited: MemoryUseRow[];
@@ -2556,7 +2556,7 @@ export interface PathChange { pool: Pool; path: string }
 
 /**
  * "off": reachable only on this machine. "direct": lyricad's own HTTPS on this machine's addresses (the mode
- * she starts in). "tailnet": her tailscaled's `tailscale serve`. "builtin": the built-in Caddy. "external": a proxy elsewhere.
+ * lyricad starts in). "tailnet": the harness's tailscaled and its `tailscale serve`. "builtin": the built-in Caddy. "external": a proxy elsewhere.
  */
 export type WebMode = "off" | "direct" | "tailnet" | "builtin" | "external";
 
@@ -2600,7 +2600,7 @@ export interface WebAccess {
   } | null;
   /** Direct: lyricad's own HTTPS on these addresses and port, with a certificate naming them. */
   direct: { addresses: string[]; port: number; fingerprint: string; pem: string } | null;
-  /** Tailnet, or Tailnet beside Built-in: her name on the tailnet, and whether its HTTPS certificate came. */
+  /** Tailnet, or Tailnet beside Built-in: the server's name on the tailnet, and whether its HTTPS certificate came. */
   tailnet: { dnsName: string; certificates: boolean } | null;
   /** This machine's Tailscale and LAN addresses. */
   addresses: HostAddress[];
@@ -2619,7 +2619,7 @@ export interface WebAccessChange {
   builtin?: { addresses: string[]; provider: string; credentials?: Record<string, string>; email?: string; staging?: boolean };
   external?: { address: string; port: number; proxies: string[]; proxyPort?: number };
   /**
-   * Built-in: Tailnet stays on beside Caddy, so her ts.net name works as well
+   * Built-in: Tailnet stays on beside Caddy, so the server's ts.net name works as well
    * as the hostname. Left out, it stays as it was (on when switching from Tailnet).
    */
   tailnet?: boolean;
@@ -2642,8 +2642,8 @@ export interface WebAccessStatus {
    * resolver answers (not always what a browser sees: split DNS and a CDN in
    * front both differ), and whether Caddy listens on any of those addresses
    * (`served`). False is a fact, not a failure: a proxy in front of this
-   * machine reaches the name another way. `tailnet`: the name points at her
-   * own tailnet address, which her tailscaled hands to Caddy on 127.0.0.1.
+   * machine reaches the name another way. `tailnet`: the name points at the server's
+   * own tailnet address, which its tailscaled hands to Caddy on 127.0.0.1.
    */
   dns?: { addresses: string[]; served: boolean; tailnet?: "forwarded" } | { error: string };
   /** Caddy's newest TLS error since the last change, credentials hidden. */
@@ -2651,29 +2651,29 @@ export interface WebAccessStatus {
   external?: { listening: boolean; address: string; port: number };
   /** Direct: the addresses it listens on now. */
   direct?: { listening: string[]; port: number; fingerprint: string };
-  /** Tailnet, or Tailnet beside Built-in: her name, and whether it answers over HTTPS now (checked from this machine), else why not. */
+  /** Tailnet, or Tailnet beside Built-in: the server's name, and whether it answers over HTTPS now (checked from this machine), else why not. */
   tailnet?: { dnsName: string; answers: boolean; error?: string };
 }
 
 /** GET /api/u/:userId/admin/web-access/snippet → WebAccessSnippet: the external proxy's site, as a Caddyfile. */
 export interface WebAccessSnippet { caddyfile: string }
 
-/** GET /api/u/:userId/admin/name → NameSetting; PUT the same → NameSetting. Her name, 1 to 40 characters. Administrators. */
+/** GET /api/u/:userId/admin/name → NameSetting; PUT the same → NameSetting. The agent's name, 1 to 40 characters. Administrators. */
 export interface NameSetting { name: string }
 
-// --- The tailnet (administrators): her own tailscaled ---
+// --- The tailnet (administrators): the harness's own tailscaled ---
 
 /**
- * GET /api/u/:userId/admin/tailnet → Tailnet, read from her tailscaled each time.
- * "notInstalled": no tailscale binary, or her tailscaled isn't running (`reason` says which).
+ * GET /api/u/:userId/admin/tailnet → Tailnet, read from the harness's tailscaled each time.
+ * "notInstalled": no tailscale binary, or the harness's tailscaled isn't running (`reason` says which).
  */
 export interface Tailnet {
   state: "connected" | "disconnected" | "notJoined" | "notInstalled";
   /** The tailnet's name, e.g. example.ts.net. */
   tailnet?: string;
-  /** Her own Tailscale address. */
+  /** The server's own Tailscale address. */
   address?: string;
-  /** Her MagicDNS name, e.g. lyrica.example.ts.net. */
+  /** The server's MagicDNS name, e.g. lyrica.example.ts.net. */
   dnsName?: string;
   hostname?: string;
   /** A Headscale server. Not filled yet: `tailscale status --json` doesn't carry it. */
@@ -2686,7 +2686,7 @@ export interface Tailnet {
  * PUT /api/u/:userId/admin/tailnet → Tailnet. Joins with an auth key, which is spent and never stored.
  * `hostname` is set only when given. Joined to another tailnet: 409 unless `leave`, which logs out first.
  * POST …/tailnet/disconnect and …/tailnet/connect → Tailnet; DELETE …/tailnet → Tailnet (leaves, turning
- * the Tailnet web mode off first). Disconnect, leave and a join that leaves are 409 when asked over her own
+ * the Tailnet web mode off first). Disconnect, leave and a join that leaves are 409 when asked over the server's own
  * tailnet address: they would cut the request off.
  */
 export interface TailnetJoin { authKey: string; hostname?: string; controlServer?: string; leave?: boolean }
@@ -2696,7 +2696,7 @@ export interface SleepTime { time: string }
 
 /**
  * GET /api/u/:userId/web/page?url=<address> → OfflinePage: an article of the offline copy of Wikipedia
- * (`kiwixArticle`), for a source under her reply to open in the app. `url` is a wikipedia.org page a book
+ * (`kiwixArticle`), for a source under the agent's reply to open in the app. `url` is a wikipedia.org page a book
  * copies, or a page on the server's kiwix-serve; `text` is its Markdown, its pictures as Markdown images at
  * the end; `copy` names the copy ("the offline copy of Wikipedia (2026-08)"). A picture, a page no book has,
  * any other URL, or no kiwix-serve set: 404; nothing is fetched online. Any signed-in user.
@@ -2758,7 +2758,7 @@ export interface PersonaProposal {
 export interface ProposalDecision { approve: boolean; overwrite?: boolean }
 
 // --- Sleep ---
-// What she did each night, per pool, and what she'd like to raise. Text is in
+// What sleep did each night, per pool, and what the agent would like to raise. Text is in
 // stored form, with mention tokens: render it with `users`, as in the memory browser.
 
 export type SleepMode = "scheduled" | "manual";
@@ -2815,12 +2815,12 @@ export interface SleepPoolChange { mode?: SleepMode; time?: string | null; fallb
 
 /** GET /api/u/:userId/sleep/:pool/runs/:runId → SleepRunDetail */
 export interface SleepRunDetail extends SleepRunInfo {
-  /** Notes she wrote that she had missed in conversation. */
+  /** Notes sleep wrote that were missed in conversation. */
   notes: { id: string; text: string }[];
   /** Pages created or changed, each with its text before (absent for a new page) and after. */
   pages: { id: string; title?: string; before?: string; after: string }[];
   questions: SleepItemInfo[];
-  /** Everything else she'd like to raise from this run. */
+  /** Everything else the agent would like to raise from this run. */
   items: SleepItemInfo[];
   dream: { id: string; text: string }[];
   wake?: string;
@@ -2841,7 +2841,7 @@ export interface SleepRunDetail extends SleepRunInfo {
 export interface SleepRequest { confirm?: boolean }
 export type SleepStarted = { started: true } | { confirm: string };
 
-/** POST /api/u/:userId/sleep/:pool/items/:itemId/chat → ThreadSummary: a new web thread where she opens with the item. */
+/** POST /api/u/:userId/sleep/:pool/items/:itemId/chat → ThreadSummary: a new web thread that opens with the item. */
 /** DELETE /api/u/:userId/sleep/:pool/items/:itemId → Ok: dismissed. */
 
 /** GET /api/u/:userId/sleep/events: SSE of SleepEvent, for this user's runs. */
@@ -2923,7 +2923,7 @@ export interface RollbackRequest { commit: string }
 /** POST …/admin/updates/check → Updates: fetches, so the newest update note shows. */
 
 /**
- * A thread's wake-up, waiting: her note to herself stays in the pool, so only its time and ID are shown.
+ * A thread's wake-up, waiting: the agent's note to itself stays in the pool, so only its time and ID are shown.
  * `planLimit`: the resume of a turn a plan's usage limit cut off.
  */
 export interface WakeupInfo { id: number; dueAt: string; planLimit?: true }
@@ -2938,8 +2938,8 @@ export interface CodexStatus { installed: boolean; signedIn: boolean; signIn?: {
 // --- Image files ---
 /** GET /api/u/:userId/threads/:pool/:threadId/file?path=… → sniffed file bytes, no-store; thread folder only. */
 /**
- * A skill in the user's library (DESIGN.md, "Skills"): the person's ("user") or hers ("lyrica"). Hers waits
- * for approval unless auto-approve is on; `call` is her save_skill call, whose card in `thread` shows its state.
+ * A skill in the user's library (DESIGN.md, "Skills"): the person's ("user") or the agent's ("lyrica"). The agent's waits
+ * for approval unless auto-approve is on; `call` is the agent's save_skill call, whose card in `thread` shows its state.
  */
 export interface SkillInfo {
   pool: Pool;
@@ -2959,7 +2959,7 @@ export interface SkillInfo {
 export interface Skills { skills: SkillInfo[]; declined: string[]; autoApprove: boolean }
 /** POST /api/u/:userId/skills: the person's own skill, active at once (400 with the reason when it doesn't fit) → SkillInfo. */
 export interface SkillChange { name: string; description: string; body: string; pool?: Pool }
-/** PUT /api/u/:userId/skills/auto-approve → Skills. Her drafts are active at once while it is on. */
+/** PUT /api/u/:userId/skills/auto-approve → Skills. The agent's drafts are active at once while it is on. */
 export interface SkillsAutoApprove { autoApprove: boolean }
 /** POST /api/u/:userId/skills/export → SkillsExport: the active skills of the pools the display shows, as one Markdown file. */
 export interface SkillsExport { name: string; markdown: string; count: number }

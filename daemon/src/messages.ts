@@ -9,7 +9,7 @@ const RESULT_LINES = 6;
 const RESULT_CHARS = 600;
 /** At most this much of a failed call's last line, kept under its cut output. */
 const REASON_CHARS = 300;
-/** A `read` of a text file keeps more, so its card shows the file as she read it (docs/ux.md §6). */
+/** A `read` of a text file keeps more, so its card shows the file as the agent read it (docs/ux.md §6). */
 const READ_LINES = 60;
 const READ_CHARS = 6000;
 
@@ -45,7 +45,7 @@ export function videoPart(tool: string, details: unknown): Extract<MessagePart, 
 
 /**
  * The image call that started a clip made in the background, as its delivered clip carries it: a marker done, with the
- * call's arguments and what she was told. Its own ID, so it opens apart from the call's started marker.
+ * call's arguments and what the agent was told. Its own ID, so it opens apart from the call's started marker.
  */
 export function clipCall(details: unknown, content: unknown): Extract<MessagePart, { type: "tool" }> | undefined {
   const c = (details as { call?: { toolCallId?: unknown; args?: unknown } } | undefined)?.call;
@@ -134,7 +134,7 @@ export function markersFor(tool: string, args: unknown, result: string): Marker[
   if (tool === "read_memory") {
     const id = (args as { id?: unknown })?.id;
     if (typeof id !== "string" || result.startsWith("Nothing found")) return [];
-    // A bare ID found in the general pool reads back as `[general/…]`: the marker links there, not to her own pool.
+    // A bare ID found in the general pool reads back as `[general/…]`: the marker links there, not to the thread's own pool.
     const pool = /^(?:general|private)\//.test(id) ? "" : /^\[((?:general|private)\/)/.exec(result)?.[1] ?? "";
     return [{ type: "recall", ids: [pool + id.trim()] }];
   }
@@ -162,7 +162,7 @@ export function toReactions(raw: StoredReaction[] | undefined, userId: string): 
   return out.length ? out : undefined;
 }
 
-/** `opts.userId`: whose view it is, so reactions show as `you` and `her`; without it they are left out. */
+/** `opts.userId`: whose view it is, so reactions show as `you` and `agent`; without it they are left out. */
 export function toMessages(threadId: string, pool: Pool, entries: { n: number; data: unknown; createdAt: string; pinned?: boolean; reactions?: StoredReaction[] }[], started?: Started[], subagent?: SubagentThread, opts: { parent?: string; userId?: string; userName?: string } = {}): Message[] {
   const out: Message[] = [];
   const calls = new Map<string, { part: Extract<MessagePart, { type: "tool" }>; owner: Message }>();
@@ -235,7 +235,7 @@ export function toMessages(threadId: string, pool: Pool, entries: { n: number; d
         out.push({ id: `e:${threadId}#${n}`, n, createdAt, role: "user", from: { kind: "watching", told: toldLines(text) }, parts: [{ type: "text", text }] });
         continue;
       }
-      // A clip made in the background shows as hers, like one made within a turn.
+      // A clip made in the background shows as the agent's, like one made within a turn.
       const clip = (details as { status?: unknown } | undefined)?.status === "clip" ? videoPart("image", details) : undefined;
       if (clip) {
         const call = clipCall(details, e.content);
@@ -255,7 +255,7 @@ export function toMessages(threadId: string, pool: Pool, entries: { n: number; d
       continue;
     }
     if (e.type === "compaction") {
-      // Hers or Pi's: a marker, Compacted · 41k → 6k, that expands to the summary.
+      // The agent's or Pi's: a marker, Compacted · 41k → 6k, that expands to the summary.
       const c = e as unknown as { summary?: string; tokensBefore?: number; details?: { after?: unknown } };
       const after = typeof c.details?.after === "number" ? c.details.after : undefined;
       out.push({ id: `e:${threadId}#${n}`, n, createdAt, role: "notice", parts: [{ type: "compacted", before: c.tokensBefore ?? 0, ...(after !== undefined ? { after } : {}), summary: c.summary ?? "" }] });
@@ -269,7 +269,7 @@ export function toMessages(threadId: string, pool: Pool, entries: { n: number; d
       if (!fresh) paid = undefined;
     }
     if (m.role === "user") {
-      if (textOf(m.content) === OPENING) continue; // a thread started from a sleep item: she speaks first
+      if (textOf(m.content) === OPENING) continue; // a thread started from a sleep item: the agent speaks first
       const answer = /^\[Answer to q:\d+\]\n\n/.exec(textOf(m.content));
       if (answer) {
         out.push({ ...base, role: "user", from: { kind: "user", userId: opts.userId ?? "", name: opts.userName ?? "" }, parts: [{ type: "text", text: textOf(m.content).slice(answer[0].length) }] });
@@ -288,7 +288,7 @@ export function toMessages(threadId: string, pool: Pool, entries: { n: number; d
         out.push({ ...base, role: "user", from: { kind: "routine", schedule: routine[1]! }, parts: [{ type: "text", text: textOf(m.content).slice(routine[0].length) }] });
         continue;
       }
-      // A wake-up's note to herself; lyricad refuses the mark on anything a user sends.
+      // A wake-up's note from the agent to itself; lyricad refuses the mark on anything a user sends.
       const wakeup = WAKEUP.exec(textOf(m.content));
       if (wakeup) {
         out.push({ ...base, role: "user", from: { kind: "wakeup", setAt: wakeup[1]!, ...(wakeup[2] ? { dueAt: wakeup[2] } : {}) }, parts: [{ type: "text", text: textOf(m.content).slice(wakeup[0].length) }] });
