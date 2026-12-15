@@ -49,7 +49,7 @@ describe("thread export and import", () => {
     expect(info).toMatchObject({ kind: "thread", private: false, localOnly: true, children: 0, memories: 1 });
     const file = await lyrica("general", t.id);
     const header = lines(file)[0] as unknown as LyricaFileHeader & { t: string };
-    expect(header).toMatchObject({ t: "lyrica", format: 1, kind: "thread", pool: "general", root: t.id, title: "Garden plans", whole: true, localOnly: true, user: rt.ada.id, threads: 1, messages: 3, memories: 1 });
+    expect(header).toMatchObject({ t: "lyrica", format: 2, kind: "thread", pool: "general", root: t.id, title: "Garden plans", whole: true, localOnly: true, user: rt.ada.id, threads: 1, messages: 3, memories: 1 });
     expect(lines(file).at(-1)).toMatchObject({ t: "end", lines: lines(file).length - 1 });
 
     expect((await ada.del(`${u}/threads/general/${enc(t.id)}`)).status).toBe(200);
@@ -102,7 +102,8 @@ describe("thread export and import", () => {
     await refused(gzipSync(text.split("\n").slice(0, -2).join("\n") + "\n"), /cut off/);
     await refused(gzipSync(text.replace('"one"', '"two"')), /cut off/);
     await refused(Buffer.from("not a file"), /Not a Lyrica file/);
-    await refused(gzipSync(text.replace('"format":1', '"format":2')), /newer release/);
+    await refused(gzipSync(text.replace('"format":2', '"format":3')), /newer release/);
+    await refused(gzipSync(text.replace('"format":2', '"format":1')), /older release/);
     expect(owner(rt.ada.id, (o) => o.general.listThreads({ includeHidden: true }).length)).toBe(0);
     expect((await ada.get(`${u}/threads/import`)).status).toBe(404);
   });

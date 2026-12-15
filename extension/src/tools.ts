@@ -46,7 +46,13 @@ export function saveLine(view: PoolView, at: Scope, line: LineToSave, by: { auth
   } else {
     page = own.pageIndex([area]).find((p) => p.title.trim().toLowerCase() === named.toLowerCase())?.id;
   }
-  if (line.replaces && !page) page = own.get(line.replaces, { raw: true })?.page;
+  if (line.replaces) {
+    // A line outside where this thread writes is, to it, not there: it can't be replaced from here.
+    const old = own.get(line.replaces, { raw: true });
+    const home = old?.kind === "line" && old.page ? own.get(old.page, { raw: true }) : undefined;
+    if (!home || (home.project ?? null) !== area) throw new Error(`there is no line ${line.replaces} here to replace: save the line without replaces`);
+    page ??= old!.page;
+  }
   // As stored: a mention is its token, which reads the same as a written {user}.
   const lines = page ? own.get(page, { raw: true })?.lines ?? [] : [];
   const same = lines.find((l) => sameText(l.text, line.text));

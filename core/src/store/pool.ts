@@ -340,6 +340,8 @@ export interface SleepItem {
   source?: string;
   /** The chat started from it. */
   thread?: string;
+  /** The project whose Tidy raised it: it stays in that project (never WAKE, never a chat outside it). */
+  project?: string;
   dismissed: boolean;
   createdAt: string;
 }
@@ -391,7 +393,7 @@ export const SLEEP_FOCUS_LIMIT = 300;
 export const SLEEP_HISTORY_DAYS = 90;
 const sleepHistoryCutoff = () => new Date(Date.now() - SLEEP_HISTORY_DAYS * 24 * 3600_000).toISOString();
 /** The most a project's instructions hold. */
-export const INSTRUCTIONS_LIMIT = 4000;
+export const INSTRUCTIONS_LIMIT = 5000;
 /** The most candidates a search scans per query for hits in its areas. */
 const SCAN = 2000;
 /** The most of an item's text that is embedded. */
@@ -901,7 +903,7 @@ export class PoolReader {
   }
 
   /**
-   * Logged messages sleep hasn't consolidated yet (written after its watermark), newest first or with
+   * Logged messages sleep hasn't covered yet (written after its watermark), newest first or with
    * `oldest` oldest first: the memory browser's Recent layer. `before` (newest first) or `after` (oldest
    * first) is a `createdAt` to page from. Only what a person or she said, never a tool's result, a turn of
    * hers that only calls tools (her calls stay searchable, just not listed here) or one of her looks at
@@ -2101,6 +2103,8 @@ export class PoolStore extends PoolReader {
    * Forgets a thread: its entries, search rows and vectors, its subagents (and with `children` its child threads), and,
    * unless `keepMemories`, every line citing it or one of its entries, each page left with no lines and no words of a
    * user, and the dreams that read any of it. With `keepMemories` (sleep's own threads) a text-free tombstone stays.
+   * A project forgotten with `children` and without `keepMemories` takes its pages; forgotten any other way, its pages
+   * become memory outside projects.
    */
   forgetThread(threadId: string, author: Author, opts: { children?: boolean; keepMemories?: boolean; optimize?: boolean } = {}): void {
     this.forgetThreads([threadId], author, opts);
@@ -2126,6 +2130,14 @@ export class PoolStore extends PoolReader {
       const lines = this.linesOf(r.slug).map((l) => l.id);
       this.forgetLines(lines);
       this.forgetPage(`p:${r.slug}`);
+    }
+    // A project that goes while its threads or its memories stay: its pages become memory outside projects, in this
+    // pool, so a scope still reads them. Its instructions were the project's and go with it.
+    else if (thread.project) {
+      const pages = this.db.prepare("SELECT slug FROM pages WHERE project = ?").all(threadId) as { slug: string }[];
+      this.db.prepare("UPDATE pages SET project = NULL, instructions = NULL WHERE project = ?").run(threadId);
+      for (const r of pages) this.dropIfEmpty(`p:${r.slug}`);
+      if (pages.length) this.clearUndo();
     }
     for (const sub of this.listThreads({ includeHidden: true, parent: threadId })) this.forgetOne(sub.id, author, { keepMemories: keep }, gone);
     if (opts.children) for (const child of this.listThreads({ includeHidden: true, parent: threadId, children: true })) this.forgetOne(child.id, author, opts, gone);
@@ -2356,12 +2368,12 @@ export class PoolStore extends PoolReader {
     return id;
   }
 
-  addItem(run: string, item: { kind: SleepItem["kind"]; text: string; source?: string }): string {
+  addItem(run: string, item: { kind: SleepItem["kind"]; text: string; source?: string; project?: string }): string {
     const text = toStored(removeSecrets(item.text.trim()), this.c.owner);
     if (!text) throw new Error("an item needs text");
     const id = this.newSleepId("i", "sleep_items");
-    this.db.prepare("INSERT INTO sleep_items (id, run, kind, text, source, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(id, run, item.kind, text, item.source ?? null, now());
+    this.db.prepare("INSERT INTO sleep_items (id, run, kind, text, source, project, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(id, run, item.kind, text, item.source ?? null, item.project ?? null, now());
     return id;
   }
 
@@ -2755,7 +2767,7 @@ interface EntryRow { thread: string; n: number; role: string; text: string; unlo
 interface LineRow { id: string; page: string; pos: number; text: string; origin: string; author: string; user: number; created_at: string; updated_at: string }
 interface PageRow { slug: string; project: string | null; title: string; summary: string; instructions?: string | null; origin: string; author: string; user: number; created_at: string; updated_at: string }
 interface SleepRunRow { id: string; reason: string; status: string; skip_reason: string | null; until: string; phases: string; started_at: string; finished_at: string | null }
-interface ItemRow { id: string; run: string; kind: string; text: string; source: string | null; thread: string | null; dismissed: number; created_at: string }
+interface ItemRow { id: string; run: string; kind: string; text: string; source: string | null; thread: string | null; project: string | null; dismissed: number; created_at: string }
 interface RevisionRow { id: number; item: string; body: string; author: string; created_at: string }
 interface WatchRow { id: number; thread: string; repo: string; kind: ForgeKind; host: string; account: string; number: number; head: string | null; head_since: string; notified_heads: string; seen_reviews: string; webhook_at: string | null; created_at: string }
 
@@ -2777,7 +2789,7 @@ function toRun(r: SleepRunRow): SleepRunRecord {
 function toItem(r: ItemRow): SleepItem {
   return {
     id: r.id, run: r.run, kind: r.kind as SleepItem["kind"], text: r.text, ...(r.source ? { source: r.source } : {}),
-    ...(r.thread ? { thread: r.thread } : {}), dismissed: r.dismissed === 1, createdAt: r.created_at,
+    ...(r.thread ? { thread: r.thread } : {}), ...(r.project ? { project: r.project } : {}), dismissed: r.dismissed === 1, createdAt: r.created_at,
   };
 }
 

@@ -732,6 +732,29 @@ describe("a project's memory", () => {
     v.close();
   });
 
+  it("keeps a question from a project's Tidy in the project: WAKE is not given it", async () => {
+    const s = await setup();
+    const v = s.view();
+    s.talk(v, "My cat is called Miso.", "{user}'s cat is called Miso", "Pets");
+    const p = project(v, "Let's use SQLite, not Postgres.", "{user} decided the garden app uses SQLite, not Postgres");
+    await new Promise((r) => setTimeout(r, 2));
+    let wake = "";
+    s.script({
+      tidy: [
+        call("raise", { text: "Is Miso one cat or two?" }), { text: "Done." },
+        call("raise", { text: "Should the garden migration drop the old table?" }), { text: "Done." },
+      ],
+      wake: [(c) => { wake = said(c); return call("write_wake", { text: "Morning." }); }, { text: "Done." }],
+    });
+    expect((await s.sleep.run(s.ada.id, "general", "scheduled")).status).toBe("complete");
+    expect(wake).toContain("Is Miso one cat or two?");
+    expect(wake).not.toContain("garden migration");
+    const items = v.own.listItems();
+    expect(items.find((i) => i.text.includes("garden migration"))).toMatchObject({ kind: "question", project: p.chat });
+    expect(items.find((i) => i.text.includes("Miso"))!.project).toBeUndefined();
+    v.close();
+  });
+
   it("keeps the user's instructions on a project's main page word for word, whatever sleep writes on it", async () => {
     const s = await setup();
     const v = s.view();

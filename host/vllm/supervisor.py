@@ -192,10 +192,11 @@ def sglang_argv(spec):
     ]
 
 
-# Project Maya (install.sh --maya; docs/briefs/maya-engine.md): its own server for DeepSeek V4.1 Flash's GGUFs, built
-# from mw00/project-maya at the commit compose.maya.yaml names. A model is the GGUF split host-api names by its first
-# shard; Maya reads it through a pack, a small index of the shards (tools/ds4/pack_gguf.py), kept in the maya-packs
-# volume because the models folder is read-only here. The run config is the one maya.py's write_config_ds4 writes.
+# Project Maya (install.sh --maya; docs/briefs/maya-engine.md): its own servers for DeepSeek V4.1 Flash's GGUFs
+# (maya-ds4) and GLM-5.3's (maya, glm-dsa), built from mw00/project-maya at the commit compose.maya.yaml names. A model
+# is the GGUF split host-api names by its first shard, with its architecture; Maya reads it through a pack, a small
+# index of the shards, kept in the maya-packs volume because the models folder is read-only here. The run configs are
+# the ones maya.py's write_config_ds4 and write_config write.
 MAYA = os.environ.get("MAYA_ROOT", "/opt/maya")
 MAYA_PYTHON = os.environ.get("MAYA_PYTHON", f"{MAYA}/.venv/bin/python")
 PACKS = os.environ.get("MAYA_PACKS", "/packs")
@@ -223,8 +224,11 @@ def maya_stamp(shards):
     return {"files": files, "maya": os.environ.get("MAYA_COMMIT", "")}
 
 
-def maya_config(spec, pack):
-    """Maya's run config for one model, as write_config_ds4 writes it: the pack, the context, the layers split across
+GLM_DSA = "glm-dsa"
+
+
+def maya_ds4_config(spec, pack):
+    """Maya's run config for a DeepSeek V4.1 model, as write_config_ds4 writes it: the pack, the context, the layers split across
     the GPUs (--tp 1: a GGUF's experts split only in whole blocks), vision and the drafter off for now."""
     args = ["--pack", os.path.join(pack, "maya-ds4"), "--max-context", str(int(spec.get("maxModelLen") or 32768)), "--tp", "1"]
     if len(spec["gpus"]) <= 1:
@@ -237,6 +241,54 @@ def maya_config(spec, pack):
         "exe": f"{MAYA}/build/maya-ds4", "args": args, "cwd": MAYA,
         "tokenizer": os.path.join(pack, "maya-ds4", "tokenizer"), "model_name": spec["name"],
         "gpu": list(spec["gpus"]), "port": int(spec["port"]),
+        # An API server alone: no web page, no model management, no MCP.
+        "web_ui": False, "model_management": False,
+    }
+
+
+def maya_glm_pack(pack):
+    """GLM-5.3's pack: Maya finds the GGUF files at <pack>/.. (src/core/glm_model.cu), so the pack sits in a folder of
+    links to the read-only shards."""
+    return os.path.join(pack, "gguf", "pack")
+
+
+def maya_glm_build(shards, pack):
+    """Links the shards into the pack's folder, then packs them as maya.py's pack_step does: tools/iq_pack.py with
+    --compat-bf16, and Z.ai's template when the GGUF carries none (its base_template)."""
+    folder = os.path.dirname(maya_glm_pack(pack))
+    os.makedirs(folder)
+    for f in shards:
+        os.symlink(f, os.path.join(folder, os.path.basename(f)))
+    env = dict(os.environ, MAYA_GGUF_PY=f"{MAYA}/third_party/llama.cpp/gguf-py")
+    done = subprocess.run([MAYA_PYTHON, f"{MAYA}/tools/iq_pack.py", "--gguf", os.path.join(folder, os.path.basename(shards[0])),
+                           "--out", maya_glm_pack(pack), "--compat-bf16"], cwd=MAYA, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    template = os.path.join(maya_glm_pack(pack), "tokenizer", "chat_template.jinja")
+    if done.returncode == 0 and not os.path.isfile(template):
+        shutil.copyfile(f"{MAYA}/data/glm-dsa/templates/glm-5.3.official.jinja", template)
+    return done
+
+
+def maya_glm_config(spec, pack):
+    """Maya's run config for GLM-5.3, as write_config writes it on CUDA: the expert pool and prompt chunk sized by the
+    engine, the whole attention cache in VRAM (its default, --kv-streaming off), the model card's sampling and its
+    default thinking level (Max), drafting with its own NextN block, and the expert profile Maya picks for the pack."""
+    glm = maya_glm_pack(pack)
+    args = ["--glm-pack", glm, "--max-context", str(int(spec.get("maxModelLen") or 32768)),
+            "--expert-cache", "auto", "--prefill", "auto", "--kv-streaming", "off"]
+    sys.path.insert(0, f"{MAYA}/tools/strata")
+    import maya_sync  # noqa: E402 - Maya's own choice of profile (tools/strata/maya_sync.py)
+    profile = maya_sync.profile_for(glm, f"{MAYA}/data/expert-profile-glm.bin", f"{MAYA}/data/expert-profile-glm53.bin")
+    if profile is not None:
+        args += ["--expert-profile", str(profile)]
+    seqs = int(spec.get("maxNumSeqs") or 1)
+    if seqs > 1:
+        args += ["--parallel", str(min(seqs, 8))]
+    return {
+        "exe": f"{MAYA}/build/maya", "args": args, "cwd": MAYA,
+        "tokenizer": os.path.join(glm, "tokenizer"), "model_name": spec["name"],
+        "gpu": list(spec["gpus"]), "port": int(spec["port"]),
+        # zai-org/GLM-5.3's card (maya_quants' "glm53"): temperature 1.0, top-p 0.95, Max its default level.
+        "sampling": {"temperature": 1.0, "top_p": 0.95}, "reasoning_effort": "max", "lib_dirs": [],
         # An API server alone: no web page, no model management, no MCP.
         "web_ui": False, "model_management": False,
     }
@@ -257,12 +309,14 @@ def maya_run(spec):
                 built = json.load(f) == stamp
         except (OSError, ValueError):
             built = False
+        glm = spec.get("architecture") == GLM_DSA
         if not built:
             shutil.rmtree(pack, ignore_errors=True)
             os.makedirs(pack)
-            done = subprocess.run([MAYA_PYTHON, f"{MAYA}/tools/ds4/pack_gguf.py", "--model", os.path.dirname(shards[0]),
-                                   "--out", os.path.join(pack, "maya-ds4"), "--shards", *[os.path.basename(f) for f in shards]],
-                                  cwd=MAYA, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            done = maya_glm_build(shards, pack) if glm else subprocess.run(
+                [MAYA_PYTHON, f"{MAYA}/tools/ds4/pack_gguf.py", "--model", os.path.dirname(shards[0]),
+                 "--out", os.path.join(pack, "maya-ds4"), "--shards", *[os.path.basename(f) for f in shards]],
+                cwd=MAYA, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             if done.returncode != 0:
                 lines = [ln for ln in done.stdout.decode("utf-8", "replace").splitlines() if ln.strip()]
                 raise RuntimeError("its pack couldn't be built: " + (lines[-1][:240] if lines else f"exit {done.returncode}"))
@@ -270,7 +324,7 @@ def maya_run(spec):
                 json.dump(stamp, f)
         config = os.path.join(pack, "run.json")
         with open(config, "w") as f:
-            json.dump(maya_config(spec, pack), f)
+            json.dump(maya_glm_config(spec, pack) if glm else maya_ds4_config(spec, pack), f)
     except Exception as e:  # noqa: BLE001 - said once, for host-api
         print(f"MayaError: {e}", flush=True)
         sys.exit(1)

@@ -4448,7 +4448,7 @@ test("Backup: Settings exports a sealed file after a passphrase and imports it a
   await shot("import");
   await noHorizontalScroll(page);
   await card.getByRole("button", { name: "Import", exact: true }).click();
-  await expect(card.getByText("That isn't this file's passphrase.")).toBeVisible();
+  await expect(card.getByText("Wrong passphrase for this file.")).toBeVisible();
   await card.getByLabel("Passphrase", { exact: true }).fill("correct horse battery");
   await card.getByRole("button", { name: "Import", exact: true }).click();
   await expect(card.getByRole("status")).toContainText(/^Imported /);

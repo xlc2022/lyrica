@@ -254,6 +254,24 @@ describe("sleep in lyricad", () => {
     expect((await s.ada.post(`${s.u}/sleep/general/items/${enc(item.id)}/chat`)).status).toBe(409);
   });
 
+  it("starts the chat of a project's question in that project", async () => {
+    const s = await setup();
+    s.model.respond(() => ({ text: "About the migration." }));
+    const o = s.d.services!.memory.openOwnerView(s.rt.ada.id);
+    let project: string, item: string;
+    try {
+      project = o.general.createThread({ interface: "web", project: true, title: "Garden app" }).id;
+      item = o.general.addItem("s:fixture", { kind: "question", text: "Should the migration drop the old table?", project });
+    } finally { o.close(); }
+    const thread = (await s.ada.post<ThreadSummary>(`${s.u}/sleep/general/items/${enc(item)}/chat`)).body;
+    await s.d.services!.host.get(s.rt.ada.id, "general", thread.id).settled();
+    const after = s.d.services!.memory.openOwnerView(s.rt.ada.id);
+    try {
+      expect(after.general.getThread(thread.id)).toMatchObject({ parent: project, child: true });
+      expect(after.general.projectFor(thread.id)).toBe(project);
+    } finally { after.close(); }
+  });
+
   it("keeps a line for tonight per pool, and undoes the newest night through the Sleep section's API", async () => {
     const s = await setup();
     const set = await s.ada.put<SleepOverview>(`${s.u}/sleep/general/focus`, { text: "the harbour" });

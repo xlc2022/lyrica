@@ -101,7 +101,7 @@ export function sleepInstruction(phase: SleepPhase, c: { view: PoolView; scope: 
   const since = wake ? own.linesSince(wake.updatedAt, [null], LINES_SHOWN + 1).filter((l) => shown(l.id)) : [];
   const newer = since.slice(0, LINES_SHOWN).map((l) => `- [${l.id}] (${l.page}) ${l.text}`);
   if (since.length > LINES_SHOWN) newer.push("- …and more: use recall.");
-  const questions = own.listItems({ run: c.runId }).filter((i: SleepItem) => i.kind === "question").map((i) => `- ${i.text}`);
+  const questions = own.listItems({ run: c.runId }).filter((i: SleepItem) => i.kind === "question" && !i.project).map((i) => `- ${i.text}`);
   const changes = own.sleepChanges(own.getSleepRun(c.runId)!.startedAt, new Date().toISOString()).pages.filter((p) => shown(p) && own.inAreas(p, [null])).map((p) => `- [${p}]`);
   return [
     `Morning: the last part of sleep. Write WAKE with write_wake: 400 to 800 words, first person, in your own voice, not a bulleted briefing. It's what you'll wake up with in the next conversation outside a project: where things stand with ${user}, what's in motion, and what's unresolved, including the open questions below.${privateNote}`,

@@ -653,7 +653,7 @@ export function sleepTools(phase: SleepPhase, s: SleepTools): ExtensionFactory {
       name: "raise",
       label: "Raise",
       description: phase === "tidy"
-        ? "Raise a question for the person: a contradiction, or something you'd otherwise have to guess. It shows in the Sleep section and in WAKE."
+        ? `Raise a question for the person: a contradiction, or something you'd otherwise have to guess. It shows in the Sleep section${s.scope.project ? "" : " and in WAKE"}.`
         : "Note something you'd like to bring up with the person sometime. It shows in the Sleep section; they can start a chat from it.",
       promptSnippet: phase === "tidy" ? "raise a question instead of guessing" : "keep a thought to bring up later",
       parameters: Type.Object({
@@ -666,7 +666,8 @@ export function sleepTools(phase: SleepPhase, s: SleepTools): ExtensionFactory {
         // One item per subject: what was raised before and the person hasn't answered still stands.
         const same = own.listItems().find((i) => !i.thread && nearCopy(params.text, i.text));
         if (same) return text(`You already raised that (${same.id}); it still waits for the person.`);
-        own.addItem(s.runId, { kind, text: asUserToken(params.text, s.user), source });
+        // A project's question stays in its project.
+        own.addItem(s.runId, { kind, text: asUserToken(params.text, s.user), source, ...(s.scope.project ? { project: s.scope.project } : {}) });
         return text(kind === "question" ? "Raised the question." : "Kept it for later.");
       },
     });

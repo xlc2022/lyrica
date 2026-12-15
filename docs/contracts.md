@@ -315,7 +315,7 @@ are enforced in the store:
   the entries up to and including `n`, plus that reply's tool results,
   copied as an export copies them (`orig` keeps the source ID). The source
   is unchanged; a branch of an unlogged thread is unlogged.
-- Notes can't be written from an unlogged thread.
+- Lines can't be saved from an unlogged thread.
 
 **Pins** are a column on the entry (`entries.pinned`), so they live in the
 thread's pool: a branch's `copyEntries` copies them, `truncateThread`
@@ -330,7 +330,7 @@ gives the project chat for the chat or any of its threads, and
 `projectThreads(id)` the chat and its threads.
 - `projectSlug(projectId)` names the project's main page, `p:project-<id>`;
   `mainPageOf(projectId)` returns it once it exists, and `mainPage` makes
-  it. Its `instructions` (at most 4,000 characters) are kept apart from its
+  it. Its `instructions` (at most 5,000 characters) are kept apart from its
   lines: they change only through `setProjectInstructions(id, text, author)`
   (makes the page if needed), by the user or `lyrica` (the `threads
   instructions`; refused for `sleep`).
@@ -340,7 +340,9 @@ gives the project chat for the chat or any of its threads, and
 - `branchThread` of the project chat or one of its threads makes a thread of
   the project (`child`, parent the project chat), so depth stays 1.
 - `forgetThread` on a project with `children` also forgets the project's
-  pages, a user's words on them too, unless `keepMemories` is set.
+  pages, a user's words on them too, unless `keepMemories` is set. A project
+  forgotten any other way loses its instructions, and its pages become pages
+  outside projects in the same pool (`project` NULL).
 - `sleepMaterial` marks each thread of a logged project with `project`.
 
 `lyricad` anchors such a branch where its source hangs, or for a branch of
@@ -566,7 +568,7 @@ class Models {                                              // new Models(keyrin
   // Settings
   offeringSettings(userId, offeringId): { values: AnswerSettings; sources: Partial<Record<keyof AnswerSettings, SettingSource>>;
                                           dropped: (keyof AnswerSettings)[]; defaults: ModelDefaults;   // the sampling the model reports as its own
-                                          contextWindow: { value; source: "host" | "hand" | "discovered" | "assumed" } }   // assumed: DEFAULT_CONTEXT, 131,072
+                                          contextWindow: { value; source: "host" | "hand" | "discovered" | "assumed" } }   // assumed: DEFAULT_CONTEXT, 131,072; a turn refuses it (ContextUnknown)
   refreshServed(userId, offeringId, timeoutMs = 1500): Promise<void>   // LM Studio's loaded context, parallel slots, vision and thinking, read again (before each turn, on Settings)
   rereadLocal(actor): Promise<void>   // the user's local endpoints discovered again, once per daemon run (lyricad, on the first unlock); shared ones as an administrator
   rereadDaily(now?): Promise<void>   // each endpoint not read for a day discovered again, for unlocked users with readDaily on; shared ones by an administrator (lyricad, hourly)
@@ -605,7 +607,7 @@ class Models {                                              // new Models(keyrin
   downloadHosts(actor, ctx): { id, name }[]                 // hosts model_files and download_model can reach; [] for a private or local-only ctx
   hostDashboard(userId, hostId): string                     // a direct link, at the address that last answered
 }
-// Also exported: CloudModelForbidden, NoModel, Offline (a NoModel: code "offline", task, tried), PlanWaiting (endpointId, until), isUnreachable(err),
+// Also exported: CloudModelForbidden, NoModel, Offline (a NoModel: code "offline", task, tried), PlanWaiting (endpointId, until), ContextUnknown (offeringId, model, canSet), isUnreachable(err),
 // HostRefused (with `code`), PairingFailed, HostIdentityChanged, namesTranscriber(modelId);
 // SPEECH_FORMAT (s16le, 24 kHz, mono), SPEECH_CONTENT_TYPE, MAX_CLIP_SECONDS (600), MAX_CLIP_BYTES, MAX_SPEAK_CHARS, wavData, wavSeconds, pcmSeconds, LANGUAGE;
 // STALE_DAYS, GONE_DAYS, HEALTH_MS, CAPABILITIES, ANSWER_SETTINGS, TASKS, TASK_NAMES (each task in words, for messages), THINKING_LEVELS; isRestricted,
@@ -1193,6 +1195,20 @@ Custom roles override built-ins by name.
   after `until`, and tells its parent through
   `ThreadsHost.planWaiting(userId, pool, thread, plan, until)`, once and
   with no wake.
+  A turn on a model whose context window nothing reports (no server
+  value, none by hand or from discovery; not a plan's) makes `prepareTurn`
+  throw `ContextUnknown(offeringId, model, canSet)` before any request;
+  `canSet` is `Models.mayChange(userId, endpointId)` (own endpoint, or an
+  administrator on a shared one). The hosted thread holds its messages,
+  emits `context_unknown { ask: ContextAsk }` (also in `hello.contextAsk`)
+  and waits with no retry. `POST …/threads/:pool/:id/context
+  { contextWindow }` (a whole number, 1 to 10,000,000; 400 otherwise, 409
+  with no question waiting) sets the offering's `contextWindow` by hand
+  through `setCapabilities` (403 for a non-administrator on a shared
+  endpoint), emits `context_unknown { answered }` and sends what waits;
+  with no `contextWindow` it is Not now: the question stays, marked
+  `dismissed`, in `context_unknown { ask }` and `hello`, and the messages
+  keep waiting; a later Save still answers it. A new message or Stop drops the question.
 - **Modes:** a thread in Plan mode starts only read-only roles; anything
   else is refused before a thread is made. A read-only subagent there runs
   in Plan mode itself.
@@ -2207,8 +2223,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   compaction and titles included. A change of a thread's model, or of a
   project's New threads model, drops its strengths.
 - **Projects:** a `project` section in `assemble` (`projectSection`), with
-  its own `DEFAULT_BUDGETS.project` (12,000 characters, about 3,000 tokens):
-  the project's instructions (at most 4,000 characters), (in the
+  its own `DEFAULT_BUDGETS.project` (13,000 characters, about 3,250 tokens):
+  the project's instructions (at most 5,000 characters), (in the
   project chat only) its threads with their state from
   `LyricaOptions.projectThreads`, and last the project's main page, whole
   (`MEMORY_CAPS.page`). Filled for a project chat
@@ -2580,7 +2596,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     and sends a first linked message asking for drafts with a selected
     read of the source. That turn asks for drafts without fold-suggesting directions: the source stays in place. An unlogged source is refused.
     `threads draft { instructions }` keeps unsaved instructions (at most
-    4,000 characters) in `project_settings.draft_instructions`.
+    5,000 characters) in `project_settings.draft_instructions`.
     `ThreadSummary.projectSettings.draftInstructions` exposes them; other
     settings changes preserve them. A user `PATCH` saving `instructions`
     clears the draft; `discardDraft: true` clears it without applying it. `WorkspaceSettings.reparent(threadId, projectId, pool)` narrows
@@ -2928,10 +2944,9 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   `GET …/admin/memory-use?days=7|30` (`AdminMemoryUse`, default 30) reads the
   authenticated administrator's own shown pools through their owner view
   (`memory-use.ts`): `since`, `days`, `pools`, `hours` (summed counts per
-  hour), `memories` (how many were reached), `top` (the ten reached most) and
-  `cited` (the ten cited most now), each a `MemoryUseRow { pool, id, kind,
-  label, recalled, searched, opened, citedBy }` whose `label` is a page's
-  title or a note's first line (120 characters). A private pool's rows for
+  hour), `memories` (how many were reached), and `top` (the ten reached most), each a `MemoryUseRow { pool, id, kind,
+  label, recalled, searched, opened }` whose `label` is a page's
+  title or a line's first words (120 characters). A private pool's rows for
   general memories count only when both pools are shown; deleted memories are
   left out. Never another user's memory.
 - **Schema versions** (`core/migrations`): each encrypted database records

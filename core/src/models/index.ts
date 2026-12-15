@@ -61,6 +61,18 @@ export class PlanWaiting extends Error {
   }
 }
 /**
+ * The model a turn would run on has no known context window (its server
+ * doesn't report one and none was set by hand): nothing is sent, and the turn
+ * waits for the user to set one. `canSet` is false on a shared endpoint for
+ * someone who isn't an administrator.
+ */
+export class ContextUnknown extends Error {
+  override readonly name = "ContextUnknown";
+  constructor(readonly offeringId: string, readonly model: string, readonly canSet: boolean) {
+    super(`${model}'s context window is unknown. ${canSet ? "Set it in Models." : "Ask an administrator to set it."}`);
+  }
+}
+/**
  * Every model that could take a task's call is away (its machine down, paused
  * or stale) or failed to answer: nothing can answer now, though something may
  * once a machine is back. A NoModel, so whatever handles one handles this.
@@ -1160,6 +1172,11 @@ export class Models {
     }
   }
   private readonly listErrors = new Map<string, string>();
+
+  /** Whether the user may change the endpoint's models: their own, or a shared one as an administrator. */
+  mayChange(userId: string, endpointId: string): boolean {
+    return !this.isShared(endpointId) || !!this.users.get(userId)?.admin;
+  }
 
   /** Why the endpoint's model list couldn't be read again after a change, until a read succeeds. */
   listError(endpointId: string): string | undefined {

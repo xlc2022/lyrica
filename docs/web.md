@@ -439,7 +439,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   opens the project chat with its drawer showing
   (`…/t/<pool>/<thread>/settings`), for its own models, network and
   local-only; the chat's model and Mode are not on this page.
-  **Project**: Instructions kept on the project page (4,000
+  **Project**: Instructions kept on the project page (5,000
   characters, counted under the box) with a link to that page in the memory
   browser and the **Ask first** switch (`askFirstInstructions`: the agent's
   `threads instructions` then fills the box as a draft). Save sends
@@ -801,7 +801,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   of the context in effect, the endpoint's kind and the offering's `maxOutput`; clamped on leaving the
   field and on save, and a saved value above it shown clamped), Reset; on a
   plain endpoint **Context window**, its placeholder the window planned by,
-  marked "loaded" (LM Studio) or "assumed" when nothing says,
+  marked "loaded" (LM Studio) or "unknown" when nothing says (no
+  placeholder then),
   `PATCH …/offerings/:id`) and, on a model host, **Serving** (`GET|PUT
   …/serving`, the server read from the raw name: a `.gguf` is llama.cpp,
   else vLLM): Placement (Auto or Choose GPUs, Split ratio or Parallelism,
@@ -1564,6 +1565,15 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   the models tried in its tooltip; the message shows as waiting, not as
   sent, until a turn starts. The line goes once a model starts answering,
   as a retry that got through does.
+- When the turn's model has no known context window, the waiting message
+  has the context window question under it (`ContextQuestion.tsx`, live
+  state `contextAsk`, kept across a reconnect by `hello`). Save posts the
+  clamped number to `…/context`; the answered card ("✓ 262,144 tokens")
+  shows under the message as it goes, until the turn is stored. Not now
+  posts the dismissal: the question stays (`ask.dismissed`) as one muted
+  line, "Not sent: <model>'s context window is unknown." with **Set it**,
+  which opens the card again in this view. Without `canSet` the card is the error,
+  with no buttons.
 - A stored compaction shows as a one-line marker, **Compacted · 41k → 6k**,
   that opens to the summary stored with it. A `threads` compact call by the agent
   is a **Compaction** card whose head opens to the summary in its arguments.

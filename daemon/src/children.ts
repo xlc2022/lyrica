@@ -875,13 +875,13 @@ export class ChildThreads implements ThreadsHost {
   }
 
   /** A fresh thread in the source's project or thread list, with its privacy and workspace. */
-  async routineThread(userId: string, pool: Pool, source: string, title: string): Promise<string> {
+  async routineThread(userId: string, pool: Pool, source: string, title?: string): Promise<string> {
     const view = this.o.memory.openThreadView(userId, pool);
     try {
       const own = view.own;
       const from = own.getThread(source)!;
       const project = own.projectOf(source);
-      const made = own.createThread({ interface: from.interface, ...(project ? { parent: project, child: true } : {}), title, unlogged: from.unlogged });
+      const made = own.createThread({ interface: from.interface, ...(project ? { parent: project, child: true } : {}), ...(title ? { title } : {}), unlogged: from.unlogged });
       try {
         this.o.workspace.settings(userId).inheritSettings(source, made.id, pool);
         this.o.models.inheritContext(this.o.models.callContext(userId, pool, source), made.id);

@@ -28,8 +28,8 @@ export const DEFAULT_BUDGETS: Budgets = {
   // reads its own page about the user and general's; a project's thread with Outside memory on reads three indexes.
   about: 2 * MEMORY_CAPS.about,
   pages: 3 * MEMORY_CAPS.index,
-  // Instructions (4,000), the main page (MEMORY_CAPS.page) and the project's threads.
-  project: 12000,
+  // Instructions (INSTRUCTIONS_LIMIT, 5,000), the main page (MEMORY_CAPS.page) and the project's threads.
+  project: 13000,
   // About 2,000 tokens.
   pinned: 8000,
   user: 600,

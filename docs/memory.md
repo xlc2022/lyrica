@@ -58,7 +58,7 @@ to fit, in storage or in the prompt.
 | Cap | Value | Why this value |
 |---|---|---|
 | One line | 300 | One fact in a sentence or two. It is the length at which the earlier sleep prompt cut a note, so a full line is always read whole. |
-| One page | 4,000 | Approximately 1,000 tokens: a page is small enough to read whole with `read_memory`, and Tidy divides a page before it holds two subjects. It is the limit of project instructions (`INSTRUCTIONS_LIMIT`), and a quarter of the 16,000 characters at which the memory tool of Claude cuts a file view. |
+| One page | 4,000 | Approximately 1,000 tokens: a page is small enough to read whole with `read_memory`, and Tidy divides a page before it holds two subjects. It is a quarter of the 16,000 characters at which the memory tool of Claude cuts a file view. |
 | The page about the user | 3,000 | Each conversation outside a project gets it whole. The earlier budget was 1,500 characters, and a page of 5,500 was cut without a notice. |
 | One page index | 3,000 | The earlier budget of the page index. One index is the pages outside projects with one line for each project, or the pages of one project. |
 
@@ -275,7 +275,10 @@ widens it.
 Automatic recall runs on the first message of the user in a thread, and on
 the first message of the user after a compaction. It runs at no other
 time. A turn that a hidden message starts (a report of a child thread, a
-delegate result, a wake-up) never runs it.
+delegate result) never runs it. The prompt of a routine or of a wake-up is
+a message as that of the user is: in a thread that a routine started, it is
+the first message, so recall runs for it and not for the first message that
+the user sends there later. The agent uses `recall` then.
 
 1. It searches the lines of the scope for the message, by words and by
    meaning (below). Past messages are not searched.
@@ -641,6 +644,7 @@ nothing waits for the next sleep.
 | **A thread** ("Forget") | The thread, its entries and its subagents. Each line that has the thread or one of its messages as a source goes too, with its history. |
 | **Turns** (a rewind: Delete from here, Regenerate, Edit) | The entries from one entry on, and each line that has one of them as a source. |
 | **A project with its threads** | The above for each thread, and each page of the project. |
+| **A project, with its threads or its memories kept** | The project chat, as a thread above, and the instructions of the project. The pages of the project become pages outside projects in the same pool, with their lines. A page that then has no line goes. |
 
 - **A merged line** has the sources of each line that Tidy merged into it.
   It goes when any of its sources goes. A fact that was merged from two
@@ -654,6 +658,10 @@ nothing waits for the next sleep.
   read. A dream that read what was deleted is deleted too. A private dream
   that read general memory goes at the next unlock of the private pool
   (`dreamsOnDeleted`).
+- **Words copied between pools.** A private thread outside projects reads
+  general lines. It can thus save the words of a general line as a private
+  line that cites a private message. That private line stays when the
+  general line is deleted. Only the prompt guards against this.
 - **The undo of a night** is not possible after a deletion, so an undo can
   never bring deleted words back ([sleep.md](sleep.md), "Undo").
 - **Sleep's own threads** are never indexed. Each is forgotten 36 hours
@@ -769,7 +777,10 @@ Import writes each line through the owner view as a line that the user
 added, with no source.
 
 - The page goes into the selected pool: As exported, General or Private.
-  A file with no header goes to Private.
+  A file with no header goes to Private. A page from a private pool goes
+  only into Private: an import of it into General is refused.
+- A file with the header of a different version (`lyrica: memory 1`) is
+  refused with "File from an older release." It is not read as rows.
 - Credentials are removed, and `{user}` becomes the token of the user who
   imports, as on each write.
 - **Pages that exist.** The lines join the page with the same ID in the
