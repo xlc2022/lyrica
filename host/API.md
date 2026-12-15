@@ -1060,9 +1060,10 @@ as `{ "parts": [...] }`, each entry like this:
   reads as `qwen-image-2.1` only when its metadata's `ss_base_model_version`
   says `qwen_image_2` or its file name says "qwen-image-2.1" or "qwen21". A file whose
   architecture has no template stays a file: it is listed but no recipe
-  can use it. `flux2-klein-4b`, `flux2-klein-9b` and `wan2.2-5b` have no
-  template; they are still read, so such a file isn't proposed under the
-  `flux` or Wan 14B template.
+  can use it. `flux`, `qwen-image`, `flux2-klein-4b`, `flux2-klein-9b`
+  and `wan2.2-5b` have no template; they are still read, so such a file
+  isn't proposed under another template, and `qwen-image` and `flux` still name
+  the VAEs that Wan 14B and Z-Image take.
 - `precision`: `fp32`, `bf16`, `fp16`, `fp8`, `int8`, or a GGUF quantisation such
   as `Q4_K`.
 - Only the safetensors header (or GGUF metadata) is read, never the
@@ -1072,13 +1073,12 @@ as `{ "parts": [...] }`, each entry like this:
   file's do. A tensor ComfyUI-GGUF flattened to fit GGUF's four dimensions
   takes its true shape from `comfy.gguf.orig_shape.<name>`. Files are used
   where they are.
-- Architectures with templates: `sdxl` and `flux` (a checkpoint, or
+- Architectures with templates: `sdxl` (a checkpoint, or
   diffusion model, encoders and VAE), `z-image`, `krea2` (create; with
   recipe defaults for the Krea2T-Enhancer, RES4LYF's sampler and a second
   pass, below; `shift` is Flux's, set through `ModelSamplingFlux` and
   sd.cpp's flow shift alike, and defaults to the model's own 1.15),
-  `qwen-image` (create, and edit for a diffusion model whose file name
-  says "edit"), `qwen-image-2.1` (create and edit from one recipe, with
+  `qwen-image-2.1` (create and edit from one recipe, with
   the Turbo's 8-step `sigmas` from the recipe's defaults, or, for a recipe
   without them such as the base model, its `steps` on its `scheduler`), `p-h3-image`
   (create and edit from one recipe, up to 3 references, one image per
@@ -1086,7 +1086,7 @@ as `{ "parts": [...] }`, each entry like this:
   first and its sigmas from the recipe's defaults), `minimax-h3-image`
   (the same, on MiniMax's own conditioning node with H3's 32B encoder, no
   shift, and its steps on a scheduler), `seedvr2`
-  (upscale), and the video ones: `wan2.2-5b`, `ltx2` and `minimax-h3`
+  (upscale), and the video ones: `ltx2` and `minimax-h3`
   (video and animate), `wan2.2-t2v-14b` (video), `wan2.2-i2v-14b`
   (animate), `scail2` (motion), `minimax-h3-ref2va` (video and animate on
   a ref2va checkpoint such as Singularity: no references for a text clip,
@@ -1491,7 +1491,7 @@ model, the recipe's own and then the request's, at the strengths used.
 `unused`, only when there are any, names the settings the request set
 (`steps`, `cfg`, `sampler`, `scheduler`, `shift`, `guidance`) that its
 workflow takes no input for, or stable-diffusion.cpp doesn't use for it
-(a `shift` on SDXL or FLUX): the job ran without them.
+(a `shift` or `guidance` on SDXL): the job ran without them.
 `seconds` is the whole request, queue and loading
 included. `sampling` is how long the workflow's samplers ran, from each
 sampler's `executing` event to its last `progress`, summed over the samplers
@@ -1596,7 +1596,7 @@ fewest jobs, and each clip of a chained video runs on the same one.
 
 On a host whose (first) image GPU is a CMP 100-210, stable-diffusion.cpp makes the
 images instead (README.md, "Image models"): create only, for Z-Image,
-Qwen-Image, Krea 2, FLUX and SDXL recipes without LoRAs, and a job names none. The recipe list says so:
+Krea 2 and SDXL recipes without LoRAs, and a job names none. The recipe list says so:
 `does` holds only `create`, or is empty with an `unsupported` reason for a
 recipe it can't run. A job for one is `invalid`, saying why. `sampler` and `scheduler` take the nearest sd.cpp names, or its
 defaults. Each image of a batch is made from the next seed, and says so. A
