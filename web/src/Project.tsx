@@ -133,7 +133,7 @@ export function ThreadsFact({ userId, pool, threadId, overview, footer }: { user
       </button>
       {!wide && open && (
         <div className="picker threads-pop" role="dialog" aria-label="The project's threads">
-          {!threads.length && <p className="muted small">No threads yet. Ask {her()} for some, or pick Start a thread in a message's menu.</p>}
+          {!threads.length && <p className="muted small">No threads yet. Started by the agent, or from Start a thread in a message's menu.</p>}
           {threadGroups(threads).map((g) => (
             <div key={g.label} className="picker-group">
               <div className="picker-ep">{g.label} <span className="num">{g.threads.length}</span></div>
@@ -173,7 +173,7 @@ export function ThreadsPage({ ctx, pool, threadId }: { ctx: ShellContext; pool: 
       <div className="page-body">
         <div className="content threads-list">
           <ErrorText error={overview.error} />
-          {overview.data && !threads.length && <p className="muted small">No threads yet. Ask {her()} for some, or pick Start a thread in a message's menu.</p>}
+          {overview.data && !threads.length && <p className="muted small">No threads yet. Started by the agent, or from Start a thread in a message's menu.</p>}
           {threadGroups(threads).map((g) => (
             <div key={g.label} className="picker-group">
               <div className="picker-ep">{g.label} <span className="num">{g.threads.length}</span></div>
@@ -352,7 +352,7 @@ export function ProjectPage({ ctx, pool, threadId, section }: { ctx: ShellContex
         </nav>
         <div className="content">
           <ErrorText error={summary.error || settings.error || error} />
-          {s && !s.project && <p>This thread isn't a project. Make it one from its menu in the sidebar.</p>}
+          {s && !s.project && <p>Not a project. A thread becomes one from its menu in the sidebar.</p>}
           {s?.project && cur.key === "files" && <FilesSection ctx={ctx} pool={pool} threadId={threadId} />}
           {props && cur.key === "project" && <ProjectSection {...props} />}
           {props && cur.key === "threads" && <ThreadsSection {...props} />}
@@ -402,12 +402,12 @@ export function ProjectSection({ ctx, base, summary, onSummary }: SectionProps) 
   return (
     <form className="card project-form" aria-label="Project" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <Row label="Instructions" htmlFor="p-instructions">
-        <textarea id="p-instructions" rows={6} maxLength={4000} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder={`How ${her()} should work in this project. Every thread of it reads this.`} />
+        <textarea id="p-instructions" rows={6} maxLength={4000} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder={`Added to the context of every thread.`} />
         <div className="with-count">
           <small className="muted num">{instructions.length} / 4000</small>
-          <a className="small" href={href({ page: "memory", userId: ctx.user.id, pool: summary.pool, id: ps!.pageId })} title={`What ${her()} knows about the project, rewritten while she sleeps.`}>Project page</a>
+          <a className="small" href={href({ page: "memory", userId: ctx.user.id, pool: summary.pool, id: ps!.pageId })} title={`Knowledge of the project, rewritten by sleep.`}>Project page</a>
         </div>
-        <Switch label="Ask first" hint={`${her()} can change these instructions herself. On, her changes wait here as a draft for you to save.`} checked={ask} onChange={setAsk} />
+        <Switch label="Ask first" hint={`The agent can change the instructions. On: those changes wait here as a draft.`} checked={ask} onChange={setAsk} />
       </Row>
       <ErrorText error={error} />
       <SaveBar busy={busy} saved={saved}>
@@ -450,13 +450,13 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
   const chatModel = settings.models?.chat;
   const chatModelName = chatModel?.name ?? chatModel?.modelId;
   const withDefault = (value?: string) => value ? `Default (${value})` : "Default";
-  const newThreadsHint = `Threads ${her()} starts in this project. Each one can be changed after it starts. Default follows this chat's own settings.`;
+  const newThreadsHint = `For threads the agent starts in this project. Changeable per thread after it starts. Default follows this chat's own settings.`;
   return (
     <form className="card project-form" aria-label="Threads" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <Row label="Watching">
-        <Switch label="Check on threads" hint={`While its threads work, ${her()} looks in on them and tells the others what affects them. Off, the chat only hears their reports, which takes far fewer tokens.`} checked={checkIn} onChange={setCheckIn} />
+        <Switch label="Check on threads" hint={`On: the chat looks in on working threads and tells the others what affects them. Off: the chat only hears their reports, for far fewer tokens.`} checked={checkIn} onChange={setCheckIn} />
       </Row>
-      <Row label="Thread starts" htmlFor="p-starts" hint={`Threads ${her()} may start from one of your messages, a routine or a wake-up. Her threads' reports don't count as new messages. Default is 3, or 6 while this chat's model runs in the cloud.`}>
+      <Row label="Thread starts" htmlFor="p-starts" hint={`Limit on threads the agent starts from one message, routine or wake-up. Thread reports don't count as messages. Default is 3, or 6 while this chat's model runs in the cloud.`}>
         <span className="with-unit">
           <input id="p-starts" className="starts" type="number" min={1} max={STARTS_MAX} step={1} inputMode="numeric" placeholder={withDefault(String(ps?.startsDefault ?? 3))}
             value={starts} onChange={(e) => setStarts(e.target.value)} onBlur={() => setStarts(clampStarts(starts))} />
@@ -464,7 +464,7 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
         </span>
       </Row>
       <h2 className="eyebrow" title={newThreadsHint}>New threads</h2>
-      <Row label="Model" htmlFor="p-model" hint="The model new threads talk on. Default keeps the inherited model.">
+      <Row label="Model" htmlFor="p-model" hint="Conversation model for new threads. Default keeps the inherited model.">
         <select id="p-model" value={model} onChange={(e) => setModel(e.target.value)}>
           <option value="">{withDefault(chatModelName)}</option>
           {settings.allowed.filter((ep) => ep.models.some(isChatModel)).map((ep) => (
@@ -486,7 +486,7 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
           <LoraStrengths bare loras={loras} onChange={(list) => setLoras(loras.map((l) => ({ ...l, strength: list.find((x) => x.file === l.file)?.strength ?? null })))} />
         </Row>
       )}
-      <Row label="Fallback" htmlFor="p-fallback" hint="When off, only the first model in each list answers; if it can't, the message waits for it.">
+      <Row label="Fallback" htmlFor="p-fallback" hint="Off: only the first model in each list answers; if it can't, the message waits.">
         <select id="p-fallback" value={fallback} onChange={(e) => setFallback(e.target.value as "" | "on" | "off")}>
           <option value="">{withDefault(settings.fallbackOn === undefined ? undefined : settings.fallbackOn ? "On" : "Off")}</option>
           <option value="on">On</option>
@@ -561,7 +561,7 @@ export function CodeSection({ base, summary, onSummary }: SectionProps) {
         <input id="p-install" className="mono" placeholder="From the lockfile" value={setup} onChange={e => setSetup(e.target.value)} />
         <ErrorText error={setupError} />
       </Row>
-      <Row label="Checks" hint={`Run in each repository when a code thread ends a turn that changed something; if one fails, ${her()} fixes it before finishing.`}>
+      <Row label="Checks" hint={`Run in each repository when a code thread ends a turn that changed something; a failure is fixed before the turn finishes.`}>
         {!checks.length && <p className="muted">No checks: {her()} runs what the repository asks.</p>}
         {checks.map((check, i) => <div className="command-rule check-row" key={i}>
           <input className="mono" aria-label="Check command" placeholder="npm test" autoFocus={!check} value={check} onChange={e => setChecks(checks.map((c, n) => n === i ? e.target.value : c))} />
@@ -570,7 +570,7 @@ export function CodeSection({ base, summary, onSummary }: SectionProps) {
         <ErrorText error={checkError} />
         <button type="button" className="sm" disabled={checks.length >= 8} onClick={() => setChecks([...checks, ""])}>Add check</button>
       </Row>
-      <Row label="Command rules" hint="Added to your own rules in Settings → Permissions.">
+      <Row label="Command rules" hint="Added to own rules in Settings → Permissions.">
         <CommandRuleRows rules={rules} onChange={setRules} />
       </Row>
       <ErrorText error={error} />
@@ -597,7 +597,7 @@ export function ProjectWelcome({ userId, pool, project, settings, onChange }: { 
   });
   return <div className="permission plan project-welcome">
     <h2>Welcome to {project.title || "your project"}</h2>
-    <p>Let's get to work!</p>
+    <p>First steps</p>
     <div className="row welcome-starters">
       <button type="button" ref={opener} disabled={busy} onClick={setup}>Set up from recent work</button>
       <Repositories starter userId={userId} pool={pool} granted={settings.repositories} onChange={repositories => run(async () => { await patch(`${base}/settings`, { repositories }); await post(`${base}/messages`, { text: `I added ${repositories.at(-1)!.name}.` }); onChange(); })} />

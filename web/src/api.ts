@@ -15,10 +15,10 @@ export class HttpError extends Error {
 }
 
 const PLAIN: Record<number, string> = {
-  401: "You're not logged in.",
-  403: "That isn't allowed.",
-  404: "That doesn't exist any more.",
-  413: "That file is too large.",
+  401: "Not logged in.",
+  403: "Not allowed.",
+  404: "No longer exists.",
+  413: "File too large.",
   429: "Too many attempts. Wait a little and try again.",
 };
 /** The plain sentence for a status with no reason of its own; 503 says her name. */
@@ -39,7 +39,7 @@ export async function request<T>(method: string, path: string, body?: unknown, i
       ...init,
     });
   } catch {
-    throw new HttpError(0, `${her()} can't be reached. Check the connection.`);
+    throw new HttpError(0, `Server unreachable. Check the connection.`);
   }
   if (!res.ok) throw await errorFrom(res);
   const text = await res.text();

@@ -133,7 +133,7 @@ describe("settings backup", () => {
     expect(gunzipSync(open).toString("utf8")).not.toContain("secret-word");
 
     const asUser = await send(ada, `${u}/settings/import`, file, { passphrase: PASSPHRASE });
-    expect([asUser.status, asUser.body.error]).toEqual([400, "This is a server's settings file. An administrator imports it in Administration."]);
+    expect([asUser.status, asUser.body.error]).toEqual([400, "Server settings file. Imported by an administrator in Administration."]);
     expect((await send(sam, `${su}/admin/settings/import`, file, { passphrase: PASSPHRASE })).status).toBe(403);
 
     self.prepare("UPDATE host_identity SET key = 'new-key', cert = 'new-cert'").run();

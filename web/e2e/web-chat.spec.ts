@@ -241,7 +241,7 @@ test("Settings → Codex shows Codex's own sign-in and then Signed in", async ({
   await page.goto(`/#/u/${userId}/settings/codex`);
   await expect(page.getByRole("link", { name: "Codex", exact: true })).toHaveAttribute("aria-current", "page");
   const section = page.getByRole("region", { name: "Codex" });
-  await expect(section.getByText("What you ask it for goes to OpenAI.")).toBeVisible();
+  await expect(section.getByText("Requests go to OpenAI.")).toBeVisible();
   await section.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(section.getByRole("status")).toHaveText("Waiting for Codex");
   await expect(section.getByRole("link", { name: "https://auth.openai.com/codex/device" })).toHaveAttribute("target", "_blank");
@@ -271,7 +271,7 @@ test("her saved skill waits on a card until Approve, then shows in Settings → 
   await expect(card.getByRole("button", { name: "Steps" })).toHaveAttribute("aria-expanded", "true");
   await expect(card.locator(".skill-body")).toHaveText("1. Take a screenshot.");
   await card.getByRole("button", { name: "Approve" }).click();
-  await expect(card.getByText(/In .*'s skills/)).toBeVisible();
+  await expect(card.getByText("Saved to skills")).toBeVisible();
   await expect(card.getByRole("button", { name: "Approve" })).toHaveCount(0);
   await page.unrouteAll({ behavior: "ignoreErrors" });
   // A declined one says so on its card and stays out of Settings.
@@ -282,7 +282,7 @@ test("her saved skill waits on a card until Approve, then shows in Settings → 
 
   await page.goto(`/#/u/${userId}/settings/skills`);
   const section = page.getByRole("region", { name: "Skills" });
-  await expect(section.getByRole("heading", { name: "Skills" })).toHaveAttribute("title", /^Procedures for jobs that come up again\./);
+  await expect(section.getByRole("heading", { name: "Skills" })).toHaveAttribute("title", /^Procedures for recurring jobs\./);
   await expect(section.locator(".skill")).toHaveCount(1);
   await expect(section.locator(".skill").first()).toContainText("render-check");
   await section.getByRole("button", { name: "Add skill" }).click();
@@ -328,7 +328,7 @@ test("a message waiting behind her turn has Steer now while she works, and it se
   const waiting = page.locator(".msg.user.queued");
   await expect(waiting).toContainText("Use the blue tiles instead");
   const steer = waiting.getByRole("button", { name: "Steer now" });
-  await expect(steer).toHaveAttribute("title", /turn after her current step, instead of when the turn ends\.$/);
+  await expect(steer).toHaveAttribute("title", /turn after the current step, not when the turn ends\.$/);
   // Only the waiting parts fade: the link stays full strength.
   expect(await steer.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
   await noHorizontalScroll(page);
@@ -356,7 +356,7 @@ test("a message waiting behind her turn can be edited where it waits", async ({ 
   const waiting = page.locator(".msg.user.queued");
   await expect(waiting).toContainText("Use the blue tiles instead");
   const edit = waiting.getByRole("button", { name: "Edit", exact: true });
-  await expect(edit).toHaveAttribute("title", /keeps its place in the queue/);
+  await expect(edit).toHaveAttribute("title", /Keeps its place in the queue/);
   // Only the waiting parts fade: the link stays full strength.
   expect(await edit.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
   await noHorizontalScroll(page);
@@ -405,7 +405,7 @@ test("Delete on a message waiting behind her turn removes only that row or repor
   await page.reload();
   const waiting = page.locator(".msg.user.queued");
   const remove = (text: string) => waiting.filter({ hasText: text }).getByRole("button", { name: "Delete", exact: true });
-  await expect(remove(first.text)).toHaveAttribute("title", "Removes this waiting message without sending it.");
+  await expect(remove(first.text)).toHaveAttribute("title", "Removes the waiting message unsent.");
   await expect(waiting).toHaveCount(3);
   await expect(remove(generated.text)).toHaveCount(0);
   await noHorizontalScroll(page);
@@ -713,7 +713,7 @@ test("an image tool result shows inline, opens large, starts an edit with Images
   await page.getByRole("button", { name: "Attach or switch tools" }).click();
   const tools = page.getByRole("menu", { name: "Attach and tools" });
   await expect(tools.getByRole("checkbox", { name: "Images", exact: true })).not.toBeChecked();
-  await expect(tools.locator("label", { hasText: "Images" })).toHaveAttribute("title", "Lets the agent make and edit images in this thread.");
+  await expect(tools.locator("label", { hasText: "Images" })).toHaveAttribute("title", "Image creation and editing in this thread.");
   await page.getByRole("button", { name: "Attach or switch tools" }).click();
   await page.getByRole("button", { name: "Image actions for garden.png" }).click();
   await expect(page.getByRole("menuitem", { name: "Show in Files" })).toBeVisible();
