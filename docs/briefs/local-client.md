@@ -305,10 +305,38 @@ Words follow docs/ux.md §4: terse, no chat voice, effect first.
 - One manual run against a real host (mystria): pair, chat, a coding
   task, an image, a translation; screenshots at 1280 px for UI review.
 
+## Keeping it current
+
+The operator asked that handoffs and instructions keep the client up to
+date with every change, UI changes included. This brief's PR already adds
+the rule "Keep Lyrica Local in step" to AGENTS.md, the review list in
+docs/workflow.md, the checklist in docs/ux.md §10 and the agent's
+instructions in docs/briefs/lyrica-project.md; until `local/` exists, a
+PR updates this brief instead. The build then makes it concrete:
+
+- **AGENTS.md**'s rule points at `local/README.md`: a PR that changes anything the client
+  depends on updates `local/` in the same PR, or says in its body why
+  the client needs nothing. That covers host/PAIRING.md, the host routes
+  and fields in the table above (host/API.md marks each with "Used by
+  Lyrica Local"), the shared look (the tokens in `web/src/app.css`,
+  `web/src/icons.tsx`, docs/ux.md §§2–4 and §7), task names in
+  `web/src/ModelsFrame.tsx`, and image or translation behaviour the web
+  interface changes. A new web control that the client also has (a task,
+  a setting, an image option) is added to both, or the PR says why not.
+- **A test holds the look together**: `local/` keeps each copied token in
+  `theme.rs` beside the CSS variable it copies, and a test reads
+  `web/src/app.css` and fails when a value differs. An icon copied from
+  `icons.tsx` is checked the same way.
+- **docs/ux.md** gets a Lyrica Local section in its catalogue, so a UI
+  change finds the client's copy of the same control.
+- **Reviews**: PR review checks the rule as it checks doc drift; UI
+  review judges the client's screens as it does the web's.
+
 ## Docs it touches
 
-`local/README.md` (new, the component doc); AGENTS.md's folder table and
-Checks; host/PAIRING.md, which says "Lyrica server" where it means any
+`local/README.md` (new, the component doc); AGENTS.md's folder table, Checks
+and the keep-current rule (above); docs/briefs/lyrica-project.md; host/API.md's
+"Used by Lyrica Local" marks; host/PAIRING.md, which says "Lyrica server" where it means any
 paired client; DESIGN.md, "Models and endpoints", one paragraph on the
 client; docs/ux.md, a short catalogue section for the client's controls;
 docs/guides/, installing and pairing it (the Operator docs thread). This
