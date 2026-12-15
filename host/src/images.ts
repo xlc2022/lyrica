@@ -884,7 +884,7 @@ export class Images {
     return true;
   }
 
-  /** Headless Koharu's files, those the host downloaded (Lyrica deletes only what she downloaded); the rest are kept, with why. */
+  /** Headless Koharu's files, those the host downloaded (the agent deletes only what it downloaded); the rest are kept, with why. */
   private async removeKoharu() {
     const deleted: string[] = [], kept: { file: string; reason: string }[] = [];
     for (const f of KOHARU_FILES) {

@@ -39,7 +39,7 @@ export function setToolsOff(pi: ExtensionAPI, ctx: ExtensionContext | undefined,
 
 /**
  * Turns on registered tools that aren't on, as when a new session on a thread
- * brings back what she loaded in an earlier one. A tool a reason has off now
+ * brings back what the agent loaded in an earlier one. A tool a reason has off now
  * stays off, and comes on once no reason has it off.
  */
 export function bringBack(pi: ExtensionAPI, ctx: ExtensionContext | undefined, names: Iterable<string>): void {

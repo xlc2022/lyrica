@@ -1,7 +1,7 @@
 // Command output (docs/workspace.md, "Command output"): every bash call's and background job's whole output, kept
-// with its thread in the pool's own database, so it is encrypted with the pool and goes when the thread does. She
+// with its thread in the pool's own database, so it is encrypted with the pool and goes when the thread does. The agent
 // reads it in pages with `jobs output`; the person scrolls it in the conversation and the Jobs dropdown. Principle 1:
-// what her commands printed is part of the conversation, and nothing of it is ever written in plaintext.
+// what the agent's commands printed is part of the conversation, and nothing of it is ever written in plaintext.
 import RE2 from "re2";
 import type { Db } from "../db.ts";
 
@@ -53,7 +53,7 @@ export interface CommandOutput {
   /** The tool call that ran it or started it. */
   call?: string;
   kind: OutputKind;
-  /** A job's name, as she gave it. */
+  /** A job's name, as the agent gave it. */
   name?: string;
   /** "sandbox" or the machine's name. */
   place: string;
@@ -250,7 +250,7 @@ export class CommandOutputs {
   }
 }
 
-/** The longest `pattern` she may give. */
+/** The longest `pattern` the agent may give. */
 export const PATTERN_CHARS = 200;
 
 /**
@@ -314,7 +314,7 @@ export function matchingLines(text: string, pattern: string, limit = Infinity): 
 }
 
 /**
- * A page of kept output for her: from line `from` (1-based), or the lines matching `pattern`, numbered either way.
+ * A page of kept output for the agent: from line `from` (1-based), or the lines matching `pattern`, numbered either way.
  * `pattern` is a regular expression (case ignored) run by RE2's linear-time engine (the native re2 module), never
  * JavaScript's own, whose backtracking could hold lyricad's one thread for minutes: no lookaround or backreferences,
  * and no pattern is slow. A line too long for a page is cut with a marker, and a page always holds at least one line, so `from` moves on.

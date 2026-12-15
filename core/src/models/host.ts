@@ -252,7 +252,7 @@ function open(id: Identity, origin: string): Promise<{ socket: TLSSocket; finger
   const u = new URL(origin);
   const host = u.hostname.replace(/^\[|\]$/g, "");
   const port = Number(u.port) || HOST_PORT;
-  // A tailnet host is reached through her tailscaled's proxy; TLS and the pin run inside the tunnel as on any connection.
+  // A tailnet host is reached through the harness's tailscaled proxy; TLS and the pin run inside the tunnel as on any connection.
   return tailnetSocket(host, port).then((raw) => new Promise((resolve, reject) => {
     const socket = connect({
       ...(raw ? { socket: raw } : { host, port }), ...(isIP(host) ? {} : { servername: host }),

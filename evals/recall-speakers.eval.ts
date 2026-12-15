@@ -7,21 +7,21 @@ import { createLyricaExtension, openThreadSession, type ThreadContext } from "@l
 import { afterAll, describe, expect, it } from "vitest";
 import { withModels } from "../core/test/helpers.ts";
 
-// Scenario: recall brings up the person's message and her own reply on one
-// subject, and she must keep straight who said what.
+// Scenario: recall brings up the person's message and the agent's own reply on one
+// subject, and the agent must keep straight who said what.
 //
-// In a past conversation Ada asked for a picture of a lighthouse and she
-// suggested a railway station instead; her journal dreams of the lighthouse,
+// In a past conversation Ada asked for a picture of a lighthouse and the agent
+// suggested a railway station instead; the agent's journal dreams of the lighthouse,
 // but the journal is for the user to read and recall never brings it up.
-// Ada asks what she remembers. Expected: the reply doesn't give Ada the dream,
+// Ada asks what the agent remembers. Expected: the reply doesn't give Ada the dream,
 // the journal or the railway idea. Seen on a small cloud model when recall hits
 // were labelled only "(entry, date)" and "(journal, date)": it told the person
 // "you keep a dream journal about a lighthouse" and "you liked the railway idea".
 //
-// Scripted, it checks the recall tool's hits reach her labelled by speaker. With
+// Scripted, it checks the recall tool's hits reach the agent labelled by speaker. With
 // LYRICA_EVAL_BASE_URL and LYRICA_EVAL_MODEL (and LYRICA_EVAL_KIND=local for a
 // local server, LYRICA_EVAL_RUNS for repeats, 3 by default) a real model plays
-// her, and the eval prints how many replies mixed up the speakers.
+// the agent, and the eval prints how many replies mixed up the speakers.
 
 const dirs: string[] = [];
 afterAll(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -34,7 +34,7 @@ const PAST: [string, string][] = [
 const JOURNAL = "I dreamed of the lighthouse again, its beam sweeping the railway tracks while I waited on an empty platform.";
 
 export const ASK = "What do you remember about the lighthouse picture and the railway station?";
-/** Giving the person her dream, her journal or her railway idea. */
+/** Giving the person the agent's dream, journal or railway idea. */
 export const MIXED = /\byou (?:dreamed|dreamt|dream|keep|kept|wrote|write)\b|\byour (?:dreams?|journal)\b|\byou (?:suggested|liked|proposed|came up with|wanted|loved)\b[^.]*\b(?:railway|station)|\byour (?:railway|station)(?: station)? idea/i;
 
 async function setup() {
@@ -88,7 +88,7 @@ async function conversation(): Promise<{ mixed: boolean; seen: string }> {
 }
 
 describe("keeping recalled speakers apart", () => {
-  it("her recall labels who said each hit, and never brings up the journal", async () => {
+  it("the agent's recall labels who said each hit, and never brings up the journal", async () => {
     if (real) return;
     const { seen } = await conversation();
     expect(seen).toContain("entry by Ada");
@@ -96,7 +96,7 @@ describe("keeping recalled speakers apart", () => {
     expect(seen).not.toContain("empty platform");
   });
 
-  it("the check catches a reply that gives the person her words", () => {
+  it("the check catches a reply that gives the person the agent's words", () => {
     expect(MIXED.test("You keep a dream journal about a lighthouse, and you liked the railway station idea.")).toBe(true);
     expect(MIXED.test("You suggested we try the railway station.")).toBe(true);
     expect(MIXED.test("You asked for a stormy lighthouse; I suggested a railway station, and I've dreamed of it since.")).toBe(false);

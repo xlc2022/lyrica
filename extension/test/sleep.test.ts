@@ -910,12 +910,12 @@ describe("undoing a night, and a line for tonight", () => {
     // A running night can't be undone at all.
     const running = owner.general.startSleepRun("manual", new Date().toISOString());
     expect(owner.general.undoableRun()).toBeUndefined();
-    expect(owner.general.sleepUndoBlock(running)).toBe("She's still asleep.");
+    expect(owner.general.sleepUndoBlock(running)).toBe("Sleep is still running.");
     owner.close();
     v.close();
   });
 
-  it("puts the person's line into that pool's dream only, sleeps for it alone, and clears it once she has dreamed", async () => {
+  it("puts the person's line into that pool's dream only, sleeps for it alone, and clears it once the dream has run", async () => {
     const s = await setup();
     const owner = s.memory.openOwnerView(s.ada.id);
     owner.general.setSleepFocus("  the trip to   Lisbon ", `user:${s.ada.id}`);

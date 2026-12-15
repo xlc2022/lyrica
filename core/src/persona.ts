@@ -7,17 +7,17 @@ import { Forbidden, type User, type Users } from "./users.ts";
 export const MATRIX = "PERSONALITY_MATRIX.md";
 export const CORE_FILES = ["SOUL.md", "STYLE.md", "REGISTER.md"] as const;
 const TOPIC_DIR = "persona_topics";
-/** Most characters in the core (SOUL, STYLE and REGISTER joined), so it is never cut in her prompt. */
+/** Most characters in the core (SOUL, STYLE and REGISTER joined), so it is never cut in the agent's prompt. */
 export const CORE_LIMIT = 12_000;
-/** checkName's longest name (40 code points, 80 UTF-16 units), for measuring the core whatever she is called. */
+/** checkName's longest name (40 code points, 80 UTF-16 units), for measuring the core whatever the agent is called. */
 const LONGEST_NAME = "😀".repeat(40);
 const VALID_PATH = /^(persona_topics\/)?[A-Za-z0-9_.-]+\.md$/;
 
-/** Her name when none is set. */
+/** The agent's name when none is set. */
 export const DEFAULT_NAME = "Lyrica";
 const NAME_KEY = "self.name";
 
-/** Her name for this deployment (self.db `settings` `self.name`), default Lyrica. */
+/** The agent's name for this deployment (self.db `settings` `self.name`), default Lyrica. */
 export function selfName(self: Db): string {
   const row = self.prepare("SELECT value FROM settings WHERE key = ?").get(NAME_KEY) as { value: string } | undefined;
   return row?.value || DEFAULT_NAME;
@@ -26,8 +26,8 @@ export function selfName(self: Db): string {
 /** Checks and trims a name: 1 to 40 characters on one line. */
 export function checkName(name: unknown): string {
   const n = String(name ?? "").trim();
-  if (!n || [...n].length > 40) throw new Error("her name is 1 to 40 characters");
-  if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(n)) throw new Error("her name is one line of text");
+  if (!n || [...n].length > 40) throw new Error("name: 1 to 40 characters");
+  if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(n)) throw new Error("name: one line of text");
   return n;
 }
 
@@ -130,7 +130,7 @@ export class PersonaStore {
 
   /**
    * Refuses a change that would take the core past CORE_LIMIT, measured with
-   * the longest name she could be given, so no rename can push it over. An
+   * the longest name the agent could be given, so no rename can push it over. An
    * edit that doesn't grow an already oversized core is allowed.
    */
   checkCore(path: string, text: string): void {
@@ -187,12 +187,12 @@ function coreOf(files: Map<string, string>, name: string): Persona["core"] {
   return CORE_FILES.filter((p) => files.has(p)).map((path) => ({ path, text: path === "REGISTER.md" ? named(files.get(path)!, name) : files.get(path)! }));
 }
 
-/** The core as her prompt joins it. */
+/** The core as the agent's prompt joins it. */
 export function coreText(core: Persona["core"]): string {
   return core.map((f) => f.text.trim()).join("\n\n");
 }
 
-/** REGISTER.md with her set name in its `Name:` line. The stored file is left as it is. */
+/** REGISTER.md with the agent's set name in its `Name:` line. The stored file is left as it is. */
 function named(register: string, name: string): string {
   return register.replace(/^Name:.*$/m, () => `Name: ${name}`);
 }

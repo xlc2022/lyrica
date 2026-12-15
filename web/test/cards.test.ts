@@ -31,7 +31,7 @@ describe("welcome cards", () => {
     expect(html).toContain('href="#/u/user/notifications">All 0</a>');
   });
 
-  it("says when she last slept, or that there is nothing to raise before any run", () => {
+  it("says when sleep last ran, or that there is nothing to raise before any run", () => {
     expect(renderToStaticMarkup(createElement(SleepCard, { ctx }))).toContain('<p class="empty">Nothing to raise.</p>');
     const startedAt = "2026-10-12T04:00:00Z", finishedAt = "2026-10-12T04:05:00Z";
     const overview = { items: [], runs: [{ pool: "general", status: "complete", startedAt, finishedAt }] } as unknown as SleepOverview;

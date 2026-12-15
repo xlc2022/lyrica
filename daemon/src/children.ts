@@ -41,15 +41,15 @@ export interface ChildOptions {
   paused?: (userId: string, pool: Pool, project: string) => boolean;
   /** The model and thinking a project's new threads start with, if the user chose them. */
   draft?: (userId: string, pool: Pool, project: string, change: { instructions: string }) => void;
-  /** Her `threads instructions`: saves the project's instructions, or a draft while Ask first is on; `askFirst` turns it on. */
+  /** The agent's `threads instructions`: saves the project's instructions, or a draft while Ask first is on; `askFirst` turns it on. */
   instructions?: (userId: string, pool: Pool, project: string, change: { text?: string; askFirst?: true }) => InstructionsResult;
   project?: (userId: string, pool: Pool, project: string) => ProjectSettings;
   /** A project's thread posted to the project chat. */
   updated?: (userId: string, pool: Pool, project: string, thread: string) => void;
-  /** Her `threads watch` (forge-watch.ts), and whether it is offered: the user has an account whose pull requests it can watch. */
+  /** The agent's `threads watch` (forge-watch.ts), and whether it is offered: the user has an account whose pull requests it can watch. */
   watch?: (userId: string, pool: Pool, thread: string, repo: string, number: number) => Promise<string>;
   watchable?: (userId: string, thread: string) => boolean;
-  /** Wake-ups, which her `threads later` sets. */
+  /** Wake-ups, which the agent's `threads later` sets. */
   wakeups?: () => Wakeups;
   /** The thread's unsettled same-file hold (same-file.ts), shown as Blocked while it is idle. */
   held?: (userId: string, pool: Pool, thread: string) => { other: string; path: string } | undefined;
@@ -339,7 +339,7 @@ export class ChildThreads implements ThreadsHost {
     this.db(userId, (db) => db.prepare("INSERT INTO child_threads (pool, thread, parent, started_at, anchor, queued) VALUES (?, ?, ?, ?, ?, ?)")
       .run(parent.pool, child.id, parent.threadId, new Date().toISOString(), anchor, queued ? 1 : 0));
     const link = `#/u/${encodeURIComponent(userId)}/t/${parent.pool}/${encodeURIComponent(child.id)}`;
-    // The one part of /shared it writes, for her result to name: the rest is read-only to it.
+    // The one part of /shared it writes, for the agent's result to name: the rest is read-only to it.
     const { handover } = this.o.workspace.forThread({ userId, pool: parent.pool, threadId: child.id }).family();
     const shared = handover ? { shared: handover } : {};
     if (queued) {
@@ -366,7 +366,7 @@ export class ChildThreads implements ThreadsHost {
    * Start a thread: the user starts a project's thread from a message of the
    * project chat (`anchor`), with that message's text as its task, or with no
    * anchor, hanging under the chat's last message. Queued past the limit, like
-   * a start of hers.
+   * a start of the agent's.
    */
   async startFrom(userId: string, pool: Pool, project: string, anchor: number | undefined, req: { title: string; task: string; request?: string; plan?: true }): Promise<string> {
     return this.asProjectChat(userId, pool, project, async (ctx) => {
@@ -479,7 +479,7 @@ export class ChildThreads implements ThreadsHost {
     this.tasked.set(`${userId}/${pool}/${thread}`, { reported: false });
   }
 
-  /** A child's checks still fail after the last round: its parent hears when the turn ends, from lyricad rather than from her. */
+  /** A child's checks still fail after the last round: its parent hears when the turn ends, from lyricad rather than from the agent. */
   checksExhausted(userId: string, pool: Pool, thread: string, report: string): void {
     if (this.row(userId, pool, thread)) this.exhausted.set(`${userId}/${pool}/${thread}`, report);
   }
@@ -543,7 +543,7 @@ export class ChildThreads implements ThreadsHost {
     let row: Row | undefined;
     try { row = this.row(userId, pool, thread); } catch { return; /* locked */ }
     if (!row) return;
-    // Her last words count as the report she didn't send, marked so the parent knows.
+    // The child's last words count as the report it didn't send, marked so the parent knows.
     if (how === "done" && this.implicitReport(userId, pool, thread, row.parent)) return;
     if (how === "error") this.noticed.add(key);
     this.deliver(userId, pool, row.parent, how === "error"
@@ -745,7 +745,7 @@ export class ChildThreads implements ThreadsHost {
     return true;
   }
 
-  /** Her `threads later`: a wake-up for the thread she's in. */
+  /** The agent's `threads later`: a wake-up for the thread it's in. */
   later(from: ThreadContext, minutes: number, note: string): { dueAt: string } {
     if (!this.o.wakeups) throw new Error("wake-ups aren't available here");
     return this.o.wakeups().set(from, minutes, note);
@@ -760,7 +760,7 @@ export class ChildThreads implements ThreadsHost {
     return !!this.o.watchable?.(from.user.id, from.threadId);
   }
 
-  /** Her `threads later` with `cancel`. */
+  /** The agent's `threads later` with `cancel`. */
   cancelLater(from: ThreadContext): number {
     if (!this.o.wakeups) throw new Error("wake-ups aren't available here");
     return this.o.wakeups().cancel(from);
@@ -795,7 +795,7 @@ export class ChildThreads implements ThreadsHost {
     if (changed) this.questionsChanged(userId, pool, thread);
   }
 
-  /** Her `threads steps` changed this thread's checklist: its open views and its parent's card hear of it. */
+  /** The agent's `threads steps` changed this thread's checklist: its open views and its parent's card hear of it. */
   stepsChanged(from: ThreadContext): void {
     const host = this.o.host();
     host.peek(from.user.id, from.pool, from.threadId)?.publish({ type: "steps", steps: from.view.own.steps(from.threadId) });
@@ -803,7 +803,7 @@ export class ChildThreads implements ThreadsHost {
     if (parent) host.changed(from.user.id, from.pool, parent, from.threadId);
   }
 
-  /** Whether the user keeps the Checklists display switch on (the default); off, her threads aren't offered `threads steps`. */
+  /** Whether the user keeps the Checklists display switch on (the default); off, threads aren't offered `threads steps`. */
   checklistsOn(from: ThreadContext): boolean {
     return this.checklists(from.user.id);
   }
@@ -961,7 +961,7 @@ export class ChildThreads implements ThreadsHost {
     return waits.length ? { waitsOn: waits } : {};
   }
 
-  /** A project's threads for her project section: open ones a line each with what they wait on; resolved ones only counted. */
+  /** A project's threads for the agent's project section: open ones a line each with what they wait on; resolved ones only counted. */
   projectLines(userId: string, pool: Pool, project: string): string | undefined {
     const all = this.projectThreads(userId, pool, project, project);
     const open = all.filter((t) => t.state !== "resolved");
@@ -972,7 +972,7 @@ export class ChildThreads implements ThreadsHost {
   }
 
   /**
-   * Resolves or reopens a project's thread, from her tool. A thread resolves
+   * Resolves or reopens a project's thread, from the agent's tool. A thread resolves
    * only itself; the project chat any of its threads. Work no remote has
    * stops a resolve unless forced, since no thread would go on with it.
    */

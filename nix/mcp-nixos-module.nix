@@ -2,7 +2,7 @@
 # release the flake pins) as an MCP server Lyrica reaches over HTTP, for
 # NixOS package, option, flake and Nix function lookups, and for reading a
 # flake's inputs and /nix/store paths on this machine. Imported by nix/module.nix (its
-# `mcpNixos` option turns it on beside her) and exported on its own as
+# `mcpNixos` option turns it on beside lyricad) and exported on its own as
 # nixosModules.mcp-nixos, for a machine that only runs the server. It
 # listens on loopback by default and has no authentication of its own, so
 # another address must stay inside the operator's network. The user adds

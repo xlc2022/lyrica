@@ -90,15 +90,15 @@ export interface LyricaOptions {
   reached?: (ids: string[]) => void;
   /** The /sleep command, where the host offers it (the bench). */
   sleep?: (ctx: ExtensionCommandContext) => Promise<void>;
-  /** lyricad's meter for this thread: measures each turn, adds her status line; the `threads` tool compacts with it. */
+  /** lyricad's meter for this thread: measures each turn, adds the agent's status line; the `threads` tool compacts with it. */
   meter?: ContextMeter;
   /** In a project chat: its threads with their state, one line each, read every turn. */
   projectThreads?: () => string | undefined;
   /** Selected recent work for this turn only, supplied by lyricad. */
   recentWork?: () => string | undefined;
-  /** Whether her replies may carry tone notes for Read aloud this turn (tone.ts): its model takes a tone. */
+  /** Whether the agent's replies may carry tone notes for Read aloud this turn (tone.ts): its model takes a tone. */
   tones?: () => boolean;
-  /** The user's reactions since her last turn, taken each turn: told to her in the turn message. */
+  /** The user's reactions since the agent's last turn, taken each turn: told to it in the turn message. */
   reactions?: () => UserReaction[];
   /** The message or a recall query as a vector from the Embeddings model, for recall by meaning; absent or failing means keywords alone. */
   embed?: MemoryContext["embed"];
@@ -106,12 +106,12 @@ export interface LyricaOptions {
   rerank?: MemoryContext["rerank"];
   /**
    * Skills (DESIGN.md, "Skills"): the index for this turn, a library skill's body for read_memory s:<name>, and,
-   * where she may save one, save_skill.
+   * where the agent may save one, save_skill.
    */
   skills?: { index(): Promise<string | undefined>; read(name: string): string | undefined } & Partial<SkillToolOptions>;
   /**
    * Whether the turn's model, by its provider (an endpoint ID), is a Claude plan with Plain prompt on
-   * (docs/models.md, "Claude on the user's plan"): her prompt goes unsent, and the turn's message is the time alone.
+   * (docs/models.md, "Claude on the user's plan"): the agent's prompt goes unsent, and the turn's message is the time alone.
    */
   plainPrompt?: (provider: string | undefined) => boolean;
 }
@@ -121,7 +121,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
   // Only a view from openThreadView may reach a session: never the owner view, never a lookalike.
   if (!isThreadView(thread.view) || thread.view.pool !== thread.pool) throw new Error("the extension needs this thread's own view from openThreadView");
   const { view } = thread;
-  // Sleep's own reading isn't her reaching for a memory: Memory use counts only conversation threads.
+  // Sleep's own reading isn't the agent reaching for a memory: Memory use counts only conversation threads.
   const who = () => ({ threadId: thread.threadId, user: { id: thread.user.id, profile: opts.profile() }, hide: hiddenBy(opts.hide, opts.keepOut?.()), embed: opts.embed, scope: opts.scope, countRecalls: thread.interface !== "sleep", reached: opts.reached });
   return (pi) => {
     const router = new TopicRouter();
@@ -133,7 +133,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
     registerTestOutput(pi);
     if (opts.meter) registerContext(pi, opts.meter);
     // The running lyricad's version and build, read where lyricad passes them (not over HTTP), and only asked for:
-    // nothing about the version sits in her prompt to go stale.
+    // nothing about the version sits in the agent's prompt to go stale.
     if (opts.build) {
       const { version, build } = opts.build;
       pi.registerTool({
@@ -157,7 +157,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
       const persona = opts.persona();
       const topics = router.route([...persona.topics, SELF_PRIMER], startText(event));
       if (opts.plainPrompt?.(ctx.model?.provider)) {
-        // Plain prompt: Claude Code's own system prompt and none of hers, so no persona, recall or sections; her tools stay.
+        // Plain prompt: Claude Code's own system prompt and none of the agent's, so no persona, recall or sections; the agent's tools stay.
         if (opts.memoryTools !== "read") setToolsOff(pi, ctx, "unlogged", view.own.getThread(thread.threadId)?.unlogged ? ["remember", ...(saving ? ["save_skill"] : [])] : []);
         return { message: { customType: TURN_MESSAGE, content: turnTime(opts.now?.() ?? new Date(), opts.profile()), display: false, details: { told: {} } } };
       }
@@ -185,7 +185,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
           report.push({ name: "project", text: rules, budget: RULES_IN_ALL, truncated: false, place: "system" });
         } else delete options.sections.repo_rules;
       } else delete options.sections.repo_rules;
-      // After a compaction, where the messages it took out of her context are.
+      // After a compaction, where the messages it took out of the agent's context are.
       const kept = ctx.sessionManager ? keptFrom(view, ctx.sessionManager.getBranch(), thread.threadId) : undefined;
       if (kept && kept > 1) {
         options.sections.earlier = earlierText(thread.threadId, kept);
@@ -204,7 +204,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
       const routed = freshTopics(ctx, topicTexts);
       for (const t of routed.topics) report.push({ name: "topics", text: t.text, budget: t.text.length, truncated: false, place: "turn" });
 
-      // The user's reactions since her last turn, then her status line, from the last turn's measurement, and the line telling her to prepare or compact.
+      // The user's reactions since the agent's last turn, then its status line, from the last turn's measurement, and the line telling it to prepare or compact.
       const repositories = code ? await opts.codeRepositories?.() : undefined;
       if (repositories) report.push({ name: "recall", text: repositories, budget: repositories.length, truncated: false, place: "turn" });
       const said = [...routed.topics.map((t) => t.text), turn, repositories && `<repositories>\n${repositories}\n</repositories>`, reactionLines(opts.reactions?.() ?? [], thread.threadId, opts.profile().displayName)].filter(Boolean).join("\n\n");
@@ -222,7 +222,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
   };
 }
 
-/** Operational conduct for her own turns only, not persona policy or a runtime continuation loop. Subagents never get it. */
+/** Operational conduct for the agent's own turns only, not persona policy or a runtime continuation loop. Subagents never get it. */
 export const CONTINUATION_GUIDELINES = [
   "Do actionable work with the available tools before your final reply; a final reply ends your turn, it does not keep you working. If delegation fails but you can do the work directly, do it in this turn. After a missed promise, act in the current turn rather than making another final promise.",
   "Claim background work only after a tool successfully starts or queues it, and name the mechanism (such as the child thread or delegate run ID). Report queued as queued, not running; use the returned status, not your intention.",
@@ -230,7 +230,7 @@ export const CONTINUATION_GUIDELINES = [
   "Create recurring routines only when the user asks for recurring work; never add an unsolicited routine to make a continuation promise true.",
 ];
 
-/** How to spend tokens on tool work, hers and her subagents': each reply resends the whole context. */
+/** How to spend tokens on tool work, the agent's and its subagents': each reply resends the whole context. */
 export const WORK_GUIDELINES = [
   "Make independent tool calls together in one reply (several reads, searches or checks at once), not one per reply: every reply resends your whole context.",
   "A file you've read stays in your context; read it again only after it changes. In a large file read the part you need, and send long command output to a file, then read what matters.",

@@ -1,7 +1,7 @@
 // Files named in a conversation (DESIGN, "Files and images"; docs/ux.md §6):
 // a path under the thread's folder, /shared or another thread's folder in its family
 // (/thread-workspaces/<id>), and a markdown link to a file,
-// opens the file in the Files panel, and an image she writes shows in the message.
+// opens the file in the Files panel, and an image the agent writes shows in the message.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./icons.tsx";
 import type { Element, Root, Text } from "hast";
@@ -35,7 +35,7 @@ export const isUnderWorkdir = (p: string) => p === WORKDIR || p.startsWith(`${WO
 /**
  * The file a markdown link or image names, as an absolute path, or nothing for a URL or an anchor: an absolute path
  * or `file://` URL as it is, a relative one against the thread's folder, each name's escapes decoded except `%2F`.
- * The Files panel refuses what she can't reach.
+ * The Files panel refuses what the agent can't reach.
  */
 export function fileTarget(href: string | undefined): string | undefined {
   if (!href || /^(?:[#?]|\/\/)/.test(href)) return undefined;
@@ -102,7 +102,7 @@ export function PathText({ text, files, large }: { text: string; files: FileLink
   return <>{out.map((n, i) => <Fragment key={i}>{n}</Fragment>)}</>;
 }
 
-/** A rehype plugin: each path in her prose becomes a link, except inside a link or a code block (a command stays a command). */
+/** A rehype plugin: each path in the agent's prose becomes a link, except inside a link or a code block (a command stays a command). */
 export function rehypePaths(files: FileLinks) {
   return () => (tree: Root) => { walk(tree, files); };
 }
@@ -135,7 +135,7 @@ function split(value: string, files: FileLinks): (Element | Text)[] | undefined 
   return out;
 }
 
-/** An image she can reach, shown in the message by its thumbnail and opened large on a click; any other image stays a link. */
+/** An image the agent can reach, shown in the message by its thumbnail and opened large on a click; any other image stays a link. */
 export function InlineImage({ src, alt, label, files, large, onGone, onBroken }: { src: string; alt: string; label?: string; files: FileLinks; large: (path: string) => void; /** The file is gone. */ onGone?: () => void; /** It won't load for another reason. */ onBroken?: () => void }) {
   return (
     <button type="button" className="inline-img" onClick={() => large(src)} aria-label={label ?? `${alt || basename(src)}, open large`}>
@@ -145,7 +145,7 @@ export function InlineImage({ src, alt, label, files, large, onGone, onBroken }:
 }
 
 /**
- * A remote image in her prose: shown, opening large, when lyricad serves it (a picture of the offline copy of
+ * A remote image in the agent's prose: shown, opening large, when lyricad serves it (a picture of the offline copy of
  * Wikipedia); otherwise, and until it has loaded, the link with its alt text. The browser asks only lyricad, never
  * the image's own host (docs/ux.md §6).
  */

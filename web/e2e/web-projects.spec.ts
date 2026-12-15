@@ -6,7 +6,7 @@ import { phone, enter, newThread, send, openSettings, openProjectSettings, toggl
 
 test.describe.configure({ mode: "serial" });
 
-test("with Read aloud while agent writes on, a reply can be read aloud as it streams, and her stored copy takes the reading over", async ({ page, baseURL }) => {
+test("with Read aloud while agent writes on, a reply can be read aloud as it streams, and the agent's stored copy takes the reading over", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const shot = async (name: string) => {
     if (!process.env.SCREENSHOTS) return;
@@ -36,7 +36,7 @@ test("with Read aloud while agent writes on, a reply can be read aloud as it str
   await page.reload();
   await expect(page.getByLabel("Read aloud while agent writes")).toBeChecked();
 
-  // On: Read aloud appears on the reply she is writing and follows it; her stored copy then owns the reading.
+  // On: Read aloud appears on the reply being written and follows it; the stored copy then owns the reading.
   await page.goBack();
   await page.goBack();
   await expect(message).toBeVisible();
@@ -61,7 +61,7 @@ test("with Read aloud while agent writes on, a reply can be read aloud as it str
   await noHorizontalScroll(page);
 });
 
-test("dictation goes in at the caret, Read aloud plays her reply, and a speech server that is down disables both", async ({ page, baseURL, request }) => {
+test("dictation goes in at the caret, Read aloud plays the agent's reply, and a speech server that is down disables both", async ({ page, baseURL, request }) => {
   const userId = await enter(page, baseURL!);
   // The test before may have left Read aloud while agent writes on for this user.
   await page.evaluate((u) => fetch(`/api/u/${encodeURIComponent(u)}/presets`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ readAloudLive: false }) }), userId);
@@ -110,10 +110,10 @@ test("dictation goes in at the caret, Read aloud plays her reply, and a speech s
   await expect(message).toHaveValue("Please note: hello from the fake", { timeout: 15_000 });
   await expect(mic).toBeEnabled();
 
-  // Read aloud on her reply is Stop reading while it plays, then comes back.
+  // Read aloud on the agent's reply is Stop reading while it plays, then comes back.
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByText("in a few pieces.")).toBeVisible();
-  // Her stored copy, once she has finished (its time appears when it is stored): the one Read aloud on the page.
+  // The agent's stored copy, once it has finished (its time appears when it is stored): the one Read aloud on the page.
   await expect(page.locator(".turn .who time")).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Read aloud" }).click();
   const stop = page.getByRole("button", { name: "Stop reading" });
@@ -1279,8 +1279,8 @@ test("the split view: a thread from its card opens in the panel, links inside it
   await expect(panel).toBeVisible();
   await panel.getByLabel("Message", { exact: true }).fill(`[t:${betaId}]`);
   await panel.getByRole("button", { name: "Send" }).click();
-  // The list reloads as her reply lands: one that re-renders the page before the address catches up mustn't drop the crumbs.
-  const betaLink = panel.locator(".msg.her").last().getByRole("link", { name: "Beta" });
+  // The list reloads as the agent's reply lands: one that re-renders the page before the address catches up mustn't drop the crumbs.
+  const betaLink = panel.locator(".msg.agent").last().getByRole("link", { name: "Beta" });
   await expect(betaLink).toBeVisible();
   await page.evaluate(() => { (window as unknown as { holdHash?: number }).holdHash = 1000; });
   await betaLink.click();
@@ -1464,7 +1464,7 @@ test("a project's Threads list takes the width it is shown in: its rows use the 
   await page.goto(`/#/u/${userId}/${path}`);
   await send(page, "start: Water the north beds twice a week");
   await expect(page.getByText("Started it.")).toBeVisible();
-  // Her checklist, as the daemon sends it once she has written one: the chips are what move to a line of their own.
+  // The agent's checklist, as the daemon sends it once the agent has written one: the chips are what move to a line of their own.
   const steps = [{ text: "Carry the water", state: "done" }, { text: "Soak the soil", state: "doing" }, { text: "Sweep the path", state: "todo" }];
   await page.route("**/overview", async (route) => {
     try {
@@ -1534,7 +1534,7 @@ test("a project's Threads list takes the width it is shown in: its rows use the 
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
-test("watching threads: writing in a project's thread leads to a look, shown as a marker that names the other thread she told; the switch turns it off", async ({ page, baseURL }) => {
+test("watching threads: writing in a project's thread leads to a look, shown as a marker that names the other thread the agent told; the switch turns it off", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
   await openListMenu(page.locator(".threads"));
@@ -1750,7 +1750,7 @@ test("the Files panel: a tree one folder at a time, a file shown, search, the Im
   menu = await open("plan.md");
   await menu.getByRole("menuitem", { name: "Show in thread" }).click();
   await expect(page.locator(".msg.user.flash")).toContainText("/workspace/uploads/plan.md");
-  // The path in her reply is a link that shows the file; the person's message links it too.
+  // The path in the agent's reply is a link that shows the file; the person's message links it too.
   await expect(page.locator(".msg.user a.fpath", { hasText: "/workspace/uploads/plan.md" })).toBeVisible();
   await page.locator(".prose a.fpath", { hasText: "/workspace/uploads/plan.md" }).first().click();
   const linked = page.getByRole("dialog", { name: "plan.md" });
@@ -1769,7 +1769,7 @@ test("the Files panel: a tree one folder at a time, a file shown, search, the Im
   await linked.getByRole("button", { name: "Close", exact: true }).click();
   await expect(linked).toHaveCount(0);
   if (phone(page)) { await page.goBack(); await page.getByRole("heading", { level: 1, name: "hello files" }).waitFor(); }
-  // An image she writes from the thread folder shows in the message and opens large.
+  // An image the agent writes from the thread folder shows in the message and opens large.
   await page.getByLabel("Message", { exact: true }).fill(`![the tray](${trayPath})`);
   // An image named in the draft shows above the box with its ✕, a 44 px target on a phone (docs/ux.md §6, The message box).
   const remove = page.getByRole("list", { name: "Attached images" }).getByRole("button", { name: `Remove ${tray}` });
@@ -1822,7 +1822,7 @@ test("the Files panel: a tree one folder at a time, a file shown, search, the Im
   await expect(page.getByRole("dialog")).toContainText("notes.md is deleted for good");
   await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
   await expect(panel.getByRole("button", { name: "notes.md", exact: true })).toHaveCount(0);
-  // Beside the thread, the tree follows what she writes: a command's file shows once the call ends, with nothing reopened.
+  // Beside the thread, the tree follows what the agent writes: a command's file shows once the call ends, with nothing reopened.
   if (!phone(page)) {
     await send(page, "run: echo made > /workspace/uploads/made.txt");
     const allow = page.getByRole("group", { name: "Allow bash?" });
@@ -2534,13 +2534,13 @@ test("Sleep History and Came from: the sidebar link opens it empty, each pool's 
   await expect(page.getByText("You said: Pelicans eat fish")).toBeVisible();
   await page.goto(`/#/u/${userId}/sleep`);
 
-  // Sleep now → General asks first; confirming runs it. The fake model never calls her sleep tools. It opens no thread: the page stays put.
+  // Sleep now → General asks first; confirming runs it. The fake model never calls the sleep tools. It opens no thread: the page stays put.
   await general.getByRole("button", { name: "Sleep now" }).click();
   const confirm = page.getByRole("dialog");
   await expect(confirm).toBeVisible();
   await confirm.getByRole("button", { name: "Sleep now" }).click();
   const row = page.locator(".sleep-run[data-pool=general]");
-  // The fake model only echoes and never calls her sleep tools, so the phases end unwritten: the run is partial.
+  // The fake model only echoes and never calls the sleep tools, so the phases end unwritten: the run is partial.
   await expect(row).toHaveAttribute("data-status", "partial");
   await expect(row).toContainText("Stopped early");
   await expect(page.getByRole("heading", { name: "History", exact: true })).toBeVisible();
@@ -2554,7 +2554,7 @@ test("Sleep History and Came from: the sidebar link opens it empty, each pool's 
   await expect(row.locator(".sleep-detail")).not.toContainText("Loading…");
   if (phone(page)) expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await noHorizontalScroll(page);
-  // Items need her to call tools, which the fake model doesn't: Start a chat and Dismiss are covered by daemon tests.
+  // Items need the agent to call tools, which the fake model doesn't: Start a chat and Dismiss are covered by daemon tests.
   await expect(page.locator("ul.sleep-items")).toHaveCount(0);
 
   // More nights: one preview, a heading link, then server-side paging and search.

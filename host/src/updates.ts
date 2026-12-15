@@ -56,7 +56,7 @@ export class Updates {
 
   /** Asks the updater for this release. It checks the tag again, as root. */
   /**
-   * Asks the updater for Lyrica's release: an update/… tag, her commit (the latest merge), or both, when the tag
+   * Asks the updater for Lyrica's release: an update/… tag, the commit it runs (the latest merge), or both, when the tag
    * must point at that commit.
    */
   request(tag: unknown, commit?: unknown): UpdateStatus {

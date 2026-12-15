@@ -25,7 +25,7 @@ function loginOf(user: unknown, what: string): string {
 }
 
 /** A combined-status report; null means still waiting. Unknown values throw —
- * guessing here could compute a false "all finished" and wake her too early. */
+ * guessing here could compute a false "all finished" and wake the thread too early. */
 function statusResult(status: string): CheckResult | null {
   switch (status) {
     case "success": return "passed";
@@ -52,7 +52,7 @@ function reviewKind(state: string): ForgeReview["kind"] | null {
 }
 
 /** The common shape for one Forgejo or Gitea pull (brief step 3): checks from
- * the combined status, reviews and comments with her own kept — decide is what
+ * the combined status, reviews and comments with the agent's own kept — decide is what
  * excludes them by account. A comment carrying a pull_review_id was made on a
  * review's diff line, so it reads as a review comment. */
 export function forgejoPullRequest(kind: Extract<ForgeKind, "forgejo" | "gitea">, answers: ForgejoAnswers): ForgePullRequest {

@@ -7,7 +7,7 @@ const say = (own: Parameters<typeof memorySections>[0]["own"], thread: string, r
 const n = (id: string) => Number(id.split("#")[1]);
 
 describe("pinned messages", () => {
-  it("stay in her context word for word, whatever is left of the conversation, and only in their own thread", async () => {
+  it("stay in the agent's context word for word, whatever is left of the conversation, and only in their own thread", async () => {
     const m = await withMemory();
     const { view, threadId } = m.thread();
     const recipe = "Rye starter: 50 g rye flour,\n50 g water, every 12 hours.";

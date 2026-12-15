@@ -3,9 +3,9 @@ import { buildSessionContext, estimateTokens, type ExtensionAPI, type ExtensionC
 import { FROM_PARENT, ROUTINE, speeds, WAKEUP, WATCHING, type Pace } from "@lyrica/core";
 import type { Section } from "./assemble.ts";
 
-// Context and pace: how full her context is and how fast her model answers,
-// measured each turn; the lines that tell her to prepare and to compact; and
-// compacting with her own summary (an action of the `threads` tool). Counts and times only,
+// Context and pace: how full the agent's context is and how fast its model answers,
+// measured each turn; the lines that tell the agent to prepare and to compact; and
+// compacting with the agent's own summary (an action of the `threads` tool). Counts and times only,
 // never text.
 
 /** What the context holds, as the breakdown shows it. */
@@ -54,7 +54,7 @@ const chars = (n: number) => Math.ceil(n / 4);
 
 /**
  * One thread's meter. The Lyrica extension feeds it as turns run; lyricad
- * reads the report, records each turn's pace and runs a compaction she asked
+ * reads the report, records each turn's pace and runs a compaction the agent asked
  * for once the turn has ended.
  */
 export class ContextMeter {
@@ -66,13 +66,13 @@ export class ContextMeter {
   last?: Pace;
   /** Compactions on the conversation's branch, counted at each turn's end. */
   compactions = 0;
-  /** A compaction she asked for, run when the turn ends: her summary, or notes for Pi's own. */
+  /** A compaction the agent asked for, run when the turn ends: its summary, or notes for Pi's own. */
   pending?: { summary?: string; notes?: string };
   /** The compaction now running, for `session_before_compact`. */
   running?: { summary?: string; notes?: string };
   /** Called after each request that leaves the turn going on (it asked for tools), so a long turn reports as it runs. */
   onProgress?: () => void;
-  /** Every token this thread has used so far, as its Tokens popover counts them; her status line shows it. */
+  /** Every token this thread has used so far, as its Tokens popover counts them; the agent's status line shows it. */
   spent?: () => number;
 
   /** The prompt sections assemble made for this turn, and the tool definitions with their guidance. */
@@ -98,7 +98,7 @@ export class ContextMeter {
     return p;
   }
 
-  /** Her prompt and tools as last measured, estimated: what a compaction leaves besides the conversation. */
+  /** The agent's prompt and tools as last measured, estimated: what a compaction leaves besides the conversation. */
   fixedTokens(): number {
     const parts = this.snapshot?.parts ?? {};
     return ESTIMATED.filter((k) => k !== "conversation").reduce((a, k) => a + (parts[k] ?? 0), 0);
@@ -133,7 +133,7 @@ export class ContextMeter {
 
 const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1).replace(/\.0$/, "")}k` : String(Math.round(n)));
 
-/** Her status line: numbers only. */
+/** The agent's status line: numbers only. */
 export function statusLine(r: ContextReport, spent?: number): string {
   const pace = r.pace;
   return [
@@ -149,7 +149,7 @@ export function statusLine(r: ContextReport, spent?: number): string {
 const tokens = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M` : k(n));
 
 /**
- * Where her two lines start, as percentages of the window. They follow Pi's
+ * Where the agent's two lines start, as percentages of the window. They follow Pi's
  * edge (100 − reserve): "compact now" 2 points before it, "prepare" 15 points
  * before that, and no later than 90% and 75%. From 32k up that is 90 and 75;
  * on 8k, where the 1,024 floor puts the edge at 87.5%, it is 85.5 and 70.5.
@@ -160,7 +160,7 @@ export function linesFor(window: number): { prepare: number; compact: number } {
   return { prepare: Math.min(75, Math.round((compact - 15) * 10) / 10), compact };
 }
 
-/** The line that tells her to prepare or to compact now, if any. */
+/** The line that tells the agent to prepare or to compact now, if any. */
 export function prepareLine(r: ContextReport): string | undefined {
   const at = linesFor(r.window);
   // To a tenth of a point, as the lines are set.
@@ -178,14 +178,14 @@ export function contextLines(meter: ContextMeter): string {
 }
 
 
-/** Every message in her context now, estimated, without this turn's context message (counted in its parts). */
+/** Every message in the agent's context now, estimated, without this turn's context message (counted in its parts). */
 function conversationTokens(ctx: ExtensionContext): number {
   const { messages } = buildSessionContext(ctx.sessionManager.getEntries(), ctx.sessionManager.getLeafId());
   const lastTurn = messages.findLastIndex((m) => (m as { customType?: string }).customType === "lyrica-turn");
   return messages.reduce((a, m, i) => a + (i === lastTurn ? 0 : estimateTokens(m)), 0);
 }
 
-/** How she compacts, in the `threads` tool's guidance. */
+/** How the agent compacts, in the `threads` tool's guidance. */
 export const COMPACT_GUIDELINES = [
   "Your turn context carries a status line: how full your context is, how much is free, and how fast your model answers.",
   "When it tells you your context is filling up, finish the step you're on, save what matters with remember, then call threads with action \"compact\". " +
@@ -195,7 +195,7 @@ export const COMPACT_GUIDELINES = [
 
 /**
  * `threads({ action: "compact", summary })`: the older part of the
- * conversation is replaced with her summary when the turn ends; recent
+ * conversation is replaced with the agent's summary when the turn ends; recent
  * messages stay. A short one becomes notes for Pi's own summary.
  */
 export function askCompaction(meter: ContextMeter, summary: string, window: number): { text: string; isError?: true } {
@@ -213,7 +213,7 @@ export function askCompaction(meter: ContextMeter, summary: string, window: numb
 
 /**
  * One turn's counts and times, from its requests: each runs from the request
- * (`request`) to its first token (`token`) to its end (`end`). Her meter and a
+ * (`request`) to its first token (`token`) to its end (`end`). The agent's meter and a
  * subagent's call record both measure this way.
  */
 export class PaceTracker {
@@ -265,7 +265,7 @@ export async function timedReply(stream: AssistantMessageEventStream, window: nu
 
 /**
  * Feeds the meter from Pi's events, and
- * answers `session_before_compact` with her summary when she
+ * answers `session_before_compact` with the agent's summary when it
  * asked for one. Pi's automatic compaction (threshold or overflow) runs as Pi
  * makes it: its summary keeps the goal, progress and next steps.
  */
@@ -291,13 +291,13 @@ export function registerContext(pi: ExtensionAPI, meter: ContextMeter): void {
   pi.on("agent_end", (_e, ctx) => measure(ctx));
 
   pi.on("session_before_compact", (e, ctx) => {
-    // Principle 1: keep her requested summary when the final reply crosses
+    // Principle 1: keep the agent's requested summary when the final reply crosses
     // Pi's threshold. The host runs it after the turn, preserving Stop.
     if (e.reason === "threshold" && meter.pending) return { cancel: true };
     const summary = e.reason === "manual" ? meter.running?.summary : undefined;
     if (!summary) return undefined;
     const p = e.preparation;
-    // What's left, estimated: her prompt and tools, the kept messages and the summary. Taking the dropped estimate
+    // What's left, estimated: the agent's prompt and tools, the kept messages and the summary. Taking the dropped estimate
     // from the measured total kept what the estimate can't see (a model's reasoning); the estimate alone can run over
     // a model that counts fewer tokens than it. So the smaller of it and its share of the measured total.
     const dropped = [...p.messagesToSummarize, ...p.turnPrefixMessages].reduce((a, m) => a + estimateTokens(m), 0);
@@ -322,9 +322,9 @@ const MARKS = [FROM_PARENT, WATCHING, WAKEUP, ROUTINE];
 export const MID_TURN = "This arrived while you were working. It doesn't replace your task unless it says so.\n\n";
 
 /**
- * A marked message that reaches her mid-turn (after a tool result) is stored
+ * A marked message that reaches the agent mid-turn (after a tool result) is stored
  * as a user message. Hours into a long turn it can be the newest user-role
- * message while her ask sits far back or in a summary, and a model then
+ * message while its ask sits far back or in a summary, and a model then
  * reads it as the user's whole request. Said where it arrived, in the
  * request only: the same each time, so the prompt stays cacheable.
  */

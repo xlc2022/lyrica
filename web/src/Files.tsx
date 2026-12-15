@@ -13,7 +13,7 @@ import { ArtifactsTab, importArtifacts } from "./Artifacts.tsx";
 import { AutoNameDrawer, IMAGE_NAME, VIDEO_NAME, SortSelect, sortMedia, useMediaSort, type MediaSort } from "./MediaTools.tsx";
 import { Viewer } from "./Viewer.tsx";
 import { Icon } from "./icons.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { go } from "./route.ts";
 import { Crumbs, Main, PanelButtons, usePanel, type ShellContext } from "./Shell.tsx";
 import { SEARCH_TIP } from "./CommandOutput.tsx";
@@ -239,7 +239,7 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
   }, [base]);
   useEffect(() => { load(WORKDIR).catch(fail); }, [load]);
   // The tree follows the thread: every folder shown reloads when the thread's open stream finishes a tool call or a turn
-  // (the shell counts them per thread), and when the window comes back into focus, so a file she wrote shows without reopening the panel.
+  // (the shell counts them per thread), and when the window comes back into focus, so a file the agent wrote shows without reopening the panel.
   const shownDirs = useRef<string[]>([]);
   shownDirs.current = Object.keys(listings);
   const activity = ctx.activity[`${pool}/${threadId}`] ?? 0;
@@ -252,7 +252,7 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
     return () => removeEventListener("focus", on);
   }, [reloadShown]);
   // A linked file: its folders open and it is shown; a folder is only opened. Where the family's /shared is the
-  // thread's own `shared/` (a project chat), a /shared path opens there. A link she wrote relative to her folder
+  // thread's own `shared/` (a project chat), a /shared path opens there. A link the agent wrote relative to its folder
   // that isn't in it is looked for at the same place in /shared, then in each grant, before it is called missing.
   useEffect(() => {
     if (!path) return;
@@ -715,7 +715,7 @@ function MediaGrid({ kind, entries, filter, onFilter, sort, onSort, links, sel, 
     <>
       <div className="ifilter">
         <div className="seg" role="group" aria-label="Show">
-          {([["all", "All"], ["uploaded", "Uploaded"], ["made", `Made by ${her()}`]] as const).map(([k, l]) => (
+          {([["all", "All"], ["uploaded", "Uploaded"], ["made", `Made by ${agentName()}`]] as const).map(([k, l]) => (
             <button key={k} type="button" aria-pressed={filter === k} onClick={() => onFilter(k)}>{l}</button>
           ))}
         </div>

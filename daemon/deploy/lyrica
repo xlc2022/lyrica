@@ -1,6 +1,6 @@
 #!/bin/sh
-# `lyrica` on the PATH: the CLI, run as the lyrica user with her state folder,
-# so the files it makes are hers. install.sh fills in the two paths.
+# `lyrica` on the PATH: the CLI, run as the lyrica user with its state folder,
+# so the files it makes belong to that user. install.sh fills in the two paths.
 cli=@CLI@
 home=@STATE@
 case "$1" in

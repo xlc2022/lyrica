@@ -49,7 +49,7 @@ describe("changing the self.db passphrase", () => {
     expect(lockedAgain.d.locked).toBe(true);
     expect((await browser(lockedAgain.base).post("/api/unlock", { passphrase: "passphrase" })).status).toBe(401);
     expect((await browser(lockedAgain.base).post("/api/unlock", { passphrase: "fresh" })).status).toBe(200);
-    // A saved passphrase is re-saved with the new one, so she still starts unlocked.
+    // A saved passphrase is re-saved with the new one, so the server still starts unlocked.
     const ada2 = await login(lockedAgain.base, "ada", "pw");
     expect((await ada2.put(`/api/u/${rt.ada.id}/admin/passphrase`, { save: true, passphrase: "fresh" })).status).toBe(200);
     // Changing it again re-saves the saved copy with the newer passphrase.

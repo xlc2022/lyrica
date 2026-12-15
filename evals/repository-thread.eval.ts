@@ -143,7 +143,7 @@ describe("a thread with a repository, scripted", () => {
     const plain = s.thread();
     expect(guidance(plain)).not.toContain(split);
     expect(PROJECT_THREAD_GUIDELINES.join("\n")).toContain("only the files your brief gives you");
-    // Outside a project chat she codes in the thread itself.
+    // Outside a project chat the agent codes in the thread itself.
     expect(CODING_GUIDELINE).toContain("code in this thread");
     expect(CODING_GUIDELINE).toContain("child thread for it only if the user asks for one");
     chat.view.close();

@@ -12,7 +12,7 @@ Type=oneshot
 ExecStart=/usr/local/sbin/lyrica-update --request
 # Probation waits for the first unlock when no passphrase is saved.
 TimeoutStartSec=infinity
-# Builds stay out of the way of her turns.
+# Builds stay out of the way of the agent's turns.
 Nice=10
 IOSchedulingClass=idle
 PrivateTmp=yes

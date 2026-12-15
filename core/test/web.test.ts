@@ -4,7 +4,7 @@ import Database from "better-sqlite3-multiple-ciphers";
 import { runInNewContext } from "node:vm";
 import { aboutQuery, botCheck, unmarked, CHROMIUM_AGENT, cutPage, fetchArgv, fetchedPage, htmlMarkdown, outside, pdfText, renderArgv, renderedPage, SearchGate, searxngSearch, WebTally } from "../src/web.ts";
 
-// What web_fetch and web_search give her (docs/workspace.md, "Web").
+// What web_fetch and web_search give the agent (docs/workspace.md, "Web").
 
 const ARTICLE = `<!doctype html><html><head><title>Moths at night</title>
 <meta property="article:published_time" content="2026-03-04T10:00:00Z"></head><body>

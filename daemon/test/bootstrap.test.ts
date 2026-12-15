@@ -157,8 +157,8 @@ describe("setting up", () => {
   });
 });
 
-describe("her name", () => {
-  it("goes in her REGISTER's Name line and nowhere else in the persona, and answers while locked", async () => {
+describe("the agent's name", () => {
+  it("goes in REGISTER's Name line and nowhere else in the persona, and answers while locked", async () => {
     const f = await fresh();
     const setup = await browser(f.base).post<LoginResponse>("/api/setup", { code: f.code, passphrase: "passphrase", admin: ADMIN });
     const ada = await login(f.base, "ada", "pw");
@@ -310,7 +310,7 @@ describe("the tailnet", () => {
     expect((await ada.put(url, { authKey: KEY, leave: true, hostname: "no spaces" })).status).toBe(400);
   });
 
-  it("refuses to disconnect, leave or switch over her own tailnet address", async () => {
+  it("refuses to disconnect, leave or switch over the server's own tailnet address", async () => {
     const { d, ada, url } = await joined();
     await ada.put(url, { authKey: KEY });
     // Through `tailscale serve`: its own loopback port, with the browser's cookie.
@@ -325,7 +325,7 @@ describe("the tailnet", () => {
     expect((await ada.post<Tailnet>(`${url}/connect`)).body.state).toBe("connected");
   });
 
-  it("serves the Tailnet web mode through tailscale serve, adds her Tailscale address to the front door, and leaving turns it off", async () => {
+  it("serves the Tailnet web mode through tailscale serve, adds the server's Tailscale address to the front door, and leaving turns it off", async () => {
     const { d, ada, url, web, ts } = await joined();
     await ada.put(url, { authKey: KEY });
     const on = await ada.put<WebAccess>(web, { mode: "tailnet" });
@@ -335,12 +335,12 @@ describe("the tailnet", () => {
     expect(ts.calls().some((c) => c.args.slice(2).join(" ") === `serve --bg --https=443 http://127.0.0.1:${d.servePort}`)).toBe(true);
     // This machine couldn't check the name, so Direct stays on beside it.
     expect(on.body.direct).not.toBeNull();
-    // Her Tailscale address stands for the MagicDNS name, which this machine's resolver may not know.
+    // The server's Tailscale address stands for the MagicDNS name, which this machine's resolver may not know.
     expect(d.services!.web.frontDoor()).toEqual({ ports: [443, on.body.direct!.port], hosts: ["100.101.102.103"], exclude: [] });
 
     expect((await ada.del<Tailnet>(url)).body.state).toBe("notJoined");
     expect((await ada.get<WebAccess>(web)).body.mode).toBe("direct");
-    // Out of Tailnet mode, her address is no longer a front door: sandboxes see only Direct's port on this machine.
+    // Out of Tailnet mode, that address is no longer a front door: sandboxes see only Direct's port on this machine.
     expect(d.services!.web.frontDoor()).toEqual({ ports: [443, on.body.direct!.port], hosts: [], exclude: [] });
     const tail = ts.calls().map((c) => c.args.slice(2).join(" "));
     expect(tail.indexOf("serve reset")).toBeGreaterThan(-1);
@@ -378,11 +378,11 @@ describe("the tailnet", () => {
     });
   }
 
-  it("sends a plain-HTTP request at her tailnet address to the HTTPS front door, and believes a proxy's forwarded host for the origin check", async () => {
+  it("sends a plain-HTTP request at the server's tailnet address to the HTTPS front door, and believes a proxy's forwarded host for the origin check", async () => {
     const { d, ada, url, web, home, secrets, stop } = await joined();
     await ada.put(url, { authKey: KEY });
     const login = JSON.stringify({ login: "ada", password: "pw" });
-    // Her userspace tailscaled hands <her address>:7340 and :7342 to the same loopback ports: Direct is on, but not at that address.
+    // The userspace tailscaled hands <the server's address>:7340 and :7342 to the same loopback ports: Direct is on, but not at that address.
     const dir = (await ada.get<WebAccess>(web)).body.direct!;
     let r = await raw(d.port, "GET", "/", { host: "100.101.102.103:7340" });
     expect(r.status).toBe(403);
@@ -400,7 +400,7 @@ describe("the tailnet", () => {
     expect(readFileSync(join(home, "web-front"), "utf8").trim()).toBe("none");
     r = await raw(d.servePort, "GET", "/api/state", { host: "lyrica.example.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "100.64.0.9" });
     expect(r.status).toBe(403);
-    // With Tailnet on, the request is sent to her name.
+    // With Tailnet on, the request is sent to the server's tailnet name.
     expect((await ada.put<WebAccess>(web, { mode: "tailnet" })).status).toBe(200);
     expect(readFileSync(join(home, "web-front"), "utf8").trim()).toBe("tailnet");
     // Only the serve port has tailscale serve in front: on the main port the same headers are a tailnet peer's, and it is still a wrong door.
@@ -462,7 +462,7 @@ describe("the tailnet", () => {
     expect((await ada.get<WebAccess>(web)).body.mode).toBe("direct");
   });
 
-  it("says when her tailscaled isn't installed", async () => {
+  it("says when lyrica-tailscaled isn't installed", async () => {
     const f = await fresh({ tailnet: { binary: "/nonexistent/tailscale" } });
     const setup = await browser(f.base).post<LoginResponse>("/api/setup", { code: f.code, passphrase: "passphrase", admin: ADMIN });
     const ada = await login(f.base, "ada", "pw");

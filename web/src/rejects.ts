@@ -1,8 +1,8 @@
-// Her rejected image attempts (docs/ux.md §6, "An image the agent made"): the image tool's reject moves an attempt into
+// The agent's rejected image attempts (docs/ux.md §6, "An image the agent made"): the image tool's reject moves an attempt into
 // the images folder's rejected/, and pick brings one back to show last. Kept apart from Messages.tsx so a test can check it.
 import type { ImagePart, MessagePart } from "./api.ts";
 
-/** A message in the conversation, in order: her parts, or a person's message, which starts a new turn. */
+/** A message in the conversation, in order: the agent's parts, or a person's message, which starts a new turn. */
 export interface TurnEntry { key: string; parts?: MessagePart[]; user?: boolean }
 
 /** How one message shows its image parts: each by its index, with its paths cut down, and the turn's group of rejects before one. */
@@ -13,7 +13,7 @@ export interface MessageImages {
   groups: Map<number, RejectedImage[]>;
   /**
    * Set on the message that holds the group: the key of the last message that folds under its marker with it. The fold
-   * runs from this message to the image she kept: through the message that made it, up to the call that made it
+   * runs from this message to the image the agent kept: through the message that made it, up to the call that made it
    * (`foldParts`: how many of that message's parts fold; the rest, from the call on, stays in view), or when none
    * was kept, through the last message holding a rejected attempt.
    */
@@ -21,7 +21,7 @@ export interface MessageImages {
   foldParts?: number;
 }
 
-/** A rejected attempt where it lies now; `deleted` once she cleared the rejected images, at the person's word. */
+/** A rejected attempt where it lies now; `deleted` once the agent cleared the rejected images, at the person's word. */
 export type RejectedImage = ImagePart & { deleted?: true };
 
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -87,8 +87,8 @@ export function sortImages(entries: TurnEntry[]): Map<string, MessageImages> {
     if (!anchor) return;
     const m = out.get(anchor.key)!;
     m.groups.set(anchor.i, group);
-    // The fold: from the anchor's message up to the call that made the image she kept, or through the last rejected
-    // attempt when she kept none. None when a kept image shares the anchor's message.
+    // The fold: from the anchor's message up to the call that made the image the agent kept, or through the last rejected
+    // attempt when it kept none. None when a kept image shares the anchor's message.
     const isRejected = (s: Seen) => rejected.has(nameOf(s.path)) || deleted.has(nameOf(s.path));
     const firstKept = seen.filter((s) => s.at >= anchor!.at && kept.has(s.part)).sort((a, b) => a.at - b.at || a.i - b.i)[0];
     if (firstKept?.at === anchor.at) return;
@@ -97,7 +97,7 @@ export function sortImages(entries: TurnEntry[]): Map<string, MessageImages> {
       m.fold = entries[lastRejected]!.key;
       return;
     }
-    // Her words before the kept image are about the attempts before it: they fold; from the call that made or picked it on stays.
+    // The agent's words before the kept image are about the attempts before it: they fold; from the call that made or picked it on stays.
     const parts = entries[firstKept.at]!.parts ?? [];
     let upTo = firstKept.i;
     for (let i = firstKept.i - 1; i >= 0; i--) {

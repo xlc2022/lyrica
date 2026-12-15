@@ -85,7 +85,7 @@ describe("sleep in lyricad", () => {
     await s.talk();
     const runs = async () => (await s.ada.get<{ entries: unknown[] }>(`${s.u}/sleep/history`)).body.entries.length;
     const tick = (iso: string) => (s.d as unknown as { tick(now: Date): void }).tick(new Date(iso));
-    tick("2026-10-22T04:00:10Z"); // the server's 04:00 (UTC in tests): not hers
+    tick("2026-10-22T04:00:10Z"); // the server's 04:00 (UTC in tests): not the user's
     await new Promise((r) => setTimeout(r, 100));
     expect(await runs()).toBe(0);
     const events = s.sleepEvents();
@@ -212,7 +212,7 @@ describe("sleep in lyricad", () => {
     expect(history.entries.map((r) => r.skipReason)).toEqual(["endpoint-down", "no-activity"]);
   });
 
-  it("starts a chat from an item, where she speaks first, and dismisses others", async () => {
+  it("starts a chat from an item, where the agent speaks first, and dismisses others", async () => {
     const s = await setup();
     await s.talk();
     s.model.respond((c) => {
@@ -238,7 +238,7 @@ describe("sleep in lyricad", () => {
     }
     expect(page.messages.map((m) => m.role)).toEqual(["assistant"]);
     expect(page.messages[0]!.parts).toContainEqual({ type: "text", text: "Did the pelicans come back?" });
-    // Her turn and its title call are done before counting.
+    // The agent's turn and its title call are done before counting.
     await s.d.services!.host.get(s.rt.ada.id, "general", thread.id).settled();
     await new Promise((r) => setTimeout(r, 200));
     const calls = s.model.requests.length;
@@ -332,10 +332,10 @@ describe("sleep in lyricad", () => {
       expect(entries.filter((e) => e.message?.role === "assistant")).toHaveLength(1);
       expect(entries.filter((e) => e.message?.role === "user")).toHaveLength(1);
     } finally { view.close(); }
-    // Her turns carry tools; a title call that may land after her reply doesn't count.
+    // The agent's turns carry tools; a title call that may land after its reply doesn't count.
     const turns = s.model.requests.filter((r) => r.tools?.length);
     expect(turns).toHaveLength(2);
-    // Pi also projects her per-turn context as a user message. Count the opening itself.
+    // Pi also projects the agent's per-turn context as a user message. Count the opening itself.
     expect(turns[1]!.messages.filter((m) => m.role === "user" && JSON.stringify(m.content).includes(OPENING))).toHaveLength(1);
   });
 

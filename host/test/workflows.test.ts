@@ -23,14 +23,14 @@ afterEach(async () => {
   for (const o of open.splice(0)) await o.close();
 });
 
-const FLUX_CKPT = safetensors({ "model.diffusion_model.double_blocks.0.img_attn.qkv.weight": {}, "vae.decoder.conv_in.weight": {}, "text_encoders.t5xxl.x": {} });
-const FLUX_LORA = safetensors({ "diffusion_model.double_blocks.0.img_attn.qkv.lora_A.weight": {}, "diffusion_model.double_blocks.0.img_attn.qkv.lora_B.weight": {} });
+const SDXL_CKPT = safetensors({ "model.diffusion_model.input_blocks.0.0.weight": {}, "first_stage_model.decoder.conv_in.weight": {}, "conditioner.embedders.1.model.x": {} });
+const SDXL_LORA = safetensors({ "lora_unet_input_blocks_4_1_proj_in.lora_down.weight": {}, "lora_te2_text_model_encoder_layers_0_mlp_fc1.lora_down.weight": {} });
 
 /** A text-to-image workflow as ComfyUI's Export (API) writes it, from the user's own machine. */
 function exported(prompt = "a lighthouse at dusk") {
   return {
-    "4": { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: "flux1-schnell-fp8.safetensors" }, _meta: { title: "Load Checkpoint" } },
-    "10": { class_type: "LoraLoaderModelOnly", inputs: { model: ["4", 0], lora_name: "Styles\\flux-style.safetensors", strength_model: 0.7 } },
+    "4": { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: "sdxl-base.safetensors" }, _meta: { title: "Load Checkpoint" } },
+    "10": { class_type: "LoraLoaderModelOnly", inputs: { model: ["4", 0], lora_name: "Styles\\sdxl-style.safetensors", strength_model: 0.7 } },
     "6": { class_type: "CLIPTextEncode", inputs: { text: prompt, clip: ["4", 1] } },
     "7": { class_type: "CLIPTextEncode", inputs: { text: "blurry", clip: ["4", 1] } },
     "5": { class_type: "EmptyLatentImage", inputs: { width: 832, height: 1216, batch_size: 1 } },
@@ -42,19 +42,19 @@ function exported(prompt = "a lighthouse at dusk") {
 }
 
 const PARTS: Part[] = [
-  { file: "shared/flux1-schnell-fp8.safetensors", size: 1, format: "safetensors", role: "checkpoint", slot: null, arch: "flux", precision: "fp8" },
-  { file: "shared/flux-style.safetensors", size: 1, format: "safetensors", role: "lora", slot: null, arch: "flux", precision: "bf16" },
+  { file: "shared/sdxl-base.safetensors", size: 1, format: "safetensors", role: "checkpoint", slot: null, arch: "sdxl", precision: "fp8" },
+  { file: "shared/sdxl-style.safetensors", size: 1, format: "safetensors", role: "lora", slot: null, arch: "sdxl", precision: "bf16" },
   { file: "lyrica/huggingface/a/b/unet_high.safetensors", size: 1, format: "safetensors", role: "diffusion", slot: "high", arch: "wan2.2-t2v-14b", precision: "fp8" },
 ];
 
 describe("importing a workflow", () => {
   it("turns an export's loaders into parts, its saves into the websocket, and guesses its blanks", () => {
-    const d = importWorkflow(exported(MARKER), "Flux styled", "create", PARTS);
+    const d = importWorkflow(exported(MARKER), "SDXL styled", "create", PARTS);
     expect(d.loaders).toBeNull();
-    expect(d.arch).toBe("flux");
-    expect(d.parts).toEqual([{ role: "checkpoint", slot: null, file: "shared/flux1-schnell-fp8.safetensors", added: false }]);
+    expect(d.arch).toBe("sdxl");
+    expect(d.parts).toEqual([{ role: "checkpoint", slot: null, file: "shared/sdxl-base.safetensors", added: false }]);
     // The LoRA straight off the model, named with the user's own folder, is this host's file.
-    expect(d.loras).toEqual([{ file: "shared/flux-style.safetensors", strength: 0.7 }]);
+    expect(d.loras).toEqual([{ file: "shared/sdxl-style.safetensors", strength: 0.7 }]);
     expect(Object.keys(d.workflow).sort()).toEqual(["3", "5", "6", "7", "8", "9"]);
     expect(d.dropped).toEqual(["11 (PreviewImage)"]);
     expect(d.workflow["9"]).toEqual({ class_type: "SaveImageWebsocket", inputs: { images: ["8", 0] } });
@@ -72,8 +72,8 @@ describe("importing a workflow", () => {
     const t: Template = { name: "custom-00000000", arch: d.arch, does: ["create"], checkpoint: true, clipType: null, parts: partSpecs(d.parts), references: 0, mask: false, workflow: d.workflow, custom: { name: "x", from: "import", made: "" } };
     expect(checkTemplate(t, null).problems).toEqual([]);
     const graph = fill(t, d.parts.map((p) => ({ ...p, file: p.file! })), d.loras, { prompt: "p", negativePrompt: "n", seed: 1, steps: 6, cfg: 1, sampler: "euler", scheduler: "simple", width: 832, height: 1216, count: 1 });
-    expect(graph.load_checkpoint).toEqual({ class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: "shared/flux1-schnell-fp8.safetensors" } });
-    expect(graph.lora_0!.inputs).toMatchObject({ lora_name: "shared/flux-style.safetensors", strength_model: 0.7 });
+    expect(graph.load_checkpoint).toEqual({ class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: "shared/sdxl-base.safetensors" } });
+    expect(graph.lora_0!.inputs).toMatchObject({ lora_name: "shared/sdxl-style.safetensors", strength_model: 0.7 });
     expect(graph["3"]!.inputs.model).toEqual(["lora_0", 0]);
     expect(graph["6"]!.inputs).toEqual({ text: "p", clip: ["load_checkpoint", 1] });
   });
@@ -129,11 +129,11 @@ describe("importing a workflow", () => {
 describe("the workflow API", () => {
   async function stack(o: { extra?: string[]; noNodes?: boolean; files?: Record<string, Buffer> } = {}) {
     const models = mkdtempSync(join(tmpdir(), "lyrica-wf-models-"));
-    for (const [path, data] of Object.entries(o.files ?? { "shared/flux1-schnell-fp8.safetensors": FLUX_CKPT, "shared/flux-style.safetensors": FLUX_LORA })) {
+    for (const [path, data] of Object.entries(o.files ?? { "shared/sdxl-base.safetensors": SDXL_CKPT, "shared/sdxl-style.safetensors": SDXL_LORA })) {
       mkdirSync(dirname(join(models, path)), { recursive: true });
       writeFileSync(join(models, path), data);
     }
-    const classes = ["CLIPTextEncode", "EmptyLatentImage", "KSampler", "VAEDecode", "SaveImageWebsocket", "CheckpointLoaderSimple", "LoraLoaderModelOnly", "FluxGuidance", "ModelSamplingFlux", ...(o.extra ?? [])];
+    const classes = ["CLIPTextEncode", "EmptyLatentImage", "KSampler", "VAEDecode", "SaveImageWebsocket", "CheckpointLoaderSimple", "LoraLoaderModelOnly", ...(o.extra ?? [])];
     const objectInfo = Object.fromEntries(classes.map((c) => [c, { input: { required: { x: ["INT", { default: 3 }] } }, output_node: c.startsWith("Save") || c.startsWith("Preview"), output: ["LATENT"], output_name: ["LATENT"], category: "test" }]));
     const comfyFake = await fakeComfy(o.noNodes ? {} : { objectInfo });
     open.push(comfyFake);
@@ -167,7 +167,7 @@ describe("the workflow API", () => {
 
   it("imports, saves, runs, revises and restores a workflow, and deletes it with its recipe", async () => {
     const s = await stack();
-    const imported = await s.api("/host/v1/workflows/import", { body: { workflow: exported(), name: "Flux styled", does: "create" } });
+    const imported = await s.api("/host/v1/workflows/import", { body: { workflow: exported(), name: "SDXL styled", does: "create" } });
     expect(imported.status).toBe(200);
     // ComfyUI hasn't run yet: nodes can't be checked.
     expect(imported.body).toMatchObject({ problems: [], missingNodes: null });
@@ -175,8 +175,8 @@ describe("the workflow API", () => {
     const saved = await s.api("/host/v1/workflows", { body: { name: d.label, does: d.does, arch: d.arch, workflow: d.workflow, loaders: d.loaders, clipType: d.clipType, video: d.video, parts: d.parts, loras: d.loras, defaults: d.defaults } });
     expect(saved.status).toBe(200);
     const { workflow, recipe } = saved.body;
-    expect(workflow).toMatchObject({ label: "Flux styled", from: "import", does: ["create"], recipes: [{ id: recipe.id, name: "Flux styled" }] });
-    expect(recipe).toMatchObject({ state: "confirmed", ready: true, custom: true, template: workflow.name, loras: [{ file: "shared/flux-style.safetensors", strength: 0.7 }] });
+    expect(workflow).toMatchObject({ label: "SDXL styled", from: "import", does: ["create"], recipes: [{ id: recipe.id, name: "SDXL styled" }] });
+    expect(recipe).toMatchObject({ state: "confirmed", ready: true, custom: true, template: workflow.name, loras: [{ file: "shared/sdxl-style.safetensors", strength: 0.7 }] });
     expect(existsSync(join(s.dataDir, "workflows", `${workflow.name}.json`))).toBe(true);
 
     const made = await s.api("/host/v1/images/create", { body: { recipe: recipe.id, prompt: MARKER, seed: 5 } });
@@ -223,7 +223,7 @@ describe("the workflow API", () => {
   });
 
   async function saveImported(s: Awaited<ReturnType<typeof stack>>, extra: Record<string, unknown> = {}) {
-    const d = (await s.api("/host/v1/workflows/import", { body: { workflow: exported(), name: "Flux styled", does: "create" } })).body.draft;
+    const d = (await s.api("/host/v1/workflows/import", { body: { workflow: exported(), name: "SDXL styled", does: "create" } })).body.draft;
     return s.api("/host/v1/workflows", { body: { name: d.label, does: d.does, arch: d.arch, workflow: { ...d.workflow, ...extra }, loaders: d.loaders, clipType: d.clipType, video: d.video, parts: d.parts, loras: d.loras, defaults: d.defaults } });
   }
 
@@ -231,44 +231,44 @@ describe("the workflow API", () => {
     const from = await stack();
     const { recipe } = (await saveImported(from)).body;
     // The other host has the checkpoint in a folder of its own, by the same name and size, and not the LoRA.
-    const to = await stack({ files: { "mine/flux1-schnell-fp8.safetensors": FLUX_CKPT } });
+    const to = await stack({ files: { "mine/sdxl-base.safetensors": SDXL_CKPT } });
     const bundle = (await from.api(`/host/v1/recipes/${recipe.id}/export`)).body;
-    expect(bundle.recipe).toMatchObject({ id: recipe.id, name: "Flux styled", loras: [{ file: "shared/flux-style.safetensors", strength: 0.7 }] });
-    expect(bundle.workflow).toMatchObject({ label: "Flux styled", from: "import", does: "create", arch: "flux" });
+    expect(bundle.recipe).toMatchObject({ id: recipe.id, name: "SDXL styled", loras: [{ file: "shared/sdxl-style.safetensors", strength: 0.7 }] });
+    expect(bundle.workflow).toMatchObject({ label: "SDXL styled", from: "import", does: "create", arch: "sdxl" });
     expect(bundle.files).toEqual([
-      { file: "shared/flux1-schnell-fp8.safetensors", size: FLUX_CKPT.length, sha256: null, origin: null },
-      { file: "shared/flux-style.safetensors", size: FLUX_LORA.length, sha256: null, origin: null },
+      { file: "shared/sdxl-base.safetensors", size: SDXL_CKPT.length, sha256: null, origin: null },
+      { file: "shared/sdxl-style.safetensors", size: SDXL_LORA.length, sha256: null, origin: null },
     ]);
 
     // Planning saves nothing.
     const plan = (await to.api("/host/v1/recipes/import", { body: { ...bundle, check: true } })).body;
     expect(plan.placed.map((p: { file: string; how: string; to: string }) => [p.file, p.how, p.to])).toEqual([
-      ["shared/flux1-schnell-fp8.safetensors", "here", "mine/flux1-schnell-fp8.safetensors"],
-      ["shared/flux-style.safetensors", "copy", "lyrica/upload/flux-style.safetensors"],
+      ["shared/sdxl-base.safetensors", "here", "mine/sdxl-base.safetensors"],
+      ["shared/sdxl-style.safetensors", "copy", "lyrica/upload/sdxl-style.safetensors"],
     ]);
     expect(plan.existing).toBeNull();
-    expect((await to.api("/host/v1/recipes")).body.recipes).toEqual([expect.objectContaining({ name: "flux1 schnell fp8", state: "proposed" })]);
+    expect((await to.api("/host/v1/recipes")).body.recipes).toEqual([expect.objectContaining({ name: "sdxl base", state: "proposed" })]);
 
     const made = (await to.api("/host/v1/recipes/import", { body: bundle })).body;
-    expect(made.copies).toEqual([{ file: "shared/flux-style.safetensors", name: "flux-style.safetensors", size: FLUX_LORA.length, to: "lyrica/upload/flux-style.safetensors" }]);
+    expect(made.copies).toEqual([{ file: "shared/sdxl-style.safetensors", name: "sdxl-style.safetensors", size: SDXL_LORA.length, to: "lyrica/upload/sdxl-style.safetensors" }]);
     expect(made.recipe).toMatchObject({
-      name: "Flux styled", state: "confirmed", ready: false, custom: true, copiedFrom: recipe.id,
-      parts: [{ role: "checkpoint", file: "mine/flux1-schnell-fp8.safetensors" }], loras: [{ file: "lyrica/upload/flux-style.safetensors", strength: 0.7 }],
+      name: "SDXL styled", state: "confirmed", ready: false, custom: true, copiedFrom: recipe.id,
+      parts: [{ role: "checkpoint", file: "mine/sdxl-base.safetensors" }], loras: [{ file: "lyrica/upload/sdxl-style.safetensors", strength: 0.7 }],
     });
     const workflows = (await to.api("/host/v1/workflows")).body.workflows;
-    expect(workflows).toEqual([expect.objectContaining({ label: "Flux styled", from: "import", recipes: [{ id: made.recipe.id, name: "Flux styled" }] })]);
+    expect(workflows).toEqual([expect.objectContaining({ label: "SDXL styled", from: "import", recipes: [{ id: made.recipe.id, name: "SDXL styled" }] })]);
 
     // lyricad carries the LoRA in pieces read from the first host.
-    const head = await from.api(`/host/v1/parts/content?file=${encodeURIComponent("shared/flux-style.safetensors")}&offset=8&length=16`);
+    const head = await from.api(`/host/v1/parts/content?file=${encodeURIComponent("shared/sdxl-style.safetensors")}&offset=8&length=16`);
     expect(head.status).toBe(200);
     expect(head.headers["content-length"]).toBe("16");
-    expect(head.headers["x-file-size"]).toBe(String(FLUX_LORA.length));
-    expect(head.body).toBe(FLUX_LORA.subarray(8, 24).toString("utf8"));
+    expect(head.headers["x-file-size"]).toBe(String(SDXL_LORA.length));
+    expect(head.body).toBe(SDXL_LORA.subarray(8, 24).toString("utf8"));
     expect((await from.api("/host/v1/parts/content?file=elsewhere.safetensors")).status).toBe(404);
 
     // Once it has arrived, the copy is ready; copying again gives back the same model and copies nothing.
     mkdirSync(join(to.models, "lyrica/upload"), { recursive: true });
-    writeFileSync(join(to.models, "lyrica/upload/flux-style.safetensors"), FLUX_LORA);
+    writeFileSync(join(to.models, "lyrica/upload/sdxl-style.safetensors"), SDXL_LORA);
     await to.api("/host/v1/scan", { method: "POST" });
     const again = (await to.api("/host/v1/recipes/import", { body: bundle })).body;
     expect(again).toMatchObject({ recipe: { id: made.recipe.id, ready: true }, copies: [] });
@@ -277,8 +277,8 @@ describe("the workflow API", () => {
 
   it("copies a model on a built-in template only to a host that has the template, and refuses a bad path", async () => {
     const from = await stack();
-    const flux = (await from.api("/host/v1/recipes")).body.recipes.find((r: { name: string }) => r.name === "flux1 schnell fp8");
-    const bundle = (await from.api(`/host/v1/recipes/${flux.id}/export`)).body;
+    const sdxl = (await from.api("/host/v1/recipes")).body.recipes.find((r: { name: string }) => r.name === "sdxl base");
+    const bundle = (await from.api(`/host/v1/recipes/${sdxl.id}/export`)).body;
     expect(bundle.workflow).toBeNull();
     const to = await stack({ files: {} });
     const missing = await to.api("/host/v1/recipes/import", { body: { ...bundle, recipe: { ...bundle.recipe, template: "no-such-template" } } });
@@ -287,7 +287,7 @@ describe("the workflow API", () => {
     const outside = await to.api("/host/v1/recipes/import", { body: { ...bundle, files: [{ file: "../etc/passwd", size: 1, sha256: null, origin: null }] } });
     expect(outside.status).toBe(400);
     const made = (await to.api("/host/v1/recipes/import", { body: bundle })).body;
-    expect(made.recipe).toMatchObject({ template: flux.template, state: "confirmed", ready: false, parts: [{ role: "checkpoint", file: "lyrica/upload/flux1-schnell-fp8.safetensors" }] });
+    expect(made.recipe).toMatchObject({ template: sdxl.template, state: "confirmed", ready: false, parts: [{ role: "checkpoint", file: "lyrica/upload/sdxl-base.safetensors" }] });
   });
 
   it("copies a P-H3-Image recipe with its 8-megapixel defaults, which other templates refuse", async () => {
@@ -299,9 +299,9 @@ describe("the workflow API", () => {
     const made = await to.api("/host/v1/recipes/import", { body: { ...bundle, check: true } });
     expect(made.body.error?.message).toBeUndefined();
     expect(made.status).toBe(200);
-    const flux = await to.api("/host/v1/recipes/import", { body: { ...bundle, check: true, recipe: { ...bundle.recipe, template: "flux" } } });
-    expect(flux.status).toBe(400);
-    expect(flux.body.error.message).toMatch(/width must be a number from 256 to 2048/);
+    const sdxl = await to.api("/host/v1/recipes/import", { body: { ...bundle, check: true, recipe: { ...bundle.recipe, template: "sdxl" } } });
+    expect(sdxl.status).toBe(400);
+    expect(sdxl.body.error.message).toMatch(/width must be a number from 256 to 2048/);
   });
 
   it("refuses to run a workflow saved before ComfyUI reported its nodes when one of them writes files", async () => {
@@ -352,68 +352,68 @@ describe("the workflow API", () => {
   it("edits a built-in recipe's workflow in place: the model gets its own revision, the built-in stays, and Reset puts it back", async () => {
     const s = await stack({ extra: ["ConditioningZeroOut", "EmptySD3LatentImage"] });
     const proposed = (await s.api("/host/v1/recipes?state=proposed")).body.recipes;
-    const flux = proposed.find((r: { arch: string }) => r.arch === "flux");
-    await s.api(`/host/v1/recipes/${flux.id}/confirm`, { body: {} });
+    const sdxl = proposed.find((r: { arch: string }) => r.arch === "sdxl");
+    await s.api(`/host/v1/recipes/${sdxl.id}/confirm`, { body: {} });
     // No starter gave it settings: steps of its own, for the check below that a fixed value leaves them no input.
-    await s.api(`/host/v1/recipes/${flux.id}`, { method: "PATCH", body: { op: "defaults", defaults: { steps: 4 } } });
+    await s.api(`/host/v1/recipes/${sdxl.id}`, { method: "PATCH", body: { op: "defaults", defaults: { steps: 4 } } });
     // Read: the built-in as it ships.
-    const shipped = await s.api(`/host/v1/recipes/${flux.id}/workflow`, { method: "GET" });
+    const shipped = await s.api(`/host/v1/recipes/${sdxl.id}/workflow`, { method: "GET" });
     expect(shipped.status).toBe(200);
-    expect(shipped.body).toMatchObject({ builtIn: true, name: "flux", base: "flux", label: flux.name, revision: 0, problems: [] });
+    expect(shipped.body).toMatchObject({ builtIn: true, name: "sdxl", base: "sdxl", label: sdxl.name, revision: 0, problems: [] });
     // A name on its own renames the model and leaves it on the built-in: nothing is written to workflows/.
-    const named = await s.api(`/host/v1/recipes/${flux.id}/workflow`, { method: "PUT", body: { name: "Flux dev" } });
-    expect(named.body).toMatchObject({ builtIn: true, name: "flux", label: "Flux dev", revision: 0, recipes: [{ id: flux.id, name: "Flux dev" }] });
-    expect((await s.api(`/host/v1/recipes/${flux.id}`, { method: "GET" })).body).toMatchObject({ name: "Flux dev", template: "flux", custom: false });
+    const named = await s.api(`/host/v1/recipes/${sdxl.id}/workflow`, { method: "PUT", body: { name: "SDXL dev" } });
+    expect(named.body).toMatchObject({ builtIn: true, name: "sdxl", label: "SDXL dev", revision: 0, recipes: [{ id: sdxl.id, name: "SDXL dev" }] });
+    expect((await s.api(`/host/v1/recipes/${sdxl.id}`, { method: "GET" })).body).toMatchObject({ name: "SDXL dev", template: "sdxl", custom: false });
     expect(readdirSync(join(s.dataDir, "workflows"))).toEqual([]);
-    flux.name = "Flux dev";
+    sdxl.name = "SDXL dev";
     // A name with a workflow the check refuses renames nothing, and the model stays on the built-in.
-    const refusedBuiltIn = await s.api(`/host/v1/recipes/${flux.id}/workflow`, { method: "PUT", body: { name: "Never", workflow: { "1": { class_type: "KSampler", inputs: {} } } } });
+    const refusedBuiltIn = await s.api(`/host/v1/recipes/${sdxl.id}/workflow`, { method: "PUT", body: { name: "Never", workflow: { "1": { class_type: "KSampler", inputs: {} } } } });
     expect(refusedBuiltIn.status).toBe(400);
-    expect((await s.api(`/host/v1/recipes/${flux.id}`, { method: "GET" })).body).toMatchObject({ name: "Flux dev", template: "flux", custom: false });
+    expect((await s.api(`/host/v1/recipes/${sdxl.id}`, { method: "GET" })).body).toMatchObject({ name: "SDXL dev", template: "sdxl", custom: false });
     expect(readdirSync(join(s.dataDir, "workflows"))).toEqual([]);
     // Save: a workflow of the model's own, named after it, on the built-in as its base; the built-in is untouched.
     const workflow = structuredClone(shipped.body.workflow) as Record<string, { inputs: Record<string, unknown> }>;
     const sampler = Object.entries(workflow).find(([, n]) => "steps" in n.inputs)!;
     sampler[1].inputs.denoise = 0.9;
-    const edited = await s.api(`/host/v1/recipes/${flux.id}/workflow`, { method: "PUT", body: { workflow } });
+    const edited = await s.api(`/host/v1/recipes/${sdxl.id}/workflow`, { method: "PUT", body: { workflow } });
     expect(edited.status).toBe(200);
-    expect(edited.body).toMatchObject({ builtIn: false, from: "copy", base: "flux", label: flux.name, revision: 1, problems: [], recipes: [{ id: flux.id, name: flux.name }] });
+    expect(edited.body).toMatchObject({ builtIn: false, from: "copy", base: "sdxl", label: sdxl.name, revision: 1, problems: [], recipes: [{ id: sdxl.id, name: sdxl.name }] });
     expect(edited.body.workflow[sampler[0]].inputs.denoise).toBe(0.9);
-    expect(s.templates.get("flux")!.custom).toBeUndefined();
-    const recipe = (await s.api(`/host/v1/recipes/${flux.id}`, { method: "GET" })).body;
-    expect(recipe).toMatchObject({ name: flux.name, template: edited.body.name, custom: true, workflowBase: "flux" });
+    expect(s.templates.get("sdxl")!.custom).toBeUndefined();
+    const recipe = (await s.api(`/host/v1/recipes/${sdxl.id}`, { method: "GET" })).body;
+    expect(recipe).toMatchObject({ name: sdxl.name, template: edited.body.name, custom: true, workflowBase: "sdxl" });
     // A name on its own renames the model and relabels its workflow, with no new revision; with edits, it rides along.
-    const renamed = await s.api(`/host/v1/recipes/${flux.id}/workflow`, { method: "PUT", body: { name: " Flux, my way " } });
+    const renamed = await s.api(`/host/v1/recipes/${sdxl.id}/workflow`, { method: "PUT", body: { name: " SDXL, my way " } });
     expect(renamed.status).toBe(200);
-    expect(renamed.body).toMatchObject({ name: edited.body.name, label: "Flux, my way", revision: 1, recipes: [{ id: flux.id, name: "Flux, my way" }] });
-    expect((await s.api(`/host/v1/recipes/${flux.id}`, { method: "GET" })).body).toMatchObject({ name: "Flux, my way", template: edited.body.name });
-    expect((await s.api(`/host/v1/recipes/${flux.id}/workflow`, { method: "PUT", body: { name: "  " } })).status).toBe(400);
+    expect(renamed.body).toMatchObject({ name: edited.body.name, label: "SDXL, my way", revision: 1, recipes: [{ id: sdxl.id, name: "SDXL, my way" }] });
+    expect((await s.api(`/host/v1/recipes/${sdxl.id}`, { method: "GET" })).body).toMatchObject({ name: "SDXL, my way", template: edited.body.name });
+    expect((await s.api(`/host/v1/recipes/${sdxl.id}/workflow`, { method: "PUT", body: { name: "  " } })).status).toBe(400);
     // A save the check refuses renames nothing.
     const broken = structuredClone(workflow);
     delete (broken as Record<string, unknown>)[sampler[0]];
-    const refused = await s.api(`/host/v1/recipes/${flux.id}/workflow`, { method: "PUT", body: { name: "Never", workflow: broken } });
+    const refused = await s.api(`/host/v1/recipes/${sdxl.id}/workflow`, { method: "PUT", body: { name: "Never", workflow: broken } });
     expect(refused.status).toBe(400);
-    expect((await s.api(`/host/v1/recipes/${flux.id}`, { method: "GET" })).body).toMatchObject({ name: "Flux, my way" });
+    expect((await s.api(`/host/v1/recipes/${sdxl.id}`, { method: "GET" })).body).toMatchObject({ name: "SDXL, my way" });
     // The model still fills and runs; a second save is revision 2 of the same workflow.
-    expect((await s.api("/host/v1/images/create", { body: { recipe: flux.id, prompt: "x" } })).status).toBe(200);
+    expect((await s.api("/host/v1/images/create", { body: { recipe: sdxl.id, prompt: "x" } })).status).toBe(200);
     sampler[1].inputs.denoise = 0.8;
     // Steps set to a fixed value in the workflow: the model's own steps has no input left, and its listing says so.
     expect(recipe.unbound).toEqual([]);
     expect(sampler[1].inputs.steps).toBe("$steps");
     sampler[1].inputs.steps = 9;
-    const again = await s.api(`/host/v1/recipes/${flux.id}/workflow`, { method: "PUT", body: { workflow } });
-    expect(again.body).toMatchObject({ name: edited.body.name, revision: 2, label: "Flux, my way" });
-    expect((await s.api(`/host/v1/recipes/${flux.id}`, { method: "GET" })).body.unbound).toEqual(["steps"]);
+    const again = await s.api(`/host/v1/recipes/${sdxl.id}/workflow`, { method: "PUT", body: { workflow } });
+    expect(again.body).toMatchObject({ name: edited.body.name, revision: 2, label: "SDXL, my way" });
+    expect((await s.api(`/host/v1/recipes/${sdxl.id}`, { method: "GET" })).body.unbound).toEqual(["steps"]);
     expect(readdirSync(join(s.dataDir, "workflows")).sort()).toEqual([`${edited.body.name}.json`, `${edited.body.name}.revisions.json`]);
     // Reset: back on the built-in, the model's own workflow and revisions gone.
-    const reset = await s.api(`/host/v1/recipes/${flux.id}/workflow`, { method: "DELETE" });
+    const reset = await s.api(`/host/v1/recipes/${sdxl.id}/workflow`, { method: "DELETE" });
     expect(reset.status).toBe(200);
-    expect(reset.body).toMatchObject({ builtIn: true, name: "flux" });
-    expect((await s.api(`/host/v1/recipes/${flux.id}`, { method: "GET" })).body).toMatchObject({ template: "flux", custom: false, workflowBase: null, unbound: [] });
+    expect(reset.body).toMatchObject({ builtIn: true, name: "sdxl" });
+    expect((await s.api(`/host/v1/recipes/${sdxl.id}`, { method: "GET" })).body).toMatchObject({ template: "sdxl", custom: false, workflowBase: null, unbound: [] });
     expect(s.templates.has(edited.body.name)).toBe(false);
     expect(readdirSync(join(s.dataDir, "workflows"))).toEqual([]);
     // An imported workflow has no template to go back to.
-    const resetAgain = await s.api(`/host/v1/recipes/${flux.id}/workflow`, { method: "DELETE" });
+    const resetAgain = await s.api(`/host/v1/recipes/${sdxl.id}/workflow`, { method: "DELETE" });
     expect(resetAgain.status).toBe(400);
     expect(resetAgain.body.error.message).toMatch(/on its template already/);
   });

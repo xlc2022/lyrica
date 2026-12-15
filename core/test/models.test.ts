@@ -227,7 +227,7 @@ describe("endpoints", () => {
     const { models, ada, gpu, openrouter, localRef, cloudRef, ctx } = await withModels();
     models.setColumnTask(ada.id, "general", "chat", [cloudRef, localRef]);
     models.setDisabled(ada, [cloudRef.offeringId], true);
-    // Still in its endpoint's own list, marked; nowhere else: not the lists, the router, the library, the models she may name, or by name.
+    // Still in its endpoint's own list, marked; nowhere else: not the lists, the router, the library, the models the agent may name, or by name.
     expect(models.offerings(ada.id, openrouter.id).map((o) => [o.modelId, o.disabled])).toEqual([["deepseek/deepseek-4.1-flash", true]]);
     expect(models.offering(ada.id, cloudRef.offeringId)).toBeUndefined();
     expect(models.find(ada.id, "openrouter/deepseek/deepseek-4.1-flash")).toBeUndefined();

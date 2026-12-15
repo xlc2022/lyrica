@@ -48,7 +48,7 @@ export interface HostOptions {
   offlineRetryMs?: number;
   /** Holds a write to a file another thread changed lately, once, and tells that thread (same-file.ts). */
   sameFile?: SameFile;
-  /** A project chat's threads, one line each, for her project section. */
+  /** A project chat's threads, one line each, for the agent's project section. */
   projectThreads?: (userId: string, pool: Pool, project: string) => string | undefined;
   /** Whether a project chat waits for its threads' reports rather than checking in within a turn (its Check on threads off). */
   waitsForReports?: (userId: string, pool: Pool, project: string) => boolean;
@@ -56,15 +56,15 @@ export interface HostOptions {
   onTurn?: (userId: string, pool: Pool, threadId: string, working: boolean, byPerson?: boolean) => void;
   /** Every event the thread's stream carries, as it goes out (the watcher hears of errors and approvals from it). */
   onEvent?: (userId: string, pool: Pool, threadId: string, event: ThreadEvent) => void;
-  /** Makes a clip in the background (clips.ts): her image tool's call returns, and the thread hears when it's made. */
+  /** Makes a clip in the background (clips.ts): the agent's image tool call returns, and the thread hears when it's made. */
   clips?: (userId: string, pool: Pool, threadId: string, make: (signal: AbortSignal, onProgress: (p: JobProgress) => void) => Promise<ClipMade>, toolCallId: string) => void;
   /** The clips the thread is waiting for, for a view that opens meanwhile. */
   clipsMaking?: (userId: string, pool: Pool, threadId: string) => Api.Making[];
-  /** A wake-up lyricad sets for the thread, outside her own limits: a turn a plan's usage limit cut off carries on. */
+  /** A wake-up lyricad sets for the thread, outside the agent's own limits: a turn a plan's usage limit cut off carries on. */
   resume?: (userId: string, pool: Pool, threadId: string, dueAt: Date, note: string) => void;
 }
 
-/** Her next turn after a plan's usage limit cut one off, on another model now or once the plan resets. */
+/** The agent's next turn after a plan's usage limit cut one off, on another model now or once the plan resets. */
 export { PLAN_LIMIT_RESUME } from "./wakeups.ts";
 import { PLAN_LIMIT_RESUME } from "./wakeups.ts";
 import { approvalSummary } from "./approvals.ts";
@@ -85,7 +85,7 @@ const BUFFER = 500;
 const EPOCH = randomBytes(4).toString("hex");
 /** Besides text and reasoning, the events that draw a message being written (web/src/live.ts). */
 const WRITING = new Set<ThreadEvent["type"]>(["tool_call", "tool_start", "tool_end", "recall", "remember"]);
-/** How often a call's arguments are sent while she writes them. */
+/** How often a call's arguments are sent while the agent writes them. */
 const DRAFT_MS = 250;
 /** How long a turn waits for the reranker before recall goes on without it. */
 const RERANK_WAIT_MS = 5_000;
@@ -108,7 +108,7 @@ const NOT_HELD = new Set(["browse"]);
 const shownIn = (where: string, r: PermissionRequest): string[] =>
   r.subagent && r.subagent.parentThreadId !== where ? [where, r.subagent.parentThreadId] : [where];
 
-/** What she is told when the person answers a held request: a subagent's goes to its parent, which continues it. */
+/** What the agent is told when the person answers a held request: a subagent's goes to its parent, which continues it. */
 function heldNote(r: PermissionRequest, allowed: boolean): string {
   const args = (r.args ?? {}) as Record<string, unknown>;
   const what = `${r.tool}${r.machine ? ` on ${r.machine}` : ""}${typeof args.command === "string" ? `: ${args.command}` : typeof args.path === "string" ? ` ${args.path}` : ""}`;
@@ -209,7 +209,7 @@ export class ThreadHost {
   /**
    * A held request ended. The person's yes leaves a grant for that one call
    * as shown (a plan's switches the mode), and either answer wakes the thread
-   * that waits on it: hers, or a subagent's parent, which continues the
+   * that waits on it: the agent's own, or a subagent's parent, which continues the
    * subagent. Stop and Resolve only take the card away.
    */
   private settleHeld(userId: string, pool: Pool, where: string, request: PermissionRequest, allowed: boolean, reason: Ended, mode?: GoAhead): void {
@@ -238,7 +238,7 @@ export class ThreadHost {
     const target = request.subagent?.parentThreadId ?? where;
     const grant = allowed && request.tool !== "propose_plan" ? where : undefined;
     this.get(userId, pool, target).resume(note, grant).catch(() => {
-      // She can't be told now (locked, or the session can't open): the yes goes with it.
+      // The agent can't be told now (locked, or the session can't open): the yes goes with it.
       if (grant) try { settings.clearGrant(grant); } catch { /* locked */ }
     });
   }
@@ -471,15 +471,15 @@ export class HostedThread {
 
   // --- Reactions ---
 
-  /** The user's reactions since her last turn, told to her in the next one (extension `reactions`). */
+  /** The user's reactions since the agent's last turn, told to it in the next one (extension `reactions`). */
   private unseenReactions: UserReaction[] = [];
 
   /**
    * Message n's reactions changed: every open tab hears. `by` is the user's own
-   * reaction, which she is told of in her next turn; hers (the `react` tool) only
+   * reaction, which the agent is told of in its next turn; the agent's own (the `react` tool) only
    * publish.
    */
-  reacted(n: number, reactions: Api.Reaction[], by?: { emoji: string; on: boolean; hers: boolean }): void {
+  reacted(n: number, reactions: Api.Reaction[], by?: { emoji: string; on: boolean; onAgentMessage: boolean }): void {
     if (by) {
       this.unseenReactions = this.unseenReactions.filter((r) => !(r.n === n && r.emoji === by.emoji));
       this.unseenReactions.push({ n, ...by });
@@ -501,7 +501,7 @@ export class HostedThread {
       if (epoch !== EPOCH || !Number.isInteger(after) || after < oldest - 1 || after > this.n) client(this.id(this.n), { type: "reset" });
       else { for (const b of this.buffer) if (b.n > after) client(this.id(b.n), b.event); replayed = true; }
     }
-    // A view that opens mid-message (she came back to the thread, or the buffer ran out) gets the message so far,
+    // A view that opens mid-message (the person came back to the thread, or the buffer ran out) gets the message so far,
     // its reasoning and text each as one delta, so it doesn't start in the middle of a sentence.
     if (!replayed) for (const event of this.writing) client(this.id(this.n), event);
     client(this.id(this.n), hello);
@@ -536,7 +536,7 @@ export class HostedThread {
   private drafts = new Map<string, { at: number; json: string }>();
 
   /**
-   * A call's arguments as she writes them, parsed so far by Pi: sent at most every DRAFT_MS, and once whole at its end,
+   * A call's arguments as the agent writes them, parsed so far by Pi: sent at most every DRAFT_MS, and once whole at its end,
    * so a long write shows its path and content growing instead of `{}`. Like live_call, never buffered: a view
    * that reconnects gets the next one, and one that opens later gets the latest with the message so far.
    */
@@ -562,9 +562,9 @@ export class HostedThread {
     for (const c of this.clients) c(this.id(this.n), event);
   }
 
-  // --- Her message as it is written, for Read aloud ---
+  // --- The agent's message as it is written, for Read aloud ---
 
-  /** Her message being written now: its text so far (in memory only), and who is following it. */
+  /** The agent's message being written now: its text so far (in memory only), and who is following it. */
   private live: { text: string; done: boolean; wake: Set<() => void> } | undefined;
 
   /**
@@ -588,7 +588,7 @@ export class HostedThread {
   }
 
   /**
-   * Follows her message still being written: its text so far, its tone
+   * Follows the agent's message still being written: its text so far, its tone
    * notes, and a wait for more. Undefined when nothing is being written.
    */
   following(): { text: () => string; tones: () => readonly ToneNote[]; done: () => boolean; more: (signal: AbortSignal) => Promise<void> } | undefined {
@@ -649,7 +649,7 @@ export class HostedThread {
   async send(text: string, opts: { answer?: number; fromParent?: string; fromThread?: string; watching?: boolean; wakeup?: string; routine?: string; recentThreadIds?: string[]; recentWorkSource?: string; generated?: true } = {}): Promise<{ queued: boolean }> {
     if (!text.trim()) throw new Error("the message is empty");
     if (opts.answer !== undefined) {
-      // A card answered while she still writes joins the running turn, as Steer now does: Pi takes it after the
+      // A card answered while the agent still writes joins the running turn, as Steer now does: Pi takes it after the
       // current tool call or reply, and a Stop keeps it in the thread rather than handing it back to the composer.
       if (!this.busy) return this.post({ text: `${answerMark(opts.answer)}${text}`, generated: true });
       await this.steerAttached(`${answerMark(opts.answer)}${text}`, true, true);
@@ -889,16 +889,16 @@ export class HostedThread {
     this.emit({ type: "permission", ...request });
   }
 
-  /** Answers to held requests she hasn't been told yet, each with the thread whose grant its yes left. */
+  /** Answers to held requests the agent hasn't been told yet, each with the thread whose grant its yes left. */
   private answers: { note: string; grant?: string }[] = [];
   /** The grants of the answers the running turn was told: they end with it. */
   private answering: string[] = [];
 
   /**
-   * The person answered a held request: she hears it as a wake, now, or
+   * The person answered a held request: the agent hears it as a wake, now, or
    * after the turn running. A yes's grant (`grant`, the thread it is for)
-   * lasts only for the turn that tells her: used or not, it ends with it, and
-   * Stop or an answer she is never told takes it too.
+   * lasts only for the turn that tells the agent: used or not, it ends with it, and
+   * Stop or an answer the agent is never told takes it too.
    */
   async resume(note: string, grant?: string): Promise<void> {
     if (this.closed) { if (grant) this.clearGrant(grant); return; }
@@ -917,7 +917,7 @@ export class HostedThread {
   /** The grants the running turn was told of end. */
   private endGrants(): void { for (const t of this.answering.splice(0)) this.clearGrant(t); }
 
-  /** Answers she won't be told, and their grants, go. */
+  /** Answers the agent won't be told, and their grants, go. */
   private dropAnswers(): void { for (const a of this.answers.splice(0)) if (a.grant) this.clearGrant(a.grant); }
 
   private clearGrant(thread: string): void {
@@ -1085,7 +1085,7 @@ export class HostedThread {
         }
         this.heldWake = undefined;
         if (wake) { childWake = false; wake = undefined; }
-        // A yes she was told in this turn lasts only for it.
+        // A yes the agent was told in this turn lasts only for it.
         this.endGrants();
         await this.afterTurn(opened, aborted);
         // What the turn didn't take goes next, or, if it was stopped or failed, is kept in the stored thread.
@@ -1249,13 +1249,13 @@ export class HostedThread {
 
   /**
    * After a turn: its counts and times go on the call record (never text, so
-   * a "Do not log" thread records them too), a compaction she asked for runs
+   * a "Do not log" thread records them too), a compaction the agent asked for runs
    * unless the turn was stopped, and the stream gets the context as it now stands.
    */
   private async afterTurn(opened: Opened, aborted: boolean): Promise<void> {
     const pace = opened.meter.takePace();
     if (pace) this.o.models.recordPace(this.userId, this.threadId, pace, "chat", this.pool);
-    // Hers wins over the person's /compact asked during the turn: either way the thread compacts once.
+    // The agent's own compaction wins over the person's /compact asked during the turn: either way the thread compacts once.
     const asked = opened.meter.pending ?? this.compactAsked;
     opened.meter.pending = undefined;
     this.compactAsked = undefined;
@@ -1265,7 +1265,7 @@ export class HostedThread {
     if (context) this.emit({ type: "context", context });
   }
 
-  /** Runs a compaction: with her summary, session_before_compact hands it to Pi; without, Pi writes one with the notes. */
+  /** Runs a compaction: with the agent's summary, session_before_compact hands it to Pi; without, Pi writes one with the notes. */
   private async compactNow(opened: Opened, asked: { summary?: string; notes?: string }): Promise<boolean> {
     opened.meter.running = asked;
     try {
@@ -1287,7 +1287,7 @@ export class HostedThread {
   /**
    * The person's `/compact`: Pi's compaction with the thread's chat model, `notes` (what the summary must keep) as its
    * instructions. Idle, it runs now, holding the turn so nothing starts meanwhile; while a turn runs, it waits for the
-   * turn's end, as hers does. A stopped turn drops it.
+   * turn's end, as the agent's does. A stopped turn drops it.
    */
   async compact(notes: string): Promise<{ queued: boolean }> {
     if (this.busy) {
@@ -1458,7 +1458,7 @@ export class HostedThread {
 
   // --- Permission prompts ---
 
-  /** What her `models` tool reaches: the thread's context is read again on each call, so a thread turned local-only loses it at once. */
+  /** What the agent's `models` tool reaches: the thread's context is read again on each call, so a thread turned local-only loses it at once. */
   private modelsHost(): ModelsHost {
     const { models, users } = this.o;
     const actor = () => users.get(this.userId)!;
@@ -1495,7 +1495,7 @@ export class HostedThread {
         await models.setServingSettings(actor(), mine(offering), settings, { anyway });
         // Loaded and idle: reload now. In use or not loaded: it applies at the next load.
         const reloaded = await models.reloadModel(actor(), offering).then(() => true, () => false);
-        // The thread plans by the new window next turn, and her Models page reads it again (live sync).
+        // The thread plans by the new window next turn, and the Models page reads it again (live sync).
         this.reload(); this.publish({ type: "settings" });
         return { reloaded };
       },
@@ -1508,7 +1508,7 @@ export class HostedThread {
     };
   }
 
-  /** What her download tools reach: read again on each call, so a thread turned local-only loses its hosts at once. */
+  /** What the agent's download tools reach: read again on each call, so a thread turned local-only loses its hosts at once. */
   private downloadsHost(): DownloadsHost {
     const { models, users } = this.o;
     const actor = () => users.get(this.userId)!;
@@ -1524,7 +1524,7 @@ export class HostedThread {
     };
   }
 
-  /** Asks every open view of the thread. Stop denies; a timeout answers "timeout", so her result says nobody answered. */
+  /** Asks every open view of the thread. Stop denies; a timeout answers "timeout", so the tool's result says nobody answered. */
   private async approve(r: ApprovalRequest): Promise<Approval> {
     const { allowed, reason } = await this.ask(r.toolCallId, r.tool, r.input, { ...onMachine(r), ...commandApproval(r) }, !NOT_HELD.has(r.tool));
     return allowed || (reason === "timeout" || reason === "held" ? reason : false);
@@ -1538,7 +1538,7 @@ export class HostedThread {
 
   /**
    * Asks every open view. Nobody answering within `permissionMs` denies it,
-   * or, if `holdable`, holds it: the card stays and her turn goes on to end
+   * or, if `holdable`, holds it: the card stays and the agent's turn goes on to end
    * (`ThreadHost.hold`). A holdable request has no `expiresAt`.
    */
   private ask(toolCallId: string, tool: string, args: unknown, where: Partial<PermissionRequest> = {}, holdable = false): Promise<{ allowed: boolean; reason: Outcome; mode?: GoAhead }> {
@@ -1632,7 +1632,7 @@ export class HostedThread {
       // delegate is offered where the depth limit allows; it attaches itself, so background results reach this session.
       const canDelegate = delegation.depth(ctx) < delegation.limits.depth;
       const meter = new ContextMeter();
-      // What this thread has used so far, so she can say what a change cost.
+      // What this thread has used so far, so the agent can say what a change cost.
       meter.spent = () => models.usage(this.userId, this.pool, [this.threadId]).reduce((n, r) => n + r.tokens, 0);
       // Mid-turn, each request's counts go on the turn's call record and the stream gets the context, as after a turn.
       meter.onProgress = () => {
@@ -1644,9 +1644,9 @@ export class HostedThread {
       // Repository skills by checkout and HEAD, so an unchanged checkout costs one git call a turn.
       const repoSkillsSeen = new Map<string, ListedSkill[]>();
       // Tone notes for Read aloud (docs/memory.md, "Tone notes are not memory"): asked for and kept only while the thread's Read aloud
-      // model takes a tone, and lifted out of every reply of her own threads (never a subagent's or sleep's).
+      // model takes a tone, and lifted out of every reply of the agent's own threads (never a subagent's or sleep's).
       const own = !thread.subagent && thread.interface !== "sleep";
-      // A Claude plan endpoint with Plain prompt on: her prompt stays unsent (docs/models.md, "Claude on the user's plan").
+      // A Claude plan endpoint with Plain prompt on: the agent's prompt stays unsent (docs/models.md, "Claude on the user's plan").
       // Whether the thread has a repository now (docs/workspace.md): lyricad decides it each turn, never the model.
       // A target that can't be built (the home workspace not mounted) fails loudly: a notice in the thread and a line in
       // lyricad's log each time it is asked (turn start, and the checks after a change), and the turn goes on without the coding context. The persona, memory and project
@@ -1668,7 +1668,7 @@ export class HostedThread {
         thread: ctx, models, cwd: this.o.cwd,
         // A reply waiting for a host's GPU (up to 15 minutes, then the next model) has the views say what it waits for.
         onGpuWait: (wait) => { this.gpuWait = wait; this.emit({ type: "gpu_wait", wait }); },
-        // The request it waits on, as counts and times, in place of the dots until her words start.
+        // The request it waits on, as counts and times, in place of the dots until the reply's words start.
         onLiveCall: (call) => this.liveCallChanged(call),
         beforeDispatch: () => this.beforeDispatch(),
         holdEntries: () => this.holdingDispatch(),
@@ -1733,7 +1733,7 @@ export class HostedThread {
             madeDuring: (since, until) => tools.madeDuring(since, until, (paths) => {
               this.o.sameFile?.changed(this.userId, this.pool, this.threadId, paths.map((p) => ({ key: tools.fileKey(p), path: p })), since.getTime());
             }),
-            // Her page publish: into this thread's own pool, in her name; an artifact she names must be this thread's or its project's.
+            // The agent's page publish: into this thread's own pool, in its name; an artifact the call names must be this thread's or its project's.
             ...(!thread.subagent ? { artifacts: {
               publish: (p) => view.own.artifacts.publish({ ...p, thread: this.threadId, threads: this.artifactThreads(view), author: "lyrica" }),
               list: () => view.own.artifacts.list({ threads: this.artifactThreads(view) }),
@@ -1748,7 +1748,7 @@ export class HostedThread {
             enabled: () => tools.settings().images && tools.settings().mode !== "plan",
             ...(this.o.clips ? { background: (make: (signal: AbortSignal, onProgress: (p: JobProgress) => void) => Promise<ClipMade>, toolCallId: string) => this.o.clips!(this.userId, this.pool, this.threadId, make, toolCallId) } : {}),
           }),
-          // Eyes for a model without vision of its own: the thread's Look at images model answers her questions about images.
+          // Eyes for a model without vision of its own: the thread's Look at images model answers the agent's questions about images.
           createLookExtension({ models, threadId: this.threadId,
             call: () => models.callContext(this.userId, this.pool, this.threadId),
             files: workspace.imageFiles({ userId: this.userId, pool: this.pool, threadId: this.threadId, coordinates: !!thread.project }),
@@ -1761,7 +1761,7 @@ export class HostedThread {
           createWebExtension({ searxng: () => this.o.searxng?.(), kiwix: () => this.o.kiwix?.(), botChecks: () => !!this.o.botChecks?.(), tally: (tool, refused) => this.o.tally?.(tool, refused), target: () => tools.target(), canRender: () => !!sandboxTools().browser && sandboxHas("node"),
             reader: () => (tools.network().pageReader ? reader : undefined),
             ...(!thread.subagent && sandboxTools().browser && sandboxHas("node") ? { browser: () => tools.browser() } : {}) }),
-          // A file she wrote that doesn't parse is said in the write's own result.
+          // A file the agent wrote that doesn't parse is said in the write's own result.
           createSyntaxExtension({ target: (m) => tools.target(m) }),
           // The project's checks, run when a turn that changed something ends in a thread with a repository. Never in a project chat or a subagent.
           createChecksExtension({ checks: () => tools.checks(), repository, plan: () => tools.settings().mode === "plan",
@@ -1772,7 +1772,7 @@ export class HostedThread {
           ...(canDelegate ? [createDelegateExtension(ctx, delegation)] : []),
           // Child threads and compacting. Never a subagent's: a subagent works for its run, not on streams of its own.
           ...(!thread.subagent ? [createThreadsExtension(ctx, this.o.threads, meter)] : []),
-          // Her reactions. Never a subagent's: the messages there are hers.
+          // The agent's reactions. Never a subagent's: the messages there are the parent agent's.
           ...(!thread.subagent ? [createReactExtension(ctx, { reacted: (n, reactions) => this.reacted(n, toReactions(reactions, this.userId) ?? []) })] : []),
           // The models tool: general threads only, for a user who can manage a host. Never a subagent's.
           ...(!thread.subagent && (models.hostCopies(user, call).length || models.localCopies(user, call).length || models.workflowHosts(user, call).length) ? [createModelsExtension(this.modelsHost())] : []),
@@ -1825,7 +1825,7 @@ export class HostedThread {
         if (a.type === "text_delta") this.emit({ type: "text", delta: a.delta });
         if (a.type === "thinking_delta") this.emit({ type: "thinking", delta: a.delta });
         // Principle 1: a call shows as the model starts writing it, not when the reply ends, so a reply of many calls isn't silent.
-        // Its arguments fill in as she writes them (`tool_args`), and are final with tool_start when it runs.
+        // Its arguments fill in as the agent writes them (`tool_args`), and are final with tool_start when it runs.
         if (a.type === "toolcall_start") {
           const call = a.partial.content[a.contentIndex];
           if (call?.type === "toolCall" && call.id && call.name) this.emit({ type: "tool_call", toolCallId: call.id, name: call.name });
@@ -1867,7 +1867,7 @@ export class HostedThread {
         break;
       }
       case "entry_appended": {
-        // Delivered while she was idle: appended straight to the session.
+        // Delivered while the agent was idle: appended straight to the session.
         const entry = e.entry as { type: string; customType?: string; content?: unknown; details?: unknown };
         if (entry.type === "custom_message" && entry.customType === TURN_TOOL_NOTICE) { this.toolLimited = true; this.emit({ type: "notice", text: String(entry.content), status: "limit" }); }
         // Two replies with only thinking: the turn failed, so a project hears it as it would an error.
@@ -1880,10 +1880,10 @@ export class HostedThread {
         break;
       case "compaction_end": {
         this.emit({ type: "compacting", running: false });
-        // Hers, or Pi's own at the window's edge: a marker that expands to the summary.
+        // The agent's, or Pi's own at the window's edge: a marker that expands to the summary.
         const r = e.result;
         if (!r || e.aborted) break;
-        // Her compaction stores its estimate with the entry, so the live marker and the stored one agree.
+        // The agent's compaction stores its estimate with the entry, so the live marker and the stored one agree.
         const after = (r.details as { after?: number } | undefined)?.after ?? r.estimatedTokensAfter;
         if (after !== undefined) this.opened?.meter.compacted(after);
         this.emit({ type: "compacted", before: r.tokensBefore, ...(after !== undefined ? { after } : {}), summary: r.summary });
@@ -1907,7 +1907,7 @@ export class HostedThread {
         const away = isUnreachable(e.errorMessage);
         if (away && this.opened) {
           this.o.models.reportDown(this.opened.session.model?.provider ?? "");
-          // With no model left to try, retrying the one that's away only keeps her waiting: the turn ends, and says so.
+          // With no model left to try, retrying the one that's away only keeps the agent waiting: the turn ends, and says so.
           const session = this.opened.session;
           this.retrying = this.opened.prepare({ retry: true, ...(d && !d.accepted ? { deferRecord: (record: () => void) => { d.record = record; } } : {}) })
             .catch((err) => { if (err instanceof Offline || err instanceof ContextUnknown) session.abortRetry(); });
@@ -2086,7 +2086,7 @@ export class HostedThread {
     }, OUTPUT_MS);
   }
 
-  /** Images and clips her image calls are making now, by call (docs/ux.md, "An image the agent made"). */
+  /** Images and clips the agent's image calls are making now, by call (docs/ux.md, "An image the agent made"). */
   private readonly making = new Map<string, Api.Making>();
 
   private makingNow(m: Api.Making): void {

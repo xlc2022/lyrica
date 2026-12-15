@@ -7,7 +7,7 @@ import { keyBlob, machineCleanup } from "../src/workspace/machine-cleanup.ts";
 
 // Remove machine's optional clean-up commands: which steps each kind of
 // machine gets, and the key and sudoers commands run against files of their
-// own with a stub sudo, so they take away her lines and nothing else.
+// own with a stub sudo, so they take away the agent's lines and nothing else.
 
 const BLOB = "AAAAC3NzaC1lZDI1NTE5AAAAIK+x/9yZ0q1w2e3r4t5y6u7i8o9p0a1s2d3f4g5h6j7k";
 const OTHER = "AAAAC3NzaC1lZDI1NTE5AAAAIOtherKeyOtherKeyOtherKeyOtherKeyOtherKey12";
@@ -31,10 +31,10 @@ describe("machine clean-up", () => {
     expect(keyBlob("")).toBeUndefined();
   });
 
-  it("offers her own account the key, its sudo lines and the account; the user's own account only the key", () => {
+  it("offers the agent's own account the key, its sudo lines and the account; the user's own account only the key", () => {
     expect(machineCleanup(ssh).map((s) => s.name)).toEqual(["Key", "Sudo", "Account"]);
     const account = machineCleanup(ssh).find((s) => s.name === "Account")!.command;
-    // Her logins go before the account: the keys file and sshd rule the setup wrote, then sshd reloaded.
+    // The agent's logins go before the account: the keys file and sshd rule the setup wrote, then sshd reloaded.
     expect(account.indexOf("/etc/ssh/sshd_config.d/lyrica-lyrica.conf")).toBeLessThan(account.indexOf("userdel --remove lyrica"));
     expect(account).toContain("/etc/ssh/authorized_keys/lyrica ");
     expect(machineCleanup({ ...ssh, asUser: true, address: "sam@laptop.lan" }).map((s) => [s.name, s.command]))
@@ -43,21 +43,21 @@ describe("machine clean-up", () => {
     expect(machineCleanup({ ...ssh, keyLine: "" }).map((s) => s.name)).toEqual(["Sudo", "Account"]);
   });
 
-  it("on NixOS, offers the rebuild that drops what her module declared, then her home folder", () => {
+  it("on NixOS, offers the rebuild that drops what the agent's module declared, then its home folder", () => {
     expect(machineCleanup({ ...ssh, nixos: true }).map((s) => [s.name, s.command]))
       .toEqual([["Configuration", "sudo nixos-rebuild switch"], ["Home", "sudo rm -rf /home/lyrica"]]);
     expect(machineCleanup({ ...ssh, nixos: true, asUser: true, address: "sam@laptop.lan" }).map((s) => [s.name, s.command]))
       .toEqual([["Key", "sudo nixos-rebuild switch"]]);
   });
 
-  it("offers a Proxmox token, and the user made for her, never the user's own Proxmox user", () => {
+  it("offers a Proxmox token, and the user made for the agent, never the user's own Proxmox user", () => {
     expect(machineCleanup({ kind: "proxmox", address: "https://pve.lan:8006", tokenId: "lyrica@pve!agent" }).map((s) => s.command))
       .toEqual(["pveum user token remove lyrica@pve agent", "pveum user delete lyrica@pve"]);
     expect(machineCleanup({ kind: "proxmox", address: "https://pve.lan:8006", tokenId: "root@pam!lyrica", asUser: true }).map((s) => s.command))
       .toEqual(["pveum user token remove root@pam lyrica"]);
   });
 
-  it("takes only her key out of the keys file, and only her account's lines out of the sudoers file", () => {
+  it("takes only the agent's key out of the keys file, and only its account's lines out of the sudoers file", () => {
     const dir = mkdtempSync(join(tmpdir(), "lyrica-cleanup-"));
     mkdirSync(join(dir, "etc"));
     const keys = join(dir, "etc", "keys"), sudoers = join(dir, "etc", "sudoers");

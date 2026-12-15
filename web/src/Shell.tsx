@@ -46,12 +46,12 @@ export interface ShellContext {
   cleanup: { count: number; reload: () => void };
   /** GET …/models/page, polled by the shell so the sidebar's status panel shows everywhere; the Models area reads it from here too. */
   models: ModelsState;
-  /** Counts what the user stream says changed: a page's loads that depend on it read again (a model's settings after she changes them). */
+  /** Counts what the user stream says changed: a page's loads that depend on it read again (a model's settings after the agent changes them). */
   changed: number;
   /** The thread list, for naming threads elsewhere (Recent calls, Clean up). */
   threads: ThreadSummary[];
   openSide: () => void;
-  /** Reload GET /api/state: after her name changes. */
+  /** Reload GET /api/state: after the agent's name changes. */
   refreshState: () => void;
   /** Says what an action did in a toast at the foot of the screen ("Pinned to the top"), gone after a few seconds; `stay` keeps one that asks the person to act until they close it. */
   toast: (text: string, opts?: { stay?: boolean }) => void;
@@ -89,11 +89,11 @@ export function Shell({ user, users, route, build, onAuthChange, refreshState }:
   const models = useModelsPage(user.id, cleanup.reload, me.data?.display.showGeneral ?? true, me.data?.display.showPrivate ?? true);
   const [checkedAt, setCheckedAt] = useState(0);
   useEffect(() => { if (models.page) setCheckedAt(Date.now()); }, [models.page]);
-  // The user stream says when something changed, from this tab, another or her own work: the shell reads its lists again.
+  // The user stream says when something changed, from this tab, another or the agent's own work: the shell reads its lists again.
   const refreshShell = useCallback(() => {
     me.reload(); threads.reload(); groups.reload(); notes.reload(); sleep.reload();
   }, [me.reload, threads.reload, groups.reload, notes.reload, sleep.reload]);
-  // The Models area too, so a setting she changed in a thread shows without a refresh.
+  // The Models area too, so a setting the agent changed in a thread shows without a refresh.
   const [changed, setChanged] = useState(0);
   const onChanged = useCallback(() => { refreshShell(); models.reload(); setChanged((n) => n + 1); }, [refreshShell, models.reload]);
   useEffect(() => {
@@ -1046,14 +1046,14 @@ export function ThreadLink({ t, userId, on, shown, menu, child, openBeside, besi
 }) {
   const [renaming, setRenaming] = useState(false);
   // A project's thread: its state as a word, then its unseen updates. Otherwise at most two badges,
-  // most pressing first (ux.md §5): waiting on her, then new updates, then hidden.
+  // most pressing first (ux.md §5): waiting on the person, then new updates, then hidden.
   const inProject = t.state !== undefined;
   const badges = [
     t.question ? <span key="q" className="tstate" data-state="needsYou">Waiting on you</span> : inProject ? <span key="s" className="tstate" data-state={t.needsYou ? "needsYou" : t.state} title={stateTitle(t)}>{stateWord(t)}</span> : t.status === "waiting" && <span key="w" className="flag">waiting</span>,
     !!t.unseen && <span key="u" className="count" aria-label={`${t.unseen} new ${t.unseen === 1 ? "update" : "updates"}`}>{t.unseen}</span>,
     t.hidden && <span key="h" className="flag">hidden</span>,
   ].filter(Boolean).slice(0, 2);
-  // A project row: the project icon in the pool dot's place, amber when one of its threads waits on her.
+  // A project row: the project icon in the pool dot's place, amber when one of its threads waits on the person.
   const waiting = t.project && t.children.some((c) => c.state === "waiting");
   const handlers = menu(t);
   // Shift+click and Shift+Enter on a child row open it beside the conversation (Open beside). Below 1180 px, or with no thread open, they navigate itself: without preventDefault the browser would open a new window.

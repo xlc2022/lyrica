@@ -12,7 +12,7 @@ import { fakeHost } from "./fake-host.ts";
 import { fakeProxmox, selfSigned } from "./fake-proxmox.ts";
 import { withModels } from "./helpers.ts";
 
-// Her tailscaled's proxy, as a stand-in: every CONNECT goes to the same port on loopback, and the targets are kept.
+// The harness's tailscaled proxy, as a stand-in: every CONNECT goes to the same port on loopback, and the targets are kept.
 const targets: string[] = [];
 const proxy = createTcp((client: Socket) => {
   client.once("data", (head) => {
@@ -40,7 +40,7 @@ useTailnetProxy(`127.0.0.1:${(proxy.address() as AddressInfo).port}`, () => "tai
   async (host) => RECORDS[host] ?? (await lookup(host, { all: true })).map((a) => a.address));
 afterAll(() => proxy.close());
 
-describe("the tailnet, through her tailscaled's proxy", () => {
+describe("the tailnet, through the harness's tailscaled proxy", () => {
   it("pairs with and calls a model host at a tailnet address, checking its key inside the tunnel", async () => {
     const m = await withModels();
     const host = await fakeHost({ name: "lyrica-danube" });
@@ -56,14 +56,14 @@ describe("the tailnet, through her tailscaled's proxy", () => {
     expect(await m.models.probe(m.ada.id, ep.id)).toMatchObject({ state: "down" });
   });
 
-  it("says why her tailscaled couldn't reach a host, rather than its status code", async () => {
+  it("says why lyrica-tailscaled couldn't reach a host, rather than its status code", async () => {
     const m = await withModels();
     const err = await m.models.pairHost(m.ada, { name: "nautica", addresses: ["100.99.1.2"], code: "7kq2-m9xd-4rtb-w1hz" }).catch((e: Error) => e);
     expect(err).toBeInstanceOf(HostRefused);
-    expect((err as Error).message).toBe("Couldn't reach the host at 100.99.1.2 (connect 100.99.1.2:7236: her tailscaled couldn't reach it (nothing there takes connections on port 7236)).");
+    expect((err as Error).message).toBe("Couldn't reach the host at 100.99.1.2 (connect 100.99.1.2:7236: lyrica-tailscaled couldn't reach it (nothing there takes connections on port 7236)).");
   });
 
-  it("sends names in her tailnet and tailnet addresses through it, and nothing else", async () => {
+  it("sends names in the tailnet and tailnet addresses through it, and nothing else", async () => {
     const server = createHttp((_, res) => res.writeHead(200, { "content-type": "application/json" }).end('{"data":[]}'));
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     const port = (server.address() as AddressInfo).port;
@@ -76,14 +76,14 @@ describe("the tailnet, through her tailscaled's proxy", () => {
     } finally {
       server.close();
     }
-    // A name in her tailnet counts as her own network: tailscaled resolves it to a peer.
+    // A name in the harness's tailnet counts as the operator's own network: tailscaled resolves it to a peer.
     expect(await addressesOutside("http://lm.tail1234.ts.net:1234/v1")).toEqual([]);
     // So does a Git account's or a machine's host there, which this machine's resolver can't look up.
     // The name stands for its address, for the connection to take through the proxy.
     expect(await resolveHost("forge.tail1234.ts.net")).toEqual({ addresses: ["forge.tail1234.ts.net"], outside: false });
   });
 
-  it("reaches an SSH machine in her tailnet through a loopback relay, for the helper's one connection", async () => {
+  it("reaches an SSH machine in the tailnet through a loopback relay, for the helper's one connection", async () => {
     // An SSH server's stand-in: it says its banner and echoes.
     const sshd = createTcp((c) => { c.write("SSH-2.0-stand-in\r\n"); c.pipe(c); });
     await new Promise<void>((r) => sshd.listen(0, "127.0.0.1", r));
@@ -108,7 +108,7 @@ describe("the tailnet, through her tailscaled's proxy", () => {
     }
   });
 
-  it("reads a Proxmox certificate at a name in her tailnet through the proxy", async () => {
+  it("reads a Proxmox certificate at a name in the tailnet through the proxy", async () => {
     const pve = await fakeProxmox();
     try {
       targets.length = 0;
@@ -164,7 +164,7 @@ describe("why a Git host gave no answer", () => {
   const why = (url: string, host: string, init: RequestInit = {}) => fetch(url, init).then(() => "answered", (err) => whyUnreachable(host, err));
 
   it("names the cause in plain words, and keeps the host as typed", async () => {
-    // Her tailscaled's own reason, for a name whose record points into the tailnet.
+    // lyrica-tailscaled's own reason, for a name whose record points into the tailnet.
     expect(await why("https://dark.example.net/api/v1/user", "dark.example.net"))
       .toBe("dark.example.net is on your tailnet, and Lyrica's Tailscale couldn't reach it: nothing there takes connections on port 443");
     expect(await why("https://nothing.invalid/", "nothing.invalid")).toBe("nothing.invalid doesn't resolve from this server");

@@ -8,7 +8,7 @@ import { maskSecrets, type ExecutionTarget } from "@lyrica/core";
 export const CHECKS_NOTICE = "lyrica-checks";
 /** A CHECKS_NOTICE entry's details, which the thread's notice shows. */
 export interface ChecksResult { ok: boolean; failed: string[]; passed: string[] }
-/** Told to her, unseen: what failed, so she fixes it in the same turn. */
+/** Told to the agent, unseen: what failed, so it fixes it in the same turn. */
 export const CHECKS_FAILED = "lyrica-checks-failed";
 export const CHECK_ROUNDS = 3;
 export const CHECK_TIMEOUT_MS = 10 * 60_000;
@@ -53,7 +53,7 @@ async function runCheck(target: ExecutionTarget, dir: string | undefined, comman
   const stopped = `(stopped after ${CHECK_TIMEOUT_MS / 60_000} minutes)`;
   try {
     const r = await target.run(argv, { timeoutMs: CHECK_TIMEOUT_MS, signal });
-    // Masked as her bash tool's output is: a check can print a token it reads.
+    // Masked as the agent's bash output is: a check can print a token it reads.
     const secrets = target.secrets?.() ?? [];
     const output = maskSecrets(r.stdout, secrets).toString() + maskSecrets(r.stderr, secrets).toString();
     return { ok: r.code === 0, output: r.code === null ? `${output}\n${stopped}` : output };
@@ -73,10 +73,10 @@ export function createChecksExtension(o: ChecksOptions): ExtensionFactory {
       if (!e.isError && ["edit", "write", "bash", "delegate"].includes(e.toolName)) changed = true;
     });
     pi.on("turn_end", async (e, ctx) => {
-      // Her reply ends the run: no tool calls, and not cut off by an error, a stop or the tool limit's wrap-up.
+      // The agent's reply ends the run: no tool calls, and not cut off by an error, a stop or the tool limit's wrap-up.
       if (!changed || rounds >= CHECK_ROUNDS || e.message.role !== "assistant") return;
       if (e.message.content.some((c) => c.type === "toolCall") || e.message.stopReason === "error" || e.message.stopReason === "aborted") return;
-      // A reply with only thinking isn't one: turn-tools asks her to carry on.
+      // A reply with only thinking isn't one: turn-tools asks the agent to carry on.
       if (!e.message.content.some((c) => c.type === "text" && c.text.trim())) return;
       if (!pi.getActiveTools().length) return;
       if (o.plan()) return;
@@ -104,7 +104,7 @@ export function createChecksExtension(o: ChecksOptions): ExtensionFactory {
         const details: ChecksResult = { ok: true, failed: [], passed };
         return { entries: [{ type: "custom_message", customType: CHECKS_NOTICE, content: `Checks passed: ${list(passed)}`, display: true, details }] };
       }
-      // Still pending: her next reply ending the run is checked again, edits or not.
+      // Still pending: the agent's next reply ending the run is checked again, edits or not.
       rounds++;
       const last = rounds >= CHECK_ROUNDS;
       const detail = failed.map((f) => `$ ${f.command}${f.dir ? ` (in ${f.dir})` : ""}\n${f.output}`).join("\n\n");
@@ -113,7 +113,7 @@ export function createChecksExtension(o: ChecksOptions): ExtensionFactory {
         : "The project's checks failed. Fix what they report, then finish: they run again when you end your turn.";
       pi.sendMessage({ customType: CHECKS_FAILED, content: `${ask}\n\n${detail}`, display: false }, { deliverAs: "followUp", triggerTurn: true });
       if (last && o.exhausted) {
-        // lyricad, not her, tells the parent: a thread told to stop may not report (docs/delegation.md).
+        // lyricad, not the agent, tells the parent: a thread told to stop may not report (docs/delegation.md).
         const heads = new Map<string | undefined, string | undefined>();
         for (const f of failed) if (!heads.has(f.dir)) heads.set(f.dir, await headOf(target, f.dir, ctx.signal));
         const where = (f: { dir?: string }) => [f.dir && `in ${f.dir}`, heads.get(f.dir) && `at ${heads.get(f.dir)}`].filter(Boolean).join(", ");

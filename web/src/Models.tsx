@@ -24,7 +24,7 @@ import {
 } from "./ModelsFrame.tsx";
 import { go, href, type ModelsPageUnder, type ModelsTab, type Route } from "./route.ts";
 import type { ShellContext } from "./Shell.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { TextModels } from "./TextModels.tsx";
 import { clock, ConfirmDialog, ErrorText, hidden, moved, shortTime, Switch, useAction, useDismiss, useLoad, useReorder } from "./ui.tsx";
 
@@ -142,8 +142,8 @@ function folderHow(s: HostStatus): string | undefined {
 /** A release by its name: its update tag, or "the latest merge" for a commit with none (the updater labels it "main"). */
 const releaseName = (tag: string | undefined) => (tag?.startsWith("update/") ? tag : "the latest merge");
 /**
- * Update… in a host's ⋯: what Lyrica runs, a tagged release or her latest merge, when the host can go to it (she runs
- * one from her updater, the host has an updater that takes it, isn't updating and runs another commit), otherwise why
+ * Update… in a host's ⋯: what Lyrica runs, a tagged release or the latest merge, when the host can go to it (lyricad runs
+ * one from its updater, the host has an updater that takes it, isn't updating and runs another commit), otherwise why
  * not, as the disabled item's tooltip.
  */
 function updateOffer(p: ModelsPage | undefined, s: HostStatus | undefined): { release: { tag?: string; commit: string } } | { why: string } {
@@ -451,7 +451,7 @@ type Tier = "fast" | "quality";
 const tierOf = (t: Task): Tier | undefined => (t === "image.fast" ? "fast" : t === "image.create" ? "quality" : undefined);
 /** Whether a model makes images of a tier: untagged and Both make either. */
 const forTier = (m: { useFor?: "fast" | "quality" | "both" }, tier: Tier) => (m.useFor ?? "both") !== (tier === "fast" ? "quality" : "fast");
-/** A function, so the hints say her name as it is now. */
+/** A function, so the hints say the agent's name as it is now. */
 const TASK_ROWS = (): { group: string; tasks: { task: Task; hint: string }[] }[] => [
   { group: "Conversation", tasks: [
     { task: "chat", hint: "The main conversation" },
@@ -464,10 +464,10 @@ const TASK_ROWS = (): { group: string; tasks: { task: Task; hint: string }[] }[]
   { group: "Memory", tasks: [{ task: "embedding", hint: "Recall and search" }, { task: "rerank", hint: "What recall shows" }] },
   { group: "Sleep", tasks: [
     { task: "sleep.tidy", hint: "The day into memory" },
-    { task: "sleep.dream", hint: `${her()}'s own time` },
+    { task: "sleep.dream", hint: `${agentName()}'s own time` },
     { task: "sleep.wake", hint: "Writing WAKE" },
   ] },
-  { group: "Images", tasks: [{ task: "vision", hint: `Seeing an image ${her()}'s model can't` }, { task: "image.fast", hint: `New images, unless ${her()} asks for quality` }, { task: "image.create", hint: `New images ${her()} asks quality for` }, { task: "image.edit", hint: "Changing an image" }, { task: "image.translate", hint: "Text in an image, in another language" }, { task: "image.upscale", hint: "Sharper, larger images" }, { task: "video", hint: "Short clips, on a model host" }] },
+  { group: "Images", tasks: [{ task: "vision", hint: `Seeing an image ${agentName()}'s model can't` }, { task: "image.fast", hint: `New images, unless ${agentName()} asks for quality` }, { task: "image.create", hint: `New images ${agentName()} asks quality for` }, { task: "image.edit", hint: "Changing an image" }, { task: "image.translate", hint: "Text in an image, in another language" }, { task: "image.upscale", hint: "Sharper, larger images" }, { task: "video", hint: "Short clips, on a model host" }] },
   { group: "Speech", tasks: [{ task: "speech.transcribe", hint: "Speech to text" }, { task: "speech.speak", hint: "Text to speech" }] },
 ];
 const TASK_ORDER = TASK_ROWS().flatMap((g) => g.tasks.map((t) => t.task));

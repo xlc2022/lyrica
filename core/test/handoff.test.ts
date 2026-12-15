@@ -25,12 +25,12 @@ describe("a start's request", () => {
     expect(quotesPerson("   ", words)).toBe(false);
   });
 
-  it("takes the person's own messages only: not Lyrica's marks, not her replies", () => {
+  it("takes the person's own messages only: not Lyrica's marks, not the agent's replies", () => {
     const entries = [
       { role: "user", text: "what the person said" },
       { role: "assistant", text: "what Lyrica replied" },
       { role: "user", text: "[Watching threads] a look at [t:web/1]" },
-      { role: "user", text: "[Wake-up, set 2026-12-10Z] her note" },
+      { role: "user", text: "[Wake-up, set 2026-12-10Z] the agent's note" },
       { role: "user", text: "[From t:web/2]\n\na sibling's message" },
       { role: "user", text: "[Routine, daily] a routine's note" },
       { role: "user", text: "[Answer to q:3]\n\nan answer to a card" },

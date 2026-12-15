@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type * as Api from "./api.ts";
 import { HttpError } from "./http.ts";
 
-// Her own tailscaled (lyrica-tailscaled.service: userspace networking, the
+// The harness's own tailscaled (lyrica-tailscaled.service: userspace networking, the
 // lyrica user, its own state and socket), driven with the `tailscale` CLI
 // against that socket. Every command comes from COMMANDS and nothing else
 // reaches the binary: never funnel, SSH, routes, exit nodes or --reset.
@@ -21,7 +21,7 @@ const COMMANDS = {
   hostname: (hostname: string) => ["set", `--hostname=${hostname}`],
   serve: (port: number) => ["serve", "--bg", "--https=443", `http://127.0.0.1:${port}`],
   serveReset: () => ["serve", "reset"],
-  // Her ts.net certificate and key, both to stdout, for Caddy to serve beside the custom name.
+  // The server's ts.net certificate and key, both to stdout, for Caddy to serve beside the custom name.
   cert: (domain: string) => ["cert", "--cert-file=-", "--key-file=-", domain],
 } satisfies Record<string, (...a: never[]) => string[]>;
 
@@ -30,14 +30,14 @@ type Name = keyof typeof COMMANDS;
 export interface TailnetOptions {
   /** The `tailscale` binary: a name on PATH or a path. */
   binary?: string;
-  /** Her tailscaled's socket. */
+  /** The harness's tailscaled socket. */
   socket?: string;
   /** Where the auth key's file is written for a moment (lyricad's state directory). */
   runtime: string;
   timeoutMs?: number;
 }
 
-/** What `tailscale status --json` says, as far as she needs it. */
+/** What `tailscale status --json` says, as far as lyricad needs it. */
 interface Status {
   Version?: string;
   BackendState?: string;
@@ -54,7 +54,7 @@ const KEY_PATTERN = /tskey-[A-Za-z0-9_-]+/g;
 
 export class TailnetControl {
   private queue: Promise<unknown> = Promise.resolve();
-  /** Her tailnet's MagicDNS suffix as last read, for routing names in it through her tailscaled's proxy. */
+  /** The tailnet's MagicDNS suffix as last read, for routing names in it through the harness's tailscaled proxy. */
   magicDnsSuffix?: string;
 
   constructor(private readonly o: TailnetOptions) {}
@@ -68,7 +68,7 @@ export class TailnetControl {
     return run;
   }
 
-  /** Runs one command from the table against her socket. Errors carry the CLI's own words, with any key hidden. */
+  /** Runs one command from the table against the harness's socket. Errors carry the CLI's own words, with any key hidden. */
   private run<N extends Name>(name: N, ...args: Parameters<(typeof COMMANDS)[N]>): Promise<string> {
     const argv = ["--socket", this.socket, ...(COMMANDS[name] as (...a: unknown[]) => string[])(...args)];
     return new Promise((resolve, reject) => {
@@ -78,7 +78,7 @@ export class TailnetControl {
           if ((err as NodeJS.ErrnoException).code === "ENOENT") return reject(new Missing("the tailscale command isn't installed"));
           const said = redact(`${stderr}`.trim() || err.message).split("\n").filter(Boolean).slice(-3).join(" ");
           if (/failed to connect to local tailscale|doesn't appear to be running|connect: no such file|connection refused/i.test(said)) {
-            return reject(new Missing("her tailscaled isn't running (lyrica-tailscaled.service)"));
+            return reject(new Missing("lyrica-tailscaled isn't running (lyrica-tailscaled.service)"));
           }
           reject(new Error(`tailscale ${name === "hostname" ? "set" : name}: ${said}`));
         });
@@ -91,7 +91,7 @@ export class TailnetControl {
     return s;
   }
 
-  /** Read from her tailscaled each time; only the MagicDNS suffix is kept. */
+  /** Read from the harness's tailscaled each time; only the MagicDNS suffix is kept. */
   async status(): Promise<Api.Tailnet> {
     let s: Status;
     try {
@@ -103,11 +103,11 @@ export class TailnetControl {
     return view(s);
   }
 
-  /** Her DNS name, and whether the tailnet gives it HTTPS certificates. */
+  /** The server's DNS name, and whether the tailnet gives it HTTPS certificates. */
   async serveName(): Promise<{ dnsName: string; address?: string; certificates: boolean; magicDns: boolean }> {
     const s = await this.rawStatus();
     const v = view(s);
-    if (v.state !== "connected" || !v.dnsName) throw new Error("she isn't connected to a tailnet");
+    if (v.state !== "connected" || !v.dnsName) throw new Error("not connected to a tailnet");
     return { dnsName: v.dnsName, address: v.address, certificates: (s.CertDomains ?? []).includes(v.dnsName), magicDns: !!s.CurrentTailnet?.MagicDNSEnabled };
   }
 
@@ -154,7 +154,7 @@ export class TailnetControl {
   serveReset(): Promise<void> { return this.serial(async () => { await this.run("serveReset"); }); }
 
   /**
-   * Her tailnet certificate for `domain` (her ts.net name), as PEM: the chain
+   * The server's tailnet certificate for `domain` (its ts.net name), as PEM: the chain
    * and its key. tailscaled renews it itself; asking again gives the current one.
    * The key goes only to Caddy, never to a log or a file of lyricad's.
    */

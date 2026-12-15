@@ -5,7 +5,7 @@
 import { needles, pathRewriter, type PoolStore, type Respelling, type Workspace, type WorkspaceThread } from "@lyrica/core";
 import { posix } from "node:path";
 
-/** What changed in one thread: its first respelling, for the note her next turn gets. */
+/** What changed in one thread: its first respelling, for the note the agent's next turn gets. */
 export interface Relinked { threadId: string; from: string; to: string }
 
 /**

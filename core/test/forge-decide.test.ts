@@ -48,7 +48,7 @@ describe("decideWatch", () => {
     // The same finished run seen again wakes nothing.
     expect(run(finished.next, pull({ checks: [check("build", "passed"), check("e2e", "cancelled")] }), "2026-10-12T10:12:00Z").note).toBeNull();
 
-    // A re-run on the same commit: GitHub gives the job a new run, pending and then finished, which wakes her again.
+    // A re-run on the same commit: GitHub gives the job a new run, pending and then finished, which wakes the thread again.
     const rerunning = run(finished.next, pull({ checks: [check("build", "passed"), { id: "t:e2e-2", name: "e2e", result: null }] }), "2026-10-12T10:15:00Z");
     expect(rerunning.note).toBeNull();
     const rerun = run(rerunning.next, pull({ checks: [check("build", "passed"), { id: "t:e2e-2", name: "e2e", result: "passed" }] }), "2026-10-12T10:20:00Z");
@@ -106,7 +106,7 @@ describe("decideWatch", () => {
     expect(again.next.seenReviews).toEqual(["r1", "r2", "r3"]); // no duplicates
   });
 
-  it("never wakes for her own events, but marks them seen (logins are case-insensitive)", () => {
+  it("never wakes for the agent's own events, but marks them seen (logins are case-insensitive)", () => {
     const out = run(fresh(), pull({ reviews: [review("r1", "Lyrica-Bot", "comment"), review("r2", "lyrica-bot", "approved")] }));
     expect(out.note).toBeNull();
     expect(out.next.seenReviews).toEqual(["r1", "r2"]);
@@ -123,7 +123,7 @@ describe("decideWatch", () => {
     });
   });
 
-  it("ends the watch with one note when someone else merges or closes the pull, and silently when she merged it", () => {
+  it("ends the watch with one note when someone else merges or closes the pull, and silently when the agent merged it", () => {
     for (const state of ["merged", "closed"] as const) {
       const out = run(fresh({ head: HEAD_A }), pull({ state, mergedBy: state === "merged" ? "sam" : undefined }));
       expect(out.stop).toBe(true);
@@ -147,7 +147,7 @@ describe("decideWatch", () => {
 
   it("still wakes for a review after the no-checks note, on the same head", () => {
     const noted = run({ ...fresh(), notifiedHeads: [HEAD_A] }, pull(), "2026-10-12T10:30:00Z");
-    expect(noted.note).toBeNull(); // noChecks already told her about this head
+    expect(noted.note).toBeNull(); // noChecks already said so about this head
     const reviewed = run(noted.next, pull({ reviews: [review("r1", "ada", "comment")] }), "2026-10-12T10:35:00Z");
     expect(reviewed.note?.ci).toBeNull();
     expect(reviewed.note?.reviews).toEqual([{ author: "ada", kind: "comment", count: 1 }]);

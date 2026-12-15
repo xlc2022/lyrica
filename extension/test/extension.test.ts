@@ -253,14 +253,14 @@ describe("extension", () => {
       promptGuidelines: ["Recall first", "Be kind"],
     })).toBe("- recall: search memory\n\nGuidelines:\n- Recall first\n- Be kind");
     expect(toolGuidance({ cwd: "/", selectedTools: [] })).toBe("");
-    // Her own prompt adds the turn boundary, even with no tools; a subagent's (no rules given) doesn't.
+    // The agent's own prompt adds the turn boundary, even with no tools; a subagent's (no rules given) doesn't.
     expect(toolGuidance({ cwd: "/", selectedTools: [] }, CONTINUATION_GUIDELINES)).toBe(`Guidelines:\n${CONTINUATION_GUIDELINES.map((r) => `- ${r}`).join("\n")}`);
     expect(toolGuidance({ cwd: "/", selectedTools: [] }, WORK_GUIDELINES)).toContain("together in one reply");
   });
 });
 
 describe("a Claude plan with Plain prompt on", () => {
-  it("sends her none of her prompt: the turn's message is the time alone, and her tools stay", async () => {
+  it("sends none of the agent's prompt: the turn's message is the time alone, and the agent's tools stay", async () => {
     const handlers = new Map<string, Function>();
     const tools: string[] = [];
     let active: string[] = [];
@@ -286,7 +286,7 @@ describe("a Claude plan with Plain prompt on", () => {
     expect(active).toContain("remember");
     const messages = [{ role: "user", content: "Hello", timestamp: 1 }];
     expect(handlers.get("context_with_system")!({ type: "context_with_system", messages }, { model: { provider: "claude-plan-1" } })).toBeUndefined();
-    // Another model of the thread's gets her prompt as before.
+    // Another model of the thread's gets the agent's prompt as before.
     const full = await turn("openrouter");
     expect(full.options).toMatchObject({ customPrompt: "She is Lyrica." });
     expect(full.result.message.content).toContain('<topic id="music">');

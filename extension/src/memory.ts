@@ -196,7 +196,7 @@ async function recallSections(view: PoolView, at: Scope, prompt: string, ctx: Me
   return { text: [text, text && !vector ? WORDS_ONLY : ""].filter(Boolean).join("\n\n") || undefined, ids: hits.map((h) => h.id) };
 }
 
-/** A thread's pinned messages, for the pinned section: only the user's messages and her replies. */
+/** A thread's pinned messages, for the pinned section: only the user's messages and the agent's replies. */
 export function pinnedOf(store: Pick<PoolView["own"], "pins">, threadId: string): PinnedText[] | undefined {
   const pins = store.pins(threadId).filter((p) => (p.role === "user" || p.role === "assistant") && p.text.trim())
     .map((p) => ({ id: p.id, role: p.role, text: p.text }));
@@ -352,7 +352,7 @@ export function formatEntry(e: StoredEntry): string {
 }
 
 /**
- * The first of this thread's stored entries still in her context: entries
+ * The first of this thread's stored entries still in the agent's context: entries
  * before it went into a compaction's summary. Undefined before any compaction.
  */
 export function keptFrom(view: PoolView, branch: { type: string; firstKeptEntryId?: string }[], threadId: string): number | undefined {
@@ -360,6 +360,6 @@ export function keptFrom(view: PoolView, branch: { type: string; firstKeptEntryI
   return compaction?.firstKeptEntryId ? view.own.entryNumber(threadId, compaction.firstKeptEntryId) : undefined;
 }
 
-/** Her pointer to what a compaction took out of context, in her prompt until the next one. */
+/** The agent's pointer to what a compaction took out of context, in its prompt until the next one. */
 export const earlierText = (threadId: string, kept: number) =>
   `This thread's messages before the summary are stored as e:${threadId}#1 to e:${threadId}#${kept - 1}. recall searches them; read_memory opens one with what was said around it, and pages back or on from it.`;

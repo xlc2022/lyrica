@@ -3,7 +3,7 @@ import type { ServingEntry } from "@lyrica/core";
 import { Type } from "typebox";
 import { StringEnum } from "./string-enum.ts";
 
-// The `models` tool (DESIGN.md, Model settings): she looks up a host model's
+// The `models` tool (DESIGN.md, Model settings): the agent looks up a host model's
 // recommended context on its card and proposes a serving change, which the
 // copy's administrator or owner allows on a card. A context at or under what
 // the thread's own model is served with limits this thread alone, with no
@@ -11,7 +11,7 @@ import { StringEnum } from "./string-enum.ts";
 // in general threads, for users who can manage a host or a local endpoint: a
 // lookup is an outside call, so private and local-only threads never have it.
 
-/** A host copy she may look up and propose for. */
+/** A host copy the agent may look up and propose for. */
 export interface HostCopy { offering: string; name: string; host: string }
 
 /** What the person is asked on the card: numbers, which the card words. */
@@ -32,7 +32,7 @@ export interface ServingProposal {
 }
 
 export interface ModelsHost {
-  /** The copies she may name: host models whose host the person can manage. Empty in a thread that has become private or local-only. */
+  /** The copies the agent may name: host models whose host the person can manage. Empty in a thread that has become private or local-only. */
   copies(): HostCopy[];
   /** Models on a local endpoint the person can manage that LM Studio may reload with another context. */
   localCopies(): HostCopy[];
@@ -52,7 +52,7 @@ export interface ModelsHost {
   propose(p: ServingProposal): Promise<boolean>;
   /** Saves the settings whole, then reloads the model if it is loaded and idle; false when it applies at its next load. */
   apply(offering: string, settings: Record<string, unknown>, anyway: boolean): Promise<{ reloaded: boolean }>;
-  /** Model hosts whose custom ComfyUI workflows she may read and change: those the person manages. Empty in a private or local-only thread. */
+  /** Model hosts whose custom ComfyUI workflows the agent may read and change: those the person manages. Empty in a private or local-only thread. */
   workflowHosts(): { id: string; name: string }[];
   /** One of those hosts' workflow routes (host/API.md, "Custom workflows"), as the person. */
   workflowCall(host: string, method: "GET" | "PUT" | "POST", path: string, body?: unknown): Promise<unknown>;
@@ -64,7 +64,7 @@ type WorkflowNode = { class_type: string; inputs: Record<string, unknown> };
 type WorkflowInfo = { name: string; label: string; does: string[]; revision: number; recipes: { id: string; name: string }[]; workflow: Record<string, WorkflowNode>; problems: string[]; missingNodes: string[] | null; nodes: Record<string, Record<string, unknown>> | null };
 const isLink = (v: unknown) => Array.isArray(v) && v.length === 2 && typeof v[0] === "string" && typeof v[1] === "number";
 
-/** A workflow as she reads it: each node's settings, links shown as the node they come from, a choice's options. */
+/** A workflow as the agent reads it: each node's settings, links shown as the node they come from, a choice's options. */
 export function workflowView(w: WorkflowInfo, revisions: unknown): Record<string, unknown> {
   return {
     workflow: w.name, name: w.label, does: w.does, revision: w.revision, recipes: w.recipes.map((r) => r.name), problems: w.problems, missingNodes: w.missingNodes, revisions,
@@ -103,7 +103,7 @@ export function kvAt(entry: ServingEntry, context: number): number | null {
   return entry.kvBytes === null || !entry.contextLength ? null : Math.round((entry.kvBytes / entry.contextLength) * context);
 }
 
-/** The numbers she gets back from a lookup: never prose from the card. */
+/** The numbers the agent gets back from a lookup: never prose from the card. */
 export function lookupResult(entry: ServingEntry): Record<string, unknown> {
   const r = entry.recommended;
   return {

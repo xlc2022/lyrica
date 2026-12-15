@@ -116,7 +116,7 @@ describe("settings backup", () => {
     expect(d.services!.users.get(rt.sam.id)!.profile.displayName).toBe("Sam");
   });
 
-  it("the server's file is an administrator's, and her identity is restored only when asked for", async () => {
+  it("the server's file is an administrator's, and the server's identity is restored only when asked for", async () => {
     const { d, ada, sam, u, su, header, send } = await setup();
     const self = d.keyring.self();
     self.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('web.searxng', 'http://ada:secret-word@10.0.0.7:8888')").run();
@@ -125,7 +125,7 @@ describe("settings backup", () => {
     expect(parts).toEqual(expect.arrayContaining(["name", "identity", "search"]));
     const file = (await ada.bytes("POST", `${u}/admin/settings/export`, { parts, passphrase: PASSPHRASE })).bytes;
     expect(header(file)).toMatchObject({ kind: "settings", scope: "server" });
-    // No host was ever paired, so the export made her identity.
+    // No host was ever paired, so the export made the server's identity.
     const old = self.prepare("SELECT key FROM host_identity").get() as { key: string };
     expect(old.key).toContain("PRIVATE KEY");
     const open = (await ada.bytes("POST", `${u}/admin/settings/export`, { parts, secrets: false })).bytes;

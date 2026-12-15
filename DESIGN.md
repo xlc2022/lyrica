@@ -1794,7 +1794,7 @@ not calls to an image model.
 **Local images** run on **ComfyUI**, in the model host on a GPU machine. On
 a CMP 100-210, stable-diffusion.cpp replaces it (host/README.md). ComfyUI
 supports new open models when they become available: Krea 2, Z-Image,
-Qwen-Image, SDXL, and models that also edit, such as Qwen-Image 2.1.
+SDXL, and models that also edit, such as Qwen-Image 2.1.
 
 As supplied, ComfyUI has no login, runs each plugin with full rights, and
 saves prompts into images and history. Thus the host contains it:

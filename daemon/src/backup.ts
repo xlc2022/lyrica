@@ -47,7 +47,7 @@ export function saveProfile(d: Lyricad, user: User, change: ProfileChange): void
   }
 }
 
-/** What isn't a row of a database: the profile, skills and Codex's sign-in for a user; her name, persona and Web access for the server. */
+/** What isn't a row of a database: the profile, skills and Codex's sign-in for a user; the agent's name, the persona and Web access for the server. */
 function extras(d: Lyricad, user: User, scope: Api.SettingsScope, secrets: boolean): BackupRecord[] {
   const s = services(d), out: BackupRecord[] = [];
   if (scope === "user") {
@@ -94,7 +94,7 @@ function facts(records: BackupRecord[], scope: Api.SettingsScope): Pick<Api.Sett
 /** What an export from here would hold: the page's checkboxes. */
 export function settingsInfo(d: Lyricad, user: User, scope: Api.SettingsScope): Api.SettingsExportInfo {
   const parts = facts(gather(d, user, scope, true), scope).parts;
-  // Her identity is made the first time it is needed (a pairing, or an export that takes it), so it is always on offer.
+  // The server's identity is made the first time it is needed (a pairing, or an export that takes it), so it is always on offer.
   return { parts: scope === "server" ? ORDER.server.filter((p) => p === "identity" || parts.includes(p)) : parts };
 }
 

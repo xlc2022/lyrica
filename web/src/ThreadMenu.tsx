@@ -9,7 +9,7 @@ import { createPortal } from "react-dom";
 import { del, get, patch, post, put, threadPath, u, type Person, type ThreadDeleting, type ThreadGroup, type ThreadSettings, type ThreadSummary } from "./api.ts";
 import { FoldConfirm, type FoldRow } from "./FoldConfirm.tsx";
 import { go, type Route } from "./route.ts";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { Flyout, useCanHover, useFlyout } from "./flyout.tsx";
 import { ConfirmDialog, ErrorText, menuArrows } from "./ui.tsx";
 import { Icon } from "./icons.tsx";

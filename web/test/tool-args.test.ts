@@ -40,7 +40,7 @@ describe("what a value shows as", () => {
 });
 
 describe("a tool call's arguments", () => {
-  it("show a file she writes as its lines under its name, not as one escaped string", () => {
+  it("show a file the agent writes as its lines under its name, not as one escaped string", () => {
     const html = render("write", { path: "/workspace/audit.sh", content: SCRIPT });
     expect(html).toContain('href="#files/workspace/audit.sh"');
     expect(html).toContain(">audit.sh<");
@@ -60,7 +60,7 @@ describe("a tool call's arguments", () => {
     expect(html).toMatch(/Edit <span class="num">1<\/span> of <span class="num">2<\/span>/);
   });
 
-  it("show the edit she is still writing as plain text", () => {
+  it("show the edit the agent is still writing as plain text", () => {
     const html = render("edit", { path: "/workspace/a.ts", edits: [{ oldText: "a = 1" }] }, true);
     expect(html).toContain('class="tool-draft"');
     expect(html).not.toContain("cline");

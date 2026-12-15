@@ -5,7 +5,7 @@ import { saveName } from "../src/api.ts";
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
 
-describe("her name", () => {
+describe("the agent's name", () => {
   it("trims a name and counts Unicode code points", () => {
     expect(checkName("  Lyrica  ")).toBe("Lyrica");
     expect(checkName("🌙".repeat(40))).toBe("🌙".repeat(40));

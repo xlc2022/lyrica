@@ -1,4 +1,4 @@
-// Set up Lyrica (docs/ux.md §6 "Setting her up"): the page in the unlock page's place while there is no self.db.
+// Set up Lyrica (docs/ux.md §6 "Setup"): the page in the unlock page's place while there is no self.db.
 // Steps as sections with eyebrows; the current step's button is the one primary, a done step's secondary; each
 // step's button applies at once. From Create on, lyricad is unlocked and this administrator is signed in; the page
 // stays until Done.
@@ -8,7 +8,7 @@ import {
   type EndpointInfo, type LoginResponse, type Pronouns, type State, type Tailnet, type TailnetJoin, type WebAccess,
 } from "./api.ts";
 import { Gate } from "./App.tsx";
-import { her, setHer } from "./name.ts";
+import { agentName, setAgentName } from "./name.ts";
 import { PronounFields, PRESETS } from "./Panel.tsx";
 import { tailnetReason, TailnetState } from "./Tailnet.tsx";
 import { ErrorText, Switch } from "./ui.tsx";
@@ -50,20 +50,20 @@ export function Setup({ userId, onCreated, onDone }: { userId?: string; onCreate
   const [repeat, setRepeat] = useState("");
   const [unlocked, setUnlocked] = useState(creds.available);
   useEffect(() => { if (!creds.available) setUnlocked(false); }, [creds.available]);
-  const [name, setName] = useState(her());
+  const [name, setName] = useState(agentName());
   const [admin, setAdmin] = useState({ login: "", password: "", displayName: "", pronouns: PRESETS["she/her"]! as Pronouns });
   const [mismatch, setMismatch] = useState("");
   const [run, busy, error] = useTry();
 
   const create = () => run(async () => {
     const r = await post<LoginResponse>("/api/setup", { code: code.trim(), passphrase, saveCredentials: unlocked, name: name.trim() || "Lyrica", admin: { ...admin, login: admin.login.trim(), displayName: admin.displayName.trim() || admin.login.trim() } });
-    setHer(name);
+    setAgentName(name);
     onCreated(r);
     setStep("tailnet");
   });
 
   return (
-    <Gate title={`Set up ${her()}`} wide>
+    <Gate title={`Set up ${agentName()}`} wide>
       <div className="steps setup-steps">
         <form className="step" aria-labelledby="s-code" onSubmit={(e) => { e.preventDefault(); if (passphrase !== repeat) return setMismatch("The passphrases don't match."); setMismatch(""); if (!done("code") && step === "code") setStep("name"); }}>
           <h2 className="eyebrow" id="s-code">Code and passphrase</h2>
@@ -80,7 +80,7 @@ export function Setup({ userId, onCreated, onDone }: { userId?: string; onCreate
 
         {at >= 1 && (
           <form className="step" aria-labelledby="s-name" onSubmit={(e) => { e.preventDefault(); if (step === "name") setStep("admin"); }}>
-            <h2 className="eyebrow" id="s-name">{her()}</h2>
+            <h2 className="eyebrow" id="s-name">{agentName()}</h2>
             <label className="field"><span>Name</span><input value={name} disabled={!!userId} onChange={(e) => setName(e.target.value)} maxLength={40} /></label>
             {!userId && <div className="row"><button className={step === "name" ? "primary" : ""} disabled={!name.trim()}>Continue</button></div>}
           </form>

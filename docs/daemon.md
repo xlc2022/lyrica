@@ -393,7 +393,7 @@ Each active thread is one Pi session from `openThreadSession`, with
   emoji URL-encoded) put the user's reaction on one of their messages or an
   agent reply, or take it off, and return the message's reactions (`400` for any
   other entry or a string that isn't an emoji, `409` in a subagent's
-  thread). Messages carry `reactions`, each emoji with `you` and `her`. Agent
+  thread). Messages carry `reactions`, each emoji with `you` and `agent`. Agent
   reactions come from the `react` tool, which writes to the pool directly; either way
   the thread's stream gets a `reactions` event with the message's new set.
   An emoji is one pictograph, flag or keycap with its joiners, variation

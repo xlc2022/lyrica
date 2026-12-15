@@ -1,12 +1,12 @@
-// What a removed machine keeps of her, and the commands that take it away.
+// What a removed machine keeps of the agent, and the commands that take it away.
 // Removing a machine only forgets it in Lyrica; these are for the user to
 // run there if they want to. Free of Node modules, so the web interface's
 // Remove machine dialog builds them from the machine's row.
 import { SUDOERS_FILE } from "./sudoers.ts";
 
-/** The root-owned file sshd reads her account's keys from (her own account only). */
+/** The root-owned file sshd reads the agent's account keys from (the agent's own account only). */
 export const keysFile = (account: string) => `/etc/ssh/authorized_keys/${account}`;
-/** The sshd rule that points her account at `keysFile`. */
+/** The sshd rule that points the agent's account at `keysFile`. */
 export const sshdRule = (account: string) => `/etc/ssh/sshd_config.d/lyrica-${account}.conf`;
 /**
  * Reloads sshd wherever it runs: systemd's unit is `ssh` on Debian and Ubuntu and `sshd` on most others (Fedora,
@@ -46,14 +46,14 @@ export function keyBlob(keyLine: string | undefined): string | undefined {
 
 /**
  * The steps for a removed machine, each a command of its own so the user
- * picks which to run. SSH on her own account: her key out of its keys file
- * (any other key there stays), her sudoers lines out of the sudoers file
- * (any other account's stay), and her account with its home folder, its
+ * picks which to run. SSH on the agent's own account: its key out of the keys file
+ * (any other key there stays), its sudoers lines out of the sudoers file
+ * (any other account's stay), and the account with its home folder, its
  * keys file and its sshd rule. On the user's own account only the key: the
- * account and its sudo are theirs. Proxmox: the token, and for her own
+ * account and its sudo are theirs. Proxmox: the token, and for the agent's own
  * Proxmox user that user. On NixOS, what the module declared goes with a
  * rebuild once the user takes the module out (NixOS removes a user it no
- * longer declares, keeping the home folder), then her home folder. Empty when
+ * longer declares, keeping the home folder), then the agent's home folder. Empty when
  * nothing is known to take away.
  */
 export function machineCleanup(m: CleanupMachine): CleanupStep[] {
@@ -61,8 +61,8 @@ export function machineCleanup(m: CleanupMachine): CleanupStep[] {
     const [user, token] = (m.tokenId ?? "").split("!");
     if (!user || !token) return [];
     return [
-      { name: "Token", hint: "Removes her token and its permissions.", command: `pveum user token remove ${user} ${token}` },
-      ...(m.asUser ? [] : [{ name: "User", hint: `Deletes ${user}, the user made for her, with every token and permission it has.`, command: `pveum user delete ${user}` }]),
+      { name: "Token", hint: "Removes the agent's token and its permissions.", command: `pveum user token remove ${user} ${token}` },
+      ...(m.asUser ? [] : [{ name: "User", hint: `Deletes ${user}, the user made for the agent, with every token and permission it has.`, command: `pveum user delete ${user}` }]),
     ];
   }
   const at = m.address.indexOf("@");
@@ -70,9 +70,9 @@ export function machineCleanup(m: CleanupMachine): CleanupStep[] {
   if (!/^[a-z_][a-z0-9_-]*$/i.test(account)) return [];
   if (m.nixos) {
     const rebuild = "sudo nixos-rebuild switch";
-    if (m.asUser) return [{ name: "Key", hint: `Take her key out of ${account}'s keys in the configuration first, then rebuild.`, command: rebuild }];
+    if (m.asUser) return [{ name: "Key", hint: `Take the agent's key out of ${account}'s keys in the configuration first, then rebuild.`, command: rebuild }];
     return [
-      { name: "Configuration", hint: `Take her module out of the configuration's imports first: the rebuild then removes ${account}, her key, her SSH rule and her sudo.`, command: rebuild },
+      { name: "Configuration", hint: `Take the agent's module out of the configuration's imports first: the rebuild then removes ${account}, its key, its SSH rule and its sudo.`, command: rebuild },
       { name: "Home", hint: `Deletes ${account}'s home folder with everything in it, which NixOS keeps when it removes the account.`, command: `sudo rm -rf /home/${account}` },
     ];
   }
@@ -80,11 +80,11 @@ export function machineCleanup(m: CleanupMachine): CleanupStep[] {
   // `\|…|d` deletes the lines holding the blob; base64 has no `|`, and `+` and `/` are plain in a basic regular expression.
   const dropKey = (file: string) => `sed -i '\\|${blob}|d' ${file}`;
   if (m.asUser) {
-    return blob ? [{ name: "Key", hint: `Removes her key from ${account}'s own keys file. Run it as ${account}, without sudo.`, command: dropKey("~/.ssh/authorized_keys") }] : [];
+    return blob ? [{ name: "Key", hint: `Removes the agent's key from ${account}'s own keys file. Run it as ${account}, without sudo.`, command: dropKey("~/.ssh/authorized_keys") }] : [];
   }
   const keys = keysFile(account);
   return [
-    ...(blob ? [{ name: "Key", hint: "Removes her key for this machine. Other keys in the file stay.", command: `sudo ${dropKey(keys)}` }] : []),
+    ...(blob ? [{ name: "Key", hint: "Removes the agent's key for this machine. Other keys in the file stay.", command: `sudo ${dropKey(keys)}` }] : []),
     {
       name: "Sudo",
       hint: `Removes the sudo rights given to ${account}, if any. Other accounts' lines stay.`,
@@ -93,7 +93,7 @@ export function machineCleanup(m: CleanupMachine): CleanupStep[] {
     {
       name: "Account",
       hint: `Deletes ${account} and its home folder with everything in it. Any other machine in Lyrica that uses this account loses it too.`,
-      // Her logins go first, then whatever she still runs, then the account.
+      // The agent's logins go first, then whatever it still runs, then the account.
       command: [
         `sudo rm -f ${keys} ${sshdRule(account)}`,
         RELOAD_SSHD,

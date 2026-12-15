@@ -1,5 +1,5 @@
-// Sleep (docs/sleep.md "Sleep in the UI"): her items from the night at the top, each with Start a chat
-// and Dismiss; Focus, her line for the next dream per pool; then History, with Show all, and a card per pool:
+// Sleep (docs/sleep.md "Sleep in the UI"): the items from the night at the top, each with Start a chat
+// and Dismiss; Focus, the line for the next dream per pool; then History, with Show all, and a card per pool:
 // its newest run, opening to its lines by page, questions, dream and WAKE, each
 // linking into the memory browser, the newest with Undo this night…; under it the pool's Sleep now, Fallback
 // and schedule, changed in a dialog. Also the administrator's sleep time.
@@ -129,7 +129,7 @@ export function SleepPage({ ctx }: { ctx: ShellContext }) {
   const [run, busy, error] = useAction();
   const [details, setDetails] = useState<Record<string, SleepRunDetail>>({});
 
-  // Her events while the page is open: a run starting or ending refreshes the overview.
+  // Sleep's events while the page is open: a run starting or ending refreshes the overview.
   useEffect(() => {
     const es = new EventSource(u(userId, "sleep", "events"));
     const on = () => reload();
@@ -331,7 +331,7 @@ function UndoNight({ d, userId, undone }: { d: SleepRunDetail; userId: string; u
   );
 }
 
-/** Focus: one line per shown pool for her next dream, saved with its own Save; Clear takes it back. */
+/** Focus: one line per shown pool for the next dream, saved with its own Save; Clear takes it back. */
 function Focus({ ctx }: { ctx: ShellContext }) {
   const userId = ctx.user.id;
   const o = ctx.sleep.overview!;
