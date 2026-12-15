@@ -169,6 +169,69 @@ export function InlineRename({ value, label, className, file, onSave, onDone }: 
   );
 }
 
+export function DrawerClose({ onClose }: { onClose: () => void }) {
+  return <button type="button" className="icon" aria-label="Close" title="Close" onClick={onClose}><Icon name="close" /></button>;
+}
+
+/** A named group of related actions, or the drawer's ⋯ for occasional actions. */
+export function DrawerMenu({ label, items, text, disabled }: {
+  label: string; text?: boolean; disabled?: boolean;
+  items: { label: string; detail?: string; danger?: boolean; onPick: () => void }[];
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(ref, open, close);
+  useLayoutEffect(() => {
+    if (open) ref.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+  }, [open]);
+  if (!items.length) return null;
+  return (
+    <span className="row-menu" ref={ref} onKeyDown={(e) => {
+      if (!open) return;
+      if (e.key === "Escape") { e.stopPropagation(); close(); trigger.current?.focus(); }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const rows = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+        const index = rows.indexOf(document.activeElement as HTMLButtonElement);
+        rows[(index + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus();
+      }
+    }} onBlur={(e) => {
+      // A press on a button can blur the previous one without moving focus in Safari.
+      // useDismiss handles outside presses. Close here when Tab moves to another control.
+      if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) close();
+    }}>
+      <button type="button" ref={trigger} disabled={disabled} className={text ? "link sm" : "icon sm"} aria-label={label}
+        title={text ? undefined : label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {text ? <>{label}<span aria-hidden="true" className="caret">▾</span></> : <Icon name="more" />}
+      </button>
+      {open && (
+        <div className="menu" role="menu" aria-label={label}>
+          {items.map((item) => (
+            <button key={item.label} type="button" role="menuitem" className={item.danger ? "danger" : ""}
+              onClick={() => { close(); trigger.current?.focus(); item.onPick(); }}>
+              {item.label}{item.detail && <span className="cap">{item.detail}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  );
+}
+
+/** A drawer with an explicit submit. Keep the actions in the form but outside its scrolling body. */
+export function DrawerForm({ onSubmit, actions, footRef, children }: {
+  onSubmit: () => void; actions: ReactNode; footRef?: React.Ref<HTMLDivElement>; children: ReactNode;
+}) {
+  return (
+    <form className="drawer-form" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
+      <div className="drawer-body">{children}</div>
+      <div className="drawer-foot row" ref={footRef}>{actions}</div>
+    </form>
+  );
+}
+
 /** A section's one Save, at the card's foot and in view while the card is taller than the screen (docs/ux.md §7). */
 export function SaveBar({ busy, saved, disabled, children }: { busy: boolean; saved: boolean; disabled?: boolean; children?: React.ReactNode }) {
   return (
@@ -181,7 +244,12 @@ export function SaveBar({ busy, saved, disabled, children }: { busy: boolean; sa
 }
 
 export function ErrorText({ error }: { error?: string }) {
-  return error ? <p className="error" role="alert">{error}</p> : null;
+  const ref = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    // Submitting from the fixed footer can leave an error above or below the visible fields.
+    if (ref.current?.closest(".drawer-form")) ref.current.scrollIntoView({ block: "nearest" });
+  }, [error]);
+  return error ? <p ref={ref} className="error" role="alert">{error}</p> : null;
 }
 
 /** One line at the foot of the screen about what just happened, with Dismiss; `after` takes it away by itself (ms). */

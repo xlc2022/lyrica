@@ -2,6 +2,7 @@
 // The phone check, Models, tasks, downloads, images, administration, questions and push.
 // Tests run in order on this file's own lyricad per size.
 import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { phone, enter, newThread, send, openSettings, openProjectSettings, threadIdOf, sendTo, hitHeight, noHorizontalScroll, fetchReal, SLEEP_FIXTURE } from "./helpers.ts";
 import type { ModelsPage } from "../src/api.ts";
@@ -1886,8 +1887,24 @@ test("Image models: Translation lists Headless Koharu with its parts per host, d
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/translate-role-${page.viewportSize()!.width}.png` });
   await block.getByRole("button", { name: /^Download the missing parts/ }).click();
   await expect.poll(() => asked.map((a) => a.path)).toEqual(["starters/headless-koharu/install"]);
+  let release!: () => void;
+  const deleting = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/hosts/ep-box/manage", async (route) => {
+    const { method, path } = route.request().postDataJSON();
+    if (method !== "DELETE" || path !== "/host/v1/starters/headless-koharu") return route.fallback();
+    await deleting;
+    for (const p of koharu.parts) p.present = false;
+    return route.fulfill({ json: { deleted: ["model.safetensors"], kept: [] } });
+  });
   await block.getByRole("button", { name: "Delete model…" }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+  const bar = page.getByRole("progressbar", { name: "Deleting Headless Koharu · box" });
+  try {
+    await expect(bar).toBeVisible();
+    await expect(bar).not.toHaveAttribute("value");
+  } finally { release(); }
+  await expect(bar).toHaveCount(0);
+  await expect(block).toHaveCount(0);
 });
 
 test("Image models: Headless Koharu's Style detection is unchecked by default and saves the host's setting with its placement", async ({ page, baseURL }) => {
@@ -2505,6 +2522,7 @@ test("image providers run 2: cloud switches and refusal links", async ({ page, b
   await send(page, "A quiet pond");
   await expect(page.getByText("You said: A quiet pond")).toBeVisible();
   const settings = await openSettings(page);
+  await settings.getByRole("group", { name: "Images and speech" }).locator("summary").click();
   // Tagged Quality above: Quality images lists it, Fast images doesn't.
   await expect(settings.getByRole("combobox", { name: /^Fast images/ }).locator("option", { hasText: "art-model" })).toHaveCount(0);
   const imagesSelect = settings.getByRole("combobox", { name: /^Quality images/ });
@@ -3577,8 +3595,14 @@ test("Conversation model: thread drawer, project defaults and the Tasks row, wit
   await expect(conversation).toHaveValue(local);
   await expect(conversation).toHaveAccessibleDescription("no fallback");
   await expect(drawer.getByRole("combobox", { name: "Coding" })).toHaveCount(0);
+  for (const name of ["Helpers", "Images and speech"]) {
+    const group = drawer.getByRole("group", { name });
+    await expect(group.locator("select").first()).toBeHidden();
+    await group.locator("summary").click();
+  }
   await expect(drawer.getByRole("group", { name: "Helpers" }).getByRole("combobox", { name: "Watching threads" })).toBeVisible();
   await expect(drawer.getByRole("group", { name: "Images and speech" }).getByRole("combobox", { name: "Dictation" })).toBeVisible();
+  for (const name of ["Helpers", "Images and speech"]) await drawer.getByRole("group", { name }).locator("summary").click();
   // Thinking: the user's default until the thread picks a level.
   const thinking = drawer.getByRole("combobox", { name: "Thinking", exact: true });
   await expect(thinking.locator("option:checked")).toHaveText("Default (Medium)");
@@ -4478,4 +4502,201 @@ test("Backup: Settings exports a sealed file after a passphrase and imports it a
   await shot("import-server");
   await card.getByRole("button", { name: "Cancel" }).click();
   await expect(card.getByRole("button", { name: "Export…" })).toBeVisible();
+});
+
+// The standalone host has its own HTML, script and styles. Only its API is simulated.
+async function serveDashboard(page: Page, responses: Record<string, unknown>) {
+  const data: Record<string, unknown> = {
+    "/dashboard/me": { name: "Studio", access: "password", fingerprint: "00:11" },
+    "/host/v1/status": { state: "running", modelsFolder: { path: "/models", free: 2 ** 38 }, gpus: [{ index: 0, name: "GPU", vram: { total: 2 ** 35 }, settings: {} }] },
+    ...responses,
+  };
+  const writes: string[] = [];
+  await page.route("https://host.test/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (["/", "/dashboard.css", "/dashboard.js"].includes(path) || path.startsWith("/fonts/")) {
+      const file = path === "/" ? "/dashboard.html" : path;
+      return route.fulfill({ path: fileURLToPath(new URL(`../../host/src/dashboard${file}`, import.meta.url)) });
+    }
+    if (request.method() !== "GET") writes.push(path);
+    return route.fulfill({ json: data[path] ?? { models: [], downloads: [], recipes: [], starters: [], clients: [] } });
+  });
+  return writes;
+}
+
+test("the model host drawer takes keyboard focus and saves a model's context and batch size", async ({ page }) => {
+  const id = "studio-chat.gguf";
+  const config = { contextLength: 32768, batchSize: 512 };
+  const writes = await serveDashboard(page, {
+    "/host/v1/models": { models: [{ id, server: "llamacpp", kind: "chat", state: "loaded", placement: { mode: "auto" }, size: 2 ** 33 }] },
+    "/host/v1/models/settings": { settings: config, contextLength: config.contextLength, maxContextLength: 131072 },
+  });
+  await page.goto("https://host.test/#text");
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  await settings.click();
+  const drawer = page.getByRole("dialog", { name: "Model settings" });
+  await expect(drawer.getByRole("button", { name: "Close" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await expect(settings).toBeFocused();
+  await settings.click();
+  const choose = drawer.getByRole("button", { name: "Choose GPUs" });
+  if (phone(page)) expect(await hitHeight(choose)).toBeGreaterThanOrEqual(44);
+  await choose.click();
+  await drawer.getByRole("checkbox", { name: /GPU 0/ }).check();
+  if (phone(page)) {
+    // Approximate the shorter viewport left by the software keyboard.
+    await page.setViewportSize({ width: 390, height: 460 });
+    const batch = drawer.getByRole("spinbutton", { name: "Batch size" });
+    await batch.focus();
+    await expect(batch).toBeInViewport({ ratio: 1 });
+    await expect(drawer.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
+  }
+  await noHorizontalScroll(page);
+  await expect(drawer.getByRole("button", { name: "Save", exact: true })).toBeInViewport({ ratio: 1 });
+  const save = page.waitForRequest((r) => r.method() === "PUT");
+  await drawer.getByRole("button", { name: "Save and reload" }).click();
+  expect((await save).postDataJSON()).toMatchObject({ model: id, settings: { ...config, placement: { gpus: [0] } } });
+  await expect(drawer).toHaveCount(0);
+  expect(writes).toEqual(["/host/v1/models/settings", "/host/v1/models/reload"]);
+});
+
+test("deleting a copy in Lyrica shows verification progress until the library refreshes", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const models = [{ id: "off-atlas", modelId: "Atlas.gguf", status: "listed", downloaded: true }];
+  await fakeHost(page, [], models);
+  await page.route(/\/api\/u\/[^/]+\/library\/text(\?.*)?$/, async (route) => {
+    const real = await (await fetchReal(route)).json();
+    if (models.length) {
+      const copy = real.entries[0].copies[0];
+      real.entries.unshift({ key: "atlas", name: "Atlas", starred: false, groups: [],
+        copies: [{ ...copy, offeringId: "off-atlas", label: "box", rawName: "Atlas.gguf", endpointId: "ep-box", endpointName: "box", downloaded: true }] });
+      real.total++;
+    }
+    await route.fulfill({ json: real });
+  });
+  let release!: () => void;
+  const checking = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/offerings/off-atlas/delete-copy", async (route) => {
+    if (!route.request().postDataJSON().confirm) return route.fulfill({ json: { usedIn: [] } });
+    await checking;
+    models.pop();
+    return route.fulfill({ json: { usedIn: [], deleted: ["Atlas.gguf"] } });
+  });
+  await page.route("**/offerings/off-atlas/deleting", (route) => route.fulfill({ json: { file: 1, files: 1, read: 1, of: 4 } }));
+  await page.goto(`/#/u/${userId}/models/text`);
+  const row = page.locator("li.lrow").filter({ hasText: "Atlas" });
+  await row.locator(".lrow-main").click();
+  await row.getByRole("button", { name: "Actions for Atlas.gguf on box" }).click();
+  await page.getByText("Delete from host…", { exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+  const bar = page.getByRole("progressbar", { name: "Deleting Atlas · box" });
+  try {
+    await expect(bar).toHaveAttribute("value", "25");
+    await expect(page.getByText("Deleting Atlas · box · 25%")).toBeVisible();
+    await noHorizontalScroll(page);
+    if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/progress-${page.viewportSize()!.width}.png`, scale: "css" });
+  } finally { release(); }
+  await expect(bar).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+});
+
+test("the model host deletes only a confirmed download, including its shards, and reports a refused file", async ({ page }) => {
+  const prefix = "lyrica/huggingface/studio/Atlas + A/Atlas.Q4";
+  const first = prefix + "-00001-of-00002.gguf";
+  const second = prefix + "-00002-of-00002.gguf";
+  const voice = "lyrica/huggingface/studio/Voice";
+  const local = { server: "llamacpp", kind: "chat", format: "gguf", size: 2 ** 31, state: "loaded", placement: { mode: "auto" }, downloaded: true };
+  const models = [{ ...local, id: first }, { ...local, id: "manual.gguf", downloaded: false },
+    { ...local, id: "lyrica/served.gguf", apiAccess: true }, { ...local, id: voice, server: "speech", kind: "speak", format: "onnx" }];
+  const files = [second, prefix + "-00002-of-00003.gguf", prefix + "-mmproj.gguf", first,
+    voice + "/model.onnx", voice + "/voices/sam.bin", voice + "-other/model.onnx"].map((path) => ({ path, size: 2 ** 30 }));
+  const deletes: string[] = [];
+  await serveDashboard(page, { "/host/v1/models": { models } });
+  let release!: () => void;
+  const checking = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("https://host.test/host/v1/files/deleting", (route) =>
+    route.fulfill({ json: { files: [{ path: second, read: 2 ** 29, of: 2 ** 30 }] } }));
+  await page.route("https://host.test/host/v1/files*", async (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { files } });
+    const path = new URL(route.request().url()).searchParams.get("path")!;
+    deletes.push(path);
+    if (path.endsWith("sam.bin")) return route.fulfill({ status: 403, json: { error: { message: "File changed since download." } } });
+    if (path === first) models.splice(0, 1);
+    if (path === second) await checking;
+    return route.fulfill({ json: { deleted: path, unloaded: [] } });
+  });
+  await page.goto("https://host.test/#text");
+  const more = (name: string) => page.getByRole("button", { name: "More for " + name, exact: true });
+  const remove = page.getByRole("menuitem", { name: "Delete from host…" });
+  await more("manual").click();
+  await expect(remove).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await more("served").click();
+  await expect(remove).toBeDisabled();
+  await page.keyboard.press("Escape");
+  const atlas = more("Atlas.Q4-00001-of-00002");
+  await atlas.click();
+  await remove.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("2 files");
+  await expect(dialog).toContainText("2.0 GB");
+  await expect(dialog).toContainText(first);
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/host-delete-${page.viewportSize()!.width}.png`, scale: "css" });
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(deletes).toEqual([]);
+  await atlas.click();
+  await remove.click();
+  const confirm = dialog.getByRole("button", { name: "Delete", exact: true });
+  await confirm.click();
+  const progress = page.getByRole("progressbar", { name: /Deleting Atlas/ });
+  try {
+    await expect(progress).toHaveAttribute("value", "75");
+    await expect(page.getByText("Deleting · 2 of 2 · 75%")).toBeVisible();
+    await noHorizontalScroll(page);
+    if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/host-progress-${page.viewportSize()!.width}.png`, scale: "css" });
+  } finally { release(); }
+  await expect(progress).toHaveCount(0);
+  await expect(page.getByText("Atlas.Q4-00001-of-00002", { exact: true })).toHaveCount(0);
+  expect(deletes).toEqual([first, second]);
+  await more("Voice").click();
+  await remove.click();
+  await confirm.click();
+  await expect(page.locator("#error-text")).toContainText("File changed since download.");
+  await expect(page.locator("#error-text")).toContainText("1 of 2 files deleted");
+  await expect(page.locator("#error-text")).toContainText("sam.bin");
+  expect(deletes).toEqual([first, second, voice + "/model.onnx", voice + "/voices/sam.bin"]);
+});
+
+test("the last image model's Delete menu stays reachable outside its group", async ({ page }) => {
+  const writes = await serveDashboard(page, {
+    "/host/v1/recipes": { recipes: [{ name: "Blue sky", id: "sky", arch: "demo", state: "confirmed", ready: true, does: ["generate"], parts: [] }] },
+  });
+  await page.goto("https://host.test/#images");
+  await page.getByRole("button", { name: "More for Blue sky" }).click();
+  const remove = page.getByRole("menuitem", { name: "Delete…" });
+  await expect(remove).toBeInViewport({ ratio: 1 });
+  await remove.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("no other recipe uses");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  expect(writes).toEqual([]);
+  let release!: () => void;
+  const deleting = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("https://host.test/host/v1/recipes/sky", async (route) => {
+    await deleting;
+    return route.fulfill({ json: { deleted: [], kept: [] } });
+  });
+  await page.getByRole("button", { name: "More for Blue sky" }).click();
+  await remove.click();
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  const bar = page.getByRole("progressbar", { name: "Deleting Blue sky" });
+  try {
+    await expect(bar).toBeVisible();
+    await expect(bar).not.toHaveAttribute("value");
+  } finally { release(); }
+  await expect(bar).toHaveCount(0);
 });

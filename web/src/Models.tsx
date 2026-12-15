@@ -26,7 +26,7 @@ import { go, href, type ModelsPageUnder, type ModelsTab, type Route } from "./ro
 import type { ShellContext } from "./Shell.tsx";
 import { agentName } from "./name.ts";
 import { TextModels } from "./TextModels.tsx";
-import { clock, ConfirmDialog, ErrorText, hidden, moved, shortTime, Switch, useAction, useDismiss, useLoad, useReorder } from "./ui.tsx";
+import { clock, ConfirmDialog, DrawerClose, DrawerForm, ErrorText, hidden, moved, shortTime, Switch, useAction, useDismiss, useLoad, useReorder } from "./ui.tsx";
 
 /** The sidebar's Clean up count, from GET …/models/cleanup: a plain read, so the shell can poll it without probing any endpoint. */
 export function useCleanupCount(userId: string): { count: number; reload: () => void } {
@@ -42,7 +42,17 @@ export function useCleanupCount(userId: string): { count: number; reload: () => 
 export function useModelsPage(userId: string, reloadCleanup: () => void, showGeneral: boolean, showPrivate: boolean): ModelsState {
   const p = useLoad(() => get<ModelsPage>(u(userId, "models", "page")), [userId, showGeneral, showPrivate]);
   const reload = useCallback(() => { p.reload(); reloadCleanup(); }, [p.reload, reloadCleanup]);
-  return { page: p.data, error: p.error, reload, set: p.set };
+  const [deletions, setDeletions] = useState<ModelsState["deletions"]>([]);
+  const duringDeletion: ModelsState["duringDeletion"] = async (item, remove) => {
+    setDeletions((all) => [...all, item]);
+    try {
+      return await remove();
+    } finally {
+      setDeletions((all) => all.filter((d) => d !== item));
+      reload();
+    }
+  };
+  return { page: p.data, error: p.error, reload, set: p.set, deletions, duringDeletion };
 }
 
 type Endpoint = ModelsPage["endpoints"][number];
@@ -820,7 +830,7 @@ function TaskDrawer({ ctx, p, all, groups, column, task, onClose }: {
     <aside ref={ref} tabIndex={-1} className="drawer task-drawer" aria-label={`Edit ${name}`}>
       <div className="drawer-head">
         <h2 title={about}>{name}</h2>
-        <button type="button" className="icon sm" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
+        <DrawerClose onClose={onClose} />
       </div>
       <div className="drawer-body">
         {options.length > 0 && (
@@ -985,9 +995,12 @@ function PresetDrawer({ ctx, p, all, groups, column, mode, preset, onClose }: {
           <h2>{title}</h2>
           <p className="cap">{fact}</p>
         </div>
-        <button type="button" className="icon sm" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
+        <DrawerClose onClose={onClose} />
       </div>
-      <form className="drawer-body" onSubmit={(e) => { e.preventDefault(); if (!invalid) void save(); }}>
+      <DrawerForm onSubmit={() => { if (!invalid) void save(); }} actions={<>
+        {mode === "edit" && <button type="button" className="danger" disabled={busy} onClick={() => setDeleting(true)}>Delete preset…</button>}
+        <button type="submit" className="primary" disabled={busy || invalid}>Save</button>
+      </>}>
         <label className="field"><span>Name</span>
           <input value={name} maxLength={40} disabled={busy} onChange={(e) => setName(e.target.value)} />
         </label>
@@ -995,11 +1008,7 @@ function PresetDrawer({ ctx, p, all, groups, column, mode, preset, onClose }: {
         {reserved && <p className="error" role="alert">A preset can't be called Custom.</p>}
         {mode !== "edit" && <PresetSummary entries={table} all={all} groups={groups} />}
         <ErrorText error={error} />
-        <div className="row drawer-foot">
-          {mode === "edit" && <button type="button" className="danger" disabled={busy} onClick={() => setDeleting(true)}>Delete preset…</button>}
-          <button type="submit" className="primary" disabled={busy || invalid}>Save</button>
-        </div>
-      </form>
+      </DrawerForm>
       {deleting && (
         <ConfirmDialog title={`Delete ${preset!.name}?`}
           sentence="Each column that followed it becomes Custom with the same lists, and each thread that chose it uses its column again."
@@ -1374,9 +1383,10 @@ function HostDrawer({ ctx, ep, host, onClose }: { ctx: MCtx; ep: Endpoint; host?
           <h2>{ep.name}</h2>
           <p className="cap">ID <span className="mono">{ep.id}</span>{ep.fingerprint && <> · <span className="mono">{ep.fingerprint}</span></>}</p>
         </div>
-        <button type="button" className="icon sm" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
+        <DrawerClose onClose={onClose} />
       </div>
-      <form className="drawer-body" onSubmit={(e) => { e.preventDefault(); if (!ready) return; if (moved) setAsking(true); else void save(); }}>
+      <DrawerForm onSubmit={() => { if (!ready) return; if (moved) setAsking(true); else void save(); }}
+        actions={<button type="submit" className="primary" disabled={busy || !ready}>Save</button>}>
         <fieldset className="group" disabled={busy}>
           <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
           <label className="field"><span>Addresses</span><textarea className="mono" rows={3} autoCapitalize="none" spellCheck={false} value={addresses} onChange={(e) => setAddresses(e.target.value)} /></label>
@@ -1398,10 +1408,7 @@ function HostDrawer({ ctx, ep, host, onClose }: { ctx: MCtx; ep: Endpoint; host?
           )}
         </fieldset>
         <ErrorText error={error} />
-        <div className="row drawer-foot">
-          <button type="submit" className="primary" disabled={busy || !ready}>Save</button>
-        </div>
-      </form>
+      </DrawerForm>
       {asking && (
         <ConfirmDialog title={`Move ${ep.name} to another models folder?`}
           sentence={`It pauses once running jobs finish and restarts on ${folder.trim()}. No files move; models that aren't in that folder leave its lists.`}
@@ -1530,7 +1537,7 @@ function EndpointDrawer({ ctx, ep, signIn, onClose }: { ctx: MCtx; ep?: Endpoint
   const [removeKey, setRemoveKey] = useState(false);
   const [shared, setShared] = useState(false);
   const [plainPrompt, setPlainPrompt] = useState(!!ep?.plainPrompt);
-  // The drawer's foot, where a Claude plan's sign-in puts its Finish.
+  // Sign-ins put Finish in the drawer's action row.
   const [foot, setFoot] = useState<HTMLDivElement | null>(null);
   const [run, busy, error] = useAction();
   const ref = useRef<HTMLElement>(null);
@@ -1565,9 +1572,10 @@ function EndpointDrawer({ ctx, ep, signIn, onClose }: { ctx: MCtx; ep?: Endpoint
           <h2>{title}</h2>
           {ep && plan && <span className="cap">{PLAN_NAMES[plan]} plan · only you{ep.planAccount && <> · <span className="mono">{ep.planAccount}</span></>}</span>}
         </div>
-        <button type="button" className="icon sm" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
+        <DrawerClose onClose={onClose} />
       </div>
-      <form className="drawer-body" onSubmit={(e) => { e.preventDefault(); if (ready) void save(); }}>
+      <DrawerForm onSubmit={() => { if (ready) void save(); }} footRef={setFoot}
+        actions={!openrouter && !(plan && !ep) && <button type="submit" className={signIn ? undefined : "primary"} disabled={busy || !ready}>Save</button>}>
         <fieldset className="group" disabled={busy}>
           <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
           {!ep && (
@@ -1579,7 +1587,7 @@ function EndpointDrawer({ ctx, ep, signIn, onClose }: { ctx: MCtx; ep?: Endpoint
           )}
           {plan && (!ep || signIn) && <PlanSignIn key={plan} ctx={ctx} plan={plan} name={name.trim()} ep={ep} foot={foot} onDone={onClose} />}
           {ep?.api === "claude" && !signIn && <Switch label="Plain prompt" hint={PLAIN_PROMPT_TIP} checked={plainPrompt} onChange={setPlainPrompt} />}
-          {openrouter && <OpenRouterSignIn ctx={ctx} name={name.trim()} shared={shared} onShared={setShared} onDone={onClose} />}
+          {openrouter && <OpenRouterSignIn ctx={ctx} name={name.trim()} shared={shared} onShared={setShared} foot={foot} onDone={onClose} />}
           {!plan && !openrouter && <>
           {!console && <label className="field"><span>Base URL</span><input className="mono" inputMode="url" autoCapitalize="none" placeholder="http://192.168.1.50:1234/v1" value={baseUrl} onChange={(e) => { setBaseUrl(e.target.value); try { suggestName(new URL(e.target.value).hostname === "api.openai.com" ? "OpenAI" : ""); } catch { /* An incomplete URL has no suggested name. */ } }} /></label>}
           {!console && place === "local" && plainHttp(baseUrl) && <p className="warn-text" role="note">Plain HTTP: the API key and every message cross the network unencrypted.</p>}
@@ -1595,8 +1603,7 @@ function EndpointDrawer({ ctx, ep, signIn, onClose }: { ctx: MCtx; ep?: Endpoint
           </>}
         </fieldset>
         <ErrorText error={error} />
-        {!openrouter && <div className="row drawer-foot" ref={setFoot}>{!(plan && !ep) && <button type="submit" className="primary" disabled={busy || !ready}>Save</button>}</div>}
-      </form>
+      </DrawerForm>
     </aside>
   );
 }
@@ -1689,22 +1696,24 @@ function PlanSignIn({ ctx, plan, name, ep, foot, onDone }: { ctx: MCtx; plan: Pl
         {refused && <p className="error" role="alert" id="plan-code-error">{refused}</p>}
       </>}
       {waiting && <span className="status-word" role="status"><span className="dot info" aria-hidden="true" />Waiting for Claude Code</span>}
-      {started && foot && createPortal(<button type="button" className="primary" disabled={busy || !code.trim()} onClick={() => void finish()}>Finish</button>, foot)}
     </>}
     {!claude && started?.code && <p className="field"><span>Code</span><code className="mono">{started.code}</code></p>}
-    {started && plan === "grok" && <div className="row drawer-foot"><button type="button" className="primary" disabled={busy} onClick={() => void finish()}>Finish</button></div>}
     {started && REDIRECTS[plan] && <>
       <label className="field"><span>Redirect URL</span>
         <input className="mono" inputMode="url" autoCapitalize="none" autoComplete="off" title={`The address the browser lands on after approval, starting ${REDIRECTS[plan]}`} placeholder={`${REDIRECTS[plan]}?…`} value={redirect} onChange={(e) => setRedirect(e.target.value)} />
       </label>
-      <div className="row drawer-foot"><button type="button" className="primary" disabled={busy || !redirect.trim()} onClick={() => void finish()}>Finish</button></div>
     </>}
+    {started && foot && createPortal(
+      <button type="button" className="primary" disabled={busy || (claude && !code.trim()) || (!!REDIRECTS[plan] && !redirect.trim())}
+        onClick={() => void finish()}>Finish</button>, foot)}
     {!claude && <ErrorText error={error} />}
   </>;
 }
 
 /** OpenRouter's sign-in for a new endpoint: its page opens in a new tab and shows a Code to paste here; Finish saves the endpoint. */
-function OpenRouterSignIn({ ctx, name, shared, onShared, onDone }: { ctx: MCtx; name: string; shared: boolean; onShared: (v: boolean) => void; onDone: () => void }) {
+function OpenRouterSignIn({ ctx, name, shared, onShared, foot, onDone }: {
+  ctx: MCtx; name: string; shared: boolean; onShared: (v: boolean) => void; foot: HTMLElement | null; onDone: () => void;
+}) {
   const userId = ctx.user.id;
   const [started, setStarted] = useState<PlanSignInStarted>();
   const [code, setCode] = useState("");
@@ -1741,7 +1750,7 @@ function OpenRouterSignIn({ ctx, name, shared, onShared, onDone }: { ctx: MCtx; 
     <button type="button" className={started ? undefined : "primary"} disabled={busy || !name} onClick={() => void start()}>Sign in with OpenRouter</button>
     {started && <>
       <label className="field"><span>Code</span><input className="mono" autoCapitalize="none" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} /></label>
-      <div className="row drawer-foot"><button type="button" className="primary" disabled={busy || !code.trim()} onClick={() => void finish()}>Finish</button></div>
+      {foot && createPortal(<button type="button" className="primary" disabled={busy || !code.trim()} onClick={() => void finish()}>Finish</button>, foot)}
     </>}
     <ErrorText error={error} />
   </>;

@@ -123,11 +123,13 @@ describe("downloads through host-api", () => {
     while (!release) await new Promise((r) => setTimeout(r, 10));
     const refused = await s.api(`/host/v1/files?path=${encodeURIComponent(id)}`, { method: "DELETE" });
     expect(refused.body.error.code).toBe("in_use");
+    expect((await s.api("/host/v1/files/deleting")).body).toEqual({ files: [] });
     release();
     await busy;
 
     const deleted = await s.api(`/host/v1/files?path=${encodeURIComponent(id)}`, { method: "DELETE" });
     expect(deleted.body).toEqual({ deleted: id, unloaded: [id] });
+    expect((await s.api("/host/v1/files/deleting")).body).toEqual({ files: [] });
     expect(s.backend.calls).toContain(`unload ${id}`);
     expect((await s.api("/host/v1/models")).body.models).toEqual([]);
     expect((await s.api("/host/v1/files")).body.files).toEqual([]);

@@ -11,7 +11,7 @@ import { clipLength, sharedTitle, threadTree, Thumb, useFileLinks, VideoThumb, W
 import { Viewer } from "./Viewer.tsx";
 import { AutoNameDrawer, IMAGE_NAME, VIDEO_NAME, SortSelect, sortMedia, useMediaSort } from "./MediaTools.tsx";
 import type { ShellContext } from "./Shell.tsx";
-import { ConfirmDialog, ErrorText, InlineRename, shortTime, useAction } from "./ui.tsx";
+import { ConfirmDialog, DrawerClose, DrawerForm, ErrorText, InlineRename, shortTime, useAction } from "./ui.tsx";
 
 type Tab = "files" | "images" | "videos";
 const TAB_LABEL: Record<Tab, string> = { files: "Files", images: "Images", videos: "Videos" };
@@ -255,9 +255,10 @@ function MoveDrawer({ base, entry, onClose, onMoved }: { base: string; entry: Fi
       <aside ref={ref} tabIndex={-1} className="drawer" aria-labelledby="move-title">
         <div className="drawer-head">
           <h2 id="move-title">Move <span className="mono">{entry.name}</span></h2>
-          <button type="button" className="icon sm" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
+          <DrawerClose onClose={onClose} />
         </div>
-        <form className="drawer-body" onSubmit={(e) => { e.preventDefault(); if (to) void move(); }}>
+        <DrawerForm onSubmit={() => { if (to) void move(); }}
+          actions={<button type="submit" className="primary" disabled={busy || !to}>Move</button>}>
           {!folders ? <p className="muted">Loading…</p> : folders.length ? (
             <label className="field"><span>Folder</span>
               <select className="mono" value={to} onChange={(e) => setTo(e.target.value)}>
@@ -266,8 +267,7 @@ function MoveDrawer({ base, entry, onClose, onMoved }: { base: string; entry: Fi
             </label>
           ) : <p className="muted">No other folder yet.</p>}
           <ErrorText error={error} />
-          <div className="row drawer-foot"><button type="submit" className="primary" disabled={busy || !to}>Move</button></div>
-        </form>
+        </DrawerForm>
       </aside>
       <div className="scrim drawer-scrim" aria-hidden="true" onClick={onClose} />
     </>

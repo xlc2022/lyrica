@@ -1,9 +1,9 @@
 // The model badge and its picker, and the thread settings drawer.
 import { LoraStrengths } from "./LoraStrengths.tsx";
 import { isChatModel, matchesModel, ModelLabel, modelName, shortModel } from "./ModelLabel.tsx";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import {
-  get, patch, put, u,
+  get, patch, put, u, THREAD_TASKS, type NetworkDefaults,
   type AllowedPaths, type EndpointInfo, type Grant, type ModelRef, type PermissionMode, type MachineInfo, type OfferingInfo, type OfferingSettings, type Presets,
   type TaskModel, type ThinkingLevel, type ThreadSettings, type ThreadSettingsChange, type ThreadSummary, type ThreadTask,
 } from "./api.ts";
@@ -15,7 +15,7 @@ import { agentName } from "./name.ts";
 import { aboveParent, modeOrder, MODES, parentLine } from "./Modes.tsx";
 import { LANGUAGES, VoiceDrawer } from "./ModelsFrame.tsx";
 import type { ShellContext } from "./Shell.tsx";
-import { ErrorText, Switch, useAction, useDismiss, useInView, useLoad } from "./ui.tsx";
+import { DrawerClose, DrawerMenu, ErrorText, Switch, useAction, useDismiss, useInView, useLoad } from "./ui.tsx";
 
 export const TASK_LABELS: Record<ThreadTask, string> = {
   chat: "Conversation",
@@ -138,6 +138,54 @@ function ModelPicker({ base, settings, task, onChange, onEscape }: {
   );
 }
 
+/** Keep the controls mounted as a group folds, including a voice pick or an unfinished folder edit. */
+function SettingsGroup({ label, count, tasks, problem, empty = "None", children }: {
+  label: string; count: number; tasks?: boolean; problem?: boolean; empty?: string; children: ReactNode;
+}) {
+  const status = count ? <><span className="num">{count}</span>{tasks && (count === 1 ? " task" : " tasks")}</> : empty;
+  return (
+    <details className="settings-group" aria-label={label}>
+      <summary>
+        {label}
+        <span className={problem ? "error" : "cap"}>{problem ? "Model unavailable" : status}</span>
+        <Icon name="right" />
+      </summary>
+      <div className="group">{children}</div>
+    </details>
+  );
+}
+
+const networkLabels = {
+  internet: "Internet", uploads: "Uploads", mullvad: "Mullvad", pageReader: "Page reader",
+  services: "Local services", hosts: "Allowed hosts",
+} as const;
+
+/** A preset owns the task lists. Network overrides and Fallback follow independent defaults. */
+function RestoreDefaults({ userId, summary, settings, presets, busy, change }: {
+  userId: string; summary: ThreadSummary; settings: ThreadSettings; presets?: Presets;
+  busy: boolean; change: (c: ThreadSettingsChange) => void;
+}) {
+  const picks = THREAD_TASKS.filter((task) => (task !== "watching" || summary.project) && settings.models[task].list?.length);
+  const keys = (Object.keys(networkLabels) as (keyof typeof networkLabels)[]).filter((k) => settings[k] != null);
+  const network = useLoad(async () => keys.length ? (await get<NetworkDefaults>(u(userId, "network")))[summary.pool] : undefined,
+    [userId, summary.pool, !!keys.length]);
+  const items = [];
+  if (picks.length) {
+    items.push({
+      label: "Restore preset", detail: `All models · ${settings.profile}`,
+      onPick: () => change({ models: Object.fromEntries(picks.map((task) => [task, null])) }),
+    });
+  }
+  const state = (on?: boolean) => on == null ? undefined : on ? "On" : "Off";
+  if (settings.fallback != null) items.push({ label: "Fallback", detail: state(presets?.fallback), onPick: () => change({ fallback: null }) });
+  for (const key of keys) {
+    const value = network.data?.[key];
+    const detail = Array.isArray(value) ? (value.length > 1 ? `${value.length} hosts` : value[0] ?? "None") : state(value);
+    items.push({ label: networkLabels[key], detail, onPick: () => change({ [key]: null }) });
+  }
+  return <DrawerMenu text label="Restore defaults" items={items} disabled={busy} />;
+}
+
 export function SettingsDrawer({ ctx, base, summary, settings, machines, onSettings, onSummary, onClose, id = "thread-settings" }: {
   ctx: ShellContext; base: string; summary: ThreadSummary; settings: ThreadSettings;
   /** The user's machines; those of the thread's pool can be granted. */
@@ -195,11 +243,21 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
     ) : select;
   };
 
+  const modelGroup = (label: string, tasks: readonly ThreadTask[]) => (
+    <SettingsGroup label={label} count={tasks.length} tasks problem={tasks.some((task) => !!settings.models[task].problem)}>
+      {tasks.map(taskRow)}
+    </SettingsGroup>
+  );
+
   return (<>
-    <aside id={id} ref={ref} tabIndex={-1} className="drawer" aria-label="Thread settings">
+    <aside id={id} ref={ref} tabIndex={-1} className="drawer thread-settings" aria-label="Thread settings">
       <div className="drawer-head">
-        <h2>Thread settings</h2>
-        <button type="button" onClick={onClose}>Close</button>
+        <div>
+          <h2>Thread settings</h2>
+          <p className="cap drawer-context"><span className={pool}>{pool === "private" ? "Private" : "General"}</span> · {summary.title || (summary.project ? "New project" : "New thread")}</p>
+        </div>
+        {!sub && <RestoreDefaults userId={userId} summary={summary} settings={settings} presets={presets.data} busy={busy} change={change} />}
+        <DrawerClose onClose={onClose} />
       </div>
       <div className="drawer-body">
         {sub && <p className="muted">Read-only: a subagent inherits its parent's settings and can only narrow them.</p>}
@@ -225,15 +283,8 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
           {settings.loras && <LoraStrengths loras={settings.loras} onChange={(list) => change({ loras: list })} />}
           <NetSwitch label="Fallback" hint="Off: only the first model in each list answers; if it can't, the message waits." value={settings.fallback} effective={settings.fallbackOn}
             onChange={(v) => change({ fallback: v })} />
-          <fieldset className="subgroup">
-            <legend>Helpers</legend>
-            {/* Watching threads only in a project chat, the one thread that makes looks. */}
-            {HELPER_TASKS.filter((task) => task !== "watching" || summary.project).map((task) => taskRow(task))}
-          </fieldset>
-          <fieldset className="subgroup">
-            <legend>Images and speech</legend>
-            {MEDIA_TASKS.map((task) => taskRow(task))}
-          </fieldset>
+          {modelGroup("Helpers", HELPER_TASKS.filter((task) => task !== "watching" || summary.project))}
+          {modelGroup("Images and speech", MEDIA_TASKS)}
         </fieldset>
 
         <fieldset className="group" disabled={sub || busy}>
@@ -251,27 +302,23 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
             onChange={(v) => change({ pageReader: v })} />
           <NetSwitch label="Local services (localhost)" hint={`Programs running on this server, such as a database. Never the server's own page.`} value={settings.services} effective={settings.network.services}
             onChange={(v) => change({ services: v })} />
-          <Hosts hosts={settings.hosts ?? settings.network.hosts} overridden={settings.hosts !== null} onChange={(hosts) => change({ hosts })} />
+          <Hosts hosts={settings.hosts ?? settings.network.hosts} onChange={(hosts) => change({ hosts })} />
         </fieldset>
 
         <fieldset className="group" disabled={sub || busy}>
-          <legend>Folders</legend>
-          <Folders grants={settings.grants} allowed={paths.data?.[pool] ?? []} onChange={(grants) => change({ grants })} />
-        </fieldset>
-
-        <fieldset className="group" disabled={sub || busy}>
-          <legend>Machines</legend>
-          <Machines granted={settings.machines} machines={machines.filter((m) => m.pool === pool)} onChange={(names) => change({ machines: names })} />
-        </fieldset>
-
-        <fieldset className="group" disabled={sub || busy}>
-          <legend>Repositories</legend>
-          <Repositories userId={userId} pool={pool} granted={settings.repositories} onChange={(repositories) => change({ repositories })} />
-        </fieldset>
-
-        <fieldset className="group" disabled={sub || busy}>
-          <legend>MCP servers</legend>
-          <McpServers userId={userId} pool={pool} granted={settings.mcpServers} onChange={(mcpServers) => change({ mcpServers })} />
+          <legend>Access</legend>
+          <SettingsGroup label="Folders" count={settings.grants.length}>
+            <Folders grants={settings.grants} allowed={paths.data?.[pool] ?? []} onChange={(grants) => change({ grants })} />
+          </SettingsGroup>
+          <SettingsGroup label="Machines" count={settings.machines.length} empty="Sandbox only">
+            <Machines granted={settings.machines} machines={machines.filter((m) => m.pool === pool)} onChange={(names) => change({ machines: names })} />
+          </SettingsGroup>
+          <SettingsGroup label="Repositories" count={settings.repositories.length}>
+            <Repositories userId={userId} pool={pool} granted={settings.repositories} onChange={(repositories) => change({ repositories })} />
+          </SettingsGroup>
+          <SettingsGroup label="MCP servers" count={settings.mcpServers.length}>
+            <McpServers userId={userId} pool={pool} granted={settings.mcpServers} onChange={(mcpServers) => change({ mcpServers })} />
+          </SettingsGroup>
         </fieldset>
 
         <fieldset className="group" disabled={sub || busy}>
@@ -311,16 +358,19 @@ export function TaskSelect({ task, label, value, allowed, onChange }: {
   const current = value.source === "thread" ? refKey(value.model ?? (first && "offeringId" in first ? first : undefined)) : "";
   const fromPreset = (value.source === "preset" || value.source === "column") && value.model
     ? `${value.kind ? `${value.kind} · ` : ""}${value.modelId ? `${value.name ?? shortModel(value.modelId)} · ${value.endpointName}` : named(value)}` : "nothing set";
-  // The count describes the select rather than naming it, so the select keeps the task's name.
+  // The fallback count and any problem describe the select. Its name stays the same across preset changes.
+  const taskLabel = label ?? TASK_LABELS[task];
   const countId = useId();
+  const problemId = useId();
   const counted = value.fallbacks !== undefined;
+  const description = [counted && countId, value.problem && problemId].filter(Boolean).join(" ");
   return (<>
     <label className="field">
-      <span className="with-count">{label ?? TASK_LABELS[task]}{counted && (
+      <span className="with-count">{taskLabel}{counted && (
         <span id={countId} className="fallbacks" aria-hidden="true" title={value.source === "thread" ? "A pick here replaces the preset's whole list." : undefined}>{fallbackCount(value.fallbacks!)}</span>
       )}</span>
       {/* An option can't carry a tooltip, so the select's holds the chosen model's whole ID. */}
-      <select value={current} aria-describedby={counted ? countId : undefined} title={(current ? allowed.flatMap((x) => x.models).find((m) => m.id === current)?.modelId : value.modelId) ?? undefined} onChange={(e) => {
+      <select value={current} aria-label={taskLabel} aria-describedby={description || undefined} title={(current ? allowed.flatMap((x) => x.models).find((m) => m.id === current)?.modelId : value.modelId) ?? undefined} onChange={(e) => {
         const id = e.target.value;
         onChange(id ? { offeringId: id } : null);
       }}>
@@ -335,7 +385,7 @@ export function TaskSelect({ task, label, value, allowed, onChange }: {
           <option value={current}>{named(value)} (not available)</option>
         )}
       </select>
-      {value.problem && <small className="error">{value.problem}</small>}
+      {value.problem && <small id={problemId} className="error">{value.problem}</small>}
     </label>
   </>);
 }
@@ -405,17 +455,12 @@ function VoicePick({ userId, model, allowed, read, onModel }: {
 
 /** A network switch: the thread's override, or the default for its pool. */
 function NetSwitch({ label, hint, value, effective, disabled, onChange }: {
-  label: string; hint: string; value: boolean | null; effective: boolean; disabled?: boolean; onChange: (v: boolean | null) => void;
+  label: string; hint: string; value: boolean | null; effective: boolean; disabled?: boolean; onChange: (v: boolean) => void;
 }) {
-  return (
-    <div className="net-switch">
-      <Switch label={label} hint={value === null ? `${hint} Following the default.` : hint} checked={value ?? effective} disabled={disabled} onChange={onChange} />
-      {value !== null && !disabled && <button type="button" className="quiet small" onClick={() => onChange(null)}>Use default</button>}
-    </div>
-  );
+  return <Switch label={label} hint={value === null ? `${hint} Following the default.` : hint} checked={value ?? effective} disabled={disabled} onChange={onChange} />;
 }
 
-function Hosts({ hosts, overridden, onChange }: { hosts: string[]; overridden: boolean; onChange: (h: string[] | null) => void }) {
+function Hosts({ hosts, onChange }: { hosts: string[]; onChange: (h: string[]) => void }) {
   const [draft, setDraft] = useState("");
   return (
     <div className="field">
@@ -431,7 +476,6 @@ function Hosts({ hosts, overridden, onChange }: { hosts: string[]; overridden: b
         <input aria-label="Add an allowed host" placeholder="192.168.1.40:8006, nas.lan, 10.0.0.0/24" value={draft} onChange={(e) => setDraft(e.target.value)} />
         <button type="submit" disabled={!draft.trim()}>Add</button>
       </form>
-      {overridden && <button type="button" className="quiet small" onClick={() => onChange(null)}>Use default list</button>}
     </div>
   );
 }

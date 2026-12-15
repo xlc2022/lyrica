@@ -136,8 +136,9 @@ release passed probation there.
      each, and turns the top items into GitHub issues assigned to the
      deployment's account. It tells the project chat, which starts the work.
 
-   There is no UI review thread: a UI change carries two screenshots,
-   phone and desktop, and follows docs/ux.md. Standing threads never
+   The builder checks UI changes against [the UX checklist](../ux.md#10-the-checklist-for-a-pr-that-touches-the-interface),
+   includes phone and desktop screenshots and reports any controls moved
+   or grouped. There is no UI review thread. Standing threads never
    resolve themselves: one that hits a blocker reports it to the project
    chat and stays open.
 

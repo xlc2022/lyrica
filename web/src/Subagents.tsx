@@ -4,7 +4,7 @@ import type { Pool, SubagentRun, Subagents } from "./api.ts";
 import { href } from "./route.ts";
 import { shortModel } from "./ModelLabel.tsx";
 import { tokenCount } from "./Project.tsx";
-import { ErrorText, fullTime, wakeTime } from "./ui.tsx";
+import { DrawerClose, ErrorText, fullTime, wakeTime } from "./ui.tsx";
 
 /** A run's state as a dot and a word (docs/ux.md §5), in the colours the thread rows use. */
 const STATES: Record<SubagentRun["status"], [state: string, word: string]> = {
@@ -43,7 +43,7 @@ export function SubagentsDrawer({ id, userId, pool, data, error, tasks, onClose 
     <aside id={id} ref={ref} tabIndex={-1} className="drawer subagents-drawer" aria-label="Subagents">
       <div className="drawer-head">
         <h2>Subagents</h2>
-        <button type="button" onClick={onClose}>Close</button>
+        <DrawerClose onClose={onClose} />
       </div>
       <div className="drawer-body">
         <ErrorText error={error} />

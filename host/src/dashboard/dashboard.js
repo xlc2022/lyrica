@@ -83,6 +83,7 @@ const button = (label, fn, cls = "sm") => h("button", { type: "button", class: c
 
 let openMenu = null;
 function closeMenu() {
+  openMenu?.previousElementSibling?.setAttribute("aria-expanded", "false");
   openMenu?.remove();
   openMenu = null;
 }
@@ -93,7 +94,7 @@ document.addEventListener("click", (e) => {
 /** The ⋯ menu for a row's rare actions: [label, action, { danger }]. */
 function rowMenu(label, items) {
   const wrap = h("div", { class: "row-menu" });
-  const toggle = h("button", { type: "button", class: "icon sm", "aria-label": `More for ${label}`, "aria-haspopup": "menu" }, icon("more"));
+  const toggle = h("button", { type: "button", class: "icon sm", "aria-label": `More for ${label}`, title: `More for ${label}`, "aria-haspopup": "menu", "aria-expanded": "false" }, icon("more"));
   toggle.onclick = () => {
     const was = openMenu?.parentElement === wrap;
     closeMenu();
@@ -103,6 +104,22 @@ function rowMenu(label, items) {
         // A disabled item stays focusable and says why when pressed (its tooltip, which a phone never shows).
         "aria-disabled": opts.disabled ? "true" : undefined, onclick: () => { closeMenu(); if (opts.disabled) { fn(); render(); } else act(fn)(); } }, text)));
     wrap.append(openMenu);
+    toggle.setAttribute("aria-expanded", "true");
+    const rect = openMenu.getBoundingClientRect();
+    if (rect.left < 8) { openMenu.style.right = "auto"; openMenu.style.left = "0"; }
+    if (rect.bottom > innerHeight && wrap.getBoundingClientRect().top > rect.height + 8) {
+      openMenu.style.top = "auto";
+      openMenu.style.bottom = "calc(100% + 4px)";
+    }
+    openMenu.onkeydown = (e) => {
+      if (e.key === "Escape") { closeMenu(); toggle.focus(); }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const next = e.key === "ArrowDown" ? e.target.nextElementSibling ?? openMenu.firstChild : e.target.previousElementSibling ?? openMenu.lastChild;
+        next.focus();
+      }
+    };
+    openMenu.firstChild?.focus({ preventScroll: true });
   };
   wrap.append(toggle);
   return wrap;
@@ -113,7 +130,8 @@ function confirmFirst(text, ok, danger = false, title = null) {
   const dlg = $("confirm");
   $("confirm-title").textContent = title ?? "";
   $("confirm-title").hidden = !title;
-  $("confirm-text").textContent = text;
+  $("confirm-text").replaceChildren(text);
+  dlg.setAttribute("aria-labelledby", title ? "confirm-title" : "confirm-text");
   $("confirm-ok").textContent = ok;
   $("confirm-ok").className = danger ? "danger primary" : "primary";
   dlg.returnValue = "";
@@ -123,19 +141,22 @@ function confirmFirst(text, ok, danger = false, title = null) {
 
 let drawer = null;
 function closeDrawer() {
-  drawer?.forEach((el) => el.remove());
+  if (!drawer) return;
+  drawer.scrim.remove();
+  drawer.form.remove();
+  $("main").inert = false;
+  drawer.opener.focus({ preventScroll: true });
   drawer = null;
-  render();
 }
 /** Edits one thing in context: a title, its facts, the fields and one Save. save() throws to keep it open. */
 function openDrawer({ title, sub, fields, save, saveLabel = "Save", saveTitle, alt }) {
   closeDrawer();
   const error = h("p", { class: "error", role: "alert", hidden: true });
   // `alt`, a second way to save ({ label, title, run }), sits before Save.
-  const form = h("form", { class: "drawer", role: "dialog", "aria-label": title },
+  const form = h("form", { class: "drawer", role: "dialog", "aria-modal": "true", "aria-label": title },
     h("div", { class: "drawer-head" },
       h("div", { class: "head-title" }, h("h2", {}, title), sub ? h("p", { class: "facts" }, sub) : null),
-      h("button", { type: "button", class: "icon sm", "aria-label": "Close", onclick: closeDrawer }, icon("close"))),
+      h("button", { type: "button", class: "icon sm", "aria-label": "Close", title: "Close", onclick: closeDrawer }, icon("close"))),
     h("div", { class: "drawer-body" }, fields, error),
     h("div", { class: "drawer-foot" },
       alt ? h("button", { type: "button", title: alt.title, onclick: () => submit(alt.run) }, alt.label) : null,
@@ -153,15 +174,19 @@ function openDrawer({ title, sub, fields, save, saveLabel = "Save", saveTitle, a
     }, (err) => {
       error.textContent = err.message;
       error.hidden = false;
+      error.scrollIntoView({ block: "nearest" });
     });
   }
   // A block body: a handler property that returns false cancels the key, so no field could be typed in.
   form.onkeydown = (e) => {
     if (e.key === "Escape") closeDrawer();
   };
-  drawer = [h("div", { class: "scrim", onclick: closeDrawer }), form];
-  document.body.append(...drawer);
-  form.querySelector("input, select, textarea")?.focus();
+  const scrim = h("div", { class: "scrim", onclick: closeDrawer });
+  drawer = { scrim, form, opener: document.activeElement };
+  $("main").inert = true;
+  document.body.append(scrim, form);
+  // The first field may be a hidden GPU checkbox. Close is visible and leaves the phone keyboard down.
+  form.querySelector(".drawer-head button").focus();
 }
 
 const field = (label, input, title) => h("label", { class: "field", title }, h("span", {}, label), input);
@@ -172,8 +197,8 @@ const S = { me: null, status: null, models: [], pipelines: [], downloads: [], re
 // What the user has set on the page: searches, chips, open groups (true or false once toggled), the picked starters.
 const UI = { textQ: "", textShow: "all", open: new Map(), source: "starters", q: "", show: "all", does: "all", pick: {},
   // API access: the key while its card is open (until Done; never fetched again), the model and Share prompt cache picked while off,
-  // and the model whose disabled Unload or Unpin was tapped, to show why on a phone.
-  apiKey: null, apiModel: null, apiShare: false, apiWhy: null, apiFailed: null };
+  // and the model whose disabled action was tapped, to show why on a phone.
+  apiKey: null, apiModel: null, apiShare: false, modelWhy: null, apiFailed: null };
 
 const SECTIONS = [
   ["overview", "Overview"], ["text", "Text models"], ["images", "Image models"], ["downloads", "Downloads"], ["usage", "Usage"], ["servers", "Lyrica servers"], ["api", "API access"], ["password", "Password"],
@@ -192,12 +217,12 @@ window.addEventListener("hashchange", () => {
   // A download page starts from its starters, with nothing searched or picked.
   Object.assign(UI, { source: "starters", q: "", show: "all", does: "all", pick: {} });
   S.hub.listing = null;
-  if (drawer) closeDrawer();
-  else render();
+  closeDrawer();
+  render();
 });
 
 /** Something the user has open, which a timed refresh mustn't redraw under them. */
-const busy = () => !!(drawer || openMenu || $("confirm").open || document.activeElement?.closest?.("#content form"));
+const busy = () => !!(drawer || openMenu || $("confirm").open || deletingModels.size || document.activeElement?.closest?.("#content form"));
 const going = (d) => ["queued", "downloading", "uploading", "verifying"].includes(d.state);
 
 async function refresh(force = false) {
@@ -422,6 +447,90 @@ const loadModel = (id) => post("/host/v1/models/load", { model: id }).catch((e) 
   if (e.code !== "load_cancelled") throw e;
 });
 
+/** Only recorded files belonging to this model. A GGUF's projector, adapters and draft can be shared. */
+function modelFiles(m, files) {
+  if (m.format === "safetensors" || m.format === "onnx") {
+    return files.filter((f) => f.path.startsWith(m.id + "/"));
+  }
+  const first = files.find((f) => f.path === m.id);
+  if (!first) return [];
+  const shard = /-(\d{5})-of-(\d{5})\.gguf$/;
+  const split = shard.exec(m.id);
+  if (!split || split[1] !== "00001") return [first];
+  const stem = m.id.slice(0, split.index);
+  const rest = files.filter(({ path }) => {
+    const part = shard.exec(path);
+    return part && part[2] === split[2] && Number(part[1]) > 1 && Number(part[1]) <= Number(part[2])
+      && path.slice(0, part.index) === stem;
+  });
+  // The first shard is the host's model ID. Its in-use check must run before any other shard goes.
+  return [first, ...rest];
+}
+
+// Keep the same live status through redraws. Only a recorded file has a measurable checksum pass.
+const deletingModels = new Map();
+async function duringDeletion(key, name, remove, files = []) {
+  if (deletingModels.has(key)) return;
+  const label = h("span", {}, "Deleting");
+  const bar = h("progress", { max: 100, "aria-label": `Deleting ${name}` });
+  const row = h("div", { class: "delete-progress", role: "status" }, label, bar);
+  deletingModels.set(key, row);
+  render();
+  const total = files.reduce((sum, f) => sum + f.size, 0);
+  let index = 0, completed = 0, timer;
+  const caption = () => files.length > 1 ? `Deleting · ${index + 1} of ${files.length}` : "Deleting";
+  const check = async () => {
+    const current = files[index];
+    const result = await api("/host/v1/files/deleting").catch(() => null);
+    if (deletingModels.get(key) !== row) return;
+    const part = result?.files.find((f) => f.path === current.path);
+    if (part && current === files[index] && total > 0) {
+      bar.value = Math.floor(100 * (completed + part.read) / total);
+      label.textContent = `${caption()} · ${bar.value}%`;
+    }
+    timer = setTimeout(check, 750);
+  };
+  try {
+    if (files.length) timer = setTimeout(check, 300);
+    await remove((i) => {
+      if (i) completed += files[i - 1].size;
+      index = i;
+      label.textContent = caption();
+      bar.removeAttribute("value");
+    });
+  } finally {
+    clearTimeout(timer);
+    deletingModels.delete(key);
+    render();
+  }
+}
+
+async function deleteModel(m) {
+  const files = modelFiles(m, (await api("/host/v1/files")).files);
+  if (!files.length) throw new Error("No downloaded files found for this model.");
+  if (section() !== "text" || page() || $("confirm").open || drawer || deletingModels.has(m.id)) return;
+  const load = m.state === "loaded" ? " The host unloads it first." : m.state === "loading" ? " Loading stops first." : "";
+  const body = h("div", { class: "delete-model" },
+    h("p", {}, "All connected servers lose this copy." + load),
+    facts(h("span", {}, plural(files.length, "file", "files")), num(size(files.reduce((sum, f) => sum + f.size, 0)))),
+    h("div", { class: "delete-files" }, files.map((f) => h("code", {}, f.path))));
+  if (!await confirmFirst(body, "Delete", true, `Delete ${short(m.id)} from ${S.me.name}?`)) return;
+  await duringDeletion(m.id, short(m.id), async (next) => {
+    for (const [i, file] of files.entries()) {
+      next(i);
+      try {
+        await api(`/host/v1/files?${new URLSearchParams({ path: file.path })}`, { method: "DELETE" });
+      } catch (e) {
+        // Stop at the first refusal. Keep the error visible when act() refreshes a partial deletion.
+        const progress = files.length > 1 ? `${i} of ${files.length} files deleted. ` : "";
+        failed(new Error(`${progress}${file.path} — ${e.message}`));
+        $("error").scrollIntoView({ block: "nearest" });
+        return;
+      }
+    }
+  }, files);
+}
+
 function textModels() {
   const loaded = S.models.filter((m) => m.state !== "unloaded");
   const head = sectionHead(h("h2", {}, "Text models"), facts(h("span", {}, plural(S.models.length, "model", "models")), h("span", {}, num(S.models.filter((m) => m.state === "loaded").length), " loaded"),
@@ -440,6 +549,7 @@ function textModels() {
     const pct = m.state === "loading" && m.loading?.of ? Math.min(100, Math.floor((100 * m.loading.read) / m.loading.of)) : null;
     const [word, dot] = m.state === "loaded" ? ["Loaded", "up"] : m.state === "loading" ? [pct == null ? "Loading" : h("span", {}, "Loading ", num(`${pct}%`)), "info"] : ["Unloaded", ""];
     const reading = pct == null ? undefined : `${size(m.loading.read)} of ${size(m.loading.of)} read from disk`;
+    const blocked = m.apiAccess ? API_SERVES : m.pinned ? "Unpin before deleting." : null;
     return h("li", {},
       h("div", { class: "main" },
         h("div", { class: "name" }, shortName(m.id), m.pinned ? h("span", { class: "pill" }, "pinned") : null,
@@ -449,17 +559,21 @@ function textModels() {
           m.contextLength ? h("span", {}, num(m.contextLength), " context") : null,
           m.stretch ? h("span", {}, "stretch ×", num(m.stretch)) : null,
           m.kvBytes ? h("span", {}, "KV ", num(size(m.kvBytes))) : null),
-        UI.apiWhy === m.id ? h("p", { class: "cap", role: "status" }, API_SERVES) : null),
-      h("div", { class: "actions" },
+        UI.modelWhy === m.id && blocked ? h("p", { class: "cap", role: "status" }, blocked) : null),
+      deletingModels.get(m.id) ?? h("div", { class: "actions" },
         state(word, dot, reading),
         m.state === "unloaded" ? button("Load", () => loadModel(m.id))
           : m.apiAccess ? servedButton(m, m.state === "loading" ? "Cancel" : "Unload")
           : h("button", { type: "button", class: "sm", disabled: m.pinned, title: m.pinned ? "Unpin it first." : undefined, onclick: act(() => post("/host/v1/models/unload", { model: m.id })) }, m.state === "loading" ? "Cancel" : "Unload"),
-        h("button", { type: "button", class: "sm", onclick: () => editModel(m).catch(failed) }, "Settings"),
+        h("button", { type: "button", class: "link sm", onclick: () => editModel(m).catch(failed) }, "Settings"),
         rowMenu(short(m.id), [
-          m.apiAccess && m.pinned ? ["Unpin", () => { UI.apiWhy = m.id; }, { disabled: true, title: API_SERVES }]
+          m.apiAccess && m.pinned ? ["Unpin", () => { UI.modelWhy = m.id; }, { disabled: true, title: API_SERVES }]
             : [m.pinned ? "Unpin" : "Pin", () => post("/host/v1/models/pin", { model: m.id, pinned: !m.pinned })],
           m.state !== "unloaded" && ["Reload", () => post("/host/v1/models/reload", { model: m.id })],
+          m.downloaded && ["Delete from host…", () => {
+            if (blocked) { UI.modelWhy = m.id; return; }
+            return deleteModel(m);
+          }, { danger: true, disabled: !!blocked, title: blocked }],
         ])));
   }) : h("li", { class: "empty" }, "No models match."))];
 }
@@ -610,12 +724,13 @@ async function editModel(m) {
   const rec = () => info.recommended;
   const base = () => info.trainedContextLength ?? rec()?.originalContext ?? null;
   const maxContext = () => (base() ? (d.stretch?.originalContext ?? base()) * (d.stretch?.factor ?? 1) : info.maxContextLength);
-  const ctx = numberInput("Context length", d.contextLength, { min: 512, max: maxContext() ?? Infinity, step: 1024, placeholder: String(info.contextLength ?? ""), onValue: (v) => set("contextLength", v) });
+  // Native form validation counts steps from min. Both context values accept any integer from 512.
+  const ctx = numberInput("Context length", d.contextLength, { min: 512, max: maxContext() ?? Infinity, placeholder: String(info.contextLength ?? ""), onValue: (v) => set("contextLength", v) });
   const ctxUnit = h("span", {});
   const factor = numberInput("Stretch", d.stretch?.factor, { min: 1, max: 8, step: llama ? 1 : 0.5, whole: llama, placeholder: "Off",
     onValue: (v) => set("stretch", v === undefined ? undefined : { type: "yarn", factor: v, ...(d.stretch?.originalContext ? { originalContext: d.stretch.originalContext } : !info.trainedContextLength && rec()?.originalContext ? { originalContext: rec().originalContext } : {}) }) });
   const stretchRow = srow("Stretch", factor, { unit: "×" });
-  const original = numberInput("Original context", d.stretch?.originalContext, { min: 512, step: 1024, placeholder: String(rec()?.originalContext ?? info.trainedContextLength ?? ""),
+  const original = numberInput("Original context", d.stretch?.originalContext, { min: 512, placeholder: String(rec()?.originalContext ?? info.trainedContextLength ?? ""),
     onValue: (v) => { if (!d.stretch) return; const { originalContext, ...rest } = d.stretch; set("stretch", v === undefined ? rest : { ...rest, originalContext: v }); } });
   const originalRow = srow("Original context", original, { title: TIPS.originalContext, unit: "tokens" });
   const kv = h("select", { "aria-label": "KV cache" }, ["f16", "q8_0", "q4_0"].map((v) => h("option", { value: v }, v.toUpperCase())));
@@ -695,7 +810,7 @@ async function editModel(m) {
     maya ? srow("Parallel", numberInput("Parallel", d.parallel, { min: 1, max: MAYA_PARALLEL, placeholder: "1", onValue: (v) => set("parallel", v) }), { unit: `of ${MAYA_PARALLEL}` })
     : llama ? [
       srow("Parallel", numberInput("Parallel", d.parallel, { min: 1, max: 64, placeholder: "1", onValue: (v) => set("parallel", v) }), { unit: "of 64" }),
-      srow("Batch size", numberInput("Batch size", d.batchSize, { min: 32, max: 65536, step: 128, onValue: (v) => set("batchSize", v) }), { unit: "tokens" }),
+      srow("Batch size", numberInput("Batch size", d.batchSize, { min: 32, max: 65536, onValue: (v) => set("batchSize", v) }), { unit: "tokens" }),
     ] : vllm ? [
       srow("Max sequences", numberInput("Max sequences", d.maxSeqs, { min: 1, max: 1024, onValue: (v) => set("maxSeqs", v) }), { unit: "of 1,024" }),
       srow("Data type", (() => {
@@ -719,7 +834,7 @@ async function editModel(m) {
   const other = h("textarea", { rows: "4", spellcheck: "false", "aria-label": "Other settings" });
   other.value = Object.keys(rest).length ? JSON.stringify(rest, null, 2) : "";
   const otherGroup = h("details", { class: "other", open: Object.keys(rest).length > 0 },
-    h("summary", {}, "Other settings"), h("p", { class: "estimate" }, "Settings with no control here, as JSON (the host's API.md), such as gpuLayers."), other);
+    h("summary", {}, "Other settings", icon("right")), h("p", { class: "estimate" }, "Settings with no control here, as JSON (the host's API.md), such as gpuLayers."), other);
 
   const build = () => {
     let extra = {};
@@ -812,11 +927,13 @@ function imageModels() {
     const badge = r.state === "proposed" ? h("span", { class: "pill info", title: "Found in the models folder; Use adds it." }, "proposed")
       : lacks ? h("span", { class: "pill warn" }, `${lacks} part${lacks > 1 ? "s" : ""} missing`)
       : r.ready ? state("Ready", "up") : state("Not ready", "away");
-    const del = ["Delete…", async () => (await confirmFirst(`Delete ${r.name}? Parts the host downloaded that no other recipe uses are deleted too.`, "Delete", true)) && api(`/host/v1/recipes/${r.id}`, { method: "DELETE" }), { danger: true }];
+    const key = `recipe:${r.id}`;
+    const del = ["Delete…", async () => (await confirmFirst(`Delete ${r.name}? Parts the host downloaded that no other recipe uses are deleted too.`, "Delete", true)) &&
+      duringDeletion(key, r.name, () => api(`/host/v1/recipes/${r.id}`, { method: "DELETE" })), { danger: true }];
     const parts = ["Download parts", () => post(`/host/v1/recipes/${r.id}/download-parts`)];
     return h("li", {},
       h("div", { class: "main" }, h("div", { class: "name" }, r.name), facts(h("span", {}, r.does.map(doesWord).join(" · ")), r.useFor && r.useFor !== "both" ? h("span", {}, r.useFor) : null)),
-      h("div", { class: "actions" }, badge,
+      deletingModels.get(key) ?? h("div", { class: "actions" }, badge,
         r.state === "proposed" ? button("Use", () => post(`/host/v1/recipes/${r.id}/confirm`)) : lacks ? button(...parts) : null,
         rowMenu(r.name, [
           r.state === "proposed" && ["Ignore", () => post(`/host/v1/recipes/${r.id}/ignore`)],
@@ -846,10 +963,12 @@ function translationGroup() {
   const bytes = starter.parts.reduce((n, p) => n + (p.size ?? 0), 0);
   const badge = lacks ? h("span", { class: "pill warn" }, `${lacks} part${lacks > 1 ? "s" : ""} missing`) : S.pipelines.length ? state("Ready", "up") : state("Not ready", "away");
   const parts = ["Download parts", () => post(`/host/v1/starters/${starter.id}/install`)];
-  const del = ["Delete…", async () => (await confirmFirst("Delete Headless Koharu? Its files the host downloaded are deleted.", "Delete", true)) && api(`/host/v1/starters/${starter.id}`, { method: "DELETE" }), { danger: true }];
+  const key = `starter:${starter.id}`;
+  const del = ["Delete…", async () => (await confirmFirst("Delete Headless Koharu? Its files the host downloaded are deleted.", "Delete", true)) &&
+    duringDeletion(key, "Headless Koharu", () => api(`/host/v1/starters/${starter.id}`, { method: "DELETE" })), { danger: true }];
   const row = h("li", {},
     h("div", { class: "main" }, h("div", { class: "name" }, "Headless Koharu"), facts(h("span", {}, "translate"), h("span", {}, plural(starter.parts.length, "part", "parts")), num(size(bytes)))),
-    h("div", { class: "actions" }, badge, lacks ? button(...parts) : null, rowMenu("Headless Koharu", [lacks && parts, del])));
+    deletingModels.get(key) ?? h("div", { class: "actions" }, badge, lacks ? button(...parts) : null, rowMenu("Headless Koharu", [lacks && parts, del])));
   return group("arch-translation", lacks > 0, ["Translation", " ", h("span", { class: "cap" }, "translate")], plural(1, "model", "models"), h("ul", { class: "rows" }, row));
 }
 
@@ -1054,7 +1173,7 @@ const SHARE_TIP = "Lets requests here reuse prompts Lyrica's chats left in the c
 const SHARE_ASK = "Requests here will reuse prompts Lyrica's chats left in the cache. Faster for long chats, but anyone with the key could slowly work out what those prompts said.";
 
 /** A served model's Unload: focusable, disabled, and a tap says why in its row. */
-const servedButton = (m, label) => h("button", { type: "button", class: "sm", "aria-disabled": "true", title: API_SERVES, onclick: () => { UI.apiWhy = m.id; render(); } }, label);
+const servedButton = (m, label) => h("button", { type: "button", class: "sm", "aria-disabled": "true", title: API_SERVES, onclick: () => { UI.modelWhy = m.id; render(); } }, label);
 
 /** Share prompt cache: ticking asks first; unticking doesn't. `set` saves the choice. */
 function shareBox(checked, set) {

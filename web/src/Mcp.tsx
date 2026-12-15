@@ -6,13 +6,12 @@
 // in the thread's sandbox); the drawer takes one of the two.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { del, get, HttpError, patch, post, u, type McpServerChange, type McpServerInfo, type McpServerInput, type ModeDefault, type Pool } from "./api.ts";
-import { DrawerMenu } from "./Git.tsx";
 import { Icon } from "./icons.tsx";
 import { duration } from "./Machines.tsx";
 import { agentName } from "./name.ts";
 import { href } from "./route.ts";
 import type { ShellContext } from "./Shell.tsx";
-import { ConfirmDialog, ErrorText, Switch, useAction, useDismiss, useLoad } from "./ui.tsx";
+import { ConfirmDialog, DrawerClose, DrawerForm, DrawerMenu, ErrorText, Switch, useAction, useDismiss, useLoad } from "./ui.tsx";
 
 const POOLS: Record<Pool, string> = { general: "General", private: "Private" };
 const PRIVATE_POOL = "A private server must be on your own network: LAN, this machine or the tailnet.";
@@ -167,9 +166,15 @@ function McpDrawer({ userId, server, bypassAllowed, onSaved, onChanged, onClose 
           ...(mcpState(server)?.refused ? [{ label: "Use anyway", onPick: () => setOffNetwork("use") }] : []),
           { label: "Remove", danger: true, onPick: () => setRemoving(true) },
         ]} />}
-        <button type="button" className="icon sm" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
+        <DrawerClose onClose={onClose} />
       </div>
-      <form className="drawer-body" onSubmit={(e) => { e.preventDefault(); if (ready) void save(); }}>
+      <DrawerForm onSubmit={() => { if (ready) void save(); }} actions={<>
+        <button type="button" onClick={onClose}>Cancel</button>
+        <button type="submit" className="primary" disabled={busy || !ready}
+          title={server && form.pool !== server.pool ? "A new pool takes it from every thread that has it" : undefined}>
+          {adding ? "Add server" : "Save"}
+        </button>
+      </>}>
         {server && <StateWord m={server} />}
         <fieldset className="group" disabled={busy}>
           <label className="field"><span>Name</span><input value={form.name} autoFocus={adding} spellCheck={false} onChange={(e) => set("name", e.target.value)} /></label>
@@ -217,14 +222,7 @@ function McpDrawer({ userId, server, bypassAllowed, onSaved, onChanged, onClose 
           )}
         </fieldset>
         <ErrorText error={error} />
-        <div className="row drawer-foot">
-          <button type="submit" className="primary" disabled={busy || !ready}
-            title={server && form.pool !== server.pool ? "A new pool takes it from every thread that has it" : undefined}>
-            {adding ? "Add server" : "Save"}
-          </button>
-          <button type="button" onClick={onClose}>Cancel</button>
-        </div>
-      </form>
+      </DrawerForm>
       {confirmBypass && server && (
         <ConfirmDialog title={`Allow bypass for “${server.name}”?`} sentence={bypassWarning(server.name)} confirm="Allow" danger
           onCancel={() => setConfirmBypass(false)} onConfirm={() => { setConfirmBypass(false); setBypass(true); }} />

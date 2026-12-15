@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -341,7 +341,12 @@ describe("deleting", () => {
 
   it("deletes a downloaded file that hasn't changed", async () => {
     const { d, models } = await downloaded();
-    await d.remove("lyrica/huggingface/org/repo/config.json");
+    const path = "lyrica/huggingface/org/repo/config.json";
+    const removing = d.remove(path);
+    expect(d.deleting()).toEqual([{ path, read: 0, of: statSync(join(models, path)).size }]);
+    await expect(d.remove(path)).rejects.toThrow("Deletion already in progress");
+    await removing;
+    expect(d.deleting()).toEqual([]);
     expect(existsSync(join(models, "lyrica/huggingface/org/repo/config.json"))).toBe(false);
     expect(d.record().map((r) => r.path)).toEqual(["lyrica/huggingface/org/repo/model-Q4_K_M.gguf"]);
   });
@@ -367,6 +372,7 @@ describe("deleting", () => {
     changed[10] = 99;
     writeFileSync(path, changed);
     await expect(d.remove("lyrica/huggingface/org/repo/model-Q4_K_M.gguf")).rejects.toThrow("changed since it was downloaded");
+    expect(d.deleting()).toEqual([]);
     expect(existsSync(path)).toBe(true);
   });
 });

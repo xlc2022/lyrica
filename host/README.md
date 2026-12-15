@@ -425,6 +425,16 @@ the machine (`compose.tailscale-ssh.yaml`, `tailscale/serve-ssh.json`).
 - **Through Tailscale:** `https://NAME.<tailnet>.ts.net`, with the password
   and the certificate of Tailscale.
 
+The dashboard follows [Lyrica's interface guide](../docs/ux.md). Its
+standalone styles and controls live in `src/dashboard/`. Keep keyboard
+focus, button states and phone sizing in sync with the web app.
+
+In **Text models**, use **Settings** beside a model to edit it. The
+drawer opens with focus on **Close**. Escape returns to the list.
+Only the fields scroll. **Save** applies changes at the next load.
+For a loaded model, **Save and reload** also reloads it now. Context
+length and batch size accept whole numbers within their limits.
+
 ### API access
 
 The **API access** of the dashboard lets the other programs of the operator
@@ -478,6 +488,15 @@ host itself.
   edited in its drawer (**Edit**).
 - **A model:** its placement and serving settings are edited in its
   **Settings** drawer, where **Look up** reads its card.
+- **Removing a download.** Under **Text models**, open the model's
+  **⋯ → Delete from host…**. The dialog names the host, lists the
+  recorded files and shows their total size. Cancel keeps the files.
+  Delete removes this copy for all connected servers. The row shows
+  progress while the host checks each file. Unpin a pinned
+  model or turn off API access for a model it serves first. Manually
+  installed models have no delete command.
+- **Image models** keep **⋯ → Delete…**. Deleting a recipe keeps
+  parts used by other recipes.
 
 #### Text starters
 
@@ -645,7 +664,14 @@ downloaded, with its size and checksum.
   with no symlink on the path, not changed since it was downloaded.
 - A loaded model is unloaded first.
 - Nothing else is ever deleted.
-- The Delete of the dashboard is for image recipes.
+- The dashboard reads the record when **Delete from host…** opens.
+  For a split GGUF it lists matching numbered shards and starts with the
+  first so the host checks whether the model is in use. Separate projectors,
+  drafts and adapters stay. For a model stored as a folder, only recorded
+  files under that folder are listed. The dashboard reads
+  `GET /host/v1/files/deleting` during deletion. Its percentage counts
+  bytes already removed plus those checked in the current file. A refusal
+  stops the operation and the dashboard reports the file and progress.
 
 ## Image models
 

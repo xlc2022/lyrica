@@ -2546,9 +2546,9 @@ the GitHub account is general.
   `chromium` in the NixOS sandbox tools, or the
   `chromium-headless-shell` that install.sh puts in the sandbox tool prefix
   `/opt/lyrica/tools` on Debian and Ubuntu.
-- **Self-primer** (`extension/src/primer.ts`) comes up when work touches
-  the Lyrica repository, like a persona topic: where to read first, the branch and review
-  flow, boundary code, update notes and rollbacks.
+- **Self-primer** (`extension/src/primer.ts`) ships with the harness.
+  The topic router selects it for work on the Lyrica repository. It covers
+  the design guides, review, boundary code, update notes and rollbacks.
 
 ## Subagents
 
