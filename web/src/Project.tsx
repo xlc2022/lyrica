@@ -19,7 +19,7 @@ import { go, href, parse } from "./route.ts";
 import { Repositories } from "./Git.tsx";
 import { McpServers } from "./Mcp.tsx";
 import { FilesSection } from "./ProjectFiles.tsx";
-import { CODE_MODE_HINT, Folders, Machines } from "./Settings.tsx";
+import { Folders, Machines } from "./Settings.tsx";
 import { Main, PageHead, useWide, type ShellContext } from "./Shell.tsx";
 import { ConfirmDialog, Dialog, ErrorText, Prose, SaveBar, shortTime, Switch, useAction, useDismiss, useInView, useLoad, wakeTime } from "./ui.tsx";
 import { isChatModel, modelName } from "./ModelLabel.tsx";
@@ -377,11 +377,9 @@ function Row({ label, hint, htmlFor, children }: { label: string; hint?: string;
   );
 }
 
-/** Goal; Instructions with their count, the link to the project page and Ask first; one Save. Group is set from the sidebar's menu. */
+/** Instructions with their count, the link to the project page and Ask first; one Save. Group is set from the sidebar's menu. */
 export function ProjectSection({ ctx, base, summary, onSummary }: SectionProps) {
   const ps = summary.projectSettings;
-  const [goal, setGoal] = useState(ps?.draftGoal ?? summary.goal ?? "");
-  useEffect(() => { if (ps?.draftGoal !== undefined) setGoal(ps.draftGoal); }, [ps?.draftGoal]);
   const [instructions, setInstructions] = useState(ps?.draftInstructions ?? summary.instructions ?? "");
   useEffect(() => setInstructions(ps?.draftInstructions ?? summary.instructions ?? ""), [summary.instructions, ps?.draftInstructions]);
   const askNow = ps?.askFirstInstructions === true;
@@ -390,12 +388,11 @@ export function ProjectSection({ ctx, base, summary, onSummary }: SectionProps) 
   useEffect(() => setAsk(askNow), [askNow]);
   const [run, busy, error] = useAction();
   const [saved, setSaved] = useState(false);
-  const draft = ps?.draftGoal !== undefined || ps?.draftInstructions !== undefined;
+  const draft = ps?.draftInstructions !== undefined;
   const save = () => run(async () => {
     setSaved(false);
     // Only what changed, so an untouched field writes no new version of the project page; a draft's field is applied as edited.
     const change: ThreadChange = {
-      ...(goal !== (summary.goal ?? "") || ps?.draftGoal !== undefined ? { goal } : {}),
       ...(instructions !== (summary.instructions ?? "") || ps?.draftInstructions !== undefined ? { instructions } : {}),
       ...(ask !== askNow ? { askFirstInstructions: ask } : {}),
     };
@@ -404,9 +401,6 @@ export function ProjectSection({ ctx, base, summary, onSummary }: SectionProps) 
   });
   return (
     <form className="card project-form" aria-label="Project" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-      <Row label="Goal" htmlFor="p-goal">
-        <textarea id="p-goal" rows={2} value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="What the project is for, in your words." />
-      </Row>
       <Row label="Instructions" htmlFor="p-instructions">
         <textarea id="p-instructions" rows={6} maxLength={4000} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder={`Added to the context of every thread.`} />
         <div className="with-count">
@@ -417,20 +411,19 @@ export function ProjectSection({ ctx, base, summary, onSummary }: SectionProps) 
       </Row>
       <ErrorText error={error} />
       <SaveBar busy={busy} saved={saved}>
-        {draft && <button type="button" disabled={busy} onClick={() => run(async () => { const updated = await patch<ThreadSummary>(base, { discardDraft: true }); onSummary(updated); setGoal(updated.goal ?? ""); setInstructions(updated.instructions ?? ""); })}>Discard draft</button>}
+        {draft && <button type="button" disabled={busy} onClick={() => run(async () => { const updated = await patch<ThreadSummary>(base, { discardDraft: true }); onSummary(updated); setInstructions(updated.instructions ?? ""); })}>Discard draft</button>}
       </SaveBar>
     </form>
   );
 }
 
-/** Check on threads and Thread starts; New threads (Model, Thinking, Fallback, Code mode); one Save. */
+/** Check on threads and Thread starts; New threads (Model, Thinking, LoRAs, Fallback); one Save. */
 export function ThreadsSection({ base, summary, settings, onSummary }: SectionProps) {
   const ps = summary.projectSettings;
   // One switch for both: looks at the threads (watchThreads) and waiting on them in a turn (checkInOnThreads).
   const checkingNow = ps?.watchThreads !== false && ps?.checkInOnThreads !== false;
   const [checkIn, setCheckIn] = useState(checkingNow);
   const [model, setModel] = useState(refOf(ps?.threadsModel));
-  const [code, setCode] = useState(ps?.threadsCode ?? settings.code);
   const [thinking, setThinking] = useState<ThinkingLevel | "">(ps?.threadsThinking ?? "");
   const [loras, setLoras] = useState(ps?.threadsLoras);
   // Strengths are for the model they were set on: a new model drops them.
@@ -446,7 +439,6 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
     onSummary(await patch<ThreadSummary>(base, {
       ...(checkIn !== checkingNow ? { watchThreads: checkIn, checkInOnThreads: checkIn } : {}),
       threadsModel: model ? { offeringId: model } : null,
-      ...(code !== (ps?.threadsCode ?? settings.code) ? { threadsCode: code } : {}),
       threadsThinking: thinking || null,
       ...(modelChanged ? { threadsLoras: null } : loras ? { threadsLoras: loras.flatMap((l) => (l.strength === null ? [] : [{ file: l.file, strength: l.strength }])) } : {}),
       threadsFallback: fallback ? fallback === "on" : null,
@@ -455,7 +447,7 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
     setSaved(true);
   });
   // Each select's empty choice is the project chat's own value, named so the default isn't a riddle.
-  const chatModel = settings.models?.[code ? "code" : "chat"];
+  const chatModel = settings.models?.chat;
   const chatModelName = chatModel?.name ?? chatModel?.modelId;
   const withDefault = (value?: string) => value ? `Default (${value})` : "Default";
   const newThreadsHint = `For threads the agent starts in this project. Changeable per thread after it starts. Default follows this chat's own settings.`;
@@ -472,7 +464,7 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
         </span>
       </Row>
       <h2 className="eyebrow" title={newThreadsHint}>New threads</h2>
-      <Row label="Model" htmlFor="p-model" hint="A pick sets Main conversation for new threads, and Coding too if they start in Code mode. Default keeps the inherited models.">
+      <Row label="Model" htmlFor="p-model" hint="Conversation model for new threads. Default keeps the inherited model.">
         <select id="p-model" value={model} onChange={(e) => setModel(e.target.value)}>
           <option value="">{withDefault(chatModelName)}</option>
           {settings.allowed.filter((ep) => ep.models.some(isChatModel)).map((ep) => (
@@ -500,9 +492,6 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
           <option value="on">On</option>
           <option value="off">Off</option>
         </select>
-      </Row>
-      <Row label="Code">
-        <Switch label="Code mode" hint={CODE_MODE_HINT} checked={code} onChange={setCode} />
       </Row>
       <ErrorText error={error} />
       <SaveBar busy={busy} saved={saved} />
@@ -572,7 +561,7 @@ export function CodeSection({ base, summary, onSummary }: SectionProps) {
         <input id="p-install" className="mono" placeholder="From the lockfile" value={setup} onChange={e => setSetup(e.target.value)} />
         <ErrorText error={setupError} />
       </Row>
-      <Row label="Checks" hint={`Run in each repository when a code thread ends a turn that changed something; if one fails, ${her()} fixes it before finishing.`}>
+      <Row label="Checks" hint={`Run in each repository when a code thread ends a turn that changed something; a failure is fixed before the turn finishes.`}>
         {!checks.length && <p className="muted">No checks: {her()} runs what the repository asks.</p>}
         {checks.map((check, i) => <div className="command-rule check-row" key={i}>
           <input className="mono" aria-label="Check command" placeholder="npm test" autoFocus={!check} value={check} onChange={e => setChecks(checks.map((c, n) => n === i ? e.target.value : c))} />

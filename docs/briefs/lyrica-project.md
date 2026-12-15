@@ -19,7 +19,7 @@ holds what Lyrica needs to start the project without prior memory of it.
 
 The back end supports `threads fold { ids }` to suggest bringing existing
 work into the project, with moves applied by the user. `threads draft`
-proposes Goal and Instructions for editing; it never changes the saved
+proposes Instructions for editing; it never changes the saved
 project instructions. `threads instructions` saves them, or leaves a draft
 while the project's **Ask first** is on. Continue as project leaves the source conversation
 and carries its children into a new project. The interface is in docs/ux.md.
@@ -86,7 +86,7 @@ release passed probation there.
 1. **New project** from the thread list's own menu (right-click or long
    press its empty space), in the general pool, and name it "Lyrica"
    (**Rename…** in its menu). In **Project settings** (**Settings** in the project chat's header):
-   Project → Goal: "Build and improve the Lyrica harness."; under Access, **Repositories** → **+** →
+   Project → Instructions starting "Build and improve the Lyrica harness."; under Access, **Repositories** → **+** →
    `xlc2022/lyrica` from the deployment's GitHub account, then **Chat settings**: turn
    the internet on, which reading CI logs needs (allowing only
    `github.com`, `api.github.com` and `registry.npmjs.org` works for
@@ -268,20 +268,20 @@ characters, the limit on project instructions.
 
 ## Coding context
 
-Outside a project chat, code in the thread itself: `threads` action `code`
-with `on`, a short `task` and `done`, then `on: false` when the coding is
-done. Start a `code: true` child only when the user asks for one; delegate a
+Outside a project chat, code in the thread itself; a thread with a
+repository gets the coding context from its first turn, with no switch.
+Start a child for code only when the user asks for one; delegate a
 small side change to `coder`. Requested code children get their own worktrees
 and branches; the plain parent keeps the base and merges them itself, starting
 a merge thread only if the user asks. A project chat's folders and repositories are
 read-only to it: it reads them only to answer a quick question, and
 investigation, analysis and changes go to threads. In a project chat, split a build with
-several parts even when they fit together: one `code: true, base: true` thread first sets
-up the repository and the interfaces the parts share and resolves, then one `code: true`
+several parts even when they fit together: one `base: true` thread first sets
+up the repository and the interfaces the parts share and resolves, then one
 thread per part starts, together, each brief naming the files it owns, what
 is done and what it depends on; a small job (one feature or fix) keeps one
 thread. Parts get their own worktrees for host-folder repository roots.
-After their branch reports, start a `code: true, base: true` merge thread:
+After their branch reports, start a `base: true` merge thread:
 merge each branch, test after each merge, message the owning thread about
 conflicts or red tests, then delete merged branches with `git branch -d`
 (it asks nothing; GitHub deletes a merged pull request's branch itself,
@@ -296,12 +296,10 @@ keeps screenshots, logs and other check output in its scratch folder
 outside worktrees/. Before reporting done it runs git status in each
 repository or worktree it changed and commits what belongs to the work or
 says what is left uncommitted. Coder is
-the default for a write step in a repository thread. Both use the `code`
-model task and project memory plus notes tagged `working`. Thread settings →
-Behaviour → **Code mode** turns it on in a conversation; Project settings →
-Threads sets it for new work, with Save. Choose **Coding**
-in Models → Tasks to change its preset or column default; permissions,
-review requirements and the private/cloud boundary stay in force.
+the default for a write step in a thread with a repository and runs on the
+Strong subagents list; a thread keeps its own Conversation model and the
+complete persona. Permissions, review requirements and the private/cloud
+boundary stay in force.
 
 ## Truthful stopping and continuation
 
@@ -384,7 +382,7 @@ Review as they skip Claude's; Lyrica's PRs no longer open as drafts.
 Review keeps the design docs true to the project's decisions. Boundary
 code still waits for the owner, and the builder records verification on
 the PR because reviewers use the same account. The owner pastes the new
-instructions, sets the project's goal and tells Review its part.
+instructions and tells Review its part.
 
 2026-11-10, last: the instructions no longer carry an Updates paragraph
 (the owner). The update-note procedure stays in docs/workspace.md and

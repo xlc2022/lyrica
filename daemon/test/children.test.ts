@@ -985,7 +985,7 @@ it("a woken parent's reply reaches a busy child's next user turn without startin
 
 
 // Git runs locally only in these fakes; model traffic uses setup's fake endpoint.
-describe("code thread worktrees", () => {
+describe("worktrees of threads with a repository", () => {
   const dirs: string[] = [];
   afterEach(() => { vi.restoreAllMocks(); for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
   async function projectRepo(opts: Parameters<typeof setup>[0] = {}, project = true) {
@@ -1010,7 +1010,7 @@ describe("code thread worktrees", () => {
       return { name: "sandbox", cwd: async () => cwd, ops: () => ({ bash: createLocalBashOperations() } as unknown as ToolOps), folders: () => [] } satisfies ExecutionTarget;
     });
     const make = async (title: string, more = {}) => {
-      s.parent.push(start(title, `Build ${title}.`, { code: true, ...more }), { text: "Started." });
+      s.parent.push(start(title, `Build ${title}.`, more), { text: "Started." });
       s.child.push({ text: "Ready." });
       const result = toolEnd(await s.say(`Start ${title}.`));
       await s.idleParent();
@@ -1035,8 +1035,8 @@ describe("code thread worktrees", () => {
         const ctx = { user: services.users.get(s.rt.ada.id)!, pool: "general" as const, interface: "web" as const,
           threadId: s.thread.id, view, call: services.models.callContext(s.rt.ada.id, "general", s.thread.id) };
         return await Promise.all([
-          services.children.start(ctx, { title: "Physics", task: "Build physics.", code: true }),
-          services.children.start(ctx, { title: "Renderer", task: "Build renderer.", code: true }),
+          services.children.start(ctx, { title: "Physics", task: "Build physics." }),
+          services.children.start(ctx, { title: "Renderer", task: "Build renderer." }),
         ]);
       } finally { view.close(); }
     };
@@ -1191,9 +1191,10 @@ describe("code thread worktrees", () => {
     await s.settled(reader);
     expect(s.ws.effective(reader).repositories).toEqual([{ name: "ada/track", account: "ada", readOnly: true }]);
     s.ws.setThread(s.thread.id, "general", { repositories: [] });
+    // With neither, it has no repository: it works in its parent's folder.
     const bare = (await s.make("Bare")).threads![0]!.id;
     await s.idle(bare);
-    expect(s.ws.threadWork(bare)?.reason).toContain("no writable host folders");
+    expect(s.ws.threadWork(bare)).toBeUndefined();
   });
 
   it.each(["mid-merge", "no sandbox"])("starts with a reason when there is %s", async (why) => {
@@ -1210,7 +1211,7 @@ describe("code thread worktrees", () => {
     expect(s.ws.effective(id).grants).toEqual([{ path: s.repo, writable: true }]);
   });
 
-  it("keeps a non-code child in its parent's folder", async () => {
+  it("keeps a child with no writable folder or repository in its parent's folder", async () => {
     const s = await setup();
     s.parent.push(start("Research", "Read the example."), { text: "Started." });
     s.child.push({ text: "Done." });

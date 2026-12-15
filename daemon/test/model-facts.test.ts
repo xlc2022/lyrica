@@ -66,7 +66,7 @@ describe("model facts for the last 24 hours", () => {
 
   it("counts every row once, whatever its task, and only in the pools shown", () => {
     const r = modelFacts([
-      call({ offeringId: "a", task: "chat" }), call({ offeringId: "a", task: "code" }), call({ offeringId: "a", task: "title" }),
+      call({ offeringId: "a", task: "chat" }), call({ offeringId: "a", task: "compaction" }), call({ offeringId: "a", task: "title" }),
       call({ offeringId: "b", pool: "general" }), call({ offeringId: "b", pool: "private" }),
       call({ offeringId: "c", pool: "private", task: "sleep.dream" }),
     ], ["general"], NOW);
