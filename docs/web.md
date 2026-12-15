@@ -439,7 +439,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   opens the project chat with its drawer showing
   (`…/t/<pool>/<thread>/settings`), for its own models, network and
   local-only; the chat's model and Mode are not on this page.
-  **Project**: Instructions kept on the project page (4,000
+  **Project**: Instructions kept on the project page (5,000
   characters, counted under the box) with a link to that page in the memory
   browser and the **Ask first** switch (`askFirstInstructions`: the agent's
   `threads instructions` then fills the box as a draft). Save sends
