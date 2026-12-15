@@ -219,7 +219,7 @@ file is decrypted into memory only while it is shown.
 
 - **Header**: the file's path in mono, then its facts muted ("Image ·
   1536×1024 PNG · 2.1 MB · 14:02"; a clip adds its length), then at the
-  right **Preview | Source** (Markdown and SVG), **Actual size** (a
+  right **Preview | Source** (Markdown, HTML and SVG), **Actual size** (a
   picture or clip larger than its room: the web's toggle and tooltip),
   **Export…**, **Copy** (a text file's text up to 512 KB; otherwise
   **Copy path**), the ⋯ (Rename…, Move to…, Delete…) and **Close**.
@@ -227,7 +227,10 @@ file is decrypted into memory only while it is shown.
   its language (`syntect`, its grammars built in), read-only, with
   find (Ctrl-F). Markdown renders as prose in a column of at most 760 px
   (`egui_commonmark`), headings at 22, 15 and 14 px as docs/ux.md §2
-  says; Source shows the text.
+  says, images only from the store (never fetched); Source shows the
+  text. (`inlyne` was weighed: it is a separate viewer program with its
+  own window that fetches remote images, so it can't sit inside this
+  one.)
 - **Pictures** (PNG, JPEG, WebP, GIF; SVG through `resvg`, both pure
   Rust): fitted to the room, never enlarged, unless Actual size is on; a
   click on a fitted picture larger than its room shows its own pixels
@@ -244,8 +247,23 @@ file is decrypted into memory only while it is shown.
   shows "No preview for this kind of file." with **Export…**.
 - **Sound files** (WAV, MP3, FLAC, Ogg, through `symphonia`): the same
   controls without a picture.
-- **Anything else** (PDF, HTML included, as there is no browser engine
-  to show them): "No preview for this kind of file." with **Export…**.
+- **PDF**: pages drawn by `hayro` (a pure-Rust PDF rasterizer, the one
+  `gpui-pdf` draws with), each page rendered when it scrolls into view
+  and dropped from memory when it leaves; fitted to the width, with
+  zoom (Ctrl-plus and minus, Actual size), the page number and count in
+  the facts. No forms or text selection to begin with.
+- **HTML**: **Preview | Source**. Preview is drawn by Blitz (DioxusLabs;
+  `blitz-dom` with Stylo for CSS, Taffy for layout, Parley for text,
+  `blitz-html` to parse, `blitz-paint` to draw, into a bitmap through a
+  CPU renderer), the engine Fulgur builds on. Blitz runs no JavaScript,
+  and `blitz-net` is left out: a page's images and stylesheets come only
+  from the store, beside the file, and nothing is fetched. Links are not
+  followed, except to another file in the store, which opens in the
+  viewer. Blitz is in beta, so a muted line under the header says
+  "Preview without scripts; some layouts differ." Fulgur itself (HTML to
+  PDF) isn't needed: the viewer shows pages, it doesn't print them.
+- **Anything else**: "No preview for this kind of file." with
+  **Export…**.
 - Images in a chat open in the same viewer; the chat's Images grid and
   the Files view step through it as the web's does.
 
