@@ -2288,9 +2288,7 @@ export function apiRoutes(d: Lyricad): Route[] {
         // A line is shown under its page's title.
         ...(h.page ? { page: h.page } : {}), ...(h.title ?? item?.title ? { title: h.title ?? item!.title } : {}), ...(item ? { updatedAt: item.updatedAt } : {}),
       });
-      // A page every prompt of its scope reads whole: the page about the user, or a project's main page.
-      const always = (i: Item) => i.kind === "page" && (i.id === ABOUT_USER || (!!i.project && i.id === `p:${projectSlug(i.project)}`));
-      const listed = (pool: Pool, i: Item): Api.MemoryHit => ({ ...toHit(pool, { id: i.id, kind: i.kind, snippet: i.kind === "page" ? i.summary || firstLine(i.text) : firstLine(i.text), score: 0, origin: i.origin, author: i.author }, i), createdAt: i.createdAt, ...(always(i) ? { always: true as const } : {}) });
+      const listed = (pool: Pool, i: Item): Api.MemoryHit => ({ ...toHit(pool, { id: i.id, kind: i.kind, snippet: i.kind === "page" ? i.summary || firstLine(i.text) : firstLine(i.text), score: 0, origin: i.origin, author: i.author }, i), createdAt: i.createdAt, ...(alwaysRead(i) ? { always: true as const } : {}) });
       // `project=` (empty) is outside projects; a project's ID, that project; absent, every page.
       const areas = r.query.has("project") ? [r.query.get("project") || null] : undefined;
       return owner(d, user, (o) => {
@@ -2348,14 +2346,25 @@ export function apiRoutes(d: Lyricad): Route[] {
         return { lines: hits.filter((h) => h.kind === "line").map(hit), threads: hits.filter((h) => h.kind === "entry").map(hit), wordsOnly: !vector };
       });
     }),
-    route("GET", `${u}/memory/:pool/lines`, (r): Api.MemoryLineInfo[] => {
+    route("GET", `${u}/memory/:pool/marked`, (r): Api.MemoryMarked[] => {
       const user = d.userFor(r), pool = poolOf(r);
       if (!shownPools(display(d, user.id)).includes(pool)) throw new HttpError(404, "no such memory");
-      const ids = (r.query.get("ids") ?? "").split(",").map((x) => x.trim()).filter((x) => kindOf(x) === "line").slice(0, 50);
-      return owner(d, user, (o) => ids.flatMap((id) => {
-        const line = o[pool].get(id);
-        const page = line?.page ? o[pool].get(line.page) : undefined;
-        return line && page ? [{ id, page: page.id, title: page.title ?? "", text: line.text }] : [];
+      const ids = (r.query.get("ids") ?? "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 50);
+      return owner(d, user, (o) => ids.flatMap((id): Api.MemoryMarked[] => {
+        const store = o[pool], kind = kindOf(id);
+        if (kind === "line") {
+          const line = store.get(id), page = line?.page ? store.get(line.page) : undefined;
+          return line && page ? [{ id, kind, page: page.id, title: page.title ?? "", text: line.text }] : [];
+        }
+        if (kind === "page") {
+          const page = store.get(id);
+          return page ? [{ id, kind, title: page.title ?? "", text: page.summary ?? "" }] : [];
+        }
+        if (kind === "entry") {
+          const entry = store.get(id), thread = store.getThread(id.slice(2, id.lastIndexOf("#")));
+          return entry && thread ? [{ id, kind, title: thread.title ?? "", text: firstLine(entry.text) }] : [];
+        }
+        return [];
       }));
     }),
     route("POST", `${u}/memory/:pool/:id/lines`, async (r) => {
@@ -3922,7 +3931,7 @@ function memoryDetail(d: Lyricad, o: OwnerView, pool: Pool, id: string, show: Ap
   const users: Api.UserMap = Object.fromEntries(d.services!.users.all().map((u) => [u.id, { displayName: u.profile.displayName, pronouns: u.profile.pronouns }]));
   const { lines, ...rest } = item;
   return {
-    item: { pool, ...rest, kind: item.kind as Api.MemoryKind, ...(lines ? { lines: lines.map((l) => ({ ...l, revisions: store.revisionHistory(l.id, { limit: 0, offset: 0, q: "" }).total })) } : {}) },
+    item: { pool, ...rest, kind: item.kind as Api.MemoryKind, ...(alwaysRead(item) ? { always: true as const } : {}), ...(lines ? { lines: lines.map((l) => ({ ...l, revisions: store.revisionHistory(l.id, { limit: 0, offset: 0, q: "" }).total })) } : {}) },
     cameFrom,
     usedIn: [...own, ...other],
     links,
@@ -3930,6 +3939,9 @@ function memoryDetail(d: Lyricad, o: OwnerView, pool: Pool, id: string, show: Ap
     users,
   };
 }
+
+/** A page every prompt of its scope reads whole: the page about the user, or a project's main page. */
+const alwaysRead = (i: Pick<Item, "kind" | "id" | "project">) => i.kind === "page" && (i.id === ABOUT_USER || (!!i.project && i.id === `p:${projectSlug(i.project)}`));
 
 /** What an ID in `pool`'s memory points at, when its pool is shown. A general reader never gets a private link. */
 function linkFor(o: OwnerView, pool: Pool, ref: string, show: Api.Display): Api.MemoryLink | undefined {

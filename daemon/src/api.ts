@@ -1650,8 +1650,8 @@ export type MessagePart =
   | { type: "thinking"; text: string }
   /** `root`: a run_as_root card's script, hash and command, as the tool read them on the machine. */
   | { type: "tool"; toolCallId: string; name: string; args: unknown; /** Live only: its arguments as written so far, until it runs. */ draft?: unknown; result?: string; isError?: boolean; threads?: ThreadRef[]; imageRefusal?: ImageRefusal; root?: RootStep; /** Live only: a question card's state from its tool_end, until the stored copy brings it. */ question?: QuestionState }
-  /** `words`: the search ran by words only, without the Embeddings model. */
-  | { type: "recall"; ids: string[]; words?: true }
+  /** `pages`: how many pages its lines are on, or were read whole. `words`: the search ran by words only, without the Embeddings model. */
+  | { type: "recall"; ids: string[]; pages?: number; words?: true }
   /** The lines the agent saved (`l:…`). */
   | { type: "remember"; ids: string[] }
   /**
@@ -2111,8 +2111,8 @@ export type ThreadEvent =
   | { type: "made"; toolCallId: string }
   /** `result` is short: the first lines of the tool's output. */
   | { type: "tool_end"; toolCallId: string; name: string; result: string; isError: boolean; threads?: ThreadRef[]; image?: ImagePart; video?: VideoPart; artifact?: ArtifactPart; imageRefusal?: ImageRefusal; root?: RootStep; /** A question card's state once its tool has opened it, so it can be answered while the turn runs. */ question?: QuestionState }
-  /** Memories recalled for this turn, automatically or with recall/read_memory; `words`: by words only. */
-  | { type: "recall"; ids: string[]; words?: true }
+  /** Memories recalled for this turn, automatically or with recall/read_memory; `pages` they are on; `words`: by words only. */
+  | { type: "recall"; ids: string[]; pages?: number; words?: true }
   /** The lines the agent saved. */
   | { type: "remember"; ids: string[] }
   | ({ type: "permission" } & PermissionRequest)
@@ -2360,6 +2360,8 @@ export interface MemoryItem {
   project?: string;
   /** A page or line a user wrote or edited: only a user changes it. */
   user?: boolean;
+  /** A page every prompt of its scope reads whole: the page about the user, or a project's main page, which keeps the project's instructions. */
+  always?: true;
   origin?: Origin;
   author?: string;
   createdAt: string;
@@ -2433,10 +2435,11 @@ export interface NewPage { slug?: string; title: string; summary: string; text: 
 export interface NewLine { text: string }
 
 /**
- * GET /api/u/:userId/memory/:pool/lines?ids=l:a,l:b → MemoryLineInfo[]: each line still there, with its page's title,
- * mentions rendered. What a thread's recall and remember markers show when opened.
+ * GET /api/u/:userId/memory/:pool/marked?ids=l:a,e:t#3,p:x → MemoryMarked[]: what a thread's recall and remember
+ * markers show, mentions rendered. Each memory still there: a line with its page and the page's title, a page by its
+ * title, a message with its thread's title and its first line. At most 50 IDs; the gone ones are left out.
  */
-export interface MemoryLineInfo { id: string; page: string; title: string; text: string }
+export interface MemoryMarked { id: string; kind: "line" | "page" | "entry"; /** A line's page. */ page?: string; title: string; text: string }
 
 /**
  * POST /api/u/:userId/memory/export → MemoryExport. Every page of `pool` outside projects, whole, as one Markdown

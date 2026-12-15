@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { fakeHost } from "../../core/test/fake-host.ts";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
 import { lineOn } from "../../core/test/helpers.ts";
-import type { CleanupItem, EndpointInfo, HostDownload, HostStatus, HubTokenInfo, ModelsPage, LoginResponse, Me, ModelsNotice, OfferingInfo, Presets, MemoryDetail, MemoryFind, MemoryHit, MemoryLineInfo, MemoryOverview, State, ThreadSettings, ThreadSummary } from "../src/api.ts";
+import type { CleanupItem, EndpointInfo, HostDownload, HostStatus, HubTokenInfo, ModelsPage, LoginResponse, Me, ModelsNotice, OfferingInfo, Presets, MemoryDetail, MemoryFind, MemoryHit, MemoryMarked, MemoryOverview, State, ThreadSettings, ThreadSummary } from "../src/api.ts";
 import { BUILD } from "../src/build.ts";
 import { MEMORY_CAPS } from "@lyrica/core";
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
@@ -555,9 +555,13 @@ describe("the memory browser", () => {
     expect(there.lines.map((h) => h.page)).toEqual([main]);
     expect(there.threads).toEqual([]);
 
-    // What a marker opens: each line still there, with its page's title; a deleted one drops out.
-    const ids = [leaks!.id, "l:00000000"].join(",");
-    expect((await ada.get<MemoryLineInfo[]>(`${m}/general/lines?ids=${enc(ids)}`)).body).toEqual([{ id: leaks!.id, page: shed.id, title: "The shed", text: "The shed leaks at the back" }]);
+    // What a marker opens: each memory still there, a line with its page's title, a message with its thread's; a deleted one drops out.
+    const ids = [leaks!.id, "l:00000000", `e:${talk.id}#1`, shed.id].join(",");
+    expect((await ada.get<MemoryMarked[]>(`${m}/general/marked?ids=${enc(ids)}`)).body).toEqual([
+      { id: leaks!.id, kind: "line", page: shed.id, title: "The shed", text: "The shed leaks at the back" },
+      { id: `e:${talk.id}#1`, kind: "entry", title: "Backups talk", text: "The quince backup runs at night." },
+      { id: shed.id, kind: "page", title: "The shed", text: "It leaks." },
+    ]);
   });
   it("orders the pages by when each was added, how much the agent used it or title, across both pools, paged by offset", async () => {
     const rt = await runtime();

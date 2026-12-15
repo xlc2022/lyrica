@@ -121,8 +121,19 @@ export function recalledIds(text: string): string[] {
 
 export type Marker = Extract<MessagePart, { type: "recall" | "remember" }>;
 
-/** A recall marker for `ids`, saying when the search ran by words only. */
-const recallMarker = (ids: string[], text: string): Marker[] => (ids.length ? [{ type: "recall", ids, ...(text.includes(WORDS_ONLY) ? { words: true as const } : {}) }] : []);
+/** The pages a recall reached: each hit line's page (`line on [p:…]`, as formatHit writes it) and each page read whole. */
+function pagesIn(ids: string[], text: string): number {
+  const pages = new Set([...text.matchAll(/^\[(?:general\/)?l:[^\]\s]+\] \(line on \[((?:general\/)?p:[^\]\s]+)\]/gm)].map((m) => m[1]!));
+  for (const id of ids) if (/^(?:general\/)?p:/.test(id)) pages.add(id);
+  return pages.size;
+}
+
+/** A recall marker for `ids`, with how many pages they are on, saying when the search ran by words only. */
+const recallMarker = (ids: string[], text: string): Marker[] => {
+  if (!ids.length) return [];
+  const pages = pagesIn(ids, text);
+  return [{ type: "recall", ids, ...(pages ? { pages } : {}), ...(text.includes(WORDS_ONLY) ? { words: true as const } : {}) }];
+};
 
 /** The memory markers a finished tool call makes: lines saved, memories found or read. */
 export function markersFor(tool: string, args: unknown, result: string): Marker[] {
@@ -137,7 +148,7 @@ export function markersFor(tool: string, args: unknown, result: string): Marker[
     if (typeof id !== "string" || result.startsWith("Nothing found")) return [];
     // A bare ID found in the general pool reads back as `[general/…]`: the marker links there, not to the thread's own pool.
     const pool = /^(?:general|private)\//.test(id) ? "" : /^\[((?:general|private)\/)/.exec(result)?.[1] ?? "";
-    return [{ type: "recall", ids: [pool + id.trim()] }];
+    return recallMarker([pool + id.trim()], "");
   }
   return [];
 }
