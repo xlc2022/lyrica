@@ -686,24 +686,26 @@ test("a project: New project, suggested threads start into cards, the Threads po
   await page.getByLabel("Instructions").fill("Keep answers short and kind.");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Saved.")).toBeVisible();
-  await page.getByRole("link", { name: "Project page" }).click();
-  const projectPage = page.locator("article.mem-item");
-  const instructions = projectPage.getByRole("region", { name: "Instructions" });
-  await expect(instructions).toContainText("Keep answers short and kind.");
-  await expect(projectPage.getByRole("region", { name: /knows$/ })).toContainText("Nothing yet.");
-  await expect(projectPage.locator(".tfacts")).toContainText("Project page");
-  await expect(projectPage.locator(".tfacts")).toContainText("by you");
-  const earlier = projectPage.locator(".hist details").first();
-  await expect(earlier.locator("summary")).toContainText("by you");
-  await expect(earlier.locator(".wdiff .eyebrow")).toHaveText(["Instructions"]);
-  await expect(earlier.locator(".wdiff del", { hasText: "kind" })).not.toHaveCount(0);
-  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/project-page-${page.viewportSize()!.width}.png`, fullPage: true });
-  await earlier.getByRole("button", { name: "Restore this version" }).click();
-  await expect(instructions).not.toContainText("kind");
-  await expect(instructions).toContainText("Keep answers short.");
+  // Memory: Outside memory, saved with the section, and the link to the project's own memory.
+  const outside = page.getByRole("checkbox", { name: "Outside memory" });
+  await expect(outside).not.toBeChecked();
+  await outside.click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Saved.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("checkbox", { name: "Outside memory" })).toBeChecked();
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/project-memory-switch-${page.viewportSize()!.width}.png` });
+  await page.getByRole("link", { name: "Project memory" }).click();
+  // The project's scope: its main page read always, no Journal or WAKE, and no Export… (the project's own file carries it).
+  await expect(page.getByRole("combobox", { name: "Scope" })).toHaveValue(/^general:/);
+  const browse = page.getByRole("region", { name: "Browse memory" });
+  await expect(browse.getByText("Always read")).toBeVisible();
+  await expect(page.getByRole("group", { name: "Layer" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Memory actions" })).toHaveCount(0);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/project-memory-${page.viewportSize()!.width}.png` });
   await noHorizontalScroll(page);
   await page.goBack();
-  await expect(page.getByLabel("Instructions")).toHaveValue("Keep answers short.");
+  await expect(page.getByLabel("Instructions")).toHaveValue("Keep answers short and kind.");
   await expect(page.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
   // Folders and Machines are the drawer's own two controls, under Access.
   await sections.getByRole("link", { name: "Access", exact: true }).click();
@@ -2491,7 +2493,7 @@ test("Share with sends a copy; the recipient sees it in Notifications and adds i
   await noHorizontalScroll(page);
 });
 
-test("Sleep History and Came from: the sidebar link opens it empty, each pool's card sets its schedule and fallback, Sleep now asks and then runs, and the administrator sets the time", async ({ page, baseURL, request }, testInfo) => {
+test("Sleep History and memory versions: the sidebar link opens it empty, each pool's card sets its schedule and fallback, Sleep now asks and then runs, and the administrator sets the time", async ({ page, baseURL, request }, testInfo) => {
   const userId = await enter(page, baseURL!);
   if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
   await page.locator('a[data-nav="sleep"]').click();
@@ -2603,56 +2605,25 @@ test("Sleep History and Came from: the sidebar link opens it empty, each pool's 
   await page.getByLabel("Search", { exact: true }).fill("absent-night");
   await expect(page.getByText("Nothing matches.")).toBeVisible();
 
-  // Lineage expands in place, keeping the memory and earlier sections visible.
-  await page.goto(`/#/u/${userId}/memory/general/p:lineage-fixture`);
-  const cameFrom = page.getByRole("region", { name: "Came from", exact: true });
-  const usedIn = page.getByRole("region", { name: "Used in", exact: true });
-  const memoryText = page.locator(".mem-item > .prose");
-  await expect(cameFrom.locator(".lk")).toHaveCount(4);
-  await expect(usedIn.locator(".lk")).toHaveCount(4);
-  const memoryURL = page.url();
-  for (const section of [cameFrom, usedIn]) {
-    const heading = await section.getByRole("heading").boundingBox();
-    const link = await section.getByRole("link", { name: "Show all", exact: true }).boundingBox();
-    const row = await section.locator(".section-head").boundingBox();
-    expect(Math.abs(heading!.y - link!.y)).toBeLessThan(12);
-    expect(link!.x).toBeGreaterThan(heading!.x + heading!.width);
-    expect(row!.x + row!.width - link!.x - link!.width).toBeLessThan(2);
-  }
-  for (const section of [usedIn, cameFrom]) {
-    await section.getByRole("link", { name: "Show all", exact: true }).click();
-    await expect(page).toHaveURL(memoryURL);
-    await expect(section.locator(".lk")).toHaveCount(8);
-    await expect(section.getByRole("link", { name: "Show less", exact: true })).toHaveAttribute("aria-expanded", "true");
-    await expect(memoryText).toBeVisible();
-    await expect(page.locator(".history")).toHaveCount(0);
-    if (section === usedIn) await expect(cameFrom).toBeVisible();
-    else await expect(usedIn).toHaveCount(0);
-    const list = section.locator(".links");
-    expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === "auto")).toBe(true);
-    expect(await list.locator(".lk").evaluateAll((cards) => cards.every((card) => card.scrollHeight <= card.clientHeight + 1))).toBe(true);
-    await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
-    expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-    await noHorizontalScroll(page);
-    await page.screenshot({ path: testInfo.outputPath(section === usedIn ? "used-in-expanded.png" : "came-from-expanded.png") });
-    await section.getByRole("link", { name: "Show less", exact: true }).click();
-    await expect(section.locator(".lk")).toHaveCount(4);
-    await expect(usedIn).toBeVisible();
-  }
-  // A short list needs no expansion link; navigating also resets expansion.
-  await cameFrom.getByRole("link", { name: "Show all", exact: true }).click();
+  // A page sleep wrote: its lines mark no source, and a cited page reads as its title with the user's name, never as a mention token.
   await page.goto(`/#/u/${userId}/memory/general/p:lineage-use-1`);
-  await expect(cameFrom.locator(".lk")).toHaveCount(1);
-  await expect(cameFrom.getByRole("link", { name: "Show all", exact: true })).toHaveCount(0);
-  // A cited page's title reads with the user's name, in the text's link and on its card, never as a mention token.
-  await expect(memoryText.locator("a.wl")).toHaveCount(1);
-  await expect(memoryText.locator("a.wl")).toContainText("Fixture lineage for ");
-  await expect(cameFrom.locator(".lk")).toContainText("Fixture lineage for ");
-  await expect(page.locator(".mem-item")).not.toContainText("[u:");
-  await expect(memoryText.locator("pre, code")).toHaveCount(0);
+  const usePage = page.locator("article.mem-item");
+  await expect(usePage.getByRole("heading", { name: "Fixture use 1" })).toBeVisible();
+  await expect(usePage.locator(".ln .tx a.wl")).toContainText("Fixture lineage for ");
+  await expect(usePage).not.toContainText("[u:");
+  await expect(usePage.locator(".ln .yours")).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("cited-title.png") });
-  // A memory written once has no earlier version, so it shows no History section at all.
-  await expect(page.locator(".history")).toHaveCount(0);
+  // A line from a thread marks its message's date; its preview names the thread, and its History holds the earlier draft.
+  await page.goto(`/#/u/${userId}/memory/general/p:lineage-fixture`);
+  const sourced = page.locator(".ln", { hasText: "second draft" });
+  await expect(sourced.locator(".src a.cite")).toHaveCount(1);
+  await expect(sourced.locator(".src .preview")).toContainText("Thread · Lineage fixture · ");
+  await expect(sourced.locator(".src .preview")).toContainText("“Fixture source 1”");
+  await sourced.getByRole("button", { name: /^History 2$/ }).click();
+  await expect(sourced.getByLabel("History").locator("details")).toHaveCount(2);
+  await sourced.getByLabel("History").locator("details").nth(1).locator("summary").click();
+  await expect(sourced.getByLabel("History").getByRole("button", { name: "Restore" })).toHaveCount(1);
+  await noHorizontalScroll(page);
 
   // WAKE's sleep versions use the same preview and page, retaining Restore; the preview holds the newest earlier version.
   await page.goto(`/#/u/${userId}/memory/general/wake`);
@@ -2778,7 +2749,10 @@ test("a thread exports as Markdown and as a Lyrica file, and the file imports as
   await page.getByRole("menuitem", { name: "Lyrica file…" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("Exported conversations are plaintext.")).toBeVisible();
-  await expect(dialog.getByRole("checkbox", { name: "Memories" })).toBeChecked();
+  const memories = dialog.getByRole("checkbox", { name: /^Memories/ });
+  await expect(memories).toBeChecked();
+  // Its count: the lines written from the thread, in mono.
+  await expect(dialog.locator("label", { has: memories }).locator(".num")).toHaveText(/^\d+ lines?$/);
   await expect(dialog.getByRole("checkbox", { name: /^Files/ })).toBeChecked();
   await expect(dialog.getByRole("checkbox", { name: "Child threads" })).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "Export" })).toBeEnabled();
@@ -2816,6 +2790,12 @@ test("a thread exports as Markdown and as a Lyrica file, and the file imports as
   await expect(dialog.getByText("Not a Lyrica file.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Import" })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Close" }).click();
+
+  // A memory export opened here is read as one: the Memory page's own Import dialog.
+  await (await choose()).setFiles({ name: "memory.md", mimeType: "text/markdown", buffer: Buffer.from('---\nlyrica: memory 2\nkind: page\npool: general\nid: p:seed-tins\ntitle: "Seed tins"\n---\n\n- Seeds keep in tins.\n') });
+  await expect(dialog.getByRole("heading", { name: "Import General memory?" })).toBeVisible();
+  await expect(dialog.locator(".dfacts")).toContainText(/^Memory · 1 page · 1 line/);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
   if (phone(page)) await page.getByRole("button", { name: "Hide threads" }).click();
 
   // A private thread asks before its Markdown is saved.

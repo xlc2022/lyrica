@@ -739,6 +739,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .pg-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: start; }
 .pg-head .sum { font-size: 15px; color: var(--muted); grid-column: 1 / -1; margin: 0; }
 .pg-head .tfacts { grid-column: 1 / -1; }
+.pg-head > .actions { display: flex; gap: 6px; }
 .lines { display: grid; margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--line); }
 .ln { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 10px; align-items: start; padding: 9px 0; border-top: 1px solid var(--line); }
 .ln[data-focused] { background: color-mix(in oklab, var(--accent) 8%, transparent); }
