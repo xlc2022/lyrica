@@ -40,6 +40,10 @@ async function setup(opts: { clientSocket?: string } = {}) {
 
 const files = (dir: string): string[] => readdirSync(dir).flatMap((f) => { const p = join(dir, f); return statSync(p).isDirectory() ? [p, ...files(p)] : [p]; });
 
+/** A page of the user's with one line; the line's ID. */
+const addLine = async (s: { ada: { post<T>(path: string, body?: unknown): Promise<{ body: T }> }; u: string }, text: string) =>
+  (await s.ada.post<MemoryDetail>(`${s.u}/memory/general/pages`, { title: `Page ${Math.random().toString(36).slice(2, 8)}`, summary: "", text: `- ${text}` })).body.item.lines![0]!.id;
+
 describe("lyrica chat and lyrica mem", () => {
   it("sign in over the group socket with a password, and refuse a wrong one or a missing socket", async () => {
     const dir = mkdtempSync(join(tmpdir(), "lyrica-clients-"));
@@ -47,11 +51,11 @@ describe("lyrica chat and lyrica mem", () => {
     try {
       const s = await setup({ clientSocket });
       expect(statSync(clientSocket).mode & 0o777).toBe(0o660);
-      await s.ada.post(`${s.u}/memory/general/notes`, { text: "{user} keeps marigold seeds in a tin" });
+      await addLine(s, "{user} keeps marigold seeds in a tin");
       const ok = fakeIo(["pw"]);
       await mem(["search", "marigold", "--login", "ada"], { socket: clientSocket }, ok.io);
       expect(ok.asked).toEqual(["Password: "]);
-      expect(ok.out.join("")).toMatch(/general\/n:\S+ {2}note .*Ada keeps marigold seeds in a tin/);
+      expect(ok.out.join("")).toMatch(/general\/l:\S+ {2}line .*keeps marigold seeds in a tin/);
 
       await expect(mem(["search", "marigold", "--login", "ada"], { socket: clientSocket }, fakeIo(["wrong"]).io)).rejects.toThrow("wrong login or password");
       await expect(mem(["search", "x"], { socket: join(dir, "missing.sock") }, fakeIo([]).io)).rejects.toThrow("lyricad isn't running");
@@ -92,8 +96,7 @@ describe("lyrica chat and lyrica mem", () => {
 
   it("edits a memory as a new revision, keeping its mention tokens, and leaves no file behind", async () => {
     const s = await setup();
-    const note = (await s.ada.post<MemoryDetail>(`${s.u}/memory/general/notes`, { text: "{user} keeps marigold seeds in a tin" })).body;
-    const id = note.item.id;
+    const id = await addLine(s, "{user} keeps marigold seeds in a tin");
     const home = mkdtempSync(join(tmpdir(), "lyrica-home-")), tmp = mkdtempSync(join(tmpdir(), "lyrica-tmp-"));
     const saved = { HOME: process.env.HOME, TMPDIR: process.env.TMPDIR };
     let seen: string | undefined;
@@ -121,9 +124,9 @@ describe("lyrica chat and lyrica mem", () => {
     ]);
   });
 
-  it("forgets only the memories picked, leaving tombstones", async () => {
+  it("forgets only the memories picked", async () => {
     const s = await setup();
-    const add = async (text: string) => (await s.ada.post<MemoryDetail>(`${s.u}/memory/general/notes`, { text })).body.item.id;
+    const add = (text: string) => addLine(s, text);
     const ids = [await add("A quokka lives on the island"), await add("The quokka smiles"), await add("A quokka hops at dusk")];
     const t = fakeIo(["pw", "1 3", "y"]);
     await mem(["forget", "quokka", "--login", "ada"], { socket: s.socket }, t.io);
@@ -134,12 +137,6 @@ describe("lyrica chat and lyrica mem", () => {
     expect(t.err.join("\n")).toContain("Forgot 2.");
     for (const id of gone) expect((await s.ada.get(`${s.u}/memory/general/${encodeURIComponent(id)}`)).status).toBe(404);
     expect((await s.ada.get(`${s.u}/memory/general/${encodeURIComponent(kept)}`)).status).toBe(200);
-    const o = s.dm.d.services!.memory.openOwnerView(s.rt.ada.id);
-    try {
-      for (const id of gone) expect(o.general.isFree(id)).toBe(false);
-    } finally {
-      o.close();
-    }
 
     // "none" forgets nothing.
     await mem(["forget", "quokka", "--login", "ada"], { socket: s.socket }, fakeIo(["pw", "none"]).io);

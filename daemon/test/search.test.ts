@@ -41,7 +41,7 @@ describe("message search", () => {
 
     const garden = await thread("general", "Garden");
     say(d, user.id, "general", garden.id, "user", "Where should the quokka hutch go?", "2026-10-01T10:00:00.000Z");
-    say(d, user.id, "general", garden.id, "assistant", "By the fence, away from the wind. Put the **quokka** hutch there [n:abc], where it gets the morning sun.", "2026-10-01T10:00:05.000Z");
+    say(d, user.id, "general", garden.id, "assistant", "By the fence, away from the wind. Put the **quokka** hutch there [l:0abc1234], where it gets the morning sun.", "2026-10-01T10:00:05.000Z");
     const diary = await thread("private", "Diary");
     say(d, user.id, "private", diary.id, "user", "I dreamt about a quokka last night.", "2026-10-02T08:00:00.000Z");
     const old = await thread("general", "Old plans");

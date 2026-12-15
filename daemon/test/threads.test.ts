@@ -696,7 +696,7 @@ describe("the thread's model", () => {
 });
 
 describe("deleting a thread and keeping its memories", () => {
-  it("keeps a note that cites it, links it as deleted, and serves a text-free tombstone", async () => {
+  it("keeps a line that cites it, links it as deleted, and serves a text-free tombstone", async () => {
     const { rt, ada, model, path, thread } = await setup();
     const u = `/api/u/${rt.ada.id}`;
     model.reply({ text: "Hello." });
@@ -705,7 +705,8 @@ describe("deleting a thread and keeping its memories", () => {
     await ada.post(`${path}/messages`, { text: "hi" });
     await stream.until(is("turn_end"));
     stream.close();
-    const note = (await ada.post<MemoryDetail>(`${u}/memory/general/notes`, { text: "{user} likes tea", links: [`t:${thread.id}`] })).body;
+    const page = (await ada.post<MemoryDetail>(`${u}/memory/general/pages`, { title: "Tea", summary: "", text: `- {user} likes tea [t:${thread.id}]` })).body;
+    const note = { item: page.item.lines![0]! };
     expect((await ada.get(`${path}/tombstone`)).status).toBe(404);
     expect((await ada.del(path, { keepMemories: true })).status).toBe(200);
     expect((await ada.get(path)).status).toBe(404);
