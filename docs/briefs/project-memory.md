@@ -110,8 +110,8 @@ its threads also read memory from outside the project.
   the prompt sections take only that scope. The model has no parameter
   that widens it.
 - **Each thread of a project uses the scope of its project**, a thread
-  with a repository included. Code mode is removed
-  ([code-mode-removal.md](code-mode-removal.md)), and each thread gets the
+  with a repository included. Code mode is removed (#1529), and each
+  thread gets the
   complete persona.
 - A project has a main page (`p:project-<id>`) for its state and its open
   work. The instructions of the user stay a separate part that only the
@@ -191,8 +191,8 @@ its threads also read memory from outside the project.
 - Journal entries in search, and the items of a dream other than persona
   suggestions.
 - The narrowed memory of Code mode (no WAKE, no page about the user, no
-  page index). The scope of the project replaces it, and
-  [code-mode-removal.md](code-mode-removal.md) removes Code mode.
+  page index). The scope of the project replaces it; #1529 removed Code
+  mode.
 - **Migrations.** One baseline step for the pool database at the new
   schema. The pool steps before it are removed, and DESIGN.md "The floor"
   gets the new date. The baselines of `self.db` and `user.db` belong to
@@ -354,7 +354,7 @@ PRINCIPLES.md (principle 4 names notes and the journal as memory;
 principle 7 quotes the old guarantee); DESIGN.md (Memory, Threads with a repository,
 Projects, The floor); docs/contracts.md; docs/ux.md;
 docs/briefs/lyrica-project.md where the instructions of the agent name
-notes or the `working` tag; the briefs [code-mode.md](code-mode.md),
+notes or the `working` tag; the brief
 [recall-rerank.md](recall-rerank.md) and docs/sleep.md, each with a line that this brief replaces the
 part that changed.
 
