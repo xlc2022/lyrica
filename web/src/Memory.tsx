@@ -23,7 +23,7 @@ type Layer = "page" | "wake" | "journal" | "entry";
 /** The layers; Recent is the messages sleep hasn't tidied yet. */
 const LAYERS: { layer: Layer; label: string; tip?: string }[] = [
   { layer: "page", label: "Pages" }, { layer: "wake", label: "WAKE" }, { layer: "journal", label: "Journal" },
-  { layer: "entry", label: "Recent", tip: "Messages she hasn't slept on yet. Sleep adds to her pages what they leave out." },
+  { layer: "entry", label: "Recent", tip: "Messages not yet slept on. Sleep adds to the pages what they leave out." },
 ];
 const PAGE_SIZE = 40;
 type Sort = "changed" | "added" | "oldest" | "used" | "title";
@@ -60,11 +60,11 @@ const POOL_TIP: Record<Pool, string> = {
   private: "Private memory: written and read only in private threads, never by a cloud model.",
 };
 const KIND_TIP: Partial<Record<MemoryKind, string>> = {
-  page: "A page gathers what she knows about one subject, one short line for each fact.",
-  line: "A line is one thing she learned, on its page, with the message it came from.",
+  page: "What the agent knows about one subject, one short line for each fact.",
+  line: "One fact the agent learned, on its page, with the message behind it.",
   wake: "WAKE is what she reads first in every conversation.",
   journal: "A journal entry is what she wrote about one day.",
-  entry: "A message she hasn't slept on yet.",
+  entry: "A message not yet slept on.",
 };
 const INSTRUCTIONS_TIP = "Yours: every thread of the project reads them. Sleep never changes them.";
 
@@ -283,7 +283,7 @@ function Browse({ ctx, current, edits, browsing, onBrowse, onPick, onEdited }: {
             <span className="s"><span className={`kind ${h.pool}`}>{h.pool}</span>{line(h)}</span>
           </a>
         ))}
-        {hits.data && !rows.length && <p className="muted empty">{query ? "Nothing found." : layer === "wake" ? "She hasn't woken yet." : layer === "journal" ? "No journal yet." : layer === "page" ? "No pages yet." : "Nothing since she last slept."}</p>}
+        {hits.data && !rows.length && <p className="muted empty">{query ? "Nothing found." : layer === "wake" ? "No WAKE yet." : layer === "journal" ? "No journal yet." : layer === "page" ? "No pages yet." : "Nothing since the last sleep."}</p>}
         {canPage && <div className="more-row"><button type="button" className="sm" disabled={busy} onClick={page}>More</button></div>}
       </div>
       {sel.length > 0 && (
@@ -367,10 +367,10 @@ function Detail({ ctx, pool, id, onTitle, onEdited }: { ctx: ShellContext; pool:
             )}
             {projectPage
               ? <section className="learned" aria-labelledby="mem-learned">
-                  <h3 id="mem-learned" className="eyebrow" title={`What ${her()} saved in the project's threads. You can edit it too.`}>What {her()} knows</h3>
+                  <h3 id="mem-learned" className="eyebrow" title="Saved by the agent in the project's threads. Editable.">What {her()} knows</h3>
                   {item.text.trim()
                     ? <div className="prose"><MemoryProse text={shownText} pool={item.pool} userId={userId} links={links} users={users} display={display} /></div>
-                    : <p className="muted">Nothing yet. {her()} writes here what she learns in the project's threads.</p>}
+                    : <p className="muted">Nothing yet.</p>}
                 </section>
               : item.text.trim()
                 ? <div className="prose"><MemoryProse text={shownText} pool={item.pool} userId={userId} links={links} users={users} display={display} /></div>
@@ -389,7 +389,7 @@ function Detail({ ctx, pool, id, onTitle, onEdited }: { ctx: ShellContext; pool:
       {!expanded && <History detail={d.data} userId={userId} display={display} busy={busy} onRestore={(rev) => act(() => post<MemoryDetail>(`${path}/restore`, { revision: rev }))} />}
       {deleting && (
         <ConfirmDialog title={`Delete “${name}”?`} confirm="Delete" danger onCancel={() => setDeleting(false)}
-          sentence={`Its text and its history are gone for good; a marker with only its ID stays, so she doesn't learn it again.${item.kind === "page" ? " Every line on it goes with it." : ""}`}
+          sentence={`Its text and its history are gone for good; a marker with only its ID stays, so sleep doesn't learn it again.${item.kind === "page" ? " Every line on it goes with it." : ""}`}
           onConfirm={() => run(async () => { await del(path); onEdited(); go({ page: "memory", userId }); })} />
       )}
     </article>
@@ -657,7 +657,7 @@ function Editor({ detail, display, userId, busy, onSave, onCancel }: {
       {mode === "edit" && page && <label className="field"><span>Summary</span><input value={summary} onChange={(e) => setSummary(e.target.value)} /></label>}
       {mode === "edit" ? (
         <div className="ac">
-          <textarea ref={area} aria-label={page ? "Lines" : "Text"} title={page ? "One line for each fact. A line you change or add is yours: sleep leaves it as you wrote it." : undefined} rows={Math.min(24, Math.max(8, text.split("\n").length + 2))} value={text} aria-autocomplete="list" aria-expanded={picks.length > 0}
+          <textarea ref={area} aria-label={page ? "Lines" : "Text"} title={page ? "One line for each fact. Sleep leaves a line changed or added here as written." : undefined} rows={Math.min(24, Math.max(8, text.split("\n").length + 2))} value={text} aria-autocomplete="list" aria-expanded={picks.length > 0}
             onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); }} onKeyDown={keys}
             onSelect={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart)} onBlur={() => setTimeout(() => setCaret(0), 150)} />
           {picks.length > 0 && (
@@ -777,7 +777,7 @@ function WriteMemory({ userId, onDone }: { userId: string; onDone: (d?: MemoryDe
         <select value={pool} onChange={(e) => setPool(e.target.value as Pool)}><option value="general">General</option><option value="private">Private</option></select>
       </label>
       <label className="field"><span>Title</span><input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-      <label className="field"><span>Summary</span><input value={summary} title="One line: it is what the page index shows." onChange={(e) => setSummary(e.target.value)} /></label>
+      <label className="field"><span>Summary</span><input value={summary} title="One line, shown in the page index." onChange={(e) => setSummary(e.target.value)} /></label>
       <label className="field"><span>Lines</span><textarea rows={6} value={text} title="One line for each fact." onChange={(e) => setText(e.target.value)} /></label>
       <ErrorText error={error} />
       <div className="row">
