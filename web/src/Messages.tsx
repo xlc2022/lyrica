@@ -1,7 +1,7 @@
 // The conversation: stored messages, then what's streaming now.
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { del, get, post, put, threadPath, u, type GoAhead, type ImagePart, type LiveCall, type Making, type Queued, type VideoPart, type ImageRetryOptions, type MemoryDetail, type Message, type MessagePage, type MessagePart, type PermissionRequest, type Pool, type QuestionState, type Reaction, type SendResponse, type Speech, type ThreadRef, type ThreadSummary } from "./api.ts";
+import { del, get, post, put, threadPath, u, type GoAhead, type ImagePart, type LiveCall, type Making, type Queued, type VideoPart, type ImageRetryOptions, type MemoryDetail, type MemoryMarked, type Message, type MessagePage, type MessagePart, type PermissionRequest, type Pool, type QuestionState, type Reaction, type SendResponse, type Speech, type ThreadRef, type ThreadSummary } from "./api.ts";
 import { SkillCard } from "./Skills.tsx";
 import { isQuestionPart, QuestionCard, ROOT_TOOL, SECRET_TOOL } from "./Question.tsx";
 import { OutputBox } from "./CommandOutput.tsx";
@@ -888,14 +888,16 @@ function Marker({ part, env }: { part: Exclude<MessagePart, { type: "text" | "im
       label = open ? "Hide reasoning" : "Show reasoning";
       body = <p className="thought">{part.text}</p>;
       break;
-    case "recall":
-    case "remember":
-      label = part.type === "recall"
-        ? `Recalled ${part.ids.length} ${part.ids.length === 1 ? "memory" : "memories"}`
-        : `Remembered ${part.ids.length === 1 ? "a note" : `${part.ids.length} notes`}`;
-      // Each recalled memory opens in the browser (the panel beside the thread from 1180 px up); a message is read there as short-term memory.
-      body = <ul>{part.ids.map((id) => <li key={id}><a href={recalledHref(env.userId, env.pool, id)}>{id}</a></li>)}</ul>;
+    case "recall": {
+      const threads = new Set(part.ids.map(bareId).filter((id) => /^[te]:/.test(id)).map((id) => id.replace(/^e:([^#]*)#.*$/, "$1"))).size;
+      const pages = part.pages ?? 0;
+      const counts = [pages && `${pages} ${pages === 1 ? "page" : "pages"}`, threads && `${threads} ${threads === 1 ? "thread" : "threads"}`].filter(Boolean).join(" and ") || `${part.ids.length} ${part.ids.length === 1 ? "memory" : "memories"}`;
+      label = <>Recalled {counts}{part.words && <span className="warn"> · by words only</span>}</>;
+      body = open ? <MarkedList ids={part.ids} env={env} /> : null;
       break;
+    }
+    case "remember":
+      return <Remembered ids={part.ids} env={env} />;
     case "tool": {
       const state = part.result === undefined ? "running" : part.isError ? "failed" : "done";
       // A call the agent is still writing shows its arguments so far, until it runs with the whole of them.
@@ -934,6 +936,97 @@ function Marker({ part, env }: { part: Exclude<MessagePart, { type: "text" | "im
       <button type="button" aria-expanded={open} onClick={toggle}>{label}</button>
       {open && <div className="marker-body">{body}</div>}
       {part.type === "tool" && part.name === "image" && part.imageRefusal && <ImageRefusalLinks part={part} env={env} />}
+    </div>
+  );
+}
+
+/** An ID without its pool prefix. */
+const bareId = (id: string) => id.replace(/^(?:general|private)\//, "");
+
+/** A marker's IDs by the pool each is in: a bare ID is the thread's own pool's. */
+function byPool(ids: string[], pool: Pool): [Pool, string[]][] {
+  const out = new Map<Pool, string[]>();
+  for (const id of ids) {
+    const p = (/^(general|private)\//.exec(id)?.[1] as Pool | undefined) ?? pool;
+    out.set(p, [...(out.get(p) ?? []), bareId(id)]);
+  }
+  return [...out];
+}
+
+/** What the marker's IDs are now: lines with their page's title, pages, messages. A memory gone since is left out. */
+function useMarked(ids: string[], env: Env): { items: (MemoryMarked & { pool: Pool })[] | undefined; error?: string; reload: () => void } {
+  const [items, setItems] = useState<(MemoryMarked & { pool: Pool })[]>();
+  const [error, setError] = useState<string>();
+  const [tick, setTick] = useState(0);
+  const key = ids.join(",");
+  useEffect(() => {
+    let live = true;
+    Promise.all(byPool(ids, env.pool).map(async ([pool, bare]) =>
+      (await get<MemoryMarked[]>(`${u(env.userId, "memory", pool, "marked")}?ids=${encodeURIComponent(bare.slice(0, 50).join(","))}`)).map((m) => ({ ...m, pool }))))
+      .then((all) => { if (live) setItems(all.flat()); }, (e: Error) => { if (live) setError(e.message); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, env.userId, env.pool, tick]);
+  return { items, error, reload: () => setTick((t) => t + 1) };
+}
+
+/** Recalled: the pages as links with their lines under each, then the messages. */
+function MarkedList({ ids, env }: { ids: string[]; env: Env }) {
+  const { items, error } = useMarked(ids, env);
+  if (error) return <ErrorText error={error} />;
+  if (!items) return <p className="muted">Loading…</p>;
+  if (!items.length) return <p className="muted">Deleted since.</p>;
+  const pages = new Map<string, { pool: Pool; title: string; lines: MemoryMarked[] }>();
+  const entries: (MemoryMarked & { pool: Pool })[] = [];
+  for (const m of items) {
+    if (m.kind === "entry" || m.kind === "thread") { entries.push(m); continue; }
+    const id = m.kind === "line" ? m.page! : m.id;
+    const at = pages.get(`${m.pool}/${id}`) ?? { pool: m.pool, title: m.title, lines: [] };
+    if (m.kind === "line") at.lines.push(m);
+    pages.set(`${m.pool}/${id}`, at);
+  }
+  return (
+    <ul className="recalled">
+      {[...pages].map(([key, p]) => (
+        <li key={key}>
+          <a href={href({ page: "memory", userId: env.userId, pool: p.pool, id: key.slice(p.pool.length + 1) })}>{p.title}</a>
+          {p.lines.length > 0 && <ul>{p.lines.map((l) => <li key={l.id}><a href={href({ page: "memory", userId: env.userId, pool: p.pool, id: l.id })}>{l.text}</a></li>)}</ul>}
+        </li>
+      ))}
+      {entries.map((m) => <li key={m.id}><a href={recalledHref(env.userId, m.pool, m.id)}>{m.title}</a>{m.text && <span className="muted"> {m.text}</span>}</li>)}
+    </ul>
+  );
+}
+
+/** Remembered in a page: opens to the line, Open page and Undo, which deletes the line as Delete… would. */
+function Remembered({ ids, env }: { ids: string[]; env: Env }) {
+  const [open, setOpen] = useState(false);
+  const { items, reload } = useMarked(ids, env);
+  const [undone, setUndone] = useState<Set<string>>(new Set());
+  const [run, busy, error] = useAction();
+  const lines = (items ?? []).filter((m) => m.kind === "line" && !undone.has(m.id));
+  const titles = [...new Set(lines.map((l) => l.title))];
+  if (items && !lines.length) return <div className="marker" data-type="remember"><button type="button" disabled>{undone.size ? "Undone" : "Remembered · deleted since"}</button></div>;
+  const label = !items ? "Remembered" : titles.length === 1 ? `Remembered in ${titles[0]}` : `Remembered in ${titles.length} pages`;
+  return (
+    <div className="marker" data-type="remember">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{label}</button>
+      {open && (
+        <div className="marker-body">
+          <ul className="recalled">
+            {lines.map((l) => (
+              <li key={l.id}>
+                <span>{l.text}</span>
+                <span className="actions">
+                  <a href={href({ page: "memory", userId: env.userId, pool: l.pool, id: l.page! })}>Open page</a>
+                  <button type="button" className="sm" disabled={busy} onClick={() => run(async () => { await del(u(env.userId, "memory", l.pool, l.id)); setUndone((s) => new Set([...s, l.id])); reload(); })}>Undo</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <ErrorText error={error} />
+        </div>
+      )}
     </div>
   );
 }

@@ -166,8 +166,9 @@ export function liveReducer(s: Live, e: LiveAction): Live {
           ? [{ ...p, result: e.result, isError: e.isError, ...(e.imageRefusal && { imageRefusal: e.imageRefusal }), ...(e.threads && { threads: e.threads }), ...(e.root && { root: e.root }), ...(e.question && { question: e.question }) }, ...(e.image ? [e.image] : []), ...(e.video ? [e.video] : []), ...(e.artifact ? [e.artifact] : [])]
           : [p]));
     case "recall":
+      return withParts(s, (parts) => [...parts, { type: "recall", ids: e.ids, ...(e.pages !== undefined && { pages: e.pages }), ...(e.words && { words: e.words }) }]);
     case "remember":
-      return withParts(s, (parts) => [...parts, { type: e.type, ids: e.ids }]);
+      return withParts(s, (parts) => [...parts, { type: "remember", ids: e.ids }]);
     case "permission":
       return { ...s, permissions: [...s.permissions.filter((p) => p.requestId !== e.requestId), stripType(e)] };
     case "permission_end":

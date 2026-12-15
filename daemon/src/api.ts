@@ -2436,10 +2436,10 @@ export interface NewLine { text: string }
 
 /**
  * GET /api/u/:userId/memory/:pool/marked?ids=l:a,e:t#3,p:x → MemoryMarked[]: what a thread's recall and remember
- * markers show, mentions rendered. Each memory still there: a line with its page and the page's title, a page by its
- * title, a message with its thread's title and its first line. At most 50 IDs; the gone ones are left out.
+ * markers show. Each memory still there: a line with its page and the page's title, a page by its
+ * title, a message with its thread's title and its first line, a thread by its title. At most 50 IDs; the gone ones are left out.
  */
-export interface MemoryMarked { id: string; kind: "line" | "page" | "entry"; /** A line's page. */ page?: string; title: string; text: string }
+export interface MemoryMarked { id: string; kind: "line" | "page" | "entry" | "thread"; /** A line's page. */ page?: string; title: string; text: string }
 
 /**
  * POST /api/u/:userId/memory/export → MemoryExport. Every page of `pool` outside projects, whole, as one Markdown
