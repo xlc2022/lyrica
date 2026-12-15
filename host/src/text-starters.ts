@@ -104,6 +104,15 @@ export const TEXT_STARTERS: TextStarter[] = [
     repo: "ormandj/GLM-5.3-Flash-W4A16-NVFP4-K32-Experts-FP8-WO", revision: "ee0989a944b0e213589191d7fca63af825a0741e",
     files: ["config.json", "model.safetensors.index.json"], also: /^(model-\d{5}-of-\d{5}\.safetensors|[^/]+\.(json|jinja))$/,
     size: 177_995_252_856, needs: 180 * GiB },
+  // GLM-5.3 (744B, 40B active) in Project Maya's own Maya-XS quant, on the Maya install.sh --maya adds (host/README.md,
+  // "Project Maya"): its 4 shards at the revision Maya's setup pins (maya.py G53_MODELS; sizes and sha256 match the
+  // repo). Needs: Maya's 176 GB that keep every expert in memory, plus its INT8 attention cache at the 256K context
+  // the host starts it with (64,352 bytes a token, docs/GLM53.md).
+  { id: "glm-5.3-maya-xs", model: "lyrica/huggingface/peasantsmith/GLM-5.3-Maya-GGUF/Maya-XS/GLM-5.3-Maya-XS-00001-of-00004.gguf", name: "GLM 5.3 Maya-XS",
+    kind: "chat", server: "llamacpp", engine: "maya",
+    repo: "peasantsmith/GLM-5.3-Maya-GGUF", revision: "2fb34fe0d9398f33782b6ece7dca1bb798f8b168",
+    files: [1, 2, 3, 4].map((n) => `Maya-XS/GLM-5.3-Maya-XS-0000${n}-of-00004.gguf`),
+    size: 47_680_896_576 + 47_406_972_992 + 47_620_593_024 + 27_281_804_864, needs: 180 * GiB },
   { id: "deepseek-v4-flash", model: "lyrica/huggingface/unsloth/DeepSeek-V4-Flash-GGUF/UD-Q4_K_XL/DeepSeek-V4-Flash-UD-Q4_K_XL-00001-of-00005.gguf", name: "DeepSeek V4 Flash", kind: "chat", server: "llamacpp",
     repo: "unsloth/DeepSeek-V4-Flash-GGUF", revision: "e3aa0d6a5fa4f820d9e132ac1fd1d01e1b2b49e0",
     files: [1, 2, 3, 4, 5].map((n) => `UD-Q4_K_XL/DeepSeek-V4-Flash-UD-Q4_K_XL-0000${n}-of-00005.gguf`),
@@ -207,7 +216,8 @@ export function listStarters(host: StarterHost, models: Set<string>, inFlight: S
     const prefix = `lyrica/huggingface/${s.repo}/`;
     const state = models.has(s.model) ? "here" : [...inFlight].some((p) => p.startsWith(prefix)) ? "downloading" : "available";
     const fits = host.cpuServers.includes(s.server) ? "cpu" : s.needs <= room(s) ? "gpu"
-      : s.server === "llamacpp" && s.needs <= room(s) + ram ? "ram" : "too_big";
+      // Maya keeps what its GPUs don't hold in its own RAM, outside the allowance (host/README.md, "Project Maya").
+      : s.server === "llamacpp" && !s.engine && s.needs <= room(s) + ram ? "ram" : "too_big";
     return {
       id: s.id, model: s.model, name: s.name, ...(s.variantOf ? { variantOf: s.variantOf, variant: s.variant } : {}),
       kind: s.kind, server: s.server, ...(s.engine ? { engine: s.engine } : {}), vision: s.vision ?? s.files.some((f) => f.includes("mmproj")), repo: s.repo, size: s.size, needs: s.needs, state, fits,

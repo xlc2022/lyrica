@@ -1,9 +1,9 @@
-# Brief: Project Maya as a host engine, for DeepSeek V4.1 Flash
+# Brief: Project Maya as a host engine, for DeepSeek V4.1 Flash and GLM-5.3
 
-**Status:** Planned. The groundwork comes first: the engine, the install flag and
-the backend. The starter waits for a 1214 build of Maya's own quant.
+**Status:** The groundwork is merged (#1511). GLM-5.3's starter is in review.
+DeepSeek's starter waits for a 1214 build of Maya's own quant.
 
-Owner: the "Add Maya engine for DeepSeek V4.1 Flash" thread. Tests: the two-card
+Owner: the "Add Maya engine starters for Mystria" thread. Tests: the two-card
 Blackwell host (two RTX PRO 6000, 96 GB each, 96 GB of RAM, models on NVMe).
 
 ## Why
@@ -98,8 +98,9 @@ Principle 1: a stronger local model on a host Lyrica already has.
 
 ## Out of scope
 
-- Maya's other engines (GLM, MiniMax, Qwen4, Hy4): the plumbing allows them
-  later, but each needs its own config writer.
+- Maya's other engines (GLM-5.3-Flash, MiniMax, Qwen4, Hy4): the plumbing
+  allows them later, but each needs its own config writer. GLM-5.3 (744B,
+  `glm-dsa`) has one since the operator asked for it (12/15).
 - Vision and the DSpark drafter: both are off at first. Each is a follow-up
   once the text path is measured.
 - AMD: Maya's HIP build isn't part of the Docker recipe.
@@ -111,7 +112,7 @@ Principle 1: a stronger local model on a host Lyrica already has.
 - A floor for Maya's need: when other programs fill the GPUs, its need
   falls to 0 and the placement still fits, so Maya starts with almost no
   memory. Add a floor (the size of its dense weights) once a 1214 pack gives
-  the real number.
+  the real number. GLM-5.3's is about 17 GB (Maya's `dense_gb` for Maya-XS).
 - Whether 1214 needs a new Maya release. The architecture is the same as 1017,
   but the Engram tables and tokenizer may differ. `pack_gguf.py` checks them.
 - Whether a pack built for the Engram tables on the NVMe reads fast enough
@@ -125,6 +126,16 @@ Done: research, this brief, and the groundwork PR (install flag
 `--maya`, `compose.maya.yaml` built from the pinned commit, the supervisor's
 pack-and-run path, the `maya` engine in the scheduler, placement and labels,
 tests and docs). Not run on a GPU yet: no 1214 Maya-S pack exists.
+
+GLM-5.3 (operator, 12/15): the starter "GLM 5.3 Maya-XS"
+(`peasantsmith/GLM-5.3-Maya-GGUF@2fb34fe`, 4 shards, 170.0 GB, the revision
+Maya's setup pins), served by Maya's `maya` engine with the run config its
+setup writes on CUDA. Maya's figures: every expert stays in memory from
+about 176 GB, plus 64,352 bytes a token of cache, so the Blackwell host
+(two 102.6 GB cards) holds it whole in VRAM at a 256K context. Unsloth's
+UD-IQ2_M (238.6 GB, closer to the original) would need about 245 GB of VRAM
+and RAM: left out, as the host's starter list doesn't plan Maya's own RAM.
+Not run on a GPU yet.
 
 Next: when `peasantsmith`'s repository (or a new one) lists 1214 files, add
 the starter, run `host/install.sh --maya` on the Blackwell host, load it and
