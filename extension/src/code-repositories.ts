@@ -27,6 +27,24 @@ export function checkoutsOf(s: { grants: { path: string; writable: boolean }[]; 
   return [...new Set([...trees.map((w) => w.path), ...clones.map((c) => c.path), ...grants])];
 }
 
+/**
+ * Whether a thread has a repository: a worktree, a clone, or a writable granted folder inside a Git work tree.
+ * lyricad asks it each turn, so adding or removing one changes the next turn; nothing the model does changes it.
+ */
+export async function hasRepository(targetOf: () => ExecutionTarget, s: Parameters<typeof checkoutsOf>[0], clones: { path: string }[] = []): Promise<boolean> {
+  if (s.threadWork?.worktrees.length || clones.length) return true;
+  const writable = s.grants.filter((g) => g.writable);
+  if (!writable.length) return false;
+  // Built only when a granted folder must be looked at: a target that can't be built throws to the caller.
+  const target = targetOf();
+  if (!target.run) return false;
+  for (const g of writable) {
+    const r = await target.run(["git", "-C", g.path, "rev-parse", "--is-inside-work-tree"], { timeoutMs: 5000 }).catch(() => undefined);
+    if (r?.code === 0 && r.stdout.toString().trim() === "true") return true;
+  }
+  return false;
+}
+
 export const RULES_PER_REPO = 6000;
 export const RULES_IN_ALL = 12_000;
 const NESTED_MAX = 20;

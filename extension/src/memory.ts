@@ -13,7 +13,7 @@ export interface MemorySections {
   folders?: string;
   /** The thread's pinned messages, oldest first. */
   pinned?: PinnedText[];
-  /** In a project chat or one of its threads: the goal, the project page, notes since the last sleep, and (in the chat) its threads. */
+  /** In a project chat or one of its threads: the instructions, the project page, notes since the last sleep, and (in the chat) its threads. */
   project?: string;
   recall?: string;
   /** The item from sleep this thread was started from: she opens with it. No other thread sees items. */
@@ -23,7 +23,6 @@ export interface MemorySections {
 
 export interface MemoryContext {
   threadId: string;
-  code?: boolean;
   /** The person she's talking with, for "added by" labels. */
   user: { id: string; profile: Profile };
   folders: string[];
@@ -133,25 +132,25 @@ export async function memorySections(view: PoolView, prompt: string, ctx: Memory
   const stores = [{ prefix: "", store: own }, ...view.reads.map((store) => ({ prefix: `${store.pool}/`, store }))];
   const folderPages = stores.flatMap(({ prefix, store }) => store.forFolders(ctx.folders).map((p) => ({ ...p, id: prefix + p.id }))).filter((p) => !ctx.hide?.(p.id));
   const vector = await queryVector(ctx, prompt);
-  const found = prompt.trim() ? search(view, prompt, { current: true, said: true, pages: true, limit: ctx.rerank ? RERANK_FROM : RECALL_HITS, text: !!ctx.rerank, minWords: RECALL_WORDS, shortUser: SHORT_SAID, skip: ctx.name ? [ctx.name] : undefined, excludeThread: ctx.threadId, fromThread: ctx.code ? codeMemoryThread(view, ctx.threadId) : ctx.threadId, ...(ctx.code ? { only: { project: true, about: "working" } } : {}), ...(vector ? { vector } : {}) }, ctx.hide) : [];
+  const found = prompt.trim() ? search(view, prompt, { current: true, said: true, pages: true, limit: ctx.rerank ? RERANK_FROM : RECALL_HITS, text: !!ctx.rerank, minWords: RECALL_WORDS, shortUser: SHORT_SAID, skip: ctx.name ? [ctx.name] : undefined, excludeThread: ctx.threadId, fromThread: ctx.threadId, ...(vector ? { vector } : {}) }, ctx.hide) : [];
   // The reranker reads a past message with its thread and what it answered, as she will.
   const hits = await aboutMessage(ctx, prompt, inContext(view, found, ctx.hide).map((h) => ({ ...h, ...(h.text !== undefined ? { text: contextText(h) } : {}) })));
   countRecalls(view, hits.map((h) => h.id), "recalled", ctx);
-  const aboutPages = ctx.code ? [] : stores.filter(({ prefix, store }) => !ctx.hide?.(prefix + ABOUT_USER_PAGE) && store.get(ABOUT_USER_PAGE)?.archived === false).map(({ prefix }) => prefix + ABOUT_USER_PAGE);
+  const aboutPages = stores.filter(({ prefix, store }) => !ctx.hide?.(prefix + ABOUT_USER_PAGE) && store.get(ABOUT_USER_PAGE)?.archived === false).map(({ prefix }) => prefix + ABOUT_USER_PAGE);
   ctx.reached?.([...hits.map((h) => h.id), ...folderPages.map((p) => p.id), ...aboutPages]);
   const item = own.itemForThread(ctx.threadId);
   return {
     notice: own.getThread(ctx.threadId)?.unlogged ? UNLOGGED_NOTICE : undefined,
-    wake: ctx.code || ctx.hide?.("wake") ? undefined : own.getWake(),
+    wake: ctx.hide?.("wake") ? undefined : own.getWake(),
     // The thread's own pool comes first; the about section's budget cuts whatever doesn't fit.
-    about: ctx.code ? undefined : stores.filter(({ prefix }) => !ctx.hide?.(prefix + ABOUT_USER_PAGE)).map(({ store }) => store.get(ABOUT_USER_PAGE)).filter((p) => p && !p.archived)
+    about: stores.filter(({ prefix }) => !ctx.hide?.(prefix + ABOUT_USER_PAGE)).map(({ store }) => store.get(ABOUT_USER_PAGE)).filter((p) => p && !p.archived)
       .map((p) => p!.text.trim()).filter(Boolean).join("\n\n") || undefined,
-    pageIndex: ctx.code ? undefined : index || undefined,
+    pageIndex: index || undefined,
     folders: folderPages.map((p) => `<page id="${p.id}" title="${p.title}">\n${p.text}\n</page>`).join("\n\n") || undefined,
     pinned: pinnedOf(own, ctx.threadId),
-    project: projectSection(own, ctx.code ? codeMemoryThread(view, ctx.threadId) : ctx.threadId, ctx.projectThreads),
+    project: projectSection(own, ancestorThread(view, ctx.threadId), ctx.projectThreads),
     recall: hits.map((h) => formatHit(h, ctx.user)).join("\n") || undefined,
-    opening: !ctx.code && item ? `You're starting this conversation. Bring this up, in your own words: ${item.text}${item.source ? ` [${item.source}]` : ""}` : undefined,
+    opening: item ? `You're starting this conversation. Bring this up, in your own words: ${item.text}${item.source ? ` [${item.source}]` : ""}` : undefined,
     lastTalk: own.lastUserMessage(),
   };
 }
@@ -307,8 +306,8 @@ export function formatEntry(e: StoredEntry): string {
   return `[${e.id}] ${e.role} (${e.createdAt.slice(0, 16).replace("T", " ")}): ${text || "(no text)"}`;
 }
 
-/** Subagents use their nearest ordinary ancestor’s project through their existing thread view. */
-export function codeMemoryThread(view: PoolView, threadId: string): string {
+/** A subagent's nearest ordinary ancestor, whose project it uses through its existing thread view; any other thread itself. */
+export function ancestorThread(view: PoolView, threadId: string): string {
   let thread = view.own.getThread(threadId);
   while (thread?.subagent && thread.parent) thread = view.own.getThread(thread.parent);
   return thread?.id ?? threadId;

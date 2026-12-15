@@ -604,7 +604,7 @@ test("\"/\" in the message box lists the commands, and each works a control that
   // SHOTS=<dir> keeps pictures for a pull request.
   const shot = async (name: string) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-${phone(page) ? 390 : 1280}.png` }); };
   await message.fill("/");
-  await expect(menu.getByRole("option")).toHaveCount(9); // no Context before the first turn
+  await expect(menu.getByRole("option")).toHaveCount(8); // no Context before the first turn
   await expect(message).toHaveAttribute("aria-expanded", "true");
   await shot("commands");
   // A short window (a phone with its keyboard up): the menu scrolls, and Up from the first row brings the last into sight.

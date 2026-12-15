@@ -24,11 +24,11 @@ export type PresetScope = "private" | "general";
 /** The Models page's two columns. */
 export type Column = "private" | "general";
 export type Task =
-  | "chat" | "code" | "subagent.cheap" | "subagent.strong" | "compaction"
+  | "chat" | "subagent.cheap" | "subagent.strong" | "compaction"
   | "title" | "watching" | "embedding" | "rerank" | "sleep.consolidate" | "sleep.dream" | "sleep.wake"
   | "vision" | "image.fast" | "image.create" | "image.edit" | "image.translate" | "image.upscale" | "video" | "speech.transcribe" | "speech.speak";
 /** The tasks a thread can choose models for. Compaction isn't one: Pi compacts with the thread's chat model. */
-export const THREAD_TASKS = ["chat", "code", "subagent.cheap", "subagent.strong", "title", "watching", "image.fast", "image.create", "image.edit", "image.translate", "image.upscale", "video", "speech.transcribe", "speech.speak"] as const satisfies readonly Task[];
+export const THREAD_TASKS = ["chat", "subagent.cheap", "subagent.strong", "title", "watching", "image.fast", "image.create", "image.edit", "image.translate", "image.upscale", "video", "speech.transcribe", "speech.speak"] as const satisfies readonly Task[];
 export type ThreadTask = (typeof THREAD_TASKS)[number];
 
 /** One model on one endpoint, by its permanent offering ID, or a model group, which expands into its members in order. */
@@ -1013,7 +1013,7 @@ export interface McpEnv { env: string }
 // --- Threads ---
 
 export interface ThreadSummary {
-  /** Why a code child thread could not isolate one or more host folders. */
+  /** Why a child thread with a repository could not isolate one or more host folders. */
   worktreeReason?: string;
   question?: { n: number; asked: string };
   pool: Pool;
@@ -1047,8 +1047,6 @@ export interface ThreadSummary {
   pinned: boolean;
   /** A project chat; its threads are its children. */
   project?: true;
-  /** A project's goal, in the user's words. */
-  goal?: string;
   /** A project's instructions, in the user's words; kept on the project page apart from what sleep writes. */
   instructions?: string;
   /** A project's settings. */
@@ -1086,10 +1084,9 @@ export interface ThreadStep { text: string; state: "done" | "doing" | "todo" }
 export interface CommandRule { prefix: string; decision: "allow" | "ask" | "forbid" }
 
 export interface ProjectSettingsInfo {
-  draftGoal?: string;
   draftInstructions?: string;
   commandRules: CommandRule[];
-  /** Commands run when a code turn in the project ends, at most 8 (docs/workspace.md, "Project checks"). */
+  /** Commands run when a turn that changed something in a thread with a repository ends, at most 8 (docs/workspace.md, "Project checks"). */
   checks: string[];
   /** The command that installs a clone's dependencies in place of the lockfile's; none: the lockfile picks (docs/workspace.md, "Dependencies"). */
   setup?: string;
@@ -1098,7 +1095,6 @@ export interface ProjectSettingsInfo {
   /** Paused: its threads stop, nothing new starts, and they take no messages. */
   paused: boolean;
   /** The chat model new threads of the project start with; none: the project chat's. */
-  threadsCode?: boolean;
   threadsModel?: ModelRef | ModelRef[];
   threadsThinking?: ThinkingLevel;
   /** The LoRAs its New threads model loads, with the strengths its new threads start with; absent when that model loads none. */
@@ -1124,24 +1120,23 @@ export interface ProjectSettingsInfo {
  * appear only under their parent; subagents not at all (their delegate cards show them).
  */
 /** POST /api/u/:userId/threads → ThreadSummary. `interface`: `cli` for `lyrica chat`'s threads, else `web`. A new project starts pinned. */
-export interface NewThread { pool: Pool; title?: string; project?: boolean; goal?: string; interface?: "web" | "cli" }
+export interface NewThread { pool: Pool; title?: string; project?: boolean; interface?: "web" | "cli" }
 /** GET /api/u/:userId/threads/:pool/:threadId → ThreadSummary */
 /**
  * PATCH /api/u/:userId/threads/:pool/:threadId → ThreadSummary. Rename, hide or unhide; make a
  * top-level thread a project (`project: true`, no way back; it is pinned), and change a project's
- * goal, instructions and settings. Pausing or hiding a project stops its working threads.
+ * instructions and settings. Pausing or hiding a project stops its working threads.
  */
 export interface ThreadChange {
   /** `group` and `unread` are the user's own view of the thread, kept in user.db; `null` takes it out of its group. */
   group?: string | null; unread?: boolean;
-  /** Clears unsaved welcome drafts without changing Goal or Instructions. */
+  /** Clears unsaved welcome drafts without changing Instructions. */
   discardDraft?: boolean;
-  title?: string; hidden?: boolean; project?: true; goal?: string; instructions?: string;
+  title?: string; hidden?: boolean; project?: true; instructions?: string;
   commandRules?: CommandRule[];
   checks?: string[];
   /** A project's setup command; empty or null clears it. */
   setup?: string | null;
-  threadsCode?: boolean;
   paused?: boolean; threadsModel?: ModelRef | ModelRef[] | null; threadsThinking?: ThinkingLevel | null; threadsLoras?: { file: string; strength: number }[] | null; threadsFallback?: boolean | null; watchThreads?: boolean; checkInOnThreads?: boolean;
   askFirstInstructions?: boolean;
   /** Threads the project chat may start in one request, 1 to `STARTS_MAX`; null follows the default. */
@@ -1155,8 +1150,8 @@ export interface ThreadChange {
 export interface StartThread { title?: string }
 /**
  * POST …/threads/:pool/:projectId/plan (no body) → ThreadSummary. Starts the project's thread titled
- * "Plan", in Plan mode, with a task the server writes: a plan for the project's goal (or, with none set,
- * a question asking for it), proposed with propose_plan, then the threads it needs suggested. It has no
+ * "Plan", in Plan mode, with a task the server writes: a plan for the project from its instructions (asking
+ * the person what it is for when they don't say), proposed with propose_plan, then the threads it needs suggested. It has no
  * anchor, so its card sits under the chat's last message. A paused or hidden project is refused (409),
  * creating nothing.
  */
@@ -1421,7 +1416,6 @@ export interface TaskModel {
 }
 
 export interface ThreadSettings {
-  code: boolean;
   models: Record<ThreadTask, TaskModel>;
   /** Wake-ups waiting, soonest first; the user may remove each (`DELETE …/wakeups/:id`). */
   wakeups: WakeupInfo[];
@@ -1519,7 +1513,6 @@ export interface LoraStrength {
 }
 
 export interface ThreadSettingsChange {
-  code?: boolean;
   /** A model or an ordered list; null clears the thread's choice, so the column's applies. */
   models?: Partial<Record<ThreadTask, ModelRef | ModelRef[] | null>>;
   /** The preset the thread uses by id; null follows its column. Private and local-only threads may choose only a private preset. */

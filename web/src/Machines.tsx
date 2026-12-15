@@ -143,7 +143,7 @@ function RemoveMachine({ machine, onCancel, onConfirm }: { machine: MachineInfo;
   return (
     <Dialog labelledBy="remove-machine-title" className="remove-machine" onCancel={onCancel} onSubmit={onConfirm}>
       <h2 id="remove-machine-title">Remove machine</h2>
-      <p>Remove {machine.name}? Every thread that uses it loses it, and her key for it is forgotten.</p>
+      <p>Remove {machine.name}? Every thread that uses it loses it, and the agent's key for it is forgotten.</p>
       {steps.length > 0 && (
         <section className="machine-sudo" aria-labelledby="remove-machine-cleanup">
           <h3 className="eyebrow" id="remove-machine-cleanup">Clean up {machine.name}</h3>
@@ -240,7 +240,7 @@ function MachineDrawer({ userId, machine, onSaved, onClose }: { userId: string; 
           {account && (
             <div className="field">
               <label className="field"><span>User</span><input className="mono" value={account} readOnly aria-describedby="machine-user-hint" /></label>
-              <p className="muted small" id="machine-user-hint">Fixed once added. Remove the machine and add it again for another account.</p>
+              <p className="muted small" id="machine-user-hint">Fixed once added. Another account needs the machine removed and added again.</p>
             </div>
           )}
           {machine.kind === "ssh" && <label className="field"><span>Folder</span><input className="mono" value={root} placeholder="/" onChange={(e) => setRoot(e.target.value)} /></label>}
@@ -276,20 +276,20 @@ type System = "linux" | "nixos";
 export function accountWarnings(pool: Pool, kind: Kind = "ssh"): string[] {
   if (kind === "proxmox") {
     return [
-      "A separated token (--privsep 1) has only the roles the setup gives it: reading everywhere and power on the VMs you list. Without separation it would have everything your user has, so Confirm refuses a token that can do more.",
-      `Proxmox's log shows what ${her()} does as your user's token.`,
+      "A separated token (--privsep 1) has only the roles the setup gives it: reading everywhere and power on the VMs listed. Without separation it would have everything its user has, so Confirm refuses a token that can do more.",
+      `Proxmox's log records every action under the user's token.`,
       pool === "general"
-        ? "In a general thread on a cloud model, what she reads there (VM names and states) can reach the cloud provider."
-        : "Only private threads can use it, so no cloud model sees what she reads there.",
+        ? "In a general thread on a cloud model, what is read there (VM names and states) can reach the cloud provider."
+        : "Only private threads can use it, so no cloud model sees what is read there.",
     ];
   }
   return [
-    `${her()} can read and change everything this account can: its files, SSH keys, browser profiles, and signed-in tools and their tokens.`,
-    "Groups count: membership of docker, sudo, wheel or lxd is as good as root, as is uid 0. If sudo shares its timestamp across sessions, a cached password works for her too.",
-    "Her commands aren't checked by path, so she could change this account's own SSH keys.",
+    `The agent can read and change everything this account can: its files, SSH keys, browser profiles, and signed-in tools and their tokens.`,
+    "Groups count: membership of docker, sudo, wheel or lxd is as good as root, as is uid 0. If sudo shares its timestamp across sessions, a cached password works for the agent too.",
+    "Commands aren't checked by path, so the agent could change this account's own SSH keys.",
     pool === "general"
-      ? "In a general thread on a cloud model, what she reads there can reach the cloud provider."
-      : "Only private threads can use it, so no cloud model sees what she reads there.",
+      ? "In a general thread on a cloud model, what is read there can reach the cloud provider."
+      : "Only private threads can use it, so no cloud model sees what is read there.",
   ];
 }
 type Step = "address" | "key" | "test" | "fingerprint";
@@ -329,12 +329,12 @@ function SudoBlocks({ sudo, account, nixos }: { sudo: NonNullable<MachineProbe["
     <ExactSudo account={account} nixos={nixos} />
     <div className="code-block">
       <div className="code-head"><span className="code-lang">Sudo, everything</span><CopyButton text={sudo.everything} label="Copy" ariaLabel="Copy sudo, everything" className="code-copy" /></div>
-      <p className="muted sudo-hint">Optional: sudo without a password for any command. Only if you really trust the models you'll run.</p>
+      <p className="muted sudo-hint">Optional: sudo without a password for any command. Only for fully trusted models.</p>
       <pre><code>{sudo.everything}</code></pre>
     </div>
     {sudo.password && <div className="code-block">
       <div className="code-head"><span className="code-lang">Sudo, with password</span><CopyButton text={sudo.password} label="Copy" ariaLabel="Copy sudo, with password" className="code-copy" /></div>
-      <p className="muted sudo-hint">Optional: sudo for any command, with a password you choose here and type on each root step's card.</p>
+      <p className="muted sudo-hint">Optional: sudo for any command, with a password set here and typed on each root step's card.</p>
       <pre><code>{sudo.password}</code></pre>
     </div>}
   </div>;
@@ -371,7 +371,7 @@ function ExactSudo({ account, nixos }: { account: string; nixos: boolean }) {
         <span className="code-lang">Sudo, exact commands</span>
         {ready
           ? <CopyButton text={text} label="Copy" ariaLabel="Copy sudo, exact commands" className="code-copy" />
-          : <button type="button" className="sm code-copy" disabled aria-label="Copy sudo, exact commands" title={checked.some((c) => c.problem) ? "Fix the refused command first." : "Type a command first."}>Copy</button>}
+          : <button type="button" className="sm code-copy" disabled aria-label="Copy sudo, exact commands" title={checked.some((c) => c.problem) ? "Blocked by the refused command." : "No command typed."}>Copy</button>}
       </div>
       <p className="muted sudo-hint">Optional: sudo without a password for these commands only, each with its arguments.</p>
       <div className="sudo-commands">
@@ -601,7 +601,7 @@ export function MachinePage({ ctx, name }: { ctx: ShellContext; name?: string })
         {replacing && !fresh && kind === "ssh" && probe?.fingerprint && !probe.login && (
           <section className="step" aria-labelledby="step-key">
             <h2 className="eyebrow" id="step-key">Key</h2>
-            <p className="muted">{her()}'s key isn't accepted there any more (a reinstalled machine loses it). {nixos ? "Put this in its configuration and rebuild" : "Run this as root on the machine"}, then test again, or make a new key pair below.</p>
+            <p className="muted">The agent's key is no longer accepted there (a reinstalled machine loses it). {nixos ? "Put this in its configuration and rebuild" : "Run this as root on the machine"}, then test again, or make a new key pair below.</p>
             <SetupBlock text={probe.setup} rebuild={probe.rebuild} copied={copied} onCopy={copy} preRef={setupRef} />
             <div className="row">
               <button type="button" disabled={probingBusy} onClick={again}>Test</button>

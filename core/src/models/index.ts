@@ -569,7 +569,6 @@ const creates = (t: Task) => t === "image.create" || t === "image.fast";
 const OWN_LIST_ONLY: readonly Task[] = ["embedding", "rerank", "vision", "image.fast", "image.create", "image.edit", "image.translate", "image.upscale", "video", "speech.transcribe", "speech.speak"];
 /** A new preset starts with these following other tasks. */
 const NEW_PRESET: Partial<Record<Task, { same: Task }>> = {
-  code: { same: "subagent.strong" },
   title: { same: "subagent.cheap" }, compaction: { same: "subagent.cheap" }, watching: { same: "subagent.cheap" },
   "sleep.consolidate": { same: "subagent.strong" }, "sleep.dream": { same: "subagent.strong" }, "sleep.wake": { same: "subagent.strong" },
 };
@@ -2530,7 +2529,7 @@ export class Models {
             SELECT pool, thread, label, kind,
               sum(coalesce(read_tokens, prompt_tokens, 0) + coalesce(output_tokens, 0)), sum(coalesce(read_tokens, prompt_tokens, 0)), sum(coalesce(output_tokens, 0)),
               sum(CASE WHEN kind = 'local' THEN coalesce(ttft_ms, 0) + coalesce(gen_ms, 0) ELSE 0 END), count(*)
-            FROM model_calls WHERE id <= ? AND task IN ('chat', 'code') AND (prompt_tokens IS NOT NULL OR read_tokens IS NOT NULL OR output_tokens IS NOT NULL)
+            FROM model_calls WHERE id <= ? AND task = 'chat' AND (prompt_tokens IS NOT NULL OR read_tokens IS NOT NULL OR output_tokens IS NOT NULL)
             GROUP BY pool, thread, label, kind
             ON CONFLICT (pool, thread, label, kind) DO UPDATE SET
               tokens = tokens + excluded.tokens, input_tokens = input_tokens + excluded.input_tokens, output_tokens = output_tokens + excluded.output_tokens,
@@ -2972,9 +2971,9 @@ export class Models {
   // --- The router ---
 
   /** The saved conversation route, without health, capability checks or probes. */
-  conversationRoute(task: "chat" | "code", ctx: CallContext): string {
-    const listed = this.listFor(task, ctx);
-    return JSON.stringify([task, isRestricted(ctx), ctx.fallback, this.freeOnly(ctx.userId), listed?.source, listed?.list]);
+  conversationRoute(ctx: CallContext): string {
+    const listed = this.listFor("chat", ctx);
+    return JSON.stringify([isRestricted(ctx), ctx.fallback, this.freeOnly(ctx.userId), listed?.source, listed?.list]);
   }
 
   /** The model for a task, as `resolve` chooses it. */
@@ -3752,7 +3751,7 @@ export class Models {
         SELECT thread, label, kind, coalesce(read_tokens, prompt_tokens, 0) + coalesce(output_tokens, 0) AS tokens,
           coalesce(read_tokens, prompt_tokens, 0) AS input, coalesce(output_tokens, 0) AS output,
           CASE WHEN kind = 'local' THEN coalesce(ttft_ms, 0) + coalesce(gen_ms, 0) ELSE 0 END AS gpu_ms
-        FROM model_calls WHERE pool = @pool AND thread IN (SELECT value FROM json_each(@threads)) AND task IN ('chat', 'code')
+        FROM model_calls WHERE pool = @pool AND thread IN (SELECT value FROM json_each(@threads)) AND task = 'chat'
           AND (prompt_tokens IS NOT NULL OR read_tokens IS NOT NULL OR output_tokens IS NOT NULL) AND thread NOT IN (SELECT thread FROM subagent_runs WHERE pool = @pool)
         UNION ALL SELECT thread, label, kind, tokens, input_tokens, output_tokens, gpu_ms FROM call_totals
           WHERE pool = @pool AND thread IN (SELECT value FROM json_each(@threads))
@@ -3780,7 +3779,7 @@ export class Models {
       UNION SELECT d.root, r.thread FROM descendants d JOIN subagent_runs r ON r.parent = d.thread AND r.pool = @pool
     ) SELECT d.root AS threadId, c.label, c.kind, sum(max(c.read_tokens - c.processed, 0)) AS cached, sum(c.read_tokens) AS measured
       FROM descendants d JOIN model_calls c ON c.thread = d.thread AND c.pool = @pool
-      WHERE c.task IN ('chat', 'code') AND c.read_tokens > 0 AND c.processed IS NOT NULL
+      WHERE c.task = 'chat' AND c.read_tokens > 0 AND c.processed IS NOT NULL
         AND (d.thread != d.root OR d.thread NOT IN (SELECT thread FROM subagent_runs WHERE pool = @pool))
       GROUP BY d.root, c.label, c.kind`).all({ pool, threads: JSON.stringify(threadIds) })) as { threadId: string; label: string; kind: "local" | "cloud"; cached: number; measured: number }[];
     for (const c of cache) {
@@ -3793,7 +3792,7 @@ export class Models {
       UNION SELECT d.root, r.thread FROM descendants d JOIN subagent_runs r ON r.parent = d.thread AND r.pool = @pool
     ) SELECT d.root AS threadId, c.label, sum(c.gpu_ms) AS gpuMs FROM descendants d JOIN (
         SELECT thread, label, coalesce(ttft_ms, 0) + coalesce(gen_ms, 0) AS gpu_ms FROM model_calls
-          WHERE pool = @pool AND task IN ('chat', 'code') AND kind = 'local' AND (ttft_ms IS NOT NULL OR gen_ms IS NOT NULL)
+          WHERE pool = @pool AND task = 'chat' AND kind = 'local' AND (ttft_ms IS NOT NULL OR gen_ms IS NOT NULL)
         UNION ALL SELECT thread, label, gpu_ms FROM call_totals WHERE pool = @pool AND kind = 'local' AND gpu_ms > 0
       ) c ON c.thread = d.thread
       WHERE d.thread != d.root GROUP BY d.root, c.label`).all({ pool, threads: JSON.stringify(threadIds) })) as { threadId: string; label: string; gpuMs: number }[];
@@ -3873,7 +3872,7 @@ export class Models {
       };
       // Fast images with no list of its own goes down the column's Quality images list, where a quality-only model is passed by (unfit);
       // not a thread's own Quality images pick, which replaces the whole list and may hold quality models only.
-      return of(task) ?? (task === "image.fast" ? of("image.create", false) : OWN_LIST_ONLY.includes(task) ? undefined : of("chat", task !== "code"));
+      return of(task) ?? (task === "image.fast" ? of("image.create", false) : OWN_LIST_ONLY.includes(task) ? undefined : of("chat"));
     });
   }
 

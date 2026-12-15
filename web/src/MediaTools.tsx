@@ -152,7 +152,7 @@ export function AutoNameDrawer({ base, paths, links, onClose, onRenamed }: {
           <button type="button" className="icon sm" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
         </div>
         <form className="drawer-body" onSubmit={(e) => { e.preventDefault(); if (changes.length && !bad && !busy) void rename(); }}>
-          <label className="check" title="Off, only camera, screenshot and random names are renamed.">
+          <label className="check" title="Off: only camera, screenshot and random names are renamed.">
             <input type="checkbox" checked={all} disabled={busy} onChange={(e) => tick(e.target.checked)} /> Overwrite existing names
           </label>
           <p className="muted" role="status">{naming ? <>Naming <span className="num">{rows.length - naming}</span> of <span className="num">{rows.length}</span>…</>

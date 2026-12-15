@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ExecutionTarget } from "@lyrica/core";
-import { checkoutsOf, codeRepositories, repoRules, RULES_HEADING, RULES_PER_REPO } from "../src/code-repositories.ts";
+import { checkoutsOf, codeRepositories, hasRepository, repoRules, RULES_HEADING, RULES_PER_REPO } from "../src/code-repositories.ts";
 
 /** Runs argv on this machine, as the sandbox would in the thread's folders. */
 const local = { run: async (argv: string[]) => {
@@ -77,5 +77,18 @@ describe("repository rules in code turns", () => {
     const s = { grants: [{ path: "/srv/game", writable: true }, { path: "/srv/site", writable: true }, { path: "/srv/docs", writable: false }],
       threadWork: { worktrees: [{ repo: "/srv/game", path: "/workspace/worktrees/game" }] } };
     expect(checkoutsOf(s, [{ path: "/workspace/repos/lyrica" }])).toEqual(["/workspace/worktrees/game", "/workspace/repos/lyrica", "/srv/site"]);
+  });
+});
+
+describe("hasRepository", () => {
+  it("finds a writable folder in a work tree, a clone or a worktree, and builds the target only for a folder to look at", async () => {
+    const dir = repo({ "README.md": "x" });
+    const unbuilt = () => { throw new Error("the home workspace is not mounted"); };
+    expect(await hasRepository(unbuilt, { grants: [{ path: dir, writable: false }] })).toBe(false);
+    expect(await hasRepository(unbuilt, { grants: [] }, [{ path: "/workspace/repos/lyrica" }])).toBe(true);
+    expect(await hasRepository(() => local, { grants: [{ path: dir, writable: true }] })).toBe(true);
+    expect(await hasRepository(() => local, { grants: [{ path: tmpdir(), writable: true }] })).toBe(false);
+    // A target that can't be built is the caller's to report, never a quiet "no".
+    await expect(hasRepository(unbuilt, { grants: [{ path: dir, writable: true }] })).rejects.toThrow("not mounted");
   });
 });
