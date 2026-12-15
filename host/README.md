@@ -293,8 +293,10 @@ SGLang omits such a model from its lists.
 
 ### Project Maya
 
-This is optional, for DeepSeek V4.1 Flash and GLM-5.3 (744B) on NVIDIA
-cards (`docs/briefs/maya-engine.md`). Its starter is "GLM 5.3", in two
+This is optional, for DeepSeek V4.1 Flash, GLM-5.3 (744B) and GLM-5.3-Flash
+on NVIDIA cards (`docs/briefs/maya-engine.md`). Its starters are "GLM 5.3
+Flash Maya-L" (Maya's largest quant of GLM-5.3-Flash, 156.3 GB, which two
+96 GB cards hold whole) and "GLM 5.3", in two
 variants: Maya-XS (Maya's own quant, 170.0 GB) and IQ2_M (unsloth's,
 238.6 GB, closer to the original). On two 96 GB cards Maya-XS stays in
 VRAM, and IQ2_M keeps about 57 GB of its experts in Maya's own RAM, which is
@@ -317,8 +319,10 @@ commit (v1.2.16), for the GPUs of this host. The image runs below
 dumps, the savings ledger off (`MAYA_SAVINGS_PATH=off`) and no update check.
 
 **Which models it serves.** On a host with Maya, a DeepSeek V4.1 GGUF
-(`general.architecture` `deepseek41`) and a GLM-5.3 GGUF (`glm-dsa`) are
-served by Maya, not by llama.cpp.
+(`general.architecture` `deepseek41`), a GLM-5.3 GGUF (`glm-dsa`) and
+Maya's own quants of GLM-5.3-Flash (`glm5-next` with a `maya.recipe` key)
+are served by Maya, not by llama.cpp. Other GLM-5.3-Flash GGUFs stay on
+llama.cpp, which reads their vision projector.
 
 - The first load packs the GGUF into the `maya-packs` volume. A later load
   reuses the pack while the files and the Maya commit are unchanged.
@@ -332,6 +336,9 @@ served by Maya, not by llama.cpp.
   drafting with the model's own NextN block, the model card's sampling
   (temperature 1.0, top-p 0.95) and its default thinking level, Max. It
   reads text only.
+- GLM-5.3-Flash runs on the same engine and config, but with its cache in
+  RAM and a window of it in VRAM (`--kv-streaming on`, Maya's default for
+  it). It reads text only here: Maya's image encoder is not in its image.
 - It takes the GPUs that allow llama.cpp, whole, and fits itself to their
   free memory. Thus nothing else loads beside it: load or pin the
   embedding and reranker models first, or a later one unloads it.
@@ -529,7 +536,8 @@ Lyrica also shows it. Each starter is downloaded at a pinned revision.
 | Qwen4 35B-A3B Uncensored BF16 | That of bartowski, in four parts with the projector, approximately 114 GB. It needs 71 GiB, as the BF16 of Unsloth does. |
 | GLM 5.3 Flash Q3 | The UD-Q3_K_XL of Unsloth in four parts with its projector, approximately 149 GB, for two 96 GB GPUs. |
 | GLM 5.3 Flash Q4 | UD-Q4_K_XL in six parts, approximately 201 GB, for two 96 GB GPUs with a system RAM allowance. |
-| GLM 5.3 Flash NVFP4 | The NVFP4 build of ormandj in 90 parts, approximately 178 GB, for two RTX PRO 6000s. It is listed only where SGLang runs. |
+| GLM 5.3 Flash Maya-L | The largest quant of Project Maya, in four parts, approximately 156 GB, text only, for two 96 GB GPUs. It is listed only where Maya runs. |
+| GLM 5.3 Maya-XS and IQ2_M | GLM-5.3 (744B): the own quant of Project Maya in four parts, approximately 170 GB, and the UD-IQ2_M of Unsloth in six parts, approximately 239 GB, text only. They are listed only where Maya runs. IQ2_M keeps part of its experts in the RAM of Maya. |
 | DeepSeek V4 Flash | The UD-Q4_K_XL of Unsloth in five parts, approximately 155 GB, text only, for two 96 GB GPUs. |
 | Qwen3.5 9B | Q4_K_M with its projector. |
 | Qwen3.5 4B and 2B | Q4_K_M with their projectors, for Look at images. |

@@ -46,6 +46,8 @@ export interface Voice {
 export type Engine = "sglang" | "maya";
 /** The GGUF architectures Project Maya serves: DeepSeek V4.1 Flash (its maya-ds4 engine) and GLM-5.3, 744B (its maya engine). */
 export const MAYA_ARCHITECTURES: readonly string[] = ["deepseek41", "glm-dsa"];
+/** GLM-5.3-Flash (llama.cpp's spelling and unsloth's older one): Maya serves only its own quants of it, so the others keep llama.cpp's vision. */
+export const MAYA_OWN_ARCHITECTURES: readonly string[] = ["glm5-next", "glm5next"];
 
 export interface TextModel {
   /** Path relative to the models folder, with `/`. */
@@ -63,6 +65,8 @@ export interface TextModel {
   kvPerToken: number | null;
   /** A GGUF model's `general.architecture`: a LoRA adapter applies only to a model of its own. */
   architecture?: string;
+  /** A GGUF quantized by Project Maya (its header has `maya.recipe`). */
+  mayaQuant?: true;
   /** The LoRA adapters it loads, in order (llama.cpp's ids): those its settings name that are on the host, set by the host. */
   loras?: { file: string; strength: number }[];
   /** Their bytes, counted with its weights. */
@@ -109,7 +113,7 @@ export interface TextModel {
    * A vLLM model that SGLang serves instead (install.sh --glm5.3f-sglang): one in ModelOpt's mixed format
    * (`quantization_config.quant_method` "modelopt_mixed"), which no vLLM loads. It is otherwise a vLLM model.
    * Or a GGUF that Project Maya serves in llama.cpp's place, on a host with Maya (install.sh --maya): a DeepSeek
-   * V4.1 GGUF (`deepseek41`) or a GLM-5.3 one (`glm-dsa`); the scheduler marks it (Scheduler.withEngine). It is otherwise a llama.cpp model.
+   * V4.1 GGUF (`deepseek41`), a GLM-5.3 one (`glm-dsa`) or Maya's own quant of GLM-5.3-Flash (`glm5-next`); the scheduler marks it (Scheduler.withEngine). It is otherwise a llama.cpp model.
    */
   engine?: Engine;
   /** A speech model's ONNX file, relative to its folder. */
@@ -338,6 +342,7 @@ function ggufModel(root: string, path: string, siblings: string[], adapters?: Ad
     ...familyParsers(arch, str(meta["general.name"]) ?? basename(path)),
     format: "gguf",
     architecture: arch,
+    ...(meta["maya.recipe"] !== undefined ? { mayaQuant: true as const } : {}),
     size,
     identity: {
       basename: str(meta["general.basename"]),

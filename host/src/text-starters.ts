@@ -97,13 +97,16 @@ export const TEXT_STARTERS: TextStarter[] = [
     repo: "unsloth/GLM-5.3-Flash-GGUF", revision: "a38483c8cd5df544f53d70fb281afe97369d5ab6",
     files: [1, 2, 3, 4, 5, 6].map((n) => `UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-0000${n}-of-00006.gguf`).concat("mmproj-F16.gguf"),
     size: 199_707_321_472 + 1_128_047_296, needs: 208 * GiB },
-  // ormandj's NVFP4 build for two RTX PRO 6000s, on the SGLang install.sh --glm5.3f-sglang adds (host/README.md, "SGLang"):
-  // its 90 shards (177,995,252,856 bytes, its card), with its config, tokenizer and template. Needs: 0.99 of two 96 GB cards.
-  { id: "glm-5.3-flash-nvfp4", model: "lyrica/huggingface/ormandj/GLM-5.3-Flash-W4A16-NVFP4-K32-Experts-FP8-WO", name: "GLM 5.3 Flash NVFP4",
-    variantOf: "GLM 5.3 Flash", variant: "NVFP4", kind: "chat", server: "vllm", engine: "sglang", vision: true,
-    repo: "ormandj/GLM-5.3-Flash-W4A16-NVFP4-K32-Experts-FP8-WO", revision: "ee0989a944b0e213589191d7fca63af825a0741e",
-    files: ["config.json", "model.safetensors.index.json"], also: /^(model-\d{5}-of-\d{5}\.safetensors|[^/]+\.(json|jinja))$/,
-    size: 177_995_252_856, needs: 180 * GiB },
+  // Maya-L, Project Maya's largest quant of GLM-5.3-Flash (from Z.ai's FP8 release; 99.2% of its zero-shot accuracy,
+  // the same next token 90% of the time: Maya's docs/MODELS.md), on the Maya install.sh --maya adds: its 4 shards at the
+  // repo's commit that holds the sha256 Maya's setup checks (maya.py MODELS["Maya-L"]). Text only: the image's Maya has
+  // no vision encoder. Needs: its weights, the MTP draft's ~4 GB (Maya's docs/MEMORY.md) and working memory; its
+  // attention cache stays in RAM (--kv-streaming on), so the context barely changes it.
+  { id: "glm-5.3-flash-maya-l", model: "lyrica/huggingface/peasantsmith/GLM-5.3-Flash-Maya-GGUF/Maya-L/GLM-5.3-Flash-Maya-L-IQ3_S-00001-of-00004.gguf",
+    name: "GLM 5.3 Flash Maya-L", variantOf: "GLM 5.3 Flash", variant: "Maya-L", kind: "chat", server: "llamacpp", engine: "maya",
+    repo: "peasantsmith/GLM-5.3-Flash-Maya-GGUF", revision: "6f6c6a8394c32f556c09bea0a06dce0b76a3dc37",
+    files: [1, 2, 3, 4].map((n) => `Maya-L/GLM-5.3-Flash-Maya-L-IQ3_S-0000${n}-of-00004.gguf`),
+    size: 47_718_550_176 + 47_957_222_464 + 47_305_387_552 + 13_338_053_216, needs: 156 * GiB },
   // GLM-5.3 (744B, 40B active) in Project Maya's own Maya-XS quant, on the Maya install.sh --maya adds (host/README.md,
   // "Project Maya"): its 4 shards at the revision Maya's setup pins (maya.py G53_MODELS; sizes and sha256 match the
   // repo). Needs: Maya's 176 GB that keep every expert in memory, plus its INT8 attention cache at the 256K context

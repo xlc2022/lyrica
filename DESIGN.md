@@ -1422,7 +1422,7 @@ as vLLM does (models network, no logs). It is for GLM 5.3 Flash NVFP4 only
 
 **Project Maya, optional.** On NVIDIA hosts, `install.sh --maya` builds
 Project Maya's image from one pinned commit. It runs as vLLM does (models
-network, no logs) and serves DeepSeek V4.1 and GLM-5.3 GGUFs in llama.cpp's place,
+network, no logs) and serves DeepSeek V4.1 and GLM-5.3 GGUFs, and its own GLM-5.3-Flash quants, in llama.cpp's place,
 taking its GPUs whole (host/README.md, "Project Maya";
 docs/briefs/maya-engine.md).
 

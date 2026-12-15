@@ -10,7 +10,7 @@ import { totalmem } from "node:os";
 import { HostError, invalid } from "./http.ts";
 import { loadCancelled, type Backend, type LoadProgress, type Measured } from "./backends.ts";
 import { isCmp, type Gpu, type GpuMonitor } from "./gpus.ts";
-import { MAYA_ARCHITECTURES, type Engine, type TextModel } from "./library.ts";
+import { MAYA_ARCHITECTURES, MAYA_OWN_ARCHITECTURES, type Engine, type TextModel } from "./library.ts";
 import type { Logger } from "./log.ts";
 import {
   autoContext, contextOf, CPU_OPTION, maxContextOf, defaultGpu, neverFits, options, OVERHEAD, overheadOn, placementKey, ramMost, servedContext, serverOf, sizes, SERVER_NAMES, SERVERS, usesMtp, usesVision,
@@ -211,9 +211,9 @@ export class Scheduler {
     return [...(this.o.backends.sglang ? ["sglang" as const] : []), ...(this.o.backends.maya ? ["maya" as const] : [])];
   }
 
-  /** The model as this host serves it: a DeepSeek V4.1 or GLM-5.3 GGUF is Maya's where install.sh added Maya (docs/briefs/maya-engine.md), else llama.cpp's. */
+  /** The model as this host serves it: a DeepSeek V4.1 or GLM-5.3 GGUF, or Maya's own GLM-5.3-Flash quant, is Maya's where install.sh added Maya (docs/briefs/maya-engine.md), else llama.cpp's. */
   withEngine(model: TextModel): TextModel {
-    return this.o.backends.maya && model.format === "gguf" && !!model.architecture && MAYA_ARCHITECTURES.includes(model.architecture) && model.kind === "chat" ? { ...model, engine: "maya" } : model;
+    return this.o.backends.maya && model.format === "gguf" && !!model.architecture && (MAYA_ARCHITECTURES.includes(model.architecture) || (!!model.mayaQuant && MAYA_OWN_ARCHITECTURES.includes(model.architecture))) && model.kind === "chat" ? { ...model, engine: "maya" } : model;
   }
 
   onCpu(model: TextModel): boolean {

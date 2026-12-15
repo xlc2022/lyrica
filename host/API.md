@@ -243,7 +243,7 @@ load (`too_big`) turns API access off again, with the reason as
   under the GPUs' `speech` setting and runs on one GPU. `engines`:
   `"sglang"` where `install.sh --glm5.3f-sglang` added SGLang, which serves some
   vLLM models in vLLM's place, and `"maya"` where `install.sh --maya` added
-  Maya, which serves DeepSeek V4.1 and GLM-5.3 GGUFs in llama.cpp's place; else `[]`.
+  Maya, which serves DeepSeek V4.1 and GLM-5.3 GGUFs and its own GLM-5.3-Flash quants in llama.cpp's place; else `[]`.
 - `pciId`: the GPU's PCI vendor and device ID (`vendor:device`, lower-case
   hex), so a card that names itself as another model still shows what it
   is. Absent when the driver doesn't say.
@@ -329,7 +329,7 @@ load (`too_big`) turns API access off again, with the reason as
     `config.json`) or `speech` (a voice model: see below). `engine`:
     `sglang` on a `vllm` model SGLang serves instead (ModelOpt's mixed
     format; listed only where SGLang runs), `maya` on a `llamacpp` model Maya
-    serves instead (a DeepSeek V4.1 or GLM-5.3 GGUF, where Maya runs), absent otherwise. `kind` is
+    serves instead (a DeepSeek V4.1 or GLM-5.3 GGUF, or Maya's own GLM-5.3-Flash quant, where Maya runs), absent otherwise. `kind` is
     `chat`, `embedding`, `rerank`, `transcribe` (Whisper or Voxtral, on vLLM) or
     `speak`. A request for a `rerank` model never unloads a chat model
     to make room: where the two don't fit together it is refused with

@@ -98,9 +98,10 @@ Principle 1: a stronger local model on a host Lyrica already has.
 
 ## Out of scope
 
-- Maya's other engines (GLM-5.3-Flash, MiniMax, Qwen4, Hy4): the plumbing
-  allows them later, but each needs its own config writer. GLM-5.3 (744B,
-  `glm-dsa`) has one since the operator asked for it (12/15).
+- Maya's other engines (MiniMax, Qwen4, Hy4): the plumbing allows them
+  later, but each needs its own config writer. GLM-5.3 (744B, `glm-dsa`) and
+  GLM-5.3-Flash (Maya's own quants only) have one since the operator asked
+  (12/15).
 - Vision and the DSpark drafter: both are off at first. Each is a follow-up
   once the text path is measured.
 - AMD: Maya's HIP build isn't part of the Docker recipe.
@@ -139,6 +140,12 @@ experts stay in Maya's own RAM; the starter list compares a Maya starter
 with the GPUs and the machine's memory together, as Maya's setup does.
 Neither is run on a GPU yet, and Maya publishes no speed for either on
 similar cards: measure both.
+
+GLM-5.3-Flash (operator, 12/15): "GLM 5.3 Flash Maya-L" replaces the NVFP4
+SGLang starter (`peasantsmith/GLM-5.3-Flash-Maya-GGUF@6f6c6a8`, 4 shards,
+156.3 GB, the sha256 Maya's setup checks). Only GGUFs with `maya.recipe` go
+to Maya, so unsloth's Flash GGUFs keep llama.cpp and their projector. Text
+only: the image has no vision encoder (Maya builds it apart, tools/vision).
 
 Next: when `peasantsmith`'s repository (or a new one) lists 1214 files, add
 the starter, run `host/install.sh --maya` on the Blackwell host, load it and
