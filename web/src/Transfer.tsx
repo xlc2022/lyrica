@@ -35,7 +35,7 @@ export function save(blob: Blob, name: string) {
 }
 
 /** The one sentence both Export dialogs say (the owner's words, 2026-12-01). */
-const PLAINTEXT = "Please note all exported conversations are plaintext.";
+const PLAINTEXT = "Exported conversations are plaintext.";
 
 /**
  * Export › Markdown: the conversation alone, saved at once; a private or local-only thread asks first. Renders
@@ -94,7 +94,11 @@ export function ExportDialog({ userId, thread, onClose }: { userId: string; thre
     <Dialog labelledBy="export-title" onCancel={onClose} onSubmit={() => { if (info) start(); }}>
       <h2 id="export-title">Export {nameOf(thread)}?</h2>
       <p>{PLAINTEXT}</p>
+<<<<<<< HEAD
       <label className="check" title={`What ${agentName()} learned from it, and what she looked up in it.`}>
+=======
+      <label className="check" title={`Memories learned from it, and lookups made in it.`}>
+>>>>>>> origin/main
         <input type="checkbox" checked={memories} onChange={(e) => setMemories(e.target.checked)} /> Memories
       </label>
       <label className="check" title={info && !info.files ? "Its files can't be read now." : "Uploads, images, clips and artifacts."}>
@@ -124,7 +128,7 @@ export function ExportDialog({ userId, thread, onClose }: { userId: string; thre
 
 /** Any Lyrica file's first line as it stands (a thread's, a project's or a settings file's): the browser reads no more of a file than this. */
 export async function firstLine(file: File): Promise<Record<string, unknown>> {
-  const notOne = new Error("This isn't a Lyrica file.");
+  const notOne = new Error("Not a Lyrica file.");
   let text = "";
   try {
     const reader = file.stream().pipeThrough(new DecompressionStream("gzip")).pipeThrough(new TextDecoderStream()).getReader();
@@ -144,8 +148,8 @@ export async function firstLine(file: File): Promise<Record<string, unknown>> {
 /** A thread's or project's first line, read here so the dialog can say what the file holds before any of it is sent. */
 function headerOf(line: Record<string, unknown>): LyricaFileHeader {
   const h = line as Partial<LyricaFileHeader>;
-  if (typeof h.format !== "number" || (h.pool !== "general" && h.pool !== "private")) throw new Error("This isn't a Lyrica file.");
-  if (h.format > FORMAT) throw new Error("This file is from a newer Lyrica.");
+  if (typeof h.format !== "number" || (h.pool !== "general" && h.pool !== "private")) throw new Error("Not a Lyrica file.");
+  if (h.format > FORMAT) throw new Error("File from a newer release.");
   return h as LyricaFileHeader;
 }
 
@@ -241,11 +245,15 @@ export function ImportDialog({ userId, file, onDone, onSettings, onClose }: { us
             </select>
           </label>
           {ready.whole && ready.memories > 0 && (
+<<<<<<< HEAD
             <label className="check" title={`What ${agentName()} learned from it, and what she looked up in it.`}>
+=======
+            <label className="check" title={`Memories learned from it, and lookups made in it.`}>
+>>>>>>> origin/main
               <input type="checkbox" checked={memories} onChange={(e) => setMemories(e.target.checked)} /> Memories
             </label>
           )}
-          {here && <p className="warn-text">Already here. This adds a second copy.</p>}
+          {here && <p className="warn-text">Already here. Importing adds a second copy.</p>}
         </>
       )}
       <ErrorText error={error} />

@@ -707,7 +707,7 @@ test("a project: New project, suggested threads start into cards, the Threads po
   await expect(page.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
   // Folders and Machines are the drawer's own two controls, under Access.
   await sections.getByRole("link", { name: "Access", exact: true }).click();
-  await expect(page.getByRole("group", { name: "Folders" })).toContainText("An administrator hasn't allowed any folders for this pool.");
+  await expect(page.getByRole("group", { name: "Folders" })).toContainText("No folders allowed for this pool by an administrator.");
   const machinesRow = page.getByRole("group", { name: "Machines" });
   await expect(machinesRow).toContainText("sandbox");
   // A machine is added from + and its search, and taken off with its ✕.
@@ -2502,20 +2502,20 @@ test("Sleep History and Came from: the sidebar link opens it empty, each pool's 
   if (phone(page)) expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await noHorizontalScroll(page);
 
-  // General's card: Change… opens its schedule; Only when I ask is saved and the card says so. Private stays nightly.
+  // General's card: Change… opens its schedule; Only on request is saved and the card says so. Private stays nightly.
   const general = page.locator(".sleep-pool[data-pool=general]"), priv = page.locator(".sleep-pool[data-pool=private]");
   await expect(general).toContainText("Nightly at");
   await general.getByRole("button", { name: "Change…" }).click();
   const schedule = page.getByRole("dialog", { name: "General sleep" });
   await expect(schedule.getByLabel("Time")).not.toHaveValue("");
   await page.screenshot({ path: testInfo.outputPath("sleep-schedule.png") });
-  await schedule.getByLabel("Schedule").selectOption({ label: "Only when I ask" });
+  await schedule.getByLabel("Schedule").selectOption({ label: "Only on request" });
   await expect(schedule.getByLabel("Time")).toHaveCount(0);
   const saved = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith("/sleep/general"));
   await schedule.getByRole("button", { name: "Save" }).click();
   expect((await saved).ok()).toBe(true);
   await expect(schedule).toHaveCount(0);
-  await expect(general).toContainText("Only when you ask");
+  await expect(general).toContainText("Only on request");
   await expect(priv).toContainText("Nightly at");
   // Private's own time, and its Fallback off, saved at once.
   await priv.getByRole("button", { name: "Change…" }).click();
@@ -2778,7 +2778,7 @@ test("a thread exports as Markdown and as a Lyrica file, and the file imports as
   await exportMenu();
   await page.getByRole("menuitem", { name: "Lyrica file…" }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText("Please note all exported conversations are plaintext.")).toBeVisible();
+  await expect(dialog.getByText("Exported conversations are plaintext.")).toBeVisible();
   await expect(dialog.getByRole("checkbox", { name: "Memories" })).toBeChecked();
   await expect(dialog.getByRole("checkbox", { name: /^Files/ })).toBeChecked();
   await expect(dialog.getByRole("checkbox", { name: "Child threads" })).toHaveCount(0);
@@ -2803,7 +2803,7 @@ test("a thread exports as Markdown and as a Lyrica file, and the file imports as
   await expect(dialog.getByRole("heading", { name: /^Import .*Tomatoes go in the south bed\?$/ })).toBeVisible();
   await expect(dialog.locator(".import-facts")).toContainText(/^Thread · 2 messages · /);
   await expect(dialog.getByLabel("Pool")).toHaveValue("general");
-  await expect(dialog.getByText("Already here. This adds a second copy.")).toBeVisible();
+  await expect(dialog.getByText("Already here. Importing adds a second copy.")).toBeVisible();
   await shot("import-dialog");
   await dialog.getByRole("button", { name: "Import" }).click();
   await expect(page.getByText("Imported", { exact: true })).toBeVisible();
@@ -2814,7 +2814,7 @@ test("a thread exports as Markdown and as a Lyrica file, and the file imports as
   // A file that isn't one is refused in a sentence, before anything is sent.
   await (await choose()).setFiles({ name: "notes.lyrica", mimeType: "application/gzip", buffer: Buffer.from("not a file") });
   await expect(dialog.getByRole("heading", { name: "notes.lyrica" })).toBeVisible();
-  await expect(dialog.getByText("This isn't a Lyrica file.")).toBeVisible();
+  await expect(dialog.getByText("Not a Lyrica file.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Import" })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Close" }).click();
   if (phone(page)) await page.getByRole("button", { name: "Hide threads" }).click();
@@ -2825,7 +2825,7 @@ test("a thread exports as Markdown and as a Lyrica file, and the file imports as
   await expect(page.getByText("You said: A quiet week")).toBeVisible();
   await exportMenu();
   await page.getByRole("menuitem", { name: "Markdown" }).click();
-  await expect(dialog.getByText("Please note all exported conversations are plaintext.")).toBeVisible();
+  await expect(dialog.getByText("Exported conversations are plaintext.")).toBeVisible();
   const [mine] = await Promise.all([page.waitForEvent("download"), dialog.getByRole("button", { name: "Export" }).click()]);
   expect((await text(mine)).toString("utf8")).toContain("A quiet week");
 });

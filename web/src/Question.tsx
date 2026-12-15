@@ -25,8 +25,13 @@ function rootQuestion(args: unknown): Question | undefined {
   return {
     question: `Run as root on ${a.machine}?`, recommended: 0,
     options: [
+<<<<<<< HEAD
       { label: "Done", consequence: `Already run by hand. ${agentName()} checks the result and carries on.` },
       { label: "Not now", consequence: `Nothing runs. ${agentName()} says what waits on this.` },
+=======
+      { label: "Done", consequence: `Already run by hand. The agent checks the result and carries on.` },
+      { label: "Not now", consequence: `Nothing runs. The agent reports what is blocked.` },
+>>>>>>> origin/main
       { label: "Run", consequence: `Sudo takes the password for this script only. It never goes into the chat.` },
     ],
   };
@@ -39,8 +44,13 @@ function secretQuestion(args: unknown): Question | undefined {
   return {
     question: `Run with a secret on ${a.machine}?`, recommended: 0,
     options: [
+<<<<<<< HEAD
       { label: "Run", consequence: `What's typed here goes to this script, never into the chat. The script runs under ${agentName()}'s account and can read the secret there, so use a key that expires.` },
       { label: "Not now", consequence: `Nothing runs. ${agentName()} says what waits on this.` },
+=======
+      { label: "Run", consequence: `Goes to this script, never into the chat. The script runs under the agent's account and can read the secret there, so a key that expires is safest.` },
+      { label: "Not now", consequence: `Nothing runs. The agent reports what is blocked.` },
+>>>>>>> origin/main
     ],
   };
 }

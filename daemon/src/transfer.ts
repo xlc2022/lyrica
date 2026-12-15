@@ -259,7 +259,7 @@ export async function lyricaFile(d: Lyricad, user: User, pool: Pool, threadId: s
 // --- Import ---
 
 const cutOff = () => new HttpError(400, "This file is cut off.");
-const notOne = () => new HttpError(400, "This isn't a Lyrica file.");
+const notOne = () => new HttpError(400, "Not a Lyrica file.");
 
 /** The file's lines, unpacked and parsed one at a time, each with its exact text for the hash. A file that isn't gzip, or ends early, is refused in words. */
 async function* parsed(body: Readable): AsyncGenerator<{ line: Line; text: Buffer }> {
@@ -407,7 +407,7 @@ export async function importLyricaFile(d: Lyricad, user: User, body: Readable, o
       if ((records += text.length) > RECORDS_LIMIT) throw new HttpError(413, "This file is too large.");
       if (!header) {
         if (line.t !== "lyrica" || !Number.isInteger(line.format)) throw notOne();
-        if (line.format > BUNDLE_FORMAT) throw new HttpError(400, "This file is from a newer Lyrica.");
+        if (line.format > BUNDLE_FORMAT) throw new HttpError(400, "File from a newer release.");
         if (line.pool !== "general" && line.pool !== "private") throw notOne();
         header = line;
         pool = opts.pool ?? line.pool;

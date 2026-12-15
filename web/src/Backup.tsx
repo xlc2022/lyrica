@@ -25,7 +25,7 @@ const LABELS: Record<SettingsScope, Record<string, string>> = {
 };
 /** Parts that are nothing but a secret: a file without secrets has none of them. */
 const SECRET_ONLY = new Set(["agents", "push", "identity"]);
-const IDENTITY_HINT = "For a server that replaces the one this file came from. Model hosts then work without pairing again. Two running servers must not share one.";
+const IDENTITY_HINT = "For a replacement server: model hosts stay paired. Two running servers must not share one identity.";
 
 const plural = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`;
 const list = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
@@ -42,15 +42,15 @@ export function handSettingsFile(file: File, header: SettingsFileHeader): void {
 /** A settings file's first line, or the sentence that says why it can't be imported here. */
 export async function settingsHeader(file: File): Promise<SettingsFileHeader> {
   const h = (await firstLine(file)) as Partial<SettingsFileHeader>;
-  if (h.kind !== "settings") throw new Error("This file holds a thread or project. Import it from the thread list.");
-  if (typeof h.format !== "number" || h.format > FORMAT) throw new Error("This file is from a newer Lyrica.");
-  if ((h.scope !== "user" && h.scope !== "server") || !Array.isArray(h.parts)) throw new Error("This isn't a Lyrica file.");
+  if (h.kind !== "settings") throw new Error("Thread or project file. Import from the thread list.");
+  if (typeof h.format !== "number" || h.format > FORMAT) throw new Error("File from a newer release.");
+  if ((h.scope !== "user" && h.scope !== "server") || !Array.isArray(h.parts)) throw new Error("Not a Lyrica file.");
   return h as SettingsFileHeader;
 }
 
 const base64 = (file: File) => new Promise<string>((resolve, reject) => {
   const reader = new FileReader();
-  reader.onerror = () => reject(new Error("This browser couldn't read the file."));
+  reader.onerror = () => reject(new Error("File unreadable in this browser."));
   reader.onload = () => resolve(String(reader.result).replace(/^[^,]*,/, ""));
   reader.readAsDataURL(file);
 });
@@ -88,8 +88,8 @@ export function BackupSection({ userId, scope }: { userId: string; scope: Settin
       if (!file) return;
       setError(""); setStatus("");
       settingsHeader(file).then((header) => {
-        if (header.scope !== scope) throw new Error(header.scope === "server" ? "This is a server's settings file. An administrator imports it in Administration." : "This is a user's settings file. Import it in Settings.");
-        if (file.size > FILE_LIMIT) throw new Error("That file is too large.");
+        if (header.scope !== scope) throw new Error(header.scope === "server" ? "Server settings file. Imported by an administrator in Administration." : "User settings file. Import in Settings.");
+        if (file.size > FILE_LIMIT) throw new Error("File too large.");
         setIncoming({ file, header }); setMode("import");
       }).catch((e: Error) => setError(e.message));
     };
@@ -146,7 +146,7 @@ function ExportForm({ at, scope, onClose }: { at: string; scope: SettingsScope; 
   return (
     <form className="stack" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) void run(); }}>
       {parts && <Parts scope={scope} parts={parts} on={on} disabled={gone} onChange={setOn} />}
-      <label className="check" title="API keys, tokens, sign-ins and private keys. They travel only in an encrypted file.">
+      <label className="check" title="API keys, tokens, sign-ins and private keys. Exported only in an encrypted file.">
         <input type="checkbox" checked={secrets} onChange={(e) => setSecrets(e.target.checked)} /> Secrets
       </label>
       {secrets && (
@@ -161,7 +161,7 @@ function ExportForm({ at, scope, onClose }: { at: string; scope: SettingsScope; 
           {again && again !== passphrase && <p id="backup-passphrase-differs" className="backup-note" role="status">The two passphrases differ.</p>}
         </>
       )}
-      <p>{secrets ? "The file is encrypted with this passphrase. Without it the file can't be opened." : "Please note exported settings are plaintext. API keys, tokens, sign-ins and private keys are left out."}</p>
+      <p>{secrets ? "Encrypts the file. Without the passphrase the file can't be opened." : "Exported as plaintext. API keys, tokens, sign-ins and private keys are left out."}</p>
       <ErrorText error={error} />
       <div className="row">
         <button className="primary" disabled={!ready || busy}>Export</button>
@@ -189,10 +189,10 @@ function ImportForm({ at, scope, file, header, onClose }: { at: string; scope: S
       setStep(1);
       const done = await post<SettingsImported>(`${at}/import`, { file: body, parts: [...on, ...(identity ? ["identity"] : [])], identity, ...(header.sealed ? { passphrase } : {}) });
       const what = counted(done);
-      onClose(`${what.length ? `Imported ${list(what)}.` : "Nothing was imported."}${done.skipped ? ` ${done.skipped.toLocaleString()} ${done.skipped === 1 ? "was left out. It needs a key" : "were left out. They need keys"} this file doesn't carry, or this server refused ${done.skipped === 1 ? "it" : "them"}.` : ""}`);
+      onClose(`${what.length ? `Imported ${list(what)}.` : "Nothing was imported."}${done.skipped ? ` ${done.skipped.toLocaleString()} left out: key not in the file, or refused by this server.` : ""}`);
     } catch (e) {
       setStep(-1);
-      setError(e instanceof HttpError && e.status === 413 ? "That file is too large." : (e as Error).message);
+      setError(e instanceof HttpError && e.status === 413 ? "File too large." : (e as Error).message);
     }
   };
   if (step >= 0) {
@@ -227,9 +227,13 @@ function ImportForm({ at, scope, file, header, onClose }: { at: string; scope: S
         </label>
       )}
       {identity && <p className="warn-text">Two running servers must not share one identity.</p>}
-      {header.secrets && (on.has("endpoints") || on.has("agents")) && <p className="warn-text">Sign-ins in this file are for a move. If the server it came from keeps using them, one of the two is signed out.</p>}
+      {header.secrets && (on.has("endpoints") || on.has("agents")) && <p className="warn-text">Sign-ins are for a move: if the old server keeps using them, one of the two is signed out.</p>}
       {header.secrets && on.has("search") && <p className="warn-text">A Mullvad configuration works on one server at a time.</p>}
+<<<<<<< HEAD
       <p>Settings with the same name are replaced. Nothing is deleted.{!header.secrets && ` Keys and sign-ins already saved with ${agentName()} stay.`}</p>
+=======
+      <p>Settings with the same name are replaced. Nothing is deleted.{!header.secrets && ` Saved keys and sign-ins stay.`}</p>
+>>>>>>> origin/main
       <ErrorText error={error} />
       <div className="row">
         <button className="primary" disabled={!ready}>Import</button>

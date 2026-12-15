@@ -11,8 +11,8 @@ const DAY = 86_400_000;
 /** The three ways she reaches a memory, in the one categorical order. */
 const HOW = [
   { key: "recalled", word: "Recalled", why: "Times automatic recall brought it into a turn." },
-  { key: "searched", word: "Searched", why: "Times her recall tool found it." },
-  { key: "opened", word: "Opened", why: "Times she opened it whole." },
+  { key: "searched", word: "Searched", why: "Times the recall tool found it." },
+  { key: "opened", word: "Opened", why: "Times it was opened whole." },
 ] as const;
 const CITED_WHY = "Notes and pages that cite it now: how much else she has built on it.";
 const HEAD_WHY = "How often she reached your own notes and pages in the pools you show: brought up by automatic recall, found by her recall tool, or opened. Sleep and threads that aren't remembered don't count.";
@@ -105,7 +105,7 @@ export function MemoryUse({ use, userId, onDays }: { use: AdminMemoryUse; userId
     </> : <p className="muted">Nothing used in the last <span className="num">{use.days}</span> days.</p>}
     {(use.top.length > 0 || use.cited.length > 0) && <>
       <div className="seg memory-use-list" role="group" aria-label="List">
-        <button type="button" aria-pressed={list === "top"} title={`The ${use.top.length || 10} she reached most in the window.`} onClick={() => setList("top")}>Most used</button>
+        <button type="button" aria-pressed={list === "top"} title={`The ${use.top.length || 10} most used in the window.`} onClick={() => setList("top")}>Most used</button>
         <button type="button" aria-pressed={list === "cited"} title="The ten that most other memories cite now, whatever the window." onClick={() => setList("cited")}>Most cited</button>
       </div>
       {rows.length ? <div className="model-table memory-use-table" role="table" aria-label={list === "top" ? "Most used memories" : "Most cited memories"}>

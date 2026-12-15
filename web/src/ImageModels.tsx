@@ -205,7 +205,7 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
     setCopying(undefined);
     void run(async () => {
       await post(u(userId, "hosts", c.hostId, "recipes", c.recipe.id), { do: "copy-to", host: to.id });
-      setToast(`Copying ${c.recipe.name} to ${to.name}. Downloads shows how it goes.`);
+      setToast(`Copying ${c.recipe.name} to ${to.name}. Progress in Downloads.`);
       refresh();
     });
   };
@@ -385,7 +385,7 @@ function RecipeRow({ L, row, groups, offeringOf, open, reveal, starred, onStar, 
   );
 }
 
-const PLAN_NOTE = "Runs your own Codex (Settings → Codex), on your ChatGPT plan's limits. Masked edits go to the next model in the list.";
+const PLAN_NOTE = "Runs through Codex (Settings → Codex), within the ChatGPT plan's limits. Masked edits go to the next model in the list.";
 
 /** An image model on a plain endpoint or a plan: its star, and no parts, so its switches. */
 function PlainRow({ ctx, ep, m, busy, onStar, open, onToggle }: { ctx: MCtx; ep: Endpoint; m: OfferingInfo; busy: boolean; onStar: () => void; open: boolean; onToggle: () => void }) {
@@ -551,8 +551,13 @@ function CopyBlock({ L, c, details }: { L: Lib; c: RecipeCopy; details?: boolean
       </div>
       {proposed && !details && (
         <p className="meta copy-note">{miss.count
+<<<<<<< HEAD
           ? `${agentName()} found the ${roleWord(main?.role ?? "diffusion")} in ${where}. It needs these parts before it can run.`
           : `${agentName()} found these files in ${where} and matched them. Nothing runs until you confirm.`}</p>
+=======
+          ? `Found the ${roleWord(main?.role ?? "diffusion")} in ${where}. Needs these parts before it can run.`
+          : `Files found in ${where} and matched. Nothing runs until confirmed.`}</p>
+>>>>>>> origin/main
       )}
       <ul className="partrows" aria-label={`Parts of ${r.name}`}>
         {r.parts.map((x, i) => x.file ? (
@@ -1138,7 +1143,7 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
     }
     if (source === "starters") {
       const s = starters.data?.[0].find((x) => x.id === starter);
-      if (!s) { setProblem("Choose a starter recipe."); return; }
+      if (!s) { setProblem("No starter recipe chosen."); return; }
       setProblem("");
       // Parts not on the host yet download only once the user says so.
       if (toFetch(s).parts.length) setConfirming(s); else install(s);
@@ -1151,8 +1156,8 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
       body = { source: "url", url: link.trim(), ...(sha.trim() ? { sha256: sha.trim() } : {}) };
     } else {
       const chosen = files.filter((f) => picked.has(f.path));
-      const why = !found ? "Look up the repository first." : !chosen.length ? "Choose a file."
-        : found.gated && !saved && !token.trim() ? "This repository needs a token."
+      const why = !found ? "Repository not looked up yet." : !chosen.length ? "No file chosen."
+        : found.gated && !saved && !token.trim() ? "Repository needs a token."
         : chosen.reduce((n, f) => n + f.size, 0) > found.free ? `Not enough space on ${host.ep.name}.` : "";
       if (why || !found) { setProblem(why); return; }
       body = { source: hub, repo: found.repo, files: chosen.map((f) => f.path) };
@@ -1369,7 +1374,11 @@ function Translation({ ctx, hosts, filtered }: { ctx: MCtx; hosts: Endpoint[]; f
       </ul>}
       <ErrorText error={error} />
       {deleting && <ConfirmDialog title={`Delete Headless Koharu on ${deleting.name}?`} danger confirm="Delete"
+<<<<<<< HEAD
         sentence={`Its files on ${deleting.name} that ${agentName()} downloaded are deleted, and Image translation skips it there until it is downloaded again.`}
+=======
+        sentence={`Its files on ${deleting.name} that the agent downloaded are deleted, and Image translation skips it there until it is downloaded again.`}
+>>>>>>> origin/main
         onCancel={() => setDeleting(undefined)} onConfirm={remove} />}
     </section>
   );

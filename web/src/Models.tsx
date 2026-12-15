@@ -85,7 +85,7 @@ export function stateOf(ep: Endpoint, host?: Host): { dot: string; word: string;
   }
   if (ep.pausedAt) return { dot: "away", word: "Paused" };
   if (unpaired(host)) return { dot: "down", word: "Unpaired" };
-  if (ep.notInstalled) return { dot: "away", word: "Not installed", tip: "Claude can't answer until Claude Code is installed on this server." };
+  if (ep.notInstalled) return { dot: "away", word: "Not installed", tip: "Claude needs Claude Code installed on this server." };
   if (ep.signedOut) return { dot: "down", word: "Signed out" };
   if (limited(ep)) return { dot: "away", word: "Limit reached until", since: clock(ep.limitedUntil!) };
   if (ep.state === "up") return ep.listError ? listNotRead(ep.listError) : { dot: "up", word: ep.api === "host" ? "Online" : "Up" };
@@ -93,7 +93,7 @@ export function stateOf(ep: Endpoint, host?: Host): { dot: string; word: string;
 }
 
 /** Up, but its model list wasn't read again after a change, so the list may be stale: the error is the tooltip. */
-const listNotRead = (error: string) => ({ dot: "away", word: "List not read", tip: `Its model list couldn't be read again after the last change: ${error}` });
+const listNotRead = (error: string) => ({ dot: "away", word: "List not read", tip: `Model list not read after the last change: ${error}` });
 
 /** A plan whose usage limit holds now. */
 const limited = (ep: Endpoint) => !!ep.limitedUntil && Date.parse(ep.limitedUntil) > Date.now();
@@ -137,7 +137,7 @@ function folderFailure(step: string | undefined): string {
 /** How a host's models folder changes when Lyrica can't change it: the tooltip on its facts. */
 function folderHow(s: HostStatus): string | undefined {
   if (s.update?.available) return undefined;
-  return "Change it on the host: host/install.sh --models <folder>.";
+  return "Set on the host with host/install.sh --models <folder>.";
 }
 /** A release by its name: its update tag, or "the latest merge" for a commit with none (the updater labels it "main"). */
 const releaseName = (tag: string | undefined) => (tag?.startsWith("update/") ? tag : "the latest merge");
@@ -149,8 +149,13 @@ const releaseName = (tag: string | undefined) => (tag?.startsWith("update/") ? t
 function updateOffer(p: ModelsPage | undefined, s: HostStatus | undefined): { release: { tag?: string; commit: string } } | { why: string } {
   if (!s) return { why: "The host isn't answering." };
   if (hostUpdating(s)) return { why: "An update is running." };
+<<<<<<< HEAD
   if (!s.update?.available) return { why: s.update?.reason ?? "This host has no updater: run install.sh on the host again." };
   if (!p?.release) return { why: `${agentName()} isn't running a release from her updater. Update her first, in Administration → Updates.` };
+=======
+  if (!s.update?.available) return { why: s.update?.reason ?? "No updater on this host. Run install.sh on the host again." };
+  if (!p?.release) return { why: `This server isn't running a release from its updater. Update it first, in Administration → Updates.` };
+>>>>>>> origin/main
   if (s.commit === p.release.commit) return { why: `This host already runs ${releaseName(p.release.tag)}.` };
   return { release: p.release };
 }
@@ -227,7 +232,7 @@ function Banner({ ctx, p }: { ctx: MCtx; p: ModelsPage }) {
     return (
       <div className="banner" role="status">
         <span className="dot away" aria-hidden="true" />
-        <span><b>{host.name} is paused.</b> Its tasks use a fallback until you resume it.</span>
+        <span><b>{host.name} is paused.</b> Its tasks use a fallback until it is resumed.</span>
         {canEdit(ctx, host) && <button type="button" className="sm" disabled={busy} onClick={() => void run(() => host.api === "host" ? control(ctx, host.id, "resume") : pauseEndpoint(ctx, host.id, false))}>Resume</button>}
         <ErrorText error={error} />
       </div>
@@ -594,7 +599,7 @@ function Tasks({ ctx }: { ctx: MCtx }) {
   );
   return (
     <Frame ctx={ctx} tab="tasks" title="Tasks" actions={p && (<div className="row defaults">
-      <Switch label="Fallback" hint="New threads start with this. When off, only the first model in each list answers; if it can't, the message waits for it."
+      <Switch label="Fallback" hint="The default for new threads. Off: only the first model in each list answers; if it can't, the message waits."
         checked={p.presets.fallback} onChange={(fallback) => run(async () => apply(await patch<Presets>(u(userId, "presets"), { fallback })))} />
       <Switch label="Free models only" hint="Every list skips a model known to cost money, including Claude Console. Unknown billing isn't skipped."
         checked={p.presets.freeOnly} onChange={(freeOnly) => run(async () => apply(await patch<Presets>(u(userId, "presets"), { freeOnly })))} />
@@ -1041,7 +1046,7 @@ function Hosts({ ctx }: { ctx: MCtx }) {
   const [run, , error] = useAction();
   const facts = p && <>{plural(hosts.length, "paired host", "paired hosts")} · {plural(plain.length, "plain endpoint", "plain endpoints")}</>;
   const actions = <>
-    {p && <Switch label="Read model lists daily" hint={`Once a day Lyrica reads the model list of ${ctx.user.admin ? "every endpoint, shared ones included" : "each of your own endpoints"}, so new models appear and dropped ones go to Clean up. No model is called.`}
+    {p && <Switch label="Read model lists daily" hint={`Reads the model list of ${ctx.user.admin ? "every endpoint, shared ones included" : "each own endpoint"} once a day, so new models appear and dropped ones go to Clean up. No model is called.`}
       checked={p.presets.readDaily} onChange={(readDaily) => run(async () => { const next = await patch<Presets>(u(ctx.user.id, "presets"), { readDaily }); const cur = ctx.models.page; if (cur) ctx.models.set({ ...cur, presets: next }); })} />}
     <button type="button" onClick={() => setAdding(true)}>Add endpoint</button>
     <button type="button" className="primary" onClick={() => go({ page: "models", userId: ctx.user.id, tab: "hosts", add: "host" })}>Add model host</button>
@@ -1127,7 +1132,7 @@ function ModelList({ ctx, ep, onVoice }: { ctx: MCtx; ep: EndpointInfo; onVoice:
               : m.disabled && <span className="pill">off</span>}
             {m.recipe ? <ModelLabel model={m.recipe} endpoint={ep.name} id={m.modelId} /> : <ModelLabel model={m.modelId} endpoint={ep.name} raw />}
             {m.status !== "listed" && <span className="pill warn">{m.status}</span>}
-            {m.transcribe && ep.api !== "host" && <span className="pill info" title="Dictation can use it.">dictation</span>}
+            {m.transcribe && ep.api !== "host" && <span className="pill info" title="Usable for Dictation.">dictation</span>}
             {m.speak?.voices.length ? <button type="button" className="link sm" aria-label={`${m.modelId} settings`} onClick={() => onVoice(m)}>Settings</button> : null}
             {m.status !== "listed" && canEdit(ctx, ep) && <button type="button" className="link sm" aria-label={`Remove ${modelName(m)}`} disabled={busy} onClick={() => setRemoving(m)}>Remove</button>}
           </li>
@@ -1186,7 +1191,7 @@ function useEndpointActions(ctx: MCtx, ep: Endpoint, others: Endpoint[], onSignI
         <label className="field grow"><span>Model ID</span><input className="mono" autoFocus value={model} onChange={(e) => setModel(e.target.value)} /></label>
         {/* A host reports its own dictation models and a plan has none; a plain endpoint's are known by name or ticked here. */}
         {ep.api !== "host" && !planOf(ep.api) && (
-          <label className="check" title="It turns speech into text at /v1/audio/transcriptions."><input type="checkbox" checked={dictates} onChange={(e) => setDictates(e.target.checked)} /> Dictation</label>
+          <label className="check" title="Turns speech into text at /v1/audio/transcriptions."><input type="checkbox" checked={dictates} onChange={(e) => setDictates(e.target.checked)} /> Dictation</label>
         )}
         <button className="sm" disabled={busy || !model.trim()}>Add</button>
         <button type="button" className="sm" onClick={() => setModel(undefined)}>Cancel</button>
@@ -1203,7 +1208,7 @@ function useEndpointActions(ctx: MCtx, ep: Endpoint, others: Endpoint[], onSignI
     )}
     {asking === "signOut" && (
       <div className="confirm" role="group" aria-label={`Sign out of ${ep.name}`}>
-        <p>Sign out of {ep.name}? Its models stop answering until you sign in again.</p>
+        <p>Sign out of {ep.name}? Its models stop answering until the next sign-in.</p>
         <div className="row">
           <button type="button" className="sm danger" disabled={busy} onClick={() => void run(async () => { await post(`${path}/sign-out`); setAsking(undefined); done(); })}>Sign out</button>
           <button type="button" className="sm" autoFocus onClick={() => setAsking(undefined)}>Cancel</button>
@@ -1212,7 +1217,7 @@ function useEndpointActions(ctx: MCtx, ep: Endpoint, others: Endpoint[], onSignI
     )}
     <ErrorText error={error} />
     {asking === "reset" && (
-      <ConfirmDialog title={`Reset IDs of ${ep.name}?`} sentence="Its models get new IDs. Your lists and groups follow at once; other people's follow when they next unlock."
+      <ConfirmDialog title={`Reset IDs of ${ep.name}?`} sentence="Its models get new IDs. Own lists and groups follow at once; other users' at their next unlock."
         confirm="Reset IDs" onCancel={() => setAsking(undefined)}
         onConfirm={() => { setAsking(undefined); void run(async () => { await post(`${path}/reset-ids`); done(); }); }} />
     )}
@@ -1229,15 +1234,15 @@ function useEndpointActions(ctx: MCtx, ep: Endpoint, others: Endpoint[], onSignI
     )}
     {asking === "remove" && (
       <ConfirmDialog title={`Remove ${ep.name}?`} sentence={ep.api === "host"
-        ? "Its models leave every list that names them, and this Lyrica unpairs from the host unless someone else here still uses it."
+        ? "Its models leave every list that names them, and this server unpairs from the host unless another user still uses it."
         : ep.api === "claude" ? "Its models leave every list that names them, and Claude Code on this server is signed out."
-        : planOf(ep.api) ? `Its models leave every list that names them. Lyrica stays connected in your ${planOf(ep.api) === "codex" ? "ChatGPT" : PLAN_NAMES[planOf(ep.api)!]} account until you disconnect it there.`
+        : planOf(ep.api) ? `Its models leave every list that names them. The connection stays in the ${planOf(ep.api) === "codex" ? "ChatGPT" : PLAN_NAMES[planOf(ep.api)!]} account until disconnected there.`
         : "Its models leave every list that names them, so threads that used them fall back to the next model."}
         confirm="Remove" danger onCancel={() => setAsking(undefined)}
         onConfirm={() => { setAsking(undefined); void run(async () => {
           const removed = await del<RemovedEndpoint>(path);
           // The card goes with the endpoint, so the shell says it.
-          if (removed.stillPaired) ctx.toast(`Removed ${ep.name}, but it couldn't unpair this server. Revoke it on the host's dashboard.`, { stay: true });
+          if (removed.stillPaired) ctx.toast(`Removed ${ep.name}, but this server is still paired. Revoke it on the host's dashboard.`, { stay: true });
           done();
         }); }} />
     )}
@@ -1277,7 +1282,7 @@ function HostCard({ ctx, ep, host, others, onVoice, onEdit }: { ctx: MCtx; ep: E
     <article className="card host" data-endpoint={ep.id} aria-labelledby={id}>
       <div className="host-top">
         <h3 id={id} title={`ID ${ep.id}`}>{ep.name}</h3><StateWord ep={ep} host={host} />
-        {editable && offer && <span className="pill info" title={`Lyrica runs ${releaseName(offer.tag)}; this host runs ${status!.version}`}>update available</span>}
+        {editable && offer && <span className="pill info" title={`Server on ${releaseName(offer.tag)}; host on ${status!.version}`}>update available</span>}
         <span className="spacer" />
         {editable && (
           <div className="actions">
@@ -1308,7 +1313,7 @@ function HostCard({ ctx, ep, host, others, onVoice, onEdit }: { ctx: MCtx; ep: E
       {actions.forms}
       {confirming && offer && (offer.tag
         ? <ConfirmDialog title={`Update ${ep.name}?`}
-          sentence={`It goes to ${offer.tag}, the release Lyrica runs. It pauses once running jobs finish (up to 10 minutes), installs the release and restarts. If it doesn't come back within 5 minutes, it goes back to ${status!.version}.`}
+          sentence={`It goes to ${offer.tag}, the release this server runs. It pauses once running jobs finish (up to 10 minutes), installs the release and restarts. If it doesn't come back within 5 minutes, it goes back to ${status!.version}.`}
           confirm="Update" onCancel={() => setConfirming(false)} onConfirm={() => { setConfirming(false); void update(); }} />
         : <ConfirmDialog title={`Update ${ep.name} to the latest merge?`} commit={offer.commit.slice(0, 12)}
           sentence={`Not tagged as a release yet, so less tested. It pauses once running jobs finish (up to 10 minutes), installs it and restarts. If it doesn't come back within 5 minutes, it goes back to ${status!.version}.`}
@@ -1381,7 +1386,7 @@ function HostDrawer({ ctx, ep, host, onClose }: { ctx: MCtx; ep: Endpoint; host?
           <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
           <label className="field"><span>Addresses</span><textarea className="mono" rows={3} autoCapitalize="none" spellCheck={false} value={addresses} onChange={(e) => setAddresses(e.target.value)} /></label>
           {status && (
-            <label className="field"><span title={folderHow(status) ?? "Moving it moves no files."}>Models folder</span>
+            <label className="field"><span title={folderHow(status) ?? "No files move."}>Models folder</span>
               <input className="mono" autoCapitalize="none" spellCheck={false} disabled={!changesFolder} value={folder} onChange={(e) => setFolder(e.target.value)} />
             </label>
           )}
@@ -1591,7 +1596,7 @@ function EndpointDrawer({ ctx, ep, signIn, onClose }: { ctx: MCtx; ep?: Endpoint
             <label className="check" title="On your own network: this machine, the LAN or the tailnet."><input type="checkbox" checked={place === "local"} onChange={(e) => setPlace(e.target.checked ? "local" : undefined)} /> Local</label>
             <label className="check"><input type="checkbox" checked={place === "cloud"} onChange={(e) => setPlace(e.target.checked ? "cloud" : undefined)} /> Cloud</label>
           </>}
-          {!ep && ctx.user.admin && <Switch label="Shared" hint="Every user on this server can use it" checked={shared} onChange={setShared} />}
+          {!ep && ctx.user.admin && <Switch label="Shared" hint="Usable by every user on this server" checked={shared} onChange={setShared} />}
           </>}
         </fieldset>
         <ErrorText error={error} />
@@ -1601,8 +1606,8 @@ function EndpointDrawer({ ctx, ep, signIn, onClose }: { ctx: MCtx; ep?: Endpoint
   );
 }
 
-const PLAIN_PROMPT_TIP = "On: Claude gets Claude Code's own system prompt and none of hers, so no persona, pinned messages or automatic recall. Her tools still work, and she can still recall when she chooses.";
-const CLAUDE_CODE_TIP = "The code Anthropic's page shows once you approve. Lyrica hands it to Claude Code on this server, which keeps the sign-in itself.";
+const PLAIN_PROMPT_TIP = "On: Claude gets Claude Code's own system prompt alone, so no persona, pinned messages or automatic recall. Tools still work, recall included.";
+const CLAUDE_CODE_TIP = "The code Anthropic's page shows after approval. Passed to Claude Code on this server, which keeps the sign-in.";
 /** lyricad puts this before Claude Code's own line when it refuses a code. */
 const REFUSED = "Claude Code refused the sign-in: ";
 /** How long lyricad keeps a sign-in open. */
@@ -1679,7 +1684,7 @@ function PlanSignIn({ ctx, plan, name, ep, foot, onDone }: { ctx: MCtx; plan: Pl
   return <>
     <button ref={again} type="button" className={started ? undefined : "primary"} disabled={busy || (!ep && !name)} onClick={() => void start()}>Sign in with {PLAN_NAMES[plan]}</button>
     {claude && <>
-      {ended ? <ErrorText error="This sign-in has ended; start again." /> : <ErrorText error={error} />}
+      {ended ? <ErrorText error="Sign-in ended. Start again." /> : <ErrorText error={error} />}
       {started && <p className="field sign-in-page"><span>Sign-in page</span><a href={started.url} target="_blank" rel="noopener noreferrer">{started.url}</a></p>}
       {(started || refused) && <>
         <label className="field"><span title={CLAUDE_CODE_TIP}>Code</span>
@@ -1695,7 +1700,7 @@ function PlanSignIn({ ctx, plan, name, ep, foot, onDone }: { ctx: MCtx; plan: Pl
     {started && plan === "grok" && <div className="row drawer-foot"><button type="button" className="primary" disabled={busy} onClick={() => void finish()}>Finish</button></div>}
     {started && REDIRECTS[plan] && <>
       <label className="field"><span>Redirect URL</span>
-        <input className="mono" inputMode="url" autoCapitalize="none" autoComplete="off" title={`The address your browser was sent to after you approved, starting ${REDIRECTS[plan]}`} placeholder={`${REDIRECTS[plan]}?…`} value={redirect} onChange={(e) => setRedirect(e.target.value)} />
+        <input className="mono" inputMode="url" autoCapitalize="none" autoComplete="off" title={`The address the browser lands on after approval, starting ${REDIRECTS[plan]}`} placeholder={`${REDIRECTS[plan]}?…`} value={redirect} onChange={(e) => setRedirect(e.target.value)} />
       </label>
       <div className="row drawer-foot"><button type="button" className="primary" disabled={busy || !redirect.trim()} onClick={() => void finish()}>Finish</button></div>
     </>}
@@ -1737,7 +1742,7 @@ function OpenRouterSignIn({ ctx, name, shared, onShared, onDone }: { ctx: MCtx; 
     onDone();
   });
   return <>
-    {ctx.user.admin && <Switch label="Shared" hint="Every user on this server can use it" checked={shared} disabled={!!started} onChange={onShared} />}
+    {ctx.user.admin && <Switch label="Shared" hint="Usable by every user on this server" checked={shared} disabled={!!started} onChange={onShared} />}
     <button type="button" className={started ? undefined : "primary"} disabled={busy || !name} onClick={() => void start()}>Sign in with OpenRouter</button>
     {started && <>
       <label className="field"><span>Code</span><input className="mono" autoCapitalize="none" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} /></label>
@@ -1769,7 +1774,7 @@ function AddHost({ ctx, again }: { ctx: MCtx; again?: string }) {
   });
   const back = href({ page: "models", userId, tab: "hosts" });
   const ready = !!code.trim() && (known ? true : !!name.trim() && list.length > 0);
-  if (again && !known) return <Frame ctx={ctx} tab="hosts" title="Pair again">{ctx.models.page ? <p className="empty">That host isn't paired with this server. <a href={back}>Hosts and endpoints</a></p> : null}</Frame>;
+  if (again && !known) return <Frame ctx={ctx} tab="hosts" title="Pair again">{ctx.models.page ? <p className="empty">Host not paired with this server. <a href={back}>Hosts and endpoints</a></p> : null}</Frame>;
   return (
     <Frame ctx={ctx} tab="hosts" title={known ? `Pair ${known.name} again` : "Add model host"} facts={known && (known.addresses ?? []).map((a, i) => <Fragment key={a}>{i > 0 && " · "}<span className="mono">{a}</span></Fragment>)}>
       <div className="steps add-host">
@@ -1781,7 +1786,7 @@ function AddHost({ ctx, again }: { ctx: MCtx; again?: string }) {
               <label className="field"><span>Addresses</span><textarea className="mono" rows={3} autoCapitalize="none" placeholder={"192.168.1.40\nblackwell.tailnet.ts.net"} value={addresses} onChange={(e) => setAddresses(e.target.value)} /></label>
             </>}
             <label className="field"><span>Pairing code</span><input className="mono" autoComplete="off" autoCapitalize="none" autoFocus={!!known} value={code} onChange={(e) => setCode(e.target.value)} /></label>
-            {!known && ctx.user.admin && <Switch label="Shared" hint="Every user on this server can use it" checked={shared} onChange={setShared} />}
+            {!known && ctx.user.admin && <Switch label="Shared" hint="Usable by every user on this server" checked={shared} onChange={setShared} />}
           </fieldset>
           <ErrorText error={error} />
           <div className="row">

@@ -129,7 +129,7 @@ export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewi
       {live.errors.map((e, i) => <p key={i} className="error turn-error" role="alert">{e}</p>)}
       {live.offline && (
         <p className="turn-error" role="status" title={live.offline.tried.map((t) => `${t.label}: ${t.reason}`).join("\n")}>
-          No model can be reached.{live.queued.length ? " Your message goes when one is back." : ""}
+          No model reachable.{live.queued.length ? " Sent when one is back." : ""}
         </p>
       )}
       {live.queued.map((q, i) => (
@@ -157,11 +157,15 @@ function QueuedRow({ base, i, q, who, busy, onError }: { base: string; i: number
       <div className="who">
         <span>{who} · waiting</span>
         {/* While she works: into her turn after her current step, rather than after the turn. */}
+<<<<<<< HEAD
         {busy && <button type="button" className="link sm steer" title={`Sends this into ${agentName()}'s turn after her current step, instead of when the turn ends.`}
+=======
+        {busy && <button type="button" className="link sm steer" title={`Sent into the turn after the current step, not when the turn ends.`}
+>>>>>>> origin/main
           onClick={() => post(`${base}/queue/${i}/steer`, { id: q.id }).catch((err: Error) => onError(err.message))}>Steer now</button>}
-        {editing === undefined && <button type="button" className="link sm edit" title="Changes this message where it waits. It keeps its place in the queue, and goes the same way."
+        {editing === undefined && <button type="button" className="link sm edit" title="Edits the waiting message. Keeps its place in the queue."
           onClick={() => setEditing(q.text)}>Edit</button>}
-        {editing === undefined && !q.generated && <button type="button" className="link sm" title="Removes this waiting message without sending it."
+        {editing === undefined && !q.generated && <button type="button" className="link sm" title="Removes the waiting message unsent."
           onClick={() => del(`${base}/queue/${encodeURIComponent(q.id)}`).catch((err: Error) => onError(err.message))}>Delete</button>}
       </div>
       {editing === undefined ? <div className="body">{q.text}</div> : <EditBox text={editing} onCancel={() => setEditing(undefined)} onSend={save} />}
@@ -458,7 +462,7 @@ function LookMarker({ text, told, env, n }: { text: string; told: Told[]; env: E
               <HerProse text={`To ${t.threads.map((x) => `[t:${x.pool === env.pool ? "" : `${x.pool}/`}${x.id}]`).join(", ") || "a thread"}: ${t.text}`} env={env} elsewhere />
             </div>
           ))}
-          {raised && <div className="prose small"><HerProse text={`Raised with you: ${raised}`} env={env} /></div>}
+          {raised && <div className="prose small"><HerProse text={`Raised: ${raised}`} env={env} /></div>}
           {env.rewinder && n !== undefined && <div className="row"><MessageMenu n={n} role="user" rewinder={env.rewinder} branch /></div>}
         </div>
       )}
@@ -1426,7 +1430,11 @@ export function MessageBox({ thread, env, onSent }: { thread: ThreadRef; env: Pi
   });
   return (
     <form className="sub-message" onSubmit={(e) => { e.preventDefault(); if (text.trim()) send(); }}>
+<<<<<<< HEAD
       <textarea rows={2} aria-label="Message to the subagent" placeholder={`Message the subagent (${agentName()} is told)`} value={text}
+=======
+      <textarea rows={2} aria-label="Message to the subagent" placeholder={`Message to the subagent, copied to the agent`} value={text}
+>>>>>>> origin/main
         onChange={(e) => { setText(e.target.value); setSent(false); }}
         onKeyDown={(e) => { if (sendsOnEnter(e)) { e.preventDefault(); if (text.trim() && !busy) send(); } }} />
       <div className="row">

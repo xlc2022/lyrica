@@ -142,7 +142,7 @@ export function Downloads({ ctx, history = false, route }: { ctx: MCtx; history?
               {active.map(({ ep, d }) => <Item key={`${ep.id}/${d.id}`} ep={ep} d={d} busy={busy} paused={paused(ep, d)} rate={paused(ep, d) ? undefined : rates.get(`${ep.id}/${d.id}`)} onCancel={() => void cancel(ep, d)} onResume={paused(ep, d) && !d.copyFrom ? (f) => void resume(ep, d, f) : undefined} />)}
             </ul>
           ) : lists.data && !finished.length && (
-            <p className="list empty">No downloads yet. Start one from a library's <b>Download model</b> button, or here.</p>
+            <p className="list empty">No downloads yet.</p>
           )}
         </div>
       </section>}
@@ -164,7 +164,7 @@ export const Size = ({ text }: { text: string }) => { const [n, unit] = text.spl
 const SEP = "\u00a0· ";
 
 /** How to carry on a paused copy, for its phase's tooltip. */
-const pausedTip = (ep: Endpoint, d: HostDownload) => d.copyFrom ? `Copy the model to ${ep.name} again to carry on.` : undefined;
+const pausedTip = (ep: Endpoint, d: HostDownload) => d.copyFrom ? `Resumes when the model is copied to ${ep.name} again.` : undefined;
 /** Why a paused upload or copy stopped, when this tab or lyricad knows, shown after its sizes. */
 const pausedWhy = (ep: Endpoint, d: HostDownload) => d.copyFrom ? d.copyStopped : whyStopped(ep.id, d.id);
 
@@ -186,7 +186,7 @@ function Item({ ep, d, busy, rate, paused, onCancel, onResume, children }: { ep:
           <span className="meta"><span title={paused ? pausedTip(ep, d) : undefined}>{w.progress.phase}</span> · <Size text={w.progress.got} />{w.progress.of && <> of <Size text={w.progress.of} /></>}{rate !== undefined && <> · <Size text={speed(rate)} /></>}{paused && pausedWhy(ep, d) && <span className="muted"> · {pausedWhy(ep, d)}</span>}</span>
           <span className="row">
             {onResume && <>
-              <button type="button" className="sm" aria-label={`Resume ${w.label}`} title="Choose the same file to carry on." disabled={busy} onClick={() => picker.current?.click()}>Resume…</button>
+              <button type="button" className="sm" aria-label={`Resume ${w.label}`} title="Resumes with the same file." disabled={busy} onClick={() => picker.current?.click()}>Resume…</button>
               <input ref={picker} type="file" hidden aria-label={`File to resume ${w.label}`} accept=".gguf,.safetensors" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onResume(f); }} />
             </>}
             <button type="button" className="sm" aria-label={`Cancel ${w.label}`} disabled={busy} onClick={onCancel}>Cancel</button>
@@ -238,7 +238,7 @@ function Accounts({ ctx }: { ctx: MCtx }) {
                 <form className="acct-form" onSubmit={(e) => { e.preventDefault(); if (token.trim()) void save(); }}>
                   <b>{HUB_WORD[hub]}</b>
                   <label className="field"><span>Access token</span>
-                    <input type="password" className="mono" title="A read-only token is enough." autoComplete="off" autoCapitalize="none" spellCheck={false} autoFocus value={token} onChange={(e) => setToken(e.target.value)} />
+                    <input type="password" className="mono" title="Read-only access is enough." autoComplete="off" autoCapitalize="none" spellCheck={false} autoFocus value={token} onChange={(e) => setToken(e.target.value)} />
                   </label>
                   {ctx.user.admin && (
                     <div className="seg" role="group" aria-label="Who can use it">
@@ -286,7 +286,7 @@ export function HostField({ hosts, value, onChange }: { hosts: { ep: Endpoint; s
   const isPaused = (s?: HostStatus) => s?.state === "paused" || s?.state === "pausing";
   const chosen = hosts.find((h) => h.ep.id === value)?.status;
   return (
-    <label className="field"><span title={isPaused(chosen) ? "Downloading doesn't use the GPU, so it runs on a paused host too." : undefined}>Download to</span>
+    <label className="field"><span title={isPaused(chosen) ? "Uses no GPU: runs on a paused host too." : undefined}>Download to</span>
       <select value={value} title={chosen?.modelsFolder.path} onChange={(e) => onChange(e.target.value)}>
         {hosts.map(({ ep, status }) => <option key={ep.id} value={ep.id}>{ep.name}{isPaused(status) ? " · paused" : ""} · {size(status!.modelsFolder.free)} free</option>)}
       </select>
@@ -305,7 +305,7 @@ export function useLookup(userId: string, hostId: string | undefined, source: Hu
   const type = useCallback((text: string) => { setRepo(text); setFound(undefined); setProblem(""); }, []);
   const lookUp = () => {
     const name = source === "civitai" ? civitaiModel(repo) : repoName(repo);
-    if (!name) { setProblem(source === "civitai" ? "That isn't a Civitai model. Use its number, or paste its page's link." : "That isn't a repository. Use owner/name, or paste the page's link."); return; }
+    if (!name) { setProblem(source === "civitai" ? "Not a Civitai model. Takes a model number or its page's link." : "Not a repository. Takes owner/name or the page's link."); return; }
     setProblem("");
     if (!hostId || source === "url") return;
     void run(async () => setFound(await get<HubFiles>(`${u(userId, "hosts", hostId, "hub", "files")}?${new URLSearchParams({ source, repo: name })}`)));
@@ -332,14 +332,14 @@ export function GatedNote({ hub, saved, token, setToken, keep, setKeep }: {
   hub: Hub; saved?: HubTokenInfo; token: string; setToken: (t: string) => void; keep: boolean; setKeep: (k: boolean) => void;
 }) {
   const name = HUB_WORD[hub];
-  if (saved) return <div className="banner" role="note"><span>Gated on {name}. Using your saved token (<Masked t={saved} />). Accept the model's licence on {name} first.</span></div>;
+  if (saved) return <div className="banner" role="note"><span>Gated on {name}. Uses the saved token (<Masked t={saved} />). Needs the model's licence accepted on {name}.</span></div>;
   return (
     <div className="note gated" role="note">
-      <span>Gated on {name}. Accept the model's licence on {name} first.</span>
+      <span>Gated on {name}. Needs the model's licence accepted on {name}.</span>
       <label className="field"><span>Access token</span>
         <input type="password" className="mono" autoComplete="off" autoCapitalize="none" spellCheck={false} value={token} onChange={(e) => setToken(e.target.value)} />
       </label>
-      <label className="check"><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Save it for next time</label>
+      <label className="check"><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Save token</label>
     </div>
   );
 }
@@ -350,7 +350,7 @@ export function LinkFields({ link, setLink, sha, setSha }: { link: string; setLi
     <label className="field"><span>Link to the file</span>
       <input className="mono" inputMode="url" autoCapitalize="none" spellCheck={false} placeholder="https://" value={link} onChange={(e) => setLink(e.target.value)} />
     </label>
-    <label className="field"><span title="If the page lists one. Without it, the download is marked unverified.">SHA-256</span>
+    <label className="field"><span title="Optional. Without one, the download is marked unverified.">SHA-256</span>
       <input className="mono" autoCapitalize="none" spellCheck={false} value={sha} onChange={(e) => setSha(e.target.value)} />
     </label>
   </>;
@@ -397,7 +397,7 @@ export function UploadFields({ files, setFiles, free, unfinished }: { files: Fil
 
 /** Why the picked files can't be uploaded to a host, or "" when they can. */
 export function uploadProblem(files: File[], free: number, host: string, unfinished?: HostDownload[]): string {
-  if (!files.length) return "Choose a file.";
+  if (!files.length) return "No file chosen.";
   if (files.some((f) => !/\.(gguf|safetensors)$/i.test(f.name))) return "Only .gguf and .safetensors files can be uploaded.";
   if (new Set(files.map((f) => f.name)).size < files.length) return "Two files have the same name.";
   if (toSend(files, unfinished) + MARGIN > free) return `Not enough space on ${host}.`;
@@ -411,14 +411,14 @@ export async function startUploads(userId: string, hostId: string, files: File[]
 
 /** Why a link can't be downloaded, or "" when it can. */
 export function linkProblem(link: string, sha: string): string {
-  if (!fileLink(link)) return "Use an https link to one .gguf or .safetensors file.";
+  if (!fileLink(link)) return "Needs an https link to one .gguf or .safetensors file.";
   if (sha.trim() && !/^[0-9a-f]{64}$/i.test(sha.trim())) return "A SHA-256 is 64 hex characters.";
   return "";
 }
 
 /**
  * Starts a download on a host. A gated repository's token typed here is saved first, since lyricad sends only a saved
- * one, and removed again once the host has it when Save it for next time is off. A removal that fails never fails a
+ * one, and removed again once the host has it when Save token is off. A removal that fails never fails a
  * download that started, so the page still goes to the queue rather than inviting a second start; the token then
  * shows under Accounts there.
  */
@@ -436,10 +436,10 @@ export async function startDownload(userId: string, hostId: string, body: { sour
 /** The toast after a download starts: the page stays, so several can be queued from it. */
 /** A link's file name, for the toast. */
 export const linkName = (url: string) => { try { return decodeURIComponent(new URL(url).pathname.split("/").pop() || url); } catch { return url; } };
-export const started = (what: string, host: string, upload = false) => `${upload ? "Uploading" : "Downloading"} ${what} to ${host}. Downloads shows how it goes.`;
+export const started = (what: string, host: string, upload = false) => `${upload ? "Uploading" : "Downloading"} ${what} to ${host}. Progress in Downloads.`;
 
 /** What a vision projector or MTP file does, for its pill's tooltip. */
-const COMPANION_TIPS = { vision: "Lets the model see images", mtp: "Multi-token prediction: faster answers" } as const;
+const COMPANION_TIPS = { vision: "Image input for the model", mtp: "Multi-token prediction: faster answers" } as const;
 
 /* ---- Starters: the host's text, embedding, voice and dictation starters (host/API.md "Text starters") ---- */
 
@@ -480,7 +480,7 @@ function TextStarters({ list, picked, setPicked, free }: { list: TextStarter[]; 
   const [q, setQ] = useState("");
   const [onlyNew, setOnlyNew] = useState(false);
   const [open, setOpen] = useState<Set<StarterGroup>>(() => new Set());
-  if (!list.length) return <p className="muted">This host has no starters for its servers.</p>;
+  if (!list.length) return <p className="muted">No starters for this host's servers.</p>;
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matches = (s: TextStarter) => {
     const text = [s.name, s.variantOf, KIND_WORD[s.kind], serverWord(s), s.vision ? "vision" : ""].join(" ").toLowerCase();
@@ -619,7 +619,7 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
       return;
     }
     if (source === "starters") {
-      if (!pickedStarter) { setProblem("Choose a starter."); return; }
+      if (!pickedStarter) { setProblem("No starter chosen."); return; }
       setProblem("");
       void run(async () => {
         await post(u(userId, "hosts", host.ep.id, "text-starters", pickedStarter.id, "download"), {});
@@ -638,8 +638,8 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
     } else {
       const chosen = (offered?.choices ?? []).filter((c) => picked.includes(c.key));
       const total = chosen.reduce((n, c) => n + c.size, 0);
-      const why = !found ? "Look up the repository first." : !chosen.length ? "Choose a file."
-        : found.gated && !saved && !token.trim() ? "This repository needs a token."
+      const why = !found ? "Repository not looked up yet." : !chosen.length ? "No file chosen."
+        : found.gated && !saved && !token.trim() ? "Repository needs a token."
         : total > found.free ? `Not enough space on ${host.ep.name}.` : "";
       if (why || !found || !chosen.length) { setProblem(why); return; }
       body = { source, repo: found.repo, files: chosen.flatMap((c) => c.files) };

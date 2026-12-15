@@ -219,7 +219,11 @@ export function PinnedBadge({ pins, you, userId, pool }: { pins: Pins; you: stri
   return (
     <span className="picker-anchor" ref={anchor}>
       <button type="button" className="link" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}
+<<<<<<< HEAD
         title={pins.shortened ? `Some pinned messages reach ${agentName()} as their first line only` : undefined}>
+=======
+        title={pins.shortened ? `Some pinned messages reach the agent as their first line only` : undefined}>
+>>>>>>> origin/main
         <span className="num">{pins.pins.length}</span>&nbsp;pinned{pins.shortened && <span className="warn"> · shortened</span>} <span className="caret" aria-hidden="true">▾</span>
       </button>
       {open && (
@@ -282,7 +286,7 @@ export function RemovalConfirm({ plan, onConfirm, onCancel }: { plan: RemovalPla
           {plan.branches.map((b) => (
             <label key={b.id} className="check">
               <input type="checkbox" checked={ticked.has(b.id)} onChange={(e) => toggle(b.id, e.target.checked)} />
-              <span>Delete branch <code>{b.branch}</code> in <code>{b.repo}</code>{b.commits && <span className="badge" title="It has commits no other branch has">has commits</span>}</span>
+              <span>Delete branch <code>{b.branch}</code> in <code>{b.repo}</code>{b.commits && <span className="badge" title="Has commits no other branch has">has commits</span>}</span>
             </label>
           ))}
           {plan.threads.map((t) => (
